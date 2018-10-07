@@ -38,14 +38,20 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide {
     class SceneViewWindow : public DockedWindow {
     public:
-        SceneViewWindow(Editor& parent);
+        SceneViewWindow(Editor& parent, const Descriptor& descriptor);
         ~SceneViewWindow();
 
-        void draw() override;
+        void drawInternal() override;
 
         inline const Rect<I32>& sceneRect() const { return _sceneRect; };
 
+        inline bool scenePlaying() const { return _scenePlaying; }
+
+        bool step();
+
     protected:
+        U32  _stepQueue = 0;
+        bool _scenePlaying = true;
         Rect<I32> _sceneRect;
     };
 }; //namespace Divide
