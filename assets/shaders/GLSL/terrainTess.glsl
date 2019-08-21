@@ -1,60 +1,55 @@
 --Vertex
 
-uniform float g_tileSize;
+#include "vbInputData.vert"
 
-layout(location = ATTRIB_POSITION) in vec2 inPosition;
-layout(location = ATTRIB_TEXCOORD) in vec4 inAdjacency;
+struct TerrainNodeData {
+    vec4 _positionAndTileScale;
+    vec4 _tScale;
+};
 
-layout(binding = TEXTURE_HEIGHT) uniform sampler2D TexTerrainHeight;
-
-vec2 worldXZtoHeightUV(vec2 worldXZ)
+layout(binding = BUFFER_TERRAIN_DATA, std140) uniform dvd_TerrainBlock
 {
-    // [-8,8] -> [0,1]  TBD: Ought to depend on world size though.
-    return worldXZ / 16 + 0.5;
-}
+    TerrainNodeData dvd_TerrainData[MAX_RENDER_NODES];
+};
 
-float SampleHeightForVS(in vec2 uv)
+vec2 calcTerrainTexCoord(in vec4 pos)
 {
-    // You can implement purely procedural terrain here, evaluating the height fn on-the-fly.
-    // But for any complex function, with loads of octaves, it's faster to sample from a texture.
-    // return debugSineHills(uvCol);						// Simple test shape.
-    // return 1.5 * hybridTerrain(uvCol, g_FractalOctaves);	// Procedurally sampled fractal terrain.
-
-    // Fractal terrain sampled from texture.  This is a render target that is updated when the view 
-    // point changes.  There are two levels of textures here.  1) The low-res ridge noise map that is 
-    // initialized by the deformation effect.  2) A detail texture that contains 5 octaves of 
-    // repeating fBm.
-    float coarse = textureLod(TexTerrainHeight, uv, 0).r;	// coarse
-    return (TERRAIN_HEIGHT_RANGE * coarse) + TERRAIN_MIN_HEIGHT;
+    vec2 TerrainOrigin = vec2(-(TERRAIN_WIDTH * 0.5f), -(TERRAIN_LENGTH * 0.5f));
+    return vec2(abs(pos.x - TerrainOrigin.x) / TERRAIN_WIDTH, abs(pos.z - TerrainOrigin.y) / TERRAIN_LENGTH);
 }
 
 void main(void)
 {
-    VAR.dvd_baseInstance = DATA_IDX;
-    VAR.dvd_instanceID = gl_InstanceID;
-    VAR.dvd_drawID = gl_DrawIDARB;
+    computeDataNoClip();
 
+    const vec4 posAndTileScaleVert = dvd_TerrainData[VAR.dvd_instanceID]._positionAndTileScale;
     // Send vertex position along
-    float iv = floor(gl_VertexID * RECIP_CONTROL_VTX_PER_TILE_EDGE);
-    float iu = gl_VertexID - iv * CONTROL_VTX_PER_TILE_EDGE;
-    float u = iu / (CONTROL_VTX_PER_TILE_EDGE - 1.0f);
-    float v = iv / (CONTROL_VTX_PER_TILE_EDGE - 1.0f);
+    gl_Position = vec4(dvd_Vertex.xyz * posAndTileScaleVert.w + posAndTileScaleVert.xyz, 1.0f);
 
-    ivec2 intUV = ivec2(iu, iv);
-    vec3 displacedPos = vec3(u * g_tileSize + inPosition.x, 0.0f, v * g_tileSize + inPosition.y);
-    VAR._texCoord = worldXZtoHeightUV(displacedPos.xz);
-    displacedPos.y = SampleHeightForVS(VAR._texCoord);
-    VAR._vertexW = inAdjacency;
+    VAR._vertexWV = dvd_ViewMatrix * dvd_WorldMatrix(VAR.dvd_baseInstance) * gl_Position;
 
-    gl_Position = vec4(displacedPos, 1.0f);
+    // Calculate texture coordinates (u,v) relative to entire terrain
+    VAR._texCoord = calcTerrainTexCoord(gl_Position);
 }
 
 --TessellationC
 
-const float WORLD_SCALE = 1.0f;
-
 // Most of the stuff here is from nVidia's DX11 terrain tessellation sample
+
 #define id gl_InvocationID
+
+#include "nodeBufferedInput.cmn"
+
+struct TerrainNodeData {
+    vec4 _positionAndTileScale;
+    vec4 _tScale;
+};
+
+layout(binding = BUFFER_TERRAIN_DATA, std140) uniform dvd_TerrainBlock
+{
+    TerrainNodeData dvd_TerrainData[MAX_RENDER_NODES];
+};
+
 
 //
 // Outputs
@@ -63,28 +58,25 @@ layout(vertices = 4) out;
 layout(location = 10) out float tcs_tessLevel[];
 
 layout(binding = TEXTURE_HEIGHT) uniform sampler2D TexTerrainHeight;
-uniform float tessTriangleWidth = 10.0f;
+uniform float tessTriangleWidth = 30.0f;
+uniform vec2 tessellationRange;
 
 float saturate(in float val) { return clamp(val, 0.0f, 1.0f); }
 
-// Lifted from Tim's Island demo code.
-bool inFrustum(const vec3 pt, const vec3 eyePos, const vec3 viewDir, float margin)
-{
-    // conservative frustum culling
-    vec3 eyeToPt = pt - eyePos;
-    vec3 patch_to_camera_direction_vector = viewDir * dot(eyeToPt, viewDir) - eyeToPt;
-    vec3 patch_center_realigned = pt + normalize(patch_to_camera_direction_vector) * min(margin, length(patch_to_camera_direction_vector));
-    vec4 patch_screenspace_center = dvd_ProjectionMatrix * vec4(patch_center_realigned, 1.0);
+bool offscreen(in vec4 vertex) {
+    const vec2 cmp = vec2(1.7f);
 
-    if (((patch_screenspace_center.x / patch_screenspace_center.w > -1.0) && (patch_screenspace_center.x / patch_screenspace_center.w < 1.0) &&
-        (patch_screenspace_center.y / patch_screenspace_center.w > -1.0) && (patch_screenspace_center.y / patch_screenspace_center.w < 1.0) &&
-        (patch_screenspace_center.w > 0)) || (length(pt - eyePos) < margin))
-    {
-        return true;
-    }
-
-    return false;
+    return vertex.z < -0.5f ||
+           any(lessThan(vertex.xy, -cmp)) ||
+           any(greaterThan(vertex.xy, cmp));
 }
+
+vec4 project(in vec4 vertexWV, in mat4 proj) {
+    const vec4 result = proj * vertexWV;
+    return result / result.w;
+}
+
+
 
 float getHeight(in vec2 tex_coord) {
     return (TERRAIN_HEIGHT_RANGE * texture(TexTerrainHeight, tex_coord).r) + TERRAIN_MIN_HEIGHT;
@@ -101,7 +93,7 @@ float ClipToScreenSpaceTessellation(vec4 clip0, vec4 clip1)
     const float d = distance(clip0, clip1);
 
     // g_tessellatedTriWidth is desired pixels per tri edge
-    return clamp(d / tessTriangleWidth, 0, 64);
+    return clamp(d / tessTriangleWidth, MIN_TESS_SCALE, MAX_TESS_SCALE);
 }
 
 float SphereToScreenSpaceTessellation(vec3 p0, vec3 p1, in float diameter)
@@ -110,7 +102,7 @@ float SphereToScreenSpaceTessellation(vec3 p0, vec3 p1, in float diameter)
     vec3 center = 0.5f * (p0 + p1);
     vec4 view0 = dvd_ViewMatrix * vec4(center, 1.0f);
     vec4 view1 = view0;
-    view1.x += WORLD_SCALE * diameter;
+    view1.x += diameter;
 
     vec4 clip0 = dvd_ProjectionMatrix * view0;
     vec4 clip1 = dvd_ProjectionMatrix * view1;
@@ -120,10 +112,29 @@ float SphereToScreenSpaceTessellation(vec3 p0, vec3 p1, in float diameter)
 #endif
 }
 
+// Dynamic level of detail using camera distance algorithm.
+float dlodCameraDistance(vec3 p0, vec3 p1, in float diameter)
+{
+#if MAX_TESS_SCALE != MIN_TESS_SCALE
+    const vec4 view0 = dvd_ViewMatrix * vec4(p0, 1.0f);
+    const vec4 view1 = dvd_ViewMatrix * vec4(p1, 1.0f);
+    const float MinDepth = max(tessellationRange.x, 0.0001f);
+    const float MaxDepth = max(MinDepth + 1.0f, tessellationRange.y);
+
+    const float d0 = saturate((abs(view0.z) - MinDepth) / (MaxDepth - MinDepth));
+    const float d1 = saturate((abs(view1.z) - MinDepth) / (MaxDepth - MinDepth));
+    const float t = floor(mix(MAX_TESS_SCALE, MIN_TESS_SCALE, (d0 + d1) * 0.5f));
+    float logTess = ceil(log2(t));
+    return min(pow(2, logTess), uint(MAX_TESS_SCALE));
+#else
+     return MAX_TESS_SCALE;
+#endif
+}
 
 // The adjacency calculations ensure that neighbours have tessellations that agree.
 // However, only power of two sizes *seem* to get correctly tessellated with no cracks.
 float SmallerNeighbourAdjacencyClamp(float tess) {
+
     // Clamp to the nearest larger power of two.  Any power of two works; larger means that we don't lose detail.
     // Output is [4,64].
     float logTess = ceil(log2(tess));
@@ -134,6 +145,7 @@ float SmallerNeighbourAdjacencyClamp(float tess) {
 }
 
 float LargerNeighbourAdjacencyClamp(float tess) {
+
     // Clamp to the nearest larger power of two.  Any power of two works; larger means that we don't lose detail.
     float logTess = ceil(log2(tess));
     float t = pow(2, logTess);
@@ -143,28 +155,29 @@ float LargerNeighbourAdjacencyClamp(float tess) {
     return clamp(t, 2, 32);
 }
 
-void MakeVertexHeightsAgree(inout vec3 p0, inout vec3 p1)
+void MakeVertexHeightsAgree(inout vec3 p0, inout vec3 p1, in vec2 t0, in vec2 t1)
 {
-#if 0
-    p0.y = p1.y = 0;
-#else
-    p0.y = getHeight(p0.xz);
-    p1.y = getHeight(p1.xz);
-#endif
+    p0.y = getHeight(t0);
+    p1.y = getHeight(t1);
 }
 
 float SmallerNeighbourAdjacencyFix(in int idx0, in int idx1, in float diameter) {
     vec3 p0 = gl_in[idx0].gl_Position.xyz;
     vec3 p1 = gl_in[idx1].gl_Position.xyz;
+    vec2 t0 = _in[idx0]._texCoord;
+    vec2 t1 = _in[idx1]._texCoord;
 
-    MakeVertexHeightsAgree(p0, p1);
+    MakeVertexHeightsAgree(p0, p1, t0, t1);
     float t = SphereToScreenSpaceTessellation(p0, p1, diameter);
     return SmallerNeighbourAdjacencyClamp(t);
 }
 
+
 float LargerNeighbourAdjacencyFix(in int idx0, in int idx1, in int patchIdx, in float diameter) {
     vec3 p0 = gl_in[idx0].gl_Position.xyz;
     vec3 p1 = gl_in[idx1].gl_Position.xyz;
+    vec2 t0 = _in[idx0]._texCoord;
+    vec2 t1 = _in[idx1]._texCoord;
 
     // We move one of the corner vertices in 2D (x,z) to match where the corner vertex is 
     // on our larger neighbour.  We move p0 or p1 depending on the even/odd patch index.
@@ -185,7 +198,8 @@ float LargerNeighbourAdjacencyFix(in int idx0, in int idx1, in int patchIdx, in 
         p1 += (p1 - p0);
 
     // Having moved the vertex in (x,z), its height is no longer correct.
-    MakeVertexHeightsAgree(p0, p1);
+    MakeVertexHeightsAgree(p0, p1, t0, t1);
+
 
     // Half the tessellation because the edge is twice as long.
     float t = 0.5f * SphereToScreenSpaceTessellation(p0, p1, 2 * diameter);
@@ -195,84 +209,95 @@ float LargerNeighbourAdjacencyFix(in int idx0, in int idx1, in int patchIdx, in 
 float getTessLevel(in int idx0, in int idx1, in float diameter) {
     vec3 p0 = gl_in[idx0].gl_Position.xyz;
     vec3 p1 = gl_in[idx1].gl_Position.xyz;
+    vec2 t0 = _in[idx0]._texCoord;
+    vec2 t1 = _in[idx1]._texCoord;
 
+#if 0
+    return dlodCameraDistance(p0, p1, diameter);
+#else
     return SphereToScreenSpaceTessellation(p0, p1, diameter);
+#endif
 }
-
-#define neighbourMinusX x
-#define neighbourMinusY y
-#define neighbourPlusX  z
-#define neighbourPlusY  w
 
 void main(void)
 {
-    const vec4 adjacency = _in[0]._vertexW;
-
-    const vec3  centre = 0.25 * (gl_in[0].gl_Position.xyz + gl_in[1].gl_Position.xyz + gl_in[2].gl_Position.xyz + gl_in[3].gl_Position.xyz);
-    const float sideLen = max(abs(gl_in[1].gl_Position.x - gl_in[0].gl_Position.x), abs(gl_in[1].gl_Position.x - gl_in[2].gl_Position.x)); // assume square & uniform
-    const float diagLen = sqrt(2 * sideLen * sideLen);
-   /* if (!inFrustum(centre, dvd_cameraPosition.xyz / WORLD_SCALE, dvd_cameraForward, diagLen))
+    if (gl_InvocationID == 0 && 
+        all(bvec4(offscreen(project(_in[0]._vertexWV, dvd_ProjectionMatrix)),
+                  offscreen(project(_in[1]._vertexWV, dvd_ProjectionMatrix)),
+                  offscreen(project(_in[2]._vertexWV, dvd_ProjectionMatrix)),
+                  offscreen(project(_in[3]._vertexWV, dvd_ProjectionMatrix)))))
     {
         gl_TessLevelInner[0] = gl_TessLevelInner[1] = -1;
         gl_TessLevelOuter[0] = gl_TessLevelOuter[1] = -1;
         gl_TessLevelOuter[2] = gl_TessLevelOuter[3] = -1;
     } 
-    else*/
+    else
     {
         PassData(id);
 
+        // square and uniform patches
+        const float sideLen = max(abs(gl_in[1].gl_Position.x - gl_in[0].gl_Position.x), abs(gl_in[1].gl_Position.x - gl_in[2].gl_Position.x));
+        const vec4 scaleFactor = dvd_TerrainData[VAR.dvd_instanceID]._tScale;
+
+#       define posz 3
+#       define posx 0
+#       define negz 1
+#       define negx 2
+
+#       define tscale_negx scaleFactor[negx]
+#       define tscale_posx scaleFactor[posx]
+#       define tscale_negz scaleFactor[negz]
+#       define tscale_posz scaleFactor[posz]
+
         // Outer tessellation level
-        gl_TessLevelOuter[0] = getTessLevel(0, 1, sideLen);
-        gl_TessLevelOuter[3] = getTessLevel(1, 2, sideLen);
-        gl_TessLevelOuter[2] = getTessLevel(2, 3, sideLen);
-        gl_TessLevelOuter[1] = getTessLevel(3, 0, sideLen);
+        gl_TessLevelOuter[posx] = getTessLevel(3, 0, sideLen);
+        gl_TessLevelOuter[negz] = getTessLevel(0, 1, sideLen);
+        gl_TessLevelOuter[negx] = getTessLevel(1, 2, sideLen);
+        gl_TessLevelOuter[posz] = getTessLevel(2, 3, sideLen);
 
-        // Edges that need adjacency adjustment are identified by the per-instance ip[0].adjacency 
-        // scalars, in *conjunction* with a patch ID that puts them on the edge of a tile.
-        ivec2 patchXY;
-        patchXY.y = gl_PrimitiveID / PATCHES_PER_TILE_EDGE;
-        patchXY.x = gl_PrimitiveID - patchXY.y * PATCHES_PER_TILE_EDGE;
+        if (tscale_negx < 0.55f) {
+            gl_TessLevelOuter[posx] = SmallerNeighbourAdjacencyFix(3, 0, sideLen);
+        }
+        if (tscale_negz < 0.55f) {
+            gl_TessLevelOuter[negz] = SmallerNeighbourAdjacencyFix(0, 1, sideLen);
+        }
+        if (tscale_posx < 0.55f) {
+            gl_TessLevelOuter[negx] = SmallerNeighbourAdjacencyFix(1, 2, sideLen);
+        }
+        if (tscale_posz < 0.55f) {
+            gl_TessLevelOuter[posz] = SmallerNeighbourAdjacencyFix(2, 3, sideLen);
+        }
 
-        // Identify patch edges that are adjacent to a patch of a different size.  The size difference
-        // is encoded in _in[n].adjacency, either 0.5, 1.0 or 2.0.
-        // neighbourMinusX refers to our adjacent neighbour in the direction of -ve x.  The value 
-        // is the neighbour's size relative to ours.  Similarly for plus and Y, etc.  You really
-        // need a diagram to make sense of the adjacency conditions in the if statements. :-(
-        // These four ifs deal with neighbours that are smaller.
-        if (adjacency.neighbourMinusX < 0.55 && patchXY.x == 0)
-            gl_TessLevelOuter[0] = SmallerNeighbourAdjacencyFix(0, 1, sideLen);
-        if (adjacency.neighbourMinusY < 0.55 && patchXY.y == 0)
-            gl_TessLevelOuter[1] = SmallerNeighbourAdjacencyFix(3, 0, sideLen);
-        if (adjacency.neighbourPlusX < 0.55 && patchXY.x == PATCHES_PER_TILE_EDGE - 1)
-            gl_TessLevelOuter[2] = SmallerNeighbourAdjacencyFix(2, 3, sideLen);
-        if (adjacency.neighbourPlusY < 0.55 && patchXY.y == PATCHES_PER_TILE_EDGE - 1)
-            gl_TessLevelOuter[3] = SmallerNeighbourAdjacencyFix(1, 2, sideLen);
-
-        // Deal with neighbours that are larger than us.
-        if (adjacency.neighbourMinusX > 1 && patchXY.x == 0)
-            gl_TessLevelOuter[0] = LargerNeighbourAdjacencyFix(0, 1, patchXY.y, sideLen);
-        if (adjacency.neighbourMinusY > 1 && patchXY.y == 0)
-            gl_TessLevelOuter[1] = LargerNeighbourAdjacencyFix(0, 3, patchXY.x, sideLen);	// NB: irregular index pattern - it's correct.
-        if (adjacency.neighbourPlusX > 1 && patchXY.x == PATCHES_PER_TILE_EDGE - 1)
-            gl_TessLevelOuter[2] = LargerNeighbourAdjacencyFix(3, 2, patchXY.y, sideLen);
-        if (adjacency.neighbourPlusY > 1 && patchXY.y == PATCHES_PER_TILE_EDGE - 1)
-            gl_TessLevelOuter[3] = LargerNeighbourAdjacencyFix(1, 2, patchXY.x, sideLen);	// NB: irregular index pattern - it's correct.
+        // Deal with neighbours that are larger than us. 
+        // Ionut: But why? We adjusted the other side and because we are using a Quadtree approach instead of the original TileRing, this shouldn't be needed anymore
+        if (tscale_negx > 1) {
+            gl_TessLevelOuter[posx] = LargerNeighbourAdjacencyFix(3, 0, gl_PrimitiveID, sideLen);
+        }
+        if (tscale_negz > 1) {
+            gl_TessLevelOuter[negz] = LargerNeighbourAdjacencyFix(0, 1, gl_PrimitiveID, sideLen);
+        }
+        if (tscale_posx > 1) {
+            gl_TessLevelOuter[negx] = LargerNeighbourAdjacencyFix(1, 2, gl_PrimitiveID, sideLen);
+        }
+        if (tscale_posz > 1) {
+            gl_TessLevelOuter[posz] = LargerNeighbourAdjacencyFix(2, 3, gl_PrimitiveID, sideLen);
+        }
 
        // Inner tessellation level
        gl_TessLevelInner[1] = 0.5f * (gl_TessLevelOuter[0] + gl_TessLevelOuter[2]);
        gl_TessLevelInner[0] = 0.5f * (gl_TessLevelOuter[1] + gl_TessLevelOuter[3]);
-       
     }
 
     // Pass the patch verts along
     gl_out[id].gl_Position = gl_in[id].gl_Position;
+
     // Output tessellation level (used for wireframe coloring)
     tcs_tessLevel[id] = gl_TessLevelOuter[0];
 }
 
 --TessellationE
 
-layout(quads, fractional_even_spacing, cw) in;
+layout(quads, fractional_even_spacing) in;
 
 #include "nodeBufferedInput.cmn"
 #include "waterData.cmn"
@@ -292,16 +317,18 @@ layout(location = 11) smooth out vec2 _waterDetails;
 // Templates please!!!
 vec2 Bilerp(vec2 v0, vec2 v1, vec2 v2, vec2 v3, vec2 i)
 {
-    vec2 v0Out = mix(v0, v1, i.x);
-    vec2 v1Out = mix(v3, v2, i.x);
-    return mix(v0Out, v1Out, i.y);
+    float2 bottom = lerp(v0, v3, i.x);
+    float2 top = lerp(v1, v2, i.x);
+    float2 result = lerp(bottom, top, i.y);
+    return result;
 }
 
 vec3 Bilerp(vec3 v0, vec3 v1, vec3 v2, vec3 v3, vec2 i)
 {
-    vec3 v0Out = mix(v0, v1, i.x);
-    vec3 v1Out = mix(v3, v2, i.x);
-    return mix(v0Out, v1Out, i.y);
+    float3 bottom = lerp(v0, v3, i.x);
+    float3 top = lerp(v1, v2, i.x);
+    float3 result = lerp(bottom, top, i.y);
+    return result;
 }
 
 vec4 getHeightOffsets(in vec2 tex_coord) {
@@ -314,6 +341,7 @@ vec4 getHeightOffsets(in vec2 tex_coord) {
 
     return (TERRAIN_HEIGHT_RANGE * vec4(s01, s21, s10, s12)) + TERRAIN_MIN_HEIGHT;
 }
+
 float getHeight(in vec4 heightOffsets) {
     
     const float s01 = heightOffsets.x;
@@ -344,16 +372,15 @@ void main()
     vec3 pos = Bilerp(gl_in[0].gl_Position.xyz, gl_in[1].gl_Position.xyz, gl_in[2].gl_Position.xyz, gl_in[3].gl_Position.xyz, gl_TessCoord.xy);
 
     // Sample the heightmap and offset y position of vertex
-    const vec4 heightOffsets = getHeightOffsets(_out._texCoord);
-    pos.x *= TERRAIN_WIDTH;
-    pos.z *= TERRAIN_LENGTH;
+	const vec4 heightOffsets = getHeightOffsets(_out._texCoord);
     pos.y = getHeight(heightOffsets);
 
-    _out._vertexW = dvd_WorldMatrix(DATA_IDX) * vec4(pos, 1.0f);
-    _out._vertexWV = dvd_ViewMatrix * _out._vertexW;
+    _out._vertexW = vec4(pos, 1.0f);
+	_out._vertexWV = dvd_ViewMatrix * _out._vertexW;
 
 #if !defined(SHADOW_PASS)
     const mat3 normalMatrixWV = dvd_NormalMatrixWV(DATA_IDX);
+
     const vec3 N = getNormal(pos.y, heightOffsets);
     _out._normalWV = normalize(normalMatrixWV * N);
 
@@ -394,6 +421,20 @@ layout(triangles) in;
 
 layout(location = 10) in int tes_tessLevel[];
 
+
+#define SHOW_TILE_SCALE
+#if defined(SHOW_TILE_SCALE)
+struct TerrainNodeData {
+    vec4 _positionAndTileScale;
+    vec4 _tScale;
+};
+
+layout(binding = BUFFER_TERRAIN_DATA, std140) uniform dvd_TerrainBlock
+{
+    TerrainNodeData dvd_TerrainData[MAX_RENDER_NODES];
+};
+#endif
+
 #if defined(TOGGLE_NORMALS)
 layout(line_strip, max_vertices = 18) out;
 #else
@@ -433,14 +474,37 @@ void PerVertex(in int i, in vec3 edge_dist) {
     } else {
         gs_wireColor = vec3(1.0, 1.0, 1.0);
     }
+#else
+    const int tileScale = int(dvd_TerrainData[_in[i].dvd_instanceID]._positionAndTileScale.w);
+    if (tileScale == 256) {
+        gs_wireColor = vec3(0.0, 0.0, 1.0);
+    }
+    else if (tileScale == 128) {
+        gs_wireColor = vec3(0.0, 1.0, 0.0);
+    }
+    else if (tileScale == 64) {
+        gs_wireColor = vec3(1.0, 0.0, 0.0);
+    }
+    else if (tileScale == 32) {
+        gs_wireColor = vec3(1.0, 1.0, 0.0);
+    }
+    else if (tileScale == 16) {
+        gs_wireColor = vec3(1.0, 0.0, 1.0);
+    }
+    else if (tileScale == 8) {
+        gs_wireColor = vec3(0.0, 1.00, 1.0);
+    }
+    else {
+        gs_wireColor = vec3(1.0, 1.0, 1.0);
+    }
 #endif
-    _waterDetails = waterDetails(VAR[i]._vertexW.xyz, TERRAIN_MIN_HEIGHT);
+    _waterDetails = waterDetails(_in[i]._vertexW.xyz, TERRAIN_MIN_HEIGHT);
 
     gs_edgeDist = vec3(i == 0 ? edge_dist.x : 0.0,
                        i == 1 ? edge_dist.y : 0.0,
                        i >= 2 ? edge_dist.z : 0.0);
 #endif
-    //setClipPlanes(gl_in[i].gl_Position);
+    setClipPlanes(gl_in[i].gl_Position);
 }
 
 void main(void)
@@ -534,6 +598,7 @@ void main(void)
 layout(early_fragment_tests) in;
 
 layout(location = 10) in flat int LoD;
+// x = distance, y = depth
 layout(location = 11) smooth in vec2 _waterDetails;
 
 #define NO_SPECULAR
@@ -564,9 +629,6 @@ vec2 getMetallicRoughness(in mat4 colourMatrix, in vec2 uv) {
 
 void main(void)
 {
-    writeOutput(vec3(0.3f));
-    return;
-
     TerrainData data = BuildTerrainData(_waterDetails);
 
     mat4 colourMatrix = dvd_Matrices[DATA_IDX]._colourMatrix;
@@ -595,6 +657,7 @@ layout(early_fragment_tests) in;
 layout(location = 10) in flat int LoD;
 // x = distance, y = depth
 layout(location = 11) smooth in vec2 _waterDetails;
+
 
 #define SHADOW_INTENSITY_FACTOR 0.75f
 
@@ -628,7 +691,7 @@ void main(void)
     TerrainData data = BuildTerrainData(_waterDetails);
 
 #if defined(PRE_PASS)
-    const float crtDepth = computeDepth(VAR._vertexWV);
+    const float crtDepth = computeDepth(_in._vertexWV);
     outputWithVelocity(data.uv, 1.0f, crtDepth, data.normal);
 #else
     _private_roughness = data.albedo.a;
