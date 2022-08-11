@@ -44,10 +44,5 @@
 
 namespace Divide {
 
-
-   
-
-
-
 };  // namespace Divide
 #endif //_VK_PLACEHOLDER_OBJECTS_H_
