@@ -41,9 +41,9 @@ struct SamplerDescriptor;
 
 class glSamplerObject {
    public:
-    static GLuint construct(const SamplerDescriptor& descriptor);
-    static void destruct(GLuint& handle);
+    static GLuint Construct(const SamplerDescriptor& descriptor);
+    static void Destruct(GLuint& handle);
 };
 
 };  // namespace Divide
-#endif
+#endif //_GL_SAMPLER_H_
