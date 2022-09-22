@@ -33,25 +33,17 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef _SCENE_VIEW_WINDOW_H_
 #define _SCENE_VIEW_WINDOW_H_
 
-#include "Editor/Widgets/Headers/DockedWindow.h"
+#include "NodePreviewWindow.h"
 
 struct ImGuiWindow;
 
 namespace Divide {
 
-    class SceneViewWindow final : public DockedWindow {
+    class SceneViewWindow final : public NodePreviewWindow {
     public:
         SceneViewWindow(Editor& parent, const Descriptor& descriptor);
 
         void drawInternal() override;
-
-        [[nodiscard]] const Rect<I32>& sceneRect() const noexcept;
-        [[nodiscard]] const vec2<I32>& getWindowOffset() const noexcept;
-
-    protected:
-        Rect<I32> _sceneRect;
-        vec2<I32> _windowOffset;
-        string    _originalName;
     };
 } //namespace Divide
 
