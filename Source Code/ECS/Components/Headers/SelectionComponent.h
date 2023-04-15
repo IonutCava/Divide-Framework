@@ -39,7 +39,20 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide {
 BEGIN_COMPONENT(Selection, ComponentType::SELECTION)
     public:
+       enum class SelectionType : U8
+       {
+           NONE = 0,
+           HOVERED,
+           PARENT_HOVERED,
+           SELECTED,
+           PARENT_SELECTED,
+           COUNT
+       };
+    public:
         SelectionComponent(SceneGraphNode* parentSGN, PlatformContext& context);
+
+        PROPERTY_R_IW( SelectionType, selectionType, SelectionType::NONE);
+
 END_COMPONENT(Selection);
 
 } //namespace Divide
