@@ -14,14 +14,14 @@
                 <distance>0</distance>
                 <active>false</active>
             </reflectionPlane>
-            <accumPitchDegrees>-10.9517803</accumPitchDegrees>
+            <accumPitchDegrees>42.0809</accumPitchDegrees>
             <frustumLocked>false</frustumLocked>
-            <euler x="169.048264" y="-0.277286977" z="-179.999954"/>
+            <euler x="42.0811" y="-8.33038" z="3.1711e-05"/>
             <eye x="1.08093703" y="23.4329357" z="-38.6623421"/>
-            <orientation x="-0.000230537844" y="-0.995431602" z="-0.0954260379" w="0.00240878086"/>
+            <orientation x="-0.358079433" y="0.0677897707" z="-0.0260774344" w="-0.930858254"/>
             <aspectRatio>1.77777779</aspectRatio>
             <zPlanes min="0.100000001" max="1000"/>
-            <FoV>58.7155075</FoV>
+            <FoV>58.7155</FoV>
             <speedFactor turn="45" move="20" zoom="5"/>
             <fixedYawAxis x="0" y="1" z="0"/>
             <yawFixed>true</yawFixed>
@@ -46,7 +46,7 @@
             <orientation x="0" y="0" z="0" w="0.99987793"/>
             <aspectRatio>1.77777779</aspectRatio>
             <zPlanes min="0.100000001" max="1000"/>
-            <FoV>58.7155075</FoV>
+            <FoV>58.7155</FoV>
             <speedFactor turn="125" move="20" zoom="175"/>
             <fixedYawAxis x="0" y="1" z="0"/>
             <yawFixed>true</yawFixed>
