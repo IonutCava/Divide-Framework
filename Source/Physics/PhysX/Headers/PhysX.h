@@ -47,8 +47,6 @@ namespace physx
     class PxPvdTransport;
 }
 
-constexpr auto MAX_ACTOR_QUEUE = 30;
-
 namespace Divide {
 
 class PhysX;
@@ -77,11 +75,9 @@ public:
 
     [[nodiscard]] ErrorCode initPhysicsAPI(U8 targetFrameRate, F32 simSpeed) override;
     [[nodiscard]] bool closePhysicsAPI() override;
-    void frameStarted(U64 deltaTimeGameUS ) override;
-    void frameEnded(U64 deltaTimeGameUS ) override;
+    void frameStartedInternal(U64 deltaTimeGameUS ) override;
+    void frameEndedInternal(U64 deltaTimeGameUS ) override;
     void idle() override;
-
-    void updateTimeStep(U8 timeStepFactor, F32 simSpeed) override;
 
     [[nodiscard]] bool initPhysicsScene(Scene& scene) override;
     [[nodiscard]] bool destroyPhysicsScene(const Scene& scene) override;
@@ -108,9 +104,6 @@ private:
     physx::PxPhysics* _gPhysicsSDK = nullptr;
     physx::PxFoundation* _foundation = nullptr;
     physx::PxMaterial* _defaultMaterial = nullptr;
-    physx::PxReal _timeStep = 0.0f;
-    physx::PxU8   _timeStepFactor = 0;
-    physx::PxReal _accumulator = 0.0f;
     physx::PxPvd* _pvd = nullptr;
     physx::PxPvdTransport* _transport = nullptr;
 
