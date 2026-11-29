@@ -108,6 +108,23 @@ class RigidBodyComponent;
     };
 }
 
+/// True when two world poses agree within the given tolerances. q and -q are the same rotation.
+[[nodiscard]] inline bool IsSamePose(const float3& positionA, const quatf& orientationA,
+                                     const float3& positionB, const quatf& orientationB,
+                                     const F32 positionTolerance, const F32 rotationTolerance) noexcept
+{
+    const float3 delta = positionA - positionB;
+    if (delta.x * delta.x + delta.y * delta.y + delta.z * delta.z > positionTolerance * positionTolerance)
+    {
+        return false;
+    }
+
+    const F32 dot = orientationA.X() * orientationB.X() + orientationA.Y() * orientationB.Y() +
+                    orientationA.Z() * orientationB.Z() + orientationA.W() * orientationB.W();
+    const F32 lengthProduct = std::sqrt(orientationA.magnituteSQ() * orientationB.magnituteSQ());
+    return lengthProduct > 0.f && std::abs(dot) / lengthProduct >= 1.f - rotationTolerance;
+}
+
 NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 {
    public:

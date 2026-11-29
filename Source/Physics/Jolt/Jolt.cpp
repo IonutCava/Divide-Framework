@@ -365,7 +365,16 @@ namespace Divide
             pushNodeScale(bodyInterface, activation);
 
             const TransformComponent* tComp = getParent().parentSGN()->get<TransformComponent>();
-            if (_motionType != JPH::EMotionType::Dynamic && tComp != nullptr)
+            if (tComp == nullptr)
+            {
+                return;
+            }
+
+            if (_motionType == JPH::EMotionType::Dynamic)
+            {
+                pushNodeEditToDynamicBody(bodyInterface, *tComp);
+            }
+            else
             {
                 pushNodeTransform(bodyInterface,
                                   activation,
@@ -393,6 +402,32 @@ namespace Divide
             bodyInterface.SetPositionAndRotation(_bodyID, toJoltVec3(worldPosition), toJoltQuat(worldOrientation), activation);
             _syncedPosition = worldPosition;
             _syncedOrientation = worldOrientation;
+        }
+
+        /// Write-back keeps an awake body and its node in agreement, so a mismatch here means the node (or a
+        /// scene parent) was moved since; the node wins and the body is woken, which also covers sleeping
+        /// bodies that write-back never visits
+        void pushNodeEditToDynamicBody(JPH::BodyInterface& bodyInterface, const TransformComponent& tComp)
+        {
+            constexpr F32 positionTolerance = 1e-3f;
+            constexpr F32 rotationTolerance = 1e-5f;
+
+            const TransformValues nodeWorld = PendingWorldTransform(tComp);
+
+            JPH::RVec3 bodyPosition;
+            JPH::Quat bodyRotation;
+            bodyInterface.GetPositionAndRotation(_bodyID, bodyPosition, bodyRotation);
+
+            if (IsSamePose(nodeWorld._translation, nodeWorld._orientation,
+                           fromJoltVec3(bodyPosition), fromJoltQuat(bodyRotation),
+                           positionTolerance, rotationTolerance))
+            {
+                return;
+            }
+
+            bodyInterface.SetPositionAndRotation(_bodyID, toJoltVec3(nodeWorld._translation), toJoltQuat(nodeWorld._orientation), JPH::EActivation::Activate);
+            _syncedPosition = nodeWorld._translation;
+            _syncedOrientation = nodeWorld._orientation;
         }
 
         void pushNodeScale(JPH::BodyInterface& bodyInterface, const JPH::EActivation activation)
@@ -538,13 +573,13 @@ namespace Divide
                 ._scale = tComp->getWorldScale()
             };
 
+            // Pending parent values, matching what syncFromSceneNode composes next frame, so a written-back
+            // body is not mistaken for a node edit when its parent moved this frame
             TransformValues parentWorld;
             const TransformComponent* parentComp = node->parent() != nullptr ? node->parent()->get<TransformComponent>() : nullptr;
             if (parentComp != nullptr)
             {
-                parentWorld._orientation = parentComp->getWorldOrientation();
-                parentWorld._translation = parentComp->getWorldPosition();
-                parentWorld._scale = parentComp->getWorldScale();
+                parentWorld = PendingWorldTransform(*parentComp);
             }
 
             // Inverse of ComposeWorldTransform, so the rotation mode is honoured

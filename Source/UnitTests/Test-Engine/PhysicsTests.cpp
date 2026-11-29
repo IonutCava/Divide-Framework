@@ -61,4 +61,23 @@ namespace Divide
             CHECK( mirrored.z == Catch::Approx( minHalfExtent ) );
         }
     }
+
+    TEST_CASE( "Body and node poses are compared within tolerance", "[physics]" )
+    {
+        constexpr F32 positionTolerance = 1e-3f;
+        constexpr F32 rotationTolerance = 1e-5f;
+
+        const float3 position{ 785.f, 24.f, 190.f };
+        const quatf rotation( WORLD_Y_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ 35.f } ) );
+        const quatf negated( -rotation.X(), -rotation.Y(), -rotation.Z(), -rotation.W() );
+
+        CHECK( IsSamePose( position, rotation, position, rotation, positionTolerance, rotationTolerance ) );
+        CHECK( IsSamePose( position, rotation, position + float3{ 0.0005f, 0.f, 0.f }, rotation, positionTolerance, rotationTolerance ) );
+        CHECK( IsSamePose( position, rotation, position, negated, positionTolerance, rotationTolerance ) );
+
+        CHECK_FALSE( IsSamePose( position, rotation, position + float3{ 0.f, 0.01f, 0.f }, rotation, positionTolerance, rotationTolerance ) );
+
+        const quatf rotated( WORLD_Y_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ 36.f } ) );
+        CHECK_FALSE( IsSamePose( position, rotation, position, rotated, positionTolerance, rotationTolerance ) );
+    }
 } //namespace Divide
