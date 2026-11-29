@@ -128,10 +128,12 @@ void Kernel::stopSplashScreen()
     const vec2<U16> previousDimensions = window.getPreviousDimensions();
     _splashScreenUpdating = false;
 
-    window.changeToPreviousType();
+    // Restore the windowed geometry while still windowed: setDimensions would otherwise
+    // replace the exclusive mode or drop borderless fullscreen back to a window.
     window.decorated(true);
     WAIT_FOR_CONDITION(window.setDimensions(previousDimensions));
     window.setPosition(int2(-1));
+    window.changeToPreviousType();
 
     if (window.type() == WindowType::WINDOW && _platformContext.config().runtime.maximizeOnStart)
     {

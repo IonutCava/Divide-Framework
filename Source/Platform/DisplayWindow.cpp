@@ -135,6 +135,16 @@ ErrorCode DisplayWindow::init(const WindowDescriptor& descriptor)
         return ErrorCode::SDL_WINDOW_INIT_ERROR;
     }
 
+    if (winType == WindowType::FULLSCREEN)
+    {
+        // The window is still hidden, so SDL stores the mode and applies it when the window is shown.
+        const SDL_DisplayMode& exclusiveMode = _parent.fullscreenMode();
+        if ( exclusiveMode.w > 0 && exclusiveMode.h > 0 && !SDL_SetWindowFullscreenMode( _sdlWindow, &exclusiveMode ) )
+        {
+            Console::errorfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+        }
+    }
+
     if (winType == WindowType::FULLSCREEN || winType == WindowType::FULLSCREEN_WINDOWED)
     {
         // A null mode means SDL will use borderless fullscreen desktop mode.
