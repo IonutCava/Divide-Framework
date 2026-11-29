@@ -13,6 +13,16 @@
 
 namespace Divide {
 
+vec2<U16> DisplayModePixelSize(const SDL_DisplayMode& mode) noexcept
+{
+    const F32 density = mode.pixel_density > 0.f ? mode.pixel_density : 1.f;
+    return vec2<U16>
+    {
+        to_U16( std::lround( to_F32( mode.w ) * density ) ),
+        to_U16( std::lround( to_F32( mode.h ) * density ) )
+    };
+}
+
 DisplayWindow::DisplayWindow(WindowManager& parent, PlatformContext& context)
     : PlatformContextComponent(context)
     , SDLEventListener("DisplayWindow")
@@ -306,29 +316,24 @@ void DisplayWindow::updateDrawableSize() noexcept
 {
     if ( _type == WindowType::FULLSCREEN )
     {
-        const SDL_DisplayMode* activeMode = SDL_GetWindowFullscreenMode( _sdlWindow );
-        if ( activeMode != nullptr && activeMode->w > 0 && activeMode->h > 0 )
+        const SDL_DisplayMode* exclusiveMode = SDL_GetWindowFullscreenMode( _sdlWindow );
+        if ( exclusiveMode == nullptr || exclusiveMode->w <= 0 || exclusiveMode->h <= 0 )
         {
-            _drawableSize.set( to_U16( activeMode->w ), to_U16( activeMode->h ) );
+            exclusiveMode = &_parent.fullscreenMode();
         }
-        else if ( _parent.fullscreenMode().w > 0 && _parent.fullscreenMode().h > 0 )
+
+        if ( exclusiveMode->w > 0 && exclusiveMode->h > 0 )
         {
-            _drawableSize.set( to_U16( _parent.fullscreenMode().w ), to_U16( _parent.fullscreenMode().h ) );
-        }
-        else
-        {
-            _drawableSize = WindowManager::GetFullscreenResolution();
+            _drawableSize = DisplayModePixelSize( *exclusiveMode );
+            return;
         }
     }
-    else
+
+    I32 w = 1, h = 1;
+    SDL_GetWindowSizeInPixels( _sdlWindow, &w, &h );
+    if ( w > 0 && h > 0 )
     {
-        // Windowed and borderless fullscreen both report the drawable pixel size.
-        I32 w = 1, h = 1;
-        SDL_GetWindowSizeInPixels( _sdlWindow, &w, &h );
-        if ( w > 0 && h > 0 )
-        {
-            _drawableSize.set( w, h );
-        }
+        _drawableSize.set( w, h );
     }
 }
 void DisplayWindow::opacity(const U8 opacity) noexcept

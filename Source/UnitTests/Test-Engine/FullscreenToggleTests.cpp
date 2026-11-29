@@ -32,6 +32,27 @@ namespace Divide
         CHECK( AppliedWindowType( true, false )  == WindowType::FULLSCREEN_WINDOWED );
     }
 
+    TEST_CASE( "DisplayModePixelSize scales display mode points by pixel density", "[window][fullscreen]" )
+    {
+        SDL_DisplayMode mode{};
+        mode.w = 1920;
+        mode.h = 1080;
+
+        mode.pixel_density = 2.f;
+        CHECK( DisplayModePixelSize( mode ) == vec2<U16>{ 3840u, 2160u } );
+
+        mode.pixel_density = 1.f;
+        CHECK( DisplayModePixelSize( mode ) == vec2<U16>{ 1920u, 1080u } );
+
+        mode.pixel_density = 0.f;
+        CHECK( DisplayModePixelSize( mode ) == vec2<U16>{ 1920u, 1080u } );
+
+        mode.w = 1280;
+        mode.h = 720;
+        mode.pixel_density = 1.5f;
+        CHECK( DisplayModePixelSize( mode ) == vec2<U16>{ 1920u, 1080u } );
+    }
+
     TEST_CASE( "ResolveFullscreenMode picks closest resolution on the target display", "[window][fullscreen]" )
     {
         DisplayManager::OutputDisplayPropertiesContainer modes;

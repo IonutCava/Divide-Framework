@@ -76,6 +76,9 @@ enum class WindowType : U8 {
     return hasExclusiveMode ? WindowType::FULLSCREEN : WindowType::FULLSCREEN_WINDOWED;
 }
 
+/// SDL display mode sizes are in points; scale by the mode's pixel density to get pixels.
+[[nodiscard]] vec2<U16> DisplayModePixelSize(const SDL_DisplayMode& mode) noexcept;
+
 enum class CursorStyle : U8 {
     NONE = 0,
     ARROW,
