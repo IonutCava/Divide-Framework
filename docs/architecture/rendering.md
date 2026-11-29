@@ -245,6 +245,22 @@ passes draw trees in every cascade they intersect, but their chunk-sized boxes
 stay out of the fit, which would otherwise widen cascades and change their size
 (rebuilding the static shadow cache) whenever a chunk enters or leaves them.
 
+### Vegetation wind
+
+`Common/vegetationWind.cmn` defines the tree and grass sway used by
+`tree.glsl`, `grass.glsl`, the cull shader and the unit tests. The sway combines
+a steady downwind lean, a gust that rolls downwind across instances with a
+cross-wind wobble, and a faster flutter. The scene wind scales all three. Trees
+bend with the cube of the vertex height over the species height
+(`VegetationTreeHeight()`, in the tree instance's `data.w`). Roots stay fixed,
+trunks barely move, and canopies sway most at the top. Grass cards are split
+into rows, and the texture's V gives each row's fraction up the card. The bend
+is the vertex height times that fraction, so roots stay fixed and the sway grows
+quadratically towards the tip. The last grass LoD partition draws only the root
+and tip rows, because grass that far away does not sway. Keep the sway inside
+`TREE_WIND_PADDING` and the `VegetationGrassReach()` padding.
+`TerrainTests.cpp` checks both bounds.
+
 ### GPU instance-count patch
 
 Some backends reject zero-instance indirect draws before GPU execution. When
