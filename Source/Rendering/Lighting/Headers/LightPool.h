@@ -152,9 +152,16 @@ class LightPool final : public FrameListener,
     [[nodiscard]] U32 getActiveLightCount(const RenderStage stage, const LightType type) const noexcept { return _activeLightCount[to_base(stage)][to_U32(type)]; }
 
     bool clear() noexcept;
-    [[nodiscard]] LightList& getLights(const LightType type) {
-        SharedLock<SharedMutex> r_lock(_lightLock); 
-        return _lights[to_U32(type)];
+    /// Calls func(Light*) for every light of the given type while holding the pool's shared lock.
+    /// func must not call back into LightPool members that take the light lock (e.g. debugLight).
+    template<typename Func>
+    void forEachLight(const LightType type, Func&& func) const
+    {
+        SharedLock<SharedMutex> r_lock(_lightLock);
+        for (Light* light : _lights[to_U32(type)])
+        {
+            func(light);
+        }
     }
 
     void sortLightData(RenderStage stage, const CameraSnapshot& cameraSnapshot);
