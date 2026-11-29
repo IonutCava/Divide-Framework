@@ -36,11 +36,20 @@ See [Threading](threading.md) for task ownership and [GPU resources](gpu-resourc
 for resource lifetime.
 
 Present pacing differs by backend. Vulkan `queuePresent` returns quickly; the
-CPU wait is the next frame-slot fence in `VKSwapChain::waitForFrameSlot`, which
-polls and runs `PlatformContext::idle(fast)`. OpenGL often blocks inside
-`SDL_GL_SwapWindow` (vsync/adaptive); once it returns, and when aged end-frame
-fences must be waited in `GL_API::frameStarted`, the same fast idle path runs.
-`Kernel` still runs a fuller idle after `FRAME_EVENT_ENDED`.
+CPU wait is the next frame-slot fence in `VKSwapChain::waitForFrameSlot`.
+OpenGL often blocks inside `SDL_GL_SwapWindow` (vsync/adaptive) and waits on
+aged end-frame fences in `GL_API::frameStarted`. Before either backend wait,
+`GFXDevice::frameStarted` asks `RenderAPIWrapper::frameSlotBusy()` (a
+non-blocking fence query) and, if the GPU still owns the slot, runs one
+`PlatformContext::idle(fast)` before any per-frame GPU state is set up. Idle work
+never runs inside the backend wait itself, so backend timeouts and error paths
+stay unchanged. `Kernel` runs the full idle after `FRAME_EVENT_ENDED`.
+
+Vulkan present modes follow the OpenGL swap interval policy
+(`VKSwapChain::PresentModePreference`): vsync off requests `IMMEDIATE`, vsync
+on requests `FIFO`, and adaptive sync requests `FIFO_RELAXED`; each falls back
+to `FIFO`. The granted mode is logged only when it or the request changes, so
+swapchain recreation on resize stays quiet.
 
 Vulkan may combine adjacent compatible indirect draws at submission. The draws
 must preserve buffer, pipeline, render-state, and per-draw data requirements.

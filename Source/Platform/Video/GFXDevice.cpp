@@ -1569,10 +1569,8 @@ namespace Divide
 #pragma endregion
 
 #pragma region Main frame loop
-    /// Useful CPU work while the GPU/display catches up:
-    /// - post-present soak (Kernel idle after FRAME_EVENT_ENDED / flushWindow on both APIs)
-    /// - VK: polled during beginFrame frame-slot fence wait
-    /// - GL: after SwapBuffers returns, and while blocking on aged end-frame fences in frameStarted
+    /// Useful CPU work while the GPU/display catches up: called by Kernel after FRAME_EVENT_ENDED, and once from
+    /// frameStarted when the backend reports that its next frame slot is still in use by the GPU.
     void GFXDevice::idle( const bool fast, const U64 deltaTimeUSGame, [[maybe_unused]] const U64 deltaTimeUSApp )
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Graphics );
@@ -1722,6 +1720,12 @@ namespace Divide
 
     bool GFXDevice::frameStarted( [[maybe_unused]] const FrameEvent& evt )
     {
+        if ( _api->frameSlotBusy() )
+        {
+            PROFILE_SCOPE( "Idle while waiting for a frame slot", Profiler::Category::Graphics );
+            context().idle( true, 0u, 0u );
+        }
+
         _resourceBindingMetrics.beginFrame( RenderSmokeTest::PerfModeRequested() );
         _drawBatchingMetrics.beginFrame( RenderSmokeTest::PerfModeRequested() );
         for ( GFXDescriptorSet& set : _descriptorSets )

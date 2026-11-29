@@ -636,6 +636,64 @@ namespace Divide
         CHECK(waitCount == 1u);
     }
 
+    TEST_CASE("Vulkan frame-slot busy query reports only pending, unsignaled, healthy slots", "[renderer][vulkan]")
+    {
+        std::array<FrameData, VKSwapChain::FrameSlotCount()> frames{};
+        for (FrameData& frame : frames)
+        {
+            frame._renderFence._handle = reinterpret_cast<VkFence>(&frame);
+        }
+
+        const VkDevice device = reinterpret_cast<VkDevice>(&frames);
+        VkResult fenceStatus = VK_NOT_READY;
+        vector<VkFence> queried;
+        const auto getFenceStatus = [&](const VkDevice requestedDevice, const VkFence fence)
+        {
+            CHECK(requestedDevice == device);
+            queried.push_back(fence);
+            return fenceStatus;
+        };
+
+        CHECK_FALSE(VKSwapChain::FrameSlotBusy(frames, 0u, device, getFenceStatus));
+        CHECK(queried.empty());
+
+        frames[0]._submissionPending = true;
+        CHECK(VKSwapChain::FrameSlotBusy(frames, 0u, device, getFenceStatus));
+        REQUIRE(queried.size() == 1u);
+        CHECK(queried[0] == frames[0]._renderFence._handle);
+        CHECK(frames[0]._submissionPending);
+
+        CHECK(VKSwapChain::FrameSlotBusy(frames, VKSwapChain::FrameSlotCount(), device, getFenceStatus));
+        CHECK(queried.size() == 2u);
+
+        fenceStatus = VK_SUCCESS;
+        CHECK_FALSE(VKSwapChain::FrameSlotBusy(frames, 0u, device, getFenceStatus));
+        fenceStatus = VK_ERROR_DEVICE_LOST;
+        CHECK_FALSE(VKSwapChain::FrameSlotBusy(frames, 0u, device, getFenceStatus));
+        CHECK(queried.size() == 4u);
+
+        fenceStatus = VK_NOT_READY;
+        frames[0]._frameError = VK_ERROR_DEVICE_LOST;
+        CHECK_FALSE(VKSwapChain::FrameSlotBusy(frames, 0u, device, getFenceStatus));
+        frames[0]._frameError = VK_SUCCESS;
+
+        CHECK_FALSE(VKSwapChain::FrameSlotBusy(std::span<const FrameData>{}, 0u, device, getFenceStatus));
+        CHECK_FALSE(VKSwapChain::FrameSlotBusy(std::span<const FrameData>{frames}.first(frames.size() - 1u), 0u, device, getFenceStatus));
+        CHECK_FALSE(VKSwapChain::FrameSlotBusy(frames, 0u, VK_NULL_HANDLE, getFenceStatus));
+        frames[0]._renderFence._handle = VK_NULL_HANDLE;
+        CHECK_FALSE(VKSwapChain::FrameSlotBusy(frames, 0u, device, getFenceStatus));
+        CHECK(queried.size() == 4u);
+    }
+
+    TEST_CASE("Vulkan present mode preference matches the OpenGL swap interval policy", "[renderer][vulkan]")
+    {
+        using Modes = std::array<VkPresentModeKHR, 2>;
+        STATIC_CHECK(VKSwapChain::PresentModePreference(false, false) == Modes{ VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_FIFO_KHR });
+        STATIC_CHECK(VKSwapChain::PresentModePreference(false, true) == Modes{ VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_FIFO_KHR });
+        STATIC_CHECK(VKSwapChain::PresentModePreference(true, false) == Modes{ VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_FIFO_KHR });
+        STATIC_CHECK(VKSwapChain::PresentModePreference(true, true) == Modes{ VK_PRESENT_MODE_FIFO_RELAXED_KHR, VK_PRESENT_MODE_FIFO_KHR });
+    }
+
     TEST_CASE("Uniform slots are not recycled when a window completion fails", "[renderer][uniform-upload][vulkan]")
     {
         UniformUploadPageCursor cursor;
