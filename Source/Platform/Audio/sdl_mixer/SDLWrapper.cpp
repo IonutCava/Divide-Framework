@@ -259,7 +259,13 @@ void SDL_API::playMusic(const Handle<AudioDescriptor> music)
             ._is3D = !musicPtr->position().compare(VECTOR3_ZERO)
         };
 
-        playAudio(playbackProps);
+        // Hold the mixer so a track started while paused never reaches the output.
+        MIX_LockMixer(_musicMixer);
+        if (playAudio(playbackProps) && _paused)
+        {
+            SDL_CHECKED(MIX_PauseTrack, _activeSong);
+        }
+        MIX_UnlockMixer(_musicMixer);
     }
     else
     {
@@ -396,9 +402,9 @@ void SDL_API::resumeMusic() noexcept
 
 void SDL_API::stopMusic() noexcept
 {
-    if (_activeSong != nullptr && MIX_TrackPlaying(_activeSong))
+    // A paused track is neither playing nor stopped, but stopping it still fires the stopped callback.
+    if (_activeSong != nullptr && (MIX_TrackPlaying(_activeSong) || MIX_TrackPaused(_activeSong)))
     {
-        // Intentional stop must not be treated as natural end-of-track playlist advance.
         _context.sfx().ignoreNextMusicFinished();
         MIX_StopTrack(_activeSong, 0);
     }

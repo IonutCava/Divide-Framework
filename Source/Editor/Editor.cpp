@@ -24,6 +24,7 @@
 #include "Editor/Widgets/Headers/StatusBar.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Platform/Audio/Headers/SFXDevice.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/CommandBufferPool.h"
 #include "Platform/Video/Headers/IMPrimitive.h"

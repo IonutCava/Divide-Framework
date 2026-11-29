@@ -15,8 +15,6 @@ SFXDevice::SFXDevice(PlatformContext& context)
       _state(true, true, true, true),
       _api(nullptr)
 {
-    _playNextInPlaylist = false;
-    _ignoreNextMusicFinished = false;
 }
 
 SFXDevice::~SFXDevice()
@@ -67,7 +65,7 @@ bool SFXDevice::frameStarted( [[maybe_unused]] const FrameEvent& evt )
 {
     PROFILE_SCOPE_AUTO( Divide::Profiler::Category::Sound );
 
-    if (_playNextInPlaylist) {
+    if (_musicAdvance.consumeAdvance()) {
         if (!_currentPlaylist.second.empty())
         {
             _currentPlaylist.first = (_currentPlaylist.first + 1u) % _currentPlaylist.second.size();
@@ -77,7 +75,6 @@ bool SFXDevice::frameStarted( [[maybe_unused]] const FrameEvent& evt )
         {
             _api->stopMusic();
         }
-        _playNextInPlaylist = false;
     }
 
     return true;
@@ -162,17 +159,10 @@ void SFXDevice::setSoundVolume(const I8 value) {
 
 void SFXDevice::trackFinished(const TrackDetails& details) noexcept
 {
-    if (!details._isMusic)
+    if (details._isMusic)
     {
-        return;
+        _musicAdvance.onMusicFinished();
     }
-
-    if (_ignoreNextMusicFinished.exchange(false))
-    {
-        return;
-    }
-
-    _playNextInPlaylist = true;
 }
 
 void SFXDevice::dumpPlaylists() {
