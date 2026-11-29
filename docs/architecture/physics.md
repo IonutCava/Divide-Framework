@@ -12,7 +12,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   backend instance.
 - `Source/Physics/Headers/PhysicsAPIWrapper.h`: the backend-neutral interface
   (`initPhysicsAPI`, `closePhysicsAPI`, per-frame step, `createRigidActor`,
-  `convertActor`, `intersect`). Also defines `RigidBodyShape` and the `PhysicsGroup`
+  `supportsRigidActor`, `intersect`). Also defines `RigidBodyShape` and the `PhysicsGroup`
   enum.
 - `Source/Physics/Jolt/Jolt.cpp` and `Headers/Jolt.h`: the Jolt backend. Owns the
   `JPH::PhysicsSystem`, `JPH::JobSystemThreadPool`, `JPH::TempAllocatorImpl`, the
@@ -61,8 +61,11 @@ to dynamic makes it fall under gravity.
   body marks the broad phase dirty, and `OptimizeBroadPhase` runs once before the next
   step rather than every step. Terrain, water, and mesh nodes get no body yet.
 - `PhysicsAssetJolt::physicsCollisionGroup` switches bodies between static and dynamic
-  via `SetObjectLayer` + `SetMotionType`. Kinematic is mapped; ragdoll and vehicle are
-  simulated as plain dynamic bodies for now. `GROUP_IGNORE` removes the body from the
+  via `SetObjectLayer` + `SetMotionType`. Dynamic bodies use
+  `EMotionQuality::LinearCast` (continuous collision), so fast small bodies do not tunnel
+  through thin colliders such as quads (0.01 half-extent boxes); kinematic bodies use
+  `Discrete`. Kinematic is mapped; ragdoll and vehicle are simulated as plain dynamic
+  bodies for now. `GROUP_IGNORE` removes the body from the
   world (`RemoveBody`, keeping it created) so nothing collides with it; any other group
   adds it back.
 - `RigidBodyComponent` registers a Collision Group dropdown (default Static, read-only
@@ -75,7 +78,11 @@ to dynamic makes it fall under gravity.
   - A changed world scale rebuilds the shape (`SetShape`, mass properties updated) for
     any motion type; write-back never changes scale, so this only follows node edits.
   - Static and kinematic bodies follow the node's world position and orientation
-    (`SetPositionAndRotation`, only when the pose changed).
+    (`SetPositionAndRotation`, only when the pose changed). Jolt does not wake bodies
+    sleeping on a static body that moves or changes shape, so after either change
+    `ActivateBodiesInAABox` wakes the moving bodies around the old and new bounds
+    (padded by 5 cm for resting contacts). Moving kinematic bodies wake what they touch
+    on their own.
   - Dynamic bodies are owned by the simulation, but a node edit still wins: when the
     node's pending world pose and the body pose disagree (`IsSamePose`, 1 mm / ~0.5°),
     the body is teleported to the node and woken. Write-back keeps awake bodies in
@@ -190,13 +197,8 @@ planned.
 - Write-back reads body user data at frame end. This is safe only while scene unloads
   finish on the calling thread (`Project::switchSceneInternal` runs its load/unload
   task `REALTIME`, and threaded scene load is disabled).
-- Moving a static body does not wake sleeping dynamic bodies resting on it.
-- Quad colliders are boxes clamped to a 0.01 half-extent, so fast small dynamic bodies
-  can tunnel through them at the default step rate.
 - The terrain group is read-only only in the editor. Code and XML can still set a
   non-static group (deliberately, for experiments); `RigidBodyComponent` logs a warning
   when they do.
-- `PhysicsAPIWrapper::convertActor` has no callers; group changes go through
-  `RigidBodyComponent::physicsCollisionGroup`.
 - Body capacities (1024 bodies/pairs) are hard-coded until per-scene settings land.
 - A Jolt character controller is anticipated but not designed in.
