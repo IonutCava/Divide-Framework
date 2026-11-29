@@ -75,8 +75,12 @@ to dynamic makes it fall under gravity.
   - A changed world scale rebuilds the shape (`SetShape`, mass properties updated) for
     any motion type; write-back never changes scale, so this only follows node edits.
   - Static and kinematic bodies follow the node's world position and orientation
-    (`SetPositionAndRotation`, only when the pose changed). Dynamic bodies are owned by
-    the simulation and ignore node pose edits.
+    (`SetPositionAndRotation`, only when the pose changed).
+  - Dynamic bodies are owned by the simulation, but a node edit still wins: when the
+    node's pending world pose and the body pose disagree (`IsSamePose`, 1 mm / ~0.5°),
+    the body is teleported to the node and woken. Write-back keeps awake bodies in
+    agreement, so this fires only for editor moves or a moved scene parent, including
+    for sleeping bodies that write-back never visits. Velocity is kept.
   - Switching to dynamic pushes the node's pending world pose before `SetMotionType`, so
     the body starts where the node is even on the frame it was created.
 - The `SceneGraph` frame listener (call order 1) runs before `PXDevice` (order 2), so
@@ -84,7 +88,9 @@ to dynamic makes it fall under gravity.
   `ECS::OnFrameEnd`.
 - `PhysicsJolt::frameEndedInternal` writes active dynamic body transforms back into the
   owning node's `TransformComponent`. It converts the body's world pose to the node's
-  local space with `TryReparentTransform(bodyWorld, nullptr, &parentWorld, ...)`, the
+  local space against the parent's pending world transform (the same one
+  `syncFromSceneNode` composes next frame) with
+  `TryReparentTransform(bodyWorld, nullptr, &parentWorld, ...)`, the
   inverse of `ComposeWorldTransform` (`Source/ECS/Systems/Headers/TransformHierarchy.h`),
   so both rotation modes are honoured. Only position and rotation are written. A
   Jolt-specific `PhysicsAssetJolt` (defined in `Jolt.cpp`) holds the `BodyID` and is
@@ -177,10 +183,10 @@ planned.
   velocity to bodies they push.
 - Shapes are rebuilt only on world-scale changes. Resizing a primitive's geometry
   without changing its scale is not picked up.
-- Dynamic bodies ignore node pose edits (no teleport yet); change the group to static,
-  move the node, then switch back. This includes a moved scene parent: a sleeping
-  dynamic child is not written back, so its body stays put while the rendered child
-  follows the parent until the body wakes.
+- Each dynamic body composes its node's pending world transform every frame (a walk up
+  the hierarchy) to detect node edits. A dynamic body parented under another dynamic
+  body can be nudged by up to a frame of its parent's motion, depending on write-back
+  order.
 - Write-back reads body user data at frame end. This is safe only while scene unloads
   finish on the calling thread (`Project::switchSceneInternal` runs its load/unload
   task `REALTIME`, and threaded scene load is disabled).
@@ -192,6 +198,4 @@ planned.
 - `PhysicsAPIWrapper::convertActor` has no callers; group changes go through
   `RigidBodyComponent::physicsCollisionGroup`.
 - Body capacities (1024 bodies/pairs) are hard-coded until per-scene settings land.
-- Write-back converts world transforms to local for parented nodes; a node whose parent
-  is itself physics-driven may lag a frame.
 - A Jolt character controller is anticipated but not designed in.
