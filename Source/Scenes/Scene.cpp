@@ -1140,32 +1140,68 @@ namespace Divide
         return actionID;
     }
 
-    // Camera look owns relative mouse mode only. Fullscreen owns mouse grab
-    // (DisplayWindow ENTER/LEAVE_FULLSCREEN); do not save/restore grab here.
-    bool Scene::lockCameraToPlayerMouse( const PlayerIndex index, const bool lockState ) const noexcept
+    bool Scene::anyPlayerCameraLockedToMouse() const noexcept
     {
-        static int2 lastMousePosition;
-
-        if (state()->playerState(index).cameraLockedToMouse() != lockState )
+        for ( const Player_ptr& player : _scenePlayers )
         {
-            state()->playerState( index ).cameraLockedToMouse( lockState );
-
-            const DisplayWindow* window = _context.app().windowManager().getFocusedWindow();
-            if ( lockState )
+            if ( player != nullptr && state()->playerState( player->index() ).cameraLockedToMouse() )
             {
-                lastMousePosition = WindowManager::GetGlobalCursorPosition();
-                WindowManager::ToggleRelativeMouseMode(window, true );
+                return true;
             }
-            else
-            {
-                WindowManager::ToggleRelativeMouseMode(window, false );
-                state()->playerState( index ).resetMoveDirections();
-                WindowManager::SetGlobalCursorPosition( lastMousePosition.x, lastMousePosition.y );
-            }
-            return true;
         }
 
         return false;
+    }
+
+    // Camera look owns relative mouse mode only. Fullscreen owns mouse grab
+    // (DisplayWindow ENTER/LEAVE_FULLSCREEN); do not save/restore grab here.
+    // Relative mode is bound to the window focused when the first player locks and released on that same
+    // window when the last player unlocks: focus may already be gone (or elsewhere) by the time we unlock.
+    bool Scene::lockCameraToPlayerMouse( const PlayerIndex index, const bool lockState, const bool restoreCursor ) noexcept
+    {
+        SceneStatePerPlayer& playerState = state()->playerState( index );
+        if ( playerState.cameraLockedToMouse() == lockState )
+        {
+            return false;
+        }
+
+        WindowManager& windowManager = _context.app().windowManager();
+        if ( lockState )
+        {
+            const bool firstLock = !anyPlayerCameraLockedToMouse();
+            playerState.cameraLockedToMouse( true );
+
+            if ( firstLock )
+            {
+                const DisplayWindow* window = windowManager.getFocusedWindow();
+                if ( window == nullptr )
+                {
+                    window = windowManager.mainWindow();
+                }
+
+                _cameraLookWindowID = window != nullptr ? window->windowID() : 0u;
+                _cameraLookCursorRestorePos = WindowManager::GetGlobalCursorPosition();
+                WindowManager::ToggleRelativeMouseMode( window, true );
+            }
+        }
+        else
+        {
+            playerState.cameraLockedToMouse( false );
+            playerState.resetMoveDirections();
+
+            if ( !anyPlayerCameraLockedToMouse() )
+            {
+                WindowManager::ToggleRelativeMouseMode( windowManager.getWindowByID( _cameraLookWindowID ), false );
+                _cameraLookWindowID = 0u;
+
+                if ( restoreCursor )
+                {
+                    WindowManager::SetGlobalCursorPosition( _cameraLookCursorRestorePos.x, _cameraLookCursorRestorePos.y );
+                }
+            }
+        }
+
+        return true;
     }
 
     bool Scene::load()
@@ -1460,7 +1496,8 @@ namespace Divide
         const PlayerIndex idx = player->index();
 
         // Unlock before resetAll clears cameraLockedToMouse, or SDL relative mode can stick.
-        lockCameraToPlayerMouse( idx, false );
+        // No cursor restore: the app may be in the background during teardown.
+        lockCameraToPlayerMouse( idx, false, false );
 
         input()->onPlayerRemove( idx );
         state()->onPlayerRemove( idx );
@@ -1747,7 +1784,8 @@ namespace Divide
     {
     }
 
-    // Focus loss clears camera look (relative mouse). Do not auto-relock on regain.
+    // Focus loss clears camera look (relative mouse) without warping the cursor, which may now be over
+    // another application. Do not auto-relock on regain.
     void Scene::onChangeFocus( const bool hasFocus )
     {
         if ( !hasFocus )
@@ -1758,7 +1796,7 @@ namespace Divide
             {
                 if (player != nullptr)
                 {
-                    lockCameraToPlayerMouse( player->index(), false );
+                    lockCameraToPlayerMouse( player->index(), false, false );
                     state()->playerState( player->index() ).resetMoveDirections();
                     endDragSelection( player->index(), false );
                 }

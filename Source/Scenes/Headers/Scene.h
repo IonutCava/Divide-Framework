@@ -236,7 +236,7 @@ class Scene : public Resource, public PlatformContextComponent {
 #pragma region Player Camera
         [[nodiscard]] Camera* playerCamera(const bool skipOverride = false) const;
         [[nodiscard]] Camera* playerCamera(U8 index, const bool skipOverride = false) const;
-        bool lockCameraToPlayerMouse(PlayerIndex index, bool lockState) const noexcept;
+        bool lockCameraToPlayerMouse(PlayerIndex index, bool lockState, bool restoreCursor = true) noexcept;
 #pragma endregion
 
         /// Contains all game related info for the scene (wind speed, visibility ranges, etc)
@@ -334,6 +334,7 @@ class Scene : public Resource, public PlatformContextComponent {
     private:
         void processInternalTimers( U64 appDeltaUS, U64 gameDeltaUS, vector<TimerStruct>& timers );
         [[nodiscard]] Camera* cameraForInput(PlayerIndex idx) const;
+        [[nodiscard]] bool anyPlayerCameraLockedToMouse() const noexcept;
         /// Returns true if the camera was moved/rotated/etc
         bool updateCameraControls(PlayerIndex idx) const;
         void updateSelectionData(PlayerIndex idx, DragSelectData& data);
@@ -383,6 +384,9 @@ class Scene : public Resource, public PlatformContextComponent {
 
         fixed_vector<U8, GLOBAL_WATER_BODIES_COUNT, true> _freeWaterBodySlots;
         fixed_vector<std::pair<I64, U8>, GLOBAL_WATER_BODIES_COUNT, true> _waterBodySlots;
+        int2 _cameraLookCursorRestorePos{};
+        /// SDL window ID that holds relative mouse mode for camera look; 0 when no player is looking.
+        U32 _cameraLookWindowID = 0u;
         bool _waterBodiesDirty = true;
         bool _vegetationFinalizeDirty = true;
 };
