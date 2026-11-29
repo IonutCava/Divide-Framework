@@ -50,8 +50,14 @@ to dynamic makes it fall under gravity.
 - `PhysicsJolt::createRigidActor` creates a static body for `BOX_3D`, `SPHERE_3D` and
   `QUAD_3D` nodes. The shape comes from `CreateShapeForNode` (in `Jolt.cpp`):
   `BoxShape`/`SphereShape` from the node's local bounds and world scale, wrapped in a
-  `RotatedTranslatedShape` when the bounds are not centred on the pivot. Bodies are
-  created with `mAllowDynamicOrKinematic` so they can become dynamic later. Creating a
+  `RotatedTranslatedShape` when the bounds are not centred on the pivot. Dimensions use
+  the scale magnitude (`ScaledSphereRadius`, `ScaledBoxHalfExtents` in
+  `PhysicsAPIWrapper.h`), so mirrored nodes keep their size; the centre offset keeps the
+  signed scale. The body pose comes from the node's pending world transform
+  (`PendingWorldTransform`, via `Attorney::TransformComponentPhysics`), because frame
+  start runs before `TransformSystem` resolves a newly added node. Rotations handed to
+  Jolt are normalized. Bodies are created with `mAllowDynamicOrKinematic` so they can
+  become dynamic later. Creating a
   body marks the broad phase dirty, and `OptimizeBroadPhase` runs once before the next
   step rather than every step. Terrain, water, and mesh nodes get no body yet.
 - `PhysicsAssetJolt::physicsCollisionGroup` switches bodies between static and dynamic
@@ -71,8 +77,8 @@ to dynamic makes it fall under gravity.
   - Static and kinematic bodies follow the node's world position and orientation
     (`SetPositionAndRotation`, only when the pose changed). Dynamic bodies are owned by
     the simulation and ignore node pose edits.
-  - Switching to dynamic pushes the node pose before `SetMotionType`, so the body starts
-    where the node is.
+  - Switching to dynamic pushes the node's pending world pose before `SetMotionType`, so
+    the body starts where the node is even on the frame it was created.
 - The `SceneGraph` frame listener (call order 1) runs before `PXDevice` (order 2), so
   these changes land before the frame's physics step, and write-back runs after
   `ECS::OnFrameEnd`.
@@ -172,7 +178,12 @@ planned.
 - Shapes are rebuilt only on world-scale changes. Resizing a primitive's geometry
   without changing its scale is not picked up.
 - Dynamic bodies ignore node pose edits (no teleport yet); change the group to static,
-  move the node, then switch back.
+  move the node, then switch back. This includes a moved scene parent: a sleeping
+  dynamic child is not written back, so its body stays put while the rendered child
+  follows the parent until the body wakes.
+- Write-back reads body user data at frame end. This is safe only while scene unloads
+  finish on the calling thread (`Project::switchSceneInternal` runs its load/unload
+  task `REALTIME`, and threaded scene load is disabled).
 - Moving a static body does not wake sleeping dynamic bodies resting on it.
 - Quad colliders are boxes clamped to a 0.01 half-extent, so fast small dynamic bodies
   can tunnel through them at the default step rate.
