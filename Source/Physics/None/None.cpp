@@ -51,11 +51,6 @@ namespace Divide
         return false;
     }
 
-    bool PhysicsNone::convertActor([[maybe_unused]] PhysicsAsset* actor, [[maybe_unused]] const PhysicsGroup newGroup)
-    {
-        return true;
-    }
-
     bool PhysicsNone::intersect([[maybe_unused]] const Ray& intersectionRay, [[maybe_unused]] const float2 range, [[maybe_unused]] vector<SGNRayResult>& intersectionsOut) const
     {
         return false;

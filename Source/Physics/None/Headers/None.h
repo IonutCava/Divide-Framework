@@ -62,8 +62,6 @@ namespace Divide {
 
         [[nodiscard]] PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
         [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
-
-        [[nodiscard]] bool convertActor(PhysicsAsset* actor, PhysicsGroup newGroup) override;
     };
 
 };  // namespace Divide

@@ -130,8 +130,6 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
    public:
     explicit PhysicsAPIWrapper( PlatformContext& context );
 
-    virtual bool convertActor(PhysicsAsset* actor, PhysicsGroup newGroup) = 0;
-
    protected:
     friend class PXDevice;
     virtual ErrorCode initPhysicsAPI(U8 targetFrameRate, F32 simSpeed) = 0;

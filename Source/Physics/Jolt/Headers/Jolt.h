@@ -70,8 +70,6 @@ public:
     [[nodiscard]] PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
     [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
 
-    [[nodiscard]] bool convertActor(PhysicsAsset* actor, PhysicsGroup newGroup) override;
-
 private:
     JPH::BodyIDVector _activeBodies;
     std::unique_ptr<JPH::Factory> _factory;

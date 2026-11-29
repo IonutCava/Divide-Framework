@@ -328,6 +328,7 @@ namespace Divide
                 {
                     bodyInterface.SetObjectLayer(_bodyID, Layers::MOVING);
                     bodyInterface.SetMotionType(_bodyID, JPH::EMotionType::Kinematic, JPH::EActivation::DontActivate);
+                    bodyInterface.SetMotionQuality(_bodyID, JPH::EMotionQuality::Discrete);
                     _motionType = JPH::EMotionType::Kinematic;
                 } break;
                 case PhysicsGroup::GROUP_DYNAMIC:
@@ -343,6 +344,8 @@ namespace Divide
                     // Ragdoll and vehicle bodies are simulated as plain dynamic bodies for now
                     bodyInterface.SetObjectLayer(_bodyID, Layers::MOVING);
                     bodyInterface.SetMotionType(_bodyID, JPH::EMotionType::Dynamic, JPH::EActivation::Activate);
+                    // Continuous collision, so fast small bodies cannot tunnel through thin colliders such as quads
+                    bodyInterface.SetMotionQuality(_bodyID, JPH::EMotionQuality::LinearCast);
                     _motionType = JPH::EMotionType::Dynamic;
                 } break;
                 default:
@@ -399,9 +402,37 @@ namespace Divide
                 return;
             }
 
+            const JPH::AABox previousBounds = worldBounds(bodyInterface);
             bodyInterface.SetPositionAndRotation(_bodyID, toJoltVec3(worldPosition), toJoltQuat(worldOrientation), activation);
             _syncedPosition = worldPosition;
             _syncedOrientation = worldOrientation;
+            wakeBodiesTouchingStaticChange(bodyInterface, previousBounds);
+        }
+
+        [[nodiscard]] JPH::AABox worldBounds(const JPH::BodyInterface& bodyInterface) const
+        {
+            return bodyInterface.GetTransformedShape(_bodyID).GetWorldSpaceBounds();
+        }
+
+        /// Jolt does not wake sleeping bodies resting on a static body that is moved or reshaped,
+        /// so wake every moving body around both the old and the new bounds
+        void wakeBodiesTouchingStaticChange(JPH::BodyInterface& bodyInterface, const JPH::AABox& previousBounds) const
+        {
+            if (_motionType != JPH::EMotionType::Static)
+            {
+                return;
+            }
+
+            // Resting contacts sit just outside the bounds, within the collision margin
+            constexpr F32 contactPadding = 0.05f;
+
+            JPH::AABox affectedBounds = previousBounds;
+            affectedBounds.Encapsulate(worldBounds(bodyInterface));
+            affectedBounds.ExpandBy(JPH::Vec3::sReplicate(contactPadding));
+
+            bodyInterface.ActivateBodiesInAABox(affectedBounds,
+                                                _physicsSystem->GetDefaultBroadPhaseLayerFilter(Layers::NON_MOVING),
+                                                _physicsSystem->GetDefaultLayerFilter(Layers::NON_MOVING));
         }
 
         /// Write-back keeps an awake body and its node in agreement, so a mismatch here means the node (or a
@@ -451,7 +482,9 @@ namespace Divide
             const JPH::ShapeRefC shape = CreateShapeForNode(*node, worldScale);
             if (shape != nullptr)
             {
+                const JPH::AABox previousBounds = worldBounds(bodyInterface);
                 bodyInterface.SetShape(_bodyID, shape.GetPtr(), true, activation);
+                wakeBodiesTouchingStaticChange(bodyInterface, previousBounds);
             }
         }
 
@@ -677,18 +710,6 @@ namespace Divide
         asset->physicsCollisionGroup(parentComp.physicsCollisionGroup());
 
         return asset;
-    }
-
-    bool PhysicsJolt::convertActor(PhysicsAsset* actor, const PhysicsGroup newGroup )
-    {
-        auto* asset = static_cast<PhysicsAssetJolt*>(actor);
-        if (asset == nullptr || !asset->isValid())
-        {
-            return false;
-        }
-
-        asset->physicsCollisionGroup(newGroup);
-        return true;
     }
 
     bool PhysicsJolt::intersect([[maybe_unused]] const Ray& intersectionRay, [[maybe_unused]] const float2 range, [[maybe_unused]] vector<SGNRayResult>& intersectionsOut ) const

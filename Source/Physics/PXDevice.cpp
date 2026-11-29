@@ -138,12 +138,6 @@ namespace Divide
         return _api->supportsRigidActor( node );
     }
 
-    bool PXDevice::convertActor( PhysicsAsset* actor, const PhysicsGroup newGroup )
-    {
-        PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
-        return _api->convertActor( actor, newGroup );
-    }
-
     bool PXDevice::intersect( const Ray& intersectionRay, const float2 range, vector<SGNRayResult>& intersectionsOut ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );

@@ -59,7 +59,6 @@ public:
     void updateTimeStep(U8 simulationFrameRate, F32 simSpeed);
 
     void idle() override;
-    bool convertActor(PhysicsAsset* actor, PhysicsGroup newGroup) override;
 
     bool initPhysicsScene(Scene& scene) override;
     bool destroyPhysicsScene(const Scene& scene) override;
