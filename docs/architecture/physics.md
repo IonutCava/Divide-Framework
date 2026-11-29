@@ -65,20 +65,28 @@ to dynamic makes it fall under gravity.
   `EMotionQuality::LinearCast` (continuous collision), so fast small bodies do not tunnel
   through thin colliders such as quads (0.01 half-extent boxes); kinematic bodies use
   `Discrete`. Kinematic is mapped; ragdoll and vehicle are simulated as plain dynamic
-  bodies for now. `GROUP_IGNORE` removes the body from the
-  world (`RemoveBody`, keeping it created) so nothing collides with it; any other group
-  adds it back.
+  bodies for now. A body is in the world unless its group is `GROUP_IGNORE` or its node
+  is too small for a collider (`CreateShapeForNode` returns null, e.g. a sphere scaled
+  to almost nothing); otherwise it is removed (`RemoveBody`, kept created) so nothing
+  collides with it. Removal, including when the asset is destroyed, wakes the moving
+  bodies around the old bounds, since they lost their support. Before a body rejoins,
+  its shape and pose are refreshed from the node's pending world transform, because
+  sync skips bodies outside the world.
 - `RigidBodyComponent` registers a Collision Group dropdown (default Static, read-only
   for terrain). The field is a `UINT` dropdown, so the group is saved with the scene
   XML. The setter only records the group; the body is not touched until frame start.
 - `RigidBodySystem::OnFrameStart` creates bodies only for nodes the backend accepts
   (`PhysicsAPIWrapper::supportsRigidActor`), so unsupported nodes are not retried every
   frame. For nodes that already have a body it first calls
-  `PhysicsAsset::syncFromSceneNode`, then applies a changed collision group:
-  - A changed world scale rebuilds the shape (`SetShape`, mass properties updated) for
-    any motion type; write-back never changes scale, so this only follows node edits.
+  `PhysicsAsset::syncFromSceneNode`, then applies a changed collision group. Sync reads
+  one pending world transform snapshot per body (`PendingWorldTransform`; the resolved
+  world transform can be a frame behind at frame start) and uses it for shape and pose:
+  - A changed world scale, or changed local bounds of the primitive (e.g. a new sphere
+    radius), rebuilds the shape (`SetShape`, mass properties updated) for any motion
+    type; write-back never changes scale, so this only follows node edits.
   - Static and kinematic bodies follow the node's world position and orientation
-    (`SetPositionAndRotation`, only when the pose changed). Jolt does not wake bodies
+    (`SetPositionAndRotation`, only when the pose changed since the last push; the pose
+    cache is invalidated while the simulation owns the body). Jolt does not wake bodies
     sleeping on a static body that moves or changes shape, so after either change
     `ActivateBodiesInAABox` wakes the moving bodies around the old and new bounds
     (padded by 5 cm for resting contacts). Moving kinematic bodies wake what they touch
@@ -93,8 +101,16 @@ to dynamic makes it fall under gravity.
 - The `SceneGraph` frame listener (call order 1) runs before `PXDevice` (order 2), so
   these changes land before the frame's physics step, and write-back runs after
   `ECS::OnFrameEnd`.
-- `PhysicsJolt::frameEndedInternal` writes active dynamic body transforms back into the
-  owning node's `TransformComponent`. It converts the body's world pose to the node's
+- `PhysicsJolt::frameEndedInternal` writes dynamic body transforms back into the owning
+  node's `TransformComponent`, only on frames that ran at least one step:
+  - It covers the bodies active now plus those active last frame, so a body that fell
+    asleep during the step still gets its final pose.
+  - Bodies are processed parents first (scene-graph depth), so a child converts against
+    its parent's already written-back pose.
+  - A scene edit made after this frame's sync wins: if the node's pending local
+    transform changed, or its parent's pending world transform changed without a
+    simulated ancestor, the body is skipped and the next sync moves it to the edit.
+  It converts the body's world pose to the node's
   local space against the parent's pending world transform (the same one
   `syncFromSceneNode` composes next frame) with
   `TryReparentTransform(bodyWorld, nullptr, &parentWorld, ...)`, the
@@ -188,12 +204,12 @@ planned.
   plain dynamic bodies, and kinematic bodies are teleported to the node pose
   (`SetPositionAndRotation`) rather than moved with `MoveKinematic`, so they impart no
   velocity to bodies they push.
-- Shapes are rebuilt only on world-scale changes. Resizing a primitive's geometry
-  without changing its scale is not picked up.
-- Each dynamic body composes its node's pending world transform every frame (a walk up
-  the hierarchy) to detect node edits. A dynamic body parented under another dynamic
-  body can be nudged by up to a frame of its parent's motion, depending on write-back
-  order.
+- Every body composes its node's pending world transform each frame (a walk up the
+  hierarchy) and reads its primitive's local bounds; cost grows with body count and
+  hierarchy depth.
+- A scene edit to a child of a simulated body, made mid-frame while that ancestor is
+  also written back, cannot be told apart from the ancestor's motion and is not
+  detected as an edit.
 - Write-back reads body user data at frame end. This is safe only while scene unloads
   finish on the calling thread (`Project::switchSceneInternal` runs its load/unload
   task `REALTIME`, and threaded scene load is disabled).
