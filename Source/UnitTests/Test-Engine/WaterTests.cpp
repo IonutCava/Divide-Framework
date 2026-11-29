@@ -209,7 +209,7 @@ namespace Divide
         const float2 atBottom = GetWaterDetailsCPU( water, float3{ 0.f, -50.f, 0.f } );
         CHECK( atBottom.x == Catch::Approx( 1.f ).margin( 0.001f ) );
 
-        const float2 belowBottomBand = GetWaterDetailsCPU( water, float3{ 0.f, -50.f - UNDERWATER_SHORELINE_HALF_WIDTH, 0.f } );
+        const float2 belowBottomBand = GetWaterDetailsCPU( water, float3{ 0.f, -50.f - UNDERWATER_SHORELINE_WIDTH * 0.5f, 0.f } );
         CHECK( belowBottomBand.x == Catch::Approx( 0.5f ).margin( 0.001f ) );
 
         const float2 belowBottom = GetWaterDetailsCPU( water, float3{ 0.f, -52.f, 0.f } );
@@ -224,17 +224,15 @@ namespace Divide
         CHECK( mid.y == Catch::Approx( 0.5f ).margin( 0.001f ) );
 
         const float2 nearSurface = GetWaterDetailsCPU( water, float3{ 0.f, -0.1f, 0.f } );
-        CHECK( nearSurface.x == Catch::Approx( 0.599f ).margin( 0.001f ) );
+        CHECK( nearSurface.x == Catch::Approx( 1.f ).margin( 0.001f ) );
         CHECK( nearSurface.y == Catch::Approx( 0.995f ).margin( 0.01f ) );
 
-        // The shoreline band is centred on the surface.
-        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, 0.f, 0.f } ).x == Catch::Approx( 0.5f ).margin( 0.001f ) );
-        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, -0.25f, 0.f } ).x == Catch::Approx( 0.741f ).margin( 0.001f ) );
+        // The shoreline band lies above the surface: full blend at the waterline, dry at its top.
+        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, 0.f, 0.f } ).x == Catch::Approx( 1.f ).margin( 0.001f ) );
+        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, UNDERWATER_SHORELINE_WIDTH, 0.f } ).x == Catch::Approx( 0.f ).margin( 0.001f ) );
 
-        // Shoreline band: halfway above the surface inside the soft width.
-        const float2 shoreline = GetWaterDetailsCPU( water, float3{ 0.f, UNDERWATER_SHORELINE_HALF_WIDTH * 0.5f, 0.f } );
-        CHECK( shoreline.x > 0.f );
-        CHECK( shoreline.x < 1.f );
+        const float2 shoreline = GetWaterDetailsCPU( water, float3{ 0.f, UNDERWATER_SHORELINE_WIDTH * 0.5f, 0.f } );
+        CHECK( shoreline.x == Catch::Approx( 0.5f ).margin( 0.001f ) );
         CHECK( shoreline.y == Catch::Approx( 1.f ).margin( 0.001f ) );
 
         // Shallow fade is capped by body depth when the pool is shallower than UNDERWATER_SHALLOW_FADE.
@@ -255,15 +253,17 @@ namespace Divide
         CHECK( underBottom.x > 0.f );
         CHECK( underBottom.x < 1.f );
 
-        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, -1.f - 2.f * UNDERWATER_SHORELINE_HALF_WIDTH, 0.f } ).x == Catch::Approx( 0.f ).margin( 0.001f ) );
+        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, -1.f - UNDERWATER_SHORELINE_WIDTH, 0.f } ).x == Catch::Approx( 0.f ).margin( 0.001f ) );
 
+        // Smoothstep's steepest slope is 1.5 / width, which bounds the change per sample.
         constexpr F32 step = 0.05f;
+        constexpr F32 maxStepChange = 1.5f * step / UNDERWATER_SHORELINE_WIDTH + 0.001f;
         F32 previous = GetWaterDetailsCPU( water, float3{ 0.f, -0.8f, 0.f } ).x;
         for ( I32 i = 1; i <= 44; ++i )
         {
             const F32 blend = GetWaterDetailsCPU( water, float3{ 0.f, -0.8f - to_F32( i ) * step, 0.f } ).x;
             CHECK( blend <= previous + 0.0001f );
-            CHECK( previous - blend <= step + 0.001f );
+            CHECK( previous - blend <= maxStepChange );
             previous = blend;
         }
     }

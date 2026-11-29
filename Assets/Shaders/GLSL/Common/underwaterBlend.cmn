@@ -17,17 +17,17 @@
 #define UNDERWATER_MAX(A, B) max((A), (B))
 #endif
 
-#define UNDERWATER_SHORELINE_HALF_WIDTH 0.75f
-#define UNDERWATER_SHALLOW_FADE         20.0f
-#define UNDERWATER_EPSILON              1e-5f
+#define UNDERWATER_SHORELINE_WIDTH 0.75f
+#define UNDERWATER_SHALLOW_FADE    20.0f
+#define UNDERWATER_EPSILON         1e-5f
 
-// Soft shoreline band centred on the surface: 0.5 at the waterline.
+// Both soft bands sit outside the water volume, so everything inside it is fully submerged:
+// a wet shoreline band above the surface and a fade-out below the bottom.
 #define UNDERWATER_SURFACE_BLEND(SURFACE_Y, Y) \
-    (1.f - UNDERWATER_SMOOTHSTEP((SURFACE_Y) - UNDERWATER_SHORELINE_HALF_WIDTH, (SURFACE_Y) + UNDERWATER_SHORELINE_HALF_WIDTH, (Y)))
+    (1.f - UNDERWATER_SMOOTHSTEP((SURFACE_Y), (SURFACE_Y) + UNDERWATER_SHORELINE_WIDTH, (Y)))
 
-// Fades out below the water bottom only, so blending inside the volume is unaffected.
 #define UNDERWATER_BOTTOM_BLEND(BOTTOM_Y, Y) \
-    UNDERWATER_SMOOTHSTEP((BOTTOM_Y) - 2.f * UNDERWATER_SHORELINE_HALF_WIDTH, (BOTTOM_Y), (Y))
+    UNDERWATER_SMOOTHSTEP((BOTTOM_Y) - UNDERWATER_SHORELINE_WIDTH, (BOTTOM_Y), (Y))
 
 #define UNDERWATER_BODY_BLEND(SURFACE_Y, BOTTOM_Y, Y) \
     (UNDERWATER_SURFACE_BLEND((SURFACE_Y), (Y)) * UNDERWATER_BOTTOM_BLEND((BOTTOM_Y), (Y)))
