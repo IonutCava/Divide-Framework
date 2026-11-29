@@ -24,6 +24,14 @@ namespace Divide
         REQUIRE( type == WindowType::WINDOW );
     }
 
+    TEST_CASE( "AppliedWindowType follows SDL's applied fullscreen state", "[window][fullscreen]" )
+    {
+        CHECK( AppliedWindowType( false, false ) == WindowType::WINDOW );
+        CHECK( AppliedWindowType( false, true )  == WindowType::WINDOW );
+        CHECK( AppliedWindowType( true, true )   == WindowType::FULLSCREEN );
+        CHECK( AppliedWindowType( true, false )  == WindowType::FULLSCREEN_WINDOWED );
+    }
+
     TEST_CASE( "ResolveFullscreenMode picks closest resolution on the target display", "[window][fullscreen]" )
     {
         DisplayManager::OutputDisplayPropertiesContainer modes;

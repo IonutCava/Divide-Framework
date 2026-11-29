@@ -65,6 +65,17 @@ enum class WindowType : U8 {
     return WindowType::COUNT;
 }
 
+/// The window type matching SDL's applied fullscreen state.
+[[nodiscard]] constexpr WindowType AppliedWindowType(const bool isFullscreen, const bool hasExclusiveMode) noexcept
+{
+    if (!isFullscreen)
+    {
+        return WindowType::WINDOW;
+    }
+
+    return hasExclusiveMode ? WindowType::FULLSCREEN : WindowType::FULLSCREEN_WINDOWED;
+}
+
 enum class CursorStyle : U8 {
     NONE = 0,
     ARROW,
@@ -262,6 +273,8 @@ private:
     /// Changing from one window type to another
     /// should also change display dimensions and position
     void handleChangeWindowType(WindowType newWindowType);
+    /// Set _type from the fullscreen state SDL has actually applied.
+    void syncTypeWithSDL() noexcept;
     void updateDrawableSize() noexcept;
 
 private:

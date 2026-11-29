@@ -127,18 +127,8 @@ ErrorCode DisplayWindow::init(const WindowDescriptor& descriptor)
 
     if (winType == WindowType::FULLSCREEN || winType == WindowType::FULLSCREEN_WINDOWED)
     {
-        // returns a pointer to the exclusive fullscreen mode to use or NULL for borderless fullscreen desktop mode.
-        const SDL_DisplayMode* fullScreenMode = SDL_GetWindowFullscreenMode( _sdlWindow );
-        if (fullScreenMode != nullptr && winType == WindowType::FULLSCREEN_WINDOWED)
-        {
-            // Borderless fullscreen mode not available, so we will use the exclusive fullscreen mode instead
-            winType = WindowType::FULLSCREEN;
-        }
-        else if (fullScreenMode == nullptr && winType == WindowType::FULLSCREEN)
-        {
-            // Exclusive fullscreen mode not available, so we will use the borderless fullscreen desktop mode instead
-            winType = WindowType::FULLSCREEN_WINDOWED;
-        }
+        // A null mode means SDL will use borderless fullscreen desktop mode.
+        winType = AppliedWindowType( true, SDL_GetWindowFullscreenMode( _sdlWindow ) != nullptr );
     }
 
     _previousType = _type = winType;
@@ -277,6 +267,7 @@ bool DisplayWindow::onSDLEvent(const SDL_Event event)
         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
         case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
         {
+            syncTypeWithSDL();
             args._flag = event.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
             notifyListeners(WindowEvent::FULLSCREEN_TOGGLED, args);
             mouseGrabState(args._flag);
@@ -499,25 +490,25 @@ void DisplayWindow::handleChangeWindowType(const WindowType newWindowType)
         Console::errorfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
     }
 
-    // Reconcile requested type with what SDL actually applied (mirrors create-time logic).
+    // Fullscreen requests are asynchronous on some window systems (X11, Wayland, macOS).
+    // If the sync times out, keep the requested type; the ENTER/LEAVE_FULLSCREEN events reconcile it later.
+    if ( SDL_SyncWindow( _sdlWindow ) )
     {
-        const bool isFullscreen = ( SDL_GetWindowFlags( _sdlWindow ) & to_U32( SDL_WINDOW_FULLSCREEN ) ) != 0u;
-        const SDL_DisplayMode* fullScreenMode = SDL_GetWindowFullscreenMode( _sdlWindow );
-        if ( !isFullscreen )
-        {
-            _type = WindowType::WINDOW;
-        }
-        else if ( fullScreenMode != nullptr )
-        {
-            _type = WindowType::FULLSCREEN;
-        }
-        else
-        {
-            _type = WindowType::FULLSCREEN_WINDOWED;
-        }
+        syncTypeWithSDL();
+    }
+    else
+    {
+        Console::warnfn( LOCALE_STR( "SDL_ERROR" ), "Timed out waiting for the window type change to apply" );
     }
 
     SDLEventManager::pollEvents();
+    updateDrawableSize();
+}
+
+void DisplayWindow::syncTypeWithSDL() noexcept
+{
+    const bool isFullscreen = ( SDL_GetWindowFlags( _sdlWindow ) & to_U32( SDL_WINDOW_FULLSCREEN ) ) != 0u;
+    _type = AppliedWindowType( isFullscreen, SDL_GetWindowFullscreenMode( _sdlWindow ) != nullptr );
     updateDrawableSize();
 }
 
