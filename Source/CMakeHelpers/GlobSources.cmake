@@ -523,6 +523,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Headers/ConditionalWait.h
                              Platform/Headers/DisplayWindow.h
                              Platform/Headers/DisplayWindow.inl
+                             Platform/Headers/EnumFlags.inl
                              Platform/Headers/PlatformDataTypes.h
                              Platform/Headers/PlatformDefines.h
                              Platform/Headers/PlatformDefinesOS.h
@@ -764,6 +765,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Lighting/ShadowMapping/Headers/SingleShadowMapGenerator.h
                               Rendering/PostFX/CustomOperators/Headers/BloomPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/DoFPreRenderOperator.h
+                              Rendering/PostFX/CustomOperators/Headers/GodRaysPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/MotionBlurPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/PostAAPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/SSAOPreRenderOperator.h
@@ -794,6 +796,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/PreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/BloomPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/DoFPreRenderOperator.cpp
+                      Rendering/PostFX/CustomOperators/GodRaysPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/MotionBlurPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/PostAAPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/SSAOPreRenderOperator.cpp
@@ -908,6 +911,7 @@ set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
                           UnitTests/Test-Platform/ProfilerTests.cpp
                           UnitTests/Test-Platform/ConversionTests.cpp
                           UnitTests/Test-Platform/DataTypeTests.cpp
+                          UnitTests/Test-Platform/EnumFlagsTests.cpp
                           UnitTests/Test-Platform/HashTests.cpp
                           UnitTests/Test-Platform/StringTests.cpp
                           UnitTests/Test-Platform/ThreadingTests.cpp
