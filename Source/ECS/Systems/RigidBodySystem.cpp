@@ -34,7 +34,6 @@ namespace Divide {
             }
             else if (pfx.supportsRigidActor(comp->parentSGN()))
             {
-                // createRigidActor applies the component's current group
                 comp->_rigidBody.reset(pfx.createRigidActor(comp->parentSGN(), *comp));
                 comp->_appliedCollisionGroup = comp->physicsCollisionGroup();
             }

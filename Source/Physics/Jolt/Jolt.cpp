@@ -38,7 +38,6 @@ static void TraceImpl(const char* inFMT, ...)
 static bool AssertFailedImpl(const char* inExpression, const char* inMessage, const char* inFile, JPH::uint inLine)
 {
     DIVIDE_UNEXPECTED_CALL_MSG(Divide::Util::StringFormat("[{}:{}] : ( {} ) - {}", inFile, inLine, inExpression, (inMessage != nullptr ? inMessage : "")).c_str());
-    return true;
 }
 
 #endif // JPH_ENABLE_ASSERTS
@@ -661,7 +660,6 @@ namespace Divide
         _physicsSystem->Update(deltaTimeSec, collisionSteps, _allocator.get(), _threadPool.get());
     }
 
-    /// Update actors: copy dynamic body transforms back into the scene graph
     void PhysicsJolt::frameEndedInternal([[maybe_unused]] const U64 deltaTimeGameUS )
     {
         if (_physicsSystem == nullptr)

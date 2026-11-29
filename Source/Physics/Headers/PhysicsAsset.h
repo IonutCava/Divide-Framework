@@ -47,7 +47,7 @@ public:
     virtual ~PhysicsAsset() = default;
 
     virtual void physicsCollisionGroup(PhysicsGroup group);
-    /// Pushes the scene node's world transform into bodies the simulation does not own
+    /// Applies node edits (pose, scale, primitive bounds) made since the last frame to the body; runs before the physics step
     virtual void syncFromSceneNode();
 
     [[nodiscard]] RigidBodyComponent& getParent() const noexcept { return _parentComponent; }
