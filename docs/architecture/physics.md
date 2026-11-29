@@ -193,8 +193,9 @@ planned.
 - Moving a static body does not wake sleeping dynamic bodies resting on it.
 - Quad colliders are boxes clamped to a 0.01 half-extent, so fast small dynamic bodies
   can tunnel through them at the default step rate.
-- The terrain group is read-only only in the editor; code and XML can still set a
-  non-static group.
+- The terrain group is read-only only in the editor. Code and XML can still set a
+  non-static group (deliberately, for experiments); `RigidBodyComponent` logs a warning
+  when they do.
 - `PhysicsAPIWrapper::convertActor` has no callers; group changes go through
   `RigidBodyComponent::physicsCollisionGroup`.
 - Body capacities (1024 bodies/pairs) are hard-coded until per-scene settings land.

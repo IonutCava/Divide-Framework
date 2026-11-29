@@ -55,6 +55,14 @@ namespace Divide {
 
     void RigidBodyComponent::physicsCollisionGroup(const PhysicsGroup group)
     {
+        // The editor keeps terrain static; code and XML are allowed through so non-static terrain can be experimented with
+        if (group != PhysicsGroup::GROUP_STATIC && parentSGN()->handle()._type == SceneNodeType::TYPE_TERRAIN)
+        {
+            Console::warnfn("RigidBodyComponent: terrain node [ {} ] set to non-static collision group [ {} ]; terrain is expected to stay static",
+                            parentSGN()->name().c_str(),
+                            to_U32(group) < to_U32(PhysicsGroup::GROUP_COUNT) ? g_physicsGroupNames[to_U32(group)] : "Invalid");
+        }
+
         // Applied to the body by RigidBodySystem::OnFrameStart, before the next physics step
         _physicsCollisionGroup = group;
     }
