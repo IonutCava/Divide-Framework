@@ -1062,6 +1062,16 @@ namespace Divide
             if ( ImGui::BeginMenu( "Select Debug light" ) )
             {
                 constexpr U8 MaxLightsPerPage = 32;
+                // Copied so the pool's lock is not held while debugLight() takes it again.
+                const auto SnapshotLights = [&pool]( const LightType type )
+                {
+                    LightPool::LightList lights;
+                    pool.forEachLight( type, [&lights]( Light* light )
+                    {
+                        lights.push_back( light );
+                    });
+                    return lights;
+                };
                 const auto PrintLightEntry = [&pool]( const LightPool::LightList& lights, const size_t j )
                 {
                     Light* crtLight = lights[j];
@@ -1075,7 +1085,7 @@ namespace Divide
                 for ( U8 i = 0; i < to_U8( LightType::COUNT ); ++i )
                 {
                     const LightType type = static_cast<LightType>(i);
-                    const LightPool::LightList& lights = pool.getLights( type );
+                    const LightPool::LightList lights = SnapshotLights( type );
                     if ( !lights.empty() )
                     {
                         const size_t lightCount = lights.size();
@@ -1121,7 +1131,7 @@ namespace Divide
                     for ( U8 i = 0; i < to_U8( LightType::COUNT ); ++i )
                     {
                         const LightType type = static_cast<LightType>(i);
-                        const LightPool::LightList& lights = pool.getLights( type );
+                        const LightPool::LightList lights = SnapshotLights( type );
                         for ( Light* crtLight : lights )
                         {
                             if ( crtLight->castsShadows() )

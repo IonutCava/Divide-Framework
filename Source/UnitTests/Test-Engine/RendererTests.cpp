@@ -34,6 +34,7 @@
 #include "Platform/Video/Headers/RenderPackage.h"
 #include "Platform/Video/Headers/ResolvedBindingCache.h"
 #include "Platform/Video/Headers/fontstash.h"
+#include "Rendering/PostFX/CustomOperators/Headers/GodRaysPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/SSAOState.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/PostFX/Headers/PreRenderOperator.h"
@@ -44,12 +45,14 @@
 #include "Rendering/RenderPass/Headers/RenderPassExecutor.h"
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
 #include "Rendering/RenderPass/Headers/RenderBin.h"
+#include "Environment/Sky/Headers/Sun.h"
 #include "Environment/Vegetation/Headers/VegetationDescriptor.h"
 #include "../../../Assets/Shaders/GLSL/Common/ssaoResampling.cmn"
 #include "../../../Assets/Shaders/GLSL/Common/hizConservative.cmn"
 #include "../../../Assets/Shaders/GLSL/Common/hizDispatchIndex.cmn"
 #include "../../../Assets/Shaders/GLSL/Common/grassInstanceMetadata.cmn"
 #include "../../../Assets/Shaders/GLSL/Common/transparentCoverage.cmn"
+#include "../../../Assets/Shaders/GLSL/Common/godRays.cmn"
 
 #include <bit>
 
@@ -72,6 +75,93 @@ namespace Divide
     TEST_CASE( "God rays filter exposes a stable PostFX name", "[render_smoke][postfx]" )
     {
         CHECK( string( PostFX::FilterName( FilterType::FILTER_GOD_RAYS ) ) == "GOD_RAYS" );
+    }
+
+    TEST_CASE( "God rays project directional lights to screen UV", "[postfx][god_rays]" )
+    {
+        const mat4<F32> view = Camera::LookAt( float3{ 0.f, 0.f, 0.f }, float3{ 0.f, 0.f, -1.f }, float3{ 0.f, 1.f, 0.f } );
+        const mat4<F32> projection = Camera::Perspective( 60.f, 16.f / 9.f, 0.1f, 1000.f );
+        // ProjectLightToScreen takes the light's travel direction, so pass the negated direction toward the light.
+        const auto project = [&]( const float3& towardLight, float2& uv )
+        {
+            return GodRays::ProjectLightToScreen( -towardLight, view, projection, uv );
+        };
+        const auto towardAtAngle = []( const F32 degrees, const bool vertical )
+        {
+            const F32 radians = degrees * M_PI_f / 180.f;
+            return vertical ? float3{ 0.f, std::sin( radians ), -std::cos( radians ) }
+                            : float3{ std::sin( radians ), 0.f, -std::cos( radians ) };
+        };
+
+        float2 uv{};
+        SECTION( "a light straight ahead lands at the screen centre" )
+        {
+            REQUIRE( project( float3{ 0.f, 0.f, -1.f }, uv ) );
+            CHECK( uv.x == Catch::Approx( 0.5f ).margin( 1e-5f ) );
+            CHECK( uv.y == Catch::Approx( 0.5f ).margin( 1e-5f ) );
+        }
+        SECTION( "a light behind the camera is rejected" )
+        {
+            CHECK_FALSE( project( float3{ 0.f, 0.f, 1.f }, uv ) );
+            CHECK_FALSE( project( float3{ 1.f, 0.f, 0.f }, uv ) );
+        }
+        SECTION( "a light above the view axis projects to the upper half" )
+        {
+            REQUIRE( project( towardAtAngle( 10.f, true ), uv ) );
+            CHECK( uv.x == Catch::Approx( 0.5f ).margin( 1e-5f ) );
+            CHECK( uv.y > 0.5f );
+        }
+        SECTION( "lights just past the screen edge stay inside the overscan band" )
+        {
+            // The horizontal half-FoV is about 45.7 degrees at 60 degrees vertical and 16:9.
+            REQUIRE( project( towardAtAngle( 50.f, false ), uv ) );
+            CHECK( uv.x > 1.f );
+            CHECK( uv.x < 1.25f );
+        }
+        SECTION( "lights far outside the screen are rejected" )
+        {
+            CHECK_FALSE( project( towardAtAngle( 75.f, false ), uv ) );
+            CHECK_FALSE( project( towardAtAngle( -75.f, false ), uv ) );
+            CHECK_FALSE( project( towardAtAngle( 60.f, true ), uv ) );
+        }
+    }
+
+    TEST_CASE( "God rays sun halo scales with the sky's sun disc size", "[postfx][god_rays]" )
+    {
+        const F32 projectionScaleY = 1.f / std::tan( M_PI_f / 6.f );
+        const F32 defaultRadius = GodRays::SunHaloScreenRadius( 1.f, projectionScaleY );
+        const F32 expected = 0.5f * projectionScaleY * std::tan( GodRays::SUN_HALO_SCALE * SUN_ANGULAR_DIAMETER_RAD );
+
+        CHECK( defaultRadius == Catch::Approx( expected ) );
+        CHECK( defaultRadius > 0.1f );
+        CHECK( defaultRadius < 0.5f );
+        CHECK( GodRays::SunHaloScreenRadius( 0.f, projectionScaleY ) == 0.f );
+        CHECK( GodRays::SunHaloScreenRadius( 2.f, projectionScaleY ) > defaultRadius );
+        // A wider field of view (smaller Y scale) shrinks the halo on screen.
+        CHECK( GodRays::SunHaloScreenRadius( 1.f, projectionScaleY * 0.5f ) < defaultRadius );
+        // The halo angle is capped, so the editor's maximum disc size stays finite.
+        CHECK( GodRays::SunHaloScreenRadius( 15.f, projectionScaleY ) == Catch::Approx( 0.5f * projectionScaleY * std::tan( M_PI_f / 3.f ) ) );
+    }
+
+    TEST_CASE( "God rays emitter falloff peaks at the light and vanishes at the halo radius", "[postfx][god_rays][shader]" )
+    {
+        using std::max;
+        using std::min;
+
+        constexpr F32 radius = 0.25f;
+        CHECK( GOD_RAYS_SUN_FALLOFF( 0.f, radius ) == Catch::Approx( 1.f ) );
+        CHECK( GOD_RAYS_SUN_FALLOFF( radius * 0.5f, radius ) == Catch::Approx( 0.25f ) );
+        CHECK( GOD_RAYS_SUN_FALLOFF( radius, radius ) == 0.f );
+        CHECK( GOD_RAYS_SUN_FALLOFF( radius * 3.f, radius ) == 0.f );
+        CHECK( GOD_RAYS_SUN_FALLOFF( 0.1f, 0.f ) == 0.f );
+
+        F32 previous = GOD_RAYS_SUN_FALLOFF( 0.f, radius );
+        for ( U8 step = 1u; step <= 16u; ++step )
+        {
+            const F32 current = GOD_RAYS_SUN_FALLOFF( radius * to_F32( step ) / 16.f, radius );
+            CHECK( current <= previous );
+            previous = current;
+        }
     }
 
     TEST_CASE( "OIT packs multiplicative revealage beside additive normals", "[render_smoke][oit]" )
