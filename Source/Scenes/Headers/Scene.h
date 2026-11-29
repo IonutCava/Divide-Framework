@@ -119,6 +119,8 @@ struct DragSelectData
     int2 _endDragPos;
     bool _isDragging = false;
     bool _simulationPaused = false;
+    /// The drag replaced the selection with nodes it found, rather than leaving locked nodes in place.
+    bool _selectionApplied = false;
 };
 
 struct SceneEntry
@@ -209,7 +211,7 @@ class Scene : public Resource, public PlatformContextComponent {
         void beginDragSelection(PlayerIndex idx, int2 mousePos);
         /// Returns true if the gesture left the player with a selection it made or confirmed.
         bool endDragSelection(PlayerIndex idx, bool clearSelection);
-        /// Called only when a drag-select input gesture ends with a selection.
+        /// Called only when a drag-select input gesture ends with a selection it made, outside an editor-paused simulation.
         virtual void onSelectionGestureComplete(PlayerIndex idx);
 #pragma endregion
 

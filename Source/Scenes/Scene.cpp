@@ -1093,8 +1093,10 @@ namespace Divide
         const auto dragSelectEnd = [this]( const InputParams params )
         {
             const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
-            const bool wasDragging = _dragSelectData[idx]._isDragging;
-            if ( endDragSelection( idx, true ) && wasDragging )
+            const DragSelectData& data = _dragSelectData[idx];
+            const bool wasDragging = data._isDragging;
+            const bool simulationPaused = data._simulationPaused;
+            if ( endDragSelection( idx, true ) && wasDragging && !simulationPaused )
             {
                 onSelectionGestureComplete( idx );
             }
@@ -2367,6 +2369,7 @@ namespace Divide
         data._endDragPos = data._startDragPos;
         data._isDragging = true;
         data._simulationPaused = simulationPaused;
+        data._selectionApplied = false;
     }
 
     void Scene::updateSelectionData( PlayerIndex idx, DragSelectData& data )
@@ -2435,6 +2438,7 @@ namespace Divide
                 Attorney::ProjectManagerScene::getNodesInScreenRect( _parent.parent(), selectionRect, *crtCamera, nodes );
 
                 _parent.parent().setSelected( idx, nodes, false );
+                data._selectionApplied = _currentSelection[idx]._selectionCount > 0u;
             }
         }
     }
@@ -2454,7 +2458,7 @@ namespace Divide
             return findSelection( idx, clearSelection, data._simulationPaused );
         }
 
-        return _currentSelection[idx]._selectionCount > 0u;
+        return data._selectionApplied;
     }
 
     void Scene::onSelectionGestureComplete( PlayerIndex /*idx*/ )
