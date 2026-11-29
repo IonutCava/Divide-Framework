@@ -215,8 +215,10 @@ namespace Divide
     class PhysicsAssetJolt final : public PhysicsAsset
     {
     public:
-        PhysicsAssetJolt(RigidBodyComponent& parent, JPH::PhysicsSystem& physicsSystem, const JPH::BodyID bodyID) noexcept
+        PhysicsAssetJolt(RigidBodyComponent& parent, JPH::PhysicsSystem& physicsSystem, const JPH::BodyID bodyID, const float3& worldPosition, const quatf& worldOrientation) noexcept
             : PhysicsAsset(parent)
+            , _syncedOrientation(worldOrientation)
+            , _syncedPosition(worldPosition)
             , _physicsSystem(&physicsSystem)
             , _bodyID(bodyID)
         {
@@ -249,19 +251,24 @@ namespace Divide
                     // Become static first (deactivates the body), then leave the moving layer
                     bodyInterface.SetMotionType(_bodyID, JPH::EMotionType::Static, JPH::EActivation::DontActivate);
                     bodyInterface.SetObjectLayer(_bodyID, Layers::NON_MOVING);
+                    _motionType = JPH::EMotionType::Static;
                 } break;
                 case PhysicsGroup::GROUP_KINEMATIC:
                 {
                     bodyInterface.SetObjectLayer(_bodyID, Layers::MOVING);
                     bodyInterface.SetMotionType(_bodyID, JPH::EMotionType::Kinematic, JPH::EActivation::DontActivate);
+                    _motionType = JPH::EMotionType::Kinematic;
                 } break;
                 case PhysicsGroup::GROUP_DYNAMIC:
                 case PhysicsGroup::GROUP_RAGDOL:
                 case PhysicsGroup::GROUP_VEHICLE:
                 {
+                    // The node may have moved since the last sync; the simulation owns the body from here on
+                    pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate);
                     // Ragdoll and vehicle bodies are simulated as plain dynamic bodies for now
                     bodyInterface.SetObjectLayer(_bodyID, Layers::MOVING);
                     bodyInterface.SetMotionType(_bodyID, JPH::EMotionType::Dynamic, JPH::EActivation::Activate);
+                    _motionType = JPH::EMotionType::Dynamic;
                 } break;
                 default:
                 case PhysicsGroup::GROUP_COUNT:
@@ -269,12 +276,47 @@ namespace Divide
             }
         }
 
+        void syncFromSceneNode() override
+        {
+            if (_motionType == JPH::EMotionType::Dynamic || !isValid())
+            {
+                return;
+            }
+
+            pushNodeTransform(_physicsSystem->GetBodyInterface(),
+                              _motionType == JPH::EMotionType::Kinematic ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+        }
+
         [[nodiscard]] JPH::BodyID bodyID() const noexcept { return _bodyID; }
         [[nodiscard]] bool isValid() const noexcept { return _physicsSystem != nullptr && !_bodyID.IsInvalid(); }
 
     private:
+        void pushNodeTransform(JPH::BodyInterface& bodyInterface, const JPH::EActivation activation)
+        {
+            const TransformComponent* tComp = getParent().parentSGN()->get<TransformComponent>();
+            if (tComp == nullptr)
+            {
+                return;
+            }
+
+            const float3& worldPosition = tComp->getWorldPosition();
+            const quatf& worldOrientation = tComp->getWorldOrientation();
+            if (worldPosition == _syncedPosition && worldOrientation == _syncedOrientation)
+            {
+                return;
+            }
+
+            bodyInterface.SetPositionAndRotation(_bodyID, toJoltVec3(worldPosition), toJoltQuat(worldOrientation), activation);
+            _syncedPosition = worldPosition;
+            _syncedOrientation = worldOrientation;
+        }
+
+    private:
+        quatf _syncedOrientation;
+        float3 _syncedPosition;
         JPH::PhysicsSystem* _physicsSystem = nullptr;
         JPH::BodyID _bodyID;
+        JPH::EMotionType _motionType = JPH::EMotionType::Static;
     };
 
     PhysicsJolt::PhysicsJolt( PlatformContext& context )
@@ -345,11 +387,11 @@ namespace Divide
             return;
         }
 
-        JPH::BodyIDVector activeBodies;
-        _physicsSystem->GetActiveBodies(JPH::EBodyType::RigidBody, activeBodies);
+        _physicsSystem->GetActiveBodies(JPH::EBodyType::RigidBody, _activeBodies);
 
-        const JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
-        for (const JPH::BodyID& bodyID : activeBodies)
+        // The simulation step has completed by now, so nothing else touches the bodies
+        const JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterfaceNoLock();
+        for (const JPH::BodyID& bodyID : _activeBodies)
         {
             // Only the simulation owns dynamic bodies; kinematic and the rest are deferred
             if (bodyInterface.GetMotionType(bodyID) != JPH::EMotionType::Dynamic)
@@ -401,9 +443,28 @@ namespace Divide
         return true;
     }
 
+    bool PhysicsJolt::supportsRigidActor(const SceneGraphNode* node) const
+    {
+        if (node == nullptr)
+        {
+            return false;
+        }
+
+        // Meshes (convex hulls), terrain (height fields) and water are handled in later steps
+        switch (node->handle()._type)
+        {
+            case SceneNodeType::TYPE_SPHERE_3D:
+            case SceneNodeType::TYPE_BOX_3D:
+            case SceneNodeType::TYPE_QUAD_3D:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     PhysicsAsset* PhysicsJolt::createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp )
     {
-        if (node == nullptr || _physicsSystem == nullptr)
+        if (!supportsRigidActor(node) || _physicsSystem == nullptr)
         {
             return nullptr;
         }
@@ -440,7 +501,6 @@ namespace Divide
                                                     std::max(halfExtent._v[2] * scale._v[2], minHalfExtent)));
             } break;
             default:
-                // Meshes (convex hulls), terrain (height fields) and water are handled in later steps
                 break;
         }
 
@@ -477,7 +537,7 @@ namespace Divide
             return nullptr;
         }
 
-        auto* asset = new PhysicsAssetJolt(parentComp, *_physicsSystem, bodyID);
+        auto* asset = new PhysicsAssetJolt(parentComp, *_physicsSystem, bodyID, tComp->getWorldPosition(), tComp->getWorldOrientation());
         bodyInterface.SetUserData(bodyID, reinterpret_cast<JPH::uint64>(asset));
         asset->physicsCollisionGroup(parentComp.physicsCollisionGroup());
 

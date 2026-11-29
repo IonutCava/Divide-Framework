@@ -61,6 +61,7 @@ namespace Divide {
         [[nodiscard]] bool intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut) const override;
 
         [[nodiscard]] PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
+        [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
 
         [[nodiscard]] bool convertActor(PhysicsAsset* actor, PhysicsGroup newGroup) override;
 

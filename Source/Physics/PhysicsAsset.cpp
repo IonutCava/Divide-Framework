@@ -16,4 +16,8 @@ PhysicsAsset::PhysicsAsset(RigidBodyComponent& parent) noexcept
 void PhysicsAsset::physicsCollisionGroup([[maybe_unused]] const PhysicsGroup group) {
 }
 
+void PhysicsAsset::syncFromSceneNode()
+{
+}
+
 } //namespace Divide

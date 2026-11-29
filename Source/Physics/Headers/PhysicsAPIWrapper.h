@@ -82,6 +82,7 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     virtual void frameEndedInternal( const U64 deltaTimeGameUS ) = 0;
 
     virtual PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) = 0;
+    [[nodiscard]] virtual bool supportsRigidActor(const SceneGraphNode* node) const = 0;
 
     virtual bool intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut) const = 0;
 

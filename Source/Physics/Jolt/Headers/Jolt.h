@@ -68,6 +68,7 @@ public:
     [[nodiscard]] bool intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut) const override;
 
     [[nodiscard]] PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
+    [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
 
     [[nodiscard]] bool convertActor(PhysicsAsset* actor, PhysicsGroup newGroup) override;
 
@@ -78,6 +79,7 @@ private:
     std::unique_ptr<JPH::JobSystemThreadPool> _threadPool;
     std::unique_ptr<JPH::PhysicsSystem> _physicsSystem;
     std::unique_ptr<JPH::TempAllocatorImpl> _allocator;
+    JPH::BodyIDVector _activeBodies;
 };
 
 };  // namespace Divide

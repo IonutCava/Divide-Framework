@@ -50,7 +50,14 @@ to dynamic makes it fall under gravity.
   `SetObjectLayer` + `SetMotionType`. Kinematic is mapped; ragdoll and vehicle are
   simulated as plain dynamic bodies for now.
 - `RigidBodyComponent` registers a Collision Group dropdown (default Static, read-only
-  for terrain) that drives the conversion.
+  for terrain) that drives the conversion. The field is a `UINT` dropdown, so the group
+  is saved with the scene XML.
+- `RigidBodySystem::OnFrameStart` creates bodies only for nodes the backend accepts
+  (`PhysicsAPIWrapper::supportsRigidActor`), so unsupported nodes are not retried every
+  frame. For nodes that already have a body it calls `PhysicsAsset::syncFromSceneNode`:
+  static and kinematic bodies follow the node's world position and orientation
+  (`SetPositionAndRotation`, only when the pose changed). Switching to dynamic syncs the
+  pose first, so the body starts where the node is.
 - `PhysicsJolt::frameEndedInternal` writes active dynamic body transforms back into the
   owning node's `TransformComponent`, converting world to local when the node is
   parented. A Jolt-specific `PhysicsAssetJolt` (defined in `Jolt.cpp`) holds the
@@ -85,8 +92,8 @@ planned.
   instances.
 - **Kinematic / ragdoll / vehicle, and a character controller.** Kinematic, ragdoll,
   and vehicle bodies are wanted but deferred: ragdoll and vehicle are simulated as
-  plain dynamic bodies for now, kinematic maps to `EMotionType::Kinematic` but nothing
-  drives it yet. The body/layer design keeps room for a Jolt character controller.
+  plain dynamic bodies for now, kinematic maps to `EMotionType::Kinematic` and follows
+  the node pose by teleporting. The body/layer design keeps room for a Jolt character controller.
 
 ## Remaining work
 
@@ -132,7 +139,12 @@ planned.
 - Bodies exist for primitives only; mesh convex hulls, terrain height fields, and water
   colliders are pending (see [Remaining work](#remaining-work)).
 - Kinematic, ragdoll, and vehicle motion are deferred: ragdoll and vehicle simulate as
-  plain dynamic bodies, and kinematic bodies are not driven yet.
+  plain dynamic bodies, and kinematic bodies are teleported to the node pose
+  (`SetPositionAndRotation`) rather than moved with `MoveKinematic`, so they impart no
+  velocity to bodies they push.
+- Collision shapes take the node's world scale at creation; later scale changes are not
+  applied to the shape.
+- Moving a static body does not wake sleeping dynamic bodies resting on it.
 - Body capacities (1024 bodies/pairs) are hard-coded until per-scene settings land.
 - Write-back converts world transforms to local for parented nodes; a node whose parent
   is itself physics-driven may lag a frame.

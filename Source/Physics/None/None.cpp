@@ -46,6 +46,11 @@ namespace Divide
         return nullptr;
     }
 
+    bool PhysicsNone::supportsRigidActor([[maybe_unused]] const SceneGraphNode* node) const
+    {
+        return false;
+    }
+
     bool PhysicsNone::convertActor([[maybe_unused]] PhysicsAsset* actor, [[maybe_unused]] const PhysicsGroup newGroup)
     {
         return true;

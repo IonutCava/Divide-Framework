@@ -65,6 +65,7 @@ public:
     bool destroyPhysicsScene(const Scene& scene) override;
 
     PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
+    [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
 
     [[nodiscard]] PhysicsAPIWrapper& getImpl() { DIVIDE_ASSERT(_api != nullptr); return *_api; }
     [[nodiscard]] const PhysicsAPIWrapper& getImpl() const { DIVIDE_ASSERT(_api != nullptr); return *_api; }

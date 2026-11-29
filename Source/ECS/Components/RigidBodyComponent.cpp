@@ -30,6 +30,7 @@ namespace Divide {
         EditorComponentField collisionGroupField = {};
         collisionGroupField._name = "Collision Group";
         collisionGroupField._type = EditorComponentFieldType::DROPDOWN_TYPE;
+        collisionGroupField._basicType = PushConstantType::UINT;
         collisionGroupField._range = { 0u, to_U32(PhysicsGroup::GROUP_COUNT) };
         collisionGroupField._readOnly = parentSGN->handle()._type == SceneNodeType::TYPE_TERRAIN;
         collisionGroupField._dataGetter = [this](void* dataOut, [[maybe_unused]] void* user_data)

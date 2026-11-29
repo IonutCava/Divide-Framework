@@ -133,6 +133,11 @@ namespace Divide
         return _api->createRigidActor( node, parentComp );
     }
 
+    bool PXDevice::supportsRigidActor( const SceneGraphNode* node ) const
+    {
+        return _api->supportsRigidActor( node );
+    }
+
     bool PXDevice::convertActor( PhysicsAsset* actor, const PhysicsGroup newGroup )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );

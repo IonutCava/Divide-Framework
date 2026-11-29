@@ -33,18 +33,20 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_PHYSICS_ASSET_H_
 #define DVD_PHYSICS_ASSET_H_
 
-#include "Core/Math/Headers/TransformInterface.h"
-
 namespace Divide {
 class PXDevice;
 enum class PhysicsGroup : U8;
 class RigidBodyComponent;
 
-class PhysicsAsset : public ITransform {
+class PhysicsAsset
+{
 public:
     explicit PhysicsAsset(RigidBodyComponent& parent) noexcept;
+    virtual ~PhysicsAsset() = default;
 
     virtual void physicsCollisionGroup(PhysicsGroup group);
+    /// Pushes the scene node's world transform into bodies the simulation does not own
+    virtual void syncFromSceneNode();
 
     [[nodiscard]] RigidBodyComponent& getParent() const noexcept { return _parentComponent; }
 

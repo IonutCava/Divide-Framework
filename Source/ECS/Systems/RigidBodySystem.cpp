@@ -18,9 +18,16 @@ namespace Divide {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         Parent::OnFrameStart();
-        for (RigidBodyComponent* comp : _componentCache) {
-            if (comp->_rigidBody == nullptr) {
-                comp->_rigidBody.reset(context().pfx().createRigidActor(comp->parentSGN(), *comp));
+        PXDevice& pfx = context().pfx();
+        for (RigidBodyComponent* comp : _componentCache)
+        {
+            if (comp->_rigidBody != nullptr)
+            {
+                comp->_rigidBody->syncFromSceneNode();
+            }
+            else if (pfx.supportsRigidActor(comp->parentSGN()))
+            {
+                comp->_rigidBody.reset(pfx.createRigidActor(comp->parentSGN(), *comp));
             }
         }
     }
