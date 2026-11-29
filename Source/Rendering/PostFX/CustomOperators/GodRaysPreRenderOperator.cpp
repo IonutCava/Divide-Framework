@@ -20,21 +20,21 @@
 
 namespace Divide {
 
-namespace
+namespace GodRays
 {
-    [[nodiscard]] bool ProjectLightToScreen( const float3& worldDirection,
-                                             const CameraSnapshot& cameraSnapshot,
-                                             float2& uvOut ) noexcept
+    bool ProjectLightToScreen( const float3& worldDirection,
+                               const mat4<F32>& viewMatrix,
+                               const mat4<F32>& projectionMatrix,
+                               float2& uvOut ) noexcept
     {
-        // Direction toward the light source (opposite the light's travel direction).
-        const float4 viewDir = cameraSnapshot._viewMatrix * float4( -worldDirection, 0.f );
+        const float4 viewDir = viewMatrix * float4( -worldDirection, 0.f );
         // Camera looks down -Z; skip lights behind the camera.
         if ( viewDir.z >= -EPSILON_F32 )
         {
             return false;
         }
 
-        const float4 clip = cameraSnapshot._projectionMatrix * viewDir;
+        const float4 clip = projectionMatrix * viewDir;
         if ( std::abs( clip.w ) <= EPSILON_F32 )
         {
             return false;
@@ -45,6 +45,14 @@ namespace
         // Allow a little overscan so shafts still fade in near the screen edge.
         return uvOut.x > -0.25f && uvOut.x < 1.25f &&
                uvOut.y > -0.25f && uvOut.y < 1.25f;
+    }
+
+    F32 SunHaloScreenRadius( const F32 sunDiskSize, const F32 projectionScaleY ) noexcept
+    {
+        constexpr F32 maxHaloAngle = M_PI_f / 3.f;
+        const F32 haloAngle = std::min( SUN_HALO_SCALE * SUN_ANGULAR_DIAMETER_RAD * std::max( sunDiskSize, 0.f ), maxHaloAngle );
+        // NDC spans 2 units per screen height, UV spans 1.
+        return 0.5f * projectionScaleY * std::tan( haloAngle );
     }
 }
 
@@ -62,7 +70,9 @@ GodRaysPreRenderOperator::GodRaysPreRenderOperator( GFXDevice& context, PreRende
         fragModule._sourceFile = "godRays.glsl";
         fragModule._variant = "Occlusion";
         fragModule._defines.emplace_back( "dvd_lightColour PushData0[0].xyzw" );
-        fragModule._defines.emplace_back( "dvd_depthThreshold PushData0[1].x" );
+        fragModule._defines.emplace_back( "dvd_lightScreenPos PushData0[1].xy" );
+        fragModule._defines.emplace_back( "dvd_aspectRatio PushData0[1].z" );
+        fragModule._defines.emplace_back( "dvd_haloRadius PushData0[1].w" );
 
         ShaderProgramDescriptor shaderDescriptor = {};
         shaderDescriptor._modules.push_back( vertModule );
@@ -217,67 +227,70 @@ bool GodRaysPreRenderOperator::execute( [[maybe_unused]] const PlayerIndex idx,
 {
     DIVIDE_ASSERT( _enabled );
 
+    // Tonemap adds GOD_RAYS_RESULT whenever the filter is on, so clear it to black before any early-out.
+    {
+        GFX::BeginRenderPassCommand* clearCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
+        clearCmd->_name = "DO_GOD_RAYS_CLEAR";
+        clearCmd->_target = RenderTargetNames::GOD_RAYS_RESULT;
+        clearCmd->_descriptor = _screenOnlyDraw;
+        clearCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { VECTOR4_ZERO, true };
+        GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
+    }
+
     ProjectManager* mgr = _context.context().kernel().projectManager().get();
     if ( mgr == nullptr || mgr->activeProject() == nullptr || mgr->activeProject()->getActiveScene() == nullptr )
     {
         return false;
     }
 
-    LightPool& lightPool = *mgr->activeProject()->getActiveScene()->lightPool();
-    const auto& lights = lightPool.getLights( LightType::DIRECTIONAL );
+    const Scene* activeScene = mgr->activeProject()->getActiveScene();
 
     struct Contributor
     {
-        float2 uv{};
         float3 colour{};
+        float2 uv{};
     };
 
-    vector<Contributor> contributors;
-    contributors.reserve( lights.size() );
-    for ( Light* light : lights )
+    fixed_vector<Contributor, Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS, true> contributors;
+    activeScene->lightPool()->forEachLight( LightType::DIRECTIONAL, [&]( Light* light )
     {
         if ( light == nullptr || !light->enabled() || light->intensity() <= EPSILON_F32 )
         {
-            continue;
+            return;
         }
 
-        auto* dirLight = static_cast<DirectionalLightComponent*>( light );
+        DirectionalLightComponent* dirLight = static_cast<DirectionalLightComponent*>( light );
         if ( !dirLight->enableGodRays() )
         {
-            continue;
+            return;
         }
 
         float2 uv{};
-        if ( !ProjectLightToScreen( dirLight->directionCache(), cameraSnapshot, uv ) )
+        if ( !GodRays::ProjectLightToScreen( dirLight->directionCache(), cameraSnapshot._viewMatrix, cameraSnapshot._projectionMatrix, uv ) )
         {
-            continue;
+            return;
         }
 
-        Contributor& entry = contributors.emplace_back();
-        entry.uv = uv;
         const FColour3 diffuse = dirLight->getDiffuseColour();
         const F32 intensity = dirLight->intensity();
-        entry.colour = float3( diffuse.r * intensity, diffuse.g * intensity, diffuse.b * intensity );
+        contributors.push_back( Contributor
+        {
+            .colour = float3( diffuse.r * intensity, diffuse.g * intensity, diffuse.b * intensity ),
+            .uv = uv
+        });
+    });
+
+    if ( contributors.empty() )
+    {
+        return false;
     }
 
     RTAttachment* depthAtt = _parent.screenRT()._rt->getAttachment( RTAttachmentType::DEPTH );
     const Handle<Texture> depthTex = depthAtt->texture();
     const auto& occlusionAtt = _occlusionRT._rt->getAttachment( RTAttachmentType::COLOUR );
 
-    // Always clear so stale shafts disappear when every contributor is culled.
-    {
-        GFX::BeginRenderPassCommand* clearCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
-        clearCmd->_name = "DO_GOD_RAYS_CLEAR";
-        clearCmd->_target = RenderTargetNames::GOD_RAYS_RESULT;
-        clearCmd->_descriptor = _screenOnlyDraw;
-        clearCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = DEFAULT_CLEAR_ENTRY;
-        GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
-    }
-
-    if ( contributors.empty() )
-    {
-        return false;
-    }
+    const F32 aspectRatio = to_F32( _parent.screenRT()._rt->getWidth() ) / std::max( to_F32( _parent.screenRT()._rt->getHeight() ), 1.f );
+    const F32 haloRadius = GodRays::SunHaloScreenRadius( activeScene->getCurrentAtmosphere()._sunDiskSize, std::abs( cameraSnapshot._projectionMatrix.m[1][1] ) );
 
     GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "PostFX: God Rays";
 
@@ -288,7 +301,7 @@ bool GodRaysPreRenderOperator::execute( [[maybe_unused]] const PlayerIndex idx,
             renderPassCmd->_name = "DO_GOD_RAYS_OCCLUSION";
             renderPassCmd->_target = _occlusionRT._targetID;
             renderPassCmd->_descriptor = _screenOnlyDraw;
-            renderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = DEFAULT_CLEAR_ENTRY;
+            renderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { VECTOR4_ZERO, true };
 
             GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _occlusionPipeline;
 
@@ -301,7 +314,7 @@ bool GodRaysPreRenderOperator::execute( [[maybe_unused]] const PlayerIndex idx,
 
             PushConstantsStruct& pushData = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
             pushData.data[0]._vec[0].set( contributor.colour.r, contributor.colour.g, contributor.colour.b, 1.f );
-            pushData.data[0]._vec[1].x = 0.9999f;
+            pushData.data[0]._vec[1].set( contributor.uv.x, contributor.uv.y, aspectRatio, haloRadius );
 
             GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
             GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );

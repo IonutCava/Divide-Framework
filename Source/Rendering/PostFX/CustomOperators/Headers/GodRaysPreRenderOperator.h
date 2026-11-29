@@ -38,6 +38,19 @@
 
 namespace Divide {
 
+namespace GodRays
+{
+    /// Emitter halo angular radius, as a multiple of the sky's sun disc angular diameter.
+    constexpr F32 SUN_HALO_SCALE = 32.f;
+
+    /// Projects the direction toward a directional light (opposite of worldDirection) to screen UV.
+    /// Returns false when the light is behind the camera or too far outside the screen to cast visible shafts.
+    [[nodiscard]] bool ProjectLightToScreen( const float3& worldDirection, const mat4<F32>& viewMatrix, const mat4<F32>& projectionMatrix, float2& uvOut ) noexcept;
+
+    /// Halo radius in screen-height UV units for the sky's sun disc size and the projection's Y scale.
+    [[nodiscard]] F32 SunHaloScreenRadius( F32 sunDiskSize, F32 projectionScaleY ) noexcept;
+}
+
 class GodRaysPreRenderOperator final : public PreRenderOperator {
    public:
     GodRaysPreRenderOperator(GFXDevice& context, PreRenderBatch& parent, std::atomic_uint& taskCounter);
