@@ -5,6 +5,7 @@
 ## Project overview
 
 - Divide-Framework is a C++23 game engine and editor. Engine code is under `Source/`; assets are under `Assets/`.
+- The framework is 3D-first and must not limit the kinds of 3D games it can build, from side-scrollers, RTS, FPS, and racing games to open-world MMOs. 2D is not a focus, but never make changes that would prevent adding 2D support later. Keep engine systems genre-agnostic and leave genre-specific assumptions to game projects.
 - `Source/EngineMain.cpp` starts the application. Executable entry points are `Source/Executable/main.cpp` and `Source/ProjectManager/ProjectManager.cpp`.
 - CMake configuration lives in the repository root and `Source/CMakeLists.txt`. Dependencies use recursive submodules and vcpkg.
 - Treat source code and build configuration as authoritative when notes disagree.
@@ -20,6 +21,8 @@
 
 ## Coding standards
 
+- Performance is the top priority. Target frames of 16.66 ms or less; faster is better. Scale work to the available hardware: stay interactive on slow CPUs and on every Vulkan 1.4 capable GPU, and scale up to use high-end CPUs and GPUs fully when they are present.
+- Memory is the exception to scaling. Be careful with RAM and VRAM regardless of how much is available, judge each allocation carefully, and avoid memory thrashing and per-frame allocation churn.
 - Favor data-oriented designs, contiguous storage, batching, and parallel work where they fit. Keep hot paths simple and avoid unnecessary allocations.
 - Keep system boundaries generic. Feature-specific policy belongs to the owning scene or subsystem, not shared infrastructure.
 - Prefer suitable EASTL containers and algorithms, using existing engine aliases where available. Preserve required ordering, lifetime, and thread-safety guarantees.
@@ -31,7 +34,35 @@
 - Prefer engine numeric aliases (`U8`, `U16`, `U32`, `U64`, `I8`, `I16`, `I32`, `I64`, `F32`, `D64`) and `size_t` for container sizes and indices. In engine code, use numeric conversion helpers from `PlatformDataTypes.h` rather than unchecked numeric casts.
 - Keep common or heavy headers in the appropriate precompiled header. Avoid adding them to broadly included headers.
 - Put opening braces on their own lines. Put copyright headers before include guards; files using `#pragma once` may keep it first. End source, configuration, and documentation files with a newline.
-- Prefer clear function and variable names so code explains itself. Keep comments sparse. Comment only non-obvious algorithms or constraints, such as SIMD operations or hash steps; do not narrate straightforward code.
+- Keep code self-documenting through clear function and variable names. Add comments only for obscure scenarios or genuinely complex algorithms, such as SIMD operations or hash steps; do not narrate straightforward code.
+- Reserve assertions mostly for programming errors, not data paths. Temporary data validation is fine while debugging an issue, but remove it once the issue is resolved. See the [assertion contract](docs/architecture/index.md#assertions-and-fatal-calls).
+- Do not add code or assets that were not created locally or are not owned by the project unless they carry attribution and a compatible license notice.
+- Make behavior deterministic where possible: seeded randomness, fixed frame time, offline audio, and input routed through the game thread. Deterministic runs let agents reproduce failures and assert results.
+
+## Agent workflow
+
+- Ask for clarification when requirements are ambiguous instead of guessing.
+- Write the contract before the code. Parallel agents merge cleanly only against shared, written decisions. Put contracts in the relevant `docs/architecture/` guide or in `docs/decisions/`, and change the contract in the same commit as the code that implements it.
+- Make tests the specification. Where a feature has an enumerable surface, add coverage guards so "did we cover everything" becomes a test that fails and names what is missing. Trivial or purely utilitarian changes can skip this.
+- Validate large features in a dedicated scene or project with purpose-built actors and assets, for example a physics scene with physics test actors, or overlapping translucent nodes for OIT correctness. Existing feature scenes include `Projects/Rendering Experiments/Scenes/TestPBR` and `Projects/Rendering Experiments/Scenes/TestReflections`. If a dedicated scene is not practical, use `Projects/Games/Scenes/WarScene` as the catch-all test scene and add the nodes and elements the feature needs.
+- Analyse the scene you are working in fully before judging results. Know its dynamic elements, such as moving or randomly coloured lights, animation, and weather, so that expected per-run variation is not mistaken for a regression and does not send an agent into a retry loop.
+- Treat the smoke harness (`Tools/FrameworkSmokeTest.ps1`, see [Rendering smoke diagnosis](docs/architecture/rendering.md#framework-smoke-diagnosis)) as the agent's hands, eyes, and ears. Agents may extend it as needed, for example with input injection or screenshots, to test functionality and performance.
+- Every piece of agent work should be reviewed by a separate agent with fresh context. The worker must not approve its own work. Use the harness's review automation where available, for example delegated reviews in T3 Code.
+- Reviewers may require a concrete failure scenario for every finding and discard findings that cannot provide one.
+- Any reference to code, features, paths, or assets that do not exist in the repository or its documentation is an automatic review failure. Reference only existing code.
+
+## Game development
+
+- Advance game state only in the fixed simulation step (`FIXED_UPDATE_RATE_US` in `Source/Core/Headers/LoopTimingData.h`, driven by `Source/Core/Kernel.cpp`). Rendering reads simulation state and never changes it. Keep gameplay logic runnable without a GPU or window so it can be tested headless.
+- Design gameplay input so it can be recorded and replayed. A deterministic simulation plus recorded input makes bugs reproducible from a file, and a saved replay with asserted end state is a regression test.
+- Ship every new system with a way to inspect it: a debug visualization, counters the smoke harness can read, such as counts, timings, and memory, and an editor view where it fits.
+- State a frame-time and memory budget in each feature's contract, per hardware tier where scaling applies, and verify it with the smoke harness or a performance test.
+- Follow the [world conventions](docs/decisions/0001-world-conventions.md) for units, up axis, handedness, and position precision. Record any new convention in `docs/decisions/` before code depends on it.
+- Keep gameplay tuning in data, such as scene XML or scripts, rather than compiled constants. Make tuning values editable in the editor and reloadable at runtime where practical.
+- Start game-specific code in the game project. Promote it to `Source/` only when a second game or scene needs it.
+- Make missing or broken content visible rather than fatal: show an obvious placeholder, log the problem once, and keep running. Assertions remain for programming errors.
+- When comparing captures, mask or freeze the scene's known dynamic regions and compare within a stated tolerance instead of relying on exact matches.
+- Build new features with greybox assets first: primitives or procedurally generated content, clearly marked as placeholders. This keeps test scenes cheap and avoids attribution problems.
 
 ## Build and validation
 
@@ -44,6 +75,8 @@
   ctest --preset <test-preset>
   ```
 
+- Builds must be warning-free on every platform and compiler. Only vendored third-party code is exempt.
+- Treat every GPU validation message as a failure, including OpenGL debug output and performance warnings.
 - Engine unit tests use Catch2 under `Source/UnitTests`. Add focused tests for new engine behavior. Do not add external-tool-driven test harnesses or tests for build scripts and CI orchestration.
 - Start with targeted checks and expand only when their results require it. Report which checks ran; local success does not establish success on other platforms or in CI.
 - For runtime failures, inspect `Logs/errors.log` and `Logs/console.log` before concluding the cause.
