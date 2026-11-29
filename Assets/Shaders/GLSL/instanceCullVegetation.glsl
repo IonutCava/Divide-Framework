@@ -32,7 +32,7 @@ uniform vec3 dvd_cameraPosition;
 #include "grassInstanceMetadata.cmn"
 #include "sceneData.cmn"
 #include "waterData.cmn"
-#include "treeWind.cmn"
+#include "vegetationWind.cmn"
 #if defined(OCCLUSION_PASS)
 uniform mat4 dvd_occlusionViewProjection;
 #define viewProjectionMatrix dvd_occlusionViewProjection
@@ -127,7 +127,6 @@ void main(void) {
                 if (dvd_visibilityDistance > 0.f && dist <= dvd_visibilityDistance && SphereInFrustum(positionW, radius)) {
                     instance.data.x = float(dvd_treeWindAnimated);
                     instance.data.z = dist > (dvd_visibilityDistance * 0.33f) ? 2.0f : 1.0f;
-                    instance.data.w = dist;
                     visible = true;
                 }
 #else

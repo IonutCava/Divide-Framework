@@ -81,7 +81,7 @@ struct VegetationData
     float4 _orientationQuat;
     // x - grass layer/tree species (source) or tree wind flag (draw),
     // y - grass chunk ID (source) or packed LoD/tint (draw)/tree cull radius,
-    // z - visibility/fade, w - camera distance
+    // z - visibility/fade, w - grass camera distance (draw)/tree height
     float4 _data = { 1.0f, 1.0f, 1.0f, 0.0f };
 };
 //RenderDoc: mat4 transform; vec4 posAndIndex; vec4 extentAndRender;
@@ -102,6 +102,18 @@ struct VegetationData
         std::max( std::abs( bounds._min.z ), std::abs( bounds._max.z ) )
     };
     return furthest.length();
+}
+
+/// Height of a tree mesh's top above its root once the model rotation stands it upright. tree.glsl bends the wind sway
+/// over this height, which never exceeds VegetationTreeCullRadius().
+[[nodiscard]] inline F32 VegetationTreeHeight( const BoundingBox& bounds, const quatf& modelRotation ) noexcept
+{
+    F32 height = 0.f;
+    for ( const float3& corner : bounds.getPoints() )
+    {
+        height = std::max( height, (modelRotation * corner).y );
+    }
+    return height;
 }
 
 /// Reach of a grass instance from its origin: the blades with their wind sway and view displacement (grass.glsl),
@@ -164,6 +176,7 @@ struct VegetationTreeRange
     U32 _offset = 0u;
     U32 _count = 0u;
     F32 _cullRadius = 0.f;
+    F32 _height = 0.f;
 };
 
 struct VegetationWindState

@@ -2,36 +2,90 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
-#include "../../../Assets/Shaders/GLSL/Common/treeWind.cmn"
+#include "../../../Assets/Shaders/GLSL/Common/vegetationWind.cmn"
 
 namespace Divide
 {
-    TEST_CASE("Tree wind sways scaled branches inside conservative culling bounds", "[vegetation][wind]")
+    namespace
     {
-        using std::cos;
+        // The largest sway over a sweep of gust and flutter phases, before the height bend.
+        template<typename Sway>
+        [[nodiscard]] F32 MaxWindSway( const float2& wind, Sway&& sway )
+        {
+            const float2 crossWind{ -wind.y, wind.x };
+            F32 maxSway = 0.f;
+            for ( I32 i = 0; i < 256; ++i )
+            {
+                const F32 gustPhase = to_F32( i ) * 0.05f;
+                const F32 flutterPhase = to_F32( i ) * 0.37f;
+                maxSway = std::max( maxSway, sway( wind, crossWind, gustPhase, flutterPhase ).length() );
+            }
+            return maxSway;
+        }
+    }
+
+    TEST_CASE("Tree wind keeps the trunk still and sways the canopy inside conservative culling bounds", "[vegetation][wind]")
+    {
         using std::sin;
         CHECK_FALSE(TREE_WIND_ANIMATED(1u, 0.f));
-        CHECK_FALSE(TREE_WIND_ANIMATED(1u, 0.85f));
-        CHECK(TREE_WIND_ANIMATED(1u, 0.851f));
+        CHECK_FALSE(TREE_WIND_ANIMATED(1u, -0.5f));
+        CHECK(TREE_WIND_ANIMATED(1u, 0.01f));
         CHECK_FALSE(TREE_WIND_ANIMATED(2u, 20.f));
-        CHECK(TREE_WIND_AMPLITUDE(0.7f, 0.f) == 0.f);
         CHECK(TREE_WIND_PADDING(20.f, 0.f) == 0.f);
 
-        const float2 wind{0.1f, 0.7f};
-        for (const F32 scale : {0.05f, 1.f, 8.f})
+        CHECK(TREE_WIND_BEND(0.f) == 0.f);
+        CHECK(TREE_WIND_BEND(1.f) == 1.f);
+        CHECK(TREE_WIND_BEND(0.3f) < 0.03f);
+        F32 previousGrowth = 0.f;
+        for (I32 i = 1; i <= 10; ++i)
         {
-            const F32 x = 0.7f * scale;
-            const F32 height = 10.f * scale;
-            const F32 radius = float2{x, height}.length();
-            const F32 amplitude = TREE_WIND_AMPLITUDE(x, height);
-            const float2 initial{amplitude * wind.x, 0.f};
-            const float2 later{amplitude * cos(1.f) * wind.x, amplitude * sin(1.f) * wind.y};
-            CHECK(initial != later);
-            for (I32 i = 0; i < 100; ++i)
+            const F32 growth = TREE_WIND_BEND(to_F32(i) * 0.1f) - TREE_WIND_BEND(to_F32(i - 1) * 0.1f);
+            CHECK(growth > previousGrowth);
+            previousGrowth = growth;
+        }
+
+        // Turned upside down by its model rotation, the mesh's lowest point becomes its top.
+        const BoundingBox meshBounds{float3{-2.6f, -13.f, -2.3f}, float3{2.7f, 0.1f, 3.4f}};
+        CHECK(VegetationTreeHeight(meshBounds, quatf{}) == Catch::Approx(0.1f));
+        const F32 height = VegetationTreeHeight(meshBounds, quatf(WORLD_X_AXIS, Angle::to_RADIANS(Angle::DEGREES_F(180.f))));
+        CHECK(height == Catch::Approx(13.f));
+        const F32 cullRadius = VegetationTreeCullRadius(meshBounds);
+        CHECK(height <= cullRadius);
+
+        for (const float2 wind : {float2{0.1f, 0.7f}, float2{1.f, -1.f}})
+        {
+            const F32 sway = MaxWindSway(wind, [](const float2& w, const float2& crossWind, const F32 gustPhase, const F32 flutterPhase)
             {
-                const F32 time = to_F32(i) * 0.1f;
-                const float2 offset{amplitude * cos(time) * wind.x, amplitude * sin(time) * wind.y};
-                CHECK(offset.length() <= TREE_WIND_PADDING(radius, wind.length()));
+                return w * TREE_WIND_ALONG(gustPhase, flutterPhase) + crossWind * TREE_WIND_ACROSS(gustPhase);
+            });
+            CHECK(sway > 0.f);
+            for (const F32 scale : {0.05f, 1.f, 8.f})
+            {
+                CHECK(height * scale * TREE_WIND_BEND(1.f) * sway <= TREE_WIND_PADDING(cullRadius * scale, wind.length()));
+            }
+        }
+    }
+
+    TEST_CASE("Grass wind keeps roots still and bends blade tips inside the culling reach", "[vegetation][wind]")
+    {
+        using std::sin;
+        // Card vertices sit at their fraction of the blade height, so the bend grows quadratically up the card.
+        CHECK(GRASS_WIND_BEND(0.f, 0.f) == 0.f);
+        CHECK(GRASS_WIND_BEND(0.5f, 0.5f) == Catch::Approx(0.25f * GRASS_WIND_BEND(1.f, 1.f)));
+        CHECK(GRASS_WIND_BEND(0.9f, 0.9f) - GRASS_WIND_BEND(0.5f, 0.5f) > GRASS_WIND_BEND(0.5f, 0.5f) - GRASS_WIND_BEND(0.1f, 0.1f));
+
+        const float4 grassExtents{1.f, 1.f, 1.f, 1.6f};
+        for (const float2 wind : {float2{0.1f, 0.7f}, float2{1.f, -1.f}, float2{0.f, 1.f}})
+        {
+            const F32 sway = MaxWindSway(wind, [](const float2& w, const float2& crossWind, const F32 gustPhase, const F32 flutterPhase)
+            {
+                return w * GRASS_WIND_ALONG(gustPhase, flutterPhase) + crossWind * GRASS_WIND_ACROSS(gustPhase);
+            });
+            CHECK(sway > 0.f);
+            for (const F32 scale : {0.25f, 1.f, 3.f})
+            {
+                const F32 windReach = VegetationGrassReach(grassExtents, scale, wind.x, wind.y) - VegetationGrassReach(grassExtents, scale, 0.f, 0.f);
+                CHECK(GRASS_WIND_BEND(grassExtents.w * scale, 1.f) * sway <= windReach);
             }
         }
     }

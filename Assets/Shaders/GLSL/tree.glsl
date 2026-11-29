@@ -7,7 +7,7 @@
 #define VEGETATION_TREE_DRAW
 #include "vegetationData.cmn"
 #include "lightingDefaults.vert"
-#include "treeWind.cmn"
+#include "vegetationWind.cmn"
 
 VegetationData TreeData(in uint instanceID) {
     return treeData[dvd_InstanceDataOffset + instanceID];
@@ -17,6 +17,18 @@ vec3 rotate_vertex_position(vec3 position, vec4 q) {
     const vec3 v = position.xyz;
     return v + 2.0f * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
+
+#if !defined(VEGETATION_WIND_DISABLED)
+vec2 treeWindSway(in vec3 vertex, in vec3 rootW, in float treeHeight) {
+    const float time = dvd_windDetails.w * MSToSeconds(dvd_GameTimeMS);
+    const vec2 wind = dvd_windDetails.xz;
+    const float gustPhase = time * TREE_WIND_GUST_RATE - dot(rootW.xz, wind) * TREE_WIND_GUST_WAVE;
+    const float flutterPhase = time * TREE_WIND_FLUTTER_RATE + dot(vertex, vec3(1.f, 0.7f, 1.3f)) * (TREE_WIND_FLUTTER_WAVE / treeHeight);
+    const vec2 sway = wind * TREE_WIND_ALONG(gustPhase, flutterPhase) + vec2(-wind.y, wind.x) * TREE_WIND_ACROSS(gustPhase);
+    // Trees on slopes tilt, which can lift canopy vertices above the upright height.
+    return sway * (treeHeight * TREE_WIND_BEND(min(vertex.y / treeHeight, 1.f)));
+}
+#endif //!VEGETATION_WIND_DISABLED
 
 void main(void){
 
@@ -41,9 +53,7 @@ void main(void){
     dvd_Vertex.xyz = rotate_vertex_position(dvd_Vertex.xyz * scale, data.orientationQuad);
 #if !defined(VEGETATION_WIND_DISABLED)
     if (TREE_WIND_ENABLED(data.data.x) && TREE_WIND_ANIMATED(VAR._LoDLevel, dvd_Vertex.y)) {
-        const float time = dvd_windDetails.w * MSToSeconds(dvd_GameTimeMS) * 0.25f;
-        const float amplitude = TREE_WIND_AMPLITUDE(dvd_Vertex.x, dvd_Vertex.y);
-        dvd_Vertex.xz += amplitude * vec2(cos(time) * dvd_windDetails.x, sin(time) * dvd_windDetails.z);
+        dvd_Vertex.xz += treeWindSway(dvd_Vertex.xyz, data.positionAndScale.xyz, data.data.w * scale);
     }
 #endif //!VEGETATION_WIND_DISABLED
 
