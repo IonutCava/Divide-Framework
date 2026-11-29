@@ -1,0 +1,10 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _GOD_RAYS_CMN_
+#define _GOD_RAYS_CMN_
+
+// Quadratic emitter falloff around the light's screen position: 1 at the centre, 0 at and beyond RADIUS.
+#define GOD_RAYS_SUN_FALLOFF(DIST, RADIUS) \
+    ((1.f - min((DIST) / max((RADIUS), 1e-4f), 1.f)) * (1.f - min((DIST) / max((RADIUS), 1e-4f), 1.f)))
+
+#endif //_GOD_RAYS_CMN_

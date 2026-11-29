@@ -461,7 +461,7 @@ bool Sky::load( PlatformContext& context )
         }
 
         shaderDescriptor._globalDefines.emplace_back( "SUN_ENERGY 1000.f" );
-        shaderDescriptor._globalDefines.emplace_back( "SUN_SIZE 0.00872663806f" );
+        shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "SUN_SIZE {}f", SUN_ANGULAR_DIAMETER_RAD ) );
         shaderDescriptor._globalDefines.emplace_back( "RAYLEIGH_SCALE 7994.f" );
         shaderDescriptor._globalDefines.emplace_back( "MIE_SCALE 1200.f" );
         shaderDescriptor._globalDefines.emplace_back( "RAYLEIGH_COEFF vec3(5.5f, 13.0f, 22.4f)" );

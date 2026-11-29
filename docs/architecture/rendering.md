@@ -268,8 +268,12 @@ in renderer or render-pass code. Preserve the shared
 
 Screen-space god rays (`FILTER_GOD_RAYS`, `GodRaysPreRenderOperator`) build a
 depth occlusion mask and radial-blur toward each directional light's projected
-screen position. Per-light gating uses `DirectionalLightComponent::enableGodRays`
-(default on). The half-res result (`GOD_RAYS_RESULT`) composites additively in
+screen position. The mask keeps sky pixels (`depth >= INV_Z_TEST_SIGMA`, the
+depth `sky.glsl` writes) weighted by `GOD_RAYS_SUN_FALLOFF`
+(`Common/godRays.cmn`) around the light. The halo radius follows the sky's
+"Sun Disk Size" (`Atmosphere::_sunDiskSize`) through
+`GodRays::SunHaloScreenRadius`. Per-light gating uses
+`DirectionalLightComponent::enableGodRays` (default on). The half-res result (`GOD_RAYS_RESULT`) composites additively in
 `toneMap.glsl` before the tonemap curve. This is independent of shadow-map
 volumetric scattering.
 

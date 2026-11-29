@@ -1222,18 +1222,18 @@ namespace Divide
         const auto& skies = sceneGraph()->getNodesByType( SceneNodeType::TYPE_SKY );
         DIVIDE_ASSERT( !skies.empty() );
         Sky& currentSky = skies[0]->getNode<Sky>();
-        const auto& dirLights = _lightPool->getLights( LightType::DIRECTIONAL );
-
         DirectionalLightComponent* sun = nullptr;
-        for ( auto light : dirLights )
+        _lightPool->forEachLight( LightType::DIRECTIONAL, [&sun]( Light* light )
         {
-            const auto dirLight = light->sgn()->get<DirectionalLightComponent>();
-            if ( dirLight->tag() == SUN_LIGHT_TAG )
+            if ( sun == nullptr )
             {
-                sun = dirLight;
-                break;
+                DirectionalLightComponent* dirLight = light->sgn()->get<DirectionalLightComponent>();
+                if ( dirLight->tag() == SUN_LIGHT_TAG )
+                {
+                    sun = dirLight;
+                }
             }
-        }
+        });
         if ( sun != nullptr )
         {
             sun->castsShadows( true );
@@ -1871,14 +1871,10 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        static bool increaseWeatherScale = true;
-
         processInternalTimers( appDeltaTimeUS, gameDeltaTimeUS, _taskTimers );
 
         if ( _dayNightData._skyInstance != nullptr )
         {
-            static struct tm timeOfDay = {};
-
             bool updateSun = false, updateProbes = false;
 
             if ( _dayNightData._resetTime )
@@ -1891,9 +1887,9 @@ namespace Divide
                 _dayNightData._timeAccumulatorHour = 0.f;
 
                 const time_t t = time( nullptr );
-                timeOfDay = *localtime( &t );
-                timeOfDay.tm_hour = _dayNightData._time._hour;
-                timeOfDay.tm_min = _dayNightData._time._minutes;
+                _dayNightData._timeOfDay = *localtime( &t );
+                _dayNightData._timeOfDay.tm_hour = _dayNightData._time._hour;
+                _dayNightData._timeOfDay.tm_min = _dayNightData._time._minutes;
             }
 
             if (!updateSun && !updateProbes)
@@ -1912,15 +1908,15 @@ namespace Divide
                 // ~0.01 coverage/s => 0.1↔0.9 sweep in about 80 s: visible, not flicker.
                 constexpr F32 cloudDriftPerSecond = 0.01f;
                 Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
-                if ( atmosphere._cloudCoverage > 0.9f && increaseWeatherScale )
+                if ( atmosphere._cloudCoverage > 0.9f && _dayNightData._increaseWeatherScale )
                 {
-                    increaseWeatherScale = false;
+                    _dayNightData._increaseWeatherScale = false;
                 }
-                else if ( atmosphere._cloudCoverage < 0.1f && !increaseWeatherScale )
+                else if ( atmosphere._cloudCoverage < 0.1f && !_dayNightData._increaseWeatherScale )
                 {
-                    increaseWeatherScale = true;
+                    _dayNightData._increaseWeatherScale = true;
                 }
-                atmosphere._cloudCoverage += deltaSeconds * (increaseWeatherScale ? cloudDriftPerSecond : -cloudDriftPerSecond);
+                atmosphere._cloudCoverage += deltaSeconds * (_dayNightData._increaseWeatherScale ? cloudDriftPerSecond : -cloudDriftPerSecond);
 
                 _dayNightData._skyInstance->setAtmosphere( atmosphere );
             }
@@ -1933,7 +1929,7 @@ namespace Divide
                 _dayNightData._timeAccumulatorSec = elapsedSec - wholeSeconds;
                 updateSun = true;
 
-                timeOfDay.tm_sec += to_I32( wholeSeconds );
+                _dayNightData._timeOfDay.tm_sec += to_I32( wholeSeconds );
 
                 // Probe refresh once per simulated hour (not once per second).
                 constexpr F32 secondsPerHour = Time::Seconds<F32>( 3600.f );
@@ -1947,9 +1943,9 @@ namespace Divide
             if (updateSun)
             {
                 // Normalize first so hour/minute reflect carried seconds (and negative factors).
-                const time_t now = mktime( &timeOfDay );
-                _dayNightData._time._hour = to_U8( timeOfDay.tm_hour );
-                _dayNightData._time._minutes = to_U8( timeOfDay.tm_min );
+                const time_t now = mktime( &_dayNightData._timeOfDay );
+                _dayNightData._time._hour = to_U8( _dayNightData._timeOfDay.tm_hour );
+                _dayNightData._time._minutes = to_U8( _dayNightData._timeOfDay.tm_min );
 
                 const SunInfo details = _dayNightData._skyInstance->setDateTimeAndLocation( localtime( &now ), _dayNightData._location );
 
