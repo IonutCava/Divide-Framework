@@ -1222,18 +1222,18 @@ namespace Divide
         const auto& skies = sceneGraph()->getNodesByType( SceneNodeType::TYPE_SKY );
         DIVIDE_ASSERT( !skies.empty() );
         Sky& currentSky = skies[0]->getNode<Sky>();
-        const auto& dirLights = _lightPool->getLights( LightType::DIRECTIONAL );
-
         DirectionalLightComponent* sun = nullptr;
-        for ( auto light : dirLights )
+        _lightPool->forEachLight( LightType::DIRECTIONAL, [&sun]( Light* light )
         {
-            const auto dirLight = light->sgn()->get<DirectionalLightComponent>();
-            if ( dirLight->tag() == SUN_LIGHT_TAG )
+            if ( sun == nullptr )
             {
-                sun = dirLight;
-                break;
+                DirectionalLightComponent* dirLight = light->sgn()->get<DirectionalLightComponent>();
+                if ( dirLight->tag() == SUN_LIGHT_TAG )
+                {
+                    sun = dirLight;
+                }
             }
-        }
+        });
         if ( sun != nullptr )
         {
             sun->castsShadows( true );

@@ -70,6 +70,9 @@ namespace Divide {
         mutable bool _dirty = true;
     };
 
+    /// Angular diameter of the sky's sun disc at Atmosphere::_sunDiskSize == 1 (0.5 degrees).
+    constexpr F32 SUN_ANGULAR_DIAMETER_RAD = 0.00872663806f;
+
     struct Atmosphere
     {
         FColour3 _rayleighColour = { 0.26f, 0.41f, 0.58f };
