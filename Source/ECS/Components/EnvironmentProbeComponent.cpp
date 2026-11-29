@@ -91,6 +91,7 @@ EnvironmentProbeComponent::EnvironmentProbeComponent(SceneGraphNode* sgn, Platfo
     EditorComponentField updateTypeField = {};
     updateTypeField._name = "Update Type";
     updateTypeField._type = EditorComponentFieldType::DROPDOWN_TYPE;
+    updateTypeField._basicType = PushConstantType::UINT;
     updateTypeField._readOnly = false;
     updateTypeField._range = { 0u, to_U32(UpdateType::COUNT) };
     updateTypeField._dataGetter = [this](void* dataOut, [[maybe_unused]] void* user_data)
@@ -99,7 +100,7 @@ EnvironmentProbeComponent::EnvironmentProbeComponent(SceneGraphNode* sgn, Platfo
     };
     updateTypeField._dataSetter = [this](const void* data, [[maybe_unused]] void* user_data) noexcept
     {
-        updateType(*static_cast<const UpdateType*>(data));
+        updateType(static_cast<UpdateType>(*static_cast<const U32*>(data)));
     };
     updateTypeField._displayNameGetter = [](const U32 index, [[maybe_unused]] void* user_data) noexcept
     {
