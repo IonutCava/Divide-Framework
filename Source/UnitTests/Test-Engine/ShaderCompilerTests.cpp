@@ -863,6 +863,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
                 CHECK( atoms.contains( _ID( "terrainUtils.cmn" ) ) );
                 CHECK( atoms.contains( _ID( "terrainSplatting.frag" ) ) );
+                CHECK( atoms.contains( _ID( "underwaterBlend.cmn" ) ) );
                 CHECK( data._sourceCodeGLSL.find( "GetBlend(" ) == string::npos );
                 CHECK( data._sourceCodeGLSL.find( "GetCaustics(" ) == string::npos );
                 if ( variant == 1u )

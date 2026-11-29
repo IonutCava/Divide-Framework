@@ -7,6 +7,12 @@
 #include "Scenes/Headers/SceneState.h"
 #include "../../../Assets/Shaders/GLSL/Common/waterComposite.cmn"
 
+#define UNDERWATER_SMOOTHSTEP(EDGE0, EDGE1, X) WaterTestSmoothStep((EDGE0), (EDGE1), (X))
+#define UNDERWATER_SATURATE(X) WaterTestSaturate((X))
+#define UNDERWATER_MIN(A, B) std::min((A), (B))
+#define UNDERWATER_MAX(A, B) std::max((A), (B))
+#include "../../../Assets/Shaders/GLSL/Common/underwaterBlend.cmn"
+
 #include <algorithm>
 #include <cmath>
 
@@ -31,23 +37,18 @@ namespace Divide
 
     namespace
     {
-        // Keep in sync with Assets/Shaders/GLSL/Common/waterData.cmn
-        constexpr F32 UNDERWATER_SHORELINE_HALF_WIDTH = 0.75f;
-        constexpr F32 UNDERWATER_SHALLOW_FADE = 20.0f;
-        constexpr F32 WATER_TEST_EPSILON = 1e-5f;
-
-        [[nodiscard]] F32 SmoothStep( const F32 edge0, const F32 edge1, const F32 x ) noexcept
-        {
-            const F32 t = std::clamp( (x - edge0) / (edge1 - edge0), 0.f, 1.f );
-            return t * t * (3.f - 2.f * t);
-        }
-
-        [[nodiscard]] F32 Saturate( const F32 value ) noexcept
+        [[nodiscard]] F32 WaterTestSaturate( const F32 value ) noexcept
         {
             return std::clamp( value, 0.f, 1.f );
         }
 
-        // CPU mirror of GetWaterDetails for a single water body.
+        [[nodiscard]] F32 WaterTestSmoothStep( const F32 edge0, const F32 edge1, const F32 x ) noexcept
+        {
+            const F32 t = WaterTestSaturate( (x - edge0) / (edge1 - edge0) );
+            return t * t * (3.f - 2.f * t);
+        }
+
+        // Single-body version of GetWaterDetails (waterData.cmn); the curves come from underwaterBlend.cmn.
         [[nodiscard]] float2 GetWaterDetailsCPU( const WaterBodyData& water, const float3& vertexW ) noexcept
         {
             const float4& extents = water._extents;
@@ -63,24 +64,15 @@ namespace Divide
             const F32 waterBottom = position.y - extents.y;
             const F32 surfaceY = position.y;
 
-            F32 blendWeight = 0.f;
+            const F32 blendWeight = UNDERWATER_BODY_BLEND( surfaceY, waterBottom, vertexW.y );
             F32 shallowFactor = 1.f;
-
-            if ( vertexW.y > waterBottom )
-            {
-                blendWeight = 1.f - SmoothStep( surfaceY - UNDERWATER_SHORELINE_HALF_WIDTH,
-                                                surfaceY + UNDERWATER_SHORELINE_HALF_WIDTH,
-                                                vertexW.y );
-            }
 
             if ( blendWeight > 0.f && vertexW.y < surfaceY )
             {
-                const F32 fadeRange = std::max( std::min( extents.y, UNDERWATER_SHALLOW_FADE ), WATER_TEST_EPSILON );
-                const F32 depthBelowSurface = surfaceY - vertexW.y;
-                shallowFactor = Saturate( 1.f - depthBelowSurface / fadeRange );
+                shallowFactor = UNDERWATER_SHALLOW_FACTOR( surfaceY - vertexW.y, extents.y );
             }
 
-            return float2{ Saturate( blendWeight ), Saturate( shallowFactor ) };
+            return float2{ WaterTestSaturate( blendWeight ), WaterTestSaturate( shallowFactor ) };
         }
 
         [[nodiscard]] WaterBodyData MakeTestWaterBody( const float3& positionW,
@@ -214,7 +206,13 @@ namespace Divide
         CHECK( dry.x == Catch::Approx( 0.f ).margin( 0.001f ) );
         CHECK( dry.y == Catch::Approx( 1.f ).margin( 0.001f ) );
 
-        const float2 belowBottom = GetWaterDetailsCPU( water, float3{ 0.f, -51.f, 0.f } );
+        const float2 atBottom = GetWaterDetailsCPU( water, float3{ 0.f, -50.f, 0.f } );
+        CHECK( atBottom.x == Catch::Approx( 1.f ).margin( 0.001f ) );
+
+        const float2 belowBottomBand = GetWaterDetailsCPU( water, float3{ 0.f, -50.f - UNDERWATER_SHORELINE_HALF_WIDTH, 0.f } );
+        CHECK( belowBottomBand.x == Catch::Approx( 0.5f ).margin( 0.001f ) );
+
+        const float2 belowBottom = GetWaterDetailsCPU( water, float3{ 0.f, -52.f, 0.f } );
         CHECK( belowBottom.x == Catch::Approx( 0.f ).margin( 0.001f ) );
 
         const float2 deep = GetWaterDetailsCPU( water, float3{ 0.f, -UNDERWATER_SHALLOW_FADE, 0.f } );
@@ -226,8 +224,12 @@ namespace Divide
         CHECK( mid.y == Catch::Approx( 0.5f ).margin( 0.001f ) );
 
         const float2 nearSurface = GetWaterDetailsCPU( water, float3{ 0.f, -0.1f, 0.f } );
-        CHECK( nearSurface.x == Catch::Approx( 1.f ).margin( 0.001f ) );
+        CHECK( nearSurface.x == Catch::Approx( 0.599f ).margin( 0.001f ) );
         CHECK( nearSurface.y == Catch::Approx( 0.995f ).margin( 0.01f ) );
+
+        // The shoreline band is centred on the surface.
+        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, 0.f, 0.f } ).x == Catch::Approx( 0.5f ).margin( 0.001f ) );
+        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, -0.25f, 0.f } ).x == Catch::Approx( 0.741f ).margin( 0.001f ) );
 
         // Shoreline band: halfway above the surface inside the soft width.
         const float2 shoreline = GetWaterDetailsCPU( water, float3{ 0.f, UNDERWATER_SHORELINE_HALF_WIDTH * 0.5f, 0.f } );
@@ -240,5 +242,29 @@ namespace Divide
         const float2 shallowBottom = GetWaterDetailsCPU( shallowPool, float3{ 0.f, -4.9f, 0.f } );
         CHECK( shallowBottom.x == Catch::Approx( 1.f ).margin( 0.001f ) );
         CHECK( shallowBottom.y == Catch::Approx( 1.f - 4.9f / 5.f ).margin( 0.01f ) );
+    }
+
+    TEST_CASE( "GetWaterDetailsCPU fades out below the water bottom without a seam", "[water][render_smoke]" )
+    {
+        // Default WaterPlane dimensions give a 1 m deep body.
+        const WaterBodyData water = MakeTestWaterBody( float3{ 0.f, 0.f, 0.f }, 100.f, 1.f, 100.f );
+
+        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, -0.9f, 0.f } ).x == Catch::Approx( 1.f ).margin( 0.001f ) );
+
+        const float2 underBottom = GetWaterDetailsCPU( water, float3{ 0.f, -1.25f, 0.f } );
+        CHECK( underBottom.x > 0.f );
+        CHECK( underBottom.x < 1.f );
+
+        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, -1.f - 2.f * UNDERWATER_SHORELINE_HALF_WIDTH, 0.f } ).x == Catch::Approx( 0.f ).margin( 0.001f ) );
+
+        constexpr F32 step = 0.05f;
+        F32 previous = GetWaterDetailsCPU( water, float3{ 0.f, -0.8f, 0.f } ).x;
+        for ( I32 i = 1; i <= 44; ++i )
+        {
+            const F32 blend = GetWaterDetailsCPU( water, float3{ 0.f, -0.8f - to_F32( i ) * step, 0.f } ).x;
+            CHECK( blend <= previous + 0.0001f );
+            CHECK( previous - blend <= step + 0.001f );
+            previous = blend;
+        }
     }
 }
