@@ -490,11 +490,17 @@ bool WarScene::load() {
 
 void WarScene::onSelectionGestureComplete(const PlayerIndex idx)
 {
-    if (getCurrentSelection(idx)._selectionCount == 0u) {
-        return; // empty deselect silent
+    if (_selectionSound == INVALID_HANDLE<AudioDescriptor>) {
+        return;
     }
-    if (_selectionSound != INVALID_HANDLE<AudioDescriptor>) {
-        _context.sfx().playSound(_selectionSound);
+
+    const Selections& selections = _currentSelection[idx];
+    for (U8 i = 0u; i < selections._selectionCount; ++i) {
+        SceneGraphNode* node = sceneGraph()->findNode(selections._selections[i]);
+        if (node != nullptr && findAI(node) != nullptr) {
+            _context.sfx().playSound(_selectionSound);
+            return;
+        }
     }
 }
 
@@ -835,6 +841,9 @@ void WarScene::postLoadMainThread() {
 
 void WarScene::onSetActive() {
     Scene::onSetActive();
+    if (_selectionSound != INVALID_HANDLE<AudioDescriptor>) {
+        _context.sfx().preloadSound(_selectionSound);
+    }
     //playerCamera()->lockToObject(_firstPersonWeapon);
 }
 

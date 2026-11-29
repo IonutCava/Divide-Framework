@@ -88,6 +88,12 @@ void SFXDevice::playSound(const Handle<AudioDescriptor> sound) {
     _api->playSound(sound);
 }
 
+void SFXDevice::preloadSound(const Handle<AudioDescriptor> sound) {
+    DIVIDE_ASSERT(_api != nullptr, "SFXDevice error: preloadSound called without init!");
+
+    _api->preloadSound(sound);
+}
+
 void SFXDevice::addMusic(const U32 playlistEntry, const Handle<AudioDescriptor> music) {
     auto& [crtPlaylistIndex, songs] = _musicPlaylists[playlistEntry];
     songs.push_back(music);

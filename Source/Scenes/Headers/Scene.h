@@ -207,7 +207,9 @@ class Scene : public Resource, public PlatformContextComponent {
         void setSelected(PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive);
 
         void beginDragSelection(PlayerIndex idx, int2 mousePos);
-        void endDragSelection(PlayerIndex idx, bool clearSelection);
+        /// Returns true if the gesture left the player with a selection it made or confirmed.
+        bool endDragSelection(PlayerIndex idx, bool clearSelection);
+        /// Called only when a drag-select input gesture ends with a selection.
         virtual void onSelectionGestureComplete(PlayerIndex idx);
 #pragma endregion
 

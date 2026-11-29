@@ -46,6 +46,7 @@ public:
     void closeAudioAPI() override;
 
     void playSound(const Handle<AudioDescriptor> sound) override;
+    void preloadSound(const Handle<AudioDescriptor> sound) override;
     void playMusic(const Handle<AudioDescriptor> music) override;
 
     void stopMusic() noexcept override;
@@ -87,6 +88,8 @@ private:
         MIX_Point3D _position{};
         MIX_StereoGains _stereoGains{};
     };
+
+    [[nodiscard]] SoundEntry* acquireSoundEntry(Handle<AudioDescriptor> sound);
 
     using MusicMap = hashMap<U32, MIX_Audio*>;
     using SoundMap = hashMap<U32, SoundEntry>;

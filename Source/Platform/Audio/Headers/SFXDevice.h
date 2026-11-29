@@ -81,6 +81,7 @@ public:
 
     void idle();
     void playSound( Handle<AudioDescriptor> sound ) override;
+    void preloadSound( Handle<AudioDescriptor> sound ) override;
     void playMusic( Handle<AudioDescriptor> music ) override;
 
     void pauseMusic() override;

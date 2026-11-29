@@ -78,6 +78,8 @@ NOINITVTABLE_CLASS(AudioAPIWrapper) : public PlatformContextComponent, public Fr
     virtual void closeAudioAPI() = 0;
 
     virtual void playSound( Handle<AudioDescriptor> sound ) = 0;
+    /// Decode the clip now so the first playSound does not load it.
+    virtual void preloadSound( Handle<AudioDescriptor> sound ) = 0;
 
     // this stops the current track, if any, and plays the specified song
     virtual void playMusic( Handle<AudioDescriptor> music ) = 0;

@@ -273,28 +273,11 @@ void SDL_API::playMusic(const Handle<AudioDescriptor> music)
     }
 }
 
-void SDL_API::playSound(const Handle<AudioDescriptor> sound)
+SDL_API::SoundEntry* SDL_API::acquireSoundEntry(const Handle<AudioDescriptor> sound)
 {
     if (sound == INVALID_HANDLE<AudioDescriptor> )
     {
         DIVIDE_UNEXPECTED_CALL();
-    }
-
-    I32 freeChannel = -1;
-    for ( U32 i = 0u; i < MAX_SOUND_BUFFERS; ++i )
-    {
-        SoundEntry* entry = _activeSoundChannels[i];
-        if ( entry == nullptr || entry->_track == nullptr || !MIX_TrackPlaying( entry->_track ) )
-        {
-            freeChannel = to_I32( i );
-            break;
-        }
-    }
-
-    if ( freeChannel < 0 )
-    {
-        Console::warnfn(LOCALE_STR("WARNING_SDL_MAX_SOUND_CHANNELS"));
-        return;
     }
 
     ResourcePtr<AudioDescriptor> soundPtr = Get( sound );
@@ -325,10 +308,11 @@ void SDL_API::playSound(const Handle<AudioDescriptor> sound)
             {
                 SDL_DestroyProperties( soundEntry._properties );
             }
-            return;
+            return nullptr;
         }
 
         it = insert( _soundMap, soundKey, soundEntry ).first;
+        soundPtr->clean();
     }
     else if ( soundPtr->dirty() )
     {
@@ -349,8 +333,50 @@ void SDL_API::playSound(const Handle<AudioDescriptor> sound)
     if ( soundEntry._audio == nullptr || soundEntry._track == nullptr )
     {
         Console::errorfn( LOCALE_STR( "ERROR_SDL_LOAD_SOUND" ), soundPtr->resourceName().c_str() );
+        return nullptr;
+    }
+
+    return &soundEntry;
+}
+
+void SDL_API::preloadSound(const Handle<AudioDescriptor> sound)
+{
+    auto ret = acquireSoundEntry( sound );
+    DIVIDE_UNUSED( ret );
+}
+
+void SDL_API::playSound(const Handle<AudioDescriptor> sound)
+{
+    if (sound == INVALID_HANDLE<AudioDescriptor> )
+    {
+        DIVIDE_UNEXPECTED_CALL();
+    }
+
+    I32 freeChannel = -1;
+    for ( U32 i = 0u; i < MAX_SOUND_BUFFERS; ++i )
+    {
+        SoundEntry* entry = _activeSoundChannels[i];
+        if ( entry == nullptr || entry->_track == nullptr || !MIX_TrackPlaying( entry->_track ) )
+        {
+            freeChannel = to_I32( i );
+            break;
+        }
+    }
+
+    if ( freeChannel < 0 )
+    {
+        Console::warnfn(LOCALE_STR("WARNING_SDL_MAX_SOUND_CHANNELS"));
         return;
     }
+
+    SoundEntry* soundEntryPtr = acquireSoundEntry( sound );
+    if ( soundEntryPtr == nullptr )
+    {
+        return;
+    }
+
+    SoundEntry& soundEntry = *soundEntryPtr;
+    ResourcePtr<AudioDescriptor> soundPtr = Get( sound );
 
     const F32 pan = CLAMPED( soundPtr->stereoGain(), -1.f, 1.f );
     auto [left, right] = panToStereoEqualPower( pan );

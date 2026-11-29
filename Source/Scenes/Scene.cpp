@@ -1092,7 +1092,12 @@ namespace Divide
         };
         const auto dragSelectEnd = [this]( const InputParams params )
         {
-            endDragSelection( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ), true );
+            const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
+            const bool wasDragging = _dragSelectData[idx]._isDragging;
+            if ( endDragSelection( idx, true ) && wasDragging )
+            {
+                onSelectionGestureComplete( idx );
+            }
         };
 
         InputActionList& actions = _input->actionList();
@@ -2434,7 +2439,7 @@ namespace Divide
         }
     }
 
-    void Scene::endDragSelection( const PlayerIndex idx, const bool clearSelection )
+    bool Scene::endDragSelection( const PlayerIndex idx, const bool clearSelection )
     {
         constexpr F32 DRAG_SELECTION_THRESHOLD_PX_SQ = 9.f;
 
@@ -2446,13 +2451,10 @@ namespace Divide
         data._isDragging = false;
         if ( data._startDragPos.distanceSquared( data._endDragPos ) < DRAG_SELECTION_THRESHOLD_PX_SQ )
         {
-            if ( !findSelection( idx, clearSelection, data._simulationPaused ) )
-            {
-                NOP();
-            }
+            return findSelection( idx, clearSelection, data._simulationPaused );
         }
 
-        onSelectionGestureComplete( idx );
+        return _currentSelection[idx]._selectionCount > 0u;
     }
 
     void Scene::onSelectionGestureComplete( PlayerIndex /*idx*/ )
