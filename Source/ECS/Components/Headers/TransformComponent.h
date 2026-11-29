@@ -195,6 +195,7 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
 
      void onParentUsageChanged(NodeUsageContext context) noexcept;
 
+     [[nodiscard]] TransformValues pendingLocalValues() const;
      [[nodiscard]] TransformValues pendingWorldValues() const;
      [[nodiscard]] bool prepareParentChange(const SceneGraphNode* oldParent,
                                             const SceneGraphNode* newParent,
@@ -251,6 +252,10 @@ namespace Attorney
         [[nodiscard]] static TransformValues pendingWorldValues(const TransformComponent& comp)
         {
             return comp.pendingWorldValues();
+        }
+        [[nodiscard]] static TransformValues pendingLocalValues(const TransformComponent& comp)
+        {
+            return comp.pendingLocalValues();
         }
         friend class Divide::PhysicsAsset;
         friend class Divide::PhysicsAPIWrapper;

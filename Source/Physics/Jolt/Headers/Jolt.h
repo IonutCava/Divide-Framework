@@ -71,7 +71,19 @@ public:
     [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
 
 private:
+    struct WriteBackEntry
+    {
+        PhysicsAsset* _asset = nullptr;
+        JPH::BodyID _bodyID;
+        /// Scene-graph depth; write-back runs parents first
+        U32 _depth = 0u;
+        bool _ancestorSimulated = false;
+    };
+
+    vector<WriteBackEntry> _writeBackOrder;
     JPH::BodyIDVector _activeBodies;
+    JPH::BodyIDVector _previousActiveBodies;
+    JPH::BodyIDVector _writeBackBodies;
     std::unique_ptr<JPH::Factory> _factory;
     std::unique_ptr<JPH::JobSystemThreadPool> _threadPool;
     std::unique_ptr<JPH::PhysicsSystem> _physicsSystem;

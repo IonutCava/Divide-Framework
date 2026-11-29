@@ -55,6 +55,8 @@ public:
 protected:
     /// World transform composed from pending local values, valid before TransformSystem resolves the frame
     [[nodiscard]] static TransformValues PendingWorldTransform(const TransformComponent& transform);
+    /// Local transform including edits not yet picked up by TransformSystem
+    [[nodiscard]] static TransformValues PendingLocalTransform(const TransformComponent& transform);
 
 protected:
     RigidBodyComponent & _parentComponent;

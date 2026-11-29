@@ -26,4 +26,9 @@ TransformValues PhysicsAsset::PendingWorldTransform(const TransformComponent& tr
     return Attorney::TransformComponentPhysics::pendingWorldValues(transform);
 }
 
+TransformValues PhysicsAsset::PendingLocalTransform(const TransformComponent& transform)
+{
+    return Attorney::TransformComponentPhysics::pendingLocalValues(transform);
+}
+
 } //namespace Divide

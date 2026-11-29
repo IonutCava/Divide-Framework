@@ -154,6 +154,8 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 
     /// World transform composed from pending local values, valid before TransformSystem resolves the frame
     [[nodiscard]] static TransformValues PendingWorldTransform(const TransformComponent& transform);
+    /// Local transform including edits not yet picked up by TransformSystem
+    [[nodiscard]] static TransformValues PendingLocalTransform(const TransformComponent& transform);
 
    protected:
        /// Real (game) time between fixed steps
@@ -161,6 +163,8 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
        F32 _accumulatorSec = 0.f;
        /// Simulated time per step is _timeStepSec * _simulationSpeed
        F32 _simulationSpeed = 1.f;
+       /// Fixed steps run in the current frame; frame-end write-back is skipped when none ran
+       U32 _stepsThisFrame = 0u;
        U8  _simulationFrameRate = 1u;
 };
 
