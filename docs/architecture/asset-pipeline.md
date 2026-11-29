@@ -112,9 +112,28 @@ costs a few ALU operations per water body in `GLOBAL_WATER_BODIES_COUNT`, with a
 early exit outside each footprint.
 
 Terrain normal sampling corrects each mirrored anti-tiling sample's encoded
-X/Y components before blending. Albedo samples remain unchanged. The terrain
-tangent basis follows the position and UV derivatives in view space, preserving
-the UV handedness without switching reference axes on steep slopes.
+X/Y components before blending. Albedo samples remain unchanged. The base
+surface normal comes from heightmap central differences per pixel (`getNormal()`
+in `terrainUtils.cmn`), not from the tessellated triangle, so lighting does not
+facet where distant terrain is coarsely tessellated. The tangent follows the
+position and UV derivatives in view space, orthogonalized against that normal,
+preserving the UV handedness without switching reference axes on steep slopes.
+
+## Terrain tessellation
+
+`terrainTess.glsl` sizes tessellation by projected edge length against
+`dvd_tessTriangleWidth`. The main view uses
+`TessellationParams::tessellatedTriangleWidth` in screen pixels. Shadow passes
+use `TessellationParams::shadowTessellatedTriangleWidth` in shadow-map texels,
+so terrain casters stay close to the receiving surface in wide cascades.
+Changing the shadow width from the editor invalidates cached static shadow
+layers through `SceneGraph::invalidateWorldAO()`.
+
+Every pass also caps tessellation at two vertices per heightmap texel
+(`TERRAIN_HEIGHTMAP_TESS_LIMIT` in `terrainTessellation.cmn`). Finer levels add
+no displacement detail. The limit is linear in edge length, so patches on both
+sides of a tile ring border agree and no cracks appear. Where both the main view
+and a shadow cascade reach the cap, they produce identical terrain geometry.
 
 Terrain chunks initialize vegetation through indexed parallel work. Chunk tasks
 must own stable input data and write only their assigned chunk. The terrain

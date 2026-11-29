@@ -74,6 +74,8 @@ struct TessellationParams
     PROPERTY_RW(float2, WorldScale);
     PROPERTY_RW(float2, SnapGridSize);
     PROPERTY_RW(U32, tessellatedTriangleWidth, 32u);
+    // Measured against the shadow map: smaller than the main view's width so terrain casters stay close to the receiver surface.
+    PROPERTY_RW(U32, shadowTessellatedTriangleWidth, 8u);
 
     static constexpr U8 VTX_PER_TILE_EDGE = 9; // overlap => -2
     static constexpr U8 PATCHES_PER_TILE_EDGE = VTX_PER_TILE_EDGE - 1;

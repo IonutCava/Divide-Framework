@@ -3,6 +3,7 @@
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
 #include "../../../Assets/Shaders/GLSL/Common/vegetationWind.cmn"
+#include "../../../Assets/Shaders/GLSL/Common/terrainTessellation.cmn"
 
 namespace Divide
 {
@@ -130,6 +131,27 @@ namespace Divide
 
         CHECK( TREE_WIND_ENABLED( 1.f ) );
         CHECK_FALSE( TREE_WIND_ENABLED( 0.f ) );
+    }
+
+    TEST_CASE( "Terrain tessellation stops at two vertices per heightmap texel without cracking ring borders", "[terrain][shadow]" )
+    {
+        constexpr F32 uvDivisor = TessellationParams::PATCHES_PER_TILE_EDGE * 2.f;
+        constexpr F32 heightmapTexels = 2048.f;
+        const F32 texelEdge = uvDivisor / heightmapTexels;
+
+        CHECK( TERRAIN_HEIGHTMAP_TESS_LIMIT( texelEdge, heightmapTexels, uvDivisor ) == Catch::Approx( 2.f ) );
+
+        // WarScene's innermost ring: 0.25 local-unit tiles split into PATCHES_PER_TILE_EDGE patches.
+        const F32 innerPatchEdge = 0.25f / TessellationParams::PATCHES_PER_TILE_EDGE;
+        CHECK( TERRAIN_HEIGHTMAP_TESS_LIMIT( innerPatchEdge, heightmapTexels, uvDivisor ) == Catch::Approx( 8.f ) );
+
+        // Each ring doubles its patch size; a patch halves its larger neighbour's edge level, so the limits must match.
+        for ( F32 patchEdge = innerPatchEdge; patchEdge <= 4.f * innerPatchEdge; patchEdge *= 2.f )
+        {
+            CAPTURE( patchEdge );
+            CHECK( 0.5f * TERRAIN_HEIGHTMAP_TESS_LIMIT( 2.f * patchEdge, heightmapTexels, uvDivisor ) ==
+                   Catch::Approx( TERRAIN_HEIGHTMAP_TESS_LIMIT( patchEdge, heightmapTexels, uvDivisor ) ) );
+        }
     }
 
     TEST_CASE( "Terrain tile-factor shader declaration contains a literal opening brace", "[terrain][render_smoke]" )

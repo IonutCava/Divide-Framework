@@ -46,15 +46,16 @@ vec2 GetTerrainWaterData()
     return GetWaterDetails(VAR._vertexW.xyz, dvd_underwaterShorelineWidth, dvd_underwaterShallowFade);
 }
 
-vec3 GetTerrainGeometryNormalWV()
+// Sampled from the heightmap rather than derived from the tessellated triangle, so lighting stays smooth
+// where distant terrain is coarsely tessellated.
+vec3 GetTerrainSurfaceNormalWV()
 {
-    const vec3 geometricNormal = cross(dFdx(VAR._vertexWV.xyz), dFdy(VAR._vertexWV.xyz));
-    return normalize(geometricNormal) * (gl_FrontFacing ? 1.f : -1.f);
+    return normalize(mat3(dvd_ViewMatrix) * getNormal(VAR._texCoord, dvd_Transforms[TRANSFORM_IDX]._transform));
 }
 
 mat3 GetTerrainTBNWV()
 {
-    const vec3 N = GetTerrainGeometryNormalWV();
+    const vec3 N = GetTerrainSurfaceNormalWV();
     const vec3 positionDx = dFdx(VAR._vertexWV.xyz);
     const vec3 positionDy = dFdy(VAR._vertexWV.xyz);
     const vec2 uvDx = dFdx(VAR._texCoord);
@@ -62,7 +63,7 @@ mat3 GetTerrainTBNWV()
     const float uvOrientation = sign(uvDx.x * uvDy.y - uvDx.y * uvDy.x);
     const vec3 tangentU = (positionDx * uvDy.y - positionDy * uvDx.y) * uvOrientation;
     const vec3 tangentV = (positionDy * uvDx.x - positionDx * uvDy.x) * uvOrientation;
-    const vec3 T = normalize(tangentU);
+    const vec3 T = normalize(tangentU - N * dot(N, tangentU));
     const vec3 B = normalize(cross(N, T));
     return mat3(T, B * sign(dot(B, tangentV)), N);
 }

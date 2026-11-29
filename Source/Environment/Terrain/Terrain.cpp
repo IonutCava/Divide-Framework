@@ -490,7 +490,6 @@ bool Terrain::load( PlatformContext& context )
                 if (shaderModule._moduleType == ShaderType::FRAGMENT) {
                     shaderModule._variant = "Shadow.VSM";
                 }
-                shaderModule._defines.emplace_back("MAX_TESS_LEVEL 16");
             }
             shaderDescriptor._name = ("Terrain_ShadowVSM-" + name + propName).c_str();
         } else if (stagePass._stage == RenderStage::DISPLAY) {
@@ -884,6 +883,32 @@ void Terrain::postLoad(SceneGraphNode* sgn)
 
         _editorComponent->registerField(MOV(tessTriangleWidthField));
 
+        SceneGraph* sceneGraph = sgn->sceneGraph();
+        EditorComponentField shadowTessTriangleWidthField = {};
+        shadowTessTriangleWidthField._name = "Shadow Tessellated Triangle Width";
+        shadowTessTriangleWidthField._dataGetter = [&](void* dataOut, [[maybe_unused]] void* user_data) noexcept
+        {
+            *static_cast<U32*>(dataOut) = tessParams().shadowTessellatedTriangleWidth();
+        };
+        shadowTessTriangleWidthField._dataSetter = [this, sceneGraph](const void* data, [[maybe_unused]] void* user_data) noexcept
+        {
+            const U32 width = *static_cast<const U32*>(data);
+            if (width != tessParams().shadowTessellatedTriangleWidth())
+            {
+                _tessParams.shadowTessellatedTriangleWidth(width);
+                // Cached static shadow layers hold terrain tessellated at the previous width.
+                sceneGraph->invalidateWorldAO();
+            }
+        };
+        shadowTessTriangleWidthField._type = EditorComponentFieldType::SLIDER_TYPE;
+        shadowTessTriangleWidthField._readOnly = false;
+        shadowTessTriangleWidthField._serialise = true;
+        shadowTessTriangleWidthField._basicType = PushConstantType::UINT;
+        shadowTessTriangleWidthField._range = { 1.0f, 50.0f };
+        shadowTessTriangleWidthField._step = 1.0f;
+
+        _editorComponent->registerField(MOV(shadowTessTriangleWidthField));
+
         EditorComponentField toggleBoundsField = {};
         toggleBoundsField._name = "Toggle Quadtree Bounds";
         toggleBoundsField._range = { toggleBoundsField._name.length() * 10.0f, 20.0f };//dimensions
@@ -1148,15 +1173,9 @@ void Terrain::prepareRender(SceneGraphNode* sgn,
 
     rComp.setIndexBufferElementOffset(_terrainIBBuffer->firstIndexOffsetCount());
 
-    const F32 triangleWidth = to_F32(tessParams().tessellatedTriangleWidth());
-    if (renderStagePass._stage == RenderStage::REFLECTION ||
-        renderStagePass._stage == RenderStage::REFRACTION)                 
-    {
-        // Lower the level of detail in reflections and refractions
-        //triangleWidth *= 1.5f;
-    } else if (renderStagePass._stage == RenderStage::SHADOW) {
-        //triangleWidth *= 2.0f;
-    }
+    const F32 triangleWidth = to_F32(renderStagePass._stage == RenderStage::SHADOW
+                                        ? tessParams().shadowTessellatedTriangleWidth()
+                                        : tessParams().tessellatedTriangleWidth());
 
     const float2 SNAP_GRID_SIZE = tessParams().SnapGridSize();
     float3 cullingEye = sgn->sceneGraph()->parentScene().playerCamera()->snapshot()._eye;
