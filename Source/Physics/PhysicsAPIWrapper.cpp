@@ -4,6 +4,11 @@
 
 namespace Divide
 {
+    namespace
+    {
+        constexpr U32 g_maxPhysicsStepsPerFrame = 4u;
+    }
+
     PhysicsAPIWrapper::PhysicsAPIWrapper( PlatformContext& context )
         : PlatformContextComponent( context )
     {
@@ -13,26 +18,27 @@ namespace Divide
     {
         _simulationFrameRate = simulationFrameRate == 0u ? 1u : simulationFrameRate;
         _timeStepSec = 1.f / _simulationFrameRate;
-        _timeStepSec *= simSpeed;
+        _simulationSpeed = simSpeed;
     }
 
     void PhysicsAPIWrapper::frameStarted(const U64 deltaTimeGameUS)
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Physics);
 
-        if (_timeStepSec > 0.f)
+        const F32 simulatedStepSec = _timeStepSec * _simulationSpeed;
+        if (simulatedStepSec <= 0.f)
         {
-            _accumulatorSec += Time::MicrosecondsToSeconds<F32>(deltaTimeGameUS);
-
-            if (_accumulatorSec < _timeStepSec)
-            {
-                return;
-            }
-
-            _accumulatorSec -= _timeStepSec;
-            frameStartedInternal(Time::SecondsToMicroseconds<U64>(_timeStepSec));
+            return;
         }
-        
+
+        _accumulatorSec += Time::MicrosecondsToSeconds<F32>(deltaTimeGameUS);
+
+        const U32 steps = ConsumeFixedSteps(_accumulatorSec, _timeStepSec, g_maxPhysicsStepsPerFrame);
+        const U64 simulatedStepUS = Time::SecondsToMicroseconds<U64>(simulatedStepSec);
+        for (U32 i = 0u; i < steps; ++i)
+        {
+            frameStartedInternal(simulatedStepUS);
+        }
     }
 
     void PhysicsAPIWrapper::frameEnded(const U64 deltaTimeGameUS)

@@ -73,13 +73,12 @@ public:
     [[nodiscard]] bool convertActor(PhysicsAsset* actor, PhysicsGroup newGroup) override;
 
 private:
-    F32 _simulationSpeed = 1.0f;
-
+    JPH::BodyIDVector _activeBodies;
     std::unique_ptr<JPH::Factory> _factory;
     std::unique_ptr<JPH::JobSystemThreadPool> _threadPool;
     std::unique_ptr<JPH::PhysicsSystem> _physicsSystem;
     std::unique_ptr<JPH::TempAllocatorImpl> _allocator;
-    JPH::BodyIDVector _activeBodies;
+    bool _broadPhaseDirty = false;
 };
 
 };  // namespace Divide

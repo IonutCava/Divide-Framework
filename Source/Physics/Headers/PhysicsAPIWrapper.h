@@ -62,6 +62,31 @@ enum class ErrorCode : I8;
 enum class PhysicsGroup : U8;
 class RigidBodyComponent;
 
+/// Removes whole fixed steps from the accumulator and returns how many to run, at most maxSteps.
+/// When the cap is hit the remaining backlog is dropped (keeping only the sub-step remainder),
+/// so a slow frame cannot snowball into ever more steps.
+[[nodiscard]] inline U32 ConsumeFixedSteps(F32& accumulatorSec, const F32 stepSec, const U32 maxSteps) noexcept
+{
+    if (stepSec <= 0.f || maxSteps == 0u)
+    {
+        return 0u;
+    }
+
+    U32 steps = 0u;
+    while (accumulatorSec >= stepSec && steps < maxSteps)
+    {
+        accumulatorSec -= stepSec;
+        ++steps;
+    }
+
+    if (accumulatorSec >= stepSec)
+    {
+        accumulatorSec = std::fmod(accumulatorSec, stepSec);
+    }
+
+    return steps;
+}
+
 NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 {
    public:
@@ -92,8 +117,11 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     void updateTimeStep(U8 simulationFrameRate, F32 simSpeed);
 
    protected:
+       /// Real (game) time between fixed steps
        F32 _timeStepSec = 0.f;
        F32 _accumulatorSec = 0.f;
+       /// Simulated time per step is _timeStepSec * _simulationSpeed
+       F32 _simulationSpeed = 1.f;
        U8  _simulationFrameRate = 1u;
 };
 

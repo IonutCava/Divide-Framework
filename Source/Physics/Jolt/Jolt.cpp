@@ -17,6 +17,7 @@ JPH_SUPPRESS_WARNING_POP
 #include "Graphs/Headers/SceneNode.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
+#include "ECS/Systems/Headers/TransformHierarchy.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 
 static void TraceImpl(const char* inFMT, ...)
@@ -196,7 +197,10 @@ namespace Divide
 
         JPH::Quat toJoltQuat(const quatf& value)
         {
-            return JPH::Quat(value.X(), value.Y(), value.Z(), value.W());
+            // Composed world orientations drift off unit length, but Jolt asserts on non-normalized rotations
+            const JPH::Quat rotation(value.X(), value.Y(), value.Z(), value.W());
+            const F32 lengthSq = rotation.LengthSq();
+            return lengthSq > 1e-12f ? rotation / std::sqrt(lengthSq) : JPH::Quat::sIdentity();
         }
 
         float3 fromJoltVec3(const JPH::RVec3& value)
@@ -208,6 +212,57 @@ namespace Divide
         {
             return quatf(value.GetX(), value.GetY(), value.GetZ(), value.GetW());
         }
+
+        /// Builds the collision shape for a supported node from its local bounds and the given world scale.
+        /// Returns null when the node type has no shape or the result would be degenerate.
+        JPH::ShapeRefC CreateShapeForNode(const SceneGraphNode& node, const float3& scale)
+        {
+            const SceneNodeType nodeType = node.handle()._type;
+            if (nodeType != SceneNodeType::TYPE_SPHERE_3D &&
+                nodeType != SceneNodeType::TYPE_BOX_3D &&
+                nodeType != SceneNodeType::TYPE_QUAD_3D)
+            {
+                return nullptr;
+            }
+
+            const BoundingBox localBounds = node.getNode().getBounds();
+            const float3 halfExtent = localBounds.getHalfExtent();
+
+            JPH::ShapeRefC shape;
+            if (nodeType == SceneNodeType::TYPE_SPHERE_3D)
+            {
+                const F32 radius = std::max(halfExtent._v[0], std::max(halfExtent._v[1], halfExtent._v[2]));
+                const F32 uniformScale = std::max(scale._v[0], std::max(scale._v[1], scale._v[2]));
+                if (radius <= 0.001f || uniformScale <= 0.001f)
+                {
+                    return nullptr;
+                }
+                shape = new JPH::SphereShape(radius * uniformScale);
+            }
+            else
+            {
+                // Clamp thin extents (e.g. quads) so the box stays valid
+                constexpr F32 minHalfExtent = 0.01f;
+                shape = new JPH::BoxShape(JPH::Vec3(std::max(std::abs(halfExtent._v[0] * scale._v[0]), minHalfExtent),
+                                                    std::max(std::abs(halfExtent._v[1] * scale._v[1]), minHalfExtent),
+                                                    std::max(std::abs(halfExtent._v[2] * scale._v[2]), minHalfExtent)));
+            }
+
+            // Nodes whose bounds are not centred on the pivot (e.g. quads) need the
+            // shape offset so that it lines up with the rendered geometry
+            const float3 boundsCenter = localBounds.getCenter();
+            if (std::abs(boundsCenter._v[0]) > 0.001f ||
+                std::abs(boundsCenter._v[1]) > 0.001f ||
+                std::abs(boundsCenter._v[2]) > 0.001f)
+            {
+                const float3 scaledCenter{ boundsCenter._v[0] * scale._v[0],
+                                           boundsCenter._v[1] * scale._v[1],
+                                           boundsCenter._v[2] * scale._v[2] };
+                shape = new JPH::RotatedTranslatedShape(toJoltVec3(scaledCenter), JPH::Quat::sIdentity(), shape);
+            }
+
+            return shape;
+        }
     }
 
     /// Jolt-specific rigid body. Kept out of the shared headers so JPH::BodyID
@@ -215,10 +270,11 @@ namespace Divide
     class PhysicsAssetJolt final : public PhysicsAsset
     {
     public:
-        PhysicsAssetJolt(RigidBodyComponent& parent, JPH::PhysicsSystem& physicsSystem, const JPH::BodyID bodyID, const float3& worldPosition, const quatf& worldOrientation) noexcept
+        PhysicsAssetJolt(RigidBodyComponent& parent, JPH::PhysicsSystem& physicsSystem, const JPH::BodyID bodyID, const TransformValues& worldTransform) noexcept
             : PhysicsAsset(parent)
-            , _syncedOrientation(worldOrientation)
-            , _syncedPosition(worldPosition)
+            , _syncedOrientation(worldTransform._orientation)
+            , _syncedPosition(worldTransform._translation)
+            , _syncedScale(worldTransform._scale)
             , _physicsSystem(&physicsSystem)
             , _bodyID(bodyID)
         {
@@ -229,7 +285,10 @@ namespace Divide
             if (_physicsSystem != nullptr && !_bodyID.IsInvalid())
             {
                 JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
-                bodyInterface.RemoveBody(_bodyID);
+                if (_inWorld)
+                {
+                    bodyInterface.RemoveBody(_bodyID);
+                }
                 bodyInterface.DestroyBody(_bodyID);
             }
         }
@@ -243,6 +302,13 @@ namespace Divide
 
             JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
 
+            if (group != PhysicsGroup::GROUP_IGNORE && !_inWorld)
+            {
+                // Bodies must be in the world before they can be activated
+                bodyInterface.AddBody(_bodyID, JPH::EActivation::DontActivate);
+                _inWorld = true;
+            }
+
             switch (group)
             {
                 case PhysicsGroup::GROUP_STATIC:
@@ -252,6 +318,13 @@ namespace Divide
                     bodyInterface.SetMotionType(_bodyID, JPH::EMotionType::Static, JPH::EActivation::DontActivate);
                     bodyInterface.SetObjectLayer(_bodyID, Layers::NON_MOVING);
                     _motionType = JPH::EMotionType::Static;
+
+                    // Ignored bodies leave the world (but stay created) so nothing collides with them
+                    if (group == PhysicsGroup::GROUP_IGNORE && _inWorld)
+                    {
+                        bodyInterface.RemoveBody(_bodyID);
+                        _inWorld = false;
+                    }
                 } break;
                 case PhysicsGroup::GROUP_KINEMATIC:
                 {
@@ -278,13 +351,21 @@ namespace Divide
 
         void syncFromSceneNode() override
         {
-            if (_motionType == JPH::EMotionType::Dynamic || !isValid())
+            if (!isValid() || !_inWorld)
             {
                 return;
             }
 
-            pushNodeTransform(_physicsSystem->GetBodyInterface(),
-                              _motionType == JPH::EMotionType::Kinematic ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+            JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
+            const JPH::EActivation activation = _motionType == JPH::EMotionType::Static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate;
+
+            // Write-back never changes scale, so a scale change is always an edit to the node
+            pushNodeScale(bodyInterface, activation);
+
+            if (_motionType != JPH::EMotionType::Dynamic)
+            {
+                pushNodeTransform(bodyInterface, activation);
+            }
         }
 
         [[nodiscard]] JPH::BodyID bodyID() const noexcept { return _bodyID; }
@@ -311,12 +392,39 @@ namespace Divide
             _syncedOrientation = worldOrientation;
         }
 
+        void pushNodeScale(JPH::BodyInterface& bodyInterface, const JPH::EActivation activation)
+        {
+            const SceneGraphNode* node = getParent().parentSGN();
+            const TransformComponent* tComp = node->get<TransformComponent>();
+            if (tComp == nullptr)
+            {
+                return;
+            }
+
+            const float3& worldScale = tComp->getWorldScale();
+            if (worldScale == _syncedScale)
+            {
+                return;
+            }
+
+            // Recorded even when no shape can be built, so a degenerate scale is not retried every frame
+            _syncedScale = worldScale;
+
+            const JPH::ShapeRefC shape = CreateShapeForNode(*node, worldScale);
+            if (shape != nullptr)
+            {
+                bodyInterface.SetShape(_bodyID, shape.GetPtr(), true, activation);
+            }
+        }
+
     private:
         quatf _syncedOrientation;
         float3 _syncedPosition;
+        float3 _syncedScale;
         JPH::PhysicsSystem* _physicsSystem = nullptr;
         JPH::BodyID _bodyID;
         JPH::EMotionType _motionType = JPH::EMotionType::Static;
+        bool _inWorld = true;
     };
 
     PhysicsJolt::PhysicsJolt( PlatformContext& context )
@@ -372,11 +480,19 @@ namespace Divide
     /// Process results
     void PhysicsJolt::frameStartedInternal(const U64 deltaTimeGameUS )
     {
-        // If you take larger steps than 1 / 60th of a second you need to do multiple collision steps in order to keep the simulation stable. Do 1 collision step per 1 / 60th of a second (round up).
-        const I32 cCollisionSteps = to_I32(std::ceil(std::max(60.f / _simulationFrameRate, 1.f)));
+        const F32 deltaTimeSec = Time::MicrosecondsToSeconds<F32>(deltaTimeGameUS);
 
-        _physicsSystem->OptimizeBroadPhase();
-        _physicsSystem->Update(Time::MicrosecondsToSeconds<F32>(deltaTimeGameUS), cCollisionSteps, _allocator.get(), _threadPool.get());
+        // Steps longer than 1/60th of a second need extra collision steps to stay stable: one per 1/60th of a second, rounded up
+        const I32 collisionSteps = std::max(to_I32(std::ceil(deltaTimeSec * 60.f)), 1);
+
+        // Rebuilding the broad phase tree is only worthwhile after bodies were added
+        if (_broadPhaseDirty)
+        {
+            _physicsSystem->OptimizeBroadPhase();
+            _broadPhaseDirty = false;
+        }
+
+        _physicsSystem->Update(deltaTimeSec, collisionSteps, _allocator.get(), _threadPool.get());
     }
 
     /// Update actors: copy dynamic body transforms back into the scene graph
@@ -412,20 +528,36 @@ namespace Divide
                 continue;
             }
 
-            const float3 worldPosition = fromJoltVec3(bodyInterface.GetPosition(bodyID));
-            const quatf worldOrientation = fromJoltQuat(bodyInterface.GetRotation(bodyID));
+            const TransformValues bodyWorld
+            {
+                ._orientation = fromJoltQuat(bodyInterface.GetRotation(bodyID)),
+                ._translation = fromJoltVec3(bodyInterface.GetPosition(bodyID)),
+                ._scale = tComp->getWorldScale()
+            };
 
+            TransformValues parentWorld;
             const TransformComponent* parentComp = node->parent() != nullptr ? node->parent()->get<TransformComponent>() : nullptr;
             if (parentComp != nullptr)
             {
-                const mat4<F32> worldMatrix = GetMatrix(TransformValues{ worldOrientation, worldPosition, tComp->getWorldScale() });
-                tComp->setTransforms(parentComp->getWorldMatrix().getInverse() * worldMatrix);
+                parentWorld._orientation = parentComp->getWorldOrientation();
+                parentWorld._translation = parentComp->getWorldPosition();
+                parentWorld._scale = parentComp->getWorldScale();
             }
-            else
+
+            // Inverse of ComposeWorldTransform, so the rotation mode is honoured
+            TransformValues local;
+            if (!TryReparentTransform(bodyWorld,
+                                      nullptr,
+                                      parentComp != nullptr ? &parentWorld : nullptr,
+                                      tComp->rotationMode() == TransformComponent::RotationMode::LOCAL,
+                                      local))
             {
-                tComp->setPosition(worldPosition);
-                tComp->setRotation(worldOrientation);
+                continue;
             }
+
+            // Position and rotation only: leaving scale untouched keeps syncFromSceneNode from rebuilding the shape
+            tComp->setPosition(local._translation);
+            tComp->setRotation(local._orientation);
         }
     }
 
@@ -475,56 +607,22 @@ namespace Divide
             return nullptr;
         }
 
-        const BoundingBox localBounds = node->getNode().getBounds();
-        const float3 halfExtent = localBounds.getHalfExtent();
-        const float3& scale = tComp->getWorldScale();
-
-        JPH::Shape* shape = nullptr;
-        switch (node->handle()._type)
+        const TransformValues worldTransform
         {
-            case SceneNodeType::TYPE_SPHERE_3D:
-            {
-                const F32 radius = std::max(halfExtent._v[0], std::max(halfExtent._v[1], halfExtent._v[2]));
-                const F32 uniformScale = std::max(scale._v[0], std::max(scale._v[1], scale._v[2]));
-                if (radius > 0.001f && uniformScale > 0.001f)
-                {
-                    shape = new JPH::SphereShape(radius * uniformScale);
-                }
-            } break;
-            case SceneNodeType::TYPE_BOX_3D:
-            case SceneNodeType::TYPE_QUAD_3D:
-            {
-                // Clamp thin extents (e.g. quads) so the box stays valid
-                constexpr F32 minHalfExtent = 0.01f;
-                shape = new JPH::BoxShape(JPH::Vec3(std::max(halfExtent._v[0] * scale._v[0], minHalfExtent),
-                                                    std::max(halfExtent._v[1] * scale._v[1], minHalfExtent),
-                                                    std::max(halfExtent._v[2] * scale._v[2], minHalfExtent)));
-            } break;
-            default:
-                break;
-        }
+            ._orientation = tComp->getWorldOrientation(),
+            ._translation = tComp->getWorldPosition(),
+            ._scale = tComp->getWorldScale()
+        };
 
+        const JPH::ShapeRefC shape = CreateShapeForNode(*node, worldTransform._scale);
         if (shape == nullptr)
         {
             return nullptr;
         }
 
-        // Nodes whose bounds are not centred on the pivot (e.g. quads) need the
-        // shape offset so that it lines up with the rendered geometry
-        const float3 boundsCenter = localBounds.getCenter();
-        if (std::abs(boundsCenter._v[0]) > 0.001f ||
-            std::abs(boundsCenter._v[1]) > 0.001f ||
-            std::abs(boundsCenter._v[2]) > 0.001f)
-        {
-            const float3 scaledCenter{ boundsCenter._v[0] * scale._v[0],
-                                       boundsCenter._v[1] * scale._v[1],
-                                       boundsCenter._v[2] * scale._v[2] };
-            shape = new JPH::RotatedTranslatedShape(toJoltVec3(scaledCenter), JPH::Quat::sIdentity(), shape);
-        }
-
-        JPH::BodyCreationSettings settings(shape,
-                                           toJoltVec3(tComp->getWorldPosition()),
-                                           toJoltQuat(tComp->getWorldOrientation()),
+        JPH::BodyCreationSettings settings(shape.GetPtr(),
+                                           toJoltVec3(worldTransform._translation),
+                                           toJoltQuat(worldTransform._orientation),
                                            JPH::EMotionType::Static,
                                            Layers::NON_MOVING);
         // Static bodies keep mass properties around so they can be switched to dynamic later
@@ -537,7 +635,9 @@ namespace Divide
             return nullptr;
         }
 
-        auto* asset = new PhysicsAssetJolt(parentComp, *_physicsSystem, bodyID, tComp->getWorldPosition(), tComp->getWorldOrientation());
+        _broadPhaseDirty = true;
+
+        auto* asset = new PhysicsAssetJolt(parentComp, *_physicsSystem, bodyID, worldTransform);
         bodyInterface.SetUserData(bodyID, reinterpret_cast<JPH::uint64>(asset));
         asset->physicsCollisionGroup(parentComp.physicsCollisionGroup());
 

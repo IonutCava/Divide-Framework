@@ -68,6 +68,8 @@ namespace Divide {
       private:
         PhysicsAsset_uptr _rigidBody;
         DELEGATE<void, const RigidBodyComponent&> _collisionCbk;
+        /// Group last applied to _rigidBody; RigidBodySystem applies changes at frame start
+        PhysicsGroup _appliedCollisionGroup = PhysicsGroup::GROUP_COUNT;
     END_COMPONENT(RigidBody)
 
     

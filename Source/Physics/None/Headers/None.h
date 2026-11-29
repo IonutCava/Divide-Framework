@@ -64,9 +64,6 @@ namespace Divide {
         [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
 
         [[nodiscard]] bool convertActor(PhysicsAsset* actor, PhysicsGroup newGroup) override;
-
-    private:
-        F32 _simulationSpeed = 1.0f;
     };
 
 };  // namespace Divide

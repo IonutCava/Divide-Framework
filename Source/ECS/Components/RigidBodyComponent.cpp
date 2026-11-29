@@ -53,13 +53,10 @@ namespace Divide {
     {
     }
 
-    void RigidBodyComponent::physicsCollisionGroup(const PhysicsGroup group) {
-        if (_physicsCollisionGroup != group) {
-            _physicsCollisionGroup = group;
-            if (_rigidBody != nullptr) {
-                _rigidBody->physicsCollisionGroup(group);
-            }
-        }
+    void RigidBodyComponent::physicsCollisionGroup(const PhysicsGroup group)
+    {
+        // Applied to the body by RigidBodySystem::OnFrameStart, before the next physics step
+        _physicsCollisionGroup = group;
     }
 
     bool RigidBodyComponent::filterCollision([[maybe_unused]] const RigidBodyComponent& collider) {

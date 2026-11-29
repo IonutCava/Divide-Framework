@@ -82,7 +82,6 @@ protected:
     void frameEndedInternal( U64 deltaTimeGameUS ) noexcept override;
 
 private:
-    F32 _simulationSpeed = 1.0f;
     PhysicsAPIWrapper_uptr _api = nullptr;
 
 };
