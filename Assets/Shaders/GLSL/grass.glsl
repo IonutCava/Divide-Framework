@@ -10,6 +10,7 @@
 #include "grassInstanceMetadata.cmn"
 #include "sceneData.cmn"
 #include "lightingDefaults.vert"
+#include "vegetationWind.cmn"
 
 VegetationData GrassData(in uint instanceID) {
     return grassData[dvd_InstanceDataOffset + instanceID];
@@ -22,18 +23,15 @@ layout(location = ATTRIB_FREE_START + 2)      out float _alphaFactor;
 #define GRASS_DISPLACEMENT_DISTANCE 50.0f
 #define GRASS_DISPLACEMENT_MAGNITUDE 0.5f
 
-void smallScaleMotion(inout vec4 vertexW, in float heightExtent, in float time) {
-    const float disp = 0.064f * sin(2.65f * (vertexW.x + vertexW.y + vertexW.z + (time * 3)));
-    vertexW.xz += heightExtent * vec2(disp, disp);
+#if !defined(VEGETATION_WIND_DISABLED)
+vec2 grassWindSway(in vec3 rootW, in vec3 vertexW, in float bend) {
+    const float time = dvd_windDetails.w * MSToSeconds(dvd_GameTimeMS);
+    const vec2 wind = dvd_windDetails.xz;
+    const float gustPhase = time * GRASS_WIND_GUST_RATE - dot(rootW.xz, wind) * GRASS_WIND_GUST_WAVE;
+    const float flutterPhase = time * GRASS_WIND_FLUTTER_RATE + (vertexW.x + vertexW.z) * GRASS_WIND_FLUTTER_WAVE;
+    return bend * (wind * GRASS_WIND_ALONG(gustPhase, flutterPhase) + vec2(-wind.y, wind.x) * GRASS_WIND_ACROSS(gustPhase));
 }
-
-void largetScaleMotion(inout vec4 vertexW, in vec4 vertex, in float heightExtent, in float time) {
-    const float X = (2.f * sin(1.f * (vertex.x + vertex.y + vertex.z + time))) + 1.0f;
-    const float Z = (1.f * sin(2.f * (vertex.x + vertex.y + vertex.z + time))) + 0.5f;
-
-    vertexW.xz += heightExtent * vec2(X * dvd_windDetails.x, Z * dvd_windDetails.z);
-    smallScaleMotion(vertexW, heightExtent, time * 1.25f);
-}
+#endif //!VEGETATION_WIND_DISABLED
 
 void main() {
     VegetationData data = GrassData(VEGETATION_INSTANCE_INDEX);
@@ -53,8 +51,9 @@ void main() {
     _layer = uint(data.data.x);
     VAR._LoDLevel = GRASS_METADATA_LOD(uint(data.data.y));
 
-    const float timeGrass = dvd_windDetails.w * MSToSeconds(dvd_GameTimeMS) * 0.5f;
-    const bool animate = VAR._LoDLevel < 2u && dvd_Vertex.y > 0.5f;
+    // The card's V runs from 0 at the root to 1 at the tip.
+    const float cardFraction = VAR._texCoord.t;
+    const bool animate = VAR._LoDLevel < 2u && cardFraction > 0.f;
 
     dvd_Vertex.xyz *= scale;
     dvd_Vertex.y -= (1.f - scale) * 0.25f;
@@ -63,7 +62,7 @@ void main() {
 
     if (animate) {
 #if !defined(VEGETATION_WIND_DISABLED)
-        largetScaleMotion(VAR._vertexW, dvd_Vertex, dvd_Vertex.y * 0.075f, timeGrass);
+        VAR._vertexW.xz += grassWindSway(data.positionAndScale.xyz, VAR._vertexW.xyz, GRASS_WIND_BEND(max(dvd_Vertex.y, 0.f), cardFraction));
 #endif //!VEGETATION_WIND_DISABLED
 
 #       if 1
@@ -73,7 +72,7 @@ void main() {
 #       endif
 
         const float displacement = (GRASS_DISPLACEMENT_MAGNITUDE * (1.f - smoothstep(GRASS_DISPLACEMENT_DISTANCE, GRASS_DISPLACEMENT_DISTANCE * 1.5f, data.data.w)));
-        VAR._vertexW.xz += viewDirection * displacement;
+        VAR._vertexW.xz += viewDirection * (displacement * cardFraction * cardFraction);
     }
 
 #if !defined(SHADOW_PASS)

@@ -267,32 +267,31 @@ namespace Divide
             }
         };
 
-        vector<float3> vertices{};
+        // Each card is a strip of rows, left then right vertex, so the wind can bend it from a still root.
+        // The texture's V is the row's fraction up the card, which grass.glsl bends by.
+        constexpr U8 cardSegments = 3u;
+        constexpr U8 cardVertices = (cardSegments + 1u) * 2u;
         constexpr U8 billboardsPlaneCount = to_U8( std::size( transform ) );
-        vertices.reserve( billboardsPlaneCount * 4 );
 
+        vector<float3> vertices{};
+        vector<float2> texCoords{};
+        vertices.reserve( billboardsPlaneCount * cardVertices );
+        texCoords.reserve( billboardsPlaneCount * cardVertices );
         for ( U8 i = 0u; i < billboardsPlaneCount; ++i )
         {
-            vertices.push_back( transform[i] * float4( -1.f, 0.f, 0.f, 1.f ) ); //BL
-            vertices.push_back( transform[i] * float4( -1.f, 1.f, 0.f, 1.f ) ); //TL
-            vertices.push_back( transform[i] * float4( 1.f, 1.f, 0.f, 1.f ) ); //TR
-            vertices.push_back( transform[i] * float4( 1.f, 0.f, 0.f, 1.f ) ); //BR
+            for ( U8 row = 0u; row <= cardSegments; ++row )
+            {
+                const F32 cardFraction = to_F32( row ) / cardSegments;
+                vertices.push_back( transform[i] * float4( -1.f, cardFraction, 0.f, 1.f ) );
+                vertices.push_back( transform[i] * float4( 1.f, cardFraction, 0.f, 1.f ) );
+                texCoords.emplace_back( 0.f, cardFraction );
+                texCoords.emplace_back( 1.f, cardFraction );
+            }
         }
         for ( const float3& vertex : vertices )
         {
             _grassExtents.w = std::max( _grassExtents.w, vertex.length() );
         }
-
-        const U16 indices[] = { 0, 1, 2,
-                                0, 2, 3 };
-
-        const float2 texCoords[] =
-        {
-            float2( 0.f, 0.f ),
-            float2( 0.f, 1.f ),
-            float2( 1.f, 1.f ),
-            float2( 1.f, 0.f )
-        };
 
         _buffer = context.gfx().newVB(VertexBuffer::Descriptor{ ._name = "Vegetation" });
         _buffer->setVertexCount( vertices.size() );
@@ -301,10 +300,11 @@ namespace Divide
             _buffer->modifyPositionValue( i, vertices[i] );
             _buffer->modifyNormalValue( i, WORLD_Y_AXIS );
             _buffer->modifyTangentValue( i, WORLD_X_AXIS );
-            _buffer->modifyTexCoordValue( i, texCoords[i % 4].s, texCoords[i % 4].t );
+            _buffer->modifyTexCoordValue( i, texCoords[i].s, texCoords[i].t );
         }
 
-        const auto addPlanes = [&]( const U8 count )
+        // The last partition is drawn past the range where grass sways, so it skips the inner rows.
+        const auto addPlanes = [&]( const U8 count, const U8 rowStep )
         {
             for ( U8 i = 0u; i < count; ++i )
             {
@@ -312,16 +312,19 @@ namespace Divide
                 {
                     _buffer->addRestartIndex();
                 }
-                for ( const U16 idx : indices )
+                for ( U8 row = 0u; row <= cardSegments; row += rowStep )
                 {
-                    _buffer->addIndex( idx + i * 4 );
+                    const U32 rowStart = to_U32( i ) * cardVertices + to_U32( row ) * 2u;
+                    _buffer->addIndex( rowStart );
+                    _buffer->addIndex( rowStart + 1u );
                 }
             }
         };
 
         for ( U8 i = 0; i < _lodPartitions.size(); ++i )
         {
-            addPlanes( billboardsPlaneCount / (i + 1) );
+            const bool lastPartition = i + 1u == _lodPartitions.size();
+            addPlanes( to_U8( billboardsPlaneCount / (i + 1) ), lastPartition ? cardSegments : U8{ 1u } );
             _lodPartitions[i] = _buffer->partitionBuffer();
         }
 
@@ -665,11 +668,12 @@ namespace Divide
             {
                 continue;
             }
-            DIVIDE_ASSERT( range._parentNode != nullptr && range._cullRadius > 0.f );
+            DIVIDE_ASSERT( range._parentNode != nullptr && range._cullRadius > 0.f && range._height > 0.f );
             instancePadding = std::max( instancePadding, range._cullRadius * std::abs( _descriptor.treeScales[meshIndex] ) * 1.25f );
             for ( size_t i = range._offset; i < to_size( range._offset ) + range._count; ++i )
             {
                 instance->_treeCandidates[i]._data.y = range._cullRadius;
+                instance->_treeCandidates[i]._data.w = range._height;
                 range._bounds.add( instance->_treeCandidates[i] );
             }
         }
@@ -866,9 +870,12 @@ namespace Divide
             tComp->setScale( _descriptor.treeScales[meshID] );
 
             DIVIDE_ASSERT( _treeDrawData != nullptr && _treeVisibleCounts != nullptr );
+            quatf modelRotation;
+            modelRotation.fromEuler( Angle::to_RADIANS( vec3<Angle::DEGREES_F>( _descriptor.treeRotations[meshID] ) ) );
             F32 cullRadius = 0.f;
+            F32 height = 0.f;
             const U32 treeBase = to_U32( to_size( ID ) * _maxTreeInstances + range._offset );
-            ForEachTreeRenderingComponent( *range._parentNode, [this, ID, treeBase, countElement = to_U32( to_size( ID ) * MAX_VEGETATION_TREE_MESHES + meshID ), owner, &cullRadius]( RenderingComponent& rComp )
+            ForEachTreeRenderingComponent( *range._parentNode, [this, ID, treeBase, countElement = to_U32( to_size( ID ) * MAX_VEGETATION_TREE_MESHES + meshID ), owner, &modelRotation, &cullRadius, &height]( RenderingComponent& rComp )
             {
                 rComp.parentSGN()->setFlag( SceneGraphNode::Flags::VEGETATION_TREE );
                 if ( BoundsComponent* bounds = rComp.parentSGN()->get<BoundsComponent>() )
@@ -896,10 +903,13 @@ namespace Divide
                         rComp.instantiateMaterial( variant );
                     }
                     cullRadius = std::max( cullRadius, VegetationTreeCullRadius( node.getBounds() ) );
+                    height = std::max( height, VegetationTreeHeight( node.getBounds(), modelRotation ) );
                 }
             } );
             DIVIDE_ASSERT( cullRadius > 0.f, "Tree mesh has no valid culling bounds" );
+            DIVIDE_ASSERT( height > 0.f, "Tree mesh has no height above its root" );
             range._cullRadius = cullRadius;
+            range._height = height;
         }
     }
 
