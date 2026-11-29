@@ -2,6 +2,8 @@
 
 #include "Headers/PhysicsAPIWrapper.h"
 
+#include "ECS/Components/Headers/TransformComponent.h"
+
 namespace Divide
 {
     namespace
@@ -39,6 +41,11 @@ namespace Divide
         {
             frameStartedInternal(simulatedStepUS);
         }
+    }
+
+    TransformValues PhysicsAPIWrapper::PendingWorldTransform(const TransformComponent& transform)
+    {
+        return Attorney::TransformComponentPhysics::pendingWorldValues(transform);
     }
 
     void PhysicsAPIWrapper::frameEnded(const U64 deltaTimeGameUS)

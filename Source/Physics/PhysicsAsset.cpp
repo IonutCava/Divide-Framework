@@ -5,6 +5,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
+#include "ECS/Components/Headers/TransformComponent.h"
 
 namespace Divide {
 PhysicsAsset::PhysicsAsset(RigidBodyComponent& parent) noexcept
@@ -18,6 +19,11 @@ void PhysicsAsset::physicsCollisionGroup([[maybe_unused]] const PhysicsGroup gro
 
 void PhysicsAsset::syncFromSceneNode()
 {
+}
+
+TransformValues PhysicsAsset::PendingWorldTransform(const TransformComponent& transform)
+{
+    return Attorney::TransformComponentPhysics::pendingWorldValues(transform);
 }
 
 } //namespace Divide

@@ -231,25 +231,23 @@ namespace Divide
             JPH::ShapeRefC shape;
             if (nodeType == SceneNodeType::TYPE_SPHERE_3D)
             {
-                const F32 radius = std::max(halfExtent._v[0], std::max(halfExtent._v[1], halfExtent._v[2]));
-                const F32 uniformScale = std::max(scale._v[0], std::max(scale._v[1], scale._v[2]));
-                if (radius <= 0.001f || uniformScale <= 0.001f)
+                const F32 radius = ScaledSphereRadius(halfExtent, scale);
+                if (radius <= 0.001f)
                 {
                     return nullptr;
                 }
-                shape = new JPH::SphereShape(radius * uniformScale);
+                shape = new JPH::SphereShape(radius);
             }
             else
             {
                 // Clamp thin extents (e.g. quads) so the box stays valid
                 constexpr F32 minHalfExtent = 0.01f;
-                shape = new JPH::BoxShape(JPH::Vec3(std::max(std::abs(halfExtent._v[0] * scale._v[0]), minHalfExtent),
-                                                    std::max(std::abs(halfExtent._v[1] * scale._v[1]), minHalfExtent),
-                                                    std::max(std::abs(halfExtent._v[2] * scale._v[2]), minHalfExtent)));
+                const float3 boxHalfExtent = ScaledBoxHalfExtents(halfExtent, scale, minHalfExtent);
+                shape = new JPH::BoxShape(JPH::Vec3(boxHalfExtent.x, boxHalfExtent.y, boxHalfExtent.z));
             }
 
             // Nodes whose bounds are not centred on the pivot (e.g. quads) need the
-            // shape offset so that it lines up with the rendered geometry
+            // shape offset so that it lines up with the rendered geometry; signed scale keeps mirrored offsets mirrored
             const float3 boundsCenter = localBounds.getCenter();
             if (std::abs(boundsCenter._v[0]) > 0.001f ||
                 std::abs(boundsCenter._v[1]) > 0.001f ||
@@ -336,8 +334,12 @@ namespace Divide
                 case PhysicsGroup::GROUP_RAGDOL:
                 case PhysicsGroup::GROUP_VEHICLE:
                 {
-                    // The node may have moved since the last sync; the simulation owns the body from here on
-                    pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate);
+                    // The node may have moved since the last sync; the simulation owns the body from here on.
+                    // Pending values, because the resolved world transform can still be a frame behind here.
+                    if (const TransformComponent* tComp = getParent().parentSGN()->get<TransformComponent>())
+                    {
+                        pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate, PendingWorldTransform(*tComp));
+                    }
                     // Ragdoll and vehicle bodies are simulated as plain dynamic bodies for now
                     bodyInterface.SetObjectLayer(_bodyID, Layers::MOVING);
                     bodyInterface.SetMotionType(_bodyID, JPH::EMotionType::Dynamic, JPH::EActivation::Activate);
@@ -362,9 +364,16 @@ namespace Divide
             // Write-back never changes scale, so a scale change is always an edit to the node
             pushNodeScale(bodyInterface, activation);
 
-            if (_motionType != JPH::EMotionType::Dynamic)
+            const TransformComponent* tComp = getParent().parentSGN()->get<TransformComponent>();
+            if (_motionType != JPH::EMotionType::Dynamic && tComp != nullptr)
             {
-                pushNodeTransform(bodyInterface, activation);
+                pushNodeTransform(bodyInterface,
+                                  activation,
+                                  TransformValues
+                                  {
+                                      ._orientation = tComp->getWorldOrientation(),
+                                      ._translation = tComp->getWorldPosition()
+                                  });
             }
         }
 
@@ -372,16 +381,10 @@ namespace Divide
         [[nodiscard]] bool isValid() const noexcept { return _physicsSystem != nullptr && !_bodyID.IsInvalid(); }
 
     private:
-        void pushNodeTransform(JPH::BodyInterface& bodyInterface, const JPH::EActivation activation)
+        void pushNodeTransform(JPH::BodyInterface& bodyInterface, const JPH::EActivation activation, const TransformValues& world)
         {
-            const TransformComponent* tComp = getParent().parentSGN()->get<TransformComponent>();
-            if (tComp == nullptr)
-            {
-                return;
-            }
-
-            const float3& worldPosition = tComp->getWorldPosition();
-            const quatf& worldOrientation = tComp->getWorldOrientation();
+            const float3& worldPosition = world._translation;
+            const quatf& worldOrientation = world._orientation;
             if (worldPosition == _syncedPosition && worldOrientation == _syncedOrientation)
             {
                 return;
@@ -607,12 +610,9 @@ namespace Divide
             return nullptr;
         }
 
-        const TransformValues worldTransform
-        {
-            ._orientation = tComp->getWorldOrientation(),
-            ._translation = tComp->getWorldPosition(),
-            ._scale = tComp->getWorldScale()
-        };
+        // Bodies are created at frame start, possibly before TransformSystem has resolved this node's
+        // world transform for the first time, so compose it from the pending local values instead
+        const TransformValues worldTransform = PendingWorldTransform(*tComp);
 
         const JPH::ShapeRefC shape = CreateShapeForNode(*node, worldTransform._scale);
         if (shape == nullptr)

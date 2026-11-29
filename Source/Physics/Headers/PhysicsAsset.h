@@ -37,6 +37,8 @@ namespace Divide {
 class PXDevice;
 enum class PhysicsGroup : U8;
 class RigidBodyComponent;
+class TransformComponent;
+struct TransformValues;
 
 class PhysicsAsset
 {
@@ -49,6 +51,10 @@ public:
     virtual void syncFromSceneNode();
 
     [[nodiscard]] RigidBodyComponent& getParent() const noexcept { return _parentComponent; }
+
+protected:
+    /// World transform composed from pending local values, valid before TransformSystem resolves the frame
+    [[nodiscard]] static TransformValues PendingWorldTransform(const TransformComponent& transform);
 
 protected:
     RigidBodyComponent & _parentComponent;

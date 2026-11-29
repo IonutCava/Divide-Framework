@@ -41,6 +41,8 @@ namespace Divide
 
 struct SGNRayResult;
 struct Ray;
+struct TransformValues;
+class TransformComponent;
 
 enum class RigidBodyShape : U8 {
     SHAPE_SPHERE = 0,
@@ -87,6 +89,25 @@ class RigidBodyComponent;
     return steps;
 }
 
+/// Sphere collider radius for local bounds scaled by a (possibly mirrored) world scale.
+[[nodiscard]] inline F32 ScaledSphereRadius(const float3& localHalfExtent, const float3& worldScale) noexcept
+{
+    const F32 radius = std::max(localHalfExtent.x, std::max(localHalfExtent.y, localHalfExtent.z));
+    const F32 uniformScale = std::max(std::abs(worldScale.x), std::max(std::abs(worldScale.y), std::abs(worldScale.z)));
+    return radius * uniformScale;
+}
+
+/// Box collider half extents for local bounds scaled by a (possibly mirrored) world scale, clamped so thin boxes stay valid.
+[[nodiscard]] inline float3 ScaledBoxHalfExtents(const float3& localHalfExtent, const float3& worldScale, const F32 minHalfExtent) noexcept
+{
+    return float3
+    {
+        std::max(std::abs(localHalfExtent.x * worldScale.x), minHalfExtent),
+        std::max(std::abs(localHalfExtent.y * worldScale.y), minHalfExtent),
+        std::max(std::abs(localHalfExtent.z * worldScale.z), minHalfExtent)
+    };
+}
+
 NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 {
    public:
@@ -115,6 +136,9 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     void frameEnded(const U64 deltaTimeGameUS);
 
     void updateTimeStep(U8 simulationFrameRate, F32 simSpeed);
+
+    /// World transform composed from pending local values, valid before TransformSystem resolves the frame
+    [[nodiscard]] static TransformValues PendingWorldTransform(const TransformComponent& transform);
 
    protected:
        /// Real (game) time between fixed steps

@@ -40,4 +40,25 @@ namespace Divide
             CHECK( accumulator == Catch::Approx( 1.f ) );
         }
     }
+
+    TEST_CASE( "Collider sizes use the magnitude of mirrored scales", "[physics]" )
+    {
+        const float3 unitHalfExtent{ 1.f, 1.f, 1.f };
+
+        SECTION( "Sphere radius" )
+        {
+            CHECK( ScaledSphereRadius( unitHalfExtent, float3{ 2.f, 2.f, 2.f } ) == Catch::Approx( 2.f ) );
+            CHECK( ScaledSphereRadius( unitHalfExtent, float3{ -2.f, -2.f, -2.f } ) == Catch::Approx( 2.f ) );
+            CHECK( ScaledSphereRadius( unitHalfExtent, float3{ 1.f, -3.f, 1.f } ) == Catch::Approx( 3.f ) );
+        }
+
+        SECTION( "Box half extents" )
+        {
+            constexpr F32 minHalfExtent = 0.01f;
+            const float3 mirrored = ScaledBoxHalfExtents( float3{ 1.f, 2.f, 0.f }, float3{ -2.f, 1.f, 5.f }, minHalfExtent );
+            CHECK( mirrored.x == Catch::Approx( 2.f ) );
+            CHECK( mirrored.y == Catch::Approx( 2.f ) );
+            CHECK( mirrored.z == Catch::Approx( minHalfExtent ) );
+        }
+    }
 } //namespace Divide
