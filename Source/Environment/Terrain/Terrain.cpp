@@ -865,12 +865,12 @@ void Terrain::postLoad(SceneGraphNode* sgn)
         _editorComponent->onChangedCbk([this](const std::string_view field) {onEditorChange(field); });
 
         EditorComponentField tessTriangleWidthField = {};
-        tessTriangleWidthField._name = "Tessellated Triangle Width";
+        tessTriangleWidthField._name = TessellationParams::TESSELLATED_TRIANGLE_WIDTH_FIELD.data();
         tessTriangleWidthField._dataGetter = [&](void* dataOut, [[maybe_unused]] void* user_data) noexcept
         {
             *static_cast<U32*>(dataOut) = tessParams().tessellatedTriangleWidth();
         };
-        tessTriangleWidthField._dataSetter = [&](const void* data, [[maybe_unused]] void* user_data) noexcept 
+        tessTriangleWidthField._dataSetter = [&](const void* data, [[maybe_unused]] void* user_data) noexcept
         {
             _tessParams.tessellatedTriangleWidth(*static_cast<const U32*>(data));
         };
@@ -885,7 +885,7 @@ void Terrain::postLoad(SceneGraphNode* sgn)
 
         SceneGraph* sceneGraph = sgn->sceneGraph();
         EditorComponentField shadowTessTriangleWidthField = {};
-        shadowTessTriangleWidthField._name = "Shadow Tessellated Triangle Width";
+        shadowTessTriangleWidthField._name = TessellationParams::SHADOW_TESS_TRIANGLE_WIDTH_FIELD.data();
         shadowTessTriangleWidthField._dataGetter = [&](void* dataOut, [[maybe_unused]] void* user_data) noexcept
         {
             *static_cast<U32*>(dataOut) = tessParams().shadowTessellatedTriangleWidth();
@@ -1173,9 +1173,7 @@ void Terrain::prepareRender(SceneGraphNode* sgn,
 
     rComp.setIndexBufferElementOffset(_terrainIBBuffer->firstIndexOffsetCount());
 
-    const F32 triangleWidth = to_F32(renderStagePass._stage == RenderStage::SHADOW
-                                        ? tessParams().shadowTessellatedTriangleWidth()
-                                        : tessParams().tessellatedTriangleWidth());
+    const F32 triangleWidth = to_F32( TerrainTessTriangleWidth( tessParams(), renderStagePass._stage ) );
 
     const float2 SNAP_GRID_SIZE = tessParams().SnapGridSize();
     float3 cullingEye = sgn->sceneGraph()->parentScene().playerCamera()->snapshot()._eye;

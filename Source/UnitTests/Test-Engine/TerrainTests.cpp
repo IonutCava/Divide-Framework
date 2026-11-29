@@ -154,6 +154,43 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Terrain tess editor field names fit EditorComponentField Str<32>", "[terrain][editor]" )
+    {
+        // Names longer than 31 characters overflow EditorComponentField::_name's fixed buffer.
+        CHECK( TessellationParams::TESSELLATED_TRIANGLE_WIDTH_FIELD.size() < 32u );
+        CHECK( TessellationParams::SHADOW_TESS_TRIANGLE_WIDTH_FIELD.size() < 32u );
+        CHECK( Util::MakeXMLSafe( TessellationParams::SHADOW_TESS_TRIANGLE_WIDTH_FIELD ) ==
+               "Shadow__Tess__Triangle__Width" );
+    }
+
+    TEST_CASE( "Terrain shadow passes use the shadow tess triangle width", "[terrain][shadow]" )
+    {
+        TessellationParams params{};
+        params.tessellatedTriangleWidth( 32u );
+        params.shadowTessellatedTriangleWidth( 8u );
+
+        CHECK( TerrainTessTriangleWidth( params, RenderStage::SHADOW ) == 8u );
+        CHECK( TerrainTessTriangleWidth( params, RenderStage::DISPLAY ) == 32u );
+        CHECK( TerrainTessTriangleWidth( params, RenderStage::REFLECTION ) == 32u );
+        CHECK( TerrainTessTriangleWidth( params, RenderStage::REFRACTION ) == 32u );
+
+        // Coverage guard: every stage either takes the shadow width or the main width.
+        for ( U8 stage = 0u; stage < to_base( RenderStage::COUNT ); ++stage )
+        {
+            const RenderStage renderStage = static_cast<RenderStage>( stage );
+            const U32 width = TerrainTessTriangleWidth( params, renderStage );
+            CAPTURE( stage );
+            if ( renderStage == RenderStage::SHADOW )
+            {
+                CHECK( width == params.shadowTessellatedTriangleWidth() );
+            }
+            else
+            {
+                CHECK( width == params.tessellatedTriangleWidth() );
+            }
+        }
+    }
+
     TEST_CASE( "Terrain tile-factor shader declaration contains a literal opening brace", "[terrain][render_smoke]" )
     {
         CHECK( BuildTerrainTileFactorArrayHeader( 1u ) == "const vec2 CURRENT_TILE_FACTORS[4] = {\n" );

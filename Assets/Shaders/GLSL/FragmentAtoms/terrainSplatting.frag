@@ -63,7 +63,17 @@ mat3 GetTerrainTBNWV()
     const float uvOrientation = sign(uvDx.x * uvDy.y - uvDx.y * uvDy.x);
     const vec3 tangentU = (positionDx * uvDy.y - positionDy * uvDx.y) * uvOrientation;
     const vec3 tangentV = (positionDy * uvDx.x - positionDx * uvDy.x) * uvOrientation;
-    const vec3 T = normalize(tangentU - N * dot(N, tangentU));
+    // Heightmap normals can be nearly parallel to the screen-space tangent on coarse distant slopes.
+    vec3 T = tangentU - N * dot(N, tangentU);
+    const float tLen2 = dot(T, T);
+    if (tLen2 > 1e-8)
+    {
+        T *= inversesqrt(tLen2);
+    }
+    else
+    {
+        T = normalize(cross(N, abs(N.y) < 0.999f ? vec3(0.f, 1.f, 0.f) : vec3(1.f, 0.f, 0.f)));
+    }
     const vec3 B = normalize(cross(N, T));
     return mat3(T, B * sign(dot(B, tangentV)), N);
 }
