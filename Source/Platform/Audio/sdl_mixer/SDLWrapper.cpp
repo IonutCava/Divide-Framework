@@ -312,17 +312,19 @@ SDL_API::SoundEntry* SDL_API::acquireSoundEntry(const Handle<AudioDescriptor> so
         }
 
         it = insert( _soundMap, soundKey, soundEntry ).first;
-        soundPtr->clean();
     }
-    else if ( soundPtr->dirty() )
+    else if ( soundPtr->dirty() || it->second._audio == nullptr )
     {
-        MIX_DestroyAudio( it->second._audio );
+        // A cached entry without audio is a failed load: retry it so the clip plays once the file is readable.
+        if ( it->second._audio != nullptr )
+        {
+            MIX_DestroyAudio( it->second._audio );
+        }
         it->second._audio = load_audio( _soundMixer, soundPath.c_str(), true );
         if ( it->second._track == nullptr )
         {
             it->second._track = MIX_CreateTrack( _soundMixer );
         }
-        soundPtr->clean();
     }
     else if ( it->second._track == nullptr )
     {
@@ -336,6 +338,7 @@ SDL_API::SoundEntry* SDL_API::acquireSoundEntry(const Handle<AudioDescriptor> so
         return nullptr;
     }
 
+    soundPtr->clean();
     return &soundEntry;
 }
 
