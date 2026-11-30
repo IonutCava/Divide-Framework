@@ -98,9 +98,12 @@ namespace Divide
         [[nodiscard]] static CameraAnimatorStats Stats() noexcept;
 
       private:
-        /// When true, Play notes the ID then waits before enqueue so tests can force Stop-before-Play dequeue order
-        static void HoldPlayEnqueue( bool hold );
-        [[nodiscard]] static CameraPlaybackID HeldPlayId() noexcept;
+        /// Test seam: apply a Stop+Play pair in a fixed pre-normalization drain order (bypasses ConcurrentQueue)
+        [[nodiscard]] static CameraPlaybackID InjectStopPlayDrainOrder( const Camera& camera,
+                                                                       CameraTrack_cptr track,
+                                                                       const CameraPlayOptions& options,
+                                                                       bool stopBeforePlay );
+        [[nodiscard]] static bool LastPreNormalizeStopBeforePlay() noexcept;
     };
 
     namespace Attorney
@@ -108,14 +111,17 @@ namespace Divide
         class CameraAnimatorTests
         {
           public:
-            static void holdPlayEnqueue( const bool hold )
+            [[nodiscard]] static CameraPlaybackID injectStopPlayDrainOrder( const Camera& camera,
+                                                                            CameraTrack_cptr track,
+                                                                            const CameraPlayOptions& options,
+                                                                            const bool stopBeforePlay )
             {
-                CameraAnimator::HoldPlayEnqueue( hold );
+                return CameraAnimator::InjectStopPlayDrainOrder( camera, MOV( track ), options, stopBeforePlay );
             }
 
-            [[nodiscard]] static CameraPlaybackID heldPlayId() noexcept
+            [[nodiscard]] static bool lastPreNormalizeStopBeforePlay() noexcept
             {
-                return CameraAnimator::HeldPlayId();
+                return CameraAnimator::LastPreNormalizeStopBeforePlay();
             }
         };
     }

@@ -629,43 +629,25 @@ namespace Divide
 
         const auto expectCancelled = [&]( const CameraPlaybackID id )
         {
-            AdvanceAnimator( 0u );
             AdvanceAnimator( g_secondUS );
             CHECK_FALSE( CameraAnimator::IsPlaying( id ) );
             CHECK_FALSE( CameraAnimator::IsDriving( *camera ) );
             CHECK( camera->snapshot()._eye.distance( { 1.f, 2.f, 3.f } ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
         };
 
-        // Dequeue order Play then Stop (same producer FIFO)
+        // Injected pre-normalization order: Stop then Play
         {
-            const CameraPlaybackID id = CameraAnimator::Play( *camera, track, options );
-            CameraAnimator::Stop( id );
+            const CameraPlaybackID id = Attorney::CameraAnimatorTests::injectStopPlayDrainOrder( *camera, track, options, true );
+            CHECK( Attorney::CameraAnimatorTests::lastPreNormalizeStopBeforePlay() );
             expectCancelled( id );
         }
 
-        // Dequeue order Stop then Play: hold Play's enqueue until Stop is queued
+        // Injected pre-normalization order: Play then Stop
         camera->setEye( { 1.f, 2.f, 3.f } );
         {
-            Attorney::CameraAnimatorTests::holdPlayEnqueue( true );
-            SCOPE_EXIT { Attorney::CameraAnimatorTests::holdPlayEnqueue( false ); };
-
-            std::atomic<CameraPlaybackID> id{ INVALID_CAMERA_PLAYBACK };
-            std::thread player( [&]
-            {
-                id.store( CameraAnimator::Play( *camera, track, options ), std::memory_order_release );
-            } );
-
-            CameraPlaybackID heldId = INVALID_CAMERA_PLAYBACK;
-            while ( heldId == INVALID_CAMERA_PLAYBACK )
-            {
-                heldId = Attorney::CameraAnimatorTests::heldPlayId();
-            }
-            CameraAnimator::Stop( heldId );
-            Attorney::CameraAnimatorTests::holdPlayEnqueue( false );
-            player.join();
-
-            REQUIRE( id.load( std::memory_order_acquire ) == heldId );
-            expectCancelled( heldId );
+            const CameraPlaybackID id = Attorney::CameraAnimatorTests::injectStopPlayDrainOrder( *camera, track, options, false );
+            CHECK_FALSE( Attorney::CameraAnimatorTests::lastPreNormalizeStopBeforePlay() );
+            expectCancelled( id );
         }
 
         // Start then stop across Updates still applies the end action

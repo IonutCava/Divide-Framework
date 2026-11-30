@@ -64,8 +64,117 @@ namespace Divide
         vector<CameraPlaybackID> g_pendingStops;
         CameraAnimatorStats g_stats{};
         std::atomic<CameraPlaybackID> g_nextPlaybackID{ INVALID_CAMERA_PLAYBACK + 1u };
-        std::atomic_bool g_holdPlayEnqueue{ false };
-        std::atomic<CameraPlaybackID> g_heldPlayId{ INVALID_CAMERA_PLAYBACK };
+        /// Snapshot of whether a matching Stop appeared before Play before same-ID normalization
+        bool g_lastPreNormalizeStopBeforePlay{ false };
+
+        void ApplyRequest( Request&& request );
+        void ClearPendingPlay( CameraPlaybackID id );
+        [[nodiscard]] bool ConsumePendingStop( CameraPlaybackID id );
+
+        void RecordPreNormalizeStopPlayOrder() noexcept
+        {
+            g_lastPreNormalizeStopBeforePlay = false;
+            for ( size_t i = 0u; i < g_requestBatch.size(); ++i )
+            {
+                if ( g_requestBatch[i]._type == RequestType::STOP )
+                {
+                    for ( size_t j = i + 1u; j < g_requestBatch.size(); ++j )
+                    {
+                        if ( g_requestBatch[j]._type == RequestType::PLAY &&
+                             g_requestBatch[j]._id == g_requestBatch[i]._id )
+                        {
+                            g_lastPreNormalizeStopBeforePlay = true;
+                            return;
+                        }
+                    }
+                }
+                else if ( g_requestBatch[i]._type == RequestType::PLAY )
+                {
+                    for ( size_t j = i + 1u; j < g_requestBatch.size(); ++j )
+                    {
+                        if ( g_requestBatch[j]._type == RequestType::STOP &&
+                             g_requestBatch[j]._id == g_requestBatch[i]._id )
+                        {
+                            g_lastPreNormalizeStopBeforePlay = false;
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
+        void ProcessRequestBatch()
+        {
+            RecordPreNormalizeStopPlayOrder();
+
+            // Normalize same-ID Stop ahead of Play so both dequeue orders share one apply path
+            for ( size_t playIdx = 0u; playIdx < g_requestBatch.size(); ++playIdx )
+            {
+                if ( g_requestBatch[playIdx]._type != RequestType::PLAY )
+                {
+                    continue;
+                }
+
+                for ( size_t stopIdx = playIdx + 1u; stopIdx < g_requestBatch.size(); ++stopIdx )
+                {
+                    if ( g_requestBatch[stopIdx]._type == RequestType::STOP &&
+                         g_requestBatch[stopIdx]._id == g_requestBatch[playIdx]._id )
+                    {
+                        std::swap( g_requestBatch[playIdx], g_requestBatch[stopIdx] );
+                        break;
+                    }
+                }
+            }
+
+            // Specific Stop(id): cancel matching Play anywhere in the drain.
+            // Broad stops (All/Camera/Owner): only cancel Plays that appear before them, so StopAll then Play keeps the new Play.
+            const auto playCancelledInBatch = [&]( const size_t playIndex ) noexcept
+            {
+                const Request& play = g_requestBatch[playIndex];
+                for ( size_t i = 0u; i < g_requestBatch.size(); ++i )
+                {
+                    const Request& request = g_requestBatch[i];
+                    if ( request._type == RequestType::STOP && request._id == play._id )
+                    {
+                        return true;
+                    }
+
+                    if ( i <= playIndex )
+                    {
+                        continue;
+                    }
+
+                    if ( request._type == RequestType::STOP_ALL )
+                    {
+                        return true;
+                    }
+                    if ( request._type == RequestType::STOP_CAMERA && request._cameraGUID == play._cameraGUID )
+                    {
+                        return true;
+                    }
+                    if ( request._type == RequestType::STOP_OWNER && request._options._ownerID == play._options._ownerID )
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            };
+
+            for ( size_t i = 0u; i < g_requestBatch.size(); ++i )
+            {
+                Request& request = g_requestBatch[i];
+                if ( request._type == RequestType::PLAY && playCancelledInBatch( i ) )
+                {
+                    ClearPendingPlay( request._id );
+                    static_cast<void>( ConsumePendingStop( request._id ) );
+                    continue;
+                }
+
+                ApplyRequest( MOV( request ) );
+            }
+            g_requestBatch.clear();
+        }
 
         void Enqueue( Request&& request )
         {
@@ -462,15 +571,6 @@ namespace Divide
         }
 
         NotePendingPlay( id );
-        if ( g_holdPlayEnqueue.load( std::memory_order_acquire ) )
-        {
-            g_heldPlayId.store( id, std::memory_order_release );
-            while ( g_holdPlayEnqueue.load( std::memory_order_acquire ) )
-            {
-            }
-            g_heldPlayId.store( INVALID_CAMERA_PLAYBACK, std::memory_order_release );
-        }
-
         Enqueue( Request
         {
             ._track = MOV( track ),
@@ -530,73 +630,7 @@ namespace Divide
                 request = {};
             }
         }
-
-        // Normalize same-ID Stop ahead of Play so both dequeue orders share one apply path
-        for ( size_t playIdx = 0u; playIdx < g_requestBatch.size(); ++playIdx )
-        {
-            if ( g_requestBatch[playIdx]._type != RequestType::PLAY )
-            {
-                continue;
-            }
-
-            for ( size_t stopIdx = playIdx + 1u; stopIdx < g_requestBatch.size(); ++stopIdx )
-            {
-                if ( g_requestBatch[stopIdx]._type == RequestType::STOP && g_requestBatch[stopIdx]._id == g_requestBatch[playIdx]._id )
-                {
-                    std::swap( g_requestBatch[playIdx], g_requestBatch[stopIdx] );
-                    break;
-                }
-            }
-        }
-
-        // Specific Stop(id): cancel matching Play anywhere in the drain.
-        // Broad stops (All/Camera/Owner): only cancel Plays that appear before them, so StopAll then Play keeps the new Play.
-        const auto playCancelledInBatch = [&]( const size_t playIndex ) noexcept
-        {
-            const Request& play = g_requestBatch[playIndex];
-            for ( size_t i = 0u; i < g_requestBatch.size(); ++i )
-            {
-                const Request& request = g_requestBatch[i];
-                if ( request._type == RequestType::STOP && request._id == play._id )
-                {
-                    return true;
-                }
-
-                if ( i <= playIndex )
-                {
-                    continue;
-                }
-
-                if ( request._type == RequestType::STOP_ALL )
-                {
-                    return true;
-                }
-                if ( request._type == RequestType::STOP_CAMERA && request._cameraGUID == play._cameraGUID )
-                {
-                    return true;
-                }
-                if ( request._type == RequestType::STOP_OWNER && request._options._ownerID == play._options._ownerID )
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        };
-
-        for ( size_t i = 0u; i < g_requestBatch.size(); ++i )
-        {
-            Request& request = g_requestBatch[i];
-            if ( request._type == RequestType::PLAY && playCancelledInBatch( i ) )
-            {
-                ClearPendingPlay( request._id );
-                static_cast<void>( ConsumePendingStop( request._id ) );
-                continue;
-            }
-
-            ApplyRequest( MOV( request ) );
-        }
-        g_requestBatch.clear();
+        ProcessRequestBatch();
 
         if ( !g_playbacks.empty() )
         {
@@ -656,24 +690,55 @@ namespace Divide
         g_stats = stats;
     }
 
-    void CameraAnimator::HoldPlayEnqueue( const bool hold )
+    CameraPlaybackID CameraAnimator::InjectStopPlayDrainOrder( const Camera& camera,
+                                                               CameraTrack_cptr track,
+                                                               const CameraPlayOptions& options,
+                                                               const bool stopBeforePlay )
     {
-        if ( !hold )
+        if ( track == nullptr || track->empty() )
         {
-            g_heldPlayId.store( INVALID_CAMERA_PLAYBACK, std::memory_order_release );
+            return INVALID_CAMERA_PLAYBACK;
         }
-        g_holdPlayEnqueue.store( hold, std::memory_order_release );
+
+        CameraPlaybackID id = g_nextPlaybackID.fetch_add( 1u, std::memory_order_relaxed );
+        if ( id == INVALID_CAMERA_PLAYBACK )
+        {
+            id = g_nextPlaybackID.fetch_add( 1u, std::memory_order_relaxed );
+        }
+
+        NotePendingPlay( id );
+
+        Request play{
+            ._track = MOV( track ),
+            ._options = options,
+            ._cameraGUID = camera.getGUID(),
+            ._id = id,
+            ._type = RequestType::PLAY
+        };
+        Request stop{ ._id = id, ._type = RequestType::STOP };
+
+        g_requestBatch.clear();
+        if ( stopBeforePlay )
+        {
+            g_requestBatch.emplace_back( MOV( stop ) );
+            g_requestBatch.emplace_back( MOV( play ) );
+        }
+        else
+        {
+            g_requestBatch.emplace_back( MOV( play ) );
+            g_requestBatch.emplace_back( MOV( stop ) );
+        }
+        ProcessRequestBatch();
+        return id;
     }
 
-    CameraPlaybackID CameraAnimator::HeldPlayId() noexcept
+    bool CameraAnimator::LastPreNormalizeStopBeforePlay() noexcept
     {
-        return g_heldPlayId.load( std::memory_order_acquire );
+        return g_lastPreNormalizeStopBeforePlay;
     }
 
     void CameraAnimator::Reset()
     {
-        HoldPlayEnqueue( false );
-
         Request request{};
         while ( g_requests.try_dequeue( request ) )
         {
@@ -681,6 +746,7 @@ namespace Divide
         }
         g_playbacks.clear();
         g_requestBatch.clear();
+        g_lastPreNormalizeStopBeforePlay = false;
         {
             LockGuard<Mutex> lock( g_pendingLock );
             g_pendingPlays.clear();
