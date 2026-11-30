@@ -76,6 +76,7 @@ private:
     struct WriteBackEntry
     {
         PhysicsAsset* _asset = nullptr;
+        JPH::BodyID _bodyID;
         /// Scene-graph depth; write-back runs parents first
         U32 _depth = 0u;
         bool _ancestorSimulated = false;

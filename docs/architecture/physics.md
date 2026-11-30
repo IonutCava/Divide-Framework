@@ -71,9 +71,11 @@ to dynamic makes it fall under gravity.
   is too small for a collider (`CreateShapeForNode` returns null, e.g. a sphere scaled
   to almost nothing); otherwise it is removed (`RemoveBody`, kept created) so nothing
   collides with it. Removal, including when the asset is destroyed, wakes the moving
-  bodies around the old bounds, since they lost their support. Before a body rejoins,
-  its shape and pose are refreshed from the node's pending world transform, because
-  sync skips bodies outside the world.
+  bodies around the old bounds, since they lost their support. Adding a static body
+  (creation, or rejoining the world) wakes the moving bodies around its bounds, since
+  they may now overlap it or rest on it. Before a body rejoins, its shape and pose are
+  refreshed from the node's pending world transform, because sync skips bodies outside
+  the world.
 - `RigidBodyComponent` registers a Collision Group dropdown (default Static, read-only
   for terrain). The field is a `UINT` dropdown, so the group is saved with the scene
   XML. The setter only records the group; the body is not touched until frame start.
@@ -112,8 +114,9 @@ to dynamic makes it fall under gravity.
   node's `TransformComponent`, only on frames that ran at least one step:
   - It covers the bodies active now plus those active last frame, so a body that fell
     asleep during the step still gets its final pose.
-  - Bodies are processed parents first (scene-graph depth), so a child converts against
-    its parent's already written-back pose.
+  - Bodies are processed parents first (scene-graph depth, then body ID so the order is
+    deterministic; an in-place `std::sort`, so nothing is allocated), so a child converts
+    against its parent's already written-back pose.
   - A scene edit made after this frame's sync (or after a group change to dynamic) wins:
     if the node's pending local transform changed, or its parent's pending world
     transform changed without a simulated ancestor, the body is skipped and the next sync
@@ -132,6 +135,8 @@ to dynamic makes it fall under gravity.
   Nodes the backend does not support keep the component but get no body.
 - Once `GetMaxBodies()` (1024) is reached, `createRigidActor` returns before building a
   shape and logs one warning; the remaining nodes get no collider until bodies are freed.
+  The warning re-arms once a body can be created again, so the next time the capacity is
+  reached is logged too.
 
 ## Budget and inspection
 
@@ -283,7 +288,7 @@ planned.
   task `REALTIME`, and threaded scene load is disabled).
 - The terrain group is read-only only in the editor. Code and XML can still set a
   non-static group (deliberately, for experiments); `RigidBodyComponent` logs a warning
-  when they do.
+  when the group changes to a non-static one.
 - Body capacities (1024 bodies/pairs/contacts) are hard-coded until per-scene settings
   land. Contacts past `cMaxContactConstraints` are dropped, so crowded stacks can fall
   through even under the body count limit.

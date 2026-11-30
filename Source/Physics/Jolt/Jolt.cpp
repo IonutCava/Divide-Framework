@@ -558,6 +558,7 @@ namespace Divide
 
             bodyInterface.AddBody(_bodyID, _motionType == JPH::EMotionType::Static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
             _inWorld = true;
+            wakeBodiesTouchingAddedStatic(bodyInterface);
         }
 
         void removeFromWorld(JPH::BodyInterface& bodyInterface)
@@ -617,7 +618,7 @@ namespace Divide
                                                               _physicsSystem->GetDefaultLayerFilter(Layers::NON_MOVING));
             if (!_wakeScratch->empty())
             {
-                bodyInterface.ActivateBodies(_wakeScratch->data(), static_cast<int>(_wakeScratch->size()));
+                bodyInterface.ActivateBodies(_wakeScratch->data(), to_I32(_wakeScratch->size()));
             }
         }
 
@@ -634,6 +635,18 @@ namespace Divide
             affectedBounds.Encapsulate(worldBounds(bodyInterface));
             wakeBodiesAround(bodyInterface, affectedBounds);
         }
+
+    public:
+        /// Jolt does not wake sleeping bodies a newly added static body now overlaps or should support
+        void wakeBodiesTouchingAddedStatic(JPH::BodyInterface& bodyInterface) const
+        {
+            if (_motionType == JPH::EMotionType::Static && _inWorld)
+            {
+                wakeBodiesAround(bodyInterface, worldBounds(bodyInterface));
+            }
+        }
+
+    private:
 
         /// Write-back keeps an awake body and its node in agreement, so a mismatch here means the node, a scene
         /// parent, or a simulated ancestor moved since. A node or scene edit wins: the body is teleported and woken,
@@ -827,13 +840,14 @@ namespace Divide
             }
 
             const AncestorInfo ancestors = InspectAncestors(*asset->getParent().parentSGN());
-            _writeBackOrder.push_back({ asset, ancestors._depth, ancestors._simulated });
+            _writeBackOrder.push_back({ asset, bodyID, ancestors._depth, ancestors._simulated });
         }
 
-        // Parents first, so each child converts against its parent's already written-back pose
-        std::stable_sort(_writeBackOrder.begin(), _writeBackOrder.end(), [](const WriteBackEntry& lhs, const WriteBackEntry& rhs) noexcept
+        // Parents first, so each child converts against its parent's already written-back pose.
+        // The body ID tie-break keeps the order deterministic without stable_sort's temporary buffer.
+        std::sort(_writeBackOrder.begin(), _writeBackOrder.end(), [](const WriteBackEntry& lhs, const WriteBackEntry& rhs) noexcept
         {
-            return lhs._depth < rhs._depth;
+            return lhs._depth != rhs._depth ? lhs._depth < rhs._depth : lhs._bodyID < rhs._bodyID;
         });
 
         for (const WriteBackEntry& entry : _writeBackOrder)
@@ -907,6 +921,8 @@ namespace Divide
             }
             return nullptr;
         }
+        // Re-armed once there is room again, so the next time the capacity is reached is logged too
+        _capacityWarned = false;
 
         const TransformComponent* tComp = node->get<TransformComponent>();
         if (tComp == nullptr)
@@ -945,6 +961,7 @@ namespace Divide
         auto* asset = new PhysicsAssetJolt(parentComp, *this, *_physicsSystem, _wakeScratch, bodyID, worldTransform, localBounds);
         bodyInterface.SetUserData(bodyID, reinterpret_cast<JPH::uint64>(asset));
         asset->physicsCollisionGroup(parentComp.physicsCollisionGroup());
+        asset->wakeBodiesTouchingAddedStatic(bodyInterface);
 
         return asset;
     }
