@@ -195,13 +195,11 @@ namespace ECS
 
 			assert(component != nullptr && "FATAL: Trying to remove a component which is not used by this entity!");
 
-			// release object memory
-			GetComponentContainer<T>()->DestroyObject(component);
+			// run the destructor, then release object memory (same path as RemoveAllComponents)
+			GetComponentContainer<T>()->DestroyComponent(component);
 
 			// unmap entity id to component id
 			UnmapEntityComponent(entityId, componentId, CTID);
-
-			ComponentMonitor<T>::s_ComponentsChanged.store(true);
 		}
 
 		void RemoveAllComponents(const EntityId entityId)

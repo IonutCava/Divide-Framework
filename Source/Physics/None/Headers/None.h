@@ -61,11 +61,9 @@ namespace Divide {
         [[nodiscard]] bool intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut) const override;
 
         [[nodiscard]] PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
+        [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
 
-        [[nodiscard]] bool convertActor(PhysicsAsset* actor, PhysicsGroup newGroup) override;
-
-    private:
-        F32 _simulationSpeed = 1.0f;
+        [[nodiscard]] PhysicsBodyCounts bodyCounts() const override;
     };
 
 };  // namespace Divide

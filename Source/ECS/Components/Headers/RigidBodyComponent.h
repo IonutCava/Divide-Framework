@@ -55,6 +55,9 @@ namespace Divide {
 
         void physicsCollisionGroup(PhysicsGroup group);
 
+        /// Write-back generation in which the simulation last moved this node's body; 0 without a body
+        [[nodiscard]] U64 simulationMoveGeneration() const noexcept;
+
         void onCollision(const RigidBodyComponent& collider);
 
         void onCollisionCbk(const DELEGATE<void, const RigidBodyComponent&>& cbk) { _collisionCbk = cbk; }
@@ -68,6 +71,8 @@ namespace Divide {
       private:
         PhysicsAsset_uptr _rigidBody;
         DELEGATE<void, const RigidBodyComponent&> _collisionCbk;
+        /// Group last applied to _rigidBody; RigidBodySystem applies changes at frame start
+        PhysicsGroup _appliedCollisionGroup = PhysicsGroup::GROUP_COUNT;
     END_COMPONENT(RigidBody)
 
     

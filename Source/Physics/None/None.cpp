@@ -46,9 +46,14 @@ namespace Divide
         return nullptr;
     }
 
-    bool PhysicsNone::convertActor([[maybe_unused]] PhysicsAsset* actor, [[maybe_unused]] const PhysicsGroup newGroup)
+    bool PhysicsNone::supportsRigidActor([[maybe_unused]] const SceneGraphNode* node) const
     {
-        return true;
+        return false;
+    }
+
+    PhysicsBodyCounts PhysicsNone::bodyCounts() const
+    {
+        return {};
     }
 
     bool PhysicsNone::intersect([[maybe_unused]] const Ray& intersectionRay, [[maybe_unused]] const float2 range, [[maybe_unused]] vector<SGNRayResult>& intersectionsOut) const
