@@ -9,6 +9,7 @@
 
 
 #include <cstdlib>
+#include <cstdio>
 #include <exception>
 #include <memory>
 #include <string.h>
@@ -647,7 +648,16 @@ int main( int, char** )
     Image* divideLogo      = imageDB[1].get();
     Image* launchIcon      = imageDB[2].get();
     const std::filesystem::path vsCodeExecutable = FindVSCodeExecutable();
-    Image* sceneIcon = loadImage( g_iconsPath / "file_icon.png", renderer, imageDB ).lock().get();
+    Image* sceneIcon = nullptr;
+    try
+    {
+        sceneIcon = loadImage( g_iconsPath / "file_icon.png", renderer, imageDB ).lock().get();
+    }
+    catch ( const std::runtime_error& e )
+    {
+        g_globalMessage = fmt::format( "Cannot load scene icon; using the built-in placeholder: {}", e.what() );
+        std::fprintf( stderr, "%s\n", g_globalMessage.c_str() );
+    }
 
     ProjectDB projects;
     populateProjects( projects, renderer, imageDB);
@@ -1070,8 +1080,8 @@ int main( int, char** )
                             }
                             OnProjectsUpdated();
                         }
-                        ImGui::EndChild();
                     }
+                    ImGui::EndChild();
 
                     ImGui::SameLine();
                     if ( ImGui::BeginChild( "##sceneList", ImVec2( 0.f, 0.f ), ImGuiChildFlags_Borders, ImGuiWindowFlags_None ) )
@@ -1125,7 +1135,20 @@ int main( int, char** )
                                         ImGui::GetWindowDrawList()->PushClipRect( tileMin, tileMax, true );
                                         const ImVec2 sceneIconMin( tileMin.x + 12.f, tileMin.y + 12.f );
                                         const ImVec2 sceneIconMax( sceneIconMin.x + 30.f, sceneIconMin.y + 30.f );
-                                        ImGui::GetWindowDrawList()->AddImage( (ImTextureID)(intptr_t)sceneIcon->_texture, sceneIconMin, sceneIconMax );
+                                        if ( sceneIcon != nullptr )
+                                        {
+                                            ImGui::GetWindowDrawList()->AddImage( (ImTextureID)(intptr_t)sceneIcon->_texture, sceneIconMin, sceneIconMax );
+                                        }
+                                        else
+                                        {
+                                            ImDrawList* drawList = ImGui::GetWindowDrawList();
+                                            const ImU32 placeholderColor = ImGui::GetColorU32( ImGuiCol_TextDisabled );
+                                            drawList->AddRect( sceneIconMin, sceneIconMax, placeholderColor, 3.f, 1.5f, ImDrawFlags_None );
+                                            drawList->AddLine( ImVec2( sceneIconMin.x + 7.f, sceneIconMin.y + 10.f ),
+                                                               ImVec2( sceneIconMax.x - 6.f, sceneIconMin.y + 10.f ), placeholderColor, 1.5f );
+                                            drawList->AddLine( ImVec2( sceneIconMin.x + 7.f, sceneIconMin.y + 17.f ),
+                                                               ImVec2( sceneIconMax.x - 6.f, sceneIconMin.y + 17.f ), placeholderColor, 1.5f );
+                                        }
                                         const ImVec2 titlePos( tileMin.x + 12.f, tileMin.y + 53.f );
                                         ImGui::GetWindowDrawList()->AddText( ImGui::GetFont(), ImGui::GetFontSize(), titlePos,
                                                                              ImGui::GetColorU32( ImGuiCol_Text ),
@@ -1177,11 +1200,11 @@ int main( int, char** )
                                 ImGui::PopStyleVar();
                             }
                         }
-                        ImGui::EndChild();
                     }
-
                     ImGui::EndChild();
+
                 }
+                ImGui::EndChild();
 
                 if ( ImGui::BeginChild( "##controls", ImVec2( ImGui::GetContentRegionAvail().x, ImGui::GetContentRegionAvail().y * 0.975f ), ImGuiChildFlags_None, ImGuiWindowFlags_None ) )
                 {
@@ -1281,7 +1304,7 @@ int main( int, char** )
                                 g_globalMessage = msg;
                                 if ( !error )
                                 {
-                                    p_open = false;
+                                    ImGui::OpenPopup( "##launchResult" );
                                 }
                             } break;
                             default: break;
@@ -1304,7 +1327,25 @@ int main( int, char** )
                     {
                         SetTooltip( g_globalMessage.c_str() );
                     }
-                    ImGui::EndChild();
+                }
+                ImGui::EndChild();
+
+                if ( ImGui::BeginPopupModal( "##launchResult", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
+                {
+                    ImGui::TextWrapped( "%s", g_globalMessage.c_str() );
+                    ImGui::Separator();
+                    if ( ImGui::Button( "Continue", ImVec2( 120.f, 0.f ) ) )
+                    {
+                        ImGui::CloseCurrentPopup();
+                    }
+                    ImGui::SameLine();
+                    if ( ImGui::Button( "Close Project Manager", ImVec2( 180.f, 0.f ) ) )
+                    {
+                        ImGui::CloseCurrentPopup();
+                        p_open = false;
+                    }
+                    ImGui::SetItemDefaultFocus();
+                    ImGui::EndPopup();
                 }
 
                 ImGui::End();
