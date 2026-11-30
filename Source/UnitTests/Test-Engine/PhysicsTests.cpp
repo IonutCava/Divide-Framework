@@ -2,7 +2,12 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Physics/Headers/PhysicsAPIWrapper.h"
+#include "Physics/Jolt/Headers/Jolt.h"
+#include "Core/Headers/Application.h"
+#include "Core/Headers/Configuration.h"
 #include "Core/Headers/LoopTimingData.h"
+#include "Core/Headers/PlatformContext.h"
+#include "Utility/Headers/XMLParser.h"
 
 namespace Divide
 {
@@ -110,5 +115,174 @@ namespace Divide
 
         const quatf rotated( WORLD_Y_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ 36.f } ) );
         CHECK_FALSE( IsSamePose( position, rotation, position, rotated, positionTolerance, rotationTolerance ) );
+    }
+
+    TEST_CASE( "Physics capacities default to the existing values", "[physics][configuration]" )
+    {
+        const Configuration config{};
+        CHECK( config.physics.maxBodies == 1024u );
+        CHECK( config.physics.maxBodyPairs == 1024u );
+        CHECK( config.physics.maxContactConstraints == 1024u );
+    }
+
+    TEST_CASE( "Physics capacities round-trip through the global configuration XML", "[physics][configuration][xml]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+                                                ( "divide-physics-config-" + std::to_string( suffix ) );
+        REQUIRE( std::filesystem::create_directory( directory ) );
+        constexpr const char* fileName = "config.xml";
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( directory, error );
+        };
+        const ResourcePath path{ directory.string() };
+
+        SECTION( "values load from XML and survive a save" )
+        {
+            {
+                std::ofstream output{ directory / fileName };
+                output << "<config><physics><maxBodies>4096</maxBodies><maxBodyPairs>8192</maxBodyPairs>"
+                          "<maxContactConstraints>2048</maxContactConstraints></physics></config>";
+                REQUIRE( output.good() );
+            }
+            Configuration loaded{};
+            REQUIRE( XML::loadFromXML( loaded, path, fileName ) );
+            CHECK( loaded.physics.maxBodies == 4096u );
+            CHECK( loaded.physics.maxBodyPairs == 8192u );
+            CHECK( loaded.physics.maxContactConstraints == 2048u );
+
+            REQUIRE( XML::saveToXML( loaded, path, fileName ) );
+            Configuration reloaded{};
+            REQUIRE( XML::loadFromXML( reloaded, path, fileName ) );
+            CHECK( reloaded.physics.maxBodies == 4096u );
+            CHECK( reloaded.physics.maxBodyPairs == 8192u );
+            CHECK( reloaded.physics.maxContactConstraints == 2048u );
+        }
+
+        SECTION( "missing values keep the defaults" )
+        {
+            {
+                std::ofstream output{ directory / fileName };
+                output << "<config><runtime><assetLoaderThreads>2</assetLoaderThreads></runtime></config>";
+                REQUIRE( output.good() );
+            }
+            Configuration loaded{};
+            REQUIRE( XML::loadFromXML( loaded, path, fileName ) );
+            CHECK( loaded.physics.maxBodies == Config::Physics::DEFAULT_CAPACITY );
+            CHECK( loaded.physics.maxBodyPairs == Config::Physics::DEFAULT_CAPACITY );
+            CHECK( loaded.physics.maxContactConstraints == Config::Physics::DEFAULT_CAPACITY );
+        }
+
+        SECTION( "malformed values keep defaults while valid values are read unchanged" )
+        {
+            {
+                std::ofstream output{ directory / fileName };
+                output << "<config><physics><maxBodies>not-a-number</maxBodies>"
+                          "<maxBodyPairs>0</maxBodyPairs><maxContactConstraints>1048577</maxContactConstraints>"
+                          "</physics></config>";
+                REQUIRE( output.good() );
+            }
+            Configuration loaded{};
+            REQUIRE( XML::loadFromXML( loaded, path, fileName ) );
+            CHECK( loaded.physics.maxBodies == Config::Physics::DEFAULT_CAPACITY );
+            CHECK( loaded.physics.maxBodyPairs == 0u );
+            CHECK( loaded.physics.maxContactConstraints == Config::Physics::MAX_CAPACITY + 1u );
+        }
+
+        SECTION( "capacity values are preserved by configuration serialization" )
+        {
+            {
+                std::ofstream output{ directory / fileName };
+                output << "<config><physics/></config>";
+                REQUIRE( output.good() );
+            }
+            Configuration invalid{};
+            REQUIRE( XML::loadFromXML( invalid, path, fileName ) );
+            invalid.physics.maxBodies = 0u;
+            invalid.physics.maxBodyPairs = Config::Physics::MAX_CAPACITY + 1u;
+            REQUIRE( XML::saveToXML( invalid, path, fileName ) );
+
+            boost::property_tree::ptree tree;
+            XML::readXML( path / fileName, tree );
+            CHECK( tree.get<U32>( "config.physics.maxBodies" ) == 0u );
+            CHECK( tree.get<U32>( "config.physics.maxBodyPairs" ) == Config::Physics::MAX_CAPACITY + 1u );
+        }
+    }
+
+    TEST_CASE( "Jolt applies the configured global capacities", "[physics][jolt]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+
+        SECTION( "defaults are retained" )
+        {
+            PhysicsJolt jolt{ context };
+            const ErrorCode initResult = jolt.initPhysicsAPI( 1.f );
+            SCOPE_EXIT
+            {
+                if ( initResult == ErrorCode::NO_ERR )
+                {
+                    CHECK( jolt.closePhysicsAPI() );
+                }
+            };
+            REQUIRE( initResult == ErrorCode::NO_ERR );
+            const PhysicsBodyCounts counts = jolt.bodyCounts();
+            CHECK( counts._bodyCap == 1024u );
+            CHECK( counts._pairCap == 1024u );
+            CHECK( counts._contactCap == 1024u );
+            CHECK( counts._bodies == 0u );
+        }
+
+        SECTION( "configured values reach the world" )
+        {
+            context.config().physics.maxBodies = 2048u;
+            context.config().physics.maxBodyPairs = 4096u;
+            context.config().physics.maxContactConstraints = 512u;
+
+            PhysicsJolt jolt{ context };
+            const ErrorCode initResult = jolt.initPhysicsAPI( 1.f );
+            SCOPE_EXIT
+            {
+                if ( initResult == ErrorCode::NO_ERR )
+                {
+                    CHECK( jolt.closePhysicsAPI() );
+                }
+            };
+            REQUIRE( initResult == ErrorCode::NO_ERR );
+            const PhysicsBodyCounts counts = jolt.bodyCounts();
+            CHECK( counts._bodyCap == 2048u );
+            CHECK( counts._pairCap == 4096u );
+            CHECK( counts._contactCap == 512u );
+        }
+
+        SECTION( "invalid values are clamped in the configuration on initialization" )
+        {
+            context.config().physics.maxBodies = 0u;
+            context.config().physics.maxBodyPairs = Config::Physics::MAX_CAPACITY + 1u;
+            context.config().physics.maxContactConstraints = 300u;
+
+            PhysicsJolt jolt{ context };
+            const ErrorCode initResult = jolt.initPhysicsAPI( 1.f );
+            SCOPE_EXIT
+            {
+                if ( initResult == ErrorCode::NO_ERR )
+                {
+                    CHECK( jolt.closePhysicsAPI() );
+                }
+            };
+            REQUIRE( initResult == ErrorCode::NO_ERR );
+            const PhysicsBodyCounts counts = jolt.bodyCounts();
+            CHECK( counts._bodyCap == 1u );
+            CHECK( counts._pairCap == Config::Physics::MAX_CAPACITY );
+            CHECK( counts._contactCap == 300u );
+            CHECK( context.config().physics.maxBodies == 1u );
+            CHECK( context.config().physics.maxBodyPairs == Config::Physics::MAX_CAPACITY );
+        }
     }
 } //namespace Divide
