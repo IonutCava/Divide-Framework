@@ -229,7 +229,7 @@ planned.
   once in `PhysicsJolt::initPhysicsAPI`. They are never scene settings and stay out of scene
   XML, because one world cannot be resized per scene. Defaults stay at 1024 each until a
   measured budget justifies more. At Jolt initialization, each configured value is clamped
-  to `[1, Configuration::Physics::MAX_CAPACITY]` (1,048,576) in the configuration itself and
+  to `[Config::Physics::MIN_CAPACITY, Config::Physics::MAX_CAPACITY]` (1 to 1,048,576) in the configuration itself and
   logged when out of range. XML serialization otherwise reads and writes these fields directly.
 - **Per-scene physics settings (planned).** Gravity and other simulation settings (time step,
   solver iterations) will be per-scene configuration read from the scene's XML description,

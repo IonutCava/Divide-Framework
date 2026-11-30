@@ -189,12 +189,11 @@ namespace Divide
 
         U32 ClampCapacity(const char* settingName, U32& capacity)
         {
-            constexpr U32 MIN_CAPACITY = 1u;
-            const U32 clamped = std::clamp(capacity, MIN_CAPACITY, Configuration::Physics::MAX_CAPACITY);
+            const U32 clamped = std::clamp(capacity, Config::Physics::MIN_CAPACITY, Config::Physics::MAX_CAPACITY);
             if (clamped != capacity)
             {
-                Console::errorfn("PhysicsJolt: physics.{} value [ {} ] is outside [ 1 - {} ]; clamping to [ {} ]",
-                                 settingName, capacity, Configuration::Physics::MAX_CAPACITY, clamped);
+                Console::errorfn("PhysicsJolt: physics.{} value [ {} ] is outside [ {} - {} ]; clamping to [ {} ]",
+                                 settingName, capacity, Config::Physics::MIN_CAPACITY, Config::Physics::MAX_CAPACITY, clamped);
                 capacity = clamped;
             }
             return capacity;

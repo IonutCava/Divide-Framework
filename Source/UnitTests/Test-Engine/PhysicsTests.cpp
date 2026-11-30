@@ -172,9 +172,9 @@ namespace Divide
             }
             Configuration loaded{};
             REQUIRE( XML::loadFromXML( loaded, path, fileName ) );
-            CHECK( loaded.physics.maxBodies == Configuration::Physics::DEFAULT_CAPACITY );
-            CHECK( loaded.physics.maxBodyPairs == Configuration::Physics::DEFAULT_CAPACITY );
-            CHECK( loaded.physics.maxContactConstraints == Configuration::Physics::DEFAULT_CAPACITY );
+            CHECK( loaded.physics.maxBodies == Config::Physics::DEFAULT_CAPACITY );
+            CHECK( loaded.physics.maxBodyPairs == Config::Physics::DEFAULT_CAPACITY );
+            CHECK( loaded.physics.maxContactConstraints == Config::Physics::DEFAULT_CAPACITY );
         }
 
         SECTION( "malformed values keep defaults while valid values are read unchanged" )
@@ -188,9 +188,9 @@ namespace Divide
             }
             Configuration loaded{};
             REQUIRE( XML::loadFromXML( loaded, path, fileName ) );
-            CHECK( loaded.physics.maxBodies == Configuration::Physics::DEFAULT_CAPACITY );
+            CHECK( loaded.physics.maxBodies == Config::Physics::DEFAULT_CAPACITY );
             CHECK( loaded.physics.maxBodyPairs == 0u );
-            CHECK( loaded.physics.maxContactConstraints == Configuration::Physics::MAX_CAPACITY + 1u );
+            CHECK( loaded.physics.maxContactConstraints == Config::Physics::MAX_CAPACITY + 1u );
         }
 
         SECTION( "capacity values are preserved by configuration serialization" )
@@ -203,13 +203,13 @@ namespace Divide
             Configuration invalid{};
             REQUIRE( XML::loadFromXML( invalid, path, fileName ) );
             invalid.physics.maxBodies = 0u;
-            invalid.physics.maxBodyPairs = Configuration::Physics::MAX_CAPACITY + 1u;
+            invalid.physics.maxBodyPairs = Config::Physics::MAX_CAPACITY + 1u;
             REQUIRE( XML::saveToXML( invalid, path, fileName ) );
 
             boost::property_tree::ptree tree;
             XML::readXML( path / fileName, tree );
             CHECK( tree.get<U32>( "config.physics.maxBodies" ) == 0u );
-            CHECK( tree.get<U32>( "config.physics.maxBodyPairs" ) == Configuration::Physics::MAX_CAPACITY + 1u );
+            CHECK( tree.get<U32>( "config.physics.maxBodyPairs" ) == Config::Physics::MAX_CAPACITY + 1u );
         }
     }
 
@@ -264,7 +264,7 @@ namespace Divide
         SECTION( "invalid values are clamped in the configuration on initialization" )
         {
             context.config().physics.maxBodies = 0u;
-            context.config().physics.maxBodyPairs = Configuration::Physics::MAX_CAPACITY + 1u;
+            context.config().physics.maxBodyPairs = Config::Physics::MAX_CAPACITY + 1u;
             context.config().physics.maxContactConstraints = 300u;
 
             PhysicsJolt jolt{ context };
@@ -279,10 +279,10 @@ namespace Divide
             REQUIRE( initResult == ErrorCode::NO_ERR );
             const PhysicsBodyCounts counts = jolt.bodyCounts();
             CHECK( counts._bodyCap == 1u );
-            CHECK( counts._pairCap == Configuration::Physics::MAX_CAPACITY );
+            CHECK( counts._pairCap == Config::Physics::MAX_CAPACITY );
             CHECK( counts._contactCap == 300u );
             CHECK( context.config().physics.maxBodies == 1u );
-            CHECK( context.config().physics.maxBodyPairs == Configuration::Physics::MAX_CAPACITY );
+            CHECK( context.config().physics.maxBodyPairs == Config::Physics::MAX_CAPACITY );
         }
     }
 } //namespace Divide

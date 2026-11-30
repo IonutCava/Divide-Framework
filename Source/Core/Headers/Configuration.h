@@ -102,12 +102,9 @@ struct Configuration final : XML::IXMLSerializable {
     /// Backend-global physics capacities: one shared world serves every scene, so these are never scene settings
     struct Physics
     {
-        static constexpr U32 DEFAULT_CAPACITY = 1024u;
-        static constexpr U32 MAX_CAPACITY = 1u << 20;
-
-        U32 maxBodies = DEFAULT_CAPACITY;
-        U32 maxBodyPairs = DEFAULT_CAPACITY;
-        U32 maxContactConstraints = DEFAULT_CAPACITY;
+        U32 maxBodies = Config::Physics::DEFAULT_CAPACITY;
+        U32 maxBodyPairs = Config::Physics::DEFAULT_CAPACITY;
+        U32 maxContactConstraints = Config::Physics::DEFAULT_CAPACITY;
     } physics = {};
 
     struct GUI
