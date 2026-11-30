@@ -278,6 +278,36 @@ struct GPUPassTimingTable
     }
 };
 
+/// CPU idle work done at frame start while the GPU still owned the next frame slot.
+/// `_baselineFrame` is `GFXDevice::FrameCount()` at the last reset; callers use `windowFrames` for the log denominator.
+struct FrameSlotIdleStats
+{
+    U64 _totalUS{ 0u };
+    U64 _maxUS{ 0u };
+    U64 _baselineFrame{ 0u };
+    U32 _idleCount{ 0u };
+
+    void record( const U64 durationUS ) noexcept
+    {
+        ++_idleCount;
+        _totalUS += durationUS;
+        _maxUS = std::max( _maxUS, durationUS );
+    }
+
+    [[nodiscard]] U32 windowFrames( const U64 currentFrame ) const noexcept
+    {
+        return to_U32( std::max( currentFrame - _baselineFrame, U64{ 1u } ) );
+    }
+
+    void resetAtFrame( const U64 currentFrame ) noexcept
+    {
+        _totalUS = 0u;
+        _maxUS = 0u;
+        _idleCount = 0u;
+        _baselineFrame = currentFrame;
+    }
+};
+
 /// Adds one frame of pass timings: timestampsMS[i] is written before passNames[i] and timestampsMS[passNames.size()] after the last pass.
 /// Ignores the frame if fewer than passNames.size() + 1 timestamps are supplied.
 void AccumulateGPUPassTimings( std::span<const F32> timestampsMS, std::span<const GPUPassTimingTable::Name> passNames, GPUPassTimingTable& table ) noexcept;
@@ -427,6 +457,7 @@ public:  // Accessors and Mutators
     [[nodiscard]] GPUPassTimingTable& gpuPassTimings() noexcept { return _gpuPassTimings; }
     [[nodiscard]] ResourceBindingMetrics& resourceBindingMetrics() noexcept { return _resourceBindingMetrics; }
     [[nodiscard]] DrawBatchingMetrics& drawBatchingMetrics() noexcept { return _drawBatchingMetrics; }
+    [[nodiscard]] FrameSlotIdleStats& frameSlotIdleStats() noexcept { return _frameSlotIdleStats; }
 
     void onThreadCreated(const size_t threadIndex, const std::thread::id& threadID) const;
 
@@ -665,6 +696,7 @@ private:
     GPUPassTimingTable _gpuPassTimings{};
     ResourceBindingMetrics _resourceBindingMetrics{};
     DrawBatchingMetrics _drawBatchingMetrics{};
+    FrameSlotIdleStats _frameSlotIdleStats{};
 
     /// Debug scope timing state, only valid while flushWindow() translates main-window command buffers with scope timing enabled.
     static constexpr U8 GPU_SCOPE_MAX_DEPTH = 16u;

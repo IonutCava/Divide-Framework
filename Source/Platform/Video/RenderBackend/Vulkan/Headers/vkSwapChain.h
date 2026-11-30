@@ -71,6 +71,7 @@ namespace Divide {
         void destroy();
 
         [[nodiscard]] VkResult waitForFrameSlot( U64 frameNumber ) noexcept;
+        [[nodiscard]] bool frameSlotBusy( U64 frameNumber ) const noexcept;
         [[nodiscard]] VkResult beginFrame();
         [[nodiscard]] VkResult endFrame( const VKSubmitSempahore::Container& semaphores );
         [[nodiscard]] VkFence activeFrameFence() const noexcept;
@@ -130,6 +131,65 @@ namespace Divide {
                 frame._frameError = result;
             }
             return result;
+        }
+
+        /// Non-blocking counterpart of WaitForFrameSlot: true only if the slot's last submission is still executing.
+        /// Invalid or failed slots report false so that WaitForFrameSlot can surface the error.
+        template<typename GetFenceStatus>
+        [[nodiscard]] static bool FrameSlotBusy( const std::span<const FrameData> frames, const U64 frameNumber,
+                                                 const VkDevice device, GetFenceStatus&& getFenceStatus ) noexcept
+        {
+            if ( frames.size() != FrameSlotCount() || device == VK_NULL_HANDLE )
+            {
+                return false;
+            }
+
+            // Match WaitForFrameSlot: any slot error is fatal, so do not report busy (and trigger an idle) for it.
+            for ( const FrameData& slot : frames )
+            {
+                if ( slot._frameError != VK_SUCCESS )
+                {
+                    return false;
+                }
+            }
+
+            const FrameData& frame = frames[FrameSlotIndex( frameNumber )];
+            if ( !frame._submissionPending || frame._renderFence._handle == VK_NULL_HANDLE )
+            {
+                return false;
+            }
+
+            return getFenceStatus( device, frame._renderFence._handle ) == VK_NOT_READY;
+        }
+
+        struct PresentModeReport
+        {
+            VkPresentModeKHR _granted{ VK_PRESENT_MODE_MAX_ENUM_KHR };
+            bool _vSync{ false };
+            bool _adaptiveSync{ false };
+        };
+
+        /// True when create should log the granted present mode (and any fallback warnings).
+        [[nodiscard]] static constexpr bool ShouldReportPresentMode( const PresentModeReport& last,
+                                                                     const PresentModeReport& current ) noexcept
+        {
+            return current._granted != last._granted ||
+                   current._vSync != last._vSync ||
+                   current._adaptiveSync != last._adaptiveSync;
+        }
+
+        /// Desired and fallback present modes. Adaptive sync falls back to plain vsync, matching OpenGL's swap interval policy.
+        [[nodiscard]] static constexpr std::array<VkPresentModeKHR, 2> PresentModePreference( const bool vSync, const bool adaptiveSync ) noexcept
+        {
+            if ( !vSync )
+            {
+                return { VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_FIFO_KHR };
+            }
+            if ( adaptiveSync )
+            {
+                return { VK_PRESENT_MODE_FIFO_RELAXED_KHR, VK_PRESENT_MODE_FIFO_KHR };
+            }
+            return { VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_FIFO_KHR };
         }
 
         [[nodiscard]] static constexpr bool SupportsSmokeReadback( const VkFormat format ) noexcept
@@ -206,6 +266,7 @@ namespace Divide {
         U32 _swapchainImageIndex{ 0u };
         U32 _timestampValidBits{ 0u };
         F32 _timestampPeriodNS{ 0.f };
+        PresentModeReport _lastPresentModeReport{};
         U32 _lastPassTimestampCount{ 0u };
         U64 _lastPassTimestampFrame{ 0u };
         std::array<F32, GPU_PASS_TIMESTAMP_CAPACITY> _lastPassTimestampsMS{};
