@@ -18,14 +18,20 @@ namespace Divide
 
     glSyncObject::~glSyncObject()
     {
-        DIVIDE_GPU_ASSERT( _syncObject == nullptr);
+        if ( _syncObject != nullptr )
+        {
+            GL_API::DestroyFenceSync( _syncObject );
+        }
     }
 
     void glSyncObject::reset()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        GL_API::DestroyFenceSync( _syncObject );
+        if ( _syncObject != nullptr )
+        {
+            GL_API::DestroyFenceSync( _syncObject );
+        }
         SyncObject::reset();
     }
 
