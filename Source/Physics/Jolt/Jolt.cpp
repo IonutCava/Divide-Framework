@@ -303,7 +303,8 @@ namespace Divide
 
             const F32 start = std::max(0.f, range.min);
             const F32 directionLengthSq = Dot(direction, direction);
-            if (start >= range.max || !std::isfinite(directionLengthSq) || directionLengthSq <= EPSILON_F32)
+            const bool zeroDirection = direction.x == 0.f && direction.y == 0.f && direction.z == 0.f;
+            if (start >= range.max || !std::isfinite(directionLengthSq) || zeroDirection)
             {
                 return;
             }

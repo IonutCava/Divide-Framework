@@ -83,6 +83,12 @@ namespace Divide
         CHECK_FALSE(result.inside);
         CHECK(jolt.bodyCounts()._bodies == 0u);
 
+        ray._direction = float4{ 0.0001f, 0.f, 0.f, 0.f };
+        REQUIRE(PhysicsJoltRayTestAccess::intersectSphere(jolt, float3{ 0.f, 0.f, 0.f }, 1.f, ray, float2{ 0.f, 50000.f }, result));
+        REQUIRE(result.hit);
+        CHECK(result.dist == Catch::Approx(20000.f));
+
+        ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
         REQUIRE(PhysicsJoltRayTestAccess::intersectSphere(jolt, float3{ 0.f, 0.f, 0.f }, 1.f, ray, float2{ 2.5f, 10.f }, result));
         REQUIRE(result.hit);
         CHECK(result.dist == Catch::Approx(2.5f));
