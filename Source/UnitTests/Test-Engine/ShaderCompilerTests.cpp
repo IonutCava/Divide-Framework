@@ -797,7 +797,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
               "WORLD_SCALE_X 128", "WORLD_SCALE_Y 114.15", "WORLD_SCALE_Z 128",
               "INV_CONTROL_VTX_PER_TILE_EDGE 0.11111111", "CONTROL_VTX_PER_TILE_EDGE 9",
               "PATCHES_PER_TILE_EDGE 8", "MAX_TEXTURE_LAYERS 2", "STATIC_TERRAIN",
-              "REDUCE_TEXTURE_TILE_ARTIFACT", "UNDERWATER_TILE_SCALE 100", "SHADING_MODE_PBR_MR",
+              "REDUCE_TEXTURE_TILE_ARTIFACT", "SHADING_MODE_PBR_MR",
               "GEOMETRY_PATCH", "HAS_POSITION_ATTRIBUTE", "HAS_COLOR_ATTRIBUTE", "NODE_STATIC",
               "OVERRIDE_DATA_IDX", "NEED_TEXTURE_DATA_ALL_STAGES", "USE_UNIT0_TEXTURE",
               "USE_OPACITY_TEXTURE", "USE_NORMALMAP_TEXTURE", "USE_HEIGHTMAP_TEXTURE",
@@ -863,6 +863,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
                 CHECK( atoms.contains( _ID( "terrainUtils.cmn" ) ) );
                 CHECK( atoms.contains( _ID( "terrainSplatting.frag" ) ) );
+                CHECK( atoms.contains( _ID( "underwaterBlend.cmn" ) ) );
                 CHECK( data._sourceCodeGLSL.find( "GetBlend(" ) == string::npos );
                 CHECK( data._sourceCodeGLSL.find( "GetCaustics(" ) == string::npos );
                 if ( variant == 1u )

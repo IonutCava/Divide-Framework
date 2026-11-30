@@ -309,7 +309,6 @@ bool Terrain::load( PlatformContext& context )
 
     Console::d_printfn(LOCALE_STR("TERRAIN_INFO"), terrainDimensions.width, terrainDimensions.height);
 
-    const F32 underwaterTileScale = GetVariableF( _descriptor, "underwaterTileScale");
     terrainMaterial->properties().shadingMode(ShadingMode::PBR_MR);
 
     const Terrain::ParallaxMode pMode = static_cast<Terrain::ParallaxMode>(CLAMPED(to_I32(to_U8(context.config().terrain.parallaxMode)), 0, 2));
@@ -400,7 +399,6 @@ bool Terrain::load( PlatformContext& context )
     {
         terrainMaterial->addShaderDefine("REDUCE_TEXTURE_TILE_ARTIFACT");
     }
-    terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, Util::StringFormat("UNDERWATER_TILE_SCALE {}", to_I32(underwaterTileScale)));
     terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, tileFactorStr, false);
 
     if (!terrainMaterial->properties().receivesShadows())
@@ -932,6 +930,58 @@ void Terrain::postLoad(SceneGraphNode* sgn)
         treeVisibilityDistanceField._basicType = PushConstantType::FLOAT;
         treeVisibilityDistanceField._readOnly = false;
         _editorComponent->registerField(MOV(treeVisibilityDistanceField));
+
+        EditorComponentField underwaterShorelineWidthField = {};
+        underwaterShorelineWidthField._name = "Underwater shoreline width";
+        underwaterShorelineWidthField._range = { 0.01f, 10.0f };
+        underwaterShorelineWidthField._serialise = false;
+        underwaterShorelineWidthField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* user_data ) noexcept
+        {
+            *static_cast<F32*>( dataOut ) = GetVariableF( _descriptor, "underwaterShorelineWidth" );
+        };
+        underwaterShorelineWidthField._dataSetter = [this]( const void* data, [[maybe_unused]] void* user_data ) noexcept
+        {
+            AddVariableF( _descriptor, "underwaterShorelineWidth", *static_cast<const F32*>( data ) );
+        };
+        underwaterShorelineWidthField._type = EditorComponentFieldType::PUSH_TYPE;
+        underwaterShorelineWidthField._basicType = PushConstantType::FLOAT;
+        underwaterShorelineWidthField._readOnly = false;
+        _editorComponent->registerField( MOV( underwaterShorelineWidthField ) );
+
+        EditorComponentField underwaterShallowFadeField = {};
+        underwaterShallowFadeField._name = "Underwater shallow fade";
+        underwaterShallowFadeField._range = { 0.1f, 200.0f };
+        underwaterShallowFadeField._serialise = false;
+        underwaterShallowFadeField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* user_data ) noexcept
+        {
+            *static_cast<F32*>( dataOut ) = GetVariableF( _descriptor, "underwaterShallowFade" );
+        };
+        underwaterShallowFadeField._dataSetter = [this]( const void* data, [[maybe_unused]] void* user_data ) noexcept
+        {
+            AddVariableF( _descriptor, "underwaterShallowFade", *static_cast<const F32*>( data ) );
+        };
+        underwaterShallowFadeField._type = EditorComponentFieldType::PUSH_TYPE;
+        underwaterShallowFadeField._basicType = PushConstantType::FLOAT;
+        underwaterShallowFadeField._readOnly = false;
+        _editorComponent->registerField( MOV( underwaterShallowFadeField ) );
+
+        EditorComponentField underwaterTileScaleField = {};
+        underwaterTileScaleField._name = "Underwater tile scale";
+        underwaterTileScaleField._range = { 1.0f, 500.0f };
+        underwaterTileScaleField._serialise = false;
+        underwaterTileScaleField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* user_data ) noexcept
+        {
+            *static_cast<F32*>( dataOut ) = GetVariableF( _descriptor, "underwaterTileScale" );
+        };
+        underwaterTileScaleField._dataSetter = [this]( const void* data, [[maybe_unused]] void* user_data ) noexcept
+        {
+            AddVariableF( _descriptor, "underwaterTileScale", *static_cast<const F32*>( data ) );
+        };
+        underwaterTileScaleField._type = EditorComponentFieldType::PUSH_TYPE;
+        underwaterTileScaleField._basicType = PushConstantType::FLOAT;
+        underwaterTileScaleField._readOnly = false;
+        _editorComponent->registerField( MOV( underwaterTileScaleField ) );
+
         _initialSetupDone = true;
     }
 
@@ -1140,6 +1190,9 @@ void Terrain::prepareRender(SceneGraphNode* sgn,
     uniforms->set(_ID("dvd_uvEyeOffset"), PushConstantType::VEC2, uvEye);
     uniforms->set(_ID("dvd_tessTriangleWidth"),  PushConstantType::FLOAT, triangleWidth);
     uniforms->set(_ID("dvd_frustumPlanes"), PushConstantType::VEC4, cameraSnapshot._frustumPlanes );
+    uniforms->set(_ID("dvd_underwaterShorelineWidth"), PushConstantType::FLOAT, GetVariableF( _descriptor, "underwaterShorelineWidth" ));
+    uniforms->set(_ID("dvd_underwaterShallowFade"), PushConstantType::FLOAT, GetVariableF( _descriptor, "underwaterShallowFade" ));
+    uniforms->set(_ID("dvd_underwaterTileScale"), PushConstantType::FLOAT, GetVariableF( _descriptor, "underwaterTileScale" ));
 
     Object3D::prepareRender(sgn, rComp, pkg, postDrawMemCmd, renderStagePass, cameraSnapshot, refreshData);
 }

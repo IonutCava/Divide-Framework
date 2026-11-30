@@ -153,6 +153,37 @@ namespace Divide
         CHECK( GetVariable( descriptor, "grassBillboard1" ) == "billboardgrass0001.png" );
     }
 
+    TEST_CASE( "Terrain descriptors round-trip underwater blend tuning", "[terrain][render_smoke]" )
+    {
+        platformInitRunListener::PlatformInit();
+        boost::property_tree::ptree terrainNode;
+        terrainNode.put( "descriptor", "Main" );
+        terrainNode.put( "waterCaustics", "terrain_water_caustics.jpg" );
+
+        TerrainDescriptor defaults{};
+        Init( defaults, "TerrainUnderwaterDefaults" );
+        REQUIRE( LoadFromXML( defaults, terrainNode, "TerrainUnderwaterDefaults" ) );
+        CHECK( GetVariableF( defaults, "underwaterShorelineWidth" ) == Catch::Approx( 0.75f ) );
+        CHECK( GetVariableF( defaults, "underwaterShallowFade" ) == Catch::Approx( 20.0f ) );
+
+        terrainNode.put( "underwaterShorelineWidth", 1.25f );
+        terrainNode.put( "underwaterShallowFade", 12.0f );
+        terrainNode.put( "underwaterTileScale", 80.0f );
+
+        TerrainDescriptor tuned{};
+        Init( tuned, "TerrainUnderwaterTuned" );
+        REQUIRE( LoadFromXML( tuned, terrainNode, "TerrainUnderwaterTuned" ) );
+        CHECK( GetVariableF( tuned, "underwaterShorelineWidth" ) == Catch::Approx( 1.25f ) );
+        CHECK( GetVariableF( tuned, "underwaterShallowFade" ) == Catch::Approx( 12.0f ) );
+        CHECK( GetVariableF( tuned, "underwaterTileScale" ) == Catch::Approx( 80.0f ) );
+
+        boost::property_tree::ptree saved;
+        SaveToXML( tuned, saved );
+        CHECK( saved.get<F32>( "underwaterShorelineWidth" ) == Catch::Approx( 1.25f ) );
+        CHECK( saved.get<F32>( "underwaterShallowFade" ) == Catch::Approx( 12.0f ) );
+        CHECK( saved.get<F32>( "underwaterTileScale" ) == Catch::Approx( 80.0f ) );
+    }
+
     TEST_CASE( "Terrain descriptors load every grass map layer in order", "[terrain][vegetation][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
