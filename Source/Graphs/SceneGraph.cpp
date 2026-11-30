@@ -17,10 +17,14 @@
 #include "Platform/File/Headers/FileManagement.h"
 
 #include "ECS/Systems/Headers/ECSManager.h"
+#include "ECS/Systems/Headers/RigidBodySystem.h"
+#include "ECS/Systems/Headers/TransformSystem.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+
+#include <ECS/SystemManager.h>
 
 #include <ECS/EntityManager.h>
 
@@ -456,6 +460,29 @@ namespace Divide
             GetECSEngine().OnFrameStart();
         }
         return true;
+    }
+
+    void SceneGraph::tickPhysics( const U64 fixedTickUS )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
+
+        ECS::SystemManager* systems = GetECSEngine().GetSystemManager();
+        if ( systems == nullptr )
+        {
+            return;
+        }
+
+        if ( RigidBodySystem* rigidBodies = systems->GetSystem<RigidBodySystem>() )
+        {
+            rigidBodies->syncExistingBodies();
+        }
+
+        parentScene().context().pfx().fixedUpdate( fixedTickUS );
+
+        if ( TransformSystem* transforms = systems->GetSystem<TransformSystem>() )
+        {
+            transforms->flushPendingTransforms();
+        }
     }
 
     bool SceneGraph::frameEnded( [[maybe_unused]] const FrameEvent& evt )

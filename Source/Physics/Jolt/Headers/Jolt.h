@@ -93,6 +93,10 @@ private:
     std::unique_ptr<JPH::JobSystemThreadPool> _threadPool;
     std::unique_ptr<JPH::PhysicsSystem> _physicsSystem;
     std::unique_ptr<JPH::TempAllocatorImpl> _allocator;
+    U32 _maxBodies = 0u;
+    U32 _maxBodyPairs = 0u;
+    U32 _maxContactConstraints = 0u;
+    U32 _tempAllocatorMiB = 0u;
     bool _broadPhaseDirty = false;
     bool _capacityWarned = false;
 };

@@ -58,6 +58,9 @@ public:
 
     void updateTimeStep(U8 simulationFrameRate, F32 simSpeed);
 
+    /// One Kernel fixed tick: step + write-back. Caller runs sync-before-step.
+    void fixedUpdate(U64 fixedTickUS);
+
     void idle() override;
 
     bool initPhysicsScene(Scene& scene) override;

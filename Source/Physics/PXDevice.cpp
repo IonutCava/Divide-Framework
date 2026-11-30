@@ -81,33 +81,34 @@ namespace Divide
     void PXDevice::updateTimeStep( const U8 simulationFrameRate, const F32 simSpeed )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
-        _api->updateTimeStep(simulationFrameRate, simSpeed );
+        _simulationSpeed = CLAMPED( simSpeed, 0.f, g_maxSimSpeed );
+        _api->updateTimeStep(simulationFrameRate, _simulationSpeed );
     }
 
-    bool PXDevice::frameEnded( const FrameEvent& evt ) noexcept
+    void PXDevice::fixedUpdate( const U64 fixedTickUS )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
-        
-        frameEndedInternal( evt._time._game._deltaTimeUS );
+        _api->fixedUpdate( fixedTickUS );
+    }
+
+    bool PXDevice::frameEnded( [[maybe_unused]] const FrameEvent& evt ) noexcept
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
+        _api->presentEnded();
         return true;
     }
 
-    void PXDevice::frameEndedInternal( const U64 deltaTimeGameUS ) noexcept
+    void PXDevice::frameEndedInternal( [[maybe_unused]] const U64 deltaTimeGameUS ) noexcept
     {
-        _api->frameEnded( deltaTimeGameUS );
     }
 
-    bool PXDevice::frameStarted( const FrameEvent& evt )
+    bool PXDevice::frameStarted( [[maybe_unused]] const FrameEvent& evt )
     {
-        PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
-
-        frameStartedInternal( evt._time._game._deltaTimeUS );
         return true;
     }
 
-    void PXDevice::frameStartedInternal( const U64 deltaTimeGameUS )
+    void PXDevice::frameStartedInternal( [[maybe_unused]] const U64 deltaTimeGameUS )
     {
-        _api->frameStarted( deltaTimeGameUS );
     }
     
     void PXDevice::idle()

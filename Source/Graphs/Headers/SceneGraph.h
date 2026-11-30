@@ -151,6 +151,8 @@ class SceneGraph final : NonCopyable,
     ECS::ECSEngine& GetECSEngine() noexcept { return _ecsEngine; }
     const ECS::ECSEngine& GetECSEngine() const noexcept { return _ecsEngine; }
 
+    /// One Kernel fixed tick of physics: sync existing bodies → step → write-back → flush transforms
+    void tickPhysics(U64 fixedTickUS);
 
     /// This will return a bounding sphere even for nodes that don't have a BoundsComponent by
     /// doing some rough estimations based on the TransformComponent (which all nodes do have)

@@ -798,7 +798,11 @@ namespace Divide
 
         JPH::RegisterTypes();
 
-        _allocator = std::make_unique<JPH::TempAllocatorImpl>(Bytes::Mega(10u));
+        _tempAllocatorMiB = 10u;
+        _maxBodies = cMaxBodies;
+        _maxBodyPairs = cMaxBodyPairs;
+        _maxContactConstraints = cMaxContactConstraints;
+        _allocator = std::make_unique<JPH::TempAllocatorImpl>(Bytes::Mega(_tempAllocatorMiB));
 
         // hardware_concurrency() may return 0; never underflow the worker count.
         const U32 hwThreads = std::max(2u, std::thread::hardware_concurrency());
@@ -927,7 +931,11 @@ namespace Divide
         return PhysicsBodyCounts
         {
             ._bodies = _physicsSystem->GetNumBodies(),
-            ._activeBodies = _physicsSystem->GetNumActiveBodies(JPH::EBodyType::RigidBody)
+            ._activeBodies = _physicsSystem->GetNumActiveBodies(JPH::EBodyType::RigidBody),
+            ._bodyCap = _maxBodies,
+            ._pairCap = _maxBodyPairs,
+            ._contactCap = _maxContactConstraints,
+            ._tempAllocatorMiB = _tempAllocatorMiB
         };
     }
 

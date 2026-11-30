@@ -47,6 +47,8 @@ namespace Divide {
 
         void Update(F32 dt) override;
         void PostUpdate(F32 dt) override;
+        /// Resolve dirty locals/worlds after physics write-back so render sees the last tick's pose
+        void flushPendingTransforms();
 
         bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) override;
         bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) override;

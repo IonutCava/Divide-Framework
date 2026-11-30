@@ -33,7 +33,6 @@
 #ifndef DVD_PHYSICS_API_WRAPPER_H_
 #define DVD_PHYSICS_API_WRAPPER_H_
 
-#include "Core/Headers/FrameListener.h"
 #include "Core/Headers/PlatformContextComponent.h"
 
 namespace Divide
@@ -63,31 +62,6 @@ FWD_DECLARE_MANAGED_CLASS(SceneGraphNode);
 enum class ErrorCode : I8;
 enum class PhysicsGroup : U8;
 class RigidBodyComponent;
-
-/// Removes whole fixed steps from the accumulator and returns how many to run, at most maxSteps.
-/// When the cap is hit the remaining backlog is dropped (keeping only the sub-step remainder),
-/// so a slow frame cannot snowball into ever more steps.
-[[nodiscard]] inline U32 ConsumeFixedSteps(F32& accumulatorSec, const F32 stepSec, const U32 maxSteps) noexcept
-{
-    if (stepSec <= 0.f || maxSteps == 0u)
-    {
-        return 0u;
-    }
-
-    U32 steps = 0u;
-    while (accumulatorSec >= stepSec && steps < maxSteps)
-    {
-        accumulatorSec -= stepSec;
-        ++steps;
-    }
-
-    if (accumulatorSec >= stepSec)
-    {
-        accumulatorSec = std::fmod(accumulatorSec, stepSec);
-    }
-
-    return steps;
-}
 
 /// Sphere collider radius for local bounds scaled by a (possibly mirrored) world scale.
 [[nodiscard]] inline F32 ScaledSphereRadius(const float3& localHalfExtent, const float3& worldScale) noexcept
@@ -138,6 +112,10 @@ struct PhysicsBodyCounts
 {
     U32 _bodies = 0u;
     U32 _activeBodies = 0u;
+    U32 _bodyCap = 0u;
+    U32 _pairCap = 0u;
+    U32 _contactCap = 0u;
+    U32 _tempAllocatorMiB = 0u;
 };
 
 NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
@@ -155,6 +133,7 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     void noteWriteBackSkippedLocal() noexcept { ++_perfWriteBackSkippedLocal; }
     void noteWriteBackSkippedParent() noexcept { ++_perfWriteBackSkippedParent; }
     void noteWriteBackReparentFail() noexcept { ++_perfWriteBackReparentFail; }
+    void noteSyncUS(const U64 syncUS) noexcept;
 
    protected:
     friend class PXDevice;
@@ -173,10 +152,13 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 
     virtual bool intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut) const = 0;
 
-    void frameStarted(const U64 deltaTimeGameUS);
-    void frameEnded(const U64 deltaTimeGameUS);
+    /// One Kernel fixed tick: step + write-back. No-op when simSpeed is 0 or fixedTickUS is 0.
+    void fixedUpdate(U64 fixedTickUS);
+    /// Present end: emit [PerfMetrics] physics when smoke perf mode is on
+    void presentEnded();
 
     void updateTimeStep(U8 simulationFrameRate, F32 simSpeed);
+    [[nodiscard]] F32 simulationSpeed() const noexcept { return _simulationSpeed; }
 
     /// World transform composed from pending local values, valid before TransformSystem resolves the frame
     [[nodiscard]] static TransformValues PendingWorldTransform(const TransformComponent& transform);
@@ -187,9 +169,13 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
        void recordPerfMetrics();
 
    protected:
-       /// Smoke perf mode only: step CPU time and counts since the last [PerfMetrics] physics line
+       /// Smoke perf mode only: timings and counts since the last [PerfMetrics] physics line (per present)
        U64 _perfStepUS = 0u;
        U64 _perfMaxFrameStepUS = 0u;
+       U64 _perfSyncUS = 0u;
+       U64 _perfMaxSyncUS = 0u;
+       U64 _perfWriteBackUS = 0u;
+       U64 _perfMaxWriteBackUS = 0u;
        U32 _perfFrames = 0u;
        U32 _perfSteps = 0u;
        /// Sync / write-back outcomes since the last [PerfMetrics] physics line (perf mode only)
@@ -201,14 +187,8 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
        U32 _perfWriteBackSkippedLocal = 0u;
        U32 _perfWriteBackSkippedParent = 0u;
        U32 _perfWriteBackReparentFail = 0u;
-       /// Real (game) time between fixed steps
-       F32 _timeStepSec = 0.f;
-       F32 _accumulatorSec = 0.f;
-       /// Simulated time per step is _timeStepSec * _simulationSpeed
+       /// Simulated time per Kernel tick is FIXED_UPDATE * _simulationSpeed
        F32 _simulationSpeed = 1.f;
-       /// Fixed steps run in the current frame; frame-end write-back is skipped when none ran
-       U32 _stepsThisFrame = 0u;
-       U8  _simulationFrameRate = 1u;
 };
 
 FWD_DECLARE_MANAGED_CLASS(PhysicsAPIWrapper);

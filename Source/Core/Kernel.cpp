@@ -423,6 +423,12 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 // Update visual effect timers as well
                 Attorney::GFXDeviceKernel::update(_platformContext.gfx(), evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
 
+                // Physics owns the Kernel fixed tick: sync → step → write-back (skipped while frozen / simSpeed 0)
+                if ( !_timingData.freezeGameTime() )
+                {
+                    _projectManager->activeProject()->getActiveScene()->sceneGraph()->tickPhysics( FIXED_UPDATE_RATE_US );
+                }
+
                 _timingData.updateLoops(_timingData.updateLoops() + 1u);
                 _timingData.accumulator(_timingData.accumulator() - FIXED_UPDATE_RATE_US);
 

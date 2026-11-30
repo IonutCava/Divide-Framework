@@ -76,6 +76,98 @@ namespace Divide {
         dirtyComponents.clear();
     }
 
+    void TransformSystem::flushPendingTransforms()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        static vector<TransformComponent*> dirtyComponents;
+        dirtyComponents.clear();
+        dirtyComponents.reserve(_componentCache.size());
+
+        if (++_worldUpdateEpoch == 0u)
+        {
+            for (TransformComponent* comp : _componentCache)
+            {
+                comp->_worldResolutionEpoch = 0u;
+            }
+            ++_worldUpdateEpoch;
+        }
+
+        for (TransformComponent* comp : _componentCache)
+        {
+            const U32 previousMask = comp->_transformUpdatedMask.exchange(to_U32(TransformType::NONE));
+            if (previousMask == to_U32(TransformType::NONE))
+            {
+                continue;
+            }
+
+            AdvanceWorldTransformHistory(comp->_world);
+            comp->_local._computed = comp->_world._computed = false;
+            comp->_worldResolutionEpoch = 0u;
+            dirtyComponents.emplace_back(comp);
+            comp->_broadcastMask = previousMask;
+        }
+
+        Parallel_For( _context.taskPool( TaskPoolType::HIGH_PRIORITY ),
+                      ParallelForDescriptor
+                      {
+                          ._iterCount = to_U32(dirtyComponents.size()),
+                          ._partitionSize = g_parallelPartitionSize
+                      },
+                      [](const Task*, const U32 start, const U32 end)
+                      {
+                          for (U32 i = start; i < end; ++i)
+                          {
+                              TransformComponent* comp = dirtyComponents[i];
+                              comp->_local._previousValues = comp->_local._values;
+
+                              {
+                                  LockGuard<SharedMutex> w_lock(comp->_lock);
+                                  comp->_local._values = comp->_transformInterface;
+                              }
+
+                              comp->_local._matrix = mat4<F32>
+                              {
+                                  comp->_local._values._translation,
+                                  comp->_local._values._scale,
+                                  comp->_local._values._orientation.getConjugate()
+                              };
+
+                              comp->_local._computed = true;
+                          }
+                      });
+
+        // All worlds: children of a written-back parent must recompose even when not dirty themselves
+        for (TransformComponent* comp : _componentCache)
+        {
+            computeWorldMatrix(comp);
+        }
+
+        for (TransformComponent* comp : dirtyComponents)
+        {
+            if ( comp->_broadcastMask != 0u )
+            {
+                if ( BoundsComponent* bounds = comp->parentSGN()->get<BoundsComponent>() )
+                {
+                    bounds->flagBoundingBoxDirty( comp->_broadcastMask, true );
+                }
+
+                comp->parentSGN()->SendEvent(
+                    ECS::CustomEvent
+                    {
+                          ._type = ECS::CustomEvent::Type::TransformUpdated,
+                          ._sourceCmp = comp,
+                          ._flag = comp->_broadcastMask
+                    }
+                );
+
+                comp->_broadcastMask = 0u;
+            }
+        }
+
+        dirtyComponents.clear();
+    }
+
     void TransformSystem::PostUpdate(const F32 dt)
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );

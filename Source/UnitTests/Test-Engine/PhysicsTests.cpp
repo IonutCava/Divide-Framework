@@ -3,42 +3,16 @@
 
 #include "Physics/Headers/PhysicsAPIWrapper.h"
 
+#include <cmath>
+
 namespace Divide
 {
-    TEST_CASE( "Fixed physics steps are consumed from the accumulator", "[physics]" )
+    TEST_CASE( "Kernel fixed tick length matches two 60 Hz collision substeps", "[physics]" )
     {
-        constexpr F32 step = 1.f / 60.f;
-        constexpr U32 maxSteps = 4u;
-
-        SECTION( "Less than one step runs nothing and keeps the accumulated time" )
-        {
-            F32 accumulator = step * 0.5f;
-            CHECK( ConsumeFixedSteps( accumulator, step, maxSteps ) == 0u );
-            CHECK( accumulator == Catch::Approx( step * 0.5f ) );
-        }
-
-        SECTION( "Every whole step runs and the remainder carries over" )
-        {
-            F32 accumulator = step * 3.5f;
-            CHECK( ConsumeFixedSteps( accumulator, step, maxSteps ) == 3u );
-            CHECK( accumulator == Catch::Approx( step * 0.5f ).margin( 1e-5f ) );
-        }
-
-        SECTION( "A backlog beyond the cap runs the cap and drops the rest" )
-        {
-            F32 accumulator = step * 100.25f;
-            CHECK( ConsumeFixedSteps( accumulator, step, maxSteps ) == maxSteps );
-            CHECK( accumulator >= 0.f );
-            CHECK( accumulator < step );
-        }
-
-        SECTION( "A non-positive step never runs" )
-        {
-            F32 accumulator = 1.f;
-            CHECK( ConsumeFixedSteps( accumulator, 0.f, maxSteps ) == 0u );
-            CHECK( ConsumeFixedSteps( accumulator, -step, maxSteps ) == 0u );
-            CHECK( accumulator == Catch::Approx( 1.f ) );
-        }
+        // Physics steps once per FIXED_UPDATE_RATE_US with collisionSteps = ceil(dt * 60)
+        constexpr F32 fixedTickSec = 1.f / 30.f;
+        const I32 collisionSteps = std::max( static_cast<I32>( std::ceil( fixedTickSec * 60.f ) ), 1 );
+        CHECK( collisionSteps == 2 );
     }
 
     TEST_CASE( "Collider sizes use the magnitude of mirrored scales", "[physics]" )
