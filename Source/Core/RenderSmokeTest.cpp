@@ -380,7 +380,8 @@ namespace Divide::RenderSmokeTest
                 }
                 options._disableBindingCache = true;
             }
-            else if ( argument == "--disableRenderAPIDebugging" || argument == "--disableEditor" )
+            else if ( Util::MatchCommandLineArgument( argument, "disableRenderAPIDebugging" )._kind == Util::CommandLineArgumentKind::FLAG ||
+                      Util::MatchCommandLineArgument( argument, "disableEditor" )._kind == Util::CommandLineArgumentKind::FLAG )
             {
                 incompatible = true;
             }

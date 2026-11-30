@@ -43,6 +43,17 @@ remains only in the numeric conversion checks in `PlatformDefines.h` and
 manager executable, which does not link the engine library. Unit tests use
 Catch2 checks.
 
+## Command-line arguments
+
+`Util::FindCommandLineArgument()` checks for a bare flag in an `argc`/`argv`
+array using the same matcher; an argument with an `=` value is not a flag.
+`Util::MatchCommandLineArgument()` matches one argument against a name and
+prefix, reporting whether it is absent, a bare flag, or has an `=` value.
+Matching is ASCII case-insensitive; a value is returned verbatim as a view into
+the supplied argument, including an empty value. An empty target name does not
+match. The caller owns duplicate, value-validation and error-reporting policy
+and must keep the argument alive while using the view.
+
 ## Debugging routes
 
 - Both GL and Vulkan fail: start in shared `GFXDevice`, `ShaderProgram`, `RenderPassExecutor`, and descriptor setup.
