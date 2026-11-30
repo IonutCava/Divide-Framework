@@ -88,6 +88,7 @@ protected:
 
     void idle(bool fast) noexcept override;
     [[nodiscard]] bool waitForGPUIdle() noexcept override;
+    [[nodiscard]] bool frameSlotBusy() noexcept override;
     [[nodiscard]] bool queueBufferReadback( BufferReadbackRequest&& request ) noexcept override;
 
     [[nodiscard]] bool drawToWindow( DisplayWindow& window ) override;

@@ -286,6 +286,8 @@ protected:
     [[nodiscard]] virtual bool frameStarted() = 0;
     [[nodiscard]] virtual bool frameEnded() = 0;
     [[nodiscard]] virtual bool waitForGPUIdle() noexcept = 0;
+    /// Non-blocking: true if the next frameStarted() call would block waiting for the GPU to release a frame slot.
+    [[nodiscard]] virtual bool frameSlotBusy() noexcept { return false; }
 
     virtual void idle(bool fast) = 0;
     [[nodiscard]] virtual bool queueBufferReadback( BufferReadbackRequest&& request ) = 0;

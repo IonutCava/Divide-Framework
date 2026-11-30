@@ -1569,7 +1569,8 @@ namespace Divide
 #pragma endregion
 
 #pragma region Main frame loop
-    /// After a swap buffer call, the CPU may be idle waiting for the GPU to draw to the screen, so we try to do some processing
+    /// Useful CPU work while the GPU/display catches up: called by Kernel after FRAME_EVENT_ENDED, and once from
+    /// frameStarted when the backend reports that its next frame slot is still in use by the GPU.
     void GFXDevice::idle( const bool fast, const U64 deltaTimeUSGame, [[maybe_unused]] const U64 deltaTimeUSApp )
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Graphics );
@@ -1719,6 +1720,14 @@ namespace Divide
 
     bool GFXDevice::frameStarted( [[maybe_unused]] const FrameEvent& evt )
     {
+        if ( _api->frameSlotBusy() )
+        {
+            PROFILE_SCOPE( "Idle while waiting for a frame slot", Profiler::Category::Graphics );
+            const D64 idleStartUS = Time::App::ElapsedMicroseconds();
+            context().idle( true, 0u, 0u );
+            _frameSlotIdleStats.record( to_U64( Time::App::ElapsedMicroseconds() - idleStartUS ) );
+        }
+
         _resourceBindingMetrics.beginFrame( RenderSmokeTest::PerfModeRequested() );
         _drawBatchingMetrics.beginFrame( RenderSmokeTest::PerfModeRequested() );
         for ( GFXDescriptorSet& set : _descriptorSets )
