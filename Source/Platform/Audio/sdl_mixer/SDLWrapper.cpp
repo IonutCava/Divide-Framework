@@ -99,8 +99,9 @@ static MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool pred
     return m;
 }
 
-SDL_API::SDL_API( PlatformContext& context )
+SDL_API::SDL_API( PlatformContext& context, SFXDevice& owner )
     : AudioAPIWrapper("SDL", context)
+    , _owner( owner )
 {
     _activeSoundChannels.fill(nullptr);
 }
@@ -123,7 +124,7 @@ ErrorCode SDL_API::initAudioAPI()
             Console::errorfn("{}", SDL_GetError());
             return ErrorCode::SDL_AUDIO_MIX_INIT_ERROR;
         }
-        _activeSongDetails._sfx = &_context.sfx();
+        _activeSongDetails._sfx = &_owner;
         _activeSongDetails._isMusic = true;
         _activeSongProperties = SDL_CreateProperties();
         if (_activeSongProperties == 0)
@@ -294,7 +295,7 @@ SDL_API::SoundEntry* SDL_API::acquireSoundEntry(const Handle<AudioDescriptor> so
             }
             return nullptr;
         }
-        soundEntry._details._sfx = &_context.sfx();
+        soundEntry._details._sfx = &_owner;
         soundEntry._details._trackID = soundKey;
 
         it = insert( _soundMap, soundKey, soundEntry ).first;
@@ -412,12 +413,17 @@ void SDL_API::resumeMusic() noexcept
 
 void SDL_API::stopMusic() noexcept
 {
+    if (_musicMixer == nullptr)
+    {
+        return;
+    }
+
     // Exclude mixer-thread finish callbacks between the check, ignore arm, and stop.
     MIX_LockMixer(_musicMixer);
     // A paused track is neither playing nor stopped, but stopping it still fires the stopped callback.
     if (_activeSong != nullptr && (MIX_TrackPlaying(_activeSong) || MIX_TrackPaused(_activeSong)))
     {
-        _context.sfx().ignoreNextMusicFinished();
+        _owner.ignoreNextMusicFinished();
         MIX_StopTrack(_activeSong, 0);
     }
     MIX_UnlockMixer(_musicMixer);

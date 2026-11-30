@@ -40,7 +40,7 @@ namespace Divide {
 
 class SDL_API final : public AudioAPIWrapper {
 public:
-    explicit SDL_API( PlatformContext& context );
+    explicit SDL_API( PlatformContext& context, SFXDevice& owner );
 
     ErrorCode initAudioAPI() override;
     void closeAudioAPI() override;
@@ -101,6 +101,7 @@ private:
     using MusicMap = hashMap<U32, MusicEntry>;
     using SoundMap = hashMap<U32, SoundEntry>;
 
+    SFXDevice& _owner;
     F32 _musicGain = 1.f;
     F32 _soundGain = 1.f;
     MusicMap _musicMap;

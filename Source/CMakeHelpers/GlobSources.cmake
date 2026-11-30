@@ -881,6 +881,7 @@ set( UTILITY_SOURCE Utility/Colours.cpp
 
 set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/unitTestCommon.cpp
+                        UnitTests/Test-Engine/KernelTestAccess.h
                         UnitTests/Test-Engine/AnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
                         UnitTests/Test-Engine/BoundsTests.cpp
