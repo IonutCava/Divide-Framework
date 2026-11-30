@@ -902,6 +902,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
                         UnitTests/Test-Engine/ScriptingTests.cpp
+                        UnitTests/Test-Engine/OpenGLSyncTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp
                         UnitTests/Test-Engine/UndoManagerTests.cpp

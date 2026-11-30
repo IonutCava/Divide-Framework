@@ -42,6 +42,8 @@ struct glSyncObject final : SyncObject
     explicit glSyncObject( U8 flag, U64 frameIdx );
 
     ~glSyncObject() override;
+    glSyncObject( const glSyncObject& ) = delete;
+    glSyncObject& operator=( const glSyncObject& ) = delete;
     void reset() override;
 
     gl46core::GLsync _syncObject{ nullptr };
