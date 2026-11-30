@@ -326,26 +326,36 @@ void SDL_API::playSound(const Handle<AudioDescriptor> sound)
         DIVIDE_UNEXPECTED_CALL();
     }
 
+    SoundEntry* soundEntryPtr = acquireSoundEntry( sound );
+    if ( soundEntryPtr == nullptr )
+    {
+        return;
+    }
+
+    // Restart in place: each entry has one track, so reuse its channel slot.
+    I32 channel = -1;
     I32 freeChannel = -1;
     for ( U32 i = 0u; i < MAX_SOUND_BUFFERS; ++i )
     {
         SoundEntry* entry = _activeSoundChannels[i];
-        if ( entry == nullptr || entry->_track == nullptr || !MIX_TrackPlaying( entry->_track ) )
+        if ( entry == soundEntryPtr )
         {
-            freeChannel = to_I32( i );
+            channel = to_I32( i );
             break;
         }
+        if ( freeChannel < 0 && (entry == nullptr || entry->_track == nullptr || !MIX_TrackPlaying( entry->_track )) )
+        {
+            freeChannel = to_I32( i );
+        }
+    }
+    if ( channel < 0 )
+    {
+        channel = freeChannel;
     }
 
-    if ( freeChannel < 0 )
+    if ( channel < 0 )
     {
         Console::warnfn(LOCALE_STR("WARNING_SDL_MAX_SOUND_CHANNELS"));
-        return;
-    }
-
-    SoundEntry* soundEntryPtr = acquireSoundEntry( sound );
-    if ( soundEntryPtr == nullptr )
-    {
         return;
     }
 
@@ -378,7 +388,7 @@ void SDL_API::playSound(const Handle<AudioDescriptor> sound)
 
     if ( playAudio( playbackProps ) )
     {
-        _activeSoundChannels[to_U32( freeChannel )] = &soundEntry;
+        _activeSoundChannels[to_U32( channel )] = &soundEntry;
     }
 }
 
@@ -402,12 +412,15 @@ void SDL_API::resumeMusic() noexcept
 
 void SDL_API::stopMusic() noexcept
 {
+    // Exclude mixer-thread finish callbacks between the check, ignore arm, and stop.
+    MIX_LockMixer(_musicMixer);
     // A paused track is neither playing nor stopped, but stopping it still fires the stopped callback.
     if (_activeSong != nullptr && (MIX_TrackPlaying(_activeSong) || MIX_TrackPaused(_activeSong)))
     {
         _context.sfx().ignoreNextMusicFinished();
         MIX_StopTrack(_activeSong, 0);
     }
+    MIX_UnlockMixer(_musicMixer);
 }
 
 void SDL_API::stopAllSounds() noexcept

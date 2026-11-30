@@ -26,8 +26,14 @@ so multi-track playlists can advance.
 
 `SDL_API::stopMusic` stops a playing or paused track and marks the stop as
 intentional with `SFXDevice::ignoreNextMusicFinished`, so it never advances the
-playlist. SDL3_mixer fires the stopped callback synchronously for an immediate
-stop, so the flag is always consumed by that stop.
+playlist. The active-track check, the ignore arm, and `MIX_StopTrack` run under
+`MIX_LockMixer` so a natural finish cannot race between them. SDL3_mixer fires
+the stopped callback synchronously for an immediate stop (the mixer lock is
+recursive), so the flag is always consumed by that stop.
+
+`SFXDevice::playSound` restarts a clip that is already playing: each cached
+sound owns one `MIX_Track`, and a repeated play reuses that entry's channel slot
+instead of occupying another.
 
 `Editor::toggleInternal` pauses music while the editor is open and resumes it when the
 editor closes. A track started while music is paused is paused again under
