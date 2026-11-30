@@ -80,6 +80,31 @@ namespace Divide::AI::Navigation
 
             return hash;
         }
+
+        U16 PolyFlagsForArea(const U8 area) noexcept
+        {
+            const U16 walkFlag = to_U16(SamplePolyFlags::SAMPLE_POLYFLAGS_WALK);
+            if (area == RC_NULL_AREA)
+            {
+                return to_U16(SamplePolyFlags::SAMPLE_POLYFLAGS_DISABLED);
+            }
+
+            switch (static_cast<SamplePolyAreas>(area - 1u))
+            {
+                case SamplePolyAreas::SAMPLE_POLYAREA_GROUND:
+                case SamplePolyAreas::SAMPLE_POLYAREA_ROAD:
+                case SamplePolyAreas::SAMPLE_POLYAREA_GRASS:
+                    return walkFlag;
+                case SamplePolyAreas::SAMPLE_POLYAREA_WATER:
+                    return to_U16(SamplePolyFlags::SAMPLE_POLYFLAGS_SWIM);
+                case SamplePolyAreas::SAMPLE_POLYAREA_DOOR:
+                    return walkFlag | to_U16(SamplePolyFlags::SAMPLE_POLYFLAGS_DOOR);
+                case SamplePolyAreas::SAMPLE_POLYAREA_JUMP:
+                    return walkFlag | to_U16(SamplePolyFlags::SAMPLE_POLYFLAGS_JUMP);
+                default:
+                    return to_U16(SamplePolyFlags::SAMPLE_POLYFLAGS_DISABLED);
+            }
+        }
     }
 
     NavigationMesh::NavigationMesh( PlatformContext& context, DivideRecast& recastInterface, Scene& parentScene )
@@ -603,11 +628,26 @@ namespace Divide::AI::Navigation
         }
 
         vector<U8> areas(data.getTriCount(), 0u);
+        const vector<SamplePolyAreas>& areaTypes = data.getAreaTypes();
+        if (areaTypes.size() != data.getTriCount())
+        {
+            Console::errorfn(LOCALE_STR("ERROR_NAV_PARSE_FAILED"), _fileName.c_str());
+            return false;
+        }
 
         // Filter triangles by angle and rasterize
         rcMarkWalkableTriangles( ctx, cfg.walkableSlopeAngle, data.getVerts(),
                                  data.getVertCount(), data.getTris(),
                                  data.getTriCount(), areas.data() );
+        for (U32 i = 0u; i < data.getTriCount(); ++i)
+        {
+            if (areas[i] != RC_NULL_AREA)
+            {
+                areas[i] = areaTypes[i] == SamplePolyAreas::SAMPLE_AREA_OBSTACLE
+                               ? RC_NULL_AREA
+                               : to_U8(to_base(areaTypes[i]) + 1u);
+            }
+        }
 
         rcRasterizeTriangles( ctx, data.getVerts(), data.getVertCount(),
                               data.getTris(), areas.data(), data.getTriCount(),
@@ -676,6 +716,11 @@ namespace Divide::AI::Navigation
             return false;
         }
 
+        for (I32 i = 0; i < _polyMesh->npolys; ++i)
+        {
+            _polyMesh->flags[i] = PolyFlagsForArea(_polyMesh->areas[i]);
+        }
+
         _polyMeshDetail = rcAllocPolyMeshDetail();
         if ( !_polyMeshDetail ||
              !rcBuildPolyMeshDetail( ctx, *_polyMesh, *_compactHeightField,
@@ -728,27 +773,6 @@ namespace Divide::AI::Navigation
             return false;
         }
         tileDataOwner.release();
-
-        // Initialise all flags to something helpful.
-        for ( U32 i = 0; i < to_U32( _tempNavMesh->getMaxTiles() ); ++i )
-        {
-            const dtMeshTile* tile = ((const dtNavMesh*)_tempNavMesh)->getTile( i );
-
-            if ( !tile->header )
-            {
-                continue;
-            }
-
-            const dtPolyRef base = _tempNavMesh->getPolyRefBase( tile );
-
-            for ( U32 j = 0; j < to_U32( tile->header->polyCount ); ++j )
-            {
-                const dtPolyRef ref = base | j;
-                U16 f = 0;
-                _tempNavMesh->getPolyFlags( ref, &f );
-                _tempNavMesh->setPolyFlags( ref, f | 1 );
-            }
-        }
 
         return true;
     }
