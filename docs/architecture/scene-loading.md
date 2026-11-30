@@ -7,6 +7,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 ## Scope and ownership
 
 - `Source/Core/Kernel.cpp` selects and starts the project, using `Source/Core/StartupLaunch.cpp` for startup flags (see [Startup selection](#startup-selection-and-launch-flags)).
+- `Source/Core/Headers/StartupLaunch.h` declares the shared selection interface; `Source/ProjectManager/ProjectManager.cpp` is the standalone launcher, distinct from the engine's `Divide::ProjectManager`.
 - `Source/Managers/ProjectManager.cpp` discovers projects and coordinates scene switching and activation.
 - `Source/Scenes/ScenePool.cpp` owns registered scene factories and scene lifetime.
 - `Source/Scenes/Scene.cpp` loads scene settings and assets.
@@ -16,7 +17,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Startup selection and launch flags
 
-`Kernel::initialize()` parses the launch flags once using `Divide::StartupLaunch`. The standalone Project Manager builds the same arguments with `StartupLaunch::BuildArguments()`. Only the resolved editor mode survives initialization; explicit selections are not written to `Configuration`, even when other settings are saved.
+`Kernel::initialize()` parses the launch flags once using `Divide::StartupLaunch`. The standalone Project Manager builds the same arguments with `StartupLaunch::BuildArguments()`. Explicit project, scene and editor-mode overrides apply to this launch rather than being written to `Configuration`, even when other settings are saved.
 
 | Flag | Effect |
 |---|---|
@@ -26,15 +27,55 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 | `--disableEditor` | Start in game mode even in an editor build. |
 
 - Each flag is one argv element, so names may contain spaces, punctuation and non-ASCII text. Values are not split, quoted or restricted to an ASCII whitelist. Keys are matched case-insensitively. Unknown arguments are ignored.
-- A duplicate `--project` or `--scene`, an empty value, a name over `StartupLaunch::MAX_NAME_BYTES` (255, the engine's `Str<256>` limit), `--scene` without `--project`, or both editor flags is a startup error (`ErrorCode::INVALID_STARTUP_ARGUMENTS`).
+- A duplicate `--project` or `--scene`, an empty value, a name over `StartupLaunch::MAX_NAME_BYTES` (255, the engine's `Str<256>` limit), `--scene` without `--project`, or repeated/conflicting editor flags is a startup error (`ErrorCode::INVALID_STARTUP_ARGUMENTS`).
 - An explicit `--project` or `--scene` that does not exist is an error (`MISSING_PROJECT_DATA`, `MISSING_SCENE_DATA`); the engine never falls back to another project or scene. Without a project flag the engine tries `startupProject`, then the first available project. Without a scene override it tries `startupScene`, then `Default`, then the first scene. Only the no-flag project fallback updates `config.startupProject`.
 - `--scene` is passed directly to the initial project load. The queued project-switch request carries no scene override, so later editor switches use the target project's configured scene.
 - Editor start (`StartupLaunch::ResolveEditorStartup()`): with no flag the editor opens if and only if `IS_EDITOR_BUILD`, as before, regardless of `runtime.enableEditor`. `--enableEditor` opens it when `ENABLE_EDITOR` is true and otherwise fails startup with an error. `--disableEditor` always starts in game mode.
 - Smoke runs keep their own precedence (`StartupLaunch::ApplySmokeSelection()`): `--smokeProject` wins over a different `--project` with a warning, `--smokeScene` is the scene override, and a `--scene` that differs from `--smokeScene` (or is paired with a different project) is an error. `--disableEditor` stays prohibited in smoke mode.
 
+### Framework selection API
+
+Include `Core/Headers/StartupLaunch.h` and use the `Divide::StartupLaunch` namespace. The interface handles startup values, target selection and filesystem discovery; it does not create processes or load scenes.
+
+| Interface | Contract |
+|---|---|
+| `Options`, `ParseOptions()` | Own the optional project/scene names and the `EditorOverride`. The span overload takes argument values only; the `argc`/`argv` overload skips the executable name. A `false` return supplies `errorOut` and leaves `optionsOut` unchanged. Successful parsing replaces the options rather than merging with previous values. |
+| `ApplySmokeSelection()` | Apply smoke overrides after parsing and before choosing targets. Check its boolean return, log `warningOut` when present, and stop startup on `errorOut`. |
+| `TargetChoice`, `ChooseProject()`, `ChooseScene()` | Return an optional `_index` into the caller's supplied names, or an `_error` with no index. Names are matched exactly, including case; the helpers do not query the filesystem. Preserve the supplied strings while passing their `string_view`s. `ChooseProject()` can update `Configuration::startupProject` only for the no-override fallback described above; `ChooseScene()` does not persist a selection. |
+| `ResolveEditorStartup()` | Convert an `EditorOverride` plus build/editor availability into `OPEN`, `CLOSED` or `UNAVAILABLE`. The caller reports an unavailable explicit editor request as `INVALID_STARTUP_ARGUMENTS`. |
+| `LaunchRequest`, `BuildArguments()` | Convert owned project/scene names and `_editorMode` into exactly three owned strings: `--project=...`, `--scene=...`, and one editor-mode flag. This formats a request; it does not validate names, check availability or spawn the engine. |
+
+For example, a launcher or another process adapter can construct the same request as the standalone Project Manager:
+
+```cpp
+#include "Core/Headers/StartupLaunch.h"
+
+const Divide::StartupLaunch::LaunchRequest request
+{
+    ._project = "Rendering Experiments",
+    ._scene = "TestPBR",
+    ._editorMode = true
+};
+const auto arguments = Divide::StartupLaunch::BuildArguments( request );
+```
+
+`arguments` excludes the executable name and any null terminator. `LaunchEngine()` in `Source/ProjectManager/ProjectManager.cpp` prepends the sibling engine path, appends the null pointer required by SDL, and keeps the strings alive through `SDL_CreateProcessWithProperties()`. Pass these strings as individual argv elements, not as a shell command or manually quoted values.
+
+The engine consumes the interface in this order:
+
+1. `Kernel::initialize()` parses options, applies smoke selection when enabled, and resolves editor startup.
+2. After project discovery, `ChooseProject()` selects a `ProjectID`. `Attorney::ProjectManagerKernel::loadStartupProject()` passes the optional scene directly to `ProjectManager::loadProjectInternal()`, which calls `ChooseScene()`.
+3. After loading and warmup, `ProjectManager::initPostLoadState()` opens the editor if requested and logs the actual active project, scene and mode. Later `ProjectManager::loadProject()` calls do not reuse the initial scene override.
+
+Treat parser return values and `TargetChoice::_index` as the success indicators; diagnostic output strings are not success flags. Use fresh or explicitly cleared diagnostic strings per call, since the helpers do not promise to clear prior messages on success. `StartupLaunchTests.cpp` under `Source/UnitTests/Test-Engine/` covers parsing, argv round trips, selection fallback, configuration persistence, smoke precedence and scene discovery with the `[startup_launch]` tag.
+
 ### Scene candidates
 
-`StartupLaunch::DiscoverScenes()` lists `Projects/<project>/Scenes/`. A launch candidate needs both the folder `Scenes/<name>` and the sibling `Scenes/<name>.xml`. This does not prove that the scene's assets load. `Deleted` is skipped. A missing or unreadable `Scenes` folder, or an XML without a scene folder, is reported for that project only. Folders without XML and names over the byte limit cannot be launched. Project and scene identities are UTF-8; on Windows the executables opt into the UTF-8 active code page so narrow filesystem paths agree with SDL's argv.
+`StartupLaunch::DiscoverScenes(projectRoot)` takes the individual project directory, such as `Projects/Rendering Experiments`, and lists its `Scenes/` directory. A launch candidate needs both the folder `Scenes/<name>` and the sibling `Scenes/<name>.xml`. This checks their presence, not XML validity or whether the scene's assets load. `Deleted` is skipped.
+
+The returned `SceneDiscovery::_scenes` is sorted by UTF-8 name for display. Incomplete folders and names over the byte limit remain visible as `SceneCandidate`s with `_launchable == false` and an explanatory `_issue`. Missing/unreadable directory diagnostics and orphan XML files appear in `SceneDiscovery::_error`; an orphan XML is not a scene tile. Keep valid candidates usable even when another entry produces a diagnostic.
+
+The lower-level `ListFolderNames()` instead preserves filesystem enumeration order, which the engine uses for its legacy first-entry fallback. It skips `Deleted`, returns directory names and reports enumeration problems through `errorOut`; callers must handle diagnostics even if some names were returned. Do not substitute the display-sorted candidates for the engine's fallback order. `Utf8Name()` converts filesystem paths to UTF-8 strings without truncating names. On Windows the executables opt into the UTF-8 active code page so narrow filesystem paths agree with SDL's argv.
 
 ### Standalone launcher
 
