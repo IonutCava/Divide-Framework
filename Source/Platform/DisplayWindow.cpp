@@ -13,6 +13,16 @@
 
 namespace Divide {
 
+vec2<U16> DisplayModePixelSize(const SDL_DisplayMode& mode) noexcept
+{
+    const F32 density = mode.pixel_density > 0.f ? mode.pixel_density : 1.f;
+    return vec2<U16>
+    {
+        to_U16( std::lround( to_F32( mode.w ) * density ) ),
+        to_U16( std::lround( to_F32( mode.h ) * density ) )
+    };
+}
+
 DisplayWindow::DisplayWindow(WindowManager& parent, PlatformContext& context)
     : PlatformContextComponent(context)
     , SDLEventListener("DisplayWindow")
@@ -125,20 +135,19 @@ ErrorCode DisplayWindow::init(const WindowDescriptor& descriptor)
         return ErrorCode::SDL_WINDOW_INIT_ERROR;
     }
 
+    if (winType == WindowType::FULLSCREEN)
+    {
+        // The window is still hidden, so SDL stores the mode and applies it when the window is shown.
+        const SDL_DisplayMode& exclusiveMode = _parent.fullscreenMode();
+        if ( exclusiveMode.w > 0 && exclusiveMode.h > 0 && !SDL_SetWindowFullscreenMode( _sdlWindow, &exclusiveMode ) )
+        {
+            Console::errorfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+        }
+    }
+
     if (winType == WindowType::FULLSCREEN || winType == WindowType::FULLSCREEN_WINDOWED)
     {
-        // returns a pointer to the exclusive fullscreen mode to use or NULL for borderless fullscreen desktop mode.
-        const SDL_DisplayMode* fullScreenMode = SDL_GetWindowFullscreenMode( _sdlWindow );
-        if (fullScreenMode != nullptr && winType == WindowType::FULLSCREEN_WINDOWED)
-        {
-            // Borderless fullscreen mode not available, so we will use the exclusive fullscreen mode instead
-            winType = WindowType::FULLSCREEN;
-        }
-        else if (fullScreenMode == nullptr && winType == WindowType::FULLSCREEN)
-        {
-            // Exclusive fullscreen mode not available, so we will use the borderless fullscreen desktop mode instead
-            winType = WindowType::FULLSCREEN_WINDOWED;
-        }
+        winType = AppliedWindowType( true, SDL_GetWindowFullscreenMode( _sdlWindow ) != nullptr );
     }
 
     _previousType = _type = winType;
@@ -182,10 +191,10 @@ bool DisplayWindow::onSDLEvent(const SDL_Event event)
 
     updateDrawableSize();
 
-    if (fullscreen())
+    if ( _type == WindowType::FULLSCREEN )
     {
-        args.x = to_I32(WindowManager::GetFullscreenResolution().width);
-        args.y = to_I32(WindowManager::GetFullscreenResolution().height);
+        args.x = to_I32( _drawableSize.width );
+        args.y = to_I32( _drawableSize.height );
     }
     else
     {
@@ -223,8 +232,9 @@ bool DisplayWindow::onSDLEvent(const SDL_Event event)
             notifyListeners(WindowEvent::LOST_FOCUS, args);
         } break;
         case SDL_EVENT_WINDOW_RESIZED:
-        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         {
+            // Window-unit sizes only. Pixel-size events must not call setDimensions: on HiDPI
+            // displays that would leave borderless or retarget the exclusive mode.
             if (!_internalResizeEvent)
             {
                 const U16 width = to_U16(event.window.data1);
@@ -238,6 +248,11 @@ bool DisplayWindow::onSDLEvent(const SDL_Event event)
             args._flag = fullscreen();
             notifyListeners(WindowEvent::SIZE_CHANGED, args);
             _internalResizeEvent = false;
+        } break;
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        {
+            args._flag = fullscreen();
+            notifyListeners(WindowEvent::SIZE_CHANGED, args);
         } break;
         case SDL_EVENT_WINDOW_MOVED:
         {
@@ -277,6 +292,7 @@ bool DisplayWindow::onSDLEvent(const SDL_Event event)
         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
         case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
         {
+            syncTypeWithSDL();
             args._flag = event.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
             notifyListeners(WindowEvent::FULLSCREEN_TOGGLED, args);
             mouseGrabState(args._flag);
@@ -313,20 +329,27 @@ vec2<U16> DisplayWindow::getDrawableSize() const noexcept
 
 void DisplayWindow::updateDrawableSize() noexcept
 {
-    if ( _type == WindowType::FULLSCREEN || _type == WindowType::FULLSCREEN_WINDOWED )
+    if ( _type == WindowType::FULLSCREEN )
     {
-        _drawableSize = WindowManager::GetFullscreenResolution();
-    }
-    else
-    {
-        I32 w = 1, h = 1;
-        SDL_GetWindowSizeInPixels(_sdlWindow, &w, &h);
-        if (w > 0 && h > 0)
+        const SDL_DisplayMode* exclusiveMode = SDL_GetWindowFullscreenMode( _sdlWindow );
+        if ( exclusiveMode == nullptr || exclusiveMode->w <= 0 || exclusiveMode->h <= 0 )
         {
-            _drawableSize.set(w, h);
+            exclusiveMode = &_parent.fullscreenMode();
+        }
+
+        if ( exclusiveMode->w > 0 && exclusiveMode->h > 0 )
+        {
+            _drawableSize = DisplayModePixelSize( *exclusiveMode );
+            return;
         }
     }
-    
+
+    I32 w = 1, h = 1;
+    SDL_GetWindowSizeInPixels( _sdlWindow, &w, &h );
+    if ( w > 0 && h > 0 )
+    {
+        _drawableSize.set( w, h );
+    }
 }
 void DisplayWindow::opacity(const U8 opacity) noexcept
 {
@@ -459,28 +482,82 @@ void DisplayWindow::handleChangeWindowType(const WindowType newWindowType)
     _previousType = _type;
     _type = newWindowType;
 
+    bool ok = true;
     switch (newWindowType)
     {
         case WindowType::WINDOW:
-            DIVIDE_EXPECTED_CALL(SDL_SetWindowFullscreen(_sdlWindow, false));
-            break;
+        {
+            ok = SDL_SetWindowFullscreen( _sdlWindow, false );
+        } break;
+        // SDL picks borderless or exclusive from the stored mode when fullscreen is entered, so set the mode first.
         case WindowType::FULLSCREEN_WINDOWED:
-            DIVIDE_EXPECTED_CALL(SDL_SetWindowFullscreen(_sdlWindow, true) && SDL_SetWindowFullscreenMode(_sdlWindow, nullptr));
-            break;
+        {
+            ok = SDL_SetWindowFullscreenMode( _sdlWindow, nullptr ) &&
+                 SDL_SetWindowFullscreen( _sdlWindow, true );
+        } break;
         case WindowType::FULLSCREEN:
-            DIVIDE_EXPECTED_CALL(SDL_SetWindowFullscreen(_sdlWindow, true) && SDL_SetWindowFullscreenMode(_sdlWindow, &_parent.fullscreenMode()));
-            break;
+        {
+            _parent.refreshExclusiveFullscreenMode();
+            if ( SDL_SetWindowFullscreenMode( _sdlWindow, &_parent.fullscreenMode() ) )
+            {
+                ok = SDL_SetWindowFullscreen( _sdlWindow, true );
+            }
+            else
+            {
+                // Match creation: a refused exclusive mode falls back to borderless.
+                Console::errorfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+                _type = WindowType::FULLSCREEN_WINDOWED;
+                ok = SDL_SetWindowFullscreenMode( _sdlWindow, nullptr ) &&
+                     SDL_SetWindowFullscreen( _sdlWindow, true );
+            }
+        } break;
         default: break;
     };
 
+    if ( !ok )
+    {
+        Console::errorfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+    }
+
+    // Fullscreen requests are asynchronous on some window systems (X11, Wayland, macOS).
+    // If the sync times out, keep the requested type; the ENTER/LEAVE_FULLSCREEN events reconcile it later.
+    if ( SDL_SyncWindow( _sdlWindow ) )
+    {
+        syncTypeWithSDL();
+    }
+    else
+    {
+        Console::warnfn( LOCALE_STR( "SDL_ERROR" ), "Timed out waiting for the window type change to apply" );
+    }
+
     SDLEventManager::pollEvents();
+    updateDrawableSize();
+}
+
+void DisplayWindow::syncTypeWithSDL() noexcept
+{
+    const bool isFullscreen = ( SDL_GetWindowFlags( _sdlWindow ) & to_U32( SDL_WINDOW_FULLSCREEN ) ) != 0u;
+    _type = AppliedWindowType( isFullscreen, SDL_GetWindowFullscreenMode( _sdlWindow ) != nullptr );
+    updateDrawableSize();
 }
 
 vec2<U16> DisplayWindow::getPreviousDimensions() const noexcept
 {
-    if (fullscreen()) {
+    if ( _type == WindowType::FULLSCREEN )
+    {
+        if ( _parent.fullscreenMode().w > 0 && _parent.fullscreenMode().h > 0 )
+        {
+            return vec2<U16>{ to_U16( _parent.fullscreenMode().w ), to_U16( _parent.fullscreenMode().h ) };
+        }
+
         return WindowManager::GetFullscreenResolution();
     }
+
+    if ( _type == WindowType::FULLSCREEN_WINDOWED )
+    {
+        return getDimensions();
+    }
+
     return _prevDimensions;
 }
 
@@ -502,7 +579,8 @@ bool DisplayWindow::setDimensions(U16 width, U16 height)
             // Find a decent resolution close to our dragged dimensions
             SDL_DisplayMode closestMode = {};
             const SDL_DisplayMode* crtMode = SDL_GetCurrentDisplayMode(currentDisplayIndex());
-            if ( !SDL_GetClosestFullscreenDisplayMode(currentDisplayIndex(), to_I32(width), to_I32(height),crtMode->refresh_rate, true, &closestMode))
+            const F32 refreshRate = crtMode != nullptr ? crtMode->refresh_rate : 0.f;
+            if ( !SDL_GetClosestFullscreenDisplayMode(currentDisplayIndex(), to_I32(width), to_I32(height), refreshRate, true, &closestMode))
             {
                 error = true;
             }

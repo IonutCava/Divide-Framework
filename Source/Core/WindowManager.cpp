@@ -57,7 +57,51 @@ namespace
         return true;
     }
 
-} // namespace 
+} // namespace
+
+bool WindowManager::ResolveFullscreenMode( const DisplayManager::OutputDisplayPropertiesContainer& displayModes,
+                                           const SDL_DisplayID displayId,
+                                           const vec2<U16> preferredRes,
+                                           SDL_DisplayMode& outMode,
+                                           const SDL_DisplayMode* fallbackMode ) noexcept
+{
+    const DisplayManager::OutputDisplayProperties* best = nullptr;
+    U32 bestScore = U32_MAX;
+
+    for ( const auto& mode : displayModes )
+    {
+        if ( mode._internalMode.displayID != displayId )
+        {
+            continue;
+        }
+
+        const U32 score = to_U32( std::abs( to_I32( mode._resolution.width )  - to_I32( preferredRes.width ) ) +
+                                  std::abs( to_I32( mode._resolution.height ) - to_I32( preferredRes.height ) ) );
+        if ( score < bestScore )
+        {
+            bestScore = score;
+            best = &mode;
+            if ( score == 0u )
+            {
+                break;
+            }
+        }
+    }
+
+    if ( best != nullptr )
+    {
+        outMode = best->_internalMode;
+        return true;
+    }
+
+    if ( fallbackMode != nullptr && fallbackMode->w > 0 && fallbackMode->h > 0 )
+    {
+        outMode = *fallbackMode;
+        return true;
+    }
+
+    return false;
+}
 
 const SDL_DisplayMode* WindowManager::s_mainDisplayMode = nullptr;
 std::array<SDL_Cursor*, to_base(CursorStyle::COUNT)> WindowManager::s_cursors = create_array<to_base(CursorStyle::COUNT), SDL_Cursor*>(nullptr);
@@ -139,12 +183,97 @@ ErrorCode WindowManager::init(PlatformContext& context,
     }
 
     const I32 displayIndex = std::max(std::min(targetDisplayIndex, displayCount - 1), 0);
-    s_mainDisplayMode = SDL_GetCurrentDisplayMode(displays[displayIndex]);
+    const SDL_DisplayID targetDisplayId = displays[displayIndex];
+    s_mainDisplayMode = SDL_GetCurrentDisplayMode(targetDisplayId);
     SDL_free(displays);
 
     for ( U8 i = 0; i < to_U8( CursorStyle::COUNT ); ++i )
     {
         s_cursors[i] = SDL_CreateSystemCursor( CursorToSDL( static_cast<CursorStyle>(i) ) );
+    }
+
+    // Enumerated before the main window exists so DisplayWindow::init can apply the exclusive mode to the hidden window.
+    {
+        string refreshRates;
+        DisplayManager::OutputDisplayProperties prevMode;
+        const auto printMode = [&refreshRates](DisplayManager::OutputDisplayProperties& crtMode, const DisplayManager::OutputDisplayProperties& nextMode)
+        {
+            if (!refreshRates.empty() )
+            {
+                Console::printfn(LOCALE_STR("CURRENT_DISPLAY_MODE"),
+                    crtMode._resolution.width,
+                    crtMode._resolution.height,
+                    crtMode._bitsPerPixel,
+                    crtMode._formatName.c_str(),
+                    refreshRates.c_str());
+
+                refreshRates = "";
+            }
+            crtMode = nextMode;
+        };
+
+        I32 numDisplays = 0, numDisplayModes = 0;
+        SDL_DisplayID* modeDisplays = SDL_GetDisplays(&numDisplays);
+        if (modeDisplays == nullptr)
+        {
+            return ErrorCode::WINDOW_INIT_ERROR;
+        }
+
+        for (I32 modeDisplayIndex = 0; modeDisplayIndex < numDisplays; ++modeDisplayIndex)
+        {
+            SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(modeDisplays[modeDisplayIndex], &numDisplayModes);
+
+            if ( modes )
+            {
+                Console::printfn(LOCALE_STR("AVAILABLE_VIDEO_MODES"), modeDisplayIndex, numDisplayModes);
+
+                for (I32 modeIndex = 0; modeIndex < numDisplayModes; ++modeIndex)
+                {
+                    SDL_DisplayMode* mode = modes[modeIndex];
+
+                    DisplayManager::OutputDisplayProperties tempDisplayMode
+                    {
+                        ._formatName = SDL_GetPixelFormatName(mode->format),
+                        ._resolution = {mode->w, mode->h},
+                        ._maxRefreshRate = mode->refresh_rate,
+                        ._bitsPerPixel = to_U8(SDL_BITSPERPIXEL(mode->format))
+                    };
+
+                    SDL_copyp(&tempDisplayMode._internalMode, mode);
+
+                    Attorney::DisplayManagerWindowManager::RegisterDisplayMode(tempDisplayMode);
+
+                    if (prevMode._resolution   != tempDisplayMode._resolution ||
+                        prevMode._bitsPerPixel != tempDisplayMode._bitsPerPixel ||
+                        prevMode._formatName   != tempDisplayMode._formatName)
+                    {
+                        printMode(prevMode, tempDisplayMode);
+                    }
+
+                    if (refreshRates.empty())
+                    {
+                        refreshRates = Util::StringFormat("{}", tempDisplayMode._maxRefreshRate);
+                    }
+                    else
+                    {
+                        refreshRates.append(Util::StringFormat(", {}", tempDisplayMode._maxRefreshRate));
+                    }
+                }
+                SDL_free(modes);
+            }
+        }
+
+        printMode(prevMode, {});
+        SDL_free(modeDisplays);
+    }
+
+    if ( !ResolveFullscreenMode( DisplayManager::GetDisplayModes(),
+                                 targetDisplayId,
+                                 _context->config().runtime.resolution,
+                                 _fullscreenMode,
+                                 s_mainDisplayMode ) )
+    {
+        Console::errorfn( LOCALE_STR( "SDL_ERROR" ), "Failed to seed exclusive fullscreen display mode" );
     }
 
     WindowDescriptor descriptor = {};
@@ -233,83 +362,6 @@ ErrorCode WindowManager::init(PlatformContext& context,
             },
             ._name = "Application::RESTORED"
         });
-
-        // Query available display modes (resolution, bit depth per channel and refresh rates)
-
-        string refreshRates;
-        DisplayManager::OutputDisplayProperties prevMode;
-        const auto printMode = [&refreshRates](DisplayManager::OutputDisplayProperties& crtMode, const DisplayManager::OutputDisplayProperties& nextMode)
-        {
-            if (!refreshRates.empty() )
-            {
-                Console::printfn(LOCALE_STR("CURRENT_DISPLAY_MODE"),
-                    crtMode._resolution.width,
-                    crtMode._resolution.height,
-                    crtMode._bitsPerPixel,
-                    crtMode._formatName.c_str(),
-                    refreshRates.c_str());
-
-                refreshRates = "";
-            }
-            crtMode = nextMode;
-        };
-
-
-        I32 numDisplays = 0, numDisplayModes = 0;
-        SDL_DisplayID* displays = SDL_GetDisplays(&numDisplays);
-        if (displays)
-        {
-            for (I32 displayIndex = 0; displayIndex < numDisplays; ++displayIndex)
-            {
-                SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(displays[displayIndex], &numDisplayModes);
-
-                if ( modes )
-                {
-                    Console::printfn(LOCALE_STR("AVAILABLE_VIDEO_MODES"), displayIndex, numDisplayModes);
-
-                    for (I32 modeIndex = 0; modeIndex < numDisplayModes; ++modeIndex)
-                    {
-                        SDL_DisplayMode* mode = modes[modeIndex];
-
-                        DisplayManager::OutputDisplayProperties tempDisplayMode
-                        {
-                            ._formatName = SDL_GetPixelFormatName(mode->format),
-                            ._resolution = {mode->w, mode->h},
-                            ._maxRefreshRate = mode->refresh_rate,
-                            ._bitsPerPixel = to_U8(SDL_BITSPERPIXEL(mode->format))
-                        };
-
-                        SDL_copyp(&tempDisplayMode._internalMode, mode);
-
-                        Attorney::DisplayManagerWindowManager::RegisterDisplayMode(tempDisplayMode);
-
-                        if (prevMode._resolution   != tempDisplayMode._resolution ||
-                            prevMode._bitsPerPixel != tempDisplayMode._bitsPerPixel ||
-                            prevMode._formatName   != tempDisplayMode._formatName)
-                        {
-                            printMode(prevMode, tempDisplayMode);
-                        }
-
-                        if (refreshRates.empty())
-                        {
-                            refreshRates = Util::StringFormat("{}", tempDisplayMode._maxRefreshRate);
-                        }
-                        else
-                        {
-                            refreshRates.append(Util::StringFormat(", {}", tempDisplayMode._maxRefreshRate));
-                        }
-                    }
-                    SDL_free(modes);
-                }
-            }
-
-            printMode(prevMode, {});
-            SDL_free(displays);
-        }
-        else
-        {
-            return ErrorCode::WINDOW_INIT_ERROR;
-        }
 
         GFX::InitPools(64u);
     }
@@ -738,20 +790,38 @@ void WindowManager::flushWindow()
 
 void WindowManager::toggleFullScreen() const
 {
-    switch ( mainWindow()->type() )
+    const WindowType nextType = NextFullscreenToggleType( mainWindow()->type() );
+    if ( nextType == WindowType::COUNT )
     {
-        case WindowType::WINDOW:
-            mainWindow()->changeType( WindowType::FULLSCREEN_WINDOWED );
-            break;
-        case WindowType::FULLSCREEN_WINDOWED:
-            mainWindow()->changeType( WindowType::FULLSCREEN );
-            break;
-        case WindowType::FULLSCREEN:
-            mainWindow()->changeType( WindowType::WINDOW );
-            break;
-        case WindowType::COUNT:
-        default: 
-            DIVIDE_UNEXPECTED_CALL();
+        DIVIDE_UNEXPECTED_CALL();
+        return;
+    }
+
+    mainWindow()->changeType( nextType );
+}
+
+void WindowManager::refreshExclusiveFullscreenMode()
+{
+    if ( mainWindow() == nullptr )
+    {
+        return;
+    }
+
+    const SDL_DisplayID displayId = mainWindow()->currentDisplayIndex();
+    if ( _fullscreenMode.displayID == displayId && _fullscreenMode.w > 0 && _fullscreenMode.h > 0 )
+    {
+        return;
+    }
+
+    const vec2<U16> preferred = ( _fullscreenMode.w > 0 && _fullscreenMode.h > 0 )
+                              ? vec2<U16>{ to_U16( _fullscreenMode.w ), to_U16( _fullscreenMode.h ) }
+                              : _context->config().runtime.resolution;
+
+    const SDL_DisplayMode* currentMode = SDL_GetCurrentDisplayMode( displayId );
+    const SDL_DisplayMode* fallback = currentMode != nullptr ? currentMode : s_mainDisplayMode;
+    if ( !ResolveFullscreenMode( DisplayManager::GetDisplayModes(), displayId, preferred, _fullscreenMode, fallback ) )
+    {
+        Console::errorfn( LOCALE_STR( "SDL_ERROR" ), "Failed to resolve exclusive fullscreen display mode" );
     }
 }
 
