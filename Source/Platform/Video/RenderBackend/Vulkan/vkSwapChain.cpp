@@ -121,20 +121,19 @@ namespace Divide {
             swapchainBuilder.add_image_usage_flags( VK_IMAGE_USAGE_TRANSFER_SRC_BIT );
         }
 
-        // adaptiveSync not supported yet
-        DIVIDE_UNUSED(adaptiveSync);
-
         // Prefer sRGB formats so the hardware encodes our linear output on write (same as OpenGL's GL_FRAMEBUFFER_SRGB).
         // Note: vk-bootstrap's set_desired_format() inserts at the front of the list, so add everything as ordered fallbacks instead.
         // If only UNORM formats are available, isSRGB() reports false and the final screen pass encodes to sRGB in the shader.
-        auto vkbSwapchain = swapchainBuilder.add_fallback_format( { VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } )
-                                            .add_fallback_format( { VK_FORMAT_R8G8B8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } )
-                                            .add_fallback_format( { VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } )
-                                            .add_fallback_format( { VK_FORMAT_A2R10G10B10_UNORM_PACK32, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } )
-                                            .add_fallback_format( { VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } )
-                                            .add_fallback_format( { VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } )
-                                            .set_desired_present_mode( vSync ? VK_PRESENT_MODE_FIFO_KHR : VK_PRESENT_MODE_IMMEDIATE_KHR )
-                                            .add_fallback_present_mode( VK_PRESENT_MODE_FIFO_KHR )
+        swapchainBuilder.add_fallback_format( { VK_FORMAT_B8G8R8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } )
+                        .add_fallback_format( { VK_FORMAT_R8G8B8A8_SRGB, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } )
+                        .add_fallback_format( { VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } )
+                        .add_fallback_format( { VK_FORMAT_A2R10G10B10_UNORM_PACK32, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } )
+                        .add_fallback_format( { VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } )
+                        .add_fallback_format( { VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR } );
+
+        const auto [desiredPresentMode, fallbackPresentMode] = PresentModePreference( vSync, adaptiveSync );
+        auto vkbSwapchain = swapchainBuilder.set_desired_present_mode( desiredPresentMode )
+                                            .add_fallback_present_mode( fallbackPresentMode )
                                             .set_desired_extent( surfaceExtent().width, surfaceExtent().height )
                                             .build();
 
@@ -160,11 +159,22 @@ namespace Divide {
             return ErrorCode::VK_SURFACE_CREATE;
         }
 
-        // Report the mode the driver actually granted: IMMEDIATE silently falls back to FIFO (display-synchronised) if unsupported
-        Console::printfn( "Vulkan swapchain present mode: {} (VSync requested: {})", PresentModeName( _swapChain.present_mode ), vSync );
-        if ( !vSync && _swapChain.present_mode == VK_PRESENT_MODE_FIFO_KHR )
+        // Report the mode the driver actually granted (IMMEDIATE/RELAXED may fall back to FIFO), but only when it or the request changed,
+        // so that swapchain recreation on resize does not repeat it.
+        const PresentModeReport presentModeReport{ _swapChain.present_mode, vSync, adaptiveSync };
+        if ( ShouldReportPresentMode( _lastPresentModeReport, presentModeReport ) )
         {
-            Console::warnfn( "Vulkan IMMEDIATE present mode is unavailable: presentation is synchronised to the display refresh rate" );
+            _lastPresentModeReport = presentModeReport;
+            Console::printfn( "Vulkan swapchain present mode: {} (VSync requested: {}, adaptiveSync requested: {})",
+                              PresentModeName( _swapChain.present_mode ), vSync, adaptiveSync );
+            if ( !vSync && _swapChain.present_mode == VK_PRESENT_MODE_FIFO_KHR )
+            {
+                Console::warnfn( "Vulkan IMMEDIATE present mode is unavailable: presentation is synchronised to the display refresh rate" );
+            }
+            if ( vSync && adaptiveSync && _swapChain.present_mode != VK_PRESENT_MODE_FIFO_RELAXED_KHR )
+            {
+                Console::warnfn( LOCALE_STR( "WARN_VK_ADAPTIVE_SYNC_NOT_SUPPORTED" ) );
+            }
         }
 
         const VkSemaphoreCreateInfo semaphoreCreateInfo = vk::semaphoreCreateInfo();
@@ -341,6 +351,15 @@ namespace Divide {
         {
             PROFILE_SCOPE( "Wait for fences", Profiler::Category::Graphics );
             return vkWaitForFences( device, 1u, &fence, VK_TRUE, U64_MAX );
+        } );
+    }
+
+    bool VKSwapChain::frameSlotBusy( const U64 frameNumber ) const noexcept
+    {
+        return FrameSlotBusy( { _frames.data(), _frames.size() }, frameNumber, _device.getVKDevice(),
+                              []( const VkDevice device, const VkFence fence )
+        {
+            return vkGetFenceStatus( device, fence );
         } );
     }
 

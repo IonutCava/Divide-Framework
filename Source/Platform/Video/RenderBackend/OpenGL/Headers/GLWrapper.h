@@ -95,6 +95,7 @@ private:
     [[nodiscard]] bool frameStarted() override;
     [[nodiscard]] bool frameEnded() override;
     [[nodiscard]] bool waitForGPUIdle() noexcept override;
+    [[nodiscard]] bool frameSlotBusy() noexcept override;
     [[nodiscard]] bool requiresRenderContextForResourceInit() const noexcept override { return true; }
 
     void endPerformanceQueries();
