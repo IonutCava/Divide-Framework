@@ -777,6 +777,7 @@ namespace Divide
         discardBufferReadbacks();
         glShaderProgram::DestroyStaticData();
         _stableSampledBindingCache.Clear();
+        glLockManager::Clear();
 
         if ( _dummyVAO != GL_NULL_HANDLE )
         {
@@ -816,8 +817,6 @@ namespace Divide
             allocator.deallocate();
         }
         g_ContextPool.destroy();
-
-        glLockManager::Clear();
         s_stateTracker.setDefaultState();
         _deviceInitialized = false;
     }
@@ -2811,6 +2810,10 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
+        if ( sync == nullptr )
+        {
+            return;
+        }
         DIVIDE_GPU_ASSERT( s_fenceSyncCounter[s_LockFrameLifetime - 1u].load(std::memory_order_relaxed) > 0u );
         s_fenceSyncCounter[s_LockFrameLifetime - 1u].fetch_sub(1u, std::memory_order_relaxed);
         gl46core::glDeleteSync( sync );
