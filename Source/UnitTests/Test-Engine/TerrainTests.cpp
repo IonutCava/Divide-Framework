@@ -3,6 +3,7 @@
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
 #include "../../../Assets/Shaders/GLSL/Common/vegetationWind.cmn"
+#include "../../../Assets/Shaders/GLSL/Common/terrainTessellation.cmn"
 
 namespace Divide
 {
@@ -130,6 +131,157 @@ namespace Divide
 
         CHECK( TREE_WIND_ENABLED( 1.f ) );
         CHECK_FALSE( TREE_WIND_ENABLED( 0.f ) );
+    }
+
+    TEST_CASE( "Terrain tessellation stops at two vertices per heightmap texel without cracking ring borders", "[terrain][shadow]" )
+    {
+        constexpr F32 uvDivisor = TessellationParams::PATCHES_PER_TILE_EDGE * 2.f;
+        constexpr F32 heightmapTexels = 2048.f;
+        const F32 texelEdge = uvDivisor / heightmapTexels;
+
+        CHECK( TERRAIN_HEIGHTMAP_TESS_LIMIT( texelEdge, heightmapTexels, uvDivisor ) == Catch::Approx( 2.f ) );
+
+        // WarScene's innermost ring: 0.25 local-unit tiles split into PATCHES_PER_TILE_EDGE patches.
+        const F32 innerPatchEdge = 0.25f / TessellationParams::PATCHES_PER_TILE_EDGE;
+        CHECK( TERRAIN_HEIGHTMAP_TESS_LIMIT( innerPatchEdge, heightmapTexels, uvDivisor ) == Catch::Approx( 8.f ) );
+
+        // Each ring doubles its patch size; a patch halves its larger neighbour's edge level, so the limits must match.
+        for ( F32 patchEdge = innerPatchEdge; patchEdge <= 4.f * innerPatchEdge; patchEdge *= 2.f )
+        {
+            CAPTURE( patchEdge );
+            CHECK( 0.5f * TERRAIN_HEIGHTMAP_TESS_LIMIT( 2.f * patchEdge, heightmapTexels, uvDivisor ) ==
+                   Catch::Approx( TERRAIN_HEIGHTMAP_TESS_LIMIT( patchEdge, heightmapTexels, uvDivisor ) ) );
+        }
+    }
+
+    TEST_CASE( "Terrain tess editor field names fit EditorComponentField Str<32>", "[terrain][editor]" )
+    {
+        // Names longer than 31 characters overflow EditorComponentField::_name's fixed buffer.
+        CHECK( TessellationParams::TESSELLATED_TRIANGLE_WIDTH_FIELD.size() < 32u );
+        CHECK( TessellationParams::SHADOW_TESS_TRIANGLE_WIDTH_FIELD.size() < 32u );
+        CHECK( Util::MakeXMLSafe( TessellationParams::SHADOW_TESS_TRIANGLE_WIDTH_FIELD ) ==
+               "Shadow__Tess__Triangle__Width" );
+    }
+
+    TEST_CASE( "Terrain shadow passes use the shadow tess triangle width", "[terrain][shadow]" )
+    {
+        TessellationParams params{};
+        params.tessellatedTriangleWidth( 32u );
+        params.shadowTessellatedTriangleWidth( 8u );
+
+        CHECK( TerrainTessTriangleWidth( params, RenderStage::SHADOW ) == 8u );
+        CHECK( TerrainTessTriangleWidth( params, RenderStage::DISPLAY ) == 32u );
+        CHECK( TerrainTessTriangleWidth( params, RenderStage::REFLECTION ) == 32u );
+        CHECK( TerrainTessTriangleWidth( params, RenderStage::REFRACTION ) == 32u );
+
+        // Coverage guard: every stage either takes the shadow width or the main width.
+        for ( U8 stage = 0u; stage < to_base( RenderStage::COUNT ); ++stage )
+        {
+            const RenderStage renderStage = static_cast<RenderStage>( stage );
+            const U32 width = TerrainTessTriangleWidth( params, renderStage );
+            CAPTURE( stage );
+            if ( renderStage == RenderStage::SHADOW )
+            {
+                CHECK( width == params.shadowTessellatedTriangleWidth() );
+            }
+            else
+            {
+                CHECK( width == params.tessellatedTriangleWidth() );
+            }
+        }
+    }
+
+    TEST_CASE( "Terrain heightmap TBN keeps tangent direction when derivatives shrink", "[terrain][shader]" )
+    {
+        // Mirrors GetTerrainTBNWV in terrainSplatting.frag. Not a dual-compiled .cmn: vec3
+        // normalize/cross are GLSL builtins, unlike the scalar macros in waterComposite.cmn.
+        const auto fallbackTangent = []( const float3& N, const float3& tangentV )
+        {
+            const F32 vLen2 = Dot( tangentV, tangentV );
+            if ( vLen2 > 1e-20f )
+            {
+                const float3 V = tangentV * ( 1.f / std::sqrt( vLen2 ) );
+                const float3 B = V - N * Dot( N, V );
+                const F32 bLen2 = Dot( B, B );
+                if ( bLen2 > 1e-8f )
+                {
+                    return Cross( B * ( 1.f / std::sqrt( bLen2 ) ), N );
+                }
+            }
+            return Normalized( Cross( N, std::abs( N.y ) < 0.999f ? float3{ 0.f, 1.f, 0.f } : float3{ 1.f, 0.f, 0.f } ) );
+        };
+        const auto terrainTangent = [&fallbackTangent]( const float3& N, const float3& tangentU, const float3& tangentV )
+        {
+            const F32 uLen2 = Dot( tangentU, tangentU );
+            if ( uLen2 <= 1e-20f )
+            {
+                return fallbackTangent( N, tangentV );
+            }
+            const float3 U = tangentU * ( 1.f / std::sqrt( uLen2 ) );
+            float3 T = U - N * Dot( N, U );
+            const F32 tLen2 = Dot( T, T );
+            if ( tLen2 > 1e-8f )
+            {
+                return T * ( 1.f / std::sqrt( tLen2 ) );
+            }
+            return fallbackTangent( N, tangentV );
+        };
+        const auto bitangentColumn = []( const float3& N, const float3& T, const float3& tangentV )
+        {
+            const float3 B = Normalized( Cross( N, T ) );
+            F32 bSign = 1.f;
+            const F32 vLen2 = Dot( tangentV, tangentV );
+            if ( vLen2 > 1e-20f )
+            {
+                const F32 alignment = Dot( B, tangentV * ( 1.f / std::sqrt( vLen2 ) ) );
+                if ( std::abs( alignment ) > 1e-4f )
+                {
+                    bSign = alignment > 0.f ? 1.f : -1.f;
+                }
+            }
+            return B * bSign;
+        };
+
+        const float3 N{ 0.f, 0.f, 1.f };
+        // CodeRabbit case: flat terrain, small position/UV derivatives from a distant camera.
+        const float3 positionDx{ 0.125f, 0.f, 0.f };
+        const float3 positionDy{ 0.f, 0.125f, 0.f };
+        const float2 uvDx{ 1.f / 2048.f, 0.f };
+        const float2 uvDy{ 0.f, -1.f / 2048.f };
+        const F32 uvDet = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
+        const F32 uvOrientation = uvDet >= 0.f ? 1.f : -1.f;
+        const float3 tangentU = (positionDx * uvDy.y - positionDy * uvDx.y) * uvOrientation;
+        const float3 tangentV = (positionDy * uvDx.x - positionDx * uvDy.x) * uvOrientation;
+
+        const float3 nearT = terrainTangent( N, tangentU, tangentV );
+        const float3 farT = terrainTangent( N, tangentU * 0.5f, tangentV * 0.5f );
+        CHECK( nearT.x == Catch::Approx( 1.f ).margin( 1e-5f ) );
+        CHECK( farT.x == Catch::Approx( 1.f ).margin( 1e-5f ) );
+        CHECK( Dot( nearT, farT ) == Catch::Approx( 1.f ).margin( 1e-5f ) );
+
+        // U parallel to N: the fallback builds T from V, so the bitangent column keeps a non-zero handedness.
+        const float3 slopedN = Normalized( float3{ 1.f, 1.f, 0.f } );
+        const float3 slopedV{ 0.f, 0.f, 1.f };
+        for ( const float3& degenerateU : { slopedN * 2.f, float3{ 0.f } } )
+        {
+            CAPTURE( degenerateU.x, degenerateU.y, degenerateU.z );
+            const float3 T = terrainTangent( slopedN, degenerateU, slopedV );
+            CHECK( Dot( T, slopedN ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+            CHECK( T.length() == Catch::Approx( 1.f ).margin( 1e-5f ) );
+            CHECK( bitangentColumn( slopedN, T, slopedV ).length() == Catch::Approx( 1.f ).margin( 1e-5f ) );
+            CHECK( Dot( bitangentColumn( slopedN, T, slopedV ), slopedV ) > 0.f );
+        }
+
+        // Mirrored V keeps the opposite handedness instead of collapsing to +1.
+        const float3 mirroredT = terrainTangent( slopedN, float3{ 0.f }, -slopedV );
+        CHECK( Dot( bitangentColumn( slopedN, mirroredT, -slopedV ), -slopedV ) > 0.f );
+
+        // UV determinant 0 => tangentV is 0. sign(0) must not zero the bitangent.
+        const float3 zeroVT = terrainTangent( N, float3{ 0.f }, float3{ 0.f } );
+        const float3 zeroVB = bitangentColumn( N, zeroVT, float3{ 0.f } );
+        CHECK( zeroVB.length() == Catch::Approx( 1.f ).margin( 1e-5f ) );
+        CHECK( Dot( zeroVB, N ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+        CHECK( Dot( zeroVB, zeroVT ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
     }
 
     TEST_CASE( "Terrain tile-factor shader declaration contains a literal opening brace", "[terrain][render_smoke]" )

@@ -112,9 +112,72 @@ costs a few ALU operations per water body in `GLOBAL_WATER_BODIES_COUNT`, with a
 early exit outside each footprint.
 
 Terrain normal sampling corrects each mirrored anti-tiling sample's encoded
-X/Y components before blending. Albedo samples remain unchanged. The terrain
-tangent basis follows the position and UV derivatives in view space, preserving
-the UV handedness without switching reference axes on steep slopes.
+X/Y components before blending. Albedo samples remain unchanged. The base
+surface normal comes from heightmap central differences per pixel (`getNormal()`
+in `terrainUtils.cmn`), not from the tessellated triangle, so lighting does not
+facet where distant terrain is coarsely tessellated. The tangent follows the
+position and UV derivatives in view space, orthogonalized against that normal,
+preserving the UV handedness without switching reference axes on steep slopes.
+
+## Terrain tessellation
+
+`terrainTess.glsl` sizes tessellation by projected edge length against
+`dvd_tessTriangleWidth`. The main view uses
+`TessellationParams::tessellatedTriangleWidth` in screen pixels. Shadow passes
+use `TessellationParams::shadowTessellatedTriangleWidth` in shadow-map texels,
+so terrain casters stay close to the receiving surface in wide cascades.
+Both widths are editor-serialised scene data (WarScene:
+`Projects/Games/Scenes/WarScene/nodes/ROOT_Terrain.xml`). Changing the shadow
+width from the editor bumps `SceneGraph::invalidateWorldAO()` and enqueues a
+static-caster volume change through `SceneGraph::invalidateShadowBounds()` so
+the CSM cache regenerates even when the camera and lights are still.
+
+Every pass also caps tessellation at two vertices per heightmap texel
+(`TERRAIN_HEIGHTMAP_TESS_LIMIT` in `terrainTessellation.cmn`). That factor is an
+algorithmic Nyquist-style bound on displacement detail, not a quality slider;
+finer levels add no heightmap detail. The limit is linear in edge length, so
+patches on both sides of a tile ring border agree and no cracks appear. Where
+both the main view and a shadow cascade reach the cap, they produce identical
+terrain geometry.
+
+### Budget and scaling
+
+Target: keep the feature inside the engine's 16.66 ms frame budget on every
+Vulkan 1.4 GPU. The static CSM cache (enabled in `XML/config.xml`) skips static
+terrain between cascade invalidations, so warm-cache frames do not show the
+finer shadow tessellation. Budget the rebuild path, not the warm-cache median.
+
+WarScene Vulkan Release PerfMode on an AMD Radeon RX 9070 XT, comparing master
+(shadow width 32, `MAX_TESS_LEVEL 16`) to this change (width 8, cap 64, heightmap
+limit). Metric: `[PerfMetrics] gpuMS` on frames where `SHADOW` stage draws are
+non-zero (cascade rebuild / static-cache miss):
+
+| | warm cache (`SHADOW` draws 0) | rebuild (`SHADOW` draws 43) |
+|---|---|---|
+| master | ~10.8–11.2 ms | ~11.2–12.3 ms |
+| this change | ~11.0–11.2 ms | ~13.9–14.4 ms |
+
+Rebuild frames cost about +2–3 ms on this GPU and stay under 16.66 ms. Warm-cache
+frames stay within noise of master. No extra VRAM: tessellation emits transient
+geometry; shadow-map resolutions are unchanged. The four extra heightmap taps
+for per-pixel normals sit on the DISPLAY path; PrePass and MainPass GPU scopes
+stayed within noise of master in the same runs.
+
+Scale down on slower GPUs by raising `shadowTessellatedTriangleWidth` in scene
+data (coarser shadow-map triangles). Scale up by lowering it. Do not raise the
+heightmap vertex-per-texel cap; it is already at full displacement detail.
+Re-check rebuild-frame `gpuMS` before lowering the WarScene width below 8.
+
+### Capture comparison
+
+WarScene’s default day/night cycle is off (`timeFactor` 24, `enabled="false"`),
+so sun lighting is fixed across runs. Per-run noise still comes from unseeded
+random point/spot light colours in `WarScene.cpp` and from vegetation wind.
+When comparing terrain captures, crop to far terrain slopes and ignore sky,
+vegetation, and dynamic lights. Within that crop, accept facet-removal
+improvement with a qualitative tolerance, but still reject shadow acne, tile-ring
+cracks, and other terrain-geometry defects the tessellation change can introduce.
+Do not treat day/night as a noise source while it remains disabled.
 
 Terrain chunks initialize vegetation through indexed parallel work. Chunk tasks
 must own stable input data and write only their assigned chunk. The terrain

@@ -31,7 +31,7 @@ uniform float dvd_tessTriangleWidth;
 #define GetHelpers(UV) texture(texMetalness, UV)
 #endif //FRAG_SHADER
 
-#if defined(TESS_EVAL_SHADER) || defined(GEOM_SHADER)
+#if defined(TESS_EVAL_SHADER) || defined(GEOM_SHADER) || defined(FRAG_SHADER)
 vec3 getNormal(in vec2 tex_coord, in TransformData nodeTransform)
 {
     const vec3 UV = vec3(tex_coord, 0);
@@ -43,9 +43,10 @@ vec3 getNormal(in vec2 tex_coord, in TransformData nodeTransform)
     const vec2 texel = 1.f / vec2(textureSize(texHeight, 0).xy);
     const vec3 tangentX = vec3(2.f * UV_DIV * texel.x, WORLD_SCALE_Y * (hR - hL), 0.f);
     const vec3 tangentZ = vec3(0.f, WORLD_SCALE_Y * (hU - hD), 2.f * UV_DIV * texel.y);
-    const vec3 terrainScale = vec3(dvd_terrainWorld[0][0], dvd_terrainWorld[1][1], dvd_terrainWorld[2][2]);
+    // Matches dvd_terrainWorld's scale without needing that push constant in every stage.
+    const vec3 terrainScale = vec3(WORLD_SCALE_X, 1.f, WORLD_SCALE_Z);
     return TransformNormal(cross(tangentZ, tangentX), nodeTransform._rotation, nodeTransform._scale.xyz * terrainScale);
 }
-#endif //TESS_EVAL_SHADER || GEOM_SHADER
+#endif //TESS_EVAL_SHADER || GEOM_SHADER || FRAG_SHADER
 
 #endif //_TERRAIN_UTILS_CMN_

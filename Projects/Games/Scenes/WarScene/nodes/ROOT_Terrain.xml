@@ -9,6 +9,7 @@
 <model>Terrain</model>
 <TERRAIN>
     <Tessellated__Triangle__Width>32</Tessellated__Triangle__Width>
+    <Shadow__Tess__Triangle__Width>8</Shadow__Tess__Triangle__Width>
 </TERRAIN>
 <TRANSFORM>
     <Transform>
