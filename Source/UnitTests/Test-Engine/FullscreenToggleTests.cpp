@@ -24,6 +24,50 @@ namespace Divide
         REQUIRE( type == WindowType::WINDOW );
     }
 
+    TEST_CASE( "Fullscreen toggle visits every WindowType exactly once per cycle", "[window][fullscreen]" )
+    {
+        constexpr size_t typeCount = to_base( WindowType::COUNT );
+
+        for ( size_t start = 0u; start < typeCount; ++start )
+        {
+            std::array<bool, typeCount> visited{};
+            WindowType type = static_cast<WindowType>( start );
+
+            for ( size_t step = 0u; step < typeCount; ++step )
+            {
+                INFO( "start " << start << ", step " << step );
+                REQUIRE( type != WindowType::COUNT );
+                CHECK_FALSE( visited[to_base( type )] );
+                visited[to_base( type )] = true;
+                type = NextFullscreenToggleType( type );
+            }
+
+            CHECK( type == static_cast<WindowType>( start ) );
+        }
+    }
+
+    TEST_CASE( "AppliedWindowType can report every WindowType", "[window][fullscreen]" )
+    {
+        constexpr size_t typeCount = to_base( WindowType::COUNT );
+        std::array<bool, typeCount> reachable{};
+
+        for ( const bool isFullscreen : { false, true } )
+        {
+            for ( const bool hasExclusiveMode : { false, true } )
+            {
+                const WindowType type = AppliedWindowType( isFullscreen, hasExclusiveMode );
+                REQUIRE( type != WindowType::COUNT );
+                reachable[to_base( type )] = true;
+            }
+        }
+
+        for ( size_t i = 0u; i < typeCount; ++i )
+        {
+            INFO( "WindowType " << i << " is never reported" );
+            CHECK( reachable[i] );
+        }
+    }
+
     TEST_CASE( "AppliedWindowType follows SDL's applied fullscreen state", "[window][fullscreen]" )
     {
         CHECK( AppliedWindowType( false, false ) == WindowType::WINDOW );

@@ -147,7 +147,6 @@ ErrorCode DisplayWindow::init(const WindowDescriptor& descriptor)
 
     if (winType == WindowType::FULLSCREEN || winType == WindowType::FULLSCREEN_WINDOWED)
     {
-        // A null mode means SDL will use borderless fullscreen desktop mode.
         winType = AppliedWindowType( true, SDL_GetWindowFullscreenMode( _sdlWindow ) != nullptr );
     }
 
@@ -484,16 +483,15 @@ void DisplayWindow::handleChangeWindowType(const WindowType newWindowType)
         {
             ok = SDL_SetWindowFullscreen( _sdlWindow, false );
         } break;
+        // SDL picks borderless or exclusive from the stored mode when fullscreen is entered, so set the mode first.
         case WindowType::FULLSCREEN_WINDOWED:
         {
-            // Borderless: clear exclusive mode, then enter fullscreen desktop.
             ok = SDL_SetWindowFullscreenMode( _sdlWindow, nullptr ) &&
                  SDL_SetWindowFullscreen( _sdlWindow, true );
         } break;
         case WindowType::FULLSCREEN:
         {
             _parent.refreshExclusiveFullscreenMode();
-            // Exclusive: set the display mode before entering fullscreen.
             ok = SDL_SetWindowFullscreenMode( _sdlWindow, &_parent.fullscreenMode() ) &&
                  SDL_SetWindowFullscreen( _sdlWindow, true );
         } break;
@@ -565,7 +563,8 @@ bool DisplayWindow::setDimensions(U16 width, U16 height)
             // Find a decent resolution close to our dragged dimensions
             SDL_DisplayMode closestMode = {};
             const SDL_DisplayMode* crtMode = SDL_GetCurrentDisplayMode(currentDisplayIndex());
-            if ( !SDL_GetClosestFullscreenDisplayMode(currentDisplayIndex(), to_I32(width), to_I32(height),crtMode->refresh_rate, true, &closestMode))
+            const F32 refreshRate = crtMode != nullptr ? crtMode->refresh_rate : 0.f;
+            if ( !SDL_GetClosestFullscreenDisplayMode(currentDisplayIndex(), to_I32(width), to_I32(height), refreshRate, true, &closestMode))
             {
                 error = true;
             }

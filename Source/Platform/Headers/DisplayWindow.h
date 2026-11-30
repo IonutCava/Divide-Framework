@@ -50,7 +50,6 @@ enum class WindowType : U8 {
     COUNT
 };
 
-/// WINDOW -> FULLSCREEN_WINDOWED -> FULLSCREEN -> WINDOW
 [[nodiscard]] constexpr WindowType NextFullscreenToggleType(const WindowType type) noexcept
 {
     switch (type)
@@ -65,7 +64,6 @@ enum class WindowType : U8 {
     return WindowType::COUNT;
 }
 
-/// The window type matching SDL's applied fullscreen state.
 [[nodiscard]] constexpr WindowType AppliedWindowType(const bool isFullscreen, const bool hasExclusiveMode) noexcept
 {
     if (!isFullscreen)
@@ -276,7 +274,6 @@ private:
     /// Changing from one window type to another
     /// should also change display dimensions and position
     void handleChangeWindowType(WindowType newWindowType);
-    /// Set _type from the fullscreen state SDL has actually applied.
     void syncTypeWithSDL() noexcept;
     void updateDrawableSize() noexcept;
 

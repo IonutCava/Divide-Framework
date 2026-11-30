@@ -192,8 +192,7 @@ ErrorCode WindowManager::init(PlatformContext& context,
         s_cursors[i] = SDL_CreateSystemCursor( CursorToSDL( static_cast<CursorStyle>(i) ) );
     }
 
-    // Query available display modes (resolution, bit depth per channel and refresh rates).
-    // Done before creating the main window so an exclusive fullscreen mode can be applied at creation.
+    // Enumerated before the main window exists so DisplayWindow::init can apply the exclusive mode to the hidden window.
     {
         string refreshRates;
         DisplayManager::OutputDisplayProperties prevMode;
@@ -268,7 +267,6 @@ ErrorCode WindowManager::init(PlatformContext& context,
         SDL_free(modeDisplays);
     }
 
-    // Seed exclusive fullscreen mode from the closest match to the configured resolution.
     if ( !ResolveFullscreenMode( DisplayManager::GetDisplayModes(),
                                  targetDisplayId,
                                  _context->config().runtime.resolution,

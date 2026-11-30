@@ -80,7 +80,6 @@ public:
     void increaseResolution();
     void decreaseResolution();
     void stepResolution( bool increment );
-    /// Re-resolve exclusive fullscreen mode when the stored mode is unset or for another display.
     void refreshExclusiveFullscreenMode();
 
     static bool SetGlobalCursorPosition(I32 x, I32 y) noexcept;
@@ -110,8 +109,7 @@ public:
 
     static vec2<U16> GetFullscreenResolution() noexcept;
 
-    /// Pick the closest enumerated mode on `displayId` to `preferredRes`.
-    /// Falls back to `fallbackMode` (e.g. current / main display mode) when none match.
+    /// Uses `fallbackMode` when `displayModes` has no mode on `displayId`.
     [[nodiscard]] static bool ResolveFullscreenMode( const DisplayManager::OutputDisplayPropertiesContainer& displayModes,
                                                      SDL_DisplayID displayId,
                                                      vec2<U16> preferredRes,
