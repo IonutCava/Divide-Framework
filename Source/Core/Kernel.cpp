@@ -109,7 +109,8 @@ void Kernel::startSplashScreen()
     DisplayWindow& window = _platformContext.mainWindow();
     window.changeType(WindowType::WINDOW);
     window.decorated(false);
-    WAIT_FOR_CONDITION(window.setDimensions(_platformContext.config().runtime.splashScreenSize));
+    auto ret = window.setDimensions(_platformContext.config().runtime.splashScreenSize);
+    DIVIDE_UNUSED(ret);
 
     window.centerWindowPosition();
     window.hidden(false);
@@ -128,10 +129,13 @@ void Kernel::stopSplashScreen()
     const vec2<U16> previousDimensions = window.getPreviousDimensions();
     _splashScreenUpdating = false;
 
-    window.changeToPreviousType();
+    // Restore the windowed geometry while still windowed: setDimensions would otherwise
+    // replace the exclusive mode or drop borderless fullscreen back to a window.
     window.decorated(true);
-    WAIT_FOR_CONDITION(window.setDimensions(previousDimensions));
+    auto ret = window.setDimensions(previousDimensions);
+    DIVIDE_UNUSED(ret);
     window.setPosition(int2(-1));
+    window.changeToPreviousType();
 
     if (window.type() == WindowType::WINDOW && _platformContext.config().runtime.maximizeOnStart)
     {
