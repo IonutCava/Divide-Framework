@@ -627,9 +627,9 @@ namespace Divide
         const CameraPlayOptions options{ ._endAction = CameraEndAction::RESTORE };
         const CameraTrack_cptr track = EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 2.f );
 
+        // Assert right after the cancel-processing Update — a later Update with RESTORE can hide a brief start.
         const auto expectCancelled = [&]( const CameraPlaybackID id )
         {
-            AdvanceAnimator( g_secondUS );
             CHECK_FALSE( CameraAnimator::IsPlaying( id ) );
             CHECK_FALSE( CameraAnimator::IsDriving( *camera ) );
             CHECK( camera->snapshot()._eye.distance( { 1.f, 2.f, 3.f } ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
@@ -640,6 +640,8 @@ namespace Divide
             const CameraPlaybackID id = Attorney::CameraAnimatorTests::injectStopPlayDrainOrder( *camera, track, options, true );
             CHECK( Attorney::CameraAnimatorTests::lastPreNormalizeStopBeforePlay() );
             expectCancelled( id );
+            AdvanceAnimator( g_secondUS );
+            expectCancelled( id );
         }
 
         // Injected pre-normalization order: Play then Stop
@@ -647,6 +649,8 @@ namespace Divide
         {
             const CameraPlaybackID id = Attorney::CameraAnimatorTests::injectStopPlayDrainOrder( *camera, track, options, false );
             CHECK_FALSE( Attorney::CameraAnimatorTests::lastPreNormalizeStopBeforePlay() );
+            expectCancelled( id );
+            AdvanceAnimator( g_secondUS );
             expectCancelled( id );
         }
 
@@ -661,6 +665,8 @@ namespace Divide
             stopper.join();
 
             AdvanceAnimator( 0u );
+            expectCancelled( id );
+            AdvanceAnimator( g_secondUS );
             expectCancelled( id );
         }
 
