@@ -77,6 +77,18 @@ namespace Divide
             return _lockedPlayerMask != 0u;
         }
 
+        /// Clears every lock bit. Returns LAST_UNLOCK when anything was locked, otherwise NONE.
+        [[nodiscard]] Transition releaseAll() noexcept
+        {
+            if ( !anyLocked() )
+            {
+                return Transition::NONE;
+            }
+
+            _lockedPlayerMask = 0u;
+            return Transition::LAST_UNLOCK;
+        }
+
     private:
         static_assert(Config::MAX_LOCAL_PLAYER_COUNT <= 8u, "_lockedPlayerMask holds one bit per local player");
 

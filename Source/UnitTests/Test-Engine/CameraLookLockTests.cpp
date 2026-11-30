@@ -84,4 +84,21 @@ namespace Divide
         while ( std::next_permutation( releaseOrder.begin(), releaseOrder.end() ) );
     }
 
+    TEST_CASE( "Camera look lock releaseAll clears a lock held by a non-zero player index", "[scene][input]" )
+    {
+        CameraLookLock lock;
+
+        CHECK( lock.setLocked( 0u, true ) == Transition::FIRST_LOCK );
+        CHECK( lock.setLocked( 1u, true ) == Transition::PLAYER_ONLY );
+        CHECK( lock.releaseAll() == Transition::LAST_UNLOCK );
+        CHECK_FALSE( lock.anyLocked() );
+        CHECK_FALSE( lock.isLocked( 0u ) );
+        CHECK_FALSE( lock.isLocked( 1u ) );
+        CHECK( lock.releaseAll() == Transition::NONE );
+
+        CHECK( lock.setLocked( 1u, true ) == Transition::FIRST_LOCK );
+        CHECK( lock.releaseAll() == Transition::LAST_UNLOCK );
+        CHECK_FALSE( lock.anyLocked() );
+    }
+
 } //namespace Divide

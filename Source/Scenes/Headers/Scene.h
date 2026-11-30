@@ -249,6 +249,7 @@ class Scene : public Resource, public PlatformContextComponent {
         };
 
         bool lockCameraToPlayerMouse(PlayerIndex index, bool lockState, CameraUnlockCursor unlockCursor = CameraUnlockCursor::RESTORE_LOOK_START) noexcept;
+        void unlockAllCameraLook(CameraUnlockCursor unlockCursor = CameraUnlockCursor::LEAVE_IN_PLACE) noexcept;
         [[nodiscard]] const CameraLookLock& cameraLookLock() const noexcept { return _cameraLookLock; }
 #pragma endregion
 

@@ -1181,6 +1181,19 @@ namespace Divide
         return true;
     }
 
+    // Walk every local-player index, not only existing Player objects: input can lock a free slot
+    // when a second mouse maps there before a Player is created for it.
+    void Scene::unlockAllCameraLook( const CameraUnlockCursor unlockCursor ) noexcept
+    {
+        for ( PlayerIndex idx = 0u; idx < Config::MAX_LOCAL_PLAYER_COUNT; ++idx )
+        {
+            if ( _cameraLookLock.isLocked( idx ) )
+            {
+                lockCameraToPlayerMouse( idx, false, unlockCursor );
+            }
+        }
+    }
+
     bool Scene::load()
     {
         // Load the main scene from XML
@@ -1397,6 +1410,9 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         _aiManager->pauseUpdate( true );
+
+        // Clear locks for every index before player teardown; a free slot can still hold a look bit.
+        unlockAllCameraLook( CameraUnlockCursor::LEAVE_IN_PLACE );
 
         for ( Player_ptr& player : _scenePlayers )
         {
@@ -1763,18 +1779,16 @@ namespace Divide
     {
         if ( !hasFocus )
         {
-            //Add a focus flag and ignore redundant calls
+            unlockAllCameraLook( CameraUnlockCursor::LEAVE_IN_PLACE );
 
             for ( const Player_ptr& player : _scenePlayers )
             {
-                if (player != nullptr)
+                if ( player != nullptr )
                 {
-                    lockCameraToPlayerMouse( player->index(), false, CameraUnlockCursor::LEAVE_IN_PLACE );
                     state()->playerState( player->index() ).resetMoveDirections();
                     endDragSelection( player->index(), false );
                 }
             }
-            //_context.kernel().timingData().freezeGameTime(true);
         }
         else
         {
