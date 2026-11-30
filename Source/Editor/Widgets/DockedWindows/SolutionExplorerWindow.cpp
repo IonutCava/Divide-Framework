@@ -17,6 +17,7 @@
 #include "Rendering/Camera/Headers/Camera.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Physics/Headers/PXDevice.h"
 
 #include "Graphs/Headers/SceneGraph.h"
 
@@ -120,6 +121,12 @@ namespace Divide {
                 _parentNode = sgn;
             }
             ImGui::Separator();
+
+            bool physicsDebugDraw = context().pfx().debugDrawEnabled();
+            if (ImGui::Checkbox("Physics colliders", &physicsDebugDraw))
+            {
+                context().pfx().debugDrawEnabled(physicsDebugDraw);
+            }
 
             if (ImGui::Selectable(ICON_FK_LOCATION_ARROW"  Go To")) {
                 goToNode(sgn);

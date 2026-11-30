@@ -16,6 +16,7 @@ JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/Physics/Body/BodyManager.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseQuery.h>
+#include <Jolt/Renderer/DebugRendererSimple.h>
 JPH_SUPPRESS_WARNING_POP
 
 #include "Graphs/Headers/SceneGraphNode.h"
@@ -25,6 +26,9 @@ JPH_SUPPRESS_WARNING_POP
 #include "ECS/Systems/Headers/TransformHierarchy.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 #include "Core/Math/Headers/MathVectors.h"
+#include "Platform/Video/Headers/GFXDevice.h"
+#include "Platform/Video/Headers/IMPrimitive.h"
+#include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 
 static void TraceImpl(const char* inFMT, ...)
 {
@@ -50,6 +54,75 @@ static bool AssertFailedImpl(const char* inExpression, const char* inMessage, co
 
 namespace Divide
 {
+
+    class JoltDebugRenderer final : public JPH::DebugRendererSimple
+    {
+    public:
+        explicit JoltDebugRenderer(GFXDevice& gfx)
+            : _gfx(gfx), _primitive(gfx.newIMP("Jolt Debug Draw"))
+        {
+            Initialize();
+
+            PipelineDescriptor descriptor{};
+            descriptor._stateBlock._cullMode = CullMode::NONE;
+            descriptor._stateBlock._depthTestEnabled = true;
+            descriptor._stateBlock._depthWriteEnabled = false;
+            descriptor._shaderProgramHandle = gfx.imShaders()->imShaderNoTexture();
+            _primitive->setPipelineDescriptor(descriptor);
+        }
+
+        ~JoltDebugRenderer() override
+        {
+            if (_primitive && !_gfx.destroyIMP(_primitive))
+            {
+                DebugBreak();
+            }
+        }
+
+        void DrawLine(JPH::RVec3Arg from, JPH::RVec3Arg to, JPH::ColorArg color) override
+        {
+            _hasLines = true;
+            _primitive->attribute4f(to_base(AttribLocation::COLOR),
+                                    Util::ToFloatColour(UColour4(color.r, color.g, color.b, color.a)));
+            _primitive->vertex(to_F32(from.GetX()), to_F32(from.GetY()), to_F32(from.GetZ()));
+            _primitive->vertex(to_F32(to.GetX()), to_F32(to.GetY()), to_F32(to.GetZ()));
+        }
+
+        void DrawText3D([[maybe_unused]] JPH::RVec3Arg position, [[maybe_unused]] const JPH::string_view& text,
+                        [[maybe_unused]] JPH::ColorArg color, [[maybe_unused]] float height) override {}
+
+        void draw(JPH::PhysicsSystem& physics, const float3& cameraPosition,
+                  GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
+        {
+            SetCameraPos(JPH::RVec3(cameraPosition.x, cameraPosition.y, cameraPosition.z));
+            _hasLines = false;
+            _primitive->beginBatch(true, 1024, 2);
+            _primitive->attribute4f(to_base(AttribLocation::COLOR), FColour4(1.f, 1.f, 1.f, 1.f));
+            _primitive->attribute2f(to_base(AttribLocation::GENERIC), float2(1.f, 1.f));
+            _primitive->begin(PrimitiveTopology::LINES);
+            JPH::BodyManager::DrawSettings settings;
+            settings.mDrawShapeWireframe = true;
+            settings.mDrawShapeColor = JPH::BodyManager::EShapeColor::SleepColor;
+            settings.mDrawVelocity = true;
+            physics.DrawBodies(settings, this);
+            _primitive->end();
+            if (_hasLines)
+            {
+                _primitive->endBatch();
+                _primitive->getCommandBuffer(bufferInOut, memCmdInOut);
+            }
+            else
+            {
+                _primitive->clearBatch();
+            }
+            NextFrame();
+        }
+
+    private:
+        GFXDevice& _gfx;
+        IMPrimitive* _primitive;
+        bool _hasLines = false;
+    };
 
     // Layer that objects can be in, determines which other objects it can collide with
     // Typically you at least want to have 1 layer for moving bodies and 1 layer for static bodies, but you can have more
@@ -805,6 +878,8 @@ namespace Divide
     {
     }
 
+    PhysicsJolt::~PhysicsJolt() = default;
+
     ErrorCode PhysicsJolt::initPhysicsAPI( [[maybe_unused]] const F32 simSpeed )
     {
         JPH::Trace = TraceImpl;
@@ -848,6 +923,7 @@ namespace Divide
 
     bool PhysicsJolt::closePhysicsAPI()
     {
+        _debugRenderer.reset();
         _physicsSystem.reset();
         _threadPool.reset();
         _allocator.reset();
@@ -957,6 +1033,19 @@ namespace Divide
             ._contactCap = _maxContactConstraints,
             ._tempAllocatorMiB = _tempAllocatorMiB
         };
+    }
+
+    void PhysicsJolt::debugDraw(const float3& cameraPosition, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
+    {
+        if (_physicsSystem == nullptr)
+        {
+            return;
+        }
+        if (!_debugRenderer)
+        {
+            _debugRenderer = std::make_unique<JoltDebugRenderer>(context().gfx());
+        }
+        _debugRenderer->draw(*_physicsSystem, cameraPosition, bufferInOut, memCmdInOut);
     }
 
     bool PhysicsJolt::supportsRigidActor(const SceneGraphNode* node) const
