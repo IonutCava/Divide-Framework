@@ -31,6 +31,7 @@
 - Use the `Attorney` pattern for controlled access to private or protected members. Attorney helpers must be declared as `class` and expose only the required operations.
 - Keep code portable across Windows, Linux, and macOS on x64 and arm64. Guard platform-specific APIs and provide portable alternatives where needed.
 - Reuse `APP_LIB_DIVIDE`, `APP_EXE_DIVIDE`, and `APP_EXE_PROJECT_MANAGER` in `Source/CMakeLists.txt`. Keep project and third-party compiler flags in their shared CMake lists.
+- Put engine constants in `Source/EngineConfig.h`, grouped under their subsystem's `Config` namespace; keep runtime configuration structures focused on data.
 - Prefer engine numeric aliases (`U8`, `U16`, `U32`, `U64`, `I8`, `I16`, `I32`, `I64`, `F32`, `D64`) and `size_t` for container sizes and indices. In engine code, use numeric conversion helpers from `PlatformDataTypes.h` rather than unchecked numeric casts.
 - Keep common or heavy headers in the appropriate precompiled header. Avoid adding them to broadly included headers.
 - Put opening braces on their own lines. Put copyright headers before include guards; files using `#pragma once` may keep it first. End source, configuration, and documentation files with a newline.
