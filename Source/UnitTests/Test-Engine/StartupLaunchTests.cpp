@@ -393,6 +393,20 @@ namespace Divide
             CHECK_FALSE( noXml->_launchable );
             CHECK( noXml->_issue.find( "NoXml.xml" ) != std::string::npos );
         }
+        SECTION( "rescanning marks a scene unavailable after its XML is removed" )
+        {
+            project.addScene( "Complete", true );
+            const SceneDiscovery before = DiscoverScenes( project._root );
+            REQUIRE( Find( before, "Complete" ) != nullptr );
+            REQUIRE( Find( before, "Complete" )->_launchable );
+
+            REQUIRE( std::filesystem::remove( project._root / "Scenes" / "Complete.xml" ) );
+            const SceneDiscovery after = DiscoverScenes( project._root );
+            const SceneCandidate* scene = Find( after, "Complete" );
+            REQUIRE( scene != nullptr );
+            CHECK_FALSE( scene->_launchable );
+            CHECK( scene->_issue.find( "Complete.xml" ) != std::string::npos );
+        }
 #if defined(IS_WINDOWS_BUILD)
         SECTION( "a representable NTFS component can exceed the engine byte limit" )
         {
