@@ -45,7 +45,8 @@ Catch2 checks.
 
 ## Command-line arguments
 
-`Util::FindCommandLineArgument()` checks for a flag in an `argc`/`argv` array.
+`Util::FindCommandLineArgument()` checks for a bare flag in an `argc`/`argv`
+array using the same matcher; an argument with an `=` value is not a flag.
 `Util::MatchCommandLineArgument()` matches one argument against a name and
 prefix, reporting whether it is absent, a bare flag, or has an `=` value.
 Matching is ASCII case-insensitive; a value is returned verbatim as a view into

@@ -46,12 +46,10 @@ CommandLineArgumentMatch MatchCommandLineArgument( const std::string_view argume
 
 bool FindCommandLineArgument(const int argc, char** argv, const char* target_arg, const char* arg_prefix)
 {
-    string tempArg(arg_prefix);
-    tempArg += target_arg;
-    const char* target = tempArg.c_str();
-
-    for (int i = 0; i < argc; ++i) {
-        if (strcasecmp(argv[i], target) == 0) {
+    for (int i = 0; i < argc; ++i)
+    {
+        if (MatchCommandLineArgument(argv[i], target_arg, arg_prefix)._kind == CommandLineArgumentKind::FLAG)
+        {
             return true;
         }
     }

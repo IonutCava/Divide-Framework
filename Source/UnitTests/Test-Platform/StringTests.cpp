@@ -27,6 +27,21 @@ TEST_CASE( "Command-line argument matching preserves values", "[string_tests][co
     CHECK( Util::MatchCommandLineArgument( "--=Foo", "" )._kind == NOT_FOUND );
 }
 
+TEST_CASE( "Command-line flag search shares argument matching", "[string_tests][command_line]" )
+{
+    char executable[] = "engine";
+    char flag[] = "--DISABLERENDERAPIDEBUGGING";
+    char value[] = "--disableEditor=false";
+    char emptyName[] = "--";
+    char customPrefix[] = "/disableEditor";
+    char* arguments[] = { executable, flag, value, emptyName, customPrefix };
+
+    CHECK( Util::FindCommandLineArgument( 5, arguments, "disableRenderAPIDebugging" ) );
+    CHECK_FALSE( Util::FindCommandLineArgument( 5, arguments, "disableEditor" ) );
+    CHECK( Util::FindCommandLineArgument( 5, arguments, "disableEditor", "/" ) );
+    CHECK_FALSE( Util::FindCommandLineArgument( 5, arguments, "" ) );
+}
+
 //TEST_FAILURE_INDENT(4);
 // We are using third party string libraries (STL, Boost, EASTL) that went through proper testing
 // This list of tests only verifies utility functions
