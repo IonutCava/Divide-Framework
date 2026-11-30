@@ -79,6 +79,38 @@ by the total weight across all layers before normals are decoded. Normalizing
 the weights also handles quantization in the blend maps. An all-zero mask
 produces black albedo, zero roughness, and a neutral tangent-space normal.
 
+Terrain switches to its underwater surface through `GetWaterDetails` in
+`Assets/Shaders/GLSL/Common/waterData.cmn`, using the water bodies in `dvd_waterEntities`
+(`WaterBodyData`, filled by `WaterPlane::extractWaterBodyData`). The blend
+matches the water volume used by `IsUnderWater` and `PointInsideWater`: inside a
+body's footprint, from its bottom (`positionW.y - extents.y`) up to its surface
+(`positionW.y`), terrain is fully underwater. Two soft bands sit outside that
+volume. A wet shore band fades out over the shoreline width above the
+surface, and a band of the same width fades out below the bottom. The underwater
+albedo fades from shallow sand to deep caustics over the body's depth, capped at
+the shallow-fade distance. Where bodies overlap, the blend takes the
+largest body blend, and the shallow factor takes the smallest body factor after
+weighting each by its body's blend, so the result stays continuous across band
+edges. The curves and this per-body step (`UNDERWATER_ACCUMULATE_BODY`) live in
+`Assets/Shaders/GLSL/Common/underwaterBlend.cmn`, a macro-only header that
+`Source/UnitTests/Test-Engine/WaterTests.cpp` also includes. The tests mirror
+only the footprint test.
+
+Tuning lives in data. The terrain descriptor serializes `underwaterShorelineWidth`
+(default 0.75 m), `underwaterShallowFade` (default 20 m), and `underwaterTileScale`,
+and the terrain editor exposes all three. `Terrain::prepareRender` pushes them as
+`dvd_underwaterShorelineWidth`, `dvd_underwaterShallowFade`, and
+`dvd_underwaterTileScale`. Each water plane also owns a `shorelineWidth` (default
+0.75 m), packed into `WaterBodyData._extents.w`. `GetWaterDetails` uses that
+per-body width when it is greater than zero, otherwise the terrain uniform.
+Changing a water plane's shoreline width marks the scene's water-body slots dirty
+so the UBO refreshes.
+
+Budget: `GetWaterDetails` runs once per terrain fragment per pass. It adds no
+GPU memory, textures, or varyings beyond the three terrain uniforms above, and
+costs a few ALU operations per water body in `GLOBAL_WATER_BODIES_COUNT`, with an
+early exit outside each footprint.
+
 Terrain normal sampling corrects each mirrored anti-tiling sample's encoded
 X/Y components before blending. Albedo samples remain unchanged. The terrain
 tangent basis follows the position and UV derivatives in view space, preserving
