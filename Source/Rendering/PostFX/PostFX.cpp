@@ -2,6 +2,7 @@
 
 #include "Headers/PostFX.h"
 #include "Headers/PreRenderOperator.h"
+#include "CustomOperators/Headers/DoFPreRenderOperator.h"
 
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
@@ -139,7 +140,7 @@ namespace Divide
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "PostFX: PrePass";
         GFX::EnqueueCommand<GFX::PushCameraCommand>( bufferInOut )->_cameraSnapshot = _setCameraCmd._cameraSnapshot;
 
-        _preRenderBatch.prePass( idx, cameraSnapshot, _filterStack | _overrideFilterStack, bufferInOut );
+        _preRenderBatch.prePass( idx, cameraSnapshot, activeFilterMask(), bufferInOut );
 
         GFX::EnqueueCommand<GFX::PopCameraCommand>( bufferInOut );
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
@@ -150,7 +151,7 @@ namespace Divide
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "PostFX: Apply";
         GFX::EnqueueCommand( bufferInOut, _setCameraCmd );
 
-        _preRenderBatch.execute( idx, cameraSnapshot, _filterStack | _overrideFilterStack, bufferInOut );
+        _preRenderBatch.execute( idx, cameraSnapshot, activeFilterMask(), bufferInOut );
 
         GFX::BeginRenderPassCommand beginRenderPassCmd{};
         beginRenderPassCmd._target = RenderTargetNames::SCREEN;
@@ -221,6 +222,45 @@ namespace Divide
         GFX::EnqueueCommand( bufferInOut, GFX::EndRenderPassCommand{} );
 
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+    }
+
+    void PostFX::depthOfFieldOverride( const float2 focalDepthAndAperture )
+    {
+        PreRenderOperator* op = getFilterBatch().getOperator( FilterType::FILTER_DEPTH_OF_FIELD );
+        if ( op == nullptr )
+        {
+            return;
+        }
+
+        const bool wasEnabled = getFilterState( FilterType::FILTER_DEPTH_OF_FIELD );
+        _depthOfFieldOverridden = true;
+        if ( !wasEnabled )
+        {
+            _filtersDirty = true;
+            getFilterBatch().onFilterToggle( FilterType::FILTER_DEPTH_OF_FIELD, true );
+        }
+        static_cast<DoFPreRenderOperator*>(op)->cameraOverride( focalDepthAndAperture );
+    }
+
+    void PostFX::clearDepthOfFieldOverride()
+    {
+        if ( !_depthOfFieldOverridden )
+        {
+            return;
+        }
+
+        _depthOfFieldOverridden = false;
+        if ( !getFilterState( FilterType::FILTER_DEPTH_OF_FIELD ) )
+        {
+            _filtersDirty = true;
+            getFilterBatch().onFilterToggle( FilterType::FILTER_DEPTH_OF_FIELD, false );
+        }
+
+        PreRenderOperator* op = getFilterBatch().getOperator( FilterType::FILTER_DEPTH_OF_FIELD );
+        if ( op != nullptr )
+        {
+            static_cast<DoFPreRenderOperator*>(op)->clearCameraOverride();
+        }
     }
 
     void PostFX::idle( [[maybe_unused]] const Configuration& config, [[maybe_unused]] const U64 deltaTimeUSGame )

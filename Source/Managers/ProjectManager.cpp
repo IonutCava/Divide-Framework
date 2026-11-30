@@ -21,6 +21,7 @@
 
 #include "AI/PathFinding/Headers/DivideRecast.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Camera/Headers/CameraAnimator.h"
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
@@ -950,6 +951,43 @@ namespace Divide
         if ( dayNightData._skyInstance != nullptr )
         {
             _parent.platformContext().gfx().getRenderer().postFX().isDayTime( dayNightData._skyInstance->isDay() );
+        }
+    }
+
+    void ProjectManager::updateCameraAnimations( const U64 deltaSimTimeUS, const U64 deltaAppTimeUS, const bool simulationPaused )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        const SceneGraph* sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
+        const F32 interpolationFactor = to_F32( GFXDevice::FrameInterpolationFactor() );
+
+        // Aim at the interpolated position that rendering uses, so a camera tracking a moving node doesn't jitter
+        CameraAnimator::Update( deltaSimTimeUS, deltaAppTimeUS, simulationPaused, [sceneGraph, interpolationFactor]( const I64 nodeGUID, float3& positionOut )
+        {
+            const SceneGraphNode* node = sceneGraph->findNode( nodeGUID );
+            const TransformComponent* transform = node != nullptr ? node->get<TransformComponent>() : nullptr;
+            if ( transform == nullptr )
+            {
+                return false;
+            }
+
+            const TransformComponent::Values& world = transform->world();
+            positionOut = Lerp( world._previousValues._translation, world._values._translation, interpolationFactor );
+            return true;
+        }, interpolationFactor );
+
+        // Depth of field is a global PostFX setting, so only the camera rendering the first player drives it
+        PostFX& postFX = _parent.platformContext().gfx().getRenderer().postFX();
+        constexpr PlayerIndex firstPlayer = 0u;
+        const Camera* renderCamera = activePlayerCount() > firstPlayer ? playerCamera( firstPlayer, false ) : nullptr;
+        float2 depthOfField{};
+        if ( renderCamera != nullptr && CameraAnimator::GetDepthOfField( *renderCamera, depthOfField ) )
+        {
+            postFX.depthOfFieldOverride( depthOfField );
+        }
+        else
+        {
+            postFX.clearDepthOfFieldOverride();
         }
     }
 

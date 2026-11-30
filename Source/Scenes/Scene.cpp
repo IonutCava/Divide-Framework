@@ -16,6 +16,7 @@
 
 #include "Managers/Headers/ProjectManager.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Camera/Headers/CameraAnimator.h"
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
@@ -230,7 +231,29 @@ namespace Divide
 
             for ( U8 i = 0u; i < playerCount(); ++i )
             {
-                playerCamera( i, true )->saveToXML( pt );
+                const Camera* camera = playerCamera( i, true );
+
+                // A camera track may be mid-flight; save the pose it had before the playback started
+                CameraPose prePlaybackPose{};
+                if ( CameraAnimator::GetPrePlaybackPose( *camera, prePlaybackPose ) )
+                {
+                    Camera savedCamera{ camera->resourceName().c_str(), camera->mode() };
+                    savedCamera.fromCamera( *camera );
+                    ApplyCameraPose( savedCamera, prePlaybackPose, CameraTrackChannel::ALL );
+                    // Avoid double-reflecting the restored eye: clear for updateLookAt, then restore the plane flag
+                    const bool reflecting = savedCamera.reflectionActive();
+                    savedCamera.clearReflection();
+                    savedCamera.updateLookAt();
+                    if ( reflecting )
+                    {
+                        savedCamera.setReflection( savedCamera.reflectionPlane() );
+                    }
+                    savedCamera.saveToXML( pt );
+                }
+                else
+                {
+                    camera->saveToXML( pt );
+                }
             }
 
             pt.put( "fog.fogDensity", state()->renderState().fogDetails()._colourAndDensity.a );

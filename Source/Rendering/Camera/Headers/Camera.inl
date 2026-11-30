@@ -109,6 +109,19 @@ namespace Divide
         setRotation(euler.yaw, euler.pitch, euler.roll);
     }
 
+    inline void Camera::setOrientation( const quatf& q ) noexcept
+    {
+        _data._orientation = q;
+        // quatf::normalize() uses an approximate reciprocal square root, which would perturb an input that is already unit length
+        const F32 lengthSquared = q.magnituteSQ();
+        if ( lengthSquared > EPSILON_F32 && std::abs( lengthSquared - 1.f ) > 1e-6f )
+        {
+            _data._orientation /= std::sqrt( lengthSquared );
+        }
+        _rotationAccumulator.reset();
+        _viewMatrixDirty = true;
+    }
+
     /// Creates a quaternion based on the specified axis-angle and calls "rotate" to change the orientation
     inline void Camera::rotate( const float3& axis, const Angle::DEGREES_F angle )
     {

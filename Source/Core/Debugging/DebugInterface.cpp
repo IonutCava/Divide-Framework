@@ -11,6 +11,10 @@
 
 #include "Platform/Video/Headers/GFXDevice.h"
 
+#if ENABLE_FUNCTION_PROFILING
+#include "Rendering/Camera/Headers/CameraAnimator.h"
+#endif
+
 namespace Divide
 {
     void DebugInterface::idle( const PlatformContext& context )
@@ -39,6 +43,14 @@ namespace Divide
                                                     context.gfx().frameDrawCallsPrev(),
                                                     perfMetrics._verticesSubmitted,
                                                     perfMetrics._primitivesGenerated ) );
+
+                const CameraAnimatorStats cameraStats = CameraAnimator::Stats();
+                _output.append( "\n" );
+                _output.append( Util::StringFormat( "CameraAnimator: [playbacks: {}] [lookAt ok/miss: {}/{}] [{:.3f} ms]",
+                                                    cameraStats._activePlaybacks,
+                                                    cameraStats._lookAtNodesResolved,
+                                                    cameraStats._lookAtNodesMissing,
+                                                    Time::MicrosecondsToMilliseconds<F32>( cameraStats._lastUpdateUS ) ) );
 
                 _output.append( "\n" );
                 _output.append( Time::ProfileTimer::printAll() );
