@@ -928,7 +928,7 @@ namespace Divide
             }
         }
 
-        if ( mainWindow ) 
+        if ( mainWindow )
         {
             _swapBufferTimer.stop();
         }
@@ -947,6 +947,19 @@ namespace Divide
                 _uniformContextFences[GFXDevice::FrameCount() % Config::MAX_FRAMES_IN_FLIGHT].push_back( fence );
             }
         }
+    }
+
+    bool GL_API::frameSlotBusy() noexcept
+    {
+        if ( s_stateTracker._endFrameFences.empty() ||
+             SDL_GL_GetCurrentContext() != _context.context().mainWindow().userData()._glContext )
+        {
+            return false;
+        }
+
+        const auto& sync = s_stateTracker._endFrameFences.front();
+        const bool mustWait = GLUtil::EndFrameFenceMustWait( sync.second, GFXDevice::FrameCount(), Config::MAX_FRAMES_IN_FLIGHT );
+        return mustWait && gl46core::glClientWaitSync( sync.first, gl46core::SyncObjectMask::GL_NONE_BIT, 0u ) == gl46core::GL_TIMEOUT_EXPIRED;
     }
 
     bool GL_API::frameStarted()
@@ -987,9 +1000,7 @@ namespace Divide
         while ( !s_stateTracker._endFrameFences.empty() )
         {
             auto& sync = s_stateTracker._endFrameFences.front();
-            const U64 frameNumber = GFXDevice::FrameCount();
-            const bool mustWait = frameNumber >= Config::MAX_FRAMES_IN_FLIGHT &&
-                                  sync.second <= frameNumber - Config::MAX_FRAMES_IN_FLIGHT;
+            const bool mustWait = GLUtil::EndFrameFenceMustWait( sync.second, GFXDevice::FrameCount(), Config::MAX_FRAMES_IN_FLIGHT );
             const gl46core::GLenum waitRet = gl46core::glClientWaitSync( sync.first, gl46core::SyncObjectMask::GL_NONE_BIT, 0u );
             if ( waitRet == gl46core::GL_ALREADY_SIGNALED || waitRet == gl46core::GL_CONDITION_SATISFIED ||
                  ( waitRet == gl46core::GL_TIMEOUT_EXPIRED && mustWait && WaitForUniformFence( sync.first ) ) )

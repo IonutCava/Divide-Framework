@@ -35,6 +35,39 @@ Render workers prepare data and record into their stage-owned command buffers.
 See [Threading](threading.md) for task ownership and [GPU resources](gpu-resources.md)
 for resource lifetime.
 
+Present pacing differs by backend. Vulkan `queuePresent` returns quickly; the
+CPU wait is the next frame-slot fence in `VKSwapChain::waitForFrameSlot`.
+OpenGL often blocks inside `SDL_GL_SwapWindow` (vsync/adaptive) and waits on
+aged end-frame fences in `GL_API::frameStarted`. Before either backend wait,
+`GFXDevice::frameStarted` asks `RenderAPIWrapper::frameSlotBusy()` (a
+non-blocking fence query) and, if the GPU still owns the slot, runs one
+`PlatformContext::idle(fast)` before any per-frame GPU state is set up. Idle work
+never runs inside the backend wait itself, so backend timeouts and error paths
+stay unchanged. `Kernel` runs the full idle after `FRAME_EVENT_ENDED`.
+
+Frame pacing budget:
+- **Query cost:** one `vkGetFenceStatus` per window on Vulkan, or one
+  zero-timeout `glClientWaitSync` on OpenGL. It never allocates.
+- **Idle work per frame:** at most one fast idle at frame start, in addition to
+  `Kernel`'s idle.
+- **Frame-start idle time:** it should finish well within the GPU wait it
+  overlaps. On the WarScene reference run (Release, RX 9070 XT) each idle took
+  at most 0.01 ms. A shader hot-reload recompile in `ShaderProgram::Idle` or a
+  burst of task callbacks during loading can exceed that. Both also happen in
+  `Kernel`'s idle.
+- **Memory:** a fixed `FrameSlotIdleStats` in `GFXDevice` and one present-mode
+  report per swapchain.
+
+Perf mode logs `[FramePacing] frames= slotBusyIdles= idleSumMS= idleMaxMS=` with
+the other perf metrics. `frames=` is the `GFXDevice::FrameCount()` delta since the
+previous log (not render-call count), so it stays aligned with the idle stats.
+
+Vulkan present modes follow the OpenGL swap interval policy
+(`VKSwapChain::PresentModePreference`): vsync off requests `IMMEDIATE`, vsync
+on requests `FIFO`, and adaptive sync requests `FIFO_RELAXED`; each falls back
+to `FIFO`. The granted mode is logged only when it or the request changes, so
+swapchain recreation on resize stays quiet.
+
 Vulkan may combine adjacent compatible indirect draws at submission. The draws
 must preserve buffer, pipeline, render-state, and per-draw data requirements.
 Batching must not reorder commands or change indirect records. OpenGL keeps its

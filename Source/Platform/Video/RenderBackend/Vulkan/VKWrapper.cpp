@@ -1263,6 +1263,20 @@ namespace Divide
         }
     }
 
+    bool VK_API::frameSlotBusy() noexcept
+    {
+        const U64 frameNumber = GFXDevice::FrameCount();
+        for ( const auto& entry : _perWindowState )
+        {
+            const VKPerWindowState& windowState = entry.second;
+            if ( windowState._swapChain != nullptr && windowState._swapChain->frameSlotBusy( frameNumber ) )
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool VK_API::frameStarted()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );

@@ -390,7 +390,6 @@ void RenderPassManager::render(const RenderParams& params)
         {
             Attorney::EditorRenderPassExecutor::getCommandBuffer(context.editor(), *postRenderBuffer, flushMemCmd);
         }
-        _parent.platformContext().idle();
 
         for ( RenderPassData& passData : _renderPassData )
         {
@@ -480,6 +479,13 @@ void RenderPassManager::logPerfMetrics()
                       GFXDevice::FrameCount(), metrics._gpuTimeInMS, _context.frameDrawCallsPrev(), cullCount.x, cullCount.y, cullCount.w, stageCounts );
     // Per-frame means since the previous log. Stages record in parallel, so the sum is CPU work, not frame latency.
     Console::printfn( "[PerfMetrics] cpuStageMS frames={} sumMS={:.2f} stages: {}", recordedFrames, totalRecordingMS, stageRecording );
+
+    FrameSlotIdleStats& slotIdles = _context.frameSlotIdleStats();
+    const U64 pacingFrame = GFXDevice::FrameCount();
+    Console::printfn( "[FramePacing] frames={} slotBusyIdles={} idleSumMS={:.2f} idleMaxMS={:.2f}", slotIdles.windowFrames( pacingFrame ),
+                      slotIdles._idleCount, Time::MicrosecondsToMilliseconds<D64>( slotIdles._totalUS ),
+                      Time::MicrosecondsToMilliseconds<D64>( slotIdles._maxUS ) );
+    slotIdles.resetAtFrame( pacingFrame );
 
     GPUPassTimingTable& passTimings = _context.gpuPassTimings();
     const auto& bindings = _context.resourceBindingMetrics().previous();
