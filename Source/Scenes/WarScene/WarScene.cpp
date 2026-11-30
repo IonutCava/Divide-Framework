@@ -477,9 +477,8 @@ bool WarScene::load() {
 
     _sceneReady = true;
     if (loadState) {
-        const char* clipName = fileExists(Paths::g_soundsLocation, "select.wav") ? "select.wav" : "beep.wav";
         ResourceDescriptor<AudioDescriptor> selectionSound("agentSelection");
-        selectionSound.assetName(clipName);
+        selectionSound.assetName("beep.wav");
         selectionSound.assetLocation(Paths::g_soundsLocation);
         _selectionSound = CreateResource(selectionSound);
 
@@ -488,9 +487,9 @@ bool WarScene::load() {
     return false;
 }
 
-void WarScene::onSelectionGestureComplete(const PlayerIndex idx)
+void WarScene::onSelectionGestureComplete(const PlayerIndex idx, const bool simulationPaused)
 {
-    if (_selectionSound == INVALID_HANDLE<AudioDescriptor>) {
+    if (simulationPaused || _selectionSound == INVALID_HANDLE<AudioDescriptor>) {
         return;
     }
 

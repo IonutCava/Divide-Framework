@@ -28,8 +28,16 @@ FORCE_INLINE void SDL_CHECKED(Func&& func, Args&&... args)
     }
 }
 
-MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode)
+static MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode, const bool reportErrors)
 {
+    const auto reportError = [reportErrors](const char* file, const char* error)
+    {
+        if (reportErrors)
+        {
+            Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), file, error);
+        }
+    };
+
     MIX_Audio* m = nullptr;
     const char* extension = SDL_strrchr(path, '.');
     if (extension != nullptr && (SDL_strcasecmp(extension, ".mid") == 0 || SDL_strcasecmp(extension, ".midi") == 0))
@@ -37,14 +45,17 @@ MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode)
         const char* soundFontPath = SDL_getenv("DIVIDE_MIDI_SOUNDFONT");
         if (soundFontPath == nullptr || soundFontPath[0] == '\0')
         {
-            Console::errorfn("MIDI playback requires DIVIDE_MIDI_SOUNDFONT to name a readable SoundFont: {}", path);
+            if (reportErrors)
+            {
+                Console::errorfn("MIDI playback requires DIVIDE_MIDI_SOUNDFONT to name a readable SoundFont: {}", path);
+            }
             return nullptr;
         }
 
         SDL_IOStream* soundFont = SDL_IOFromFile(soundFontPath, "rb");
         if (soundFont == nullptr)
         {
-            Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), soundFontPath, SDL_GetError());
+            reportError(soundFontPath, SDL_GetError());
             return nullptr;
         }
         SCOPE_EXIT { SDL_CloseIO(soundFont); };
@@ -52,7 +63,7 @@ MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode)
         SDL_IOStream* audio = SDL_IOFromFile(path, "rb");
         if (audio == nullptr)
         {
-            Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), path, SDL_GetError());
+            reportError(path, SDL_GetError());
             return nullptr;
         }
         SCOPE_EXIT { SDL_CloseIO(audio); };
@@ -60,7 +71,7 @@ MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode)
         const SDL_PropertiesID properties = SDL_CreateProperties();
         if (properties == 0)
         {
-            Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), path, SDL_GetError());
+            reportError(path, SDL_GetError());
             return nullptr;
         }
         SCOPE_EXIT { SDL_DestroyProperties(properties); };
@@ -71,7 +82,7 @@ MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode)
             !SDL_SetPointerProperty(properties, MIX_PROP_AUDIO_LOAD_PREFERRED_MIXER_POINTER, mixer) ||
             !SDL_SetBooleanProperty(properties, MIX_PROP_AUDIO_LOAD_PREDECODE_BOOLEAN, predecode))
         {
-            Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), path, SDL_GetError());
+            reportError(path, SDL_GetError());
             return nullptr;
         }
         m = MIX_LoadAudioWithProperties(properties);
@@ -82,7 +93,7 @@ MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode)
     }
     if (m == nullptr)
     {
-        Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), path, SDL_GetError());
+        reportError(path, SDL_GetError());
     }
 
     return m;
@@ -175,11 +186,11 @@ void SDL_API::closeAudioAPI()
     }
     _soundMap.clear();
 
-    for ( auto& [key, audio] : _musicMap )
+    for ( auto& [key, entry] : _musicMap )
     {
-        if ( audio != nullptr )
+        if ( entry._audio != nullptr )
         {
-            MIX_DestroyAudio( audio );
+            MIX_DestroyAudio( entry._audio );
         }
     }
     _musicMap.clear();
@@ -208,28 +219,15 @@ void SDL_API::playMusic(const Handle<AudioDescriptor> music)
     }
 
     ResourcePtr<AudioDescriptor> musicPtr = Get(music);
-    const string musicPath = (musicPtr->assetLocation() / musicPtr->assetName()).string();
-
-    MIX_Audio* mixMusicPtr = nullptr;
-    const MusicMap::iterator it = _musicMap.find(to_U32(music));
-    if (it == std::cend(_musicMap))
-    {
-        mixMusicPtr = load_audio(_musicMixer, musicPath.c_str(), false);
-        insert(_musicMap, to_U32(music), mixMusicPtr);
-    }
-    else
-    {
-        if ( musicPtr->dirty())
-        {
-            MIX_DestroyAudio(it->second);
-            it->second = load_audio(_musicMixer, musicPath.c_str(), false);
-            musicPtr->clean();
-        }
-        else
-        {
-            mixMusicPtr = it->second;
-        }
-    }
+    MusicEntry& musicEntry = _musicMap[to_U32(music)];
+    const bool loaded = EnsureAudioLoaded(*musicPtr, musicEntry._audio, musicEntry._loadFailureReported,
+                                          [this, &musicPtr](const bool reportErrors)
+                                          {
+                                              const string musicPath = (musicPtr->assetLocation() / musicPtr->assetName()).string();
+                                              return load_audio(_musicMixer, musicPath.c_str(), false, reportErrors);
+                                          },
+                                          MIX_DestroyAudio);
+    MIX_Audio* mixMusicPtr = loaded ? musicEntry._audio : nullptr;
 
     if( mixMusicPtr )
     {
@@ -267,10 +265,6 @@ void SDL_API::playMusic(const Handle<AudioDescriptor> music)
         }
         MIX_UnlockMixer(_musicMixer);
     }
-    else
-    {
-        Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), Get( music )->resourceName().c_str());
-    }
 }
 
 SDL_API::SoundEntry* SDL_API::acquireSoundEntry(const Handle<AudioDescriptor> sound)
@@ -280,18 +274,12 @@ SDL_API::SoundEntry* SDL_API::acquireSoundEntry(const Handle<AudioDescriptor> so
         DIVIDE_UNEXPECTED_CALL();
     }
 
-    ResourcePtr<AudioDescriptor> soundPtr = Get( sound );
-    const string soundPath = (soundPtr->assetLocation() / soundPtr->assetName()).string();
     const U32 soundKey = to_U32( sound );
-
     SoundMap::iterator it = _soundMap.find( soundKey );
     if ( it == std::end( _soundMap ) )
     {
         SoundEntry soundEntry{};
-        soundEntry._audio = load_audio( _soundMixer, soundPath.c_str(), true );
         soundEntry._track = MIX_CreateTrack( _soundMixer );
-        soundEntry._details._sfx = &_context.sfx();
-        soundEntry._details._trackID = soundKey;
         soundEntry._properties = SDL_CreateProperties();
         if ( soundEntry._track == nullptr || soundEntry._properties == 0 )
         {
@@ -300,46 +288,29 @@ SDL_API::SoundEntry* SDL_API::acquireSoundEntry(const Handle<AudioDescriptor> so
             {
                 MIX_DestroyTrack( soundEntry._track );
             }
-            if ( soundEntry._audio != nullptr )
-            {
-                MIX_DestroyAudio( soundEntry._audio );
-            }
             if ( soundEntry._properties != 0 )
             {
                 SDL_DestroyProperties( soundEntry._properties );
             }
             return nullptr;
         }
+        soundEntry._details._sfx = &_context.sfx();
+        soundEntry._details._trackID = soundKey;
 
         it = insert( _soundMap, soundKey, soundEntry ).first;
     }
-    else if ( soundPtr->dirty() || it->second._audio == nullptr )
-    {
-        // A cached entry without audio is a failed load: retry it so the clip plays once the file is readable.
-        if ( it->second._audio != nullptr )
-        {
-            MIX_DestroyAudio( it->second._audio );
-        }
-        it->second._audio = load_audio( _soundMixer, soundPath.c_str(), true );
-        if ( it->second._track == nullptr )
-        {
-            it->second._track = MIX_CreateTrack( _soundMixer );
-        }
-    }
-    else if ( it->second._track == nullptr )
-    {
-        it->second._track = MIX_CreateTrack( _soundMixer );
-    }
 
     SoundEntry& soundEntry = it->second;
-    if ( soundEntry._audio == nullptr || soundEntry._track == nullptr )
-    {
-        Console::errorfn( LOCALE_STR( "ERROR_SDL_LOAD_SOUND" ), soundPtr->resourceName().c_str() );
-        return nullptr;
-    }
+    ResourcePtr<AudioDescriptor> soundPtr = Get( sound );
+    const bool loaded = EnsureAudioLoaded( *soundPtr, soundEntry._audio, soundEntry._loadFailureReported,
+                                           [this, &soundPtr]( const bool reportErrors )
+                                           {
+                                               const string soundPath = (soundPtr->assetLocation() / soundPtr->assetName()).string();
+                                               return load_audio( _soundMixer, soundPath.c_str(), true, reportErrors );
+                                           },
+                                           MIX_DestroyAudio );
 
-    soundPtr->clean();
-    return &soundEntry;
+    return loaded ? &soundEntry : nullptr;
 }
 
 void SDL_API::preloadSound(const Handle<AudioDescriptor> sound)

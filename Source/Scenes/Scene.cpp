@@ -1093,12 +1093,10 @@ namespace Divide
         const auto dragSelectEnd = [this]( const InputParams params )
         {
             const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
-            const DragSelectData& data = _dragSelectData[idx];
-            const bool wasDragging = data._isDragging;
-            const bool simulationPaused = data._simulationPaused;
-            if ( endDragSelection( idx, true ) && wasDragging && !simulationPaused )
+            const bool wasDragging = _dragSelectData[idx]._isDragging;
+            if ( endDragSelection( idx, true ) && wasDragging )
             {
-                onSelectionGestureComplete( idx );
+                onSelectionGestureComplete( idx, _dragSelectData[idx]._simulationPaused );
             }
         };
 
@@ -2461,7 +2459,7 @@ namespace Divide
         return data._selectionApplied;
     }
 
-    void Scene::onSelectionGestureComplete( PlayerIndex /*idx*/ )
+    void Scene::onSelectionGestureComplete( [[maybe_unused]] const PlayerIndex idx, [[maybe_unused]] const bool simulationPaused )
     {
     }
 

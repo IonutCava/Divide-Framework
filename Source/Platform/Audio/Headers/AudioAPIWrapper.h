@@ -51,6 +51,31 @@ class AudioState {
 
 constexpr U32 MAX_SOUND_BUFFERS = 64;
 
+/// Keeps one cached clip in step with its descriptor. A changed descriptor drops the clip and re-arms error
+/// reporting; a missing clip is retried on every call, but only the first failure since the last change reports.
+template<typename Descriptor, typename AudioPtr, typename LoadFn, typename ReleaseFn>
+[[nodiscard]] bool EnsureAudioLoaded( Descriptor& descriptor, AudioPtr& audioInOut, bool& failureReportedInOut, LoadFn&& load, ReleaseFn&& release )
+{
+    if ( descriptor.dirty() )
+    {
+        failureReportedInOut = false;
+        if ( audioInOut != nullptr )
+        {
+            release( audioInOut );
+            audioInOut = nullptr;
+        }
+    }
+
+    if ( audioInOut == nullptr )
+    {
+        audioInOut = load( !failureReportedInOut );
+        descriptor.clean();
+        failureReportedInOut = audioInOut == nullptr;
+    }
+
+    return audioInOut != nullptr;
+}
+
 /// Audio Programming Interface
 NOINITVTABLE_CLASS(AudioAPIWrapper) : public PlatformContextComponent, public FrameListener
 {
@@ -78,7 +103,6 @@ NOINITVTABLE_CLASS(AudioAPIWrapper) : public PlatformContextComponent, public Fr
     virtual void closeAudioAPI() = 0;
 
     virtual void playSound( Handle<AudioDescriptor> sound ) = 0;
-    /// Decode the clip now so the first playSound does not load it.
     virtual void preloadSound( Handle<AudioDescriptor> sound ) = 0;
 
     // this stops the current track, if any, and plays the specified song

@@ -42,7 +42,6 @@ namespace Divide {
 class MusicAdvanceState
 {
 public:
-    /// The next finished notification comes from an intentional stop and must not advance the playlist.
     void ignoreNextFinished() noexcept { _ignoreNext.store(true); }
 
     void onMusicFinished() noexcept

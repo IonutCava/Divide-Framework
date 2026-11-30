@@ -87,11 +87,18 @@ private:
         SDL_PropertiesID _properties{ 0 };
         MIX_Point3D _position{};
         MIX_StereoGains _stereoGains{};
+        bool _loadFailureReported{ false };
+    };
+
+    struct MusicEntry
+    {
+        MIX_Audio* _audio = nullptr;
+        bool _loadFailureReported{ false };
     };
 
     [[nodiscard]] SoundEntry* acquireSoundEntry(Handle<AudioDescriptor> sound);
 
-    using MusicMap = hashMap<U32, MIX_Audio*>;
+    using MusicMap = hashMap<U32, MusicEntry>;
     using SoundMap = hashMap<U32, SoundEntry>;
 
     F32 _musicGain = 1.f;

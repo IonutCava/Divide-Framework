@@ -211,8 +211,8 @@ class Scene : public Resource, public PlatformContextComponent {
         void beginDragSelection(PlayerIndex idx, int2 mousePos);
         /// Returns true if the gesture left the player with a selection it made or confirmed.
         bool endDragSelection(PlayerIndex idx, bool clearSelection);
-        /// Called only when a drag-select input gesture ends with a selection it made, outside an editor-paused simulation.
-        virtual void onSelectionGestureComplete(PlayerIndex idx);
+        /// Called only when a drag-select input gesture ends with a selection it made.
+        virtual void onSelectionGestureComplete(PlayerIndex idx, bool simulationPaused);
 #pragma endregion
 
 #pragma region Entity Management
