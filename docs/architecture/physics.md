@@ -130,8 +130,9 @@ to dynamic makes it fall under gravity.
       `RigidBodyComponent::simulationMoveGeneration`), the inherited change is the
       simulation's: the node is re-based onto the body, which stays put. This covers
       sleeping children that write-back never visits. A simulated ancestor that did
-      not move, for example one asleep, is no evidence; frames without a step do not
-      advance the generation, so edits made while paused are honoured.
+      not move, for example one asleep, is no evidence; ticks without a step (paused or
+      `simSpeed` 0) do not advance the generation, so edits made while paused are
+      honoured.
     - otherwise a parent or intermediate node was edited, and the body is teleported
       to the node and woken.
   - Switching to dynamic pushes the node's pending world pose before `SetMotionType`, so
