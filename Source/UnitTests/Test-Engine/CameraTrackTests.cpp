@@ -650,6 +650,20 @@ namespace Divide
             expectCancelled( id );
         }
 
+        // Cross-thread: Stop enqueued from another producer before Update cancels Play
+        camera->setEye( { 1.f, 2.f, 3.f } );
+        {
+            const CameraPlaybackID id = CameraAnimator::Play( *camera, track, options );
+            std::thread stopper( [id]
+            {
+                CameraAnimator::Stop( id );
+            } );
+            stopper.join();
+
+            AdvanceAnimator( 0u );
+            expectCancelled( id );
+        }
+
         // Start then stop across Updates still applies the end action
         camera->setEye( { 1.f, 2.f, 3.f } );
         {
