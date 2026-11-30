@@ -125,9 +125,19 @@ namespace Divide
         expectFailure( { "--project=A", "--scene" }, "=<name>" );
         expectFailure( { "--project=A", "--scene=" }, "non-empty" );
         expectFailure( { "--scene=Only" }, "--scene requires --project" );
+        expectFailure( { "--scene", "--project=" }, "--scene requires =<name>" );
+        expectFailure( { "--project=A", "--project=" }, "Duplicate --project" );
 
         const std::string tooLong = "--project=" + std::string( MAX_NAME_BYTES + 1u, 'x' );
         expectFailure( { tooLong }, "longer than" );
+    }
+
+    TEST_CASE( "Unrelated arguments do not become startup options", "[startup_launch]" )
+    {
+        const ParseOutcome outcome = Parse( { "--project-extra=Games", "--enableEditor=true", "--project=Games" } );
+        REQUIRE( outcome._ok );
+        CHECK( outcome._options._project == "Games" );
+        CHECK( outcome._options._editor == EditorOverride::UNSPECIFIED );
     }
 
     TEST_CASE( "Failed parsing leaves the output options untouched", "[startup_launch]" )

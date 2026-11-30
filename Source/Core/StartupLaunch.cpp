@@ -5,7 +5,6 @@
 #include "Utility/Headers/Localization.h"
 
 #include <algorithm>
-#include <cctype>
 
 namespace Divide::StartupLaunch
 {
@@ -13,29 +12,14 @@ namespace Divide::StartupLaunch
     {
         constexpr std::string_view SCENES_FOLDER = "Scenes";
 
-        [[nodiscard]] bool EqualsIgnoreAsciiCase( const std::string_view lhs, const std::string_view rhs ) noexcept
+        [[nodiscard]] bool ReadValue( const std::string_view value, const std::string_view flag, std::optional<std::string>& target, std::string& errorOut )
         {
-            return std::ranges::equal( lhs, rhs, []( const char a, const char b ) noexcept
-            {
-                return std::tolower( static_cast<unsigned char>( a ) ) == std::tolower( static_cast<unsigned char>( b ) );
-            } );
-        }
-
-        [[nodiscard]] bool StartsWithIgnoreAsciiCase( const std::string_view text, const std::string_view prefix ) noexcept
-        {
-            return text.size() >= prefix.size() && EqualsIgnoreAsciiCase( text.substr( 0u, prefix.size() ), prefix );
-        }
-
-        [[nodiscard]] bool ReadValue( const std::string_view argument, const std::string_view prefix, std::optional<std::string>& target, std::string& errorOut )
-        {
-            const std::string_view flag = prefix.substr( 0u, prefix.size() - 1u );
             if ( target.has_value() )
             {
                 errorOut = std::string{ "Duplicate " } + std::string{ flag } + " argument";
                 return false;
             }
 
-            const std::string_view value = argument.substr( prefix.size() );
             if ( value.empty() )
             {
                 errorOut = std::string{ flag } + " requires a non-empty name";
@@ -64,36 +48,43 @@ namespace Divide::StartupLaunch
 
         for ( const std::string_view argument : arguments )
         {
-            if ( EqualsIgnoreAsciiCase( argument, "--project" ) || EqualsIgnoreAsciiCase( argument, "--scene" ) )
+            const auto project = Util::MatchCommandLineArgument( argument, PROJECT_ARGUMENT.substr( 2u, PROJECT_ARGUMENT.size() - 3u ) );
+            const auto scene = Util::MatchCommandLineArgument( argument, SCENE_ARGUMENT.substr( 2u, SCENE_ARGUMENT.size() - 3u ) );
+            if ( project._kind == Util::CommandLineArgumentKind::FLAG || scene._kind == Util::CommandLineArgumentKind::FLAG )
             {
                 errorOut = std::string{ argument } + " requires =<name> in the same argument";
                 return false;
             }
-            if ( StartsWithIgnoreAsciiCase( argument, PROJECT_ARGUMENT ) )
+            if ( project._kind == Util::CommandLineArgumentKind::VALUE )
             {
-                if ( !ReadValue( argument, PROJECT_ARGUMENT, options._project, errorOut ) )
+                if ( !ReadValue( project._value, PROJECT_ARGUMENT.substr( 0u, PROJECT_ARGUMENT.size() - 1u ), options._project, errorOut ) )
                 {
                     return false;
                 }
             }
-            else if ( StartsWithIgnoreAsciiCase( argument, SCENE_ARGUMENT ) )
+            else if ( scene._kind == Util::CommandLineArgumentKind::VALUE )
             {
-                if ( !ReadValue( argument, SCENE_ARGUMENT, options._scene, errorOut ) )
+                if ( !ReadValue( scene._value, SCENE_ARGUMENT.substr( 0u, SCENE_ARGUMENT.size() - 1u ), options._scene, errorOut ) )
                 {
                     return false;
                 }
             }
-            else if ( EqualsIgnoreAsciiCase( argument, ENABLE_EDITOR_ARGUMENT ) || EqualsIgnoreAsciiCase( argument, DISABLE_EDITOR_ARGUMENT ) )
+            else
             {
-                const EditorOverride requested = EqualsIgnoreAsciiCase( argument, ENABLE_EDITOR_ARGUMENT ) ? EditorOverride::ENABLE : EditorOverride::DISABLE;
-                if ( options._editor != EditorOverride::UNSPECIFIED )
+                const bool enable = Util::MatchCommandLineArgument( argument, ENABLE_EDITOR_ARGUMENT.substr( 2u ) )._kind == Util::CommandLineArgumentKind::FLAG;
+                const bool disable = Util::MatchCommandLineArgument( argument, DISABLE_EDITOR_ARGUMENT.substr( 2u ) )._kind == Util::CommandLineArgumentKind::FLAG;
+                if ( enable || disable )
                 {
-                    errorOut = options._editor == requested
-                        ? "Duplicate editor mode argument"
-                        : "--enableEditor and --disableEditor cannot be combined";
-                    return false;
+                    const EditorOverride requested = enable ? EditorOverride::ENABLE : EditorOverride::DISABLE;
+                    if ( options._editor != EditorOverride::UNSPECIFIED )
+                    {
+                        errorOut = options._editor == requested
+                            ? "Duplicate editor mode argument"
+                            : "--enableEditor and --disableEditor cannot be combined";
+                        return false;
+                    }
+                    options._editor = requested;
                 }
-                options._editor = requested;
             }
         }
 

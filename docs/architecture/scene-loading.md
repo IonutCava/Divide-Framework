@@ -17,7 +17,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Startup selection and launch flags
 
-`Kernel::initialize()` parses the launch flags once using `Divide::StartupLaunch`. The standalone Project Manager builds the same arguments with `StartupLaunch::BuildArguments()`. Explicit project, scene and editor-mode overrides apply to this launch rather than being written to `Configuration`, even when other settings are saved.
+`Kernel::initialize()` parses the launch flags once using `Divide::StartupLaunch`, which matches individual arguments with the shared [`Util::MatchCommandLineArgument()`](index.md#command-line-arguments) utility. The standalone Project Manager builds the same arguments with `StartupLaunch::BuildArguments()`. Explicit project, scene and editor-mode overrides apply to this launch rather than being written to `Configuration`, even when other settings are saved.
 
 | Flag | Effect |
 |---|---|
