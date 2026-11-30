@@ -32,6 +32,7 @@
 #include "Graphs/Headers/SceneGraph.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Physics/Headers/PXDevice.h"
 #include "Platform/File/Headers/FileManagement.h"
 
 #include "Environment/Vegetation/Headers/Vegetation.h"
@@ -1019,6 +1020,7 @@ namespace Divide
         Scene* activeScene = activeProject()->getActiveScene();
 
         Attorney::SceneProjectManager::debugDraw( activeScene, bufferInOut, memCmdInOut );
+        platformContext().pfx().debugDraw(playerCamera()->snapshot()._eye, bufferInOut, memCmdInOut);
         // Draw bounding boxes, skeletons, axis gizmo, etc.
         platformContext().gfx().debugDraw( activeScene->state()->renderState(), bufferInOut, memCmdInOut );
     }
