@@ -405,10 +405,29 @@ namespace Divide
             updateWorldMembership(bodyInterface);
         }
 
-        void syncFromSceneNode() override
+        void syncShapeFromSceneNode() override
         {
             // Ignored bodies and bodies of an inactive scene are refreshed when they rejoin the world
             if (!isValid() || _group == PhysicsGroup::GROUP_IGNORE || !_sceneActive)
+            {
+                return;
+            }
+
+            const TransformComponent* tComp = getParent().parentSGN()->get<TransformComponent>();
+            if (tComp == nullptr)
+            {
+                return;
+            }
+
+            JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
+            // Pending values: the resolved world transform can be a tick behind at frame start
+            pushNodeShape(bodyInterface, PendingWorldTransform(*tComp)._scale);
+            updateWorldMembership(bodyInterface);
+        }
+
+        void syncPoseFromSceneNode() override
+        {
+            if (!isValid() || _group == PhysicsGroup::GROUP_IGNORE || !_inWorld)
             {
                 return;
             }
@@ -420,16 +439,7 @@ namespace Divide
             }
 
             JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
-
-            // One pending snapshot for shape and pose: the resolved world transform can be a frame behind at frame start
             const TransformValues nodeWorld = PendingWorldTransform(*tComp);
-
-            pushNodeShape(bodyInterface, nodeWorld._scale);
-            updateWorldMembership(bodyInterface);
-            if (!_inWorld)
-            {
-                return;
-            }
 
             if (_motionType == JPH::EMotionType::Dynamic)
             {
@@ -457,7 +467,7 @@ namespace Divide
             updateWorldMembership(_physicsSystem->GetBodyInterface());
         }
 
-        /// Copies the simulated pose into the node unless the node was edited after this frame's sync,
+        /// Copies the simulated pose into the node unless the node was edited after this tick's sync,
         /// in which case the edit wins and the next sync moves the body to it. Runs parents first, so an ancestor
         /// written back in this pass already carries the current generation.
         void writeBack(const JPH::BodyInterface& bodyInterface)
@@ -864,7 +874,7 @@ namespace Divide
 
         _physicsSystem->GetActiveBodies(JPH::EBodyType::RigidBody, _activeBodies);
 
-        // Bodies active last frame but not now went to sleep during this step; their final pose still needs writing
+        // Bodies active last tick but not now went to sleep during this step; their final pose still needs writing
         _writeBackBodies = _activeBodies;
         _writeBackBodies.insert(_writeBackBodies.end(), _previousActiveBodies.begin(), _previousActiveBodies.end());
         std::sort(_writeBackBodies.begin(), _writeBackBodies.end());

@@ -37,6 +37,10 @@ namespace Divide {
                     comp->_appliedCollisionGroup = comp->physicsCollisionGroup();
                     comp->_rigidBody->physicsCollisionGroup(comp->_appliedCollisionGroup);
                 }
+                else
+                {
+                    comp->_rigidBody->syncShapeFromSceneNode();
+                }
             }
             else if (pfx.supportsRigidActor(comp->parentSGN()))
             {
@@ -62,7 +66,7 @@ namespace Divide {
         {
             if (comp->_rigidBody != nullptr)
             {
-                comp->_rigidBody->syncFromSceneNode();
+                comp->_rigidBody->syncPoseFromSceneNode();
             }
         }
 

@@ -203,7 +203,6 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     void presentEnded();
 
     void updateTimeStep(F32 simSpeed);
-    [[nodiscard]] F32 simulationSpeed() const noexcept { return _simulationSpeed; }
 
     /// World transform composed from pending local values, valid before TransformSystem resolves the frame
     [[nodiscard]] static TransformValues PendingWorldTransform(const TransformComponent& transform);

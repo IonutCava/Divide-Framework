@@ -47,7 +47,7 @@ namespace Divide {
         RigidBodySystem(ECS::ECSEngine& parentEngine, PlatformContext& context);
 
         void OnFrameStart() override;
-        /// Pose/shape sync for existing bodies only (create/group stay on OnFrameStart)
+        /// Per-tick pose sync for existing bodies; create, group, shape and world membership stay on OnFrameStart
         void syncExistingBodies();
         [[nodiscard]] bool hasComponents() const noexcept { return !_componentCache.empty(); }
 

@@ -370,6 +370,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         return true;
     }
 
+    bool editorStepPresent = false;
     if (!_platformContext.app().freezeRendering())
     {
         {
@@ -393,6 +394,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 if ( _platformContext.editor().inEditMode() && evt._time._game._deltaTimeUS > 0u )
                 {
                     _timingData.accumulator( FIXED_UPDATE_RATE_US );
+                    editorStepPresent = true;
                 }
             }
 
@@ -462,7 +464,8 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         }
     }
 
-    GFXDevice::FrameInterpolationFactor(_timingData.alpha());
+    // The step tick drains the accumulator, so alpha would show the pre-step pose
+    GFXDevice::FrameInterpolationFactor(editorStepPresent ? 1.f : _timingData.alpha());
     
     // Update windows and get input events
     SDLEventManager::pollEvents();

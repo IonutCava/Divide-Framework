@@ -27,15 +27,19 @@ rule.
   `dt = SimulatedTickSeconds(gameTickUS, simSpeed)` (`FIXED_UPDATE_RATE_US` scaled by
   `simSpeed`) and `collisionSteps = CollisionStepsFor(dt)`, which keeps each sub-step at
   or under 1 / `PHYSICS_COLLISION_STEPS_PER_SECOND` (two sub-steps at speed 1).
-- Body create and collision-group apply stay on `RigidBodySystem::OnFrameStart`
-  (frame start only). Per-tick work is sync-only.
+- Body create, collision-group apply, collider rebuilds and world add/remove
+  (`PhysicsAsset::syncShapeFromSceneNode`) stay on `RigidBodySystem::OnFrameStart`
+  (frame start only), keeping structural changes out of the scene update. Per-tick
+  work is the pose sync (`PhysicsAsset::syncPoseFromSceneNode`), the step, and
+  write-back.
 - When `freezeGameTime` is set (game tick 0) or `simSpeed` is 0, the tick still syncs
   bodies to their nodes but skips the step and write-back. Editor moves made while
   paused therefore reach the colliders. Scenes with no `RigidBodyComponent`
   skip the tick entirely.
 - An editor step (paused, `Editor::stepQueue` above 0) unpauses game time for one
   present. The Kernel sets the accumulator to exactly one tick for that present, so
-  every step runs one physics tick regardless of frame rate.
+  every step runs one physics tick regardless of frame rate, and renders that present
+  with an interpolation factor of 1 so the stepped pose shows immediately.
 - Catch-up is Kernel `MAX_FRAME_SKIP` (4): physics is tied to real time through the
   app accumulator, not "always two steps per present."
 - The present-owned physics accumulator and the unused simulation frame-rate

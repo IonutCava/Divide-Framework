@@ -97,13 +97,18 @@ to dynamic makes it fall under gravity.
   XML. The setter only records the group; the body is not touched until frame start.
 - `RigidBodySystem::OnFrameStart` creates bodies only for nodes the backend accepts
   (`PhysicsAPIWrapper::supportsRigidActor`), so unsupported nodes are not retried every
-  frame, and applies a changed collision group (with a sync first so a body switching
-  to dynamic starts where its node is). Per-tick pose sync is
-  `RigidBodySystem::syncExistingBodies` (sync-only; no create). Sync reads
-  one pending world transform snapshot per body (`PendingWorldTransform`) and uses it for shape and pose:
+  frame, and applies a changed collision group (with a full `syncFromSceneNode` first
+  so a body switching to dynamic starts where its node is). For every other existing
+  body it runs `PhysicsAsset::syncShapeFromSceneNode`, the structural half of the sync:
+  collider rebuilds and adding or removing the body from the world happen at frame
+  start only, never inside the scene update. Each Kernel tick then runs
+  `RigidBodySystem::syncExistingBodies` → `PhysicsAsset::syncPoseFromSceneNode` (pose
+  only, bodies in the world only). Both halves read the node's pending world transform
+  (`PendingWorldTransform`):
   - A changed world scale, or changed local bounds of the primitive (e.g. a new sphere
     radius), rebuilds the shape (`SetShape`, mass properties updated) for any motion
-    type; write-back never changes scale, so this only follows node edits.
+    type at the next frame start; write-back never changes scale, so this only follows
+    node edits.
   - Static and kinematic bodies follow the node's world position and orientation
     (`SetPositionAndRotation`, only when the pose changed since the last push; the pose
     cache is invalidated while the simulation owns the body). Jolt does not wake bodies
@@ -137,18 +142,18 @@ to dynamic makes it fall under gravity.
   last completed tick of the present, with matching bounds.
 - `PhysicsJolt::frameEndedInternal` writes dynamic body transforms back into the owning
   node's `TransformComponent`:
-  - It covers the bodies active now plus those active last frame, so a body that fell
-    asleep during the step still gets its final pose.
+  - It covers the bodies active now plus those active after the previous tick, so a
+    body that fell asleep during the step still gets its final pose.
   - Bodies are processed parents first (scene-graph depth, then body ID so the order is
     deterministic; an in-place `std::sort`, so nothing is allocated), so a child converts
     against its parent's already written-back pose.
-  - A scene edit made after this frame's sync (or after a group change to dynamic) wins:
+  - A scene edit made after this tick's sync (or after a group change to dynamic) wins:
     if the node's pending local transform changed, or its parent's pending world
     transform changed while no ancestor was moved by write-back since the body's last
     sync, the body is skipped and the next sync moves it to the edit.
   It converts the body's world pose to the node's
   local space against the parent's pending world transform (the same one
-  `syncFromSceneNode` composes next frame) with
+  `syncPoseFromSceneNode` composes next tick) with
   `TryReparentTransform(bodyWorld, nullptr, &parentWorld, ...)`, the
   inverse of `ComposeWorldTransform` (`Source/ECS/Systems/Headers/TransformHierarchy.h`),
   so both rotation modes are honoured. Only position and rotation are written. A
@@ -265,7 +270,7 @@ planned.
   runs immediately before the step. Write-back must stay ahead of the tick's ECS
   update, or bounds and children lag a tick behind the rendered pose. See
   [0002-physics-step-coupling](../decisions/0002-physics-step-coupling.md).
-- Write-back must not change a node's scale: `syncFromSceneNode` treats any scale
+- Write-back must not change a node's scale: `syncShapeFromSceneNode` treats any scale
   change as a node edit and rebuilds the shape.
 - Static bodies stay on `NON_MOVING`; only moving bodies live on `MOVING`, and the pair
   filter already prevents static-static contacts.
@@ -297,9 +302,10 @@ planned.
   [0002-physics-step-coupling](../decisions/0002-physics-step-coupling.md)). Catch-up
   under hitch can run up to four Kernel ticks × two collision substeps per present;
   above 30 fps with short presents, sim tracks real time via the app accumulator.
-- Every body composes its node's pending world transform each Kernel tick, paused or
-  not (a walk up the hierarchy), and reads its primitive's local bounds; cost grows
-  with body count and hierarchy depth.
+- Every body composes its node's pending world transform once per present for the
+  shape sync and once per Kernel tick for the pose sync, paused or not (a walk up the
+  hierarchy each time), and reads its primitive's local bounds; cost grows with body
+  count and hierarchy depth.
 - The 60 Hz collision sub-step rate (`PHYSICS_COLLISION_STEPS_PER_SECOND`) is a
   compiled constant until per-scene physics settings land (see
   [Remaining work](#remaining-work)).
