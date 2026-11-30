@@ -42,6 +42,7 @@
 ## Agent workflow
 
 - Ask for clarification when requirements are ambiguous instead of guessing.
+- For new features that need reusable utility code (such as easing functions or conversion macros), submit the utility code in its own PR. Base the feature work and PR on the utility PR's branch; after the utility PR merges, update the feature PR to target the normal target branch.
 - Write the contract before the code. Parallel agents merge cleanly only against shared, written decisions. Put contracts in the relevant `docs/architecture/` guide or in `docs/decisions/`, and change the contract in the same commit as the code that implements it.
 - Make tests the specification. Where a feature has an enumerable surface, add coverage guards so "did we cover everything" becomes a test that fails and names what is missing. Trivial or purely utilitarian changes can skip this.
 - Validate large features in a dedicated scene or project with purpose-built actors and assets, for example a physics scene with physics test actors, or overlapping translucent nodes for OIT correctness. Existing feature scenes include `Projects/Rendering Experiments/Scenes/TestPBR` and `Projects/Rendering Experiments/Scenes/TestReflections`. If a dedicated scene is not practical, use `Projects/Games/Scenes/WarScene` as the catch-all test scene and add the nodes and elements the feature needs.
