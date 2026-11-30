@@ -49,11 +49,13 @@ namespace Divide
 
 class PhysicsAsset;
 class SceneGraphNode;
+class JoltDebugRenderer;
 class PhysicsJolt final : public PhysicsAPIWrapper
 {
 
 public:
     explicit PhysicsJolt( PlatformContext& context );
+    ~PhysicsJolt() override;
 
     [[nodiscard]] ErrorCode initPhysicsAPI(F32 simSpeed) override;
     [[nodiscard]] bool closePhysicsAPI() override;
@@ -71,6 +73,7 @@ public:
     [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
 
     [[nodiscard]] PhysicsBodyCounts bodyCounts() const override;
+    void debugDraw(const float3& cameraPosition, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) override;
 
 private:
     struct WriteBackEntry
@@ -93,6 +96,7 @@ private:
     std::unique_ptr<JPH::JobSystemThreadPool> _threadPool;
     std::unique_ptr<JPH::PhysicsSystem> _physicsSystem;
     std::unique_ptr<JPH::TempAllocatorImpl> _allocator;
+    std::unique_ptr<JoltDebugRenderer> _debugRenderer;
     U32 _maxBodies = 0u;
     U32 _maxBodyPairs = 0u;
     U32 _maxContactConstraints = 0u;

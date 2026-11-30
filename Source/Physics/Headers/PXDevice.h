@@ -69,6 +69,9 @@ public:
     PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
     [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
     [[nodiscard]] PhysicsBodyCounts bodyCounts() const override;
+    void debugDraw(const float3& cameraPosition, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) override;
+    [[nodiscard]] bool debugDrawEnabled() const noexcept { return _debugDrawEnabled.load(std::memory_order_relaxed); }
+    void debugDrawEnabled(bool enabled) noexcept { _debugDrawEnabled.store(enabled, std::memory_order_relaxed); }
 
     [[nodiscard]] PhysicsAPIWrapper& getImpl() { DIVIDE_ASSERT(_api != nullptr); return *_api; }
     [[nodiscard]] const PhysicsAPIWrapper& getImpl() const { DIVIDE_ASSERT(_api != nullptr); return *_api; }
@@ -86,6 +89,7 @@ protected:
 
 private:
     PhysicsAPIWrapper_uptr _api = nullptr;
+    std::atomic_bool _debugDrawEnabled{ false };
 
 };
 
