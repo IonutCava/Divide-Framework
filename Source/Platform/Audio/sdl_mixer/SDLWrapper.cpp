@@ -28,8 +28,16 @@ FORCE_INLINE void SDL_CHECKED(Func&& func, Args&&... args)
     }
 }
 
-MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode)
+static MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode, const bool reportErrors)
 {
+    const auto reportError = [reportErrors](const char* file, const char* error)
+    {
+        if (reportErrors)
+        {
+            Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), file, error);
+        }
+    };
+
     MIX_Audio* m = nullptr;
     const char* extension = SDL_strrchr(path, '.');
     if (extension != nullptr && (SDL_strcasecmp(extension, ".mid") == 0 || SDL_strcasecmp(extension, ".midi") == 0))
@@ -37,14 +45,17 @@ MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode)
         const char* soundFontPath = SDL_getenv("DIVIDE_MIDI_SOUNDFONT");
         if (soundFontPath == nullptr || soundFontPath[0] == '\0')
         {
-            Console::errorfn("MIDI playback requires DIVIDE_MIDI_SOUNDFONT to name a readable SoundFont: {}", path);
+            if (reportErrors)
+            {
+                Console::errorfn("MIDI playback requires DIVIDE_MIDI_SOUNDFONT to name a readable SoundFont: {}", path);
+            }
             return nullptr;
         }
 
         SDL_IOStream* soundFont = SDL_IOFromFile(soundFontPath, "rb");
         if (soundFont == nullptr)
         {
-            Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), soundFontPath, SDL_GetError());
+            reportError(soundFontPath, SDL_GetError());
             return nullptr;
         }
         SCOPE_EXIT { SDL_CloseIO(soundFont); };
@@ -52,7 +63,7 @@ MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode)
         SDL_IOStream* audio = SDL_IOFromFile(path, "rb");
         if (audio == nullptr)
         {
-            Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), path, SDL_GetError());
+            reportError(path, SDL_GetError());
             return nullptr;
         }
         SCOPE_EXIT { SDL_CloseIO(audio); };
@@ -60,7 +71,7 @@ MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode)
         const SDL_PropertiesID properties = SDL_CreateProperties();
         if (properties == 0)
         {
-            Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), path, SDL_GetError());
+            reportError(path, SDL_GetError());
             return nullptr;
         }
         SCOPE_EXIT { SDL_DestroyProperties(properties); };
@@ -71,7 +82,7 @@ MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode)
             !SDL_SetPointerProperty(properties, MIX_PROP_AUDIO_LOAD_PREFERRED_MIXER_POINTER, mixer) ||
             !SDL_SetBooleanProperty(properties, MIX_PROP_AUDIO_LOAD_PREDECODE_BOOLEAN, predecode))
         {
-            Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), path, SDL_GetError());
+            reportError(path, SDL_GetError());
             return nullptr;
         }
         m = MIX_LoadAudioWithProperties(properties);
@@ -82,7 +93,7 @@ MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool predecode)
     }
     if (m == nullptr)
     {
-        Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), path, SDL_GetError());
+        reportError(path, SDL_GetError());
     }
 
     return m;
@@ -121,6 +132,13 @@ ErrorCode SDL_API::initAudioAPI()
             return ErrorCode::SDL_AUDIO_MIX_INIT_ERROR;
         }
 
+        _activeSong = MIX_CreateTrack(_musicMixer);
+        if (_activeSong == nullptr)
+        {
+            Console::errorfn("{}", SDL_GetError());
+            return ErrorCode::SDL_AUDIO_MIX_INIT_ERROR;
+        }
+
         return ErrorCode::NO_ERR;
     }
 
@@ -133,38 +151,49 @@ void SDL_API::closeAudioAPI()
     stopMusic();
     stopAllSounds();
 
-    if (_activeSong != nullptr && MIX_TrackPlaying(_activeSong))
+    if (_activeSong != nullptr)
     {
         MIX_DestroyTrack(_activeSong);
-        if (_activeSongProperties != 0)
-        {
-            SDL_DestroyProperties(_activeSongProperties);
-        }
         _activeSong = nullptr;
+    }
+    if (_activeSongProperties != 0)
+    {
+        SDL_DestroyProperties(_activeSongProperties);
+        _activeSongProperties = 0;
     }
 
     _activeSongDetails._sfx = nullptr;
     _activeSongDetails._trackID = 0u;
-    for (SoundEntry* entry : _activeSoundChannels)
+    _activeSoundChannels.fill(nullptr);
+
+    for ( auto& [key, entry] : _soundMap )
     {
-        if (entry!= nullptr)
+        if ( entry._track != nullptr )
         {
-            if (entry->_track != nullptr)
-            {
-                MIX_DestroyTrack(entry->_track);
-            }
-            if (entry->_audio != nullptr)
-            {
-                MIX_DestroyAudio(entry->_audio);
-            }
-            if (entry->_properties != 0)
-            {
-                SDL_DestroyProperties(entry->_properties);
-            }
+            MIX_DestroyTrack( entry._track );
+            entry._track = nullptr;
+        }
+        if ( entry._audio != nullptr )
+        {
+            MIX_DestroyAudio( entry._audio );
+            entry._audio = nullptr;
+        }
+        if ( entry._properties != 0 )
+        {
+            SDL_DestroyProperties( entry._properties );
+            entry._properties = 0;
         }
     }
-    _activeSoundChannels.fill(nullptr);
     _soundMap.clear();
+
+    for ( auto& [key, entry] : _musicMap )
+    {
+        if ( entry._audio != nullptr )
+        {
+            MIX_DestroyAudio( entry._audio );
+        }
+    }
+    _musicMap.clear();
 
     if (_soundMixer)
     {
@@ -190,28 +219,15 @@ void SDL_API::playMusic(const Handle<AudioDescriptor> music)
     }
 
     ResourcePtr<AudioDescriptor> musicPtr = Get(music);
-    const string musicPath = (musicPtr->assetLocation() / musicPtr->assetName()).string();
-
-    MIX_Audio* mixMusicPtr = nullptr;
-    const MusicMap::iterator it = _musicMap.find(to_U32(music));
-    if (it == std::cend(_musicMap))
-    {
-        mixMusicPtr = load_audio(_musicMixer, musicPath.c_str(), false);
-        insert(_musicMap, to_U32(music), mixMusicPtr);
-    }
-    else
-    {
-        if ( musicPtr->dirty())
-        {
-            MIX_DestroyAudio(it->second);
-            it->second = load_audio(_musicMixer, musicPath.c_str(), false);
-            musicPtr->clean();
-        }
-        else
-        {
-            mixMusicPtr = it->second;
-        }
-    }
+    MusicEntry& musicEntry = _musicMap[to_U32(music)];
+    const bool loaded = EnsureAudioLoaded(*musicPtr, musicEntry._audio, musicEntry._loadFailureReported,
+                                          [this, &musicPtr](const bool reportErrors)
+                                          {
+                                              const string musicPath = (musicPtr->assetLocation() / musicPtr->assetName()).string();
+                                              return load_audio(_musicMixer, musicPath.c_str(), false, reportErrors);
+                                          },
+                                          MIX_DestroyAudio);
+    MIX_Audio* mixMusicPtr = loaded ? musicEntry._audio : nullptr;
 
     if( mixMusicPtr )
     {
@@ -241,12 +257,66 @@ void SDL_API::playMusic(const Handle<AudioDescriptor> music)
             ._is3D = !musicPtr->position().compare(VECTOR3_ZERO)
         };
 
-        playAudio(playbackProps);
+        // Hold the mixer so a track started while paused never reaches the output.
+        MIX_LockMixer(_musicMixer);
+        if (playAudio(playbackProps) && _paused)
+        {
+            SDL_CHECKED(MIX_PauseTrack, _activeSong);
+        }
+        MIX_UnlockMixer(_musicMixer);
     }
-    else
+}
+
+SDL_API::SoundEntry* SDL_API::acquireSoundEntry(const Handle<AudioDescriptor> sound)
+{
+    if (sound == INVALID_HANDLE<AudioDescriptor> )
     {
-        Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), Get( music )->resourceName().c_str());
+        DIVIDE_UNEXPECTED_CALL();
     }
+
+    const U32 soundKey = to_U32( sound );
+    SoundMap::iterator it = _soundMap.find( soundKey );
+    if ( it == std::end( _soundMap ) )
+    {
+        SoundEntry soundEntry{};
+        soundEntry._track = MIX_CreateTrack( _soundMixer );
+        soundEntry._properties = SDL_CreateProperties();
+        if ( soundEntry._track == nullptr || soundEntry._properties == 0 )
+        {
+            Console::errorfn( "{}", SDL_GetError() );
+            if ( soundEntry._track != nullptr )
+            {
+                MIX_DestroyTrack( soundEntry._track );
+            }
+            if ( soundEntry._properties != 0 )
+            {
+                SDL_DestroyProperties( soundEntry._properties );
+            }
+            return nullptr;
+        }
+        soundEntry._details._sfx = &_context.sfx();
+        soundEntry._details._trackID = soundKey;
+
+        it = insert( _soundMap, soundKey, soundEntry ).first;
+    }
+
+    SoundEntry& soundEntry = it->second;
+    ResourcePtr<AudioDescriptor> soundPtr = Get( sound );
+    const bool loaded = EnsureAudioLoaded( *soundPtr, soundEntry._audio, soundEntry._loadFailureReported,
+                                           [this, &soundPtr]( const bool reportErrors )
+                                           {
+                                               const string soundPath = (soundPtr->assetLocation() / soundPtr->assetName()).string();
+                                               return load_audio( _soundMixer, soundPath.c_str(), true, reportErrors );
+                                           },
+                                           MIX_DestroyAudio );
+
+    return loaded ? &soundEntry : nullptr;
+}
+
+void SDL_API::preloadSound(const Handle<AudioDescriptor> sound)
+{
+    auto ret = acquireSoundEntry( sound );
+    DIVIDE_UNUSED( ret );
 }
 
 void SDL_API::playSound(const Handle<AudioDescriptor> sound)
@@ -256,87 +326,69 @@ void SDL_API::playSound(const Handle<AudioDescriptor> sound)
         DIVIDE_UNEXPECTED_CALL();
     }
 
-    SoundEntry* targetSoundEntry = nullptr;
-    for ( SoundEntry* entry : _activeSoundChannels)
+    SoundEntry* soundEntryPtr = acquireSoundEntry( sound );
+    if ( soundEntryPtr == nullptr )
     {
-        if (entry == nullptr || !MIX_TrackPlaying(entry->_track))
-        {
-            targetSoundEntry = entry;
-            break;
-        }
+        return;
     }
 
-    if ( targetSoundEntry == nullptr)
+    // Restart in place: each entry has one track, so reuse its channel slot.
+    I32 channel = -1;
+    I32 freeChannel = -1;
+    for ( U32 i = 0u; i < MAX_SOUND_BUFFERS; ++i )
+    {
+        SoundEntry* entry = _activeSoundChannels[i];
+        if ( entry == soundEntryPtr )
+        {
+            channel = to_I32( i );
+            break;
+        }
+        if ( freeChannel < 0 && (entry == nullptr || entry->_track == nullptr || !MIX_TrackPlaying( entry->_track )) )
+        {
+            freeChannel = to_I32( i );
+        }
+    }
+    if ( channel < 0 )
+    {
+        channel = freeChannel;
+    }
+
+    if ( channel < 0 )
     {
         Console::warnfn(LOCALE_STR("WARNING_SDL_MAX_SOUND_CHANNELS"));
         return;
     }
 
+    SoundEntry& soundEntry = *soundEntryPtr;
     ResourcePtr<AudioDescriptor> soundPtr = Get( sound );
-    const string soundPath = (soundPtr->assetLocation() / soundPtr->assetName()).string();
 
-    SoundEntry soundEntry;
-    const SoundMap::iterator it = _soundMap.find(to_U32(sound));
-    if (it == std::cend(_soundMap))
-    {
-        soundEntry._audio = load_audio(_soundMixer, soundPath.c_str(), true);
-        soundEntry._details._sfx = &_context.sfx();
-        soundEntry._details._trackID = to_U32(sound);
-        soundEntry._properties = SDL_CreateProperties();
-        if (soundEntry._properties == 0)
-        {
-            Console::errorfn("{}", SDL_GetError());
-        }
+    const F32 pan = CLAMPED( soundPtr->stereoGain(), -1.f, 1.f );
+    auto [left, right] = panToStereoEqualPower( pan );
 
-        insert(_soundMap, to_U32(sound), soundEntry);
-    }
-    else
+    AudioPlaybackProperties playbackProps
     {
-        if ( soundPtr->dirty())
-        {
-            MIX_DestroyAudio(it->second._audio);
-            soundEntry._audio = load_audio(_soundMixer, soundPath.c_str(), true);
-            soundPtr->clean();
-        }
-        else 
-        {
-            soundEntry = it->second;
-        }
-    }
+        ._details = &soundEntry._details,
+        ._mixer = _soundMixer,
+        ._audio = soundEntry._audio,
+        ._track = soundEntry._track,
+        ._position = {
+            soundPtr->position().x,
+            soundPtr->position().y,
+            soundPtr->position().z
+        },
+        ._stereoGains = {
+            .left = left,
+            .right = right
+        },
+        ._properties = soundEntry._properties,
+        ._volume = soundPtr->volume() / 100.f,
+        ._loop = soundPtr->isLooping(),
+        ._is3D = !soundPtr->position().compare( VECTOR3_ZERO )
+    };
 
-    if (soundEntry._audio)
+    if ( playAudio( playbackProps ) )
     {
-        const F32 pan = CLAMPED(soundPtr->stereoGain(), -1.f, 1.f);
-        auto [left, right] = panToStereoEqualPower(pan);
-
-        AudioPlaybackProperties playbackProps
-        {
-            ._details = &soundEntry._details,
-            ._mixer = _soundMixer,
-            ._audio = soundEntry._audio,
-            ._track = soundEntry._track,
-            ._position = {
-                soundPtr->position().x,
-                soundPtr->position().y,
-                soundPtr->position().z
-            },
-            ._stereoGains = {
-                .left = left,
-                .right = right
-            },
-            ._properties = soundEntry._properties,
-            ._volume = soundPtr->volume() / 100.f,
-            ._loop = soundPtr->isLooping(),
-            ._is3D = !soundPtr->position().compare(VECTOR3_ZERO)
-        };
-        if (playAudio(playbackProps) )
-        {
-            targetSoundEntry = &soundEntry;
-        }
-    }
-    else
-    {
-        Console::errorfn(LOCALE_STR("ERROR_SDL_LOAD_SOUND"), soundPtr->resourceName().c_str());
+        _activeSoundChannels[to_U32( channel )] = &soundEntry;
     }
 }
 
@@ -360,10 +412,15 @@ void SDL_API::resumeMusic() noexcept
 
 void SDL_API::stopMusic() noexcept
 {
-    if (_activeSong != nullptr && MIX_TrackPlaying(_activeSong))
+    // Exclude mixer-thread finish callbacks between the check, ignore arm, and stop.
+    MIX_LockMixer(_musicMixer);
+    // A paused track is neither playing nor stopped, but stopping it still fires the stopped callback.
+    if (_activeSong != nullptr && (MIX_TrackPlaying(_activeSong) || MIX_TrackPaused(_activeSong)))
     {
+        _context.sfx().ignoreNextMusicFinished();
         MIX_StopTrack(_activeSong, 0);
     }
+    MIX_UnlockMixer(_musicMixer);
 }
 
 void SDL_API::stopAllSounds() noexcept

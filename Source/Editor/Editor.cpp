@@ -24,6 +24,7 @@
 #include "Editor/Widgets/Headers/StatusBar.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Platform/Audio/Headers/SFXDevice.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/CommandBufferPool.h"
 #include "Platform/Video/Headers/IMPrimitive.h"
@@ -966,9 +967,11 @@ namespace Divide
             {
                 NOP();
             }
+            _context.sfx().resumeMusic();
         }
         else
         {
+            _context.sfx().pauseMusic();
             _stepQueue = 0;
             playerState.overrideCamera( editorCamera() );
             sceneGizmoEnabled( true );

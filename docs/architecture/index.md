@@ -18,6 +18,7 @@ Source paths below and in the guides are relative to the repository root.
 | [Editor windows](editor.md) | `Editor`, `DockedWindow`, property/undo handling, gizmos, output and persisted layouts |
 | [Threading](threading.md) | `PlatformContext`, task pools, render preparation, resource synchronization, Vulkan queue usage |
 | [Networking](networking.md) | `Client`, `Connection`; context ownership, heartbeat cancellation and loopback test initialization |
+| [Audio](audio.md) | `SFXDevice`, `SDL_API`, `EnsureAudioLoaded`; music playlists, editor pause, clip loading and failure policy, scene selection sound |
 
 ## Assertions and fatal calls
 

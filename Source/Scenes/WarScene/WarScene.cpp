@@ -16,6 +16,10 @@
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
+#include "Platform/Audio/Headers/AudioDescriptor.h"
+#include "Platform/Audio/Headers/SFXDevice.h"
+#include "Platform/File/Headers/FileManagement.h"
+
 #include "Dynamics/Entities/Units/Headers/NPC.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Dynamics/Entities/Units/Headers/Player.h"
@@ -473,13 +477,37 @@ bool WarScene::load() {
 
     _sceneReady = true;
     if (loadState) {
+        ResourceDescriptor<AudioDescriptor> selectionSound("agentSelection");
+        selectionSound.assetName("beep.wav");
+        selectionSound.assetLocation(Paths::g_soundsLocation);
+        _selectionSound = CreateResource(selectionSound);
+
         return initializeAI(true);
     }
     return false;
 }
 
+void WarScene::onSelectionGestureComplete(const PlayerIndex idx, const bool simulationPaused)
+{
+    if (simulationPaused || _selectionSound == INVALID_HANDLE<AudioDescriptor>) {
+        return;
+    }
+
+    const Selections& selections = _currentSelection[idx];
+    for (U8 i = 0u; i < selections._selectionCount; ++i) {
+        SceneGraphNode* node = sceneGraph()->findNode(selections._selections[i]);
+        if (node != nullptr && findAI(node) != nullptr) {
+            _context.sfx().playSound(_selectionSound);
+            return;
+        }
+    }
+}
 
 bool WarScene::unload() {
+    if (_selectionSound != INVALID_HANDLE<AudioDescriptor>) {
+        DestroyResource(_selectionSound);
+        _selectionSound = INVALID_HANDLE<AudioDescriptor>;
+    }
     deinitializeAI(true);
     return Scene::unload();
 }
@@ -812,6 +840,9 @@ void WarScene::postLoadMainThread() {
 
 void WarScene::onSetActive() {
     Scene::onSetActive();
+    if (_selectionSound != INVALID_HANDLE<AudioDescriptor>) {
+        _context.sfx().preloadSound(_selectionSound);
+    }
     //playerCamera()->lockToObject(_firstPersonWeapon);
 }
 
