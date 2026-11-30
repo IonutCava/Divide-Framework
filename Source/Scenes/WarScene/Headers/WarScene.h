@@ -92,6 +92,8 @@ BEGIN_SCENE(WarScene)
     bool _resetUnits = false;
     bool _terrainMode = false;
     U64 _lastNavMeshBuildTime = 0UL;
+    /// Shared so the completion guard stays valid even if it outlives this scene object
+    std::shared_ptr<std::atomic_bool> _navMeshBuildInProgress = std::make_shared<std::atomic_bool>(false);
     /// NPC's are the actual game entities
     vector<SceneGraphNode*> _armyNPCs[2];
     IMPrimitive* _targetLines = nullptr;
