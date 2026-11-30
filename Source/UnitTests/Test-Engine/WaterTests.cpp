@@ -227,7 +227,6 @@ namespace Divide
         CHECK( nearSurface.x == Catch::Approx( 1.f ).margin( 0.001f ) );
         CHECK( nearSurface.y == Catch::Approx( 0.995f ).margin( 0.01f ) );
 
-        // The shoreline band lies above the surface: full blend at the waterline, dry at its top.
         CHECK( GetWaterDetailsCPU( water, float3{ 0.f, 0.f, 0.f } ).x == Catch::Approx( 1.f ).margin( 0.001f ) );
         CHECK( GetWaterDetailsCPU( water, float3{ 0.f, UNDERWATER_SHORELINE_WIDTH, 0.f } ).x == Catch::Approx( 0.f ).margin( 0.001f ) );
 

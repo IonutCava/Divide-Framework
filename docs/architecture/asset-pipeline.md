@@ -79,6 +79,23 @@ by the total weight across all layers before normals are decoded. Normalizing
 the weights also handles quantization in the blend maps. An all-zero mask
 produces black albedo, zero roughness, and a neutral tangent-space normal.
 
+Terrain switches to its underwater surface through `GetWaterDetails` in
+`Assets/Shaders/GLSL/Common/waterData.cmn`, using the water bodies in `dvd_waterEntities`
+(`WaterBodyData`, filled by `WaterPlane::extractWaterBodyData`). The blend
+matches the water volume used by `IsUnderWater` and `PointInsideWater`: inside a
+body's footprint, from its bottom (`positionW.y - extents.y`) up to its surface
+(`positionW.y`), terrain is fully underwater. Two soft bands sit outside that
+volume. A wet shore band fades out over `UNDERWATER_SHORELINE_WIDTH` above the
+surface, and a band of the same width fades out below the bottom. The underwater
+albedo fades from shallow sand to deep caustics over the body's depth, capped at
+`UNDERWATER_SHALLOW_FADE` metres. These curves live in
+`Assets/Shaders/GLSL/Common/underwaterBlend.cmn`, a macro-only header that
+`Source/UnitTests/Test-Engine/WaterTests.cpp` also includes, so the unit tests check the same math the shader runs.
+
+Budget: `GetWaterDetails` runs once per terrain fragment per pass. It adds no
+GPU memory, textures, or varyings, and costs a few ALU operations per water body
+in `GLOBAL_WATER_BODIES_COUNT`, with an early exit outside each footprint.
+
 Terrain normal sampling corrects each mirrored anti-tiling sample's encoded
 X/Y components before blending. Albedo samples remain unchanged. The terrain
 tangent basis follows the position and UV derivatives in view space, preserving
