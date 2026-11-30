@@ -267,15 +267,26 @@ namespace Divide::AI::Navigation
 
         const auto readF32 = [&ini]( const char* section, const char* key, const F32 defaultValue, const F32 min, const F32 max, const bool maxExclusive = false )
         {
+            const char* text = ini.GetValue( section, key );
+            if ( text == nullptr )
+            {
+                return defaultValue;
+            }
             F32 value = defaultValue;
-            const bool parsed = NavigationMeshConfigParser::TryParseFloat( ini.GetValue( section, key, "" ), value );
+            const bool parsed = NavigationMeshConfigParser::TryParseFloat( text, value );
             const bool validRange = IsFiniteInRange( value, min, max ) && ( !maxExclusive || value < max );
             return ValidatedOrDefault( section, key, value, defaultValue, parsed && validRange );
         };
-        const auto readI32 = [&ini]( const char* section, const char* key, const I32 defaultValue, const I32 min, const I32 max )
+        const auto readI32 = [&ini]( const char* section, const char* key, const I32 defaultValue, const I32 min, const I32 max, const bool integralDecimal = false )
         {
+            const char* text = ini.GetValue( section, key );
+            if ( text == nullptr )
+            {
+                return defaultValue;
+            }
             I32 value = defaultValue;
-            const bool parsed = NavigationMeshConfigParser::TryParseInt( ini.GetValue( section, key, "" ), value );
+            const bool parsed = integralDecimal ? NavigationMeshConfigParser::TryParseIntegralDecimal( text, value )
+                                                : NavigationMeshConfigParser::TryParseInt( text, value );
             return ValidatedOrDefault( section, key, value, defaultValue, parsed && value >= min && value <= max );
         };
 
@@ -300,10 +311,10 @@ namespace Divide::AI::Navigation
         candidate.setAgentMaxClimb( readF32( "Agent", "fAgentMaxClimb", defaults.getAgentMaxClimb(), 0.f, maxF32Setting ) );
         candidate.setAgentMaxSlope( readF32( "Agent", "fAgentMaxSlope", defaults.getAgentMaxSlope(), 0.f, 90.f, true ) );
         // Load all key-value pairs for the "Region" section
-        candidate.setRegionMergeSize( readI32( "Region", "fMergeSize", defaults.getRegionMergeSize(), 0, NavigationMeshConfig::MAX_REGION_SIZE ) );
-        candidate.setRegionMinSize( readI32( "Region", "fMinSize", defaults.getRegionMinSize(), 0, NavigationMeshConfig::MAX_REGION_SIZE ) );
+        candidate.setRegionMergeSize( readI32( "Region", "fMergeSize", defaults.getRegionMergeSize(), 0, NavigationMeshConfig::MAX_REGION_SIZE, true ) );
+        candidate.setRegionMinSize( readI32( "Region", "fMinSize", defaults.getRegionMinSize(), 0, NavigationMeshConfig::MAX_REGION_SIZE, true ) );
         // Load all key-value pairs for the "Polygonization" section
-        candidate.setEdgeMaxLen( readI32( "Polygonization", "fEdgeMaxLength", defaults.getEdgeMaxLen(), 0, maxI32Setting ) );
+        candidate.setEdgeMaxLen( readI32( "Polygonization", "fEdgeMaxLength", defaults.getEdgeMaxLen(), 0, maxI32Setting, true ) );
         candidate.setEdgeMaxError( readF32( "Polygonization", "fEdgeMaxError", defaults.getEdgeMaxError(), 0.f, maxF32Setting ) );
         candidate.setVertsPerPoly( readI32( "Polygonization", "iVertsPerPoly", defaults.getVertsPerPoly(), 3, DT_VERTS_PER_POLYGON ) );
         // Load all key-value pairs for the "DetailMesh" section
@@ -479,7 +490,8 @@ namespace Divide::AI::Navigation
         data.clear();
         data.name( nodeName );
 
-        if ( !NavigationMeshLoader::Parse( _sgn->get<BoundsComponent>()->getBoundingBox(), data, _sgn ) )
+        const BoundsComponent* bounds = _sgn->get<BoundsComponent>();
+        if ( bounds == nullptr || !NavigationMeshLoader::Parse( bounds->getBoundingBox(), data, _sgn ) )
         {
             Console::errorfn( LOCALE_STR( "ERROR_NAV_PARSE_FAILED" ),
                               nodeName.c_str() );
@@ -695,18 +707,8 @@ namespace Divide::AI::Navigation
         }
 
         // Filter triangles by angle and rasterize
-        rcMarkWalkableTriangles( ctx, cfg.walkableSlopeAngle, data.getVerts(),
-                                 data.getVertCount(), data.getTris(),
-                                 data.getTriCount(), areas.data() );
-        for (U32 i = 0u; i < data.getTriCount(); ++i)
-        {
-            if (areas[i] != RC_NULL_AREA)
-            {
-                areas[i] = areaTypes[i] == SamplePolyAreas::SAMPLE_AREA_OBSTACLE
-                               ? RC_NULL_AREA
-                               : to_U8(to_base(areaTypes[i]) + 1u);
-            }
-        }
+        MarkNavigationTriangles( ctx, cfg.walkableSlopeAngle, data.getVerts(), to_I32(data.getVertCount()),
+                                 data.getTris(), to_I32(data.getTriCount()), areaTypes.data(), areas.data() );
 
         rcRasterizeTriangles( ctx, data.getVerts(), data.getVertCount(),
                               data.getTris(), areas.data(), data.getTriCount(),
@@ -991,7 +993,18 @@ namespace Divide::AI::Navigation
 
     bool NavigationMesh::load(const SceneGraphNode* sgn)
     {
-        if (sgn == nullptr || !loadConfigFromFile())
+        if (sgn == nullptr)
+        {
+            return false;
+        }
+
+        std::error_code fileSystemError;
+        if (!std::filesystem::exists(getCacheFilePath(sgn, "nm").fileSystemPath(), fileSystemError) && !fileSystemError)
+        {
+            return false;
+        }
+
+        if (!loadConfigFromFile())
         {
             return false;
         }
@@ -1003,7 +1016,9 @@ namespace Divide::AI::Navigation
         }
 
         NavModelData data;
-        if (!NavigationMeshLoader::Parse(sgn->get<BoundsComponent>()->getBoundingBox(), data, const_cast<SceneGraphNode*>(sgn)) ||
+        const BoundsComponent* bounds = sgn->get<BoundsComponent>();
+        if (bounds == nullptr ||
+            !NavigationMeshLoader::Parse(bounds->getBoundingBox(), data, const_cast<SceneGraphNode*>(sgn)) ||
             !data.getVertCount() ||
             !data.getTriCount())
         {

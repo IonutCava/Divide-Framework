@@ -9,6 +9,8 @@
 #include "NavMeshDefines.h"
 
 #include <cctype>
+#include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -77,6 +79,39 @@ namespace Divide::AI::NavigationMeshConfigParser
         {
         }
 
+        return false;
+    }
+
+    inline bool TryParseIntegralDecimal( const char* text, I32& value )
+    {
+        if ( text == nullptr )
+        {
+            return false;
+        }
+
+        try
+        {
+            std::size_t parsedLength = 0u;
+            const D64 parsedValue = std::stod( text, &parsedLength );
+            while ( std::isspace( static_cast<unsigned char>( text[parsedLength] ) ) )
+            {
+                ++parsedLength;
+            }
+            if ( text[parsedLength] != '\0' || !std::isfinite( parsedValue ) ||
+                 std::trunc( parsedValue ) != parsedValue ||
+                 parsedValue < std::numeric_limits<I32>::min() || parsedValue > std::numeric_limits<I32>::max() )
+            {
+                return false;
+            }
+            value = to_I32( parsedValue );
+            return true;
+        }
+        catch ( const std::invalid_argument& )
+        {
+        }
+        catch ( const std::out_of_range& )
+        {
+        }
         return false;
     }
 }

@@ -82,7 +82,7 @@ namespace Navigation {
 
 constexpr I32 NAVMESHSET_MAGIC =
     'M' << 24 | 'S' << 16 | 'E' << 8 | 'T';  //'MSET';
-constexpr I32 NAVMESHSET_VERSION = 3;
+constexpr I32 NAVMESHSET_VERSION = 4;
 
 struct NavMeshSetHeader {
     I32 magic;

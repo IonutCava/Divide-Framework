@@ -101,7 +101,7 @@ class NavigationMeshConfig {
     }
 
     void setAgentMaxSlope(const F32 agentMaxSlope) noexcept {
-        if (std::isfinite(agentMaxSlope) && agentMaxSlope > 0.f && agentMaxSlope < 90.f)
+        if (std::isfinite(agentMaxSlope) && agentMaxSlope >= 0.f && agentMaxSlope < 90.f)
         {
             this->_agentMaxSlope = agentMaxSlope;
         }

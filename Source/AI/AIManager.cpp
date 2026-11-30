@@ -209,6 +209,7 @@ bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::un
 
 bool AIManager::destroyNavMesh(const AIEntity::PresetAgentRadius radius)
 {
+    std::unique_ptr<Navigation::NavigationMesh> previous;
     {
         LockGuard<Mutex> updateLock(_updateMutex);
         for (AITeamMap::value_type& team : _aiTeams)
@@ -223,6 +224,7 @@ bool AIManager::destroyNavMesh(const AIEntity::PresetAgentRadius radius)
             return false;
         }
 
+        previous = MOV(it->second);
         _navMeshes.erase(it);
     }
 
