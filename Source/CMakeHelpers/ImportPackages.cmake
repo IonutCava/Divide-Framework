@@ -163,6 +163,7 @@ set(EXTERNAL_LIBS
     RecastNavigation::Recast
     RecastNavigation::DebugUtils
     RecastNavigation::DetourCrowd
+    RecastNavigation::DetourTileCache
     SDL3::SDL3
     $<IF:$<TARGET_EXISTS:SDL3_mixer::SDL3_mixer>,SDL3_mixer::SDL3_mixer,SDL3_mixer::SDL3_mixer-static>
     glslang::glslang

@@ -33,6 +33,7 @@ set( AI_SOURCE AI/ActionInterface/CustomGOAP/Action.cpp
                AI/ActionInterface/AIProcessor.cpp
                AI/ActionInterface/AITeam.cpp
                AI/ActionInterface/GOAPInterface.cpp
+               AI/PathFinding/NavMeshes/DetourTileCache/DivideTileCache.cpp
                AI/PathFinding/NavMeshes/NavMesh.cpp
                AI/PathFinding/NavMeshes/NavMeshContext.cpp
                AI/PathFinding/NavMeshes/NavMeshDebugDraw.cpp
@@ -901,6 +902,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/MathMatrixTests.cpp
                         UnitTests/Test-Engine/MathVectorTests.cpp
                         UnitTests/Test-Engine/MeshImportTests.cpp
+                        UnitTests/Test-Engine/NavMeshTileCacheTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp

@@ -1,0 +1,355 @@
+// Copyright (c) 2026 DIVIDE-Studio
+#include "UnitTests/unitTestCommon.h"
+#include "AI/PathFinding/NavMeshes/DetourTileCache/Headers/DivideTileCache.h"
+#include "AI/PathFinding/NavMeshes/Headers/NavMeshContext.h"
+#include "AI/PathFinding/NavMeshes/Headers/NavMeshLoader.h"
+
+#include <chrono>
+#include <filesystem>
+
+namespace Divide::AI::Navigation
+{
+    namespace
+    {
+        constexpr U64 CONFIG_HASH = 0x1234u;
+        constexpr U64 GEOMETRY_HASH = 0xABCDu;
+
+        struct TemporaryTileCacheFile
+        {
+            std::filesystem::path _path;
+
+            ~TemporaryTileCacheFile()
+            {
+                std::error_code error;
+                std::filesystem::remove( _path, error );
+                std::filesystem::remove( _path.string() + ".tmp", error );
+            }
+        };
+
+        // 64 x 64 world units, 1 unit cells, 32 cell tiles: a 2 x 2 grid with a 4 cell border
+        TileGridInfo MakeGrid()
+        {
+            const F32 bmin[3] = { 0.f, 0.f, 0.f };
+            const F32 bmax[3] = { 64.f, 10.f, 64.f };
+            TileGridInfo grid;
+            REQUIRE( CalcTileGrid( bmin, bmax, 1.f, 0.5f, 32, 4, grid ) );
+            return grid;
+        }
+
+        TileCacheFileHeader MakeValidHeader( U64& fileSizeOut )
+        {
+            const TileGridInfo grid = MakeGrid();
+            I32 maxTiles = 0;
+            I32 maxPolys = 0;
+            REQUIRE( CalcNavMeshTileBudget( grid, maxTiles, maxPolys ) );
+
+            TileCacheFileHeader header;
+            header._magic = TILE_CACHE_MAGIC;
+            header._version = TILE_CACHE_VERSION;
+            header._configHash = CONFIG_HASH;
+            header._geometryHash = GEOMETRY_HASH;
+            for ( U8 i = 0u; i < 3u; ++i )
+            {
+                header._origin[i] = grid._origin[i];
+                header._maxBound[i] = grid._maxBound[i];
+            }
+            header._cellSize = grid._cellSize;
+            header._cellHeight = grid._cellHeight;
+            header._tileSize = grid._tileSize;
+            header._borderSize = grid._borderSize;
+            header._tilesX = grid._tilesX;
+            header._tilesY = grid._tilesY;
+            header._maxTiles = maxTiles;
+            header._tileCount = 1;
+            header._payloadBytes = sizeof( TileCacheTileRecord ) + sizeof( dtTileCacheLayerHeader );
+            fileSizeOut = sizeof( TileCacheFileHeader ) + header._payloadBytes;
+            return header;
+        }
+    }
+
+    TEST_CASE( "Tile grid covers the geometry bounds and rejects invalid parameters", "[navmesh][tilecache]" )
+    {
+        const TileGridInfo grid = MakeGrid();
+        CHECK( grid._tilesX == 2 );
+        CHECK( grid._tilesY == 2 );
+        CHECK( grid.tileCount() == 4 );
+        CHECK( grid.tileWorldSize() == Catch::Approx( 32.f ) );
+
+        // A partial last tile still counts
+        const F32 bmin[3] = { 0.f, 0.f, 0.f };
+        const F32 bmaxPartial[3] = { 65.f, 10.f, 33.f };
+        TileGridInfo partial;
+        REQUIRE( CalcTileGrid( bmin, bmaxPartial, 1.f, 0.5f, 32, 4, partial ) );
+        CHECK( partial._tilesX == 3 );
+        CHECK( partial._tilesY == 2 );
+
+        const F32 bmaxSubCell[3] = { 64.4f, 10.f, 64.4f };
+        TileGridInfo subCell;
+        REQUIRE( CalcTileGrid( bmin, bmaxSubCell, 1.f, 0.5f, 32, 4, subCell ) );
+        CHECK( subCell._tilesX == 3 );
+        CHECK( subCell._tilesY == 3 );
+
+        TileGridInfo rejected;
+        const F32 bmax[3] = { 64.f, 10.f, 64.f };
+        CHECK_FALSE( CalcTileGrid( bmin, bmax, 0.f, 0.5f, 32, 4, rejected ) );   // cell size
+        CHECK_FALSE( CalcTileGrid( bmin, bmax, 1.f, 0.f, 32, 4, rejected ) );    // cell height
+        CHECK_FALSE( CalcTileGrid( bmin, bmax, 1.f, 0.5f, 4, 4, rejected ) );    // tile too small
+        CHECK_FALSE( CalcTileGrid( bmin, bmax, 1.f, 0.5f, 4096, 4, rejected ) ); // tile too large
+        CHECK_FALSE( CalcTileGrid( bmin, bmax, 1.f, 0.5f, 32, -1, rejected ) );  // negative border
+        CHECK_FALSE( CalcTileGrid( bmin, bmax, 1.f, 0.5f, 32, std::numeric_limits<I32>::max(), rejected ) );
+        CHECK_FALSE( CalcTileGrid( bmax, bmin, 1.f, 0.5f, 32, 4, rejected ) );   // inverted bounds
+    }
+
+    TEST_CASE( "Tile budget keeps Detour polygon references within 32 bits", "[navmesh][tilecache]" )
+    {
+        I32 maxTiles = 0;
+        I32 maxPolys = 0;
+        REQUIRE( CalcNavMeshTileBudget( MakeGrid(), maxTiles, maxPolys ) );
+        CHECK( maxTiles >= 4 * EXPECTED_LAYERS_PER_TILE );
+        CHECK( (maxTiles & (maxTiles - 1)) == 0 );
+        CHECK( (maxPolys & (maxPolys - 1)) == 0 );
+        CHECK( maxTiles * maxPolys == (1 << DETOUR_TILE_PLUS_POLY_BITS) );
+
+        TileGridInfo huge = MakeGrid();
+        huge._tilesX = 4096;
+        huge._tilesY = 4096;
+        CHECK_FALSE( CalcNavMeshTileBudget( huge, maxTiles, maxPolys ) );
+
+        TileGridInfo empty = MakeGrid();
+        empty._tilesX = 0;
+        CHECK_FALSE( CalcNavMeshTileBudget( empty, maxTiles, maxPolys ) );
+    }
+
+    TEST_CASE( "Affected tile range is limited to tiles whose border-expanded bounds overlap the edit", "[navmesh][tilecache]" )
+    {
+        const TileGridInfo grid = MakeGrid();
+        TileRange range;
+
+        {
+            // Deep inside tile (1, 0); the 4 unit border does not reach tile 0 in X
+            const F32 bmin[3] = { 40.f, 0.f, 10.f };
+            const F32 bmax[3] = { 42.f, 5.f, 12.f };
+            REQUIRE( CalcAffectedTileRange( grid, bmin, bmax, range ) );
+            CHECK( range._minX == 1 );
+            CHECK( range._maxX == 1 );
+            CHECK( range._minY == 0 );
+            CHECK( range._maxY == 0 );
+            CHECK( range.tileCount() == 1 );
+        }
+        {
+            // Near the seam: the neighbour is rebuilt because its border overlaps the edit
+            const F32 bmin[3] = { 30.f, 0.f, 10.f };
+            const F32 bmax[3] = { 31.f, 5.f, 12.f };
+            REQUIRE( CalcAffectedTileRange( grid, bmin, bmax, range ) );
+            CHECK( range._minX == 0 );
+            CHECK( range._maxX == 1 );
+            CHECK( range.tileCount() == 2 );
+        }
+        {
+            // Border touching exactly is still affected
+            const F32 bmin[3] = { 28.f, 0.f, 10.f };
+            const F32 bmax[3] = { 28.f, 5.f, 12.f };
+            REQUIRE( CalcAffectedTileRange( grid, bmin, bmax, range ) );
+            CHECK( range.contains( 1, 0 ) );
+        }
+        {
+            // Larger than the grid is clipped to it
+            const F32 bmin[3] = { -100.f, 0.f, -100.f };
+            const F32 bmax[3] = { 100.f, 5.f, 100.f };
+            REQUIRE( CalcAffectedTileRange( grid, bmin, bmax, range ) );
+            CHECK( range.tileCount() == 4 );
+        }
+        {
+            const F32 bmin[3] = { 200.f, 0.f, 10.f };
+            const F32 bmax[3] = { 210.f, 5.f, 12.f };
+            CHECK_FALSE( CalcAffectedTileRange( grid, bmin, bmax, range ) );
+            CHECK( range.empty() );
+        }
+        {
+            const F32 bmin[3] = { 10.f, 0.f, 10.f };
+            const F32 bmax[3] = { 5.f, 0.f, 12.f };
+            CHECK_FALSE( CalcAffectedTileRange( grid, bmin, bmax, range ) );
+            const F32 nanMin[3] = { std::numeric_limits<F32>::quiet_NaN(), 0.f, 0.f };
+            const F32 okMax[3] = { 5.f, 0.f, 5.f };
+            CHECK_FALSE( CalcAffectedTileRange( grid, nanMin, okMax, range ) );
+        }
+    }
+
+    TEST_CASE( "Grid containment detects geometry that no longer fits the tile grid", "[navmesh][tilecache]" )
+    {
+        const TileGridInfo grid = MakeGrid();
+        {
+            const F32 bmin[3] = { 1.f, 0.f, 1.f };
+            const F32 bmax[3] = { 60.f, 8.f, 60.f };
+            CHECK( GridContainsBounds( grid, bmin, bmax ) );
+        }
+        {
+            const F32 bmin[3] = { -5.f, 0.f, 1.f };
+            const F32 bmax[3] = { 60.f, 8.f, 60.f };
+            CHECK_FALSE( GridContainsBounds( grid, bmin, bmax ) );
+        }
+        {
+            const F32 bmin[3] = { 1.f, 0.f, 1.f };
+            const F32 bmax[3] = { 60.f, 80.f, 60.f };
+            CHECK_FALSE( GridContainsBounds( grid, bmin, bmax ) );
+        }
+        {
+            const F32 bmin[3] = { 1.f, 0.f, 1.f };
+            const F32 bmax[3] = { 200.f, 8.f, 60.f };
+            CHECK_FALSE( GridContainsBounds( grid, bmin, bmax ) );
+        }
+    }
+
+    TEST_CASE( "Tile cache header validation never accepts stale, partial or foreign files", "[navmesh][tilecache]" )
+    {
+        U64 fileSize = 0u;
+        TileCacheFileHeader header = MakeValidHeader( fileSize );
+        CHECK( ValidateTileCacheHeader( header, CONFIG_HASH, GEOMETRY_HASH, fileSize ) == TileCacheHeaderStatus::VALID );
+
+        CHECK( ValidateTileCacheHeader( header, CONFIG_HASH + 1u, GEOMETRY_HASH, fileSize ) == TileCacheHeaderStatus::CONFIG_MISMATCH );
+        CHECK( ValidateTileCacheHeader( header, CONFIG_HASH, GEOMETRY_HASH + 1u, fileSize ) == TileCacheHeaderStatus::GEOMETRY_MISMATCH );
+        CHECK( ValidateTileCacheHeader( header, CONFIG_HASH, GEOMETRY_HASH, fileSize - 1u ) == TileCacheHeaderStatus::SIZE_MISMATCH );
+        CHECK( ValidateTileCacheHeader( header, CONFIG_HASH, GEOMETRY_HASH, fileSize + 1u ) == TileCacheHeaderStatus::SIZE_MISMATCH );
+        CHECK( ValidateTileCacheHeader( header, CONFIG_HASH, GEOMETRY_HASH, sizeof( TileCacheFileHeader ) - 1u ) == TileCacheHeaderStatus::SIZE_MISMATCH );
+
+        TileCacheFileHeader bad = header;
+        bad._magic = 0;
+        CHECK( ValidateTileCacheHeader( bad, CONFIG_HASH, GEOMETRY_HASH, fileSize ) == TileCacheHeaderStatus::BAD_MAGIC );
+
+        bad = header;
+        bad._version = TILE_CACHE_VERSION + 1;
+        CHECK( ValidateTileCacheHeader( bad, CONFIG_HASH, GEOMETRY_HASH, fileSize ) == TileCacheHeaderStatus::BAD_VERSION );
+
+        bad = header;
+        bad._tilesX += 1;
+        CHECK( ValidateTileCacheHeader( bad, CONFIG_HASH, GEOMETRY_HASH, fileSize ) == TileCacheHeaderStatus::INVALID_GRID );
+
+        bad = header;
+        bad._tileSize = 0;
+        CHECK( ValidateTileCacheHeader( bad, CONFIG_HASH, GEOMETRY_HASH, fileSize ) == TileCacheHeaderStatus::INVALID_GRID );
+
+        bad = header;
+        bad._tileCount = 0;
+        CHECK( ValidateTileCacheHeader( bad, CONFIG_HASH, GEOMETRY_HASH, fileSize ) == TileCacheHeaderStatus::INVALID_TILE_COUNT );
+
+        bad = header;
+        bad._tileCount = header._maxTiles + 1;
+        CHECK( ValidateTileCacheHeader( bad, CONFIG_HASH, GEOMETRY_HASH, fileSize ) == TileCacheHeaderStatus::INVALID_TILE_COUNT );
+
+        // Claims more tiles than the payload can hold
+        bad = header;
+        bad._tileCount = 2;
+        CHECK( ValidateTileCacheHeader( bad, CONFIG_HASH, GEOMETRY_HASH, fileSize ) == TileCacheHeaderStatus::SIZE_MISMATCH );
+
+        for ( U8 i = 0u; i < to_U8( TileCacheHeaderStatus::COUNT ); ++i )
+        {
+            CHECK( std::string_view{ TileCacheHeaderStatusName( static_cast<TileCacheHeaderStatus>(i) ) } != "unknown" );
+        }
+    }
+
+    TEST_CASE( "Tile cache checksum is deterministic and content sensitive", "[navmesh][tilecache]" )
+    {
+        const U8 a[4] = { 1u, 2u, 3u, 4u };
+        const U8 b[4] = { 1u, 2u, 3u, 5u };
+
+        const U64 first = UpdateTileCacheChecksum( TILE_CACHE_CHECKSUM_SEED, a, sizeof( a ) );
+        CHECK( first == UpdateTileCacheChecksum( TILE_CACHE_CHECKSUM_SEED, a, sizeof( a ) ) );
+        CHECK( first != UpdateTileCacheChecksum( TILE_CACHE_CHECKSUM_SEED, b, sizeof( b ) ) );
+        CHECK( UpdateTileCacheChecksum( TILE_CACHE_CHECKSUM_SEED, a, 0u ) == TILE_CACHE_CHECKSUM_SEED );
+
+        // Chunked updates match a single pass
+        U64 chunked = UpdateTileCacheChecksum( TILE_CACHE_CHECKSUM_SEED, a, 2u );
+        chunked = UpdateTileCacheChecksum( chunked, a + 2, 2u );
+        CHECK( chunked == first );
+    }
+
+    TEST_CASE( "Tile cache persists layers and rebuilds Detour tiles", "[navmesh][tilecache]" )
+    {
+        const F32 slope = GENERATE( 0.f, 45.f );
+        const SamplePolyAreas area = GENERATE( SamplePolyAreas::SAMPLE_POLYAREA_GROUND, SamplePolyAreas::SAMPLE_AREA_OBSTACLE );
+        NavModelData data;
+        NavigationMeshLoader::AddVertex( &data, float3( 0.f, 1.f, 0.f ) );
+        NavigationMeshLoader::AddVertex( &data, float3( 0.f, 1.f, 64.f ) );
+        NavigationMeshLoader::AddVertex( &data, float3( 64.f, 1.f, 64.f ) );
+        NavigationMeshLoader::AddVertex( &data, float3( 64.f, 1.f, 0.f ) );
+        NavigationMeshLoader::AddTriangle( &data, uint3( 0u, 1u, 2u ), 0u, area );
+        NavigationMeshLoader::AddTriangle( &data, uint3( 0u, 2u, 3u ), 0u, area );
+
+        rcConfig config{};
+        config.cs = 1.f;
+        config.ch = 0.5f;
+        config.walkableHeight = 2;
+        config.walkableClimb = 1;
+        config.walkableRadius = 0;
+        config.walkableSlopeAngle = slope;
+        config.maxEdgeLen = 12;
+        config.maxSimplificationError = 1.3f;
+        config.maxVertsPerPoly = 6;
+        config.detailSampleDist = 6.f;
+        config.detailSampleMaxError = 1.f;
+        config.tileSize = 32;
+        const F32 boundsMin[3] = { 0.f, 0.f, 0.f };
+        const F32 boundsMax[3] = { 64.f, 4.f, 64.f };
+        rcVcopy( config.bmin, boundsMin );
+        rcVcopy( config.bmax, boundsMax );
+
+        std::unique_ptr<DivideTileCache> tileCache = DivideTileCache::Create( config );
+        REQUIRE( tileCache != nullptr );
+        const TileGridInfo& grid = tileCache->grid();
+        const TileRange fullRange{ 0, 0, grid._tilesX - 1, grid._tilesY - 1 };
+        REQUIRE( grid.tileCount() == 4 );
+        rcContextDivide context( false );
+        StagedTiles staged;
+        REQUIRE( tileCache->stageTiles( data, fullRange, context, nullptr, staged ) );
+
+        NavMeshPtr navMesh = tileCache->createNavMesh();
+        REQUIRE( navMesh != nullptr );
+        REQUIRE( tileCache->commitTiles( staged, *navMesh, nullptr ) );
+        REQUIRE( tileCache->compressedTileCount() == 4 );
+
+        const dtTileRef untouchedTile = navMesh->getTileRefAt( 0, 0, 0 );
+        TileRange changedRange;
+        const F32 changedMin[3] = { 40.f, 0.f, 10.f };
+        const F32 changedMax[3] = { 42.f, 4.f, 12.f };
+        REQUIRE( CalcAffectedTileRange( grid, changedMin, changedMax, changedRange ) );
+        REQUIRE( changedRange.tileCount() == 1 );
+        REQUIRE( changedRange.contains( 1, 0 ) );
+
+        StagedTiles changedTiles;
+        REQUIRE( tileCache->stageTiles( data, changedRange, context, nullptr, changedTiles ) );
+        REQUIRE( tileCache->commitTiles( changedTiles, *navMesh, nullptr ) );
+        CHECK( navMesh->getTileRefAt( 0, 0, 0 ) == untouchedTile );
+        CHECK( navMesh->getTileRefAt( 1, 0, 0 ) != 0u );
+        CHECK( tileCache->compressedTileCount() == 4 );
+
+        TemporaryTileCacheFile cacheFile{
+            std::filesystem::temp_directory_path() /
+            ("DivideFrameworkTileCache_" +
+             std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) +
+             ".tilecache")
+        };
+        const std::string filePath = cacheFile._path.string();
+        CHECK( tileCache->save( filePath.c_str(), CONFIG_HASH, GEOMETRY_HASH ) );
+        CHECK( tileCache->save( filePath.c_str(), CONFIG_HASH, GEOMETRY_HASH ) );
+
+        std::unique_ptr<DivideTileCache> loadedCache = DivideTileCache::Load( filePath.c_str(), config, CONFIG_HASH, GEOMETRY_HASH );
+        REQUIRE( loadedCache != nullptr );
+        CHECK( loadedCache->compressedTileCount() == tileCache->compressedTileCount() );
+
+        NavMeshPtr loadedMesh = loadedCache->createNavMesh();
+        REQUIRE( loadedMesh != nullptr );
+        REQUIRE( loadedCache->buildAllNavMeshTiles( *loadedMesh, nullptr ) );
+
+        CHECK( loadedMesh->getTileRefAt( 0, 0, 0 ) != 0u );
+    }
+
+    TEST_CASE( "Polygon flags follow the area id, with null areas disabled", "[navmesh][tilecache]" )
+    {
+        CHECK( PolyFlagsForArea( RC_NULL_AREA ) == to_U16( SamplePolyFlags::SAMPLE_POLYFLAGS_DISABLED ) );
+        CHECK( PolyFlagsForArea( to_U8( to_base( SamplePolyAreas::SAMPLE_POLYAREA_GROUND ) + 1u ) ) == to_U16( SamplePolyFlags::SAMPLE_POLYFLAGS_WALK ) );
+        CHECK( PolyFlagsForArea( to_U8( to_base( SamplePolyAreas::SAMPLE_POLYAREA_WATER ) + 1u ) ) == to_U16( SamplePolyFlags::SAMPLE_POLYFLAGS_SWIM ) );
+        CHECK( (PolyFlagsForArea( to_U8( to_base( SamplePolyAreas::SAMPLE_POLYAREA_DOOR ) + 1u ) ) & to_U16( SamplePolyFlags::SAMPLE_POLYFLAGS_DOOR )) != 0u );
+        CHECK( (PolyFlagsForArea( to_U8( to_base( SamplePolyAreas::SAMPLE_POLYAREA_JUMP ) + 1u ) ) & to_U16( SamplePolyFlags::SAMPLE_POLYFLAGS_JUMP )) != 0u );
+        CHECK( PolyFlagsForArea( 200u ) == to_U16( SamplePolyFlags::SAMPLE_POLYFLAGS_DISABLED ) );
+    }
+}
