@@ -309,6 +309,54 @@ void AddTriangle(NavModelData* modelData,
 }
 
 const float3 g_borderOffset(BORDER_PADDING);
+
+bool AddTransformedGeometry(NavModelData& outData,
+                            const mat4<F32>& transform,
+                            const vector<VertexBuffer::Vertex>& vertices,
+                            const vector<uint3>& triangles,
+                            const SamplePolyAreas areaType)
+{
+    if (vertices.empty() || triangles.empty())
+    {
+        return false;
+    }
+
+    const U32 vertexOffset = outData.getVertCount();
+    const U32 vertexCount = to_U32(vertices.size());
+    const bool reverseWinding = transform.det() < 0.f;
+
+    U32 validTriangles = 0u;
+    for (const uint3& triangle : triangles)
+    {
+        if (triangle.x < vertexCount && triangle.y < vertexCount && triangle.z < vertexCount)
+        {
+            ++validTriangles;
+        }
+    }
+
+    if (validTriangles == 0u)
+    {
+        return false;
+    }
+
+    for (const VertexBuffer::Vertex& vert : vertices)
+    {
+        AddVertex(&outData, transform * vert._position);
+    }
+
+    for (const uint3& triangle : triangles)
+    {
+        if (triangle.x < vertexCount && triangle.y < vertexCount && triangle.z < vertexCount)
+        {
+            const uint3 transformedTriangle = reverseWinding
+                                                   ? uint3(triangle.x, triangle.z, triangle.y)
+                                                   : triangle;
+            AddTriangle(&outData, transformedTriangle, vertexOffset, areaType);
+        }
+    }
+
+    return true;
+}
 bool Parse(const BoundingBox& box, NavModelData& outData, SceneGraphNode* sgn)
 {
     DIVIDE_ASSERT(sgn != nullptr);
@@ -363,47 +411,47 @@ bool Parse(const BoundingBox& box, NavModelData& outData, SceneGraphNode* sgn)
         Console::d_printfn(LOCALE_STR("NAV_MESH_CURRENT_NODE"), resourceName, to_base(level));
 
         const U32 currentTriangleIndexOffset = outData.getVertCount();
-        VertexBuffer* geometry = nullptr;
         if (level == MeshDetailLevel::MAXIMUM)
         {
-            Object3D* obj = nullptr;
-            if (Is3DObject(nodeType))
-            {
-                obj = &sgn->getNode<Object3D>();
-            }
-            else if (nodeType == SceneNodeType::TYPE_WATER)
-            {
-                obj = Get(sgn->getNode<WaterPlane>().getQuad());
-            }
-            DIVIDE_ASSERT(obj != nullptr);
-            geometry = obj->geometryBuffer();
-            DIVIDE_ASSERT(geometry != nullptr);
-
-            const auto& vertices = geometry->getVertices();
-            if (vertices.empty())
-            {
-                Console::printfn(LOCALE_STR("NAV_MESH_NODE_NO_DATA"), resourceName);
-                goto next;
-            }
-
-            const auto& triangles = obj->getTriangles(obj->getGeometryPartitionID(0u));
-            if (triangles.empty())
-            {
-                Console::printfn(LOCALE_STR("NAV_MESH_NODE_NO_DATA"), resourceName);
-                goto next;
-            }
-
             const mat4<F32>& nodeTransform = sgn->get<TransformComponent>()->getWorldMatrix();
+            bool added = false;
 
-            for (const VertexBuffer::Vertex& vert : vertices)
+            if (nodeType == SceneNodeType::TYPE_TERRAIN)
             {
-                // Apply the node's transform and add the vertex to the NavMesh
-                AddVertex(&outData, nodeTransform * vert._position);
+                // Terrains own their heightfield vertices; they have no geometry buffer
+                Terrain& terrain = sgn->getNode<Terrain>();
+                added = AddTransformedGeometry(outData,
+                                               nodeTransform,
+                                               terrain.getVerts(),
+                                               terrain.getTriangles(terrain.getGeometryPartitionID(0u)),
+                                               areaType);
+            }
+            else
+            {
+                Object3D* obj = nullptr;
+                if (Is3DObject(nodeType))
+                {
+                    obj = &sgn->getNode<Object3D>();
+                }
+                else if (nodeType == SceneNodeType::TYPE_WATER)
+                {
+                    obj = Get(sgn->getNode<WaterPlane>().getQuad());
+                }
+
+                if (obj != nullptr && obj->hasGeometryBuffer())
+                {
+                    added = AddTransformedGeometry(outData,
+                                                   nodeTransform,
+                                                   obj->geometryBuffer()->getVertices(),
+                                                   obj->getTriangles(obj->getGeometryPartitionID(0u)),
+                                                   areaType);
+                }
             }
 
-            for (const uint3& triangle : triangles)
+            if (!added)
             {
-                AddTriangle(&outData, triangle, currentTriangleIndexOffset, areaType);
+                Console::printfn(LOCALE_STR("NAV_MESH_NODE_NO_DATA"), resourceName);
+                goto next;
             }
         }
         else if (level == MeshDetailLevel::BOUNDINGBOX)

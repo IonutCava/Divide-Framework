@@ -156,8 +156,8 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     {
         _fileName = fileName;
     }
-    /// Initiates the NavigationMesh build process, which includes notifying the
-    /// clients and posting a task.
+    /// Captures scene geometry on the calling thread, then optionally builds the mesh asynchronously.
+    /// The caller must invoke this while the scene graph is stable.
     bool build(SceneGraphNode* sgn, CreationCallback creationCompleteCallback, bool threaded = true);
     /// Re-parses the scene geometry under sgn and rebuilds only the tiles overlapping changedBounds (world space),
     /// expanded by the tile border. Blocking: call from a worker task, never from the per-frame scene update.
@@ -218,7 +218,7 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     /// Used for multithreaded loading
     void buildInternal();
     /// Generates a navigation mesh or loads it from cache, staging the result.
-    GenerationResult generateMesh();
+    GenerationResult generateMesh(const NavModelData& data);
     /// Performs the Recast part of the build process.
     bool createPolyMesh(const rcConfig& cfg, const NavModelData& data, rcContextDivide* ctx);
     /// Performs the Detour part of the build process.
@@ -231,15 +231,16 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     void commitSnapshot(std::shared_ptr<NavMeshSnapshot> snapshot,
                         std::unique_ptr<DivideTileCache> tileCache = {});
     void clearStagedMesh();
-    bool saveSnapshot(const SceneGraphNode* sgn, const NavMeshSnapshot& snapshot) const;
-    bool loadCache(const SceneGraphNode* sgn,
+    bool saveSnapshot(const Str<256>& nodeName, const NavMeshSnapshot& snapshot) const;
+    bool loadCache(const Str<256>& nodeName,
                    U64 configHash,
                    U64 geometryHash,
                    NavMeshPtr& navMeshOut,
                    std::unique_ptr<DivideTileCache>& tileCacheOut,
                    float3& extentsOut) const;
-    bool saveCaches(const SceneGraphNode* sgn);
+    bool saveCaches(const Str<256>& nodeName);
     [[nodiscard]] ResourcePath getCacheFilePath(const SceneGraphNode* sgn, const char* extension) const;
+    [[nodiscard]] ResourcePath getCacheFilePath(const Str<256>& nodeName, const char* extension) const;
     /// Load nav mesh configuration from file
     bool loadConfigFromFile();
     /// Create a unique mesh name using the given root node
@@ -282,6 +283,8 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     CreationCallback _loadCompleteClbk;
     std::atomic_bool _buildSucceeded = false;
     std::shared_ptr<U8> _callbackLifetime = std::make_shared<U8>(0u);
+    NavModelData _buildInputData;
+    Str<256> _buildNodeName;
     /// Data file to store this nav mesh in.
     Str<256> _fileName;
     ResourcePath _filePath;

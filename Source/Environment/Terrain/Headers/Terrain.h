@@ -94,6 +94,13 @@ struct TessellationParams
                                         : params.tessellatedTriangleWidth();
 }
 
+/// Name of the cached height vertices for a terrain. Must be unique per descriptor: projects may reuse the same raw filename
+/// (e.g. "heightfield.raw") with different content, dimensions or altitude range.
+[[nodiscard]] std::string TerrainHeightCacheName( std::string_view descriptorPath,
+                                                  std::string_view heightfieldFile,
+                                                  vec2<U16> dimensions,
+                                                  float2 altitudeRange );
+
 DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 {
     friend class Attorney::TerrainChunk;

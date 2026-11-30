@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<static>true</static>
+<radius>1.8</radius>
+<resolution>16</resolution>
+<model>SPHERE_3D</model>
+<SPHERE_3D/>
+<TRANSFORM>
+    <Transform>
+        <position x="0" y="3.2" z="0"/>
+        <orientation x="0" y="0" z="0"/>
+        <scale x="0.9" y="1.1" z="0.9"/>
+    </Transform>
+</TRANSFORM>
+<NAVIGATION/>
+<BOUNDS/>
+<RENDERING>
+    <Material>
+        <version>1</version>
+        <shadingMode>PBR_MR</shadingMode>
+        <colour r="0.10" g="0.34" b="0.07" a="1"/>
+        <emissive r="0" g="0" b="0"/>
+        <metallic>0</metallic>
+        <roughness>1</roughness>
+        <receivesShadows>true</receivesShadows>
+        <transparencyEnabled>false</transparencyEnabled>
+    </Material>
+</RENDERING>

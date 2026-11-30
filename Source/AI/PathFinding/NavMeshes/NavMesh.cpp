@@ -159,6 +159,8 @@ namespace Divide::AI::Navigation
         _building = false;
         // Drop (without invoking) any pending completion callback so its owner can release whatever it captured
         _loadCompleteClbk = {};
+        _buildInputData = {};
+        _buildNodeName = {};
         freeIntermediates( true );
         _sgn = nullptr;
         clearStagedMesh();
@@ -332,12 +334,33 @@ namespace Divide::AI::Navigation
             return false;
         }
 
+        _building = true;
         _sgn = sgn;
         _cancelBuild = false;
         _loadCompleteClbk = MOV( creationCompleteCallback );
 
         if (sgn == nullptr || !loadConfigFromFile())
         {
+            _building = false;
+            if (_loadCompleteClbk)
+            {
+                _loadCompleteClbk(this, false);
+            }
+            return false;
+        }
+
+        _buildNodeName = GenerateMeshName(sgn);
+        _buildInputData.clear();
+        _buildInputData.name(_buildNodeName);
+        const BoundsComponent* bounds = sgn->get<BoundsComponent>();
+        if (bounds == nullptr ||
+            !NavigationMeshLoader::Parse(bounds->getBoundingBox(), _buildInputData, sgn) ||
+            !_buildInputData.getVertCount() ||
+            !_buildInputData.getTriCount())
+        {
+            Console::errorfn(LOCALE_STR("ERROR_NAV_PARSE_FAILED"), _buildNodeName.c_str());
+            _buildInputData = {};
+            _building = false;
             if (_loadCompleteClbk)
             {
                 _loadCompleteClbk(this, false);
@@ -390,7 +413,7 @@ namespace Divide::AI::Navigation
         Time::ProfileTimer importTimer;
         importTimer.start();
         NavMeshSnapshotPtr published;
-        const GenerationResult generationResult = generateMesh();
+        const GenerationResult generationResult = generateMesh(_buildInputData);
         bool state = generationResult != GenerationResult::FAILED;
         if (state)
         {
@@ -403,10 +426,10 @@ namespace Divide::AI::Navigation
                               Time::MicrosecondsToSeconds<F32>( importTimer.get() ) );
 
             freeIntermediates( false );
-            if (generationResult == GenerationResult::GENERATED && !saveCaches(_sgn))
+            if (generationResult == GenerationResult::GENERATED && !saveCaches(_buildNodeName))
             {
                 Console::errorfn("Failed to save the navigation mesh caches for '{}'.",
-                                 getCacheFilePath(_sgn, "nm").string());
+                                 getCacheFilePath(_buildNodeName, "nm").string());
             }
         }
         else
@@ -417,6 +440,7 @@ namespace Divide::AI::Navigation
                               Time::MicrosecondsToSeconds<F32>( importTimer.get() ) );
         }
 
+        _buildInputData = {};
         _buildSucceeded = state;
         _building = false;
     }
@@ -427,7 +451,7 @@ namespace Divide::AI::Navigation
         Time::ProfileTimer importTimer;
         importTimer.start();
         NavMeshSnapshotPtr published;
-        const GenerationResult generationResult = generateMesh();
+        const GenerationResult generationResult = generateMesh(_buildInputData);
         bool success = generationResult != GenerationResult::FAILED;
         if (success)
         {
@@ -438,6 +462,7 @@ namespace Divide::AI::Navigation
         {
             clearStagedMesh();
             freeIntermediates(true);
+            _buildInputData = {};
             _building = false;
             if (CreationCallback callback = MOV( _loadCompleteClbk ))
             {
@@ -452,12 +477,13 @@ namespace Divide::AI::Navigation
                           Time::MicrosecondsToSeconds<F32>( importTimer.get() ) );
 
         freeIntermediates( false );
-        if (generationResult == GenerationResult::GENERATED && !saveCaches(_sgn))
+        if (generationResult == GenerationResult::GENERATED && !saveCaches(_buildNodeName))
         {
             Console::errorfn("Failed to save the navigation mesh caches for '{}'.",
-                             getCacheFilePath(_sgn, "nm").string());
+                             getCacheFilePath(_buildNodeName, "nm").string());
         }
 
+        _buildInputData = {};
         _building = false;
 
         if ( CreationCallback callback = MOV( _loadCompleteClbk ) )
@@ -468,30 +494,15 @@ namespace Divide::AI::Navigation
         return success;
     }
 
-    NavigationMesh::GenerationResult NavigationMesh::generateMesh()
+    NavigationMesh::GenerationResult NavigationMesh::generateMesh(const NavModelData& data)
     {
-        DIVIDE_ASSERT( _sgn != nullptr );
+        DIVIDE_ASSERT( _buildNodeName.c_str()[0] != '\0' );
 
-        const Str<256> nodeName( GenerateMeshName( _sgn ) );
-
-        Console::printfn( LOCALE_STR( "NAV_MESH_GENERATION_START" ), nodeName.c_str() );
-
-        NavModelData data;
-        data.clear();
-        data.name( nodeName );
-
-        const BoundsComponent* bounds = _sgn->get<BoundsComponent>();
-        if ( bounds == nullptr || !NavigationMeshLoader::Parse( bounds->getBoundingBox(), data, _sgn ) )
-        {
-            Console::errorfn( LOCALE_STR( "ERROR_NAV_PARSE_FAILED" ),
-                              nodeName.c_str() );
-            return GenerationResult::FAILED;
-        }
+        Console::printfn( LOCALE_STR( "NAV_MESH_GENERATION_START" ), _buildNodeName.c_str() );
 
         // Check for no geometry
         if ( !data.getVertCount() || !data.getTriCount() )
         {
-            data.valid( false );
             return GenerationResult::FAILED;
         }
 
@@ -511,7 +522,7 @@ namespace Divide::AI::Navigation
             if (!createPolyMesh(debugConfig, data, &debugContext))
             {
                 Console::warnfn("Failed to retain Recast debug intermediates for '{}'; using the tiled navigation mesh for debug drawing.",
-                                nodeName.c_str());
+                                _buildNodeName.c_str());
                 freeIntermediates(true);
             }
         }
@@ -520,7 +531,7 @@ namespace Divide::AI::Navigation
         if (!_saveIntermediates)
         {
             NavMeshPtr cachedMesh( nullptr, &dtFreeNavMesh );
-            if ( loadCache( _sgn, configHash, geometryHash, cachedMesh, _tempTileCache, _tempExtents ) )
+            if ( loadCache( _buildNodeName, configHash, geometryHash, cachedMesh, _tempTileCache, _tempExtents ) )
             {
                 _tempNavMesh = cachedMesh.release();
                 _tempConfigHash = configHash;
@@ -537,7 +548,6 @@ namespace Divide::AI::Navigation
         std::unique_ptr<DivideTileCache> tileCache = DivideTileCache::Create( cfg );
         if ( !tileCache )
         {
-            data.valid( false );
             return GenerationResult::FAILED;
         }
 
@@ -545,7 +555,6 @@ namespace Divide::AI::Navigation
         if ( !navMesh )
         {
             Console::errorfn( LOCALE_STR( "ERROR_NAV_DT_INIT" ), _fileName.c_str() );
-            data.valid( false );
             return GenerationResult::FAILED;
         }
 
@@ -560,7 +569,6 @@ namespace Divide::AI::Navigation
         if ( !tileCache->stageTiles( data, fullRange, ctx, &_cancelBuild, staged ) ||
              !tileCache->commitTiles( staged, *navMesh, nullptr ) )
         {
-            data.valid( false );
             return GenerationResult::FAILED;
         }
 
@@ -571,7 +579,6 @@ namespace Divide::AI::Navigation
         _tempTileCache = MOV( tileCache );
         _tempConfigHash = configHash;
         _tempGeometryHash = geometryHash;
-        data.valid( true );
         return GenerationResult::GENERATED;
     }
 
@@ -632,7 +639,8 @@ namespace Divide::AI::Navigation
 
         NavModelData data;
         data.clear();
-        data.name( GenerateMeshName( _sgn ) );
+        const Str<256> nodeName = GenerateMeshName( _sgn );
+        data.name( nodeName );
         const BoundsComponent* bounds = _sgn->get<BoundsComponent>();
         if ( bounds == nullptr || !NavigationMeshLoader::Parse( bounds->getBoundingBox(), data, _sgn ) )
         {
@@ -651,10 +659,10 @@ namespace Divide::AI::Navigation
         rcCalcBounds( data.getVerts(), to_I32( data.getVertCount() ), geometryMin, geometryMax );
         const U64 geometryHash = HashNavigationGeometry( data );
 
-        const auto rebuildFullMesh = [this]() -> bool
+        const auto rebuildFullMesh = [this, &data, &nodeName]() -> bool
         {
             NavMeshSnapshotPtr published;
-            const GenerationResult generationResult = generateMesh();
+            const GenerationResult generationResult = generateMesh(data);
             if ( generationResult == GenerationResult::FAILED || !publishStagedMesh(published) )
             {
                 clearStagedMesh();
@@ -662,10 +670,10 @@ namespace Divide::AI::Navigation
                 return false;
             }
             freeIntermediates(false);
-            if ( generationResult == GenerationResult::GENERATED && !saveCaches( _sgn ) )
+            if ( generationResult == GenerationResult::GENERATED && !saveCaches(nodeName) )
             {
                 Console::errorfn( "Failed to save the navigation mesh caches for '{}'.",
-                                  getCacheFilePath( _sgn, "nm" ).string() );
+                                  getCacheFilePath(nodeName, "nm").string() );
             }
             return true;
         };
@@ -732,10 +740,10 @@ namespace Divide::AI::Navigation
                           range.tileCount(),
                           Time::MicrosecondsToSeconds<F32>( rebuildTimer.get() ) );
 
-        if ( !saveCaches( _sgn ) )
+        if ( !saveCaches( nodeName ) )
         {
             Console::errorfn( "Failed to save the navigation mesh caches for '{}'.",
-                              getCacheFilePath( _sgn, "nm" ).string() );
+                              getCacheFilePath( nodeName, "nm" ).string() );
         }
 
         return true;
@@ -1070,12 +1078,16 @@ namespace Divide::AI::Navigation
 
     ResourcePath NavigationMesh::getCacheFilePath(const SceneGraphNode* sgn, const char* extension) const
     {
-        const Str<256> nodeName = GenerateMeshName(sgn);
+        return sgn == nullptr ? ResourcePath{} : getCacheFilePath(GenerateMeshName(sgn), extension);
+    }
+
+    ResourcePath NavigationMesh::getCacheFilePath(const Str<256>& nodeName, const char* extension) const
+    {
         const string fileName = Util::StringFormat("{}{}.{}", _fileName, nodeName.c_str(), extension);
         return _filePath / fileName;
     }
 
-    bool NavigationMesh::loadCache(const SceneGraphNode* sgn,
+    bool NavigationMesh::loadCache(const Str<256>& nodeName,
                                    const U64 configHash,
                                    const U64 geometryHash,
                                    NavMeshPtr& navMeshOut,
@@ -1083,7 +1095,7 @@ namespace Divide::AI::Navigation
                                    float3& extentsOut) const
     {
         // The tile-cache sidecar is the source of truth: without a valid one we cannot rebuild tiles locally.
-        const string sidecarFile = getCacheFilePath(sgn, "tilecache").string();
+        const string sidecarFile = getCacheFilePath(nodeName, "tilecache").string();
         std::unique_ptr<DivideTileCache> tileCache = DivideTileCache::Load(sidecarFile.c_str(), makeRecastConfig(), configHash, geometryHash);
         if (!tileCache)
         {
@@ -1096,7 +1108,7 @@ namespace Divide::AI::Navigation
                        tileCache->grid()._maxBound[2] - tileCache->grid()._origin[2]);
 
         // The .nm file is an optimisation: reuse it when valid, otherwise rebuild Detour tiles from the layers.
-        const string sourceFile = getCacheFilePath(sgn, "nm").string();
+        const string sourceFile = getCacheFilePath(nodeName, "nm").string();
         std::unique_ptr<FILE, decltype(&std::fclose)> fp(std::fopen(sourceFile.c_str(), "rb"), &std::fclose);
         if (fp)
         {
@@ -1206,7 +1218,8 @@ namespace Divide::AI::Navigation
         NavMeshPtr loadedMesh(nullptr, &dtFreeNavMesh);
         std::unique_ptr<DivideTileCache> loadedTileCache;
         float3 loadedExtents;
-        if (!loadCache(sgn, configHash, geometryHash, loadedMesh, loadedTileCache, loadedExtents))
+        const Str<256> nodeName = GenerateMeshName(sgn);
+        if (!loadCache(nodeName, configHash, geometryHash, loadedMesh, loadedTileCache, loadedExtents))
         {
             return false;
         }
@@ -1220,22 +1233,18 @@ namespace Divide::AI::Navigation
 
         loadedMesh.release();
         _sgn = const_cast<SceneGraphNode*>(sgn);
+        _buildNodeName = nodeName;
         commitSnapshot(MOV(snapshot), MOV(loadedTileCache));
         return true;
     }
 
     bool NavigationMesh::save( const SceneGraphNode* sgn )
     {
-        return saveCaches(sgn);
+        return sgn != nullptr && saveCaches(GenerateMeshName(sgn));
     }
 
-    bool NavigationMesh::saveCaches( const SceneGraphNode* sgn )
+    bool NavigationMesh::saveCaches( const Str<256>& nodeName )
     {
-        if (sgn == nullptr)
-        {
-            return false;
-        }
-
         std::error_code fileSystemError;
         std::filesystem::create_directories(_filePath.fileSystemPath(), fileSystemError);
         if (fileSystemError)
@@ -1250,24 +1259,24 @@ namespace Divide::AI::Navigation
         }
 
         // Sidecar first: a stale .nm next to a missing sidecar is rejected, never the other way round.
-        const string sidecarFile = getCacheFilePath(sgn, "tilecache").string();
+        const string sidecarFile = getCacheFilePath(nodeName, "tilecache").string();
         if (!_tileCache->save(sidecarFile.c_str(), _snapshot->_configHash, _snapshot->_geometryHash))
         {
             return false;
         }
 
-        return saveSnapshot(sgn, *_snapshot);
+        return saveSnapshot(nodeName, *_snapshot);
     }
 
-    bool NavigationMesh::saveSnapshot( const SceneGraphNode* sgn, const NavMeshSnapshot& snapshot ) const
+    bool NavigationMesh::saveSnapshot( const Str<256>& nodeName, const NavMeshSnapshot& snapshot ) const
     {
-        if (!snapshot._cacheValid || snapshot._navMesh == nullptr || sgn == nullptr)
+        if (!snapshot._cacheValid || snapshot._navMesh == nullptr)
         {
             return false;
         }
 
         const dtNavMesh* navMesh = snapshot._navMesh;
-        const ResourcePath cachePath = getCacheFilePath(sgn, "nm");
+        const ResourcePath cachePath = getCacheFilePath(nodeName, "nm");
         NavMeshSetHeader header{};
         memcpy( header.extents, &snapshot._extents[0], sizeof( F32 ) * 3 );
         header.magic = NAVMESHSET_MAGIC;

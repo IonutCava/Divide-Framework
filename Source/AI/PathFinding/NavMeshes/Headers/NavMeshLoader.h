@@ -57,6 +57,7 @@
 #include "NavMeshConfig.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 #include "Graphs/Headers/SceneNode.h"
+#include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 
 namespace Divide {
 namespace AI {
@@ -124,6 +125,13 @@ enum class MeshDetailLevel : U8 {
 [[nodiscard]] bool Parse(const BoundingBox& box, NavModelData& outData, SceneGraphNode* sgn);
 
 void AddVertex(NavModelData* modelData, const float3& vertex);
+
+/// Appends transformed vertices and their (in-range) triangles. Returns false and adds nothing if there is no usable geometry.
+[[nodiscard]] bool AddTransformedGeometry(NavModelData& outData,
+                                          const mat4<F32>& transform,
+                                          const vector<VertexBuffer::Vertex>& vertices,
+                                          const vector<uint3>& triangles,
+                                          SamplePolyAreas areaType);
 
 void AddTriangle(NavModelData* modelData, const uint3& triangleIndices,
                  U32 triangleIndexOffset = 0,

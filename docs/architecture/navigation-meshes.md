@@ -13,6 +13,12 @@ is built from scene geometry collected by
 `NavMeshes/navMeshConfig.ini`; missing or incomplete files use the built-in
 defaults.
 
+Threaded builds collect scene geometry and capture the cache identity on the
+calling thread before dispatching Recast work. The worker only consumes that
+immutable input snapshot; it does not traverse the live scene graph. Geometry
+collection is synchronous, so large scenes should begin builds during loading
+or another non-latency-critical phase.
+
 Slope-walkable tops of ordinary static geometry are ground; steep faces remain
 unwalkable. A zero maximum slope accepts only upward-facing horizontal triangles.
 The legacy `fMinSize`, `fMergeSize`, and `fEdgeMaxLength` settings accept integral
@@ -76,8 +82,8 @@ scenes fail the build with an error rather than truncating.
   disk than a real compressor.
 - The target remains the framework's 16.66 ms frame budget. No performance
   claim is made for a particular scene until measured with the rendering smoke
-  harness; large geometry collections may still spend time parsing and hashing
-  scene input.
+  harness; geometry collection is synchronous while hashing and Recast
+  generation run on the build worker.
 - TileCache supports temporary obstacles, but this integration uses it for
   geometry-backed tile persistence and local geometry rebuilds. Runtime
   obstacles are not exposed as a gameplay API.
@@ -87,3 +93,14 @@ scenes fail the build with an error rather than truncating.
 Use the navigation-mesh debug draw in `AIManager::debugDraw` to inspect the
 published Detour mesh. A failed or stale cache falls back to a full tiled
 build; cache load and write failures are reported through the console.
+
+The `Projects/Feature Tests` project starts in `TestNavigation`, a compact
+heightfield scene intended for navmesh iteration. Once the scene and terrain
+are loaded and a complete scene-graph update has resolved world bounds, it
+captures and asynchronously bakes the terrain heightfield plus explicit
+scene-graph obstacles, plans a route between inset terrain corners, and draws
+both the navmesh and route. Terrain uses its full heightfield geometry when
+`Detail__Override` is enabled; static geometry uses its bounding box by
+default. The barrier and tree trunks are explicit obstacle nodes. Generated
+terrain vegetation remains visual only and is not collected as navmesh
+geometry.

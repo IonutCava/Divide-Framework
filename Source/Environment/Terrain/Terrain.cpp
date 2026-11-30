@@ -26,11 +26,52 @@
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 
 #include "Geometry/Material/Headers/Material.h"
+#include "Platform/Headers/PlatformDefines.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/RenderPackage.h"
 
 namespace Divide {
+
+std::string TerrainHeightCacheName( const std::string_view descriptorPath,
+                                    const std::string_view heightfieldFile,
+                                    const vec2<U16> dimensions,
+                                    const float2 altitudeRange )
+{
+    std::string name;
+    name.reserve( descriptorPath.size() + heightfieldFile.size() + 48u );
+
+    const auto append = [&name]( const std::string_view text )
+    {
+        for ( const char c : text )
+        {
+            const bool safe = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '_';
+            name.push_back( safe ? c : '_' );
+        }
+    };
+
+    append( descriptorPath );
+    name.push_back( '_' );
+    append( heightfieldFile );
+    U64 sourceHash = val_64_const;
+    const auto hashPath = [&sourceHash](const std::string_view path)
+    {
+        for ( const char character : path )
+        {
+            sourceHash = (sourceHash ^ to_U64( to_U8( character ) )) * prime_64_const;
+        }
+        sourceHash = (sourceHash ^ 0u) * prime_64_const;
+    };
+    hashPath( descriptorPath );
+    hashPath( heightfieldFile );
+    name += Util::StringFormat<string>( "_{}x{}_{}_{}_{}.cache",
+                                        dimensions.x,
+                                        dimensions.y,
+                                        altitudeRange.x,
+                                        altitudeRange.y,
+                                        sourceHash ).c_str();
+    return name;
+}
 
 namespace
 {
@@ -605,14 +646,24 @@ bool Terrain::loadResources( PlatformContext& context )
     const float3& bMin = terrainBB._min;
     const float3& bMax = terrainBB._max;
 
+    const std::string heightCacheName = TerrainHeightCacheName( GetVariable( _descriptor, "descriptor" ),
+                                                                terrainRawFile.string(),
+                                                                terrainDimensions,
+                                                                _descriptor._altitudeRange );
+    const size_t expectedVertexCount = to_size( terrainDimensions.x ) * terrainDimensions.y;
+
     ByteBuffer terrainCache;
-    if ( terrainCache.loadFromFile( Paths::g_terrainCacheLocation, (terrainRawFile.string() + ".cache") ) )
+    if ( terrainCache.loadFromFile( Paths::g_terrainCacheLocation, heightCacheName ) )
     {
         auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
         terrainCache >> tempVer;
         if ( tempVer == BYTE_BUFFER_VERSION )
         {
             terrainCache >> _physicsVerts;
+            if ( _physicsVerts.size() != expectedVertexCount )
+            {
+                _physicsVerts.clear();
+            }
         }
         else
         {
@@ -745,7 +796,7 @@ bool Terrain::loadResources( PlatformContext& context )
 
         terrainCache << BYTE_BUFFER_VERSION;
         terrainCache << _physicsVerts;
-        DIVIDE_EXPECTED_CALL( terrainCache.dumpToFile( Paths::g_terrainCacheLocation, terrainRawFile.string() + ".cache" ) );
+        DIVIDE_EXPECTED_CALL( terrainCache.dumpToFile( Paths::g_terrainCacheLocation, heightCacheName ) );
     }
 
     // Then compute quadtree and all additional terrain-related structures
