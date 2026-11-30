@@ -46,6 +46,12 @@ ranges. `glBufferImpl` selects alignment and allocation based on the buffer's
 usage and update pattern. `glLockManager` protects overlapping CPU/GPU access.
 Do not treat a mapped pointer as proof that a range is safe to write.
 
+OpenGL fence objects belong to the fence pool and must be destroyed before the
+shared GL context pool. `GL_API::closeRenderingAPI()` clears `glLockManager`
+first; `glSyncObject::reset()` and destruction destroy a live fence only when
+present and leave an absent fence safe to reuse or destroy. A sync object with
+no live fence is expected during pool reuse and shutdown.
+
 Worker contexts share GL objects with the main context. A worker must publish
 completed uploads with the synchronization required by the consumer before the
 resource becomes visible. Buffer waits require a current context; a failed wait
