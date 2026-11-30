@@ -207,7 +207,7 @@ namespace Divide
                 state._zoom.push( { speed, wheel > 0 ? MoveDirection::POSITIVE : MoveDirection::NEGATIVE} );
             } 
         }
-        else if ( state.cameraLockedToMouse() )
+        else if ( _parentScene.cameraLookLock().isLocked( idx ) )
         {
             const I32 xRel = argInOut.state().X.rel;
             const I32 yRel = argInOut.state().Y.rel;

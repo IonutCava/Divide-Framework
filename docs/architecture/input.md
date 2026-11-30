@@ -1,0 +1,43 @@
+# Input and mouse capture
+
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+
+See the [index](index.md) for debugging routes and note-maintenance guidance.
+
+## Scope and entry points
+
+- `SDLEventManager::pollEvents` (`Source/Platform/SDLEventManager.cpp`) pumps SDL events on the main thread from `Kernel` (`Source/Core/Kernel.cpp`). Window events reach `DisplayWindow::onSDLEvent` (`Source/Platform/DisplayWindow.cpp`); device input reaches `InputHandler::onSDLEvent` (`Source/Platform/Input/InputHandler.cpp`) and then the scene's `SceneInput` (`Source/Scenes/SceneInput.cpp`).
+- `SceneInput::getPlayerIndexForDevice` maps a device to a local player. `SceneInput::onDeviceAddOrRemoveInternal` gives each added device the first free player slot, so several mice can drive different players.
+- Camera look is `Scene::lockCameraToPlayerMouse` (`Source/Scenes/Scene.cpp`), bound to the `lockCameraToMouse` / `releaseCameraFromMouse` input actions.
+
+## Mouse capture ownership
+
+Two SDL mouse states have separate owners. Neither owner saves or restores the other's state.
+
+| State | Owner | Set | Cleared |
+|---|---|---|---|
+| Mouse grab (`DisplayWindow::mouseGrabState`) | Fullscreen | `SDL_EVENT_WINDOW_ENTER_FULLSCREEN` in `DisplayWindow::onSDLEvent` | `SDL_EVENT_WINDOW_LEAVE_FULLSCREEN` |
+| Relative mouse mode (`WindowManager::ToggleRelativeMouseMode`) | Camera look | First player lock | Last player unlock |
+
+## Camera look invariants
+
+- `CameraLookLock` (`Source/Scenes/Headers/CameraLookLock.h`) is the only record of which players hold camera look. `Scene::cameraLookLock()` exposes it to readers such as `SceneInput::onMouseMovedInternal`, which turns relative motion into camera angles only for locked players.
+- Relative mode is shared by every local player. Only `CameraLookLock::Transition::FIRST_LOCK` enables it and only `LAST_UNLOCK` disables it.
+- The first lock records the focused window, or `WindowManager::mainWindow()` when none reports focus, and the global cursor position. The last unlock disables relative mode on that recorded window through `WindowManager::getWindowByID`, never on the window focused at unlock time. `DisplayWindow` clears `HAS_FOCUS` before it notifies `LOST_FOCUS` listeners, so the focused window is usually `nullptr` during a focus-loss unlock.
+- `Scene::onChangeFocus(false)` unlocks every player. `Kernel`'s `LOST_FOCUS` listener and `Editor::updateEditorFocus` (`Source/Editor/Editor.cpp`) both call it. Regaining focus does not lock again. The player presses the look button again.
+- `Scene::onPlayerRemove` unlocks the player before it releases the player's state.
+- Releasing the look button (`Scene::CameraUnlockCursor::RESTORE_LOOK_START`) warps the cursor back to where look started. Focus-loss and player-removal unlocks pass `LEAVE_IN_PLACE`, because the cursor may already be over another application.
+
+## Determinism
+
+Lock state changes only in response to input actions, focus events, and player removal, all on the main thread. Replaying the same input and focus event stream gives the same `CameraLookLock` transitions. Simulation state never reads the recorded window ID or the cursor restore position. Those values only drive SDL calls.
+
+## Budget
+
+Locking and unlocking cost nothing per frame. They run only when an input or focus event arrives, and each call does O(1) work with no allocation. Memory is one byte for `CameraLookLock` plus the recorded window ID and cursor position in `Scene`.
+
+## Tests and limitations
+
+- `Source/UnitTests/Test-Engine/CameraLookLockTests.cpp` covers the transitions for every local player index and every release order.
+- The SDL side effects (relative mode, cursor warp) need a live window, so no unit test covers them. Verify them by hand: start camera look, alt-tab, return, and confirm that the cursor did not jump and that the title-bar close button responds.
+- `SceneInput` logs key and mouse-button events (`g_recordInput`), but the engine has no replay path yet.

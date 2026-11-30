@@ -96,6 +96,7 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | GPU allocation, uploads, and device capabilities | [GPU resources](docs/architecture/gpu-resources.md) |
 | Mesh import, LoD, vertex layout, and texture caching | [Asset pipeline](docs/architecture/asset-pipeline.md) |
 | Scene loading, transforms, bounds, XML, and saves | [Scene loading](docs/architecture/scene-loading.md) |
+| Input routing, camera look, and mouse capture ownership | [Input and mouse capture](docs/architecture/input.md) |
 | Editor windows, docking, properties, and output | [Editor windows](docs/architecture/editor.md) |
 | Task pools, asynchronous work, and synchronization | [Threading](docs/architecture/threading.md) |
 | Client connections and heartbeat timers | [Networking](docs/architecture/networking.md) |

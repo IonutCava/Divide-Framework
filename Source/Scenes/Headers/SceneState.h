@@ -198,7 +198,6 @@ struct SceneStatePerPlayer {
 
     PROPERTY_RW(bool, cameraUnderwater, false);
     PROPERTY_RW(bool, cameraUpdated, false);
-    PROPERTY_RW(bool, cameraLockedToMouse, false);
 
     MovementStack _moveFB;
     MovementStack _moveLR;
