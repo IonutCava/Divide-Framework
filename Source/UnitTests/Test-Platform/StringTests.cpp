@@ -5,6 +5,28 @@
 namespace Divide
 {
 
+TEST_CASE( "Command-line argument matching preserves values", "[string_tests][command_line]" )
+{
+    using enum Util::CommandLineArgumentKind;
+    const auto match = []( const std::string_view argument )
+    {
+        return Util::MatchCommandLineArgument( argument, "project" );
+    };
+
+    CHECK( match( "--PROJECT" )._kind == FLAG );
+    CHECK( match( "--project=" )._kind == VALUE );
+    CHECK( match( "--project=" )._value.empty() );
+    const auto value = match( "--PROJECT=Projet \xC3\xA9 & version=2" );
+    CHECK( value._kind == VALUE );
+    CHECK( value._value == "Projet \xC3\xA9 & version=2" );
+    CHECK( match( "--project2=value" )._kind == NOT_FOUND );
+    CHECK( match( "--project-extra=value" )._kind == NOT_FOUND );
+    CHECK( match( "-project=value" )._kind == NOT_FOUND );
+    CHECK( Util::MatchCommandLineArgument( "-PROJECT=Foo", "project", "-" )._value == "Foo" );
+    CHECK( Util::MatchCommandLineArgument( "project=Foo", "project", "" )._kind == VALUE );
+    CHECK( Util::MatchCommandLineArgument( "--=Foo", "" )._kind == NOT_FOUND );
+}
+
 //TEST_FAILURE_INDENT(4);
 // We are using third party string libraries (STL, Boost, EASTL) that went through proper testing
 // This list of tests only verifies utility functions

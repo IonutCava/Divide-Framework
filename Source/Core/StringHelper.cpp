@@ -10,6 +10,40 @@ namespace detail
     dvd_allocator<char> s_allocator;
 } //namespace detail
 
+CommandLineArgumentMatch MatchCommandLineArgument( const std::string_view argument, const std::string_view target_arg,
+                                                   const std::string_view arg_prefix ) noexcept
+{
+    const auto equalsIgnoreAsciiCase = []( const std::string_view lhs, const std::string_view rhs ) noexcept
+    {
+        const auto fold = []( const char c ) noexcept
+        {
+            return c >= 'A' && c <= 'Z' ? static_cast<char>( c + ( 'a' - 'A' ) ) : c;
+        };
+        return std::ranges::equal( lhs, rhs, [&fold]( const char lhsChar, const char rhsChar ) noexcept
+        {
+            return fold( lhsChar ) == fold( rhsChar );
+        } );
+    };
+
+    if ( target_arg.empty() || argument.size() < arg_prefix.size() ||
+         !equalsIgnoreAsciiCase( argument.substr( 0u, arg_prefix.size() ), arg_prefix ) )
+    {
+        return {};
+    }
+
+    const std::string_view nameAndValue = argument.substr( arg_prefix.size() );
+    const size_t separator = nameAndValue.find( '=' );
+    if ( !equalsIgnoreAsciiCase( nameAndValue.substr( 0u, separator ), target_arg ) )
+    {
+        return {};
+    }
+    if ( separator == std::string_view::npos )
+    {
+        return { CommandLineArgumentKind::FLAG, {} };
+    }
+    return { CommandLineArgumentKind::VALUE, nameAndValue.substr( separator + 1u ) };
+}
+
 bool FindCommandLineArgument(const int argc, char** argv, const char* target_arg, const char* arg_prefix)
 {
     string tempArg(arg_prefix);
