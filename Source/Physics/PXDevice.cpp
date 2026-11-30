@@ -54,13 +54,7 @@ namespace Divide
         };
 
         _simulationSpeed = CLAMPED( simSpeed, 0.f, g_maxSimSpeed );
-        const ErrorCode ret = _api->initPhysicsAPI( _simulationSpeed );
-        if ( ret == ErrorCode::NO_ERR )
-        {
-            updateTimeStep( _simulationSpeed );
-        }
-
-        return ret;
+        return _api->initPhysicsAPI( _simulationSpeed );
     }
 
     bool PXDevice::closePhysicsAPI()
@@ -81,13 +75,17 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
         _simulationSpeed = CLAMPED( simSpeed, 0.f, g_maxSimSpeed );
-        _api->updateTimeStep( _simulationSpeed );
     }
 
-    void PXDevice::fixedUpdate( const U64 gameTickUS )
+    U64 PXDevice::simulatedTickUS( const U64 gameTickUS ) const noexcept
+    {
+        return SimulatedTickMicroseconds( gameTickUS, _simulationSpeed );
+    }
+
+    void PXDevice::fixedUpdate( const U64 simulatedStepUS )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
-        _api->fixedUpdate( gameTickUS );
+        _api->fixedUpdate( simulatedStepUS );
     }
 
     bool PXDevice::frameEnded( [[maybe_unused]] const FrameEvent& evt ) noexcept

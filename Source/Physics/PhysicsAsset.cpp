@@ -21,14 +21,14 @@ void PhysicsAsset::syncShapeFromSceneNode()
 {
 }
 
-void PhysicsAsset::syncPoseFromSceneNode()
+void PhysicsAsset::syncPoseFromSceneNode([[maybe_unused]] const U64 simulatedStepUS)
 {
 }
 
 void PhysicsAsset::syncFromSceneNode()
 {
     syncShapeFromSceneNode();
-    syncPoseFromSceneNode();
+    syncPoseFromSceneNode(0u);
 }
 
 U64 PhysicsAsset::simulationMoveGeneration() const noexcept

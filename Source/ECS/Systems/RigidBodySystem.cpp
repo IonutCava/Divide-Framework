@@ -50,7 +50,7 @@ namespace Divide {
         }
     }
 
-    void RigidBodySystem::syncExistingBodies()
+    void RigidBodySystem::syncExistingBodies(const U64 simulatedStepUS)
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
 
@@ -66,7 +66,7 @@ namespace Divide {
         {
             if (comp->_rigidBody != nullptr)
             {
-                comp->_rigidBody->syncPoseFromSceneNode();
+                comp->_rigidBody->syncPoseFromSceneNode(simulatedStepUS);
             }
         }
 

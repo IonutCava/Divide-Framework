@@ -48,7 +48,7 @@ namespace Divide {
 
         void OnFrameStart() override;
         /// Per-tick pose sync for existing bodies; create, group, shape and world membership stay on OnFrameStart
-        void syncExistingBodies();
+        void syncExistingBodies(U64 simulatedStepUS);
         [[nodiscard]] bool hasComponents() const noexcept { return !_componentCache.empty(); }
 
         /// While the owning scene is inactive (retained after a switch) its bodies leave the world and are not synced
