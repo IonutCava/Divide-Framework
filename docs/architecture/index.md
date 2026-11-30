@@ -13,6 +13,7 @@ Source paths below and in the guides are relative to the repository root.
 | [GPU resources](gpu-resources.md) | `vkDevice`, `VKWrapper`, GL/Vulkan buffer and texture implementations; allocation, capabilities, coordinate/colour conventions |
 | [Asset pipeline](asset-pipeline.md) | `MeshImporter`, `DVDConverter`, `VertexBuffer`, `Texture`, `ImageTools`; import, cache, and upload |
 | [Physics](physics.md) | `PXDevice`, `PhysicsAPIWrapper`, `PhysicsJolt`, `RigidBodyComponent`/`RigidBodySystem`, `PhysicsAsset`; body creation, collision groups, per-scene settings |
+| [Cameras and camera tracks](cameras.md) | `Camera`, `CameraTrack`, `CameraAnimator`, easing; rotation convention, keyframe playback, pause rules and depth of field |
 | [Scene loading](scene-loading.md) | `ProjectManager`, `ScenePool`, `SceneGraph`, transform and bounds systems; scene selection, XML and activation |
 | [Input and mouse capture](input.md) | `SDLEventManager`, `InputHandler`, `SceneInput`, `CameraLookLock`; device-to-player mapping, mouse grab and relative-mode ownership |
 | [Window modes](window-modes.md) | `WindowManager`, `DisplayWindow`, splash startup; windowed, borderless and exclusive fullscreen, display modes and drawable size |

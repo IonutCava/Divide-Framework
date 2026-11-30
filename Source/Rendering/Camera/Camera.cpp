@@ -255,6 +255,17 @@ namespace Divide
         return nullptr;
     }
 
+    void Camera::ForEachCamera( const DELEGATE<void, Camera&>& visitor )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
+
+        SharedLock<SharedMutex> r_lock( s_cameraPoolLock );
+        for ( CameraEntry& entry : s_cameraPool )
+        {
+            visitor( *entry._camera );
+        }
+    }
+
     bool Camera::RemoveChangeListener( const U32 id )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
@@ -574,6 +585,12 @@ namespace Divide
     void Camera::setHorizontalFoV( const Angle::DEGREES_F horizontalFoV ) noexcept
     {
         _data._fov = Angle::to_VerticalFoV( horizontalFoV, to_D64( _data._aspectRatio ) );
+        _projectionDirty = true;
+    }
+
+    void Camera::setZPlanes( const float2 zPlanes ) noexcept
+    {
+        _data._zPlanes = zPlanes;
         _projectionDirty = true;
     }
 
