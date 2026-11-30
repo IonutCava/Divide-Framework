@@ -7,25 +7,71 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 
 namespace Divide {
+
+    namespace
+    {
+        const char* g_physicsGroupNames[] =
+        {
+            "Static",
+            "Dynamic",
+            "Kinematic",
+            "Ragdoll",
+            "Vehicle",
+            "Ignore"
+        };
+        static_assert(std::size(g_physicsGroupNames) == to_base(PhysicsGroup::GROUP_COUNT), "Every PhysicsGroup needs an editor name");
+    }
+
     DVD_INSTANTIATE_SGN_COMPONENT_NODE_OPS(RigidBodyComponent);
 
     RigidBodyComponent::RigidBodyComponent(SceneGraphNode* parentSGN, PlatformContext& context)
         : Parent(parentSGN, context),
           _physicsCollisionGroup(PhysicsGroup::GROUP_STATIC)
     {
+        EditorComponentField collisionGroupField = {};
+        collisionGroupField._name = "Collision Group";
+        collisionGroupField._type = EditorComponentFieldType::DROPDOWN_TYPE;
+        collisionGroupField._basicType = PushConstantType::UINT;
+        collisionGroupField._range = { 0u, to_U32(PhysicsGroup::GROUP_COUNT) };
+        collisionGroupField._readOnly = parentSGN->handle()._type == SceneNodeType::TYPE_TERRAIN;
+        collisionGroupField._dataGetter = [this](void* dataOut, [[maybe_unused]] void* user_data)
+        {
+            *static_cast<U32*>(dataOut) = to_U32(_physicsCollisionGroup);
+        };
+        collisionGroupField._dataSetter = [this](const void* data, [[maybe_unused]] void* user_data)
+        {
+            physicsCollisionGroup(static_cast<PhysicsGroup>(*static_cast<const U32*>(data)));
+        };
+        collisionGroupField._displayNameGetter = [](const U32 index, [[maybe_unused]] void* user_data) noexcept
+        {
+            return index < to_U32(PhysicsGroup::GROUP_COUNT) ? g_physicsGroupNames[index] : "Invalid";
+        };
+
+        editorComponent().registerField(MOV(collisionGroupField));
     }
 
     RigidBodyComponent::~RigidBodyComponent()
     {
     }
 
-    void RigidBodyComponent::physicsCollisionGroup(const PhysicsGroup group) {
-        if (_physicsCollisionGroup != group) {
-            _physicsCollisionGroup = group;
-            if (_rigidBody != nullptr) {
-                _rigidBody->physicsCollisionGroup(group);
-            }
+    U64 RigidBodyComponent::simulationMoveGeneration() const noexcept
+    {
+        return _rigidBody != nullptr ? _rigidBody->simulationMoveGeneration() : 0u;
+    }
+
+    void RigidBodyComponent::physicsCollisionGroup(const PhysicsGroup group)
+    {
+        // The editor keeps terrain static; code and XML are allowed through so non-static terrain can be experimented with.
+        // Logged only when the group actually changes, so repeated calls do not flood the log.
+        if (group != _physicsCollisionGroup && group != PhysicsGroup::GROUP_STATIC && parentSGN()->handle()._type == SceneNodeType::TYPE_TERRAIN)
+        {
+            Console::warnfn("RigidBodyComponent: terrain node [ {} ] set to non-static collision group [ {} ]; terrain is expected to stay static",
+                            parentSGN()->name().c_str(),
+                            to_U32(group) < to_U32(PhysicsGroup::GROUP_COUNT) ? g_physicsGroupNames[to_U32(group)] : "Invalid");
         }
+
+        // Applied to the body by RigidBodySystem::OnFrameStart, before the next physics step
+        _physicsCollisionGroup = group;
     }
 
     bool RigidBodyComponent::filterCollision([[maybe_unused]] const RigidBodyComponent& collider) {

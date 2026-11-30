@@ -33,20 +33,35 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_PHYSICS_ASSET_H_
 #define DVD_PHYSICS_ASSET_H_
 
-#include "Core/Math/Headers/TransformInterface.h"
-
 namespace Divide {
 class PXDevice;
 enum class PhysicsGroup : U8;
 class RigidBodyComponent;
+class TransformComponent;
+struct TransformValues;
 
-class PhysicsAsset : public ITransform {
+class PhysicsAsset
+{
 public:
     explicit PhysicsAsset(RigidBodyComponent& parent) noexcept;
+    virtual ~PhysicsAsset() = default;
 
     virtual void physicsCollisionGroup(PhysicsGroup group);
+    /// Applies node edits (pose, scale, primitive bounds) made since the last frame to the body; runs before the physics step
+    virtual void syncFromSceneNode();
+
+    /// Backend write-back generation in which the simulation last moved this node; 0 if it never has
+    [[nodiscard]] virtual U64 simulationMoveGeneration() const noexcept;
+    /// Bodies of an inactive (retained) scene leave the world until the scene is active again
+    virtual void sceneActive(bool state);
 
     [[nodiscard]] RigidBodyComponent& getParent() const noexcept { return _parentComponent; }
+
+protected:
+    /// World transform composed from pending local values, valid before TransformSystem resolves the frame
+    [[nodiscard]] static TransformValues PendingWorldTransform(const TransformComponent& transform);
+    /// Local transform including edits not yet picked up by TransformSystem
+    [[nodiscard]] static TransformValues PendingLocalTransform(const TransformComponent& transform);
 
 protected:
     RigidBodyComponent & _parentComponent;

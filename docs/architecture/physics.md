@@ -1,0 +1,315 @@
+# Physics
+
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+
+See the [index](index.md) for debugging routes and note-maintenance guidance.
+
+## Entry points and ownership
+
+- `Source/Physics/Headers/PXDevice.h` and `Source/Physics/PXDevice.cpp`: the physics
+  device facade. It is a `PhysicsAPIWrapper` plus a `FrameListener`, selects a backend
+  (`Jolt` or `None`) from `apiID`, and forwards every call to the backend. Owns the
+  backend instance.
+- `Source/Physics/Headers/PhysicsAPIWrapper.h`: the backend-neutral interface
+  (`initPhysicsAPI`, `closePhysicsAPI`, per-frame step, `createRigidActor`,
+  `supportsRigidActor`, `intersect`). Also defines `RigidBodyShape` and the `PhysicsGroup`
+  enum.
+- `Source/Physics/Jolt/Jolt.cpp` and `Headers/Jolt.h`: the Jolt backend. Owns the
+  `JPH::PhysicsSystem`, `JPH::JobSystemThreadPool`, `JPH::TempAllocatorImpl`, the
+  layer/object/broad-phase filter tables, and the contact/activation listeners. Defines
+  `PhysicsAssetJolt`, the Jolt-specific `PhysicsAsset` holding the body ID (found
+  through the Jolt body's user data).
+- `Source/Physics/None/`: the no-op backend, used when no physics library is selected.
+- `Source/Physics/Headers/PhysicsAsset.h`: the per-node body handle returned by
+  `createRigidActor`, owned by a `RigidBodyComponent` through a `unique_ptr` (virtual
+  destructor, so the backend removes its body).
+- `Source/ECS/Components/RigidBodyComponent.{h,cpp}`: the per-node physics component.
+- `Source/ECS/Systems/RigidBodySystem.{h,cpp}`: lazily materializes bodies for nodes
+  that carry the `ComponentType::RIGID_BODY` bit, and applies queued node and group
+  changes to existing bodies.
+- `Source/Core/Kernel.cpp` selects `PXDevice::PhysicsAPI::Jolt` via
+  `PXDevice::apiID`.
+
+## Current state
+
+The Jolt backend now simulates: primitives get real bodies, and flipping a body
+to dynamic makes it fall under gravity.
+
+- `PhysicsJolt::initPhysicsAPI` creates the `JPH::PhysicsSystem`, the job-system thread
+  pool, and the temporary allocator, registers two object layers (`NON_MOVING`,
+  `MOVING`) with their pair/broad-phase filters, and sets gravity from
+  `DEFAULT_GRAVITY` (Y-up, decision 0001). Contact/activation listeners are
+  registered but inert.
+- `PXDevice::initPhysicsAPI` initialises the fixed time step via `updateTimeStep`;
+  without this the accumulated-time gate in `PhysicsAPIWrapper::frameStarted` never
+  steps the simulation.
+- `PhysicsAPIWrapper::frameStarted` accumulates game time and runs one fixed step per
+  whole `1 / simulationFrameRate` accumulated (`ConsumeFixedSteps`), at most
+  `g_maxPhysicsStepsPerFrame` (4) per frame. Beyond the cap the backlog is dropped, so
+  below that rate the simulation runs slower than real time instead of spiralling. Each
+  step simulates `timeStep * simSpeed`; a speed of 0 pauses the simulation.
+  `PhysicsJolt::frameStartedInternal` uses one collision step per 1/60 s of the step.
+- `PhysicsJolt::createRigidActor` creates a static body for `BOX_3D`, `SPHERE_3D` and
+  `QUAD_3D` nodes. The shape comes from `CreateShapeForNode` (in `Jolt.cpp`):
+  `BoxShape`/`SphereShape` from the node's local bounds and world scale, wrapped in a
+  `RotatedTranslatedShape` when the bounds are not centred on the pivot. Dimensions use
+  the scale magnitude (`ScaledSphereRadius`, `ScaledBoxHalfExtents` in
+  `PhysicsAPIWrapper.h`), so mirrored nodes keep their size; the centre offset keeps the
+  signed scale. The body pose comes from the node's pending world transform
+  (`PendingWorldTransform`, via `Attorney::TransformComponentPhysics`), because frame
+  start runs before `TransformSystem` resolves a newly added node. Rotations handed to
+  Jolt are normalized. Bodies are created with `mAllowDynamicOrKinematic` so they can
+  become dynamic later. Creating a
+  body marks the broad phase dirty, and `OptimizeBroadPhase` runs once before the next
+  step rather than every step. Terrain, water, and mesh nodes get no body yet.
+- `PhysicsAssetJolt::physicsCollisionGroup` switches bodies between static and dynamic
+  via `SetObjectLayer` + `SetMotionType`. Dynamic bodies use
+  `EMotionQuality::LinearCast` (continuous collision), so fast small bodies do not tunnel
+  through thin colliders such as quads (0.01 half-extent boxes); kinematic bodies use
+  `Discrete`. Switching to kinematic zeroes linear and angular velocity
+  (`SetMotionType` keeps them), so a body leaving dynamic does not keep drifting while
+  the node owns its pose. Ragdoll and vehicle are simulated as plain dynamic bodies for
+  now. A body is in the world unless its group is `GROUP_IGNORE`, its node is too small
+  for a collider (`CreateShapeForNode` returns null, e.g. a sphere scaled to almost
+  nothing), or its scene is inactive; otherwise it is removed (`RemoveBody`, kept
+  created) so nothing collides with it. `Scene::onRemoveActive` / `onSetActive` call
+  `ECSManager::sceneActive`, so a scene retained after a switch
+  (`_unloadPreviousScene = false`) keeps no colliders in the shared world, and its
+  `RigidBodySystem` neither syncs nor creates bodies until it is active again. Removal, including when the asset is destroyed, wakes the moving
+  bodies around the old bounds, since they lost their support. Adding a static body
+  (creation, or rejoining the world) wakes the moving bodies around its bounds, since
+  they may now overlap it or rest on it. Before a body rejoins, its shape and pose are
+  refreshed from the node's pending world transform, because sync skips bodies outside
+  the world.
+- `RigidBodyComponent` registers a Collision Group dropdown (default Static, read-only
+  for terrain). The field is a `UINT` dropdown, so the group is saved with the scene
+  XML. The setter only records the group; the body is not touched until frame start.
+- `RigidBodySystem::OnFrameStart` creates bodies only for nodes the backend accepts
+  (`PhysicsAPIWrapper::supportsRigidActor`), so unsupported nodes are not retried every
+  frame. For nodes that already have a body it first calls
+  `PhysicsAsset::syncFromSceneNode`, then applies a changed collision group. Sync reads
+  one pending world transform snapshot per body (`PendingWorldTransform`; the resolved
+  world transform can be a frame behind at frame start) and uses it for shape and pose:
+  - A changed world scale, or changed local bounds of the primitive (e.g. a new sphere
+    radius), rebuilds the shape (`SetShape`, mass properties updated) for any motion
+    type; write-back never changes scale, so this only follows node edits.
+  - Static and kinematic bodies follow the node's world position and orientation
+    (`SetPositionAndRotation`, only when the pose changed since the last push; the pose
+    cache is invalidated while the simulation owns the body). Jolt does not wake bodies
+    sleeping on a static body that moves or changes shape, so after either change the
+    moving bodies around the old and new bounds (padded by 5 cm for resting contacts) are
+    woken. The broad-phase query collects into a reused array (`BodyIDCollector`) rather
+    than `ActivateBodiesInAABox`, which allocates per query. Moving kinematic bodies wake
+    what they touch on their own.
+  - Dynamic bodies are owned by the simulation, but scene edits win. In order:
+    - if the node's own pending local transform differs from the one physics last saw
+      or wrote, it was edited: the body is teleported to the node and woken, however
+      small the change (velocity is kept).
+    - otherwise, if the node's pending world pose and the body pose agree
+      (`IsSamePose`: `PositionTolerance`, 1 mm near the origin and growing by 2e-6 of
+      the distance for float32 round-trip error; ~0.5° rotation), nothing happens.
+    - otherwise, if write-back moved an ancestor after this body's last sync (each
+      write-back pass advances `PhysicsJolt::_writeBackGeneration`; assets record the
+      generation they were last moved in, exposed as
+      `RigidBodyComponent::simulationMoveGeneration`), the inherited change is the
+      simulation's: the node is re-based onto the body, which stays put. This covers
+      sleeping children that write-back never visits. A simulated ancestor that did
+      not move, for example one asleep, is no evidence; frames without a step do not
+      advance the generation, so edits made while paused are honoured.
+    - otherwise a parent or intermediate node was edited, and the body is teleported
+      to the node and woken.
+  - Switching to dynamic pushes the node's pending world pose before `SetMotionType`, so
+    the body starts where the node is even on the frame it was created.
+- The `SceneGraph` frame listener (call order 1) runs before `PXDevice` (order 2), so
+  these changes land before the frame's physics step, and write-back runs after
+  `ECS::OnFrameEnd`.
+- `PhysicsJolt::frameEndedInternal` writes dynamic body transforms back into the owning
+  node's `TransformComponent`, only on frames that ran at least one step:
+  - It covers the bodies active now plus those active last frame, so a body that fell
+    asleep during the step still gets its final pose.
+  - Bodies are processed parents first (scene-graph depth, then body ID so the order is
+    deterministic; an in-place `std::sort`, so nothing is allocated), so a child converts
+    against its parent's already written-back pose.
+  - A scene edit made after this frame's sync (or after a group change to dynamic) wins:
+    if the node's pending local transform changed, or its parent's pending world
+    transform changed while no ancestor was moved by write-back since the body's last
+    sync, the body is skipped and the next sync moves it to the edit.
+  It converts the body's world pose to the node's
+  local space against the parent's pending world transform (the same one
+  `syncFromSceneNode` composes next frame) with
+  `TryReparentTransform(bodyWorld, nullptr, &parentWorld, ...)`, the
+  inverse of `ComposeWorldTransform` (`Source/ECS/Systems/Headers/TransformHierarchy.h`),
+  so both rotation modes are honoured. Only position and rotation are written. A
+  Jolt-specific `PhysicsAssetJolt` (defined in `Jolt.cpp`) holds the `BodyID` and is
+  found through the body's user data.
+- The `RIGID_BODY` component bit is set on primitives (`BOX_3D`, `SPHERE_3D`,
+  `QUAD_3D`), terrain and water in `Source/Scenes/Scene.cpp`, on every submesh in
+  `Mesh::addSubMeshNode` (`Source/Geometry/Shapes/Mesh.cpp`), and on WarScene units.
+  Nodes the backend does not support keep the component but get no body.
+- Once `GetMaxBodies()` (1024) is reached, `createRigidActor` returns before building a
+  shape and logs one warning; the remaining nodes get no collider until bodies are freed.
+  The warning re-arms once a body can be created again, so the next time the capacity is
+  reached is logged too.
+
+## Budget and inspection
+
+Working targets for the desktop tier. The smoke harness can print the numbers; nothing
+yet fails a run when they are missed.
+
+- **Frame time (measured scope):** the harnessed scene is `TestPhysics` (about 35 rigid
+  bodies with the colliding stacks). `stepMS mean` / `max` time all fixed steps of the
+  frame under that load; no fail threshold is wired yet. A 1.0 ms mean / 2.0 ms max
+  bound at up to 1024 bodies remains aspirational and is **not** claimed as measured.
+  Sync and write-back run in `ECS::OnFrameStart` / frame end and scale with body count
+  times hierarchy depth; they are not yet timed separately.
+- **Memory:** a fixed 10 MiB `JPH::TempAllocatorImpl`, plus Jolt's body, pair and
+  contact storage sized from `cMaxBodies`, `cMaxBodyPairs` and `cMaxContactConstraints`
+  (1024 each) at `PhysicsSystem::Init`. Contact constraints share that 1024 cap: a dense
+  pile can drop contacts and bodies fall through even when step time looks fine. Nothing
+  grows per frame: the active-body, write-back and wake arrays are reused members of
+  `PhysicsJolt`. Memory is not yet exposed as a harness-readable counter.
+- **Counters:** with `RenderSmokeTest::PerfModeRequested()`,
+  `PhysicsAPIWrapper::frameEnded` logs `[PerfMetrics] physics frames= steps= stepMS
+  mean= max= bodies= activeBodies= syncMatch= syncTeleport= syncRebase= writeBack=
+  writeSkipEdit= writeSkipLocal= writeSkipParent= writeReparentFail=` every 64 frames,
+  the same interval as the renderer's `[PerfMetrics]` lines.
+  `PhysicsAPIWrapper::bodyCounts` supplies the body counts; the sync/write-back fields
+  count outcomes since the previous line (teleport/skipLocal staying high while
+  writeBack stays 0 means bodies are being pinned to the node instead of falling).
+- **Validation scene:** `Projects/Rendering Experiments/Scenes/TestPhysics` uses
+  greybox primitives. Materials are matte (`metallic` 0, `roughness` 1) so `ApplySSR`
+  fades fully to the surface colour and the floor/stacks stay readable:
+  - a thin static ground box (0.01 half-height, the same collider a quad gets) and a
+    static quad pad
+  - a static platform with three dynamic boxes stacked onto it
+  - a five-box tower with a heavy breaker sphere, a 3-2-1 pyramid, a short domino row,
+    and a mixed box/sphere cluster so bodies collide with each other as they settle
+  - a dynamic sphere falling through an `Ignore` box
+  - a mirrored-scale dynamic box
+  - a dynamic sphere parented under a dynamic box
+  - a small sphere spawned at world y = 120 above the ground centre at y = −7
+    (about 127 m to contact, continuous collision)
+
+  Run it with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments" -Scene
+  TestPhysics`. It has no animated or randomly coloured lights; only the bodies move.
+
+## Design decisions
+
+These record the agreed direction; the first increment is implemented and the rest is
+planned.
+
+- **Per-scene physics settings.** Gravity and other simulation settings (time step,
+  body/pair/contact capacities, solver iterations) are per-scene configuration read
+  from the scene's XML description, not hard-coded in `initPhysicsAPI`. They flow
+  through `Scene::load` / `initPhysicsScene(Scene&)` into the Jolt backend, which
+  applies `SetGravity` per scene. The engine is Y-up (`MathVectors.h`, `WORLD_Y_AXIS`),
+  so gravity points along `-Y`.
+- **Default static.** Every node that should collide starts as a static rigid body.
+  Static bodies use `EMotionType::Static` and the `NON_MOVING` object layer; changing a
+  body to dynamic (below) flips it to `EMotionType::Dynamic` on the `MOVING` layer so it
+  falls under gravity.
+- **Collision shape selection.** Shape is derived from the node: primitives use
+  `BoxShape`/`SphereShape`; meshes use a convex hull by default with an optional
+  triangle `MeshShape` for specific nodes (an editor toggle); terrain uses Jolt's
+  `HeightFieldShape` with height data plumbed in.
+- **Terrain is static and read-only.** The terrain node's collision-group option is
+  `_readOnly` in the editor, and its body is always static.
+- **Instanced vegetation.** Trees are instanced, so per-node `RigidBodyComponent`s do
+  not apply. Collision against vegetation requires a dedicated instanced-collider
+  system that emits static bodies (or an equivalent batched representation) for
+  instances.
+- **Kinematic / ragdoll / vehicle, and a character controller.** Kinematic, ragdoll,
+  and vehicle bodies are wanted but deferred: ragdoll and vehicle are simulated as
+  plain dynamic bodies for now, kinematic maps to `EMotionType::Kinematic` and follows
+  the node pose by teleporting. The body/layer design keeps room for a Jolt character controller.
+
+## Remaining work
+
+- Mesh and other 3D object nodes: convex-hull (or opt-in `MeshShape`) colliders plus
+  the `ComponentType::RIGID_BODY` masks in `Scene.cpp`, so every appropriate node gets
+  a body.
+- Terrain: `HeightFieldShape` with height data plumbed in, replacing the current
+  no-body fallback.
+- Water: a suitable collider (currently returns no body).
+- Per-scene physics settings (gravity, capacities) read from the scene XML instead of
+  the explicit default.
+- Instanced vegetation colliders (a dedicated system).
+- Kinematic body driving, ragdoll, vehicle, and a Jolt character controller.
+- `intersect` ray casts through the Jolt broad phase (still a stub).
+
+## Invariants
+
+- Keep the backend boundary generic. The wrapper interface exposes only what both
+  backends implement; Jolt-specific types stay inside `Source/Physics/Jolt/`.
+- Physics owns its per-frame step. Scene code requests changes (add/remove body, change
+  group, move or scale a node) rather than mutating the world mid-step; the change is
+  applied in `RigidBodySystem::OnFrameStart`, before the step, mirroring the
+  [scene-loading frame phases](scene-loading.md#frame-phases).
+- Write-back must not change a node's scale: `syncFromSceneNode` treats any scale
+  change as a node edit and rebuilds the shape.
+- Static bodies stay on `NON_MOVING`; only moving bodies live on `MOVING`, and the pair
+  filter already prevents static-static contacts.
+- The fixed time step must stay initialised (`updateTimeStep` after `initPhysicsAPI`),
+  otherwise the accumulated-time gate never steps the simulation. The gate uses the
+  unscaled step length; `simSpeed` only scales the simulated time per step.
+- The Jolt body user data is a raw `PhysicsAssetJolt*`. Assets must not outlive the
+  physics system; `PXDevice` owns both and outlives scene assets.
+- Terrain and instanced vegetation must never become dynamic.
+
+## Safe-change guidance
+
+- When adding a body shape, reuse `BoundsComponent` and the node `SceneNodeType` rather
+  than reaching into rendering geometry directly.
+- When changing gravity or body capacities, route the value through the scene XML
+  settings so it stays per-scene and serializable.
+- Preserve the object-layer mapping (`PhysicsGroup` → `NON_MOVING`/`MOVING`) unless a
+  new layer is introduced deliberately; adding a layer means updating all three filter
+  tables and the broad-phase mapping.
+
+## Known limitations / open items
+
+- Bodies exist for primitives only; mesh convex hulls, terrain height fields, and water
+  colliders are pending (see [Remaining work](#remaining-work)).
+- Kinematic, ragdoll, and vehicle motion are deferred: ragdoll and vehicle simulate as
+  plain dynamic bodies, and kinematic bodies are teleported to the node pose
+  (`SetPositionAndRotation`) rather than moved with `MoveKinematic`, so they impart no
+  velocity to bodies they push.
+- Physics does not yet run in the Kernel's fixed simulation step
+  (`FIXED_UPDATE_RATE_US`, `Kernel.cpp`). `PXDevice` steps from the frame listener, and
+  `LoopTimingData` hands every rendered frame one fixed tick of game time (33.3 ms at
+  `TICKS_PER_SECOND` 30). With the 60 Hz physics step that is two steps per rendered
+  frame whatever the real frame time, so the simulation runs faster than real time
+  above 30 fps and slower below. Stepping is deterministic per frame, but not tied to
+  real time or to game-logic ticks. Accepted for this increment; moving the step into
+  the Kernel fixed tick (and exposing harness-readable sync/memory counters) is
+  follow-up work, not a silent AGENTS.md omission.
+- Every body composes its node's pending world transform each frame (a walk up the
+  hierarchy) and reads its primitive's local bounds; cost grows with body count and
+  hierarchy depth.
+- A node animated every frame with the default Static group moves a static body (a
+  broad-phase update plus a wake query) every frame. Use Kinematic for moving
+  colliders.
+  - An edit to an intermediate node between a dynamic body and a dynamic ancestor, made
+  in a frame in which write-back also moves that ancestor, cannot be told apart from the
+  ancestor's motion: the body is re-based instead of following the edit.
+  - Write-back decides "the node was edited" with `TransformValues` / `quatf` equality.
+  `Quaternion::compare` normalizes before `acos`, so a non-unit orientation still equals
+  itself; without that, unchanged locals were treated as edits, write-back was skipped,
+  and the next sync teleported dynamic bodies back to their spawn pose.
+- Removing only the rigid-body component (editor Remove button,
+  `SceneGraphNode::RemoveSGNComponent`) runs its destructor, which destroys the body:
+  `ComponentManager::RemoveComponent` goes through `DestroyComponent` like whole-node
+  teardown does.
+- Write-back reads body user data at frame end. This is safe only while scene unloads
+  finish on the calling thread (`Project::switchSceneInternal` runs its load/unload
+  task `REALTIME`, and threaded scene load is disabled).
+- The terrain group is read-only only in the editor. Code and XML can still set a
+  non-static group (deliberately, for experiments); `RigidBodyComponent` logs a warning
+  when the group changes to a non-static one.
+- Body capacities (1024 bodies/pairs/contacts) are hard-coded until per-scene settings
+  land. Contacts past `cMaxContactConstraints` are dropped, so crowded stacks can fall
+  through even under the body count limit.
+- No collider debug draw yet: rendered meshes (for example a quad pad) can disagree with
+  the Jolt shape (quads become a 0.01 m half-extent box). Inspection today is the
+  Collision Group editor dropdown and the `[PerfMetrics] physics` log line.
+- A Jolt character controller is anticipated but not designed in.

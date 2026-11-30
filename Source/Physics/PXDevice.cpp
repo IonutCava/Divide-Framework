@@ -54,7 +54,14 @@ namespace Divide
         };
 
         _simulationSpeed = CLAMPED( simSpeed, 0.f, g_maxSimSpeed );
-        return _api->initPhysicsAPI( targetFrameRate, _simulationSpeed );
+        const ErrorCode ret = _api->initPhysicsAPI( targetFrameRate, _simulationSpeed );
+        if ( ret == ErrorCode::NO_ERR )
+        {
+            // Nothing steps the simulation unless the fixed time step is initialised
+            updateTimeStep( targetFrameRate, _simulationSpeed );
+        }
+
+        return ret;
     }
 
     bool PXDevice::closePhysicsAPI()
@@ -126,10 +133,14 @@ namespace Divide
         return _api->createRigidActor( node, parentComp );
     }
 
-    bool PXDevice::convertActor( PhysicsAsset* actor, const PhysicsGroup newGroup )
+    bool PXDevice::supportsRigidActor( const SceneGraphNode* node ) const
     {
-        PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
-        return _api->convertActor( actor, newGroup );
+        return _api->supportsRigidActor( node );
+    }
+
+    PhysicsBodyCounts PXDevice::bodyCounts() const
+    {
+        return _api->bodyCounts();
     }
 
     bool PXDevice::intersect( const Ray& intersectionRay, const float2 range, vector<SGNRayResult>& intersectionsOut ) const

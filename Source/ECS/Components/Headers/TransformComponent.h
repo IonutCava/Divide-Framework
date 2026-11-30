@@ -38,8 +38,12 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 namespace Divide 
 {
+class PhysicsAsset;
+class PhysicsAPIWrapper;
+
 namespace Attorney {
     class TransformComponentSGN;
+    class TransformComponentPhysics;
 }
 
 enum class NodeUsageContext : U8;
@@ -56,6 +60,7 @@ DIVIDE_ENUM_FLAGS(TransformType);
 
 BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
     friend class Attorney::TransformComponentSGN;
+    friend class Attorney::TransformComponentPhysics;
 
     public:
         enum class ScalingMode : U8
@@ -190,6 +195,7 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
 
      void onParentUsageChanged(NodeUsageContext context) noexcept;
 
+     [[nodiscard]] TransformValues pendingLocalValues() const;
      [[nodiscard]] TransformValues pendingWorldValues() const;
      [[nodiscard]] bool prepareParentChange(const SceneGraphNode* oldParent,
                                             const SceneGraphNode* newParent,
@@ -238,6 +244,21 @@ namespace Attorney
             return comp.prepareParentChange(oldParent, newParent, localOut);
         }
         friend class Divide::SceneGraphNode;
+    };
+
+    class TransformComponentPhysics
+    {
+        /// Bodies are created and switched at frame start, before TransformSystem resolves this frame's world values
+        [[nodiscard]] static TransformValues pendingWorldValues(const TransformComponent& comp)
+        {
+            return comp.pendingWorldValues();
+        }
+        [[nodiscard]] static TransformValues pendingLocalValues(const TransformComponent& comp)
+        {
+            return comp.pendingLocalValues();
+        }
+        friend class Divide::PhysicsAsset;
+        friend class Divide::PhysicsAPIWrapper;
     };
 
 } //namespace Attorney

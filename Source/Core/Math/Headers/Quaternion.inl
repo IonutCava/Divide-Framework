@@ -158,7 +158,25 @@ T Quaternion<T>::magnituteSQ() const
 template <typename T>
 bool Quaternion<T>::compare(const Quaternion<T>& rq, Angle::RADIANS_F tolerance) const
 {
-    const F32 angleRad = acosf(to_F32(dot(rq)));
+    // Normalize before acos: non-unit quaternions make acos(dot) report a false
+    // angular difference, so q == q fails (e.g. physics write-back treating an
+    // unchanged local orientation as an edit and teleporting dynamic bodies back).
+    const F32 magSqProduct = to_F32(magnituteSQ() * rq.magnituteSQ());
+    if (magSqProduct <= 0.f)
+    {
+        return false;
+    }
+
+    F32 normDot = to_F32(dot(rq)) / std::sqrt(magSqProduct);
+    if (normDot > 1.f)
+    {
+        normDot = 1.f;
+    }
+    else if (normDot < -1.f)
+    {
+        normDot = -1.f;
+    }
+    const F32 angleRad = acosf(normDot);
 
     return COMPARE_TOLERANCE(angleRad, tolerance) || COMPARE_TOLERANCE(angleRad, M_PI_f, tolerance);
 }

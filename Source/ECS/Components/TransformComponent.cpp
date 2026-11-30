@@ -487,13 +487,17 @@ namespace Divide
         };
     }
 
-    TransformValues TransformComponent::pendingWorldValues() const
+    TransformValues TransformComponent::pendingLocalValues() const
     {
         TransformValues local;
-        {
-            SharedLock<SharedMutex> r_lock(_lock);
-            local = _transformInterface;
-        }
+        SharedLock<SharedMutex> r_lock(_lock);
+        local = _transformInterface;
+        return local;
+    }
+
+    TransformValues TransformComponent::pendingWorldValues() const
+    {
+        TransformValues local = pendingLocalValues();
 
         const SceneGraphNode* parent = _parentSGN->parent();
         const TransformComponent* parentTransform = parent != nullptr ? parent->get<TransformComponent>() : nullptr;
