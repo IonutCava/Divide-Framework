@@ -99,6 +99,28 @@ struct Configuration final : XML::IXMLSerializable {
         U8  horizontalFOV = 90u;
     } runtime = {};
 
+    /// Backend-global physics capacities: one shared world serves every scene, so these are never scene settings
+    struct Physics
+    {
+        static constexpr U32 DEFAULT_CAPACITY = 1024u;
+        static constexpr U32 MAX_CAPACITY = 1u << 20;
+
+        [[nodiscard]] static constexpr bool isValidCapacity( const U32 capacity ) noexcept
+        {
+            return capacity > 0u && capacity <= MAX_CAPACITY;
+        }
+
+        /// The requested capacity when valid, otherwise DEFAULT_CAPACITY
+        [[nodiscard]] static constexpr U32 resolveCapacity( const U32 capacity ) noexcept
+        {
+            return isValidCapacity( capacity ) ? capacity : DEFAULT_CAPACITY;
+        }
+
+        U32 maxBodies = DEFAULT_CAPACITY;
+        U32 maxBodyPairs = DEFAULT_CAPACITY;
+        U32 maxContactConstraints = DEFAULT_CAPACITY;
+    } physics = {};
+
     struct GUI
     {
         struct CEGUI

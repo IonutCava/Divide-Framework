@@ -6,11 +6,41 @@
 
 namespace Divide {
 
+namespace
+{
+    U32 ResolvePhysicsCapacity( const char* settingName, const U32 requested )
+    {
+        const U32 resolved = Configuration::Physics::resolveCapacity( requested );
+        if ( resolved != requested )
+        {
+            Console::errorfn( "Configuration: physics.{} value [ {} ] is outside [ 1 - {} ]; using default [ {} ]",
+                              settingName, requested, Configuration::Physics::MAX_CAPACITY, resolved );
+        }
+        return resolved;
+    }
+}
+
 bool Configuration::fromXML(const ResourcePath& xmlFilePath, const char* fileName )
 {
     Console::printfn(LOCALE_STR("XML_LOAD_CONFIG"), (xmlFilePath.string() + fileName).c_str());
     if (SerializerContext.read(xmlFilePath, fileName, "config."))
     {
+        const auto loadPhysicsCapacity = [this](const char* settingName, U32& value)
+        {
+            try
+            {
+                const std::string path = SerializerContext._rootNodePath + "physics." + settingName;
+                value = SerializerContext.XmlTree.get( path, value );
+                value = ResolvePhysicsCapacity( settingName, value );
+            }
+            catch (const boost::property_tree::ptree_bad_data& error)
+            {
+                Console::errorfn("Configuration: invalid [ {} ] value [ {} ]; using default [ {} ]",
+                                 settingName, error.what(), Physics::DEFAULT_CAPACITY);
+                value = Physics::DEFAULT_CAPACITY;
+            }
+        };
+
         GET_PARAM(debug.renderer.enableRenderAPIDebugging);
         GET_PARAM(debug.renderer.enableRenderAPIBestPractices);
         GET_PARAM(debug.renderer.enableRenderAPIDebugGrouping);
@@ -56,6 +86,9 @@ bool Configuration::fromXML(const ResourcePath& xmlFilePath, const char* fileNam
         GET_PARAM(runtime.simSpeed);
         GET_PARAM(runtime.cameraViewDistance);
         GET_PARAM(runtime.horizontalFOV);
+        loadPhysicsCapacity("maxBodies", physics.maxBodies);
+        loadPhysicsCapacity("maxBodyPairs", physics.maxBodyPairs);
+        loadPhysicsCapacity("maxContactConstraints", physics.maxContactConstraints);
         GET_PARAM(gui.cegui.enabled);
         GET_PARAM(gui.consoleLayoutFile);
         GET_PARAM(terrain.detailLevel);
@@ -236,6 +269,9 @@ bool Configuration::toXML(const ResourcePath& xmlFilePath, const char* fileName 
     PUT_PARAM(runtime.simSpeed);
     PUT_PARAM(runtime.cameraViewDistance);
     PUT_PARAM(runtime.horizontalFOV);
+    PUT_TEMP_PARAM(physics.maxBodies, ResolvePhysicsCapacity( "maxBodies", physics.maxBodies ));
+    PUT_TEMP_PARAM(physics.maxBodyPairs, ResolvePhysicsCapacity( "maxBodyPairs", physics.maxBodyPairs ));
+    PUT_TEMP_PARAM(physics.maxContactConstraints, ResolvePhysicsCapacity( "maxContactConstraints", physics.maxContactConstraints ));
     PUT_PARAM(gui.cegui.enabled);
     PUT_PARAM(gui.consoleLayoutFile);
     PUT_PARAM(terrain.detailLevel);
