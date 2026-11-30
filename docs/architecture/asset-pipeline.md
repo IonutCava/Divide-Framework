@@ -88,9 +88,13 @@ body's footprint, from its bottom (`positionW.y - extents.y`) up to its surface
 volume. A wet shore band fades out over `UNDERWATER_SHORELINE_WIDTH` above the
 surface, and a band of the same width fades out below the bottom. The underwater
 albedo fades from shallow sand to deep caustics over the body's depth, capped at
-`UNDERWATER_SHALLOW_FADE` metres. These curves live in
+`UNDERWATER_SHALLOW_FADE` metres. Where bodies overlap, the blend takes the
+largest body blend, and the shallow factor takes the smallest body factor after
+weighting each by its body's blend, so the result stays continuous across band
+edges. The curves and this per-body step (`UNDERWATER_ACCUMULATE_BODY`) live in
 `Assets/Shaders/GLSL/Common/underwaterBlend.cmn`, a macro-only header that
-`Source/UnitTests/Test-Engine/WaterTests.cpp` also includes, so the unit tests check the same math the shader runs.
+`Source/UnitTests/Test-Engine/WaterTests.cpp` also includes. The tests mirror
+only the footprint test.
 
 Budget: `GetWaterDetails` runs once per terrain fragment per pass. It adds no
 GPU memory, textures, or varyings, and costs a few ALU operations per water body

@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 
 namespace Divide
 {
@@ -48,31 +49,34 @@ namespace Divide
             return t * t * (3.f - 2.f * t);
         }
 
-        // Single-body version of GetWaterDetails (waterData.cmn); the curves come from underwaterBlend.cmn.
-        [[nodiscard]] float2 GetWaterDetailsCPU( const WaterBodyData& water, const float3& vertexW ) noexcept
+        [[nodiscard]] bool IsWithinWaterFootprintCPU( const WaterBodyData& water, const float3& vertexW ) noexcept
         {
             const float4& extents = water._extents;
             const float4& position = water._positionW;
+            return extents.x > 0.f && extents.y > 0.f && extents.z > 0.f &&
+                   std::abs( vertexW.x - position.x ) <= extents.x * 0.5f &&
+                   std::abs( vertexW.z - position.z ) <= extents.z * 0.5f;
+        }
 
-            if ( extents.x <= 0.f || extents.y <= 0.f || extents.z <= 0.f ||
-                 std::abs( vertexW.x - position.x ) > extents.x * 0.5f ||
-                 std::abs( vertexW.z - position.z ) > extents.z * 0.5f )
-            {
-                return float2{ 0.f, 1.f };
-            }
-
-            const F32 waterBottom = position.y - extents.y;
-            const F32 surfaceY = position.y;
-
-            const F32 blendWeight = UNDERWATER_BODY_BLEND( surfaceY, waterBottom, vertexW.y );
+        // GetWaterDetails (waterData.cmn) with the same per-body macro; only the footprint test is mirrored here.
+        [[nodiscard]] float2 GetWaterDetailsCPU( const std::initializer_list<WaterBodyData> waterBodies, const float3& vertexW ) noexcept
+        {
+            F32 blendWeight = 0.f;
             F32 shallowFactor = 1.f;
-
-            if ( blendWeight > 0.f && vertexW.y < surfaceY )
+            for ( const WaterBodyData& water : waterBodies )
             {
-                shallowFactor = UNDERWATER_SHALLOW_FACTOR( surfaceY - vertexW.y, extents.y );
+                if ( IsWithinWaterFootprintCPU( water, vertexW ) )
+                {
+                    UNDERWATER_ACCUMULATE_BODY( blendWeight, shallowFactor, water._positionW.y, water._extents.y, vertexW.y );
+                }
             }
 
             return float2{ WaterTestSaturate( blendWeight ), WaterTestSaturate( shallowFactor ) };
+        }
+
+        [[nodiscard]] float2 GetWaterDetailsCPU( const WaterBodyData& water, const float3& vertexW ) noexcept
+        {
+            return GetWaterDetailsCPU( { water }, vertexW );
         }
 
         [[nodiscard]] WaterBodyData MakeTestWaterBody( const float3& positionW,
@@ -264,6 +268,27 @@ namespace Divide
             CHECK( blend <= previous + 0.0001f );
             CHECK( previous - blend <= maxStepChange );
             previous = blend;
+        }
+    }
+
+    TEST_CASE( "GetWaterDetailsCPU stays continuous where water bodies of different depth overlap", "[water][render_smoke]" )
+    {
+        const WaterBodyData lake = MakeTestWaterBody( float3{ 0.f, 0.f, 0.f }, 100.f, 50.f, 100.f );
+        const WaterBodyData shelf = MakeTestWaterBody( float3{ 10.f, 0.f, 0.f }, 40.f, 1.f, 40.f );
+        const std::initializer_list<WaterBodyData> bodies{ lake, shelf };
+
+        // Inside the shelf's bottom fade band the shelf barely contributes, so the lake's shallow factor dominates.
+        const float2 inShelfFade = GetWaterDetailsCPU( bodies, float3{ 0.f, -1.70f, 0.f } );
+        CHECK( inShelfFade.x == Catch::Approx( 1.f ).margin( 0.001f ) );
+        CHECK( inShelfFade.y == Catch::Approx( 1.f - 1.70f / UNDERWATER_SHALLOW_FADE ).margin( 0.02f ) );
+
+        constexpr F32 step = 0.01f;
+        F32 previous = GetWaterDetailsCPU( bodies, float3{ 0.f, -0.5f, 0.f } ).y;
+        for ( I32 i = 1; i <= 200; ++i )
+        {
+            const F32 shallow = GetWaterDetailsCPU( bodies, float3{ 0.f, -0.5f - to_F32( i ) * step, 0.f } ).y;
+            CHECK( std::abs( shallow - previous ) <= 0.05f );
+            previous = shallow;
         }
     }
 }

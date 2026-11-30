@@ -35,4 +35,14 @@
 #define UNDERWATER_SHALLOW_FACTOR(DEPTH_BELOW_SURFACE, BODY_DEPTH) \
     UNDERWATER_SATURATE(1.f - (DEPTH_BELOW_SURFACE) / UNDERWATER_MAX(UNDERWATER_MIN((BODY_DEPTH), UNDERWATER_SHALLOW_FADE), UNDERWATER_EPSILON))
 
+// Folds one water body into the running blend (max) and shallow factor (min). Weighting the body's shallow
+// factor by its blend keeps the result continuous where bodies of different depth overlap.
+#define UNDERWATER_ACCUMULATE_BODY(BLEND_INOUT, SHALLOW_INOUT, SURFACE_Y, BODY_DEPTH, Y)                                    \
+    {                                                                                                                       \
+        const float underwaterBodyBlend = UNDERWATER_BODY_BLEND((SURFACE_Y), (SURFACE_Y) - (BODY_DEPTH), (Y));              \
+        const float underwaterBodyShallow = UNDERWATER_SHALLOW_FACTOR((SURFACE_Y) - (Y), (BODY_DEPTH));                     \
+        BLEND_INOUT = UNDERWATER_MAX(BLEND_INOUT, underwaterBodyBlend);                                                     \
+        SHALLOW_INOUT = UNDERWATER_MIN(SHALLOW_INOUT, 1.f - underwaterBodyBlend * (1.f - underwaterBodyShallow));           \
+    }
+
 #endif //_UNDERWATER_BLEND_CMN_
