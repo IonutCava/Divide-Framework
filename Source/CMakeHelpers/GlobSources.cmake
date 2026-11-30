@@ -810,6 +810,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
 )
 
 set( SCENES_SOURCE_HEADERS Scenes/DefaultScene/Headers/DefaultScene.h
+                           Scenes/Headers/CameraLookLock.h
                            Scenes/Headers/Scene.h
                            Scenes/Headers/SceneComponent.h
                            Scenes/Headers/SceneEnvironmentProbePool.h
@@ -875,6 +876,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AnimationTests.cpp
                         UnitTests/Test-Engine/BoundsTests.cpp
                         UnitTests/Test-Engine/ByteBufferTests.cpp
+                        UnitTests/Test-Engine/CameraLookLockTests.cpp
                         UnitTests/Test-Engine/ConsoleTests.cpp
                         UnitTests/Test-Engine/CullCounterReadbackTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp

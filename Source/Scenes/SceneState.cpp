@@ -23,7 +23,6 @@ namespace Divide
         _cameraUnderwater = false;
         _cameraUpdated = false;
         _overrideCamera = nullptr;
-        _cameraLockedToMouse = false;
     }
 
     SceneState::SceneState( Scene& parentScene )
