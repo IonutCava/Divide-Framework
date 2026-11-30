@@ -2,17 +2,61 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Physics/Headers/PhysicsAPIWrapper.h"
-
-#include <cmath>
+#include "Core/Headers/LoopTimingData.h"
 
 namespace Divide
 {
-    TEST_CASE( "Kernel fixed tick length matches two 60 Hz collision substeps", "[physics]" )
+    TEST_CASE( "A paused game tick simulates no time", "[physics]" )
     {
-        // Physics steps once per FIXED_UPDATE_RATE_US with collisionSteps = ceil(dt * 60)
-        constexpr F32 fixedTickSec = 1.f / 30.f;
-        const I32 collisionSteps = std::max( static_cast<I32>( std::ceil( fixedTickSec * 60.f ) ), 1 );
-        CHECK( collisionSteps == 2 );
+        CHECK( SimulatedTickSeconds( 0u, 1.f ) == 0.f );
+        CHECK( SimulatedTickSeconds( FIXED_UPDATE_RATE_US, 0.f ) == 0.f );
+        CHECK( SimulatedTickSeconds( FIXED_UPDATE_RATE_US, -1.f ) == 0.f );
+    }
+
+    TEST_CASE( "A game tick simulates its length scaled by simulation speed", "[physics]" )
+    {
+        const F32 tickSec = Time::MicrosecondsToSeconds<F32>( FIXED_UPDATE_RATE_US );
+        CHECK( SimulatedTickSeconds( FIXED_UPDATE_RATE_US, 1.f ) == Catch::Approx( tickSec ) );
+        CHECK( SimulatedTickSeconds( FIXED_UPDATE_RATE_US, 0.5f ) == Catch::Approx( tickSec * 0.5f ) );
+    }
+
+    TEST_CASE( "Collision sub-steps never exceed the sub-step length", "[physics]" )
+    {
+        constexpr F32 subStepSec = 1.f / to_F32( PHYSICS_COLLISION_STEPS_PER_SECOND );
+
+        for ( const F32 speed : { 0.25f, 1.f, 2.f, 10.f } )
+        {
+            const F32 stepSec = SimulatedTickSeconds( FIXED_UPDATE_RATE_US, speed );
+            const I32 steps = CollisionStepsFor( stepSec );
+            CHECK( stepSec / to_F32( steps ) <= subStepSec * 1.0001f );
+            CHECK( ( steps == 1 || stepSec / to_F32( steps - 1 ) > subStepSec ) );
+        }
+
+        CHECK( CollisionStepsFor( 0.f ) == 1 );
+    }
+
+    TEST_CASE( "Physics phase timing reports the worst present, summed over its ticks", "[physics]" )
+    {
+        PhysicsPhaseTimer timer;
+
+        timer.addTick( 800u );
+        timer.addTick( 800u );
+        timer.addTick( 800u );
+        timer.addTick( 800u );
+        timer.endPresent();
+
+        timer.addTick( 500u );
+        timer.endPresent();
+
+        timer.endPresent();
+
+        CHECK( timer._maxPresentUS == 3200u );
+        CHECK( timer._totalUS == 3700u );
+        CHECK( timer._currentPresentUS == 0u );
+
+        timer.resetWindow();
+        CHECK( timer._maxPresentUS == 0u );
+        CHECK( timer._totalUS == 0u );
     }
 
     TEST_CASE( "Collider sizes use the magnitude of mirrored scales", "[physics]" )

@@ -15,8 +15,6 @@
 #include "Managers/Headers/FrameListenerManager.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Managers/Headers/ProjectManager.h"
-#include "Graphs/Headers/SceneGraph.h"
-#include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "Physics/Headers/PXDevice.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
@@ -388,6 +386,16 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 _projectManager->activeProject()->getActiveScene()->processGUI( evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
             }
 
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                // An editor step unpauses game time for one present: run exactly one game tick for it,
+                // whatever real time has accumulated, so every step advances the simulation by one tick.
+                if ( _platformContext.editor().inEditMode() && evt._time._game._deltaTimeUS > 0u )
+                {
+                    _timingData.accumulator( FIXED_UPDATE_RATE_US );
+                }
+            }
+
             while (_timingData.accumulator() >= FIXED_UPDATE_RATE_US)
             {
                 PROFILE_SCOPE("Run Update Loop", Profiler::Category::IO);
@@ -424,12 +432,6 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 _projectManager->updateSceneState( evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
                 // Update visual effect timers as well
                 Attorney::GFXDeviceKernel::update(_platformContext.gfx(), evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
-
-                // Physics owns the Kernel fixed tick: sync → step → write-back (skipped while frozen / simSpeed 0)
-                if ( !_timingData.freezeGameTime() )
-                {
-                    _projectManager->activeProject()->getActiveScene()->sceneGraph()->tickPhysics( FIXED_UPDATE_RATE_US );
-                }
 
                 _timingData.updateLoops(_timingData.updateLoops() + 1u);
                 _timingData.accumulator(_timingData.accumulator() - FIXED_UPDATE_RATE_US);
@@ -905,7 +907,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     }
 
     Console::printfn(LOCALE_STR("START_PHYSICS_INTERFACE"));
-    initError = _platformContext.pfx().initPhysicsAPI(Config::TARGET_FRAME_RATE, config.runtime.simSpeed);
+    initError = _platformContext.pfx().initPhysicsAPI(config.runtime.simSpeed);
     if (initError != ErrorCode::NO_ERR)
     {
         return initError;

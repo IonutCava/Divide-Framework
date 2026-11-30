@@ -108,6 +108,51 @@ class RigidBodyComponent;
     return lengthProduct > 0.f && std::abs(dot) / lengthProduct >= 1.f - rotationTolerance;
 }
 
+/// Collision sub-steps per second of simulated time: a game tick is split so each sub-step stays at or under 1/60 s
+constexpr U32 PHYSICS_COLLISION_STEPS_PER_SECOND = 60u;
+
+/// Simulated seconds for one game tick at the given speed. Zero (no step) when the tick or speed is zero.
+[[nodiscard]] inline F32 SimulatedTickSeconds(const U64 gameTickUS, const F32 simSpeed) noexcept
+{
+    if (gameTickUS == 0u || simSpeed <= 0.f)
+    {
+        return 0.f;
+    }
+    return Time::MicrosecondsToSeconds<F32>(gameTickUS) * simSpeed;
+}
+
+/// Collision sub-steps for a simulated step: enough that none is longer than 1 / PHYSICS_COLLISION_STEPS_PER_SECOND
+[[nodiscard]] inline I32 CollisionStepsFor(const F32 simulatedStepSec) noexcept
+{
+    return std::max(to_I32(std::ceil(simulatedStepSec * to_F32(PHYSICS_COLLISION_STEPS_PER_SECOND))), 1);
+}
+
+/// Per-present CPU time of one physics phase. Ticks inside a present are summed; the max is over whole presents.
+struct PhysicsPhaseTimer
+{
+    U64 _totalUS = 0u;
+    U64 _maxPresentUS = 0u;
+    U64 _currentPresentUS = 0u;
+
+    void addTick(const U64 tickUS) noexcept
+    {
+        _currentPresentUS += tickUS;
+    }
+
+    void endPresent() noexcept
+    {
+        _totalUS += _currentPresentUS;
+        _maxPresentUS = std::max(_maxPresentUS, _currentPresentUS);
+        _currentPresentUS = 0u;
+    }
+
+    void resetWindow() noexcept
+    {
+        _totalUS = 0u;
+        _maxPresentUS = 0u;
+    }
+};
+
 struct PhysicsBodyCounts
 {
     U32 _bodies = 0u;
@@ -137,7 +182,7 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 
    protected:
     friend class PXDevice;
-    virtual ErrorCode initPhysicsAPI(U8 targetFrameRate, F32 simSpeed) = 0;
+    virtual ErrorCode initPhysicsAPI(F32 simSpeed) = 0;
     virtual bool closePhysicsAPI() = 0;
     virtual void idle() = 0;
     virtual bool initPhysicsScene(Scene& scene) = 0;
@@ -152,12 +197,12 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 
     virtual bool intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut) const = 0;
 
-    /// One Kernel fixed tick: step + write-back. No-op when simSpeed is 0 or fixedTickUS is 0.
-    void fixedUpdate(U64 fixedTickUS);
+    /// One game tick: step + write-back. No-op when simSpeed is 0 or gameTickUS is 0 (paused).
+    void fixedUpdate(U64 gameTickUS);
     /// Present end: emit [PerfMetrics] physics when smoke perf mode is on
     void presentEnded();
 
-    void updateTimeStep(U8 simulationFrameRate, F32 simSpeed);
+    void updateTimeStep(F32 simSpeed);
     [[nodiscard]] F32 simulationSpeed() const noexcept { return _simulationSpeed; }
 
     /// World transform composed from pending local values, valid before TransformSystem resolves the frame
@@ -169,13 +214,10 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
        void recordPerfMetrics();
 
    protected:
-       /// Smoke perf mode only: timings and counts since the last [PerfMetrics] physics line (per present)
-       U64 _perfStepUS = 0u;
-       U64 _perfMaxFrameStepUS = 0u;
-       U64 _perfSyncUS = 0u;
-       U64 _perfMaxSyncUS = 0u;
-       U64 _perfWriteBackUS = 0u;
-       U64 _perfMaxWriteBackUS = 0u;
+       /// Smoke perf mode only: timings and counts since the last [PerfMetrics] physics line
+       PhysicsPhaseTimer _perfStep;
+       PhysicsPhaseTimer _perfSync;
+       PhysicsPhaseTimer _perfWriteBack;
        U32 _perfFrames = 0u;
        U32 _perfSteps = 0u;
        /// Sync / write-back outcomes since the last [PerfMetrics] physics line (perf mode only)
@@ -187,7 +229,7 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
        U32 _perfWriteBackSkippedLocal = 0u;
        U32 _perfWriteBackSkippedParent = 0u;
        U32 _perfWriteBackReparentFail = 0u;
-       /// Simulated time per Kernel tick is FIXED_UPDATE * _simulationSpeed
+       /// Simulated time per game tick (FIXED_UPDATE_RATE_US) is scaled by this
        F32 _simulationSpeed = 1.f;
 };
 

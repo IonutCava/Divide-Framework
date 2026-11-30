@@ -9,7 +9,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - `Source/Physics/Headers/PXDevice.h` and `Source/Physics/PXDevice.cpp`: the physics
   device facade. It is a `PhysicsAPIWrapper` plus a `FrameListener` (present-end
   PerfMetrics only), selects a backend (`Jolt` or `None`) from `apiID`, and forwards
-  every call to the backend. Owns the backend instance. Kernel ticks call
+  every call to the backend. Owns the backend instance. Game ticks call
   `fixedUpdate` via `SceneGraph::tickPhysics`.
 - `Source/Physics/Headers/PhysicsAPIWrapper.h`: the backend-neutral interface
   (`initPhysicsAPI`, `closePhysicsAPI`, `fixedUpdate`, `createRigidActor`,
@@ -41,15 +41,25 @@ to dynamic makes it fall under gravity.
   `MOVING`) with their pair/broad-phase filters, and sets gravity from
   `DEFAULT_GRAVITY` (Y-up, decision 0001). Contact/activation listeners are
   registered but inert.
-- `PXDevice::initPhysicsAPI` stores `simSpeed` via `updateTimeStep`. A speed of 0
-  pauses the simulation.
+- `PXDevice::initPhysicsAPI` stores `simSpeed` (`runtime.simSpeed` in the config) via
+  `updateTimeStep`. A speed of 0 pauses the simulation.
 - Physics steps from the Kernel fixed tick (`FIXED_UPDATE_RATE_US`, 30 Hz), not from
-  the frame listener. After `updateSceneState` each Kernel while-iteration calls
-  `SceneGraph::tickPhysics`: sync existing bodies → `PXDevice::fixedUpdate` →
-  transform flush. Each tick runs one `PhysicsSystem::Update` with
-  `dt = FIXED * simSpeed` and `collisionSteps = ceil(dt * 60)` (two substeps at
-  speed 1). Catch-up is capped by Kernel `MAX_FRAME_SKIP` (4). See
+  the frame listener. `Scene::updateSceneState` calls `SceneGraph::tickPhysics` after
+  `updateSceneStateInternal` (game logic) and before `SceneGraph::sceneUpdate` (the ECS
+  update): sync existing bodies → `PXDevice::fixedUpdate` (step, then write-back). The
+  same tick's `TransformSystem` and `BoundsSystem` passes then resolve the written-back
+  transforms, their children, and their bounds before anything renders. Each tick runs
+  one `PhysicsSystem::Update` with `dt = SimulatedTickSeconds(gameTickUS, simSpeed)`
+  and `CollisionStepsFor(dt)` sub-steps (at most 1 / `PHYSICS_COLLISION_STEPS_PER_SECOND`
+  each, so two at speed 1). Catch-up is capped by Kernel `MAX_FRAME_SKIP` (4). See
   [docs/decisions/0002-physics-step-coupling.md](../decisions/0002-physics-step-coupling.md).
+- While paused (`freezeGameTime`, so the game tick is 0) or at `simSpeed` 0, ticks still
+  sync bodies to their nodes but do not step or write back, so colliders follow editor
+  moves while paused (and `intersect` will see them once it is implemented). Scenes without a
+  `RigidBodyComponent` skip `tickPhysics` entirely.
+- An editor step (paused, `Editor::stepQueue` above 0) runs exactly one Kernel tick for
+  its unpaused present, whatever real time has accumulated, so each step advances
+  physics by one tick.
 - `PhysicsJolt::createRigidActor` creates a static body for `BOX_3D`, `SPHERE_3D` and
   `QUAD_3D` nodes. The shape comes from `CreateShapeForNode` (in `Jolt.cpp`):
   `BoxShape`/`SphereShape` from the node's local bounds and world scale, wrapped in a
@@ -88,7 +98,7 @@ to dynamic makes it fall under gravity.
 - `RigidBodySystem::OnFrameStart` creates bodies only for nodes the backend accepts
   (`PhysicsAPIWrapper::supportsRigidActor`), so unsupported nodes are not retried every
   frame, and applies a changed collision group (with a sync first so a body switching
-  to dynamic starts where its node is). Per-Kernel-tick pose sync is
+  to dynamic starts where its node is). Per-tick pose sync is
   `RigidBodySystem::syncExistingBodies` (sync-only; no create). Sync reads
   one pending world transform snapshot per body (`PendingWorldTransform`) and uses it for shape and pose:
   - A changed world scale, or changed local bounds of the primitive (e.g. a new sphere
@@ -122,10 +132,9 @@ to dynamic makes it fall under gravity.
   - Switching to dynamic pushes the node's pending world pose before `SetMotionType`, so
     the body starts where the node is even on the frame it was created.
 - Create/group run on `SceneGraph` frame-start (`OnFrameStart`). Write-back runs inside
-  each Kernel physics tick after the step; `TransformSystem::flushPendingTransforms`
-  then resolves dirty locals/worlds so render interpolation
-  (`FrameInterpolationFactor`) sees one previous→current pair for the last completed
-  tick of the present.
+  each game tick after the step and before that tick's ECS update, so render
+  interpolation (`FrameInterpolationFactor`) sees one previous→current pair for the
+  last completed tick of the present, with matching bounds.
 - `PhysicsJolt::frameEndedInternal` writes dynamic body transforms back into the owning
   node's `TransformComponent`:
   - It covers the bodies active now plus those active last frame, so a body that fell
@@ -177,8 +186,10 @@ yet fails a run when they are missed.
   mean= max= syncMS mean= max= writeBackMS mean= max= bodies= activeBodies= bodyCap=
   pairCap= contactCap= tempAllocatorMiB= syncMatch= syncTeleport= syncRebase=
   writeBack= writeSkipEdit= writeSkipLocal= writeSkipParent= writeReparentFail=` every
-  64 presents, the same interval as the renderer's `[PerfMetrics]` lines. Means are
-  per present (sum of Kernel ticks). Budgets stay aspirational; the smoke harness does
+  64 presents, the same interval as the renderer's `[PerfMetrics]` lines. Each phase
+  (`PhysicsPhaseTimer`) sums its Kernel ticks within a present; `mean` is over presents
+  and `max` is the worst single present, so a hitch present that catches up four ticks
+  reports all four. Budgets stay aspirational; the smoke harness does
   not fail on them. The sync/write-back outcome fields count since the previous line
   (teleport/skipLocal staying high while writeBack stays 0 means bodies are being
   pinned to the node instead of falling).
@@ -247,17 +258,19 @@ planned.
 
 - Keep the backend boundary generic. The wrapper interface exposes only what both
   backends implement; Jolt-specific types stay inside `Source/Physics/Jolt/`.
-- Physics owns the Kernel fixed tick (`SceneGraph::tickPhysics`). Scene code requests
-  changes (add/remove body, change group, move or scale a node) rather than mutating
-  the world mid-step; create/group apply in `RigidBodySystem::OnFrameStart`, and
-  per-tick sync runs immediately before the step. See
+- Physics steps in the Kernel fixed tick (`SceneGraph::tickPhysics`, called from
+  `Scene::updateSceneState` before the ECS update). Scene code requests changes
+  (add/remove body, change group, move or scale a node) rather than mutating the world
+  mid-step; create/group apply in `RigidBodySystem::OnFrameStart`, and per-tick sync
+  runs immediately before the step. Write-back must stay ahead of the tick's ECS
+  update, or bounds and children lag a tick behind the rendered pose. See
   [0002-physics-step-coupling](../decisions/0002-physics-step-coupling.md).
 - Write-back must not change a node's scale: `syncFromSceneNode` treats any scale
   change as a node edit and rebuilds the shape.
 - Static bodies stay on `NON_MOVING`; only moving bodies live on `MOVING`, and the pair
   filter already prevents static-static contacts.
-- `simSpeed` scales simulated time per Kernel tick; speed 0 or `freezeGameTime` skips
-  the physics tick (no sync, step, or write-back).
+- `simSpeed` scales simulated time per Kernel tick. Speed 0 or `freezeGameTime` skips
+  the step and write-back but keeps the sync, so paused edits still move bodies.
 - The Jolt body user data is a raw `PhysicsAssetJolt*`. Assets must not outlive the
   physics system; `PXDevice` owns both and outlives scene assets.
 - Terrain and instanced vegetation must never become dynamic.
@@ -284,9 +297,12 @@ planned.
   [0002-physics-step-coupling](../decisions/0002-physics-step-coupling.md)). Catch-up
   under hitch can run up to four Kernel ticks × two collision substeps per present;
   above 30 fps with short presents, sim tracks real time via the app accumulator.
-- Every body composes its node's pending world transform each frame (a walk up the
-  hierarchy) and reads its primitive's local bounds; cost grows with body count and
-  hierarchy depth.
+- Every body composes its node's pending world transform each Kernel tick, paused or
+  not (a walk up the hierarchy), and reads its primitive's local bounds; cost grows
+  with body count and hierarchy depth.
+- The 60 Hz collision sub-step rate (`PHYSICS_COLLISION_STEPS_PER_SECOND`) is a
+  compiled constant until per-scene physics settings land (see
+  [Remaining work](#remaining-work)).
 - A node animated every frame with the default Static group moves a static body (a
   broad-phase update plus a wake query) every frame. Use Kinematic for moving
   colliders.

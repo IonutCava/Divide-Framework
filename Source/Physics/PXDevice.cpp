@@ -31,7 +31,7 @@ namespace Divide
         closePhysicsAPI();
     }
 
-    ErrorCode PXDevice::initPhysicsAPI( const U8 targetFrameRate, const F32 simSpeed )
+    ErrorCode PXDevice::initPhysicsAPI( const F32 simSpeed )
     {
         DIVIDE_ASSERT( _api == nullptr, "PXDevice error: initPhysicsAPI called twice!" );
         switch ( _apiID )
@@ -54,11 +54,10 @@ namespace Divide
         };
 
         _simulationSpeed = CLAMPED( simSpeed, 0.f, g_maxSimSpeed );
-        const ErrorCode ret = _api->initPhysicsAPI( targetFrameRate, _simulationSpeed );
+        const ErrorCode ret = _api->initPhysicsAPI( _simulationSpeed );
         if ( ret == ErrorCode::NO_ERR )
         {
-            // Nothing steps the simulation unless the fixed time step is initialised
-            updateTimeStep( targetFrameRate, _simulationSpeed );
+            updateTimeStep( _simulationSpeed );
         }
 
         return ret;
@@ -78,17 +77,17 @@ namespace Divide
         return state;
     }
 
-    void PXDevice::updateTimeStep( const U8 simulationFrameRate, const F32 simSpeed )
+    void PXDevice::updateTimeStep( const F32 simSpeed )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
         _simulationSpeed = CLAMPED( simSpeed, 0.f, g_maxSimSpeed );
-        _api->updateTimeStep(simulationFrameRate, _simulationSpeed );
+        _api->updateTimeStep( _simulationSpeed );
     }
 
-    void PXDevice::fixedUpdate( const U64 fixedTickUS )
+    void PXDevice::fixedUpdate( const U64 gameTickUS )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
-        _api->fixedUpdate( fixedTickUS );
+        _api->fixedUpdate( gameTickUS );
     }
 
     bool PXDevice::frameEnded( [[maybe_unused]] const FrameEvent& evt ) noexcept

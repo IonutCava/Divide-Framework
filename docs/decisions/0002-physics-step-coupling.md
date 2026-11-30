@@ -14,31 +14,41 @@ rule.
 
 ## Decision
 
-- Physics steps once per Kernel fixed tick inside
-  `while (accumulator >= FIXED_UPDATE_RATE_US)`, after
-  `processInput` / `processTasks` / `updateSceneState`.
+- Physics steps once per Kernel fixed tick, inside
+  `while (accumulator >= FIXED_UPDATE_RATE_US)`. `Scene::updateSceneState` calls
+  `SceneGraph::tickPhysics(gameTickUS)` after `updateSceneStateInternal` (game logic)
+  and before `SceneGraph::sceneUpdate` (the ECS update).
 - Call path: `SceneGraph::tickPhysics` → `RigidBodySystem::syncExistingBodies` →
-  `PXDevice::fixedUpdate(FIXED_UPDATE_RATE_US)` →
-  `TransformSystem::flushPendingTransforms`.
+  `PXDevice::fixedUpdate(gameTickUS)` (step, then write-back). The same tick's
+  `TransformSystem` and `BoundsSystem` passes resolve written-back transforms, their
+  children, and their bounds, so render and culling see one consistent pose. Render
+  interpolation (`GFXDevice::FrameInterpolationFactor`) blends the last two ticks.
 - Each tick runs `PhysicsSystem::Update(dt, collisionSteps)` with
-  `dt = FIXED_UPDATE_RATE * simSpeed` and `collisionSteps = ceil(dt * 60)`
-  (two substeps at `simSpeed == 1`), then write-back, then a transform flush so
-  render sees the last tick's previous→current pair via
-  `GFXDevice::FrameInterpolationFactor`.
+  `dt = SimulatedTickSeconds(gameTickUS, simSpeed)` (`FIXED_UPDATE_RATE_US` scaled by
+  `simSpeed`) and `collisionSteps = CollisionStepsFor(dt)`, which keeps each sub-step at
+  or under 1 / `PHYSICS_COLLISION_STEPS_PER_SECOND` (two sub-steps at speed 1).
 - Body create and collision-group apply stay on `RigidBodySystem::OnFrameStart`
-  (frame-start only). Per-tick work is sync-only.
-- When `freezeGameTime` is set, or `simSpeed` is 0, the Kernel tick skips physics
-  entirely (no sync, step, or write-back).
-- Catch-up is Kernel `MAX_FRAME_SKIP` (4): physics is real-time tied through the
-  app accumulator, not “always two steps per present.”
-- Present-owned stepping (`ConsumeFixedSteps` / `PhysicsAPIWrapper::frameStarted`
-  accumulator) is removed. `gameTimeDeltaUS` remaining one FIXED per present is
-  not the physics clock.
+  (frame start only). Per-tick work is sync-only.
+- When `freezeGameTime` is set (game tick 0) or `simSpeed` is 0, the tick still syncs
+  bodies to their nodes but skips the step and write-back. Editor moves made while
+  paused therefore reach the colliders. Scenes with no `RigidBodyComponent`
+  skip the tick entirely.
+- An editor step (paused, `Editor::stepQueue` above 0) unpauses game time for one
+  present. The Kernel sets the accumulator to exactly one tick for that present, so
+  every step runs one physics tick regardless of frame rate.
+- Catch-up is Kernel `MAX_FRAME_SKIP` (4): physics is tied to real time through the
+  app accumulator, not "always two steps per present."
+- The present-owned physics accumulator and the unused simulation frame-rate
+  parameter of `initPhysicsAPI` / `updateTimeStep` are removed. `PXDevice` stays a
+  `FrameListener` only to emit perf metrics at present end.
 
 ## Consequences
 
 - Smoke and editor pause continue to gate via `freezeGameTime` / `simSpeed`.
-- Hitch catch-up can run up to four Kernel physics ticks per present; PerfMode
-  `stepMS` / `syncMS` / `writeBackMS` are summed per present.
+- Hitch catch-up can run up to four Kernel physics ticks per present. Perf mode
+  `stepMS` / `syncMS` / `writeBackMS` sum the ticks of each present
+  (`PhysicsPhaseTimer`); `max` is the worst present.
+- The collision sub-step rate is a compiled constant until per-scene physics settings
+  are read from scene XML.
 - Collider debug draw (Jolt `DebugRenderer`) is a separate follow-up and does not
   depend on this coupling.

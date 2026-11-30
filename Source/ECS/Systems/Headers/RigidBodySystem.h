@@ -49,6 +49,7 @@ namespace Divide {
         void OnFrameStart() override;
         /// Pose/shape sync for existing bodies only (create/group stay on OnFrameStart)
         void syncExistingBodies();
+        [[nodiscard]] bool hasComponents() const noexcept { return !_componentCache.empty(); }
 
         /// While the owning scene is inactive (retained after a switch) its bodies leave the world and are not synced
         void sceneActive(bool state);

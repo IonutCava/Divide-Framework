@@ -53,13 +53,13 @@ public:
     explicit PXDevice( PlatformContext& context ) noexcept;
     ~PXDevice() override;
 
-    ErrorCode initPhysicsAPI(U8 targetFrameRate, F32 simSpeed) override;
+    ErrorCode initPhysicsAPI(F32 simSpeed) override;
     bool closePhysicsAPI() override;
 
-    void updateTimeStep(U8 simulationFrameRate, F32 simSpeed);
+    void updateTimeStep(F32 simSpeed);
 
-    /// One Kernel fixed tick: step + write-back. Caller runs sync-before-step.
-    void fixedUpdate(U64 fixedTickUS);
+    /// One game tick: step + write-back. Caller runs sync-before-step. No-op when paused (gameTickUS 0).
+    void fixedUpdate(U64 gameTickUS);
 
     void idle() override;
 

@@ -784,7 +784,7 @@ namespace Divide
     {
     }
 
-    ErrorCode PhysicsJolt::initPhysicsAPI( [[maybe_unused]] const U8 targetFrameRate, [[maybe_unused]] const F32 simSpeed )
+    ErrorCode PhysicsJolt::initPhysicsAPI( [[maybe_unused]] const F32 simSpeed )
     {
         JPH::Trace = TraceImpl;
         JPH_IF_ENABLE_ASSERTS(JPH::AssertFailed = AssertFailedImpl);
@@ -841,9 +841,7 @@ namespace Divide
     void PhysicsJolt::frameStartedInternal(const U64 deltaTimeGameUS )
     {
         const F32 deltaTimeSec = Time::MicrosecondsToSeconds<F32>(deltaTimeGameUS);
-
-        // Steps longer than 1/60th of a second need extra collision steps to stay stable: one per 1/60th of a second, rounded up
-        const I32 collisionSteps = std::max(to_I32(std::ceil(deltaTimeSec * 60.f)), 1);
+        const I32 collisionSteps = CollisionStepsFor(deltaTimeSec);
 
         // Rebuilding the broad phase tree is only worthwhile after bodies were added
         if (_broadPhaseDirty)
