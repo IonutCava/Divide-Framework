@@ -21,6 +21,7 @@
 
 #include "Environment/Vegetation/Headers/Vegetation.h"
 
+#include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 
@@ -883,21 +884,27 @@ void Terrain::postLoad(SceneGraphNode* sgn)
 
         _editorComponent->registerField(MOV(tessTriangleWidthField));
 
-        SceneGraph* sceneGraph = sgn->sceneGraph();
         EditorComponentField shadowTessTriangleWidthField = {};
         shadowTessTriangleWidthField._name = TessellationParams::SHADOW_TESS_TRIANGLE_WIDTH_FIELD.data();
         shadowTessTriangleWidthField._dataGetter = [&](void* dataOut, [[maybe_unused]] void* user_data) noexcept
         {
             *static_cast<U32*>(dataOut) = tessParams().shadowTessellatedTriangleWidth();
         };
-        shadowTessTriangleWidthField._dataSetter = [this, sceneGraph](const void* data, [[maybe_unused]] void* user_data) noexcept
+        shadowTessTriangleWidthField._dataSetter = [this, sgn](const void* data, [[maybe_unused]] void* user_data) noexcept
         {
             const U32 width = *static_cast<const U32*>(data);
             if (width != tessParams().shadowTessellatedTriangleWidth())
             {
                 _tessParams.shadowTessellatedTriangleWidth(width);
-                // Cached static shadow layers hold terrain tessellated at the previous width.
+                // World-AO revision alone does not schedule a shadow pass when the camera and lights are still.
+                // invalidateShadowBounds enqueues a static-caster volume change so CSM regenerates.
+                SceneGraph* sceneGraph = sgn->sceneGraph();
                 sceneGraph->invalidateWorldAO();
+                if ( const BoundsComponent* boundsComp = sgn->get<BoundsComponent>(); boundsComp != nullptr )
+                {
+                    sceneGraph->invalidateShadowBounds( *sgn, boundsComp->getBoundingSphere(),
+                                                        sgn->usageContext() == NodeUsageContext::NODE_STATIC );
+                }
             }
         };
         shadowTessTriangleWidthField._type = EditorComponentFieldType::SLIDER_TYPE;

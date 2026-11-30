@@ -191,6 +191,49 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Terrain heightmap TBN keeps tangent direction when derivatives shrink", "[terrain][shader]" )
+    {
+        // Mirrors GetTerrainTBNWV in terrainSplatting.frag. Not a dual-compiled .cmn: vec3
+        // normalize/cross are GLSL builtins, unlike the scalar macros in waterComposite.cmn.
+        const auto terrainTangent = []( const float3& N, const float3& tangentU )
+        {
+            const F32 uLen2 = Dot( tangentU, tangentU );
+            if ( uLen2 <= 1e-20f )
+            {
+                return Normalized( Cross( N, std::abs( N.y ) < 0.999f ? float3{ 0.f, 1.f, 0.f } : float3{ 1.f, 0.f, 0.f } ) );
+            }
+            const float3 U = tangentU * ( 1.f / std::sqrt( uLen2 ) );
+            float3 T = U - N * Dot( N, U );
+            const F32 tLen2 = Dot( T, T );
+            if ( tLen2 > 1e-8f )
+            {
+                return T * ( 1.f / std::sqrt( tLen2 ) );
+            }
+            return Normalized( Cross( N, std::abs( N.y ) < 0.999f ? float3{ 0.f, 1.f, 0.f } : float3{ 1.f, 0.f, 0.f } ) );
+        };
+
+        const float3 N{ 0.f, 0.f, 1.f };
+        // CodeRabbit case: flat terrain, small position/UV derivatives from a distant camera.
+        const float3 positionDx{ 0.125f, 0.f, 0.f };
+        const float3 positionDy{ 0.f, 0.125f, 0.f };
+        const float2 uvDx{ 1.f / 2048.f, 0.f };
+        const float2 uvDy{ 0.f, -1.f / 2048.f };
+        const F32 uvDet = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
+        const F32 uvOrientation = uvDet >= 0.f ? 1.f : -1.f;
+        const float3 tangentU = (positionDx * uvDy.y - positionDy * uvDx.y) * uvOrientation;
+
+        const float3 nearT = terrainTangent( N, tangentU );
+        const float3 farT = terrainTangent( N, tangentU * 0.5f );
+        CHECK( nearT.x == Catch::Approx( 1.f ).margin( 1e-5f ) );
+        CHECK( farT.x == Catch::Approx( 1.f ).margin( 1e-5f ) );
+        CHECK( Dot( nearT, farT ) == Catch::Approx( 1.f ).margin( 1e-5f ) );
+
+        // Genuinely parallel U and N still take the axis fallback.
+        const float3 parallelFallback = terrainTangent( N, float3{ 0.f, 0.f, 2.f } );
+        CHECK( Dot( parallelFallback, N ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+        CHECK( parallelFallback.length() == Catch::Approx( 1.f ).margin( 1e-5f ) );
+    }
+
     TEST_CASE( "Terrain tile-factor shader declaration contains a literal opening brace", "[terrain][render_smoke]" )
     {
         CHECK( BuildTerrainTileFactorArrayHeader( 1u ) == "const vec2 CURRENT_TILE_FACTORS[4] = {\n" );

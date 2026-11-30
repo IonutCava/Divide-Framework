@@ -128,8 +128,9 @@ use `TessellationParams::shadowTessellatedTriangleWidth` in shadow-map texels,
 so terrain casters stay close to the receiving surface in wide cascades.
 Both widths are editor-serialised scene data (WarScene:
 `Projects/Games/Scenes/WarScene/nodes/ROOT_Terrain.xml`). Changing the shadow
-width from the editor invalidates cached static shadow layers through
-`SceneGraph::invalidateWorldAO()`.
+width from the editor bumps `SceneGraph::invalidateWorldAO()` and enqueues a
+static-caster volume change through `SceneGraph::invalidateShadowBounds()` so
+the CSM cache regenerates even when the camera and lights are still.
 
 Every pass also caps tessellation at two vertices per heightmap texel
 (`TERRAIN_HEIGHTMAP_TESS_LIMIT` in `terrainTessellation.cmn`). That factor is an
