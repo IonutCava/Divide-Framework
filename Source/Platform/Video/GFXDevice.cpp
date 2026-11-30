@@ -1723,7 +1723,9 @@ namespace Divide
         if ( _api->frameSlotBusy() )
         {
             PROFILE_SCOPE( "Idle while waiting for a frame slot", Profiler::Category::Graphics );
+            const D64 idleStartUS = Time::App::ElapsedMicroseconds();
             context().idle( true, 0u, 0u );
+            _frameSlotIdleStats.record( to_U64( Time::App::ElapsedMicroseconds() - idleStartUS ) );
         }
 
         _resourceBindingMetrics.beginFrame( RenderSmokeTest::PerfModeRequested() );

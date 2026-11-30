@@ -3655,6 +3655,22 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Frame-slot idle stats count idles and track total and worst duration", "[renderer][profiling]" )
+    {
+        FrameSlotIdleStats stats{};
+        stats.record( 300u );
+        stats.record( 1200u );
+        stats.record( 0u );
+        CHECK( stats._idleCount == 3u );
+        CHECK( stats._totalUS == 1500u );
+        CHECK( stats._maxUS == 1200u );
+
+        stats = {};
+        CHECK( stats._idleCount == 0u );
+        CHECK( stats._totalUS == 0u );
+        CHECK( stats._maxUS == 0u );
+    }
+
     TEST_CASE( "GPU pass timings sum by command buffer name across frames", "[renderer][profiling]" )
     {
         using Name = GPUPassTimingTable::Name;

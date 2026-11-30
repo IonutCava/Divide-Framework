@@ -45,6 +45,22 @@ non-blocking fence query) and, if the GPU still owns the slot, runs one
 never runs inside the backend wait itself, so backend timeouts and error paths
 stay unchanged. `Kernel` runs the full idle after `FRAME_EVENT_ENDED`.
 
+Frame pacing budget:
+- **Query cost:** one `vkGetFenceStatus` per window on Vulkan, or one
+  zero-timeout `glClientWaitSync` on OpenGL. It never allocates.
+- **Idle work per frame:** at most one fast idle at frame start, in addition to
+  `Kernel`'s idle.
+- **Frame-start idle time:** it should finish well within the GPU wait it
+  overlaps. On the WarScene reference run (Release, RX 9070 XT) each idle took
+  at most 0.01 ms. A shader hot-reload recompile in `ShaderProgram::Idle` or a
+  burst of task callbacks during loading can exceed that. Both also happen in
+  `Kernel`'s idle.
+- **Memory:** a fixed `FrameSlotIdleStats` in `GFXDevice` and one present-mode
+  report per swapchain.
+
+Perf mode logs `[FramePacing] frames= slotBusyIdles= idleSumMS= idleMaxMS=` with
+the other perf metrics.
+
 Vulkan present modes follow the OpenGL swap interval policy
 (`VKSwapChain::PresentModePreference`): vsync off requests `IMMEDIATE`, vsync
 on requests `FIFO`, and adaptive sync requests `FIFO_RELAXED`; each falls back

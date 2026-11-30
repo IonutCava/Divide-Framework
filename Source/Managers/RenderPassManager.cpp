@@ -480,6 +480,11 @@ void RenderPassManager::logPerfMetrics()
     // Per-frame means since the previous log. Stages record in parallel, so the sum is CPU work, not frame latency.
     Console::printfn( "[PerfMetrics] cpuStageMS frames={} sumMS={:.2f} stages: {}", recordedFrames, totalRecordingMS, stageRecording );
 
+    FrameSlotIdleStats& slotIdles = _context.frameSlotIdleStats();
+    Console::printfn( "[FramePacing] frames={} slotBusyIdles={} idleSumMS={:.2f} idleMaxMS={:.2f}", recordedFrames, slotIdles._idleCount,
+                      Time::MicrosecondsToMilliseconds<D64>( slotIdles._totalUS ), Time::MicrosecondsToMilliseconds<D64>( slotIdles._maxUS ) );
+    slotIdles = {};
+
     GPUPassTimingTable& passTimings = _context.gpuPassTimings();
     const auto& bindings = _context.resourceBindingMetrics().previous();
     Console::printfn( "[BindingMetrics] commands={} material={} overlaySlots={} uniformCommits/changed={}/{} fallbackChecks/sets={}/{} resolveImages/buffers={}/{}",

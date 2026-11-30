@@ -553,6 +553,16 @@ namespace Divide
         }
     }
 
+    TEST_CASE("OpenGL end-frame fences must be waited on only once their frame slot is reused", "[renderer][opengl]")
+    {
+        STATIC_CHECK_FALSE(GLUtil::EndFrameFenceMustWait(0u, 0u, 3u));
+        STATIC_CHECK_FALSE(GLUtil::EndFrameFenceMustWait(0u, 2u, 3u));
+        STATIC_CHECK(GLUtil::EndFrameFenceMustWait(0u, 3u, 3u));
+        STATIC_CHECK_FALSE(GLUtil::EndFrameFenceMustWait(1u, 3u, 3u));
+        STATIC_CHECK(GLUtil::EndFrameFenceMustWait(1u, 10u, 3u));
+        STATIC_CHECK_FALSE(GLUtil::EndFrameFenceMustWait(8u, 10u, 3u));
+    }
+
     TEST_CASE("Vulkan frame-slot completion waits for every submitted window", "[renderer][uniform-upload][vulkan]")
     {
         std::array<FrameData, VKSwapChain::FrameSlotCount()> firstWindow{};
