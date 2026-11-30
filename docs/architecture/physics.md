@@ -164,7 +164,7 @@ to dynamic makes it fall under gravity.
   `QUAD_3D`), terrain and water in `Source/Scenes/Scene.cpp`, on every submesh in
   `Mesh::addSubMeshNode` (`Source/Geometry/Shapes/Mesh.cpp`), and on WarScene units.
   Nodes the backend does not support keep the component but get no body.
-- Once `GetMaxBodies()` (1024) is reached, `createRigidActor` returns before building a
+- Once `GetMaxBodies()` (the configured body capacity, 1024 by default) is reached, `createRigidActor` returns before building a
   shape and logs one warning; the remaining nodes get no collider until bodies are freed.
   The warning re-arms once a body can be created again, so the next time the capacity is
   reached is logged too.
@@ -181,8 +181,9 @@ yet fails a run when they are missed.
   stacks). Sync and write-back scale with body count times hierarchy depth; no fail
   threshold is wired yet.
 - **Memory:** a fixed 10 MiB `JPH::TempAllocatorImpl`, plus Jolt's body, pair and
-  contact storage sized from `cMaxBodies`, `cMaxBodyPairs` and `cMaxContactConstraints`
-  (1024 each) at `PhysicsSystem::Init`. Contact constraints share that 1024 cap: a dense
+  contact storage sized from `Configuration::Physics` (`maxBodies`, `maxBodyPairs`,
+  `maxContactConstraints`, 1024 each by default) at `PhysicsSystem::Init`. Contact constraints share
+  that cap: a dense
   pile can drop contacts and bodies fall through even when step time looks fine. Nothing
   grows per frame: the active-body, write-back and wake arrays are reused members of
   `PhysicsJolt`. Caps and temp-allocator size are logged on the PerfMetrics line
@@ -221,12 +222,21 @@ yet fails a run when they are missed.
 These record the agreed direction; the first increment is implemented and the rest is
 planned.
 
-- **Per-scene physics settings.** Gravity and other simulation settings (time step,
-  body/pair/contact capacities, solver iterations) are per-scene configuration read
-  from the scene's XML description, not hard-coded in `initPhysicsAPI`. They flow
-  through `Scene::load` / `initPhysicsScene(Scene&)` into the Jolt backend, which
-  applies `SetGravity` per scene. The engine is Y-up (`MathVectors.h`, `WORLD_Y_AXIS`),
-  so gravity points along `-Y`.
+- **Global physics capacities.** The Jolt backend owns one shared world for every scene.
+  Body, pair and contact capacities are backend-global engine configuration
+  (`Configuration::Physics` in `Source/Core/Headers/Configuration.h`, XML `physics.maxBodies`,
+  `physics.maxBodyPairs`, `physics.maxContactConstraints` in the global config file), read
+  once in `PhysicsJolt::initPhysicsAPI`. They are never scene settings and stay out of scene
+  XML, because one world cannot be resized per scene. Defaults stay at 1024 each until a
+  measured budget justifies more. At Jolt initialization, each configured value is clamped
+  to `[Config::Physics::MIN_CAPACITY, Config::Physics::MAX_CAPACITY]` (1 to 1,048,576) in the configuration itself and
+  logged when out of range. XML serialization otherwise reads and writes these fields directly.
+- **Per-scene physics settings (planned).** Gravity and other simulation settings (time step,
+  solver iterations) will be per-scene configuration read from the scene's XML description,
+  not hard-coded in `initPhysicsAPI`, and applied to the shared world when a scene becomes
+  active. Retained scenes are reactivated without `postLoad`, so applying them only in
+  `initPhysicsScene(Scene&)` is not enough; activation is the hook. The engine is Y-up
+  (`MathVectors.h`, `WORLD_Y_AXIS`), so gravity points along `-Y`.
 - **Default static.** Every node that should collide starts as a static rigid body.
   Static bodies use `EMotionType::Static` and the `NON_MOVING` object layer; changing a
   body to dynamic (below) flips it to `EMotionType::Dynamic` on the `MOVING` layer so it
@@ -253,12 +263,22 @@ planned.
   a body.
 - Terrain: `HeightFieldShape` with height data plumbed in, replacing the current
   no-body fallback.
-- Water: a suitable collider (currently returns no body).
-- Per-scene physics settings (gravity, capacities) read from the scene XML instead of
-  the explicit default.
+- Water: a buoyancy system (currently returns no body).
+- Per-scene physics settings (gravity, time step, solver iterations) read from the scene
+  XML and applied on scene activation instead of the explicit default. Capacities are not
+  part of this; they are global (see Design decisions).
 - Instanced vegetation colliders (a dedicated system).
 - Kinematic body driving, ragdoll, vehicle, and a Jolt character controller.
-- `intersect` ray casts through the Jolt broad phase (still a stub).
+- `intersect` ray casts through the Jolt broad phase (still a stub). Editor scene picking
+  will need merge/fallback semantics for nodes without physics bodies.
+
+Planned-work constraints (not implemented; recorded so later phases stay consistent):
+static mesh collision attaches to `TYPE_SUBMESH` nodes; `Object3D::computeTriangleList`
+currently ignores its partition and its triangle loop needs fixing before it feeds
+colliders; terrain collision should use the CPU `_physicsVerts` with validated shape
+dimensions; vegetation frees its CPU instance candidates after upload, so tree colliders
+cannot read them later; the tree proxy strategy should avoid one body per instance.
+Water is planned as a buoyancy system rather than a solid collider.
 
 ## Invariants
 
@@ -285,8 +305,9 @@ planned.
 
 - When adding a body shape, reuse `BoundsComponent` and the node `SceneNodeType` rather
   than reaching into rendering geometry directly.
-- When changing gravity or body capacities, route the value through the scene XML
-  settings so it stays per-scene and serializable.
+- When changing gravity or other simulation settings, route the value through the scene
+  XML settings so it stays per-scene and serializable. Body/pair/contact capacities are
+  the exception: keep them in the global `Configuration::Physics`, never in scene XML.
 - Preserve the object-layer mapping (`PhysicsGroup` → `NON_MOVING`/`MOVING`) unless a
   new layer is introduced deliberately; adding a layer means updating all three filter
   tables and the broad-phase mapping.
@@ -330,11 +351,15 @@ planned.
 - The terrain group is read-only only in the editor. Code and XML can still set a
   non-static group (deliberately, for experiments); `RigidBodyComponent` logs a warning
   when the group changes to a non-static one.
-- Body capacities (1024 bodies/pairs/contacts) are hard-coded until per-scene settings
-  land. Contacts past `cMaxContactConstraints` are dropped, so crowded stacks can fall
-  through even under the body count limit.
-- No collider debug draw yet: rendered meshes (for example a quad pad) can disagree with
-  the Jolt shape (quads become a 0.01 m half-extent box). Inspection today is the
-  Collision Group editor dropdown and the `[PerfMetrics] physics` log line. A Jolt
-  `DebugRenderer` bridge (shape / sleep / velocity) is planned as a separate follow-up.
+- Body capacities default to 1024 bodies/pairs/contacts and are configurable through the
+  global `physics.*` config values. Contacts past the contact capacity are dropped, so
+  crowded stacks can fall through even under the body count limit. Raising defaults needs
+  measured budget evidence.
+- The Solution Explorer's `Physics colliders` toggle is off by default and is not
+  persisted. It draws Jolt collision shapes as depth-tested wireframes in the display
+  pass, with Jolt's sleep colors (static grey, kinematic green, active dynamic yellow,
+  sleeping red) and velocity arrows. It reflects bodies in the shared physics world,
+  not rendered meshes. Suspended or removed bodies are absent. Text and contact
+  diagnostics are not drawn. The None backend draws nothing. When disabled, the
+  bridge does not collect geometry or create rendering resources.
 - A Jolt character controller is anticipated but not designed in.

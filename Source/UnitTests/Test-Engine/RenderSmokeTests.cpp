@@ -402,6 +402,12 @@ namespace Divide
         const std::array disabledValidation{ std::string_view{ "--vulkanSmokeTest" }, std::string_view{ "--smokeOutput=C:\\smoke" },
                                               std::string_view{ "--smokeRun=attempt" }, std::string_view{ "--disableRenderAPIDebugging" } };
         CHECK( ParseOptions( disabledValidation, options, error ) == ParseResult::ERROR );
+        const std::array mixedCaseDisabledValidation{ std::string_view{ "--vulkanSmokeTest" }, std::string_view{ "--smokeOutput=C:\\smoke" },
+                                                       std::string_view{ "--smokeRun=attempt" }, std::string_view{ "--DISABLERENDERAPIDEBUGGING" } };
+        CHECK( ParseOptions( mixedCaseDisabledValidation, options, error ) == ParseResult::ERROR );
+        const std::array mixedCaseDisabledEditor{ std::string_view{ "--vulkanSmokeTest" }, std::string_view{ "--smokeOutput=C:\\smoke" },
+                                                 std::string_view{ "--smokeRun=attempt" }, std::string_view{ "--DISABLEEDITOR" } };
+        CHECK( ParseOptions( mixedCaseDisabledEditor, options, error ) == ParseResult::ERROR );
 
         const std::array glValid{ std::string_view{ "--openGLSmokeTest" }, std::string_view{ "--smokeOutput=C:\\smoke" },
                                   std::string_view{ "--smokeRun=attempt" },

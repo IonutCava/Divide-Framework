@@ -143,6 +143,14 @@ namespace Divide
         return _api->bodyCounts();
     }
 
+    void PXDevice::debugDraw(const float3& cameraPosition, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
+    {
+        if (debugDrawEnabled() && _api != nullptr)
+        {
+            _api->debugDraw(cameraPosition, bufferInOut, memCmdInOut);
+        }
+    }
+
     bool PXDevice::intersect( const Ray& intersectionRay, const float2 range, vector<SGNRayResult>& intersectionsOut ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
