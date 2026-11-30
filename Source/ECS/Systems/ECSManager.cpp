@@ -126,4 +126,12 @@ bool ECSManager::loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) const
     return false;
 }
 
+void ECSManager::sceneActive(const bool state)
+{
+    if (RigidBodySystem* rigidBodies = _ecsEngine.GetSystemManager()->GetSystem<RigidBodySystem>())
+    {
+        rigidBodies->sceneActive(state);
+    }
+}
+
 } //namespace Divide

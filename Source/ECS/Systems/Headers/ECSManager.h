@@ -45,6 +45,9 @@ namespace Divide {
             [[nodiscard]] bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) const;
             [[nodiscard]] bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) const;
 
+            /// Called when the owning scene becomes active or is switched away from while being retained
+            void sceneActive(bool state);
+
             REFERENCE_R(ECS::ECSEngine, ecsEngine);
     };
 

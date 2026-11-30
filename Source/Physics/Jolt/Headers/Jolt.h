@@ -68,16 +68,33 @@ public:
     [[nodiscard]] bool intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut) const override;
 
     [[nodiscard]] PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
+    [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
 
-    [[nodiscard]] bool convertActor(PhysicsAsset* actor, PhysicsGroup newGroup) override;
+    [[nodiscard]] PhysicsBodyCounts bodyCounts() const override;
 
 private:
-    F32 _simulationSpeed = 1.0f;
+    struct WriteBackEntry
+    {
+        PhysicsAsset* _asset = nullptr;
+        JPH::BodyID _bodyID;
+        /// Scene-graph depth; write-back runs parents first
+        U32 _depth = 0u;
+    };
 
+    vector<WriteBackEntry> _writeBackOrder;
+    JPH::BodyIDVector _activeBodies;
+    JPH::BodyIDVector _previousActiveBodies;
+    JPH::BodyIDVector _writeBackBodies;
+    /// Reused by bodies waking their neighbours, so wake queries do not allocate
+    JPH::BodyIDVector _wakeScratch;
+    /// Advances once per write-back pass; bodies record when the simulation last moved them against it
+    U64 _writeBackGeneration = 0u;
     std::unique_ptr<JPH::Factory> _factory;
     std::unique_ptr<JPH::JobSystemThreadPool> _threadPool;
     std::unique_ptr<JPH::PhysicsSystem> _physicsSystem;
     std::unique_ptr<JPH::TempAllocatorImpl> _allocator;
+    bool _broadPhaseDirty = false;
+    bool _capacityWarned = false;
 };
 
 };  // namespace Divide

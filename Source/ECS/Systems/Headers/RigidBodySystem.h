@@ -47,6 +47,12 @@ namespace Divide {
         RigidBodySystem(ECS::ECSEngine& parentEngine, PlatformContext& context);
 
         void OnFrameStart() override;
+
+        /// While the owning scene is inactive (retained after a switch) its bodies leave the world and are not synced
+        void sceneActive(bool state);
+
+    private:
+        bool _sceneActive = true;
     };
 }
 

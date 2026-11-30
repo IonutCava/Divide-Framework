@@ -187,5 +187,20 @@ TEST_CASE( "Vec Dot Tests", "[math_vectors_test]" )
     CHECK_TRUE(COMPARE(input3.dot(input6), (10.0f * 1.0f) + (10.0f * 1.0f) + (10.0f * 1.0f) + (10.0f * 1.0f)));
 }
 
+TEST_CASE( "Quaternion compare treats a non-unit quat as equal to itself", "[math_vectors_test]" )
+{
+    // acos(rawDot) without normalizing makes q == q fail when |q| != 1; that made physics
+    // write-back treat unchanged orientations as edits and teleport falling bodies back.
+    const quatf identity{};
+    CHECK( identity == identity );
+
+    const quatf nearIdentity(0.f, 0.f, 0.f, 0.999878f);
+    CHECK( nearIdentity == nearIdentity );
+    CHECK( nearIdentity.compare(nearIdentity) );
+
+    const quatf tilted = nearIdentity * quatf(WORLD_X_AXIS, Angle::to_RADIANS(Angle::DEGREES_F{ 5.f }));
+    CHECK_FALSE( nearIdentity == tilted );
+}
+
 
 } //namespace Divide

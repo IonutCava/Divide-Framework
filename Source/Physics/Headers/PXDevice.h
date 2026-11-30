@@ -59,12 +59,13 @@ public:
     void updateTimeStep(U8 simulationFrameRate, F32 simSpeed);
 
     void idle() override;
-    bool convertActor(PhysicsAsset* actor, PhysicsGroup newGroup) override;
 
     bool initPhysicsScene(Scene& scene) override;
     bool destroyPhysicsScene(const Scene& scene) override;
 
     PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
+    [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
+    [[nodiscard]] PhysicsBodyCounts bodyCounts() const override;
 
     [[nodiscard]] PhysicsAPIWrapper& getImpl() { DIVIDE_ASSERT(_api != nullptr); return *_api; }
     [[nodiscard]] const PhysicsAPIWrapper& getImpl() const { DIVIDE_ASSERT(_api != nullptr); return *_api; }
@@ -81,7 +82,6 @@ protected:
     void frameEndedInternal( U64 deltaTimeGameUS ) noexcept override;
 
 private:
-    F32 _simulationSpeed = 1.0f;
     PhysicsAPIWrapper_uptr _api = nullptr;
 
 };
