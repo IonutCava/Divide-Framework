@@ -226,10 +226,20 @@ namespace Divide
             }
             return fallbackTangent( N, tangentV );
         };
-        const auto handedness = []( const float3& N, const float3& T, const float3& tangentV )
+        const auto bitangentColumn = []( const float3& N, const float3& T, const float3& tangentV )
         {
-            const F32 d = Dot( Normalized( Cross( N, T ) ), tangentV );
-            return d > 0.f ? 1.f : d < 0.f ? -1.f : 0.f;
+            const float3 B = Normalized( Cross( N, T ) );
+            F32 bSign = 1.f;
+            const F32 vLen2 = Dot( tangentV, tangentV );
+            if ( vLen2 > 1e-20f )
+            {
+                const F32 alignment = Dot( B, tangentV * ( 1.f / std::sqrt( vLen2 ) ) );
+                if ( std::abs( alignment ) > 1e-4f )
+                {
+                    bSign = alignment > 0.f ? 1.f : -1.f;
+                }
+            }
+            return B * bSign;
         };
 
         const float3 N{ 0.f, 0.f, 1.f };
@@ -258,13 +268,20 @@ namespace Divide
             const float3 T = terrainTangent( slopedN, degenerateU, slopedV );
             CHECK( Dot( T, slopedN ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
             CHECK( T.length() == Catch::Approx( 1.f ).margin( 1e-5f ) );
-            CHECK( handedness( slopedN, T, slopedV ) == 1.f );
+            CHECK( bitangentColumn( slopedN, T, slopedV ).length() == Catch::Approx( 1.f ).margin( 1e-5f ) );
+            CHECK( Dot( bitangentColumn( slopedN, T, slopedV ), slopedV ) > 0.f );
         }
 
-        // With no usable U or V direction, the axis fallback still yields a unit tangent perpendicular to N.
-        const float3 axisFallback = terrainTangent( N, float3{ 0.f, 0.f, 2.f }, float3{ 0.f, 0.f, 3.f } );
-        CHECK( Dot( axisFallback, N ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
-        CHECK( axisFallback.length() == Catch::Approx( 1.f ).margin( 1e-5f ) );
+        // Mirrored V keeps the opposite handedness instead of collapsing to +1.
+        const float3 mirroredT = terrainTangent( slopedN, float3{ 0.f }, -slopedV );
+        CHECK( Dot( bitangentColumn( slopedN, mirroredT, -slopedV ), -slopedV ) > 0.f );
+
+        // UV determinant 0 => tangentV is 0. sign(0) must not zero the bitangent.
+        const float3 zeroVT = terrainTangent( N, float3{ 0.f }, float3{ 0.f } );
+        const float3 zeroVB = bitangentColumn( N, zeroVT, float3{ 0.f } );
+        CHECK( zeroVB.length() == Catch::Approx( 1.f ).margin( 1e-5f ) );
+        CHECK( Dot( zeroVB, N ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+        CHECK( Dot( zeroVB, zeroVT ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
     }
 
     TEST_CASE( "Terrain tile-factor shader declaration contains a literal opening brace", "[terrain][render_smoke]" )

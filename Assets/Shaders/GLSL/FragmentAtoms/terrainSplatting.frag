@@ -104,7 +104,18 @@ mat3 GetTerrainTBNWV()
         }
     }
     const vec3 B = normalize(cross(N, T));
-    return mat3(T, B * sign(dot(B, tangentV)), N);
+    // A zero UV determinant makes tangentV zero. sign(0) is 0 and would clear the bitangent column.
+    float bSign = 1.f;
+    const float vLen2 = dot(tangentV, tangentV);
+    if (vLen2 > 1e-20)
+    {
+        const float alignment = dot(B, tangentV * inversesqrt(vLen2));
+        if (abs(alignment) > 1e-4)
+        {
+            bSign = sign(alignment);
+        }
+    }
+    return mat3(T, B * bSign, N);
 }
 
 vec4 getBlendedAlbedo() {
