@@ -124,6 +124,9 @@ namespace Divide
         // Flat x-tangent at the origin: must not early-out on x residual alone
         CHECK( CubicBezierEase( { 0.f, 1.f }, { 0.f, 1.f }, 1.0e-7f ) == Catch::Approx( 0.01386f ).margin( 1.0e-4f ) );
 
+        // Unchanged y after a Newton step is not x-convergence: must not return 1.f here
+        CHECK( CubicBezierEase( { 0.f, 1.f }, { 0.f, 4.f / 3.f }, 0.5f ) == Catch::Approx( 1.12118f ).margin( 1.0e-4f ) );
+
         const EaseCurve curve{ ._type = EaseType::CUBIC_BEZIER };
         F32 previous = 0.f;
         for ( U8 step = 1u; step <= 20u; ++step )
@@ -152,6 +155,13 @@ namespace Divide
 
         const float3 held = CatmullRom( p0, p1, p1, p3, 0.5f );
         CHECK( held.distance( p1 ) == Catch::Approx( 0.f ).margin( 1e-4f ) );
+
+        // Degenerate short segment: hold p1 for t < 1, reach p2 at t = 1
+        const float3 shortEnd = CatmullRom( p0, p1, p1, p3, 1.f );
+        CHECK( shortEnd.distance( p1 ) == Catch::Approx( 0.f ).margin( 1e-4f ) );
+        const float3 nearDupP2{ 1.f + 1.0e-5f, 0.f, 0.f };
+        CHECK( CatmullRom( p0, p1, nearDupP2, p3, 0.f ).distance( p1 ) == Catch::Approx( 0.f ).margin( 1e-4f ) );
+        CHECK( CatmullRom( p0, p1, nearDupP2, p3, 1.f ).distance( nearDupP2 ) == Catch::Approx( 0.f ).margin( 1e-4f ) );
 
         const float3 coincidentNeighbour = CatmullRom( p1, p1, p2, p2, 0.5f );
         CHECK( std::isfinite( coincidentNeighbour.x ) );

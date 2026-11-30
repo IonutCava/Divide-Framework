@@ -142,10 +142,9 @@ namespace Divide
         constexpr F32 tolerance = 1e-6f;
 
         // Solve x(s) = x: Newton-Raphson on the parameter step, then bisection fallback.
-        // Converge on |ds| / |dy| rather than x-residual alone so flat slopes do not early-out wrongly.
+        // Converge on |ds| only — unchanged y can still leave a large x error (e.g. flat x, overshooting y).
         // x(s) is monotonic on [0, 1] because both x control points are clamped to [0, 1].
         F32 s = x;
-        F32 previousY = sampleY( s );
         for ( U8 i = 0u; i < 8u; ++i )
         {
             const F32 error = sampleX( s ) - x;
@@ -162,13 +161,10 @@ namespace Divide
                 break;
             }
 
-            const F32 y = sampleY( s );
-            if ( std::abs( ds ) < tolerance || std::abs( y - previousY ) < tolerance )
+            if ( std::abs( ds ) < tolerance )
             {
-                return y;
+                return sampleY( s );
             }
-
-            previousY = y;
         }
 
         F32 low = 0.f;
@@ -200,7 +196,7 @@ namespace Divide
     {
         if ( p1.distanceSquared( p2 ) < EPSILON_F32 )
         {
-            return p1;
+            return t < 1.f ? p1 : p2;
         }
 
         // Centripetal knot spacing: the square root of each chord length. Coincident neighbours reuse the middle spacing.
