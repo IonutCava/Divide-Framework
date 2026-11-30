@@ -66,16 +66,23 @@ outside the engine.
   `SDL_GetWindowSizeInPixels`.
 - `DisplayWindow::getDimensions()` and `DisplayWindow::getPreviousDimensions()`
   are in window units (points on HiDPI displays), matching `SDL_GetWindowSize`
-  and `SDL_SetWindowSize`.
+  and `SDL_SetWindowSize`. In `FULLSCREEN_WINDOWED`, previous dimensions are the
+  current window size; they are never the drawable pixel size.
+- `SDL_EVENT_WINDOW_RESIZED` carries window units and may call
+  `setDimensions`. `SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED` carries pixels and only
+  refreshes the drawable size and notifies listeners (`WindowEventDrivesWindowSize`).
+  Feeding pixel sizes into `setDimensions` on a scaled display leaves borderless
+  or retargets the exclusive mode.
 
 ## Failure handling
 
 SDL failures while applying the exclusive mode at creation, resizing the window
 or changing its type are logged with `Console::errorfn`, and the engine keeps
 running in whatever state SDL applied. Failing to create the window at all is
-still an init error. A refused exclusive mode falls back to borderless. Splash resizes
-are attempted once. `WindowManager::toggleFullScreen` treats a `COUNT` window
-type as a programming error.
+still an init error. A refused exclusive mode falls back to borderless on both
+creation and later toggles. Splash resizes are attempted once.
+`WindowManager::toggleFullScreen` treats a `COUNT` window type as a programming
+error.
 
 ## Budget
 

@@ -109,7 +109,6 @@ void Kernel::startSplashScreen()
     DisplayWindow& window = _platformContext.mainWindow();
     window.changeType(WindowType::WINDOW);
     window.decorated(false);
-    // setDimensions logs SDL failures; startup carries on with the current size instead of retrying forever.
     auto ret = window.setDimensions(_platformContext.config().runtime.splashScreenSize);
     DIVIDE_UNUSED(ret);
 

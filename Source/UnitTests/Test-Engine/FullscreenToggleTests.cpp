@@ -76,6 +76,14 @@ namespace Divide
         CHECK( AppliedWindowType( true, false )  == WindowType::FULLSCREEN_WINDOWED );
     }
 
+    TEST_CASE( "Only window-unit resize events drive setDimensions", "[window][fullscreen]" )
+    {
+        CHECK( WindowEventDrivesWindowSize( SDL_EVENT_WINDOW_RESIZED ) );
+        CHECK_FALSE( WindowEventDrivesWindowSize( SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ) );
+        CHECK_FALSE( WindowEventDrivesWindowSize( SDL_EVENT_WINDOW_MOVED ) );
+        CHECK_FALSE( WindowEventDrivesWindowSize( SDL_EVENT_WINDOW_ENTER_FULLSCREEN ) );
+    }
+
     TEST_CASE( "DisplayModePixelSize scales display mode points by pixel density", "[window][fullscreen]" )
     {
         SDL_DisplayMode mode{};

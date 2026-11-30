@@ -232,8 +232,9 @@ bool DisplayWindow::onSDLEvent(const SDL_Event event)
             notifyListeners(WindowEvent::LOST_FOCUS, args);
         } break;
         case SDL_EVENT_WINDOW_RESIZED:
-        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         {
+            // Window-unit sizes only. Pixel-size events must not call setDimensions: on HiDPI
+            // displays that would leave borderless or retarget the exclusive mode.
             if (!_internalResizeEvent)
             {
                 const U16 width = to_U16(event.window.data1);
@@ -247,6 +248,11 @@ bool DisplayWindow::onSDLEvent(const SDL_Event event)
             args._flag = fullscreen();
             notifyListeners(WindowEvent::SIZE_CHANGED, args);
             _internalResizeEvent = false;
+        } break;
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        {
+            args._flag = fullscreen();
+            notifyListeners(WindowEvent::SIZE_CHANGED, args);
         } break;
         case SDL_EVENT_WINDOW_MOVED:
         {
@@ -492,8 +498,18 @@ void DisplayWindow::handleChangeWindowType(const WindowType newWindowType)
         case WindowType::FULLSCREEN:
         {
             _parent.refreshExclusiveFullscreenMode();
-            ok = SDL_SetWindowFullscreenMode( _sdlWindow, &_parent.fullscreenMode() ) &&
-                 SDL_SetWindowFullscreen( _sdlWindow, true );
+            if ( SDL_SetWindowFullscreenMode( _sdlWindow, &_parent.fullscreenMode() ) )
+            {
+                ok = SDL_SetWindowFullscreen( _sdlWindow, true );
+            }
+            else
+            {
+                // Match creation: a refused exclusive mode falls back to borderless.
+                Console::errorfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+                _type = WindowType::FULLSCREEN_WINDOWED;
+                ok = SDL_SetWindowFullscreenMode( _sdlWindow, nullptr ) &&
+                     SDL_SetWindowFullscreen( _sdlWindow, true );
+            }
         } break;
         default: break;
     };
@@ -539,7 +555,7 @@ vec2<U16> DisplayWindow::getPreviousDimensions() const noexcept
 
     if ( _type == WindowType::FULLSCREEN_WINDOWED )
     {
-        return _drawableSize;
+        return getDimensions();
     }
 
     return _prevDimensions;

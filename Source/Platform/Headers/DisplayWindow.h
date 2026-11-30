@@ -77,6 +77,13 @@ enum class WindowType : U8 {
 /// SDL display mode sizes are in points; scale by the mode's pixel density to get pixels.
 [[nodiscard]] vec2<U16> DisplayModePixelSize(const SDL_DisplayMode& mode) noexcept;
 
+/// `SDL_EVENT_WINDOW_RESIZED` is in window units; `SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED` is in pixels.
+/// Only the former may drive `DisplayWindow::setDimensions`.
+[[nodiscard]] constexpr bool WindowEventDrivesWindowSize(const Uint32 eventType) noexcept
+{
+    return eventType == SDL_EVENT_WINDOW_RESIZED;
+}
+
 enum class CursorStyle : U8 {
     NONE = 0,
     ARROW,
