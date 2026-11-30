@@ -59,7 +59,8 @@ Frame pacing budget:
   report per swapchain.
 
 Perf mode logs `[FramePacing] frames= slotBusyIdles= idleSumMS= idleMaxMS=` with
-the other perf metrics.
+the other perf metrics. `frames=` is the `GFXDevice::FrameCount()` delta since the
+previous log (not render-call count), so it stays aligned with the idle stats.
 
 Vulkan present modes follow the OpenGL swap interval policy
 (`VKSwapChain::PresentModePreference`): vsync off requests `IMMEDIATE`, vsync

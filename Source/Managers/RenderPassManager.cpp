@@ -481,9 +481,11 @@ void RenderPassManager::logPerfMetrics()
     Console::printfn( "[PerfMetrics] cpuStageMS frames={} sumMS={:.2f} stages: {}", recordedFrames, totalRecordingMS, stageRecording );
 
     FrameSlotIdleStats& slotIdles = _context.frameSlotIdleStats();
-    Console::printfn( "[FramePacing] frames={} slotBusyIdles={} idleSumMS={:.2f} idleMaxMS={:.2f}", recordedFrames, slotIdles._idleCount,
-                      Time::MicrosecondsToMilliseconds<D64>( slotIdles._totalUS ), Time::MicrosecondsToMilliseconds<D64>( slotIdles._maxUS ) );
-    slotIdles = {};
+    const U64 pacingFrame = GFXDevice::FrameCount();
+    Console::printfn( "[FramePacing] frames={} slotBusyIdles={} idleSumMS={:.2f} idleMaxMS={:.2f}", slotIdles.windowFrames( pacingFrame ),
+                      slotIdles._idleCount, Time::MicrosecondsToMilliseconds<D64>( slotIdles._totalUS ),
+                      Time::MicrosecondsToMilliseconds<D64>( slotIdles._maxUS ) );
+    slotIdles.resetAtFrame( pacingFrame );
 
     GPUPassTimingTable& passTimings = _context.gpuPassTimings();
     const auto& bindings = _context.resourceBindingMetrics().previous();

@@ -687,6 +687,12 @@ namespace Divide
         CHECK_FALSE(VKSwapChain::FrameSlotBusy(frames, 0u, device, getFenceStatus));
         frames[0]._frameError = VK_SUCCESS;
 
+        // Cross-slot error: target slot is pending/not-ready, but another slot already failed.
+        frames[1]._frameError = VK_ERROR_OUT_OF_HOST_MEMORY;
+        CHECK_FALSE(VKSwapChain::FrameSlotBusy(frames, 0u, device, getFenceStatus));
+        CHECK(queried.size() == 4u);
+        frames[1]._frameError = VK_SUCCESS;
+
         CHECK_FALSE(VKSwapChain::FrameSlotBusy(std::span<const FrameData>{}, 0u, device, getFenceStatus));
         CHECK_FALSE(VKSwapChain::FrameSlotBusy(std::span<const FrameData>{frames}.first(frames.size() - 1u), 0u, device, getFenceStatus));
         CHECK_FALSE(VKSwapChain::FrameSlotBusy(frames, 0u, VK_NULL_HANDLE, getFenceStatus));
@@ -702,6 +708,23 @@ namespace Divide
         STATIC_CHECK(VKSwapChain::PresentModePreference(false, true) == Modes{ VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_FIFO_KHR });
         STATIC_CHECK(VKSwapChain::PresentModePreference(true, false) == Modes{ VK_PRESENT_MODE_FIFO_KHR, VK_PRESENT_MODE_FIFO_KHR });
         STATIC_CHECK(VKSwapChain::PresentModePreference(true, true) == Modes{ VK_PRESENT_MODE_FIFO_RELAXED_KHR, VK_PRESENT_MODE_FIFO_KHR });
+    }
+
+    TEST_CASE("Vulkan present-mode report de-dup fires only when the granted mode or request changes", "[renderer][vulkan]")
+    {
+        using Report = VKSwapChain::PresentModeReport;
+        constexpr Report unset{};
+        constexpr Report fifo{ VK_PRESENT_MODE_FIFO_KHR, true, false };
+        constexpr Report relaxed{ VK_PRESENT_MODE_FIFO_RELAXED_KHR, true, true };
+        constexpr Report fifoAdaptiveRequest{ VK_PRESENT_MODE_FIFO_KHR, true, true };
+        constexpr Report immediate{ VK_PRESENT_MODE_IMMEDIATE_KHR, false, false };
+
+        STATIC_CHECK(VKSwapChain::ShouldReportPresentMode(unset, fifo));
+        STATIC_CHECK_FALSE(VKSwapChain::ShouldReportPresentMode(fifo, fifo));
+        STATIC_CHECK(VKSwapChain::ShouldReportPresentMode(fifo, relaxed));
+        STATIC_CHECK(VKSwapChain::ShouldReportPresentMode(relaxed, fifoAdaptiveRequest));
+        STATIC_CHECK(VKSwapChain::ShouldReportPresentMode(fifo, Report{ VK_PRESENT_MODE_FIFO_KHR, false, false }));
+        STATIC_CHECK(VKSwapChain::ShouldReportPresentMode(fifo, immediate));
     }
 
     TEST_CASE("Uniform slots are not recycled when a window completion fails", "[renderer][uniform-upload][vulkan]")

@@ -278,11 +278,13 @@ struct GPUPassTimingTable
     }
 };
 
-/// CPU idle work done at frame start while the GPU still owned the next frame slot. Callers reset it after consuming.
+/// CPU idle work done at frame start while the GPU still owned the next frame slot.
+/// `_baselineFrame` is `GFXDevice::FrameCount()` at the last reset; callers use `windowFrames` for the log denominator.
 struct FrameSlotIdleStats
 {
     U64 _totalUS{ 0u };
     U64 _maxUS{ 0u };
+    U64 _baselineFrame{ 0u };
     U32 _idleCount{ 0u };
 
     void record( const U64 durationUS ) noexcept
@@ -290,6 +292,19 @@ struct FrameSlotIdleStats
         ++_idleCount;
         _totalUS += durationUS;
         _maxUS = std::max( _maxUS, durationUS );
+    }
+
+    [[nodiscard]] U32 windowFrames( const U64 currentFrame ) const noexcept
+    {
+        return to_U32( std::max( currentFrame - _baselineFrame, U64{ 1u } ) );
+    }
+
+    void resetAtFrame( const U64 currentFrame ) noexcept
+    {
+        _totalUS = 0u;
+        _maxUS = 0u;
+        _idleCount = 0u;
+        _baselineFrame = currentFrame;
     }
 };
 

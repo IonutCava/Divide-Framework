@@ -144,13 +144,38 @@ namespace Divide {
                 return false;
             }
 
+            // Match WaitForFrameSlot: any slot error is fatal, so do not report busy (and trigger an idle) for it.
+            for ( const FrameData& slot : frames )
+            {
+                if ( slot._frameError != VK_SUCCESS )
+                {
+                    return false;
+                }
+            }
+
             const FrameData& frame = frames[FrameSlotIndex( frameNumber )];
-            if ( !frame._submissionPending || frame._frameError != VK_SUCCESS || frame._renderFence._handle == VK_NULL_HANDLE )
+            if ( !frame._submissionPending || frame._renderFence._handle == VK_NULL_HANDLE )
             {
                 return false;
             }
 
             return getFenceStatus( device, frame._renderFence._handle ) == VK_NOT_READY;
+        }
+
+        struct PresentModeReport
+        {
+            VkPresentModeKHR _granted{ VK_PRESENT_MODE_MAX_ENUM_KHR };
+            bool _vSync{ false };
+            bool _adaptiveSync{ false };
+        };
+
+        /// True when create should log the granted present mode (and any fallback warnings).
+        [[nodiscard]] static constexpr bool ShouldReportPresentMode( const PresentModeReport& last,
+                                                                     const PresentModeReport& current ) noexcept
+        {
+            return current._granted != last._granted ||
+                   current._vSync != last._vSync ||
+                   current._adaptiveSync != last._adaptiveSync;
         }
 
         /// Desired and fallback present modes. Adaptive sync falls back to plain vsync, matching OpenGL's swap interval policy.
@@ -241,12 +266,7 @@ namespace Divide {
         U32 _swapchainImageIndex{ 0u };
         U32 _timestampValidBits{ 0u };
         F32 _timestampPeriodNS{ 0.f };
-        struct PresentModeReport
-        {
-            VkPresentModeKHR _granted{ VK_PRESENT_MODE_MAX_ENUM_KHR };
-            bool _vSync{ false };
-            bool _adaptiveSync{ false };
-        } _lastPresentModeReport;
+        PresentModeReport _lastPresentModeReport{};
         U32 _lastPassTimestampCount{ 0u };
         U64 _lastPassTimestampFrame{ 0u };
         std::array<F32, GPU_PASS_TIMESTAMP_CAPACITY> _lastPassTimestampsMS{};

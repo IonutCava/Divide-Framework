@@ -162,9 +162,7 @@ namespace Divide {
         // Report the mode the driver actually granted (IMMEDIATE/RELAXED may fall back to FIFO), but only when it or the request changed,
         // so that swapchain recreation on resize does not repeat it.
         const PresentModeReport presentModeReport{ _swapChain.present_mode, vSync, adaptiveSync };
-        if ( presentModeReport._granted != _lastPresentModeReport._granted ||
-             presentModeReport._vSync != _lastPresentModeReport._vSync ||
-             presentModeReport._adaptiveSync != _lastPresentModeReport._adaptiveSync )
+        if ( ShouldReportPresentMode( _lastPresentModeReport, presentModeReport ) )
         {
             _lastPresentModeReport = presentModeReport;
             Console::printfn( "Vulkan swapchain present mode: {} (VSync requested: {}, adaptiveSync requested: {})",
@@ -175,7 +173,7 @@ namespace Divide {
             }
             if ( vSync && adaptiveSync && _swapChain.present_mode != VK_PRESENT_MODE_FIFO_RELAXED_KHR )
             {
-                Console::warnfn( LOCALE_STR( "WARN_ADAPTIVE_SYNC_NOT_SUPPORTED" ) );
+                Console::warnfn( LOCALE_STR( "WARN_VK_ADAPTIVE_SYNC_NOT_SUPPORTED" ) );
             }
         }
 

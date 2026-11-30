@@ -3664,11 +3664,16 @@ namespace Divide
         CHECK( stats._idleCount == 3u );
         CHECK( stats._totalUS == 1500u );
         CHECK( stats._maxUS == 1200u );
+        CHECK( stats.windowFrames( 0u ) == 1u );
+        CHECK( stats.windowFrames( 64u ) == 64u );
 
-        stats = {};
+        stats.resetAtFrame( 64u );
         CHECK( stats._idleCount == 0u );
         CHECK( stats._totalUS == 0u );
         CHECK( stats._maxUS == 0u );
+        CHECK( stats._baselineFrame == 64u );
+        CHECK( stats.windowFrames( 64u ) == 1u );
+        CHECK( stats.windowFrames( 128u ) == 64u );
     }
 
     TEST_CASE( "GPU pass timings sum by command buffer name across frames", "[renderer][profiling]" )
