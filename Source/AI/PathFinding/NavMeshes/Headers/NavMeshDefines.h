@@ -71,6 +71,39 @@ enum class SamplePolyFlags : U16 {
     SAMPLE_POLYFLAGS_ALL = 0xffff      // All abilities.
 };
 
+inline void MarkNavigationTriangles( rcContext* context, const F32 maxSlope, const F32* vertices,
+                                     const I32 vertexCount, const I32* triangles, const I32 triangleCount,
+                                     const SamplePolyAreas* areaTypes, U8* areas )
+{
+    if ( maxSlope == 0.f )
+    {
+        // Recast uses a strict slope comparison, so zero needs an exact horizontal test.
+        for ( I32 i = 0; i < triangleCount; ++i )
+        {
+            const F32* a = &vertices[triangles[i * 3] * 3];
+            const F32* b = &vertices[triangles[i * 3 + 1] * 3];
+            const F32* c = &vertices[triangles[i * 3 + 2] * 3];
+            const F32 normalY = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+            areas[i] = a[1] == b[1] && a[1] == c[1] && normalY > 0.f ? RC_WALKABLE_AREA : RC_NULL_AREA;
+        }
+    }
+    else
+    {
+        rcMarkWalkableTriangles( context, maxSlope, vertices, vertexCount, triangles, triangleCount, areas );
+    }
+
+    for ( I32 i = 0; i < triangleCount; ++i )
+    {
+        if ( areas[i] != RC_NULL_AREA )
+        {
+            const SamplePolyAreas area = areaTypes[i] == SamplePolyAreas::SAMPLE_AREA_OBSTACLE
+                                            ? SamplePolyAreas::SAMPLE_POLYAREA_GROUND
+                                            : areaTypes[i];
+            areas[i] = to_U8( to_base( area ) + 1u );
+        }
+    }
+}
+
 // structure for storing output straight line paths
 struct PATHDATA {
     F32 PosX[MAX_PATHVERT];

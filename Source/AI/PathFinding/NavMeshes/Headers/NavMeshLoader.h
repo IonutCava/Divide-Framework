@@ -90,6 +90,7 @@ class NavModelData {
     [[nodiscard]]       U32  getTriCount()  const noexcept { return _triangleCount; }
 
     [[nodiscard]] vector<SamplePolyAreas>& getAreaTypes() noexcept { return _triangleAreaType; }
+    [[nodiscard]] const vector<SamplePolyAreas>& getAreaTypes() const noexcept { return _triangleAreaType; }
 
     vector<F32> _vertices;
     vector<F32> _normals;

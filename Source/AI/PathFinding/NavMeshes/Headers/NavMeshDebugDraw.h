@@ -76,8 +76,10 @@ class NavMeshDebugDraw final : public duDebugDraw {
     void vertex(F32 x, F32 y, F32 z, U32 colour) override;
     void end() override;
 
-    void setDirty(const bool state) noexcept { _dirty = state; }
-    [[nodiscard]] bool isDirty() const noexcept { return _dirty; }
+    void setDirty(const bool state) noexcept { _dirty.store(state, std::memory_order_release); }
+    [[nodiscard]] bool isDirty() const noexcept { return _dirty.load(std::memory_order_acquire); }
+    /// True between a beginBatch() that latched a dirty update and the matching endBatch() (draw thread only)
+    [[nodiscard]] bool batchActive() const noexcept { return _batchActive; }
     [[nodiscard]] bool paused() const noexcept { return _paused; }
     void cancelOverride() noexcept { _overrideColour = false; }
 
@@ -111,7 +113,10 @@ class NavMeshDebugDraw final : public duDebugDraw {
     IMPrimitive*_primitive = nullptr;
     U32 _colour = 0;
     bool _overrideColour = false;
-    bool _dirty = true;
+    /// Set from worker/main threads when published data changes; consumed by the draw thread in beginBatch()
+    std::atomic_bool _dirty{ true };
+    /// Draw-thread only: a dirty update was latched and a primitive batch is open
+    bool _batchActive = false;
     bool _paused = false;
     bool _depthMask = true;
 };

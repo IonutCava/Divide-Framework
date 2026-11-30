@@ -38,10 +38,7 @@ AIEntity::AIEntity( NPC* parent, const float3& currentPosition, std::string_view
 
 AIEntity::~AIEntity()
 {
-    if (_detourCrowd)
-    {
-        _detourCrowd->removeAgent(getAgentID());
-    }
+    unload();
 
     if (!setAndSurrenderAIProcessor( nullptr ))
     {
@@ -51,12 +48,7 @@ AIEntity::~AIEntity()
 
 void AIEntity::load( const float3& currentPosition )
 {
-    if (!setPosition( currentPosition ))
-    {
-        DIVIDE_UNEXPECTED_CALL();
-    }
-
-    if (!isAgentLoaded() && _detourCrowd) {
+    if (!isAgentLoaded() && _detourCrowd && _detourCrowd->isValidNavMesh()) {
         _agentID = _detourCrowd->addAgent( currentPosition,
                                           _unitRef
                                               ? _unitRef->getMovementSpeed()
@@ -64,6 +56,10 @@ void AIEntity::load( const float3& currentPosition )
                                            _unitRef
                                               ? _unitRef->getAcceleration()
                                               : 5.0f);
+
+        if (_agentID < 0) {
+            return;
+        }
 
         _agent = _detourCrowd->getAgent(_agentID);
         _destination = currentPosition;
@@ -198,10 +194,19 @@ U32 AIEntity::getTeamID() const
 }
 
 void AIEntity::setTeamPtr(AITeam* const teamPtr) {
+    if (_teamPtr == teamPtr) {
+        return;
+    }
+
+    unload();
+    _detourCrowd = nullptr;
     if (_teamPtr) {
         _teamPtr->removeTeamMember(this);
     }
     _teamPtr = teamPtr;
+    if (_teamPtr) {
+        resetCrowd();
+    }
 }
 
 
@@ -220,7 +225,7 @@ void AIEntity::resetCrowd()
         unload();
     }
 
-    _detourCrowd = _teamPtr->getCrowd(getAgentRadiusCategory());
+    _detourCrowd = _teamPtr != nullptr ? _teamPtr->getCrowd(getAgentRadiusCategory()) : nullptr;
 
     if (_detourCrowd) {
         _destination = _detourCrowd->getLastDestination();
