@@ -15,6 +15,8 @@
 #include "Managers/Headers/FrameListenerManager.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Managers/Headers/ProjectManager.h"
+#include "Graphs/Headers/SceneGraph.h"
+#include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "Physics/Headers/PXDevice.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
