@@ -343,9 +343,11 @@ namespace Divide
         _editorCamera->setEye( 0.f, 20.f, 60.f );
         _editorCamera->setRotation( 0.f, 15.f, 0.f );
         _editorCamera->speedFactor().turn = 45.f;
+        _editorCamera->followsSimulationPause( false );
 
         _nodePreviewCamera = Camera::CreateCamera( "Node Preview Camera", Camera::Mode::ORBIT );
         _nodePreviewCamera->fromCamera( *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT ) );
+        _nodePreviewCamera->followsSimulationPause( false );
         _nodePreviewCamera->setGlobalAxis(true, false, false);
         _nodePreviewCamera->speedFactor().turn = 125.f;
         _nodePreviewCamera->speedFactor().zoom = 175.f;
