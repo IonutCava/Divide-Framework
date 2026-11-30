@@ -71,9 +71,15 @@ namespace Attorney
 
 struct TessellationParams
 {
+    // EditorComponentField::_name is Str<32>; keep these under 32 characters.
+    static constexpr std::string_view TESSELLATED_TRIANGLE_WIDTH_FIELD = "Tessellated Triangle Width";
+    static constexpr std::string_view SHADOW_TESS_TRIANGLE_WIDTH_FIELD = "Shadow Tess Triangle Width";
+
     PROPERTY_RW(float2, WorldScale);
     PROPERTY_RW(float2, SnapGridSize);
     PROPERTY_RW(U32, tessellatedTriangleWidth, 32u);
+    // Measured against the shadow map: smaller than the main view's width so terrain casters stay close to the receiver surface.
+    PROPERTY_RW(U32, shadowTessellatedTriangleWidth, 8u);
 
     static constexpr U8 VTX_PER_TILE_EDGE = 9; // overlap => -2
     static constexpr U8 PATCHES_PER_TILE_EDGE = VTX_PER_TILE_EDGE - 1;
@@ -81,6 +87,12 @@ struct TessellationParams
 
     void fromDescriptor(const TerrainDescriptor& descriptor) noexcept;
 };
+
+[[nodiscard]] inline U32 TerrainTessTriangleWidth( const TessellationParams& params, const RenderStage stage ) noexcept
+{
+    return stage == RenderStage::SHADOW ? params.shadowTessellatedTriangleWidth()
+                                        : params.tessellatedTriangleWidth();
+}
 
 DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 {

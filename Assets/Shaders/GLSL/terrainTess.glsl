@@ -39,6 +39,7 @@ void main(void)
 #define NO_CLIP_CULL_OUT
 
 #include "terrainUtils.cmn"
+#include "terrainTessellation.cmn"
 
 // Most of the stuff here is from nVidia's DX11 terrain tessellation sample
 layout(location = ATTRIB_FREE_START + 1) in vec4 vtx_adjacency[];
@@ -76,6 +77,11 @@ int NextPowerOfTwo(in int value)
     return value + 1;
 }
 
+float HeightmapTessellationLimit(in float diameter)
+{
+    return max(1.f, TERRAIN_HEIGHTMAP_TESS_LIMIT(diameter, float(textureSize(texHeight, 0).x), float(UV_DIV)));
+}
+
 float SphereToScreenSpaceTessellation(in vec3 w0, in vec3 w1, in float diameter, in mat4 worldViewMat)
 {
     const vec4 view0 = worldViewMat * vec4((w0 + w1) * 0.5f, 1.f);
@@ -88,7 +94,7 @@ float SphereToScreenSpaceTessellation(in vec3 w0, in vec3 w1, in float diameter,
     clip0.xy *= dvd_ScreenDimensions;          // to pixels
     clip1.xy *= dvd_ScreenDimensions;          // to pixels
 
-    return clamp(distance(clip0, clip1) / dvd_tessTriangleWidth, 1.f, float(MAX_TESS_LEVEL));
+    return clamp(distance(clip0, clip1) / dvd_tessTriangleWidth, 1.f, min(float(MAX_TESS_LEVEL), HeightmapTessellationLimit(diameter)));
 }
 
 

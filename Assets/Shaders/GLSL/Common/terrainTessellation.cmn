@@ -1,0 +1,11 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _TERRAIN_TESSELLATION_CMN_
+#define _TERRAIN_TESSELLATION_CMN_
+
+// Two vertices per heightmap texel capture all of the displacement detail; finer tessellation only adds triangles.
+// EDGE_LENGTH and UV_DIVISOR use the terrain's local units, in which the heightmap spans UV_DIVISOR.
+// The limit is linear in the edge length, so a patch edge and the halved edge of its larger neighbour agree.
+#define TERRAIN_HEIGHTMAP_TESS_LIMIT(EDGE_LENGTH, HEIGHTMAP_TEXELS, UV_DIVISOR) (2.f * (EDGE_LENGTH) * (HEIGHTMAP_TEXELS) / (UV_DIVISOR))
+
+#endif //_TERRAIN_TESSELLATION_CMN_
