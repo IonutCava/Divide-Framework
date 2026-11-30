@@ -40,6 +40,8 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const boost::property_tree::ptr
     AddVariable( descriptor, "underwaterDetailTexture", pt.get<string>( "underwaterDetailTexture", "terrain_detail_NM.png" ) );
     AddVariable( descriptor, "tileNoiseTexture", pt.get<string>( "tileNoiseTexture", "bruit_gaussien_2.jpg" ) );
     AddVariableF( descriptor, "underwaterTileScale", pt.get<F32>( "underwaterTileScale", 1.0f ) );
+    AddVariableF( descriptor, "underwaterShorelineWidth", pt.get<F32>( "underwaterShorelineWidth", 0.75f ) );
+    AddVariableF( descriptor, "underwaterShallowFade", pt.get<F32>( "underwaterShallowFade", 20.0f ) );
     ResourcePath alphaMapDescriptor;
     {
         boost::property_tree::ptree descTree = {};
@@ -239,6 +241,8 @@ void SaveToXML( const TerrainDescriptor& descriptor, boost::property_tree::ptree
     pt.put( "underwaterDetailTexture", GetVariable( descriptor, "underwaterDetailTexture" ) );
     pt.put( "tileNoiseTexture", GetVariable( descriptor, "tileNoiseTexture" ) );
     pt.put( "underwaterTileScale", GetVariableF( descriptor, "underwaterTileScale" ) );
+    pt.put( "underwaterShorelineWidth", GetVariableF( descriptor, "underwaterShorelineWidth" ) );
+    pt.put( "underwaterShallowFade", GetVariableF( descriptor, "underwaterShallowFade" ) );
 }
 
 void AddVariable( TerrainDescriptor& descriptor,  const std::string_view name, const std::string_view value )

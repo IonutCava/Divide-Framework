@@ -244,6 +244,8 @@ class Scene : public Resource, public PlatformContextComponent {
         bool lockCameraToPlayerMouse(PlayerIndex index, bool lockState) const noexcept;
 #pragma endregion
 
+        void markWaterBodiesDirty() noexcept { _waterBodiesDirty = true; }
+
         /// Contains all game related info for the scene (wind speed, visibility ranges, etc)
         PROPERTY_R(SceneState_uptr, state);
         PROPERTY_RW(bool, dayNightCycleEnabled, true);
