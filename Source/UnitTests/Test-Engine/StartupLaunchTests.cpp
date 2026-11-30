@@ -2,6 +2,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/StartupLaunch.h"
+#include "ProjectManager/SceneLaunch.h"
 
 #include <array>
 #include <fstream>
@@ -393,19 +394,28 @@ namespace Divide
             CHECK_FALSE( noXml->_launchable );
             CHECK( noXml->_issue.find( "NoXml.xml" ) != std::string::npos );
         }
-        SECTION( "rescanning marks a scene unavailable after its XML is removed" )
+        SECTION( "launch dispatch rejects a scene whose XML was removed after discovery" )
         {
             project.addScene( "Complete", true );
-            const SceneDiscovery before = DiscoverScenes( project._root );
-            REQUIRE( Find( before, "Complete" ) != nullptr );
-            REQUIRE( Find( before, "Complete" )->_launchable );
+            SceneDiscovery discovery = DiscoverScenes( project._root );
+            REQUIRE( Find( discovery, "Complete" ) != nullptr );
+            REQUIRE( Find( discovery, "Complete" )->_launchable );
 
             REQUIRE( std::filesystem::remove( project._root / "Scenes" / "Complete.xml" ) );
-            const SceneDiscovery after = DiscoverScenes( project._root );
-            const SceneCandidate* scene = Find( after, "Complete" );
+            bool launched = false;
+            const auto launch = [&]() { launched = true; };
+            CHECK_FALSE( Launcher::DispatchLaunchIfSceneAvailable( project._root, "Complete", discovery, launch ) );
+            CHECK_FALSE( launched );
+            const SceneCandidate* scene = Find( discovery, "Complete" );
             REQUIRE( scene != nullptr );
             CHECK_FALSE( scene->_launchable );
             CHECK( scene->_issue.find( "Complete.xml" ) != std::string::npos );
+
+            std::ofstream{ project._root / "Scenes" / "Complete.xml" } << "<scene/>";
+            CHECK( Launcher::DispatchLaunchIfSceneAvailable( project._root, "Complete", discovery, launch ) );
+            CHECK( launched );
+            REQUIRE( Find( discovery, "Complete" ) != nullptr );
+            CHECK( Find( discovery, "Complete" )->_launchable );
         }
 #if defined(IS_WINDOWS_BUILD)
         SECTION( "a representable NTFS component can exceed the engine byte limit" )

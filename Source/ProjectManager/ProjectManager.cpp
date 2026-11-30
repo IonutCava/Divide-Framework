@@ -1,6 +1,7 @@
 ﻿// ProjectManager.cpp : Defines the entry point for the application.
 
 #include "ProjectManager.h"
+#include "SceneLaunch.h"
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -1373,17 +1374,21 @@ int main( int, char** )
                                     break;
                                 }
 
-                                refreshScenes( *launchProject );
-                                launchScene = launchProject->findScene( selectedSceneName );
-                                if ( launchScene == nullptr || !launchScene->_launchable )
+                                Divide::StartupLaunch::SceneDiscovery discovery;
+                                const bool dispatched = Divide::Launcher::DispatchLaunchIfSceneAvailable(
+                                    launchProject->_path / launchProject->_name, selectedSceneName, discovery, [&]()
+                                    {
+                                        const Divide::StartupLaunch::LaunchRequest request{ launchProject->_name, selectedSceneName, launch_mode == LaunchMode::EDITOR };
+                                        const auto [msg, error] = LaunchEngine( request, g_projectPath, processes );
+                                        g_globalMessage = msg;
+                                        showLaunchResult = !error;
+                                    } );
+                                launchProject->_scenes = std::move( discovery._scenes );
+                                launchProject->_sceneError = std::move( discovery._error );
+                                if ( !dispatched )
                                 {
                                     g_globalMessage = "The selected scene is no longer launchable. Reselect the project to refresh its scenes.";
-                                    break;
                                 }
-                                const Divide::StartupLaunch::LaunchRequest request{ launchProject->_name, selectedSceneName, launch_mode == LaunchMode::EDITOR };
-                                const auto [msg, error] = LaunchEngine( request, g_projectPath, processes );
-                                g_globalMessage = msg;
-                                showLaunchResult = !error;
                             } break;
                             default: break;
                         }
