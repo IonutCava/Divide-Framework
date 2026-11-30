@@ -175,8 +175,6 @@ class DivideDtCrowd final : public NonCopyable {
     [[nodiscard]] const NavigationMesh& getNavMesh() const noexcept { return *_recast; }
     /// Check if the navMesh is valid
     [[nodiscard]] bool isValidNavMesh() const;
-    /// Change the navigation mesh for this crowd
-    void setNavMesh(NavigationMesh* navMesh) noexcept { _recast = navMesh; }
     /// The maximum number of agents that are allowed in this crowd.
     [[nodiscard]] I32 getMaxNbAgents() const { return _crowd->getAgentCount(); }
     /// Get all (active) agents in this crowd.
@@ -190,6 +188,8 @@ class DivideDtCrowd final : public NonCopyable {
     dtCrowd* _crowd = nullptr;
     /// Reference to the Recast/Detour wrapper object for Divide.
     NavigationMesh* _recast = nullptr;
+    /// Keeps the navmesh/query attached to _crowd alive even if _recast publishes a replacement.
+    NavMeshSnapshotPtr _snapshot;
     /// The latest set target or destination section in the recast navmesh.
     dtPolyRef _targetRef = 0u;
     /// The latest set target or destination position.

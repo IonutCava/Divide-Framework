@@ -9,6 +9,7 @@ set( AI_SOURCE_HEADERS AI/ActionInterface/CustomGOAP/Action.h
                        AI/PathFinding/NavMeshes/DetourTileCache/Headers/DivideTileCache.h
                        AI/PathFinding/NavMeshes/DetourTileCache/Headers/ReCastConvexHull.h
                        AI/PathFinding/NavMeshes/Headers/NavMesh.h
+                       AI/PathFinding/NavMeshes/Headers/NavMeshAtomicFile.h
                        AI/PathFinding/NavMeshes/Headers/NavMeshConfig.h
                        AI/PathFinding/NavMeshes/Headers/NavMeshContext.h
                        AI/PathFinding/NavMeshes/Headers/NavMeshDebugDraw.h
@@ -896,6 +897,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ImageToolsTests.cpp
                         UnitTests/Test-Engine/LightingTests.cpp
                         UnitTests/Test-Engine/MaterialReadinessTests.cpp
+                        UnitTests/Test-Engine/NavMeshTests.cpp
                         UnitTests/Test-Engine/MathMatrixTests.cpp
                         UnitTests/Test-Engine/MathVectorTests.cpp
                         UnitTests/Test-Engine/MeshImportTests.cpp

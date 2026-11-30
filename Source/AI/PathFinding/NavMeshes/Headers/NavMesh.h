@@ -111,6 +111,28 @@ namespace Attorney {
     class NavigationMeshCrowd;
 }
 
+/// Immutable bundle published by NavigationMesh. Readers acquire a shared_ptr to it once per operation
+/// so that replacing or unloading the navigation mesh can never free data that is still in use.
+struct NavMeshSnapshot
+{
+    NavMeshSnapshot() = default;
+    ~NavMeshSnapshot();
+    NavMeshSnapshot( const NavMeshSnapshot& ) = delete;
+    NavMeshSnapshot& operator=( const NavMeshSnapshot& ) = delete;
+
+    dtNavMesh* _navMesh = nullptr;
+    dtNavMeshQuery* _navQuery = nullptr;
+    float3 _extents;
+    U64 _configHash = 0u;
+    U64 _geometryHash = 0u;
+    /// Only populated when NavigationMeshConfig::getKeepInterResults() was enabled for the build
+    rcContourSet* _contourSet = nullptr;
+    rcPolyMesh* _polyMesh = nullptr;
+    rcPolyMeshDetail* _polyMeshDetail = nullptr;
+};
+
+using NavMeshSnapshotPtr = std::shared_ptr<const NavMeshSnapshot>;
+
 class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,public SceneObject */ {
     friend class Attorney::NavigationMeshCrowd;
 
@@ -147,10 +169,11 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     void setRenderMode(const RenderMode& mode) noexcept;
     void setRenderConnections(const bool state) noexcept;
 
-    const float3& getExtents() const noexcept { return _extents; }
-
-    const dtNavMeshQuery& getNavQuery() const noexcept { return *_navQuery; }
-    [[nodiscard]] bool isReady() const noexcept { return _navMesh != nullptr && _navQuery != nullptr; }
+    /// Acquire the currently published navmesh/query pair. Returns nullptr if nothing is published.
+    /// Hold the returned pointer for the whole operation that uses the raw Detour objects.
+    [[nodiscard]] NavMeshSnapshotPtr getSnapshot() const noexcept;
+    [[nodiscard]] float3 getExtents() const noexcept;
+    [[nodiscard]] bool isReady() const noexcept { return getSnapshot() != nullptr; }
     [[nodiscard]] bool isBuilding() const noexcept { return _building || _buildJobGUID != -1; }
 
     bool getRandomPosition(float3& result) const;
@@ -183,7 +206,10 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     bool createPolyMesh(const rcConfig& cfg, const NavModelData& data, rcContextDivide* ctx);
     /// Performs the Detour part of the build process.
     bool createNavigationMesh(dtNavMeshCreateParams& params);
-    bool publishStagedMesh();
+    /// Wraps the staged mesh in a snapshot (with query) and publishes it together with the staged hashes
+    bool publishStagedMesh(NavMeshSnapshotPtr& publishedOut);
+    void commitSnapshot(NavMeshSnapshotPtr snapshot);
+    bool saveSnapshot(const SceneGraphNode* sgn, const NavMeshSnapshot& snapshot) const;
     bool loadCache(const SceneGraphNode* sgn,
                    U64 configHash,
                    U64 geometryHash,
@@ -192,7 +218,6 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     [[nodiscard]] ResourcePath getCacheFilePath(const SceneGraphNode* sgn, const char* extension) const;
     /// Load nav mesh configuration from file
     bool loadConfigFromFile();
-    /// Create a navigation mesh query to help in pathfinding.
     /// Create a unique mesh name using the given root node
     static Str<256> GenerateMeshName(const SceneGraphNode* sgn);
    private:
@@ -203,14 +228,13 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     /// @{
     /// Do we build in a separate thread?
     bool _buildThreaded;
-    /// @name Intermediate data
+    /// @name Intermediate data (build thread only; moved into the snapshot on publication when retained)
     /// @{
     rcHeightfield* _heightField;
     rcCompactHeightfield* _compactHeightField;
     rcContourSet* _countourSet;
     rcPolyMesh* _polyMesh;
     rcPolyMeshDetail* _polyMeshDetail;
-    dtNavMesh* _navMesh;
     dtNavMesh* _tempNavMesh;
     /// Free all stored working data.
     /// @param freeAll Force all data to be freed, retain none.
@@ -220,8 +244,9 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     /// A thread for us to update in.
     I64 _buildJobGUID = -1;
     I64 _buildSerial = 0;
-    /// A mutex for accessing our actual NavigationMesh.
-    Mutex _navigationMeshLock;
+    /// Guards the published snapshot pointer only. Never held while using or freeing Detour objects.
+    mutable Mutex _navigationMeshLock;
+    NavMeshSnapshotPtr _snapshot;
     /// A simple flag to say we are building.
     std::atomic_bool _building;
     /// A callback function to call after building is complete
@@ -233,13 +258,10 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     ResourcePath _filePath;
     /// Configuration file
     string _configFile;
-    /// NavMesh extents
-    float3 _extents;
+    /// Staged build results, published atomically with the mesh and query
     float3 _tempExtents;
-    U64 _configHash = 0u;
-    U64 _geometryHash = 0u;
-    ///  Query object used for this mesh
-    dtNavMeshQuery* _navQuery;
+    U64 _tempConfigHash = 0u;
+    U64 _tempGeometryHash = 0u;
     /// SceneGraphNode from which to build
     SceneGraphNode* _sgn;
     std::atomic_bool _debugDraw;
@@ -255,8 +277,8 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
 
 namespace Attorney {
 class NavigationMeshCrowd {
-    static dtNavMesh* getNavigationMesh(NavigationMesh& navMesh) noexcept {
-        return navMesh._navMesh;
+    static NavMeshSnapshotPtr getSnapshot(const NavigationMesh& navMesh) noexcept {
+        return navMesh.getSnapshot();
     }
     static const NavigationMeshConfig& getConfigParams(const NavigationMesh& navMesh) noexcept {
         return navMesh._configParams;

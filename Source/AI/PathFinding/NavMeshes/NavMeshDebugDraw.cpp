@@ -36,12 +36,13 @@ void NavMeshDebugDraw::depthMask(const bool state) noexcept {
 }
 
 void NavMeshDebugDraw::beginBatch() {
+    _batchActive = false;
     if (_paused) {
         return;
     }
 
     if (!_primitive) {
-        _dirty = true;
+        _dirty.store(true, std::memory_order_release);
         _primitive = _context.newIMP("NavMesh Debug Draw");
 
         PipelineDescriptor pipeDesc{};
@@ -54,27 +55,28 @@ void NavMeshDebugDraw::beginBatch() {
 
     DIVIDE_ASSERT(_primitive != nullptr);
 
-    if (_dirty) {
+    // Latch and clear atomically: a setDirty() that lands after this point is kept for the next batch
+    if (_dirty.exchange(false, std::memory_order_acq_rel)) {
+        _batchActive = true;
         _primitive->beginBatch(true, 1024, 1);
     }
 }
 
 void NavMeshDebugDraw::endBatch() {
-    if (_paused || !_dirty) {
+    if (!_batchActive) {
         return;
     }
 
+    _batchActive = false;
     if (_primitive) {
         _primitive->endBatch();
     }
-
-    _dirty = false;
 }
 
 void NavMeshDebugDraw::begin(const duDebugDrawPrimitives prim, F32 size) {
     DIVIDE_UNUSED( size );
 
-    if (_paused || !_dirty || !_primitive) {
+    if (!_batchActive || !_primitive) {
         return;
     }
 
@@ -100,7 +102,7 @@ void NavMeshDebugDraw::begin(const duDebugDrawPrimitives prim, F32 size) {
 
 void NavMeshDebugDraw::vertex(const F32 x, const F32 y, const F32 z,
                               U32 colour) {
-    if (_paused || !_dirty || !_primitive) {
+    if (!_batchActive || !_primitive) {
         return;
     }
     if (_overrideColour) {
@@ -116,7 +118,7 @@ void NavMeshDebugDraw::vertex(const F32 x, const F32 y, const F32 z,
 }
 
 void NavMeshDebugDraw::end() {
-    if (!_paused && _dirty && _primitive) {
+    if (_batchActive && _primitive) {
         _primitive->end();
     }
 }

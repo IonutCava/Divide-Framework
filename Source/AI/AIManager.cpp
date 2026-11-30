@@ -173,6 +173,40 @@ void AIManager::navMeshReady(const AIEntity::PresetAgentRadius radius)
     }
 }
 
+bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::unique_ptr<Navigation::NavigationMesh>&& candidate)
+{
+    if (candidate == nullptr || !candidate->isReady())
+    {
+        return false;
+    }
+
+    std::unique_ptr<Navigation::NavigationMesh> previous;
+    {
+        LockGuard<Mutex> updateLock(_updateMutex);
+        for (AITeamMap::value_type& team : _aiTeams)
+        {
+            team.second->removeCrowd(radius);
+        }
+
+        candidate->debugDraw(_navMeshDebugDraw);
+        Navigation::NavigationMesh* navMesh = candidate.get();
+        {
+            LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+            std::unique_ptr<Navigation::NavigationMesh>& slot = _navMeshes[radius];
+            previous = MOV(slot);
+            slot = MOV(candidate);
+        }
+
+        for (AITeamMap::value_type& team : _aiTeams)
+        {
+            team.second->addCrowd(radius, navMesh);
+        }
+    }
+
+    // 'previous' is destroyed here, after crowds stopped referencing it and all locks were released
+    return true;
+}
+
 bool AIManager::destroyNavMesh(const AIEntity::PresetAgentRadius radius)
 {
     {

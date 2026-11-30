@@ -51,18 +51,35 @@ class NavigationMeshConfig {
     /*****************
       * Rasterization
      *****************/
-    void setCellSize(const F32 cellSize) {
+    /// Cell dimensions are denominators in eval(), so non-finite or non-positive values are rejected
+    /// and the previous value is preserved. Returns true if the value was accepted.
+    bool setCellSize(const F32 cellSize) {
+        if (!IsValidCellDimension(cellSize)) {
+            return false;
+        }
         this->_cellSize = cellSize;
         eval();
+        return true;
     }
 
-    void setCellHeight(const F32 cellHeight) {
+    bool setCellHeight(const F32 cellHeight) {
+        if (!IsValidCellDimension(cellHeight)) {
+            return false;
+        }
         this->_cellHeight = cellHeight;
         eval();
+        return true;
     }
 
-    void setTileSize(const I32 tileSize) noexcept { 
-        this->_tileSize = tileSize;
+    [[nodiscard]] static bool IsValidCellDimension(const F32 value) noexcept {
+        return std::isfinite(value) && value > 0.f;
+    }
+
+    void setTileSize(const I32 tileSize) noexcept {
+        if (tileSize >= 16 && tileSize <= 128 && tileSize % 8 == 0)
+        {
+            this->_tileSize = tileSize;
+        }
     }
 
     /*****************
@@ -84,21 +101,38 @@ class NavigationMeshConfig {
     }
 
     void setAgentMaxSlope(const F32 agentMaxSlope) noexcept {
-        this->_agentMaxSlope = agentMaxSlope;
+        if (std::isfinite(agentMaxSlope) && agentMaxSlope > 0.f && agentMaxSlope < 90.f)
+        {
+            this->_agentMaxSlope = agentMaxSlope;
+        }
     }
 
     /*****************
       * Region
      *****************/
     void setRegionMinSize(const I32 regionMinSize) {
+        if (!IsValidRegionSize(regionMinSize))
+        {
+            return;
+        }
         this->_regionMinSize = regionMinSize;
         eval();
     }
 
     void setRegionMergeSize(const I32 regionMergeSize) {
+        if (!IsValidRegionSize(regionMergeSize))
+        {
+            return;
+        }
         this->_regionMergeSize = regionMergeSize;
         eval();
     }
+
+    [[nodiscard]] static bool IsValidRegionSize(const I32 value) noexcept {
+        return value >= 0 && value <= MAX_REGION_SIZE;
+    }
+
+    static constexpr I32 MAX_REGION_SIZE = 46'340;
 
     /*****************
       * Polygonization

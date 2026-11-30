@@ -10,6 +10,7 @@ namespace Divide::AI::Navigation {
 
 DivideDtCrowd::DivideDtCrowd(NavigationMesh* navMesh)
     : _recast(navMesh)
+    , _snapshot(navMesh != nullptr ? Attorney::NavigationMeshCrowd::getSnapshot(*navMesh) : nullptr)
 {
     DIVIDE_ASSERT(_recast);
     _crowd = dtAllocCrowd();
@@ -28,7 +29,7 @@ DivideDtCrowd::DivideDtCrowd(NavigationMesh* navMesh)
     _agentDebug.idx = -1;
     _agentDebug.vod = _vod;
 
-    dtNavMesh* nav = Attorney::NavigationMeshCrowd::getNavigationMesh(*_recast);
+    dtNavMesh* nav = _snapshot != nullptr ? _snapshot->_navMesh : nullptr;
     DIVIDE_ASSERT(nav);
 
     dtCrowd* crowd = _crowd;
@@ -79,9 +80,7 @@ DivideDtCrowd::~DivideDtCrowd() {
 }
 
 void DivideDtCrowd::update(const U64 deltaTimeUS) {
-    const dtNavMesh* nav = Attorney::NavigationMeshCrowd::getNavigationMesh(*_recast);
-
-    if (!nav || !_crowd) return;
+    if (_snapshot == nullptr || !_crowd) return;
     // TimeVal startTime = getPerfTime();
     _crowd->update(Time::MicrosecondsToSeconds<F32>(deltaTimeUS), &_agentDebug);
     // TimeVal endTime = getPerfTime();
@@ -186,7 +185,7 @@ void DivideDtCrowd::calcVel(F32* velocity, const F32* position, const F32* targe
 
 void DivideDtCrowd::setMoveTarget(const float3& position, const bool adjust) {
     // Find nearest point on navmesh and set move request to that location.
-    const dtNavMeshQuery& navquery = _recast->getNavQuery();
+    const dtNavMeshQuery& navquery = *_snapshot->_navQuery;
 
     const dtQueryFilter* filter = _crowd->getFilter(0);
     const F32* ext = _crowd->getQueryExtents();
@@ -215,7 +214,7 @@ void DivideDtCrowd::setMoveTarget(const float3& position, const bool adjust) {
 void DivideDtCrowd::setMoveTarget(const I32 agentID, const float3& position, const bool adjust) {
     // TODO extract common method
     // Find nearest point on navmesh and set move request to that location.
-    const dtNavMeshQuery& navquery = _recast->getNavQuery();
+    const dtNavMeshQuery& navquery = *_snapshot->_navQuery;
     dtCrowd* crowd = _crowd;
     const dtQueryFilter* filter = crowd->getFilter(0);
     const F32* ext = crowd->getQueryExtents();
@@ -262,7 +261,7 @@ bool DivideDtCrowd::destinationReached(const dtCrowdAgent* agent, const F32 maxD
 }
 
 bool DivideDtCrowd::isValidNavMesh() const {
-    return _recast->getNavQuery().getAttachedNavMesh() != nullptr;
+    return _snapshot != nullptr && _snapshot->_navQuery->getAttachedNavMesh() != nullptr;
 }
 
 }  // namespace Divide::AI::Navigation

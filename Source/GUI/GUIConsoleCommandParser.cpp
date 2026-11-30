@@ -159,24 +159,20 @@ void GUIConsoleCommandParser::handleNavMeshCommand(const string& args) {
         return;
     }
 
-    if (temp != nullptr)
-    {
-        aiManager->destroyNavMesh(radius);
-    }
-
-    temp = aiManager->addNavMesh(_context, *sMgr->recast(), sceneGraph->parentScene(), radius);
-    // Set it's file name
-    temp->setFileName( sMgr->activeProject()->getActiveScene()->resourceName());
+    // Build the candidate off to the side; the current mesh and crowds are only replaced once it is ready
+    auto candidate = std::make_unique<AI::Navigation::NavigationMesh>(_context, *sMgr->recast(), sceneGraph->parentScene());
+    candidate->setFileName( sMgr->activeProject()->getActiveScene()->resourceName());
     // Try to load it from file
-    bool loaded = temp->load(targetNode);
+    bool loaded = candidate->load(targetNode);
     if (!loaded)
     {
         // If we failed to load it from file, we need to build it first
-        loaded = temp->build( targetNode, AI::Navigation::NavigationMesh::CreationCallback(), false);
+        loaded = candidate->build( targetNode, AI::Navigation::NavigationMesh::CreationCallback(), false);
     }
-    if (loaded)
+
+    if (!loaded || !aiManager->replaceNavMesh(radius, MOV(candidate)))
     {
-        aiManager->navMeshReady(radius);
+        Console::errorfn("Failed to create a navigation mesh; the existing one (if any) was kept.");
     }
 }
 

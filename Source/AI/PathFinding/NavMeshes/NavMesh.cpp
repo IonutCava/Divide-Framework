@@ -2,6 +2,8 @@
 
 #include "Headers/NavMesh.h"
 #include "Headers/NavMeshDebugDraw.h"
+#include "Headers/NavMeshAtomicFile.h"
+#include "Headers/NavMeshConfigParser.h"
 #include "AI/PathFinding/Headers/DivideRecast.h"
 
 #include "Core/Headers/PlatformContext.h"
@@ -126,11 +128,18 @@ namespace Divide::AI::Navigation
         _countourSet = nullptr;
         _polyMesh = nullptr;
         _polyMeshDetail = nullptr;
-        _navMesh = nullptr;
         _tempNavMesh = nullptr;
-        _navQuery = nullptr;
         _building = false;
         _sgn = nullptr;
+    }
+
+    NavMeshSnapshot::~NavMeshSnapshot()
+    {
+        dtFreeNavMeshQuery( _navQuery );
+        dtFreeNavMesh( _navMesh );
+        rcFreeContourSet( _contourSet );
+        rcFreePolyMesh( _polyMesh );
+        rcFreePolyMeshDetail( _polyMeshDetail );
     }
 
     NavigationMesh::~NavigationMesh()
@@ -139,26 +148,40 @@ namespace Divide::AI::Navigation
         unload();
     }
 
+    NavMeshSnapshotPtr NavigationMesh::getSnapshot() const noexcept
+    {
+        LockGuard<Mutex> r_lock( _navigationMeshLock );
+        return _snapshot;
+    }
+
+    float3 NavigationMesh::getExtents() const noexcept
+    {
+        const NavMeshSnapshotPtr snapshot = getSnapshot();
+        return snapshot != nullptr ? snapshot->_extents : float3{};
+    }
+
+    void NavigationMesh::commitSnapshot( NavMeshSnapshotPtr snapshot )
+    {
+        {
+            LockGuard<Mutex> w_lock( _navigationMeshLock );
+            _snapshot.swap( snapshot );
+        }
+        // Previous snapshot (now in 'snapshot') is released here, outside the lock. Readers that still hold it keep it alive.
+        _debugDrawInterface->setDirty( true );
+    }
+
     bool NavigationMesh::unload()
     {
         stopThreadedBuild();
         _building = false;
-
-        if ( _navQuery )
-        {
-            dtFreeNavMeshQuery( _navQuery );
-            _navQuery = nullptr;
-        }
+        // Drop (without invoking) any pending completion callback so its owner can release whatever it captured
+        _loadCompleteClbk = {};
 
         freeIntermediates( true );
-        dtFreeNavMesh( _navMesh );
         dtFreeNavMesh( _tempNavMesh );
-        _navMesh = nullptr;
         _tempNavMesh = nullptr;
-        _configHash = 0u;
-        _geometryHash = 0u;
         _debugDrawInterface->cancelOverride();
-        _debugDrawInterface->setDirty(true);
+        commitSnapshot( nullptr );
 
         return true;
     }
@@ -175,8 +198,6 @@ namespace Divide::AI::Navigation
 
     void NavigationMesh::freeIntermediates( const bool freeAll )
     {
-        LockGuard<Mutex> w_lock( _navigationMeshLock );
-
         rcFreeHeightField( _heightField );
         rcFreeCompactHeightfield( _compactHeightField );
         _heightField = nullptr;
@@ -195,41 +216,26 @@ namespace Divide::AI::Navigation
 
     namespace
     {
-        I32 charToInt( const char* val, const I32 defaultValue)
-        {
-            try
-            {
-                return std::stoi(val);
-            }
-            catch(const std::invalid_argument&)
-            {
-            }
-            catch(const std::out_of_range&)
-            {
-            }
-
-            return defaultValue;
-        }
-
-        F32 charToFloat( const char* val, const F32 defaultValue)
-        {
-            try
-            {
-                return std::stof(val);
-            }
-            catch (const std::invalid_argument&)
-            {
-            }
-            catch (const std::out_of_range&)
-            {
-            }
-
-            return defaultValue;
-        }
-
         bool charToBool( const char* val ) noexcept
         {
             return string(val).compare("true") == 0;
+        }
+
+        bool IsFiniteInRange( const F32 value, const F32 min, const F32 max ) noexcept
+        {
+            return std::isfinite(value) && value >= min && value <= max;
+        }
+
+        template<typename T>
+        T ValidatedOrDefault( const char* section, const char* key, const T value, const T defaultValue, const bool valid )
+        {
+            if ( valid )
+            {
+                return value;
+            }
+
+            Console::warnfn( "NavMesh config: invalid value for [{}] {}; using default.", section, key );
+            return defaultValue;
         }
     }
 
@@ -255,27 +261,57 @@ namespace Divide::AI::Navigation
             }
         }
 
-        // Load all key-value pairs for the "Rasterization" section
-        _configParams.setCellSize(charToFloat( ini.GetValue( "Rasterization", "fCellSize", "0.3" ), 0.3f ) );
-        _configParams.setCellHeight(charToFloat( ini.GetValue( "Rasterization", "fCellHeight", "0.2" ), 0.2f ) );
-        _configParams.setTileSize(charToInt( ini.GetValue( "Rasterization", "iTileSize", "48" ), 48 ) );
-        // Load all key-value pairs for the "Agent" section
-        _configParams.setAgentHeight(charToFloat( ini.GetValue( "Agent", "fAgentHeight", "2.5" ), 2.5f ) );
-        _configParams.setAgentRadius(charToFloat( ini.GetValue( "Agent", "fAgentRadius", "0.5" ), 0.5f ) );
-        _configParams.setAgentMaxClimb(charToFloat( ini.GetValue( "Agent", "fAgentMaxClimb", "1" ), 1 ) );
-        _configParams.setAgentMaxSlope(charToFloat( ini.GetValue( "Agent", "fAgentMaxSlope", "20" ), 20 ) );
-        // Load all key-value pairs for the "Region" section
-        _configParams.setRegionMergeSize(charToInt( ini.GetValue( "Region", "fMergeSize", "20" ), 20 ) );
-        _configParams.setRegionMinSize(charToInt( ini.GetValue( "Region", "fMinSize", "50" ), 50 ) );
-        // Load all key-value pairs for the "Polygonization" section
-        _configParams.setEdgeMaxLen(charToInt( ini.GetValue( "Polygonization", "fEdgeMaxLength", "12" ),12 ) );
-        _configParams.setEdgeMaxError(charToFloat( ini.GetValue( "Polygonization", "fEdgeMaxError", "1.3" ), 1.3f ) );
-        _configParams.setVertsPerPoly(charToInt( ini.GetValue( "Polygonization", "iVertsPerPoly", "6" ), 6 ) );
-        // Load all key-value pairs for the "DetailMesh" section
-        _configParams.setDetailSampleDist(charToFloat( ini.GetValue( "DetailMesh", "fDetailSampleDist", "6" ), 6 ) );
-        _configParams.setDetailSampleMaxError(charToFloat( ini.GetValue( "DetailMesh", "fDetailSampleMaxError", "1" ), 1 ) );
-        _configParams.setKeepInterResults(charToBool( ini.GetValue( "DetailMesh", "bKeepInterResults", "false" ) ) );
+        // Every override is validated against the built-in defaults before it reaches a setter
+        const NavigationMeshConfig defaults{};
+        NavigationMeshConfig candidate{};
 
+        const auto readF32 = [&ini]( const char* section, const char* key, const F32 defaultValue, const F32 min, const F32 max, const bool maxExclusive = false )
+        {
+            F32 value = defaultValue;
+            const bool parsed = NavigationMeshConfigParser::TryParseFloat( ini.GetValue( section, key, "" ), value );
+            const bool validRange = IsFiniteInRange( value, min, max ) && ( !maxExclusive || value < max );
+            return ValidatedOrDefault( section, key, value, defaultValue, parsed && validRange );
+        };
+        const auto readI32 = [&ini]( const char* section, const char* key, const I32 defaultValue, const I32 min, const I32 max )
+        {
+            I32 value = defaultValue;
+            const bool parsed = NavigationMeshConfigParser::TryParseInt( ini.GetValue( section, key, "" ), value );
+            return ValidatedOrDefault( section, key, value, defaultValue, parsed && value >= min && value <= max );
+        };
+
+        constexpr F32 maxF32Setting = 1.0e6f;
+        constexpr I32 maxI32Setting = 1'000'000;
+
+        // Load all key-value pairs for the "Rasterization" section
+        candidate.setCellSize( readF32( "Rasterization", "fCellSize", defaults.getCellSize(), 1.0e-3f, maxF32Setting ) );
+        candidate.setCellHeight( readF32( "Rasterization", "fCellHeight", defaults.getCellHeight(), 1.0e-3f, maxF32Setting ) );
+        const I32 tileSize = readI32( "Rasterization", "iTileSize", defaults.getTileSize(), 16, 128 );
+        if (tileSize % 8 == 0)
+        {
+            candidate.setTileSize(tileSize);
+        }
+        else
+        {
+            Console::warnfn( "NavMesh config: invalid value for [Rasterization] iTileSize; using default." );
+        }
+        // Load all key-value pairs for the "Agent" section
+        candidate.setAgentHeight( readF32( "Agent", "fAgentHeight", defaults.getAgentHeight(), 1.0e-3f, maxF32Setting ) );
+        candidate.setAgentRadius( readF32( "Agent", "fAgentRadius", defaults.getAgentRadius(), 0.f, maxF32Setting ) );
+        candidate.setAgentMaxClimb( readF32( "Agent", "fAgentMaxClimb", defaults.getAgentMaxClimb(), 0.f, maxF32Setting ) );
+        candidate.setAgentMaxSlope( readF32( "Agent", "fAgentMaxSlope", defaults.getAgentMaxSlope(), 0.f, 90.f, true ) );
+        // Load all key-value pairs for the "Region" section
+        candidate.setRegionMergeSize( readI32( "Region", "fMergeSize", defaults.getRegionMergeSize(), 0, NavigationMeshConfig::MAX_REGION_SIZE ) );
+        candidate.setRegionMinSize( readI32( "Region", "fMinSize", defaults.getRegionMinSize(), 0, NavigationMeshConfig::MAX_REGION_SIZE ) );
+        // Load all key-value pairs for the "Polygonization" section
+        candidate.setEdgeMaxLen( readI32( "Polygonization", "fEdgeMaxLength", defaults.getEdgeMaxLen(), 0, maxI32Setting ) );
+        candidate.setEdgeMaxError( readF32( "Polygonization", "fEdgeMaxError", defaults.getEdgeMaxError(), 0.f, maxF32Setting ) );
+        candidate.setVertsPerPoly( readI32( "Polygonization", "iVertsPerPoly", defaults.getVertsPerPoly(), 3, DT_VERTS_PER_POLYGON ) );
+        // Load all key-value pairs for the "DetailMesh" section
+        candidate.setDetailSampleDist( readF32( "DetailMesh", "fDetailSampleDist", defaults.getDetailSampleDist(), 0.f, maxF32Setting ) );
+        candidate.setDetailSampleMaxError( readF32( "DetailMesh", "fDetailSampleMaxError", defaults.getDetailSampleMaxError(), 0.f, maxF32Setting ) );
+        candidate.setKeepInterResults( charToBool( ini.GetValue( "DetailMesh", "bKeepInterResults", "false" ) ) );
+
+        _configParams = candidate;
         return true;
     }
 
@@ -335,9 +371,9 @@ namespace Divide::AI::Navigation
 
                 _buildJobGUID = -1;
                 _buildTask = nullptr;
-                if (_loadCompleteClbk)
+                if (CreationCallback callback = MOV( _loadCompleteClbk ))
                 {
-                    _loadCompleteClbk(this, _buildSucceeded.load());
+                    callback(this, _buildSucceeded.load());
                 }
             });
         return true;
@@ -350,10 +386,11 @@ namespace Divide::AI::Navigation
         _building = true;
         Time::ProfileTimer importTimer;
         importTimer.start();
+        NavMeshSnapshotPtr published;
         bool state = generateMesh();
         if (state)
         {
-            state = publishStagedMesh();
+            state = publishStagedMesh(published);
         }
         importTimer.stop();
         if ( state )
@@ -362,7 +399,7 @@ namespace Divide::AI::Navigation
                               Time::MicrosecondsToSeconds<F32>( importTimer.get() ) );
 
             freeIntermediates( false );
-            if (!save(_sgn))
+            if (!saveSnapshot(_sgn, *published))
             {
                 Console::printfn("Failed to save navigation mesh cache '{}'.",
                                  getCacheFilePath(_sgn, "nm").string());
@@ -386,10 +423,11 @@ namespace Divide::AI::Navigation
         _building = true;
         Time::ProfileTimer importTimer;
         importTimer.start();
+        NavMeshSnapshotPtr published;
         bool success = generateMesh();
         if (success)
         {
-            success = publishStagedMesh();
+            success = publishStagedMesh(published);
         }
         importTimer.stop();
         if ( !success )
@@ -398,9 +436,9 @@ namespace Divide::AI::Navigation
             _tempNavMesh = nullptr;
             freeIntermediates(true);
             _building = false;
-            if (_loadCompleteClbk)
+            if (CreationCallback callback = MOV( _loadCompleteClbk ))
             {
-                _loadCompleteClbk(this, false);
+                callback(this, false);
             }
             Console::errorfn( LOCALE_STR( "NAV_MESH_GENERATION_INCOMPLETE" ),
                               Time::MicrosecondsToSeconds<F32>( importTimer.get() ) );
@@ -411,7 +449,7 @@ namespace Divide::AI::Navigation
                           Time::MicrosecondsToSeconds<F32>( importTimer.get() ) );
 
         freeIntermediates( false );
-        if (!save(_sgn))
+        if (!saveSnapshot(_sgn, *published))
         {
             Console::printfn("Failed to save navigation mesh cache '{}'.",
                              getCacheFilePath(_sgn, "nm").string());
@@ -419,9 +457,9 @@ namespace Divide::AI::Navigation
 
         _building = false;
 
-        if ( _loadCompleteClbk )
+        if ( CreationCallback callback = MOV( _loadCompleteClbk ) )
         {
-            _loadCompleteClbk( this, true );
+            callback( this, true );
         }
 
         return success;
@@ -453,14 +491,15 @@ namespace Divide::AI::Navigation
             return false;
         }
 
-        _configHash = HashNavigationConfig(_configParams);
-        _geometryHash = HashNavigationGeometry(data);
+        _tempConfigHash = HashNavigationConfig(_configParams);
+        _tempGeometryHash = HashNavigationGeometry(data);
 
         _saveIntermediates = _configParams.getKeepInterResults();
         freeIntermediates(true);
         dtFreeNavMesh(_tempNavMesh);
         _tempNavMesh = nullptr;
-        if (loadCache(_sgn, _configHash, _geometryHash, _tempNavMesh, _tempExtents))
+        // Retained intermediates only exist after a real Recast build, so the cache shortcut is skipped when they are requested
+        if (!_saveIntermediates && loadCache(_sgn, _tempConfigHash, _tempGeometryHash, _tempNavMesh, _tempExtents))
         {
             return true;
         }
@@ -544,36 +583,59 @@ namespace Divide::AI::Navigation
         return true;
     }
 
-    bool NavigationMesh::publishStagedMesh()
+    namespace
     {
-        if (_tempNavMesh == nullptr)
+        constexpr U16 NAV_QUERY_MAX_NODES = 2048u;
+
+        /// Takes ownership of 'navMesh' only on success; the caller keeps ownership on failure
+        std::shared_ptr<NavMeshSnapshot> CreateSnapshot( dtNavMesh*& navMesh,
+                                                         const float3& extents,
+                                                         const U64 configHash,
+                                                         const U64 geometryHash )
+        {
+            if ( navMesh == nullptr )
+            {
+                return nullptr;
+            }
+
+            dtNavMeshQuery* query = dtAllocNavMeshQuery();
+            if ( query == nullptr || dtStatusFailed( query->init( navMesh, NAV_QUERY_MAX_NODES ) ) )
+            {
+                dtFreeNavMeshQuery( query );
+                return nullptr;
+            }
+
+            std::shared_ptr<NavMeshSnapshot> snapshot = std::make_shared<NavMeshSnapshot>();
+            snapshot->_navMesh = navMesh;
+            snapshot->_navQuery = query;
+            snapshot->_extents = extents;
+            snapshot->_configHash = configHash;
+            snapshot->_geometryHash = geometryHash;
+            navMesh = nullptr;
+            return snapshot;
+        }
+    }
+
+    bool NavigationMesh::publishStagedMesh( NavMeshSnapshotPtr& publishedOut )
+    {
+        std::shared_ptr<NavMeshSnapshot> snapshot = CreateSnapshot( _tempNavMesh, _tempExtents, _tempConfigHash, _tempGeometryHash );
+        if ( snapshot == nullptr )
         {
             return false;
         }
 
-        std::unique_ptr<dtNavMeshQuery, decltype(&dtFreeNavMeshQuery)> tempQuery(
-            dtAllocNavMeshQuery(),
-            &dtFreeNavMeshQuery);
-        if (!tempQuery || dtStatusFailed(tempQuery->init(_tempNavMesh, 2048u)))
+        if ( _saveIntermediates )
         {
-            return false;
+            snapshot->_contourSet = _countourSet;
+            snapshot->_polyMesh = _polyMesh;
+            snapshot->_polyMeshDetail = _polyMeshDetail;
+            _countourSet = nullptr;
+            _polyMesh = nullptr;
+            _polyMeshDetail = nullptr;
         }
 
-        dtNavMesh* oldMesh = nullptr;
-        dtNavMeshQuery* oldQuery = nullptr;
-        {
-            LockGuard<Mutex> w_lock(_navigationMeshLock);
-            oldMesh = _navMesh;
-            oldQuery = _navQuery;
-            _navMesh = _tempNavMesh;
-            _navQuery = tempQuery.release();
-            _extents = _tempExtents;
-            _tempNavMesh = nullptr;
-            _debugDrawInterface->setDirty(true);
-        }
-
-        dtFreeNavMeshQuery(oldQuery);
-        dtFreeNavMesh(oldMesh);
+        publishedOut = snapshot;
+        commitSnapshot( MOV( snapshot ) );
         return true;
     }
 
@@ -597,11 +659,6 @@ namespace Divide::AI::Navigation
 
     bool NavigationMesh::createPolyMesh( const rcConfig& cfg, const NavModelData& data, rcContextDivide* ctx )
     {
-        if ( _fileName.empty() )
-        {
-            _fileName = data.name();
-        }
-
         // Create a heightfield to voxelise our input geometry
         _heightField = rcAllocHeightfield();
 
@@ -781,11 +838,12 @@ namespace Divide::AI::Navigation
     {
         _debugDrawInterface->paused( !_debugDraw && !force );
 
-        if (_lastDrawBuildingState != _building)
+        const bool building = _building;
+        if (_lastDrawBuildingState != building)
         {
-            _lastDrawBuildingState = _building;
+            _lastDrawBuildingState = building;
             _debugDrawInterface->setDirty(true);
-            if (_building)
+            if (building)
             {
                 _debugDrawInterface->overrideColour(duRGBA(255, 0, 0, 80));
             }
@@ -797,61 +855,55 @@ namespace Divide::AI::Navigation
 
         RenderMode mode = _renderMode;
 
-        if ( _building )
+        if ( building )
         {
             mode = RenderMode::RENDER_NAVMESH;
         }
 
         _debugDrawInterface->beginBatch();
 
+        if ( _debugDrawInterface->batchActive() )
         {
-            LockGuard<Mutex> w_lock( _navigationMeshLock );
-
-            switch ( mode )
+            // The snapshot keeps every drawn object alive for the whole traversal without holding any lock
+            const NavMeshSnapshotPtr snapshot = getSnapshot();
+            if ( snapshot != nullptr )
             {
-                case RenderMode::RENDER_NAVMESH:
-                    if ( _navMesh )
-                    {
-                        duDebugDrawNavMesh( _debugDrawInterface.get(), *_navMesh, 0 );
-                    }
-                    break;
-                case RenderMode::RENDER_CONTOURS:
-                    if ( _countourSet )
-                    {
-                        duDebugDrawContours( _debugDrawInterface.get(), *_countourSet );
-                    }
-                    break;
-                case RenderMode::RENDER_POLYMESH:
-                    if ( _polyMesh )
-                    {
-                        duDebugDrawPolyMesh( _debugDrawInterface.get(), *_polyMesh );
-                    }
-                    break;
-                case RenderMode::RENDER_DETAILMESH:
-                    if ( _polyMeshDetail )
-                    {
-                        duDebugDrawPolyMeshDetail( _debugDrawInterface.get(), *_polyMeshDetail );
-                    }
-                    break;
-                case RenderMode::RENDER_PORTALS:
-                    if ( _navMesh )
-                    {
-                        duDebugDrawNavMeshPortals( _debugDrawInterface.get(), *_navMesh );
-                    }
-                    break;
-
-                default:
-                    break;
-            }
-
-            if ( !_building )
-            {
-                if ( _countourSet && _renderConnections )
+                // Intermediate modes need retained Recast data (bKeepInterResults); fall back to the navmesh otherwise
+                const bool hasIntermediate = (mode == RenderMode::RENDER_CONTOURS   && snapshot->_contourSet    != nullptr) ||
+                                             (mode == RenderMode::RENDER_POLYMESH   && snapshot->_polyMesh      != nullptr) ||
+                                             (mode == RenderMode::RENDER_DETAILMESH && snapshot->_polyMeshDetail != nullptr);
+                if ( !hasIntermediate && mode != RenderMode::RENDER_PORTALS )
                 {
-                    duDebugDrawRegionConnections( _debugDrawInterface.get(), *_countourSet );
+                    mode = RenderMode::RENDER_NAVMESH;
+                }
+
+                switch ( mode )
+                {
+                    case RenderMode::RENDER_NAVMESH:
+                        duDebugDrawNavMesh( _debugDrawInterface.get(), *snapshot->_navMesh, 0 );
+                        break;
+                    case RenderMode::RENDER_CONTOURS:
+                        duDebugDrawContours( _debugDrawInterface.get(), *snapshot->_contourSet );
+                        break;
+                    case RenderMode::RENDER_POLYMESH:
+                        duDebugDrawPolyMesh( _debugDrawInterface.get(), *snapshot->_polyMesh );
+                        break;
+                    case RenderMode::RENDER_DETAILMESH:
+                        duDebugDrawPolyMeshDetail( _debugDrawInterface.get(), *snapshot->_polyMeshDetail );
+                        break;
+                    case RenderMode::RENDER_PORTALS:
+                        duDebugDrawNavMeshPortals( _debugDrawInterface.get(), *snapshot->_navMesh );
+                        break;
+
+                    default:
+                        break;
+                }
+
+                if ( !building && _renderConnections && snapshot->_contourSet != nullptr )
+                {
+                    duDebugDrawRegionConnections( _debugDrawInterface.get(), *snapshot->_contourSet );
                 }
             }
-
         }
 
         _debugDrawInterface->endBatch();
@@ -937,7 +989,13 @@ namespace Divide::AI::Navigation
 
     bool NavigationMesh::load(const SceneGraphNode* sgn)
     {
-        if (!_fileName.length() || sgn == nullptr || !loadConfigFromFile())
+        if (sgn == nullptr || !loadConfigFromFile())
+        {
+            return false;
+        }
+
+        // Retained Recast intermediates cannot come from the cache, so a real build is required
+        if (_configParams.getKeepInterResults())
         {
             return false;
         }
@@ -959,31 +1017,26 @@ namespace Divide::AI::Navigation
             return false;
         }
 
-        std::unique_ptr<dtNavMesh, decltype(&dtFreeNavMesh)> tempMesh(loadedMesh, &dtFreeNavMesh);
-        std::unique_ptr<dtNavMeshQuery, decltype(&dtFreeNavMeshQuery)> tempQuery(dtAllocNavMeshQuery(), &dtFreeNavMeshQuery);
-        if (!tempQuery || dtStatusFailed(tempQuery->init(tempMesh.get(), 2048u)))
+        std::shared_ptr<NavMeshSnapshot> snapshot = CreateSnapshot(loadedMesh, loadedExtents, configHash, geometryHash);
+        if (snapshot == nullptr)
         {
+            dtFreeNavMesh(loadedMesh);
             return false;
         }
 
-        freeIntermediates(true);
-        LockGuard<Mutex> w_lock(_navigationMeshLock);
-        dtNavMesh* oldMesh = _navMesh;
-        dtNavMeshQuery* oldQuery = _navQuery;
-        _navMesh = tempMesh.release();
-        _navQuery = tempQuery.release();
-        _extents = loadedExtents;
-        _configHash = configHash;
-        _geometryHash = geometryHash;
-        _debugDrawInterface->setDirty(true);
-        dtFreeNavMeshQuery(oldQuery);
-        dtFreeNavMesh(oldMesh);
+        commitSnapshot(MOV(snapshot));
         return true;
     }
 
     bool NavigationMesh::save( const SceneGraphNode* sgn )
     {
-        if (!_fileName.length() || !_navMesh || sgn == nullptr)
+        const NavMeshSnapshotPtr snapshot = getSnapshot();
+        return snapshot != nullptr && saveSnapshot(sgn, *snapshot);
+    }
+
+    bool NavigationMesh::saveSnapshot( const SceneGraphNode* sgn, const NavMeshSnapshot& snapshot ) const
+    {
+        if (snapshot._navMesh == nullptr || sgn == nullptr)
         {
             return false;
         }
@@ -995,65 +1048,57 @@ namespace Divide::AI::Navigation
             return false;
         }
 
+        const dtNavMesh* navMesh = snapshot._navMesh;
         const ResourcePath cachePath = getCacheFilePath(sgn, "nm");
-        const string sourceFile = cachePath.string();
-        std::unique_ptr<FILE, decltype(&std::fclose)> fp(std::fopen(sourceFile.c_str(), "wb"), &std::fclose);
-        if ( !fp )
+
+        return WriteFileAtomically(cachePath.fileSystemPath(), [&]( FILE* file )
         {
-            return false;
-        }
+            NavMeshSetHeader header{};
+            memcpy( header.extents, &snapshot._extents[0], sizeof( F32 ) * 3 );
 
-        std::lock_guard<Mutex> lock( _navigationMeshLock );
+            header.magic = NAVMESHSET_MAGIC;
+            header.version = NAVMESHSET_VERSION;
+            header.numTiles = 0;
+            header.configHash = snapshot._configHash;
+            header.geometryHash = snapshot._geometryHash;
 
-        // Store header.
-        NavMeshSetHeader header{};
-        memcpy( header.extents, &_extents[0], sizeof( F32 ) * 3 );
-
-        header.magic = NAVMESHSET_MAGIC;
-        header.version = NAVMESHSET_VERSION;
-        header.numTiles = 0;
-        header.configHash = _configHash;
-        header.geometryHash = _geometryHash;
-
-        for ( U32 i = 0; i < to_U32( _navMesh->getMaxTiles() ); ++i )
-        {
-            const dtMeshTile* tile = ((const dtNavMesh*)_navMesh)->getTile( i );
-
-            if ( !tile || !tile->header || !tile->dataSize )
+            for ( I32 i = 0; i < navMesh->getMaxTiles(); ++i )
             {
-                continue;
-            }
-            header.numTiles++;
-        }
-
-        memcpy( &header.params, _navMesh->getParams(), sizeof( dtNavMeshParams ) );
-        if (std::fwrite(&header, sizeof(header), 1u, fp.get()) != 1u)
-        {
-            return false;
-        }
-
-        // Store tiles.
-        for ( U32 i = 0; i < to_U32( _navMesh->getMaxTiles() ); ++i )
-        {
-            const dtMeshTile* tile = ((const dtNavMesh*)_navMesh)->getTile( i );
-
-            if ( !tile || !tile->header || !tile->dataSize )
-            {
-                continue;
+                const dtMeshTile* tile = navMesh->getTile( i );
+                if ( !tile || !tile->header || !tile->dataSize )
+                {
+                    continue;
+                }
+                header.numTiles++;
             }
 
-            NavMeshTileHeader tileHeader;
-            tileHeader.tileRef = _navMesh->getTileRef( tile );
-            tileHeader.dataSize = tile->dataSize;
-
-            if (std::fwrite(&tileHeader, sizeof(tileHeader), 1u, fp.get()) != 1u ||
-                std::fwrite(tile->data, to_size(tile->dataSize), 1u, fp.get()) != 1u)
+            memcpy( &header.params, navMesh->getParams(), sizeof( dtNavMeshParams ) );
+            if (std::fwrite(&header, sizeof(header), 1u, file) != 1u)
             {
                 return false;
             }
-        }
 
-        return true;
+            for ( I32 i = 0; i < navMesh->getMaxTiles(); ++i )
+            {
+                const dtMeshTile* tile = navMesh->getTile( i );
+                if ( !tile || !tile->header || !tile->dataSize )
+                {
+                    continue;
+                }
+
+                NavMeshTileHeader tileHeader;
+                tileHeader.tileRef = navMesh->getTileRef( tile );
+                tileHeader.dataSize = tile->dataSize;
+
+                if (std::fwrite(&tileHeader, sizeof(tileHeader), 1u, file) != 1u ||
+                    std::fwrite(tile->data, to_size(tile->dataSize), 1u, file) != 1u)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        });
     }
 
     Str<256> NavigationMesh::GenerateMeshName( const SceneGraphNode* sgn )
