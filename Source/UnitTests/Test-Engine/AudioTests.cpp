@@ -1,12 +1,179 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "Core/Headers/Application.h"
+#include "Core/Headers/Kernel.h"
+#include "Core/Headers/PlatformContext.h"
+#include "Core/Resources/Headers/ResourceCache.h"
+#include "Platform/Audio/Headers/AudioDescriptor.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
+#include "Platform/File/Headers/FileManagement.h"
+
+#include <SDL3/SDL.h>
+
+#include <filesystem>
+#include <fstream>
 
 namespace Divide
 {
     namespace
     {
+        struct AudioDriverScope
+        {
+            explicit AudioDriverScope( const char* driver )
+            {
+                const char* previous = SDL_GetHint( SDL_HINT_AUDIO_DRIVER );
+                _hadPrevious = previous != nullptr;
+                if ( _hadPrevious )
+                {
+                    _previous = previous;
+                }
+                SDL_SetHint( SDL_HINT_AUDIO_DRIVER, driver );
+            }
+
+            ~AudioDriverScope()
+            {
+                if ( _hadPrevious )
+                {
+                    SDL_SetHint( SDL_HINT_AUDIO_DRIVER, _previous.c_str() );
+                }
+                else
+                {
+                    SDL_ResetHint( SDL_HINT_AUDIO_DRIVER );
+                }
+            }
+
+            std::string _previous;
+            bool _hadPrevious{ false };
+        };
+
+        void WriteSilentWav( const std::filesystem::path& path )
+        {
+            constexpr U32 sampleRate = 44100u;
+            constexpr U32 dataSize = sampleRate * 2u;
+            const auto write32 = [&]( std::ofstream& out, const U32 v ) { out.write( reinterpret_cast<const char*>(&v), 4 ); };
+            const auto write16 = [&]( std::ofstream& out, const U16 v ) { out.write( reinterpret_cast<const char*>(&v), 2 ); };
+
+            std::ofstream out( path, std::ios::binary | std::ios::trunc );
+            out.write( "RIFF", 4 );
+            write32( out, 36u + dataSize );
+            out.write( "WAVEfmt ", 8 );
+            write32( out, 16u );
+            write16( out, 1u );
+            write16( out, 1u );
+            write32( out, sampleRate );
+            write32( out, sampleRate * 2u );
+            write16( out, 2u );
+            write16( out, 16u );
+            out.write( "data", 4 );
+            write32( out, dataSize );
+            const std::string silence( dataSize, '\0' );
+            out.write( silence.data(), to_I64( silence.size() ) );
+            out.close();
+            REQUIRE( out.good() );
+        }
+
+        enum class TeardownMode : U8
+        {
+            Playing,
+            Paused,
+        };
+
+        // Drives the production shutdown path: PlatformContext::terminate resets its owning pointer to the SFXDevice,
+        // which nulls context.sfx() before ~SFXDevice closes the backend while music is still active.
+        void RunTeardown( const char* driver, const char* wavName, const bool expectInitSuccess, const TeardownMode mode )
+        {
+            platformInitRunListener::PlatformInit();
+            const platformInitRunListener::LocalizationScope localization{};
+            const AudioDriverScope audioDriver( driver );
+
+            const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+            const auto directory = std::filesystem::temp_directory_path() / ("divide-audio-fixture-" + std::to_string( suffix ));
+            const auto editorDirectory = directory / "Editor";
+            REQUIRE( std::filesystem::create_directories( editorDirectory ) );
+            const ResourcePath previousXML = Paths::g_xmlDataLocation;
+            Paths::g_xmlDataLocation = ResourcePath{ directory.string() };
+            SCOPE_EXIT
+            {
+                Paths::g_xmlDataLocation = previousXML;
+                std::error_code error;
+                std::filesystem::remove( editorDirectory / "Editor.xml", error );
+                std::filesystem::remove( editorDirectory / "Editor.xml.bak", error );
+                std::filesystem::remove( editorDirectory, error );
+                std::filesystem::remove( directory, error );
+            };
+
+            Application app;
+            Kernel kernel{ 0, nullptr, app };
+            PlatformContext& context = kernel.platformContext();
+            bool terminated = false;
+            SCOPE_EXIT
+            {
+                Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+                if ( !terminated )
+                {
+                    context.terminate();
+                }
+            };
+            TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+            REQUIRE( loader.init( 1u ) );
+            SCOPE_EXIT
+            {
+                loader.shutdown();
+            };
+            InitConditionalWait( context );
+            ResourceCache::Init( RenderAPI::None, context );
+            SCOPE_EXIT
+            {
+                ResourceCache::Stop();
+            };
+
+            const std::filesystem::path wav = directory / wavName;
+            SCOPE_EXIT
+            {
+                std::error_code ec;
+                std::filesystem::remove( wav, ec );
+            };
+            WriteSilentWav( wav );
+
+            ResourceDescriptor<AudioDescriptor> descriptor{ "audio-teardown-music" };
+            descriptor.waitForReady( true );
+            Handle<AudioDescriptor> music = CreateResource( descriptor );
+            REQUIRE( music != INVALID_HANDLE<AudioDescriptor> );
+            SCOPE_EXIT
+            {
+                DestroyResource( music );
+                ResourceCache::OnFrameStart();
+            };
+            ResourcePtr<AudioDescriptor> musicPtr = Get( music );
+            REQUIRE( musicPtr != nullptr );
+            musicPtr->setAudioFile( ResourcePath{ wav.string() } );
+            musicPtr->isLooping( true );
+
+            SFXDevice& sfx = context.sfx();
+            sfx.apiID( SFXDevice::AudioAPI::SDL );
+            const ErrorCode initResult = sfx.initAudioAPI();
+            if ( expectInitSuccess )
+            {
+                REQUIRE( initResult == ErrorCode::NO_ERR );
+                sfx.addMusic( 0u, music );
+                REQUIRE( sfx.playMusic( 0u ) );
+                if ( mode == TeardownMode::Paused )
+                {
+                    sfx.pauseMusic();
+                }
+            }
+            else
+            {
+                REQUIRE( initResult != ErrorCode::NO_ERR );
+            }
+
+            terminated = true;
+            context.terminate();
+            SUCCEED();
+        }
+
         struct FakeDescriptor
         {
             bool _dirty = true;
@@ -100,6 +267,21 @@ namespace Divide
         CHECK_FALSE( loader.ensure( descriptor, audio, failureReported ) );
         CHECK( loader._reportedFailures == 2u );
         CHECK( loader._releases == 0u );
+    }
+
+    TEST_CASE( "Destroying the device while music plays does not touch the platform context", "[audio]" )
+    {
+        RunTeardown( "dummy", "divide-audio-teardown-playing.wav", true, TeardownMode::Playing );
+    }
+
+    TEST_CASE( "Destroying the device while music is paused does not touch the platform context", "[audio]" )
+    {
+        RunTeardown( "dummy", "divide-audio-teardown-paused.wav", true, TeardownMode::Paused );
+    }
+
+    TEST_CASE( "Destroying a device whose audio initialisation failed is safe", "[audio]" )
+    {
+        RunTeardown( "divide-no-such-audio-driver", "divide-audio-teardown-failed.wav", false, TeardownMode::Playing );
     }
 
     TEST_CASE( "A finished music track advances the playlist once", "[audio]" )

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
 
 #include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
@@ -101,16 +102,6 @@ namespace Divide
         static void InitializeShaderQueue( GFXDevice& device )
         {
             device._shaderComputeQueue = std::make_unique<ShaderComputeQueue>();
-        }
-    };
-
-    class KernelTestAccess
-    {
-    public:
-        static void ReleaseUninitializedManagers( Kernel& kernel )
-        {
-            kernel._projectManager.reset();
-            kernel._renderPassManager.reset();
         }
     };
 

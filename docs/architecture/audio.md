@@ -16,6 +16,11 @@
 - `Source/UnitTests/Test-Engine/AudioTests.cpp`: `[audio]` tests for the playlist
   advance and loading policies.
 
+`SDL_API` retains a reference to its owning `SFXDevice` for callbacks and
+playback control. The backend is closed and destroyed while its owner is still
+alive, including when `PlatformContext` resets its device pointer. Stopping
+music during teardown must also tolerate a mixer that was never initialized.
+
 ## Music playlists
 
 `Scene::onSetActive` stops the current music, rebuilds the playlists from the
