@@ -126,45 +126,106 @@ void AIManager::unregisterEntity(const U32 teamID, AIEntity* entity) {
 
 Navigation::NavigationMesh* AIManager::addNavMesh( PlatformContext& context, Navigation::DivideRecast& recastInterface, Scene& parentScene, const AIEntity::PresetAgentRadius radius )
 {
-    _navMeshMutex.lock();
-    std::unique_ptr<Navigation::NavigationMesh>& navMesh = _navMeshes[radius];
-    if (navMesh == nullptr)
     {
-        navMesh = std::make_unique<Navigation::NavigationMesh>(context, recastInterface, parentScene);
-        navMesh->debugDraw(_navMeshDebugDraw);
-    }
-    _navMeshMutex.unlock();
-
-    {
-        LockGuard<Mutex> w_lock(_updateMutex);
-        for (AITeamMap::value_type& team : _aiTeams)
+        LockGuard<Mutex> updateLock(_updateMutex);
+        LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+        std::unique_ptr<Navigation::NavigationMesh>& navMesh = _navMeshes[radius];
+        if (navMesh == nullptr)
         {
-            team.second->addCrowd(radius, navMesh.get());
+            navMesh = std::make_unique<Navigation::NavigationMesh>(context, recastInterface, parentScene);
+            navMesh->debugDraw(_navMeshDebugDraw);
         }
-    }
 
-    return navMesh.get();
+        if (navMesh->isReady())
+        {
+            for (AITeamMap::value_type& team : _aiTeams)
+            {
+                team.second->addCrowd(radius, navMesh.get());
+            }
+        }
+
+        return navMesh.get();
+    }
 }
 
-bool AIManager::destroyNavMesh(const AIEntity::PresetAgentRadius radius)
+void AIManager::navMeshReady(const AIEntity::PresetAgentRadius radius)
 {
-    {
-        LockGuard<SharedMutex> w_lock(_navMeshMutex);
-        const NavMeshMap::iterator it = _navMeshes.find(radius);
-        if ( it == std::end(_navMeshes))
-        {
-            return false;
-        }
+    LockGuard<Mutex> updateLock(_updateMutex);
 
-        _navMeshes.erase( it );
+    Navigation::NavigationMesh* navMesh = nullptr;
+    {
+        SharedLock<SharedMutex> navMeshLock(_navMeshMutex);
+        const NavMeshMap::const_iterator it = _navMeshes.find(radius);
+        if (it != std::end(_navMeshes))
+        {
+            navMesh = it->second.get();
+        }
     }
 
+    if (navMesh == nullptr || !navMesh->isReady())
     {
-        LockGuard<Mutex> w_lock(_updateMutex);
+        return;
+    }
+
+    for (AITeamMap::value_type& team : _aiTeams)
+    {
+        team.second->addCrowd(radius, navMesh);
+    }
+}
+
+bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::unique_ptr<Navigation::NavigationMesh>&& candidate)
+{
+    if (candidate == nullptr || !candidate->isReady())
+    {
+        return false;
+    }
+
+    std::unique_ptr<Navigation::NavigationMesh> previous;
+    {
+        LockGuard<Mutex> updateLock(_updateMutex);
         for (AITeamMap::value_type& team : _aiTeams)
         {
             team.second->removeCrowd(radius);
         }
+
+        candidate->debugDraw(_navMeshDebugDraw);
+        Navigation::NavigationMesh* navMesh = candidate.get();
+        {
+            LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+            std::unique_ptr<Navigation::NavigationMesh>& slot = _navMeshes[radius];
+            previous = MOV(slot);
+            slot = MOV(candidate);
+        }
+
+        for (AITeamMap::value_type& team : _aiTeams)
+        {
+            team.second->addCrowd(radius, navMesh);
+        }
+    }
+
+    // 'previous' is destroyed here, after crowds stopped referencing it and all locks were released
+    return true;
+}
+
+bool AIManager::destroyNavMesh(const AIEntity::PresetAgentRadius radius)
+{
+    std::unique_ptr<Navigation::NavigationMesh> previous;
+    {
+        LockGuard<Mutex> updateLock(_updateMutex);
+        for (AITeamMap::value_type& team : _aiTeams)
+        {
+            team.second->removeCrowd(radius);
+        }
+
+        LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+        const NavMeshMap::iterator it = _navMeshes.find(radius);
+        if (it == std::end(_navMeshes))
+        {
+            return false;
+        }
+
+        previous = MOV(it->second);
+        _navMeshes.erase(it);
     }
 
     return true;

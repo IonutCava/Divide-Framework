@@ -20,7 +20,36 @@
 namespace Divide {
 
 namespace {
-    bool g_navMeshStarted = false;
+    /// Resumes AI and clears the in-progress flag exactly once, either explicitly or when the last copy of the
+    /// owning build callback is destroyed (callback dropped, build cancelled, navmesh or scene torn down).
+    class NavMeshBuildGuard
+    {
+      public:
+        NavMeshBuildGuard(AI::AIManager& aiManager, std::shared_ptr<std::atomic_bool> inProgress) noexcept
+            : _aiManager(aiManager)
+            , _inProgress(MOV(inProgress))
+        {
+        }
+
+        ~NavMeshBuildGuard()
+        {
+            finish();
+        }
+
+        void finish() noexcept
+        {
+            if (!_finished.exchange(true))
+            {
+                _aiManager.pauseUpdate(false);
+                _inProgress->store(false);
+            }
+        }
+
+      private:
+        AI::AIManager& _aiManager;
+        std::shared_ptr<std::atomic_bool> _inProgress;
+        std::atomic_bool _finished{ false };
+    };
 }
 
 void WarScene::printMessage(const U8 eventId, const string& unitName) const {
@@ -451,17 +480,17 @@ bool WarScene::deinitializeAI(bool /*continueOnErrors*/) {
 
 void WarScene::startSimulation(I64 /*btnGUID*/)
 {
-    if (g_navMeshStarted || _armyNPCs[0].empty()) {
+    if (_armyNPCs[0].empty() || _navMeshBuildInProgress->exchange(true)) {
         return;
     }
-
-    g_navMeshStarted = true;
 
     _aiManager->pauseUpdate(true);
     _infoBox->setTitle("NavMesh state");
     _infoBox->setMessageType(GUIMessageBox::MessageType::MESSAGE_INFO);
     bool previousMesh = false;
     bool loadedFromFile = true;
+    // Only a successfully started asynchronous build keeps the AI paused past this function
+    bool asyncBuildPending = false;
     const U64 currentTime = Time::App::ElapsedMicroseconds();
     const U64 diffTime = currentTime - _lastNavMeshBuildTime;
 
@@ -484,15 +513,21 @@ void WarScene::startSimulation(I64 /*btnGUID*/)
         if (!navMesh->load(_sceneGraph->getRoot()))
         {
             loadedFromFile = false;
-            navMesh->build(_sceneGraph->getRoot(),
-            [this](AI::Navigation::NavigationMesh*)
+            const auto guard = std::make_shared<NavMeshBuildGuard>(*_aiManager, _navMeshBuildInProgress);
+            asyncBuildPending = navMesh->build(_sceneGraph->getRoot(),
+            [this, radius, guard](AI::Navigation::NavigationMesh*, const bool success)
             {
-                _aiManager->toggleNavMeshDebugDraw(true);
-                g_navMeshStarted = false;
+                if (success)
+                {
+                    _aiManager->navMeshReady(radius);
+                    _aiManager->toggleNavMeshDebugDraw(true);
+                }
+                guard->finish();
             });
         }
         else
         {
+            _aiManager->navMeshReady(radius);
             if constexpr(Config::Build::IS_DEBUG_BUILD)
             {
                 navMesh->debugDraw(true);
@@ -547,7 +582,12 @@ void WarScene::startSimulation(I64 /*btnGUID*/)
         _infoBox->show();
     }
 
-    _aiManager->pauseUpdate(false);
+    if (!asyncBuildPending)
+    {
+        // Loaded from file, failed to start a build, or still on cooldown: nothing will complete later
+        _aiManager->pauseUpdate(false);
+        _navMeshBuildInProgress->store(false);
+    }
 }
 
 }  // namespace Divide

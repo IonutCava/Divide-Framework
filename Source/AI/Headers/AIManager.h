@@ -91,10 +91,15 @@ class AIManager final : public SceneComponent
     }
     /// Add a NavMesh
     Navigation::NavigationMesh* addNavMesh( PlatformContext& context, Navigation::DivideRecast& recastInterface, Scene& parentScene, AIEntity::PresetAgentRadius radius );
+    void navMeshReady(AIEntity::PresetAgentRadius radius);
+    /// Swaps in an already built and ready candidate and rebinds the crowds to it.
+    /// A candidate that is not ready is rejected and the current mesh and crowds stay untouched.
+    bool replaceNavMesh( AIEntity::PresetAgentRadius radius, std::unique_ptr<Navigation::NavigationMesh>&& candidate );
     bool destroyNavMesh( AIEntity::PresetAgentRadius radius );
 
     inline Navigation::NavigationMesh* getNavMesh(const AIEntity::PresetAgentRadius radius) const
     {
+        SharedLock<SharedMutex> r_lock(_navMeshMutex);
         const NavMeshMap::const_iterator it = _navMeshes.find(radius);
         if (it != std::end(_navMeshes))
         {
