@@ -38,6 +38,27 @@
 
 namespace Divide {
 
+/// Decides whether a finished music track advances the playlist. Written from the audio thread, read at frame start.
+class MusicAdvanceState
+{
+public:
+    void ignoreNextFinished() noexcept { _ignoreNext.store(true); }
+
+    void onMusicFinished() noexcept
+    {
+        if (!_ignoreNext.exchange(false))
+        {
+            _advance.store(true);
+        }
+    }
+
+    [[nodiscard]] bool consumeAdvance() noexcept { return _advance.exchange(false); }
+
+private:
+    std::atomic_bool _advance{ false };
+    std::atomic_bool _ignoreNext{ false };
+};
+
 class SFXDevice final : public AudioAPIWrapper {
 public:
     enum class AudioAPI : U8 {
@@ -59,6 +80,7 @@ public:
 
     void idle();
     void playSound( Handle<AudioDescriptor> sound ) override;
+    void preloadSound( Handle<AudioDescriptor> sound ) override;
     void playMusic( Handle<AudioDescriptor> music ) override;
 
     void pauseMusic() override;
@@ -67,6 +89,8 @@ public:
     void stopAllSounds() override;
     void setMusicVolume(I8 value) override;
     void setSoundVolume(I8 value) override;
+
+    void ignoreNextMusicFinished() noexcept { _musicAdvance.ignoreNextFinished(); }
 
     void addMusic(U32 playlistEntry, Handle<AudioDescriptor> music);
     [[nodiscard]] bool playMusic(U32 playlistEntry);
@@ -90,7 +114,7 @@ protected:
 
 private:
     AudioAPIWrapper_uptr _api;
-    std::atomic_bool _playNextInPlaylist;
+    MusicAdvanceState _musicAdvance;
 };
 
 };  // namespace Divide
