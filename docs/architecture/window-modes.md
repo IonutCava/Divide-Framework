@@ -1,0 +1,107 @@
+# Window modes
+
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+
+## Scope and ownership
+
+- `Source/Core/WindowManager.cpp`: SDL video init, display mode enumeration,
+  the stored exclusive mode (`WindowManager::fullscreenMode()`) and the
+  fullscreen toggle (`WindowManager::toggleFullScreen()`, registered as a scene
+  input action in `Source/Scenes/Scene.cpp`).
+- `Source/Platform/DisplayWindow.cpp`: the SDL window, its `WindowType`, the
+  type change (`DisplayWindow::changeType()`) and the drawable size.
+- `Source/Core/Kernel.cpp`: `Kernel::startSplashScreen()` and
+  `Kernel::stopSplashScreen()`, which switch the main window to `WINDOW` for the
+  splash and back to the configured type.
+- `Source/UnitTests/Test-Engine/FullscreenToggleTests.cpp`: toggle order,
+  applied-type mapping, pixel sizes and mode resolution.
+
+All of this runs on the application main thread.
+
+## Window types and configuration
+
+`WindowType` in `Source/Platform/Headers/DisplayWindow.h` has three values:
+`WINDOW`, `FULLSCREEN_WINDOWED` (borderless desktop fullscreen) and `FULLSCREEN`
+(exclusive mode). `XML/config.xml` selects the startup type with
+`runtime.windowedMode` (0, 1, 2), the exclusive mode with `runtime.resolution`,
+the windowed size with `runtime.windowSize` and the display with
+`runtime.targetDisplay`. The toggle cycles
+`WINDOW -> FULLSCREEN_WINDOWED -> FULLSCREEN -> WINDOW`
+(`NextFullscreenToggleType`).
+
+## Startup
+
+1. `WindowManager::init` enumerates every display's fullscreen modes into
+   `DisplayManager` and picks the stored exclusive mode with
+   `WindowManager::ResolveFullscreenMode`: the closest mode to
+   `runtime.resolution` on the target display, else that display's current mode.
+2. The main window is created hidden. For `FULLSCREEN`, `DisplayWindow::init`
+   applies the stored mode before the window is shown; if SDL has no exclusive
+   mode for the window, the type becomes `FULLSCREEN_WINDOWED`.
+3. The splash switches to `WINDOW`. `stopSplashScreen` restores the windowed
+   size and position first, then switches back to the startup type, so leaving
+   fullscreen later returns to `runtime.windowSize`.
+
+## Type changes
+
+`DisplayWindow::handleChangeWindowType` sets the exclusive mode (or clears it
+for borderless) before asking SDL to enter fullscreen. Entering `FULLSCREEN`
+first calls `WindowManager::refreshExclusiveFullscreenMode`, which re-resolves
+the stored mode when the window is on a different display.
+
+SDL applies fullscreen requests asynchronously on X11, Wayland and macOS. After
+the request the window calls `SDL_SyncWindow` and then sets its type from SDL's
+applied state (`AppliedWindowType`: no fullscreen flag is `WINDOW`, a
+fullscreen mode is `FULLSCREEN`, otherwise `FULLSCREEN_WINDOWED`). If the sync
+times out the requested type is kept, and the `SDL_EVENT_WINDOW_ENTER_FULLSCREEN`
+and `SDL_EVENT_WINDOW_LEAVE_FULLSCREEN` handlers re-read SDL's state. The window
+type therefore follows what the window system applied, including changes made
+outside the engine.
+
+## Sizes and units
+
+- `DisplayWindow::getDrawableSize()` is in pixels and drives swapchains and
+  render targets. In `FULLSCREEN` it is the exclusive mode scaled by its
+  `pixel_density` (`DisplayModePixelSize`); otherwise it is
+  `SDL_GetWindowSizeInPixels`.
+- `DisplayWindow::getDimensions()` and `DisplayWindow::getPreviousDimensions()`
+  are in window units (points on HiDPI displays), matching `SDL_GetWindowSize`
+  and `SDL_SetWindowSize`. In `FULLSCREEN_WINDOWED`, previous dimensions are the
+  current window size; they are never the drawable pixel size.
+- `SDL_EVENT_WINDOW_RESIZED` carries window units and may call
+  `setDimensions`. `SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED` carries pixels and only
+  refreshes the drawable size and notifies listeners (`WindowEventDrivesWindowSize`).
+  Feeding pixel sizes into `setDimensions` on a scaled display leaves borderless
+  or retargets the exclusive mode.
+
+## Failure handling
+
+SDL failures while applying the exclusive mode at creation, resizing the window
+or changing its type are logged with `Console::errorfn`, and the engine keeps
+running in whatever state SDL applied. Failing to create the window at all is
+still an init error. A refused exclusive mode falls back to borderless on both
+creation and later toggles. Splash resizes are attempted once.
+`WindowManager::toggleFullScreen` treats a `COUNT` window type as a programming
+error.
+
+## Budget
+
+Window modes add no per-frame work beyond the drawable-size query already made
+for each window event. A type change is user-triggered and blocks the main
+thread inside `SDL_SyncWindow`. In SDL 3.4.20 that wait is about 100 ms on X11
+(longer while a display mode switch is pending), up to 2.5 s on macOS, and until
+the compositor has answered on Wayland. SDL's Windows driver has no sync step,
+so the call returns at once there.
+Display modes are enumerated once at startup, one `DisplayManager`
+entry per mode. Nothing is allocated per frame.
+
+## Known limitations
+
+- `runtime.targetDisplay` is an index into `SDL_GetDisplays`, but the window is
+  positioned with `SDL_WINDOWPOS_CENTERED_DISPLAY`, which takes a display ID, so
+  the window may open on a different display than the one used to pick the
+  exclusive mode. Entering `FULLSCREEN` re-resolves the mode for the window's
+  current display.
+- Only Windows has been tested at runtime. The X11, Wayland and macOS paths
+  follow SDL's documented asynchronous behavior and are covered by the type
+  reconciliation above.

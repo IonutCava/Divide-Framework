@@ -15,6 +15,7 @@ Source paths below and in the guides are relative to the repository root.
 | [Physics](physics.md) | `PXDevice`, `PhysicsAPIWrapper`, `PhysicsJolt`, `RigidBodyComponent`/`RigidBodySystem`, `PhysicsAsset`; body creation, collision groups, per-scene settings |
 | [Scene loading](scene-loading.md) | `ProjectManager`, `ScenePool`, `SceneGraph`, transform and bounds systems; scene selection, XML and activation |
 | [Input and mouse capture](input.md) | `SDLEventManager`, `InputHandler`, `SceneInput`, `CameraLookLock`; device-to-player mapping, mouse grab and relative-mode ownership |
+| [Window modes](window-modes.md) | `WindowManager`, `DisplayWindow`, splash startup; windowed, borderless and exclusive fullscreen, display modes and drawable size |
 | [Editor windows](editor.md) | `Editor`, `DockedWindow`, property/undo handling, gizmos, output and persisted layouts |
 | [Threading](threading.md) | `PlatformContext`, task pools, render preparation, resource synchronization, Vulkan queue usage |
 | [Networking](networking.md) | `Client`, `Connection`; context ownership, heartbeat cancellation and loopback test initialization |

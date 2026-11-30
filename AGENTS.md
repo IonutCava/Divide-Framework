@@ -98,6 +98,7 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | Rigid bodies, collision shapes, and physics simulation | [Physics](docs/architecture/physics.md) |
 | Scene loading, transforms, bounds, XML, and saves | [Scene loading](docs/architecture/scene-loading.md) |
 | Input routing, camera look, and mouse capture ownership | [Input and mouse capture](docs/architecture/input.md) |
+| Window modes, fullscreen toggling, display modes, and drawable size | [Window modes](docs/architecture/window-modes.md) |
 | Editor windows, docking, properties, and output | [Editor windows](docs/architecture/editor.md) |
 | Task pools, asynchronous work, and synchronization | [Threading](docs/architecture/threading.md) |
 | Client connections and heartbeat timers | [Networking](docs/architecture/networking.md) |
