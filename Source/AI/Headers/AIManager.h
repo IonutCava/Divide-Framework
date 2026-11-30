@@ -34,11 +34,13 @@
 #define DVD_AI_MANAGER_H_
 
 #include "AI/Headers/AIEntity.h"
+#include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 #include "Scenes/Headers/SceneComponent.h"
 
 namespace Divide {
 
 class Scene;
+class SceneGraphNode;
 struct Task;
 class TaskPool;
 
@@ -117,6 +119,20 @@ class AIManager final : public SceneComponent
     void pauseUpdate(const bool state) noexcept { _pauseUpdate = state; }
     bool updatePaused() const noexcept { return _pauseUpdate; }
     bool updating() const noexcept { return _updating; }
+
+    using RegionRebuildCallback = DELEGATE<void, bool>;
+    /// Queues a localized navmesh rebuild for the given agent radius. changedBounds is the world-space AABB of the
+    /// geometry edit; only tiles overlapping it (plus the tile border) are rebuilt. The heavy work runs on the
+    /// high-priority task pool, never in the per-frame scene update. AI updates are suspended with an internal gate
+    /// (the user-controlled pauseUpdate state is untouched) and team crowds are refreshed before they resume.
+    /// Requests for the same radius and root that are still queued are merged. The callback runs on the main thread
+    /// with the success flag, and is dropped if the manager or mesh is destroyed first.
+    /// Returns false if the request was invalid (no mesh for radius, null root, invalid bounds).
+    bool requestNavMeshRegionRebuild(AIEntity::PresetAgentRadius radius,
+                                     SceneGraphNode* root,
+                                     const BoundingBox& changedBounds,
+                                     RegionRebuildCallback callback = {});
+    bool navMeshRegionRebuildActive() const noexcept { return _rebuildGate; }
     /// Handle any debug information rendering (nav meshes, AI paths, etc).
     /// Called by Scene::postRender after depth map preview call
     void debugDraw(GFX::CommandBuffer& bufferInOut,
@@ -142,6 +158,20 @@ class AIManager final : public SceneComponent
     bool shouldStop() const noexcept;
 
   private:
+    struct RegionRebuildRequest
+    {
+        AIEntity::PresetAgentRadius _radius{};
+        SceneGraphNode* _root = nullptr;
+        BoundingBox _bounds;
+        vector<RegionRebuildCallback> _callbacks;
+    };
+
+    void startNextRegionRebuild();
+    void runRegionRebuild(AIEntity::PresetAgentRadius radius, SceneGraphNode* root, const BoundingBox& bounds);
+    /// Drops queued requests and stops/waits for the in-flight one. radius == nullptr means all radii.
+    /// Must not be called with _updateMutex, _navMeshMutex or _rebuildMutex held.
+    void cancelRegionRebuilds(const AIEntity::PresetAgentRadius* radius);
+
     bool processInput(U64 deltaTimeUS);    ///< sensors
     bool processData(U64 deltaTimeUS);     ///< think
     bool updateEntities(U64 deltaTimeUS);  ///< react
@@ -154,12 +184,26 @@ class AIManager final : public SceneComponent
     std::atomic_bool _updating;
     std::atomic_bool _shouldStop;
     std::atomic_bool _running;
+    /// Set while a region rebuild owns the navmesh/crowds; update() skips its work without touching _pauseUpdate
+    std::atomic_bool _rebuildGate = false;
+    std::atomic_bool _rebuildCancel = false;
+    std::atomic_bool _rebuildSucceeded = false;
     NavMeshMap _navMeshes;
     AITeamMap _aiTeams;
     mutable Mutex _updateMutex;
     mutable SharedMutex _navMeshMutex;
     DELEGATE<void> _sceneCallback;
 
+    /// Protects the region rebuild queue/active job book-keeping. Never held across a task wait.
+    mutable Mutex _rebuildMutex;
+    vector<RegionRebuildRequest> _pendingRebuilds;
+    vector<AIEntity::PresetAgentRadius> _destroyingNavMeshes;
+    RegionRebuildRequest _activeRebuild;
+    Task* _rebuildTask = nullptr;
+    I64 _rebuildJobGUID = -1;
+    I64 _rebuildSerial = 0;
+    bool _rebuildActive = false;
+    std::shared_ptr<U8> _lifetime = std::make_shared<U8>(0u);
 };
 
 FWD_DECLARE_MANAGED_CLASS(AIManager);

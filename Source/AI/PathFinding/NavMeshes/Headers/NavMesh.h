@@ -66,6 +66,7 @@
 #include "NavMeshConfig.h"
 #include "NavMeshLoader.h"
 #include "NavMeshContext.h"
+#include "AI/PathFinding/NavMeshes/DetourTileCache/Headers/DivideTileCache.h"
 
 namespace Divide {
 
@@ -82,7 +83,8 @@ namespace Navigation {
 
 constexpr I32 NAVMESHSET_MAGIC =
     'M' << 24 | 'S' << 16 | 'E' << 8 | 'T';  //'MSET';
-constexpr I32 NAVMESHSET_VERSION = 4;
+/// Version 5: tiled grid meshes backed by a DivideTileCache sidecar.
+constexpr I32 NAVMESHSET_VERSION = 5;
 
 struct NavMeshSetHeader {
     I32 magic;
@@ -105,6 +107,7 @@ struct NavMeshTileHeader {
 class NavMeshDebugDraw;
 class DivideDtCrowd;
 class DivideRecast;
+class DivideTileCache;
 
 
 namespace Attorney {
@@ -125,6 +128,7 @@ struct NavMeshSnapshot
     float3 _extents;
     U64 _configHash = 0u;
     U64 _geometryHash = 0u;
+    bool _cacheValid = true;
     /// Only populated when NavigationMeshConfig::getKeepInterResults() was enabled for the build
     rcContourSet* _contourSet = nullptr;
     rcPolyMesh* _polyMesh = nullptr;
@@ -155,6 +159,13 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     /// Initiates the NavigationMesh build process, which includes notifying the
     /// clients and posting a task.
     bool build(SceneGraphNode* sgn, CreationCallback creationCompleteCallback, bool threaded = true);
+    /// Re-parses the scene geometry under sgn and rebuilds only the tiles overlapping changedBounds (world space),
+    /// expanded by the tile border. Blocking: call from a worker task, never from the per-frame scene update.
+    /// The caller must keep crowds and queries from using this mesh until it returns.
+    /// Falls back to a full tiled rebuild if the geometry no longer fits the tile grid.
+    bool rebuildRegion(SceneGraphNode* sgn, const BoundingBox& changedBounds);
+    /// Asks a running build or region rebuild to stop at the next tile boundary.
+    void cancelBuild() noexcept { _cancelBuild = true; }
     /// Save the NavigationMesh to a file.
     bool save(const SceneGraphNode* sgn);
     /// Load a saved NavigationMesh from a file.
@@ -214,13 +225,20 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     bool createNavigationMesh(dtNavMeshCreateParams& params);
     /// Wraps the staged mesh in a snapshot (with query) and publishes it together with the staged hashes
     bool publishStagedMesh(NavMeshSnapshotPtr& publishedOut);
-    void commitSnapshot(NavMeshSnapshotPtr snapshot);
+    bool rebuildRegionInternal(const BoundingBox& changedBounds);
+    /// Recast settings shared by every tile; bounds are filled in by the caller.
+    [[nodiscard]] rcConfig makeRecastConfig() const;
+    void commitSnapshot(std::shared_ptr<NavMeshSnapshot> snapshot,
+                        std::unique_ptr<DivideTileCache> tileCache = {});
+    void clearStagedMesh();
     bool saveSnapshot(const SceneGraphNode* sgn, const NavMeshSnapshot& snapshot) const;
     bool loadCache(const SceneGraphNode* sgn,
                    U64 configHash,
                    U64 geometryHash,
-                   dtNavMesh*& navMeshOut,
+                   NavMeshPtr& navMeshOut,
+                   std::unique_ptr<DivideTileCache>& tileCacheOut,
                    float3& extentsOut) const;
+    bool saveCaches(const SceneGraphNode* sgn);
     [[nodiscard]] ResourcePath getCacheFilePath(const SceneGraphNode* sgn, const char* extension) const;
     /// Load nav mesh configuration from file
     bool loadConfigFromFile();
@@ -228,12 +246,12 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     static Str<256> GenerateMeshName(const SceneGraphNode* sgn);
    private:
     Scene& _parentScene;
-    bool _saveIntermediates = false;
     NavigationMeshConfig _configParams;
     /// @name NavigationMesh build
     /// @{
     /// Do we build in a separate thread?
     bool _buildThreaded;
+    bool _saveIntermediates = false;
     /// @name Intermediate data (build thread only; moved into the snapshot on publication when retained)
     /// @{
     rcHeightfield* _heightField;
@@ -241,18 +259,23 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     rcContourSet* _countourSet;
     rcPolyMesh* _polyMesh;
     rcPolyMeshDetail* _polyMeshDetail;
+    /// Compressed tile layers matching the published snapshot. Only touched by build / rebuild / save, one at a time.
+    std::unique_ptr<DivideTileCache> _tileCache;
+    /// Staged results, published together by publishStagedMesh()
     dtNavMesh* _tempNavMesh;
+    std::unique_ptr<DivideTileCache> _tempTileCache;
     /// Free all stored working data.
     /// @param freeAll Force all data to be freed, retain none.
     void freeIntermediates(bool freeAll);
     /// @}
+    std::atomic_bool _cancelBuild = false;
 
     /// A thread for us to update in.
     I64 _buildJobGUID = -1;
     I64 _buildSerial = 0;
     /// Guards the published snapshot pointer only. Never held while using or freeing Detour objects.
     mutable Mutex _navigationMeshLock;
-    NavMeshSnapshotPtr _snapshot;
+    std::shared_ptr<NavMeshSnapshot> _snapshot;
     /// A simple flag to say we are building.
     std::atomic_bool _building;
     /// A callback function to call after building is complete

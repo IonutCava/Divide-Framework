@@ -73,7 +73,7 @@ enum class SamplePolyFlags : U16 {
 
 inline void MarkNavigationTriangles( rcContext* context, const F32 maxSlope, const F32* vertices,
                                      const I32 vertexCount, const I32* triangles, const I32 triangleCount,
-                                     const SamplePolyAreas* areaTypes, U8* areas )
+                                     const SamplePolyAreas* areaTypes, U8* areas, const U32* areaIndices = nullptr )
 {
     if ( maxSlope == 0.f )
     {
@@ -96,9 +96,10 @@ inline void MarkNavigationTriangles( rcContext* context, const F32 maxSlope, con
     {
         if ( areas[i] != RC_NULL_AREA )
         {
-            const SamplePolyAreas area = areaTypes[i] == SamplePolyAreas::SAMPLE_AREA_OBSTACLE
+            const SamplePolyAreas sourceArea = areaTypes[areaIndices == nullptr ? to_U32(i) : areaIndices[i]];
+            const SamplePolyAreas area = sourceArea == SamplePolyAreas::SAMPLE_AREA_OBSTACLE
                                             ? SamplePolyAreas::SAMPLE_POLYAREA_GROUND
-                                            : areaTypes[i];
+                                            : sourceArea;
             areas[i] = to_U8( to_base( area ) + 1u );
         }
     }
