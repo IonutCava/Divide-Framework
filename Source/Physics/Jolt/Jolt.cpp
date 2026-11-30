@@ -1,5 +1,7 @@
 #include "Headers/Jolt.h"
 
+#include "Physics/Headers/PXDevice.h"
+
 // Jolt includes
 // Disable common warnings triggered by Jolt, you can use JPH_SUPPRESS_WARNING_PUSH / JPH_SUPPRESS_WARNING_POP to store and restore the warning state
 JPH_SUPPRESS_WARNING_PUSH
@@ -311,7 +313,7 @@ namespace Divide
     class PhysicsAssetJolt final : public PhysicsAsset
     {
     public:
-        PhysicsAssetJolt(RigidBodyComponent& parent, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds) noexcept
+        PhysicsAssetJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& metrics, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds) noexcept
             : PhysicsAsset(parent)
             , _localAtSync()
             , _parentWorldAtSync()
@@ -319,6 +321,7 @@ namespace Divide
             , _syncedOrientation(worldTransform._orientation)
             , _syncedPosition(worldTransform._translation)
             , _syncedScale(worldTransform._scale)
+            , _metrics(&metrics)
             , _physicsSystem(&physicsSystem)
             , _wakeScratch(&wakeScratch)
             , _bodyID(bodyID)
@@ -441,8 +444,25 @@ namespace Divide
                 return;
             }
 
-            if (nodeEditedSinceSync(*tComp, ancestorSimulated))
+            if (!_syncRecorded)
             {
+                writeBodyPoseToNode(bodyInterface, *tComp);
+                return;
+            }
+
+            const TransformValues localNow = PendingLocalTransform(*tComp);
+            if (!(localNow._translation == _localAtSync._translation) ||
+                !(localNow._orientation == _localAtSync._orientation))
+            {
+                _metrics->noteWriteBackSkippedEdit();
+                _metrics->noteWriteBackSkippedLocal();
+                return;
+            }
+
+            if (!ancestorSimulated && !SameTransform(pendingParentWorld(), _parentWorldAtSync))
+            {
+                _metrics->noteWriteBackSkippedEdit();
+                _metrics->noteWriteBackSkippedParent();
                 return;
             }
 
@@ -472,22 +492,6 @@ namespace Divide
             _syncRecorded = true;
         }
 
-        [[nodiscard]] bool nodeEditedSinceSync(const TransformComponent& tComp, const bool ancestorSimulated) const
-        {
-            if (!_syncRecorded)
-            {
-                return false;
-            }
-
-            const TransformValues localNow = PendingLocalTransform(tComp);
-            if (!(localNow._translation == _localAtSync._translation) || !(localNow._orientation == _localAtSync._orientation))
-            {
-                return true;
-            }
-
-            return !ancestorSimulated && !SameTransform(pendingParentWorld(), _parentWorldAtSync);
-        }
-
         /// Converts the body's world pose into the node's local space against the parent's pending world transform
         /// (the inverse of ComposeWorldTransform, so the rotation mode is honoured). Scale is left untouched, which
         /// keeps pushNodeShape from treating the write as an edit.
@@ -514,12 +518,14 @@ namespace Divide
                                       tComp.rotationMode() == TransformComponent::RotationMode::LOCAL,
                                       local))
             {
+                _metrics->noteWriteBackReparentFail();
                 return;
             }
 
             tComp.setPosition(local._translation);
             tComp.setRotation(local._orientation);
             recordSyncState(tComp);
+            _metrics->noteWriteBackApplied();
         }
 
         /// The body belongs in the world unless it is ignored or its node is too small for a collider
@@ -646,6 +652,7 @@ namespace Divide
                            PositionTolerance(bodyWorldPosition), rotationTolerance))
             {
                 recordSyncState(tComp);
+                _metrics->noteSyncMatched();
                 return;
             }
 
@@ -656,11 +663,13 @@ namespace Divide
             if (localUnchanged && InspectAncestors(*getParent().parentSGN())._simulated)
             {
                 writeBodyPoseToNode(bodyInterface, tComp);
+                _metrics->noteSyncRebased();
                 return;
             }
 
             bodyInterface.SetPositionAndRotation(_bodyID, toJoltVec3(nodeWorld._translation), toJoltQuat(nodeWorld._orientation), JPH::EActivation::Activate);
             recordSyncState(tComp);
+            _metrics->noteSyncTeleported();
         }
 
         /// Rebuilds the collider when the node's world scale or its primitive's local bounds change.
@@ -698,6 +707,7 @@ namespace Divide
         quatf _syncedOrientation;
         float3 _syncedPosition;
         float3 _syncedScale;
+        PhysicsAPIWrapper* _metrics = nullptr;
         JPH::PhysicsSystem* _physicsSystem = nullptr;
         JPH::BodyIDVector* _wakeScratch = nullptr;
         JPH::BodyID _bodyID;
@@ -928,7 +938,7 @@ namespace Divide
 
         _broadPhaseDirty = true;
 
-        auto* asset = new PhysicsAssetJolt(parentComp, *_physicsSystem, _wakeScratch, bodyID, worldTransform, localBounds);
+        auto* asset = new PhysicsAssetJolt(parentComp, *this, *_physicsSystem, _wakeScratch, bodyID, worldTransform, localBounds);
         bodyInterface.SetUserData(bodyID, reinterpret_cast<JPH::uint64>(asset));
         asset->physicsCollisionGroup(parentComp.physicsCollisionGroup());
 

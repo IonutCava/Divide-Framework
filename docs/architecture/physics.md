@@ -139,7 +139,8 @@ yet fails a run when they are missed.
 - **Frame time (aspirational):** at most 1.0 ms mean and 2.0 ms max of physics step CPU
   time per frame (`stepMS mean` / `max`, which times all fixed steps of the frame) with
   up to 1024 bodies. This bound has not been measured under a 1024-body load. The
-  harnessed scene today is `TestPhysics` (14 rigid bodies). Sync and write-back run in
+  harnessed scene today is `TestPhysics` (about 35 rigid bodies with the colliding
+  stacks). Sync and write-back run in
   `ECS::OnFrameStart` / frame end and scale with body count times hierarchy depth; they
   are not yet timed separately.
 - **Memory:** a fixed 10 MiB `JPH::TempAllocatorImpl`, plus Jolt's body, pair and
@@ -150,13 +151,20 @@ yet fails a run when they are missed.
   `PhysicsJolt`. Memory is not yet exposed as a harness-readable counter.
 - **Counters:** with `RenderSmokeTest::PerfModeRequested()`,
   `PhysicsAPIWrapper::frameEnded` logs `[PerfMetrics] physics frames= steps= stepMS
-  mean= max= bodies= activeBodies=` every 64 frames, the same interval as the renderer's
-  `[PerfMetrics]` lines. `PhysicsAPIWrapper::bodyCounts` supplies the counts.
+  mean= max= bodies= activeBodies= syncMatch= syncTeleport= syncRebase= writeBack=
+  writeSkipEdit= writeSkipLocal= writeSkipParent= writeReparentFail=` every 64 frames,
+  the same interval as the renderer's `[PerfMetrics]` lines.
+  `PhysicsAPIWrapper::bodyCounts` supplies the body counts; the sync/write-back fields
+  count outcomes since the previous line (teleport/skipLocal staying high while
+  writeBack stays 0 means bodies are being pinned to the node instead of falling).
 - **Validation scene:** `Projects/Rendering Experiments/Scenes/TestPhysics` uses
-  greybox primitives:
+  greybox primitives. Materials are matte (`metallic` 0, `roughness` 1) so `ApplySSR`
+  fades fully to the surface colour and the floor/stacks stay readable:
   - a thin static ground box (0.01 half-height, the same collider a quad gets) and a
     static quad pad
   - a static platform with three dynamic boxes stacked onto it
+  - a five-box tower with a heavy breaker sphere, a 3-2-1 pyramid, a short domino row,
+    and a mixed box/sphere cluster so bodies collide with each other as they settle
   - a dynamic sphere falling through an `Ignore` box
   - a mirrored-scale dynamic box
   - a dynamic sphere parented under a dynamic box
@@ -260,9 +268,13 @@ planned.
 - A node animated every frame with the default Static group moves a static body (a
   broad-phase update plus a wake query) every frame. Use Kinematic for moving
   colliders.
-- A scene edit to a child of a simulated body, made mid-frame while that ancestor is
+  - A scene edit to a child of a simulated body, made mid-frame while that ancestor is
   also written back, cannot be told apart from the ancestor's motion and is not
   detected as an edit.
+  - Write-back decides "the node was edited" with `TransformValues` / `quatf` equality.
+  `Quaternion::compare` normalizes before `acos`, so a non-unit orientation still equals
+  itself; without that, unchanged locals were treated as edits, write-back was skipped,
+  and the next sync teleported dynamic bodies back to their spawn pose.
 - Write-back reads body user data at frame end. This is safe only while scene unloads
   finish on the calling thread (`Project::switchSceneInternal` runs its load/unload
   task `REALTIME`, and threaded scene load is disabled).

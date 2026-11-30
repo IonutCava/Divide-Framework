@@ -18,5 +18,27 @@
             <node name="ChildSphere" type="SPHERE_3D"/>
         </node>
         <node name="FastSphere" type="SPHERE_3D"/>
+        <node name="Tower_0" type="BOX_3D"/>
+        <node name="Tower_1" type="BOX_3D"/>
+        <node name="Tower_2" type="BOX_3D"/>
+        <node name="Tower_3" type="BOX_3D"/>
+        <node name="Tower_4" type="BOX_3D"/>
+        <node name="TowerBreaker" type="SPHERE_3D"/>
+        <node name="Pyramid_0" type="BOX_3D"/>
+        <node name="Pyramid_1" type="BOX_3D"/>
+        <node name="Pyramid_2" type="BOX_3D"/>
+        <node name="Pyramid_3" type="BOX_3D"/>
+        <node name="Pyramid_4" type="BOX_3D"/>
+        <node name="Pyramid_5" type="BOX_3D"/>
+        <node name="Domino_0" type="BOX_3D"/>
+        <node name="Domino_1" type="BOX_3D"/>
+        <node name="Domino_2" type="BOX_3D"/>
+        <node name="Domino_3" type="BOX_3D"/>
+        <node name="Domino_4" type="BOX_3D"/>
+        <node name="Cluster_0" type="BOX_3D"/>
+        <node name="Cluster_1" type="BOX_3D"/>
+        <node name="Cluster_2" type="BOX_3D"/>
+        <node name="ClusterBall_0" type="SPHERE_3D"/>
+        <node name="ClusterBall_1" type="SPHERE_3D"/>
     </node>
 </entities>

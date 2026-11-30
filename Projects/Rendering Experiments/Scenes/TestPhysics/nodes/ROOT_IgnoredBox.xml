@@ -22,8 +22,8 @@
         <specular r="0" g="0" b="0" a="1"/>
         <specular_factor>0</specular_factor>
         <glossiness_factor>0</glossiness_factor>
-        <metallic>0.5</metallic>
-        <roughness>0.5</roughness>
+        <metallic>0</metallic>
+        <roughness>1</roughness>
         <doubleSided>false</doubleSided>
         <receivesShadows>true</receivesShadows>
         <ignoreTexDiffuseAlpha>false</ignoreTexDiffuseAlpha>

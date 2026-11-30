@@ -74,18 +74,34 @@ namespace Divide
         }
 
         const PhysicsBodyCounts counts = bodyCounts();
-        Console::printfn("[PerfMetrics] physics frames={} steps={} stepMS mean={:.3f} max={:.3f} bodies={} activeBodies={}",
+        Console::printfn("[PerfMetrics] physics frames={} steps={} stepMS mean={:.3f} max={:.3f} bodies={} activeBodies={} syncMatch={} syncTeleport={} syncRebase={} writeBack={} writeSkipEdit={} writeSkipLocal={} writeSkipParent={} writeReparentFail={}",
                          _perfFrames,
                          _perfSteps,
                          Time::MicrosecondsToMilliseconds<D64>(_perfStepUS) / to_D64(_perfFrames),
                          Time::MicrosecondsToMilliseconds<D64>(_perfMaxFrameStepUS),
                          counts._bodies,
-                         counts._activeBodies);
+                         counts._activeBodies,
+                         _perfSyncMatched,
+                         _perfSyncTeleported,
+                         _perfSyncRebased,
+                         _perfWriteBackApplied,
+                         _perfWriteBackSkippedEdit,
+                         _perfWriteBackSkippedLocal,
+                         _perfWriteBackSkippedParent,
+                         _perfWriteBackReparentFail);
 
         _perfStepUS = 0u;
         _perfMaxFrameStepUS = 0u;
         _perfFrames = 0u;
         _perfSteps = 0u;
+        _perfSyncMatched = 0u;
+        _perfSyncTeleported = 0u;
+        _perfSyncRebased = 0u;
+        _perfWriteBackApplied = 0u;
+        _perfWriteBackSkippedEdit = 0u;
+        _perfWriteBackSkippedLocal = 0u;
+        _perfWriteBackSkippedParent = 0u;
+        _perfWriteBackReparentFail = 0u;
     }
 
     TransformValues PhysicsAPIWrapper::PendingLocalTransform(const TransformComponent& transform)
@@ -100,19 +116,18 @@ namespace Divide
 
     void PhysicsAPIWrapper::frameEnded(const U64 deltaTimeGameUS)
     {
+        // Without a step, bodies are where frame start left them: writing back would only overwrite
+        // scene edits made since (e.g. an undo while paused)
+        if (_stepsThisFrame > 0u)
+        {
+            frameEndedInternal(deltaTimeGameUS);
+        }
+
+        // After write-back so sync/write-back outcome counters cover the same frames as step timing
         if (RenderSmokeTest::PerfModeRequested()) [[unlikely]]
         {
             recordPerfMetrics();
         }
-
-        // Without a step, bodies are where frame start left them: writing back would only overwrite
-        // scene edits made since (e.g. an undo while paused)
-        if (_stepsThisFrame == 0u)
-        {
-            return;
-        }
-
-        frameEndedInternal(deltaTimeGameUS);
     }
 
 } //namespace Divide

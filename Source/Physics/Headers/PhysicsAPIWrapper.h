@@ -147,6 +147,15 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 
     [[nodiscard]] virtual PhysicsBodyCounts bodyCounts() const = 0;
 
+    void noteSyncMatched() noexcept { ++_perfSyncMatched; }
+    void noteSyncTeleported() noexcept { ++_perfSyncTeleported; }
+    void noteSyncRebased() noexcept { ++_perfSyncRebased; }
+    void noteWriteBackApplied() noexcept { ++_perfWriteBackApplied; }
+    void noteWriteBackSkippedEdit() noexcept { ++_perfWriteBackSkippedEdit; }
+    void noteWriteBackSkippedLocal() noexcept { ++_perfWriteBackSkippedLocal; }
+    void noteWriteBackSkippedParent() noexcept { ++_perfWriteBackSkippedParent; }
+    void noteWriteBackReparentFail() noexcept { ++_perfWriteBackReparentFail; }
+
    protected:
     friend class PXDevice;
     virtual ErrorCode initPhysicsAPI(U8 targetFrameRate, F32 simSpeed) = 0;
@@ -183,6 +192,15 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
        U64 _perfMaxFrameStepUS = 0u;
        U32 _perfFrames = 0u;
        U32 _perfSteps = 0u;
+       /// Sync / write-back outcomes since the last [PerfMetrics] physics line (perf mode only)
+       U32 _perfSyncMatched = 0u;
+       U32 _perfSyncTeleported = 0u;
+       U32 _perfSyncRebased = 0u;
+       U32 _perfWriteBackApplied = 0u;
+       U32 _perfWriteBackSkippedEdit = 0u;
+       U32 _perfWriteBackSkippedLocal = 0u;
+       U32 _perfWriteBackSkippedParent = 0u;
+       U32 _perfWriteBackReparentFail = 0u;
        /// Real (game) time between fixed steps
        F32 _timeStepSec = 0.f;
        F32 _accumulatorSec = 0.f;
