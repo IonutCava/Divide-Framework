@@ -6,13 +6,41 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Scope and ownership
 
-- `Source/Core/Kernel.cpp` selects and starts the project.
+- `Source/Core/Kernel.cpp` selects and starts the project, using `Source/Core/StartupLaunch.cpp` for startup flags (see [Startup selection](#startup-selection-and-launch-flags)).
 - `Source/Managers/ProjectManager.cpp` discovers projects and coordinates scene switching and activation.
 - `Source/Scenes/ScenePool.cpp` owns registered scene factories and scene lifetime.
 - `Source/Scenes/Scene.cpp` loads scene settings and assets.
 - `Source/Graphs/SceneGraph.cpp` and `SceneGraphNode.cpp` load the scene hierarchy and node components.
 - `Source/ECS/Systems/TransformSystem.cpp` and `BoundsSystem.cpp` update world transforms and bounds.
 - `SceneNodeEventQueue` and `SceneNodeRemovalQueue` defer graph work to safe processing points.
+
+## Startup selection and launch flags
+
+`Kernel::initialize()` parses the launch flags once using `Divide::StartupLaunch`. The standalone Project Manager builds the same arguments with `StartupLaunch::BuildArguments()`. Only the resolved editor mode survives initialization; explicit selections are not written to `Configuration`, even when other settings are saved.
+
+| Flag | Effect |
+|---|---|
+| `--project=<name>` | Start this project. The name must match a folder under `Projects/`. |
+| `--scene=<name>` | Start this scene. Requires `--project`. |
+| `--enableEditor` | Open the editor at startup. |
+| `--disableEditor` | Start in game mode even in an editor build. |
+
+- Each flag is one argv element, so names may contain spaces, punctuation and non-ASCII text. Values are not split, quoted or restricted to an ASCII whitelist. Keys are matched case-insensitively. Unknown arguments are ignored.
+- A duplicate `--project` or `--scene`, an empty value, a name over `StartupLaunch::MAX_NAME_BYTES` (255, the engine's `Str<256>` limit), `--scene` without `--project`, or both editor flags is a startup error (`ErrorCode::INVALID_STARTUP_ARGUMENTS`).
+- An explicit `--project` or `--scene` that does not exist is an error (`MISSING_PROJECT_DATA`, `MISSING_SCENE_DATA`); the engine never falls back to another project or scene. Without a project flag the engine tries `startupProject`, then the first available project. Without a scene override it tries `startupScene`, then `Default`, then the first scene. Only the no-flag project fallback updates `config.startupProject`.
+- `--scene` is passed directly to the initial project load. The queued project-switch request carries no scene override, so later editor switches use the target project's configured scene.
+- Editor start (`StartupLaunch::ResolveEditorStartup()`): with no flag the editor opens if and only if `IS_EDITOR_BUILD`, as before, regardless of `runtime.enableEditor`. `--enableEditor` opens it when `ENABLE_EDITOR` is true and otherwise fails startup with an error. `--disableEditor` always starts in game mode.
+- Smoke runs keep their own precedence (`StartupLaunch::ApplySmokeSelection()`): `--smokeProject` wins over a different `--project` with a warning, `--smokeScene` is the scene override, and a `--scene` that differs from `--smokeScene` (or is paired with a different project) is an error. `--disableEditor` stays prohibited in smoke mode.
+
+### Scene candidates
+
+`StartupLaunch::DiscoverScenes()` lists `Projects/<project>/Scenes/`. A launch candidate needs both the folder `Scenes/<name>` and the sibling `Scenes/<name>.xml`. This does not prove that the scene's assets load. `Deleted` is skipped. A missing or unreadable `Scenes` folder, or an XML without a scene folder, is reported for that project only. Folders without XML and names over the byte limit cannot be launched. Project and scene identities are UTF-8; on Windows the executables opt into the UTF-8 active code page so narrow filesystem paths agree with SDL's argv.
+
+### Standalone launcher
+
+The Project Manager finds the project root by looking for `Projects/` from the working directory upwards, then from its own executable directory. It starts its sibling `Divide-Framework[.exe]` with `SDL_CreateProcessWithProperties()`, passing an argument vector and the root as working directory. Spawn failures are shown in the status area and the manager stays open; on success the manager closes. A successful spawn does not confirm a scene load. After warmup, `Logs/console.log` identifies the active project, scene and actual editor state; startup failures are in `Logs/errors.log`. The separate VS Code action also uses an argument vector and stays disabled when no executable is detected. Selection is stored by project and scene name and survives project-list refreshes; Game and Editor launch are disabled while no launchable scene is selected.
+
+The borderless launcher header uses SDL hit testing for native window dragging, excluding the VS Code and close buttons. Platforms without hit-test support fall back to a native window border and log the reason. Scene tiles fill their responsive table columns; teal borders and a scene badge identify the current selection. The footer's left-aligned, bordered Editor/Game buttons select exactly one launch mode. Duplicate and Delete are outlined text actions pinned below the independently scrollable project list, disabled without a selection; the default project can be duplicated but not deleted. The interface uses the bundled Open Sans font with Unicode fallbacks. The close control is a light X with a transparent idle background.
 
 ## Loading flow
 

@@ -4,6 +4,7 @@
 #include "Headers/Configuration.h"
 #include "Headers/PlatformContext.h"
 #include "Headers/RenderSmokeTest.h"
+#include "Headers/StartupLaunch.h"
 #include "Headers/ThreadPoolSizing.h"
 
 #include "Core/Debugging/Headers/DebugInterface.h"
@@ -692,7 +693,7 @@ void Kernel::warmup()
 
     stopSplashScreen();
 
-    Attorney::ProjectManagerKernel::initPostLoadState(_projectManager.get());
+    Attorney::ProjectManagerKernel::initPostLoadState( _projectManager.get(), _openEditorAtStartup );
     if ( RenderSmokeTest::Enabled() && keepAlive() && _projectManager->loadComplete() )
     {
         _platformContext.gfx().queueMaterialDebugFlag( RenderSmokeTest::MaterialView() );
@@ -728,14 +729,39 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     {
         config.debug.renderer.useSPIRVForOpenGL = false;
     }
-    if (Util::FindCommandLineArgument(_argc, _argv, "disableEditor"))
+    std::string startupError;
+    StartupLaunch::Options startup;
+    if ( !StartupLaunch::ParseOptions( _argc, _argv, startup, startupError ) )
     {
-        config.runtime.enableEditor = false;
+        Console::errorfn( "Invalid startup arguments: {}", startupError );
+        return ErrorCode::INVALID_STARTUP_ARGUMENTS;
     }
 
-    if ( Util::ExtractStartupProject( _argc, _argv, config.startupProject ) )
+    if ( RenderSmokeTest::Enabled() )
     {
-        Console::printfn( LOCALE_STR( "START_APPLICATION_PROJECT_ARGUMENT" ) , config.startupProject.c_str() );
+        std::string smokeWarning;
+        if ( !StartupLaunch::ApplySmokeSelection( startup, RenderSmokeTest::Project(), RenderSmokeTest::Scene(), smokeWarning, startupError ) )
+        {
+            Console::errorfn( "Invalid startup arguments: {}", startupError );
+            return ErrorCode::INVALID_STARTUP_ARGUMENTS;
+        }
+        if ( !smokeWarning.empty() )
+        {
+            Console::warnfn( "{}", smokeWarning );
+        }
+    }
+
+    const auto editorStartup = StartupLaunch::ResolveEditorStartup( startup._editor, Config::Build::IS_EDITOR_BUILD, Config::Build::ENABLE_EDITOR );
+    if ( editorStartup == StartupLaunch::EditorStartup::UNAVAILABLE )
+    {
+        Console::errorfn( "--enableEditor was requested but this build does not include the editor." );
+        return ErrorCode::INVALID_STARTUP_ARGUMENTS;
+    }
+
+    _openEditorAtStartup = editorStartup == StartupLaunch::EditorStartup::OPEN;
+    if ( startup._project.has_value() )
+    {
+        Console::printfn( LOCALE_STR( "START_APPLICATION_PROJECT_ARGUMENT" ), *startup._project );
     }
 
     if ( RenderSmokeTest::Enabled() )
@@ -743,18 +769,13 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         const bool vulkan = RenderSmokeTest::SelectedBackend() == RenderSmokeTest::Backend::VULKAN;
         const bool perfMode = RenderSmokeTest::PerfModeRequested();
         if ( !Config::Build::IS_EDITOR_BUILD || ( vulkan && !perfMode && !Config::ENABLE_GPU_VALIDATION ) ||
-             Util::FindCommandLineArgument( _argc, _argv, "disableEditor" ) ||
+             startup._editor == StartupLaunch::EditorOverride::DISABLE ||
              Util::FindCommandLineArgument( _argc, _argv, "disableRenderAPIDebugging" ) )
         {
             Console::errorfn( "The render smoke test requires an editor build and API debugging." );
             return ErrorCode::RENDER_SMOKE_TEST_FAILED;
         }
 
-        if ( !RenderSmokeTest::Project().empty() )
-        {
-            config.startupProject = RenderSmokeTest::Project().c_str();
-        }
-        config.runtime.enableEditor = true;
         // The smoke backend switch is explicit; override in memory only (config.xml is not written back).
         config.runtime.targetRenderingAPI = to_U8( vulkan ? RenderAPI::Vulkan : RenderAPI::OpenGL );
         // Perf mode measures renderer cost without validation layers / GL debug output.
@@ -925,8 +946,6 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         return initError;
     }
 
-    Console::printfn( LOCALE_STR( "START_FRAMEWORK_GAME" ), config.startupProject.c_str() );
-
     ProjectIDs& projects = Attorney::ProjectManagerKernel::init(_projectManager.get());
     if ( projects.empty() )
     {
@@ -935,35 +954,27 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     }
 
     ProjectID targetProject{};
-    for ( auto& project : projects )
     {
-        if (config.startupProject.compare(project._name.c_str()) == 0)
+        std::vector<std::string_view> projectNames;
+        projectNames.reserve( projects.size() );
+        for ( const ProjectID& project : projects )
         {
-            targetProject = project;
-            break;
+            projectNames.emplace_back( project._name.c_str(), project._name.size() );
         }
+
+        const auto choice = StartupLaunch::ChooseProject( startup._project, projectNames, config );
+        if ( !choice._index.has_value() )
+        {
+            Console::errorfn( "Startup project selection failed: {}", choice._error );
+            return ErrorCode::MISSING_PROJECT_DATA;
+        }
+
+        targetProject = projects[*choice._index];
     }
 
-    if ( RenderSmokeTest::Enabled() && targetProject._guid == 0 && !RenderSmokeTest::Project().empty() )
-    {
-        Console::errorfn( "Render smoke test project [ {} ] not found.", config.startupProject.c_str() );
-        return ErrorCode::MISSING_PROJECT_DATA;
-    }
+    Console::printfn( LOCALE_STR( "START_FRAMEWORK_GAME" ), targetProject._name.c_str() );
 
-    while ( targetProject._guid == 0 )
-    {
-        targetProject = projects.front();
-        Console::warnfn( LOCALE_STR( "WARN_PROJECT_NOT_FOUND" ), config.startupProject.c_str(), targetProject._name.c_str() );
-        config.startupProject = targetProject._name;
-    }
-
-    if ( targetProject._guid == 0 )
-    {
-        Console::errorfn( LOCALE_STR( "WARN_PROJECT_NOT_FOUND" ), config.startupProject.c_str(), targetProject._name.c_str() );
-        return ErrorCode::MISSING_PROJECT_DATA;
-    }
-
-    initError = _projectManager->loadProject( targetProject, false );
+    initError = Attorney::ProjectManagerKernel::loadStartupProject( _projectManager.get(), targetProject, startup._scene );
 
     if ( initError != ErrorCode::NO_ERR )
     {
@@ -974,7 +985,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     if (!_projectManager->loadComplete())
     {
-        Console::errorfn(LOCALE_STR("ERROR_SCENE_LOAD_NOT_CALLED"), config.startupProject.c_str() );
+        Console::errorfn(LOCALE_STR("ERROR_SCENE_LOAD_NOT_CALLED"), targetProject._name.c_str() );
         return ErrorCode::MISSING_SCENE_LOAD_CALL;
     }
 
@@ -1051,6 +1062,8 @@ void Kernel::shutdown()
     _renderPassManager.reset();
 
     SceneEnvironmentProbePool::OnShutdown(_platformContext.gfx());
+    // A failed startup returns before stopSplashScreen(); release its texture while the resource cache is alive.
+    _splashScreen.reset();
     ResourceCache::Stop();
     _platformContext.terminate();
     CameraAnimator::Reset();

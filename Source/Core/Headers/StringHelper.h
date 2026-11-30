@@ -39,7 +39,6 @@ namespace Divide {
         concept valid_replace_string = is_string<T> || std::is_same_v<T, ResourcePath>;
 
         bool FindCommandLineArgument(int argc, char** argv, const char* target_arg, const char* arg_prefix = "--");
-
         enum class CommandLineArgumentKind : U8
         {
             NOT_FOUND,
@@ -55,7 +54,6 @@ namespace Divide {
 
         [[nodiscard]] CommandLineArgumentMatch MatchCommandLineArgument( std::string_view argument, std::string_view target_arg,
                                                                           std::string_view arg_prefix = "--" ) noexcept;
-        bool ExtractStartupProject(int argc, char** argv, string& projectOut, const char* arg_prefix = "--");
 
         template< typename T_str = string>  requires valid_replace_string<T_str>
         bool ReplaceStringInPlace(T_str& subject, std::span<const std::string_view> search, std::string_view replace, bool recursive = false);

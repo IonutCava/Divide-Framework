@@ -62,9 +62,10 @@ Jolt follows the same AVX/Intel and SSE4.2/Rosetta selection.
    - Select the desired preset from the Build Preset dropdown.
    - Build and Run as needed.
 - Project Manager:
-   - Same as above (VS/VSCode) but with the ProjectManager subfolder as a root.
-   - Alternatively. RUN.bat will attempt to build a release version and launch that.
-      - The Project Manager has an option to launch Visual Studio with the proper path set.
+   - Open the repository root in VS/VSCode and build the `Divide-Project-Manager` target.
+   - Alternatively, `RUN.bat` launches the Release manager from `out\build\windows-msvc-editor\bin\Release`, falling back to an existing Debug build. Use `RUN.bat -D` (or `Debug`) to select Debug explicitly.
+   - If no suitable executable exists, the script configures `windows-msvc-editor` and builds the manager with the matching build preset. This requires a developer command prompt with CMake and Ninja on `PATH`.
+   - The manager includes a separate button to open the framework workspace in VS Code when detected.
 ### Linux: 
 - Only tested the VSCode steps outlined above.
 ### MacOS: 

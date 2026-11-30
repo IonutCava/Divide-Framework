@@ -191,6 +191,8 @@ class Kernel final : public Input::InputAggregatorInterface,
         I32 _argc;
         char** _argv;
 
+        bool _openEditorAtStartup{ false };
+
         Rect<I32> _prevViewport = { -1, -1, -1, -1 };
         U8 _prevPlayerCount = 0u;
 };

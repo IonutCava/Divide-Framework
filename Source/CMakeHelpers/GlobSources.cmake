@@ -78,6 +78,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/RingBuffer.h
                          Core/Headers/SmokeOutput.h
                          Core/Headers/SmokeRuntimeDialogs.h
+                         Core/Headers/StartupLaunch.h
                          Core/Headers/StringHelper.h
                          Core/Headers/StringHelper.inl
                          Core/Headers/TaskPool.h
@@ -143,6 +144,7 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/Profiler.cpp
                  Core/RenderSmokeTest.cpp
                  Core/RingBuffer.cpp
+                 Core/StartupLaunch.cpp
                  Core/StringHelper.cpp
                  Core/TaskPool.cpp
                  Core/WindowManager.cpp
@@ -913,6 +915,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
                         UnitTests/Test-Engine/ScriptingTests.cpp
                         UnitTests/Test-Engine/OpenGLSyncTests.cpp
+                        UnitTests/Test-Engine/StartupLaunchTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp
                         UnitTests/Test-Engine/UndoManagerTests.cpp
