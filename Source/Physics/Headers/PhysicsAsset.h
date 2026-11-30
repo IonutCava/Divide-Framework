@@ -47,8 +47,13 @@ public:
     virtual ~PhysicsAsset() = default;
 
     virtual void physicsCollisionGroup(PhysicsGroup group);
-    /// Applies node edits (pose, scale, primitive bounds) made since the last frame to the body; runs before the physics step
-    virtual void syncFromSceneNode();
+    /// Applies node scale and primitive bounds edits to the collider and adds or removes the body from the world.
+    /// Structural, so it runs at frame start only.
+    virtual void syncShapeFromSceneNode();
+    /// Applies node pose edits to a body that is in the world; runs before every physics tick
+    virtual void syncPoseFromSceneNode();
+    /// Shape, then pose
+    void syncFromSceneNode();
 
     /// Backend write-back generation in which the simulation last moved this node; 0 if it never has
     [[nodiscard]] virtual U64 simulationMoveGeneration() const noexcept;

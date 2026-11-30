@@ -1772,6 +1772,9 @@ namespace Divide
         sceneRuntimeUS( sceneRuntimeUS() + deltaTimeUS );
 
         updateSceneStateInternal( deltaTimeUS );
+        // After game logic so this tick's node edits reach the bodies, and before the ECS update so
+        // write-back transforms, child transforms and bounds all resolve within this tick
+        _sceneGraph->tickPhysics( deltaTimeUS );
         _sceneGraph->sceneUpdate( deltaTimeUS, *_state );
         flushDirtySceneData();
 

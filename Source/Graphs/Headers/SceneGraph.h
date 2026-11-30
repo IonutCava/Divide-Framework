@@ -151,6 +151,9 @@ class SceneGraph final : NonCopyable,
     ECS::ECSEngine& GetECSEngine() noexcept { return _ecsEngine; }
     const ECS::ECSEngine& GetECSEngine() const noexcept { return _ecsEngine; }
 
+    /// One game tick of physics: sync existing bodies, then step and write back unless paused (gameTickUS 0).
+    /// Runs before the ECS update so write-back resolves into transforms and bounds within the same tick.
+    void tickPhysics(U64 gameTickUS);
 
     /// This will return a bounding sphere even for nodes that don't have a BoundsComponent by
     /// doing some rough estimations based on the TransformComponent (which all nodes do have)

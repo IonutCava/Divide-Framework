@@ -7,7 +7,7 @@ namespace Divide
     {
     }
 
-    ErrorCode PhysicsNone::initPhysicsAPI([[maybe_unused]] const U8 targetFrameRate, [[maybe_unused]] const F32 simSpeed)
+    ErrorCode PhysicsNone::initPhysicsAPI([[maybe_unused]] const F32 simSpeed)
     {
         return ErrorCode::NO_ERR;
     }

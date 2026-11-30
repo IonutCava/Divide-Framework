@@ -17,10 +17,13 @@
 #include "Platform/File/Headers/FileManagement.h"
 
 #include "ECS/Systems/Headers/ECSManager.h"
+#include "ECS/Systems/Headers/RigidBodySystem.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+
+#include <ECS/SystemManager.h>
 
 #include <ECS/EntityManager.h>
 
@@ -456,6 +459,27 @@ namespace Divide
             GetECSEngine().OnFrameStart();
         }
         return true;
+    }
+
+    void SceneGraph::tickPhysics( const U64 gameTickUS )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
+
+        ECS::SystemManager* systems = GetECSEngine().GetSystemManager();
+        if ( systems == nullptr )
+        {
+            return;
+        }
+
+        RigidBodySystem* rigidBodies = systems->GetSystem<RigidBodySystem>();
+        if ( rigidBodies == nullptr || !rigidBodies->hasComponents() )
+        {
+            return;
+        }
+
+        // Sync also runs while paused (gameTickUS 0 or simSpeed 0), so colliders follow node edits
+        rigidBodies->syncExistingBodies();
+        parentScene().context().pfx().fixedUpdate( gameTickUS );
     }
 
     bool SceneGraph::frameEnded( [[maybe_unused]] const FrameEvent& evt )

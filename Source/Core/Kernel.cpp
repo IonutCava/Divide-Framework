@@ -370,6 +370,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         return true;
     }
 
+    bool editorStepPresent = false;
     if (!_platformContext.app().freezeRendering())
     {
         {
@@ -384,6 +385,17 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
             {
                 PROFILE_SCOPE("GUI Update", Profiler::Category::IO );
                 _projectManager->activeProject()->getActiveScene()->processGUI( evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
+            }
+
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                // An editor step unpauses game time for one present: run exactly one game tick for it,
+                // whatever real time has accumulated, so every step advances the simulation by one tick.
+                if ( _platformContext.editor().inEditMode() && evt._time._game._deltaTimeUS > 0u )
+                {
+                    _timingData.accumulator( FIXED_UPDATE_RATE_US );
+                    editorStepPresent = true;
+                }
             }
 
             while (_timingData.accumulator() >= FIXED_UPDATE_RATE_US)
@@ -452,7 +464,8 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         }
     }
 
-    GFXDevice::FrameInterpolationFactor(_timingData.alpha());
+    // The step tick drains the accumulator, so alpha would show the pre-step pose
+    GFXDevice::FrameInterpolationFactor(editorStepPresent ? 1.f : _timingData.alpha());
     
     // Update windows and get input events
     SDLEventManager::pollEvents();
@@ -897,7 +910,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     }
 
     Console::printfn(LOCALE_STR("START_PHYSICS_INTERFACE"));
-    initError = _platformContext.pfx().initPhysicsAPI(Config::TARGET_FRAME_RATE, config.runtime.simSpeed);
+    initError = _platformContext.pfx().initPhysicsAPI(config.runtime.simSpeed);
     if (initError != ErrorCode::NO_ERR)
     {
         return initError;
