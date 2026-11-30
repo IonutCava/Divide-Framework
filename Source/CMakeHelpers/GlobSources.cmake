@@ -749,7 +749,9 @@ set_source_files_properties(${PLATFORM_SOURCE_HEADERS} PROPERTIES LANGUAGE CXX )
 
 set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Camera/Headers/Camera.inl
+                              Rendering/Camera/Headers/CameraAnimator.h
                               Rendering/Camera/Headers/CameraSnapshot.h
+                              Rendering/Camera/Headers/CameraTrack.h
                               Rendering/Camera/Headers/Frustum.h
                               Rendering/Headers/ClipRegion.h
                               Rendering/Headers/Renderer.h
@@ -786,6 +788,8 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
 
 set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/Camera/Camera.cpp
+                      Rendering/Camera/CameraAnimator.cpp
+                      Rendering/Camera/CameraTrack.cpp
                       Rendering/Camera/Frustum.cpp
                       Rendering/Lighting/Light.cpp
                       Rendering/Lighting/LightPool.cpp
@@ -880,11 +884,12 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/BoundsTests.cpp
                         UnitTests/Test-Engine/ByteBufferTests.cpp
                         UnitTests/Test-Engine/CameraLookLockTests.cpp
-                        UnitTests/Test-Engine/EasingTests.cpp
+                        UnitTests/Test-Engine/CameraTrackTests.cpp
                         UnitTests/Test-Engine/ConsoleTests.cpp
                         UnitTests/Test-Engine/CullCounterReadbackTests.cpp
                         UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
+                        UnitTests/Test-Engine/EasingTests.cpp
                         UnitTests/Test-Engine/FrameListenerTests.cpp
                         UnitTests/Test-Engine/FullscreenToggleTests.cpp
                         UnitTests/Test-Engine/GUIButtonTests.cpp

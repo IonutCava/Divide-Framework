@@ -2,6 +2,7 @@
 
 #include "Headers/PostFX.h"
 #include "Headers/PreRenderOperator.h"
+#include "CustomOperators/Headers/DoFPreRenderOperator.h"
 
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
@@ -221,6 +222,37 @@ namespace Divide
         GFX::EnqueueCommand( bufferInOut, GFX::EndRenderPassCommand{} );
 
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+    }
+
+    void PostFX::depthOfFieldOverride( const float2 focalDepthAndAperture )
+    {
+        PreRenderOperator* op = getFilterBatch().getOperator( FilterType::FILTER_DEPTH_OF_FIELD );
+        if ( op == nullptr )
+        {
+            return;
+        }
+
+        // Reassert every application so an editor disable cannot stick while a track still overrides
+        pushFilter( FilterType::FILTER_DEPTH_OF_FIELD, true );
+        _depthOfFieldOverridden = true;
+        static_cast<DoFPreRenderOperator*>(op)->cameraOverride( focalDepthAndAperture );
+    }
+
+    void PostFX::clearDepthOfFieldOverride()
+    {
+        if ( !_depthOfFieldOverridden )
+        {
+            return;
+        }
+
+        _depthOfFieldOverridden = false;
+        popFilter( FilterType::FILTER_DEPTH_OF_FIELD, true );
+
+        PreRenderOperator* op = getFilterBatch().getOperator( FilterType::FILTER_DEPTH_OF_FIELD );
+        if ( op != nullptr )
+        {
+            static_cast<DoFPreRenderOperator*>(op)->clearCameraOverride();
+        }
     }
 
     void PostFX::idle( [[maybe_unused]] const Configuration& config, [[maybe_unused]] const U64 deltaTimeUSGame )

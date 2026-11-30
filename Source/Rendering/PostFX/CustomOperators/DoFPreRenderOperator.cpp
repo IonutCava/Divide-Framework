@@ -116,6 +116,27 @@ void DoFPreRenderOperator::parametersChanged() noexcept
     _constants.data[1]._vec[0].x = params.manualdof ? 1.f : 0.f;
     _constants.data[1]._vec[0].y = params.vignetting ? 1.f : 0.f;
     _constants.data[1]._vec[0].z = params.autoFocus ? 1.f : 0.f;
+
+    if ( _cameraOverride.has_value() )
+    {
+        cameraOverride( *_cameraOverride );
+    }
+}
+
+void DoFPreRenderOperator::cameraOverride( const float2 focalDepthAndAperture ) noexcept
+{
+    _cameraOverride = focalDepthAndAperture;
+    _constants.data[0]._vec[1].z = focalDepthAndAperture.x;
+    _constants.data[0]._vec[2].x = focalDepthAndAperture.y;
+    // Aperture only affects the physical model; force it on so the override is not a no-op in manual DoF
+    _constants.data[1]._vec[0].x = 0.f;
+    _constants.data[1]._vec[0].z = 0.f;
+}
+
+void DoFPreRenderOperator::clearCameraOverride() noexcept
+{
+    _cameraOverride.reset();
+    parametersChanged();
 }
 
 void DoFPreRenderOperator::reshape(const U16 width, const U16 height)

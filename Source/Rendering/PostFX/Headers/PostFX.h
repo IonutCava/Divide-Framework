@@ -147,6 +147,11 @@ public:
         return _preRenderBatch;
     }
 
+    /// Drives depth of field from a camera track: focal depth (x, metres) and aperture (y, f-number).
+    /// Enables the filter through the override stack until cleared, so the scene and configuration settings are left untouched.
+    void depthOfFieldOverride( float2 focalDepthAndAperture );
+    void clearDepthOfFieldOverride();
+
     // fade the screen to the specified colour lerping over the specified time interval
     // set durationMS to instantly set fade colour
     // optionally, set a callback when fade out completes
@@ -192,6 +197,7 @@ private:
     U32 _overrideFilterStack = 0u;
 
     bool _filtersDirty = true;
+    bool _depthOfFieldOverridden = false;
 
     Pipeline* _drawPipeline = nullptr;
     UniformData _uniformData;

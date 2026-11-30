@@ -128,6 +128,7 @@ namespace Divide
         void setReflection( const Plane<F32>& reflectionPlane ) noexcept;
         /// Clears the reflection plane specified (if any)
         void clearReflection() noexcept;
+        [[nodiscard]] const Plane<F32>& reflectionPlane() const noexcept { return _reflectionPlane; }
         /// Sets the camera's view matrix to specify the specified value by extracting the eye position, orientation and other data from it 
         const mat4<F32>& lookAt( const mat4<F32>& viewMatrix );
         /// Sets the camera's position, target and up directions
@@ -149,6 +150,8 @@ namespace Divide
         void setEye( const float3& position ) noexcept;
         /// Sets the camera's orientation
         void setRotation( const quatf& q ) noexcept;
+        /// Sets the camera's orientation directly, without converting through Euler angles
+        void setOrientation( const quatf& q ) noexcept;
         /// Sets the camera's orientation
         void setRotation( const Angle::DEGREES_F yaw, const Angle::DEGREES_F pitch, const Angle::DEGREES_F roll = 0.0f ) noexcept;
         /// Rotates the camera (changes its orientation) by the specified quaternion (_orientation *= q)
@@ -183,6 +186,8 @@ namespace Divide
         void setAspectRatio( F32 ratio ) noexcept;
         void setVerticalFoV( Angle::DEGREES_F verticalFoV ) noexcept;
         void setHorizontalFoV( Angle::DEGREES_F horizontalFoV ) noexcept;
+        /// Changes the near and far planes, keeping the current perspective or orthographic projection
+        void setZPlanes( float2 zPlanes ) noexcept;
 
         const mat4<F32>& setProjection( float2 zPlanes );
         const mat4<F32>& setProjection( Angle::DEGREES_F verticalFoV, float2 zPlanes );
@@ -241,6 +246,8 @@ namespace Divide
         PROPERTY_RW( bool, frustumLocked, false );
         PROPERTY_RW( bool, rotationLocked, false );
         PROPERTY_RW( bool, movementLocked, false );
+        /// Camera track playbacks hold still while the simulation is paused. Editor cameras opt out so they keep playing.
+        PROPERTY_RW( bool, followsSimulationPause, true );
         PROPERTY_R_IW( bool, reflectionActive, false );
 
     public:
@@ -300,6 +307,8 @@ namespace Divide
 
         static Camera* CreateCamera( const Str<256>& cameraName, Mode cameraMode );
         static Camera* FindCamera( const U64 nameHash );
+        /// Calls the visitor for every pooled camera while holding the pool's read lock. The visitor must not create or destroy cameras.
+        static void ForEachCamera( const DELEGATE<void, Camera&>& visitor );
 
         static bool RemoveChangeListener( U32 id );
         static U32  AddChangeListener( const CameraListener& f );

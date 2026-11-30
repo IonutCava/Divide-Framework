@@ -255,6 +255,9 @@ namespace Divide
         [[nodiscard]] bool loadComplete() const noexcept;
         /// Update animations, network data, sounds, triggers etc.
         void updateSceneState( U64 deltaGameTimeUS, U64 deltaAppTimeUS );
+        /// Advances camera track playbacks after the scene update, so look-at node targets are current.
+        /// Only the first player's camera drives depth of field; other players' depth-of-field tracks are ignored.
+        void updateCameraAnimations( U64 deltaSimTimeUS, U64 deltaAppTimeUS, bool simulationPaused );
 
         void onResolutionChange( const SizeChangeParams& params );
 
