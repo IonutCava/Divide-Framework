@@ -228,8 +228,9 @@ planned.
   `physics.maxBodyPairs`, `physics.maxContactConstraints` in the global config file), read
   once in `PhysicsJolt::initPhysicsAPI`. They are never scene settings and stay out of scene
   XML, because one world cannot be resized per scene. Defaults stay at 1024 each until a
-  measured budget justifies more. A value of 0 or above `Configuration::Physics::MAX_CAPACITY`
-  (1,048,576) is rejected with an error log and replaced by the default.
+  measured budget justifies more. At Jolt initialization, each configured value is clamped
+  to `[1, Configuration::Physics::MAX_CAPACITY]` (1,048,576) in the configuration itself and
+  logged when out of range. XML serialization otherwise reads and writes these fields directly.
 - **Per-scene physics settings (planned).** Gravity and other simulation settings (time step,
   solver iterations) will be per-scene configuration read from the scene's XML description,
   not hard-coded in `initPhysicsAPI`, and applied to the shared world when a scene becomes

@@ -187,15 +187,17 @@ namespace Divide
     {
         constexpr JPH::uint cNumBodyMutexes = 0;
 
-        U32 ResolveCapacity(const char* settingName, const U32 requested)
+        U32 ClampCapacity(const char* settingName, U32& capacity)
         {
-            const U32 resolved = Configuration::Physics::resolveCapacity(requested);
-            if (resolved != requested)
+            constexpr U32 MIN_CAPACITY = 1u;
+            const U32 clamped = std::clamp(capacity, MIN_CAPACITY, Configuration::Physics::MAX_CAPACITY);
+            if (clamped != capacity)
             {
-                Console::errorfn("PhysicsJolt: physics.{} value [ {} ] is outside [ 1 - {} ]; using default [ {} ]",
-                                 settingName, requested, Configuration::Physics::MAX_CAPACITY, resolved);
+                Console::errorfn("PhysicsJolt: physics.{} value [ {} ] is outside [ 1 - {} ]; clamping to [ {} ]",
+                                 settingName, capacity, Configuration::Physics::MAX_CAPACITY, clamped);
+                capacity = clamped;
             }
-            return resolved;
+            return capacity;
         }
         BPLayerInterfaceImpl broad_phase_layer_interface;
         ObjectVsBroadPhaseLayerFilterImpl object_vs_broadphase_layer_filter;
@@ -818,10 +820,10 @@ namespace Divide
 
         JPH::RegisterTypes();
 
-        const Configuration::Physics& physicsConfig = context().config().physics;
-        _maxBodies = ResolveCapacity("maxBodies", physicsConfig.maxBodies);
-        _maxBodyPairs = ResolveCapacity("maxBodyPairs", physicsConfig.maxBodyPairs);
-        _maxContactConstraints = ResolveCapacity("maxContactConstraints", physicsConfig.maxContactConstraints);
+        Configuration::Physics& physicsConfig = context().config().physics;
+        _maxBodies = ClampCapacity("maxBodies", physicsConfig.maxBodies);
+        _maxBodyPairs = ClampCapacity("maxBodyPairs", physicsConfig.maxBodyPairs);
+        _maxContactConstraints = ClampCapacity("maxContactConstraints", physicsConfig.maxContactConstraints);
         _tempAllocatorMiB = 10u;
         _allocator = std::make_unique<JPH::TempAllocatorImpl>(Bytes::Mega(_tempAllocatorMiB));
 
