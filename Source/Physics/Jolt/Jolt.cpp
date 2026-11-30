@@ -1,6 +1,8 @@
 #include "Headers/Jolt.h"
 
 #include "Physics/Headers/PXDevice.h"
+#include "Core/Headers/Configuration.h"
+#include "Core/Headers/PlatformContext.h"
 
 // Jolt includes
 // Disable common warnings triggered by Jolt, you can use JPH_SUPPRESS_WARNING_PUSH / JPH_SUPPRESS_WARNING_POP to store and restore the warning state
@@ -183,10 +185,19 @@ namespace Divide
 
     namespace 
     {
-        constexpr JPH::uint cMaxBodies = 1024;
         constexpr JPH::uint cNumBodyMutexes = 0;
-        constexpr JPH::uint cMaxBodyPairs = 1024;
-        constexpr JPH::uint cMaxContactConstraints = 1024;
+
+        U32 ClampCapacity(const char* settingName, U32& capacity)
+        {
+            const U32 clamped = std::clamp(capacity, Config::Physics::MIN_CAPACITY, Config::Physics::MAX_CAPACITY);
+            if (clamped != capacity)
+            {
+                Console::errorfn("PhysicsJolt: physics.{} value [ {} ] is outside [ {} - {} ]; clamping to [ {} ]",
+                                 settingName, capacity, Config::Physics::MIN_CAPACITY, Config::Physics::MAX_CAPACITY, clamped);
+                capacity = clamped;
+            }
+            return capacity;
+        }
         BPLayerInterfaceImpl broad_phase_layer_interface;
         ObjectVsBroadPhaseLayerFilterImpl object_vs_broadphase_layer_filter;
         ObjectLayerPairFilterImpl object_vs_object_layer_filter;
@@ -808,10 +819,11 @@ namespace Divide
 
         JPH::RegisterTypes();
 
+        Configuration::Physics& physicsConfig = context().config().physics;
+        _maxBodies = ClampCapacity("maxBodies", physicsConfig.maxBodies);
+        _maxBodyPairs = ClampCapacity("maxBodyPairs", physicsConfig.maxBodyPairs);
+        _maxContactConstraints = ClampCapacity("maxContactConstraints", physicsConfig.maxContactConstraints);
         _tempAllocatorMiB = 10u;
-        _maxBodies = cMaxBodies;
-        _maxBodyPairs = cMaxBodyPairs;
-        _maxContactConstraints = cMaxContactConstraints;
         _allocator = std::make_unique<JPH::TempAllocatorImpl>(Bytes::Mega(_tempAllocatorMiB));
 
         // hardware_concurrency() may return 0; never underflow the worker count.
@@ -822,7 +834,7 @@ namespace Divide
 
         _physicsSystem = std::make_unique<JPH::PhysicsSystem>();
 
-        _physicsSystem->Init(cMaxBodies, cNumBodyMutexes, cMaxBodyPairs, cMaxContactConstraints, broad_phase_layer_interface, object_vs_broadphase_layer_filter, object_vs_object_layer_filter);
+        _physicsSystem->Init(_maxBodies, cNumBodyMutexes, _maxBodyPairs, _maxContactConstraints, broad_phase_layer_interface, object_vs_broadphase_layer_filter, object_vs_object_layer_filter);
 
         _physicsSystem->SetBodyActivationListener(&body_activation_listener);
 

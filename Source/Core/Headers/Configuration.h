@@ -99,6 +99,14 @@ struct Configuration final : XML::IXMLSerializable {
         U8  horizontalFOV = 90u;
     } runtime = {};
 
+    /// Backend-global physics capacities: one shared world serves every scene, so these are never scene settings
+    struct Physics
+    {
+        U32 maxBodies = Config::Physics::DEFAULT_CAPACITY;
+        U32 maxBodyPairs = Config::Physics::DEFAULT_CAPACITY;
+        U32 maxContactConstraints = Config::Physics::DEFAULT_CAPACITY;
+    } physics = {};
+
     struct GUI
     {
         struct CEGUI

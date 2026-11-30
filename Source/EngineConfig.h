@@ -89,6 +89,13 @@ namespace Profile
     constexpr unsigned short MAX_PROFILE_TIMERS = 1 << 10;
 } // namespace Profile
 
+namespace Physics
+{
+    constexpr U32 DEFAULT_CAPACITY = 1024u;
+    constexpr U32 MIN_CAPACITY = 1u;
+    constexpr U32 MAX_CAPACITY = 1u << 20;
+} // namespace Physics
+
 constexpr float ALPHA_DISCARD_THRESHOLD = 1.f - 0.05f;
 
 constexpr unsigned char MINIMUM_VULKAN_MINOR_VERSION = 4u;
