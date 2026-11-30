@@ -13,6 +13,7 @@
 
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
+#include "Scenes/Headers/Scene.h"
 
 #include "Rendering/Camera/Headers/Camera.h"
 
@@ -53,7 +54,6 @@ namespace Divide
 
     void WaterPlane::onEditorChange( std::string_view ) noexcept
     {
-
         if ( _fogStartEnd.y <= _fogStartEnd.x )
         {
             _fogStartEnd.y = _fogStartEnd.x + 0.1f;
@@ -285,9 +285,31 @@ namespace Divide
 
         _editorComponent->registerField( MOV( specularShininessField ) );
 
-        _editorComponent->onChangedCbk( [this]( const std::string_view field ) noexcept
+        EditorComponentField shorelineWidthField = {};
+        shorelineWidthField._name = "Shoreline width";
+        shorelineWidthField._data = &_shorelineWidth;
+        shorelineWidthField._range = { 0.01f, 10.0f };
+        shorelineWidthField._type = EditorComponentFieldType::PUSH_TYPE;
+        shorelineWidthField._readOnly = false;
+        shorelineWidthField._basicType = PushConstantType::FLOAT;
+
+        _editorComponent->registerField( MOV( shorelineWidthField ) );
+
+        PlatformContext* ctx = &pContext;
+        _editorComponent->onChangedCbk( [this, ctx]( const std::string_view field ) noexcept
         {
             onEditorChange( field );
+            if ( field == "Shoreline width" )
+            {
+                auto& sMgr = ctx->kernel().projectManager();
+                if ( sMgr != nullptr && sMgr->activeProject() != nullptr )
+                {
+                    if ( Scene* scene = sMgr->activeProject()->getActiveScene() )
+                    {
+                        scene->markWaterBodiesDirty();
+                    }
+                }
+            }
         });
     }
 
@@ -579,7 +601,7 @@ namespace Divide
         {
             ._positionW = sgn->get<TransformComponent>()->getWorldPosition(),
             ._extents = { to_F32( _dimensions.width ), to_F32( _dimensions.depth ),
-                          to_F32( _dimensions.height ), 0.f }
+                          to_F32( _dimensions.height ), shorelineWidth() }
         };
         return true;
     }

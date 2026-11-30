@@ -78,6 +78,7 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     PROPERTY_R(F32, reflPlaneOffset, 0.0f);
     PROPERTY_R(F32, refrPlaneOffset, 0.0f);
     PROPERTY_RW(F32, specularShininess, 200.f);
+    PROPERTY_RW(F32, shorelineWidth, 0.75f);
     PROPERTY_RW(float2, noiseTile);
     PROPERTY_RW(float2, noiseFactor);
     PROPERTY_RW(float2, fogStartEnd);

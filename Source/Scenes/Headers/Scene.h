@@ -253,6 +253,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] const CameraLookLock& cameraLookLock() const noexcept { return _cameraLookLock; }
 #pragma endregion
 
+        void markWaterBodiesDirty() noexcept { _waterBodiesDirty = true; }
+
         /// Contains all game related info for the scene (wind speed, visibility ranges, etc)
         PROPERTY_R(SceneState_uptr, state);
         PROPERTY_RW(bool, dayNightCycleEnabled, true);
