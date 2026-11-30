@@ -27,7 +27,8 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - `Source/ECS/Systems/RigidBodySystem.{h,cpp}`: lazily materializes bodies for nodes
   that carry the `ComponentType::RIGID_BODY` bit, and applies queued node and group
   changes to existing bodies.
-- `Source/Core/Kernel.cpp` (line 767) selects `PXDevice::PhysicsAPI::Jolt`.
+- `Source/Core/Kernel.cpp` selects `PXDevice::PhysicsAPI::Jolt` via
+  `PXDevice::apiID`.
 
 ## Current state
 
@@ -36,8 +37,9 @@ to dynamic makes it fall under gravity.
 
 - `PhysicsJolt::initPhysicsAPI` creates the `JPH::PhysicsSystem`, the job-system thread
   pool, and the temporary allocator, registers two object layers (`NON_MOVING`,
-  `MOVING`) with their pair/broad-phase filters, and sets explicit gravity
-  (`(0, -9.81, 0)`, Y-up). Contact/activation listeners are registered but inert.
+  `MOVING`) with their pair/broad-phase filters, and sets gravity from
+  `DEFAULT_GRAVITY` (Y-up, decision 0001). Contact/activation listeners are
+  registered but inert.
 - `PXDevice::initPhysicsAPI` initialises the fixed time step via `updateTimeStep`;
   without this the accumulated-time gate in `PhysicsAPIWrapper::frameStarted` never
   steps the simulation.
@@ -136,13 +138,12 @@ to dynamic makes it fall under gravity.
 Working targets for the desktop tier. The smoke harness can print the numbers; nothing
 yet fails a run when they are missed.
 
-- **Frame time (aspirational):** at most 1.0 ms mean and 2.0 ms max of physics step CPU
-  time per frame (`stepMS mean` / `max`, which times all fixed steps of the frame) with
-  up to 1024 bodies. This bound has not been measured under a 1024-body load. The
-  harnessed scene today is `TestPhysics` (about 35 rigid bodies with the colliding
-  stacks). Sync and write-back run in
-  `ECS::OnFrameStart` / frame end and scale with body count times hierarchy depth; they
-  are not yet timed separately.
+- **Frame time (measured scope):** the harnessed scene is `TestPhysics` (about 35 rigid
+  bodies with the colliding stacks). `stepMS mean` / `max` time all fixed steps of the
+  frame under that load; no fail threshold is wired yet. A 1.0 ms mean / 2.0 ms max
+  bound at up to 1024 bodies remains aspirational and is **not** claimed as measured.
+  Sync and write-back run in `ECS::OnFrameStart` / frame end and scale with body count
+  times hierarchy depth; they are not yet timed separately.
 - **Memory:** a fixed 10 MiB `JPH::TempAllocatorImpl`, plus Jolt's body, pair and
   contact storage sized from `cMaxBodies`, `cMaxBodyPairs` and `cMaxContactConstraints`
   (1024 each) at `PhysicsSystem::Init`. Contact constraints share that 1024 cap: a dense
@@ -255,13 +256,15 @@ planned.
   plain dynamic bodies, and kinematic bodies are teleported to the node pose
   (`SetPositionAndRotation`) rather than moved with `MoveKinematic`, so they impart no
   velocity to bodies they push.
-- Physics does not run in the Kernel's fixed simulation step (`FIXED_UPDATE_RATE_US`,
-  `Kernel.cpp`). `PXDevice` steps from the frame listener, and `LoopTimingData` hands
-  every rendered frame one fixed tick of game time (33.3 ms at `TICKS_PER_SECOND` 30).
-  With the 60 Hz physics step that is two steps per rendered frame whatever the real
-  frame time, so the simulation runs faster than real time above 30 fps and slower
-  below. Stepping is deterministic per frame, but not tied to real time or to game-logic
-  ticks.
+- Physics does not yet run in the Kernel's fixed simulation step
+  (`FIXED_UPDATE_RATE_US`, `Kernel.cpp`). `PXDevice` steps from the frame listener, and
+  `LoopTimingData` hands every rendered frame one fixed tick of game time (33.3 ms at
+  `TICKS_PER_SECOND` 30). With the 60 Hz physics step that is two steps per rendered
+  frame whatever the real frame time, so the simulation runs faster than real time
+  above 30 fps and slower below. Stepping is deterministic per frame, but not tied to
+  real time or to game-logic ticks. Accepted for this increment; moving the step into
+  the Kernel fixed tick (and exposing harness-readable sync/memory counters) is
+  follow-up work, not a silent AGENTS.md omission.
 - Every body composes its node's pending world transform each frame (a walk up the
   hierarchy) and reads its primitive's local bounds; cost grows with body count and
   hierarchy depth.

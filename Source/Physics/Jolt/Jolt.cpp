@@ -22,6 +22,7 @@ JPH_SUPPRESS_WARNING_POP
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Systems/Headers/TransformHierarchy.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
+#include "Core/Math/Headers/MathVectors.h"
 
 static void TraceImpl(const char* inFMT, ...)
 {
@@ -740,7 +741,11 @@ namespace Divide
 
         _allocator = std::make_unique<JPH::TempAllocatorImpl>(Bytes::Mega(10u));
 
-        _threadPool = std::make_unique<JPH::JobSystemThreadPool>(JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, std::thread::hardware_concurrency() - 1);
+        // hardware_concurrency() may return 0; never underflow the worker count.
+        const U32 hwThreads = std::max(2u, std::thread::hardware_concurrency());
+        _threadPool = std::make_unique<JPH::JobSystemThreadPool>(JPH::cMaxPhysicsJobs,
+                                                                 JPH::cMaxPhysicsBarriers,
+                                                                 to_I32(hwThreads - 1u));
 
         _physicsSystem = std::make_unique<JPH::PhysicsSystem>();
 
@@ -750,9 +755,8 @@ namespace Divide
 
         _physicsSystem->SetContactListener(&contact_listener);
 
-        // Jolt already defaults to (0, -9.81, 0); made explicit so it can move to
-        // per-scene configuration read from the scene XML later.
-        _physicsSystem->SetGravity(JPH::Vec3(0.0f, -9.81f, 0.0f));
+        // Explicit so it can move to per-scene XML later; value from decision 0001.
+        _physicsSystem->SetGravity(JPH::Vec3(DEFAULT_GRAVITY.x, DEFAULT_GRAVITY.y, DEFAULT_GRAVITY.z));
 
         return ErrorCode::NO_ERR;
     }
