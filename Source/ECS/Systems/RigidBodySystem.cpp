@@ -1,10 +1,12 @@
 
-
 #include "Headers/RigidBodySystem.h"
 
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/RenderSmokeTest.h"
 #include "Physics/Headers/PXDevice.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+
+#include <chrono>
 
 namespace Divide {
     RigidBodySystem::RigidBodySystem(ECS::ECSEngine& parentEngine, PlatformContext& context)
@@ -28,13 +30,16 @@ namespace Divide {
         {
             if (comp->_rigidBody != nullptr)
             {
-                // Pose first, so a body switching to dynamic starts where its node is
-                comp->_rigidBody->syncFromSceneNode();
-
                 if (comp->_appliedCollisionGroup != comp->physicsCollisionGroup())
                 {
+                    // Pose first, so a body switching to dynamic starts where its node is
+                    comp->_rigidBody->syncFromSceneNode();
                     comp->_appliedCollisionGroup = comp->physicsCollisionGroup();
                     comp->_rigidBody->physicsCollisionGroup(comp->_appliedCollisionGroup);
+                }
+                else
+                {
+                    comp->_rigidBody->syncShapeFromSceneNode();
                 }
             }
             else if (pfx.supportsRigidActor(comp->parentSGN()))
@@ -42,6 +47,33 @@ namespace Divide {
                 comp->_rigidBody.reset(pfx.createRigidActor(comp->parentSGN(), *comp));
                 comp->_appliedCollisionGroup = comp->physicsCollisionGroup();
             }
+        }
+    }
+
+    void RigidBodySystem::syncExistingBodies()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
+
+        if (!_sceneActive)
+        {
+            return;
+        }
+
+        const bool measure = RenderSmokeTest::PerfModeRequested();
+        const auto syncStart = measure ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+
+        for (RigidBodyComponent* comp : _componentCache)
+        {
+            if (comp->_rigidBody != nullptr)
+            {
+                comp->_rigidBody->syncPoseFromSceneNode();
+            }
+        }
+
+        if (measure) [[unlikely]]
+        {
+            const U64 syncUS = to_U64(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - syncStart).count());
+            context().pfx().getImpl().noteSyncUS(syncUS);
         }
     }
 

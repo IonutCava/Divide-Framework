@@ -17,8 +17,18 @@ PhysicsAsset::PhysicsAsset(RigidBodyComponent& parent) noexcept
 void PhysicsAsset::physicsCollisionGroup([[maybe_unused]] const PhysicsGroup group) {
 }
 
+void PhysicsAsset::syncShapeFromSceneNode()
+{
+}
+
+void PhysicsAsset::syncPoseFromSceneNode()
+{
+}
+
 void PhysicsAsset::syncFromSceneNode()
 {
+    syncShapeFromSceneNode();
+    syncPoseFromSceneNode();
 }
 
 U64 PhysicsAsset::simulationMoveGeneration() const noexcept

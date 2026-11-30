@@ -7,11 +7,12 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 ## Entry points and ownership
 
 - `Source/Physics/Headers/PXDevice.h` and `Source/Physics/PXDevice.cpp`: the physics
-  device facade. It is a `PhysicsAPIWrapper` plus a `FrameListener`, selects a backend
-  (`Jolt` or `None`) from `apiID`, and forwards every call to the backend. Owns the
-  backend instance.
+  device facade. It is a `PhysicsAPIWrapper` plus a `FrameListener` (present-end
+  PerfMetrics only), selects a backend (`Jolt` or `None`) from `apiID`, and forwards
+  every call to the backend. Owns the backend instance. Game ticks call
+  `fixedUpdate` via `SceneGraph::tickPhysics`.
 - `Source/Physics/Headers/PhysicsAPIWrapper.h`: the backend-neutral interface
-  (`initPhysicsAPI`, `closePhysicsAPI`, per-frame step, `createRigidActor`,
+  (`initPhysicsAPI`, `closePhysicsAPI`, `fixedUpdate`, `createRigidActor`,
   `supportsRigidActor`, `intersect`). Also defines `RigidBodyShape` and the `PhysicsGroup`
   enum.
 - `Source/Physics/Jolt/Jolt.cpp` and `Headers/Jolt.h`: the Jolt backend. Owns the
@@ -40,15 +41,25 @@ to dynamic makes it fall under gravity.
   `MOVING`) with their pair/broad-phase filters, and sets gravity from
   `DEFAULT_GRAVITY` (Y-up, decision 0001). Contact/activation listeners are
   registered but inert.
-- `PXDevice::initPhysicsAPI` initialises the fixed time step via `updateTimeStep`;
-  without this the accumulated-time gate in `PhysicsAPIWrapper::frameStarted` never
-  steps the simulation.
-- `PhysicsAPIWrapper::frameStarted` accumulates game time and runs one fixed step per
-  whole `1 / simulationFrameRate` accumulated (`ConsumeFixedSteps`), at most
-  `g_maxPhysicsStepsPerFrame` (4) per frame. Beyond the cap the backlog is dropped, so
-  below that rate the simulation runs slower than real time instead of spiralling. Each
-  step simulates `timeStep * simSpeed`; a speed of 0 pauses the simulation.
-  `PhysicsJolt::frameStartedInternal` uses one collision step per 1/60 s of the step.
+- `PXDevice::initPhysicsAPI` stores `simSpeed` (`runtime.simSpeed` in the config) via
+  `updateTimeStep`. A speed of 0 pauses the simulation.
+- Physics steps from the Kernel fixed tick (`FIXED_UPDATE_RATE_US`, 30 Hz), not from
+  the frame listener. `Scene::updateSceneState` calls `SceneGraph::tickPhysics` after
+  `updateSceneStateInternal` (game logic) and before `SceneGraph::sceneUpdate` (the ECS
+  update): sync existing bodies → `PXDevice::fixedUpdate` (step, then write-back). The
+  same tick's `TransformSystem` and `BoundsSystem` passes then resolve the written-back
+  transforms, their children, and their bounds before anything renders. Each tick runs
+  one `PhysicsSystem::Update` with `dt = SimulatedTickSeconds(gameTickUS, simSpeed)`
+  and `CollisionStepsFor(dt)` sub-steps (at most 1 / `PHYSICS_COLLISION_STEPS_PER_SECOND`
+  each, so two at speed 1). Catch-up is capped by Kernel `MAX_FRAME_SKIP` (4). See
+  [docs/decisions/0002-physics-step-coupling.md](../decisions/0002-physics-step-coupling.md).
+- While paused (`freezeGameTime`, so the game tick is 0) or at `simSpeed` 0, ticks still
+  sync bodies to their nodes but do not step or write back, so colliders follow editor
+  moves while paused (and `intersect` will see them once it is implemented). Scenes without a
+  `RigidBodyComponent` skip `tickPhysics` entirely.
+- An editor step (paused, `Editor::stepQueue` above 0) runs exactly one Kernel tick for
+  its unpaused present, whatever real time has accumulated, so each step advances
+  physics by one tick.
 - `PhysicsJolt::createRigidActor` creates a static body for `BOX_3D`, `SPHERE_3D` and
   `QUAD_3D` nodes. The shape comes from `CreateShapeForNode` (in `Jolt.cpp`):
   `BoxShape`/`SphereShape` from the node's local bounds and world scale, wrapped in a
@@ -86,13 +97,18 @@ to dynamic makes it fall under gravity.
   XML. The setter only records the group; the body is not touched until frame start.
 - `RigidBodySystem::OnFrameStart` creates bodies only for nodes the backend accepts
   (`PhysicsAPIWrapper::supportsRigidActor`), so unsupported nodes are not retried every
-  frame. For nodes that already have a body it first calls
-  `PhysicsAsset::syncFromSceneNode`, then applies a changed collision group. Sync reads
-  one pending world transform snapshot per body (`PendingWorldTransform`; the resolved
-  world transform can be a frame behind at frame start) and uses it for shape and pose:
+  frame, and applies a changed collision group (with a full `syncFromSceneNode` first
+  so a body switching to dynamic starts where its node is). For every other existing
+  body it runs `PhysicsAsset::syncShapeFromSceneNode`, the structural half of the sync:
+  collider rebuilds and adding or removing the body from the world happen at frame
+  start only, never inside the scene update. Each Kernel tick then runs
+  `RigidBodySystem::syncExistingBodies` → `PhysicsAsset::syncPoseFromSceneNode` (pose
+  only, bodies in the world only). Both halves read the node's pending world transform
+  (`PendingWorldTransform`):
   - A changed world scale, or changed local bounds of the primitive (e.g. a new sphere
     radius), rebuilds the shape (`SetShape`, mass properties updated) for any motion
-    type; write-back never changes scale, so this only follows node edits.
+    type at the next frame start; write-back never changes scale, so this only follows
+    node edits.
   - Static and kinematic bodies follow the node's world position and orientation
     (`SetPositionAndRotation`, only when the pose changed since the last push; the pose
     cache is invalidated while the simulation owns the body). Jolt does not wake bodies
@@ -114,29 +130,31 @@ to dynamic makes it fall under gravity.
       `RigidBodyComponent::simulationMoveGeneration`), the inherited change is the
       simulation's: the node is re-based onto the body, which stays put. This covers
       sleeping children that write-back never visits. A simulated ancestor that did
-      not move, for example one asleep, is no evidence; frames without a step do not
-      advance the generation, so edits made while paused are honoured.
+      not move, for example one asleep, is no evidence; ticks without a step (paused or
+      `simSpeed` 0) do not advance the generation, so edits made while paused are
+      honoured.
     - otherwise a parent or intermediate node was edited, and the body is teleported
       to the node and woken.
   - Switching to dynamic pushes the node's pending world pose before `SetMotionType`, so
     the body starts where the node is even on the frame it was created.
-- The `SceneGraph` frame listener (call order 1) runs before `PXDevice` (order 2), so
-  these changes land before the frame's physics step, and write-back runs after
-  `ECS::OnFrameEnd`.
+- Create/group run on `SceneGraph` frame-start (`OnFrameStart`). Write-back runs inside
+  each game tick after the step and before that tick's ECS update, so render
+  interpolation (`FrameInterpolationFactor`) sees one previous→current pair for the
+  last completed tick of the present, with matching bounds.
 - `PhysicsJolt::frameEndedInternal` writes dynamic body transforms back into the owning
-  node's `TransformComponent`, only on frames that ran at least one step:
-  - It covers the bodies active now plus those active last frame, so a body that fell
-    asleep during the step still gets its final pose.
+  node's `TransformComponent`:
+  - It covers the bodies active now plus those active after the previous tick, so a
+    body that fell asleep during the step still gets its final pose.
   - Bodies are processed parents first (scene-graph depth, then body ID so the order is
     deterministic; an in-place `std::sort`, so nothing is allocated), so a child converts
     against its parent's already written-back pose.
-  - A scene edit made after this frame's sync (or after a group change to dynamic) wins:
+  - A scene edit made after this tick's sync (or after a group change to dynamic) wins:
     if the node's pending local transform changed, or its parent's pending world
     transform changed while no ancestor was moved by write-back since the body's last
     sync, the body is skipped and the next sync moves it to the edit.
   It converts the body's world pose to the node's
   local space against the parent's pending world transform (the same one
-  `syncFromSceneNode` composes next frame) with
+  `syncPoseFromSceneNode` composes next tick) with
   `TryReparentTransform(bodyWorld, nullptr, &parentWorld, ...)`, the
   inverse of `ComposeWorldTransform` (`Source/ECS/Systems/Headers/TransformHierarchy.h`),
   so both rotation modes are honoured. Only position and rotation are written. A
@@ -156,26 +174,31 @@ to dynamic makes it fall under gravity.
 Working targets for the desktop tier. The smoke harness can print the numbers; nothing
 yet fails a run when they are missed.
 
-- **Frame time (measured scope):** the harnessed scene is `TestPhysics` (about 35 rigid
-  bodies with the colliding stacks). `stepMS mean` / `max` time all fixed steps of the
-  frame under that load; no fail threshold is wired yet. A 1.0 ms mean / 2.0 ms max
-  bound at up to 1024 bodies remains aspirational and is **not** claimed as measured.
-  Sync and write-back run in `ECS::OnFrameStart` / frame end and scale with body count
-  times hierarchy depth; they are not yet timed separately.
+- **Frame time (aspirational):** at most 1.0 ms mean and 2.0 ms max of physics CPU
+  time per present (`stepMS`, `syncMS`, and `writeBackMS`, summed across Kernel ticks)
+  with up to 1024 bodies. This bound has not been measured under a 1024-body load. The
+  harnessed scene today is `TestPhysics` (about 35 rigid bodies with the colliding
+  stacks). Sync and write-back scale with body count times hierarchy depth; no fail
+  threshold is wired yet.
 - **Memory:** a fixed 10 MiB `JPH::TempAllocatorImpl`, plus Jolt's body, pair and
   contact storage sized from `cMaxBodies`, `cMaxBodyPairs` and `cMaxContactConstraints`
   (1024 each) at `PhysicsSystem::Init`. Contact constraints share that 1024 cap: a dense
   pile can drop contacts and bodies fall through even when step time looks fine. Nothing
   grows per frame: the active-body, write-back and wake arrays are reused members of
-  `PhysicsJolt`. Memory is not yet exposed as a harness-readable counter.
+  `PhysicsJolt`. Caps and temp-allocator size are logged on the PerfMetrics line
+  (`bodyCap`, `pairCap`, `contactCap`, `tempAllocatorMiB`).
 - **Counters:** with `RenderSmokeTest::PerfModeRequested()`,
-  `PhysicsAPIWrapper::frameEnded` logs `[PerfMetrics] physics frames= steps= stepMS
-  mean= max= bodies= activeBodies= syncMatch= syncTeleport= syncRebase= writeBack=
-  writeSkipEdit= writeSkipLocal= writeSkipParent= writeReparentFail=` every 64 frames,
-  the same interval as the renderer's `[PerfMetrics]` lines.
-  `PhysicsAPIWrapper::bodyCounts` supplies the body counts; the sync/write-back fields
-  count outcomes since the previous line (teleport/skipLocal staying high while
-  writeBack stays 0 means bodies are being pinned to the node instead of falling).
+  `PhysicsAPIWrapper::presentEnded` logs `[PerfMetrics] physics frames= steps= stepMS
+  mean= max= syncMS mean= max= writeBackMS mean= max= bodies= activeBodies= bodyCap=
+  pairCap= contactCap= tempAllocatorMiB= syncMatch= syncTeleport= syncRebase=
+  writeBack= writeSkipEdit= writeSkipLocal= writeSkipParent= writeReparentFail=` every
+  64 presents, the same interval as the renderer's `[PerfMetrics]` lines. Each phase
+  (`PhysicsPhaseTimer`) sums its Kernel ticks within a present; `mean` is over presents
+  and `max` is the worst single present, so a hitch present that catches up four ticks
+  reports all four. Budgets stay aspirational; the smoke harness does
+  not fail on them. The sync/write-back outcome fields count since the previous line
+  (teleport/skipLocal staying high while writeBack stays 0 means bodies are being
+  pinned to the node instead of falling).
 - **Validation scene:** `Projects/Rendering Experiments/Scenes/TestPhysics` uses
   greybox primitives. Materials are matte (`metallic` 0, `roughness` 1) so `ApplySSR`
   fades fully to the surface colour and the floor/stacks stay readable:
@@ -241,17 +264,19 @@ planned.
 
 - Keep the backend boundary generic. The wrapper interface exposes only what both
   backends implement; Jolt-specific types stay inside `Source/Physics/Jolt/`.
-- Physics owns its per-frame step. Scene code requests changes (add/remove body, change
-  group, move or scale a node) rather than mutating the world mid-step; the change is
-  applied in `RigidBodySystem::OnFrameStart`, before the step, mirroring the
-  [scene-loading frame phases](scene-loading.md#frame-phases).
-- Write-back must not change a node's scale: `syncFromSceneNode` treats any scale
+- Physics steps in the Kernel fixed tick (`SceneGraph::tickPhysics`, called from
+  `Scene::updateSceneState` before the ECS update). Scene code requests changes
+  (add/remove body, change group, move or scale a node) rather than mutating the world
+  mid-step; create/group apply in `RigidBodySystem::OnFrameStart`, and per-tick sync
+  runs immediately before the step. Write-back must stay ahead of the tick's ECS
+  update, or bounds and children lag a tick behind the rendered pose. See
+  [0002-physics-step-coupling](../decisions/0002-physics-step-coupling.md).
+- Write-back must not change a node's scale: `syncShapeFromSceneNode` treats any scale
   change as a node edit and rebuilds the shape.
 - Static bodies stay on `NON_MOVING`; only moving bodies live on `MOVING`, and the pair
   filter already prevents static-static contacts.
-- The fixed time step must stay initialised (`updateTimeStep` after `initPhysicsAPI`),
-  otherwise the accumulated-time gate never steps the simulation. The gate uses the
-  unscaled step length; `simSpeed` only scales the simulated time per step.
+- `simSpeed` scales simulated time per Kernel tick. Speed 0 or `freezeGameTime` skips
+  the step and write-back but keeps the sync, so paused edits still move bodies.
 - The Jolt body user data is a raw `PhysicsAssetJolt*`. Assets must not outlive the
   physics system; `PXDevice` owns both and outlives scene assets.
 - Terrain and instanced vegetation must never become dynamic.
@@ -274,18 +299,17 @@ planned.
   plain dynamic bodies, and kinematic bodies are teleported to the node pose
   (`SetPositionAndRotation`) rather than moved with `MoveKinematic`, so they impart no
   velocity to bodies they push.
-- Physics does not yet run in the Kernel's fixed simulation step
-  (`FIXED_UPDATE_RATE_US`, `Kernel.cpp`). `PXDevice` steps from the frame listener, and
-  `LoopTimingData` hands every rendered frame one fixed tick of game time (33.3 ms at
-  `TICKS_PER_SECOND` 30). With the 60 Hz physics step that is two steps per rendered
-  frame whatever the real frame time, so the simulation runs faster than real time
-  above 30 fps and slower below. Stepping is deterministic per frame, but not tied to
-  real time or to game-logic ticks. Accepted for this increment; moving the step into
-  the Kernel fixed tick (and exposing harness-readable sync/memory counters) is
-  follow-up work, not a silent AGENTS.md omission.
-- Every body composes its node's pending world transform each frame (a walk up the
-  hierarchy) and reads its primitive's local bounds; cost grows with body count and
-  hierarchy depth.
+- Physics runs in the Kernel fixed tick (see
+  [0002-physics-step-coupling](../decisions/0002-physics-step-coupling.md)). Catch-up
+  under hitch can run up to four Kernel ticks × two collision substeps per present;
+  above 30 fps with short presents, sim tracks real time via the app accumulator.
+- Every body composes its node's pending world transform once per present for the
+  shape sync and once per Kernel tick for the pose sync, paused or not (a walk up the
+  hierarchy each time), and reads its primitive's local bounds; cost grows with body
+  count and hierarchy depth.
+- The 60 Hz collision sub-step rate (`PHYSICS_COLLISION_STEPS_PER_SECOND`) is a
+  compiled constant until per-scene physics settings land (see
+  [Remaining work](#remaining-work)).
 - A node animated every frame with the default Static group moves a static body (a
   broad-phase update plus a wake query) every frame. Use Kinematic for moving
   colliders.
@@ -311,5 +335,6 @@ planned.
   through even under the body count limit.
 - No collider debug draw yet: rendered meshes (for example a quad pad) can disagree with
   the Jolt shape (quads become a 0.01 m half-extent box). Inspection today is the
-  Collision Group editor dropdown and the `[PerfMetrics] physics` log line.
+  Collision Group editor dropdown and the `[PerfMetrics] physics` log line. A Jolt
+  `DebugRenderer` bridge (shape / sleep / velocity) is planned as a separate follow-up.
 - A Jolt character controller is anticipated but not designed in.
