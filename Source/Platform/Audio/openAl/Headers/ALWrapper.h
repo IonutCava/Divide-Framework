@@ -45,6 +45,7 @@ public:
     void closeAudioAPI() noexcept override;
 
     void playSound(const Handle<AudioDescriptor> sound) noexcept override;
+    void preloadSound(const Handle<AudioDescriptor> sound) noexcept override;
     void playMusic(const Handle<AudioDescriptor> music) noexcept override;
 
     void pauseMusic() noexcept override;

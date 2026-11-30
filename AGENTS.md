@@ -102,4 +102,5 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | Editor windows, docking, properties, and output | [Editor windows](docs/architecture/editor.md) |
 | Task pools, asynchronous work, and synchronization | [Threading](docs/architecture/threading.md) |
 | Client connections and heartbeat timers | [Networking](docs/architecture/networking.md) |
+| Music playlists, sound effects, and audio loading | [Audio](docs/architecture/audio.md) |
 | Assertions and fatal unexpected calls | [Assertion contract](docs/architecture/index.md#assertions-and-fatal-calls) |
