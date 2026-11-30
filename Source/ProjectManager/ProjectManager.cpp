@@ -1206,6 +1206,7 @@ int main( int, char** )
                 }
                 ImGui::EndChild();
 
+                bool showLaunchResult = false;
                 if ( ImGui::BeginChild( "##controls", ImVec2( ImGui::GetContentRegionAvail().x, ImGui::GetContentRegionAvail().y * 0.975f ), ImGuiChildFlags_None, ImGuiWindowFlags_None ) )
                 {
                     const ProjectEntry* launchProject = currentProject();
@@ -1302,10 +1303,7 @@ int main( int, char** )
                                 const Divide::StartupLaunch::LaunchRequest request{ launchProject->_name, selectedSceneName, launch_mode == LaunchMode::EDITOR };
                                 const auto [msg, error] = LaunchEngine( request, g_projectPath );
                                 g_globalMessage = msg;
-                                if ( !error )
-                                {
-                                    ImGui::OpenPopup( "##launchResult" );
-                                }
+                                showLaunchResult = !error;
                             } break;
                             default: break;
                         }
@@ -1330,6 +1328,10 @@ int main( int, char** )
                 }
                 ImGui::EndChild();
 
+                if ( showLaunchResult )
+                {
+                    ImGui::OpenPopup( "##launchResult" );
+                }
                 if ( ImGui::BeginPopupModal( "##launchResult", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
                 {
                     ImGui::TextWrapped( "%s", g_globalMessage.c_str() );
