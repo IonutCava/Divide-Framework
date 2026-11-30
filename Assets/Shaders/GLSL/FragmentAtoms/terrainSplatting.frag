@@ -53,6 +53,24 @@ vec3 GetTerrainSurfaceNormalWV()
     return normalize(mat3(dvd_ViewMatrix) * getNormal(VAR._texCoord, dvd_Transforms[TRANSFORM_IDX]._transform));
 }
 
+// Used when U gives no tangent direction. Building T from the V direction keeps cross(N, T) aligned with V,
+// so the handedness sign below cannot collapse to zero.
+vec3 GetTerrainFallbackTangent(in vec3 N, in vec3 tangentV)
+{
+    const float vLen2 = dot(tangentV, tangentV);
+    if (vLen2 > 1e-20)
+    {
+        const vec3 V = tangentV * inversesqrt(vLen2);
+        const vec3 B = V - N * dot(N, V);
+        const float bLen2 = dot(B, B);
+        if (bLen2 > 1e-8)
+        {
+            return cross(B * inversesqrt(bLen2), N);
+        }
+    }
+    return normalize(cross(N, abs(N.y) < 0.999f ? vec3(0.f, 1.f, 0.f) : vec3(1.f, 0.f, 0.f)));
+}
+
 mat3 GetTerrainTBNWV()
 {
     const vec3 N = GetTerrainSurfaceNormalWV();
@@ -68,7 +86,7 @@ mat3 GetTerrainTBNWV()
     vec3 T;
     if (uLen2 <= 1e-20)
     {
-        T = normalize(cross(N, abs(N.y) < 0.999f ? vec3(0.f, 1.f, 0.f) : vec3(1.f, 0.f, 0.f)));
+        T = GetTerrainFallbackTangent(N, tangentV);
     }
     else
     {
@@ -82,7 +100,7 @@ mat3 GetTerrainTBNWV()
         else
         {
             // U is genuinely parallel to the heightmap normal.
-            T = normalize(cross(N, abs(N.y) < 0.999f ? vec3(0.f, 1.f, 0.f) : vec3(1.f, 0.f, 0.f)));
+            T = GetTerrainFallbackTangent(N, tangentV);
         }
     }
     const vec3 B = normalize(cross(N, T));

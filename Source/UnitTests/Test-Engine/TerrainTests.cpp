@@ -195,12 +195,27 @@ namespace Divide
     {
         // Mirrors GetTerrainTBNWV in terrainSplatting.frag. Not a dual-compiled .cmn: vec3
         // normalize/cross are GLSL builtins, unlike the scalar macros in waterComposite.cmn.
-        const auto terrainTangent = []( const float3& N, const float3& tangentU )
+        const auto fallbackTangent = []( const float3& N, const float3& tangentV )
+        {
+            const F32 vLen2 = Dot( tangentV, tangentV );
+            if ( vLen2 > 1e-20f )
+            {
+                const float3 V = tangentV * ( 1.f / std::sqrt( vLen2 ) );
+                const float3 B = V - N * Dot( N, V );
+                const F32 bLen2 = Dot( B, B );
+                if ( bLen2 > 1e-8f )
+                {
+                    return Cross( B * ( 1.f / std::sqrt( bLen2 ) ), N );
+                }
+            }
+            return Normalized( Cross( N, std::abs( N.y ) < 0.999f ? float3{ 0.f, 1.f, 0.f } : float3{ 1.f, 0.f, 0.f } ) );
+        };
+        const auto terrainTangent = [&fallbackTangent]( const float3& N, const float3& tangentU, const float3& tangentV )
         {
             const F32 uLen2 = Dot( tangentU, tangentU );
             if ( uLen2 <= 1e-20f )
             {
-                return Normalized( Cross( N, std::abs( N.y ) < 0.999f ? float3{ 0.f, 1.f, 0.f } : float3{ 1.f, 0.f, 0.f } ) );
+                return fallbackTangent( N, tangentV );
             }
             const float3 U = tangentU * ( 1.f / std::sqrt( uLen2 ) );
             float3 T = U - N * Dot( N, U );
@@ -209,7 +224,12 @@ namespace Divide
             {
                 return T * ( 1.f / std::sqrt( tLen2 ) );
             }
-            return Normalized( Cross( N, std::abs( N.y ) < 0.999f ? float3{ 0.f, 1.f, 0.f } : float3{ 1.f, 0.f, 0.f } ) );
+            return fallbackTangent( N, tangentV );
+        };
+        const auto handedness = []( const float3& N, const float3& T, const float3& tangentV )
+        {
+            const F32 d = Dot( Normalized( Cross( N, T ) ), tangentV );
+            return d > 0.f ? 1.f : d < 0.f ? -1.f : 0.f;
         };
 
         const float3 N{ 0.f, 0.f, 1.f };
@@ -221,17 +241,30 @@ namespace Divide
         const F32 uvDet = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
         const F32 uvOrientation = uvDet >= 0.f ? 1.f : -1.f;
         const float3 tangentU = (positionDx * uvDy.y - positionDy * uvDx.y) * uvOrientation;
+        const float3 tangentV = (positionDy * uvDx.x - positionDx * uvDy.x) * uvOrientation;
 
-        const float3 nearT = terrainTangent( N, tangentU );
-        const float3 farT = terrainTangent( N, tangentU * 0.5f );
+        const float3 nearT = terrainTangent( N, tangentU, tangentV );
+        const float3 farT = terrainTangent( N, tangentU * 0.5f, tangentV * 0.5f );
         CHECK( nearT.x == Catch::Approx( 1.f ).margin( 1e-5f ) );
         CHECK( farT.x == Catch::Approx( 1.f ).margin( 1e-5f ) );
         CHECK( Dot( nearT, farT ) == Catch::Approx( 1.f ).margin( 1e-5f ) );
 
-        // Genuinely parallel U and N still take the axis fallback.
-        const float3 parallelFallback = terrainTangent( N, float3{ 0.f, 0.f, 2.f } );
-        CHECK( Dot( parallelFallback, N ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
-        CHECK( parallelFallback.length() == Catch::Approx( 1.f ).margin( 1e-5f ) );
+        // U parallel to N: the fallback builds T from V, so the bitangent column keeps a non-zero handedness.
+        const float3 slopedN = Normalized( float3{ 1.f, 1.f, 0.f } );
+        const float3 slopedV{ 0.f, 0.f, 1.f };
+        for ( const float3& degenerateU : { slopedN * 2.f, float3{ 0.f } } )
+        {
+            CAPTURE( degenerateU.x, degenerateU.y, degenerateU.z );
+            const float3 T = terrainTangent( slopedN, degenerateU, slopedV );
+            CHECK( Dot( T, slopedN ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+            CHECK( T.length() == Catch::Approx( 1.f ).margin( 1e-5f ) );
+            CHECK( handedness( slopedN, T, slopedV ) == 1.f );
+        }
+
+        // With no usable U or V direction, the axis fallback still yields a unit tangent perpendicular to N.
+        const float3 axisFallback = terrainTangent( N, float3{ 0.f, 0.f, 2.f }, float3{ 0.f, 0.f, 3.f } );
+        CHECK( Dot( axisFallback, N ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+        CHECK( axisFallback.length() == Catch::Approx( 1.f ).margin( 1e-5f ) );
     }
 
     TEST_CASE( "Terrain tile-factor shader declaration contains a literal opening brace", "[terrain][render_smoke]" )
