@@ -1,4 +1,5 @@
 #include "Headers/Jolt.h"
+#include "Headers/JoltRayTest.h"
 
 #include "Physics/Headers/PXDevice.h"
 #include "Core/Headers/Configuration.h"
@@ -17,6 +18,12 @@ JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseQuery.h>
 #include <Jolt/Renderer/DebugRendererSimple.h>
+#include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollidePointResult.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Body/BodyLock.h>
 JPH_SUPPRESS_WARNING_POP
 
 #include "Graphs/Headers/SceneGraphNode.h"
@@ -280,6 +287,55 @@ namespace Divide
         JPH::RVec3 toJoltVec3(const float3& value)
         {
             return JPH::RVec3(value._v[0], value._v[1], value._v[2]);
+        }
+
+        template<typename OnHit>
+        void CastRay(const JPH::PhysicsSystem& system, const Ray& intersectionRay, const float2 range, const OnHit& onHit)
+        {
+            const float3& origin = intersectionRay._origin.xyz;
+            const float3& direction = intersectionRay._direction.xyz;
+            if (!std::isfinite(range.min) || !std::isfinite(range.max) ||
+                !std::isfinite(origin.x) || !std::isfinite(origin.y) || !std::isfinite(origin.z) ||
+                !std::isfinite(direction.x) || !std::isfinite(direction.y) || !std::isfinite(direction.z))
+            {
+                return;
+            }
+
+            const F32 start = std::max(0.f, range.min);
+            const F32 directionLengthSq = Dot(direction, direction);
+            if (start >= range.max || !std::isfinite(directionLengthSq) || directionLengthSq <= EPSILON_F32)
+            {
+                return;
+            }
+
+            const F32 length = range.max - start;
+            const JPH::RRayCast ray(toJoltVec3(origin + direction * start),
+                                   JPH::Vec3(direction.x, direction.y, direction.z) * length);
+            JPH::AllHitCollisionCollector<JPH::CastRayCollector> collector;
+            system.GetNarrowPhaseQuery().CastRay(ray, JPH::RayCastSettings{}, collector);
+            JPH::AllHitCollisionCollector<JPH::CollidePointCollector> originHits;
+            bool queriedOrigin = false;
+            for (const JPH::RayCastResult& hit : collector.mHits)
+            {
+                const F32 distance = start + hit.mFraction * length;
+                if (distance < range.min || distance > range.max)
+                {
+                    continue;
+                }
+
+                bool inside = hit.mFraction == 0.f;
+                if (inside && start > 0.f)
+                {
+                    if (!queriedOrigin)
+                    {
+                        system.GetNarrowPhaseQuery().CollidePoint(toJoltVec3(intersectionRay._origin.xyz), originHits);
+                        queriedOrigin = true;
+                    }
+                    inside = std::any_of(originHits.mHits.begin(), originHits.mHits.end(),
+                                         [&hit](const JPH::CollidePointResult& pointHit) { return pointHit.mBodyID == hit.mBodyID; });
+                }
+                onHit(hit.mBodyID, RayResult{ true, inside, distance });
+            }
         }
 
         JPH::Quat toJoltQuat(const quatf& value)
@@ -606,6 +662,7 @@ namespace Divide
         }
 
         [[nodiscard]] bool isValid() const noexcept { return _physicsSystem != nullptr && !_bodyID.IsInvalid(); }
+        [[nodiscard]] bool isInWorld() const noexcept override { return isValid() && _inWorld; }
 
     private:
         [[nodiscard]] TransformValues pendingParentWorld() const
@@ -1140,9 +1197,68 @@ namespace Divide
         return asset;
     }
 
-    bool PhysicsJolt::intersect([[maybe_unused]] const Ray& intersectionRay, [[maybe_unused]] const float2 range, [[maybe_unused]] vector<SGNRayResult>& intersectionsOut ) const
+    PhysicsQueryStatus PhysicsJolt::intersect(const Ray& intersectionRay, const float2 range, vector<SGNRayResult>& intersectionsOut ) const
     {
-        return false;
+        intersectionsOut.clear();
+        if (_physicsSystem == nullptr)
+        {
+            return PhysicsQueryStatus::UNAVAILABLE;
+        }
+
+        CastRay(*_physicsSystem, intersectionRay, range, [&](const JPH::BodyID& bodyID, const RayResult& hit)
+        {
+            const JPH::BodyLockRead lock(_physicsSystem->GetBodyLockInterface(), bodyID);
+            if (!lock.Succeeded())
+            {
+                return;
+            }
+            const auto* asset = reinterpret_cast<const PhysicsAssetJolt*>(lock.GetBody().GetUserData());
+            if (asset == nullptr || !asset->isInWorld())
+            {
+                return;
+            }
+            const SceneGraphNode* node = asset->getParent().parentSGN();
+            if (node != nullptr)
+            {
+                intersectionsOut.push_back({ node->getGUID(), hit.dist, hit.inside, node->name().c_str() });
+            }
+        });
+        return PhysicsQueryStatus::EXECUTED;
     }
+
+#if defined(ENABLE_UNIT_TESTING)
+    bool PhysicsJoltRayTestAccess::intersectSphere(PhysicsJolt& backend, const float3& center, const F32 radius,
+                                                   const Ray& ray, const float2 range, RayResult& result)
+    {
+        result = {};
+        if (backend._physicsSystem == nullptr || radius <= 0.f)
+        {
+            return false;
+        }
+
+        JPH::BodyInterface& bodies = backend._physicsSystem->GetBodyInterface();
+        const JPH::ShapeRefC shape = new JPH::SphereShape(radius);
+        const JPH::BodyCreationSettings settings(shape.GetPtr(), toJoltVec3(center), JPH::Quat::sIdentity(),
+                                                  JPH::EMotionType::Static, Layers::NON_MOVING);
+        const JPH::BodyID bodyID = bodies.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+        if (bodyID.IsInvalid())
+        {
+            return false;
+        }
+        SCOPE_EXIT
+        {
+            bodies.RemoveBody(bodyID);
+            bodies.DestroyBody(bodyID);
+        };
+        CastRay(*backend._physicsSystem, ray, range, [&](const JPH::BodyID& hitID, const RayResult& hit)
+        {
+            if (hitID == bodyID && (!result.hit || hit.dist < result.dist))
+            {
+                result = hit;
+            }
+        });
+        return true;
+    }
+#endif
 
 };

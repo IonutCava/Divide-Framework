@@ -652,8 +652,6 @@ SceneGraphNode* SceneGraphNode::findChildByGraphNodeGUID(const I64 GUID, const b
 
 bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, vector<SGNRayResult>& intersections) const
 {
-    vector<SGNRayResult> ret{};
-
     // Root has its own intersection routine, so we ignore it
     if (_sceneGraph->getRoot()->getGUID() == this->getGUID())
     {
@@ -666,20 +664,27 @@ bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, v
     }
     else
     {
+        const BoundsComponent* bounds = get<BoundsComponent>();
+        const bool traverseChildren = bounds == nullptr ||
+                                      bounds->getBoundingSphere().intersect(ray, 0.f, range.max).hit;
+
         // If we hit a bounding sphere, we proceed to the more expensive OBB test
-        if (HasComponents(ComponentType::BOUNDS) && get<BoundsComponent>()->getBoundingSphere().intersect(ray, range.min, range.max).hit)
+        if (bounds != nullptr && traverseChildren)
         {
-            const RayResult result = get<BoundsComponent>()->getOBB().intersect(ray, range.min, range.max);
+            const RayResult result = bounds->getOBB().intersect(ray, range.min, range.max);
             if (result.hit)
             {
                 intersections.push_back({ getGUID(), result.dist, result.inside, name().c_str() });
+            }
+        }
 
-                SharedLock<SharedMutex> r_lock(_children._lock);
-                const U32 childCount = _children._count;
-                for (U32 i = 0u; i < childCount; ++i)
-                {
-                    _children._data[i]->intersect(ray, range, intersections);
-                };
+        if (traverseChildren)
+        {
+            SharedLock<SharedMutex> r_lock(_children._lock);
+            const U32 childCount = _children._count;
+            for (U32 i = 0u; i < childCount; ++i)
+            {
+                _children._data[i]->intersect(ray, range, intersections);
             }
         }
     }

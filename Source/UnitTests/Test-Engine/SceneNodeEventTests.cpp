@@ -5,9 +5,88 @@
 #include "Graphs/Headers/SceneNodeRemovalQueue.h"
 #include "Graphs/Headers/SGNRelationshipCache.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
+#include "Graphs/Headers/SceneGraphIntersection.h"
 
 namespace Divide
 {
+    TEST_CASE( "Scene ray merging respects colliders and non-physics bounds", "[scene_graph][raycast]" )
+    {
+        const auto resolveNode = [](const I64 guid)
+        {
+            switch (guid)
+            {
+                case 1: return SceneRayNodeInfo{ true, true, SceneNodeType::TYPE_SPHERE_3D };
+                case 2: return SceneRayNodeInfo{ true, false, SceneNodeType::TYPE_SUBMESH };
+                case 3: return SceneRayNodeInfo{ true, false, SceneNodeType::TYPE_TRANSFORM };
+                case 4: return SceneRayNodeInfo{ true, false, SceneNodeType::TYPE_WATER };
+                case 5: return SceneRayNodeInfo{ true, false, SceneNodeType::TYPE_SUBMESH };
+                default: return SceneRayNodeInfo{};
+            }
+        };
+        const vector<SGNRayResult> bounds
+        {
+            { 1, 1.f, false, "active collider" },
+            { 2, 4.f, false, "mesh" },
+            { 3, 3.f, false, "transform" },
+            { 4, 2.f, false, "water" },
+            { 5, -1.f, false, "behind" },
+            { 99, 1.f, false, "stale" }
+        };
+        const SceneNodeType ignored[] = { SceneNodeType::TYPE_WATER };
+        SGNIntersectionParams params{};
+        params._ignoredTypes = ignored;
+        params._ignoredTypesCount = std::size(ignored);
+
+        SECTION( "A shape miss does not become a bounds hit" )
+        {
+            vector<SGNRayResult> results;
+            MergeSceneRayHits(params, PhysicsQueryStatus::EXECUTED, bounds, results, resolveNode);
+            REQUIRE(results.size() == 2u);
+            CHECK(results[0].sgnGUID == 3);
+            CHECK(results[1].sgnGUID == 2);
+        }
+
+        SECTION( "Shape hits merge, deduplicate and sort with non-physics nodes" )
+        {
+            vector<SGNRayResult> results
+            {
+                { 1, 5.f, false, "sphere" },
+                { 1, 2.f, false, "sphere" },
+                { 99, 0.5f, false, "stale" }
+            };
+            MergeSceneRayHits(params, PhysicsQueryStatus::EXECUTED, bounds, results, resolveNode);
+            REQUIRE(results.size() == 3u);
+            CHECK(results[0].sgnGUID == 1);
+            CHECK(results[0].dist == 2.f);
+            CHECK(results[1].sgnGUID == 3);
+            CHECK(results[2].sgnGUID == 2);
+        }
+
+        SECTION( "Unavailable physics restores bounds and LOS excludes transforms" )
+        {
+            params._includeTransformNodes = false;
+            vector<SGNRayResult> results;
+            MergeSceneRayHits(params, PhysicsQueryStatus::UNAVAILABLE, bounds, results, resolveNode);
+            REQUIRE(results.size() == 2u);
+            CHECK(results[0].sgnGUID == 1);
+            CHECK(results[1].sgnGUID == 2);
+        }
+
+        SECTION( "Equal-distance hits have deterministic GUID order" )
+        {
+            vector<SGNRayResult> results
+            {
+                { 2, 2.f, false, "mesh" },
+                { 1, 2.f, false, "sphere" }
+            };
+            const vector<SGNRayResult> noBounds;
+            MergeSceneRayHits(params, PhysicsQueryStatus::EXECUTED, noBounds, results, resolveNode);
+            REQUIRE(results.size() == 2u);
+            CHECK(results[0].sgnGUID == 1);
+            CHECK(results[1].sgnGUID == 2);
+        }
+    }
+
     TEST_CASE( "Only shadow-casting geometry invalidates cached shadows", "[scene_graph][shadows][render_smoke]" )
     {
         for (const SceneNodeType type : {SceneNodeType::TYPE_SPHERE_3D, SceneNodeType::TYPE_BOX_3D,

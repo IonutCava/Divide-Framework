@@ -1,4 +1,5 @@
 #include "Headers/None.h"
+#include "Graphs/Headers/SceneNodeFwd.h"
 
 namespace Divide
 {
@@ -56,9 +57,10 @@ namespace Divide
         return {};
     }
 
-    bool PhysicsNone::intersect([[maybe_unused]] const Ray& intersectionRay, [[maybe_unused]] const float2 range, [[maybe_unused]] vector<SGNRayResult>& intersectionsOut) const
+    PhysicsQueryStatus PhysicsNone::intersect([[maybe_unused]] const Ray& intersectionRay, [[maybe_unused]] const float2 range, vector<SGNRayResult>& intersectionsOut) const
     {
-        return false;
+        intersectionsOut.clear();
+        return PhysicsQueryStatus::UNAVAILABLE;
     }
 
 };

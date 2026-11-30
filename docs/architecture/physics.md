@@ -31,6 +31,25 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - `Source/Core/Kernel.cpp` selects `PXDevice::PhysicsAPI::Jolt` via
   `PXDevice::apiID`.
 
+## Ray queries and picking
+
+`PhysicsQueryStatus::UNAVAILABLE` means the backend cannot query its world.
+`EXECUTED` includes an empty result. Each query replaces its output vector,
+including on unavailable or empty results. Jolt casts against collision shapes, not
+their broad-phase boxes, over the requested ray interval. A hit at the interval
+start represents a ray already inside the shape at that point. The `inside`
+flag refers to the original ray origin, not the interval start.
+
+`SceneGraph::intersect` merges these hits with sphere/OBB bounds hits for nodes
+without an active collider. When the backend is unavailable, bounds cover all
+nodes. Ignored collision groups, suspended degenerate shapes, unsupported
+types, and nodes that could not obtain a body therefore remain pickable by
+bounds. Active colliders never fall back to bounds after a shape miss. Results
+are filtered by node type, deduplicated by GUID, and sorted by distance then
+GUID. Callers control transform-node inclusion independently of the ignored-type
+list, which takes precedence. Rays are expected to have normalized directions so
+their parameters are world distances.
+
 ## Current state
 
 The Jolt backend now simulates: primitives get real bodies, and flipping a body
@@ -57,7 +76,7 @@ to dynamic makes it fall under gravity.
   [docs/decisions/0002-physics-step-coupling.md](../decisions/0002-physics-step-coupling.md).
 - While paused (`freezeGameTime`, so the game tick is 0) or at `simSpeed` 0, ticks still
   sync bodies to their nodes but do not step or write back, so colliders follow editor
-  moves while paused (and `intersect` will see them once it is implemented). Scenes without a
+  moves while paused; `intersect` sees the synced colliders. Scenes without a
   `RigidBodyComponent` skip `tickPhysics` entirely.
 - An editor step (paused, `Editor::stepQueue` above 0) runs exactly one Kernel tick for
   its unpaused present, whatever real time has accumulated, so each step advances
@@ -275,9 +294,7 @@ planned.
   XML and applied on scene activation instead of the explicit default. Capacities are not
   part of this; they are global (see Design decisions).
 - Instanced vegetation colliders (a dedicated system).
-- Automated kinematic target drivers, ragdoll, vehicle, and a Jolt character controller.
-- `intersect` ray casts through the Jolt broad phase (still a stub). Editor scene picking
-  will need merge/fallback semantics for nodes without physics bodies.
+- Kinematic body driving, ragdoll, vehicle, and a Jolt character controller.
 
 Planned-work constraints (not implemented; recorded so later phases stay consistent):
 static mesh collision attaches to `TYPE_SUBMESH` nodes; `Object3D::computeTriangleList`
