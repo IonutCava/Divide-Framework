@@ -82,13 +82,15 @@ namespace Navigation {
 
 constexpr I32 NAVMESHSET_MAGIC =
     'M' << 24 | 'S' << 16 | 'E' << 8 | 'T';  //'MSET';
-constexpr I32 NAVMESHSET_VERSION = 1;
+constexpr I32 NAVMESHSET_VERSION = 2;
 
 struct NavMeshSetHeader {
     I32 magic;
     I32 version;
     I32 numTiles;
     F32 extents[3];
+    U64 configHash;
+    U64 geometryHash;
     dtNavMeshParams params;
 };
 
@@ -122,11 +124,11 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     };
 
    public:
-    using CreationCallback = DELEGATE<void, NavigationMesh*>;
+    using CreationCallback = DELEGATE<void, NavigationMesh*, bool>;
 
     void setFileName(const Str<256>& fileName)
     {
-        _fileName.append(fileName);
+        _fileName = fileName;
     }
     /// Initiates the NavigationMesh build process, which includes notifying the
     /// clients and posting a task.
@@ -142,12 +144,14 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     void debugDraw(const bool state) noexcept { _debugDraw = state; }
     bool debugDraw() const noexcept { return _debugDraw; }
 
-    void setRenderMode(const RenderMode& mode) noexcept { _renderMode = mode; }
-    void setRenderConnections(const bool state) noexcept { _renderConnections = state; }
+    void setRenderMode(const RenderMode& mode) noexcept;
+    void setRenderConnections(const bool state) noexcept;
 
     const float3& getExtents() const noexcept { return _extents; }
 
     const dtNavMeshQuery& getNavQuery() const noexcept { return *_navQuery; }
+    [[nodiscard]] bool isReady() const noexcept { return _navMesh != nullptr && _navQuery != nullptr; }
+    [[nodiscard]] bool isBuilding() const noexcept { return _building || _buildJobGUID != -1; }
 
     bool getRandomPosition(float3& result) const;
 
@@ -179,10 +183,16 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     bool createPolyMesh(const rcConfig& cfg, const NavModelData& data, rcContextDivide* ctx);
     /// Performs the Detour part of the build process.
     bool createNavigationMesh(dtNavMeshCreateParams& params);
+    bool publishStagedMesh();
+    bool loadCache(const SceneGraphNode* sgn,
+                   U64 configHash,
+                   U64 geometryHash,
+                   dtNavMesh*& navMeshOut,
+                   float3& extentsOut) const;
+    [[nodiscard]] ResourcePath getCacheFilePath(const SceneGraphNode* sgn, const char* extension) const;
     /// Load nav mesh configuration from file
     bool loadConfigFromFile();
     /// Create a navigation mesh query to help in pathfinding.
-    bool createNavigationQuery(U32 maxNodes = 2048);
     /// Create a unique mesh name using the given root node
     static Str<256> GenerateMeshName(const SceneGraphNode* sgn);
    private:
@@ -209,12 +219,15 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
 
     /// A thread for us to update in.
     I64 _buildJobGUID = -1;
+    I64 _buildSerial = 0;
     /// A mutex for accessing our actual NavigationMesh.
     Mutex _navigationMeshLock;
     /// A simple flag to say we are building.
     std::atomic_bool _building;
     /// A callback function to call after building is complete
     CreationCallback _loadCompleteClbk;
+    std::atomic_bool _buildSucceeded = false;
+    std::shared_ptr<U8> _callbackLifetime = std::make_shared<U8>(0u);
     /// Data file to store this nav mesh in.
     Str<256> _fileName;
     ResourcePath _filePath;
@@ -222,6 +235,9 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     string _configFile;
     /// NavMesh extents
     float3 _extents;
+    float3 _tempExtents;
+    U64 _configHash = 0u;
+    U64 _geometryHash = 0u;
     ///  Query object used for this mesh
     dtNavMeshQuery* _navQuery;
     /// SceneGraphNode from which to build
@@ -229,6 +245,7 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     std::atomic_bool _debugDraw;
     bool _renderConnections;
     RenderMode _renderMode;
+    bool _lastDrawBuildingState = false;
     /// DebugDraw interface
     std::unique_ptr<NavMeshDebugDraw> _debugDrawInterface;
 

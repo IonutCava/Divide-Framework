@@ -22,31 +22,60 @@ AITeam::AITeam(const U32 id, AIManager& parentManager)
 
 AITeam::~AITeam()
 {
+    TeamMap members;
+    {
+        LockGuard<SharedMutex> w_lock(_updateMutex);
+        members.swap(_team);
+    }
+
+    for (TeamMap::value_type& entity : members) {
+        Attorney::AIEntityAITeam::setTeamPtr(*entity.second, nullptr);
+    }
+
     {
         LockGuard<SharedMutex> w_lock(_crowdMutex);
         _aiTeamCrowd.clear();
     }
-    {
-        LockGuard<SharedMutex> w_lock(_updateMutex);
-        for (TeamMap::value_type& entity : _team) {
-            Attorney::AIEntityAITeam::setTeamPtr(*entity.second, nullptr);
-        }
-        _team.clear();
-    }
 }
 
 void AITeam::addCrowd(const AIEntity::PresetAgentRadius radius, Navigation::NavigationMesh* navMesh) {
-    DIVIDE_ASSERT(_aiTeamCrowd.find(radius) == std::end(_aiTeamCrowd), "AITeam error: DtCrowd already existed for new navmesh!");
+    if (navMesh == nullptr || !navMesh->isReady()) {
+        return;
+    }
 
-    _aiTeamCrowd[radius] = std::make_unique<Navigation::DivideDtCrowd>(navMesh);
+    {
+        LockGuard<SharedMutex> w_lock(_crowdMutex);
+        if (_aiTeamCrowd.find(radius) != std::end(_aiTeamCrowd)) {
+            return;
+        }
+        _aiTeamCrowd[radius] = std::make_unique<Navigation::DivideDtCrowd>(navMesh);
+    }
+
+    for (AIEntity* entity : getEntityList()) {
+        if (entity->getAgentRadiusCategory() == radius) {
+            entity->resetCrowd();
+        }
+    }
 }
 
 void AITeam::removeCrowd(const AIEntity::PresetAgentRadius radius) {
-    const AITeamCrowd::iterator it = _aiTeamCrowd.find(radius);
-    DIVIDE_ASSERT(
-        it != std::end(_aiTeamCrowd),
-        "AITeam error: DtCrowd does not exist for specified navmesh!");
-    _aiTeamCrowd.erase(it);
+    CrowdPtr removedCrowd;
+    {
+        LockGuard<SharedMutex> w_lock(_crowdMutex);
+        const AITeamCrowd::iterator it = _aiTeamCrowd.find(radius);
+        if (it == std::end(_aiTeamCrowd)) {
+            return;
+        }
+        removedCrowd = MOV(it->second);
+        _aiTeamCrowd.erase(it);
+    }
+
+    for (AIEntity* entity : getEntityList()) {
+        if (entity->getAgentRadiusCategory() == radius) {
+            entity->resetCrowd();
+        }
+    }
+    removedCrowd.reset();
 }
 
 vector<AIEntity*> AITeam::getEntityList() const {

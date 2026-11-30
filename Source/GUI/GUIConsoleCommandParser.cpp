@@ -142,36 +142,41 @@ void GUIConsoleCommandParser::handlePlaySoundCommand(const string& args) {
 void GUIConsoleCommandParser::handleNavMeshCommand(const string& args) {
     ProjectManager* sMgr = _context.kernel().projectManager().get();
     auto& sceneGraph = sMgr->activeProject()->getActiveScene()->sceneGraph();
+    SceneGraphNode* targetNode = sceneGraph->getRoot();
     if (!args.empty()) {
-        const SceneGraphNode* sgn = sceneGraph->findNode(args.c_str());
-        if (!sgn) {
+        targetNode = sceneGraph->findNode(args.c_str());
+        if (targetNode == nullptr) {
             Console::errorfn(LOCALE_STR("CONSOLE_NAVMESH_NO_NODE"), args.c_str());
             return;
         }
     }
     auto& aiManager = sceneGraph->parentScene().aiManager();
-    // Check if we already have a NavMesh created
-    AI::Navigation::NavigationMesh* temp = aiManager->getNavMesh(AI::AIEntity::PresetAgentRadius::AGENT_RADIUS_SMALL);
-    // Create a new NavMesh if we don't currently have one
-    if (temp == nullptr)
+    const AI::AIEntity::PresetAgentRadius radius = AI::AIEntity::PresetAgentRadius::AGENT_RADIUS_SMALL;
+    AI::Navigation::NavigationMesh* temp = aiManager->getNavMesh(radius);
+    if (temp != nullptr && temp->isBuilding())
     {
-        temp = aiManager->addNavMesh( _context, *sMgr->recast(), sceneGraph->parentScene(), AI::AIEntity::PresetAgentRadius::AGENT_RADIUS_SMALL );
+        Console::errorfn("Cannot replace a navigation mesh while it is building.");
+        return;
     }
+
+    if (temp != nullptr)
+    {
+        aiManager->destroyNavMesh(radius);
+    }
+
+    temp = aiManager->addNavMesh(_context, *sMgr->recast(), sceneGraph->parentScene(), radius);
     // Set it's file name
     temp->setFileName( sMgr->activeProject()->getActiveScene()->resourceName());
     // Try to load it from file
-    bool loaded = temp->load(sceneGraph->getRoot());
+    bool loaded = temp->load(targetNode);
     if (!loaded)
     {
         // If we failed to load it from file, we need to build it first
-        loaded = temp->build( sceneGraph->getRoot(), AI::Navigation::NavigationMesh::CreationCallback(), false);
-        // Then save it to file
-        temp->save(sceneGraph->getRoot());
+        loaded = temp->build( targetNode, AI::Navigation::NavigationMesh::CreationCallback(), false);
     }
-    // If we loaded/built the NavMesh correctly, add it to the AIManager
     if (loaded)
     {
-        aiManager->destroyNavMesh(AI::AIEntity::PresetAgentRadius::AGENT_RADIUS_SMALL);
+        aiManager->navMeshReady(radius);
     }
 }
 

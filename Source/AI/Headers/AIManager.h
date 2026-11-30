@@ -91,10 +91,12 @@ class AIManager final : public SceneComponent
     }
     /// Add a NavMesh
     Navigation::NavigationMesh* addNavMesh( PlatformContext& context, Navigation::DivideRecast& recastInterface, Scene& parentScene, AIEntity::PresetAgentRadius radius );
+    void navMeshReady(AIEntity::PresetAgentRadius radius);
     bool destroyNavMesh( AIEntity::PresetAgentRadius radius );
 
     inline Navigation::NavigationMesh* getNavMesh(const AIEntity::PresetAgentRadius radius) const
     {
+        SharedLock<SharedMutex> r_lock(_navMeshMutex);
         const NavMeshMap::const_iterator it = _navMeshes.find(radius);
         if (it != std::end(_navMeshes))
         {

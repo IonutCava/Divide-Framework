@@ -36,6 +36,10 @@ void NavMeshDebugDraw::depthMask(const bool state) noexcept {
 }
 
 void NavMeshDebugDraw::beginBatch() {
+    if (_paused) {
+        return;
+    }
+
     if (!_primitive) {
         _dirty = true;
         _primitive = _context.newIMP("NavMesh Debug Draw");
@@ -56,7 +60,7 @@ void NavMeshDebugDraw::beginBatch() {
 }
 
 void NavMeshDebugDraw::endBatch() {
-    if (!_dirty) {
+    if (_paused || !_dirty) {
         return;
     }
 
@@ -70,7 +74,7 @@ void NavMeshDebugDraw::endBatch() {
 void NavMeshDebugDraw::begin(const duDebugDrawPrimitives prim, F32 size) {
     DIVIDE_UNUSED( size );
 
-    if (!_dirty || !_primitive) {
+    if (_paused || !_dirty || !_primitive) {
         return;
     }
 
@@ -96,7 +100,7 @@ void NavMeshDebugDraw::begin(const duDebugDrawPrimitives prim, F32 size) {
 
 void NavMeshDebugDraw::vertex(const F32 x, const F32 y, const F32 z,
                               U32 colour) {
-    if (!_dirty || !_primitive) {
+    if (_paused || !_dirty || !_primitive) {
         return;
     }
     if (_overrideColour) {
@@ -112,14 +116,16 @@ void NavMeshDebugDraw::vertex(const F32 x, const F32 y, const F32 z,
 }
 
 void NavMeshDebugDraw::end() {
-    if (_dirty && _primitive) {
+    if (!_paused && _dirty && _primitive) {
         _primitive->end();
     }
 }
 
 void NavMeshDebugDraw::toCommandBuffer( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) const
 {
-    _primitive->getCommandBuffer(bufferInOut, memCmdInOut);
+    if (!_paused && _primitive) {
+        _primitive->getCommandBuffer(bufferInOut, memCmdInOut);
+    }
 }
 
 void NavMeshDebugDraw::overrideColour(const U32 col) noexcept {

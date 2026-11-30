@@ -485,14 +485,20 @@ void WarScene::startSimulation(I64 /*btnGUID*/)
         {
             loadedFromFile = false;
             navMesh->build(_sceneGraph->getRoot(),
-            [this](AI::Navigation::NavigationMesh*)
+            [this, radius](AI::Navigation::NavigationMesh*, const bool success)
             {
-                _aiManager->toggleNavMeshDebugDraw(true);
+                if (success)
+                {
+                    _aiManager->navMeshReady(radius);
+                    _aiManager->toggleNavMeshDebugDraw(true);
+                }
+                _aiManager->pauseUpdate(false);
                 g_navMeshStarted = false;
             });
         }
         else
         {
+            _aiManager->navMeshReady(radius);
             if constexpr(Config::Build::IS_DEBUG_BUILD)
             {
                 navMesh->debugDraw(true);
@@ -547,7 +553,10 @@ void WarScene::startSimulation(I64 /*btnGUID*/)
         _infoBox->show();
     }
 
-    _aiManager->pauseUpdate(false);
+    if (loadedFromFile)
+    {
+        _aiManager->pauseUpdate(false);
+    }
 }
 
 }  // namespace Divide

@@ -126,45 +126,70 @@ void AIManager::unregisterEntity(const U32 teamID, AIEntity* entity) {
 
 Navigation::NavigationMesh* AIManager::addNavMesh( PlatformContext& context, Navigation::DivideRecast& recastInterface, Scene& parentScene, const AIEntity::PresetAgentRadius radius )
 {
-    _navMeshMutex.lock();
-    std::unique_ptr<Navigation::NavigationMesh>& navMesh = _navMeshes[radius];
-    if (navMesh == nullptr)
     {
-        navMesh = std::make_unique<Navigation::NavigationMesh>(context, recastInterface, parentScene);
-        navMesh->debugDraw(_navMeshDebugDraw);
-    }
-    _navMeshMutex.unlock();
-
-    {
-        LockGuard<Mutex> w_lock(_updateMutex);
-        for (AITeamMap::value_type& team : _aiTeams)
+        LockGuard<Mutex> updateLock(_updateMutex);
+        LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+        std::unique_ptr<Navigation::NavigationMesh>& navMesh = _navMeshes[radius];
+        if (navMesh == nullptr)
         {
-            team.second->addCrowd(radius, navMesh.get());
+            navMesh = std::make_unique<Navigation::NavigationMesh>(context, recastInterface, parentScene);
+            navMesh->debugDraw(_navMeshDebugDraw);
+        }
+
+        if (navMesh->isReady())
+        {
+            for (AITeamMap::value_type& team : _aiTeams)
+            {
+                team.second->addCrowd(radius, navMesh.get());
+            }
+        }
+
+        return navMesh.get();
+    }
+}
+
+void AIManager::navMeshReady(const AIEntity::PresetAgentRadius radius)
+{
+    LockGuard<Mutex> updateLock(_updateMutex);
+
+    Navigation::NavigationMesh* navMesh = nullptr;
+    {
+        SharedLock<SharedMutex> navMeshLock(_navMeshMutex);
+        const NavMeshMap::const_iterator it = _navMeshes.find(radius);
+        if (it != std::end(_navMeshes))
+        {
+            navMesh = it->second.get();
         }
     }
 
-    return navMesh.get();
+    if (navMesh == nullptr || !navMesh->isReady())
+    {
+        return;
+    }
+
+    for (AITeamMap::value_type& team : _aiTeams)
+    {
+        team.second->addCrowd(radius, navMesh);
+    }
 }
 
 bool AIManager::destroyNavMesh(const AIEntity::PresetAgentRadius radius)
 {
     {
-        LockGuard<SharedMutex> w_lock(_navMeshMutex);
-        const NavMeshMap::iterator it = _navMeshes.find(radius);
-        if ( it == std::end(_navMeshes))
-        {
-            return false;
-        }
-
-        _navMeshes.erase( it );
-    }
-
-    {
-        LockGuard<Mutex> w_lock(_updateMutex);
+        LockGuard<Mutex> updateLock(_updateMutex);
         for (AITeamMap::value_type& team : _aiTeams)
         {
             team.second->removeCrowd(radius);
         }
+
+        LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+        const NavMeshMap::iterator it = _navMeshes.find(radius);
+        if (it == std::end(_navMeshes))
+        {
+            return false;
+        }
+
+        _navMeshes.erase(it);
     }
 
     return true;
