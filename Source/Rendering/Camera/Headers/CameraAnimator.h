@@ -57,11 +57,18 @@ namespace Divide
     /// Depth of field is applied by the owner of the PostFX settings; see CameraAnimator::GetDepthOfField
     void ApplyCameraPose( Camera& camera, const CameraPose& pose, CameraTrackChannel channels ) noexcept;
 
+    namespace Attorney
+    {
+        class CameraAnimatorTests;
+    }
+
     /// Drives pooled cameras with CameraTrack playbacks, one playback per camera.
     /// Requests may come from any thread and are applied by the next Update.
     /// Update and the queries run on the main thread; the queries reflect the last Update.
     class CameraAnimator
     {
+        friend class Attorney::CameraAnimatorTests;
+
       public:
         /// Replaces any playback already driving the camera. The camera's pre-playback pose and mode carry over to the new one.
         static CameraPlaybackID Play( const Camera& camera, CameraTrack_cptr track, const CameraPlayOptions& options = {} );
@@ -89,6 +96,28 @@ namespace Divide
         /// Focal depth (x, metres) and aperture (y, f-number) for a camera driven by a track with a depth-of-field channel
         [[nodiscard]] static bool GetDepthOfField( const Camera& camera, float2& focalDepthAndApertureOut ) noexcept;
         [[nodiscard]] static CameraAnimatorStats Stats() noexcept;
+
+      private:
+        /// When true, Play notes the ID then waits before enqueue so tests can force Stop-before-Play dequeue order
+        static void HoldPlayEnqueue( bool hold );
+        [[nodiscard]] static CameraPlaybackID HeldPlayId() noexcept;
     };
+
+    namespace Attorney
+    {
+        class CameraAnimatorTests
+        {
+          public:
+            static void holdPlayEnqueue( const bool hold )
+            {
+                CameraAnimator::HoldPlayEnqueue( hold );
+            }
+
+            [[nodiscard]] static CameraPlaybackID heldPlayId() noexcept
+            {
+                return CameraAnimator::HeldPlayId();
+            }
+        };
+    }
 
 } //namespace Divide

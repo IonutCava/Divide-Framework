@@ -55,6 +55,8 @@ namespace Divide
 
         moodycamel::ConcurrentQueue<Request> g_requests;
         vector<Playback> g_playbacks;
+        /// Reused across Update drains so request batching keeps its high-water capacity
+        vector<Request> g_requestBatch;
         /// Guards pending play/stop IDs: Play may note from any thread while Update drains on the main thread
         Mutex g_pendingLock;
         /// Play IDs enqueued but not yet applied (or cancelled). Pending stops are limited to these.
@@ -62,6 +64,8 @@ namespace Divide
         vector<CameraPlaybackID> g_pendingStops;
         CameraAnimatorStats g_stats{};
         std::atomic<CameraPlaybackID> g_nextPlaybackID{ INVALID_CAMERA_PLAYBACK + 1u };
+        std::atomic_bool g_holdPlayEnqueue{ false };
+        std::atomic<CameraPlaybackID> g_heldPlayId{ INVALID_CAMERA_PLAYBACK };
 
         void Enqueue( Request&& request )
         {
@@ -458,6 +462,15 @@ namespace Divide
         }
 
         NotePendingPlay( id );
+        if ( g_holdPlayEnqueue.load( std::memory_order_acquire ) )
+        {
+            g_heldPlayId.store( id, std::memory_order_release );
+            while ( g_holdPlayEnqueue.load( std::memory_order_acquire ) )
+            {
+            }
+            g_heldPlayId.store( INVALID_CAMERA_PLAYBACK, std::memory_order_release );
+        }
+
         Enqueue( Request
         {
             ._track = MOV( track ),
@@ -507,30 +520,30 @@ namespace Divide
         const D64 updateStartUS = Time::App::ElapsedMicroseconds();
         CameraAnimatorStats stats{};
 
-        // Drain first so a matching Stop(id) cancels Play even when ConcurrentQueue reorders producers
-        vector<Request> batch;
+        // Drain into retained storage so a matching Stop(id) cancels Play without per-frame heap traffic
+        g_requestBatch.clear();
         {
             Request request{};
             while ( g_requests.try_dequeue( request ) )
             {
-                batch.emplace_back( MOV( request ) );
+                g_requestBatch.emplace_back( MOV( request ) );
                 request = {};
             }
         }
 
         // Normalize same-ID Stop ahead of Play so both dequeue orders share one apply path
-        for ( size_t playIdx = 0u; playIdx < batch.size(); ++playIdx )
+        for ( size_t playIdx = 0u; playIdx < g_requestBatch.size(); ++playIdx )
         {
-            if ( batch[playIdx]._type != RequestType::PLAY )
+            if ( g_requestBatch[playIdx]._type != RequestType::PLAY )
             {
                 continue;
             }
 
-            for ( size_t stopIdx = playIdx + 1u; stopIdx < batch.size(); ++stopIdx )
+            for ( size_t stopIdx = playIdx + 1u; stopIdx < g_requestBatch.size(); ++stopIdx )
             {
-                if ( batch[stopIdx]._type == RequestType::STOP && batch[stopIdx]._id == batch[playIdx]._id )
+                if ( g_requestBatch[stopIdx]._type == RequestType::STOP && g_requestBatch[stopIdx]._id == g_requestBatch[playIdx]._id )
                 {
-                    std::swap( batch[playIdx], batch[stopIdx] );
+                    std::swap( g_requestBatch[playIdx], g_requestBatch[stopIdx] );
                     break;
                 }
             }
@@ -540,10 +553,10 @@ namespace Divide
         // Broad stops (All/Camera/Owner): only cancel Plays that appear before them, so StopAll then Play keeps the new Play.
         const auto playCancelledInBatch = [&]( const size_t playIndex ) noexcept
         {
-            const Request& play = batch[playIndex];
-            for ( size_t i = 0u; i < batch.size(); ++i )
+            const Request& play = g_requestBatch[playIndex];
+            for ( size_t i = 0u; i < g_requestBatch.size(); ++i )
             {
-                const Request& request = batch[i];
+                const Request& request = g_requestBatch[i];
                 if ( request._type == RequestType::STOP && request._id == play._id )
                 {
                     return true;
@@ -571,9 +584,9 @@ namespace Divide
             return false;
         };
 
-        for ( size_t i = 0u; i < batch.size(); ++i )
+        for ( size_t i = 0u; i < g_requestBatch.size(); ++i )
         {
-            Request& request = batch[i];
+            Request& request = g_requestBatch[i];
             if ( request._type == RequestType::PLAY && playCancelledInBatch( i ) )
             {
                 ClearPendingPlay( request._id );
@@ -583,6 +596,7 @@ namespace Divide
 
             ApplyRequest( MOV( request ) );
         }
+        g_requestBatch.clear();
 
         if ( !g_playbacks.empty() )
         {
@@ -642,14 +656,31 @@ namespace Divide
         g_stats = stats;
     }
 
+    void CameraAnimator::HoldPlayEnqueue( const bool hold )
+    {
+        if ( !hold )
+        {
+            g_heldPlayId.store( INVALID_CAMERA_PLAYBACK, std::memory_order_release );
+        }
+        g_holdPlayEnqueue.store( hold, std::memory_order_release );
+    }
+
+    CameraPlaybackID CameraAnimator::HeldPlayId() noexcept
+    {
+        return g_heldPlayId.load( std::memory_order_acquire );
+    }
+
     void CameraAnimator::Reset()
     {
+        HoldPlayEnqueue( false );
+
         Request request{};
         while ( g_requests.try_dequeue( request ) )
         {
             request = {};
         }
         g_playbacks.clear();
+        g_requestBatch.clear();
         {
             LockGuard<Mutex> lock( g_pendingLock );
             g_pendingPlays.clear();

@@ -124,10 +124,10 @@ reference cameras such as WarScene's `Player_Cam_0`.
   targets small; prefer GUID-stable targets over deep graph searches each frame.
 - **Memory:** one `Playback` entry per driven camera (start pose, options, and a
   `float3` per look-at node slot), the shared `CameraTrack` (ref-counted), a
-  lock-free request queue, and a fixed `CameraAnimatorStats`. No per-frame heap
-  traffic once `g_playbacks` has grown to the high-water mark. Tracks owned by
-  scenes or scripts live for the playback's lifetime; do not rebuild them every
-  frame.
+  lock-free request queue, a retained `g_requestBatch` drain buffer, and a fixed
+  `CameraAnimatorStats`. No per-frame heap traffic once `g_playbacks` and
+  `g_requestBatch` have grown to their high-water marks. Tracks owned by scenes
+  or scripts live for the playback's lifetime; do not rebuild them every frame.
 
 ## Known limitations
 

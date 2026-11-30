@@ -627,37 +627,45 @@ namespace Divide
         const CameraPlayOptions options{ ._endAction = CameraEndAction::RESTORE };
         const CameraTrack_cptr track = EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 2.f );
 
-        // Enqueue order Play then Stop (same producer). Update reorders Stop ahead of Play for that ID.
+        const auto expectCancelled = [&]( const CameraPlaybackID id )
+        {
+            AdvanceAnimator( 0u );
+            AdvanceAnimator( g_secondUS );
+            CHECK_FALSE( CameraAnimator::IsPlaying( id ) );
+            CHECK_FALSE( CameraAnimator::IsDriving( *camera ) );
+            CHECK( camera->snapshot()._eye.distance( { 1.f, 2.f, 3.f } ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+        };
+
+        // Dequeue order Play then Stop (same producer FIFO)
         {
             const CameraPlaybackID id = CameraAnimator::Play( *camera, track, options );
             CameraAnimator::Stop( id );
-            AdvanceAnimator( 0u );
-            AdvanceAnimator( g_secondUS );
-            CHECK_FALSE( CameraAnimator::IsPlaying( id ) );
-            CHECK_FALSE( CameraAnimator::IsDriving( *camera ) );
-            CHECK( camera->snapshot()._eye.distance( { 1.f, 2.f, 3.f } ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+            expectCancelled( id );
         }
 
-        // Cross-thread: Stop may dequeue before or after Play; both orders cancel before the camera moves
+        // Dequeue order Stop then Play: hold Play's enqueue until Stop is queued
         camera->setEye( { 1.f, 2.f, 3.f } );
         {
-            const CameraPlaybackID id = CameraAnimator::Play( *camera, track, options );
-            std::atomic<bool> stopEnqueued{ false };
-            std::thread stopper( [id, &stopEnqueued]
-            {
-                CameraAnimator::Stop( id );
-                stopEnqueued.store( true, std::memory_order_release );
-            } );
-            while ( !stopEnqueued.load( std::memory_order_acquire ) )
-            {
-            }
-            stopper.join();
+            Attorney::CameraAnimatorTests::holdPlayEnqueue( true );
+            SCOPE_EXIT { Attorney::CameraAnimatorTests::holdPlayEnqueue( false ); };
 
-            AdvanceAnimator( 0u );
-            AdvanceAnimator( g_secondUS );
-            CHECK_FALSE( CameraAnimator::IsPlaying( id ) );
-            CHECK_FALSE( CameraAnimator::IsDriving( *camera ) );
-            CHECK( camera->snapshot()._eye.distance( { 1.f, 2.f, 3.f } ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+            std::atomic<CameraPlaybackID> id{ INVALID_CAMERA_PLAYBACK };
+            std::thread player( [&]
+            {
+                id.store( CameraAnimator::Play( *camera, track, options ), std::memory_order_release );
+            } );
+
+            CameraPlaybackID heldId = INVALID_CAMERA_PLAYBACK;
+            while ( heldId == INVALID_CAMERA_PLAYBACK )
+            {
+                heldId = Attorney::CameraAnimatorTests::heldPlayId();
+            }
+            CameraAnimator::Stop( heldId );
+            Attorney::CameraAnimatorTests::holdPlayEnqueue( false );
+            player.join();
+
+            REQUIRE( id.load( std::memory_order_acquire ) == heldId );
+            expectCancelled( heldId );
         }
 
         // Start then stop across Updates still applies the end action
