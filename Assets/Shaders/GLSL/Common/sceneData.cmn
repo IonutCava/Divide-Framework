@@ -4,7 +4,8 @@
 struct WaterBodyData
 {
     vec4 positionW;
-    /// xyz = {width, depth, length}; matches WaterPlane::extractWaterBodyData
+    /// xyz = {width, depth, length}; w = shoreline width (0 = use terrain default)
+    /// matches WaterPlane::extractWaterBodyData
     vec4 extents;
 };
 

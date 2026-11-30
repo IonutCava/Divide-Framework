@@ -34,7 +34,8 @@ bool IsUnderWater(in vec3 vertexW)
 
 // x = blend toward underwater look (0 dry .. 1 submerged)
 // y = shallow factor (1 near surface sand .. 0 deeper caustics)
-vec2 GetWaterDetails(in vec3 vertexW)
+// defaultShoreWidth is used when a body's extents.w is 0 (legacy / unset).
+vec2 GetWaterDetails(in vec3 vertexW, in float defaultShoreWidth, in float shallowFade)
 {
     float blendWeight = 0.0f;
     float shallowFactor = 1.0f;
@@ -44,7 +45,8 @@ vec2 GetWaterDetails(in vec3 vertexW)
         const WaterBodyData data = dvd_waterEntities[i];
         if (IsWithinWaterFootprint(data, vertexW))
         {
-            UNDERWATER_ACCUMULATE_BODY(blendWeight, shallowFactor, data.positionW.y, data.extents.y, vertexW.y);
+            const float shoreWidth = data.extents.w > 0.f ? data.extents.w : defaultShoreWidth;
+            UNDERWATER_ACCUMULATE_BODY(blendWeight, shallowFactor, data.positionW.y, data.extents.y, vertexW.y, shoreWidth, shallowFade);
         }
     }
 

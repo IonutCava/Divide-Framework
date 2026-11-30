@@ -7,6 +7,10 @@
 
 #define UNDERWATER_ROUGNESS 0.3f
 
+uniform float dvd_underwaterShorelineWidth;
+uniform float dvd_underwaterShallowFade;
+uniform float dvd_underwaterTileScale;
+
 vec4 textureNoTileInternal(in sampler2DArray tex, in vec3 texUV, in bool isNormalMap)
 {
     if (VAR._LoDLevel == 0u) {
@@ -28,7 +32,7 @@ vec4 textureNoTileInternal(in sampler2DArray tex, in vec3 texUV, in bool isNorma
 
 #define getScaledCoords(UV, AMNT) ScaledTextureCoords(UV, TEXTURE_TILE_SIZE)
 
-#define getUnderwaterNormal() (2.f * GetCaustics(vec3(VAR._texCoord * UNDERWATER_TILE_SCALE, 2)).rgb - 1.f)
+#define getUnderwaterNormal() (2.f * GetCaustics(vec3(VAR._texCoord * dvd_underwaterTileScale, 2)).rgb - 1.f)
 
 float _private_roughness = 1.f;
 void getTextureOMR(in bool usePacked, in vec3 uv, in uvec3 texOps, inout vec3 OMR) {
@@ -39,7 +43,7 @@ void getTextureOMR(in bool usePacked, in vec3 uv, in uvec3 texOps, inout vec3 OM
 
 vec2 GetTerrainWaterData()
 {
-    return GetWaterDetails(VAR._vertexW.xyz);
+    return GetWaterDetails(VAR._vertexW.xyz, dvd_underwaterShorelineWidth, dvd_underwaterShallowFade);
 }
 
 vec3 GetTerrainGeometryNormalWV()
@@ -153,7 +157,7 @@ vec4 BuildTerrainData(out vec3 normalWV) {
     normalWV = normalize(GetTerrainTBNWV() * normalMap);
 #endif //MAIN_DISPLAY_PASS && !PRE_PASS
 
-    const vec4 ret = mix(terrainAlbedo, getUnderwaterAlbedo(VAR._texCoord * UNDERWATER_TILE_SCALE, waterData.y), waterData.x);
+    const vec4 ret = mix(terrainAlbedo, getUnderwaterAlbedo(VAR._texCoord * dvd_underwaterTileScale, waterData.y), waterData.x);
     _private_roughness = ret.a;
     return ret;
 }

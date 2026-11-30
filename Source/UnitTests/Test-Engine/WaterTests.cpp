@@ -59,7 +59,10 @@ namespace Divide
         }
 
         // GetWaterDetails (waterData.cmn) with the same per-body macro; only the footprint test is mirrored here.
-        [[nodiscard]] float2 GetWaterDetailsCPU( const std::initializer_list<WaterBodyData> waterBodies, const float3& vertexW ) noexcept
+        [[nodiscard]] float2 GetWaterDetailsCPU( const std::initializer_list<WaterBodyData> waterBodies,
+                                                 const float3& vertexW,
+                                                 const F32 defaultShoreWidth = UNDERWATER_SHORELINE_WIDTH,
+                                                 const F32 shallowFade = UNDERWATER_SHALLOW_FADE ) noexcept
         {
             F32 blendWeight = 0.f;
             F32 shallowFactor = 1.f;
@@ -67,26 +70,31 @@ namespace Divide
             {
                 if ( IsWithinWaterFootprintCPU( water, vertexW ) )
                 {
-                    UNDERWATER_ACCUMULATE_BODY( blendWeight, shallowFactor, water._positionW.y, water._extents.y, vertexW.y );
+                    const F32 shoreWidth = water._extents.w > 0.f ? water._extents.w : defaultShoreWidth;
+                    UNDERWATER_ACCUMULATE_BODY( blendWeight, shallowFactor, water._positionW.y, water._extents.y, vertexW.y, shoreWidth, shallowFade );
                 }
             }
 
             return float2{ WaterTestSaturate( blendWeight ), WaterTestSaturate( shallowFactor ) };
         }
 
-        [[nodiscard]] float2 GetWaterDetailsCPU( const WaterBodyData& water, const float3& vertexW ) noexcept
+        [[nodiscard]] float2 GetWaterDetailsCPU( const WaterBodyData& water,
+                                                 const float3& vertexW,
+                                                 const F32 defaultShoreWidth = UNDERWATER_SHORELINE_WIDTH,
+                                                 const F32 shallowFade = UNDERWATER_SHALLOW_FADE ) noexcept
         {
-            return GetWaterDetailsCPU( { water }, vertexW );
+            return GetWaterDetailsCPU( { water }, vertexW, defaultShoreWidth, shallowFade );
         }
 
         [[nodiscard]] WaterBodyData MakeTestWaterBody( const float3& positionW,
                                                        const F32 width,
                                                        const F32 depth,
-                                                       const F32 length ) noexcept
+                                                       const F32 length,
+                                                       const F32 shorelineWidth = 0.f ) noexcept
         {
             WaterBodyData water{};
             water._positionW = float4{ positionW, 0.f };
-            water._extents = float4{ width, depth, length, 0.f };
+            water._extents = float4{ width, depth, length, shorelineWidth };
             return water;
         }
     }
@@ -166,6 +174,27 @@ namespace Divide
         CHECK( saved.get<F32>( "WATER.Fog__start__end__distances.<xmlattr>.y" ) == 1024.f );
     }
 
+    TEST_CASE( "Water shoreline width serializes and packs into WaterBodyData extents.w", "[water][scene_loading][render_smoke]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Application app;
+        PlatformContext context{ app };
+        ResourceDescriptor<WaterPlane> descriptor{ "water_shoreline_test" };
+        WaterPlane water{ descriptor };
+        Attorney::WaterPlaneTestAccess::RegisterEditorFields( water, context );
+
+        CHECK( water.shorelineWidth() == Catch::Approx( 0.75f ) );
+
+        boost::property_tree::ptree input;
+        input.put( "WATER.Shoreline__width", 1.5f );
+        water.loadFromXML( input );
+        CHECK( water.shorelineWidth() == Catch::Approx( 1.5f ) );
+
+        boost::property_tree::ptree saved;
+        water.saveToXML( saved );
+        CHECK( saved.get<F32>( "WATER.Shoreline__width" ) == Catch::Approx( 1.5f ) );
+    }
+
     TEST_CASE( "Water fog distances remain ordered after loading and editing", "[water][scene_loading][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
@@ -243,6 +272,12 @@ namespace Divide
         const float2 shallowBottom = GetWaterDetailsCPU( shallowPool, float3{ 0.f, -4.9f, 0.f } );
         CHECK( shallowBottom.x == Catch::Approx( 1.f ).margin( 0.001f ) );
         CHECK( shallowBottom.y == Catch::Approx( 1.f - 4.9f / 5.f ).margin( 0.01f ) );
+
+        // Per-body extents.w overrides the default shore width; a wider shore moves the mid-band.
+        const WaterBodyData wideShore = MakeTestWaterBody( float3{ 0.f, 0.f, 0.f }, 100.f, 50.f, 80.f, 1.5f );
+        const float2 wideMid = GetWaterDetailsCPU( wideShore, float3{ 0.f, 0.75f, 0.f } );
+        CHECK( wideMid.x == Catch::Approx( 0.5f ).margin( 0.001f ) );
+        CHECK( GetWaterDetailsCPU( water, float3{ 0.f, 0.75f, 0.f }, 1.5f ).x == Catch::Approx( 0.5f ).margin( 0.001f ) );
     }
 
     TEST_CASE( "GetWaterDetailsCPU fades out below the water bottom without a seam", "[water][render_smoke]" )

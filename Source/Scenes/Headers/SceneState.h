@@ -58,7 +58,8 @@ constexpr U8 GLOBAL_WATER_BODIES_COUNT = 5u;
 struct WaterBodyData
 {
     float4 _positionW = VECTOR4_ZERO;
-    /// xyz = {width, depth, length}; matches WaterPlane::extractWaterBodyData
+    /// xyz = {width, depth, length}; w = shoreline width (0 = use terrain default)
+    /// matches WaterPlane::extractWaterBodyData
     float4 _extents = VECTOR4_ZERO;
 
     bool operator==(const WaterBodyData& other) const = default;

@@ -17,30 +17,35 @@
 #define UNDERWATER_MAX(A, B) max((A), (B))
 #endif
 
+// Defaults when a caller does not pass shore / shallow fade (tests, legacy water with extents.w == 0).
+#ifndef UNDERWATER_SHORELINE_WIDTH
 #define UNDERWATER_SHORELINE_WIDTH 0.75f
+#endif
+#ifndef UNDERWATER_SHALLOW_FADE
 #define UNDERWATER_SHALLOW_FADE    20.0f
+#endif
 #define UNDERWATER_EPSILON         1e-5f
 
 // Both soft bands sit outside the water volume, so everything inside it is fully submerged:
 // a wet shoreline band above the surface and a fade-out below the bottom.
-#define UNDERWATER_SURFACE_BLEND(SURFACE_Y, Y) \
-    (1.f - UNDERWATER_SMOOTHSTEP((SURFACE_Y), (SURFACE_Y) + UNDERWATER_SHORELINE_WIDTH, (Y)))
+#define UNDERWATER_SURFACE_BLEND(SURFACE_Y, Y, SHORE_WIDTH) \
+    (1.f - UNDERWATER_SMOOTHSTEP((SURFACE_Y), (SURFACE_Y) + (SHORE_WIDTH), (Y)))
 
-#define UNDERWATER_BOTTOM_BLEND(BOTTOM_Y, Y) \
-    UNDERWATER_SMOOTHSTEP((BOTTOM_Y) - UNDERWATER_SHORELINE_WIDTH, (BOTTOM_Y), (Y))
+#define UNDERWATER_BOTTOM_BLEND(BOTTOM_Y, Y, SHORE_WIDTH) \
+    UNDERWATER_SMOOTHSTEP((BOTTOM_Y) - (SHORE_WIDTH), (BOTTOM_Y), (Y))
 
-#define UNDERWATER_BODY_BLEND(SURFACE_Y, BOTTOM_Y, Y) \
-    (UNDERWATER_SURFACE_BLEND((SURFACE_Y), (Y)) * UNDERWATER_BOTTOM_BLEND((BOTTOM_Y), (Y)))
+#define UNDERWATER_BODY_BLEND(SURFACE_Y, BOTTOM_Y, Y, SHORE_WIDTH) \
+    (UNDERWATER_SURFACE_BLEND((SURFACE_Y), (Y), (SHORE_WIDTH)) * UNDERWATER_BOTTOM_BLEND((BOTTOM_Y), (Y), (SHORE_WIDTH)))
 
-#define UNDERWATER_SHALLOW_FACTOR(DEPTH_BELOW_SURFACE, BODY_DEPTH) \
-    UNDERWATER_SATURATE(1.f - (DEPTH_BELOW_SURFACE) / UNDERWATER_MAX(UNDERWATER_MIN((BODY_DEPTH), UNDERWATER_SHALLOW_FADE), UNDERWATER_EPSILON))
+#define UNDERWATER_SHALLOW_FACTOR(DEPTH_BELOW_SURFACE, BODY_DEPTH, SHALLOW_FADE) \
+    UNDERWATER_SATURATE(1.f - (DEPTH_BELOW_SURFACE) / UNDERWATER_MAX(UNDERWATER_MIN((BODY_DEPTH), (SHALLOW_FADE)), UNDERWATER_EPSILON))
 
 // Folds one water body into the running blend (max) and shallow factor (min). Weighting the body's shallow
 // factor by its blend keeps the result continuous where bodies of different depth overlap.
-#define UNDERWATER_ACCUMULATE_BODY(BLEND_INOUT, SHALLOW_INOUT, SURFACE_Y, BODY_DEPTH, Y)                                    \
+#define UNDERWATER_ACCUMULATE_BODY(BLEND_INOUT, SHALLOW_INOUT, SURFACE_Y, BODY_DEPTH, Y, SHORE_WIDTH, SHALLOW_FADE) \
     {                                                                                                                       \
-        const float underwaterBodyBlend = UNDERWATER_BODY_BLEND((SURFACE_Y), (SURFACE_Y) - (BODY_DEPTH), (Y));              \
-        const float underwaterBodyShallow = UNDERWATER_SHALLOW_FACTOR((SURFACE_Y) - (Y), (BODY_DEPTH));                     \
+        const float underwaterBodyBlend = UNDERWATER_BODY_BLEND((SURFACE_Y), (SURFACE_Y) - (BODY_DEPTH), (Y), (SHORE_WIDTH)); \
+        const float underwaterBodyShallow = UNDERWATER_SHALLOW_FACTOR((SURFACE_Y) - (Y), (BODY_DEPTH), (SHALLOW_FADE));      \
         BLEND_INOUT = UNDERWATER_MAX(BLEND_INOUT, underwaterBodyBlend);                                                     \
         SHALLOW_INOUT = UNDERWATER_MIN(SHALLOW_INOUT, 1.f - underwaterBodyBlend * (1.f - underwaterBodyShallow));           \
     }
