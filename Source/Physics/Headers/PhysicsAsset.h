@@ -50,6 +50,9 @@ public:
     /// Applies node edits (pose, scale, primitive bounds) made since the last frame to the body; runs before the physics step
     virtual void syncFromSceneNode();
 
+    /// True while the simulation moves this body (dynamic and in the world)
+    [[nodiscard]] virtual bool isSimulated() const noexcept;
+
     [[nodiscard]] RigidBodyComponent& getParent() const noexcept { return _parentComponent; }
 
 protected:

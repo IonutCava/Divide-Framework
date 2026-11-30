@@ -70,11 +70,12 @@ public:
     [[nodiscard]] PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
     [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
 
+    [[nodiscard]] PhysicsBodyCounts bodyCounts() const override;
+
 private:
     struct WriteBackEntry
     {
         PhysicsAsset* _asset = nullptr;
-        JPH::BodyID _bodyID;
         /// Scene-graph depth; write-back runs parents first
         U32 _depth = 0u;
         bool _ancestorSimulated = false;
@@ -84,11 +85,14 @@ private:
     JPH::BodyIDVector _activeBodies;
     JPH::BodyIDVector _previousActiveBodies;
     JPH::BodyIDVector _writeBackBodies;
+    /// Reused by bodies waking their neighbours, so wake queries do not allocate
+    JPH::BodyIDVector _wakeScratch;
     std::unique_ptr<JPH::Factory> _factory;
     std::unique_ptr<JPH::JobSystemThreadPool> _threadPool;
     std::unique_ptr<JPH::PhysicsSystem> _physicsSystem;
     std::unique_ptr<JPH::TempAllocatorImpl> _allocator;
     bool _broadPhaseDirty = false;
+    bool _capacityWarned = false;
 };
 
 };  // namespace Divide

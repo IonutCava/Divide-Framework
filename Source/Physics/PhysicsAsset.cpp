@@ -21,6 +21,11 @@ void PhysicsAsset::syncFromSceneNode()
 {
 }
 
+bool PhysicsAsset::isSimulated() const noexcept
+{
+    return false;
+}
+
 TransformValues PhysicsAsset::PendingWorldTransform(const TransformComponent& transform)
 {
     return Attorney::TransformComponentPhysics::pendingWorldValues(transform);

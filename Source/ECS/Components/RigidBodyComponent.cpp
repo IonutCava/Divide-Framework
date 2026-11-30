@@ -19,6 +19,7 @@ namespace Divide {
             "Vehicle",
             "Ignore"
         };
+        static_assert(std::size(g_physicsGroupNames) == to_base(PhysicsGroup::GROUP_COUNT), "Every PhysicsGroup needs an editor name");
     }
 
     DVD_INSTANTIATE_SGN_COMPONENT_NODE_OPS(RigidBodyComponent);
@@ -51,6 +52,11 @@ namespace Divide {
 
     RigidBodyComponent::~RigidBodyComponent()
     {
+    }
+
+    bool RigidBodyComponent::isSimulated() const noexcept
+    {
+        return _rigidBody != nullptr && _rigidBody->isSimulated();
     }
 
     void RigidBodyComponent::physicsCollisionGroup(const PhysicsGroup group)

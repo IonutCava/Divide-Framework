@@ -108,6 +108,15 @@ class RigidBodyComponent;
     };
 }
 
+/// Pose comparison tolerance at a world position: 1 mm near the origin, growing with distance because a
+/// float32 world-to-local-to-world round trip loses about 1e-6 of the coordinate magnitude
+[[nodiscard]] inline F32 PositionTolerance(const float3& worldPosition) noexcept
+{
+    constexpr F32 minTolerance = 1e-3f;
+    constexpr F32 relativeTolerance = 2e-6f;
+    return std::max(minTolerance, worldPosition.length() * relativeTolerance);
+}
+
 /// True when two world poses agree within the given tolerances. q and -q are the same rotation.
 [[nodiscard]] inline bool IsSamePose(const float3& positionA, const quatf& orientationA,
                                      const float3& positionB, const quatf& orientationB,
@@ -125,10 +134,18 @@ class RigidBodyComponent;
     return lengthProduct > 0.f && std::abs(dot) / lengthProduct >= 1.f - rotationTolerance;
 }
 
+struct PhysicsBodyCounts
+{
+    U32 _bodies = 0u;
+    U32 _activeBodies = 0u;
+};
+
 NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 {
    public:
     explicit PhysicsAPIWrapper( PlatformContext& context );
+
+    [[nodiscard]] virtual PhysicsBodyCounts bodyCounts() const = 0;
 
    protected:
     friend class PXDevice;
@@ -157,7 +174,15 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     /// Local transform including edits not yet picked up by TransformSystem
     [[nodiscard]] static TransformValues PendingLocalTransform(const TransformComponent& transform);
 
+   private:
+       void recordPerfMetrics();
+
    protected:
+       /// Smoke perf mode only: step CPU time and counts since the last [PerfMetrics] physics line
+       U64 _perfStepUS = 0u;
+       U64 _perfMaxFrameStepUS = 0u;
+       U32 _perfFrames = 0u;
+       U32 _perfSteps = 0u;
        /// Real (game) time between fixed steps
        F32 _timeStepSec = 0.f;
        F32 _accumulatorSec = 0.f;

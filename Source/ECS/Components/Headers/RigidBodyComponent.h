@@ -55,6 +55,9 @@ namespace Divide {
 
         void physicsCollisionGroup(PhysicsGroup group);
 
+        /// True when this node's body exists and the simulation currently moves it
+        [[nodiscard]] bool isSimulated() const noexcept;
+
         void onCollision(const RigidBodyComponent& collider);
 
         void onCollisionCbk(const DELEGATE<void, const RigidBodyComponent&>& cbk) { _collisionCbk = cbk; }

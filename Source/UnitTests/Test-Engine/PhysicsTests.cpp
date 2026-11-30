@@ -62,6 +62,19 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Pose position tolerance grows with distance from the origin", "[physics]" )
+    {
+        CHECK( PositionTolerance( float3{ 0.f, 0.f, 0.f } ) == Catch::Approx( 1e-3f ) );
+        CHECK( PositionTolerance( float3{ 10.f, 5.f, -3.f } ) == Catch::Approx( 1e-3f ) );
+
+        // max(1 mm, distance * 2e-6): pins both the floor and the relative scale so a looser
+        // relativeTolerance cannot slip through a lower-bound-only check
+        CHECK( PositionTolerance( float3{ 3000.f, 0.f, 0.f } ) == Catch::Approx( 3000.f * 2e-6f ) );
+        CHECK( PositionTolerance( float3{ 0.f, 0.f, -10000.f } ) == Catch::Approx( 10000.f * 2e-6f ) );
+        CHECK( PositionTolerance( float3{ 3000.f, 0.f, 0.f } ) < 1e-2f );
+        CHECK( PositionTolerance( float3{ 0.f, 0.f, -10000.f } ) < 5e-2f );
+    }
+
     TEST_CASE( "Body and node poses are compared within tolerance", "[physics]" )
     {
         constexpr F32 positionTolerance = 1e-3f;

@@ -138,6 +138,11 @@ namespace Divide
         return _api->supportsRigidActor( node );
     }
 
+    PhysicsBodyCounts PXDevice::bodyCounts() const
+    {
+        return _api->bodyCounts();
+    }
+
     bool PXDevice::intersect( const Ray& intersectionRay, const float2 range, vector<SGNRayResult>& intersectionsOut ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );

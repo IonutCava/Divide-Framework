@@ -51,6 +51,11 @@ namespace Divide
         return false;
     }
 
+    PhysicsBodyCounts PhysicsNone::bodyCounts() const
+    {
+        return {};
+    }
+
     bool PhysicsNone::intersect([[maybe_unused]] const Ray& intersectionRay, [[maybe_unused]] const float2 range, [[maybe_unused]] vector<SGNRayResult>& intersectionsOut) const
     {
         return false;

@@ -87,15 +87,20 @@ to dynamic makes it fall under gravity.
   - Static and kinematic bodies follow the node's world position and orientation
     (`SetPositionAndRotation`, only when the pose changed since the last push; the pose
     cache is invalidated while the simulation owns the body). Jolt does not wake bodies
-    sleeping on a static body that moves or changes shape, so after either change
-    `ActivateBodiesInAABox` wakes the moving bodies around the old and new bounds
-    (padded by 5 cm for resting contacts). Moving kinematic bodies wake what they touch
-    on their own.
-  - Dynamic bodies are owned by the simulation, but a node edit still wins: when the
-    node's pending world pose and the body pose disagree (`IsSamePose`, 1 mm / ~0.5°),
-    the body is teleported to the node and woken. Write-back keeps awake bodies in
-    agreement, so this fires only for editor moves or a moved scene parent, including
-    for sleeping bodies that write-back never visits. Velocity is kept.
+    sleeping on a static body that moves or changes shape, so after either change the
+    moving bodies around the old and new bounds (padded by 5 cm for resting contacts) are
+    woken. The broad-phase query collects into a reused array (`BodyIDCollector`) rather
+    than `ActivateBodiesInAABox`, which allocates per query. Moving kinematic bodies wake
+    what they touch on their own.
+  - Dynamic bodies are owned by the simulation. When the node's pending world pose and
+    the body pose disagree (`IsSamePose`: `PositionTolerance`, 1 mm near the origin and
+    growing by 2e-6 of the distance for float32 round-trip error; ~0.5° rotation):
+    - if the node's own local transform is unchanged since physics last saw or wrote it
+      and an ancestor is a simulated body (`RigidBodyComponent::isSimulated`), the
+      ancestor's motion is not an edit: the node is re-based onto the body, which stays
+      put. This covers sleeping children that write-back never visits.
+    - otherwise the node or a non-simulated parent was edited, and the edit wins: the
+      body is teleported to the node and woken. Velocity is kept.
   - Switching to dynamic pushes the node's pending world pose before `SetMotionType`, so
     the body starts where the node is even on the frame it was created.
 - The `SceneGraph` frame listener (call order 1) runs before `PXDevice` (order 2), so
@@ -107,9 +112,10 @@ to dynamic makes it fall under gravity.
     asleep during the step still gets its final pose.
   - Bodies are processed parents first (scene-graph depth), so a child converts against
     its parent's already written-back pose.
-  - A scene edit made after this frame's sync wins: if the node's pending local
-    transform changed, or its parent's pending world transform changed without a
-    simulated ancestor, the body is skipped and the next sync moves it to the edit.
+  - A scene edit made after this frame's sync (or after a group change to dynamic) wins:
+    if the node's pending local transform changed, or its parent's pending world
+    transform changed without a simulated ancestor, the body is skipped and the next sync
+    moves it to the edit.
   It converts the body's world pose to the node's
   local space against the parent's pending world transform (the same one
   `syncFromSceneNode` composes next frame) with
@@ -122,6 +128,43 @@ to dynamic makes it fall under gravity.
   `QUAD_3D`), terrain and water in `Source/Scenes/Scene.cpp`, on every submesh in
   `Mesh::addSubMeshNode` (`Source/Geometry/Shapes/Mesh.cpp`), and on WarScene units.
   Nodes the backend does not support keep the component but get no body.
+- Once `GetMaxBodies()` (1024) is reached, `createRigidActor` returns before building a
+  shape and logs one warning; the remaining nodes get no collider until bodies are freed.
+
+## Budget and inspection
+
+Working targets for the desktop tier. The smoke harness can print the numbers; nothing
+yet fails a run when they are missed.
+
+- **Frame time (aspirational):** at most 1.0 ms mean and 2.0 ms max of physics step CPU
+  time per frame (`stepMS mean` / `max`, which times all fixed steps of the frame) with
+  up to 1024 bodies. This bound has not been measured under a 1024-body load. The
+  harnessed scene today is `TestPhysics` (14 rigid bodies). Sync and write-back run in
+  `ECS::OnFrameStart` / frame end and scale with body count times hierarchy depth; they
+  are not yet timed separately.
+- **Memory:** a fixed 10 MiB `JPH::TempAllocatorImpl`, plus Jolt's body, pair and
+  contact storage sized from `cMaxBodies`, `cMaxBodyPairs` and `cMaxContactConstraints`
+  (1024 each) at `PhysicsSystem::Init`. Contact constraints share that 1024 cap: a dense
+  pile can drop contacts and bodies fall through even when step time looks fine. Nothing
+  grows per frame: the active-body, write-back and wake arrays are reused members of
+  `PhysicsJolt`. Memory is not yet exposed as a harness-readable counter.
+- **Counters:** with `RenderSmokeTest::PerfModeRequested()`,
+  `PhysicsAPIWrapper::frameEnded` logs `[PerfMetrics] physics frames= steps= stepMS
+  mean= max= bodies= activeBodies=` every 64 frames, the same interval as the renderer's
+  `[PerfMetrics]` lines. `PhysicsAPIWrapper::bodyCounts` supplies the counts.
+- **Validation scene:** `Projects/Rendering Experiments/Scenes/TestPhysics` uses
+  greybox primitives:
+  - a thin static ground box (0.01 half-height, the same collider a quad gets) and a
+    static quad pad
+  - a static platform with three dynamic boxes stacked onto it
+  - a dynamic sphere falling through an `Ignore` box
+  - a mirrored-scale dynamic box
+  - a dynamic sphere parented under a dynamic box
+  - a small sphere spawned at world y = 120 above the ground centre at y = −7
+    (about 127 m to contact, continuous collision)
+
+  Run it with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments" -Scene
+  TestPhysics`. It has no animated or randomly coloured lights; only the bodies move.
 
 ## Design decisions
 
@@ -181,7 +224,7 @@ planned.
   filter already prevents static-static contacts.
 - The fixed time step must stay initialised (`updateTimeStep` after `initPhysicsAPI`),
   otherwise the accumulated-time gate never steps the simulation. The gate uses the
-  real step length; `simSpeed` only scales the simulated time per step.
+  unscaled step length; `simSpeed` only scales the simulated time per step.
 - The Jolt body user data is a raw `PhysicsAssetJolt*`. Assets must not outlive the
   physics system; `PXDevice` owns both and outlives scene assets.
 - Terrain and instanced vegetation must never become dynamic.
@@ -204,9 +247,19 @@ planned.
   plain dynamic bodies, and kinematic bodies are teleported to the node pose
   (`SetPositionAndRotation`) rather than moved with `MoveKinematic`, so they impart no
   velocity to bodies they push.
+- Physics does not run in the Kernel's fixed simulation step (`FIXED_UPDATE_RATE_US`,
+  `Kernel.cpp`). `PXDevice` steps from the frame listener, and `LoopTimingData` hands
+  every rendered frame one fixed tick of game time (33.3 ms at `TICKS_PER_SECOND` 30).
+  With the 60 Hz physics step that is two steps per rendered frame whatever the real
+  frame time, so the simulation runs faster than real time above 30 fps and slower
+  below. Stepping is deterministic per frame, but not tied to real time or to game-logic
+  ticks.
 - Every body composes its node's pending world transform each frame (a walk up the
   hierarchy) and reads its primitive's local bounds; cost grows with body count and
   hierarchy depth.
+- A node animated every frame with the default Static group moves a static body (a
+  broad-phase update plus a wake query) every frame. Use Kinematic for moving
+  colliders.
 - A scene edit to a child of a simulated body, made mid-frame while that ancestor is
   also written back, cannot be told apart from the ancestor's motion and is not
   detected as an edit.
@@ -216,5 +269,10 @@ planned.
 - The terrain group is read-only only in the editor. Code and XML can still set a
   non-static group (deliberately, for experiments); `RigidBodyComponent` logs a warning
   when they do.
-- Body capacities (1024 bodies/pairs) are hard-coded until per-scene settings land.
+- Body capacities (1024 bodies/pairs/contacts) are hard-coded until per-scene settings
+  land. Contacts past `cMaxContactConstraints` are dropped, so crowded stacks can fall
+  through even under the body count limit.
+- No collider debug draw yet: rendered meshes (for example a quad pad) can disagree with
+  the Jolt shape (quads become a 0.01 m half-extent box). Inspection today is the
+  Collision Group editor dropdown and the `[PerfMetrics] physics` log line.
 - A Jolt character controller is anticipated but not designed in.
