@@ -46,6 +46,7 @@ public:
     void closeAudioAPI() override;
 
     void playSound(const Handle<AudioDescriptor> sound) override;
+    void preloadSound(const Handle<AudioDescriptor> sound) override;
     void playMusic(const Handle<AudioDescriptor> music) override;
 
     void stopMusic() noexcept override;
@@ -86,9 +87,18 @@ private:
         SDL_PropertiesID _properties{ 0 };
         MIX_Point3D _position{};
         MIX_StereoGains _stereoGains{};
+        bool _loadFailureReported{ false };
     };
 
-    using MusicMap = hashMap<U32, MIX_Audio*>;
+    struct MusicEntry
+    {
+        MIX_Audio* _audio = nullptr;
+        bool _loadFailureReported{ false };
+    };
+
+    [[nodiscard]] SoundEntry* acquireSoundEntry(Handle<AudioDescriptor> sound);
+
+    using MusicMap = hashMap<U32, MusicEntry>;
     using SoundMap = hashMap<U32, SoundEntry>;
 
     F32 _musicGain = 1.f;
