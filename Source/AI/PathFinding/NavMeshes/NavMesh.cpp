@@ -387,7 +387,8 @@ namespace Divide::AI::Navigation
         Time::ProfileTimer importTimer;
         importTimer.start();
         NavMeshSnapshotPtr published;
-        bool state = generateMesh();
+        const GenerationResult generationResult = generateMesh();
+        bool state = generationResult != GenerationResult::FAILED;
         if (state)
         {
             state = publishStagedMesh(published);
@@ -399,7 +400,7 @@ namespace Divide::AI::Navigation
                               Time::MicrosecondsToSeconds<F32>( importTimer.get() ) );
 
             freeIntermediates( false );
-            if (!saveSnapshot(_sgn, *published))
+            if (generationResult == GenerationResult::GENERATED && !saveSnapshot(_sgn, *published))
             {
                 Console::printfn("Failed to save navigation mesh cache '{}'.",
                                  getCacheFilePath(_sgn, "nm").string());
@@ -424,7 +425,8 @@ namespace Divide::AI::Navigation
         Time::ProfileTimer importTimer;
         importTimer.start();
         NavMeshSnapshotPtr published;
-        bool success = generateMesh();
+        const GenerationResult generationResult = generateMesh();
+        bool success = generationResult != GenerationResult::FAILED;
         if (success)
         {
             success = publishStagedMesh(published);
@@ -449,7 +451,7 @@ namespace Divide::AI::Navigation
                           Time::MicrosecondsToSeconds<F32>( importTimer.get() ) );
 
         freeIntermediates( false );
-        if (!saveSnapshot(_sgn, *published))
+        if (generationResult == GenerationResult::GENERATED && !saveSnapshot(_sgn, *published))
         {
             Console::printfn("Failed to save navigation mesh cache '{}'.",
                              getCacheFilePath(_sgn, "nm").string());
@@ -465,7 +467,7 @@ namespace Divide::AI::Navigation
         return success;
     }
 
-    bool NavigationMesh::generateMesh()
+    NavigationMesh::GenerationResult NavigationMesh::generateMesh()
     {
         DIVIDE_ASSERT( _sgn != nullptr );
 
@@ -481,14 +483,14 @@ namespace Divide::AI::Navigation
         {
             Console::errorfn( LOCALE_STR( "ERROR_NAV_PARSE_FAILED" ),
                               nodeName.c_str() );
-            return false;
+            return GenerationResult::FAILED;
         }
 
         // Check for no geometry
         if ( !data.getVertCount() || !data.getTriCount() )
         {
             data.valid( false );
-            return false;
+            return GenerationResult::FAILED;
         }
 
         _tempConfigHash = HashNavigationConfig(_configParams);
@@ -501,7 +503,7 @@ namespace Divide::AI::Navigation
         // Retained intermediates only exist after a real Recast build, so the cache shortcut is skipped when they are requested
         if (!_saveIntermediates && loadCache(_sgn, _tempConfigHash, _tempGeometryHash, _tempNavMesh, _tempExtents))
         {
-            return true;
+            return GenerationResult::CACHE_HIT;
         }
 
         // Recast initialisation data
@@ -538,7 +540,7 @@ namespace Divide::AI::Navigation
         if ( !createPolyMesh( cfg, data, &ctx ) )
         {
             data.valid( false );
-            return false;
+            return GenerationResult::FAILED;
         }
 
         // Detour initialisation data
@@ -576,11 +578,11 @@ namespace Divide::AI::Navigation
         if (!createNavigationMesh(params) || !_tempNavMesh)
         {
             data.valid( false );
-            return false;
+            return GenerationResult::FAILED;
         }
 
         data.valid( true );
-        return true;
+        return GenerationResult::GENERATED;
     }
 
     namespace

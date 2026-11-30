@@ -190,6 +190,13 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     ~NavigationMesh() override;
 
    private:
+    enum class GenerationResult : U8
+    {
+        FAILED,
+        CACHE_HIT,
+        GENERATED
+    };
+
     /// Initiates the build process in a separate thread.
     bool buildThreaded();
     /// Stop the threaded build process;
@@ -199,9 +206,8 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent /*,pu
     bool buildProcess();
     /// Used for multithreaded loading
     void buildInternal();
-    /// Generates a navigation mesh for the collection of objects in this
-    /// mesh. Returns true if successful. Stores the created mesh in tnm.
-    bool generateMesh();
+    /// Generates a navigation mesh or loads it from cache, staging the result.
+    GenerationResult generateMesh();
     /// Performs the Recast part of the build process.
     bool createPolyMesh(const rcConfig& cfg, const NavModelData& data, rcContextDivide* ctx);
     /// Performs the Detour part of the build process.
