@@ -55,8 +55,8 @@ namespace Divide {
 
         void physicsCollisionGroup(PhysicsGroup group);
 
-        /// True when this node's body exists and the simulation currently moves it
-        [[nodiscard]] bool isSimulated() const noexcept;
+        /// Write-back generation in which the simulation last moved this node's body; 0 without a body
+        [[nodiscard]] U64 simulationMoveGeneration() const noexcept;
 
         void onCollision(const RigidBodyComponent& collider);
 

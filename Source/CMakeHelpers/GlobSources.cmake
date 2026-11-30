@@ -883,6 +883,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/EasingTests.cpp
                         UnitTests/Test-Engine/ConsoleTests.cpp
                         UnitTests/Test-Engine/CullCounterReadbackTests.cpp
+                        UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
                         UnitTests/Test-Engine/FrameListenerTests.cpp
                         UnitTests/Test-Engine/FullscreenToggleTests.cpp

@@ -79,7 +79,6 @@ private:
         JPH::BodyID _bodyID;
         /// Scene-graph depth; write-back runs parents first
         U32 _depth = 0u;
-        bool _ancestorSimulated = false;
     };
 
     vector<WriteBackEntry> _writeBackOrder;
@@ -88,6 +87,8 @@ private:
     JPH::BodyIDVector _writeBackBodies;
     /// Reused by bodies waking their neighbours, so wake queries do not allocate
     JPH::BodyIDVector _wakeScratch;
+    /// Advances once per write-back pass; bodies record when the simulation last moved them against it
+    U64 _writeBackGeneration = 0u;
     std::unique_ptr<JPH::Factory> _factory;
     std::unique_ptr<JPH::JobSystemThreadPool> _threadPool;
     std::unique_ptr<JPH::PhysicsSystem> _physicsSystem;

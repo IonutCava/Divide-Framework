@@ -66,11 +66,16 @@ to dynamic makes it fall under gravity.
   via `SetObjectLayer` + `SetMotionType`. Dynamic bodies use
   `EMotionQuality::LinearCast` (continuous collision), so fast small bodies do not tunnel
   through thin colliders such as quads (0.01 half-extent boxes); kinematic bodies use
-  `Discrete`. Kinematic is mapped; ragdoll and vehicle are simulated as plain dynamic
-  bodies for now. A body is in the world unless its group is `GROUP_IGNORE` or its node
-  is too small for a collider (`CreateShapeForNode` returns null, e.g. a sphere scaled
-  to almost nothing); otherwise it is removed (`RemoveBody`, kept created) so nothing
-  collides with it. Removal, including when the asset is destroyed, wakes the moving
+  `Discrete`. Switching to kinematic zeroes linear and angular velocity
+  (`SetMotionType` keeps them), so a body leaving dynamic does not keep drifting while
+  the node owns its pose. Ragdoll and vehicle are simulated as plain dynamic bodies for
+  now. A body is in the world unless its group is `GROUP_IGNORE`, its node is too small
+  for a collider (`CreateShapeForNode` returns null, e.g. a sphere scaled to almost
+  nothing), or its scene is inactive; otherwise it is removed (`RemoveBody`, kept
+  created) so nothing collides with it. `Scene::onRemoveActive` / `onSetActive` call
+  `ECSManager::sceneActive`, so a scene retained after a switch
+  (`_unloadPreviousScene = false`) keeps no colliders in the shared world, and its
+  `RigidBodySystem` neither syncs nor creates bodies until it is active again. Removal, including when the asset is destroyed, wakes the moving
   bodies around the old bounds, since they lost their support. Adding a static body
   (creation, or rejoining the world) wakes the moving bodies around its bounds, since
   they may now overlap it or rest on it. Before a body rejoins, its shape and pose are
@@ -96,15 +101,23 @@ to dynamic makes it fall under gravity.
     woken. The broad-phase query collects into a reused array (`BodyIDCollector`) rather
     than `ActivateBodiesInAABox`, which allocates per query. Moving kinematic bodies wake
     what they touch on their own.
-  - Dynamic bodies are owned by the simulation. When the node's pending world pose and
-    the body pose disagree (`IsSamePose`: `PositionTolerance`, 1 mm near the origin and
-    growing by 2e-6 of the distance for float32 round-trip error; ~0.5° rotation):
-    - if the node's own local transform is unchanged since physics last saw or wrote it
-      and an ancestor is a simulated body (`RigidBodyComponent::isSimulated`), the
-      ancestor's motion is not an edit: the node is re-based onto the body, which stays
-      put. This covers sleeping children that write-back never visits.
-    - otherwise the node or a non-simulated parent was edited, and the edit wins: the
-      body is teleported to the node and woken. Velocity is kept.
+  - Dynamic bodies are owned by the simulation, but scene edits win. In order:
+    - if the node's own pending local transform differs from the one physics last saw
+      or wrote, it was edited: the body is teleported to the node and woken, however
+      small the change (velocity is kept).
+    - otherwise, if the node's pending world pose and the body pose agree
+      (`IsSamePose`: `PositionTolerance`, 1 mm near the origin and growing by 2e-6 of
+      the distance for float32 round-trip error; ~0.5° rotation), nothing happens.
+    - otherwise, if write-back moved an ancestor after this body's last sync (each
+      write-back pass advances `PhysicsJolt::_writeBackGeneration`; assets record the
+      generation they were last moved in, exposed as
+      `RigidBodyComponent::simulationMoveGeneration`), the inherited change is the
+      simulation's: the node is re-based onto the body, which stays put. This covers
+      sleeping children that write-back never visits. A simulated ancestor that did
+      not move, for example one asleep, is no evidence; frames without a step do not
+      advance the generation, so edits made while paused are honoured.
+    - otherwise a parent or intermediate node was edited, and the body is teleported
+      to the node and woken.
   - Switching to dynamic pushes the node's pending world pose before `SetMotionType`, so
     the body starts where the node is even on the frame it was created.
 - The `SceneGraph` frame listener (call order 1) runs before `PXDevice` (order 2), so
@@ -119,8 +132,8 @@ to dynamic makes it fall under gravity.
     against its parent's already written-back pose.
   - A scene edit made after this frame's sync (or after a group change to dynamic) wins:
     if the node's pending local transform changed, or its parent's pending world
-    transform changed without a simulated ancestor, the body is skipped and the next sync
-    moves it to the edit.
+    transform changed while no ancestor was moved by write-back since the body's last
+    sync, the body is skipped and the next sync moves it to the edit.
   It converts the body's world pose to the node's
   local space against the parent's pending world transform (the same one
   `syncFromSceneNode` composes next frame) with
@@ -276,13 +289,17 @@ planned.
 - A node animated every frame with the default Static group moves a static body (a
   broad-phase update plus a wake query) every frame. Use Kinematic for moving
   colliders.
-  - A scene edit to a child of a simulated body, made mid-frame while that ancestor is
-  also written back, cannot be told apart from the ancestor's motion and is not
-  detected as an edit.
+  - An edit to an intermediate node between a dynamic body and a dynamic ancestor, made
+  in a frame in which write-back also moves that ancestor, cannot be told apart from the
+  ancestor's motion: the body is re-based instead of following the edit.
   - Write-back decides "the node was edited" with `TransformValues` / `quatf` equality.
   `Quaternion::compare` normalizes before `acos`, so a non-unit orientation still equals
   itself; without that, unchanged locals were treated as edits, write-back was skipped,
   and the next sync teleported dynamic bodies back to their spawn pose.
+- Removing only the rigid-body component (editor Remove button,
+  `SceneGraphNode::RemoveSGNComponent`) runs its destructor, which destroys the body:
+  `ComponentManager::RemoveComponent` goes through `DestroyComponent` like whole-node
+  teardown does.
 - Write-back reads body user data at frame end. This is safe only while scene unloads
   finish on the calling thread (`Project::switchSceneInternal` runs its load/unload
   task `REALTIME`, and threaded scene load is disabled).

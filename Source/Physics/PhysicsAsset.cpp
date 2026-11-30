@@ -21,9 +21,13 @@ void PhysicsAsset::syncFromSceneNode()
 {
 }
 
-bool PhysicsAsset::isSimulated() const noexcept
+U64 PhysicsAsset::simulationMoveGeneration() const noexcept
 {
-    return false;
+    return 0u;
+}
+
+void PhysicsAsset::sceneActive([[maybe_unused]] const bool state)
+{
 }
 
 TransformValues PhysicsAsset::PendingWorldTransform(const TransformComponent& transform)

@@ -264,23 +264,29 @@ namespace Divide
             return shape;
         }
 
-        struct AncestorInfo
+        [[nodiscard]] U32 SceneDepth(const SceneGraphNode& node)
         {
-            U32 _depth = 0u;
-            /// An ancestor's body is moved by the simulation, so this node's inherited pose changes without an edit
-            bool _simulated = false;
-        };
-
-        [[nodiscard]] AncestorInfo InspectAncestors(const SceneGraphNode& node)
-        {
-            AncestorInfo info{};
+            U32 depth = 0u;
             for (const SceneGraphNode* ancestor = node.parent(); ancestor != nullptr; ancestor = ancestor->parent())
             {
-                ++info._depth;
-                const RigidBodyComponent* ancestorBody = ancestor->get<RigidBodyComponent>();
-                info._simulated = info._simulated || (ancestorBody != nullptr && ancestorBody->isSimulated());
+                ++depth;
             }
-            return info;
+            return depth;
+        }
+
+        /// True when write-back moved an ancestor after the given generation, so this node's inherited pose changed
+        /// because of the simulation rather than an edit. A simulated ancestor that has not moved is no evidence.
+        [[nodiscard]] bool AncestorMovedBySimulation(const SceneGraphNode& node, const U64 sinceGeneration)
+        {
+            for (const SceneGraphNode* ancestor = node.parent(); ancestor != nullptr; ancestor = ancestor->parent())
+            {
+                const RigidBodyComponent* ancestorBody = ancestor->get<RigidBodyComponent>();
+                if (ancestorBody != nullptr && ancestorBody->simulationMoveGeneration() > sinceGeneration)
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /// Collects broad-phase hits into a reused array, unlike BodyInterface::ActivateBodiesInAABox which allocates per query
@@ -314,7 +320,7 @@ namespace Divide
     class PhysicsAssetJolt final : public PhysicsAsset
     {
     public:
-        PhysicsAssetJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& metrics, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds) noexcept
+        PhysicsAssetJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& metrics, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const U64& writeBackGeneration, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds) noexcept
             : PhysicsAsset(parent)
             , _localAtSync()
             , _parentWorldAtSync()
@@ -325,6 +331,8 @@ namespace Divide
             , _metrics(&metrics)
             , _physicsSystem(&physicsSystem)
             , _wakeScratch(&wakeScratch)
+            , _writeBackGeneration(&writeBackGeneration)
+            , _seenGeneration(writeBackGeneration)
             , _bodyID(bodyID)
         {
         }
@@ -364,8 +372,11 @@ namespace Divide
                 {
                     bodyInterface.SetObjectLayer(_bodyID, Layers::MOVING);
                     bodyInterface.SetMotionType(_bodyID, JPH::EMotionType::Kinematic, JPH::EActivation::DontActivate);
+                    // SetMotionType keeps velocities; a body leaving Dynamic would keep drifting while the node owns its pose
+                    bodyInterface.SetLinearAndAngularVelocity(_bodyID, JPH::Vec3::sZero(), JPH::Vec3::sZero());
                     bodyInterface.SetMotionQuality(_bodyID, JPH::EMotionQuality::Discrete);
                     _motionType = JPH::EMotionType::Kinematic;
+                    _poseCacheValid = false;
                 } break;
                 case PhysicsGroup::GROUP_DYNAMIC:
                 case PhysicsGroup::GROUP_RAGDOL:
@@ -396,8 +407,8 @@ namespace Divide
 
         void syncFromSceneNode() override
         {
-            // Ignored bodies are refreshed when they rejoin the world
-            if (!isValid() || _group == PhysicsGroup::GROUP_IGNORE)
+            // Ignored bodies and bodies of an inactive scene are refreshed when they rejoin the world
+            if (!isValid() || _group == PhysicsGroup::GROUP_IGNORE || !_sceneActive)
             {
                 return;
             }
@@ -430,15 +441,29 @@ namespace Divide
             }
         }
 
-        [[nodiscard]] bool isSimulated() const noexcept override
+        [[nodiscard]] U64 simulationMoveGeneration() const noexcept override
         {
-            return _inWorld && _motionType == JPH::EMotionType::Dynamic;
+            return _movedGeneration;
+        }
+
+        void sceneActive(const bool state) override
+        {
+            if (!isValid() || _sceneActive == state)
+            {
+                return;
+            }
+
+            _sceneActive = state;
+            updateWorldMembership(_physicsSystem->GetBodyInterface());
         }
 
         /// Copies the simulated pose into the node unless the node was edited after this frame's sync,
-        /// in which case the edit wins and the next sync moves the body to it
-        void writeBack(const JPH::BodyInterface& bodyInterface, const bool ancestorSimulated)
+        /// in which case the edit wins and the next sync moves the body to it. Runs parents first, so an ancestor
+        /// written back in this pass already carries the current generation.
+        void writeBack(const JPH::BodyInterface& bodyInterface)
         {
+            const bool ancestorSimulated = AncestorMovedBySimulation(*getParent().parentSGN(), _seenGeneration);
+
             TransformComponent* tComp = getParent().parentSGN()->get<TransformComponent>();
             if (tComp == nullptr)
             {
@@ -447,7 +472,10 @@ namespace Divide
 
             if (!_syncRecorded)
             {
-                writeBodyPoseToNode(bodyInterface, *tComp);
+                if (writeBodyPoseToNode(bodyInterface, *tComp))
+                {
+                    _movedGeneration = *_writeBackGeneration;
+                }
                 return;
             }
 
@@ -467,7 +495,10 @@ namespace Divide
                 return;
             }
 
-            writeBodyPoseToNode(bodyInterface, *tComp);
+            if (writeBodyPoseToNode(bodyInterface, *tComp))
+            {
+                _movedGeneration = *_writeBackGeneration;
+            }
         }
 
         [[nodiscard]] bool isValid() const noexcept { return _physicsSystem != nullptr && !_bodyID.IsInvalid(); }
@@ -496,7 +527,7 @@ namespace Divide
         /// Converts the body's world pose into the node's local space against the parent's pending world transform
         /// (the inverse of ComposeWorldTransform, so the rotation mode is honoured). Scale is left untouched, which
         /// keeps pushNodeShape from treating the write as an edit.
-        void writeBodyPoseToNode(const JPH::BodyInterface& bodyInterface, TransformComponent& tComp)
+        bool writeBodyPoseToNode(const JPH::BodyInterface& bodyInterface, TransformComponent& tComp)
         {
             JPH::RVec3 bodyPosition;
             JPH::Quat bodyRotation;
@@ -520,19 +551,20 @@ namespace Divide
                                       local))
             {
                 _metrics->noteWriteBackReparentFail();
-                return;
+                return false;
             }
 
             tComp.setPosition(local._translation);
             tComp.setRotation(local._orientation);
             recordSyncState(tComp);
             _metrics->noteWriteBackApplied();
+            return true;
         }
 
-        /// The body belongs in the world unless it is ignored or its node is too small for a collider
+        /// The body belongs in the world unless it is ignored, its node is too small for a collider, or its scene is inactive
         void updateWorldMembership(JPH::BodyInterface& bodyInterface)
         {
-            const bool wanted = _group != PhysicsGroup::GROUP_IGNORE && !_shapeSuspended;
+            const bool wanted = _group != PhysicsGroup::GROUP_IGNORE && !_shapeSuspended && _sceneActive;
             if (wanted == _inWorld)
             {
                 return;
@@ -656,29 +688,37 @@ namespace Divide
         {
             constexpr F32 rotationTolerance = 1e-5f;
 
-            JPH::RVec3 bodyPosition;
-            JPH::Quat bodyRotation;
-            bodyInterface.GetPositionAndRotation(_bodyID, bodyPosition, bodyRotation);
-            const float3 bodyWorldPosition = fromJoltVec3(bodyPosition);
+            const U64 previouslySeenGeneration = _seenGeneration;
+            _seenGeneration = *_writeBackGeneration;
 
-            if (IsSamePose(nodeWorld._translation, nodeWorld._orientation,
-                           bodyWorldPosition, fromJoltQuat(bodyRotation),
-                           PositionTolerance(bodyWorldPosition), rotationTolerance))
-            {
-                recordSyncState(tComp);
-                _metrics->noteSyncMatched();
-                return;
-            }
-
+            // An authored local change wins outright: the tolerance below only absorbs float round-trip noise and would
+            // swallow small edits far from the origin
             const TransformValues localNow = PendingLocalTransform(tComp);
-            const bool localUnchanged = _syncRecorded &&
-                                        localNow._translation == _localAtSync._translation &&
-                                        localNow._orientation == _localAtSync._orientation;
-            if (localUnchanged && InspectAncestors(*getParent().parentSGN())._simulated)
+            const bool localEdited = _syncRecorded &&
+                                     (!(localNow._translation == _localAtSync._translation) ||
+                                      !(localNow._orientation == _localAtSync._orientation));
+            if (!localEdited)
             {
-                writeBodyPoseToNode(bodyInterface, tComp);
-                _metrics->noteSyncRebased();
-                return;
+                JPH::RVec3 bodyPosition;
+                JPH::Quat bodyRotation;
+                bodyInterface.GetPositionAndRotation(_bodyID, bodyPosition, bodyRotation);
+                const float3 bodyWorldPosition = fromJoltVec3(bodyPosition);
+
+                if (IsSamePose(nodeWorld._translation, nodeWorld._orientation,
+                               bodyWorldPosition, fromJoltQuat(bodyRotation),
+                               PositionTolerance(bodyWorldPosition), rotationTolerance))
+                {
+                    recordSyncState(tComp);
+                    _metrics->noteSyncMatched();
+                    return;
+                }
+
+                if (AncestorMovedBySimulation(*getParent().parentSGN(), previouslySeenGeneration))
+                {
+                    writeBodyPoseToNode(bodyInterface, tComp);
+                    _metrics->noteSyncRebased();
+                    return;
+                }
             }
 
             bodyInterface.SetPositionAndRotation(_bodyID, toJoltVec3(nodeWorld._translation), toJoltQuat(nodeWorld._orientation), JPH::EActivation::Activate);
@@ -724,10 +764,16 @@ namespace Divide
         PhysicsAPIWrapper* _metrics = nullptr;
         JPH::PhysicsSystem* _physicsSystem = nullptr;
         JPH::BodyIDVector* _wakeScratch = nullptr;
+        const U64* _writeBackGeneration = nullptr;
+        /// Write-back generation in which the simulation last moved this node
+        U64 _movedGeneration = 0u;
+        /// Write-back generation current at this body's last sync; ancestors moved after it explain inherited motion
+        U64 _seenGeneration = 0u;
         JPH::BodyID _bodyID;
         PhysicsGroup _group = PhysicsGroup::GROUP_STATIC;
         JPH::EMotionType _motionType = JPH::EMotionType::Static;
         bool _inWorld = true;
+        bool _sceneActive = true;
         bool _shapeSuspended = false;
         bool _poseCacheValid = true;
         bool _syncRecorded = false;
@@ -812,6 +858,8 @@ namespace Divide
             return;
         }
 
+        ++_writeBackGeneration;
+
         _physicsSystem->GetActiveBodies(JPH::EBodyType::RigidBody, _activeBodies);
 
         // Bodies active last frame but not now went to sleep during this step; their final pose still needs writing
@@ -839,8 +887,7 @@ namespace Divide
                 continue;
             }
 
-            const AncestorInfo ancestors = InspectAncestors(*asset->getParent().parentSGN());
-            _writeBackOrder.push_back({ asset, bodyID, ancestors._depth, ancestors._simulated });
+            _writeBackOrder.push_back({ asset, bodyID, SceneDepth(*asset->getParent().parentSGN()) });
         }
 
         // Parents first, so each child converts against its parent's already written-back pose.
@@ -852,7 +899,7 @@ namespace Divide
 
         for (const WriteBackEntry& entry : _writeBackOrder)
         {
-            static_cast<PhysicsAssetJolt*>(entry._asset)->writeBack(bodyInterface, entry._ancestorSimulated);
+            static_cast<PhysicsAssetJolt*>(entry._asset)->writeBack(bodyInterface);
         }
     }
 
@@ -958,7 +1005,7 @@ namespace Divide
 
         _broadPhaseDirty = true;
 
-        auto* asset = new PhysicsAssetJolt(parentComp, *this, *_physicsSystem, _wakeScratch, bodyID, worldTransform, localBounds);
+        auto* asset = new PhysicsAssetJolt(parentComp, *this, *_physicsSystem, _wakeScratch, _writeBackGeneration, bodyID, worldTransform, localBounds);
         bodyInterface.SetUserData(bodyID, reinterpret_cast<JPH::uint64>(asset));
         asset->physicsCollisionGroup(parentComp.physicsCollisionGroup());
         asset->wakeBodiesTouchingAddedStatic(bodyInterface);

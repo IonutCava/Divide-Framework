@@ -6,6 +6,7 @@
 #include "Headers/SceneEnvironmentProbePool.h"
 
 #include "Graphs/Headers/SceneGraph.h"
+#include "ECS/Systems/Headers/ECSManager.h"
 #include "Core/Debugging/Headers/DebugInterface.h"
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Configuration.h"
@@ -1384,6 +1385,7 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         _aiManager->pauseUpdate( false );
+        sceneGraph()->GetECSManager().sceneActive( true );
 
         input()->onSetActive();
         _context.sfx().stopMusic();
@@ -1415,6 +1417,7 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         _aiManager->pauseUpdate( true );
+        sceneGraph()->GetECSManager().sceneActive( false );
 
         // Clear locks for every index before player teardown; a free slot can still hold a look bit.
         unlockAllCameraLook( CameraUnlockCursor::LEAVE_IN_PLACE );

@@ -18,6 +18,11 @@ namespace Divide {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         Parent::OnFrameStart();
+        if (!_sceneActive)
+        {
+            return;
+        }
+
         PXDevice& pfx = context().pfx();
         for (RigidBodyComponent* comp : _componentCache)
         {
@@ -36,6 +41,23 @@ namespace Divide {
             {
                 comp->_rigidBody.reset(pfx.createRigidActor(comp->parentSGN(), *comp));
                 comp->_appliedCollisionGroup = comp->physicsCollisionGroup();
+            }
+        }
+    }
+
+    void RigidBodySystem::sceneActive(const bool state)
+    {
+        if (_sceneActive == state)
+        {
+            return;
+        }
+
+        _sceneActive = state;
+        for (RigidBodyComponent* comp : _componentCache)
+        {
+            if (comp->_rigidBody != nullptr)
+            {
+                comp->_rigidBody->sceneActive(state);
             }
         }
     }

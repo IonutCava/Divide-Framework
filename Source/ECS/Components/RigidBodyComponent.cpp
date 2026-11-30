@@ -54,9 +54,9 @@ namespace Divide {
     {
     }
 
-    bool RigidBodyComponent::isSimulated() const noexcept
+    U64 RigidBodyComponent::simulationMoveGeneration() const noexcept
     {
-        return _rigidBody != nullptr && _rigidBody->isSimulated();
+        return _rigidBody != nullptr ? _rigidBody->simulationMoveGeneration() : 0u;
     }
 
     void RigidBodyComponent::physicsCollisionGroup(const PhysicsGroup group)
