@@ -50,6 +50,40 @@ enum class WindowType : U8 {
     COUNT
 };
 
+[[nodiscard]] constexpr WindowType NextFullscreenToggleType(const WindowType type) noexcept
+{
+    switch (type)
+    {
+        case WindowType::WINDOW: return WindowType::FULLSCREEN_WINDOWED;
+        case WindowType::FULLSCREEN_WINDOWED: return WindowType::FULLSCREEN;
+        case WindowType::FULLSCREEN: return WindowType::WINDOW;
+        case WindowType::COUNT:
+        default: break;
+    }
+
+    return WindowType::COUNT;
+}
+
+[[nodiscard]] constexpr WindowType AppliedWindowType(const bool isFullscreen, const bool hasExclusiveMode) noexcept
+{
+    if (!isFullscreen)
+    {
+        return WindowType::WINDOW;
+    }
+
+    return hasExclusiveMode ? WindowType::FULLSCREEN : WindowType::FULLSCREEN_WINDOWED;
+}
+
+/// SDL display mode sizes are in points; scale by the mode's pixel density to get pixels.
+[[nodiscard]] vec2<U16> DisplayModePixelSize(const SDL_DisplayMode& mode) noexcept;
+
+/// `SDL_EVENT_WINDOW_RESIZED` is in window units; `SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED` is in pixels.
+/// Only the former may drive `DisplayWindow::setDimensions`.
+[[nodiscard]] constexpr bool WindowEventDrivesWindowSize(const Uint32 eventType) noexcept
+{
+    return eventType == SDL_EVENT_WINDOW_RESIZED;
+}
+
 enum class CursorStyle : U8 {
     NONE = 0,
     ARROW,
@@ -247,6 +281,7 @@ private:
     /// Changing from one window type to another
     /// should also change display dimensions and position
     void handleChangeWindowType(WindowType newWindowType);
+    void syncTypeWithSDL() noexcept;
     void updateDrawableSize() noexcept;
 
 private:
