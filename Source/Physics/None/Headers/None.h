@@ -49,7 +49,7 @@ namespace Divide {
     public:
         explicit PhysicsNone(PlatformContext& context);
 
-        [[nodiscard]] ErrorCode initPhysicsAPI(U8 targetFrameRate, F32 simSpeed) override;
+        [[nodiscard]] ErrorCode initPhysicsAPI(F32 simSpeed) override;
         [[nodiscard]] bool closePhysicsAPI() override;
         void frameStartedInternal(U64 deltaTimeGameUS) override;
         void frameEndedInternal(U64 deltaTimeGameUS) override;
