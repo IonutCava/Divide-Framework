@@ -90,6 +90,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Math/BoundingVolumes/Headers/BoundingSphere.inl
                          Core/Math/BoundingVolumes/Headers/OBB.h
                          Core/Math/Headers/Dimension.h
+                         Core/Math/Headers/Easing.h
                          Core/Math/Headers/Line.h
                          Core/Math/Headers/MathHelper.h
                          Core/Math/Headers/MathHelper.inl
@@ -144,6 +145,7 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/TaskPool.cpp
                  Core/WindowManager.cpp
                  Core/Debugging/DebugInterface.cpp
+                 Core/Math/Easing.cpp
                  Core/Math/MathClasses.cpp
                  Core/Math/MathHelper.cpp
                  Core/Math/Transform.cpp
@@ -878,6 +880,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/BoundsTests.cpp
                         UnitTests/Test-Engine/ByteBufferTests.cpp
                         UnitTests/Test-Engine/CameraLookLockTests.cpp
+                        UnitTests/Test-Engine/EasingTests.cpp
                         UnitTests/Test-Engine/ConsoleTests.cpp
                         UnitTests/Test-Engine/CullCounterReadbackTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
