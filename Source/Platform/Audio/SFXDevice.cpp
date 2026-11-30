@@ -34,7 +34,7 @@ ErrorCode SFXDevice::initAudioAPI() {
             _api = std::make_unique<OpenAL_API>( _context );
         } break;
         case AudioAPI::SDL: {
-            _api = std::make_unique<SDL_API>( _context );
+            _api = std::make_unique<SDL_API>( _context, *this );
         } break;
         default:
         case AudioAPI::COUNT:
