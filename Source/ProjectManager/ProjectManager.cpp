@@ -25,6 +25,7 @@
 #include <fmt/core.h>
 
 #include <boost/property_tree/xml_parser.hpp>
+#include <boost/algorithm/string/trim.hpp>
 
 #include "Core/Headers/StartupLaunch.h"
 
@@ -229,7 +230,7 @@ static void populateProjects( ProjectDB& projects, SDL_Renderer* renderer, Image
         {
             const auto tree = GetXmlTree( configPath );
             entry._startupScene = tree.get( "config.startupScene", entry._startupScene );
-            const std::string logo = tree.get<std::string>( "config.logo", "" );
+            const std::string logo = boost::algorithm::trim_copy( tree.get<std::string>( "config.logo", "" ) );
             if ( !logo.empty() )
             {
                 try
@@ -348,7 +349,7 @@ static std::filesystem::path FindVSCodeExecutable()
                 const std::filesystem::path candidate = installBase / installFolder / executableName;
                 if ( IsExecutableFile( candidate ) )
                 {
-                    return candidate;
+                    return std::filesystem::absolute( candidate );
                 }
             }
         }
@@ -376,14 +377,14 @@ static std::filesystem::path FindVSCodeExecutable()
             const std::filesystem::path candidate = directory / executableName;
             if ( IsExecutableFile( candidate ) )
             {
-                return candidate;
+                return std::filesystem::absolute( candidate );
             }
             if ( directory.filename() == L"bin" )
             {
                 const std::filesystem::path parentCandidate = directory.parent_path() / executableName;
                 if ( IsExecutableFile( parentCandidate ) )
                 {
-                    return parentCandidate;
+                    return std::filesystem::absolute( parentCandidate );
                 }
             }
         }
@@ -413,7 +414,7 @@ static std::filesystem::path FindVSCodeExecutable()
             const std::filesystem::path candidate = directory / executableName;
             if ( IsExecutableFile( candidate ) )
             {
-                return candidate;
+                return std::filesystem::absolute( candidate );
             }
         }
     }
@@ -422,8 +423,16 @@ static std::filesystem::path FindVSCodeExecutable()
     return {};
 }
 
+struct LaunchedProcess
+{
+    std::unique_ptr<SDL_Process, decltype( &SDL_DestroyProcess )> _process;
+    std::string _name;
+    bool _engine;
+};
+
 [[nodiscard]] static std::pair<std::string, bool> OpenInVSCode( const std::filesystem::path& executablePath,
-                                                                const std::filesystem::path& workspacePath )
+                                                                const std::filesystem::path& workspacePath,
+                                                                std::vector<LaunchedProcess>& processes )
 {
     const std::string executableUtf8 = Divide::StartupLaunch::Utf8Name( executablePath );
     const std::string workspaceUtf8 = Divide::StartupLaunch::Utf8Name( workspacePath );
@@ -444,14 +453,16 @@ static std::filesystem::path FindVSCodeExecutable()
         return { message, true };
     }
     SDL_DestroyProperties( properties );
-    SDL_DestroyProcess( process );
+    processes.push_back( { { process, &SDL_DestroyProcess }, "VS Code", false } );
 
     return { fmt::format( "Opened Visual Studio Code for workspace [ {} ].", workspaceUtf8 ), false };
 }
 
 // Each argument reaches the engine as one argv element; no shell is involved.
 // Success only means the process was created, not that the scene loaded.
-[[nodiscard]] static std::pair<std::string, bool> LaunchEngine( const Divide::StartupLaunch::LaunchRequest& request, const std::filesystem::path& workingDir )
+[[nodiscard]] static std::pair<std::string, bool> LaunchEngine( const Divide::StartupLaunch::LaunchRequest& request,
+                                                                const std::filesystem::path& workingDir,
+                                                                std::vector<LaunchedProcess>& processes )
 {
     const char* basePath = SDL_GetBasePath();
     if ( basePath == nullptr )
@@ -495,8 +506,7 @@ static std::filesystem::path FindVSCodeExecutable()
     }
     SDL_DestroyProperties( properties );
 
-    // Destroying the handle detaches from the child; it does not terminate it.
-    SDL_DestroyProcess( process );
+    processes.push_back( { { process, &SDL_DestroyProcess }, ENGINE_EXECUTABLE_NAME, true } );
 
     return { fmt::format( LAUNCH_ENGINE_MSG, ENGINE_EXECUTABLE_NAME, request._project, request._scene, request._editorMode ? EDITOR_MODE_LABEL : GAME_MODE_LABEL ), false };
 }
@@ -611,15 +621,18 @@ int main( int, char** )
     style.Colors[ImGuiCol_Separator] = ImVec4( 0.190f, 0.235f, 0.255f, 1.f );
     style.Colors[ImGuiCol_SeparatorHovered] = brandTeal;
     style.Colors[ImGuiCol_SeparatorActive] = brandAmber;
+    ImFontConfig interfaceFont{};
+    interfaceFont.Flags |= ImFontFlags_NoLoadError;
     const auto interfaceFontPath = g_projectPath / ASSESTS_FOLDER_NAME / "GUI" / "Fonts" / "OpenSans.ttf";
     if ( !std::filesystem::is_regular_file( interfaceFontPath, ec ) ||
-         io.Fonts->AddFontFromFileTTF( Divide::StartupLaunch::Utf8Name( interfaceFontPath ).c_str(), 15.f ) == nullptr )
+         io.Fonts->AddFontFromFileTTF( Divide::StartupLaunch::Utf8Name( interfaceFontPath ).c_str(), 15.f, &interfaceFont ) == nullptr )
     {
         g_globalMessage = "Cannot load OpenSans.ttf; using the default interface font.";
         io.Fonts->AddFontDefault();
     }
     ImFontConfig fallbackFont{};
     fallbackFont.MergeMode = true;
+    fallbackFont.Flags |= ImFontFlags_NoLoadError;
     for ( const char* font : { "DejaVuSans.ttf", "DroidSansJapanese.ttf" } )
     {
         const auto fontPath = g_projectPath / ASSESTS_FOLDER_NAME / "GUI" / "Fonts" / font;
@@ -638,15 +651,25 @@ int main( int, char** )
     constexpr uint8_t logoImageSize = 116u;
     //constexpr uint8_t projectImageSize = 128u;
 
-    ImageDB imageDB = {
-        std::make_shared<Image>( (g_iconsPath / ICONS_INV_FOLDER_NAME / ICONS[0]).c_str(), renderer ),
-        std::make_shared<Image>( (g_iconsPath / ICONS[1]).c_str(), renderer ),
-        std::make_shared<Image>( (g_iconsPath / ICONS_INV_FOLDER_NAME / ICONS[2]).c_str(), renderer )
+    ImageDB imageDB;
+    Image* divideLogo = loadImage( g_iconsPath / ICONS[1], renderer, imageDB ).lock().get();
+    const auto loadActionIcon = [&]( const char* name ) -> Image*
+    {
+        for ( const auto& path : { g_iconsPath / ICONS_INV_FOLDER_NAME / name, g_iconsPath / name } )
+        {
+            try
+            {
+                return loadImage( path, renderer, imageDB ).lock().get();
+            }
+            catch ( const std::runtime_error& e )
+            {
+                std::fprintf( stderr, "Cannot load icon [ %s ]: %s\n", Divide::StartupLaunch::Utf8Name( path ).c_str(), e.what() );
+            }
+        }
+        return nullptr;
     };
-
-    Image* newProjectIcon  = imageDB[0].get();
-    Image* divideLogo      = imageDB[1].get();
-    Image* launchIcon      = imageDB[2].get();
+    Image* newProjectIcon = loadActionIcon( ICONS[0] );
+    Image* launchIcon = loadActionIcon( ICONS[2] );
     const std::filesystem::path vsCodeExecutable = FindVSCodeExecutable();
     Image* sceneIcon = nullptr;
     try
@@ -670,6 +693,17 @@ int main( int, char** )
     const auto currentProject = [&projects, &selectedProjectName]() -> ProjectEntry*
     {
         return selectedProjectName.empty() ? nullptr : getProjectByName( projects, selectedProjectName );
+    };
+
+    const auto refreshScenes = []( ProjectEntry& project )
+    {
+        if ( project._name.size() > Divide::StartupLaunch::MAX_NAME_BYTES )
+        {
+            return;
+        }
+        auto discovery = Divide::StartupLaunch::DiscoverScenes( project._path / project._name );
+        project._scenes = std::move( discovery._scenes );
+        project._sceneError = std::move( discovery._error );
     };
 
     const auto setSelected = [&]( const ProjectEntry* project )
@@ -705,9 +739,25 @@ int main( int, char** )
     };
 
     // Main loop
+    std::vector<LaunchedProcess> processes;
     bool done = false;
     while ( !done )
     {
+        std::erase_if( processes, []( LaunchedProcess& process )
+        {
+            int exitCode = 0;
+            if ( !SDL_WaitProcess( process._process.get(), false, &exitCode ) )
+            {
+                return false;
+            }
+            if ( exitCode != 0 )
+            {
+                g_globalMessage = fmt::format( "{} exited with code {}.{}", process._name, exitCode,
+                                              process._engine ? " Check Logs/errors.log and Logs/console.log." : "" );
+                std::fprintf( stderr, "%s\n", g_globalMessage.c_str() );
+            }
+            return true;
+        } );
         SDL_Event event;
         while ( SDL_PollEvent( &event ) )
         {
@@ -892,7 +942,7 @@ int main( int, char** )
                 }
                 if ( openVSCodePressed )
                 {
-                    g_globalMessage = OpenInVSCode( vsCodeExecutable, g_projectPath ).first;
+                    g_globalMessage = OpenInVSCode( vsCodeExecutable, g_projectPath, processes ).first;
                 }
 
                 ImGui::SameLine( closeButtonOffset );
@@ -930,6 +980,10 @@ int main( int, char** )
                     const float projectPaneWidth = std::clamp( ImGui::GetContentRegionAvail().x * 0.26f, 220.f, 340.f );
                     if ( ImGui::BeginChild( "##projectList", ImVec2( projectPaneWidth, 0.f ), ImGuiChildFlags_Borders, ImGuiWindowFlags_None ) )
                     {
+                        if ( defaultProject == nullptr )
+                        {
+                            ImGui::BeginDisabled();
+                        }
                         if ( ImGui::Button( "##newProject", ImVec2( -1.f, 38.f ) ) )
                         {
                             setSelected( nullptr );
@@ -939,13 +993,28 @@ int main( int, char** )
                         const ImVec2 newProjectMax = ImGui::GetItemRectMax();
                         const ImVec2 newProjectIconMin( newProjectMin.x + 10.f, newProjectMin.y + 9.f );
                         const ImVec2 newProjectIconMax( newProjectIconMin.x + 20.f, newProjectIconMin.y + 20.f );
-                        ImGui::GetWindowDrawList()->AddImage( (ImTextureID)(intptr_t)newProjectIcon->_texture, newProjectIconMin, newProjectIconMax );
+                        if ( newProjectIcon != nullptr )
+                        {
+                            ImGui::GetWindowDrawList()->AddImage( (ImTextureID)(intptr_t)newProjectIcon->_texture, newProjectIconMin, newProjectIconMax );
+                        }
                         ImGui::GetWindowDrawList()->AddText( ImVec2( newProjectMin.x + 40.f, newProjectMin.y + ( newProjectMax.y - newProjectMin.y - ImGui::GetTextLineHeight() ) * 0.5f ),
                                                              ImGui::GetColorU32( ImGuiCol_Text ),
                                                              NEW_PROJECT_LABEL );
-                        SetTooltip( TOOLTIPS[5] );
+                        if ( defaultProject == nullptr )
+                        {
+                            ImGui::EndDisabled();
+                            if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) && ImGui::BeginTooltip() )
+                            {
+                                ImGui::TextUnformatted( "Restore Projects/Default to create a new project." );
+                                ImGui::EndTooltip();
+                            }
+                        }
+                        else
+                        {
+                            SetTooltip( TOOLTIPS[5] );
+                        }
                         if ( ShowYesNoModal( CREATE_MODAL_NAME, CREATE_DESCRIPTION, true ) &&
-                             ( defaultProject == nullptr || !DuplicateProject( *defaultProject, InputBuf ) ) )
+                             defaultProject != nullptr && !DuplicateProject( *defaultProject, InputBuf ) )
                         {
                             ImGui::OpenPopup( CREATE_MODAL_NAME );
                         }
@@ -1000,6 +1069,7 @@ int main( int, char** )
 
                                 if ( clicked )
                                 {
+                                    refreshScenes( project );
                                     setSelected( &project );
                                 }
                                 if ( ImGui::IsItemHovered() && ImGui::BeginItemTooltip() )
@@ -1209,7 +1279,7 @@ int main( int, char** )
                 bool showLaunchResult = false;
                 if ( ImGui::BeginChild( "##controls", ImVec2( ImGui::GetContentRegionAvail().x, ImGui::GetContentRegionAvail().y * 0.975f ), ImGuiChildFlags_None, ImGuiWindowFlags_None ) )
                 {
-                    const ProjectEntry* launchProject = currentProject();
+                    ProjectEntry* launchProject = currentProject();
                     const auto* launchScene = launchProject == nullptr ? nullptr : launchProject->findScene( selectedSceneName );
                     const bool sceneLaunchable = launchScene != nullptr && launchScene->_launchable;
                     const bool launchBlocked = !sceneLaunchable;
@@ -1276,7 +1346,10 @@ int main( int, char** )
                     const ImVec2 launchMax = ImGui::GetItemRectMax();
                     const ImVec2 launchIconMin( launchMin.x + 12.f, launchMin.y + ( launchMax.y - launchMin.y - 20.f ) * 0.5f );
                     const ImVec2 launchIconMax( launchIconMin.x + 20.f, launchIconMin.y + 20.f );
-                    ImGui::GetWindowDrawList()->AddImage( (ImTextureID)(intptr_t)launchIcon->_texture, launchIconMin, launchIconMax );
+                    if ( launchIcon != nullptr )
+                    {
+                        ImGui::GetWindowDrawList()->AddImage( (ImTextureID)(intptr_t)launchIcon->_texture, launchIconMin, launchIconMax );
+                    }
                     const ImU32 launchTextColor = launchBlocked ? ImGui::GetColorU32( ImGuiCol_TextDisabled ) : ImGui::GetColorU32( ImVec4( 0.045f, 0.090f, 0.090f, 1.f ) );
                     ImGui::GetWindowDrawList()->AddText( ImVec2( launchMin.x + 42.f, launchMin.y + ( launchMax.y - launchMin.y - ImGui::GetTextLineHeight() ) * 0.5f ),
                                                          launchTextColor,
@@ -1300,8 +1373,15 @@ int main( int, char** )
                                     break;
                                 }
 
+                                refreshScenes( *launchProject );
+                                launchScene = launchProject->findScene( selectedSceneName );
+                                if ( launchScene == nullptr || !launchScene->_launchable )
+                                {
+                                    g_globalMessage = "The selected scene is no longer launchable. Reselect the project to refresh its scenes.";
+                                    break;
+                                }
                                 const Divide::StartupLaunch::LaunchRequest request{ launchProject->_name, selectedSceneName, launch_mode == LaunchMode::EDITOR };
-                                const auto [msg, error] = LaunchEngine( request, g_projectPath );
+                                const auto [msg, error] = LaunchEngine( request, g_projectPath, processes );
                                 g_globalMessage = msg;
                                 showLaunchResult = !error;
                             } break;
@@ -1370,6 +1450,7 @@ int main( int, char** )
     }
 
     // Cleanup
+    processes.clear();
     imageDB.clear();
     ImGui_ImplSDLRenderer3_Shutdown();
     ImGui_ImplSDL3_Shutdown();

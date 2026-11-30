@@ -79,10 +79,10 @@ In the Project Manager, select a project in the left column, choose a scene tile
 To bypass the launcher, run the built engine from the repository root with explicit startup flags. For example, with the Windows Debug editor preset:
 
 ```powershell
-.\out\build\windows-msvc-editor\bin\Debug\Divide-Framework.exe "--project=Rendering Experiments" --scene=TestPBR --enableEditor
+.\out\build\windows-msvc-editor\bin\Debug\Divide-Framework.exe "--project=<project-name>" "--scene=<scene-name>" --enableEditor
 ```
 
-Use `--disableEditor` for Game mode. Project and scene names must match exactly; an explicit missing selection fails instead of loading another target. These overrides apply only to that launch and do not replace saved startup settings. See [Startup selection and launch flags](docs/architecture/scene-loading.md#startup-selection-and-launch-flags) for fallback rules, discovery diagnostics and the shared C++ API.
+Replace the placeholders with existing project and scene names. Use `--disableEditor` for Game mode. Project and scene names must match exactly; an explicit missing selection fails instead of loading another target. These overrides apply only to that launch and do not replace saved startup settings. See [Startup selection and launch flags](docs/architecture/scene-loading.md#startup-selection-and-launch-flags) for fallback rules, discovery diagnostics and the shared C++ API.
 
 ## Features:
 
