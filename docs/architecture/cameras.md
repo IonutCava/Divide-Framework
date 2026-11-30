@@ -54,6 +54,12 @@ form a cut. Channels without keys leave the camera's value alone.
 
 - The eye follows a straight line or a centripetal Catmull-Rom path
   (`CameraTrack::eyePath`). Repeating a position holds the camera still.
+  A Catmull-Rom segment only uses a neighbouring key as its control point when
+  that key is on the same side of a cut: the predecessor must be earlier than
+  the segment's start key and the successor later than its end key. Across a
+  cut (two keys at one time) the control point is the phantom mirrored through
+  the segment's end key, so the incoming path never bends towards the key after
+  the cut and the outgoing path never bends towards the key before it.
 - Rotation keys are Euler, look-at point or look-at node keys. Look-at keys are
   resolved each frame from the evaluated eye, so moving into or between look-at
   keys blends smoothly. Rotation takes the shortest arc by default. A spin key
@@ -74,9 +80,27 @@ start pose) and an owner ID for stopping related playbacks together. Track
 timing and key values are data on the `CameraTrack` (and later scripts or scene
 XML); the animator does not embed scene-specific keyframes.
 
-- Requests may come from any thread through a lock-free queue. `Update` applies
-  them at the next frame. `Update` and the queries are main-thread only and
-  reflect the last update.
+- Requests may come from any thread. They are handed off through a
+  `moodycamel::ConcurrentQueue`; the only lock is the short `g_pendingLock`,
+  which guards the lists of pending play and stop IDs so that a `Stop` and the
+  `Play` it cancels can be matched across threads. `Update` applies requests at
+  the next frame. `Update` and the queries are main-thread only and reflect the
+  last update.
+- Request values are validated at the public boundary, before any numeric
+  conversion. Non-finite (NaN or infinite) `_speed`, `_duration` or `Seek`
+  seconds are rejected and logged: `Play` returns `INVALID_CAMERA_PLAYBACK` and
+  `Seek` is dropped. Finite values beyond the limits are clamped and logged:
+  speed to `CameraAnimator::MAX_SPEED` (1000), duration and seek seconds to
+  `CameraTrack::MAX_KEY_TIME`. Negative speed and seek clamp to zero and a
+  non-positive duration means the track's own duration, as before; these
+  compatible cases are not logged. Logging happens once per request, never per
+  frame.
+- Timing runs in `D64` seconds. `_elapsedUS` accumulates unscaled fixed ticks
+  (or app time) as integer microseconds and saturates instead of wrapping.
+  Speed multiplies the `D64` elapsed seconds, and `CameraPlaybackTrackTime`
+  takes `D64` elapsed seconds and applies the once, loop and ping-pong mapping
+  in `D64`. Only the bounded final track time is converted to `F32`, so a loop
+  that has run for months keeps its sub-second phase.
 - `Kernel::mainLoopScene` calls `ProjectManager::updateCameraAnimations` after
   the fixed simulation loop and editor update, once `FrameInterpolationFactor`
   is set, so look-at node targets match what rendering will use. Pose writes
@@ -87,6 +111,22 @@ XML); the animator does not embed scene-specific keyframes.
   editor camera and node preview camera) advance by app time so they keep playing
   while the simulation is paused. Pause-following cameras hold still while
   `freezeGameTime` is set and advance on editor single steps.
+- Render preview: `CameraAnimator::Update` takes a final `simRenderAlpha`
+  (default 0), which `ProjectManager::updateCameraAnimations` fills with
+  `GFXDevice::FrameInterpolationFactor`. For a pause-following, unpaused,
+  unfrozen playback the pose is evaluated at
+  `_elapsedUS + alpha * FIXED_UPDATE_RATE_US`, so motion is smooth between
+  fixed ticks. The first sample of a playback is not offset. A non-finite or
+  out-of-range alpha is sanitized to [0, 1] (non-finite values become zero)
+  without logging, because it arrives every frame. The alpha is a render-only
+  offset: it is never added to `_elapsedUS`, completion of an `ONCE` playback is
+  decided from the un-offset fixed time, and the simulation is not written.
+  Paused playbacks, frozen simulation (`freezeGameTime` reports alpha 1) and
+  cameras that opt out of `followsSimulationPause()` ignore it. Scene nodes
+  interpolate between their previous and current transforms, which lags the
+  simulation by one tick, so a camera previewing `+alpha` runs one tick ahead
+  of an interpolated node it looks at or follows. Keep this in mind when
+  authoring tight chase shots.
 - A driven camera is in `Camera::Mode::SCRIPTED`, which
   `Scene::updateCameraControls` excludes from input. The previous mode returns
   when the playback ends, unless something else changed the mode meanwhile.
@@ -105,8 +145,13 @@ XML); the animator does not embed scene-specific keyframes.
 
 Depth of field is a global PostFX setting, so only the camera rendering the
 first player drives it. While such a playback has a depth-of-field channel,
-`PostFX::depthOfFieldOverride` enables the filter on the override stack and
-feeds focal depth and aperture to `DoFPreRenderOperator` with autofocus off.
+`PostFX::depthOfFieldOverride` contributes an independent camera bit to the
+effective filter mask (`PostFX::activeFilterMask`, used by `getFilterState`,
+`prePass` and `apply`) and feeds focal depth and aperture to
+`DoFPreRenderOperator` with autofocus off. The editor and scene filter stacks
+are not touched, so a toggle made while a track runs survives the track. Filters
+are notified only when the effective state changes, and disabling the filter
+with `setFilterState` does not notify off while the camera override remains.
 When the playback ends, the override is cleared. The configuration is never
 written, because the editor saves it.
 
@@ -124,14 +169,25 @@ reference cameras such as WarScene's `Player_Cam_0`.
   targets small; prefer GUID-stable targets over deep graph searches each frame.
 - **Memory:** one `Playback` entry per driven camera (start pose, options, and a
   `float3` per look-at node slot), the shared `CameraTrack` (ref-counted), a
-  lock-free request queue, a retained `g_requestBatch` drain buffer, and a fixed
+  concurrent request queue, a retained `g_requestBatch` drain buffer, and a fixed
   `CameraAnimatorStats`. No per-frame heap traffic once `g_playbacks` and
-  `g_requestBatch` have grown to their high-water marks. Tracks owned by scenes
-  or scripts live for the playback's lifetime; do not rebuild them every frame.
+  `g_requestBatch` have grown to their high-water marks; the per-frame
+  `Camera::ForEachCamera` visitor captures a single reference to a local update
+  context, so it fits the delegate's small buffer and does not allocate. Tracks
+  owned by scenes or scripts live for the playback's lifetime; do not rebuild
+  them every frame.
 
 ## Known limitations
 
 - Look-at node targets are found with `SceneGraph::findNode( GUID )`, a tree
   search per target node per frame. Keep the number of node targets small.
+- A `CameraTrack` is immutable after `CameraAnimator::Play` until every
+  playback referencing it has finished; mutating it from any thread meanwhile
+  is not supported. As a defensive measure only, the animator sizes
+  `_targetPositions` once at start and clamps look-at resolves to that count,
+  so a late-added node target is ignored instead of writing out of bounds.
 - Speed is clamped to zero or above; play a track in reverse with ping-pong mode.
 - Track times are capped at `CameraTrack::MAX_KEY_TIME` (one day).
+- The 0.05 ms cutscene budget and smoke harness reading of
+  `CameraAnimator::Stats()` are stated contracts; automated verification is
+  still pending (unit tests cover Stats counters, not the wall-time budget).

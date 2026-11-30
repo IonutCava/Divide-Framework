@@ -3,7 +3,11 @@
 #include "Headers/CameraAnimator.h"
 #include "Headers/Camera.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
+#include "Core/Headers/LoopTimingData.h"
 #include "Platform/Threading/Headers/SharedMutex.h"
+
+#include <cmath>
+#include <limits>
 
 namespace Divide
 {
@@ -64,68 +68,13 @@ namespace Divide
         vector<CameraPlaybackID> g_pendingStops;
         CameraAnimatorStats g_stats{};
         std::atomic<CameraPlaybackID> g_nextPlaybackID{ INVALID_CAMERA_PLAYBACK + 1u };
-        /// Snapshot of whether a matching Stop appeared before Play before same-ID normalization
-        bool g_lastPreNormalizeStopBeforePlay{ false };
 
         void ApplyRequest( Request&& request );
         void ClearPendingPlay( CameraPlaybackID id );
         [[nodiscard]] bool ConsumePendingStop( CameraPlaybackID id );
 
-        void RecordPreNormalizeStopPlayOrder() noexcept
-        {
-            g_lastPreNormalizeStopBeforePlay = false;
-            for ( size_t i = 0u; i < g_requestBatch.size(); ++i )
-            {
-                if ( g_requestBatch[i]._type == RequestType::STOP )
-                {
-                    for ( size_t j = i + 1u; j < g_requestBatch.size(); ++j )
-                    {
-                        if ( g_requestBatch[j]._type == RequestType::PLAY &&
-                             g_requestBatch[j]._id == g_requestBatch[i]._id )
-                        {
-                            g_lastPreNormalizeStopBeforePlay = true;
-                            return;
-                        }
-                    }
-                }
-                else if ( g_requestBatch[i]._type == RequestType::PLAY )
-                {
-                    for ( size_t j = i + 1u; j < g_requestBatch.size(); ++j )
-                    {
-                        if ( g_requestBatch[j]._type == RequestType::STOP &&
-                             g_requestBatch[j]._id == g_requestBatch[i]._id )
-                        {
-                            g_lastPreNormalizeStopBeforePlay = false;
-                            return;
-                        }
-                    }
-                }
-            }
-        }
-
         void ProcessRequestBatch()
         {
-            RecordPreNormalizeStopPlayOrder();
-
-            // Normalize same-ID Stop ahead of Play so both dequeue orders share one apply path
-            for ( size_t playIdx = 0u; playIdx < g_requestBatch.size(); ++playIdx )
-            {
-                if ( g_requestBatch[playIdx]._type != RequestType::PLAY )
-                {
-                    continue;
-                }
-
-                for ( size_t stopIdx = playIdx + 1u; stopIdx < g_requestBatch.size(); ++stopIdx )
-                {
-                    if ( g_requestBatch[stopIdx]._type == RequestType::STOP &&
-                         g_requestBatch[stopIdx]._id == g_requestBatch[playIdx]._id )
-                    {
-                        std::swap( g_requestBatch[playIdx], g_requestBatch[stopIdx] );
-                        break;
-                    }
-                }
-            }
-
             // Specific Stop(id): cancel matching Play anywhere in the drain.
             // Broad stops (All/Camera/Owner): only cancel Plays that appear before them, so StopAll then Play keeps the new Play.
             const auto playCancelledInBatch = [&]( const size_t playIndex ) noexcept
@@ -167,7 +116,8 @@ namespace Divide
                 if ( request._type == RequestType::PLAY && playCancelledInBatch( i ) )
                 {
                     ClearPendingPlay( request._id );
-                    static_cast<void>( ConsumePendingStop( request._id ) );
+                    const bool ret = ConsumePendingStop( request._id );
+                    DIVIDE_UNUSED( ret );
                     continue;
                 }
 
@@ -432,7 +382,21 @@ namespace Divide
             playback._finished = true;
         }
 
-        void AdvancePlayback( Camera& camera, Playback& playback, const U64 deltaUSSim, const U64 deltaUSApp, const bool simulationPaused )
+        /// Per-Update values shared by every playback; the camera visitor captures only a reference to it so it never allocates
+        struct UpdateContext
+        {
+            U64 _deltaUSSim{ 0u };
+            U64 _deltaUSApp{ 0u };
+            F32 _renderAlpha{ 0.f };
+            bool _simulationPaused{ false };
+        };
+
+        [[nodiscard]] U64 SaturatedAdd( const U64 lhs, const U64 rhs ) noexcept
+        {
+            return rhs > std::numeric_limits<U64>::max() - lhs ? std::numeric_limits<U64>::max() : lhs + rhs;
+        }
+
+        void AdvancePlayback( Camera& camera, Playback& playback, const UpdateContext& context )
         {
             playback._visited = true;
 
@@ -452,11 +416,11 @@ namespace Divide
                 camera.mode( Camera::Mode::SCRIPTED );
             }
 
-            const bool frozen = playback._paused || (simulationPaused && camera.followsSimulationPause());
+            const bool followsPause = camera.followsSimulationPause();
+            const bool frozen = playback._paused || (context._simulationPaused && followsPause);
             if ( !frozen )
             {
-                const U64 deltaUS = camera.followsSimulationPause() ? deltaUSSim : deltaUSApp;
-                playback._elapsedUS += deltaUS;
+                playback._elapsedUS = SaturatedAdd( playback._elapsedUS, followsPause ? context._deltaUSSim : context._deltaUSApp );
             }
 
             // Skip reevaluation while frozen so moved look-at targets cannot drift an already-applied pose
@@ -467,12 +431,18 @@ namespace Divide
                 return;
             }
 
-            const D64 speed = std::max( to_D64( playback._options._speed ), 0.0 );
-            const U64 scaledElapsedUS = to_U64( std::llround( to_D64( playback._elapsedUS ) * speed ) );
+            const D64 speed = to_D64( playback._options._speed );
+            const D64 elapsedSeconds = Time::MicrosecondsToSeconds<D64>( playback._elapsedUS ) * speed;
 
+            // Completion is decided from the fixed-tick time alone; the render alpha only moves the evaluated pose
             bool finished = false;
-            const F32 elapsedSeconds = Time::MicrosecondsToSeconds<F32>( scaledElapsedUS );
-            const F32 trackTime = CameraPlaybackTrackTime( elapsedSeconds, playback._track->duration(), playback._options, finished );
+            F32 trackTime = CameraPlaybackTrackTime( elapsedSeconds, playback._track->duration(), playback._options, finished );
+            if ( followsPause && !frozen && !firstSample && context._renderAlpha > 0.f )
+            {
+                const D64 previewSeconds = Time::MicrosecondsToSeconds<D64>( FIXED_UPDATE_RATE_US ) * to_D64( context._renderAlpha ) * speed;
+                bool previewFinished = false;
+                trackTime = CameraPlaybackTrackTime( elapsedSeconds + previewSeconds, playback._track->duration(), playback._options, previewFinished );
+            }
 
             CameraPose pose = CaptureCameraPose( camera );
             playback._track->evaluate( trackTime, playback._targetPositions, pose );
@@ -486,19 +456,28 @@ namespace Divide
         }
     }
 
-    F32 CameraPlaybackTrackTime( const F32 elapsedSeconds, const F32 trackDuration, const CameraPlayOptions& options, bool& finishedOut ) noexcept
+    F32 CameraPlaybackTrackTime( const D64 elapsedSeconds, const F32 trackDuration, const CameraPlayOptions& options, bool& finishedOut ) noexcept
     {
         finishedOut = false;
 
-        const F32 playDuration = options._duration > 0.f ? options._duration : trackDuration;
-        if ( !(playDuration > 0.f) )
+        const D64 playDuration = to_D64( options._duration > 0.f ? options._duration : trackDuration );
+        if ( !(playDuration > 0.0) || !std::isfinite( playDuration ) )
         {
             finishedOut = true;
             return 0.f;
         }
 
-        const F32 elapsed = std::max( elapsedSeconds, 0.f );
-        F32 playTime = elapsed;
+        D64 elapsed = elapsedSeconds;
+        if ( !(elapsed >= 0.0) )
+        {
+            elapsed = 0.0;
+        }
+        else if ( !std::isfinite( elapsed ) )
+        {
+            elapsed = std::numeric_limits<D64>::max();
+        }
+
+        D64 playTime = elapsed;
         switch ( options._mode )
         {
             case CameraPlayMode::LOOP:
@@ -507,8 +486,8 @@ namespace Divide
             } break;
             case CameraPlayMode::PING_PONG:
             {
-                const F32 cycleTime = std::fmod( elapsed, 2.f * playDuration );
-                playTime = cycleTime <= playDuration ? cycleTime : 2.f * playDuration - cycleTime;
+                const D64 cycleTime = std::fmod( elapsed, 2.0 * playDuration );
+                playTime = cycleTime <= playDuration ? cycleTime : 2.0 * playDuration - cycleTime;
             } break;
             case CameraPlayMode::ONCE:
             case CameraPlayMode::COUNT:
@@ -522,7 +501,7 @@ namespace Divide
         }
 
         // A track with all its keys at time zero holds that pose for the requested duration
-        return trackDuration > 0.f ? playTime * (trackDuration / playDuration) : 0.f;
+        return trackDuration > 0.f ? to_F32( playTime * (to_D64( trackDuration ) / playDuration) ) : 0.f;
     }
 
     CameraPose CaptureCameraPose( const Camera& camera ) noexcept
@@ -564,6 +543,25 @@ namespace Divide
             return INVALID_CAMERA_PLAYBACK;
         }
 
+        if ( !std::isfinite( options._speed ) || !std::isfinite( options._duration ) )
+        {
+            Console::errorfn( "CameraAnimator::Play rejected: non-finite speed ({}) or duration ({})", options._speed, options._duration );
+            return INVALID_CAMERA_PLAYBACK;
+        }
+
+        CameraPlayOptions sanitized = options;
+        if ( sanitized._speed > MAX_SPEED )
+        {
+            Console::warnfn( "CameraAnimator::Play clamped speed {} to {}", sanitized._speed, MAX_SPEED );
+            sanitized._speed = MAX_SPEED;
+        }
+        if ( sanitized._duration > CameraTrack::MAX_KEY_TIME )
+        {
+            Console::warnfn( "CameraAnimator::Play clamped duration {} to {}", sanitized._duration, CameraTrack::MAX_KEY_TIME );
+            sanitized._duration = CameraTrack::MAX_KEY_TIME;
+        }
+        sanitized._speed = std::max( sanitized._speed, 0.f );
+
         CameraPlaybackID id = g_nextPlaybackID.fetch_add( 1u, std::memory_order_relaxed );
         if ( id == INVALID_CAMERA_PLAYBACK )
         {
@@ -574,7 +572,7 @@ namespace Divide
         Enqueue( Request
         {
             ._track = MOV( track ),
-            ._options = options,
+            ._options = sanitized,
             ._cameraGUID = camera.getGUID(),
             ._id = id,
             ._type = RequestType::PLAY
@@ -610,10 +608,23 @@ namespace Divide
 
     void CameraAnimator::Seek( const CameraPlaybackID id, const F32 seconds )
     {
-        Enqueue( Request{ ._seconds = seconds, ._id = id, ._type = RequestType::SEEK } );
+        if ( !std::isfinite( seconds ) )
+        {
+            Console::errorfn( "CameraAnimator::Seek rejected: non-finite seconds ({})", seconds );
+            return;
+        }
+
+        F32 bounded = std::max( seconds, 0.f );
+        if ( bounded > CameraTrack::MAX_KEY_TIME )
+        {
+            Console::warnfn( "CameraAnimator::Seek clamped {} seconds to {}", seconds, CameraTrack::MAX_KEY_TIME );
+            bounded = CameraTrack::MAX_KEY_TIME;
+        }
+
+        Enqueue( Request{ ._seconds = bounded, ._id = id, ._type = RequestType::SEEK } );
     }
 
-    void CameraAnimator::Update( const U64 deltaTimeUSSim, const U64 deltaTimeUSApp, const bool simulationPaused, const CameraTargetResolver& targetResolver )
+    void CameraAnimator::Update( const U64 deltaTimeUSSim, const U64 deltaTimeUSApp, const bool simulationPaused, const CameraTargetResolver& targetResolver, const F32 simRenderAlpha )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
@@ -639,8 +650,10 @@ namespace Divide
             {
                 for ( Playback& playback : g_playbacks )
                 {
+                    // Slot count is fixed at StartPlayback; a mutated shared track must not write past it
                     const std::span<const I64> targetNodes = playback._track->targetNodes();
-                    for ( size_t i = 0u; i < targetNodes.size(); ++i )
+                    const size_t slotCount = std::min( targetNodes.size(), playback._targetPositions.size() );
+                    for ( size_t i = 0u; i < slotCount; ++i )
                     {
                         float3 position{};
                         if ( targetResolver( targetNodes[i], position ) )
@@ -661,17 +674,28 @@ namespace Divide
                 playback._visited = false;
             }
 
-            Camera::ForEachCamera( [deltaTimeUSSim, deltaTimeUSApp, simulationPaused]( Camera& camera )
+            // Non-finite alpha previews nothing; the value is clamped rather than logged because it arrives every frame
+            const UpdateContext context
+            {
+                ._deltaUSSim = deltaTimeUSSim,
+                ._deltaUSApp = deltaTimeUSApp,
+                ._renderAlpha = std::isfinite( simRenderAlpha ) ? std::clamp( simRenderAlpha, 0.f, 1.f ) : 0.f,
+                ._simulationPaused = simulationPaused
+            };
+
+            const auto visitor = [&context]( Camera& camera )
             {
                 const I64 cameraGUID = camera.getGUID();
                 for ( Playback& playback : g_playbacks )
                 {
                     if ( playback._cameraGUID == cameraGUID && !playback._finished )
                     {
-                        AdvancePlayback( camera, playback, deltaTimeUSSim, deltaTimeUSApp, simulationPaused );
+                        AdvancePlayback( camera, playback, context );
                     }
                 }
-            } );
+            };
+            static_assert( sizeof( visitor ) <= 2u * sizeof( void* ), "Camera visitor must stay within the delegate's small buffer" );
+            Camera::ForEachCamera( visitor );
 
             erase_if( g_playbacks, []( const Playback& playback ) noexcept
             {
@@ -732,11 +756,6 @@ namespace Divide
         return id;
     }
 
-    bool CameraAnimator::LastPreNormalizeStopBeforePlay() noexcept
-    {
-        return g_lastPreNormalizeStopBeforePlay;
-    }
-
     void CameraAnimator::Reset()
     {
         Request request{};
@@ -746,7 +765,6 @@ namespace Divide
         }
         g_playbacks.clear();
         g_requestBatch.clear();
-        g_lastPreNormalizeStopBeforePlay = false;
         {
             LockGuard<Mutex> lock( g_pendingLock );
             g_pendingPlays.clear();

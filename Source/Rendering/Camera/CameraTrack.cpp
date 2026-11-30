@@ -125,9 +125,11 @@ namespace Divide
 
             const float3& p1 = from._value;
             const float3& p2 = to._value;
-            // The first and last segments get a phantom neighbour mirrored through their end key
-            const float3 p0 = segment._from > 0u ? keys[segment._from - 1u]._value : p1 * 2.f - p2;
-            const float3 p3 = segment._to + 1u < keys.size() ? keys[segment._to + 1u]._value : p2 * 2.f - p1;
+            // The first and last segments, and segments next to a cut, get a phantom neighbour mirrored through their end key
+            const bool hasPredecessor = segment._from > 0u && keys[segment._from - 1u]._time < from._time;
+            const bool hasSuccessor = segment._to + 1u < keys.size() && keys[segment._to + 1u]._time > to._time;
+            const float3 p0 = hasPredecessor ? keys[segment._from - 1u]._value : p1 * 2.f - p2;
+            const float3 p3 = hasSuccessor ? keys[segment._to + 1u]._value : p2 * 2.f - p1;
 
             return CatmullRom( p0, p1, p2, p3, eased );
         }

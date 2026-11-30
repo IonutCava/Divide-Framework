@@ -140,7 +140,7 @@ namespace Divide
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "PostFX: PrePass";
         GFX::EnqueueCommand<GFX::PushCameraCommand>( bufferInOut )->_cameraSnapshot = _setCameraCmd._cameraSnapshot;
 
-        _preRenderBatch.prePass( idx, cameraSnapshot, _filterStack | _overrideFilterStack, bufferInOut );
+        _preRenderBatch.prePass( idx, cameraSnapshot, activeFilterMask(), bufferInOut );
 
         GFX::EnqueueCommand<GFX::PopCameraCommand>( bufferInOut );
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
@@ -151,7 +151,7 @@ namespace Divide
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "PostFX: Apply";
         GFX::EnqueueCommand( bufferInOut, _setCameraCmd );
 
-        _preRenderBatch.execute( idx, cameraSnapshot, _filterStack | _overrideFilterStack, bufferInOut );
+        _preRenderBatch.execute( idx, cameraSnapshot, activeFilterMask(), bufferInOut );
 
         GFX::BeginRenderPassCommand beginRenderPassCmd{};
         beginRenderPassCmd._target = RenderTargetNames::SCREEN;
@@ -232,9 +232,13 @@ namespace Divide
             return;
         }
 
-        // Reassert every application so an editor disable cannot stick while a track still overrides
-        pushFilter( FilterType::FILTER_DEPTH_OF_FIELD, true );
+        const bool wasEnabled = getFilterState( FilterType::FILTER_DEPTH_OF_FIELD );
         _depthOfFieldOverridden = true;
+        if ( !wasEnabled )
+        {
+            _filtersDirty = true;
+            getFilterBatch().onFilterToggle( FilterType::FILTER_DEPTH_OF_FIELD, true );
+        }
         static_cast<DoFPreRenderOperator*>(op)->cameraOverride( focalDepthAndAperture );
     }
 
@@ -246,7 +250,11 @@ namespace Divide
         }
 
         _depthOfFieldOverridden = false;
-        popFilter( FilterType::FILTER_DEPTH_OF_FIELD, true );
+        if ( !getFilterState( FilterType::FILTER_DEPTH_OF_FIELD ) )
+        {
+            _filtersDirty = true;
+            getFilterBatch().onFilterToggle( FilterType::FILTER_DEPTH_OF_FIELD, false );
+        }
 
         PreRenderOperator* op = getFilterBatch().getOperator( FilterType::FILTER_DEPTH_OF_FIELD );
         if ( op != nullptr )

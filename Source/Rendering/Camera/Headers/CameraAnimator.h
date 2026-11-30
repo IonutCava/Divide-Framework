@@ -51,7 +51,8 @@ namespace Divide
     using CameraTargetResolver = DELEGATE<bool, I64, float3&>;
 
     /// Maps the seconds since a playback started to a time on the track. finishedOut is set once a ONCE playback reaches its end.
-    [[nodiscard]] F32 CameraPlaybackTrackTime( F32 elapsedSeconds, F32 trackDuration, const CameraPlayOptions& options, bool& finishedOut ) noexcept;
+    /// The mapping runs in D64 so long loops keep their phase; only the bounded result is a F32.
+    [[nodiscard]] F32 CameraPlaybackTrackTime( D64 elapsedSeconds, F32 trackDuration, const CameraPlayOptions& options, bool& finishedOut ) noexcept;
     /// Eye, orientation, FoV and clip planes. Depth of field is not a camera property, so it keeps its defaults.
     [[nodiscard]] CameraPose CaptureCameraPose( const Camera& camera ) noexcept;
     /// Depth of field is applied by the owner of the PostFX settings; see CameraAnimator::GetDepthOfField
@@ -70,7 +71,12 @@ namespace Divide
         friend class Attorney::CameraAnimatorTests;
 
       public:
+        /// Upper bound for CameraPlayOptions::_speed. Larger finite speeds are clamped and logged; non-finite speeds are rejected.
+        static constexpr F32 MAX_SPEED = 1000.f;
+
         /// Replaces any playback already driving the camera. The camera's pre-playback pose and mode carry over to the new one.
+        /// Returns INVALID_CAMERA_PLAYBACK for an empty track or a non-finite speed or duration (logged).
+        /// The track must remain immutable until every playback referencing it has ended.
         static CameraPlaybackID Play( const Camera& camera, CameraTrack_cptr track, const CameraPlayOptions& options = {} );
         /// Stopping applies the playback's end action and hands the camera back
         static void Stop( CameraPlaybackID id );
@@ -78,13 +84,16 @@ namespace Divide
         static void StopOwner( U32 ownerID );
         static void StopAll();
         static void SetPaused( CameraPlaybackID id, bool paused );
-        /// Jumps to the specified number of seconds since the playback started
+        /// Jumps to the specified number of seconds since the playback started.
+        /// Negative values clamp to zero, values above CameraTrack::MAX_KEY_TIME are clamped (logged) and non-finite values are rejected (logged).
         static void Seek( CameraPlaybackID id, F32 seconds );
 
         /// Applies queued requests, advances playbacks and writes cameras.
         /// Cameras with followsSimulationPause advance by deltaTimeUSSim (fixed ticks); others use deltaTimeUSApp.
         /// While the simulation is paused, pause-following cameras keep their current pose.
-        static void Update( U64 deltaTimeUSSim, U64 deltaTimeUSApp, bool simulationPaused, const CameraTargetResolver& targetResolver );
+        /// simRenderAlpha is the fraction [0, 1] of a fixed tick rendered ahead of the last tick. It offsets only the evaluated pose of
+        /// unpaused, unfrozen pause-following playbacks and never advances playback time or decides completion.
+        static void Update( U64 deltaTimeUSSim, U64 deltaTimeUSApp, bool simulationPaused, const CameraTargetResolver& targetResolver, F32 simRenderAlpha = 0.f );
         /// Drops every playback and queued request without touching any camera
         static void Reset();
 
@@ -98,12 +107,11 @@ namespace Divide
         [[nodiscard]] static CameraAnimatorStats Stats() noexcept;
 
       private:
-        /// Test seam: apply a Stop+Play pair in a fixed pre-normalization drain order (bypasses ConcurrentQueue)
+        /// Test seam: apply a Stop+Play pair in a fixed drain order (bypasses ConcurrentQueue)
         [[nodiscard]] static CameraPlaybackID InjectStopPlayDrainOrder( const Camera& camera,
                                                                        CameraTrack_cptr track,
                                                                        const CameraPlayOptions& options,
                                                                        bool stopBeforePlay );
-        [[nodiscard]] static bool LastPreNormalizeStopBeforePlay() noexcept;
     };
 
     namespace Attorney
@@ -117,11 +125,6 @@ namespace Divide
                                                                             const bool stopBeforePlay )
             {
                 return CameraAnimator::InjectStopPlayDrainOrder( camera, MOV( track ), options, stopBeforePlay );
-            }
-
-            [[nodiscard]] static bool lastPreNormalizeStopBeforePlay() noexcept
-            {
-                return CameraAnimator::LastPreNormalizeStopBeforePlay();
             }
         };
     }

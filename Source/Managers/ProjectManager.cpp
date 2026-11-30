@@ -974,7 +974,7 @@ namespace Divide
             const TransformComponent::Values& world = transform->world();
             positionOut = Lerp( world._previousValues._translation, world._values._translation, interpolationFactor );
             return true;
-        } );
+        }, interpolationFactor );
 
         // Depth of field is a global PostFX setting, so only the camera rendering the first player drives it
         PostFX& postFX = _parent.platformContext().gfx().getRenderer().postFX();

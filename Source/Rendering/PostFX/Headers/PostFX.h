@@ -126,7 +126,7 @@ public:
             const U32 filterMask = 1u << to_U32(filter);
             _filterStack &= ~filterMask;
             _overrideFilterStack &= ~filterMask;
-            if (wasEnabled)
+            if (wasEnabled && !getFilterState(filter))
             {
                 _filtersDirty = true;
                 getFilterBatch().onFilterToggle(filter, false);
@@ -136,10 +136,7 @@ public:
 
     [[nodiscard]] bool getFilterState(const FilterType filter) const noexcept
     {
-        const U32 filterMask = 1u << to_U32(filter);
-
-        return (_filterStack & filterMask) ||
-               (_overrideFilterStack & filterMask);
+        return (activeFilterMask() & (1u << to_U32(filter))) != 0u;
     }
 
     [[nodiscard]] PreRenderBatch& getFilterBatch() noexcept
@@ -148,7 +145,7 @@ public:
     }
 
     /// Drives depth of field from a camera track: focal depth (x, metres) and aperture (y, f-number).
-    /// Enables the filter through the override stack until cleared, so the scene and configuration settings are left untouched.
+    /// Contributes an independent camera bit to activeFilterMask() until cleared, so the scene and editor settings are left untouched.
     void depthOfFieldOverride( float2 focalDepthAndAperture );
     void clearDepthOfFieldOverride();
 
@@ -172,6 +169,12 @@ public:
     // Use this to change various PostFX settings that depend on the time of day (e.g. exterior cube reflections, LUT correction, etc)
     PROPERTY_RW(bool, isDayTime, true);
 private:
+    [[nodiscard]] U32 activeFilterMask() const noexcept
+    {
+        const U32 cameraDepthOfField = _depthOfFieldOverridden ? (1u << to_U32(FilterType::FILTER_DEPTH_OF_FIELD)) : 0u;
+        return _filterStack | _overrideFilterStack | cameraDepthOfField;
+    }
+
     PreRenderBatch _preRenderBatch;
 
     Handle<Texture> _screenBorder = INVALID_HANDLE<Texture>;

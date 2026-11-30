@@ -4,6 +4,7 @@
 #include "Core/Math/Headers/Easing.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Camera/Headers/CameraAnimator.h"
+#include "Core/Headers/LoopTimingData.h"
 
 namespace Divide
 {
@@ -531,6 +532,48 @@ namespace Divide
         CHECK( CameraAnimator::Stats()._lookAtNodesMissing == 1u );
     }
 
+    TEST_CASE( "Camera animator ignores look-at nodes added to a shared track after start", "[camera][render_smoke]" )
+    {
+        const AnimatorScope scope{};
+        Camera* camera = Camera::CreateCamera( "camera-animator-late-lookat", Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+        camera->setEye( { 0.f, 0.f, 0.f } );
+
+        CameraTrack_ptr track = std::make_shared<CameraTrack>();
+        track->addEyeKey( 0.f, { 0.f, 0.f, 0.f } );
+        track->addEyeKey( 1.f, { 0.f, 0.f, 0.f } );
+        const CameraPlaybackID id = CameraAnimator::Play( *camera, track, { ._duration = 1.f } );
+        REQUIRE( id != INVALID_CAMERA_PLAYBACK );
+        AdvanceAnimator( 0u );
+        CHECK( CameraAnimator::IsPlaying( id ) );
+
+        // Mutate after StartPlayback sized _targetPositions; resolve must not write past that count.
+        // The fallback differs from the camera's initial orientation and from what the resolver would produce.
+        constexpr I64 lateNodeGUID = 5678;
+        track->addLookAtNodeKey( 0.f, lateNodeGUID, { -10.f, 0.f, 0.f } );
+        REQUIRE( track->targetNodes().size() == 1u );
+
+        bool resolverCalled = false;
+        const CameraTargetResolver resolver = [&resolverCalled]( const I64 guid, float3& positionOut )
+        {
+            resolverCalled = true;
+            if ( guid != lateNodeGUID )
+            {
+                return false;
+            }
+
+            positionOut = { 10.f, 0.f, 0.f };
+            return true;
+        };
+
+        AdvanceAnimator( 0u, false, resolver );
+        CHECK( CameraAnimator::IsPlaying( id ) );
+        CHECK_FALSE( resolverCalled );
+        CHECK( CameraAnimator::Stats()._lookAtNodesResolved == 0u );
+        CHECK( CameraAnimator::Stats()._lookAtNodesMissing == 0u );
+        CHECK( YawOf( camera->snapshot()._orientation ) == Catch::Approx( -90.f ).margin( 0.01f ) );
+    }
+
     TEST_CASE( "Camera animator advances simulation cameras on the sim delta only", "[camera][render_smoke]" )
     {
         const AnimatorScope scope{};
@@ -635,20 +678,18 @@ namespace Divide
             CHECK( camera->snapshot()._eye.distance( { 1.f, 2.f, 3.f } ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
         };
 
-        // Injected pre-normalization order: Stop then Play
+        // Injected drain order: Stop then Play
         {
             const CameraPlaybackID id = Attorney::CameraAnimatorTests::injectStopPlayDrainOrder( *camera, track, options, true );
-            CHECK( Attorney::CameraAnimatorTests::lastPreNormalizeStopBeforePlay() );
             expectCancelled( id );
             AdvanceAnimator( g_secondUS );
             expectCancelled( id );
         }
 
-        // Injected pre-normalization order: Play then Stop
+        // Injected drain order: Play then Stop
         camera->setEye( { 1.f, 2.f, 3.f } );
         {
             const CameraPlaybackID id = Attorney::CameraAnimatorTests::injectStopPlayDrainOrder( *camera, track, options, false );
-            CHECK_FALSE( Attorney::CameraAnimatorTests::lastPreNormalizeStopBeforePlay() );
             expectCancelled( id );
             AdvanceAnimator( g_secondUS );
             expectCancelled( id );
@@ -726,6 +767,253 @@ namespace Divide
 
         CHECK( CameraAnimator::IsDriving( *camera ) );
         CHECK( camera->snapshot()._fov == Catch::Approx( 60.f ) );
+    }
+
+    TEST_CASE( "Catmull-Rom eye paths do not bend across cuts", "[camera][render_smoke]" )
+    {
+        CameraPose pose{};
+
+        CameraTrack middleCut;
+        middleCut.eyePath( CameraPath::CATMULL_ROM );
+        middleCut.addEyeKey( 0.f, { 0.f, 0.f, 0.f } );
+        middleCut.addEyeKey( 1.f, { 10.f, 0.f, 0.f } );
+        middleCut.addEyeKey( 1.f, { 0.f, 100.f, 0.f } );
+        middleCut.addEyeKey( 2.f, { 10.f, 100.f, 0.f } );
+        for ( const F32 time : { 0.25f, 0.5f, 0.99f } )
+        {
+            middleCut.evaluate( time, {}, pose );
+            CHECK( pose._eye.y == Catch::Approx( 0.f ).margin( 1e-4f ) );
+        }
+        for ( const F32 time : { 1.01f, 1.5f, 1.75f } )
+        {
+            middleCut.evaluate( time, {}, pose );
+            CHECK( pose._eye.y == Catch::Approx( 100.f ).margin( 1e-4f ) );
+        }
+
+        CameraTrack startCut;
+        startCut.eyePath( CameraPath::CATMULL_ROM );
+        startCut.addEyeKey( 0.f, { 0.f, 0.f, 0.f } );
+        startCut.addEyeKey( 0.f, { 5.f, 50.f, 0.f } );
+        startCut.addEyeKey( 1.f, { 10.f, 50.f, 0.f } );
+        startCut.addEyeKey( 2.f, { 20.f, 50.f, 0.f } );
+        startCut.evaluate( 0.5f, {}, pose );
+        CHECK( pose._eye.y == Catch::Approx( 50.f ).margin( 1e-4f ) );
+
+        CameraTrack endCut;
+        endCut.eyePath( CameraPath::CATMULL_ROM );
+        endCut.addEyeKey( 0.f, { 0.f, 0.f, 0.f } );
+        endCut.addEyeKey( 1.f, { 10.f, 0.f, 0.f } );
+        endCut.addEyeKey( 2.f, { 20.f, 0.f, 0.f } );
+        endCut.addEyeKey( 2.f, { 0.f, 77.f, 0.f } );
+        endCut.evaluate( 1.5f, {}, pose );
+        CHECK( pose._eye.y == Catch::Approx( 0.f ).margin( 1e-4f ) );
+    }
+
+    TEST_CASE( "Playback time keeps sub-second phase over very long loops", "[camera][render_smoke]" )
+    {
+        bool finished = false;
+        CameraPlayOptions options{};
+        constexpr D64 longElapsed = 10'000'000.125;
+
+        options._mode = CameraPlayMode::LOOP;
+        CHECK( CameraPlaybackTrackTime( longElapsed, 4.f, options, finished ) == Catch::Approx( 0.125f ).margin( 1e-6f ) );
+        CHECK_FALSE( finished );
+
+        options._mode = CameraPlayMode::PING_PONG;
+        CHECK( CameraPlaybackTrackTime( longElapsed, 4.f, options, finished ) == Catch::Approx( 0.125f ).margin( 1e-6f ) );
+        CHECK_FALSE( finished );
+
+        options._mode = CameraPlayMode::LOOP;
+        options._duration = 2.f;
+        CHECK( CameraPlaybackTrackTime( longElapsed, 4.f, options, finished ) == Catch::Approx( 0.25f ).margin( 1e-6f ) );
+
+        options._mode = CameraPlayMode::ONCE;
+        options._duration = 0.f;
+        CHECK( CameraPlaybackTrackTime( std::numeric_limits<D64>::infinity(), 4.f, options, finished ) == Catch::Approx( 4.f ) );
+        CHECK( finished );
+        CHECK( CameraPlaybackTrackTime( std::numeric_limits<D64>::quiet_NaN(), 4.f, options, finished ) == Catch::Approx( 0.f ) );
+        CHECK_FALSE( finished );
+    }
+
+    TEST_CASE( "Camera animator keeps loop phase after a very long elapsed time", "[camera][render_smoke]" )
+    {
+        const AnimatorScope scope{};
+        Camera* camera = Camera::CreateCamera( "camera-animator-long-loop", Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+
+        const CameraTrack_cptr track = EyeTrack( { 0.f, 0.f, 0.f }, { 4.f, 0.f, 0.f }, 4.f );
+        constexpr U64 longElapsedUS = 10'000'000'125'000ull;
+
+        for ( const CameraPlayMode mode : { CameraPlayMode::LOOP, CameraPlayMode::PING_PONG } )
+        {
+            CameraAnimator::Reset();
+            const CameraPlaybackID id = CameraAnimator::Play( *camera, track, { ._mode = mode } );
+            REQUIRE( id != INVALID_CAMERA_PLAYBACK );
+            AdvanceAnimator( 0u );
+            AdvanceAnimator( longElapsedUS );
+            CHECK( CameraAnimator::IsPlaying( id ) );
+            CHECK( camera->snapshot()._eye.x == Catch::Approx( 0.125f ).margin( 1e-4f ) );
+        }
+    }
+
+    TEST_CASE( "Camera animator rejects or clamps invalid timing values", "[camera][render_smoke]" )
+    {
+        const AnimatorScope scope{};
+        Camera* camera = Camera::CreateCamera( "camera-animator-invalid-timing", Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+
+        constexpr F32 nan = std::numeric_limits<F32>::quiet_NaN();
+        constexpr F32 inf = std::numeric_limits<F32>::infinity();
+        const CameraTrack_cptr track = EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 2.f );
+
+        // Non-finite speed or duration rejects the Play
+        CHECK( CameraAnimator::Play( *camera, track, { ._speed = nan } ) == INVALID_CAMERA_PLAYBACK );
+        CHECK( CameraAnimator::Play( *camera, track, { ._speed = inf } ) == INVALID_CAMERA_PLAYBACK );
+        CHECK( CameraAnimator::Play( *camera, track, { ._speed = -inf } ) == INVALID_CAMERA_PLAYBACK );
+        CHECK( CameraAnimator::Play( *camera, track, { ._duration = nan } ) == INVALID_CAMERA_PLAYBACK );
+        CHECK( CameraAnimator::Play( *camera, track, { ._duration = inf } ) == INVALID_CAMERA_PLAYBACK );
+        AdvanceAnimator( 0u );
+        CHECK_FALSE( CameraAnimator::IsDriving( *camera ) );
+
+        // A huge finite speed is clamped; the pose stays finite and the playback completes
+        const CameraPlaybackID fast = CameraAnimator::Play( *camera, track, { ._speed = 1.0e30f } );
+        REQUIRE( fast != INVALID_CAMERA_PLAYBACK );
+        AdvanceAnimator( 0u );
+        AdvanceAnimator( g_halfSecondUS );
+        CHECK( std::isfinite( camera->snapshot()._eye.x ) );
+        CHECK_FALSE( CameraAnimator::IsPlaying( fast ) );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( 10.f ) );
+
+        // Negative speed clamps to zero as before
+        camera->setEye( { 0.f, 0.f, 0.f } );
+        const CameraPlaybackID still = CameraAnimator::Play( *camera, track, { ._speed = -5.f } );
+        AdvanceAnimator( 0u );
+        AdvanceAnimator( g_secondUS );
+        CHECK( CameraAnimator::IsPlaying( still ) );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( 0.f ) );
+
+        // Non-finite seeks are dropped; negative seeks clamp to zero; huge seeks clamp to the track cap
+        const CameraPlaybackID seekable = CameraAnimator::Play( *camera, track );
+        AdvanceAnimator( 0u );
+        CHECK_FALSE( CameraAnimator::IsPlaying( still ) );
+        CameraAnimator::Seek( seekable, 1.f );
+        AdvanceAnimator( 0u );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( 5.f ) );
+        for ( const F32 invalid : { nan, inf, -inf } )
+        {
+            CameraAnimator::Seek( seekable, invalid );
+            AdvanceAnimator( 0u );
+            CHECK( camera->snapshot()._eye.x == Catch::Approx( 5.f ) );
+        }
+        CameraAnimator::Seek( seekable, -3.f );
+        AdvanceAnimator( 0u );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( 0.f ) );
+        CameraAnimator::Seek( seekable, 1.0e30f );
+        AdvanceAnimator( 0u );
+        CHECK( std::isfinite( camera->snapshot()._eye.x ) );
+        CHECK_FALSE( CameraAnimator::IsPlaying( seekable ) );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( 10.f ) );
+    }
+
+    TEST_CASE( "Camera animator duration rescales the track and once completion is unchanged", "[camera][render_smoke]" )
+    {
+        const AnimatorScope scope{};
+        Camera* camera = Camera::CreateCamera( "camera-animator-duration-rescale", Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+
+        const CameraPlaybackID id = CameraAnimator::Play( *camera, EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 4.f ), { ._duration = 2.f } );
+        AdvanceAnimator( 0u );
+        AdvanceAnimator( g_secondUS );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( 5.f ) );
+        CHECK( CameraAnimator::IsPlaying( id ) );
+        AdvanceAnimator( g_secondUS );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( 10.f ) );
+        CHECK_FALSE( CameraAnimator::IsPlaying( id ) );
+    }
+
+    TEST_CASE( "Camera animator previews the render alpha without advancing playback", "[camera][render_smoke]" )
+    {
+        const AnimatorScope scope{};
+        Camera* camera = Camera::CreateCamera( "camera-animator-render-alpha", Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+
+        const CameraTrack_cptr track = EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 2.f );
+        const F32 halfTickX = to_F32( FIXED_UPDATE_RATE_US ) * 0.5f * 1.0e-6f * 5.f;
+
+        const CameraPlaybackID id = CameraAnimator::Play( *camera, track );
+        CameraAnimator::Update( 0u, 0u, false, {}, 0.5f );
+        // First sample is unaffected by alpha
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( 0.f ) );
+
+        // Zero ticks this frame: the pose still moves smoothly, and repeating the frame does not accumulate
+        CameraAnimator::Update( 0u, 0u, false, {}, 0.5f );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( halfTickX ).margin( 1e-5f ) );
+        CameraAnimator::Update( 0u, 0u, false, {}, 0.5f );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( halfTickX ).margin( 1e-5f ) );
+        CameraAnimator::Update( 0u, 0u, false, {}, 0.f );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( 0.f ) );
+
+        // Out-of-range or non-finite alpha is bounded
+        CameraAnimator::Update( 0u, 0u, false, {}, std::numeric_limits<F32>::quiet_NaN() );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( 0.f ) );
+        CameraAnimator::Update( 0u, 0u, false, {}, std::numeric_limits<F32>::infinity() );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( 0.f ) );
+        CameraAnimator::Update( 0u, 0u, false, {}, 50.f );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( halfTickX * 2.f ).margin( 1e-5f ) );
+        CHECK( CameraAnimator::IsPlaying( id ) );
+    }
+
+    TEST_CASE( "Camera animator once playback completes on fixed time, not the render alpha", "[camera][render_smoke]" )
+    {
+        const AnimatorScope scope{};
+        Camera* camera = Camera::CreateCamera( "camera-animator-alpha-once", Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+
+        const CameraPlaybackID id = CameraAnimator::Play( *camera, EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 1.f ) );
+        CameraAnimator::Update( 0u, 0u, false, {}, 0.f );
+
+        constexpr U64 remainingUS = 1'000u;
+        CameraAnimator::Update( g_secondUS - remainingUS, 0u, false, {}, 1.f );
+        CHECK( CameraAnimator::IsPlaying( id ) );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( 10.f ) );
+
+        CameraAnimator::Update( remainingUS, 0u, false, {}, 0.f );
+        CHECK_FALSE( CameraAnimator::IsPlaying( id ) );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( 10.f ) );
+    }
+
+    TEST_CASE( "Camera animator ignores the render alpha when frozen, paused or opted out", "[camera][render_smoke]" )
+    {
+        const AnimatorScope scope{};
+        Camera* sceneCamera = Camera::CreateCamera( "camera-animator-alpha-scene", Camera::Mode::FREE_FLY );
+        Camera* editorCamera = Camera::CreateCamera( "camera-animator-alpha-editor", Camera::Mode::FREE_FLY );
+        SCOPE_EXIT
+        {
+            Camera::DestroyCamera( sceneCamera );
+            Camera::DestroyCamera( editorCamera );
+        };
+        editorCamera->followsSimulationPause( false );
+
+        const CameraTrack_cptr track = EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 2.f );
+        const CameraPlaybackID sceneID = CameraAnimator::Play( *sceneCamera, track );
+        CameraAnimator::Play( *editorCamera, track );
+        CameraAnimator::Update( 0u, 0u, false, {}, 0.f );
+
+        // Opt-out camera ignores alpha; the scene camera previews it
+        CameraAnimator::Update( 0u, 0u, false, {}, 1.f );
+        CHECK( editorCamera->snapshot()._eye.x == Catch::Approx( 0.f ) );
+        CHECK( sceneCamera->snapshot()._eye.x > 0.f );
+
+        // Frozen simulation: alpha (reported as 1 by the kernel) is not applied
+        CameraAnimator::Seek( sceneID, 1.f );
+        CameraAnimator::Update( 0u, 0u, true, {}, 1.f );
+        CHECK( sceneCamera->snapshot()._eye.x == Catch::Approx( 5.f ) );
+
+        // Paused playback: alpha is not applied
+        CameraAnimator::SetPaused( sceneID, true );
+        CameraAnimator::Seek( sceneID, 0.5f );
+        CameraAnimator::Update( 0u, 0u, false, {}, 1.f );
+        CHECK( sceneCamera->snapshot()._eye.x == Catch::Approx( 2.5f ) );
     }
 
     TEST_CASE( "Camera animator applies pending Stop before replacing a playback", "[camera][render_smoke]" )
