@@ -33,6 +33,7 @@
 #ifndef DVD_SCENE_H_
 #define DVD_SCENE_H_
 
+#include "CameraLookLock.h"
 #include "SceneState.h"
 
 #include "Core/Resources/Headers/Resource.h"
@@ -241,8 +242,18 @@ class Scene : public Resource, public PlatformContextComponent {
 #pragma region Player Camera
         [[nodiscard]] Camera* playerCamera(const bool skipOverride = false) const;
         [[nodiscard]] Camera* playerCamera(U8 index, const bool skipOverride = false) const;
-        bool lockCameraToPlayerMouse(PlayerIndex index, bool lockState) const noexcept;
+        enum class CameraUnlockCursor : U8
+        {
+            RESTORE_LOOK_START,
+            LEAVE_IN_PLACE
+        };
+
+        bool lockCameraToPlayerMouse(PlayerIndex index, bool lockState, CameraUnlockCursor unlockCursor = CameraUnlockCursor::RESTORE_LOOK_START) noexcept;
+        void unlockAllCameraLook(CameraUnlockCursor unlockCursor = CameraUnlockCursor::LEAVE_IN_PLACE) noexcept;
+        [[nodiscard]] const CameraLookLock& cameraLookLock() const noexcept { return _cameraLookLock; }
 #pragma endregion
+
+        void markWaterBodiesDirty() noexcept { _waterBodiesDirty = true; }
 
         /// Contains all game related info for the scene (wind speed, visibility ranges, etc)
         PROPERTY_R(SceneState_uptr, state);
@@ -388,6 +399,9 @@ class Scene : public Resource, public PlatformContextComponent {
 
         fixed_vector<U8, GLOBAL_WATER_BODIES_COUNT, true> _freeWaterBodySlots;
         fixed_vector<std::pair<I64, U8>, GLOBAL_WATER_BODIES_COUNT, true> _waterBodySlots;
+        int2 _cameraLookCursorRestorePos{};
+        U32 _cameraLookWindowID = 0u;
+        CameraLookLock _cameraLookLock;
         bool _waterBodiesDirty = true;
         bool _vegetationFinalizeDirty = true;
 };

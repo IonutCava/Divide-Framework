@@ -78,8 +78,6 @@ namespace Divide
             ShaderModuleDescriptor vertModule = {};
             vertModule._moduleType = ShaderType::VERTEX;
             vertModule._sourceFile = "terrainPlane.glsl";
-            vertModule._defines.emplace_back( "UNDERWATER_TILE_SCALE 100" );
-
             ShaderModuleDescriptor fragModule = {};
             fragModule._moduleType = ShaderType::FRAGMENT;
             fragModule._sourceFile = "terrainPlane.glsl";
