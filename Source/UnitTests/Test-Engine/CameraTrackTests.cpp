@@ -617,7 +617,7 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Camera animator honours Stop that races ahead of Play", "[camera][render_smoke]" )
+    TEST_CASE( "Camera animator cancels Play when Stop shares the same Update drain", "[camera][render_smoke]" )
     {
         const AnimatorScope scope{};
         Camera* camera = Camera::CreateCamera( "camera-animator-pending-stop", Camera::Mode::FREE_FLY );
@@ -625,25 +625,74 @@ namespace Divide
         camera->setEye( { 1.f, 2.f, 3.f } );
 
         const CameraPlayOptions options{ ._endAction = CameraEndAction::RESTORE };
-        const CameraPlaybackID id = CameraAnimator::Play( *camera, EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 2.f ), options );
+        const CameraTrack_cptr track = EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 2.f );
 
-        // Second producer enqueues Stop; Update batches the drain so Play is cancelled regardless of dequeue order
-        std::atomic<bool> stopEnqueued{ false };
-        std::thread stopper( [id, &stopEnqueued]
+        // Enqueue order Play then Stop (same producer). Update reorders Stop ahead of Play for that ID.
         {
+            const CameraPlaybackID id = CameraAnimator::Play( *camera, track, options );
             CameraAnimator::Stop( id );
-            stopEnqueued.store( true, std::memory_order_release );
-        } );
-        while ( !stopEnqueued.load( std::memory_order_acquire ) )
-        {
+            AdvanceAnimator( 0u );
+            AdvanceAnimator( g_secondUS );
+            CHECK_FALSE( CameraAnimator::IsPlaying( id ) );
+            CHECK_FALSE( CameraAnimator::IsDriving( *camera ) );
+            CHECK( camera->snapshot()._eye.distance( { 1.f, 2.f, 3.f } ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
         }
-        stopper.join();
 
+        // Cross-thread: Stop may dequeue before or after Play; both orders cancel before the camera moves
+        camera->setEye( { 1.f, 2.f, 3.f } );
+        {
+            const CameraPlaybackID id = CameraAnimator::Play( *camera, track, options );
+            std::atomic<bool> stopEnqueued{ false };
+            std::thread stopper( [id, &stopEnqueued]
+            {
+                CameraAnimator::Stop( id );
+                stopEnqueued.store( true, std::memory_order_release );
+            } );
+            while ( !stopEnqueued.load( std::memory_order_acquire ) )
+            {
+            }
+            stopper.join();
+
+            AdvanceAnimator( 0u );
+            AdvanceAnimator( g_secondUS );
+            CHECK_FALSE( CameraAnimator::IsPlaying( id ) );
+            CHECK_FALSE( CameraAnimator::IsDriving( *camera ) );
+            CHECK( camera->snapshot()._eye.distance( { 1.f, 2.f, 3.f } ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+        }
+
+        // Start then stop across Updates still applies the end action
+        camera->setEye( { 1.f, 2.f, 3.f } );
+        {
+            const CameraPlaybackID id = CameraAnimator::Play( *camera, track, options );
+            AdvanceAnimator( 0u );
+            CHECK( CameraAnimator::IsPlaying( id ) );
+            CameraAnimator::Stop( id );
+            AdvanceAnimator( 0u );
+            CHECK_FALSE( CameraAnimator::IsPlaying( id ) );
+            CHECK( camera->snapshot()._eye.distance( { 1.f, 2.f, 3.f } ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+        }
+    }
+
+    TEST_CASE( "Camera animator keeps Plays enqueued after StopAll in the same drain", "[camera][render_smoke]" )
+    {
+        const AnimatorScope scope{};
+        Camera* camera = Camera::CreateCamera( "camera-animator-stop-all-then-play", Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+
+        const CameraTrack_cptr track = EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 2.f );
+
+        CameraAnimator::StopAll();
+        const CameraPlaybackID id = CameraAnimator::Play( *camera, track );
         AdvanceAnimator( 0u );
-        AdvanceAnimator( g_secondUS );
-        CHECK_FALSE( CameraAnimator::IsPlaying( id ) );
+        CHECK( CameraAnimator::IsPlaying( id ) );
+        CHECK( camera->snapshot()._eye.x == Catch::Approx( 0.f ) );
+
+        CameraAnimator::Reset();
+        const CameraPlaybackID cancelled = CameraAnimator::Play( *camera, track );
+        CameraAnimator::StopAll();
+        AdvanceAnimator( 0u );
+        CHECK_FALSE( CameraAnimator::IsPlaying( cancelled ) );
         CHECK_FALSE( CameraAnimator::IsDriving( *camera ) );
-        CHECK( camera->snapshot()._eye.distance( { 1.f, 2.f, 3.f } ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
     }
 
     TEST_CASE( "Camera animator evaluates a replacement while simulation is paused", "[camera][render_smoke]" )

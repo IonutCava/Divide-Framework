@@ -3,6 +3,7 @@
 #include "Headers/CameraAnimator.h"
 #include "Headers/Camera.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
+#include "Platform/Threading/Headers/SharedMutex.h"
 
 namespace Divide
 {
@@ -54,6 +55,8 @@ namespace Divide
 
         moodycamel::ConcurrentQueue<Request> g_requests;
         vector<Playback> g_playbacks;
+        /// Guards pending play/stop IDs: Play may note from any thread while Update drains on the main thread
+        Mutex g_pendingLock;
         /// Play IDs enqueued but not yet applied (or cancelled). Pending stops are limited to these.
         vector<CameraPlaybackID> g_pendingPlays;
         vector<CameraPlaybackID> g_pendingStops;
@@ -67,11 +70,13 @@ namespace Divide
 
         void NotePendingPlay( const CameraPlaybackID id )
         {
+            LockGuard<Mutex> lock( g_pendingLock );
             g_pendingPlays.push_back( id );
         }
 
         void ClearPendingPlay( const CameraPlaybackID id )
         {
+            LockGuard<Mutex> lock( g_pendingLock );
             for ( auto it = g_pendingPlays.begin(); it != g_pendingPlays.end(); ++it )
             {
                 if ( *it == id )
@@ -82,8 +87,9 @@ namespace Divide
             }
         }
 
-        [[nodiscard]] bool IsPendingPlay( const CameraPlaybackID id ) noexcept
+        [[nodiscard]] bool IsPendingPlay( const CameraPlaybackID id )
         {
+            LockGuard<Mutex> lock( g_pendingLock );
             for ( const CameraPlaybackID pending : g_pendingPlays )
             {
                 if ( pending == id )
@@ -130,6 +136,7 @@ namespace Divide
                 return;
             }
 
+            LockGuard<Mutex> lock( g_pendingLock );
             for ( const CameraPlaybackID pending : g_pendingStops )
             {
                 if ( pending == id )
@@ -143,6 +150,7 @@ namespace Divide
 
         [[nodiscard]] bool ConsumePendingStop( const CameraPlaybackID id )
         {
+            LockGuard<Mutex> lock( g_pendingLock );
             for ( auto it = g_pendingStops.begin(); it != g_pendingStops.end(); ++it )
             {
                 if ( *it == id )
@@ -499,7 +507,7 @@ namespace Divide
         const D64 updateStartUS = Time::App::ElapsedMicroseconds();
         CameraAnimatorStats stats{};
 
-        // Drain first so Stop/Play order in one frame does not depend on ConcurrentQueue producer order
+        // Drain first so a matching Stop(id) cancels Play even when ConcurrentQueue reorders producers
         vector<Request> batch;
         {
             Request request{};
@@ -510,46 +518,51 @@ namespace Divide
             }
         }
 
-        bool stopAll = false;
-        vector<CameraPlaybackID> stoppedIds;
-        vector<I64> stoppedCameras;
-        vector<U32> stoppedOwners;
-        for ( const Request& request : batch )
+        // Normalize same-ID Stop ahead of Play so both dequeue orders share one apply path
+        for ( size_t playIdx = 0u; playIdx < batch.size(); ++playIdx )
         {
-            switch ( request._type )
+            if ( batch[playIdx]._type != RequestType::PLAY )
             {
-                case RequestType::STOP:        stoppedIds.push_back( request._id ); break;
-                case RequestType::STOP_ALL:    stopAll = true; break;
-                case RequestType::STOP_CAMERA: stoppedCameras.push_back( request._cameraGUID ); break;
-                case RequestType::STOP_OWNER:  stoppedOwners.push_back( request._options._ownerID ); break;
-                default: break;
+                continue;
+            }
+
+            for ( size_t stopIdx = playIdx + 1u; stopIdx < batch.size(); ++stopIdx )
+            {
+                if ( batch[stopIdx]._type == RequestType::STOP && batch[stopIdx]._id == batch[playIdx]._id )
+                {
+                    std::swap( batch[playIdx], batch[stopIdx] );
+                    break;
+                }
             }
         }
 
-        const auto playCancelledInBatch = [&]( const Request& play ) noexcept
+        // Specific Stop(id): cancel matching Play anywhere in the drain.
+        // Broad stops (All/Camera/Owner): only cancel Plays that appear before them, so StopAll then Play keeps the new Play.
+        const auto playCancelledInBatch = [&]( const size_t playIndex ) noexcept
         {
-            if ( stopAll )
+            const Request& play = batch[playIndex];
+            for ( size_t i = 0u; i < batch.size(); ++i )
             {
-                return true;
-            }
+                const Request& request = batch[i];
+                if ( request._type == RequestType::STOP && request._id == play._id )
+                {
+                    return true;
+                }
 
-            for ( const CameraPlaybackID id : stoppedIds )
-            {
-                if ( id == play._id )
+                if ( i <= playIndex )
+                {
+                    continue;
+                }
+
+                if ( request._type == RequestType::STOP_ALL )
                 {
                     return true;
                 }
-            }
-            for ( const I64 cameraGUID : stoppedCameras )
-            {
-                if ( cameraGUID == play._cameraGUID )
+                if ( request._type == RequestType::STOP_CAMERA && request._cameraGUID == play._cameraGUID )
                 {
                     return true;
                 }
-            }
-            for ( const U32 ownerID : stoppedOwners )
-            {
-                if ( ownerID == play._options._ownerID )
+                if ( request._type == RequestType::STOP_OWNER && request._options._ownerID == play._options._ownerID )
                 {
                     return true;
                 }
@@ -558,9 +571,10 @@ namespace Divide
             return false;
         };
 
-        for ( Request& request : batch )
+        for ( size_t i = 0u; i < batch.size(); ++i )
         {
-            if ( request._type == RequestType::PLAY && playCancelledInBatch( request ) )
+            Request& request = batch[i];
+            if ( request._type == RequestType::PLAY && playCancelledInBatch( i ) )
             {
                 ClearPendingPlay( request._id );
                 static_cast<void>( ConsumePendingStop( request._id ) );
@@ -636,8 +650,11 @@ namespace Divide
             request = {};
         }
         g_playbacks.clear();
-        g_pendingPlays.clear();
-        g_pendingStops.clear();
+        {
+            LockGuard<Mutex> lock( g_pendingLock );
+            g_pendingPlays.clear();
+            g_pendingStops.clear();
+        }
         g_stats = {};
     }
 
