@@ -56,6 +56,11 @@ enum class RigidBodyShape : U8 {
 
 class Scene;
 class PhysicsAsset;
+namespace GFX
+{
+    class CommandBuffer;
+    struct MemoryBarrierCommand;
+}
 
 FWD_DECLARE_MANAGED_CLASS(SceneGraphNode);
 
@@ -169,6 +174,7 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     explicit PhysicsAPIWrapper( PlatformContext& context );
 
     [[nodiscard]] virtual PhysicsBodyCounts bodyCounts() const = 0;
+    virtual void debugDraw(const float3&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand&) {}
 
     void noteSyncMatched() noexcept { ++_perfSyncMatched; }
     void noteSyncTeleported() noexcept { ++_perfSyncTeleported; }

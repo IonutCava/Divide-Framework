@@ -355,8 +355,11 @@ Water is planned as a buoyancy system rather than a solid collider.
   global `physics.*` config values. Contacts past the contact capacity are dropped, so
   crowded stacks can fall through even under the body count limit. Raising defaults needs
   measured budget evidence.
-- No collider debug draw yet: rendered meshes (for example a quad pad) can disagree with
-  the Jolt shape (quads become a 0.01 m half-extent box). Inspection today is the
-  Collision Group editor dropdown and the `[PerfMetrics] physics` log line. A Jolt
-  `DebugRenderer` bridge (shape / sleep / velocity) is planned as a separate follow-up.
+- The Solution Explorer's `Physics colliders` toggle is off by default and is not
+  persisted. It draws Jolt collision shapes as depth-tested wireframes in the display
+  pass, with Jolt's sleep colors (static grey, kinematic green, active dynamic yellow,
+  sleeping red) and velocity arrows. It reflects bodies in the shared physics world,
+  not rendered meshes. Suspended or removed bodies are absent. Text and contact
+  diagnostics are not drawn. The None backend draws nothing. When disabled, the
+  bridge does not collect geometry or create rendering resources.
 - A Jolt character controller is anticipated but not designed in.
