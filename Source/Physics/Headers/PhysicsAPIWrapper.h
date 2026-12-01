@@ -126,6 +126,11 @@ constexpr U32 PHYSICS_COLLISION_STEPS_PER_SECOND = 60u;
     return Time::MicrosecondsToSeconds<F32>(gameTickUS) * simSpeed;
 }
 
+[[nodiscard]] inline U64 SimulatedTickMicroseconds(const U64 gameTickUS, const F32 simSpeed) noexcept
+{
+    return Time::SecondsToMicroseconds<U64>(SimulatedTickSeconds(gameTickUS, simSpeed));
+}
+
 /// Collision sub-steps for a simulated step: enough that none is longer than 1 / PHYSICS_COLLISION_STEPS_PER_SECOND
 [[nodiscard]] inline I32 CollisionStepsFor(const F32 simulatedStepSec) noexcept
 {
@@ -203,12 +208,10 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 
     virtual bool intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut) const = 0;
 
-    /// One game tick: step + write-back. No-op when simSpeed is 0 or gameTickUS is 0 (paused).
-    void fixedUpdate(U64 gameTickUS);
+    /// Step and write back using already-scaled simulated time.
+    void fixedUpdate(U64 simulatedStepUS);
     /// Present end: emit [PerfMetrics] physics when smoke perf mode is on
     void presentEnded();
-
-    void updateTimeStep(F32 simSpeed);
 
     /// World transform composed from pending local values, valid before TransformSystem resolves the frame
     [[nodiscard]] static TransformValues PendingWorldTransform(const TransformComponent& transform);
@@ -234,8 +237,6 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
        U32 _perfWriteBackSkippedLocal = 0u;
        U32 _perfWriteBackSkippedParent = 0u;
        U32 _perfWriteBackReparentFail = 0u;
-       /// Simulated time per game tick (FIXED_UPDATE_RATE_US) is scaled by this
-       F32 _simulationSpeed = 1.f;
 };
 
 FWD_DECLARE_MANAGED_CLASS(PhysicsAPIWrapper);

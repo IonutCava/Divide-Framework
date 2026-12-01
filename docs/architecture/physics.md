@@ -49,8 +49,10 @@ to dynamic makes it fall under gravity.
   update): sync existing bodies → `PXDevice::fixedUpdate` (step, then write-back). The
   same tick's `TransformSystem` and `BoundsSystem` passes then resolve the written-back
   transforms, their children, and their bounds before anything renders. Each tick runs
-  one `PhysicsSystem::Update` with `dt = SimulatedTickSeconds(gameTickUS, simSpeed)`
-  and `CollisionStepsFor(dt)` sub-steps (at most 1 / `PHYSICS_COLLISION_STEPS_PER_SECOND`
+  one `PhysicsSystem::Update` with the scaled tick quantized once to integer microseconds.
+  `SceneGraph::tickPhysics` passes that same `simulatedStepUS` to pose sync and
+  `PXDevice::fixedUpdate`. Jolt converts it to seconds and uses `CollisionStepsFor(dt)`
+  sub-steps (at most 1 / `PHYSICS_COLLISION_STEPS_PER_SECOND`
   each, so two at speed 1). Catch-up is capped by Kernel `MAX_FRAME_SKIP` (4). See
   [docs/decisions/0002-physics-step-coupling.md](../decisions/0002-physics-step-coupling.md).
 - While paused (`freezeGameTime`, so the game tick is 0) or at `simSpeed` 0, ticks still
@@ -109,9 +111,13 @@ to dynamic makes it fall under gravity.
     radius), rebuilds the shape (`SetShape`, mass properties updated) for any motion
     type at the next frame start; write-back never changes scale, so this only follows
     node edits.
-  - Static and kinematic bodies follow the node's world position and orientation
-    (`SetPositionAndRotation`, only when the pose changed since the last push; the pose
-    cache is invalidated while the simulation owns the body). Jolt does not wake bodies
+  - Static bodies follow the node's world position and orientation using
+    `SetPositionAndRotation`, only when the pose changed since the last push.
+    Kinematic bodies use `MoveKinematic` on every positive tick, even when the target
+    has not changed. Its duration is the full simulated tick, not one collision
+    sub-step. On a zero tick, kinematic velocity is cleared and the body is teleported
+    to the pending node pose. Frame-start group changes use this zero-step sync too.
+    Jolt does not wake bodies
     sleeping on a static body that moves or changes shape, so after either change the
     moving bodies around the old and new bounds (padded by 5 cm for resting contacts) are
     woken. The broad-phase query collects into a reused array (`BodyIDCollector`) rather
@@ -205,7 +211,7 @@ yet fails a run when they are missed.
   fades fully to the surface colour and the floor/stacks stay readable:
   - a thin static ground box (0.01 half-height, the same collider a quad gets) and a
     static quad pad
-  - a static platform with three dynamic boxes stacked onto it
+  - a kinematic platform with three dynamic boxes stacked onto it
   - a five-box tower with a heavy breaker sphere, a 3-2-1 pyramid, a short domino row,
     and a mixed box/sphere cluster so bodies collide with each other as they settle
   - a dynamic sphere falling through an `Ignore` box
@@ -215,7 +221,9 @@ yet fails a run when they are missed.
     (about 127 m to contact, continuous collision)
 
   Run it with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments" -Scene
-  TestPhysics`. It has no animated or randomly coloured lights; only the bodies move.
+  TestPhysics`. It has no animated or randomly coloured lights. To try the kinematic
+  fixture, let the boxes settle, then move `Platform` in the editor while simulation is
+  running. The scene has no automatic mover; paused edits teleport without pushing.
 
 ## Design decisions
 
@@ -251,10 +259,9 @@ planned.
   not apply. Collision against vegetation requires a dedicated instanced-collider
   system that emits static bodies (or an equivalent batched representation) for
   instances.
-- **Kinematic / ragdoll / vehicle, and a character controller.** Kinematic, ragdoll,
-  and vehicle bodies are wanted but deferred: ragdoll and vehicle are simulated as
-  plain dynamic bodies for now, kinematic maps to `EMotionType::Kinematic` and follows
-  the node pose by teleporting. The body/layer design keeps room for a Jolt character controller.
+- **Kinematic / ragdoll / vehicle, and a character controller.** Kinematic bodies
+  follow node targets through Jolt velocity. Ragdoll and vehicle bodies are plain
+  dynamics for now. The body/layer design keeps room for a Jolt character controller.
 
 ## Remaining work
 
@@ -268,7 +275,7 @@ planned.
   XML and applied on scene activation instead of the explicit default. Capacities are not
   part of this; they are global (see Design decisions).
 - Instanced vegetation colliders (a dedicated system).
-- Kinematic body driving, ragdoll, vehicle, and a Jolt character controller.
+- Automated kinematic target drivers, ragdoll, vehicle, and a Jolt character controller.
 - `intersect` ray casts through the Jolt broad phase (still a stub). Editor scene picking
   will need merge/fallback semantics for nodes without physics bodies.
 
@@ -297,6 +304,11 @@ Water is planned as a buoyancy system rather than a solid collider.
   filter already prevents static-static contacts.
 - `simSpeed` scales simulated time per Kernel tick. Speed 0 or `freezeGameTime` skips
   the step and write-back but keeps the sync, so paused edits still move bodies.
+- The editor Solution Explorer has a `Physics` header with a `Simulation speed` input
+  (and a `1x` reset) that calls `PXDevice::updateTimeStep` (clamped to `[0, 1000]`) at
+  runtime, applied on Enter/stepper or when editing finishes. It is session-only and
+  does not write `runtime.simSpeed`. It scales physics only, not the game clock. High
+  speeds raise the per-tick substep count (`CollisionStepsFor(dt)`), so cost grows.
 - The Jolt body user data is a raw `PhysicsAssetJolt*`. Assets must not outlive the
   physics system; `PXDevice` owns both and outlives scene assets.
 - Terrain and instanced vegetation must never become dynamic.
@@ -316,10 +328,9 @@ Water is planned as a buoyancy system rather than a solid collider.
 
 - Bodies exist for primitives only; mesh convex hulls, terrain height fields, and water
   colliders are pending (see [Remaining work](#remaining-work)).
-- Kinematic, ragdoll, and vehicle motion are deferred: ragdoll and vehicle simulate as
-  plain dynamic bodies, and kinematic bodies are teleported to the node pose
-  (`SetPositionAndRotation`) rather than moved with `MoveKinematic`, so they impart no
-  velocity to bodies they push.
+- Ragdoll and vehicle bodies simulate as plain dynamic bodies. Kinematic targets come
+  from node transforms; there is no built-in movement driver. Jolt's discrete kinematic
+  collision detection can miss contacts during fast motion.
 - Physics runs in the Kernel fixed tick (see
   [0002-physics-step-coupling](../decisions/0002-physics-step-coupling.md)). Catch-up
   under hitch can run up to four Kernel ticks × two collision substeps per present;

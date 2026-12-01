@@ -19,22 +19,16 @@ namespace Divide
     {
     }
 
-    void PhysicsAPIWrapper::updateTimeStep(const F32 simSpeed)
-    {
-        _simulationSpeed = simSpeed;
-    }
-
     void PhysicsAPIWrapper::noteSyncUS(const U64 syncUS) noexcept
     {
         _perfSync.addTick(syncUS);
     }
 
-    void PhysicsAPIWrapper::fixedUpdate(const U64 gameTickUS)
+    void PhysicsAPIWrapper::fixedUpdate(const U64 simulatedStepUS)
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Physics);
 
-        const F32 simulatedStepSec = SimulatedTickSeconds(gameTickUS, _simulationSpeed);
-        if (simulatedStepSec <= 0.f)
+        if (simulatedStepUS == 0u)
         {
             return;
         }
@@ -42,7 +36,6 @@ namespace Divide
         const bool measure = RenderSmokeTest::PerfModeRequested();
         const auto stepStart = measure ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
 
-        const U64 simulatedStepUS = Time::SecondsToMicroseconds<U64>(simulatedStepSec);
         frameStartedInternal(simulatedStepUS);
 
         if (measure) [[unlikely]]

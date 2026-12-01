@@ -509,7 +509,7 @@ namespace Divide
             updateWorldMembership(bodyInterface);
         }
 
-        void syncPoseFromSceneNode() override
+        void syncPoseFromSceneNode(const U64 simulatedStepUS) override
         {
             if (!isValid() || _group == PhysicsGroup::GROUP_IGNORE || !_inWorld)
             {
@@ -529,8 +529,18 @@ namespace Divide
             {
                 pushNodeEditToDynamicBody(bodyInterface, *tComp, nodeWorld);
             }
+            else if (_motionType == JPH::EMotionType::Kinematic && simulatedStepUS > 0u)
+            {
+                bodyInterface.MoveKinematic(_bodyID, toJoltVec3(nodeWorld._translation), toJoltQuat(nodeWorld._orientation),
+                                            Time::MicrosecondsToSeconds<F32>(simulatedStepUS));
+                _poseCacheValid = false;
+            }
             else
             {
+                if (_motionType == JPH::EMotionType::Kinematic)
+                {
+                    bodyInterface.SetLinearAndAngularVelocity(_bodyID, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+                }
                 pushNodeTransform(bodyInterface, _motionType == JPH::EMotionType::Static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate, nodeWorld);
             }
         }

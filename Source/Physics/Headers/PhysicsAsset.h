@@ -51,7 +51,7 @@ public:
     /// Structural, so it runs at frame start only.
     virtual void syncShapeFromSceneNode();
     /// Applies node pose edits to a body that is in the world; runs before every physics tick
-    virtual void syncPoseFromSceneNode();
+    virtual void syncPoseFromSceneNode(U64 simulatedStepUS);
     /// Shape, then pose
     void syncFromSceneNode();
 

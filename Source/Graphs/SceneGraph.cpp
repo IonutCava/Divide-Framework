@@ -477,9 +477,10 @@ namespace Divide
             return;
         }
 
-        // Sync also runs while paused (gameTickUS 0 or simSpeed 0), so colliders follow node edits
-        rigidBodies->syncExistingBodies();
-        parentScene().context().pfx().fixedUpdate( gameTickUS );
+        PXDevice& pfx = parentScene().context().pfx();
+        const U64 simulatedStepUS = pfx.simulatedTickUS( gameTickUS );
+        rigidBodies->syncExistingBodies( simulatedStepUS );
+        pfx.fixedUpdate( simulatedStepUS );
     }
 
     bool SceneGraph::frameEnded( [[maybe_unused]] const FrameEvent& evt )
