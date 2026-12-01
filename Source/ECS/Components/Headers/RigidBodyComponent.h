@@ -57,6 +57,7 @@ namespace Divide {
 
         /// Write-back generation in which the simulation last moved this node's body; 0 without a body
         [[nodiscard]] U64 simulationMoveGeneration() const noexcept;
+        [[nodiscard]] bool hasActiveCollider() const noexcept { return _rigidBody != nullptr && _rigidBody->isInWorld(); }
 
         void onCollision(const RigidBodyComponent& collider);
 

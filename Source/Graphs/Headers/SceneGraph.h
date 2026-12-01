@@ -53,6 +53,7 @@ namespace XML
 
 struct Ray;
 struct SGNRayResult;
+class PhysicsRayQueryScratch;
 
 namespace Attorney
 {
@@ -99,7 +100,8 @@ class SceneGraph final : NonCopyable,
     void invalidateWorldAO() noexcept { _worldAORevision.fetch_add(1u, std::memory_order_relaxed); }
     [[nodiscard]] U64 worldAORevision() const noexcept { return _worldAORevision.load(std::memory_order_relaxed); }
 
-    bool intersect(const SGNIntersectionParams& params, vector<SGNRayResult>& intersectionsOut) const;
+    /// Scratch is caller-owned temporary physics query storage, reused across calls (see docs/architecture/physics.md)
+    bool intersect(const SGNIntersectionParams& params, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const;
 
     SceneGraphNode* createSceneGraphNode(PlatformContext& context, SceneGraph* sceneGraph, const SceneGraphNodeDescriptor& descriptor);
 

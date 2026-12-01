@@ -3,11 +3,18 @@
 
 #include "Physics/Headers/PhysicsAPIWrapper.h"
 #include "Physics/Jolt/Headers/Jolt.h"
+#include "Physics/Jolt/Headers/JoltRayTest.h"
+#include "Physics/None/Headers/None.h"
+#include "Graphs/Headers/SceneNodeFwd.h"
+#include "Core/Math/Headers/Ray.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/LoopTimingData.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Utility/Headers/XMLParser.h"
+
+#include <algorithm>
+#include <limits>
 
 namespace Divide
 {
@@ -33,7 +40,7 @@ namespace Divide
             void frameEndedInternal(U64 stepUS) override { _writeBackUS = stepUS; }
             PhysicsAsset* createRigidActor(SceneGraphNode*, RigidBodyComponent&) override { return nullptr; }
             bool supportsRigidActor(const SceneGraphNode*) const override { return false; }
-            bool intersect(const Ray&, float2, vector<SGNRayResult>&) const override { return false; }
+            PhysicsQueryStatus intersect(const Ray&, float2, vector<SGNRayResult>&, PhysicsRayQueryScratch&) const override { return PhysicsQueryStatus::UNAVAILABLE; }
         };
     }
 
@@ -55,6 +62,244 @@ namespace Divide
         physics.fixedUpdate( SimulatedTickMicroseconds( 100000u, 0.f ) );
         physics.fixedUpdate( SimulatedTickMicroseconds( 1u, 0.1f ) );
         CHECK( physics._steps == 1u );
+    }
+
+    TEST_CASE( "Jolt raycasts hit sphere shapes rather than their broad-phase bounds", "[physics][jolt][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE(jolt.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
+        SCOPE_EXIT { CHECK(jolt.closePhysicsAPI()); };
+
+        Ray ray{};
+        ray._origin = float4{ -3.f, 0.f, 0.f, 1.f };
+        ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+        RayResult result{};
+        PhysicsRayQueryScratch scratch;
+        REQUIRE(PhysicsJoltRayTestAccess::intersectSphere(jolt, float3{ 0.f, 0.f, 0.f }, 1.f, ray, float2{ 0.f, 10.f }, scratch, result));
+        REQUIRE(result.hit);
+        CHECK(result.dist == Catch::Approx(2.f));
+        CHECK_FALSE(result.inside);
+        CHECK(jolt.bodyCounts()._bodies == 0u);
+
+        ray._direction = float4{ 0.0001f, 0.f, 0.f, 0.f };
+        REQUIRE(PhysicsJoltRayTestAccess::intersectSphere(jolt, float3{ 0.f, 0.f, 0.f }, 1.f, ray, float2{ 0.f, 50000.f }, scratch, result));
+        REQUIRE(result.hit);
+        CHECK(result.dist == Catch::Approx(20000.f));
+
+        ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+        REQUIRE(PhysicsJoltRayTestAccess::intersectSphere(jolt, float3{ 0.f, 0.f, 0.f }, 1.f, ray, float2{ 2.5f, 10.f }, scratch, result));
+        REQUIRE(result.hit);
+        CHECK(result.dist == Catch::Approx(2.5f));
+        CHECK_FALSE(result.inside);
+
+        ray._origin = float4{ 0.f, 0.f, 0.f, 1.f };
+        REQUIRE(PhysicsJoltRayTestAccess::intersectSphere(jolt, float3{ 0.f, 0.f, 0.f }, 1.f, ray, float2{ 0.25f, 10.f }, scratch, result));
+        REQUIRE(result.hit);
+        CHECK(result.dist == Catch::Approx(0.25f));
+        CHECK(result.inside);
+
+        ray._origin = float4{ -3.f, 0.9f, 0.9f, 1.f };
+        REQUIRE(PhysicsJoltRayTestAccess::intersectSphere(jolt, float3{ 0.f, 0.f, 0.f }, 1.f, ray, float2{ 0.f, 10.f }, scratch, result));
+        CHECK_FALSE(result.hit);
+
+        ray._origin.x = std::numeric_limits<F32>::quiet_NaN();
+        REQUIRE(PhysicsJoltRayTestAccess::intersectSphere(jolt, float3{ 0.f, 0.f, 0.f }, 1.f, ray, float2{ 0.f, 10.f }, scratch, result));
+        CHECK_FALSE(result.hit);
+        CHECK(jolt.bodyCounts()._bodies == 0u);
+    }
+
+    TEST_CASE( "Jolt ray scratch keeps capacity across queries and never truncates hits", "[physics][jolt][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE(jolt.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
+        SCOPE_EXIT { CHECK(jolt.closePhysicsAPI()); };
+
+        const auto spheres = [](const size_t count)
+        {
+            vector<float3> centers;
+            for (size_t i = 0u; i < count; ++i)
+            {
+                centers.push_back(float3{ 3.f * to_F32(i), 0.f, 0.f });
+            }
+            return centers;
+        };
+
+        Ray ray{};
+        ray._origin = float4{ -3.f, 0.f, 0.f, 1.f };
+        ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+        PhysicsRayQueryScratch scratch;
+        vector<SGNRayResult> hits;
+        // Jolt reports hits in broad-phase order, which is not part of the contract
+        const auto sortBySphere = [](vector<SGNRayResult>& results)
+        {
+            std::sort(results.begin(), results.end(), [](const SGNRayResult& a, const SGNRayResult& b) { return a.sgnGUID < b.sgnGUID; });
+        };
+
+        SECTION( "Every hit is reported and a larger query grows past the previous high-water mark" )
+        {
+            REQUIRE(PhysicsJoltRayTestAccess::intersectSpheres(jolt, spheres(8u), 1.f, ray, float2{ 0.f, 100.f }, scratch, hits));
+            REQUIRE(hits.size() == 8u);
+            sortBySphere(hits);
+            for (size_t i = 0u; i < hits.size(); ++i)
+            {
+                CHECK(hits[i].sgnGUID == to_I64(i));
+                CHECK(hits[i].dist == Catch::Approx(2.f + 3.f * to_F32(i)));
+                CHECK_FALSE(hits[i].inside);
+            }
+            const auto warmed = PhysicsJoltRayTestAccess::scratchStats(jolt, scratch);
+            CHECK(warmed._rayHitCount == 8u);
+            CHECK(warmed._rayHitCapacity >= 8u);
+
+            REQUIRE(PhysicsJoltRayTestAccess::intersectSpheres(jolt, spheres(3u), 1.f, ray, float2{ 0.f, 100.f }, scratch, hits));
+            CHECK(hits.size() == 3u);
+            const auto reused = PhysicsJoltRayTestAccess::scratchStats(jolt, scratch);
+            CHECK(reused._rayHitCount == 3u);
+            CHECK(reused._rayHitData == warmed._rayHitData);
+            CHECK(reused._rayHitCapacity == warmed._rayHitCapacity);
+
+            REQUIRE(PhysicsJoltRayTestAccess::intersectSpheres(jolt, spheres(40u), 1.f, ray, float2{ 0.f, 1000.f }, scratch, hits));
+            CHECK(hits.size() == 40u);
+            const auto grown = PhysicsJoltRayTestAccess::scratchStats(jolt, scratch);
+            CHECK(grown._rayHitCount == 40u);
+            CHECK(grown._rayHitCapacity >= 40u);
+        }
+
+        SECTION( "Miss, invalid and unavailable queries clear sizes but keep capacity" )
+        {
+            REQUIRE(PhysicsJoltRayTestAccess::intersectSpheres(jolt, spheres(8u), 1.f, ray, float2{ 0.f, 100.f }, scratch, hits));
+            const auto warmed = PhysicsJoltRayTestAccess::scratchStats(jolt, scratch);
+            REQUIRE(warmed._rayHitCount == 8u);
+
+            ray._origin = float4{ -3.f, 5.f, 0.f, 1.f };
+            hits.push_back({ 42, 1.f, false, "stale" });
+            CHECK(jolt.intersect(ray, float2{ 0.f, 100.f }, hits, scratch) == PhysicsQueryStatus::EXECUTED);
+            CHECK(hits.empty());
+            auto stats = PhysicsJoltRayTestAccess::scratchStats(jolt, scratch);
+            CHECK(stats._rayHitCount == 0u);
+            CHECK(stats._rayHitData == warmed._rayHitData);
+            CHECK(stats._rayHitCapacity == warmed._rayHitCapacity);
+
+            REQUIRE(PhysicsJoltRayTestAccess::intersectSpheres(jolt, spheres(8u), 1.f, ray, float2{ 0.f, 100.f }, scratch, hits));
+            ray._origin = float4{ 0.f, 0.f, 0.f, 1.f };
+            ray._direction = float4{ 0.f, 0.f, 0.f, 0.f };
+            CHECK(jolt.intersect(ray, float2{ 0.f, 100.f }, hits, scratch) == PhysicsQueryStatus::EXECUTED);
+            stats = PhysicsJoltRayTestAccess::scratchStats(jolt, scratch);
+            CHECK(stats._rayHitCount == 0u);
+            CHECK(stats._rayHitData == warmed._rayHitData);
+
+            REQUIRE(PhysicsJoltRayTestAccess::intersectSpheres(jolt, spheres(8u), 1.f, Ray{ float4{ -3.f, 0.f, 0.f, 1.f }, float4{ 1.f, 0.f, 0.f, 0.f } }, float2{ 0.f, 100.f }, scratch, hits));
+            REQUIRE(jolt.closePhysicsAPI());
+            hits.push_back({ 42, 1.f, false, "stale" });
+            CHECK(jolt.intersect(ray, float2{ 0.f, 100.f }, hits, scratch) == PhysicsQueryStatus::UNAVAILABLE);
+            CHECK(hits.empty());
+            stats = PhysicsJoltRayTestAccess::scratchStats(jolt, scratch);
+            CHECK(stats._rayHitCount == 0u);
+            CHECK(stats._originBodyCount == 0u);
+            CHECK(stats._rayHitData == warmed._rayHitData);
+
+            REQUIRE(jolt.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
+            ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+            REQUIRE(PhysicsJoltRayTestAccess::intersectSpheres(jolt, spheres(4u), 1.f, ray, float2{ 0.f, 100.f }, scratch, hits));
+            CHECK(hits.size() == 4u);
+            CHECK(PhysicsJoltRayTestAccess::scratchStats(jolt, scratch)._rayHitData == warmed._rayHitData);
+        }
+
+        SECTION( "Origin bodies are rebuilt for every query" )
+        {
+            ray._origin = float4{ 0.f, 0.f, 0.f, 1.f };
+            REQUIRE(PhysicsJoltRayTestAccess::intersectSpheres(jolt, spheres(1u), 1.f, ray, float2{ 0.25f, 10.f }, scratch, hits));
+            REQUIRE(hits.size() == 1u);
+            CHECK(hits[0].inside);
+            CHECK(hits[0].dist == Catch::Approx(0.25f));
+            CHECK(PhysicsJoltRayTestAccess::scratchStats(jolt, scratch)._originBodyCount == 1u);
+
+            // The interval starts inside the sphere but the original origin is outside it
+            ray._origin = float4{ -3.f, 0.f, 0.f, 1.f };
+            REQUIRE(PhysicsJoltRayTestAccess::intersectSpheres(jolt, spheres(1u), 1.f, ray, float2{ 2.5f, 10.f }, scratch, hits));
+            REQUIRE(hits.size() == 1u);
+            CHECK_FALSE(hits[0].inside);
+            CHECK(hits[0].dist == Catch::Approx(2.5f));
+            CHECK(PhysicsJoltRayTestAccess::scratchStats(jolt, scratch)._originBodyCount == 0u);
+        }
+
+        SECTION( "Independent scratch objects interleave without sharing buffers" )
+        {
+            PhysicsRayQueryScratch other;
+            vector<SGNRayResult> otherHits;
+            REQUIRE(PhysicsJoltRayTestAccess::intersectSpheres(jolt, spheres(6u), 1.f, ray, float2{ 0.f, 100.f }, scratch, hits));
+            REQUIRE(PhysicsJoltRayTestAccess::intersectSpheres(jolt, spheres(2u), 1.f, ray, float2{ 0.f, 100.f }, other, otherHits));
+            const auto first = PhysicsJoltRayTestAccess::scratchStats(jolt, scratch);
+            const auto second = PhysicsJoltRayTestAccess::scratchStats(jolt, other);
+            CHECK(first._rayHitData != second._rayHitData);
+            CHECK(first._rayHitCount == 6u);
+            CHECK(second._rayHitCount == 2u);
+            CHECK(hits.size() == 6u);
+            CHECK(otherHits.size() == 2u);
+        }
+    }
+
+    TEST_CASE( "Ray scratch outlives the backend that filled it", "[physics][jolt][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+
+        Ray ray{};
+        ray._origin = float4{ -3.f, 0.f, 0.f, 1.f };
+        ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+        PhysicsRayQueryScratch scratch;
+        vector<SGNRayResult> hits;
+        {
+            PhysicsJolt jolt{ context };
+            REQUIRE(jolt.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
+            REQUIRE(PhysicsJoltRayTestAccess::intersectSpheres(jolt, { float3{ 0.f, 0.f, 0.f } }, 1.f, ray, float2{ 0.f, 10.f }, scratch, hits));
+            REQUIRE(hits.size() == 1u);
+            CHECK(jolt.closePhysicsAPI());
+        }
+
+        PhysicsJolt next{ context };
+        REQUIRE(next.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
+        SCOPE_EXIT { CHECK(next.closePhysicsAPI()); };
+        REQUIRE(PhysicsJoltRayTestAccess::intersectSpheres(next, { float3{ 0.f, 0.f, 0.f } }, 1.f, ray, float2{ 0.f, 10.f }, scratch, hits));
+        REQUIRE(hits.size() == 1u);
+        CHECK(hits[0].dist == Catch::Approx(2.f));
+    }
+
+    TEST_CASE( "Unavailable physics differs from an executed empty ray query", "[physics][raycast]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        vector<SGNRayResult> hits;
+        PhysicsRayQueryScratch scratch;
+        const Ray ray{};
+        PhysicsNone none{ context };
+        hits.push_back({ 42, 1.f, false, "stale" });
+        CHECK(none.intersect(ray, float2{0.f, 10.f}, hits, scratch) == PhysicsQueryStatus::UNAVAILABLE);
+        CHECK(hits.empty());
+
+        PhysicsJolt jolt{ context };
+        hits.push_back({ 42, 1.f, false, "stale" });
+        CHECK(jolt.intersect(ray, float2{0.f, 10.f}, hits, scratch) == PhysicsQueryStatus::UNAVAILABLE);
+        CHECK(hits.empty());
+        REQUIRE(jolt.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
+        SCOPE_EXIT { CHECK(jolt.closePhysicsAPI()); };
+        hits.push_back({ 42, 1.f, false, "stale" });
+        CHECK(jolt.intersect(ray, float2{0.f, 10.f}, hits, scratch) == PhysicsQueryStatus::EXECUTED);
+        CHECK(hits.empty());
+        hits.push_back({ 42, 1.f, false, "stale" });
+        CHECK(jolt.intersect(ray, float2{10.f, 0.f}, hits, scratch) == PhysicsQueryStatus::EXECUTED);
+        CHECK(hits.empty());
     }
 
     TEST_CASE( "A paused game tick simulates no time", "[physics]" )

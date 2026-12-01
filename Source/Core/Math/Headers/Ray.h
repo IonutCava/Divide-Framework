@@ -75,6 +75,8 @@ inline void Identity(Ray& rayInOut) noexcept
 [[nodiscard]] inline IntersectionRay GetIntersectionRay(const Ray& ray) noexcept
 {
     IntersectionRay ret{};
+    ret._origin = ray._origin;
+    ret._direction = ray._direction;
 
     for ( U8 d = 0u; d < 3u; ++d)
     {

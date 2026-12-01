@@ -8,6 +8,38 @@
 
 namespace Divide
 {
+    TEST_CASE( "Picking rays preserve origin and intersect parallel box slabs", "[bounds][raycast]" )
+    {
+        const OBB box{ BoundingBox{ -1.f, -1.f, -1.f, 1.f, 1.f, 1.f } };
+        Ray ray{};
+        ray._origin = float4{ -5.f, 0.f, 0.f, 1.f };
+        ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+        const IntersectionRay intersectionRay = GetIntersectionRay(ray);
+        const RayResult hit = box.intersect(intersectionRay, 0.f, 10.f);
+        REQUIRE(hit.hit);
+        CHECK(hit.dist == Catch::Approx(4.f));
+        CHECK_FALSE(hit.inside);
+        CHECK_FALSE(box.intersect(intersectionRay, 0.f, 3.f).hit);
+
+        ray._origin = float4{ -5.f, 2.f, 0.f, 1.f };
+        CHECK_FALSE(box.intersect(GetIntersectionRay(ray), 0.f, 10.f).hit);
+        ray._origin = float4{ 0.f, 0.f, 0.f, 1.f };
+        const RayResult inside = box.intersect(GetIntersectionRay(ray), 0.f, 10.f);
+        REQUIRE(inside.hit);
+        CHECK(inside.inside);
+        CHECK(inside.dist == Catch::Approx(0.f));
+        CHECK(box.intersect(intersectionRay, 4.5f, 10.f).dist == Catch::Approx(4.5f));
+
+        ray._origin = float4{ -5.f, 3.f, 0.f, 1.f };
+        ray._direction = float4{ 1.f, -0.1f, 0.f, 0.f };
+        CHECK_FALSE(box.intersect(GetIntersectionRay(ray), 0.f, 100.f).hit);
+
+        const OBB thinBox{ BoundingBox{ -0.001f, -0.5f, -0.5f, 0.001f, 0.5f, 0.5f } };
+        ray._origin = float4{ 0.0009f, -2000.f, 0.f, 1.f };
+        ray._direction = float4{ 1e-7f, 1.f, 0.f, 0.f };
+        CHECK_FALSE(thinBox.intersect(GetIntersectionRay(ray), 0.f, 3000.f).hit);
+    }
+
     TEST_CASE( "Camera lookAt preserves a world-space eye and orientation", "[camera][render_smoke]" )
     {
         Camera camera{ "camera-look-at-test", Camera::Mode::STATIC };

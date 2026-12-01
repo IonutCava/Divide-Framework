@@ -58,7 +58,7 @@ namespace Divide {
         [[nodiscard]] bool initPhysicsScene(Scene& scene) override;
         [[nodiscard]] bool destroyPhysicsScene(const Scene& scene) override;
 
-        [[nodiscard]] bool intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut) const override;
+        [[nodiscard]] PhysicsQueryStatus intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const override;
 
         [[nodiscard]] PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
         [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
