@@ -51,6 +51,51 @@ namespace Divide::Memory
         {
         };
 
+        template<bool Enabled>
+        struct FrameAllocatorStamp;
+
+        template<>
+        struct FrameAllocatorStamp<true>
+        {
+            [[nodiscard]] static U64 get( const U64 stamp ) noexcept
+            {
+                return stamp;
+            }
+
+            static void check( U64& stamp ) noexcept
+            {
+                const U64 current = CurrentUnitEpoch();
+                if ( stamp == 0u )
+                {
+                    stamp = current;
+                }
+                else if ( stamp != current )
+                {
+                    if ( const auto handler = g_stampMismatchHandler.load( std::memory_order_acquire ) )
+                    {
+                        handler( stamp, current );
+                    }
+                    else
+                    {
+                        DIVIDE_UNEXPECTED_CALL_MSG( "EASTLFrameAllocator used across frame epochs (container outlived its frame)" );
+                    }
+                }
+            }
+        };
+
+        template<>
+        struct FrameAllocatorStamp<false>
+        {
+            [[nodiscard]] static U64 get( const NoStamp& ) noexcept
+            {
+                return 0u;
+            }
+
+            static void check( NoStamp& ) noexcept
+            {
+            }
+        };
+
         [[nodiscard]] constexpr bool IsPowerOfTwoAlignment( const size_t a ) noexcept
         {
             return a != 0u && ( a & ( a - 1u ) ) == 0u;
@@ -112,38 +157,13 @@ namespace Divide::Memory
 
         [[nodiscard]] U64 stamp() const noexcept
         {
-            if constexpr ( Config::FrameArena::DEBUG_CHECKS )
-            {
-                return _stamp;
-            }
-            else
-            {
-                return 0u;
-            }
+            return detail::FrameAllocatorStamp<Config::FrameArena::DEBUG_CHECKS>::get( _stamp );
         }
 
     private:
         void checkStamp() noexcept
         {
-            if constexpr ( Config::FrameArena::DEBUG_CHECKS )
-            {
-                const U64 current = CurrentUnitEpoch();
-                if ( _stamp == 0u )
-                {
-                    _stamp = current;
-                }
-                else if ( _stamp != current )
-                {
-                    if ( const auto handler = detail::g_stampMismatchHandler.load( std::memory_order_acquire ) )
-                    {
-                        handler( _stamp, current );
-                    }
-                    else
-                    {
-                        DIVIDE_UNEXPECTED_CALL_MSG( "EASTLFrameAllocator used across frame epochs (container outlived its frame)" );
-                    }
-                }
-            }
+            detail::FrameAllocatorStamp<Config::FrameArena::DEBUG_CHECKS>::check( _stamp );
         }
 
     private:
