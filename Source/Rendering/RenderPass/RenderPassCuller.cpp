@@ -93,10 +93,9 @@ namespace Divide
                 {
                     ._iterCount = rootChildren._count,
                     ._partitionSize = g_nodesPerCullingPartition,
-                    ._priority = TaskPriority::DONT_CARE,
-                    ._useCurrentThread = true
+                    ._priority = TaskPriority::DONT_CARE
                 },
-                [&]( const Task*, const U32 start, const U32 end )
+                [&]( const U32 start, const U32 end )
                 {
                     for ( U32 i = start; i < end; ++i )
                     {
@@ -157,10 +156,9 @@ namespace Divide
                 {
                     ._iterCount = children._count,
                     ._partitionSize = g_nodesPerCullingPartition,
-                    ._priority = recursionLevel < 2 ? TaskPriority::DONT_CARE : TaskPriority::REALTIME,
-                    ._useCurrentThread = true,
+                    ._priority = recursionLevel < 2 ? TaskPriority::DONT_CARE : TaskPriority::REALTIME
                 },
-                [&]( const Task*, const U32 start, const U32 end )
+                [&]( const U32 start, const U32 end )
                 {
                     for ( U32 i = start; i < end; ++i )
                     {

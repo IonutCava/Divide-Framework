@@ -550,7 +550,7 @@ namespace Divide
                     ._iterCount = to_U32(_nodeList.size()),
                     ._partitionSize = g_nodesPerPartition
                 },
-                [&]( const Task* /*parentTask*/, const U32 start, const U32 end )
+                [&]( const U32 start, const U32 end )
                 {
                     for ( U32 i = start; i < end; ++i )
                     {
@@ -580,7 +580,7 @@ namespace Divide
                     ._iterCount = to_U32(_processingNodeEvents.size()),
                     ._partitionSize = g_nodesPerPartition
                 }, 
-                [this]( const Task* /*parentTask*/, const U32 start, const U32 end )
+                [this]( const U32 start, const U32 end )
                 {
                     const SceneGraph* previousGraph = g_processingEventGraph;
                     g_processingEventGraph = this;

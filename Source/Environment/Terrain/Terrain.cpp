@@ -647,7 +647,7 @@ bool Terrain::loadResources( PlatformContext& context )
         ParallelForDescriptor descriptor = {};
         descriptor._iterCount = terrainHeight;
         descriptor._partitionSize = std::min(terrainHeight, 64u);
-        Parallel_For(context.taskPool(TaskPoolType::HIGH_PRIORITY), descriptor, [&](const Task*, const U32 start, const U32 end)
+        Parallel_For(context.taskPool(TaskPoolType::HIGH_PRIORITY), descriptor, [&](const U32 start, const U32 end)
         {
             for ( U32 height = start; height < end; ++height )
             {
@@ -679,7 +679,7 @@ bool Terrain::loadResources( PlatformContext& context )
         });
 
         constexpr U32 offset = 2;
-        Parallel_For(context.taskPool(TaskPoolType::HIGH_PRIORITY), descriptor, [&](const Task*, const U32 start, const U32 end)
+        Parallel_For(context.taskPool(TaskPoolType::HIGH_PRIORITY), descriptor, [&](const U32 start, const U32 end)
         {
             for ( U32 j = start; j > offset && j < end && j < terrainHeight - offset; ++j )
             {
@@ -757,14 +757,8 @@ bool Terrain::loadResources( PlatformContext& context )
     ParallelForDescriptor vegetationJobs{};
     vegetationJobs._iterCount = to_U32( chunks.size() );
     vegetationJobs._partitionSize = 1u;
-    const bool needsRenderContext = context.gfx().requiresRenderContextForResourceInit();
-    if ( needsRenderContext )
-    {
-        vegetationJobs._useCurrentThread = false;
-        vegetationJobs._allowPoolIdle = false;
-    }
-    Parallel_For( context.taskPool( needsRenderContext ? TaskPoolType::RENDERER : TaskPoolType::HIGH_PRIORITY ), vegetationJobs,
-                  [&chunks, &context, vegetation = _vegetation]( const Task*, const U32 start, const U32 end )
+    Parallel_For( context.taskPool( TaskPoolType::HIGH_PRIORITY ), vegetationJobs,
+                  [&chunks, &context, vegetation = _vegetation]( const U32 start, const U32 end )
     {
         for ( U32 i = start; i < end; ++i )
         {

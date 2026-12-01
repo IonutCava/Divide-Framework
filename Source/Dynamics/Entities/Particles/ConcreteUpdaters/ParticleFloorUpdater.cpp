@@ -19,7 +19,7 @@ void ParticleFloorUpdater::update( [[maybe_unused]] const U64 deltaTimeUS, Parti
     ParallelForDescriptor descriptor = {};
     descriptor._iterCount = endID;
     descriptor._partitionSize = s_particlesPerThread;
-    Parallel_For( context().taskPool( TaskPoolType::HIGH_PRIORITY ), descriptor, [&p, floorY, bounce](const Task*, const U32 start, const U32 end)
+    Parallel_For( context().taskPool( TaskPoolType::HIGH_PRIORITY ), descriptor, [&p, floorY, bounce](const U32 start, const U32 end)
     {
         for (U32 i = start; i < end; ++i)
         {

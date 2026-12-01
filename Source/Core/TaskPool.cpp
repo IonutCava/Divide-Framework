@@ -430,7 +430,7 @@ namespace Divide
         return getQueue(priorityIn).try_dequeue(taskOut);
     }
 
-    void Parallel_For( TaskPool& pool, const ParallelForDescriptor& descriptor, const DELEGATE<void, const Task*, U32/*start*/, U32/*end*/>& cbk )
+    void Parallel_For( TaskPool& pool, const ParallelForDescriptor& descriptor, const DELEGATE<void, U32/*start*/, U32/*end*/>& cbk )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
@@ -439,82 +439,96 @@ namespace Divide
             return;
         }
 
-        // Shortcut for small loops
-        if (descriptor._useCurrentThread && descriptor._iterCount < descriptor._partitionSize)
+        const U32 crtPartitionSize = std::min( std::max( descriptor._partitionSize, 1u ), descriptor._iterCount );
+        const U32 partitionCount = 1u + ( descriptor._iterCount - 1u ) / crtPartitionSize;
+        if ( partitionCount == 1u )
         {
-            cbk(nullptr, 0u, descriptor._iterCount);
+            cbk( 0u, descriptor._iterCount );
             return;
         }
 
-        const U32 crtPartitionSize = std::min( descriptor._partitionSize, descriptor._iterCount );
-        const U32 partitionCount = descriptor._iterCount / crtPartitionSize;
-        const U32 remainder = descriptor._iterCount % crtPartitionSize;
-        const U32 adjustedCount = descriptor._useCurrentThread ? partitionCount - 1u : partitionCount;
-
-        std::atomic_uint jobCount = adjustedCount + (remainder > 0u ? 1u : 0u);
-        for ( U32 i = 0u; i < adjustedCount; ++i )
+        if ( descriptor._priority == TaskPriority::REALTIME || pool._threads.empty() )
         {
-            const U32 start = i * crtPartitionSize;
-            const U32 end = start + crtPartitionSize;
-            Task* parallelJob = TaskPool::AllocateTask
-            (
-                nullptr,
-                [&cbk, &jobCount, start, end]( Task& parentTask )
-                {
-                    cbk( &parentTask, start, end );
-                    jobCount.fetch_sub( 1 );
-                }
-            );
-
-            pool.enqueue( *parallelJob, descriptor._priority );
-        }
-        if ( remainder > 0u )
-        {
-            const U32 count = descriptor._iterCount;
-            Task* parallelJob = TaskPool::AllocateTask
-            (
-                nullptr,
-                [&cbk, &jobCount, count, remainder]( Task& parentTask )
-                {
-                    cbk( &parentTask, count - remainder, count );
-                    jobCount.fetch_sub( 1 );
-                }
-            );
-
-            pool.enqueue( *parallelJob, descriptor._priority );
-        }
-
-        if ( descriptor._useCurrentThread )
-        {
-            const U32 start = adjustedCount * crtPartitionSize;
-            cbk( nullptr, start, start + crtPartitionSize );
-        }
-
-        if ( descriptor._waitForFinish )
-        {
-            if ( descriptor._allowPoolIdle )
+            for ( U32 start = 0u; start < descriptor._iterCount; )
             {
-                while ( jobCount.load() > 0 )
+                const U32 end = start + std::min( crtPartitionSize, descriptor._iterCount - start );
+                cbk( start, end );
+                start = end;
+            }
+            return;
+        }
+
+        struct State
+        {
+            const DELEGATE<void, U32, U32>* _callback;
+            TaskPool* _pool;
+            U32 _count;
+            U32 _partitionSize;
+            U32 _partitionCount;
+            std::atomic_uint _next{ 0u };
+            std::atomic_uint _active{ 0u };
+        };
+        constexpr U32 closed = 1u << 31u;
+        const auto state = std::make_shared<State>( &cbk, &pool, descriptor._iterCount,
+                                                    crtPartitionSize, partitionCount );
+        const auto run = []( State& work )
+        {
+            for ( U32 part = work._next.fetch_add( 1u ); part < work._partitionCount;
+                  part = work._next.fetch_add( 1u ) )
+            {
+                const U32 start = part * work._partitionSize;
+                const U32 end = start + std::min( work._partitionSize, work._count - start );
+                ( *work._callback )( start, end );
+            }
+        };
+
+        const U32 helpers = std::min( partitionCount - 1u, to_U32( pool._threads.size() ) );
+        for ( U32 i = 0u; i < helpers; ++i )
+        {
+            PoolTask helper = [state, run, priority = descriptor._priority]( const bool isIdleCall ) -> bool
+            {
+                if ( priority == TaskPriority::DONT_CARE_NO_IDLE && isIdleCall )
                 {
-                    PlatformContextIdleCall();
-                    if ( !pool.threadWaiting() )
+                    return false;
+                }
+                U32 active = state->_active.load( std::memory_order_acquire );
+                while ( ( active & closed ) == 0u )
+                {
+                    if ( state->_active.compare_exchange_weak( active, active + 1u, std::memory_order_acq_rel ) )
                     {
-                        const U32 pendingJobs = jobCount.load();
-                        if ( pendingJobs > 0u )
+                        run( *state );
+                        const U32 remaining = state->_active.fetch_sub( 1u, std::memory_order_seq_cst ) - 1u;
+                        if ( remaining == closed && state->_pool->_waiterCount.load( std::memory_order_seq_cst ) > 0u )
                         {
-                            WaitForSignal( pool._taskFinishedMutex, pool._taskFinishedCV, pool._waiterCount,
-                                           std::chrono::milliseconds( 2 ), [&jobCount, pendingJobs]() noexcept
-                            {
-                                return jobCount.load() != pendingJobs;
-                            } );
+                            LockGuard<Mutex> lock( state->_pool->_taskFinishedMutex );
+                            state->_pool->_taskFinishedCV.notify_all();
                         }
+                        break;
                     }
                 }
-            }
-            else
+                return true;
+            };
+            DIVIDE_EXPECTED_CALL( pool.getQueue( descriptor._priority ).enqueue( MOV( helper ) ) );
+        }
+
+        run( *state );
+        state->_active.fetch_or( closed, std::memory_order_seq_cst );
+        while ( ( state->_active.load( std::memory_order_seq_cst ) & ~closed ) != 0u )
+        {
+            if ( Runtime::isMainThread() )
             {
-                WAIT_FOR_CONDITION( jobCount.load() == 0u );
+                PlatformContextIdleCall();
             }
+            if ( pool.threadWaiting() )
+            {
+                continue;
+            }
+
+            WaitForSignal( pool._taskFinishedMutex, pool._taskFinishedCV, pool._waiterCount,
+                           std::chrono::milliseconds( 2 ), [&state]() noexcept
+            {
+                return ( state->_active.load( std::memory_order_seq_cst ) & ~closed ) == 0u;
+            } );
         }
     }
 } //namespace Divide

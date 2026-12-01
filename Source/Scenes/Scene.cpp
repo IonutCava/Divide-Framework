@@ -396,7 +396,7 @@ namespace Divide
         return crtNode;
     }
 
-    void Scene::loadAsset( const Task* parentTask, const XML::SceneNode& sceneNode, SceneGraphNode* parent )
+    void Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent )
     {
         DIVIDE_ASSERT( parent != nullptr );
 
@@ -590,7 +590,7 @@ namespace Divide
             // Synchronous material loads can contend on shared textures; do not enqueue sibling waiters.
             for ( const XML::SceneNode& child : sceneNode.children )
             {
-                loadAsset( parentTask, child, crtNode );
+                loadAsset( child, crtNode );
             }
         }
         else if ( childCount > 1u )
@@ -599,12 +599,11 @@ namespace Divide
             descriptor._iterCount = childCount;
             descriptor._partitionSize = 3u;
             descriptor._priority = TaskPriority::HIGH;
-            descriptor._useCurrentThread = true;
-            Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &sceneNode, &crtNode]( const Task* innerTask, const U32 start, const U32 end )
+            Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &sceneNode, &crtNode]( const U32 start, const U32 end )
             {
                 for ( U32 i = start; i < end; ++i )
                 {
-                    loadAsset( innerTask, sceneNode.children[i], crtNode );
+                    loadAsset( sceneNode.children[i], crtNode );
                 }
             });
         }
@@ -1253,14 +1252,11 @@ namespace Divide
         descriptor._iterCount = to_U32( childCount );
         descriptor._partitionSize = 3u;
         descriptor._priority = TaskPriority::HIGH;
-        descriptor._useCurrentThread = true;
-        descriptor._allowPoolIdle = true;
-        descriptor._waitForFinish = true;
-        Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &rootNode, &rootChildren]( const Task* parentTask, const U32 start, const U32 end )
+        Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &rootNode, &rootChildren]( const U32 start, const U32 end )
         {
             for ( U32 i = start; i < end; ++i )
             {
-                loadAsset( parentTask, rootChildren[i], rootNode );
+                loadAsset( rootChildren[i], rootNode );
             }
         });
 
