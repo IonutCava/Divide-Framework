@@ -488,7 +488,6 @@ void WarScene::startSimulation(I64 /*btnGUID*/)
     _infoBox->setTitle("NavMesh state");
     _infoBox->setMessageType(GUIMessageBox::MessageType::MESSAGE_INFO);
     bool previousMesh = false;
-    bool loadedFromFile = true;
     // Only a successfully started asynchronous build keeps the AI paused past this function
     bool asyncBuildPending = false;
     const U64 currentTime = Time::App::ElapsedMicroseconds();
@@ -510,48 +509,25 @@ void WarScene::startSimulation(I64 /*btnGUID*/)
         navMesh = _aiManager->addNavMesh(_context, *_parent.parent().recast(), *this, radius);
         navMesh->setFileName(resourceName());
 
-        if (!navMesh->load(_sceneGraph->getRoot()))
+        const auto guard = std::make_shared<NavMeshBuildGuard>(*_aiManager, _navMeshBuildInProgress);
+        asyncBuildPending = navMesh->build(_sceneGraph->getRoot(),
+        [this, radius, guard](AI::Navigation::NavigationMesh*, const bool success)
         {
-            loadedFromFile = false;
-            const auto guard = std::make_shared<NavMeshBuildGuard>(*_aiManager, _navMeshBuildInProgress);
-            asyncBuildPending = navMesh->build(_sceneGraph->getRoot(),
-            [this, radius, guard](AI::Navigation::NavigationMesh*, const bool success)
+            if (success)
             {
-                if (success)
-                {
-                    _aiManager->navMeshReady(radius);
-                    _aiManager->toggleNavMeshDebugDraw(true);
-                }
-                guard->finish();
-            });
-        }
-        else
-        {
-            _aiManager->navMeshReady(radius);
-            if constexpr(Config::Build::IS_DEBUG_BUILD)
-            {
-                navMesh->debugDraw(true);
+                _aiManager->navMeshReady(radius);
+                _aiManager->toggleNavMeshDebugDraw(true);
             }
-        }
+            guard->finish();
+        });
 
         if (previousMesh) {
-            if (loadedFromFile) {
-                _infoBox->setMessage(
-                    "Re-loaded the navigation mesh from file!");
-            }
-            else {
-                _infoBox->setMessage(
-                    "Re-building the navigation mesh in a background thread!");
-            }
+            _infoBox->setMessage(
+                "Re-building the navigation mesh in a background thread!");
         }
         else {
-            if (loadedFromFile) {
-                _infoBox->setMessage("Navigation mesh loaded from file!");
-            }
-            else {
-                _infoBox->setMessage(
-                    "Navigation mesh building in a background thread!");
-            }
+            _infoBox->setMessage(
+                "Navigation mesh building in a background thread!");
         }
         //_infoBox->show();
         _lastNavMeshBuildTime = currentTime;

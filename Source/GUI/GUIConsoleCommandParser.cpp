@@ -159,20 +159,19 @@ void GUIConsoleCommandParser::handleNavMeshCommand(const string& args) {
         return;
     }
 
-    // Build the candidate off to the side; the current mesh and crowds are only replaced once it is ready
+    // Build the candidate asynchronously off to the side; the current mesh and crowds are only replaced once it is ready
     auto candidate = std::make_unique<AI::Navigation::NavigationMesh>(_context, *sMgr->recast(), sceneGraph->parentScene());
     candidate->setFileName( sMgr->activeProject()->getActiveScene()->resourceName());
-    // Try to load it from file
-    bool loaded = candidate->load(targetNode);
-    if (!loaded)
-    {
-        // If we failed to load it from file, we need to build it first
-        loaded = candidate->build( targetNode, AI::Navigation::NavigationMesh::CreationCallback(), false);
-    }
 
-    if (!loaded || !aiManager->replaceNavMesh(radius, MOV(candidate)))
+    if (!aiManager->replaceNavMeshAsync(radius, MOV(candidate), targetNode, [](const bool replaced)
+        {
+            if (!replaced)
+            {
+                Console::errorfn("Failed to create a navigation mesh; the existing one (if any) was kept.");
+            }
+        }))
     {
-        Console::errorfn("Failed to create a navigation mesh; the existing one (if any) was kept.");
+        Console::errorfn("Failed to start building a navigation mesh; the existing one (if any) was kept.");
     }
 }
 

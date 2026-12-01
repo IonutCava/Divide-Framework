@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AlphaData>
+    <nImages>1</nImages>
+    <nLayers>4</nLayers>
+    <LayersPerImage>4</LayersPerImage>
+    <ImageFileExt>png</ImageFileExt>
+    <Width>64</Width>
+    <Height>64</Height>
+    <HiResRatio>1</HiResRatio>
+    <MosaicImages>false</MosaicImages>
+    <ImageList>
+        <Image>
+            <FileName>"alpha_maps_Alpha1.png"</FileName>
+            <LayerList>
+                <Layer>
+                    <LayerColour>red</LayerColour>
+                    <TexList>
+                        <TextureFile>"grass1.jpg"</TextureFile>
+                    </TexList>
+                    <MtlList>
+                        <MtlName>std_grass</MtlName>
+                    </MtlList>
+                </Layer>
+            </LayerList>
+        </Image>
+    </ImageList>
+</AlphaData>

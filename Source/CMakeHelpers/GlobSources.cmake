@@ -822,6 +822,8 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
 )
 
 set( SCENES_SOURCE_HEADERS Scenes/DefaultScene/Headers/DefaultScene.h
+Scenes/TestNavigation/Headers/TestNavigation.h
+Scenes/TestNavigation/Headers/TestNavigationRoute.h
                            Scenes/Headers/CameraLookLock.h
                            Scenes/Headers/Scene.h
                            Scenes/Headers/SceneComponent.h
@@ -844,6 +846,7 @@ set( SCENES_SOURCE Scenes/Scene.cpp
                    Scenes/SceneShaderData.cpp
                    Scenes/SceneState.cpp
                    Scenes/DefaultScene/DefaultScene.cpp
+                   Scenes/TestNavigation/TestNavigation.cpp
                    Scenes/WarScene/WarScene.cpp
                    Scenes/WarScene/WarSceneAI.cpp
                    Scenes/WarScene/WarSceneAIProcessor.cpp
@@ -909,6 +912,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/MathVectorTests.cpp
                         UnitTests/Test-Engine/MeshImportTests.cpp
                         UnitTests/Test-Engine/NavMeshTileCacheTests.cpp
+                        UnitTests/Test-Engine/NavigationSetupTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp

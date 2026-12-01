@@ -20,7 +20,7 @@ void ParticleEulerUpdater::update(const U64 deltaTimeUS, ParticleData& p) {
     ParallelForDescriptor descriptor = {};
     descriptor._iterCount = endID;
     descriptor._partitionSize = g_partitionSize;
-    Parallel_For( context().taskPool( TaskPoolType::HIGH_PRIORITY ), descriptor, [&p, dt, globalA](const Task*, const U32 start, const U32 end)
+    Parallel_For( context().taskPool( TaskPoolType::HIGH_PRIORITY ), descriptor, [&p, dt, globalA](const U32 start, const U32 end)
     {
         vector<float4>& acceleration = p._acceleration;
         for (U32 i = start; i < end; ++i)

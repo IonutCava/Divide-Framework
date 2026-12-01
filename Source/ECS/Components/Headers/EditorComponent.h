@@ -119,10 +119,14 @@ namespace Divide
 
     struct EditorComponentField
     {
+        using UndoSetter = DELEGATE_STD<void, const void*>;
+        using UndoSetterFactory = DELEGATE_STD<UndoSetter, const void*, const void*>;
+
         void* _userData = nullptr;
 
         DELEGATE_STD<void, void*, void*> _dataGetter = {};
         DELEGATE_STD<void, const void*, void*> _dataSetter = {};
+        UndoSetterFactory _undoDataSetterFactory = {};
         DELEGATE_STD<const char*, U32, void*> _displayNameGetter = {};
         DELEGATE<void, std::string_view> _onUndoRedo = {};
         I64 _undoOwnerGUID = -1;

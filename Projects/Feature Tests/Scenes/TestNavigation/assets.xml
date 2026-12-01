@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<version>1</version>
+<entities>
+    <node name="ROOT" type="TRANSFORM">
+        <node name="DefaultSky" type="SKY"/>
+        <node name="DefaultLight" type="TRANSFORM"/>
+        <node name="Terrain" type="TERRAIN"/>
+        <node name="Barrier" type="BOX_3D"/>
+        <node name="TreeLeft" type="TRANSFORM">
+            <node name="Trunk" type="BOX_3D"/>
+            <node name="Canopy" type="SPHERE_3D"/>
+        </node>
+        <node name="TreeRight" type="TRANSFORM">
+            <node name="Trunk" type="BOX_3D"/>
+            <node name="Canopy" type="SPHERE_3D"/>
+        </node>
+        <node name="TreeBackLeft" type="TRANSFORM">
+            <node name="Trunk" type="BOX_3D"/>
+            <node name="Canopy" type="SPHERE_3D"/>
+        </node>
+        <node name="TreeBackRight" type="TRANSFORM">
+            <node name="Trunk" type="BOX_3D"/>
+            <node name="Canopy" type="SPHERE_3D"/>
+        </node>
+        <node name="TreeFrontLeft" type="TRANSFORM">
+            <node name="Trunk" type="BOX_3D"/>
+            <node name="Canopy" type="SPHERE_3D"/>
+        </node>
+        <node name="BoxNearSouth" type="BOX_3D"/>
+        <node name="BoxNearNorth" type="BOX_3D"/>
+        <node name="BoxWest" type="BOX_3D"/>
+        <node name="BoxEast" type="BOX_3D"/>
+    </node>
+</entities>

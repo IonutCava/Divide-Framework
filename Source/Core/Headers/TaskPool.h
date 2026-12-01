@@ -54,12 +54,6 @@ struct ParallelForDescriptor
     U32 _partitionSize = 0u;
     /// Each async task will start with the same priority specified here
     TaskPriority _priority = TaskPriority::DONT_CARE;
-    /// If this is false, the Parallel_For call won't block the current thread
-    bool _waitForFinish = true;
-    /// If true, we'll process a for partition on the calling thread
-    bool _useCurrentThread = true;
-    /// If true, we'll inform the thread pool to execute other tasks while waiting for the all async tasks to finish
-    bool _allowPoolIdle = true;
 };
 
 using PoolTask = DELEGATE_STD<bool, bool/*threadWaitingCall*/>;
@@ -151,7 +145,7 @@ class TaskPool final : public GUIDWrapper {
     //ToDo: replace all friend class declarations with attorneys -Ionut;
     friend struct Task;
     friend void Parallel_For(TaskPool& pool, const ParallelForDescriptor& descriptor,
-                             const DELEGATE<void, const Task*, U32, U32>& cbk);
+                             const DELEGATE<void, U32, U32>& cbk);
 
     void runTask(Task& task, DELEGATE<void>&& onCompletionFunction = {});
 
@@ -188,7 +182,7 @@ Task* CreateTask(Predicate&& threadedFunction);
 template<class Predicate>
 Task* CreateTask(Task* parentTask, Predicate&& threadedFunction);
 
-void Parallel_For(TaskPool& pool, const ParallelForDescriptor& descriptor, const DELEGATE<void, const Task*, U32/*start*/, U32/*end*/>& cbk);
+void Parallel_For(TaskPool& pool, const ParallelForDescriptor& descriptor, const DELEGATE<void, U32/*start*/, U32/*end*/>& cbk);
 
 namespace Attorney {
     class MainThreadTaskPool

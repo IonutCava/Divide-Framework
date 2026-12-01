@@ -788,10 +788,9 @@ namespace Divide
                     ParallelForDescriptor
                     {
                         ._iterCount = dimensions.width,
-                        ._partitionSize = partitionSize,
-                        ._useCurrentThread = true
+                        ._partitionSize = partitionSize
                     },
-                    [&]( const Task* /*parent*/, const U32 start, const U32 end )
+                    [&]( const U32 start, const U32 end )
                     {
                         TextureTransparencyInfo local{};
                         for ( U32 x = start; x < end && !local.hasTranslucency(); ++x )

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<static>true</static>
+<halfExtent x="0.5" y="0.5" z="0.5"/>
+<model>BOX_3D</model>
+<BOX_3D/>
+<TRANSFORM>
+    <Transform>
+        <position x="-6" y="1.491" z="16"/>
+        <orientation x="0" y="0" z="0"/>
+        <scale x="1" y="1" z="1"/>
+    </Transform>
+</TRANSFORM>
+<NAVIGATION>
+    <Navigation__Context>0</Navigation__Context>
+</NAVIGATION>
+<BOUNDS/>
+<RENDERING>
+    <Material>
+        <version>1</version>
+        <shadingMode>PBR_MR</shadingMode>
+        <colour r="0.50" g="0.24" b="0.14" a="1"/>
+        <emissive r="0" g="0" b="0"/>
+        <metallic>0</metallic>
+        <roughness>1</roughness>
+        <receivesShadows>true</receivesShadows>
+        <transparencyEnabled>false</transparencyEnabled>
+    </Material>
+</RENDERING>
