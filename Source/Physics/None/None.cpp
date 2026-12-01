@@ -57,7 +57,7 @@ namespace Divide
         return {};
     }
 
-    PhysicsQueryStatus PhysicsNone::intersect([[maybe_unused]] const Ray& intersectionRay, [[maybe_unused]] const float2 range, vector<SGNRayResult>& intersectionsOut) const
+    PhysicsQueryStatus PhysicsNone::intersect([[maybe_unused]] const Ray& intersectionRay, [[maybe_unused]] const float2 range, vector<SGNRayResult>& intersectionsOut, [[maybe_unused]] PhysicsRayQueryScratch& scratch) const
     {
         intersectionsOut.clear();
         return PhysicsQueryStatus::UNAVAILABLE;

@@ -7,54 +7,58 @@
 #include "Graphs/Headers/SceneNodeFwd.h"
 #include "Graphs/Headers/SceneGraphIntersection.h"
 
+#include <limits>
+
 namespace Divide
 {
-    TEST_CASE( "Scene ray merging respects colliders and non-physics bounds", "[scene_graph][raycast]" )
+    TEST_CASE( "Scene ray hits are filtered, deduplicated and ordered in place", "[scene_graph][raycast]" )
     {
         const auto resolveNode = [](const I64 guid)
         {
             switch (guid)
             {
-                case 1: return SceneRayNodeInfo{ true, true, SceneNodeType::TYPE_SPHERE_3D };
-                case 2: return SceneRayNodeInfo{ true, false, SceneNodeType::TYPE_SUBMESH };
-                case 3: return SceneRayNodeInfo{ true, false, SceneNodeType::TYPE_TRANSFORM };
-                case 4: return SceneRayNodeInfo{ true, false, SceneNodeType::TYPE_WATER };
-                case 5: return SceneRayNodeInfo{ true, false, SceneNodeType::TYPE_SUBMESH };
+                case 1: return SceneRayNodeInfo{ true, SceneNodeType::TYPE_SPHERE_3D };
+                case 2: return SceneRayNodeInfo{ true, SceneNodeType::TYPE_SUBMESH };
+                case 3: return SceneRayNodeInfo{ true, SceneNodeType::TYPE_TRANSFORM };
+                case 4: return SceneRayNodeInfo{ true, SceneNodeType::TYPE_WATER };
+                case 5: return SceneRayNodeInfo{ true, SceneNodeType::TYPE_SUBMESH };
                 default: return SceneRayNodeInfo{};
             }
-        };
-        const vector<SGNRayResult> bounds
-        {
-            { 1, 1.f, false, "active collider" },
-            { 2, 4.f, false, "mesh" },
-            { 3, 3.f, false, "transform" },
-            { 4, 2.f, false, "water" },
-            { 5, -1.f, false, "behind" },
-            { 99, 1.f, false, "stale" }
         };
         const SceneNodeType ignored[] = { SceneNodeType::TYPE_WATER };
         SGNIntersectionParams params{};
         params._ignoredTypes = ignored;
         params._ignoredTypesCount = std::size(ignored);
 
-        SECTION( "A shape miss does not become a bounds hit" )
+        SECTION( "Invalid, ignored, stale and behind-origin hits are removed" )
         {
-            vector<SGNRayResult> results;
-            MergeSceneRayHits(params, PhysicsQueryStatus::EXECUTED, bounds, results, resolveNode);
+            vector<SGNRayResult> results
+            {
+                { 2, 4.f, false, "mesh" },
+                { 3, 3.f, false, "transform" },
+                { 4, 2.f, false, "water" },
+                { 5, -1.f, false, "behind" },
+                { 99, 1.f, false, "stale" },
+                { -1, 1.f, false, "invalid" },
+                { 1, std::numeric_limits<F32>::quiet_NaN(), false, "nan" }
+            };
+            FinalizeSceneRayHits(params, results, resolveNode);
             REQUIRE(results.size() == 2u);
             CHECK(results[0].sgnGUID == 3);
             CHECK(results[1].sgnGUID == 2);
         }
 
-        SECTION( "Shape hits merge, deduplicate and sort with non-physics nodes" )
+        SECTION( "Physics and bounds hits deduplicate by node and sort by distance" )
         {
             vector<SGNRayResult> results
             {
                 { 1, 5.f, false, "sphere" },
                 { 1, 2.f, false, "sphere" },
-                { 99, 0.5f, false, "stale" }
+                { 99, 0.5f, false, "stale" },
+                { 2, 4.f, false, "mesh" },
+                { 3, 3.f, false, "transform" }
             };
-            MergeSceneRayHits(params, PhysicsQueryStatus::EXECUTED, bounds, results, resolveNode);
+            FinalizeSceneRayHits(params, results, resolveNode);
             REQUIRE(results.size() == 3u);
             CHECK(results[0].sgnGUID == 1);
             CHECK(results[0].dist == 2.f);
@@ -62,11 +66,16 @@ namespace Divide
             CHECK(results[2].sgnGUID == 2);
         }
 
-        SECTION( "Unavailable physics restores bounds and LOS excludes transforms" )
+        SECTION( "LOS excludes transforms" )
         {
             params._includeTransformNodes = false;
-            vector<SGNRayResult> results;
-            MergeSceneRayHits(params, PhysicsQueryStatus::UNAVAILABLE, bounds, results, resolveNode);
+            vector<SGNRayResult> results
+            {
+                { 1, 1.f, false, "sphere" },
+                { 2, 4.f, false, "mesh" },
+                { 3, 3.f, false, "transform" }
+            };
+            FinalizeSceneRayHits(params, results, resolveNode);
             REQUIRE(results.size() == 2u);
             CHECK(results[0].sgnGUID == 1);
             CHECK(results[1].sgnGUID == 2);
@@ -79,8 +88,7 @@ namespace Divide
                 { 2, 2.f, false, "mesh" },
                 { 1, 2.f, false, "sphere" }
             };
-            const vector<SGNRayResult> noBounds;
-            MergeSceneRayHits(params, PhysicsQueryStatus::EXECUTED, noBounds, results, resolveNode);
+            FinalizeSceneRayHits(params, results, resolveNode);
             REQUIRE(results.size() == 2u);
             CHECK(results[0].sgnGUID == 1);
             CHECK(results[1].sgnGUID == 2);

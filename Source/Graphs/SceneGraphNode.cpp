@@ -25,6 +25,7 @@
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/NetworkingComponent.h"
+#include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/SelectionComponent.h"
 
@@ -650,7 +651,7 @@ SceneGraphNode* SceneGraphNode::findChildByGraphNodeGUID(const I64 GUID, const b
 }
 
 
-bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, vector<SGNRayResult>& intersections) const
+bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, const bool includeActiveColliders, vector<SGNRayResult>& intersections) const
 {
     // Root has its own intersection routine, so we ignore it
     if (_sceneGraph->getRoot()->getGUID() == this->getGUID())
@@ -659,7 +660,7 @@ bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, v
         const U32 childCount = _children._count;
         for (U32 i = 0u; i < childCount; ++i)
         {
-            _children._data[i]->intersect(ray, range, intersections);
+            _children._data[i]->intersect(ray, range, includeActiveColliders, intersections);
         }
     }
     else
@@ -671,10 +672,14 @@ bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, v
         // If we hit a bounding sphere, we proceed to the more expensive OBB test
         if (bounds != nullptr && traverseChildren)
         {
-            const RayResult result = bounds->getOBB().intersect(ray, range.min, range.max);
-            if (result.hit)
+            const RigidBodyComponent* body = includeActiveColliders ? nullptr : get<RigidBodyComponent>();
+            if (body == nullptr || !body->hasActiveCollider())
             {
-                intersections.push_back({ getGUID(), result.dist, result.inside, name().c_str() });
+                const RayResult result = bounds->getOBB().intersect(ray, range.min, range.max);
+                if (result.hit)
+                {
+                    intersections.push_back({ getGUID(), result.dist, result.inside, name().c_str() });
+                }
             }
         }
 
@@ -684,7 +689,7 @@ bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, v
             const U32 childCount = _children._count;
             for (U32 i = 0u; i < childCount; ++i)
             {
-                _children._data[i]->intersect(ray, range, intersections);
+                _children._data[i]->intersect(ray, range, includeActiveColliders, intersections);
             }
         }
     }

@@ -41,6 +41,7 @@
 #include "Core/TemplateLibraries/Headers/SharedPtrFactory.h"
 #include "Environment/Sky/Headers/Sun.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
+#include "Physics/Headers/PhysicsRayQueryScratch.h"
 #include "Utility/Headers/XMLParser.h"
 
 #include <ctime>
@@ -387,6 +388,7 @@ class Scene : public Resource, public PlatformContextComponent {
         SharedMutex          _tasksMutex;
         vector<Task*>        _tasks;
         vector<SGNRayResult> _sceneSelectionCandidates;
+        PhysicsRayQueryScratch _sceneRayScratch;
 
         vector<TimerStruct> _taskTimers;
         vector<TimerStruct> _guiTimers;

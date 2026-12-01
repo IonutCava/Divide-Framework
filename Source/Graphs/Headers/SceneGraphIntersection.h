@@ -12,24 +12,13 @@ namespace Divide
     struct SceneRayNodeInfo
     {
         bool _found = false;
-        bool _activeCollider = false;
         SceneNodeType _type = SceneNodeType::COUNT;
     };
 
+    /// Filters, deduplicates by node and orders results in place. The vector already holds physics and eligible bounds hits.
     template<typename ResolveNode>
-    void MergeSceneRayHits(const SGNIntersectionParams& params, const PhysicsQueryStatus status,
-                           const vector<SGNRayResult>& boundsHits, vector<SGNRayResult>& results,
-                           const ResolveNode& resolveNode)
+    void FinalizeSceneRayHits(const SGNIntersectionParams& params, vector<SGNRayResult>& results, const ResolveNode& resolveNode)
     {
-        for (const SGNRayResult& hit : boundsHits)
-        {
-            const SceneRayNodeInfo node = resolveNode(hit.sgnGUID);
-            if (node._found && (status == PhysicsQueryStatus::UNAVAILABLE || !node._activeCollider))
-            {
-                results.push_back(hit);
-            }
-        }
-
         erase_if(results, [&](const SGNRayResult& hit)
         {
             if (hit.sgnGUID == -1 || !std::isfinite(hit.dist) || hit.dist < 0.f)

@@ -289,9 +289,56 @@ namespace Divide
             return JPH::RVec3(value._v[0], value._v[1], value._v[2]);
         }
 
-        template<typename OnHit>
-        void CastRay(const JPH::PhysicsSystem& system, const Ray& intersectionRay, const float2 range, const OnHit& onHit)
+        /// Temporary ray query buffers owned by the caller's PhysicsRayQueryScratch. Engine containers, so
+        /// destruction does not depend on the Jolt allocator or a live physics system.
+        struct JoltRayQueryScratch final : PhysicsRayQueryStorage
         {
+            vector<JPH::RayCastResult> _rayHits;
+            vector<JPH::BodyID> _originBodies;
+        };
+
+        class RayHitCollector final : public JPH::CastRayCollector
+        {
+        public:
+            explicit RayHitCollector(vector<JPH::RayCastResult>& hits) noexcept
+                : _hits(hits)
+            {
+            }
+
+            void AddHit(const ResultType& result) override
+            {
+                _hits.push_back(result);
+            }
+
+        private:
+            vector<JPH::RayCastResult>& _hits;
+        };
+
+        class OriginBodyCollector final : public JPH::CollidePointCollector
+        {
+        public:
+            explicit OriginBodyCollector(vector<JPH::BodyID>& bodies) noexcept
+                : _bodies(bodies)
+            {
+            }
+
+            void AddHit(const ResultType& result) override
+            {
+                _bodies.push_back(result.mBodyID);
+            }
+
+        private:
+            vector<JPH::BodyID>& _bodies;
+        };
+
+        /// Clears scratch, collects every ray hit (and the bodies at the original origin when the interval
+        /// starts after it) and only then reports hits, so onHit may lock bodies freely.
+        template<typename OnHit>
+        void CastRay(const JPH::PhysicsSystem& system, const Ray& intersectionRay, const float2 range, JoltRayQueryScratch& scratch, const OnHit& onHit)
+        {
+            scratch._rayHits.clear();
+            scratch._originBodies.clear();
+
             const float3& origin = intersectionRay._origin.xyz;
             const float3& direction = intersectionRay._direction.xyz;
             if (!std::isfinite(range.min) || !std::isfinite(range.max) ||
@@ -312,11 +359,18 @@ namespace Divide
             const F32 length = range.max - start;
             const JPH::RRayCast ray(toJoltVec3(origin + direction * start),
                                    JPH::Vec3(direction.x, direction.y, direction.z) * length);
-            JPH::AllHitCollisionCollector<JPH::CastRayCollector> collector;
+            RayHitCollector collector(scratch._rayHits);
             system.GetNarrowPhaseQuery().CastRay(ray, JPH::RayCastSettings{}, collector);
-            JPH::AllHitCollisionCollector<JPH::CollidePointCollector> originHits;
-            bool queriedOrigin = false;
-            for (const JPH::RayCastResult& hit : collector.mHits)
+
+            if (start > 0.f &&
+                std::any_of(scratch._rayHits.begin(), scratch._rayHits.end(),
+                            [](const JPH::RayCastResult& hit) { return hit.mFraction == 0.f; }))
+            {
+                OriginBodyCollector originCollector(scratch._originBodies);
+                system.GetNarrowPhaseQuery().CollidePoint(toJoltVec3(intersectionRay._origin.xyz), originCollector);
+            }
+
+            for (const JPH::RayCastResult& hit : scratch._rayHits)
             {
                 const F32 distance = start + hit.mFraction * length;
                 if (distance < range.min || distance > range.max)
@@ -327,13 +381,7 @@ namespace Divide
                 bool inside = hit.mFraction == 0.f;
                 if (inside && start > 0.f)
                 {
-                    if (!queriedOrigin)
-                    {
-                        system.GetNarrowPhaseQuery().CollidePoint(toJoltVec3(intersectionRay._origin.xyz), originHits);
-                        queriedOrigin = true;
-                    }
-                    inside = std::any_of(originHits.mHits.begin(), originHits.mHits.end(),
-                                         [&hit](const JPH::CollidePointResult& pointHit) { return pointHit.mBodyID == hit.mBodyID; });
+                    inside = std::find(scratch._originBodies.begin(), scratch._originBodies.end(), hit.mBodyID) != scratch._originBodies.end();
                 }
                 onHit(hit.mBodyID, RayResult{ true, inside, distance });
             }
@@ -1198,15 +1246,18 @@ namespace Divide
         return asset;
     }
 
-    PhysicsQueryStatus PhysicsJolt::intersect(const Ray& intersectionRay, const float2 range, vector<SGNRayResult>& intersectionsOut ) const
+    PhysicsQueryStatus PhysicsJolt::intersect(const Ray& intersectionRay, const float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch ) const
     {
         intersectionsOut.clear();
+        JoltRayQueryScratch& storage = RayQueryStorage<JoltRayQueryScratch>(scratch);
+        storage._rayHits.clear();
+        storage._originBodies.clear();
         if (_physicsSystem == nullptr)
         {
             return PhysicsQueryStatus::UNAVAILABLE;
         }
 
-        CastRay(*_physicsSystem, intersectionRay, range, [&](const JPH::BodyID& bodyID, const RayResult& hit)
+        CastRay(*_physicsSystem, intersectionRay, range, storage, [&](const JPH::BodyID& bodyID, const RayResult& hit)
         {
             const JPH::BodyLockRead lock(_physicsSystem->GetBodyLockInterface(), bodyID);
             if (!lock.Succeeded())
@@ -1228,37 +1279,81 @@ namespace Divide
     }
 
 #if defined(ENABLE_UNIT_TESTING)
-    bool PhysicsJoltRayTestAccess::intersectSphere(PhysicsJolt& backend, const float3& center, const F32 radius,
-                                                   const Ray& ray, const float2 range, RayResult& result)
+    bool PhysicsJoltRayTestAccess::intersectSpheres(PhysicsJolt& backend, const vector<float3>& centers, const F32 radius,
+                                                    const Ray& ray, const float2 range, PhysicsRayQueryScratch& scratch,
+                                                    vector<SGNRayResult>& hitsOut)
     {
-        result = {};
+        hitsOut.clear();
+        JoltRayQueryScratch& storage = PhysicsJolt::RayQueryStorage<JoltRayQueryScratch>(scratch);
         if (backend._physicsSystem == nullptr || radius <= 0.f)
         {
+            storage._rayHits.clear();
+            storage._originBodies.clear();
             return false;
         }
 
         JPH::BodyInterface& bodies = backend._physicsSystem->GetBodyInterface();
         const JPH::ShapeRefC shape = new JPH::SphereShape(radius);
-        const JPH::BodyCreationSettings settings(shape.GetPtr(), toJoltVec3(center), JPH::Quat::sIdentity(),
-                                                  JPH::EMotionType::Static, Layers::NON_MOVING);
-        const JPH::BodyID bodyID = bodies.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
-        if (bodyID.IsInvalid())
-        {
-            return false;
-        }
+        vector<JPH::BodyID> bodyIDs;
         SCOPE_EXIT
         {
-            bodies.RemoveBody(bodyID);
-            bodies.DestroyBody(bodyID);
-        };
-        CastRay(*backend._physicsSystem, ray, range, [&](const JPH::BodyID& hitID, const RayResult& hit)
-        {
-            if (hitID == bodyID && (!result.hit || hit.dist < result.dist))
+            for (const JPH::BodyID bodyID : bodyIDs)
             {
-                result = hit;
+                bodies.RemoveBody(bodyID);
+                bodies.DestroyBody(bodyID);
+            }
+        };
+        for (const float3& center : centers)
+        {
+            const JPH::BodyCreationSettings settings(shape.GetPtr(), toJoltVec3(center), JPH::Quat::sIdentity(),
+                                                      JPH::EMotionType::Static, Layers::NON_MOVING);
+            const JPH::BodyID bodyID = bodies.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+            if (bodyID.IsInvalid())
+            {
+                return false;
+            }
+            bodyIDs.push_back(bodyID);
+        }
+
+        CastRay(*backend._physicsSystem, ray, range, storage, [&](const JPH::BodyID& hitID, const RayResult& hit)
+        {
+            const auto it = std::find(bodyIDs.begin(), bodyIDs.end(), hitID);
+            if (it != bodyIDs.end())
+            {
+                hitsOut.push_back({ to_I64(it - bodyIDs.begin()), hit.dist, hit.inside, nullptr });
             }
         });
         return true;
+    }
+
+    bool PhysicsJoltRayTestAccess::intersectSphere(PhysicsJolt& backend, const float3& center, const F32 radius,
+                                                   const Ray& ray, const float2 range, PhysicsRayQueryScratch& scratch,
+                                                   RayResult& result)
+    {
+        result = {};
+        vector<SGNRayResult> hits;
+        if (!intersectSpheres(backend, { center }, radius, ray, range, scratch, hits))
+        {
+            return false;
+        }
+        for (const SGNRayResult& hit : hits)
+        {
+            if (!result.hit || hit.dist < result.dist)
+            {
+                result = RayResult{ true, hit.inside, hit.dist };
+            }
+        }
+        return true;
+    }
+
+    PhysicsJoltRayTestAccess::ScratchStats PhysicsJoltRayTestAccess::scratchStats([[maybe_unused]] PhysicsJolt& backend, PhysicsRayQueryScratch& scratch)
+    {
+        const JoltRayQueryScratch& storage = PhysicsJolt::RayQueryStorage<JoltRayQueryScratch>(scratch);
+        return ScratchStats
+        {
+            storage._rayHits.data(), storage._rayHits.size(), storage._rayHits.capacity(),
+            storage._originBodies.data(), storage._originBodies.size(), storage._originBodies.capacity()
+        };
     }
 #endif
 

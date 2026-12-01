@@ -639,12 +639,11 @@ namespace Divide
         Attorney::SceneGraphNodeSceneGraph::onNetworkSend( _root, frameCount );
     }
 
-    bool SceneGraph::intersect( const SGNIntersectionParams& params, vector<SGNRayResult>& intersectionsOut ) const
+    bool SceneGraph::intersect( const SGNIntersectionParams& params, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch ) const
     {
         intersectionsOut.clear();
-        const PhysicsQueryStatus status = parentScene().context().pfx().intersect( params._ray, params._range, intersectionsOut );
-        vector<SGNRayResult> boundsHits;
-        _root->intersect( GetIntersectionRay(params._ray), params._range, boundsHits );
+        const PhysicsQueryStatus status = parentScene().context().pfx().intersect( params._ray, params._range, intersectionsOut, scratch );
+        _root->intersect( GetIntersectionRay(params._ray), params._range, status == PhysicsQueryStatus::UNAVAILABLE, intersectionsOut );
         const auto resolveNode = [this](const I64 guid)
         {
             const SceneGraphNode* node = findNode(guid);
@@ -652,10 +651,9 @@ namespace Divide
             {
                 return SceneRayNodeInfo{};
             }
-            const RigidBodyComponent* body = node->get<RigidBodyComponent>();
-            return SceneRayNodeInfo{ true, body != nullptr && body->hasActiveCollider(), node->getNode().type() };
+            return SceneRayNodeInfo{ true, node->getNode().type() };
         };
-        MergeSceneRayHits(params, status, boundsHits, intersectionsOut, resolveNode);
+        FinalizeSceneRayHits(params, intersectionsOut, resolveNode);
 
         return !intersectionsOut.empty();
     }
