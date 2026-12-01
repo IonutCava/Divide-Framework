@@ -229,6 +229,7 @@ namespace Divide
 
             pt.put( "options.visibility", state()->renderState().generalVisibility() );
 
+            SavePhysicsSceneSettings( pt, state()->physicsSettings() );
             for ( U8 i = 0u; i < playerCount(); ++i )
             {
                 const Camera* camera = playerCamera( i, true );
@@ -308,6 +309,7 @@ namespace Divide
         // Data can be added in code for simple scenes
         if ( !fileExists( sceneDataFile ) )
         {
+            state()->physicsSettings( PhysicsSceneSettings{} );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
             loadMusicPlaylist( sceneLocation, "musicPlaylist.xml", this, config );
             return true;
@@ -324,6 +326,7 @@ namespace Divide
         state()->windDirZ( pt.get( "wind.windDirZ", state()->windDirZ() ) );
         state()->windSpeed( pt.get( "wind.windSpeed", state()->windSpeed() ) );
 
+        state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
         state()->lightBleedBias( pt.get( "shadowing.<xmlattr>.lightBleedBias", state()->lightBleedBias() ) );
         state()->minShadowVariance( pt.get( "shadowing.<xmlattr>.minShadowVariance", state()->minShadowVariance() ) );
 
@@ -1403,6 +1406,9 @@ namespace Divide
     void Scene::onSetActive()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        // Before the ECS re-adds bodies; runs on every activation, including retained scenes that skip postLoad
+        _context.pfx().applySceneSettings( state()->physicsSettings() );
 
         _aiManager->pauseUpdate( false );
         sceneGraph()->GetECSManager().sceneActive( true );

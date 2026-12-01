@@ -486,11 +486,13 @@ set( NETWORKING_SOURCE Networking/Client.cpp
 set( PHYSICS_SOURCE_HEADERS Physics/Headers/PhysicsAPIWrapper.h
                             Physics/Headers/PhysicsAsset.h
                             Physics/Headers/PhysicsSceneInterface.h
+                            Physics/Headers/PhysicsSceneSettings.h
                             Physics/Headers/PXDevice.h
 )
 
 set( PHYSICS_SOURCE Physics/PhysicsAPIWrapper.cpp
                     Physics/PhysicsAsset.cpp
+                    Physics/PhysicsSceneSettings.cpp
                     Physics/PXDevice.cpp
                     
 )
