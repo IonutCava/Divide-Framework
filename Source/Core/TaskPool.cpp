@@ -189,6 +189,16 @@ namespace Divide
 
     void TaskPool::enqueue( Task& task, const TaskPriority priority, DELEGATE<void>&& onCompletionFunction )
     {
+        enqueueInternal( task, priority, MOV( onCompletionFunction ), false );
+    }
+
+    void TaskPool::enqueueJoined( Task& task, const TaskPriority priority )
+    {
+        enqueueInternal( task, priority, {}, true );
+    }
+
+    void TaskPool::enqueueInternal( Task& task, const TaskPriority priority, DELEGATE<void>&& onCompletionFunction, const bool joinedRoot )
+    {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
         DIVIDE_ASSERT(_isRunning.load(), "TaskPool::enqueue error: Task pool is not running!");
@@ -212,13 +222,35 @@ namespace Divide
                 }
             }
 
-            runTask(task);
+#if DVD_ALLOCATION_TRACKING
+            task._allocEpoch = Attorney::AllocationTrackerTaskPool::CurrentThreadEpoch();
+            task._allocTicketActive = 0u;
+#endif
+            runTask( task, {}, true );
             if (onCompletionFunction)
             {
                 onCompletionFunction();
             }
             return;
         }
+
+#if DVD_ALLOCATION_TRACKING
+        if ( task._parent != nullptr || joinedRoot )
+        {
+            const U32 submitEpoch = Attorney::AllocationTrackerTaskPool::CurrentThreadEpoch();
+            if ( submitEpoch != 0u )
+            {
+                if ( Attorney::AllocationTrackerTaskPool::AcquireTicket( submitEpoch ) )
+                {
+                    task._allocEpoch = submitEpoch;
+                    task._allocTag = Attorney::AllocationTrackerTaskPool::CurrentThreadTag();
+                    task._allocTicketActive = 1u;
+                }
+            }
+        }
+#else
+        DIVIDE_UNUSED( joinedRoot );
+#endif
 
         // Returning false from a PoolTask lambda will just reschedule it for later execution again. 
         // This may leave the task in an infinite loop, always re-queuing!
@@ -244,25 +276,65 @@ namespace Divide
                 return false;
             }
 
-            runTask(task, MOV(onCompletion));
+            runTask( task, MOV( onCompletion ), false );
 
             return true;
         };
 
+#if DVD_ALLOCATION_TRACKING
+        if ( !getQueue( priority ).enqueue( MOV( poolTask ) ) )
+        {
+            if ( task._allocTicketActive != 0u )
+            {
+                task._allocTicketActive = 0u;
+                Attorney::AllocationTrackerTaskPool::RetireTicket();
+            }
+            task._allocEpoch = 0u;
+            DIVIDE_UNEXPECTED_CALL_MSG( "TaskPool::enqueue failed to enqueue task!" );
+        }
+#else
         DIVIDE_EXPECTED_CALL( getQueue(priority).enqueue(MOV(poolTask)) );
+#endif
     }
 
-    void TaskPool::runTask( Task& task, DELEGATE<void>&& onCompletionFunction )
+    void TaskPool::runTask( Task& task, DELEGATE<void>&& onCompletionFunction, const bool inlineRealtime )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
         _runningTaskCount.fetch_add(1);
 
+#if DVD_ALLOCATION_TRACKING
+        Attorney::AllocationTrackerTaskPool::ScopedTaskExecution execGuard(
+            task._allocEpoch, task._allocTag, task._allocTicketActive != 0u, !inlineRealtime );
+
+        {
+            SCOPE_EXIT
+            {
+                if ( !inlineRealtime )
+                {
+                    if ( task._allocTicketActive != 0u )
+                    {
+                        task._allocTicketActive = 0u;
+                        Attorney::AllocationTrackerTaskPool::RetireTicket();
+                    }
+                    execGuard.clearToUntracked();
+                }
+            };
+
+            if ( task._callback ) [[likely]]
+            {
+                task._callback( task );
+                task._callback = {}; //< Needed to cleanup any stale resources (e.g. captured by lambdas)
+            }
+        }
+#else
+        DIVIDE_UNUSED( inlineRealtime );
         if (task._callback ) [[likely]]
         {
             task._callback( task );
             task._callback = {}; //< Needed to cleanup any stale resources (e.g. captured by lambdas)
         }
+#endif
 
         if (task._parent != nullptr)
         {
@@ -287,6 +359,14 @@ namespace Divide
     void TaskPool::wait( const Task& task )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
+
+#if DVD_ALLOCATION_TRACKING
+        const U32 waitEpoch = Attorney::AllocationTrackerTaskPool::CurrentThreadEpoch();
+        if ( waitEpoch != 0u && task._allocEpoch != waitEpoch )
+        {
+            Attorney::AllocationTrackerTaskPool::RecordUnticketedWait();
+        }
+#endif
 
         using namespace std::chrono_literals;
         while ( !Finished( task ) )
@@ -326,6 +406,10 @@ namespace Divide
             {
                 if ( completedCallbacks[i] )
                 {
+#if DVD_ALLOCATION_TRACKING
+                    Attorney::AllocationTrackerTaskPool::ScopedTaskExecution untrackedCompletion(
+                        0u, Memory::UNTAGGED_ALLOCATION_TAG, false );
+#endif
                     completedCallbacks[i]();
                     completedCallbacks[i] = {};
                 }
@@ -366,6 +450,11 @@ namespace Divide
         }
         while ( task == nullptr );
 
+#if DVD_ALLOCATION_TRACKING
+        task->_allocEpoch = 0u;
+        task->_allocTag = Memory::UNTAGGED_ALLOCATION_TAG;
+        task->_allocTicketActive = 0u;
+#endif
         task->_parent = parentTask;
 
         if (task->_globalId == Task::INVALID_TASK_ID)
@@ -395,7 +484,14 @@ namespace Divide
 
         if ( !task( isIdleCall ) )
         {
+#if DVD_ALLOCATION_TRACKING
+            if ( !getQueue( priorityOut ).enqueue( MOV( task ) ) )
+            {
+                DIVIDE_UNEXPECTED_CALL_MSG( "TaskPool::executeOneTask failed to requeue task!" );
+            }
+#else
             DIVIDE_EXPECTED_CALL( getQueue(priorityOut).enqueue( MOV(task) ) );
+#endif
             return false;
         }
 
@@ -465,12 +561,22 @@ namespace Divide
             U32 _count;
             U32 _partitionSize;
             U32 _partitionCount;
+#if DVD_ALLOCATION_TRACKING
+            U32 _allocEpoch{ 0u };
+            U16 _allocTag{ Memory::UNTAGGED_ALLOCATION_TAG };
+#endif
             std::atomic_uint _next{ 0u };
             std::atomic_uint _active{ 0u };
         };
         constexpr U32 closed = 1u << 31u;
+#if DVD_ALLOCATION_TRACKING
+        const auto state = std::make_shared<State>( &cbk, &pool, descriptor._iterCount,
+                                                    crtPartitionSize, partitionCount,
+                                                    TaskPool::CurrentAllocEpoch(), TaskPool::CurrentAllocTag() );
+#else
         const auto state = std::make_shared<State>( &cbk, &pool, descriptor._iterCount,
                                                     crtPartitionSize, partitionCount );
+#endif
         const auto run = []( State& work )
         {
             for ( U32 part = work._next.fetch_add( 1u ); part < work._partitionCount;
@@ -496,7 +602,12 @@ namespace Divide
                 {
                     if ( state->_active.compare_exchange_weak( active, active + 1u, std::memory_order_acq_rel ) )
                     {
-                        run( *state );
+                        {
+#if DVD_ALLOCATION_TRACKING
+                            TaskPool::ParallelForHelperTicket helperTicket( state->_allocEpoch, state->_allocTag );
+#endif
+                            run( *state );
+                        }
                         const U32 remaining = state->_active.fetch_sub( 1u, std::memory_order_seq_cst ) - 1u;
                         if ( remaining == closed && state->_pool->_waiterCount.load( std::memory_order_seq_cst ) > 0u )
                         {

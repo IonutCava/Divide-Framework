@@ -352,7 +352,7 @@ void RenderPassManager::render(const RenderParams& params)
     TaskPool& pool = context.taskPool(TaskPoolType::RENDERER);
     Task* renderTask = CreateTask( TASK_NOP );
     startRenderTasks(params, pool, renderTask);
-    pool.enqueue( *renderTask );
+    pool.enqueueJoined( *renderTask );
     
     GFX::MemoryBarrierCommand flushMemCmd{};
     {

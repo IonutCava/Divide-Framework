@@ -102,6 +102,8 @@ class TaskPool final : public GUIDWrapper {
 
     /// REALTIME tasks and their completion callbacks run on the caller; other callbacks run on the main thread.
     void enqueue(Task& task, TaskPriority priority = TaskPriority::DONT_CARE, DELEGATE<void>&& onCompletionFunction = {});
+    /// Enqueue a parent-less root task that the caller will join via wait() within the current frame.
+    void enqueueJoined(Task& task, TaskPriority priority = TaskPriority::DONT_CARE);
     void wait(const Task& task);
 
     /// <summary>
@@ -147,7 +149,22 @@ class TaskPool final : public GUIDWrapper {
     friend void Parallel_For(TaskPool& pool, const ParallelForDescriptor& descriptor,
                              const DELEGATE<void, U32, U32>& cbk);
 
-    void runTask(Task& task, DELEGATE<void>&& onCompletionFunction = {});
+    void enqueueInternal(Task& task, TaskPriority priority, DELEGATE<void>&& onCompletionFunction, bool joinedRoot);
+    void runTask(Task& task, DELEGATE<void>&& onCompletionFunction = {}, bool inlineRealtime = false);
+
+#if DVD_ALLOCATION_TRACKING
+    using ParallelForHelperTicket = Attorney::AllocationTrackerTaskPool::ScopedParallelForHelperTicket;
+
+    [[nodiscard]] static U32 CurrentAllocEpoch() noexcept
+    {
+        return Attorney::AllocationTrackerTaskPool::CurrentThreadEpoch();
+    }
+
+    [[nodiscard]] static U16 CurrentAllocTag() noexcept
+    {
+        return Attorney::AllocationTrackerTaskPool::CurrentThreadTag();
+    }
+#endif
 
     /// Join all of the threads and block until all running tasks have completed.
     void join();

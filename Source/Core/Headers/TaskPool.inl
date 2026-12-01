@@ -72,7 +72,7 @@ namespace Divide {
     {
         if ( _parent != nullptr )
         {
-            _pool.enqueue( *_parent );
+            _pool.enqueueJoined( *_parent );
             _pool.wait( *_parent );
             _parent = nullptr;
         }

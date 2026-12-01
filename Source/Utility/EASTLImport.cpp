@@ -10,6 +10,9 @@ void* operator new[](const size_t size,
                      [[maybe_unused]] const char* file,
                      [[maybe_unused]] int line)
 {
+#if DVD_ALLOCATION_TRACKING
+    Divide::Memory::ScopedHeapSeam seam( Divide::Memory::AllocationOrigin::EASTL_EXTENDED, size );
+#endif
 #if defined(ENABLE_MIMALLOC)
     return mi_new_aligned_nothrow(size, alignment);
 #else//ENABLE_MIMALLOC
@@ -25,6 +28,9 @@ void* operator new[](const size_t size,
                      [[maybe_unused]] const char* file,
                      [[maybe_unused]] int line)
 {
+#if DVD_ALLOCATION_TRACKING
+    Divide::Memory::ScopedHeapSeam seam( Divide::Memory::AllocationOrigin::EASTL_EXTENDED, size );
+#endif
 #if defined(ENABLE_MIMALLOC)
     return mi_new_nothrow(size);
 #else//ENABLE_MIMALLOC

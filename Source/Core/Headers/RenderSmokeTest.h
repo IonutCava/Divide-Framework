@@ -26,6 +26,24 @@ namespace Divide::RenderSmokeTest
         OPENGL
     };
 
+    enum class MidFrameAllocMode : U8
+    {
+        OFF = 0u,
+        REPORT,
+        GATE
+    };
+
+    [[nodiscard]] constexpr const char* MidFrameAllocModeName( const MidFrameAllocMode mode ) noexcept
+    {
+        switch ( mode )
+        {
+            case MidFrameAllocMode::REPORT: return "report";
+            case MidFrameAllocMode::GATE:   return "gate";
+            case MidFrameAllocMode::OFF:
+            default:                        return "off";
+        }
+    }
+
     [[nodiscard]] constexpr bool InitialSimulationPaused( const bool smokeEnabled, const bool normalPaused,
                                                           const bool pausedEditorRequested ) noexcept
     {
@@ -54,6 +72,7 @@ namespace Divide::RenderSmokeTest
         bool _gpuScopeTimings{ false };
         bool _serialViewRecording{ false };
         bool _disableBindingCache{ false };
+        MidFrameAllocMode _midFrameAllocs{ MidFrameAllocMode::OFF };
     };
 
     struct StartupCompatibility
@@ -222,6 +241,7 @@ namespace Divide::RenderSmokeTest
         void fail() noexcept;
 
         [[nodiscard]] U32 presentCount() const noexcept;
+        [[nodiscard]] bool sceneReady() const noexcept;
         [[nodiscard]] bool readyToStop() const noexcept;
 
     private:
@@ -248,7 +268,9 @@ namespace Divide::RenderSmokeTest
             PERF_MODE = 1u << 5u,
             GPU_SCOPE_TIMINGS = 1u << 6u,
             SERIAL_VIEW_RECORDING = 1u << 7u,
-            BINDING_CACHE_DISABLED = 1u << 8u
+            BINDING_CACHE_DISABLED = 1u << 8u,
+            MID_FRAME_ALLOCS_REPORT = 1u << 9u,
+            MID_FRAME_ALLOCS_GATE = 1u << 10u
         };
 
         // Written once by Configure() before the engine starts any other thread, then only read.
@@ -273,6 +295,116 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] inline bool GPUScopeTimingsRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::GPU_SCOPE_TIMINGS ); }
     [[nodiscard]] inline bool SerialViewRecordingRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::SERIAL_VIEW_RECORDING ); }
     [[nodiscard]] inline bool BindingCacheDisabledRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::BINDING_CACHE_DISABLED ); }
+    [[nodiscard]] inline bool MidFrameAllocsActive() noexcept
+    {
+        return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::MID_FRAME_ALLOCS_REPORT ) ||
+               RuntimeOptions::HasOption( RuntimeOptions::OptionBit::MID_FRAME_ALLOCS_GATE );
+    }
+    [[nodiscard]] inline bool MidFrameAllocsGateRequested() noexcept
+    {
+        return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::MID_FRAME_ALLOCS_GATE );
+    }
+
+    struct MidFrameAllocSummary
+    {
+        MidFrameAllocMode _mode{ MidFrameAllocMode::OFF };
+        U32 _warmupPresents{ 0u };
+        U32 _targetPresents{ 0u };
+        U64 _measuredFrames{ 0u };
+        U64 _measuredPresents{ 0u };
+        U64 _fixedStepsTotal{ 0u };
+        U64 _minimizedFrames{ 0u };
+        U64 _disallowedCountTotal{ 0u };
+        U64 _disallowedCountMax{ 0u };
+        U64 _disallowedBytesTotal{ 0u };
+        U64 _disallowedBytesMax{ 0u };
+        U64 _disallowedPeakRequestMax{ 0u };
+        U64 _allowedCountTotal{ 0u };
+        U64 _allowedCountMax{ 0u };
+        U64 _allowedBytesTotal{ 0u };
+        U64 _allowedBytesMax{ 0u };
+        U64 _allowedPeakRequestMax{ 0u };
+        std::array<Memory::AllocationBucket, Config::AllocationTracking::MAX_ALLOW_REASONS> _allowedByReason{};
+        std::array<U64, to_base( Memory::AllocationOrigin::COUNT )> _originTotals{};
+        std::array<Memory::AllocationBucket, to_base( Memory::ExternalAllocationOrigin::COUNT )> _externalTotals{};
+        U64 _unticketedWaits{ 0u };
+        U64 _lateAdmissions{ 0u };
+        U32 _firstOffendingEpoch{ 0u };
+        U32 _firstOffendingPresent{ 0u };
+        bool _optickCaptureDetected{ false };
+        bool _hasGlobalNewObserver{ false };
+        bool _coverageOk{ false };
+        bool _budgetOk{ false };
+        const char* _failureReason{ "none" };
+        const char* _renderOutcome{ "failed" };
+        const char* _allocOutcome{ "mid_frame_alloc_coverage" };
+    };
+
+    class MidFrameAllocReducer
+    {
+    public:
+        void reset( MidFrameAllocMode mode, U32 warmupPresents, U32 targetPresents ) noexcept;
+        void markWindowStart( bool optickCaptureActive, U64 optickCaptureGeneration ) noexcept;
+        void recordSample( const Memory::FrameAllocationSnapshot& snapshot,
+                           U32 presentsBefore,
+                           U32 presentsAfter,
+                           bool optickCaptureActive,
+                           U64 optickCaptureGeneration ) noexcept;
+        void recordUnarmedLoop( U32 presentsBefore,
+                                U32 presentsAfter,
+                                bool frameStartedOk,
+                                bool wasMinimized,
+                                bool optickCaptureActive,
+                                U64 optickCaptureGeneration ) noexcept;
+        [[nodiscard]] MidFrameAllocSummary finalize( bool renderSuccess,
+                                                     bool optickCaptureActive,
+                                                     U64 optickCaptureGeneration,
+                                                     bool hasGlobalNewObserver = Memory::HasGlobalNewObserver() ) const noexcept;
+
+    private:
+        void latchCoverageFailure( const char* reason ) noexcept;
+        void checkOptickCapture( bool optickCaptureActive, U64 optickCaptureGeneration ) noexcept;
+        void checkPresentProgression( U32 presentsBefore, U32 presentsAfter ) noexcept;
+
+        MidFrameAllocMode _mode{ MidFrameAllocMode::OFF };
+        U32 _warmupPresents{ 0u };
+        U32 _targetPresents{ 0u };
+        U32 _expectedNextPresent{ 0u };
+        bool _windowEntered{ false };
+        U64 _warmupCaptureGen{ 0u };
+        bool _optickCaptureDetected{ false };
+        const char* _coverageFailure{ nullptr };
+
+        U64 _measuredFrames{ 0u };
+        U64 _measuredPresents{ 0u };
+        U64 _fixedStepsTotal{ 0u };
+        U64 _minimizedFrames{ 0u };
+        U64 _disallowedCountTotal{ 0u };
+        U64 _disallowedCountMax{ 0u };
+        U64 _disallowedBytesTotal{ 0u };
+        U64 _disallowedBytesMax{ 0u };
+        U64 _disallowedPeakRequestMax{ 0u };
+        U64 _allowedCountTotal{ 0u };
+        U64 _allowedCountMax{ 0u };
+        U64 _allowedBytesTotal{ 0u };
+        U64 _allowedBytesMax{ 0u };
+        U64 _allowedPeakRequestMax{ 0u };
+        std::array<Memory::AllocationBucket, Config::AllocationTracking::MAX_ALLOW_REASONS> _allowedByReason{};
+        std::array<U64, to_base( Memory::AllocationOrigin::COUNT )> _originTotals{};
+        std::array<Memory::AllocationBucket, to_base( Memory::ExternalAllocationOrigin::COUNT )> _externalTotals{};
+        U64 _unticketedWaits{ 0u };
+        U64 _lateAdmissions{ 0u };
+        U32 _firstOffendingEpoch{ 0u };
+        U32 _firstOffendingPresent{ 0u };
+    };
+
+    [[nodiscard]] std::string FormatMidFrameAllocRecord( const Options& options,
+                                                         const MidFrameAllocSummary& summary,
+                                                         bool multiLineResultFile );
+
+    [[nodiscard]] bool InMidFrameAllocMeasurementWindow( U32 presentsBefore ) noexcept;
+    void RecordAllocationSample( const Memory::FrameAllocationSnapshot& snapshot, U32 presentsBefore, U32 presentsAfter ) noexcept;
+    void RecordUnarmedLoop( U32 presentsBefore, U32 presentsAfter, bool frameStartedOk, bool wasMinimized ) noexcept;
     [[nodiscard]] Backend SelectedBackend() noexcept;
     [[nodiscard]] const std::string& OutputDirectory() noexcept;
     [[nodiscard]] const std::string& ExpectedGPU() noexcept;

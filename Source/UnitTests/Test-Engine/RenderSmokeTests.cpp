@@ -741,6 +741,9 @@ namespace Divide
         CHECK_FALSE( RenderSmokeTest::GPUScopeTimingsRequested() );
         CHECK_FALSE( RenderSmokeTest::SerialViewRecordingRequested() );
         CHECK_FALSE( RenderSmokeTest::BindingCacheDisabledRequested() );
+        CHECK_FALSE( RenderSmokeTest::MidFrameAllocsActive() );
+        CHECK_FALSE( RenderSmokeTest::MidFrameAllocsGateRequested() );
+        CHECK_FALSE( RenderSmokeTest::InMidFrameAllocMeasurementWindow( Config::AllocationTracking::SMOKE_WARMUP_PRESENTS ) );
         CHECK_FALSE( RenderSmokeTest::ReadyToStop() );
 
         RenderSmokeTest::BeginFrame();
@@ -748,5 +751,374 @@ namespace Divide
         RenderSmokeTest::RecordPresent( true, true, false );
         CHECK_FALSE( RenderSmokeTest::TryBeginCapture() );
         CHECK( RenderSmokeTest::PresentCount() == 0u );
+    }
+
+    TEST_CASE( "Smoke options validate mid-frame allocation modes and incompatible flags", "[render_smoke][options][mid_frame_alloc]" )
+    {
+        using namespace RenderSmokeTest;
+
+        Options options{};
+        std::string error;
+
+        const std::array withoutBackend{ std::string_view{ "--smokeMidFrameAllocs=report" } };
+        CHECK( ParseOptions( withoutBackend, options, error ) == ParseResult::ERROR );
+
+        const std::array bareFlag{ std::string_view{ "--vulkanSmokeTest" },
+                                   std::string_view{ "--smokeOutput=C:\\smoke" },
+                                   std::string_view{ "--smokeRun=alloc-01" },
+                                   std::string_view{ "--smokeFrames=90" },
+                                   std::string_view{ "--smokeMidFrameAllocs" } };
+        CHECK( ParseOptions( bareFlag, options, error ) == ParseResult::ERROR );
+
+        const std::array unknownValue{ std::string_view{ "--vulkanSmokeTest" },
+                                       std::string_view{ "--smokeOutput=C:\\smoke" },
+                                       std::string_view{ "--smokeRun=alloc-01" },
+                                       std::string_view{ "--smokeFrames=90" },
+                                       std::string_view{ "--smokeMidFrameAllocs=strict" } };
+        CHECK( ParseOptions( unknownValue, options, error ) == ParseResult::ERROR );
+
+        const std::array duplicateFlag{ std::string_view{ "--vulkanSmokeTest" },
+                                        std::string_view{ "--smokeOutput=C:\\smoke" },
+                                        std::string_view{ "--smokeRun=alloc-01" },
+                                        std::string_view{ "--smokeFrames=90" },
+                                        std::string_view{ "--smokeMidFrameAllocs=report" },
+                                        std::string_view{ "--smokeMidFrameAllocs=report" } };
+        CHECK( ParseOptions( duplicateFlag, options, error ) == ParseResult::ERROR );
+
+#if DVD_ALLOCATION_TRACKING
+        const std::array reportValid{ std::string_view{ "--vulkanSmokeTest" },
+                                      std::string_view{ "--smokeOutput=C:\\smoke" },
+                                      std::string_view{ "--smokeRun=alloc-01" },
+                                      std::string_view{ "--smokeFrames=90" },
+                                      std::string_view{ "--smokeMidFrameAllocs=report" } };
+        REQUIRE( ParseOptions( reportValid, options, error ) == ParseResult::ENABLED );
+        CHECK( options._midFrameAllocs == MidFrameAllocMode::REPORT );
+
+        const std::array reportWithVariants{ std::string_view{ "--vulkanSmokeTest" },
+                                             std::string_view{ "--smokeOutput=C:\\smoke" },
+                                             std::string_view{ "--smokeRun=alloc-01" },
+                                             std::string_view{ "--smokeFrames=90" },
+                                             std::string_view{ "--smokePerfMode" },
+                                             std::string_view{ "--smokeEditorPaused" },
+                                             std::string_view{ "--smokeSerialViewRecording" },
+                                             std::string_view{ "--smokeMidFrameAllocs=report" } };
+        REQUIRE( ParseOptions( reportWithVariants, options, error ) == ParseResult::ENABLED );
+        CHECK( options._midFrameAllocs == MidFrameAllocMode::REPORT );
+        CHECK( options._perfMode );
+        CHECK( options._pausedEditor );
+        CHECK( options._serialViewRecording );
+
+        const std::string warmupExactArg = "--smokeFrames=" + std::to_string( Config::AllocationTracking::SMOKE_WARMUP_PRESENTS );
+        const std::array tooFewFrames{ std::string_view{ "--vulkanSmokeTest" },
+                                       std::string_view{ "--smokeOutput=C:\\smoke" },
+                                       std::string_view{ "--smokeRun=alloc-01" },
+                                       std::string_view{ warmupExactArg },
+                                       std::string_view{ "--smokeMidFrameAllocs=report" } };
+        CHECK( ParseOptions( tooFewFrames, options, error ) == ParseResult::ERROR );
+
+        if ( Memory::HasGlobalNewObserver() )
+        {
+            const std::array gateWithAllowedTools{ std::string_view{ "--vulkanSmokeTest" },
+                                                   std::string_view{ "--smokeOutput=C:\\smoke" },
+                                                   std::string_view{ "--smokeRun=alloc-02" },
+                                                   std::string_view{ "--smokeFrames=90" },
+                                                   std::string_view{ "--smokeDebugger" },
+                                                   std::string_view{ "--smokeWindowCapture" },
+                                                   std::string_view{ "--smokeMidFrameAllocs=gate" } };
+            REQUIRE( ParseOptions( gateWithAllowedTools, options, error ) == ParseResult::ENABLED );
+            CHECK( options._midFrameAllocs == MidFrameAllocMode::GATE );
+            CHECK( options._debugger );
+            CHECK( options._windowCapture );
+        }
+
+        for ( const std::string_view forbidden : { "--smokePipelineTrace",
+                                                   "--smokePerfMode",
+                                                   "--smokeEditorPaused",
+                                                   "--smokeMaterialView=ALBEDO",
+                                                   "--smokeSerialViewRecording" } )
+        {
+            const std::array badGate{ std::string_view{ "--vulkanSmokeTest" },
+                                      std::string_view{ "--smokeOutput=C:\\smoke" },
+                                      std::string_view{ "--smokeRun=alloc-03" },
+                                      std::string_view{ "--smokeFrames=90" },
+                                      forbidden,
+                                      std::string_view{ "--smokeMidFrameAllocs=gate" } };
+            CHECK( ParseOptions( badGate, options, error ) == ParseResult::ERROR );
+        }
+
+        const std::array gateWithRenderDoc{ std::string_view{ "--vulkanSmokeTest" },
+                                            std::string_view{ "--smokeOutput=C:\\smoke" },
+                                            std::string_view{ "--smokeRun=alloc-04" },
+                                            std::string_view{ "--smokeFrames=90" },
+                                            std::string_view{ "--smokeSupervisorGate" },
+                                            std::string_view{ "--smokeRenderDocCapture" },
+                                            std::string_view{ "--smokeMidFrameAllocs=gate" } };
+        CHECK( ParseOptions( gateWithRenderDoc, options, error ) == ParseResult::ERROR );
+#else
+        const std::array nonInstrumented{ std::string_view{ "--vulkanSmokeTest" },
+                                          std::string_view{ "--smokeOutput=C:\\smoke" },
+                                          std::string_view{ "--smokeRun=alloc-01" },
+                                          std::string_view{ "--smokeFrames=90" },
+                                          std::string_view{ "--smokeMidFrameAllocs=report" } };
+        CHECK( ParseOptions( nonInstrumented, options, error ) == ParseResult::ERROR );
+#endif
+    }
+
+    TEST_CASE( "MidFrameAllocReducer enforces coverage precedence, budget rules, Optick capture, and schema uniqueness",
+               "[render_smoke][mid_frame_alloc]" )
+    {
+        using namespace RenderSmokeTest;
+
+        auto makeCleanSnapshot = []( const U32 epoch, const U8 fixedSteps = 1u ) noexcept
+        {
+            Memory::FrameAllocationSnapshot snap{};
+            snap._epoch = epoch;
+            snap._valid = true;
+            snap._failureFlags = Memory::COVERAGE_OK;
+            snap._presentSegments = 1u;
+            snap._fixedSteps = fixedSteps;
+            return snap;
+        };
+
+        SECTION( "Gate passes on complete zero-alloc evidence even with external diagnostics" )
+        {
+            MidFrameAllocReducer reducer{};
+            reducer.reset( MidFrameAllocMode::GATE, 60u, 63u );
+            reducer.markWindowStart( false, 5u );
+
+            for ( U32 p = 60u; p < 63u; ++p )
+            {
+                Memory::FrameAllocationSnapshot snap = makeCleanSnapshot( p - 59u );
+                snap._external[to_base( Memory::ExternalAllocationOrigin::IMGUI )]._count = 3u;
+                snap._external[to_base( Memory::ExternalAllocationOrigin::IMGUI )]._bytes = 256u;
+                reducer.recordSample( snap, p, p + 1u, false, 5u );
+            }
+
+            const MidFrameAllocSummary summary = reducer.finalize( true, false, 5u, true );
+            CHECK( summary._coverageOk );
+            CHECK( summary._budgetOk );
+            CHECK( std::string_view{ summary._allocOutcome } == "gate_pass" );
+            CHECK( std::string_view{ summary._failureReason } == "none" );
+            CHECK( summary._measuredFrames == 3u );
+            CHECK( summary._measuredPresents == 3u );
+            CHECK( summary._fixedStepsTotal == 3u );
+            CHECK( summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::IMGUI )]._count == 9u );
+            CHECK( summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::IMGUI )]._bytes == 768u );
+        }
+
+        SECTION( "Disallowed and allowed allocations pass Report but fail Gate with budget outcome" )
+        {
+            Memory::FrameAllocationSnapshot dirty = makeCleanSnapshot( 2u );
+            dirty._disallowed._count = 2u;
+            dirty._disallowed._bytes = 128u;
+            dirty._disallowed._peakRequest = 96u;
+            dirty._originCounts[to_base( Memory::AllocationOrigin::GLOBAL_NEW )] = 2u;
+
+            Memory::FrameAllocationSnapshot allowedOnly = makeCleanSnapshot( 1u );
+            allowedOnly._allowed[1u]._count = 1u;
+            allowedOnly._allowed[1u]._bytes = 64u;
+            allowedOnly._allowed[1u]._peakRequest = 64u;
+
+            for ( const MidFrameAllocMode mode : { MidFrameAllocMode::REPORT, MidFrameAllocMode::GATE } )
+            {
+                MidFrameAllocReducer reducer{};
+                reducer.reset( mode, 60u, 62u );
+                reducer.markWindowStart( false, 1u );
+                reducer.recordSample( allowedOnly, 60u, 61u, false, 1u );
+                reducer.recordSample( dirty, 61u, 62u, false, 1u );
+
+                const MidFrameAllocSummary summary = reducer.finalize( true, false, 1u, true );
+                CHECK( summary._coverageOk );
+                CHECK_FALSE( summary._budgetOk );
+                CHECK( summary._disallowedCountTotal == 2u );
+                CHECK( summary._disallowedBytesTotal == 128u );
+                CHECK( summary._disallowedPeakRequestMax == 96u );
+                CHECK( summary._allowedCountTotal == 1u );
+                CHECK( summary._allowedBytesTotal == 64u );
+                CHECK( summary._firstOffendingEpoch == 1u );
+                CHECK( summary._firstOffendingPresent == 61u );
+                if ( mode == MidFrameAllocMode::REPORT )
+                {
+                    CHECK( std::string_view{ summary._allocOutcome } == "report_ok" );
+                }
+                else
+                {
+                    CHECK( std::string_view{ summary._allocOutcome } == "mid_frame_alloc_budget" );
+                }
+            }
+        }
+
+        SECTION( "Coverage failure takes precedence over budget failure" )
+        {
+            MidFrameAllocReducer reducer{};
+            reducer.reset( MidFrameAllocMode::GATE, 60u, 62u );
+            reducer.markWindowStart( false, 1u );
+
+            Memory::FrameAllocationSnapshot bad = makeCleanSnapshot( 1u );
+            bad._valid = false;
+            bad._failureFlags = Memory::COVERAGE_OUTSTANDING_AT_SUSPEND;
+            bad._disallowed._count = 5u;
+            bad._disallowed._bytes = 512u;
+            reducer.recordSample( bad, 60u, 61u, false, 1u );
+            reducer.recordSample( makeCleanSnapshot( 2u ), 61u, 62u, false, 1u );
+
+            const MidFrameAllocSummary summary = reducer.finalize( true, false, 1u, true );
+            CHECK_FALSE( summary._coverageOk );
+            CHECK_FALSE( summary._budgetOk );
+            CHECK( std::string_view{ summary._allocOutcome } == "mid_frame_alloc_coverage" );
+            CHECK( std::string_view{ summary._failureReason } == "outstanding_at_suspend" );
+        }
+
+        SECTION( "Minimized unarmed frames do not fail coverage, while unarmed presents and failed starts do" )
+        {
+            MidFrameAllocReducer okMin{};
+            okMin.reset( MidFrameAllocMode::GATE, 60u, 61u );
+            okMin.markWindowStart( false, 0u );
+            okMin.recordUnarmedLoop( 60u, 60u, true, true, false, 0u );
+            okMin.recordSample( makeCleanSnapshot( 1u ), 60u, 61u, false, 0u );
+            const MidFrameAllocSummary minSummary = okMin.finalize( true, false, 0u, true );
+            CHECK( minSummary._coverageOk );
+            CHECK( minSummary._minimizedFrames == 1u );
+            CHECK( minSummary._measuredFrames == 1u );
+            CHECK( minSummary._measuredPresents == 1u );
+
+            MidFrameAllocReducer unarmedPresent{};
+            unarmedPresent.reset( MidFrameAllocMode::GATE, 60u, 61u );
+            unarmedPresent.markWindowStart( false, 0u );
+            unarmedPresent.recordUnarmedLoop( 60u, 61u, true, false, false, 0u );
+            const MidFrameAllocSummary upSummary = unarmedPresent.finalize( true, false, 0u, true );
+            CHECK_FALSE( upSummary._coverageOk );
+            CHECK( std::string_view{ upSummary._failureReason } == "unarmed_present" );
+
+            MidFrameAllocReducer failedStart{};
+            failedStart.reset( MidFrameAllocMode::REPORT, 60u, 61u );
+            failedStart.markWindowStart( false, 0u );
+            failedStart.recordUnarmedLoop( 60u, 60u, false, false, false, 0u );
+            failedStart.recordSample( makeCleanSnapshot( 1u ), 60u, 61u, false, 0u );
+            const MidFrameAllocSummary fsSummary = failedStart.finalize( true, false, 0u, true );
+            CHECK_FALSE( fsSummary._coverageOk );
+            CHECK( std::string_view{ fsSummary._failureReason } == "frame_started_failed" );
+        }
+
+        SECTION( "Present gaps, missing presents, zero fixed steps, missing observer, and overflow fail coverage" )
+        {
+            MidFrameAllocReducer gap{};
+            gap.reset( MidFrameAllocMode::GATE, 60u, 63u );
+            gap.recordSample( makeCleanSnapshot( 1u ), 60u, 61u, false, 0u );
+            gap.recordSample( makeCleanSnapshot( 2u ), 62u, 63u, false, 0u );
+            CHECK( std::string_view{ gap.finalize( true, false, 0u, true )._failureReason } == "present_gap" );
+
+            MidFrameAllocReducer incomplete{};
+            incomplete.reset( MidFrameAllocMode::GATE, 60u, 62u );
+            incomplete.recordSample( makeCleanSnapshot( 1u ), 60u, 61u, false, 0u );
+            CHECK( std::string_view{ incomplete.finalize( true, false, 0u, true )._failureReason } == "incomplete_presents" );
+
+            MidFrameAllocReducer zeroFixed{};
+            zeroFixed.reset( MidFrameAllocMode::GATE, 60u, 61u );
+            zeroFixed.recordSample( makeCleanSnapshot( 1u, 0u ), 60u, 61u, false, 0u );
+            CHECK( std::string_view{ zeroFixed.finalize( true, false, 0u, true )._failureReason } == "zero_fixed_steps" );
+
+            MidFrameAllocReducer noGlobalObs{};
+            noGlobalObs.reset( MidFrameAllocMode::GATE, 60u, 61u );
+            noGlobalObs.recordSample( makeCleanSnapshot( 1u ), 60u, 61u, false, 0u );
+            CHECK( std::string_view{ noGlobalObs.finalize( true, false, 0u, false )._failureReason } == "missing_global_observer" );
+
+            MidFrameAllocReducer overflow{};
+            overflow.reset( MidFrameAllocMode::REPORT, 60u, 62u );
+            Memory::FrameAllocationSnapshot huge = makeCleanSnapshot( 1u );
+            huge._disallowed._bytes = std::numeric_limits<U64>::max() - 8u;
+            Memory::FrameAllocationSnapshot more = makeCleanSnapshot( 2u );
+            more._disallowed._bytes = 16u;
+            overflow.recordSample( huge, 60u, 61u, false, 0u );
+            overflow.recordSample( more, 61u, 62u, false, 0u );
+            const MidFrameAllocSummary ovSummary = overflow.finalize( true, false, 0u, true );
+            CHECK_FALSE( ovSummary._coverageOk );
+            CHECK( std::string_view{ ovSummary._failureReason } == "reducer_overflow" );
+        }
+
+        SECTION( "Transient Optick capture fails Gate coverage and is echoed in Report" )
+        {
+            MidFrameAllocReducer gateOptick{};
+            gateOptick.reset( MidFrameAllocMode::GATE, 60u, 61u );
+            gateOptick.markWindowStart( false, 10u );
+            // Capture started and stopped inside the frame so captureActive is false again, but generation bumped.
+            gateOptick.recordSample( makeCleanSnapshot( 1u ), 60u, 61u, false, 11u );
+            const MidFrameAllocSummary gateSummary = gateOptick.finalize( true, false, 11u, true );
+            CHECK_FALSE( gateSummary._coverageOk );
+            CHECK( gateSummary._optickCaptureDetected );
+            CHECK( std::string_view{ gateSummary._failureReason } == "optick_capture_active" );
+            CHECK( std::string_view{ gateSummary._allocOutcome } == "mid_frame_alloc_coverage" );
+
+            MidFrameAllocReducer reportOptick{};
+            reportOptick.reset( MidFrameAllocMode::REPORT, 60u, 61u );
+            reportOptick.markWindowStart( false, 10u );
+            reportOptick.recordSample( makeCleanSnapshot( 1u ), 60u, 61u, false, 11u );
+            const MidFrameAllocSummary reportSummary = reportOptick.finalize( true, false, 11u, true );
+            CHECK( reportSummary._coverageOk );
+            CHECK( reportSummary._optickCaptureDetected );
+            CHECK( std::string_view{ reportSummary._allocOutcome } == "report_ok" );
+        }
+
+        SECTION( "FormatMidFrameAllocRecord produces unique lowercase keys in both event and result formats" )
+        {
+            Options opts{};
+            opts._runID = "attempt-01";
+            opts._targetPresents = 61u;
+            opts._midFrameAllocs = MidFrameAllocMode::REPORT;
+            opts._perfMode = true;
+
+            MidFrameAllocReducer reducer{};
+            reducer.reset( MidFrameAllocMode::REPORT, 60u, 61u );
+            Memory::FrameAllocationSnapshot snap = makeCleanSnapshot( 1u );
+            snap._allowed[1u]._count = 2u;
+            snap._allowed[1u]._bytes = 64u;
+            reducer.recordSample( snap, 60u, 61u, false, 0u );
+            const MidFrameAllocSummary summary = reducer.finalize( true, false, 0u, true );
+
+            const std::string eventLine = FormatMidFrameAllocRecord( opts, summary, false );
+            REQUIRE( eventLine.starts_with( "MID_FRAME_ALLOC " ) );
+
+            std::vector<std::string> eventKeys;
+            size_t pos = std::string_view{ "MID_FRAME_ALLOC " }.size();
+            while ( pos < eventLine.size() )
+            {
+                const size_t nextSpace = eventLine.find( ' ', pos );
+                const std::string token = eventLine.substr( pos, nextSpace == std::string::npos ? std::string::npos : nextSpace - pos );
+                const size_t eq = token.find( '=' );
+                REQUIRE( eq != std::string::npos );
+                const std::string key = token.substr( 0u, eq );
+                REQUIRE_FALSE( key.empty() );
+                for ( const char ch : key )
+                {
+                    CHECK( ( ( ch >= 'a' && ch <= 'z' ) || ( ch >= '0' && ch <= '9' ) || ch == '_' ) );
+                }
+                CHECK( std::find( eventKeys.begin(), eventKeys.end(), key ) == eventKeys.end() );
+                eventKeys.push_back( key );
+                if ( nextSpace == std::string::npos )
+                {
+                    break;
+                }
+                pos = nextSpace + 1u;
+            }
+            CHECK( std::find( eventKeys.begin(), eventKeys.end(), "version" ) != eventKeys.end() );
+            CHECK( std::find( eventKeys.begin(), eventKeys.end(), "alloc_outcome" ) != eventKeys.end() );
+            CHECK( std::find( eventKeys.begin(), eventKeys.end(), "perf_mode" ) != eventKeys.end() );
+
+            const std::string resultLines = FormatMidFrameAllocRecord( opts, summary, true );
+            std::vector<std::string> resultKeys{ "run_id", "status", "backend", "presents", "target", "capture", "window_capture" };
+            pos = 0u;
+            while ( pos < resultLines.size() )
+            {
+                const size_t nl = resultLines.find( '\n', pos );
+                REQUIRE( nl != std::string::npos );
+                const std::string line = resultLines.substr( pos, nl - pos );
+                const size_t eq = line.find( '=' );
+                REQUIRE( eq != std::string::npos );
+                const std::string key = line.substr( 0u, eq );
+                CHECK( std::find( resultKeys.begin(), resultKeys.end(), key ) == resultKeys.end() );
+                resultKeys.push_back( key );
+                pos = nl + 1u;
+            }
+        }
     }
 }
