@@ -26,11 +26,52 @@
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 
 #include "Geometry/Material/Headers/Material.h"
+#include "Platform/Headers/PlatformDefines.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/RenderPackage.h"
 
 namespace Divide {
+
+std::string TerrainHeightCacheName( const std::string_view descriptorPath,
+                                    const std::string_view heightfieldFile,
+                                    const vec2<U16> dimensions,
+                                    const float2 altitudeRange )
+{
+    std::string name;
+    name.reserve( descriptorPath.size() + heightfieldFile.size() + 48u );
+
+    const auto append = [&name]( const std::string_view text )
+    {
+        for ( const char c : text )
+        {
+            const bool safe = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '_';
+            name.push_back( safe ? c : '_' );
+        }
+    };
+
+    append( descriptorPath );
+    name.push_back( '_' );
+    append( heightfieldFile );
+    U64 sourceHash = val_64_const;
+    const auto hashPath = [&sourceHash](const std::string_view path)
+    {
+        for ( const char character : path )
+        {
+            sourceHash = (sourceHash ^ to_U64( to_U8( character ) )) * prime_64_const;
+        }
+        sourceHash = (sourceHash ^ 0u) * prime_64_const;
+    };
+    hashPath( descriptorPath );
+    hashPath( heightfieldFile );
+    name += Util::StringFormat<string>( "_{}x{}_{}_{}_{}.cache",
+                                        dimensions.x,
+                                        dimensions.y,
+                                        altitudeRange.x,
+                                        altitudeRange.y,
+                                        sourceHash ).c_str();
+    return name;
+}
 
 namespace
 {
@@ -605,14 +646,25 @@ bool Terrain::loadResources( PlatformContext& context )
     const float3& bMin = terrainBB._min;
     const float3& bMax = terrainBB._max;
 
+    const std::string heightCacheName = TerrainHeightCacheName( GetVariable( _descriptor, "descriptor" ),
+                                                                terrainRawFile.string(),
+                                                                terrainDimensions,
+                                                                _descriptor._altitudeRange );
+    const size_t expectedVertexCount = to_size( terrainDimensions.x ) * terrainDimensions.y;
+
     ByteBuffer terrainCache;
-    if ( terrainCache.loadFromFile( Paths::g_terrainCacheLocation, (terrainRawFile.string() + ".cache") ) )
+    if ( terrainCache.loadFromFile( Paths::g_terrainCacheLocation, heightCacheName ) )
     {
         auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
         terrainCache >> tempVer;
         if ( tempVer == BYTE_BUFFER_VERSION )
         {
             terrainCache >> _physicsVerts;
+            if ( _physicsVerts.size() != expectedVertexCount )
+            {
+                _physicsVerts.clear();
+                terrainCache.clear();
+            }
         }
         else
         {
@@ -647,7 +699,7 @@ bool Terrain::loadResources( PlatformContext& context )
         ParallelForDescriptor descriptor = {};
         descriptor._iterCount = terrainHeight;
         descriptor._partitionSize = std::min(terrainHeight, 64u);
-        Parallel_For(context.taskPool(TaskPoolType::HIGH_PRIORITY), descriptor, [&](const Task*, const U32 start, const U32 end)
+        Parallel_For(context.taskPool(TaskPoolType::HIGH_PRIORITY), descriptor, [&](const U32 start, const U32 end)
         {
             for ( U32 height = start; height < end; ++height )
             {
@@ -679,7 +731,7 @@ bool Terrain::loadResources( PlatformContext& context )
         });
 
         constexpr U32 offset = 2;
-        Parallel_For(context.taskPool(TaskPoolType::HIGH_PRIORITY), descriptor, [&](const Task*, const U32 start, const U32 end)
+        Parallel_For(context.taskPool(TaskPoolType::HIGH_PRIORITY), descriptor, [&](const U32 start, const U32 end)
         {
             for ( U32 j = start; j > offset && j < end && j < terrainHeight - offset; ++j )
             {
@@ -745,7 +797,7 @@ bool Terrain::loadResources( PlatformContext& context )
 
         terrainCache << BYTE_BUFFER_VERSION;
         terrainCache << _physicsVerts;
-        DIVIDE_EXPECTED_CALL( terrainCache.dumpToFile( Paths::g_terrainCacheLocation, terrainRawFile.string() + ".cache" ) );
+        DIVIDE_EXPECTED_CALL( terrainCache.dumpToFile( Paths::g_terrainCacheLocation, heightCacheName ) );
     }
 
     // Then compute quadtree and all additional terrain-related structures
@@ -757,14 +809,8 @@ bool Terrain::loadResources( PlatformContext& context )
     ParallelForDescriptor vegetationJobs{};
     vegetationJobs._iterCount = to_U32( chunks.size() );
     vegetationJobs._partitionSize = 1u;
-    const bool needsRenderContext = context.gfx().requiresRenderContextForResourceInit();
-    if ( needsRenderContext )
-    {
-        vegetationJobs._useCurrentThread = false;
-        vegetationJobs._allowPoolIdle = false;
-    }
-    Parallel_For( context.taskPool( needsRenderContext ? TaskPoolType::RENDERER : TaskPoolType::HIGH_PRIORITY ), vegetationJobs,
-                  [&chunks, &context, vegetation = _vegetation]( const Task*, const U32 start, const U32 end )
+    Parallel_For( context.taskPool( TaskPoolType::HIGH_PRIORITY ), vegetationJobs,
+                  [&chunks, &context, vegetation = _vegetation]( const U32 start, const U32 end )
     {
         for ( U32 i = start; i < end; ++i )
         {
@@ -1063,26 +1109,64 @@ void Terrain::onEditorChange(const std::string_view field)
     }
 }
 
+vector<uint3> GenerateTerrainTriangles( const U16 width, const U16 height, TaskPool* pool )
+{
+    vector<uint3> triangles;
+    if ( width < 2u || height < 2u )
+    {
+        return triangles;
+    }
+
+    const U32 cellsPerRow = to_U32( width - 1u );
+    const U32 rowCount = to_U32( height - 1u );
+    const U32 trianglesPerRow = cellsPerRow * 2u;
+    const U32 stride = to_U32( width );
+    triangles.resize( to_size( trianglesPerRow ) * rowCount );
+
+    const auto generateRows = [&triangles, cellsPerRow, trianglesPerRow, stride]( const U32 startRow, const U32 endRow )
+    {
+        //Ref : https://www.3dgep.com/multi-textured-terrain-in-opengl/
+        for ( U32 row = startRow; row < endRow; ++row )
+        {
+            uint3* out = triangles.data() + to_size( row ) * trianglesPerRow;
+            for ( U32 col = 0u; col < cellsPerRow; ++col )
+            {
+                const U32 vertexIndex = TER_COORD( col, row, stride );
+                // Top triangle (T0)
+                *out++ = uint3( vertexIndex, vertexIndex + stride + 1u, vertexIndex + 1u );
+                // Bottom triangle (T1)
+                *out++ = uint3( vertexIndex, vertexIndex + stride, vertexIndex + stride + 1u );
+            }
+        }
+    };
+
+    const bool parallel = pool != nullptr &&
+                          pool->threads().size() >= 2u &&
+                          to_size( width ) * height > Config::Terrain::PARALLEL_TRIANGLE_VERTEX_THRESHOLD;
+    if ( !parallel )
+    {
+        generateRows( 0u, rowCount );
+        return triangles;
+    }
+
+    ParallelForDescriptor descriptor = {};
+    descriptor._iterCount = rowCount;
+    descriptor._partitionSize = std::max( 1u, Config::Terrain::TRIANGLE_PARTITION_VERTICES / stride );
+    descriptor._priority = TaskPriority::HIGH;
+    Parallel_For( *pool, descriptor, [&generateRows]( const U32 start, const U32 end )
+    {
+        generateRows( start, end );
+    } );
+
+    return triangles;
+}
+
 void Terrain::postBuild( PlatformContext& context )
 {
     const U16 terrainWidth = _descriptor._dimensions.width;
     const U16 terrainHeight = _descriptor._dimensions.height;
     {
-        vector<uint3> triangles;
-        // Generate index buffer
-        triangles.reserve((terrainWidth - 1) * (terrainHeight - 1) * 2);
-
-        //Ref : https://www.3dgep.com/multi-textured-terrain-in-opengl/
-        for (U32 height = 0; height < to_U32(terrainHeight - 1); ++height) {
-            for (U32 width = 0; width < to_U32(terrainWidth - 1); ++width) {
-                const U32 vertexIndex = TER_COORD(width, height, to_U32(terrainWidth));
-                // Top triangle (T0)
-                triangles.emplace_back(vertexIndex, vertexIndex + terrainWidth + 1u, vertexIndex + 1u);
-                // Bottom triangle (T1)
-                triangles.emplace_back(vertexIndex, vertexIndex + terrainWidth, vertexIndex + terrainWidth + 1u);
-            }
-        }
-
+        const vector<uint3> triangles = GenerateTerrainTriangles( terrainWidth, terrainHeight, &context.taskPool( TaskPoolType::HIGH_PRIORITY ) );
         addTriangles(0, triangles);
     }
 

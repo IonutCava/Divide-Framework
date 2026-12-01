@@ -1,0 +1,303 @@
+<?xml version="1.0" encoding="utf-8"?>
+<static>true</static>
+<descriptor>FeatureTests</descriptor>
+<waterCaustics>terrain_water_caustics.jpg</waterCaustics>
+<underwaterAlbedoTexture>sandfloor009a.jpg</underwaterAlbedoTexture>
+<underwaterDetailTexture>terrain_detail_NM.png</underwaterDetailTexture>
+<underwaterTileScale>100</underwaterTileScale>
+<tileNoiseTexture>bruit_gaussien_2.jpg</tileNoiseTexture>
+<model>Terrain</model>
+<TERRAIN>
+    <Tessellated__Triangle__Width>32</Tessellated__Triangle__Width>
+    <Shadow__Tess__Triangle__Width>8</Shadow__Tess__Triangle__Width>
+</TERRAIN>
+<TRANSFORM>
+    <Transform>
+        <position x="0" y="0" z="0"/>
+        <orientation x="0" y="-0" z="0"/>
+        <scale x="1" y="1" z="1"/>
+    </Transform>
+</TRANSFORM>
+<NAVIGATION>
+    <Detail__Override>true</Detail__Override>
+</NAVIGATION>
+<BOUNDS/>
+<RENDERING>
+    <Material>
+        <version>1</version>
+        <shadingMode>PBR_MR</shadingMode>
+        <colour r="0.5" g="0.5" b="0.5" a="1"/>
+        <emissive r="0" g="0" b="0"/>
+        <ambient r="0" g="0" b="0"/>
+        <specular r="0" g="0" b="0" a="0"/>
+        <specular_factor>0</specular_factor>
+        <glossiness_factor>0</glossiness_factor>
+        <metallic>0</metallic>
+        <roughness>0.800000012</roughness>
+        <doubleSided>false</doubleSided>
+        <receivesShadows>true</receivesShadows>
+        <ignoreTexDiffuseAlpha>false</ignoreTexDiffuseAlpha>
+        <bumpMethod>NONE</bumpMethod>
+        <parallaxFactor>0.300000012</parallaxFactor>
+        <transparencyEnabled>false</transparencyEnabled>
+        <useAlphaDiscard>true</useAlphaDiscard>
+        <isRefractive>false</isRefractive>
+        <RenderStates>
+            <0>
+                <colourWrite r="true" g="true" b="false" a="false"/>
+                <zBias>0</zBias>
+                <zUnits>0</zUnits>
+                <zFunc>LEQUAL</zFunc>
+                <tessControlPoints>4</tessControlPoints>
+                <cullMode>BACK</cullMode>
+                <fillMode>Solid</fillMode>
+                <frontFaceCCW>true</frontFaceCCW>
+                <scissorTestEnabled>false</scissorTestEnabled>
+                <depthTestEnabled>true</depthTestEnabled>
+                <stencilEnable>false</stencilEnable>
+                <stencilFailOp>KEEP</stencilFailOp>
+                <stencilPassOp>KEEP</stencilPassOp>
+                <stencilZFailOp>KEEP</stencilZFailOp>
+                <stencilFunc>NEVER</stencilFunc>
+                <stencilRef>0</stencilRef>
+                <stencilMask>4294967295</stencilMask>
+                <stencilWriteMask>4294967295</stencilWriteMask>
+            </0>
+            <1>
+                <colourWrite r="false" g="false" b="false" a="false"/>
+                <zBias>0</zBias>
+                <zUnits>0</zUnits>
+                <zFunc>LEQUAL</zFunc>
+                <tessControlPoints>4</tessControlPoints>
+                <cullMode>FRONT</cullMode>
+                <fillMode>Solid</fillMode>
+                <frontFaceCCW>true</frontFaceCCW>
+                <scissorTestEnabled>false</scissorTestEnabled>
+                <depthTestEnabled>true</depthTestEnabled>
+                <stencilEnable>false</stencilEnable>
+                <stencilFailOp>KEEP</stencilFailOp>
+                <stencilPassOp>KEEP</stencilPassOp>
+                <stencilZFailOp>KEEP</stencilZFailOp>
+                <stencilFunc>NEVER</stencilFunc>
+                <stencilRef>0</stencilRef>
+                <stencilMask>4294967295</stencilMask>
+                <stencilWriteMask>4294967295</stencilWriteMask>
+            </1>
+            <2>
+                <colourWrite r="true" g="true" b="true" a="true"/>
+                <zBias>0</zBias>
+                <zUnits>0</zUnits>
+                <zFunc>EQUAL</zFunc>
+                <tessControlPoints>4</tessControlPoints>
+                <cullMode>FRONT</cullMode>
+                <fillMode>Solid</fillMode>
+                <frontFaceCCW>true</frontFaceCCW>
+                <scissorTestEnabled>false</scissorTestEnabled>
+                <depthTestEnabled>true</depthTestEnabled>
+                <stencilEnable>false</stencilEnable>
+                <stencilFailOp>KEEP</stencilFailOp>
+                <stencilPassOp>KEEP</stencilPassOp>
+                <stencilZFailOp>KEEP</stencilZFailOp>
+                <stencilFunc>NEVER</stencilFunc>
+                <stencilRef>0</stencilRef>
+                <stencilMask>4294967295</stencilMask>
+                <stencilWriteMask>4294967295</stencilWriteMask>
+            </2>
+            <3>
+                <colourWrite r="false" g="false" b="false" a="false"/>
+                <zBias>0</zBias>
+                <zUnits>0</zUnits>
+                <zFunc>LEQUAL</zFunc>
+                <tessControlPoints>4</tessControlPoints>
+                <cullMode>BACK</cullMode>
+                <fillMode>Solid</fillMode>
+                <frontFaceCCW>true</frontFaceCCW>
+                <scissorTestEnabled>false</scissorTestEnabled>
+                <depthTestEnabled>true</depthTestEnabled>
+                <stencilEnable>false</stencilEnable>
+                <stencilFailOp>KEEP</stencilFailOp>
+                <stencilPassOp>KEEP</stencilPassOp>
+                <stencilZFailOp>KEEP</stencilZFailOp>
+                <stencilFunc>NEVER</stencilFunc>
+                <stencilRef>0</stencilRef>
+                <stencilMask>4294967295</stencilMask>
+                <stencilWriteMask>4294967295</stencilWriteMask>
+            </3>
+            <4>
+                <colourWrite r="true" g="true" b="true" a="true"/>
+                <zBias>0</zBias>
+                <zUnits>0</zUnits>
+                <zFunc>EQUAL</zFunc>
+                <tessControlPoints>4</tessControlPoints>
+                <cullMode>BACK</cullMode>
+                <fillMode>Solid</fillMode>
+                <frontFaceCCW>true</frontFaceCCW>
+                <scissorTestEnabled>false</scissorTestEnabled>
+                <depthTestEnabled>true</depthTestEnabled>
+                <stencilEnable>false</stencilEnable>
+                <stencilFailOp>KEEP</stencilFailOp>
+                <stencilPassOp>KEEP</stencilPassOp>
+                <stencilZFailOp>KEEP</stencilZFailOp>
+                <stencilFunc>NEVER</stencilFunc>
+                <stencilRef>0</stencilRef>
+                <stencilMask>4294967295</stencilMask>
+                <stencilWriteMask>4294967295</stencilWriteMask>
+            </4>
+            <5>
+                <colourWrite r="true" g="true" b="true" a="true"/>
+                <zBias>0</zBias>
+                <zUnits>0</zUnits>
+                <zFunc>LEQUAL</zFunc>
+                <tessControlPoints>4</tessControlPoints>
+                <cullMode>BACK</cullMode>
+                <fillMode>Solid</fillMode>
+                <frontFaceCCW>true</frontFaceCCW>
+                <scissorTestEnabled>false</scissorTestEnabled>
+                <depthTestEnabled>true</depthTestEnabled>
+                <stencilEnable>false</stencilEnable>
+                <stencilFailOp>KEEP</stencilFailOp>
+                <stencilPassOp>KEEP</stencilPassOp>
+                <stencilZFailOp>KEEP</stencilZFailOp>
+                <stencilFunc>NEVER</stencilFunc>
+                <stencilRef>0</stencilRef>
+                <stencilMask>4294967295</stencilMask>
+                <stencilWriteMask>4294967295</stencilWriteMask>
+            </5>
+        </RenderStates>
+        <RenderStateIndex>
+            <PerStagePass index="0" stage="0" pass="1" variant="0"/>
+            <PerStagePass index="0" stage="0" pass="1" variant="1"/>
+            <PerStagePass index="0" stage="0" pass="1" variant="2"/>
+            <PerStagePass index="1" stage="1" pass="0" variant="0"/>
+            <PerStagePass index="1" stage="1" pass="0" variant="1"/>
+            <PerStagePass index="2" stage="1" pass="1" variant="0"/>
+            <PerStagePass index="2" stage="1" pass="1" variant="1"/>
+            <PerStagePass index="2" stage="1" pass="2" variant="0"/>
+            <PerStagePass index="2" stage="1" pass="3" variant="1"/>
+            <PerStagePass index="3" stage="2" pass="0" variant="0"/>
+            <PerStagePass index="4" stage="2" pass="1" variant="0"/>
+            <PerStagePass index="4" stage="2" pass="3" variant="0"/>
+            <PerStagePass index="5" stage="3" pass="0" variant="0"/>
+            <PerStagePass index="4" stage="3" pass="1" variant="0"/>
+            <PerStagePass index="4" stage="3" pass="2" variant="0"/>
+        </RenderStateIndex>
+        <texture>
+            <UNIT0>
+                <name>std_grass_steep/Albedo_roughness.png,std_grass/Albedo_roughness.png,std_cliffs/Albedo_roughness.png,std_cliffs_steep/Albedo_roughness.png,std_pebbles/Albedo_roughness.png,std_cliffs_grey/Albedo_roughness.png,std_sand_yellow/Albedo_roughness.png,std_grass_lush/Albedo_roughness.png</name>
+                <path>assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/</path>
+                <usage>NONE</usage>
+                <Sampler>
+                    <id>1</id>
+                </Sampler>
+                <UseForPrePass>0</UseForPrePass>
+            </UNIT0>
+            <OPACITY>
+                <name>alpha_maps_Alpha1.png,alpha_maps_Alpha2.png</name>
+                <path>assets/terrain/Main,assets/terrain/Main</path>
+                <usage>NONE</usage>
+                <Sampler>
+                    <id>2</id>
+                </Sampler>
+                <UseForPrePass>0</UseForPrePass>
+            </OPACITY>
+            <NORMALMAP>
+                <name>std_grass_steep/Normal.jpg,std_grass/Normal.jpg,std_cliffs/Normal.jpg,std_cliffs_steep/Normal.jpg,std_pebbles/Normal.jpg,std_cliffs_grey/Normal.jpg,std_sand_yellow/Normal.jpg,std_grass_lush/Normal.jpg</name>
+                <path>assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/</path>
+                <usage>NONE</usage>
+                <Sampler>
+                    <id>1</id>
+                </Sampler>
+                <UseForPrePass>0</UseForPrePass>
+            </NORMALMAP>
+            <HEIGHTMAP>
+                <name>heightfield.png</name>
+                <path>assets/terrain/Main</path>
+                <usage>NONE</usage>
+                <Sampler>
+                    <id>3</id>
+                </Sampler>
+                <UseForPrePass>0</UseForPrePass>
+            </HEIGHTMAP>
+            <SPECULAR>
+                <name>terrain_water_caustics.jpg,sandfloor009a.jpg,terrain_detail_NM.png,bruit_gaussien_2.jpg</name>
+                <path>assets/misc_images/,assets/misc_images/,assets/misc_images/,assets/misc_images/,assets/misc_images/,assets/misc_images/,assets/misc_images/,assets/misc_images/</path>
+                <usage>NONE</usage>
+                <Sampler>
+                    <id>1</id>
+                </Sampler>
+                <UseForPrePass>0</UseForPrePass>
+            </SPECULAR>
+            <METALNESS>
+                <name>std_grass_steep/Displacement.jpg,std_grass/Displacement.jpg,std_cliffs/Displacement.jpg,std_cliffs_steep/Displacement.jpg,std_pebbles/Displacement.jpg,std_cliffs_grey/Displacement.jpg,std_sand_yellow/Displacement.jpg,std_grass_lush/Displacement.jpg</name>
+                <path>assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/,assets/terrain/climates_05k/</path>
+                <usage>NONE</usage>
+                <Sampler>
+                    <id>1</id>
+                </Sampler>
+                <UseForPrePass>0</UseForPrePass>
+            </METALNESS>
+            <EMISSIVE>
+                <name/>
+                <path/>
+                <usage>NONE</usage>
+                <Sampler>
+                    <id>1</id>
+                </Sampler>
+                <UseForPrePass>0</UseForPrePass>
+            </EMISSIVE>
+            <UNIT1>
+                <name>medium_noise.png</name>
+                <path>assets/misc_images/</path>
+                <usage>NONE</usage>
+                <Sampler>
+                    <id>1</id>
+                </Sampler>
+                <UseForPrePass>0</UseForPrePass>
+            </UNIT1>
+        </texture>
+        <SamplerDescriptors>
+            <1>
+                <Sampler>
+                    <Filter min="LINEAR" mag="LINEAR" sampling="LINEAR"/>
+                    <Map U="REPEAT" V="REPEAT" W="REPEAT"/>
+                    <useRefCompare>false</useRefCompare>
+                    <comparisonFunction>LEQUAL</comparisonFunction>
+                    <anisotropy>16</anisotropy>
+                    <minLOD>-1000</minLOD>
+                    <maxLOD>1000</maxLOD>
+                    <biasLOD>0</biasLOD>
+                    <borderColour r="0" g="0" b="0" a="1"/>
+                </Sampler>
+            </1>
+            <2>
+                <Sampler>
+                    <Filter min="LINEAR" mag="LINEAR" sampling="LINEAR"/>
+                    <Map U="CLAMP_TO_EDGE" V="CLAMP_TO_EDGE" W="CLAMP_TO_EDGE"/>
+                    <useRefCompare>false</useRefCompare>
+                    <comparisonFunction>LEQUAL</comparisonFunction>
+                    <anisotropy>16</anisotropy>
+                    <minLOD>-1000</minLOD>
+                    <maxLOD>1000</maxLOD>
+                    <biasLOD>0</biasLOD>
+                    <borderColour r="0" g="0" b="0" a="1"/>
+                </Sampler>
+            </2>
+            <3>
+                <Sampler>
+                    <Filter min="LINEAR" mag="LINEAR" sampling="NONE"/>
+                    <Map U="CLAMP_TO_BORDER" V="CLAMP_TO_BORDER" W="CLAMP_TO_BORDER"/>
+                    <useRefCompare>false</useRefCompare>
+                    <comparisonFunction>LEQUAL</comparisonFunction>
+                    <anisotropy>16</anisotropy>
+                    <minLOD>-1000</minLOD>
+                    <maxLOD>1000</maxLOD>
+                    <biasLOD>0</biasLOD>
+                    <borderColour r="0" g="0" b="0" a="1"/>
+                </Sampler>
+            </3>
+        </SamplerDescriptors>
+    </Material>
+    <Lock__LoD__Level>0</Lock__LoD__Level>
+</RENDERING>
+<NETWORKING/>
+<RIGID_BODY/>

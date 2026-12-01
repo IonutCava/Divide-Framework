@@ -13,6 +13,237 @@
 
 namespace Divide
 {
+    TEST_CASE( "Parallel_For uses available workers", "[threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "Parallel workers" };
+        REQUIRE( pool.init( 2u ) );
+        const auto caller = std::this_thread::get_id();
+        std::atomic_bool workerVisited{ false };
+        std::array<std::atomic_uint, 512u> visits{};
+        ParallelForDescriptor descriptor{};
+        descriptor._iterCount = to_U32( visits.size() );
+        descriptor._partitionSize = 16u;
+        descriptor._priority = TaskPriority::HIGH;
+        Parallel_For( pool, descriptor, [&]( const U32 start, const U32 end )
+        {
+            if ( std::this_thread::get_id() == caller )
+            {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
+                while ( !workerVisited.load() && std::chrono::steady_clock::now() < deadline )
+                {
+                    std::this_thread::yield();
+                }
+            }
+            else
+            {
+                workerVisited = true;
+            }
+            for ( U32 i = start; i < end; ++i )
+            {
+                visits[i].fetch_add( 1u );
+            }
+        } );
+        pool.shutdown();
+        CHECK( workerVisited.load() );
+        for ( const auto& visit : visits )
+        {
+            CHECK( visit.load() == 1u );
+        }
+    }
+
+    TEST_CASE( "Parallel_For finishes when its pool is saturated", "[threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "Parallel saturation" };
+        REQUIRE( pool.init( 2u ) );
+        std::atomic_uint started{ 0u };
+        std::atomic_bool release{ false };
+        std::atomic_bool watchdogExpired{ false };
+        Task* blockers[2];
+        for ( Task*& blocker : blockers )
+        {
+            blocker = CreateTask( [&]( const Task& )
+            {
+                started.fetch_add( 1u );
+                while ( !release.load() )
+                {
+                    std::this_thread::yield();
+                }
+            } );
+            pool.enqueue( *blocker, TaskPriority::HIGH );
+        }
+
+        std::thread watchdog{ [&]
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 10 );
+            while ( !release.load() && std::chrono::steady_clock::now() < deadline )
+            {
+                std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+            }
+            if ( !release.exchange( true ) )
+            {
+                watchdogExpired = true;
+            }
+        } };
+
+        const auto startDeadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+        while ( started.load() != 2u && std::chrono::steady_clock::now() < startDeadline )
+        {
+            std::this_thread::yield();
+        }
+
+        std::array<std::atomic_uint, 1000u> visits{};
+        ParallelForDescriptor descriptor{};
+        descriptor._iterCount = to_U32( visits.size() );
+        descriptor._partitionSize = 16u;
+        descriptor._priority = TaskPriority::HIGH;
+        Parallel_For( pool, descriptor, [&]( const U32 start, const U32 end )
+        {
+            for ( U32 i = start; i < end; ++i )
+            {
+                visits[i].fetch_add( 1u );
+            }
+        } );
+        const bool finishedWithWorkersBlocked = !release.exchange( true );
+        watchdog.join();
+        for ( Task* blocker : blockers )
+        {
+            pool.wait( *blocker );
+        }
+        pool.shutdown();
+
+        CHECK( started.load() == 2u );
+        CHECK( finishedWithWorkersBlocked );
+        CHECK_FALSE( watchdogExpired.load() );
+        for ( const auto& visit : visits )
+        {
+            CHECK( visit.load() == 1u );
+        }
+    }
+
+    TEST_CASE( "Nested worker Parallel_For drains queued pool work without deadlocking", "[threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "Nested parallel drain" };
+        REQUIRE( pool.init( 2u ) );
+
+        std::atomic_bool helperStarted{ false };
+        std::atomic_bool subTaskRan{ false };
+        std::atomic_bool release{ false };
+        std::atomic_bool watchdogExpired{ false };
+        std::atomic_bool outerFinished{ false };
+
+        std::thread watchdog( [&]
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+            while ( !release.load() && std::chrono::steady_clock::now() < deadline )
+            {
+                std::this_thread::sleep_for( std::chrono::milliseconds( 10 ) );
+            }
+            if ( !release.exchange( true ) )
+            {
+                watchdogExpired = true;
+            }
+        } );
+
+        Task* outerTask = CreateTask( [&]( const Task& )
+        {
+            const auto outerThread = std::this_thread::get_id();
+            ParallelForDescriptor descriptor{};
+            descriptor._iterCount = 2u;
+            descriptor._partitionSize = 1u;
+            descriptor._priority = TaskPriority::HIGH;
+            Parallel_For( pool, descriptor, [&]( const U32, const U32 )
+            {
+                if ( std::this_thread::get_id() == outerThread )
+                {
+                    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+                    while ( !helperStarted.load() && !release.load() && std::chrono::steady_clock::now() < deadline )
+                    {
+                        std::this_thread::yield();
+                    }
+                    return;
+                }
+
+                // Helper worker waits on a sub-task queued to the same saturated pool, matching
+                // nested Scene::loadAsset() Parallel_For + WAIT_FOR_CONDITION waits.
+                helperStarted = true;
+                Task* subTask = CreateTask( [&]( const Task& )
+                {
+                    subTaskRan = true;
+                } );
+                pool.enqueue( *subTask, TaskPriority::HIGH );
+                while ( !subTaskRan.load() && !release.load() )
+                {
+                    std::this_thread::yield();
+                }
+            } );
+            outerFinished = true;
+        } );
+
+        pool.enqueue( *outerTask, TaskPriority::DONT_CARE_NO_IDLE );
+        pool.wait( *outerTask );
+        release = true;
+        watchdog.join();
+        pool.shutdown();
+
+        CHECK( helperStarted.load() );
+        CHECK( subTaskRan.load() );
+        CHECK( outerFinished.load() );
+        CHECK_FALSE( watchdogExpired.load() );
+    }
+
+    TEST_CASE( "DONT_CARE_NO_IDLE tasks stay on workers during main-thread waits", "[threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "No-idle isolation" };
+        REQUIRE( pool.init( 1u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        std::atomic_bool blockerStarted{ false };
+        std::atomic_bool releaseBlocker{ false };
+        std::atomic_bool ranOnMain{ false };
+        std::atomic_bool noIdleCompleted{ false };
+
+        Task* blocker = CreateTask( [&]( const Task& )
+        {
+            blockerStarted = true;
+            while ( !releaseBlocker.load() )
+            {
+                std::this_thread::yield();
+            }
+        } );
+        pool.enqueue( *blocker, TaskPriority::HIGH );
+
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+        while ( !blockerStarted.load() && std::chrono::steady_clock::now() < deadline )
+        {
+            std::this_thread::yield();
+        }
+        REQUIRE( blockerStarted.load() );
+
+        Task* noIdle = CreateTask( [&]( const Task& )
+        {
+            ranOnMain = Runtime::isMainThread();
+            noIdleCompleted = true;
+        } );
+        pool.enqueue( *noIdle, TaskPriority::DONT_CARE_NO_IDLE );
+
+        CHECK_FALSE( pool.threadWaiting() );
+        CHECK_FALSE( noIdleCompleted.load() );
+
+        releaseBlocker = true;
+        pool.wait( *blocker );
+        pool.wait( *noIdle );
+
+        CHECK( noIdleCompleted.load() );
+        CHECK_FALSE( ranOnMain.load() );
+    }
+
     TEST_CASE( "A single recording lane stays on its caller without dispatching tasks", "[threading][render_stage][render_smoke]" )
     {
         TaskPool pool{ "Inline recording" };
@@ -239,7 +470,6 @@ namespace Divide
         platformInitRunListener::PlatformInit();
 
         const bool samePool = GENERATE( true, false );
-        const bool allowPoolIdle = GENERATE( true, false );
         Application app;
         PlatformContext context{ app };
         std::atomic_bool workerStarted{ false };
@@ -266,11 +496,10 @@ namespace Divide
         descriptor._iterCount = 2u;
         descriptor._partitionSize = 1u;
         descriptor._priority = TaskPriority::HIGH;
-        descriptor._allowPoolIdle = allowPoolIdle;
-        Parallel_For( loader, descriptor, [&]( const Task*, const U32 start, const U32 )
+        Parallel_For( loader, descriptor, [&]( const U32, const U32 )
         {
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
-            if ( start == 0u )
+            if ( !Runtime::isMainThread() )
             {
                 TaskPool& completionPool = samePool ? loader : other;
                 completionPool.enqueue( *CreateTask( []( const Task& ) {} ), TaskPriority::HIGH, [&]
@@ -634,7 +863,7 @@ namespace Divide
         ParallelForDescriptor descriptor{};
         descriptor._iterCount = chunkCount;
         descriptor._partitionSize = 1u;
-        Parallel_For( pool, descriptor, [&]( const Task*, const U32 start, const U32 end )
+        Parallel_For( pool, descriptor, [&]( const U32 start, const U32 end )
         {
             for ( U32 i = start; i < end; ++i )
             {

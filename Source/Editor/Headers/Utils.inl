@@ -82,17 +82,28 @@ inline void RegisterFieldUndo(Editor& editor, const EditorComponentField& field,
     undo._newVal = newValue;
     undo._onChangedCbk = field._onUndoRedo;
     undo._ownerGUID = field._undoOwnerGUID;
-    undo._dataSetter = [data = field._data, setter = field._dataSetter, userData = field._userData](const T& value)
+    if (field._undoDataSetterFactory != nullptr)
     {
-        if (setter != nullptr)
+        const EditorComponentField::UndoSetter undoSetter = field._undoDataSetterFactory(&oldValue, &newValue);
+        undo._dataSetter = [undoSetter](const T& value)
         {
-            setter(&value, userData);
-        }
-        else
+            undoSetter(&value);
+        };
+    }
+    else
+    {
+        undo._dataSetter = [data = field._data, setter = field._dataSetter, userData = field._userData](const T& value)
         {
-            *static_cast<T*>(data) = value;
-        }
-    };
+            if (setter != nullptr)
+            {
+                setter(&value, userData);
+            }
+            else
+            {
+                *static_cast<T*>(data) = value;
+            }
+        };
+    }
     editor.registerUndoEntry(undo);
 }
 

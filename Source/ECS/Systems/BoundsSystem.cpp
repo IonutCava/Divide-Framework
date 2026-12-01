@@ -147,7 +147,7 @@ namespace Divide
                         ._iterCount = dirtyCount,
                         ._partitionSize = g_componentsPerPartition
                     },
-                    [this]( const Task* /*parentTask*/, const U32 start, const U32 end )
+                    [this]( const U32 start, const U32 end )
                     {
                         for (U32 i = start; i < end; ++i)
                         {

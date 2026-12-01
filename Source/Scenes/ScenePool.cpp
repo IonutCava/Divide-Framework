@@ -7,6 +7,7 @@
 
 #include "DefaultScene/Headers/DefaultScene.h"
 #include "WarScene/Headers/WarScene.h"
+#include "TestNavigation/Headers/TestNavigation.h"
 
 namespace Divide {
 

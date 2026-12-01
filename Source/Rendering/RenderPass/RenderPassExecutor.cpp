@@ -1108,7 +1108,7 @@ namespace Divide
                 _partitionBufferLocks[p].clear();
             }
 
-            const auto cbk = [&]( const Task* /*parentTask*/, const U32 start, const U32 end )
+            const auto cbk = [&]( const U32 start, const U32 end )
             {
                 GFX::MemoryBarrierCommand postDrawMemCmd{};
                 for ( U32 i = start; i < end; ++i )
@@ -1144,8 +1144,7 @@ namespace Divide
             {
                 ._iterCount = iterCount,
                 ._partitionSize = g_nodesPerPrepareDrawPartition,
-                ._priority = TaskPriority::DONT_CARE,
-                ._useCurrentThread = true
+                ._priority = TaskPriority::DONT_CARE
             };
 
             Parallel_For( _parent.parent().platformContext().taskPool( TaskPoolType::RENDERER ), descriptor, cbk );
@@ -1236,7 +1235,7 @@ namespace Divide
             _partitionBufferLocks[p].clear();
         }
 
-        const auto cbk = [&]( const Task* /*parentTask*/, const U32 start, const U32 end )
+        const auto cbk = [&]( const U32 start, const U32 end )
         {
             GFX::MemoryBarrierCommand postDrawMemCmd{};
             for ( U32 i = start; i < end; ++i )
@@ -1274,8 +1273,7 @@ namespace Divide
         {
             ._iterCount = nodeCount,
             ._partitionSize = g_nodesPerPrepareDrawPartition,
-            ._priority = TaskPriority::DONT_CARE,
-            ._useCurrentThread = true
+            ._priority = TaskPriority::DONT_CARE
         };
         Parallel_For( _parent.parent().platformContext().taskPool( TaskPoolType::RENDERER ), descriptor, cbk );
 
