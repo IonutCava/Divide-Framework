@@ -67,6 +67,7 @@ public:
 
     bool initPhysicsScene(Scene& scene) override;
     bool destroyPhysicsScene(const Scene& scene) override;
+    void applySceneSettings(const PhysicsSceneSettings& settings) override;
 
     PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
     [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;

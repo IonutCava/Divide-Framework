@@ -87,8 +87,9 @@ to dynamic makes it fall under gravity.
 
 - `PhysicsJolt::initPhysicsAPI` creates the `JPH::PhysicsSystem`, the job-system thread
   pool, and the temporary allocator, registers two object layers (`NON_MOVING`,
-  `MOVING`) with their pair/broad-phase filters, and sets gravity from
-  `DEFAULT_GRAVITY` (Y-up, decision 0001). Contact/activation listeners are
+  `MOVING`) with their pair/broad-phase filters, and applies the default
+  `PhysicsSceneSettings` (gravity `DEFAULT_GRAVITY`, Y-up, decision 0001). Each scene's settings
+  replace it on activation (see Design decisions). Contact/activation listeners are
   registered but inert.
 - `PXDevice::initPhysicsAPI` stores `simSpeed` (`runtime.simSpeed` in the config) via
   `updateTimeStep`. A speed of 0 pauses the simulation.
@@ -100,9 +101,9 @@ to dynamic makes it fall under gravity.
   transforms, their children, and their bounds before anything renders. Each tick runs
   one `PhysicsSystem::Update` with the scaled tick quantized once to integer microseconds.
   `SceneGraph::tickPhysics` passes that same `simulatedStepUS` to pose sync and
-  `PXDevice::fixedUpdate`. Jolt converts it to seconds and uses `CollisionStepsFor(dt)`
-  sub-steps (at most 1 / `PHYSICS_COLLISION_STEPS_PER_SECOND`
-  each, so two at speed 1). Catch-up is capped by Kernel `MAX_FRAME_SKIP` (4). See
+  `PXDevice::fixedUpdate`. Jolt converts it to seconds and uses `CollisionStepsFor(dt, rate)`
+  sub-steps (at most 1 / the active scene's `collisionStepsPerSecond` each, so two at the
+  default 60 Hz and speed 1). Catch-up is capped by Kernel `MAX_FRAME_SKIP` (4). See
   [docs/decisions/0002-physics-step-coupling.md](../decisions/0002-physics-step-coupling.md).
 - While paused (`freezeGameTime`, so the game tick is 0) or at `simSpeed` 0, ticks still
   sync bodies to their nodes but do not step or write back, so colliders follow editor
@@ -288,12 +289,22 @@ planned.
   measured budget justifies more. At Jolt initialization, each configured value is clamped
   to `[Config::Physics::MIN_CAPACITY, Config::Physics::MAX_CAPACITY]` (1 to 1,048,576) in the configuration itself and
   logged when out of range. XML serialization otherwise reads and writes these fields directly.
-- **Per-scene physics settings (planned).** Gravity and other simulation settings (time step,
-  solver iterations) will be per-scene configuration read from the scene's XML description,
-  not hard-coded in `initPhysicsAPI`, and applied to the shared world when a scene becomes
-  active. Retained scenes are reactivated without `postLoad`, so applying them only in
-  `initPhysicsScene(Scene&)` is not enough; activation is the hook. The engine is Y-up
-  (`MathVectors.h`, `WORLD_Y_AXIS`), so gravity points along `-Y`.
+- **Per-scene physics settings (implemented).** `PhysicsSceneSettings`
+  (`Source/Physics/Headers/PhysicsSceneSettings.h`) holds gravity, collision sub-steps per
+  second, Jolt velocity steps and position steps. It lives in `SceneState::physicsSettings`,
+  is read from scene XML in `Scene::loadXML` (`LoadPhysicsSceneSettings`), written in
+  `Scene::saveXML` (`SavePhysicsSceneSettings`), and applied by `Scene::onSetActive` through
+  `PXDevice::applySceneSettings` before the ECS re-adds bodies. Activation is the hook because
+  retained scenes are reactivated without `postLoad`; nothing is applied during load.
+  One shared world is reused, so a scene with missing values applies the defaults again.
+  XML shape under `<physics>`: `<gravity x= y= z=/>`, `<collisionStepsPerSecond>`,
+  `<velocitySteps>`, `<positionSteps>`. Defaults and ranges are in `Config::Physics`
+  (`Source/EngineConfig.h`): 60 Hz in 1..480, velocity 10 in 2..128, position 2 in 1..64.
+  Counts are parsed signed, so negatives clamp rather than wrap; malformed counts use the
+  default; non-finite or malformed gravity resets to `DEFAULT_GRAVITY`; every correction is
+  logged. The Kernel tick, `simSpeed` and capacities remain global. The engine is Y-up
+  (`MathVectors.h`, `WORLD_Y_AXIS`), so default gravity points along `-Y`. Jolt does not wake
+  sleeping bodies when gravity changes; scene activation is expected to re-add bodies.
 - **Default static.** Every node that should collide starts as a static rigid body.
   Static bodies use `EMotionType::Static` and the `NON_MOVING` object layer; changing a
   body to dynamic (below) flips it to `EMotionType::Dynamic` on the `MOVING` layer so it
@@ -320,9 +331,6 @@ planned.
 - Terrain: `HeightFieldShape` with height data plumbed in, replacing the current
   no-body fallback.
 - Water: a buoyancy system (currently returns no body).
-- Per-scene physics settings (gravity, time step, solver iterations) read from the scene
-  XML and applied on scene activation instead of the explicit default. Capacities are not
-  part of this; they are global (see Design decisions).
 - Instanced vegetation colliders (a dedicated system).
 - Kinematic body driving, ragdoll, vehicle, and a Jolt character controller.
 
@@ -364,8 +372,8 @@ Water is planned as a buoyancy system rather than a solid collider.
 
 - When adding a body shape, reuse `BoundsComponent` and the node `SceneNodeType` rather
   than reaching into rendering geometry directly.
-- When changing gravity or other simulation settings, route the value through the scene
-  XML settings so it stays per-scene and serializable. Body/pair/contact capacities are
+- When changing gravity or other simulation settings, extend `PhysicsSceneSettings` and its
+  XML load/save so the value stays per-scene and serializable. Body/pair/contact capacities are
   the exception: keep them in the global `Configuration::Physics`, never in scene XML.
 - Preserve the object-layer mapping (`PhysicsGroup` → `NON_MOVING`/`MOVING`) unless a
   new layer is introduced deliberately; adding a layer means updating all three filter
@@ -386,9 +394,8 @@ Water is planned as a buoyancy system rather than a solid collider.
   shape sync and once per Kernel tick for the pose sync, paused or not (a walk up the
   hierarchy each time), and reads its primitive's local bounds; cost grows with body
   count and hierarchy depth.
-- The 60 Hz collision sub-step rate (`PHYSICS_COLLISION_STEPS_PER_SECOND`) is a
-  compiled constant until per-scene physics settings land (see
-  [Remaining work](#remaining-work)).
+- The collision sub-step rate is per scene (`collisionStepsPerSecond`, default 60 Hz);
+  higher rates raise the per-tick sub-step count and cost.
 - A node animated every frame with the default Static group moves a static body (a
   broad-phase update plus a wake query) every frame. Use Kinematic for moving
   colliders.
