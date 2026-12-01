@@ -8,7 +8,6 @@
 #include <functional>
 #include <memory>
 #include <new>
-#include <stdexcept>
 #include <type_traits>
 
 namespace Divide
@@ -46,6 +45,10 @@ namespace Divide
         struct LargeCapturePayload
         {
             std::array<U64, 16u> _words{};
+        };
+
+        struct TestUnwindException
+        {
         };
     } // namespace
 
@@ -347,9 +350,9 @@ namespace Divide
                 {
                     Memory::ScopedAllowHeapAllocation allowB( reasonB );
                     Memory::RecordHeapRequest( Memory::AllocationOrigin::GLOBAL_NEW, 200u );
-                    throw std::runtime_error( "unwind" );
+                    throw TestUnwindException{};
                 }
-                catch ( const std::runtime_error& )
+                catch ( const TestUnwindException& )
                 {
                 }
 
