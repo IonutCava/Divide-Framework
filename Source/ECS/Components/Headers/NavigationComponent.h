@@ -57,8 +57,10 @@ public:
     {
         std::function<NavigationContext()> _getContext;
         std::function<void(NavigationContext)> _setContext;
+        EditorComponentField::UndoSetterFactory _makeContextUndoSetter;
         std::function<bool()> _getDetailOverride;
         std::function<void(bool)> _setDetailOverride;
+        EditorComponentField::UndoSetterFactory _makeDetailOverrideUndoSetter;
     };
 
     static void RegisterFields(EditorComponent& editorComponent, const FieldBindings& bindings);

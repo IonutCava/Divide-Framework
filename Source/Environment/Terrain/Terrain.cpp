@@ -663,6 +663,7 @@ bool Terrain::loadResources( PlatformContext& context )
             if ( _physicsVerts.size() != expectedVertexCount )
             {
                 _physicsVerts.clear();
+                terrainCache.clear();
             }
         }
         else

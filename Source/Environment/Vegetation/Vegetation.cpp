@@ -64,8 +64,9 @@ namespace Divide
         [[nodiscard]] U64 TreePlacementHash( const VegetationDescriptor& descriptor, const TerrainDescriptor& terrainDescriptor )
         {
             // v6: scope by terrain descriptor/tree map; projects can share node and mesh names but not placement data
-            U64 hash = _ID( "mixed-tree-placements-v6" );
+            U64 hash = _ID( "mixed-tree-placements-v7" );
             hash = _ID( GetVariable( terrainDescriptor, "descriptor" ).c_str(), hash );
+            hash = _ID( GetVariable( terrainDescriptor, "heightfield" ).c_str(), hash );
             hash = _ID( GetVariable( terrainDescriptor, "treeMap" ).c_str(), hash );
             hash = (hash ^ (to_U64( terrainDescriptor._dimensions.x ) << 16 | terrainDescriptor._dimensions.y)) * prime_64_const;
             hash = (hash ^ std::bit_cast<U32>( terrainDescriptor._altitudeRange.x )) * prime_64_const;
