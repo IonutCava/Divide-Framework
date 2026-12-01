@@ -142,6 +142,10 @@ DISABLE_MSVC_WARNING_POP()
 #include "Core/Headers/GUIDWrapper.h"
 
 #include "Platform/Headers/PlatformDefines.h"
+#include "Core/Memory/Headers/LinearArena.h"
+#include "Core/Memory/Headers/FrameArena.h"
+#include "Core/Memory/Headers/FrameContainers.h"
+#include "Core/Memory/Headers/FrameFormat.h"
 #include "Core/Math/Headers/MathMatrices.h"
 #include "Core/Math/Headers/Quaternion.h"
 #include "Core/Headers/TaskPool.h"

@@ -161,7 +161,9 @@ See [Threading](threading.md#allocation-tickets-and-enqueuejoined) for the full
 
 `Memory::ScopedAllowHeapAllocation(AllowReason)` temporarily marks allocations
 on the current thread as allowed. `Memory::AllowReason` (`AllocationTracker.h`)
-starts empty except for `AllowReason::NONE` (and `AllowReason::COUNT`); every
+starts empty except for `AllowReason::NONE`, `AllowReason::FRAME_ARENA_SHRINK`
+(frame-arena slab release during reset/shrink) and the final `AllowReason::COUNT`
+sentinel; every
 reviewed exception added later must have a named owner and call-site rationale
 and stays within `Config::AllocationTracking::MAX_ALLOW_REASONS` (`16`).
 
@@ -222,3 +224,71 @@ Constants live in `Config::AllocationTracking` (`Source/EngineConfig.h`):
   verifies the `MID_FRAME_ALLOC` record against `result.txt` and classifies
   Gate failures as `mid_frame_alloc_coverage` or `mid_frame_alloc_budget`
   without triggering GPU recovery.
+
+## Frame arenas
+
+Frame-lifetime scratch memory comes from bump allocators in
+`Source/Core/Memory/` instead of the heap. Nothing in the engine is migrated to
+them yet; consumers adopt them per subsystem. The design rationale is recorded in
+[0003: Frame arena lifetime](../decisions/0003-frame-arena-lifetime.md).
+
+### Types
+
+- `LinearArena` (`FrameArena` alias, `LinearArena.h`): single-owner-thread bump
+  allocator over a chain of 64-byte-aligned `ArenaSlab`s. `allocate`, `emplace`
+  and `allocateArray` accept only trivially destructible types; typed counts are
+  checked before multiplication. `mark`/`rewind` and RAII `ScopedArenaMarker`
+  provide LIFO scopes. Slabs only come from `SlabSource`, which wraps the aligned
+  allocation in `ScopedHeapSeam(AllocationOrigin::FRAME_ARENA_SLAB, bytes)` so growth is
+  counted (and disallowed mid-frame) exactly once, with no silent fallback.
+- `ConcurrentLinearArena` (ring arena): any-thread allocation, with an admission
+  gate (`closeAndDrain`/`openAdmission`), a reset serial checked before any slab
+  pointer is read, and growth under a mutex. `Memory::FrameRingArena(slot)`
+  provides one per frame in flight. `GFXDevice::frameStarted` calls
+  `ResetFrameRingSlot` (after the uniform arena `beginFrame`) and
+  `frameEnded` calls `EndFrameRingSlot` before `flushWindow()`; no ring memory may
+  be written after the slot is submitted to the GPU.
+- `Memory::ThreadFrameArena()`: the calling thread's arena. The main thread resets
+  at `Kernel::onLoop` via `Memory::OnFrameEnd()`. Pool workers reset lazily,
+  see below.
+
+### Lifetime rules
+
+- Work units: `TaskPool::runTask` and each `Parallel_For` helper run inside a
+  `ScopedFrameArenaWorkUnit`. A top-level unit resets its worker's arena if a
+  frame epoch passed since the thread's previous unit; nested/stolen units never
+  reset and pin whatever they allocated past the enclosing `ScopedArenaMarker`
+  (`_pinClamps`). `OnThreadIdle()` performs the same lazy reset for idle workers.
+- Arena memory is valid until the owning thread's next reset: for the main thread
+  until the next `OnFrameEnd`; for a worker until its next top-level unit after an
+  epoch bump. Join workers before frame end if their data is consumed on main.
+- Never store arena pointers or `frame_*` containers in persistent objects, statics,
+  `thread_local`s or task completion callbacks. Threads that are not frame
+  participants (Console, Jolt, audio) must check `ThreadFrameArenaAvailable()`.
+- A thread exit destroys its arena and releases its telemetry slot.
+
+### EASTL adapters and `FrameFormat`
+
+- `EASTLFrameAllocator` is stateless (routes to `ThreadFrameArena()`, all instances
+  equal, `deallocate` is a no-op). Debug/Profile builds stamp it with
+  `CurrentUnitEpoch()` and flag use across epochs. `EASTLArenaAllocator<Arena>` is
+  bound to one arena; moves copy the pointer because EASTL swaps allocators back
+  during vector moves. Aliases: `frame_vector`, `frame_hash_map`, `frame_string`;
+  `IsFrameAllocated<T>` supports `static_assert`s in persistent storage. These are plain
+  EASTL containers: validate externally sourced counts before calling them.
+- `Util::FrameFormat(fmt, args...)` (`FrameFormat.h`) returns a NUL-terminated
+  `std::string_view` in the thread arena, reserving a bounded tail window, trimming
+  it and retrying with the exact size on overflow. It never truncates and is
+  reentrancy-safe for custom formatters.
+
+### Configuration, telemetry, checks
+
+Constants are in `Config::FrameArena` (`EngineConfig.h`): initial sizes, slab
+min/max growth, shrink interval (`120` resets, `125%` headroom), soft/long-lived
+warning limits. `Memory::GetFrameArenaStats()` (main thread) returns capacity,
+peaks, growth/oversize/pin counters, ring usage and stale thread counts;
+`OnFrameEnd` logs each warning once per thread slot. Exporting these to the
+smoke `MID_FRAME_ALLOC` record is deferred. Debug/Profile builds check owner
+thread, alignment, LIFO markers and generations; Debug fills with `0xCD`/`0xDD`;
+ASan builds poison unused arena ranges. Slab release during shrink runs inside
+`ScopedAllowHeapAllocation(AllowReason::FRAME_ARENA_SHRINK)`.
