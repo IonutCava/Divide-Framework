@@ -37,14 +37,16 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide
 {
 
+struct EngineCommandLine;
+
 struct Engine final : NonCopyable, NonMovable
 {
 
     [[nodiscard]] static ErrorCode Run(const int argc, char** argv);
 
 private:
-    [[nodiscard]] static ErrorCode Init(Application& app, int argc, char **argv);
-    [[nodiscard]] static ErrorCode RunInternal(const int argc, char** argv);
+    [[nodiscard]] static ErrorCode Init(Application& app, const EngineCommandLine& commandLine);
+    [[nodiscard]] static ErrorCode RunInternal(const EngineCommandLine& commandLine);
 };
 
 } // namespace Divide

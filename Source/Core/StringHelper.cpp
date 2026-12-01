@@ -56,22 +56,6 @@ bool FindCommandLineArgument(const int argc, char** argv, const char* target_arg
     return false;
 }
 
-bool ExtractStartupProject( int argc, char** argv, string& projectOut, const char* arg_prefix)
-{
-    string tempArg( arg_prefix );
-
-    for(int i = 0; i < argc; ++i)
-    {
-        if (auto m = ctre::match<Paths::g_useProjectPattern>(argv[i]))
-        {
-            projectOut = m.get<2>();
-            return true;
-        }
-    }
-
-    return false;
-}
-
 bool IsNumber(const char* s) {
     F32 number = 0.0f;
     if (istringstream(s) >> number) {

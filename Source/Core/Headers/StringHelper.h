@@ -55,7 +55,6 @@ namespace Divide {
 
         [[nodiscard]] CommandLineArgumentMatch MatchCommandLineArgument( std::string_view argument, std::string_view target_arg,
                                                                           std::string_view arg_prefix = "--" ) noexcept;
-        bool ExtractStartupProject(int argc, char** argv, string& projectOut, const char* arg_prefix = "--");
 
         template< typename T_str = string>  requires valid_replace_string<T_str>
         bool ReplaceStringInPlace(T_str& subject, std::span<const std::string_view> search, std::string_view replace, bool recursive = false);

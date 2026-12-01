@@ -112,6 +112,12 @@ namespace ECS { namespace util {
 
 		std::vector<TableEntry> m_Table;
 
+		// Non-null placeholder marking a reserved slot. Never dereferenced.
+		static T* ReservedObject()
+		{
+			static char s_ReservedSlot;
+			return reinterpret_cast<T*>(&s_ReservedSlot);
+		}
 
 		void GrowTable()
 		{
@@ -159,6 +165,20 @@ namespace ECS { namespace util {
 			this->m_Table[i].second = rawObject;		
 
 			return Handle(i, this->m_Table[i].first);
+		}
+
+		// Claims a slot without an object so the handle is known before the object is constructed.
+		// Resolves to nullptr until BindHandle is called.
+		Handle ReserveHandle()
+		{
+			return this->AcquireHandle(ReservedObject());
+		}
+
+		void BindHandle(Handle handle, T* rawObject)
+		{
+			assert((handle.index < this->m_Table.size() && handle.version == this->m_Table[handle.index].first) && "Invalid handle!");
+			assert(this->m_Table[handle.index].second == ReservedObject() && "Handle was not reserved!");
+			this->m_Table[handle.index].second = rawObject;
 		}
 
 		void ReleaseHandle(Handle handle)
@@ -227,7 +247,10 @@ namespace ECS { namespace util {
 		inline T* operator[](Handle handle)
 		{
 			assert((handle.index < this->m_Table.size() && handle.version == this->m_Table[handle.index].first) && "Invalid handle!");
-			return (this->m_Table[handle.index].first == handle.version ? this->m_Table[handle.index].second : nullptr);
+			if (this->m_Table[handle.index].first != handle.version || this->m_Table[handle.index].second == ReservedObject())
+					return nullptr;
+
+				return this->m_Table[handle.index].second;
 		}
 
 	}; // class HandleTable	
