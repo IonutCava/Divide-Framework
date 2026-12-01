@@ -608,6 +608,27 @@ namespace Divide {
             s_maxLocksInFlight = 0u;
         }
 
+        if (ImGui::CollapsingHeader("Physics", ImGuiTreeNodeFlags_SpanAvailWidth))
+        {
+            // Session-only: deliberately does not touch Configuration::Runtime::simSpeed.
+            F32 simSpeed = context().pfx().simulationSpeed();
+            const bool entered = ImGui::InputFloat("Simulation speed", &simSpeed, 0.1f, 1.0f, "%.2f", ImGuiInputTextFlags_EnterReturnsTrue);
+            const bool committed = entered || ImGui::IsItemDeactivatedAfterEdit();
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Physics-only speed multiplier (does not affect the game clock).\n0 pauses physics, 1 is real-time.\nHigh values increase physics cost.");
+            }
+            if (committed && std::isfinite(simSpeed))
+            {
+                context().pfx().updateTimeStep(simSpeed);
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("1x"))
+            {
+                context().pfx().updateTimeStep(1.f);
+            }
+        }
+
         if (ImGui::CollapsingHeader( ICON_FK_SUN_O " / " ICON_FK_MOON_O " Day/Night Settings", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
         {
             bool dayNightEnabled = activeScene->dayNightCycleEnabled();

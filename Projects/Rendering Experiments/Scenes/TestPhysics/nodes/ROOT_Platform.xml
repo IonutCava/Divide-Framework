@@ -109,6 +109,6 @@
 </RENDERING>
 <NETWORKING/>
 <RIGID_BODY>
-    <Collision__Group>0</Collision__Group>
+    <Collision__Group>2</Collision__Group>
 </RIGID_BODY>
 <SELECTION/>

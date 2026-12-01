@@ -57,9 +57,11 @@ public:
     bool closePhysicsAPI() override;
 
     void updateTimeStep(F32 simSpeed);
+    [[nodiscard]] F32 simulationSpeed() const noexcept { return _simulationSpeed; }
 
-    /// One game tick: step + write-back. Caller runs sync-before-step. No-op when paused (gameTickUS 0).
-    void fixedUpdate(U64 gameTickUS);
+    [[nodiscard]] U64 simulatedTickUS(U64 gameTickUS) const noexcept;
+    /// One already-scaled tick: step + write-back. Caller runs sync-before-step.
+    void fixedUpdate(U64 simulatedStepUS);
 
     void idle() override;
 
@@ -90,6 +92,7 @@ protected:
 private:
     PhysicsAPIWrapper_uptr _api = nullptr;
     std::atomic_bool _debugDrawEnabled{ false };
+    F32 _simulationSpeed = 1.f;
 
 };
 

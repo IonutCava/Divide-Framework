@@ -11,6 +11,52 @@
 
 namespace Divide
 {
+    namespace
+    {
+        class RecordingPhysics final : public PhysicsAPIWrapper
+        {
+        public:
+            explicit RecordingPhysics(PlatformContext& context) : PhysicsAPIWrapper(context) {}
+            using PhysicsAPIWrapper::fixedUpdate;
+
+            U64 _stepUS = 0u;
+            U64 _writeBackUS = 0u;
+            U32 _steps = 0u;
+
+            PhysicsBodyCounts bodyCounts() const override { return {}; }
+            ErrorCode initPhysicsAPI(F32) override { return ErrorCode::NO_ERR; }
+            bool closePhysicsAPI() override { return true; }
+            void idle() override {}
+            bool initPhysicsScene(Scene&) override { return true; }
+            bool destroyPhysicsScene(const Scene&) override { return true; }
+            void frameStartedInternal(U64 stepUS) override { _stepUS = stepUS; ++_steps; }
+            void frameEndedInternal(U64 stepUS) override { _writeBackUS = stepUS; }
+            PhysicsAsset* createRigidActor(SceneGraphNode*, RigidBodyComponent&) override { return nullptr; }
+            bool supportsRigidActor(const SceneGraphNode*) const override { return false; }
+            bool intersect(const Ray&, float2, vector<SGNRayResult>&) const override { return false; }
+        };
+    }
+
+    TEST_CASE( "Physics steps consume the quantized simulated tick once", "[physics]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Application app;
+        PlatformContext context{ app };
+        RecordingPhysics physics{ context };
+
+        const U64 simulatedStepUS = SimulatedTickMicroseconds( 100000u, 0.5f );
+        REQUIRE( simulatedStepUS == 50000u );
+        physics.fixedUpdate( simulatedStepUS );
+        CHECK( physics._steps == 1u );
+        CHECK( physics._stepUS == 50000u );
+        CHECK( physics._writeBackUS == 50000u );
+
+        physics.fixedUpdate( SimulatedTickMicroseconds( 0u, 1.f ) );
+        physics.fixedUpdate( SimulatedTickMicroseconds( 100000u, 0.f ) );
+        physics.fixedUpdate( SimulatedTickMicroseconds( 1u, 0.1f ) );
+        CHECK( physics._steps == 1u );
+    }
+
     TEST_CASE( "A paused game tick simulates no time", "[physics]" )
     {
         CHECK( SimulatedTickSeconds( 0u, 1.f ) == 0.f );
