@@ -43,7 +43,11 @@ namespace ECS {
 		EntityTypeId GetStaticEntityTypeID() const override { return STATIC_ENTITY_TYPE_ID; }
 
 		Entity() 
-		{}
+		{
+			// Only claims the pending EntityManager::CreateEntity<E> context; entities of other types
+			// constructed by earlier bases/members never match it.
+			BindConstructionScope(STATIC_ENTITY_TYPE_ID);
+		}
 
 		virtual ~Entity()
 		{}

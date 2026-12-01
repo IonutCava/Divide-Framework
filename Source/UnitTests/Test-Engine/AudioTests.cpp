@@ -105,7 +105,7 @@ namespace Divide
             };
 
             Application app;
-            Kernel kernel{ 0, nullptr, app };
+            Kernel kernel{ EngineCommandLine{}, app };
             PlatformContext& context = kernel.platformContext();
             bool terminated = false;
             SCOPE_EXIT
