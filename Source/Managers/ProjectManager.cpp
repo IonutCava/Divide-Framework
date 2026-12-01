@@ -10,6 +10,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Headers/StartupLaunch.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Time/Headers/ProfileTimer.h"
 #include "Core/Resources/Headers/ResourceCache.h"
@@ -132,23 +133,20 @@ namespace Divide
         , _scenePool( *this )
         , _parentManager( parentMgr )
     {
-        const std::filesystem::directory_iterator end;
-        for ( std::filesystem::directory_iterator iter{ (Paths::g_projectsLocation / projectID._name / Paths::g_scenesLocation).fileSystemPath() }; iter != end; ++iter )
+        const std::filesystem::path scenesPath = (Paths::g_projectsLocation / projectID._name / Paths::g_scenesLocation).fileSystemPath();
+        std::string listingError;
+        for ( const std::string& name : StartupLaunch::ListFolderNames( scenesPath, listingError ) )
         {
-            if ( std::filesystem::is_directory( *iter )  &&
-                 iter->path().filename().string().compare( Config::DELETED_FOLDER_NAME ) != 0 )
+            if ( name.size() > StartupLaunch::MAX_NAME_BYTES )
             {
-                auto name = iter->path().filename().string();
-                if ( name.length() > 255 )
-                {
-                    name = name.substr( 0, 255 );
-                }
-
-                _sceneEntries.emplace_back( SceneEntry
-                {
-                    ._name = name.c_str()
-                });
+                Console::errorfn( "Scene name [ {} ] in project [ {} ] exceeds {} bytes", name, projectID._name, StartupLaunch::MAX_NAME_BYTES );
+                continue;
             }
+            _sceneEntries.emplace_back( SceneEntry{ ._name = name.c_str() } );
+        }
+        if ( !listingError.empty() )
+        {
+            Console::errorfn( "{}", listingError );
         }
 
         const ResourcePath projectPath = Paths::g_projectsLocation / projectID._name;
@@ -412,22 +410,24 @@ namespace Divide
         }
 
         _availableProjects.clear();
-        const std::filesystem::directory_iterator end;
-        for ( std::filesystem::directory_iterator iter{ Paths::g_projectsLocation.fileSystemPath() }; iter != end; ++iter )
+        std::string listingError;
+        for ( const std::string& projectName : StartupLaunch::ListFolderNames( Paths::g_projectsLocation.fileSystemPath(), listingError ) )
         {
-            if ( !std::filesystem::is_directory( *iter ) ||
-                 iter->path().filename().string().compare( Config::DELETED_FOLDER_NAME ) == 0 )
+            if ( projectName.size() > StartupLaunch::MAX_NAME_BYTES )
             {
+                Console::errorfn( "Project name [ {} ] exceeds {} bytes", projectName, StartupLaunch::MAX_NAME_BYTES );
                 continue;
             }
-
-            const std::string projectName = iter->path().filename().string();
 
             _availableProjects.emplace_back( ProjectID
             {
                 ._guid = _ID( projectName ),
                 ._name = projectName.c_str()
             });
+        }
+        if ( !listingError.empty() )
+        {
+            Console::errorfn( "{}", listingError );
         }
 
         return _availableProjects;
@@ -447,69 +447,43 @@ namespace Divide
 
     ErrorCode ProjectManager::loadProject( const ProjectID& targetProject, const bool deferToStartOfFrame )
     {
-        _projectSwitchTarget._targetProject = targetProject;
-
         if (!deferToStartOfFrame)
         {
-            return loadProjectInternal();
+            _projectSwitchTarget = {};
+            return loadProjectInternal( targetProject );
         }
 
+        _projectSwitchTarget._targetProject = targetProject;
         return ErrorCode::NO_ERR;
     }
 
 
-    ErrorCode ProjectManager::loadProjectInternal()
+    ErrorCode ProjectManager::loadProjectInternal( const ProjectID& project, const std::optional<std::string>& sceneOverride )
     {
-        SwitchProjectTarget target = _projectSwitchTarget;
-        _projectSwitchTarget = {};
-
         if ( _activeProject != nullptr )
         {
-            Console::warnfn( LOCALE_STR( "WARN_PROJECT_CHANGE" ), _activeProject->id()._name, target._targetProject._name );
+            Console::warnfn( LOCALE_STR( "WARN_PROJECT_CHANGE" ), _activeProject->id()._name, project._name );
         }
 
-        _activeProject = std::make_unique<Project>( *this, target._targetProject );
-
-        if ( _activeProject == nullptr || _activeProject->getSceneEntries().empty() )
-        {
-            Console::errorfn( LOCALE_STR( "ERROR_PROJECT_LOAD" ), target._targetProject._name );
-            return ErrorCode::MISSING_PROJECT_DATA;
-        }
+        _activeProject = std::make_unique<Project>( *this, project );
 
         const SceneEntries& sceneEntries = _activeProject->getSceneEntries();
-        auto startupScene = sceneEntries.cbegin();
 
-        const auto findSceneByName = [&sceneEntries]( const char* sceneName )
+        std::vector<std::string_view> sceneNames;
+        sceneNames.reserve( sceneEntries.size() );
+        for ( const SceneEntry& entry : sceneEntries )
         {
-            return std::find_if( sceneEntries.cbegin(), sceneEntries.cend(), [sceneName]( const SceneEntry& entry )
-            {
-                return entry._name == sceneName;
-            });
-        };
-
-        if ( RenderSmokeTest::Enabled() && !RenderSmokeTest::Scene().empty() )
-        {
-            startupScene = findSceneByName( RenderSmokeTest::Scene().c_str() );
-            if ( startupScene == sceneEntries.cend() )
-            {
-                Console::errorfn( LOCALE_STR( "ERROR_SCENE_LOAD" ), RenderSmokeTest::Scene().c_str() );
-                return ErrorCode::MISSING_SCENE_DATA;
-            }
-        }
-        else
-        {
-            startupScene = findSceneByName( _activeProject->startupSceneConfig().startupScene.c_str() );
-            if ( startupScene == sceneEntries.cend() )
-            {
-                startupScene = findSceneByName( Config::DEFAULT_SCENE_NAME );
-            }
-
-            if ( startupScene == sceneEntries.cend() )
-            {
-                startupScene = sceneEntries.cbegin();
-            }
+            sceneNames.emplace_back( entry._name.c_str(), entry._name.size() );
         }
 
+        const auto sceneChoice = StartupLaunch::ChooseScene( sceneOverride, sceneNames, _activeProject->startupSceneConfig().startupScene, Config::DEFAULT_SCENE_NAME );
+        if ( !sceneChoice._index.has_value() )
+        {
+            Console::errorfn( "Startup scene selection failed for project [ {} ]: {}", project._name, sceneChoice._error );
+            return ErrorCode::MISSING_SCENE_DATA;
+        }
+
+        const SceneEntry* startupScene = &sceneEntries[*sceneChoice._index];
         SwitchSceneTarget sceneTarget
         {
             ._targetScene = *startupScene,
@@ -538,21 +512,27 @@ namespace Divide
         parent().platformContext().taskPool(TaskPoolType::LOW_PRIORITY).wait( *_saveTask );
     }
 
-    void ProjectManager::initPostLoadState() noexcept
+    void ProjectManager::initPostLoadState( [[maybe_unused]] const bool openEditor ) noexcept
     {
         processInput(true);
 
-        if constexpr( Config::Build::IS_EDITOR_BUILD )
+        bool editorRunning = false;
+        if constexpr( Config::Build::ENABLE_EDITOR )
         {
-            static_assert(Config::Build::ENABLE_EDITOR);
-            DisplayWindow& window = platformContext().mainWindow();
-            if ( window.type() == WindowType::WINDOW )
+            if ( openEditor )
             {
-                window.maximized( true );
-            }
+                DisplayWindow& window = platformContext().mainWindow();
+                if ( window.type() == WindowType::WINDOW )
+                {
+                    window.maximized( true );
+                }
 
-            platformContext().editor().toggle( true );
+                platformContext().editor().toggle( true );
+            }
+            editorRunning = platformContext().editor().running();
         }
+        Console::printfn( LOCALE_STR( "START_ACTIVE_SCENE" ), activeProject()->id()._name, activeProject()->getActiveScene()->resourceName(),
+                          editorRunning ? "Editor" : "Game" );
     }
 
     void ProjectManager::onResolutionChange( const SizeChangeParams& params )
@@ -663,7 +643,7 @@ namespace Divide
         }
     }
 
-    void ProjectManager::getNodesInScreenRect( const Rect<I32>& screenRect, const Camera& camera, vector<SceneGraphNode*>& nodesOut ) const
+    void ProjectManager::getNodesInScreenRect( const Rect<I32>& screenRect, const Camera& camera, vector<SceneGraphNode*>& nodesOut, vector<SGNRayResult>& rayResults, PhysicsRayQueryScratch& rayScratch ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
@@ -677,7 +657,6 @@ namespace Divide
             SceneNodeType::TYPE_VEGETATION
         };
 
-        static vector<SGNRayResult> rayResults = {};
         static VisibleNodeList<VisibleNode, 1024> inRectList;
         static VisibleNodeList<VisibleNode, 1024> LoSList;
 
@@ -704,7 +683,7 @@ namespace Divide
 
             const F32 distanceToPoint = eye.distance( point );
 
-            sceneGraph->intersect( intersectionParams, rayResults );
+            sceneGraph->intersect( intersectionParams, rayResults, rayScratch );
 
             for ( const SGNRayResult& result : rayResults )
             {
@@ -837,7 +816,7 @@ namespace Divide
     {
         if ( _init )
         {
-            if ( IsSet(_projectSwitchTarget) && loadProjectInternal() != ErrorCode::NO_ERR )
+            if ( IsSet(_projectSwitchTarget) && loadProjectInternal( std::exchange( _projectSwitchTarget, {} )._targetProject ) != ErrorCode::NO_ERR )
             {
                 return false;
             }

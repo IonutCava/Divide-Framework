@@ -41,6 +41,7 @@ namespace Divide {
 
 struct Task;
 struct Configuration;
+struct EngineCommandLine;
 struct SizeChangeParams;
 struct DisplayManager;
 
@@ -97,7 +98,7 @@ class Application final : public SDLEventListener
 public:
     Application() noexcept;
 
-    [[nodiscard]] ErrorCode     start(const string& entryPoint, I32 argc, char** argv);
+    [[nodiscard]] ErrorCode     start(const string& entryPoint, const EngineCommandLine& commandLine);
                   void          stop( const AppStepResult stepResult );
     [[nodiscard]] AppStepResult step();
 

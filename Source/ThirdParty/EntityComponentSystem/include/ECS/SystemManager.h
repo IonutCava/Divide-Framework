@@ -121,10 +121,9 @@ namespace ECS
 			if (pSystemMem != nullptr)
 			{
 
-				((T*)pSystemMem)->m_SystemManagerInstance = this;
-
 				// create new system
 				system = new (pSystemMem)T(engine, std::forward<ARGS>(systemArgs)...);
+				system->m_SystemManagerInstance = this;
 				this->m_Systems[STID] = system;
 
 				LOG_INFO("System \'{}\' ({} bytes) created.", typeid(T).name(), sizeof(T));

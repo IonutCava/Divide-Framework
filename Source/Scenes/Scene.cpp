@@ -2139,7 +2139,7 @@ namespace Divide
         intersectionParams._ignoredTypesCount = std::size(s_ignoredNodes);
 
         // Cast the picking ray and find items between the nearPlane and far Plane
-        sceneGraph()->intersect( intersectionParams, _sceneSelectionCandidates );
+        sceneGraph()->intersect( intersectionParams, _sceneSelectionCandidates, _sceneRayScratch );
 
         if ( !_sceneSelectionCandidates.empty() )
         {
@@ -2459,7 +2459,7 @@ namespace Divide
                 const Camera* crtCamera = playerCamera( idx );
 
                 NO_DESTROY thread_local vector<SceneGraphNode*> nodes;
-                Attorney::ProjectManagerScene::getNodesInScreenRect( _parent.parent(), selectionRect, *crtCamera, nodes );
+                Attorney::ProjectManagerScene::getNodesInScreenRect( _parent.parent(), selectionRect, *crtCamera, nodes, _sceneSelectionCandidates, _sceneRayScratch );
 
                 _parent.parent().setSelected( idx, nodes, false );
                 data._selectionApplied = _currentSelection[idx]._selectionCount > 0u;

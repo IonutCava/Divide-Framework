@@ -197,8 +197,9 @@ namespace Divide
         /// Invoked by the contained SceneNode when it finishes all of its internal loading and is ready for processing
         void postLoad();
 
-        /// Find the graph nodes whom's bounding boxes intersects the given ray
-        bool intersect( const IntersectionRay& ray, float2 range, vector<SGNRayResult>& intersections ) const;
+        /// Find the graph nodes whom's bounding boxes intersects the given ray.
+        /// Nodes with an active collider skip their own OBB test unless includeActiveColliders is set; their descendants are traversed as usual.
+        bool intersect( const IntersectionRay& ray, float2 range, bool includeActiveColliders, vector<SGNRayResult>& intersections ) const;
 
         void changeUsageContext( const NodeUsageContext& newContext );
 
