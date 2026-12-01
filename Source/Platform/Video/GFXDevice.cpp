@@ -1685,11 +1685,6 @@ namespace Divide
         _queuedMaterialDebugFlag = flag;
     }
 
-    bool GFXDevice::requiresRenderContextForResourceInit() const noexcept
-    {
-        return _api != nullptr && _api->requiresRenderContextForResourceInit();
-    }
-
     bool GFXDevice::framePreRender( [[maybe_unused]] const FrameEvent& evt )
     {
         return true;

@@ -388,7 +388,7 @@ void ParticleEmitter::sceneUpdate(const U64 deltaTimeUS,
         ParallelForDescriptor descriptor = {};
         descriptor._iterCount = aliveCount;
         descriptor._partitionSize = s_particlesPerThread;
-        Parallel_For( sgn->context().taskPool( TaskPoolType::HIGH_PRIORITY ), descriptor, [this](const Task*, const U32 start, const U32 end)
+        Parallel_For( sgn->context().taskPool( TaskPoolType::HIGH_PRIORITY ), descriptor, [this](const U32 start, const U32 end)
         {
             for (U32 i = start; i < end; ++i)
             {

@@ -189,7 +189,7 @@ namespace Divide
                 ParallelForDescriptor descriptor = {};
                 descriptor._iterCount = slices * width * height * 4u;
                 descriptor._partitionSize = slices;
-                Parallel_For( context.taskPool( TaskPoolType::HIGH_PRIORITY ), descriptor, [&]( const Task*, const U32 start, const U32 end ) -> void
+                Parallel_For( context.taskPool( TaskPoolType::HIGH_PRIORITY ), descriptor, [&]( const U32 start, const U32 end ) -> void
                 {
                     for ( U32 i = start; i < end; i += 4 )
                     {

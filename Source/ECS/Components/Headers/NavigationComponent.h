@@ -35,6 +35,8 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "SGNComponent.h"
 
+#include <functional>
+
 namespace Divide {
 
 class SceneGraphNode;
@@ -44,6 +46,24 @@ public:
         NODE_OBSTACLE = 0,
         NODE_IGNORE
     };
+
+    // EditorComponentField::_name is Str<32>; keep these under 32 characters.
+    // Scene XML tags are the MakeXMLSafe() forms: Navigation__Context (0 = obstacle, 1 = ignore) and Detail__Override (bool).
+    static constexpr const char* NAVIGATION_CONTEXT_FIELD = "Navigation Context";
+    static constexpr const char* DETAIL_OVERRIDE_FIELD = "Detail Override";
+
+    /// Accessors bound to the component state; lets the serialized fields be exercised without a scene graph node
+    struct FieldBindings
+    {
+        std::function<NavigationContext()> _getContext;
+        std::function<void(NavigationContext)> _setContext;
+        EditorComponentField::UndoSetterFactory _makeContextUndoSetter;
+        std::function<bool()> _getDetailOverride;
+        std::function<void(bool)> _setDetailOverride;
+        EditorComponentField::UndoSetterFactory _makeDetailOverrideUndoSetter;
+    };
+
+    static void RegisterFields(EditorComponent& editorComponent, const FieldBindings& bindings);
 
     NavigationComponent(SceneGraphNode* parentSGN, PlatformContext& context);
 

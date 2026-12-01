@@ -20,7 +20,14 @@ outlive the work.
 ## Tasks and callbacks
 
 Task waits may execute eligible work while waiting. Do not hold a lock across a
-wait if the work or a completion callback may need that lock.
+wait if the work or a completion callback may need that lock. `Parallel_For`
+pulls fixed-size partitions atomically across the caller and available pool
+workers, so it completes even when the pool is saturated. While waiting for
+active helper partitions to finish, every caller helps eligible pool work so
+nested pool waits never starve, and the main thread also services main-thread
+completion callbacks. Queue background work that must never be stolen by a
+task wait (such as navmesh generation and region rebuilds) with
+`TaskPriority::DONT_CARE_NO_IDLE`.
 
 Asynchronous completion callbacks run on the main thread. A `REALTIME` task and
 its callback run on the calling thread, so they must not synchronously depend

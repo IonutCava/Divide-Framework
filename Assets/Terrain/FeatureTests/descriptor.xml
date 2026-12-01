@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<heightfield>heightfield.raw</heightfield>
+<heightfieldTex>heightfield.png</heightfieldTex>
+<heightfieldResolution x="64" y="64"/>
+<tileSettings startWidth="0.25" ringCount="4" ring1="8" ring2="16" ring3="16" ring4="24"/>
+<altitudeRange min="-1" max="6"/>
+<alphaMaps file="alpha_maps.xml">
+    <tileFactor material="0" channel="0" s="4" t="4"/>
+</alphaMaps>
+<vegetation>
+    <vegetationTextureLocation>Assets/MiscImages</vegetationTextureLocation>
+    <grassMap channelMask="0">alpha_maps_Alpha1.png</grassMap>
+    <grassBillboard1 scale="0.75">billboardgrass0001.png</grassBillboard1>
+    <treeMap>tree_map.png</treeMap>
+    <treeMesh1 scale="1.5" density="1" rotate_x="-90" rotate_y="0" rotate_z="0">tree_mango_01.fbx</treeMesh1>
+</vegetation>

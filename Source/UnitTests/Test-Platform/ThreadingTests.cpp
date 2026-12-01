@@ -254,7 +254,7 @@ TEST_CASE( "Parallel For Test", "[threading_tests]" )
     ParallelForDescriptor descriptor = {};
     descriptor._iterCount = loopCount;
     descriptor._partitionSize = partitionSize;
-    Parallel_For( test, descriptor, [&totalCounter, &loopCounter]( [[maybe_unused]] const Task* parentTask, const U32 start, const U32 end ) noexcept
+    Parallel_For( test, descriptor, [&totalCounter, &loopCounter]( const U32 start, const U32 end ) noexcept
     {
         ++loopCounter;
         for ( U32 i = start; i < end; ++i )
@@ -429,34 +429,13 @@ TEST_CASE( "Task Speed Test", "[threading_tests]" )
         Time::ProfileTimer timer;
         timer.start();
 
-        descriptor._useCurrentThread = false;
-        Parallel_For( test, descriptor, []( [[maybe_unused]] const Task* parentTask, [[maybe_unused]] const U32 start, [[maybe_unused]] const U32 end )
+        Parallel_For( test, descriptor, []( [[maybe_unused]] const U32 start, [[maybe_unused]] const U32 end )
         {
             NOP();
         });
         timer.stop();
         const F32 durationMS = Time::MicrosecondsToMilliseconds<F32>( timer.get() - timerOverhead );
         PrintLine( "Threading speed test (Parallel_For): " + std::to_string( loopCountB / partitionSize ) + " partitions tasks completed in: " + std::to_string( durationMS ) + " ms." );
-
-        test.shutdown();
-    }
-    {
-        TaskPool test("SPEED_TEST_PARALLEL_FOR_CURRENT_THREAD");
-        const bool init = test.init( to_U8( std::thread::hardware_concurrency() ) );
-        CHECK_TRUE( init );
-
-        Time::ProfileTimer timer;
-        timer.start();
-
-        descriptor._useCurrentThread = true;
-        Parallel_For( test, descriptor, []( [[maybe_unused]] const Task* parentTask, [[maybe_unused]] const U32 start, [[maybe_unused]] const U32 end )
-        {
-            NOP();
-        });
-
-        timer.stop();
-        const F32 durationMS = Time::MicrosecondsToMilliseconds<F32>( timer.get() - timerOverhead );
-        PrintLine( "Threading speed test (Parallel_For - use current thread): " + std::to_string( loopCountB / partitionSize ) + " partitions tasks completed in: " + std::to_string( durationMS ) + " ms." );
 
         test.shutdown();
     }

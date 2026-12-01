@@ -50,7 +50,7 @@ namespace Divide {
                           ._iterCount = to_U32(dirtyComponents.size()),
                           ._partitionSize = g_parallelPartitionSize
                       },
-                      [](const Task*, const U32 start, const U32 end)
+                      [](const U32 start, const U32 end)
                       {
                           for (U32 i = start; i < end; ++i)
                           {
