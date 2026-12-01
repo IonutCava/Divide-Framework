@@ -1109,26 +1109,64 @@ void Terrain::onEditorChange(const std::string_view field)
     }
 }
 
+vector<uint3> GenerateTerrainTriangles( const U16 width, const U16 height, TaskPool* pool )
+{
+    vector<uint3> triangles;
+    if ( width < 2u || height < 2u )
+    {
+        return triangles;
+    }
+
+    const U32 cellsPerRow = to_U32( width - 1u );
+    const U32 rowCount = to_U32( height - 1u );
+    const U32 trianglesPerRow = cellsPerRow * 2u;
+    const U32 stride = to_U32( width );
+    triangles.resize( to_size( trianglesPerRow ) * rowCount );
+
+    const auto generateRows = [&triangles, cellsPerRow, trianglesPerRow, stride]( const U32 startRow, const U32 endRow )
+    {
+        //Ref : https://www.3dgep.com/multi-textured-terrain-in-opengl/
+        for ( U32 row = startRow; row < endRow; ++row )
+        {
+            uint3* out = triangles.data() + to_size( row ) * trianglesPerRow;
+            for ( U32 col = 0u; col < cellsPerRow; ++col )
+            {
+                const U32 vertexIndex = TER_COORD( col, row, stride );
+                // Top triangle (T0)
+                *out++ = uint3( vertexIndex, vertexIndex + stride + 1u, vertexIndex + 1u );
+                // Bottom triangle (T1)
+                *out++ = uint3( vertexIndex, vertexIndex + stride, vertexIndex + stride + 1u );
+            }
+        }
+    };
+
+    const bool parallel = pool != nullptr &&
+                          pool->threads().size() >= 2u &&
+                          to_size( width ) * height > Config::Terrain::PARALLEL_TRIANGLE_VERTEX_THRESHOLD;
+    if ( !parallel )
+    {
+        generateRows( 0u, rowCount );
+        return triangles;
+    }
+
+    ParallelForDescriptor descriptor = {};
+    descriptor._iterCount = rowCount;
+    descriptor._partitionSize = std::max( 1u, Config::Terrain::TRIANGLE_PARTITION_VERTICES / stride );
+    descriptor._priority = TaskPriority::HIGH;
+    Parallel_For( *pool, descriptor, [&generateRows]( const U32 start, const U32 end )
+    {
+        generateRows( start, end );
+    } );
+
+    return triangles;
+}
+
 void Terrain::postBuild( PlatformContext& context )
 {
     const U16 terrainWidth = _descriptor._dimensions.width;
     const U16 terrainHeight = _descriptor._dimensions.height;
     {
-        vector<uint3> triangles;
-        // Generate index buffer
-        triangles.reserve((terrainWidth - 1) * (terrainHeight - 1) * 2);
-
-        //Ref : https://www.3dgep.com/multi-textured-terrain-in-opengl/
-        for (U32 height = 0; height < to_U32(terrainHeight - 1); ++height) {
-            for (U32 width = 0; width < to_U32(terrainWidth - 1); ++width) {
-                const U32 vertexIndex = TER_COORD(width, height, to_U32(terrainWidth));
-                // Top triangle (T0)
-                triangles.emplace_back(vertexIndex, vertexIndex + terrainWidth + 1u, vertexIndex + 1u);
-                // Bottom triangle (T1)
-                triangles.emplace_back(vertexIndex, vertexIndex + terrainWidth, vertexIndex + terrainWidth + 1u);
-            }
-        }
-
+        const vector<uint3> triangles = GenerateTerrainTriangles( terrainWidth, terrainHeight, &context.taskPool( TaskPoolType::HIGH_PRIORITY ) );
         addTriangles(0, triangles);
     }
 

@@ -4,9 +4,12 @@
 #include "AI/ActionInterface/Headers/AITeam.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMesh.h"
 #include "Core/Headers/TaskPool.h"
+#include "ECS/Components/Headers/BoundsComponent.h"
+#include "Graphs/Headers/SceneGraphNode.h"
 
 #include <algorithm>
 #include <cmath>
+#include <thread>
 
 namespace Divide {
 
@@ -34,15 +37,54 @@ AIManager::~AIManager()
 /// Clear up any remaining AIEntities
 void AIManager::destroy()
 {
+    {
+        LockGuard<Mutex> rebuildLock(_rebuildMutex);
+        _destroyingAll = true;
+    }
+
     // Stop rebuilds first: they use teams and navmeshes. No lock is held while waiting.
     cancelRegionRebuilds(nullptr);
+
+    NavMeshMap pendingCandidates;
+    vector<DeferredReplacement> deferredReplacements;
+    {
+        LockGuard<SharedMutex> w_lock(_navMeshMutex);
+        pendingCandidates.swap(_pendingCandidates);
+        deferredReplacements.swap(_deferredReplacements);
+        _deferredReadyRadii.clear();
+        for (NavMeshMap::value_type& entry : pendingCandidates)
+        {
+            if (entry.second != nullptr)
+            {
+                entry.second->cancelBuild();
+            }
+        }
+    }
+    deferredReplacements.clear();
+    pendingCandidates.clear();
+
     {
         LockGuard<Mutex> w_lock(_updateMutex);
         _aiTeams.clear();
     }
+
+    NavMeshMap navMeshes;
     {
         LockGuard<SharedMutex> w_lock(_navMeshMutex);
-        _navMeshes.clear();
+        navMeshes.swap(_navMeshes);
+        for (NavMeshMap::value_type& entry : navMeshes)
+        {
+            if (entry.second != nullptr)
+            {
+                entry.second->cancelBuild();
+            }
+        }
+    }
+    navMeshes.clear();
+
+    {
+        LockGuard<Mutex> rebuildLock(_rebuildMutex);
+        _destroyingAll = false;
     }
 }
 
@@ -60,6 +102,7 @@ void AIManager::update(const U64 deltaTimeUS) {
             LockGuard<Mutex> r_lock(_updateMutex);
             if (!_aiTeams.empty() && !_pauseUpdate && !_rebuildGate) {
                 _updating = true;
+                _updatingThread.store(std::this_thread::get_id(), std::memory_order_release);
                 if (_sceneCallback) {
                     _sceneCallback();
                 }
@@ -70,11 +113,38 @@ void AIManager::update(const U64 deltaTimeUS) {
                     }
                 }
 
+                _updatingThread.store(std::thread::id{}, std::memory_order_release);
                 _updating = false;
             }
         }
+        flushDeferredNavMeshWork();
         _previousTimeUS = _currentTimeUS;
         _running = false;
+    }
+}
+
+void AIManager::flushDeferredNavMeshWork()
+{
+    vector<DeferredReplacement> replacements;
+    vector<AIEntity::PresetAgentRadius> readyRadii;
+    {
+        LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+        replacements.swap(_deferredReplacements);
+        readyRadii.swap(_deferredReadyRadii);
+    }
+
+    for (DeferredReplacement& item : replacements)
+    {
+        const bool replaced = item._success && replaceNavMesh(item._radius, MOV(item._candidate));
+        if (item._callback)
+        {
+            item._callback(replaced);
+        }
+    }
+
+    for (const AIEntity::PresetAgentRadius radius : readyRadii)
+    {
+        navMeshReady(radius);
     }
 }
 
@@ -156,6 +226,16 @@ Navigation::NavigationMesh* AIManager::addNavMesh( PlatformContext& context, Nav
 
 void AIManager::navMeshReady(const AIEntity::PresetAgentRadius radius)
 {
+    if (_updatingThread.load(std::memory_order_acquire) == std::this_thread::get_id())
+    {
+        LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+        if (std::find(_deferredReadyRadii.begin(), _deferredReadyRadii.end(), radius) == _deferredReadyRadii.end())
+        {
+            _deferredReadyRadii.push_back(radius);
+        }
+        return;
+    }
+
     LockGuard<Mutex> updateLock(_updateMutex);
 
     Navigation::NavigationMesh* navMesh = nullptr;
@@ -188,7 +268,8 @@ bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::un
 
     {
         LockGuard<Mutex> rebuildLock(_rebuildMutex);
-        if (std::find(_destroyingNavMeshes.begin(), _destroyingNavMeshes.end(), radius) != _destroyingNavMeshes.end())
+        if (_destroyingAll ||
+            std::find(_destroyingNavMeshes.begin(), _destroyingNavMeshes.end(), radius) != _destroyingNavMeshes.end())
         {
             return false;
         }
@@ -198,6 +279,8 @@ bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::un
     cancelRegionRebuilds(&radius);
 
     std::unique_ptr<Navigation::NavigationMesh> previous;
+    std::unique_ptr<Navigation::NavigationMesh> pendingCandidate;
+    vector<std::unique_ptr<Navigation::NavigationMesh>> deferredDisplaced;
     {
         LockGuard<Mutex> updateLock(_updateMutex);
         for (AITeamMap::value_type& team : _aiTeams)
@@ -209,6 +292,32 @@ bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::un
         Navigation::NavigationMesh* navMesh = candidate.get();
         {
             LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+            const NavMeshMap::iterator pendingIt = _pendingCandidates.find(radius);
+            if (pendingIt != std::end(_pendingCandidates))
+            {
+                pendingCandidate = MOV(pendingIt->second);
+                _pendingCandidates.erase(pendingIt);
+                if (pendingCandidate != nullptr)
+                {
+                    pendingCandidate->cancelBuild();
+                }
+            }
+            for (size_t i = 0u; i < _deferredReplacements.size();)
+            {
+                if (_deferredReplacements[i]._radius == radius)
+                {
+                    deferredDisplaced.push_back(MOV(_deferredReplacements[i]._candidate));
+                    _deferredReplacements.erase(_deferredReplacements.begin() + i);
+                }
+                else
+                {
+                    ++i;
+                }
+            }
+            _deferredReadyRadii.erase(
+                std::remove(_deferredReadyRadii.begin(), _deferredReadyRadii.end(), radius),
+                _deferredReadyRadii.end());
+
             std::unique_ptr<Navigation::NavigationMesh>& slot = _navMeshes[radius];
             previous = MOV(slot);
             slot = MOV(candidate);
@@ -220,7 +329,10 @@ bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::un
         }
     }
 
-    // 'previous' is destroyed here, after crowds stopped referencing it and all locks were released
+    // Destroy displaced meshes after crowds stopped referencing them and all locks were released.
+    deferredDisplaced.clear();
+    pendingCandidate.reset();
+    previous.reset();
     {
         LockGuard<Mutex> rebuildLock(_rebuildMutex);
         const auto it = std::find(_destroyingNavMeshes.begin(), _destroyingNavMeshes.end(), radius);
@@ -232,9 +344,121 @@ bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::un
     return true;
 }
 
+bool AIManager::replaceNavMeshAsync(const AIEntity::PresetAgentRadius radius,
+                                    std::unique_ptr<Navigation::NavigationMesh>&& candidate,
+                                    SceneGraphNode* targetNode,
+                                    DELEGATE<void, bool> callback)
+{
+    if (candidate == nullptr || targetNode == nullptr || candidate->isBuilding())
+    {
+        return false;
+    }
+
+    Navigation::NavigationMesh* candidatePtr = candidate.get();
+    std::unique_ptr<Navigation::NavigationMesh> failed;
+    bool started = false;
+    {
+        // Hold _rebuildMutex across registration and build() start so concurrent destroy()/replaceNavMesh()
+        // cannot extract and destroy candidatePtr before build() returns.
+        LockGuard<Mutex> rebuildLock(_rebuildMutex);
+        if (_destroyingAll ||
+            std::find(_destroyingNavMeshes.begin(), _destroyingNavMeshes.end(), radius) != _destroyingNavMeshes.end())
+        {
+            return false;
+        }
+
+        {
+            LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+            const NavMeshMap::const_iterator activeIt = _navMeshes.find(radius);
+            if (activeIt != std::end(_navMeshes) && activeIt->second != nullptr && activeIt->second->isBuilding())
+            {
+                return false;
+            }
+            if (_pendingCandidates.find(radius) != std::end(_pendingCandidates))
+            {
+                return false;
+            }
+
+            _pendingCandidates[radius] = MOV(candidate);
+        }
+
+        const std::weak_ptr<U8> lifetime = _lifetime;
+        const std::thread::id callerThread = std::this_thread::get_id();
+        const auto inBuildCall = std::make_shared<std::atomic_bool>(true);
+        started = candidatePtr->build(
+            targetNode,
+            [this, lifetime, callerThread, inBuildCall, radius, candidatePtr, callback = MOV(callback)](Navigation::NavigationMesh*, const bool success)
+            {
+                // Ignore synchronous failure callbacks fired inside build() before it returns.
+                if (inBuildCall->load(std::memory_order_acquire) && std::this_thread::get_id() == callerThread)
+                {
+                    return;
+                }
+                if (lifetime.expired())
+                {
+                    return;
+                }
+
+                std::unique_ptr<Navigation::NavigationMesh> finished;
+                bool deferred = false;
+                {
+                    LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+                    const NavMeshMap::iterator it = _pendingCandidates.find(radius);
+                    if (it == std::end(_pendingCandidates) || it->second.get() != candidatePtr)
+                    {
+                        return;
+                    }
+                    finished = MOV(it->second);
+                    _pendingCandidates.erase(it);
+                    if (_updatingThread.load(std::memory_order_acquire) == std::this_thread::get_id())
+                    {
+                        // AIManager::update() holds _updateMutex while pumping Parallel_For callbacks;
+                        // defer replacement until update() releases _updateMutex on the same frame.
+                        _deferredReplacements.push_back(DeferredReplacement{
+                            ._radius = radius,
+                            ._candidate = MOV(finished),
+                            ._success = success,
+                            ._callback = callback
+                        });
+                        deferred = true;
+                    }
+                }
+                if (deferred)
+                {
+                    return;
+                }
+
+                const bool replaced = success && replaceNavMesh(radius, MOV(finished));
+                if (callback)
+                {
+                    callback(replaced);
+                }
+            },
+            true);
+        inBuildCall->store(false, std::memory_order_release);
+
+        if (!started)
+        {
+            LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+            const NavMeshMap::iterator it = _pendingCandidates.find(radius);
+            if (it != std::end(_pendingCandidates) && it->second.get() == candidatePtr)
+            {
+                failed = MOV(it->second);
+                _pendingCandidates.erase(it);
+            }
+        }
+    }
+
+    // Release any failed candidate outside all locks.
+    failed.reset();
+    return started;
+}
+
 bool AIManager::destroyNavMesh(const AIEntity::PresetAgentRadius radius)
 {
     std::unique_ptr<Navigation::NavigationMesh> previous;
+    std::unique_ptr<Navigation::NavigationMesh> pendingCandidate;
+    vector<std::unique_ptr<Navigation::NavigationMesh>> deferredDisplaced;
     {
         LockGuard<Mutex> w_lock(_rebuildMutex);
         if (std::find(_destroyingNavMeshes.begin(), _destroyingNavMeshes.end(), radius) == _destroyingNavMeshes.end())
@@ -254,14 +478,46 @@ bool AIManager::destroyNavMesh(const AIEntity::PresetAgentRadius radius)
         }
 
         LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
+        const NavMeshMap::iterator pendingIt = _pendingCandidates.find(radius);
+        if (pendingIt != std::end(_pendingCandidates))
+        {
+            pendingCandidate = MOV(pendingIt->second);
+            _pendingCandidates.erase(pendingIt);
+            if (pendingCandidate != nullptr)
+            {
+                pendingCandidate->cancelBuild();
+            }
+        }
+        for (size_t i = 0u; i < _deferredReplacements.size();)
+        {
+            if (_deferredReplacements[i]._radius == radius)
+            {
+                deferredDisplaced.push_back(MOV(_deferredReplacements[i]._candidate));
+                _deferredReplacements.erase(_deferredReplacements.begin() + i);
+            }
+            else
+            {
+                ++i;
+            }
+        }
+        _deferredReadyRadii.erase(
+            std::remove(_deferredReadyRadii.begin(), _deferredReadyRadii.end(), radius),
+            _deferredReadyRadii.end());
+
         const NavMeshMap::iterator it = _navMeshes.find(radius);
         if (it != std::end(_navMeshes))
         {
             previous = MOV(it->second);
             _navMeshes.erase(it);
+            if (previous != nullptr)
+            {
+                previous->cancelBuild();
+            }
             destroyed = true;
         }
     }
+    deferredDisplaced.clear();
+    pendingCandidate.reset();
     previous.reset();
     {
         LockGuard<Mutex> w_lock(_rebuildMutex);
@@ -294,16 +550,37 @@ bool AIManager::requestNavMeshRegionRebuild(const AIEntity::PresetAgentRadius ra
         return false;
     }
 
+    const BoundsComponent* rootBounds = root->get<BoundsComponent>();
+    if (rootBounds == nullptr)
+    {
+        return false;
+    }
+
+    if (const Navigation::NavigationMesh* existing = getNavMesh(radius);
+        existing == nullptr || !existing->isReady() || existing->isFullBuildInProgress())
+    {
+        return false;
+    }
+
+    // Capture a value-owned geometry snapshot on the calling (main) thread so the rebuild worker
+    // never touches SceneGraphNode pointers or live transform/bounds components.
+    auto sceneSnapshot = std::make_shared<Navigation::NavigationMeshLoader::NavSceneSnapshot>();
+    if (!Navigation::NavigationMeshLoader::CaptureSceneSnapshot(rootBounds->getBoundingBox(), *sceneSnapshot, root))
+    {
+        return false;
+    }
+
     {
         LockGuard<Mutex> updateLock(_updateMutex);
         Navigation::NavigationMesh* navMesh = getNavMesh(radius);
-        if (navMesh == nullptr || !navMesh->isReady())
+        if (navMesh == nullptr || !navMesh->isReady() || navMesh->isFullBuildInProgress())
         {
             return false;
         }
 
         LockGuard<Mutex> w_lock(_rebuildMutex);
-        if (std::find(_destroyingNavMeshes.begin(), _destroyingNavMeshes.end(), radius) != _destroyingNavMeshes.end())
+        if (_destroyingAll ||
+            std::find(_destroyingNavMeshes.begin(), _destroyingNavMeshes.end(), radius) != _destroyingNavMeshes.end())
         {
             return false;
         }
@@ -314,6 +591,7 @@ bool AIManager::requestNavMeshRegionRebuild(const AIEntity::PresetAgentRadius ra
             if (pending._radius == radius && pending._root == root)
             {
                 pending._bounds.add(changedBounds);
+                pending._snapshot = MOV(sceneSnapshot);
                 if (callback)
                 {
                     pending._callbacks.push_back(MOV(callback));
@@ -329,6 +607,7 @@ bool AIManager::requestNavMeshRegionRebuild(const AIEntity::PresetAgentRadius ra
             request._radius = radius;
             request._root = root;
             request._bounds = changedBounds;
+            request._snapshot = MOV(sceneSnapshot);
             if (callback)
             {
                 request._callbacks.push_back(MOV(callback));
@@ -358,14 +637,16 @@ void AIManager::startNextRegionRebuild()
         _activeRebuild._radius = request._radius;
         _activeRebuild._root = request._root;
         _activeRebuild._bounds = request._bounds;
+        _activeRebuild._snapshot = request._snapshot;
         _activeRebuild._callbacks = MOV(request._callbacks);
 
         const AIEntity::PresetAgentRadius radius = request._radius;
-        SceneGraphNode* root = request._root;
+        const SceneGraphNode* root = request._root;
         const BoundingBox bounds = request._bounds;
-        task = CreateTask([this, radius, root, bounds](const Task& /*parentTask*/)
+        std::shared_ptr<Navigation::NavigationMeshLoader::NavSceneSnapshot> snapshot = MOV(request._snapshot);
+        task = CreateTask([this, radius, root, bounds, snapshot = MOV(snapshot)](const Task& /*parentTask*/)
                           {
-                              runRegionRebuild(radius, root, bounds);
+                              runRegionRebuild(radius, root, bounds, snapshot);
                           });
         jobGUID = ++_rebuildSerial;
         _rebuildActive = true;
@@ -377,7 +658,7 @@ void AIManager::startNextRegionRebuild()
     const std::weak_ptr<U8> lifetime = _lifetime;
     _parentPool.enqueue(
         *task,
-        TaskPriority::HIGH,
+        TaskPriority::DONT_CARE_NO_IDLE,
         [this, lifetime, jobGUID]()
         {
             // Runs on the main thread. The manager may have been destroyed or the job cancelled in the meantime.
@@ -410,9 +691,12 @@ void AIManager::startNextRegionRebuild()
         });
 }
 
-void AIManager::runRegionRebuild(const AIEntity::PresetAgentRadius radius, SceneGraphNode* root, const BoundingBox& bounds)
+void AIManager::runRegionRebuild(const AIEntity::PresetAgentRadius radius,
+                                 const SceneGraphNode* root,
+                                 const BoundingBox& bounds,
+                                 const std::shared_ptr<Navigation::NavigationMeshLoader::NavSceneSnapshot>& snapshot)
 {
-    if (_rebuildCancel)
+    if (_rebuildCancel || snapshot == nullptr)
     {
         return;
     }
@@ -426,7 +710,7 @@ void AIManager::runRegionRebuild(const AIEntity::PresetAgentRadius radius, Scene
     Navigation::NavigationMesh* navMesh = getNavMesh(radius);
     if (navMesh != nullptr && !_rebuildCancel)
     {
-        success = navMesh->rebuildRegion(root, bounds);
+        success = navMesh->rebuildRegion(root, bounds, *snapshot);
     }
 
     if (!_rebuildCancel)

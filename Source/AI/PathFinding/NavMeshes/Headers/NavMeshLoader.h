@@ -115,23 +115,56 @@ enum class MeshDetailLevel : U8 {
     BOUNDINGBOX = 1
 };
 
+/// Value-owned snapshot of one scene node's navigation geometry captured on the caller thread.
+struct NavGeometryEntry {
+    MeshDetailLevel _detailLevel = MeshDetailLevel::MAXIMUM;
+    SamplePolyAreas _areaType = SamplePolyAreas::SAMPLE_AREA_OBSTACLE;
+    mat4<F32> _worldMatrix = MAT4_IDENTITY;
+    std::array<float3, 8> _boxPoints = {};
+    vector<float3> _positions;
+    vector<uint3> _triangles;
+};
+
+/// Self-contained scene geometry snapshot safe to transform and rasterize on a worker without touching SceneGraphNode pointers.
+struct NavSceneSnapshot {
+    vector<NavGeometryEntry> _entries;
+
+    void clear()
+    {
+        _entries.clear();
+    }
+
+    [[nodiscard]] bool empty() const noexcept
+    {
+        return _entries.empty();
+    }
+};
+
 /// Load the input geometry from file (Wavefront OBJ format) and save it in 'outData'
 [[nodiscard]] bool LoadMeshFile(NavModelData& outData, const ResourcePath& filePath, const char* fileName);
 /// Save the navigation input geometry in Wavefront OBJ format
 [[nodiscard]] bool SaveMeshFile(const NavModelData& inData, const ResourcePath& filePath, const char* filename);
 /// Merge the data from two navigation geometry sources
 [[nodiscard]] NavModelData MergeModels(NavModelData& a, NavModelData& b, bool delOriginals = false);
-/// Parsing method that calls itself recursively until all geometry has been parsed
+/// Captures a value-owned snapshot of scene geometry under sgn without fanning out into Parallel_For.
+/// Must be called from the main thread (or outside concurrent transform/bounds/scene-graph updates).
+[[nodiscard]] bool CaptureSceneSnapshot(const BoundingBox& box, NavSceneSnapshot& outSnapshot, SceneGraphNode* sgn);
+/// Transforms a captured NavSceneSnapshot into NavModelData with no scene-graph locks held.
+[[nodiscard]] bool BuildModelData(const NavSceneSnapshot& snapshot, NavModelData& outData, TaskPool* pool = nullptr);
+/// Captures scene geometry under sgn and transforms it into outData.
 [[nodiscard]] bool Parse(const BoundingBox& box, NavModelData& outData, SceneGraphNode* sgn);
 
 void AddVertex(NavModelData* modelData, const float3& vertex);
 
-/// Appends transformed vertices and their (in-range) triangles. Returns false and adds nothing if there is no usable geometry.
+/// Appends transformed vertices and their (in-range) triangles in input order. Returns false and adds nothing if there is no usable geometry.
+/// With a pool of at least two workers, inputs above Config::Navigation::PARALLEL_GEOMETRY_VERTEX_THRESHOLD vertices are processed on it;
+/// the result is identical to the serial path.
 [[nodiscard]] bool AddTransformedGeometry(NavModelData& outData,
                                           const mat4<F32>& transform,
                                           const vector<VertexBuffer::Vertex>& vertices,
                                           const vector<uint3>& triangles,
-                                          SamplePolyAreas areaType);
+                                          SamplePolyAreas areaType,
+                                          TaskPool* pool = nullptr);
 
 void AddTriangle(NavModelData* modelData, const uint3& triangleIndices,
                  U32 triangleIndexOffset = 0,

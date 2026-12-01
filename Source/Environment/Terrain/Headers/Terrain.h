@@ -101,6 +101,11 @@ struct TessellationParams
                                                   vec2<U16> dimensions,
                                                   float2 altitudeRange );
 
+/// Regular-grid heightfield triangles (two per cell, row-major). Fewer than 2 vertices on either axis yields an empty list.
+/// Grids above Config::Terrain::PARALLEL_TRIANGLE_VERTEX_THRESHOLD are generated in row partitions on 'pool' when it has at least
+/// two running workers; the output is identical to the serial path. The calling thread must not hold locks that task work needs.
+[[nodiscard]] vector<uint3> GenerateTerrainTriangles( U16 width, U16 height, TaskPool* pool );
+
 DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 {
     friend class Attorney::TerrainChunk;

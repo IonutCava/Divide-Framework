@@ -13,11 +13,19 @@ is built from scene geometry collected by
 `NavMeshes/navMeshConfig.ini`; missing or incomplete files use the built-in
 defaults.
 
-Threaded builds collect scene geometry and capture the cache identity on the
-calling thread before dispatching Recast work. The worker only consumes that
-immutable input snapshot; it does not traverse the live scene graph. Geometry
-collection is synchronous, so large scenes should begin builds during loading
-or another non-latency-critical phase.
+Threaded builds capture a value-owned `NavSceneSnapshot` on the calling thread
+(outside concurrent transform/bounds/scene-graph mutations, with no
+`Parallel_For` calls while holding child-container shared locks), then dispatch
+geometry transformation, cache validation, and Recast generation onto a
+`HIGH_PRIORITY` worker queued with `TaskPriority::DONT_CARE_NO_IDLE` so
+main-thread task waits never steal a bake and workers never dereference
+`SceneGraphNode` or ECS component pointers. If a build completion or
+`navMeshReady` callback fires re-entrantly on the thread currently inside
+`AIManager::update()` (for example via a `Parallel_For` idle flush while
+`_updateMutex` is held), `AIManager` defers publication until `_updateMutex` is
+released at the end of that `update()` call. `Scene::unload()` calls
+`AIManager::destroy()` before unloading the scene graph, cancelling and joining
+any active builds, pending candidate replacements, and region rebuilds.
 
 Slope-walkable tops of ordinary static geometry are ground; steep faces remain
 unwalkable. A zero maximum slope accepts only upward-facing horizontal triangles.
@@ -65,6 +73,34 @@ build time and memory, so leave the option disabled for normal use. The tile
 grid is limited by Detour's 22 tile-plus-polygon reference bits; oversized
 scenes fail the build with an error rather than truncating.
 
+## Geometry capture parallelism
+
+Contract for `NavigationMeshLoader::AddTransformedGeometry` and
+`GenerateTerrainTriangles` (used by `Terrain::postBuild`):
+
+- Inputs with more than 32 * 1024 vertices
+  (`Config::Navigation::PARALLEL_GEOMETRY_VERTEX_THRESHOLD`,
+  `Config::Terrain::PARALLEL_TRIANGLE_VERTEX_THRESHOLD`) run as
+  `Parallel_For` on the `HIGH_PRIORITY` pool. Smaller inputs, a null pool, or a
+  pool with fewer than two running workers run serially on the caller.
+- Output is bit-identical to the serial path: vertices keep input order,
+  triangles keep input order after dropping any with an out-of-range index,
+  mirrored transforms (negative determinant) swap the last two indices, and
+  indices are offset past vertices already in the model.
+- Valid triangles are counted per fixed-size partition, converted to prefix
+  offsets, and written to disjoint ranges of pre-sized storage, so no worker
+  shares a write location. Geometry with no valid triangle returns `false`
+  before any resize, leaving the model untouched.
+- Terrain triangles are generated per row into pre-sized storage at
+  `row * (width - 1) * 2`, giving the same layout as the serial loop.
+- Geometry transformation runs via `NavigationMeshLoader::BuildModelData` on
+  worker threads during async builds and region rebuilds (`DONT_CARE_NO_IDLE`)
+  from a value-owned `NavSceneSnapshot` captured beforehand on the main thread.
+  Because `BuildModelData` holds no scene locks and touches no live scene nodes,
+  `Parallel_For` pulls partitions atomically across the caller and available
+  workers without lock contention. Partition callbacks take no scene locks and
+  must not wait on other work. The per-frame path never captures geometry.
+
 ## Budgets and limitations
 
 - Steady-state updates add no tile-cache work or per-frame tile-cache
@@ -82,8 +118,9 @@ scenes fail the build with an error rather than truncating.
   disk than a real compressor.
 - The target remains the framework's 16.66 ms frame budget. No performance
   claim is made for a particular scene until measured with the rendering smoke
-  harness; geometry collection is synchronous while hashing and Recast
-  generation run on the build worker.
+  harness; geometry transformation, hashing, cache lookup, and Recast
+  generation all run on the background build worker after main-thread snapshot
+  capture.
 - TileCache supports temporary obstacles, but this integration uses it for
   geometry-backed tile persistence and local geometry rebuilds. Runtime
   obstacles are not exposed as a gameplay API.

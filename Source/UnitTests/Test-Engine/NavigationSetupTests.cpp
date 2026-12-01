@@ -155,6 +155,169 @@ namespace Divide
         CHECK( data.getTriCount() == tris.size() );
     }
 
+    namespace
+    {
+        void CheckNavDataEqual( const AI::Navigation::NavModelData& a, const AI::Navigation::NavModelData& b )
+        {
+            REQUIRE( a.getVertCount() == b.getVertCount() );
+            REQUIRE( a.getTriCount() == b.getTriCount() );
+            REQUIRE( a.getAreaTypes() == b.getAreaTypes() );
+            CHECK( std::equal( a._vertices.begin(), a._vertices.begin() + a.getVertCount() * 3u, b._vertices.begin() ) );
+            CHECK( std::equal( a._triangles.begin(), a._triangles.begin() + a.getTriCount() * 3u, b._triangles.begin() ) );
+        }
+    }
+
+    TEST_CASE( "Navigation geometry capture matches serial output across the parallel threshold", "[navmesh][terrain][threading]" )
+    {
+        using namespace AI::Navigation;
+
+        platformInitRunListener::PlatformInit();
+        Application app;
+        PlatformContext context{ app };
+        TaskPool& pool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+        REQUIRE( pool.init( 3u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        // Vertex counts: at the threshold (serial), just above it (parallel), well above it (parallel)
+        const std::array<std::pair<U32, U32>, 3> grids{ { { 256u, 128u }, { 257u, 128u }, { 400u, 300u } } };
+        const std::array<mat4<F32>, 2> transforms{ mat4<F32>{ float3( 10.f, 5.f, -3.f ) },
+                                                   mat4<F32>{ float3( 1.f ), float3( -1.f, 1.f, 1.f ) } };
+        for ( const auto& [width, height] : grids )
+        {
+            vector<VertexBuffer::Vertex> verts;
+            vector<uint3> tris;
+            BuildGrid( width, height, verts, tris );
+
+            // Invalid triangles scattered across several partitions
+            for ( size_t i = 5u; i < tris.size(); i += 4999u )
+            {
+                tris[i].y = to_U32( verts.size() ) + to_U32( i );
+            }
+            const size_t invalidCount = (tris.size() - 6u) / 4999u + 1u;
+
+            for ( const mat4<F32>& transform : transforms )
+            {
+                NavModelData serial;
+                NavModelData parallel;
+                for ( NavModelData* data : { &serial, &parallel } )
+                {
+                    NavigationMeshLoader::AddVertex( data, float3( 1.f, 2.f, 3.f ) );
+                    NavigationMeshLoader::AddTriangle( data, uint3( 0u ), 0u, SamplePolyAreas::SAMPLE_AREA_OBSTACLE );
+                }
+
+                REQUIRE( NavigationMeshLoader::AddTransformedGeometry( serial, transform, verts, tris, SamplePolyAreas::SAMPLE_POLYAREA_GROUND, nullptr ) );
+                REQUIRE( NavigationMeshLoader::AddTransformedGeometry( parallel, transform, verts, tris, SamplePolyAreas::SAMPLE_POLYAREA_GROUND, &pool ) );
+                CheckNavDataEqual( serial, parallel );
+
+                CHECK( serial.getVertCount() == 1u + to_U32( verts.size() ) );
+                CHECK( serial.getTriCount() == 1u + to_U32( tris.size() - invalidCount ) );
+                CHECK( serial.getAreaTypes().size() == serial.getTriCount() );
+                CHECK( serial.getAreaTypes()[0] == SamplePolyAreas::SAMPLE_AREA_OBSTACLE );
+
+                // Independent check of ordering, compaction, offset and winding
+                const bool mirrored = transform.det() < 0.f;
+                size_t outTri = 1u;
+                for ( const uint3& tri : tris )
+                {
+                    if ( tri.y >= verts.size() )
+                    {
+                        continue;
+                    }
+                    const U32 b = mirrored ? tri.z : tri.y;
+                    const U32 c = mirrored ? tri.y : tri.z;
+                    REQUIRE( serial._triangles[outTri * 3u + 0u] == to_I32( tri.x + 1u ) );
+                    REQUIRE( serial._triangles[outTri * 3u + 1u] == to_I32( b + 1u ) );
+                    REQUIRE( serial._triangles[outTri * 3u + 2u] == to_I32( c + 1u ) );
+                    ++outTri;
+                }
+                CHECK( outTri == serial.getTriCount() );
+
+                // A second capture into the same model keeps appending in order
+                REQUIRE( NavigationMeshLoader::AddTransformedGeometry( serial, transform, verts, tris, SamplePolyAreas::SAMPLE_POLYAREA_WATER, nullptr ) );
+                REQUIRE( NavigationMeshLoader::AddTransformedGeometry( parallel, transform, verts, tris, SamplePolyAreas::SAMPLE_POLYAREA_WATER, &pool ) );
+                CheckNavDataEqual( serial, parallel );
+            }
+
+            // All-invalid input leaves the model untouched on the parallel route too
+            const vector<uint3> allInvalid( tris.size(), uint3( 0u, 1u, to_U32( verts.size() ) ) );
+            NavModelData untouched;
+            NavigationMeshLoader::AddVertex( &untouched, float3( 0.f ) );
+            const mat4<F32> identity{};
+            CHECK_FALSE( NavigationMeshLoader::AddTransformedGeometry( untouched, identity, verts, allInvalid, SamplePolyAreas::SAMPLE_POLYAREA_GROUND, &pool ) );
+            CHECK( untouched.getVertCount() == 1u );
+            CHECK( untouched.getTriCount() == 0u );
+            CHECK( untouched.getAreaTypes().empty() );
+        }
+    }
+
+    TEST_CASE( "Navigation geometry capture falls back to the caller without a usable pool", "[navmesh][terrain][threading]" )
+    {
+        using namespace AI::Navigation;
+
+        vector<VertexBuffer::Vertex> verts;
+        vector<uint3> tris;
+        BuildGrid( 257u, 128u, verts, tris );
+        const mat4<F32> identity{};
+
+        platformInitRunListener::PlatformInit();
+        NavModelData reference;
+        REQUIRE( NavigationMeshLoader::AddTransformedGeometry( reference, identity, verts, tris, SamplePolyAreas::SAMPLE_POLYAREA_GROUND ) );
+
+        Application app;
+        PlatformContext context{ app };
+        TaskPool& pool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+
+        // Uninitialised pool
+        NavModelData uninitialised;
+        REQUIRE( NavigationMeshLoader::AddTransformedGeometry( uninitialised, identity, verts, tris, SamplePolyAreas::SAMPLE_POLYAREA_GROUND, &pool ) );
+        CheckNavDataEqual( reference, uninitialised );
+
+        // Tiny pool
+        REQUIRE( pool.init( 1u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+        NavModelData tiny;
+        REQUIRE( NavigationMeshLoader::AddTransformedGeometry( tiny, identity, verts, tris, SamplePolyAreas::SAMPLE_POLYAREA_GROUND, &pool ) );
+        CheckNavDataEqual( reference, tiny );
+    }
+
+    TEST_CASE( "Terrain triangle generation matches the serial grid layout", "[terrain][threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Application app;
+        PlatformContext context{ app };
+        TaskPool& pool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+        REQUIRE( pool.init( 3u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        CHECK( GenerateTerrainTriangles( 0u, 0u, &pool ).empty() );
+        CHECK( GenerateTerrainTriangles( 1u, 50u, &pool ).empty() );
+        CHECK( GenerateTerrainTriangles( 50u, 1u, &pool ).empty() );
+
+        const std::array<std::pair<U16, U16>, 4> grids{ { { 3u, 3u }, { 256u, 128u }, { 257u, 128u }, { 513u, 301u } } };
+        for ( const auto& [width, height] : grids )
+        {
+            vector<VertexBuffer::Vertex> verts;
+            vector<uint3> expected;
+            BuildGrid( width, height, verts, expected );
+
+            const vector<uint3> serial = GenerateTerrainTriangles( width, height, nullptr );
+            const vector<uint3> pooled = GenerateTerrainTriangles( width, height, &pool );
+            REQUIRE( serial.size() == expected.size() );
+            REQUIRE( pooled.size() == expected.size() );
+            CHECK( std::equal( expected.begin(), expected.end(), serial.begin() ) );
+            CHECK( std::equal( expected.begin(), expected.end(), pooled.begin() ) );
+        }
+    }
+
     TEST_CASE( "NavigationComponent fields round-trip through scene XML", "[navmesh][serialization]" )
     {
         platformInitRunListener::PlatformInit();
@@ -240,5 +403,59 @@ namespace Divide
         CHECK( lines[0]._positionStart.y == Catch::Approx( 5.5f ) );
         CHECK( lines[1]._positionStart == lines[0]._positionEnd );
         CHECK( BuildPathLines( { float3( 0.f ) }, 0.5f, UColour4( 255u ), 1.f ).empty() );
+    }
+
+    TEST_CASE( "BuildModelData matches serial and parallel output across mixed snapshot entries", "[navmesh]" )
+    {
+        platformInitRunListener::PlatformInit();
+        using namespace AI::Navigation;
+        using namespace AI::Navigation::NavigationMeshLoader;
+
+        NavSceneSnapshot snapshot;
+        {
+            NavGeometryEntry boxEntry;
+            boxEntry._detailLevel = MeshDetailLevel::BOUNDINGBOX;
+            boxEntry._areaType = SamplePolyAreas::SAMPLE_AREA_OBSTACLE;
+            BoundingBox bb;
+            bb.set( float3( -1.f, 0.f, -1.f ), float3( 1.f, 2.f, 1.f ) );
+            boxEntry._boxPoints = bb.getPoints();
+            snapshot._entries.push_back( MOV( boxEntry ) );
+        }
+        {
+            NavGeometryEntry meshEntry;
+            meshEntry._detailLevel = MeshDetailLevel::MAXIMUM;
+            meshEntry._areaType = SamplePolyAreas::SAMPLE_POLYAREA_GROUND;
+            meshEntry._worldMatrix = mat4<F32>( float3( 3.f, 0.f, -2.f ), float3( 2.f, 1.f, 2.f ) );
+            const U32 count = Config::Navigation::PARALLEL_GEOMETRY_VERTEX_THRESHOLD + 64u;
+            meshEntry._positions.reserve( count );
+            for ( U32 i = 0u; i < count; ++i )
+            {
+                meshEntry._positions.emplace_back( to_F32( i % 64u ), 0.f, to_F32( i / 64u ) );
+            }
+            for ( U32 i = 0u; i + 2u < count; i += 3u )
+            {
+                meshEntry._triangles.emplace_back( i, i + 1u, i + 2u );
+            }
+            snapshot._entries.push_back( MOV( meshEntry ) );
+        }
+
+        TaskPool pool{ "NavSnapshotTest" };
+        REQUIRE( pool.init( 2u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        NavModelData serial;
+        NavModelData parallel;
+        REQUIRE( BuildModelData( snapshot, serial, nullptr ) );
+        REQUIRE( BuildModelData( snapshot, parallel, &pool ) );
+
+        REQUIRE( serial.getVertCount() == parallel.getVertCount() );
+        REQUIRE( serial.getTriCount() == parallel.getTriCount() );
+        CHECK( serial.getVertCount() == 8u + Config::Navigation::PARALLEL_GEOMETRY_VERTEX_THRESHOLD + 64u );
+        CHECK( std::equal( serial.getVerts(), serial.getVerts() + to_size( serial.getVertCount() ) * 3u, parallel.getVerts() ) );
+        CHECK( std::equal( serial.getTris(), serial.getTris() + to_size( serial.getTriCount() ) * 3u, parallel.getTris() ) );
+        CHECK( serial.getAreaTypes() == parallel.getAreaTypes() );
     }
 }
