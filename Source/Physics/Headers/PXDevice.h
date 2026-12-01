@@ -57,6 +57,7 @@ public:
     bool closePhysicsAPI() override;
 
     void updateTimeStep(F32 simSpeed);
+    [[nodiscard]] F32 simulationSpeed() const noexcept { return _simulationSpeed; }
 
     [[nodiscard]] U64 simulatedTickUS(U64 gameTickUS) const noexcept;
     /// One already-scaled tick: step + write-back. Caller runs sync-before-step.

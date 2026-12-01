@@ -304,6 +304,11 @@ Water is planned as a buoyancy system rather than a solid collider.
   filter already prevents static-static contacts.
 - `simSpeed` scales simulated time per Kernel tick. Speed 0 or `freezeGameTime` skips
   the step and write-back but keeps the sync, so paused edits still move bodies.
+- The editor Solution Explorer has a `Physics` header with a `Simulation speed` input
+  (and a `1x` reset) that calls `PXDevice::updateTimeStep` (clamped to `[0, 1000]`) at
+  runtime, applied on Enter/stepper or when editing finishes. It is session-only and
+  does not write `runtime.simSpeed`. It scales physics only, not the game clock. High
+  speeds raise the per-tick substep count (`CollisionStepsFor(dt)`), so cost grows.
 - The Jolt body user data is a raw `PhysicsAssetJolt*`. Assets must not outlive the
   physics system; `PXDevice` owns both and outlives scene assets.
 - Terrain and instanced vegetation must never become dynamic.
