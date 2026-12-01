@@ -60,7 +60,7 @@ size_t Kernel::TotalThreadCount( const TaskPoolType type ) noexcept
            g_threadPoolSizes._highPriority;
 }
 
-Kernel::Kernel(const I32 argc, char** argv, Application& parentApp)
+Kernel::Kernel(const EngineCommandLine& commandLine, Application& parentApp)
     : _platformContext(parentApp)
     , _appLoopTimerMain(Time::ADD_TIMER("Main Loop Timer"))
     , _appLoopTimerInternal(Time::ADD_TIMER("Internal Main Loop Timer"))
@@ -74,8 +74,7 @@ Kernel::Kernel(const I32 argc, char** argv, Application& parentApp)
     , _preRenderTimer(Time::ADD_TIMER("Pre-render Timer"))
     , _postRenderTimer(Time::ADD_TIMER("Post-render Timer"))
     , _splashScreenUpdating( false )
-    , _argc(argc)
-    , _argv(argv)
+    , _commandLine(commandLine)
 {
     _platformContext.init(*this);
     InitConditionalWait(_platformContext);
@@ -716,26 +715,26 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     Configuration& config = _platformContext.config();
     loadFromXML( config, Paths::g_xmlDataLocation, entryPoint.c_str() );
 
-    if (Util::FindCommandLineArgument(_argc, _argv, "disableRenderAPIDebugging"))
+    if (_commandLine._flags._disableRenderAPIDebugging)
     {
         config.debug.renderer.enableRenderAPIDebugging = false;
         config.debug.renderer.enableRenderAPIBestPractices = false;
     }
-    if (Util::FindCommandLineArgument(_argc, _argv, "disableAssertOnRenderAPIError"))
+    if (_commandLine._flags._disableAssertOnRenderAPIError)
     {
         config.debug.renderer.assertOnRenderAPIError = false;
     }
-    if (Util::FindCommandLineArgument(_argc, _argv, "disableSPIRVForOpenGL"))
+    if (_commandLine._flags._disableSPIRVForOpenGL)
     {
         config.debug.renderer.useSPIRVForOpenGL = false;
     }
     std::string startupError;
-    StartupLaunch::Options startup;
-    if ( !StartupLaunch::ParseOptions( _argc, _argv, startup, startupError ) )
+    if ( !_commandLine._startupValid )
     {
-        Console::errorfn( "Invalid startup arguments: {}", startupError );
+        Console::errorfn( "Invalid startup arguments: {}", _commandLine._startupParseError );
         return ErrorCode::INVALID_STARTUP_ARGUMENTS;
     }
+    StartupLaunch::Options startup = _commandLine._startup;
 
     if ( RenderSmokeTest::Enabled() )
     {
@@ -770,7 +769,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         const bool perfMode = RenderSmokeTest::PerfModeRequested();
         if ( !Config::Build::IS_EDITOR_BUILD || ( vulkan && !perfMode && !Config::ENABLE_GPU_VALIDATION ) ||
              startup._editor == StartupLaunch::EditorOverride::DISABLE ||
-             Util::FindCommandLineArgument( _argc, _argv, "disableRenderAPIDebugging" ) )
+             _commandLine._flags._disableRenderAPIDebugging )
         {
             Console::errorfn( "The render smoke test requires an editor build and API debugging." );
             return ErrorCode::RENDER_SMOKE_TEST_FAILED;
@@ -842,7 +841,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     Attorney::TextureKernel::UseTextureDDSCache( config.debug.cache.enabled && config.debug.cache.textureDDS );
 
     Camera::InitPool();
-    initError = _platformContext.gfx().initRenderingAPI(_argc, _argv, renderingAPI);
+    initError = _platformContext.gfx().initRenderingAPI(_commandLine._argc, _commandLine._argv, renderingAPI);
 
     // If we could not initialize the graphics device, exit
     if (initError != ErrorCode::NO_ERR)

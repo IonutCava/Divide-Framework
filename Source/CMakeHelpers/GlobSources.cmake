@@ -56,6 +56,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/ByteBuffer.inl
                          Core/Headers/ByteBuffer.h
                          Core/Headers/Configuration.h
+                         Core/Headers/EngineCommandLine.h
                          Core/Headers/Console.h
                          Core/Headers/Console.inl
                          Core/Headers/ErrorCodes.h
@@ -130,6 +131,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
 )
 
 set( CORE_SOURCE Core/Application.cpp
+                 Core/EngineCommandLine.cpp
                  Core/DisplayManager.cpp
                  Core/ByteBuffer.cpp
                  Core/Configuration.cpp
@@ -891,6 +893,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/CameraLookLockTests.cpp
                         UnitTests/Test-Engine/CameraTrackTests.cpp
                         UnitTests/Test-Engine/ConsoleTests.cpp
+                        UnitTests/Test-Engine/CommandLineOptionsTests.cpp
                         UnitTests/Test-Engine/CullCounterReadbackTests.cpp
                         UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp

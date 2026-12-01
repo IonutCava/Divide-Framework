@@ -52,7 +52,9 @@ prefix, reporting whether it is absent, a bare flag, or has an `=` value.
 Matching is ASCII case-insensitive; a value is returned verbatim as a view into
 the supplied argument, including an empty value. An empty target name does not
 match. The caller owns duplicate, value-validation and error-reporting policy
-and must keep the argument alive while using the view.
+and must keep the argument alive while using the view. `Engine::Run()` parses
+shared engine flags and `StartupLaunch::Options` into `EngineCommandLine`; smoke
+options remain owned by `RenderSmokeTest`.
 
 ## Debugging routes
 

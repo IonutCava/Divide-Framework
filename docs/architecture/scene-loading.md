@@ -6,7 +6,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Scope and ownership
 
-- `Source/Core/Kernel.cpp` selects and starts the project, using `Source/Core/StartupLaunch.cpp` for startup flags (see [Startup selection](#startup-selection-and-launch-flags)).
+- `Source/EngineMain.cpp` parses shared engine arguments into `EngineCommandLine` once per run; `Source/Core/Kernel.cpp` selects and starts the project using `Source/Core/StartupLaunch.cpp` (see [Startup selection](#startup-selection-and-launch-flags)).
 - `Source/Core/Headers/StartupLaunch.h` declares the shared selection interface; `Source/ProjectManager/ProjectManager.cpp` is the standalone launcher, distinct from the engine's `Divide::ProjectManager`.
 - `Source/Managers/ProjectManager.cpp` discovers projects and coordinates scene switching and activation.
 - `Source/Scenes/ScenePool.cpp` owns registered scene factories and scene lifetime.
@@ -17,7 +17,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Startup selection and launch flags
 
-`Kernel::initialize()` parses the launch flags once using `Divide::StartupLaunch`, which matches individual arguments with the shared [`Util::MatchCommandLineArgument()`](index.md#command-line-arguments) utility. The standalone Project Manager builds the same arguments with `StartupLaunch::BuildArguments()`. Explicit project, scene and editor-mode overrides apply to this launch rather than being written to `Configuration`, even when other settings are saved.
+`Engine::Run()` parses the shared engine arguments once into `EngineCommandLine`, including `StartupLaunch::Options` and the renderer/copyright flags. It passes the immutable result through `Application` to `Kernel`; restarts reuse it instead of reparsing raw arguments. Startup parse errors are retained and reported from `Kernel::initialize()` after configuration loads so they continue to reach the normal engine error log. `StartupLaunch` matches individual arguments with the shared [`Util::MatchCommandLineArgument()`](index.md#command-line-arguments) utility, and the standalone Project Manager builds the same selection arguments with `StartupLaunch::BuildArguments()`. Render-smoke options remain owned by `RenderSmokeTest`; its compatibility checks consume the shared editor/debug flags. Explicit project, scene and editor-mode overrides apply to this launch rather than being written to `Configuration`, even when other settings are saved.
 
 | Flag | Effect |
 |---|---|
@@ -63,7 +63,7 @@ const auto arguments = Divide::StartupLaunch::BuildArguments( request );
 
 The engine consumes the interface in this order:
 
-1. `Kernel::initialize()` parses options, applies smoke selection when enabled, and resolves editor startup.
+1. `Engine::Run()` parses command-line options; `Kernel::initialize()` applies smoke selection when enabled and resolves editor startup.
 2. After project discovery, `ChooseProject()` selects a `ProjectID`. `Attorney::ProjectManagerKernel::loadStartupProject()` passes the optional scene directly to `ProjectManager::loadProjectInternal()`, which calls `ChooseScene()`.
 3. After loading and warmup, `ProjectManager::initPostLoadState()` opens the editor if requested and logs the actual active project, scene and mode. Later `ProjectManager::loadProject()` calls do not reuse the initial scene override.
 
