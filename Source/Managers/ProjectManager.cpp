@@ -643,7 +643,7 @@ namespace Divide
         }
     }
 
-    void ProjectManager::getNodesInScreenRect( const Rect<I32>& screenRect, const Camera& camera, vector<SceneGraphNode*>& nodesOut ) const
+    void ProjectManager::getNodesInScreenRect( const Rect<I32>& screenRect, const Camera& camera, vector<SceneGraphNode*>& nodesOut, vector<SGNRayResult>& rayResults, PhysicsRayQueryScratch& rayScratch ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
@@ -657,7 +657,6 @@ namespace Divide
             SceneNodeType::TYPE_VEGETATION
         };
 
-        static vector<SGNRayResult> rayResults = {};
         static VisibleNodeList<VisibleNode, 1024> inRectList;
         static VisibleNodeList<VisibleNode, 1024> LoSList;
 
@@ -684,7 +683,7 @@ namespace Divide
 
             const F32 distanceToPoint = eye.distance( point );
 
-            sceneGraph->intersect( intersectionParams, rayResults );
+            sceneGraph->intersect( intersectionParams, rayResults, rayScratch );
 
             for ( const SGNRayResult& result : rayResults )
             {

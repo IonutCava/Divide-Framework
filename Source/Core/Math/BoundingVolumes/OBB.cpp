@@ -248,19 +248,18 @@ namespace Divide {
 
         for (U8 i = 0; i < 3; ++i)
         {
-            if (std::abs(Dot(rayDir, _axis[i])) < EPSILON_F32)
+            const F32 r = Dot(_axis[i], _position - rayOrg);
+            const F32 s = Dot(_axis[i], rayDir);
+            if (s == 0.f)
             {
                 // Ray parallel to planes
-                const F32 r = Dot(_axis[i], _position - rayOrg);
-                if (-r - _halfExtents[i] > 0.f ||
-                    -r + _halfExtents[i] > 0.f)
+                if (std::abs(r) > _halfExtents[i])
                 {
                     return {};
                 }
+                continue;
             }
 
-            const F32 r = Dot(_axis[i], _position - rayOrg);
-            const F32 s = Dot(_axis[i], rayDir);
             F32 t0 = (r + _halfExtents[i]) / s;
             F32 t1 = (r - _halfExtents[i]) / s;
             if (t0 > t1)
@@ -278,27 +277,18 @@ namespace Divide {
                 tFar = t1;
             }
 
-            if (tFar < 0.f)
+            if (tFar < 0.f || tNear > tFar)
             {
                 return {};
             }
         }
 
-        RayResult ret;
-        ret.inside = tNear < 0.f;
-        ret.dist = tNear > 0.f ? tNear : tFar;
-        // Ray started inside the box
-        if (ret.dist < 0.0f)
+        const F32 entry = std::max(0.f, std::max(tNear, t0In));
+        if (entry > tFar || entry > t1In || tFar == F32_MAX)
         {
-            ret.dist = 0.0f;
-            ret.hit = true;
+            return {};
         }
-        else
-        {
-            ret.hit = IS_IN_RANGE_INCLUSIVE(ret.dist, t0In, t1In);
-        }
-
-        return ret;
+        return { true, tNear < 0.f, entry };
     }
 
 }  // namespace Divide

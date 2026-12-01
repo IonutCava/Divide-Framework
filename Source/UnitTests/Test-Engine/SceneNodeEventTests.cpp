@@ -5,9 +5,96 @@
 #include "Graphs/Headers/SceneNodeRemovalQueue.h"
 #include "Graphs/Headers/SGNRelationshipCache.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
+#include "Graphs/Headers/SceneGraphIntersection.h"
+
+#include <limits>
 
 namespace Divide
 {
+    TEST_CASE( "Scene ray hits are filtered, deduplicated and ordered in place", "[scene_graph][raycast]" )
+    {
+        const auto resolveNode = [](const I64 guid)
+        {
+            switch (guid)
+            {
+                case 1: return SceneRayNodeInfo{ true, SceneNodeType::TYPE_SPHERE_3D };
+                case 2: return SceneRayNodeInfo{ true, SceneNodeType::TYPE_SUBMESH };
+                case 3: return SceneRayNodeInfo{ true, SceneNodeType::TYPE_TRANSFORM };
+                case 4: return SceneRayNodeInfo{ true, SceneNodeType::TYPE_WATER };
+                case 5: return SceneRayNodeInfo{ true, SceneNodeType::TYPE_SUBMESH };
+                default: return SceneRayNodeInfo{};
+            }
+        };
+        const SceneNodeType ignored[] = { SceneNodeType::TYPE_WATER };
+        SGNIntersectionParams params{};
+        params._ignoredTypes = ignored;
+        params._ignoredTypesCount = std::size(ignored);
+
+        SECTION( "Invalid, ignored, stale and behind-origin hits are removed" )
+        {
+            vector<SGNRayResult> results
+            {
+                { 2, 4.f, false, "mesh" },
+                { 3, 3.f, false, "transform" },
+                { 4, 2.f, false, "water" },
+                { 5, -1.f, false, "behind" },
+                { 99, 1.f, false, "stale" },
+                { -1, 1.f, false, "invalid" },
+                { 1, std::numeric_limits<F32>::quiet_NaN(), false, "nan" }
+            };
+            FinalizeSceneRayHits(params, results, resolveNode);
+            REQUIRE(results.size() == 2u);
+            CHECK(results[0].sgnGUID == 3);
+            CHECK(results[1].sgnGUID == 2);
+        }
+
+        SECTION( "Physics and bounds hits deduplicate by node and sort by distance" )
+        {
+            vector<SGNRayResult> results
+            {
+                { 1, 5.f, false, "sphere" },
+                { 1, 2.f, false, "sphere" },
+                { 99, 0.5f, false, "stale" },
+                { 2, 4.f, false, "mesh" },
+                { 3, 3.f, false, "transform" }
+            };
+            FinalizeSceneRayHits(params, results, resolveNode);
+            REQUIRE(results.size() == 3u);
+            CHECK(results[0].sgnGUID == 1);
+            CHECK(results[0].dist == 2.f);
+            CHECK(results[1].sgnGUID == 3);
+            CHECK(results[2].sgnGUID == 2);
+        }
+
+        SECTION( "LOS excludes transforms" )
+        {
+            params._includeTransformNodes = false;
+            vector<SGNRayResult> results
+            {
+                { 1, 1.f, false, "sphere" },
+                { 2, 4.f, false, "mesh" },
+                { 3, 3.f, false, "transform" }
+            };
+            FinalizeSceneRayHits(params, results, resolveNode);
+            REQUIRE(results.size() == 2u);
+            CHECK(results[0].sgnGUID == 1);
+            CHECK(results[1].sgnGUID == 2);
+        }
+
+        SECTION( "Equal-distance hits have deterministic GUID order" )
+        {
+            vector<SGNRayResult> results
+            {
+                { 2, 2.f, false, "mesh" },
+                { 1, 2.f, false, "sphere" }
+            };
+            FinalizeSceneRayHits(params, results, resolveNode);
+            REQUIRE(results.size() == 2u);
+            CHECK(results[0].sgnGUID == 1);
+            CHECK(results[1].sgnGUID == 2);
+        }
+    }
+
     TEST_CASE( "Only shadow-casting geometry invalidates cached shadows", "[scene_graph][shadows][render_smoke]" )
     {
         for (const SceneNodeType type : {SceneNodeType::TYPE_SPHERE_3D, SceneNodeType::TYPE_BOX_3D,

@@ -2,6 +2,7 @@
 
 #include "Headers/PXDevice.h"
 
+#include "Graphs/Headers/SceneNodeFwd.h"
 #include "Physics/Jolt/Headers/Jolt.h"
 #include "Physics/None/Headers/None.h"
 #include "Utility/Headers/Localization.h"
@@ -149,9 +150,14 @@ namespace Divide
         }
     }
 
-    bool PXDevice::intersect( const Ray& intersectionRay, const float2 range, vector<SGNRayResult>& intersectionsOut ) const
+    PhysicsQueryStatus PXDevice::intersect( const Ray& intersectionRay, const float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
-        return _api->intersect( intersectionRay, range, intersectionsOut );
+        if (_api == nullptr)
+        {
+            intersectionsOut.clear();
+            return PhysicsQueryStatus::UNAVAILABLE;
+        }
+        return _api->intersect( intersectionRay, range, intersectionsOut, scratch );
     }
 } //namespace Divide
