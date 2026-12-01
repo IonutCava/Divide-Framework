@@ -36,6 +36,7 @@ namespace Divide
             void idle() override {}
             bool initPhysicsScene(Scene&) override { return true; }
             bool destroyPhysicsScene(const Scene&) override { return true; }
+            void applySceneSettings(const PhysicsSceneSettings&) override {}
             void frameStartedInternal(U64 stepUS) override { _stepUS = stepUS; ++_steps; }
             void frameEndedInternal(U64 stepUS) override { _writeBackUS = stepUS; }
             PhysicsAsset* createRigidActor(SceneGraphNode*, RigidBodyComponent&) override { return nullptr; }
@@ -318,7 +319,7 @@ namespace Divide
 
     TEST_CASE( "Collision sub-steps never exceed the sub-step length", "[physics]" )
     {
-        constexpr F32 subStepSec = 1.f / to_F32( PHYSICS_COLLISION_STEPS_PER_SECOND );
+        constexpr F32 subStepSec = 1.f / to_F32( Config::Physics::DEFAULT_COLLISION_STEPS_PER_SECOND );
 
         for ( const F32 speed : { 0.25f, 1.f, 2.f, 10.f } )
         {
@@ -329,6 +330,149 @@ namespace Divide
         }
 
         CHECK( CollisionStepsFor( 0.f ) == 1 );
+    }
+
+    TEST_CASE( "Collision sub-step rate follows the scene setting", "[physics][scene-settings]" )
+    {
+        const F32 stepSec = SimulatedTickSeconds( FIXED_UPDATE_RATE_US, 1.f );
+        for ( const U32 rate : { Config::Physics::MIN_COLLISION_STEPS_PER_SECOND, 30u, 120u, Config::Physics::MAX_COLLISION_STEPS_PER_SECOND } )
+        {
+            const I32 steps = CollisionStepsFor( stepSec, rate );
+            CHECK( stepSec / to_F32( steps ) <= 1.f / to_F32( rate ) * 1.0001f );
+            CHECK( ( steps == 1 || stepSec / to_F32( steps - 1 ) > 1.f / to_F32( rate ) ) );
+        }
+        CHECK( CollisionStepsFor( stepSec, 240u ) > CollisionStepsFor( stepSec, 60u ) );
+    }
+
+    TEST_CASE( "Scene physics settings default when the XML has no physics values", "[physics][scene-settings]" )
+    {
+        platformInitRunListener::PlatformInit();
+        boost::property_tree::ptree tree;
+        tree.put( "options.visibility", 100.f );
+        CHECK( LoadPhysicsSceneSettings( tree ) == PhysicsSceneSettings{} );
+
+        tree.put( "physics.velocitySteps", 20 );
+        const PhysicsSceneSettings partial = LoadPhysicsSceneSettings( tree );
+        CHECK( partial._velocitySteps == 20u );
+        CHECK( partial._gravity == DEFAULT_GRAVITY );
+        CHECK( partial._collisionStepsPerSecond == Config::Physics::DEFAULT_COLLISION_STEPS_PER_SECOND );
+        CHECK( partial._positionSteps == Config::Physics::DEFAULT_POSITION_STEPS );
+    }
+
+    TEST_CASE( "Scene physics settings survive a save and load", "[physics][scene-settings]" )
+    {
+        platformInitRunListener::PlatformInit();
+        PhysicsSceneSettings settings;
+        settings._gravity = float3{ 1.f, -3.5f, 2.f };
+        settings._collisionStepsPerSecond = 120u;
+        settings._velocitySteps = 16u;
+        settings._positionSteps = 4u;
+
+        boost::property_tree::ptree tree;
+        SavePhysicsSceneSettings( tree, settings );
+        CHECK( LoadPhysicsSceneSettings( tree ) == settings );
+    }
+
+    TEST_CASE( "Scene physics settings are sanitized before saving", "[physics][scene-settings]" )
+    {
+        platformInitRunListener::PlatformInit();
+        PhysicsSceneSettings invalid;
+        invalid._gravity.x = std::numeric_limits<F32>::quiet_NaN();
+        invalid._collisionStepsPerSecond = 0u;
+        invalid._velocitySteps = Config::Physics::MAX_VELOCITY_STEPS + 1u;
+        invalid._positionSteps = 0u;
+
+        boost::property_tree::ptree tree;
+        SavePhysicsSceneSettings( tree, invalid );
+        const PhysicsSceneSettings saved = LoadPhysicsSceneSettings( tree );
+        CHECK( saved._gravity == DEFAULT_GRAVITY );
+        CHECK( saved._collisionStepsPerSecond == Config::Physics::MIN_COLLISION_STEPS_PER_SECOND );
+        CHECK( saved._velocitySteps == Config::Physics::MAX_VELOCITY_STEPS );
+        CHECK( saved._positionSteps == Config::Physics::MIN_POSITION_STEPS );
+    }
+
+    TEST_CASE( "Scene physics settings clamp counts and reject malformed values without wrapping", "[physics][scene-settings]" )
+    {
+        platformInitRunListener::PlatformInit();
+        boost::property_tree::ptree tree;
+        tree.put( "physics.collisionStepsPerSecond", -5 );
+        tree.put( "physics.velocitySteps", "999999999999999999999" );
+        tree.put( "physics.positionSteps", "abc" );
+        PhysicsSceneSettings loaded = LoadPhysicsSceneSettings( tree );
+        CHECK( loaded._collisionStepsPerSecond == Config::Physics::MIN_COLLISION_STEPS_PER_SECOND );
+        CHECK( loaded._velocitySteps == Config::Physics::MAX_VELOCITY_STEPS );
+        CHECK( loaded._positionSteps == Config::Physics::DEFAULT_POSITION_STEPS );
+
+        tree.put( "physics.collisionStepsPerSecond", 100000 );
+        tree.put( "physics.velocitySteps", -1 );
+        tree.put( "physics.positionSteps", 0 );
+        loaded = LoadPhysicsSceneSettings( tree );
+        CHECK( loaded._collisionStepsPerSecond == Config::Physics::MAX_COLLISION_STEPS_PER_SECOND );
+        CHECK( loaded._velocitySteps == Config::Physics::MIN_VELOCITY_STEPS );
+        CHECK( loaded._positionSteps == Config::Physics::MIN_POSITION_STEPS );
+
+        tree.put( "physics.collisionStepsPerSecond", "1.5" );
+        CHECK( LoadPhysicsSceneSettings( tree )._collisionStepsPerSecond == Config::Physics::DEFAULT_COLLISION_STEPS_PER_SECOND );
+    }
+
+    TEST_CASE( "Scene physics gravity resets to the default when malformed or non-finite", "[physics][scene-settings]" )
+    {
+        platformInitRunListener::PlatformInit();
+        boost::property_tree::ptree tree;
+        tree.put( "physics.gravity.<xmlattr>.y", -2.f );
+        CHECK( LoadPhysicsSceneSettings( tree )._gravity == float3{ DEFAULT_GRAVITY.x, -2.f, DEFAULT_GRAVITY.z } );
+
+        tree.put( "physics.gravity.<xmlattr>.x", "nan" );
+        CHECK( LoadPhysicsSceneSettings( tree )._gravity == DEFAULT_GRAVITY );
+
+        tree.put( "physics.gravity.<xmlattr>.x", "0" );
+        tree.put( "physics.gravity.<xmlattr>.z", "inf" );
+        CHECK( LoadPhysicsSceneSettings( tree )._gravity == DEFAULT_GRAVITY );
+
+        tree.put( "physics.gravity.<xmlattr>.z", "oops" );
+        CHECK( LoadPhysicsSceneSettings( tree )._gravity == DEFAULT_GRAVITY );
+    }
+
+    TEST_CASE( "Jolt applies each activated scene's settings and resets to defaults", "[physics][jolt][scene-settings]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+        SCOPE_EXIT { CHECK( jolt.closePhysicsAPI() ); };
+
+        const U64 stepUS = 100000u;
+        CHECK( PhysicsJoltRayTestAccess::worldSettings( jolt ) == PhysicsSceneSettings{} );
+        const F32 defaultVelocity = PhysicsJoltRayTestAccess::stepFallingSphereVelocityY( jolt, stepUS );
+        CHECK( defaultVelocity == Catch::Approx( DEFAULT_GRAVITY.y * 0.1f ).epsilon( 0.01 ) );
+
+        PhysicsSceneSettings moon;
+        moon._gravity = float3{ 0.f, -1.62f, 0.f };
+        moon._collisionStepsPerSecond = 120u;
+        moon._velocitySteps = 24u;
+        moon._positionSteps = 5u;
+        jolt.applySceneSettings( moon );
+        CHECK( PhysicsJoltRayTestAccess::worldSettings( jolt ) == moon );
+        CHECK( PhysicsJoltRayTestAccess::stepFallingSphereVelocityY( jolt, stepUS ) == Catch::Approx( -1.62f * 0.1f ).epsilon( 0.01 ) );
+
+        // Re-activating a scene that has no physics values applies defaults again
+        jolt.applySceneSettings( PhysicsSceneSettings{} );
+        CHECK( PhysicsJoltRayTestAccess::worldSettings( jolt ) == PhysicsSceneSettings{} );
+        CHECK( PhysicsJoltRayTestAccess::stepFallingSphereVelocityY( jolt, stepUS ) == Catch::Approx( defaultVelocity ) );
+
+        PhysicsSceneSettings invalid;
+        invalid._gravity = float3{ std::numeric_limits<F32>::quiet_NaN(), 0.f, 0.f };
+        invalid._collisionStepsPerSecond = 0u;
+        invalid._velocitySteps = 1000u;
+        invalid._positionSteps = 0u;
+        jolt.applySceneSettings( invalid );
+        const PhysicsSceneSettings applied = PhysicsJoltRayTestAccess::worldSettings( jolt );
+        CHECK( applied._gravity == DEFAULT_GRAVITY );
+        CHECK( applied._collisionStepsPerSecond == Config::Physics::MIN_COLLISION_STEPS_PER_SECOND );
+        CHECK( applied._velocitySteps == Config::Physics::MAX_VELOCITY_STEPS );
+        CHECK( applied._positionSteps == Config::Physics::MIN_POSITION_STEPS );
     }
 
     TEST_CASE( "Physics phase timing reports the worst present, summed over its ticks", "[physics]" )

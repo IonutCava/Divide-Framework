@@ -69,6 +69,7 @@ public:
 
     [[nodiscard]] bool initPhysicsScene(Scene& scene) override;
     [[nodiscard]] bool destroyPhysicsScene(const Scene& scene) override;
+    void applySceneSettings(const PhysicsSceneSettings& settings) override;
 
     [[nodiscard]] PhysicsQueryStatus intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const override;
 
@@ -104,6 +105,7 @@ private:
     U32 _maxBodyPairs = 0u;
     U32 _maxContactConstraints = 0u;
     U32 _tempAllocatorMiB = 0u;
+    PhysicsSceneSettings _sceneSettings;
     bool _broadPhaseDirty = false;
     bool _capacityWarned = false;
 };

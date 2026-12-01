@@ -42,6 +42,10 @@ namespace Divide
         return true;
     }
 
+    void PhysicsNone::applySceneSettings([[maybe_unused]] const PhysicsSceneSettings& settings)
+    {
+    }
+
     PhysicsAsset* PhysicsNone::createRigidActor([[maybe_unused]] SceneGraphNode* node, [[maybe_unused]] RigidBodyComponent& parentComp)
     {
         return nullptr;

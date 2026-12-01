@@ -1031,10 +1031,27 @@ namespace Divide
 
         _physicsSystem->SetContactListener(&contact_listener);
 
-        // Explicit so it can move to per-scene XML later; value from decision 0001.
-        _physicsSystem->SetGravity(JPH::Vec3(DEFAULT_GRAVITY.x, DEFAULT_GRAVITY.y, DEFAULT_GRAVITY.z));
+        // Per-scene settings replace this default as each scene becomes active
+        applySceneSettings(PhysicsSceneSettings{});
 
         return ErrorCode::NO_ERR;
+    }
+
+    void PhysicsJolt::applySceneSettings(const PhysicsSceneSettings& settings)
+    {
+        if (_physicsSystem == nullptr)
+        {
+            return;
+        }
+
+        _sceneSettings = SanitizePhysicsSceneSettings(settings);
+
+        _physicsSystem->SetGravity(JPH::Vec3(_sceneSettings._gravity.x, _sceneSettings._gravity.y, _sceneSettings._gravity.z));
+
+        JPH::PhysicsSettings joltSettings = _physicsSystem->GetPhysicsSettings();
+        joltSettings.mNumVelocitySteps = _sceneSettings._velocitySteps;
+        joltSettings.mNumPositionSteps = _sceneSettings._positionSteps;
+        _physicsSystem->SetPhysicsSettings(joltSettings);
     }
 
     bool PhysicsJolt::closePhysicsAPI()
@@ -1055,7 +1072,7 @@ namespace Divide
     void PhysicsJolt::frameStartedInternal(const U64 deltaTimeGameUS )
     {
         const F32 deltaTimeSec = Time::MicrosecondsToSeconds<F32>(deltaTimeGameUS);
-        const I32 collisionSteps = CollisionStepsFor(deltaTimeSec);
+        const I32 collisionSteps = CollisionStepsFor(deltaTimeSec, _sceneSettings._collisionStepsPerSecond);
 
         // Rebuilding the broad phase tree is only worthwhile after bodies were added
         if (_broadPhaseDirty)
@@ -1354,6 +1371,46 @@ namespace Divide
             storage._rayHits.data(), storage._rayHits.size(), storage._rayHits.capacity(),
             storage._originBodies.data(), storage._originBodies.size(), storage._originBodies.capacity()
         };
+    }
+
+    PhysicsSceneSettings PhysicsJoltRayTestAccess::worldSettings(PhysicsJolt& backend)
+    {
+        PhysicsSceneSettings settings = backend._sceneSettings;
+        if (backend._physicsSystem != nullptr)
+        {
+            const JPH::Vec3 gravity = backend._physicsSystem->GetGravity();
+            settings._gravity = float3{ gravity.GetX(), gravity.GetY(), gravity.GetZ() };
+            const JPH::PhysicsSettings joltSettings = backend._physicsSystem->GetPhysicsSettings();
+            settings._velocitySteps = to_U32(joltSettings.mNumVelocitySteps);
+            settings._positionSteps = to_U32(joltSettings.mNumPositionSteps);
+        }
+        return settings;
+    }
+
+    F32 PhysicsJoltRayTestAccess::stepFallingSphereVelocityY(PhysicsJolt& backend, const U64 simulatedStepUS)
+    {
+        if (backend._physicsSystem == nullptr)
+        {
+            return 0.f;
+        }
+
+        JPH::BodyInterface& bodies = backend._physicsSystem->GetBodyInterface();
+        const JPH::ShapeRefC shape = new JPH::SphereShape(0.5f);
+        const JPH::BodyCreationSettings settings(shape.GetPtr(), JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
+                                                  JPH::EMotionType::Dynamic, Layers::MOVING);
+        const JPH::BodyID bodyID = bodies.CreateAndAddBody(settings, JPH::EActivation::Activate);
+        if (bodyID.IsInvalid())
+        {
+            return 0.f;
+        }
+        SCOPE_EXIT
+        {
+            bodies.RemoveBody(bodyID);
+            bodies.DestroyBody(bodyID);
+        };
+
+        backend.frameStartedInternal(simulatedStepUS);
+        return bodies.GetLinearVelocity(bodyID).GetY();
     }
 #endif
 
