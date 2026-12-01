@@ -96,6 +96,22 @@ namespace Physics
     constexpr U32 MAX_CAPACITY = 1u << 20;
 } // namespace Physics
 
+namespace Navigation
+{
+    /// Geometry capture with more vertices than this is spread over the high-priority task pool
+    constexpr U32 PARALLEL_GEOMETRY_VERTEX_THRESHOLD = 32u * 1024u;
+    /// Vertices or triangles processed per task when capturing geometry in parallel
+    constexpr U32 GEOMETRY_PARTITION_SIZE = 8u * 1024u;
+} // namespace Navigation
+
+namespace Terrain
+{
+    /// Heightfields with more vertices than this generate their triangles on the high-priority task pool
+    constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
+    /// Approximate vertices covered by each task when generating triangles in parallel
+    constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+} // namespace Terrain
+
 constexpr float ALPHA_DISCARD_THRESHOLD = 1.f - 0.05f;
 
 constexpr unsigned char MINIMUM_VULKAN_MINOR_VERSION = 4u;

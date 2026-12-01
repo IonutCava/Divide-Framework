@@ -1302,6 +1302,7 @@ namespace Divide
     {
         _aiManager->stop();
         WAIT_FOR_CONDITION( !_aiManager->running() );
+        _aiManager->destroy();
 
         U32 totalLoadingTasks = _loadingTasks.load();
         while ( totalLoadingTasks > 0 )
