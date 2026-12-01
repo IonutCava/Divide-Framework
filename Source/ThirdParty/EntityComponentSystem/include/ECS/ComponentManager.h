@@ -150,12 +150,11 @@ namespace ECS
 			// aqcuire memory for new component object of type T
 			void* pObjectMemory			= GetComponentContainer<T>()->CreateObject();
 
-			const ComponentId componentId		= this->AqcuireComponentId((T*)pObjectMemory);
-			((T*)pObjectMemory)->m_ComponentID = componentId;
+			// create component inplace; the object must exist before any of its members are touched
+			T* component				= new (pObjectMemory)T(std::forward<ARGS>(args)...);
 
-			// create component inplace
-			IComponent* component		= new (pObjectMemory)T(std::forward<ARGS>(args)...);
-
+			const ComponentId componentId = this->AqcuireComponentId(component);
+			component->m_ComponentID	= componentId;
 			component->m_Owner			= entityId;
 			component->m_HashValue		= ENTITY_COMPONENT_ID_HASHER(entityId) ^ (ENTITY_COMPONENT_ID_HASHER(componentId) << 1);
 
@@ -164,7 +163,7 @@ namespace ECS
 
 			ComponentMonitor<T>::s_ComponentsChanged.store(true);
 
-			return static_cast<T*>(component);
+			return component;
 		}
 
 		///-------------------------------------------------------------------------------------------------
@@ -204,6 +203,9 @@ namespace ECS
 
 		void RemoveAllComponents(const EntityId entityId)
 		{
+			if (entityId.index >= this->m_EntityComponentMap.size())
+				return;
+
 			static const size_t NUM_COMPONENTS = this->m_EntityComponentMap[0].size();
 
 			for (ComponentTypeId componentTypeId = 0; componentTypeId < NUM_COMPONENTS; ++componentTypeId)

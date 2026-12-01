@@ -5,6 +5,8 @@
 #include <ECS/ComponentManager.h>
 #include <ECS/Engine.h>
 #include <ECS/EntityManager.h>
+#include <ECS/System.h>
+#include <ECS/SystemManager.h>
 
 namespace Divide
 {
@@ -12,6 +14,110 @@ namespace Divide
     {
         struct ComponentTestEntity final : ECS::Entity<ComponentTestEntity>
         {
+        };
+
+        I32 g_probeComponentsDestroyed = 0;
+
+        struct ConstructionProbeComponent final : ECS::Component<ConstructionProbeComponent>
+        {
+            explicit ConstructionProbeComponent( const I32 value ) noexcept
+                : _value( value )
+            {
+            }
+
+            ~ConstructionProbeComponent() override
+            {
+                ++g_probeComponentsDestroyed;
+            }
+
+            void OnData( [[maybe_unused]] const ECS::CustomEvent& data ) override
+            {
+            }
+
+            I32 _value;
+        };
+
+        struct ConstructorComponentEntity final : ECS::Entity<ConstructorComponentEntity>
+        {
+            ConstructorComponentEntity()
+            {
+                _idInConstructor = GetEntityID();
+                _component = AddComponent<ConstructionProbeComponent>( 42 );
+            }
+
+            ECS::EntityId _idInConstructor{ ECS::INVALID_ENTITY_ID };
+            ConstructionProbeComponent* _component{ nullptr };
+        };
+
+        struct ThrowingEntity final : ECS::Entity<ThrowingEntity>
+        {
+            ThrowingEntity()
+            {
+                throw 1;
+            }
+        };
+
+        struct ThrowAfterComponentEntity final : ECS::Entity<ThrowAfterComponentEntity>
+        {
+            ThrowAfterComponentEntity()
+            {
+                AddComponent<ConstructionProbeComponent>( 1 );
+                throw 1;
+            }
+        };
+
+        struct PlainEntity final : ECS::Entity<PlainEntity>
+        {
+        };
+
+        // Constructs an unrelated entity directly, before the derived Entity<> base is built.
+        struct EarlyEntityOwner
+        {
+            EarlyEntityOwner()
+            {
+                PlainEntity unrelated;
+                _unrelatedId = unrelated.GetEntityID();
+            }
+
+            ECS::EntityId _unrelatedId{ ECS::INVALID_ENTITY_ID };
+        };
+
+        struct EarlyOwnerEntity final : EarlyEntityOwner, ECS::Entity<EarlyOwnerEntity>
+        {
+            EarlyOwnerEntity()
+            {
+                _idInConstructor = GetEntityID();
+            }
+
+            ECS::EntityId _idInConstructor{ ECS::INVALID_ENTITY_ID };
+        };
+
+        struct NestingEntity final : ECS::Entity<NestingEntity>
+        {
+            explicit NestingEntity( ECS::EntityManager& manager )
+            {
+                _idInConstructor = GetEntityID();
+                _childId = manager.CreateEntity<ConstructorComponentEntity>();
+                _idAfterChild = GetEntityID();
+            }
+
+            ECS::EntityId _idInConstructor{ ECS::INVALID_ENTITY_ID };
+            ECS::EntityId _childId{ ECS::INVALID_ENTITY_ID };
+            ECS::EntityId _idAfterChild{ ECS::INVALID_ENTITY_ID };
+        };
+
+        struct ConstructionProbeSystem final : ECS::System<ConstructionProbeSystem>
+        {
+            explicit ConstructionProbeSystem( [[maybe_unused]] ECS::ECSEngine& engine, const I32 value )
+                : _value( value )
+            {
+            }
+
+            ECS::ISystemSerializer& GetSerializer() override { return _serializer; }
+            const ECS::ISystemSerializer& GetSerializer() const override { return _serializer; }
+
+            ECS::ISystemSerializer _serializer;
+            I32 _value;
         };
 
         struct DestructorCountingComponent final : ECS::Component<DestructorCountingComponent>
@@ -32,6 +138,109 @@ namespace Divide
 
             I32& _destroyedCount;
         };
+    }
+
+    TEST_CASE( "Entity constructor can add components using its own id", "[ecs]" )
+    {
+        ECS::ECSEngine engine;
+        const ECS::EntityId entityId = engine.GetEntityManager()->CreateEntity<ConstructorComponentEntity>();
+
+        auto* entity = static_cast<ConstructorComponentEntity*>( engine.GetEntityManager()->GetEntity( entityId ) );
+        REQUIRE( entity != nullptr );
+        CHECK( entity->_idInConstructor == entityId );
+        CHECK( entity->GetEntityID() == entityId );
+        REQUIRE( entity->_component != nullptr );
+        CHECK( entity->_component->_value == 42 );
+        CHECK( entity->_component->GetOwner() == entityId );
+        CHECK( entity->_component->GetComponentId() != ECS::INVALID_COMPONENT_ID );
+        CHECK( engine.GetComponentManager()->GetComponent<ConstructionProbeComponent>( entityId ) == entity->_component );
+    }
+
+    TEST_CASE( "Entity created inside an entity constructor keeps its own id", "[ecs]" )
+    {
+        ECS::ECSEngine engine;
+        ECS::EntityManager& manager = *engine.GetEntityManager();
+        const ECS::EntityId parentId = manager.CreateEntity<NestingEntity>( manager );
+
+        auto* parent = static_cast<NestingEntity*>( manager.GetEntity( parentId ) );
+        REQUIRE( parent != nullptr );
+        CHECK( parent->_idInConstructor == parentId );
+        CHECK( parent->_idAfterChild == parentId );
+        CHECK( parent->_childId != parentId );
+
+        auto* child = static_cast<ConstructorComponentEntity*>( manager.GetEntity( parent->_childId ) );
+        REQUIRE( child != nullptr );
+        CHECK( child->_idInConstructor == parent->_childId );
+    }
+
+    TEST_CASE( "Entity creation releases its id when the constructor throws", "[ecs]" )
+    {
+        ECS::ECSEngine engine;
+        ECS::EntityManager& manager = *engine.GetEntityManager();
+
+        CHECK_THROWS( manager.CreateEntity<ThrowingEntity>() );
+
+        const ECS::EntityId entityId = manager.CreateEntity<ConstructorComponentEntity>();
+        auto* entity = static_cast<ConstructorComponentEntity*>( manager.GetEntity( entityId ) );
+        REQUIRE( entity != nullptr );
+        CHECK( entity->_idInConstructor == entityId );
+    }
+
+    TEST_CASE( "Entity constructor exception releases components added during construction", "[ecs]" )
+    {
+        ECS::ECSEngine engine;
+        ECS::EntityManager& manager = *engine.GetEntityManager();
+        g_probeComponentsDestroyed = 0;
+
+        CHECK_THROWS( manager.CreateEntity<ThrowAfterComponentEntity>() );
+        CHECK( g_probeComponentsDestroyed == 1 );
+
+        // the id is reused and must not inherit the stale component mapping
+        const ECS::EntityId entityId = manager.CreateEntity<PlainEntity>();
+        CHECK( engine.GetComponentManager()->GetComponent<ConstructionProbeComponent>( entityId ) == nullptr );
+    }
+
+    TEST_CASE( "Entity constructor rollback handles an absent component map row", "[ecs]" )
+    {
+        ECS::ECSEngine engine;
+        ECS::EntityManager& manager = *engine.GetEntityManager();
+        for ( size_t i = 0; i < ENITY_LUT_GROW; ++i )
+        {
+            manager.CreateEntity<PlainEntity>();
+        }
+
+        CHECK_THROWS( manager.CreateEntity<ThrowingEntity>() );
+        const ECS::EntityId entityId = manager.CreateEntity<PlainEntity>();
+        CHECK( entityId.index == ENITY_LUT_GROW );
+        CHECK( manager.GetEntity( entityId ) != nullptr );
+    }
+
+    TEST_CASE( "Unrelated entity construction does not consume the pending entity context", "[ecs]" )
+    {
+        ECS::ECSEngine engine;
+        const ECS::EntityId entityId = engine.GetEntityManager()->CreateEntity<EarlyOwnerEntity>();
+
+        auto* entity = static_cast<EarlyOwnerEntity*>( engine.GetEntityManager()->GetEntity( entityId ) );
+        REQUIRE( entity != nullptr );
+        CHECK( entity->_unrelatedId == ECS::INVALID_ENTITY_ID );
+        CHECK( entity->_idInConstructor == entityId );
+    }
+
+    TEST_CASE( "Added components and systems are constructed before manager fields are set", "[ecs]" )
+    {
+        ECS::ECSEngine engine;
+        const ECS::EntityId entityId = engine.GetEntityManager()->CreateEntity<ComponentTestEntity>();
+
+        auto* component = engine.GetComponentManager()->AddComponent<ConstructionProbeComponent>( entityId, 7 );
+        REQUIRE( component != nullptr );
+        CHECK( component->_value == 7 );
+        CHECK( component->GetOwner() == entityId );
+        CHECK( component->GetComponentId() != ECS::INVALID_COMPONENT_ID );
+
+        auto* system = engine.GetSystemManager()->AddSystem<ConstructionProbeSystem>( engine, 11 );
+        REQUIRE( system != nullptr );
+        CHECK( system->_value == 11 );
+        CHECK( engine.GetSystemManager()->GetSystem<ConstructionProbeSystem>() == system );
     }
 
     TEST_CASE( "Removing a single component runs its destructor", "[ecs]" )

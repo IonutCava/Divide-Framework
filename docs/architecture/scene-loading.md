@@ -6,13 +6,84 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Scope and ownership
 
-- `Source/Core/Kernel.cpp` selects and starts the project.
+- `Source/EngineMain.cpp` parses shared engine arguments into `EngineCommandLine` once per run; `Source/Core/Kernel.cpp` selects and starts the project using `Source/Core/StartupLaunch.cpp` (see [Startup selection](#startup-selection-and-launch-flags)).
+- `Source/Core/Headers/StartupLaunch.h` declares the shared selection interface; `Source/ProjectManager/ProjectManager.cpp` is the standalone launcher, distinct from the engine's `Divide::ProjectManager`.
 - `Source/Managers/ProjectManager.cpp` discovers projects and coordinates scene switching and activation.
 - `Source/Scenes/ScenePool.cpp` owns registered scene factories and scene lifetime.
 - `Source/Scenes/Scene.cpp` loads scene settings and assets.
 - `Source/Graphs/SceneGraph.cpp` and `SceneGraphNode.cpp` load the scene hierarchy and node components.
 - `Source/ECS/Systems/TransformSystem.cpp` and `BoundsSystem.cpp` update world transforms and bounds.
 - `SceneNodeEventQueue` and `SceneNodeRemovalQueue` defer graph work to safe processing points.
+
+## Startup selection and launch flags
+
+`Engine::Run()` parses the shared engine arguments once into `EngineCommandLine`, including `StartupLaunch::Options` and the renderer/copyright flags. It passes the immutable result through `Application` to `Kernel`; restarts reuse it instead of reparsing raw arguments. Startup parse errors are retained and reported from `Kernel::initialize()` after configuration loads so they continue to reach the normal engine error log. `StartupLaunch` matches individual arguments with the shared [`Util::MatchCommandLineArgument()`](index.md#command-line-arguments) utility, and the standalone Project Manager builds the same selection arguments with `StartupLaunch::BuildArguments()`. Render-smoke options remain owned by `RenderSmokeTest`; its compatibility checks consume the shared editor/debug flags. Explicit project, scene and editor-mode overrides apply to this launch rather than being written to `Configuration`, even when other settings are saved.
+
+| Flag | Effect |
+|---|---|
+| `--project=<name>` | Start this project. The name must match a folder under `Projects/`. |
+| `--scene=<name>` | Start this scene. Requires `--project`. |
+| `--enableEditor` | Open the editor at startup. |
+| `--disableEditor` | Start in game mode even in an editor build. |
+
+- Each flag is one argv element, so names may contain spaces, punctuation and non-ASCII text. Values are not split, quoted or restricted to an ASCII whitelist. Keys are matched case-insensitively. Unknown arguments are ignored.
+- A duplicate `--project` or `--scene`, an empty value, a name over `StartupLaunch::MAX_NAME_BYTES` (255, the engine's `Str<256>` limit), `--scene` without `--project`, or repeated/conflicting editor flags is a startup error (`ErrorCode::INVALID_STARTUP_ARGUMENTS`).
+- An explicit `--project` or `--scene` that does not exist is an error (`MISSING_PROJECT_DATA`, `MISSING_SCENE_DATA`); the engine never falls back to another project or scene. Without a project flag the engine tries `startupProject`, then the first available project. Without a scene override it tries `startupScene`, then `Default`, then the first scene. Only the no-flag project fallback updates `config.startupProject`.
+- `--scene` is passed directly to the initial project load. The queued project-switch request carries no scene override, so later editor switches use the target project's configured scene.
+- Editor start (`StartupLaunch::ResolveEditorStartup()`): with no flag the editor opens if and only if `IS_EDITOR_BUILD`, as before, regardless of `runtime.enableEditor`. `--enableEditor` opens it when `ENABLE_EDITOR` is true and otherwise fails startup with an error. `--disableEditor` always starts in game mode.
+- Smoke runs keep their own precedence (`StartupLaunch::ApplySmokeSelection()`): `--smokeProject` wins over a different `--project` with a warning, `--smokeScene` is the scene override, and a `--scene` that differs from `--smokeScene` (or is paired with a different project) is an error. `--disableEditor` stays prohibited in smoke mode.
+
+### Framework selection API
+
+Include `Core/Headers/StartupLaunch.h` and use the `Divide::StartupLaunch` namespace. The interface handles startup values, target selection and filesystem discovery; it does not create processes or load scenes.
+
+| Interface | Contract |
+|---|---|
+| `Options`, `ParseOptions()` | Own the optional project/scene names and the `EditorOverride`. The span overload takes argument values only; the `argc`/`argv` overload skips the executable name. A `false` return supplies `errorOut` and leaves `optionsOut` unchanged. Successful parsing replaces the options rather than merging with previous values. |
+| `ApplySmokeSelection()` | Apply smoke overrides after parsing and before choosing targets. Check its boolean return, log `warningOut` when present, and stop startup on `errorOut`. |
+| `TargetChoice`, `ChooseProject()`, `ChooseScene()` | Return an optional `_index` into the caller's supplied names, or an `_error` with no index. Names are matched exactly, including case; the helpers do not query the filesystem. Preserve the supplied strings while passing their `string_view`s. `ChooseProject()` can update `Configuration::startupProject` only for the no-override fallback described above; `ChooseScene()` does not persist a selection. |
+| `ResolveEditorStartup()` | Convert an `EditorOverride` plus build/editor availability into `OPEN`, `CLOSED` or `UNAVAILABLE`. The caller reports an unavailable explicit editor request as `INVALID_STARTUP_ARGUMENTS`. |
+| `LaunchRequest`, `BuildArguments()` | Convert owned project/scene names and `_editorMode` into exactly three owned strings: `--project=...`, `--scene=...`, and one editor-mode flag. This formats a request; it does not validate names, check availability or spawn the engine. |
+
+For example, a launcher or another process adapter can construct the same request as the standalone Project Manager:
+
+```cpp
+#include "Core/Headers/StartupLaunch.h"
+
+const Divide::StartupLaunch::LaunchRequest request
+{
+    ._project = "Rendering Experiments",
+    ._scene = "TestPBR",
+    ._editorMode = true
+};
+const auto arguments = Divide::StartupLaunch::BuildArguments( request );
+```
+
+`arguments` excludes the executable name and any null terminator. `LaunchEngine()` in `Source/ProjectManager/ProjectManager.cpp` prepends the sibling engine path, appends the null pointer required by SDL, and keeps the strings alive through `SDL_CreateProcessWithProperties()`. Pass these strings as individual argv elements, not as a shell command or manually quoted values.
+
+The engine consumes the interface in this order:
+
+1. `Engine::Run()` parses command-line options; `Kernel::initialize()` applies smoke selection when enabled and resolves editor startup.
+2. After project discovery, `ChooseProject()` selects a `ProjectID`. `Attorney::ProjectManagerKernel::loadStartupProject()` passes the optional scene directly to `ProjectManager::loadProjectInternal()`, which calls `ChooseScene()`.
+3. After loading and warmup, `ProjectManager::initPostLoadState()` opens the editor if requested and logs the actual active project, scene and mode. Later `ProjectManager::loadProject()` calls do not reuse the initial scene override.
+
+Treat parser return values and `TargetChoice::_index` as the success indicators; diagnostic output strings are not success flags. Use fresh or explicitly cleared diagnostic strings per call, since the helpers do not promise to clear prior messages on success. `StartupLaunchTests.cpp` under `Source/UnitTests/Test-Engine/` covers parsing, argv round trips, selection fallback, configuration persistence, smoke precedence and scene discovery with the `[startup_launch]` tag.
+
+### Scene candidates
+
+`StartupLaunch::DiscoverScenes(projectRoot)` takes the individual project directory, such as `Projects/Rendering Experiments`, and lists its `Scenes/` directory. A launch candidate needs both the folder `Scenes/<name>` and the sibling `Scenes/<name>.xml`. This checks their presence, not XML validity or whether the scene's assets load. `Deleted` is skipped.
+
+The returned `SceneDiscovery::_scenes` is sorted by UTF-8 name for display. Incomplete folders and names over the byte limit remain visible as `SceneCandidate`s with `_launchable == false` and an explanatory `_issue`. Missing/unreadable directory diagnostics and orphan XML files appear in `SceneDiscovery::_error`; an orphan XML is not a scene tile. Keep valid candidates usable even when another entry produces a diagnostic.
+
+The lower-level `ListFolderNames()` instead preserves filesystem enumeration order, which the engine uses for its legacy first-entry fallback. It skips `Deleted`, returns directory names and reports enumeration problems through `errorOut`; callers must handle diagnostics even if some names were returned. Do not substitute the display-sorted candidates for the engine's fallback order. `Utf8Name()` converts filesystem paths to UTF-8 strings without truncating names. On Windows the executables opt into the UTF-8 active code page so narrow filesystem paths agree with SDL's argv.
+
+### Standalone launcher
+
+The Project Manager finds the project root by looking for `Projects/` from the working directory upwards, then from its own executable directory. It starts its sibling `Divide-Framework[.exe]` with `SDL_CreateProcessWithProperties()`, passing an argument vector and the root as working directory. Spawn failures are shown in the status area and the manager stays open. On success a dialog shows the result and log guidance; Continue dismisses it, while Close Project Manager exits the launcher. A successful spawn does not confirm a scene load. After warmup, `Logs/console.log` identifies the active project, scene and actual editor state; startup failures are in `Logs/errors.log`. The separate VS Code action also uses an argument vector and stays disabled when no executable is detected. The launcher retains child handles and reaps exited processes without blocking, reports nonzero exits, and releases remaining handles on exit without terminating the children. Selection is stored by project and scene name and survives project-list refreshes; Game and Editor launch are disabled while no launchable scene is selected. The selected project's scenes are rescanned on project selection and before launch, updating displayed readiness; the launch callback runs only when the refreshed selection is launchable. New Project requires the `Projects/Default` template.
+
+The borderless launcher header uses SDL hit testing for native window dragging, excluding the VS Code and close buttons. Platforms without hit-test support fall back to a native window border and log the reason. Scene tiles fill their responsive table columns; teal borders and a scene badge identify the current selection. The footer's left-aligned, bordered Editor/Game buttons select exactly one launch mode. Duplicate and Delete are outlined text actions pinned below the independently scrollable project list, disabled without a selection; the default project can be duplicated but not deleted. The interface uses the bundled Open Sans font with Unicode fallbacks. The close control is a light X with a transparent idle background.
+
+Project logos fall back to the default icon or a drawn placeholder if image loading fails. Scene tile tooltips show full names and explain unavailable scenes. The launch-result dialog retains its own message while other process status changes.
 
 ## Loading flow
 

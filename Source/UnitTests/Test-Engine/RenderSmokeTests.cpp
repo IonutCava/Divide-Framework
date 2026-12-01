@@ -240,6 +240,7 @@ namespace Divide
         std::string error;
         const std::array normal{ std::string_view{ "--disableEditor" } };
         CHECK( ParseOptions( normal, options, error ) == ParseResult::DISABLED );
+        CHECK( ParseOptions( normal, options, error, { ._disableEditor = true } ) == ParseResult::DISABLED );
 
         const std::array valid{ std::string_view{ "--vulkanSmokeTest" },
                                 std::string_view{ "--smokeOutput=C:\\smoke" },
@@ -401,13 +402,13 @@ namespace Divide
         CHECK( ParseOptions( badID, options, error ) == ParseResult::ERROR );
         const std::array disabledValidation{ std::string_view{ "--vulkanSmokeTest" }, std::string_view{ "--smokeOutput=C:\\smoke" },
                                               std::string_view{ "--smokeRun=attempt" }, std::string_view{ "--disableRenderAPIDebugging" } };
-        CHECK( ParseOptions( disabledValidation, options, error ) == ParseResult::ERROR );
+        CHECK( ParseOptions( disabledValidation, options, error, { ._disableRenderAPIDebugging = true } ) == ParseResult::ERROR );
         const std::array mixedCaseDisabledValidation{ std::string_view{ "--vulkanSmokeTest" }, std::string_view{ "--smokeOutput=C:\\smoke" },
                                                        std::string_view{ "--smokeRun=attempt" }, std::string_view{ "--DISABLERENDERAPIDEBUGGING" } };
-        CHECK( ParseOptions( mixedCaseDisabledValidation, options, error ) == ParseResult::ERROR );
+        CHECK( ParseOptions( mixedCaseDisabledValidation, options, error, { ._disableRenderAPIDebugging = true } ) == ParseResult::ERROR );
         const std::array mixedCaseDisabledEditor{ std::string_view{ "--vulkanSmokeTest" }, std::string_view{ "--smokeOutput=C:\\smoke" },
                                                  std::string_view{ "--smokeRun=attempt" }, std::string_view{ "--DISABLEEDITOR" } };
-        CHECK( ParseOptions( mixedCaseDisabledEditor, options, error ) == ParseResult::ERROR );
+        CHECK( ParseOptions( mixedCaseDisabledEditor, options, error, { ._disableEditor = true } ) == ParseResult::ERROR );
 
         const std::array glValid{ std::string_view{ "--openGLSmokeTest" }, std::string_view{ "--smokeOutput=C:\\smoke" },
                                   std::string_view{ "--smokeRun=attempt" },

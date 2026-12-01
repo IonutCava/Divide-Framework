@@ -15,7 +15,7 @@ Source paths below and in the guides are relative to the repository root.
 | [Physics](physics.md) | `PXDevice`, `PhysicsAPIWrapper`, `PhysicsJolt`, `RigidBodyComponent`/`RigidBodySystem`, `PhysicsAsset`; body creation, collision groups, per-scene settings |
 | [Cameras and camera tracks](cameras.md) | `Camera`, `CameraTrack`, `CameraAnimator`, easing; rotation convention, keyframe playback, pause rules and depth of field |
 | [Navigation meshes](navigation-meshes.md) | `NavigationMesh`, `DivideTileCache`, `AIManager`; tiled generation, cache validity, local geometry rebuilds |
-| [Scene loading](scene-loading.md) | `ProjectManager`, `ScenePool`, `SceneGraph`, transform and bounds systems; scene selection, XML and activation |
+| [Scene loading](scene-loading.md) | `StartupLaunch`, `ProjectManager`, `ScenePool`, `SceneGraph`, transform and bounds systems; launcher, project/scene startup API and flags, XML and activation |
 | [Input and mouse capture](input.md) | `SDLEventManager`, `InputHandler`, `SceneInput`, `CameraLookLock`; device-to-player mapping, mouse grab and relative-mode ownership |
 | [Window modes](window-modes.md) | `WindowManager`, `DisplayWindow`, splash startup; windowed, borderless and exclusive fullscreen, display modes and drawable size |
 | [Editor windows](editor.md) | `Editor`, `DockedWindow`, property/undo handling, gizmos, output and persisted layouts |
@@ -52,7 +52,9 @@ prefix, reporting whether it is absent, a bare flag, or has an `=` value.
 Matching is ASCII case-insensitive; a value is returned verbatim as a view into
 the supplied argument, including an empty value. An empty target name does not
 match. The caller owns duplicate, value-validation and error-reporting policy
-and must keep the argument alive while using the view.
+and must keep the argument alive while using the view. `Engine::Run()` parses
+shared engine flags and `StartupLaunch::Options` into `EngineCommandLine`; smoke
+options remain owned by `RenderSmokeTest`.
 
 ## Debugging routes
 

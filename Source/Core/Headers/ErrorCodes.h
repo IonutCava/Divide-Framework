@@ -74,6 +74,7 @@ namespace Divide
         NETWORK_CONNECT_ERROR,
         NETWORK_SERVER_START_ERROR,
         RENDER_SMOKE_TEST_FAILED,
+        INVALID_STARTUP_ARGUMENTS,
         COUNT
     };
 
@@ -117,6 +118,7 @@ namespace Divide
             "NETWORK CONNECTION ERROR",
             "NETWORK SERVER START ERROR",
             "RENDER SMOKE TEST FAILED",
+            "INVALID STARTUP ARGUMENTS",
             "UNKNOWN"
         };
     }

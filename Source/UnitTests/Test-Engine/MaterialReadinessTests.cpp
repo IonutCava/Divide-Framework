@@ -451,7 +451,7 @@ namespace Divide
             std::filesystem::remove( directory, error );
         };
         Application app;
-        Kernel kernel{ 0, nullptr, app };
+        Kernel kernel{ EngineCommandLine{}, app };
         PlatformContext& context = kernel.platformContext();
         SCOPE_EXIT
         {
@@ -506,7 +506,7 @@ namespace Divide
             std::filesystem::remove( directory, error );
         };
         Application app;
-        Kernel kernel{ 0, nullptr, app };
+        Kernel kernel{ EngineCommandLine{}, app };
         PlatformContext& context = kernel.platformContext();
         SCOPE_EXIT
         {
