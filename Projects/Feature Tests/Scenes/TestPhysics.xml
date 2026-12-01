@@ -12,6 +12,12 @@
 <options>
     <visibility>1000</visibility>
 </options>
+<physics>
+    <gravity x="0" y="-9.81" z="0"/>
+    <collisionStepsPerSecond>60</collisionStepsPerSecond>
+    <velocitySteps>10</velocitySteps>
+    <positionSteps>2</positionSteps>
+</physics>
 <camera>
     <Player_Cam_0>
         <reflectionPlane>

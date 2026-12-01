@@ -126,6 +126,15 @@ namespace Divide
         return _api->destroyPhysicsScene( scene );
     }
 
+    void PXDevice::applySceneSettings( const PhysicsSceneSettings& settings )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
+        if ( _api != nullptr )
+        {
+            _api->applySceneSettings( settings );
+        }
+    }
+
     PhysicsAsset* PXDevice::createRigidActor( SceneGraphNode* node, RigidBodyComponent& parentComp )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );

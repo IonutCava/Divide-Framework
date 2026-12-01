@@ -34,6 +34,7 @@
 #define DVD_PHYSICS_API_WRAPPER_H_
 
 #include "PhysicsRayQueryScratch.h"
+#include "PhysicsSceneSettings.h"
 #include "Core/Headers/PlatformContextComponent.h"
 
 #include <concepts>
@@ -122,9 +123,6 @@ class RigidBodyComponent;
     return lengthProduct > 0.f && std::abs(dot) / lengthProduct >= 1.f - rotationTolerance;
 }
 
-/// Collision sub-steps per second of simulated time: a game tick is split so each sub-step stays at or under 1/60 s
-constexpr U32 PHYSICS_COLLISION_STEPS_PER_SECOND = 60u;
-
 /// Simulated seconds for one game tick at the given speed. Zero (no step) when the tick or speed is zero.
 [[nodiscard]] inline F32 SimulatedTickSeconds(const U64 gameTickUS, const F32 simSpeed) noexcept
 {
@@ -140,10 +138,10 @@ constexpr U32 PHYSICS_COLLISION_STEPS_PER_SECOND = 60u;
     return Time::SecondsToMicroseconds<U64>(SimulatedTickSeconds(gameTickUS, simSpeed));
 }
 
-/// Collision sub-steps for a simulated step: enough that none is longer than 1 / PHYSICS_COLLISION_STEPS_PER_SECOND
-[[nodiscard]] inline I32 CollisionStepsFor(const F32 simulatedStepSec) noexcept
+/// Collision sub-steps for a simulated step: enough that none is longer than 1 / collisionStepsPerSecond
+[[nodiscard]] inline I32 CollisionStepsFor(const F32 simulatedStepSec, const U32 collisionStepsPerSecond = Config::Physics::DEFAULT_COLLISION_STEPS_PER_SECOND) noexcept
 {
-    return std::max(to_I32(std::ceil(simulatedStepSec * to_F32(PHYSICS_COLLISION_STEPS_PER_SECOND))), 1);
+    return std::max(to_I32(std::ceil(simulatedStepSec * to_F32(collisionStepsPerSecond))), 1);
 }
 
 /// Per-present CPU time of one physics phase. Ticks inside a present are summed; the max is over whole presents.
@@ -207,7 +205,8 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     virtual void idle() = 0;
     virtual bool initPhysicsScene(Scene& scene) = 0;
     virtual bool destroyPhysicsScene(const Scene& scene) = 0;
-
+    /// Applies the active scene's settings to the shared world. Backends sanitize before use.
+    virtual void applySceneSettings(const PhysicsSceneSettings& settings) = 0;
    
     virtual void frameStartedInternal( const U64 deltaTimeGameUS ) = 0;
     virtual void frameEndedInternal( const U64 deltaTimeGameUS ) = 0;
