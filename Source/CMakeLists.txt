@@ -44,6 +44,17 @@ include(CMakeHelpers/ConfigureSanitizers.cmake)
 include(CMakeHelpers/ImportPackages.cmake)
 include(CMakeHelpers/GlobSources.cmake)
 
+if(GNU_COMPILER AND LINUX_OS_BUILD AND RUN_UBSAN)
+    # Vendored ECS templates write base fields before object lifetime begins.
+    # Suppress vptr checks only at their instantiation sites.
+    set_source_files_properties(
+        "${CMAKE_CURRENT_LIST_DIR}/Graphs/SceneGraph.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/Graphs/SceneGraphNode.cpp"
+        "${CMAKE_CURRENT_LIST_DIR}/UnitTests/Test-Engine/ECSComponentTests.cpp"
+        PROPERTIES COMPILE_OPTIONS "-fno-sanitize=vptr"
+    )
+endif()
+
 list(APPEND COMMON_NON_MSVC_DIVIDE_COMPILE_OPTIONS -Wall
                                                    -pedantic
                                                    $<$<COMPILE_LANGUAGE:C,CXX>:-pthread>
