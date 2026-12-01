@@ -3,6 +3,7 @@
 #include "Headers/Application.h"
 #include "Headers/DisplayManager.h"
 
+#include "Headers/EngineCommandLine.h"
 #include "Headers/Kernel.h"
 #include "Headers/Configuration.h"
 #include "Headers/RenderSmokeTest.h"
@@ -21,7 +22,7 @@ Application::Application() noexcept
 {
 }
 
-ErrorCode Application::start(const string& entryPoint, const I32 argc, char** argv)
+ErrorCode Application::start(const string& entryPoint, const EngineCommandLine& commandLine)
 {
     DIVIDE_ASSERT( !entryPoint.empty() );
     DIVIDE_ASSERT( _kernel == nullptr );
@@ -29,11 +30,14 @@ ErrorCode Application::start(const string& entryPoint, const I32 argc, char** ar
     Console::ToggleFlag(Console::Flags::PRINT_IMMEDIATE, true);
     Console::printfn(LOCALE_STR("START_APPLICATION"));
     Console::printfn(LOCALE_STR("START_APPLICATION_CMD_ARGUMENTS"));
-    if ( argc > 1 )
+    if ( commandLine._argc > 1 && commandLine._argv != nullptr )
     {
-        for (I32 i = 1; i < argc; ++i)
+        for (I32 i = 1; i < commandLine._argc; ++i)
         {
-            Console::printfn("{}", argv[i]);
+            if ( commandLine._argv[i] != nullptr )
+            {
+                Console::printfn("{}", commandLine._argv[i]);
+            }
         }
     }
     else
@@ -42,7 +46,7 @@ ErrorCode Application::start(const string& entryPoint, const I32 argc, char** ar
     }
 
     // Create a new kernel
-    _kernel = std::make_unique<Kernel>(argc, argv, *this);
+    _kernel = std::make_unique<Kernel>(commandLine, *this);
 
     _timer.reset();
 

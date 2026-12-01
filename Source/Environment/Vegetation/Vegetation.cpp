@@ -61,9 +61,20 @@ namespace Divide
         // Compiles wind out of the grass and tree vertex shaders when the editor disables it.
         constexpr const char* g_windDisabledDefine = "VEGETATION_WIND_DISABLED";
 
-        [[nodiscard]] U64 TreePlacementHash( const VegetationDescriptor& descriptor ) noexcept
+        [[nodiscard]] U64 TreePlacementHash( const VegetationDescriptor& descriptor, const TerrainDescriptor& terrainDescriptor )
         {
-            U64 hash = _ID( "mixed-tree-placements-v5" );
+            // v6: scope by terrain descriptor/tree map; projects can share node and mesh names but not placement data
+            U64 hash = _ID( "mixed-tree-placements-v7" );
+            hash = _ID( GetVariable( terrainDescriptor, "descriptor" ).c_str(), hash );
+            hash = _ID( GetVariable( terrainDescriptor, "heightfield" ).c_str(), hash );
+            hash = _ID( GetVariable( terrainDescriptor, "treeMap" ).c_str(), hash );
+            hash = (hash ^ (to_U64( terrainDescriptor._dimensions.x ) << 16 | terrainDescriptor._dimensions.y)) * prime_64_const;
+            hash = (hash ^ std::bit_cast<U32>( terrainDescriptor._altitudeRange.x )) * prime_64_const;
+            hash = (hash ^ std::bit_cast<U32>( terrainDescriptor._altitudeRange.y )) * prime_64_const;
+            if ( descriptor.treeMap )
+            {
+                hash = _ID( descriptor.treeMap->fullPath().string().c_str(), hash );
+            }
             for ( size_t i = 0u; i < descriptor.treeMeshes.size(); ++i )
             {
                 hash = _ID( descriptor.treeMeshes[i].c_str(), hash );
@@ -1384,7 +1395,7 @@ namespace Divide
         ResourcePtr<Vegetation> parent = Get(_parent);
         const VegetationDescriptor& descriptor = parent->_descriptor;
         const string cacheFileName = treeData
-            ? Util::StringFormat( "{}_{}_trees_{}_mix6_{:016x}.cache", _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, TreePlacementHash( descriptor ) )
+            ? Util::StringFormat( "{}_{}_trees_{}_mix7_{:016x}.cache", _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, TreePlacementHash( descriptor, _chunk->parent().descriptor() ) )
             : Util::StringFormat( "{}_{}_grass_{}_{:016x}.cache", _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, GetHash( descriptor ) );
         Console::printfn( Locale::Get( treeData ? _ID( "CREATE_TREE_START" ) : _ID( "CREATE_GRASS_BEGIN" ) ), ID );
 

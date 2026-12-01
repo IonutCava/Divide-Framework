@@ -396,7 +396,7 @@ namespace Divide
         return crtNode;
     }
 
-    void Scene::loadAsset( const Task* parentTask, const XML::SceneNode& sceneNode, SceneGraphNode* parent )
+    void Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent )
     {
         DIVIDE_ASSERT( parent != nullptr );
 
@@ -590,7 +590,7 @@ namespace Divide
             // Synchronous material loads can contend on shared textures; do not enqueue sibling waiters.
             for ( const XML::SceneNode& child : sceneNode.children )
             {
-                loadAsset( parentTask, child, crtNode );
+                loadAsset( child, crtNode );
             }
         }
         else if ( childCount > 1u )
@@ -599,12 +599,11 @@ namespace Divide
             descriptor._iterCount = childCount;
             descriptor._partitionSize = 3u;
             descriptor._priority = TaskPriority::HIGH;
-            descriptor._useCurrentThread = true;
-            Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &sceneNode, &crtNode]( const Task* innerTask, const U32 start, const U32 end )
+            Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &sceneNode, &crtNode]( const U32 start, const U32 end )
             {
                 for ( U32 i = start; i < end; ++i )
                 {
-                    loadAsset( innerTask, sceneNode.children[i], crtNode );
+                    loadAsset( sceneNode.children[i], crtNode );
                 }
             });
         }
@@ -1253,14 +1252,11 @@ namespace Divide
         descriptor._iterCount = to_U32( childCount );
         descriptor._partitionSize = 3u;
         descriptor._priority = TaskPriority::HIGH;
-        descriptor._useCurrentThread = true;
-        descriptor._allowPoolIdle = true;
-        descriptor._waitForFinish = true;
-        Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &rootNode, &rootChildren]( const Task* parentTask, const U32 start, const U32 end )
+        Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &rootNode, &rootChildren]( const U32 start, const U32 end )
         {
             for ( U32 i = start; i < end; ++i )
             {
-                loadAsset( parentTask, rootChildren[i], rootNode );
+                loadAsset( rootChildren[i], rootNode );
             }
         });
 
@@ -1306,6 +1302,7 @@ namespace Divide
     {
         _aiManager->stop();
         WAIT_FOR_CONDITION( !_aiManager->running() );
+        _aiManager->destroy();
 
         U32 totalLoadingTasks = _loadingTasks.load();
         while ( totalLoadingTasks > 0 )
@@ -2142,7 +2139,7 @@ namespace Divide
         intersectionParams._ignoredTypesCount = std::size(s_ignoredNodes);
 
         // Cast the picking ray and find items between the nearPlane and far Plane
-        sceneGraph()->intersect( intersectionParams, _sceneSelectionCandidates );
+        sceneGraph()->intersect( intersectionParams, _sceneSelectionCandidates, _sceneRayScratch );
 
         if ( !_sceneSelectionCandidates.empty() )
         {
@@ -2462,7 +2459,7 @@ namespace Divide
                 const Camera* crtCamera = playerCamera( idx );
 
                 NO_DESTROY thread_local vector<SceneGraphNode*> nodes;
-                Attorney::ProjectManagerScene::getNodesInScreenRect( _parent.parent(), selectionRect, *crtCamera, nodes );
+                Attorney::ProjectManagerScene::getNodesInScreenRect( _parent.parent(), selectionRect, *crtCamera, nodes, _sceneSelectionCandidates, _sceneRayScratch );
 
                 _parent.parent().setSelected( idx, nodes, false );
                 data._selectionApplied = _currentSelection[idx]._selectionCount > 0u;

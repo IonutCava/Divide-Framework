@@ -37,6 +37,8 @@
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 #include "Scenes/Headers/SceneComponent.h"
 
+#include <thread>
+
 namespace Divide {
 
 class Scene;
@@ -54,6 +56,9 @@ namespace AI {
 
 namespace Navigation {
     class NavigationMesh;
+    namespace NavigationMeshLoader {
+        struct NavSceneSnapshot;
+    }
 } //namespace Navigation
 
 class AIManager final : public SceneComponent
@@ -97,6 +102,12 @@ class AIManager final : public SceneComponent
     /// Swaps in an already built and ready candidate and rebinds the crowds to it.
     /// A candidate that is not ready is rejected and the current mesh and crowds stay untouched.
     bool replaceNavMesh( AIEntity::PresetAgentRadius radius, std::unique_ptr<Navigation::NavigationMesh>&& candidate );
+    /// Builds candidate asynchronously against targetNode and swaps it in on completion.
+    /// Returns false if the request could not be started; the callback is only invoked when true is returned.
+    bool replaceNavMeshAsync( AIEntity::PresetAgentRadius radius,
+                              std::unique_ptr<Navigation::NavigationMesh>&& candidate,
+                              SceneGraphNode* targetNode,
+                              DELEGATE<void, bool> callback = {} );
     bool destroyNavMesh( AIEntity::PresetAgentRadius radius );
 
     inline Navigation::NavigationMesh* getNavMesh(const AIEntity::PresetAgentRadius radius) const
@@ -163,11 +174,24 @@ class AIManager final : public SceneComponent
         AIEntity::PresetAgentRadius _radius{};
         SceneGraphNode* _root = nullptr;
         BoundingBox _bounds;
+        std::shared_ptr<Navigation::NavigationMeshLoader::NavSceneSnapshot> _snapshot;
         vector<RegionRebuildCallback> _callbacks;
     };
 
+    struct DeferredReplacement
+    {
+        AIEntity::PresetAgentRadius _radius{};
+        std::unique_ptr<Navigation::NavigationMesh> _candidate;
+        bool _success = false;
+        DELEGATE<void, bool> _callback;
+    };
+
+    void flushDeferredNavMeshWork();
     void startNextRegionRebuild();
-    void runRegionRebuild(AIEntity::PresetAgentRadius radius, SceneGraphNode* root, const BoundingBox& bounds);
+    void runRegionRebuild(AIEntity::PresetAgentRadius radius,
+                          const SceneGraphNode* root,
+                          const BoundingBox& bounds,
+                          const std::shared_ptr<Navigation::NavigationMeshLoader::NavSceneSnapshot>& snapshot);
     /// Drops queued requests and stops/waits for the in-flight one. radius == nullptr means all radii.
     /// Must not be called with _updateMutex, _navMeshMutex or _rebuildMutex held.
     void cancelRegionRebuilds(const AIEntity::PresetAgentRadius* radius);
@@ -182,6 +206,7 @@ class AIManager final : public SceneComponent
     std::atomic_bool _navMeshDebugDraw;
     std::atomic_bool _pauseUpdate;
     std::atomic_bool _updating;
+    std::atomic<std::thread::id> _updatingThread{};
     std::atomic_bool _shouldStop;
     std::atomic_bool _running;
     /// Set while a region rebuild owns the navmesh/crowds; update() skips its work without touching _pauseUpdate
@@ -189,6 +214,9 @@ class AIManager final : public SceneComponent
     std::atomic_bool _rebuildCancel = false;
     std::atomic_bool _rebuildSucceeded = false;
     NavMeshMap _navMeshes;
+    NavMeshMap _pendingCandidates;
+    vector<DeferredReplacement> _deferredReplacements;
+    vector<AIEntity::PresetAgentRadius> _deferredReadyRadii;
     AITeamMap _aiTeams;
     mutable Mutex _updateMutex;
     mutable SharedMutex _navMeshMutex;
@@ -198,6 +226,7 @@ class AIManager final : public SceneComponent
     mutable Mutex _rebuildMutex;
     vector<RegionRebuildRequest> _pendingRebuilds;
     vector<AIEntity::PresetAgentRadius> _destroyingNavMeshes;
+    bool _destroyingAll = false;
     RegionRebuildRequest _activeRebuild;
     Task* _rebuildTask = nullptr;
     I64 _rebuildJobGUID = -1;

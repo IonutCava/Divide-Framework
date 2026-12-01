@@ -205,17 +205,34 @@ namespace ECS
 		template<class T, class... ARGS>
 		EntityId CreateEntity(ARGS&&... args)
 		{		
+			EntityContainer<T>* container = GetEntityContainer<T>();
+
 			// aqcuire memory for new entity object of type T
-			void* pObjectMemory = GetEntityContainer<T>()->CreateObject();
+			void* pObjectMemory = container->CreateObject();
 
-			ECS::EntityId entityId = this->AqcuireEntityId((T*)pObjectMemory);
+			const ECS::EntityId entityId = this->m_EntityHandleTable.ReserveHandle();
 
-			((T*)pObjectMemory)->m_EntityID = entityId;
-			((T*)pObjectMemory)->m_ComponentManagerInstance = this->m_ComponentManagerInstance;
+			T* entity = nullptr;
+			try
+			{
+				// Entity<T>::Entity() reads the id and component manager from the scope, so
+				// derived constructors can already add components.
+				EntityConstructionScope scope(T::STATIC_ENTITY_TYPE_ID, entityId, this->m_ComponentManagerInstance);
+				entity = new (pObjectMemory)T(std::forward<ARGS>(args)...);
+			}
+			catch (...)
+			{
+				// release components the constructor added before it threw
+				{
+					std::scoped_lock<std::shared_mutex> lock(IEntity::s_ComponentManagerLock);
+					this->m_ComponentManagerInstance->RemoveAllComponents(entityId);
+				}
+				this->ReleaseEntityId(entityId);
+				container->DestroyObject(pObjectMemory);
+				throw;
+			}
 
-			// create entity inplace
-			IEntity* entity = new (pObjectMemory)T(std::forward<ARGS>(args)...);
-            (void)entity;
+			this->m_EntityHandleTable.BindHandle(entityId, entity);
 
 			return entityId;
 		}

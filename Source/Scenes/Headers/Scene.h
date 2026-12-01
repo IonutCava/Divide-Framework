@@ -41,6 +41,7 @@
 #include "Core/TemplateLibraries/Headers/SharedPtrFactory.h"
 #include "Environment/Sky/Headers/Sun.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
+#include "Physics/Headers/PhysicsRayQueryScratch.h"
 #include "Utility/Headers/XMLParser.h"
 
 #include <ctime>
@@ -295,7 +296,7 @@ class Scene : public Resource, public PlatformContextComponent {
         void       onNodeMoved(const SceneGraphNode& node);
         void       onNodeSpatialChange(const SceneGraphNode& node);
         void       onNodeDestroy(SceneGraphNode* node);
-        void       loadAsset(const Task* parentTask, const XML::SceneNode& sceneNode, SceneGraphNode* parent);
+        void       loadAsset(const XML::SceneNode& sceneNode, SceneGraphNode* parent);
 
         /// Draw debug entities
         virtual void debugDraw(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
@@ -387,6 +388,7 @@ class Scene : public Resource, public PlatformContextComponent {
         SharedMutex          _tasksMutex;
         vector<Task*>        _tasks;
         vector<SGNRayResult> _sceneSelectionCandidates;
+        PhysicsRayQueryScratch _sceneRayScratch;
 
         vector<TimerStruct> _taskTimers;
         vector<TimerStruct> _guiTimers;

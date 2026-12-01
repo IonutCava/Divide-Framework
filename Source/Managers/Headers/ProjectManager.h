@@ -305,7 +305,7 @@ namespace Divide
 
     protected:
         ProjectIDs& init( );
-        void initPostLoadState() noexcept;
+        void initPostLoadState( bool openEditor ) noexcept;
 
         // Add a new player to the simulation
         void addPlayerInternal( Scene* parentScene, SceneGraphNode* playerNode );
@@ -320,7 +320,7 @@ namespace Divide
         // Returns true if the player was previously registered
         // On success, player pointer will be reset
         void removePlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
-        void getNodesInScreenRect( const Rect<I32>& screenRect, const Camera& camera, vector<SceneGraphNode*>& nodesOut ) const;
+        void getNodesInScreenRect( const Rect<I32>& screenRect, const Camera& camera, vector<SceneGraphNode*>& nodesOut, vector<SGNRayResult>& rayHitsOut, PhysicsRayQueryScratch& rayScratch ) const;
 
         void waitForSaveTask();
 
@@ -340,7 +340,7 @@ namespace Divide
         bool saveNode( const SceneGraphNode* targetNode ) const;
         bool loadNode( SceneGraphNode* targetNode ) const;
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;
-        [[nodiscard]] ErrorCode loadProjectInternal();
+        [[nodiscard]] ErrorCode loadProjectInternal( const ProjectID& project, const std::optional<std::string>& startupScene = std::nullopt );
 
     private:
         bool _init = false;
@@ -418,9 +418,9 @@ namespace Divide
                 manager.removePlayer( parentScene, playerNode, queue );
             }
 
-            static void getNodesInScreenRect( const Divide::ProjectManager& manager, const Rect<I32>& screenRect, const Camera& camera, vector<SceneGraphNode*>& nodesOut )
+            static void getNodesInScreenRect( const Divide::ProjectManager& manager, const Rect<I32>& screenRect, const Camera& camera, vector<SceneGraphNode*>& nodesOut, vector<SGNRayResult>& rayHitsOut, PhysicsRayQueryScratch& rayScratch )
             {
-                manager.getNodesInScreenRect( screenRect, camera, nodesOut );
+                manager.getNodesInScreenRect( screenRect, camera, nodesOut, rayHitsOut, rayScratch );
             }
 
             friend class Divide::Scene;
@@ -433,9 +433,14 @@ namespace Divide
                 return manager->init();
             }
 
-            static void initPostLoadState( Divide::ProjectManager* manager ) noexcept
+            static void initPostLoadState( Divide::ProjectManager* manager, const bool openEditor ) noexcept
             {
-                manager->initPostLoadState();
+                manager->initPostLoadState( openEditor );
+            }
+
+            static ErrorCode loadStartupProject( Divide::ProjectManager* manager, const ProjectID& project, const std::optional<std::string>& scene )
+            {
+                return manager->loadProjectInternal( project, scene );
             }
 
             static void currentPlayerPass( Divide::ProjectManager* manager, const PlayerIndex idx )

@@ -56,6 +56,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/ByteBuffer.inl
                          Core/Headers/ByteBuffer.h
                          Core/Headers/Configuration.h
+                         Core/Headers/EngineCommandLine.h
                          Core/Headers/Console.h
                          Core/Headers/Console.inl
                          Core/Headers/ErrorCodes.h
@@ -78,6 +79,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/RingBuffer.h
                          Core/Headers/SmokeOutput.h
                          Core/Headers/SmokeRuntimeDialogs.h
+                         Core/Headers/StartupLaunch.h
                          Core/Headers/StringHelper.h
                          Core/Headers/StringHelper.inl
                          Core/Headers/TaskPool.h
@@ -129,6 +131,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
 )
 
 set( CORE_SOURCE Core/Application.cpp
+                 Core/EngineCommandLine.cpp
                  Core/DisplayManager.cpp
                  Core/ByteBuffer.cpp
                  Core/Configuration.cpp
@@ -143,6 +146,7 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/Profiler.cpp
                  Core/RenderSmokeTest.cpp
                  Core/RingBuffer.cpp
+                 Core/StartupLaunch.cpp
                  Core/StringHelper.cpp
                  Core/TaskPool.cpp
                  Core/WindowManager.cpp
@@ -818,6 +822,8 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
 )
 
 set( SCENES_SOURCE_HEADERS Scenes/DefaultScene/Headers/DefaultScene.h
+Scenes/TestNavigation/Headers/TestNavigation.h
+Scenes/TestNavigation/Headers/TestNavigationRoute.h
                            Scenes/Headers/CameraLookLock.h
                            Scenes/Headers/Scene.h
                            Scenes/Headers/SceneComponent.h
@@ -840,6 +846,7 @@ set( SCENES_SOURCE Scenes/Scene.cpp
                    Scenes/SceneShaderData.cpp
                    Scenes/SceneState.cpp
                    Scenes/DefaultScene/DefaultScene.cpp
+                   Scenes/TestNavigation/TestNavigation.cpp
                    Scenes/WarScene/WarScene.cpp
                    Scenes/WarScene/WarSceneAI.cpp
                    Scenes/WarScene/WarSceneAIProcessor.cpp
@@ -889,6 +896,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/CameraLookLockTests.cpp
                         UnitTests/Test-Engine/CameraTrackTests.cpp
                         UnitTests/Test-Engine/ConsoleTests.cpp
+                        UnitTests/Test-Engine/CommandLineOptionsTests.cpp
                         UnitTests/Test-Engine/CullCounterReadbackTests.cpp
                         UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
@@ -904,6 +912,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/MathVectorTests.cpp
                         UnitTests/Test-Engine/MeshImportTests.cpp
                         UnitTests/Test-Engine/NavMeshTileCacheTests.cpp
+                        UnitTests/Test-Engine/NavigationSetupTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
@@ -913,6 +922,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
                         UnitTests/Test-Engine/ScriptingTests.cpp
                         UnitTests/Test-Engine/OpenGLSyncTests.cpp
+                        UnitTests/Test-Engine/StartupLaunchTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp
                         UnitTests/Test-Engine/UndoManagerTests.cpp

@@ -49,7 +49,13 @@ void NavMeshDebugDraw::beginBatch() {
         pipeDesc._stateBlock._cullMode = CullMode::NONE;
         pipeDesc._stateBlock._depthTestEnabled = _depthMask;
         pipeDesc._stateBlock._depthWriteEnabled = false;
-        pipeDesc._shaderProgramHandle = _context.imShaders()->imShaderNoTexture();
+        pipeDesc._shaderProgramHandle = _context.imShaders()->imWorldShaderNoTexture();
+        // Debug colours carry a translucent alpha
+        BlendingSettings& blend = pipeDesc._blendStates._settings[to_U8( GFXDevice::ScreenTargets::ALBEDO )];
+        blend.enabled( true );
+        blend.blendSrc( BlendProperty::SRC_ALPHA );
+        blend.blendDest( BlendProperty::INV_SRC_ALPHA );
+        blend.blendOp( BlendOperation::ADD );
         _primitive->setPipelineDescriptor(pipeDesc);
     }
 
@@ -97,6 +103,8 @@ void NavMeshDebugDraw::begin(const duDebugDrawPrimitives prim, F32 size) {
     }
 
     _primitive->attribute4f(to_base(AttribLocation::COLOR), FColour4(1.0f, 1.0f, 1.0f, 0.5f));
+    // The immediate-mode vertex shader always consumes the GENERIC (line width) input, so it must be part of the vertex format
+    _primitive->attribute2f(to_base(AttribLocation::GENERIC), float2(1.f, 1.f));
     _primitive->begin(_primType);
 }
 

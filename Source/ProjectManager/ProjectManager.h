@@ -47,74 +47,50 @@ constexpr const char* CLANG_NAME = "Clang";
 constexpr const char* MSVC_PREFIX = "msvc";
 constexpr const char* MSVC_NAME = "MSVC";
 
-constexpr const char* MANAGER_CONFIG_FILE_NAME = "config.xml";
-
-//@ToDo(Ionut): Save these to a config file
-#if defined(IS_WINDOWS_BUILD)
-constexpr const char* EDITOR_NAME = "Visual Studio";
-constexpr const char* EDITOR_LAUNCH_COMMAND = "devenv.exe";
-#else //IS_WINDOWS_BUILD
-constexpr const char* EDITOR_NAME = "Visual Studio Code";
-constexpr const char* EDITOR_LAUNCH_COMMAND = "code";
-#endif //IS_WINDOWS_BUILD
-
-constexpr const char* IDE_FIELD_TITLE_NAME = "IDE Display Name:";
-constexpr const char* IDE_FIELD_COMMAND_NAME = "IDE Launch command:";
-
-constexpr const char* LAUNCH_MSG = "Launching application: {}";
-constexpr const char* CURRENT_DIR_MSG = "Current working dir: {}";
-constexpr const char* SELECTED_PROJECT_MSG = "Selected project [ {} ]";
-
 constexpr const char* ICONS_INV_FOLDER_NAME = "Inverse";
 constexpr const char* ASSESTS_FOLDER_NAME = "Assets";
 constexpr const char* ICONS_FOLDER_NAME = "Icons";
 constexpr const char* BUILD_FOLDER_NAME = "Build";
 constexpr const char* PROJECTS_FOLDER_NAME = "Projects";
 constexpr const char* PROJECT_MANAGER_FOLDER_NAME = "ProjectManager";
-constexpr const char* SCENES_FOLDER_NAME = "Scenes";
 constexpr const char* DELETE_MODAL_NAME = "Delete selected project?";
 constexpr const char* DUPLICATE_MODAL_NAME = "Duplicate existing project?";
 constexpr const char* CREATE_MODAL_NAME = "Create new project?";
-constexpr const char* SETTINGS_MODAL_NAME = "Settings";
 constexpr const char* MODEL_NO_BUTTON_LABEL = "Cancel";
 constexpr const char* MODEL_YES_BUTTON_LABEL = "YES!";
-constexpr const char* MODEL_CLOSE_BUTTON_LABEL = "Close";
-constexpr const char* MODEL_SAVE_BUTTON_LABEL = "Save";
 constexpr const char* PROJECT_CONFIG_FILE_NAME = Divide::Config::PROJECT_CONFIG_FILE_NAME;
 
 constexpr const char* CONFIG_LOGO_TAG = "logo";
-constexpr const char* CONFIG_IDE_CMD_TAG = "IDECommand";
-constexpr const char* CONFIG_IDE_NAME_TAG = "IDEName";
 
 
+// Radio button indices in the launch mode selector match these values.
 enum LaunchMode : uint8_t
 {
-    IDE,
-    GAME,
-    EDITOR
+    EDITOR = 0,
+    GAME = 1
 };
 
 constexpr const char* OPERATION_MODES[] =
 {
-    /*0*/ EDITOR_NAME,
-    /*1*/ "Editor Mode",
-    /*2*/ "Game Mode"
+    /*0*/ "Editor Mode",
+    /*1*/ "Game Mode"
 };
+
+#if defined(IS_WINDOWS_BUILD)
+constexpr const char* ENGINE_EXECUTABLE_NAME = "Divide-Framework.exe";
+#else //IS_WINDOWS_BUILD
+constexpr const char* ENGINE_EXECUTABLE_NAME = "Divide-Framework";
+#endif //IS_WINDOWS_BUILD
 
 //Source: game-icons.net
 constexpr const char* ICONS[] =
 {
-    /*0*/ "cardboard-box-closed.png",
+    /*0*/ "full-folder.png",
     /*1*/ "divide.png",
-    /*2*/ "trash-can.png",
-    /*3*/ "checkbox-tree.png",
-    /*4*/ "play-button.png",
-    /*5*/ "cancel.png",
-    /*6*/ "auto-repair.png"
+    /*2*/ "play-button.png"
 };
 
 
-constexpr const char* LAUNCH_CONFIG = "Launch Config:";
 constexpr const char* BUILD_TOOLSET = "Build Toolset:";
 constexpr const char* BUILD_TYPE = "Build Type:";
 
@@ -142,15 +118,23 @@ constexpr const char* TOOLTIPS[] =
     /*08*/ "Change the size of the icons in the project list",
     /*09*/ "Delete selected project",
     /*10*/ "Duplicate selected project",
-    /*11*/ "Open the Divide-Framework source code in the chosen IDE.",
+    /*11*/ "Open the Divide-Framework source code in Visual Studio Code.",
     /*12*/ "Launch the selected project in the editor.",
     /*13*/ "Play the selected project.",
-    /*14*/ "\nScene list: \n"
+    /*14*/ "\nScene list: \n",
+    /*15*/ "Scene [ {} ] is not launchable: {}",
+    /*16*/ "Scene to launch.\nOnly scenes that have both a folder and a matching XML file can be launched.\nThis does not guarantee that the scene's assets load.",
+    /*17*/ "Select a project and a launchable scene first!",
+    /*18*/ "Scene [ {} ]\nNot launchable: {}"
 };
+
+constexpr const char* LAUNCH_ENGINE_MSG = "Started {} for project [ {} ], scene [ {} ], {}.\nThe process started; the scene load is not confirmed. Check Logs/errors.log and Logs/console.log.";
+constexpr const char* EDITOR_MODE_LABEL = "Editor Mode";
+constexpr const char* GAME_MODE_LABEL = "Game Mode";
 
 constexpr const char* ERRORS[] = 
 {
-    /*0*/ "Error: ShellExecute( {} ) failed:\n{}",
+    /*0*/ "Error: failed to launch [ {} ]:\n{}",
     /*1*/ "Error finding directory: {}",
     /*2*/ "Error listing project directory: {}.\n[ {} ]",
     /*3*/ "Error: SDL Init failed. %s\n",
@@ -159,7 +143,10 @@ constexpr const char* ERRORS[] =
     /*6*/ "Failed to duplicate project [ {} ]\n{}",
     /*7*/ "Failed to parse XML file: [ {} ]\n{}",
     /*8*/ "Failed to save to XML file: [ {} ]\n{}",
-    /*9*/ "Generic SDL error: [ {} ]\n"
+    /*9*/ "Generic SDL error: [ {} ]\n",
+    /*10*/ "Error: cannot locate the manager directory: {}",
+    /*11*/ "Error: the engine executable was not found next to the manager:\n{}",
+    /*12*/ "Error: failed to start [ {} ]:\n{}"
 };
 
 #endif //DVD_PROJECTMANAGER_H

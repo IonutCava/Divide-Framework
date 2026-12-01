@@ -3,6 +3,8 @@
 #include "Headers/NavMeshLoader.h"
 
 #include "Core/Headers/ByteBuffer.h"
+#include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/TaskPool.h"
 #include "Utility/Headers/Localization.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
@@ -309,12 +311,176 @@ void AddTriangle(NavModelData* modelData,
 }
 
 const float3 g_borderOffset(BORDER_PADDING);
-bool Parse(const BoundingBox& box, NavModelData& outData, SceneGraphNode* sgn)
+
+namespace {
+template <typename VertexT, typename PositionFn>
+bool AddTransformedGeometryImpl(NavModelData& outData,
+                                const mat4<F32>& transform,
+                                const vector<VertexT>& vertices,
+                                const vector<uint3>& triangles,
+                                const SamplePolyAreas areaType,
+                                TaskPool* pool,
+                                PositionFn&& getPosition)
+{
+    if (vertices.empty() || triangles.empty())
+    {
+        return false;
+    }
+
+    const U32 vertexCount = to_U32(vertices.size());
+    const U32 triangleCount = to_U32(triangles.size());
+    const bool reverseWinding = transform.det() < 0.f;
+    const bool parallel = pool != nullptr &&
+                          pool->threads().size() >= 2u &&
+                          vertexCount > Config::Navigation::PARALLEL_GEOMETRY_VERTEX_THRESHOLD;
+
+    const U32 partitionSize = Config::Navigation::GEOMETRY_PARTITION_SIZE;
+    const U32 partitionCount = (triangleCount + partitionSize - 1u) / partitionSize;
+
+    // Run fn(start, end) over [0, count) in partitionSize-aligned ranges, on the task pool when allowed.
+    const auto forEachRange = [&]( const U32 count, auto&& fn )
+    {
+        if (!parallel)
+        {
+            for (U32 start = 0u; start < count; start += partitionSize)
+            {
+                fn(start, std::min(start + partitionSize, count));
+            }
+            return;
+        }
+
+        ParallelForDescriptor descriptor = {};
+        descriptor._iterCount = count;
+        descriptor._partitionSize = partitionSize;
+        descriptor._priority = TaskPriority::HIGH;
+        Parallel_For(*pool, descriptor, [&fn](const U32 start, const U32 end)
+        {
+            fn(start, end);
+        });
+    };
+
+    const auto isValid = [vertexCount](const uint3& triangle) noexcept
+    {
+        return triangle.x < vertexCount && triangle.y < vertexCount && triangle.z < vertexCount;
+    };
+
+    // Per-partition valid counts, turned into exclusive prefix offsets so compaction keeps the input order
+    vector<U32> partitionOffsets(partitionCount, 0u);
+    forEachRange(triangleCount, [&](const U32 start, const U32 end)
+    {
+        U32 valid = 0u;
+        for (U32 i = start; i < end; ++i)
+        {
+            valid += isValid(triangles[i]) ? 1u : 0u;
+        }
+        partitionOffsets[start / partitionSize] = valid;
+    });
+
+    U32 validTriangles = 0u;
+    for (U32& offset : partitionOffsets)
+    {
+        const U32 count = offset;
+        offset = validTriangles;
+        validTriangles += count;
+    }
+
+    if (validTriangles == 0u)
+    {
+        return false;
+    }
+
+    const U32 vertexOffset = outData.getVertCount();
+    const U32 triangleOffset = outData.getTriCount();
+    vector<SamplePolyAreas>& areaTypes = outData.getAreaTypes();
+    const size_t areaOffset = areaTypes.size();
+
+    const auto grow = []( const U32 required, U32 capacity )
+    {
+        capacity = capacity == 0u ? 8u : capacity;
+        while (capacity < required)
+        {
+            capacity *= 2u;
+        }
+        return capacity;
+    };
+
+    if (vertexOffset + vertexCount > outData._vertexCapacity)
+    {
+        outData._vertexCapacity = grow(vertexOffset + vertexCount, outData._vertexCapacity);
+        outData._vertices.resize(to_size(outData._vertexCapacity) * 3u);
+    }
+    if (triangleOffset + validTriangles > outData._triangleCapacity)
+    {
+        outData._triangleCapacity = grow(triangleOffset + validTriangles, outData._triangleCapacity);
+        outData._triangles.resize(to_size(outData._triangleCapacity) * 3u);
+    }
+    areaTypes.resize(areaOffset + validTriangles, areaType);
+
+    F32* vertexOut = outData._vertices.data() + to_size(vertexOffset) * 3u;
+    I32* triangleOut = outData._triangles.data() + to_size(triangleOffset) * 3u;
+
+    forEachRange(vertexCount, [&](const U32 start, const U32 end)
+    {
+        for (U32 i = start; i < end; ++i)
+        {
+            const float3 position = transform * getPosition(vertices[i]);
+            F32* dst = vertexOut + to_size(i) * 3u;
+            dst[0] = position.x;
+            dst[1] = position.y;
+            dst[2] = position.z;
+        }
+    });
+
+    forEachRange(triangleCount, [&](const U32 start, const U32 end)
+    {
+        I32* dst = triangleOut + to_size(partitionOffsets[start / partitionSize]) * 3u;
+        for (U32 i = start; i < end; ++i)
+        {
+            const uint3& triangle = triangles[i];
+            if (!isValid(triangle))
+            {
+                continue;
+            }
+
+            const uint3 transformedTriangle = reverseWinding
+                                                   ? uint3(triangle.x, triangle.z, triangle.y)
+                                                   : triangle;
+            *dst++ = to_I32(transformedTriangle.x + vertexOffset);
+            *dst++ = to_I32(transformedTriangle.y + vertexOffset);
+            *dst++ = to_I32(transformedTriangle.z + vertexOffset);
+        }
+    });
+
+    outData._vertexCount += vertexCount;
+    outData._triangleCount += validTriangles;
+
+    return true;
+}
+}  // namespace
+
+bool AddTransformedGeometry(NavModelData& outData,
+                            const mat4<F32>& transform,
+                            const vector<VertexBuffer::Vertex>& vertices,
+                            const vector<uint3>& triangles,
+                            const SamplePolyAreas areaType,
+                            TaskPool* pool)
+{
+    return AddTransformedGeometryImpl(
+        outData,
+        transform,
+        vertices,
+        triangles,
+        areaType,
+        pool,
+        [](const VertexBuffer::Vertex& v) noexcept -> const float3& { return v._position; });
+}
+
+bool CaptureSceneSnapshot(const BoundingBox& box, NavSceneSnapshot& outSnapshot, SceneGraphNode* sgn)
 {
     DIVIDE_ASSERT(sgn != nullptr);
 
     const NavigationComponent* navComp = sgn->get<NavigationComponent>();
-    if (navComp && 
+    if (navComp &&
         navComp->navigationContext() != NavigationComponent::NavigationContext::NODE_IGNORE &&  // Ignore if specified
         box.getHeight() > 0.05f)  // Skip small objects
     {
@@ -335,21 +501,22 @@ bool Parse(const BoundingBox& box, NavModelData& outData, SceneGraphNode* sgn)
 
         MeshDetailLevel level = MeshDetailLevel::MAXIMUM;
         SamplePolyAreas areaType = SamplePolyAreas::SAMPLE_AREA_OBSTACLE;
-        if ( Is3DObject(nodeType))
+        if (Is3DObject(nodeType))
         {
             // Check if we need to override detail level
-            if ( navComp && !navComp->navMeshDetailOverride() && sgn->usageContext() == NodeUsageContext::NODE_STATIC )
+            if (navComp && !navComp->navMeshDetailOverride() && sgn->usageContext() == NodeUsageContext::NODE_STATIC)
             {
                 level = MeshDetailLevel::BOUNDINGBOX;
             }
-            if ( nodeType == SceneNodeType::TYPE_TERRAIN )
+            if (nodeType == SceneNodeType::TYPE_TERRAIN)
             {
                 areaType = SamplePolyAreas::SAMPLE_POLYAREA_GROUND;
             }
         }
-        else if ( nodeType == SceneNodeType::TYPE_WATER)
+        else if (nodeType == SceneNodeType::TYPE_WATER)
         {
-            if (navComp && !navComp->navMeshDetailOverride()) {
+            if (navComp && !navComp->navMeshDetailOverride())
+            {
                 level = MeshDetailLevel::BOUNDINGBOX;
             }
             areaType = SamplePolyAreas::SAMPLE_POLYAREA_WATER;
@@ -362,70 +529,61 @@ bool Parse(const BoundingBox& box, NavModelData& outData, SceneGraphNode* sgn)
 
         Console::d_printfn(LOCALE_STR("NAV_MESH_CURRENT_NODE"), resourceName, to_base(level));
 
-        const U32 currentTriangleIndexOffset = outData.getVertCount();
-        VertexBuffer* geometry = nullptr;
         if (level == MeshDetailLevel::MAXIMUM)
         {
-            Object3D* obj = nullptr;
-            if (Is3DObject(nodeType))
-            {
-                obj = &sgn->getNode<Object3D>();
-            }
-            else if (nodeType == SceneNodeType::TYPE_WATER)
-            {
-                obj = Get(sgn->getNode<WaterPlane>().getQuad());
-            }
-            DIVIDE_ASSERT(obj != nullptr);
-            geometry = obj->geometryBuffer();
-            DIVIDE_ASSERT(geometry != nullptr);
+            const vector<VertexBuffer::Vertex>* sourceVertices = nullptr;
+            const vector<uint3>* sourceTriangles = nullptr;
 
-            const auto& vertices = geometry->getVertices();
-            if (vertices.empty())
+            if (nodeType == SceneNodeType::TYPE_TERRAIN)
+            {
+                // Terrains own their heightfield vertices; they have no geometry buffer
+                Terrain& terrain = sgn->getNode<Terrain>();
+                sourceVertices = &terrain.getVerts();
+                sourceTriangles = &terrain.getTriangles(terrain.getGeometryPartitionID(0u));
+            }
+            else
+            {
+                Object3D* obj = nullptr;
+                if (Is3DObject(nodeType))
+                {
+                    obj = &sgn->getNode<Object3D>();
+                }
+                else if (nodeType == SceneNodeType::TYPE_WATER)
+                {
+                    obj = Get(sgn->getNode<WaterPlane>().getQuad());
+                }
+
+                if (obj != nullptr && obj->hasGeometryBuffer())
+                {
+                    sourceVertices = &obj->geometryBuffer()->getVertices();
+                    sourceTriangles = &obj->getTriangles(obj->getGeometryPartitionID(0u));
+                }
+            }
+
+            if (sourceVertices == nullptr || sourceTriangles == nullptr ||
+                sourceVertices->empty() || sourceTriangles->empty())
             {
                 Console::printfn(LOCALE_STR("NAV_MESH_NODE_NO_DATA"), resourceName);
                 goto next;
             }
 
-            const auto& triangles = obj->getTriangles(obj->getGeometryPartitionID(0u));
-            if (triangles.empty())
+            NavGeometryEntry& entry = outSnapshot._entries.emplace_back();
+            entry._detailLevel = MeshDetailLevel::MAXIMUM;
+            entry._areaType = areaType;
+            entry._worldMatrix = sgn->get<TransformComponent>()->getWorldMatrix();
+            entry._positions.reserve(sourceVertices->size());
+            for (const VertexBuffer::Vertex& vertex : *sourceVertices)
             {
-                Console::printfn(LOCALE_STR("NAV_MESH_NODE_NO_DATA"), resourceName);
-                goto next;
+                entry._positions.push_back(vertex._position);
             }
-
-            const mat4<F32>& nodeTransform = sgn->get<TransformComponent>()->getWorldMatrix();
-
-            for (const VertexBuffer::Vertex& vert : vertices)
-            {
-                // Apply the node's transform and add the vertex to the NavMesh
-                AddVertex(&outData, nodeTransform * vert._position);
-            }
-
-            for (const uint3& triangle : triangles)
-            {
-                AddTriangle(&outData, triangle, currentTriangleIndexOffset, areaType);
-            }
+            entry._triangles = *sourceTriangles;
         }
         else if (level == MeshDetailLevel::BOUNDINGBOX)
         {
-            std::array<float3, 8> vertices = box.getPoints();
-
-            for (U32 i = 0; i < 8; i++)
-            {
-                AddVertex(&outData, vertices[i]);
-            }
-
-            for (U32 f = 0; f < 6; f++)
-            {
-                for (U32 v = 2; v < 4; v++)
-                {
-                    // Note: We reverse the normal on the polygons to prevent things from going inside out
-                    AddTriangle(&outData,
-                                uint3(g_cubeFaces[f][0], g_cubeFaces[f][v - 1],
-                                          g_cubeFaces[f][v]),
-                                currentTriangleIndexOffset, areaType);
-                }
-            }
+            NavGeometryEntry& entry = outSnapshot._entries.emplace_back();
+            entry._detailLevel = MeshDetailLevel::BOUNDINGBOX;
+            entry._areaType = areaType;
+            entry._boxPoints = box.getPoints();
         }
         else
         {
@@ -443,13 +601,64 @@ next: // although labels are bad, skipping here using them is the easiest soluti
     for (U32 i = 0u; i < childCount; ++i)
     {
         SceneGraphNode* child = children._data[i];
-        if (!Parse(child->get<BoundsComponent>()->getBoundingBox(), outData, child))
+        if (!CaptureSceneSnapshot(child->get<BoundsComponent>()->getBoundingBox(), outSnapshot, child))
         {
             return false;
         }
     }
 
     return true;
+}
+
+bool BuildModelData(const NavSceneSnapshot& snapshot, NavModelData& outData, TaskPool* pool)
+{
+    for (const NavGeometryEntry& entry : snapshot._entries)
+    {
+        if (entry._detailLevel == MeshDetailLevel::MAXIMUM)
+        {
+            (void)AddTransformedGeometryImpl(
+                outData,
+                entry._worldMatrix,
+                entry._positions,
+                entry._triangles,
+                entry._areaType,
+                pool,
+                [](const float3& p) noexcept -> const float3& { return p; });
+        }
+        else if (entry._detailLevel == MeshDetailLevel::BOUNDINGBOX)
+        {
+            const U32 currentTriangleIndexOffset = outData.getVertCount();
+            for (U32 i = 0u; i < 8u; ++i)
+            {
+                AddVertex(&outData, entry._boxPoints[i]);
+            }
+
+            for (U32 f = 0u; f < 6u; ++f)
+            {
+                for (U32 v = 2u; v < 4u; ++v)
+                {
+                    // Note: We reverse the normal on the polygons to prevent things from going inside out
+                    AddTriangle(&outData,
+                                uint3(g_cubeFaces[f][0], g_cubeFaces[f][v - 1], g_cubeFaces[f][v]),
+                                currentTriangleIndexOffset,
+                                entry._areaType);
+                }
+            }
+        }
+    }
+
+    return true;
+}
+
+bool Parse(const BoundingBox& box, NavModelData& outData, SceneGraphNode* sgn)
+{
+    NavSceneSnapshot snapshot;
+    if (!CaptureSceneSnapshot(box, snapshot, sgn))
+    {
+        return false;
+    }
+
+    return BuildModelData(snapshot, outData, &sgn->context().taskPool(TaskPoolType::HIGH_PRIORITY));
 }
 
 }  // namespace Divide::AI::Navigation::NavigationMeshLoader

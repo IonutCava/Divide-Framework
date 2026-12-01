@@ -110,7 +110,7 @@ bool AITeam::update(TaskPool& parentPool, const U64 deltaTimeUS) {
     ParallelForDescriptor descriptor = {};
     descriptor._iterCount = entityCount;
     descriptor._partitionSize = g_entityThreadedThreashold;
-    Parallel_For( parentPool, descriptor, [deltaTimeUS, &entities](const Task*, const U32 start, const U32 end)
+    Parallel_For( parentPool, descriptor, [deltaTimeUS, &entities](const U32 start, const U32 end)
     {
         for (U32 i = start; i < end; ++i)
         {
@@ -133,7 +133,7 @@ bool AITeam::processInput(TaskPool& parentPool, const U64 deltaTimeUS) {
     ParallelForDescriptor descriptor = {};
     descriptor._iterCount = entityCount;
     descriptor._partitionSize = g_entityThreadedThreashold;
-    Parallel_For( parentPool, descriptor, [deltaTimeUS, &entities](const Task*, const U32 start, const U32 end)
+    Parallel_For( parentPool, descriptor, [deltaTimeUS, &entities](const U32 start, const U32 end)
     {
         for (U32 i = start; i < end; ++i)
         {
@@ -155,7 +155,7 @@ bool AITeam::processData(TaskPool& parentPool, const U64 deltaTimeUS) {
     ParallelForDescriptor descriptor = {};
     descriptor._iterCount = entityCount;
     descriptor._partitionSize = g_entityThreadedThreashold;
-    Parallel_For( parentPool, descriptor, [deltaTimeUS, &entities](const Task*, const U32 start, const U32 end)
+    Parallel_For( parentPool, descriptor, [deltaTimeUS, &entities](const U32 start, const U32 end)
     {
         for (U32 i = start; i < end; ++i)
         {
