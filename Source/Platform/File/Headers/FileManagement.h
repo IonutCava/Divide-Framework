@@ -161,8 +161,6 @@ struct Paths {
     static constexpr auto g_usePattern = ctll::fixed_string{ R"(\s*use\s*\(\s*\"(.+)\"\s*\).*)" };
     // shader uniform patter
     static constexpr auto g_uniformPattern = ctll::fixed_string{ R"(\s*uniform\s+\s*([^),^;^\s]*)\s+([^),^;^\s]*\[*\s*\]*)\s*(?:=*)\s*(?:\d*.*)\s*(?:;+).*)" };
-    // project specifying command line argument
-    static constexpr auto g_useProjectPattern = ctll::fixed_string{ R"((--project\s*=\s*)([0-9a-zA-Z]*))" };
 
     [[nodiscard]] static ErrorCode initPaths();
 }; //class Paths

@@ -158,7 +158,8 @@ namespace Divide::RenderSmokeTest
         }
     }
 
-    ParseResult ParseOptions( const std::span<const std::string_view> arguments, Options& optionsOut, std::string& errorOut )
+    ParseResult ParseOptions( const std::span<const std::string_view> arguments, Options& optionsOut, std::string& errorOut,
+                              const StartupCompatibility compatibility )
     {
         Options options{};
         bool mode = false;
@@ -170,7 +171,7 @@ namespace Divide::RenderSmokeTest
         bool hasProject = false;
         bool hasScene = false;
         bool hasMaterialView = false;
-        bool incompatible = false;
+        bool incompatible = compatibility._disableRenderAPIDebugging || compatibility._disableEditor;
 
         for ( const std::string_view argument : arguments )
         {
@@ -380,11 +381,6 @@ namespace Divide::RenderSmokeTest
                 }
                 options._disableBindingCache = true;
             }
-            else if ( Util::MatchCommandLineArgument( argument, "disableRenderAPIDebugging" )._kind == Util::CommandLineArgumentKind::FLAG ||
-                      Util::MatchCommandLineArgument( argument, "disableEditor" )._kind == Util::CommandLineArgumentKind::FLAG )
-            {
-                incompatible = true;
-            }
         }
 
         if ( !mode )
@@ -590,24 +586,11 @@ namespace Divide::RenderSmokeTest
                ( !_requireWindowCapture || _windowCaptureComplete.load( std::memory_order_acquire ) );
     }
 
-    bool Configure( const I32 argc, char** argv )
+    bool Configure( const std::span<const std::string_view> arguments, const StartupCompatibility compatibility )
     {
-        if ( argc < 0 || ( argc > 0 && argv == nullptr ) )
-        {
-            std::fprintf( stderr, "Invalid command-line arguments for render smoke test.\n" );
-            return false;
-        }
-
-        std::vector<std::string_view> arguments;
-        arguments.reserve( to_size( argc ) );
-        for ( I32 i = 0; i < argc; ++i )
-        {
-            arguments.emplace_back( argv[i] != nullptr ? argv[i] : "" );
-        }
-
         Runtime& state = State();
         std::string error;
-        const ParseResult result = ParseOptions( arguments, state._options, error );
+        const ParseResult result = ParseOptions( arguments, state._options, error, compatibility );
         if ( result == ParseResult::DISABLED )
         {
             return true;

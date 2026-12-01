@@ -312,6 +312,9 @@ target_compile_options(${APP_EXE_PROJECT_MANAGER} PRIVATE ${DIVIDE_VECTOR_EXTENS
 target_precompile_headers(${APP_EXE_PROJECT_MANAGER} REUSE_FROM ${APP_LIB_DIVIDE})
 
 foreach( APP_EXE ${APP_BUILD_EXES} )
+    if(WIN32)
+        target_sources(${APP_EXE} PRIVATE "Executable/utf8.manifest")
+    endif()
     target_compile_options(${APP_EXE} PRIVATE ${DIVIDE_COMPILE_OPTIONS})
     target_link_directories( ${APP_EXE} PRIVATE "${cegui_BINARY_DIR}/lib" )
     target_link_options(${APP_EXE} PRIVATE ${EXTRA_LINK_FLAGS})

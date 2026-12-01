@@ -34,6 +34,7 @@
 #define DVD_CORE_KERNEL_H_
 
 #include "PlatformContext.h"
+#include "EngineCommandLine.h"
 #include "LoopTimingData.h"
 #include "Managers/Headers/FrameListenerManager.h"
 #include "Platform/Input/Headers/InputAggregatorInterface.h"
@@ -100,7 +101,7 @@ class Kernel final : public Input::InputAggregatorInterface,
 
         static constexpr U8 STARTUP_WARMUP_FRAME_COUNT = 2u;
 
-        Kernel(I32 argc, char** argv, Application& parentApp);
+        Kernel(const EngineCommandLine& commandLine, Application& parentApp);
         ~Kernel() override;
 
         /// Our main application rendering loop: Call input requests, physics calculations, pre-rendering, rendering,post-rendering etc
@@ -187,9 +188,9 @@ class Kernel final : public Input::InputAggregatorInterface,
         std::atomic_bool _splashScreenUpdating{};
         std::unique_ptr<GUISplash> _splashScreen;
 
-        // Command line arguments
-        I32 _argc;
-        char** _argv;
+        EngineCommandLine _commandLine;
+
+        bool _openEditorAtStartup{ false };
 
         Rect<I32> _prevViewport = { -1, -1, -1, -1 };
         U8 _prevPlayerCount = 0u;

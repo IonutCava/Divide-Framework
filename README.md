@@ -62,13 +62,27 @@ Jolt follows the same AVX/Intel and SSE4.2/Rosetta selection.
    - Select the desired preset from the Build Preset dropdown.
    - Build and Run as needed.
 - Project Manager:
-   - Same as above (VS/VSCode) but with the ProjectManager subfolder as a root.
-   - Alternatively. RUN.bat will attempt to build a release version and launch that.
-      - The Project Manager has an option to launch Visual Studio with the proper path set.
+   - Open the repository root in VS/VSCode and build the `Divide-Project-Manager` target.
+   - Build `Divide-Framework` in the same configuration to launch scenes; the manager starts the engine executable beside it.
+   - Alternatively, `RUN.bat` launches the Release manager from `out\build\windows-msvc-editor\bin\Release`, falling back to an existing Debug build. Use `RUN.bat -D` (or `Debug`) to select Debug explicitly.
+   - If no suitable executable exists, the script configures `windows-msvc-editor` and builds the manager with the matching build preset. This requires a developer command prompt with CMake and Ninja on `PATH`.
+   - The manager includes a separate button to open the framework workspace in VS Code when detected.
 ### Linux: 
 - Only tested the VSCode steps outlined above.
 ### MacOS: 
 - ToDo
+
+## Selecting a project and scene
+
+In the Project Manager, select a project in the left column, choose a scene tile on the right, select **Editor** or **Game**, then click **Launch**. The project list scrolls independently; **Duplicate** and **Delete** below it require a selection, and the default project cannot be deleted. **Open VS Code** opens the framework workspace without launching a scene; when VS Code is not detected, the disabled button explains why in its tooltip.
+
+To bypass the launcher, run the built engine from the repository root with explicit startup flags. For example, with the Windows Debug editor preset:
+
+```powershell
+.\out\build\windows-msvc-editor\bin\Debug\Divide-Framework.exe "--project=<project-name>" "--scene=<scene-name>" --enableEditor
+```
+
+Replace the placeholders with existing project and scene names. Use `--disableEditor` for Game mode. Project and scene names must match exactly; an explicit missing selection fails instead of loading another target. These overrides apply only to that launch and do not replace saved startup settings. See [Startup selection and launch flags](docs/architecture/scene-loading.md#startup-selection-and-launch-flags) for fallback rules, discovery diagnostics and the shared C++ API.
 
 ## Features:
 

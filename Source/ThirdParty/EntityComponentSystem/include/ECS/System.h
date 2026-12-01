@@ -27,7 +27,7 @@ namespace ECS
 
 	private:
 
-		SystemManager* m_SystemManagerInstance;
+		SystemManager* m_SystemManagerInstance = nullptr;
 
 	protected:
 
@@ -81,6 +81,8 @@ namespace ECS
 		template<class... Dependencies>
 		void AddDependencies(Dependencies&&... dependencies)
 		{
+			// the manager is attached by SystemManager::AddSystem once construction finishes
+			assert(this->m_SystemManagerInstance != nullptr && "AddDependencies must not be called from a System constructor");
 			this->m_SystemManagerInstance->AddSystemDependency(this, std::forward<Dependencies>(dependencies)...);
 		}
 

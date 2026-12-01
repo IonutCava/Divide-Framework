@@ -56,6 +56,12 @@ namespace Divide::RenderSmokeTest
         bool _disableBindingCache{ false };
     };
 
+    struct StartupCompatibility
+    {
+        bool _disableRenderAPIDebugging{ false };
+        bool _disableEditor{ false };
+    };
+
     struct PipelineTraceStage
     {
         const char* _name{ nullptr };
@@ -86,7 +92,8 @@ namespace Divide::RenderSmokeTest
         return true;
     }
 
-    [[nodiscard]] ParseResult ParseOptions( std::span<const std::string_view> arguments, Options& optionsOut, std::string& errorOut );
+    [[nodiscard]] ParseResult ParseOptions( std::span<const std::string_view> arguments, Options& optionsOut, std::string& errorOut,
+                                            StartupCompatibility compatibility = {} );
 
     [[nodiscard]] constexpr I32 HexDigit( const char character ) noexcept
     {
@@ -254,7 +261,7 @@ namespace Divide::RenderSmokeTest
         }
     }
 
-    [[nodiscard]] bool Configure( I32 argc, char** argv );
+    [[nodiscard]] bool Configure( std::span<const std::string_view> arguments, StartupCompatibility compatibility = {} );
 
     // These guard hooks on every frame or draw, so they are a single inlined load rather than a call.
     [[nodiscard]] inline bool Enabled() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::ENABLED ); }

@@ -24,13 +24,39 @@ namespace ECS
 	template<class T>             T*   GetComponent(    ComponentManager*, EntityId );
 	template<class T>             void RemoveComponent( ComponentManager*, EntityId );
 
+	class ComponentManager;
+
+	// Supplies the entity id and component manager to the IEntity constructor running on this thread,
+	// so they are initialised once the object is under construction. Consumed only by the Entity<E>
+	// constructor whose type id matches, so unrelated entities created meanwhile cannot take it.
+	// The previous scope is restored on destruction.
+	class ECS_API EntityConstructionScope
+	{
+		friend class IEntity;
+
+	public:
+
+		EntityConstructionScope(EntityTypeId entityTypeId, EntityId entityId, ComponentManager* componentManager) noexcept;
+		~EntityConstructionScope();
+
+		EntityConstructionScope(const EntityConstructionScope&) = delete;
+		EntityConstructionScope& operator=(const EntityConstructionScope&) = delete;
+
+	private:
+
+		EntityConstructionScope* m_Previous;
+		EntityTypeId             m_EntityTypeId;
+		EntityId                 m_EntityId;
+		ComponentManager*        m_ComponentManager;
+		bool                     m_Consumed;
+	};
+
 	class ECS_API IEntity
 	{
 		friend class EntityManager;
 
 	private:
 
-		// set on create; in EntityManager
 		ComponentManager*	m_ComponentManagerInstance;
 
 	protected:
@@ -39,12 +65,15 @@ namespace ECS
 
 		
 
-		// set on create; in EntityManager
 		EntityId				m_EntityID;		
 
 		// if false, entity won't be updated
 		bool					m_Active;
 		static std::shared_mutex s_ComponentManagerLock;
+
+		// Called by Entity<E>; adopts the pending EntityConstructionScope if it targets entityTypeId.
+		void BindConstructionScope(EntityTypeId entityTypeId) noexcept;
+
 	public:
 
 		IEntity();

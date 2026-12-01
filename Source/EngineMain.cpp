@@ -6,17 +6,20 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Utility/Headers/Localization.h"
 #include "Core/Headers/Application.h"
+#include "Core/Headers/EngineCommandLine.h"
 #include "Core/Headers/RenderSmokeTest.h"
+
+#include <cstdio>
 
 namespace Divide {
 
-ErrorCode Engine::Init(Application& app, const int argc, char** argv)
+ErrorCode Engine::Init(Application& app, const EngineCommandLine& commandLine)
 {
     Profiler::RegisterApp(&app);
 
     // Start our application based on XML configuration.
     // If it fails to start, it should automatically clear up all of its data
-    const ErrorCode errorCode = app.start("config.xml", argc, argv);
+    const ErrorCode errorCode = app.start("config.xml", commandLine);
 
     if ( errorCode != ErrorCode::NO_ERR)
     {
@@ -29,7 +32,20 @@ ErrorCode Engine::Init(Application& app, const int argc, char** argv)
 
 ErrorCode Engine::Run(const int argc, char** argv)
 {
-    if ( !RenderSmokeTest::Configure( argc, argv ) )
+    std::vector<std::string_view> arguments;
+    if ( !CollectCommandLineArguments( argc, argv, arguments ) )
+    {
+        std::fprintf( stderr, "Invalid command-line arguments for render smoke test.\n" );
+        return ErrorCode::RENDER_SMOKE_TEST_FAILED;
+    }
+
+    const EngineCommandLine commandLine = ParseEngineCommandLine( argc, argv, arguments );
+    const RenderSmokeTest::StartupCompatibility smokeCompatibility
+    {
+        ._disableRenderAPIDebugging = commandLine._flags._disableRenderAPIDebugging,
+        ._disableEditor = commandLine._flags._disableEditor
+    };
+    if ( !RenderSmokeTest::Configure( arguments, smokeCompatibility ) )
     {
         return ErrorCode::RENDER_SMOKE_TEST_FAILED;
     }
@@ -51,7 +67,7 @@ ErrorCode Engine::Run(const int argc, char** argv)
             return errorCode;
         }
 
-        Console::Start(Paths::g_logPath, OUTPUT_LOG_FILE, ERROR_LOG_FILE, !Util::FindCommandLineArgument(argc, argv, "disableCopyright"));
+        Console::Start(Paths::g_logPath, OUTPUT_LOG_FILE, ERROR_LOG_FILE, !commandLine._flags._disableCopyright);
         {
             errorCode = Locale::Init();
             {
@@ -62,7 +78,7 @@ ErrorCode Engine::Run(const int argc, char** argv)
                 }
                 else
                 {
-                    errorCode = RunInternal(argc, argv);
+                    errorCode = RunInternal(commandLine);
                     if (errorCode != ErrorCode::NO_ERR)
                     {
                         Console::errorfn(LOCALE_STR("ENGINE_INIT_ERROR"), TypeUtil::ErrorCodeToString(errorCode));
@@ -89,7 +105,7 @@ ErrorCode Engine::Run(const int argc, char** argv)
 }
 
 
-ErrorCode Engine::RunInternal(const int argc, char** argv)
+ErrorCode Engine::RunInternal(const EngineCommandLine& commandLine)
 {  
     //Win32: SetProcessDpiAwareness
     EnforceDPIScaling();
@@ -110,7 +126,7 @@ ErrorCode Engine::RunInternal(const int argc, char** argv)
 
         // Start the engine
         Application app;
-        errorCode = Init( app, argc, argv );
+        errorCode = Init( app, commandLine );
         if (errorCode == ErrorCode::NO_ERR)
         {
             // Step the entire application
