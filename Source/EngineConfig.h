@@ -94,6 +94,19 @@ namespace Physics
     constexpr U32 DEFAULT_CAPACITY = 1024u;
     constexpr U32 MIN_CAPACITY = 1u;
     constexpr U32 MAX_CAPACITY = 1u << 20;
+
+    /// Per-scene simulation settings (scene XML <physics>); the Kernel fixed tick is not affected
+    constexpr U32 DEFAULT_COLLISION_STEPS_PER_SECOND = 60u;
+    constexpr U32 MIN_COLLISION_STEPS_PER_SECOND = 1u;
+    constexpr U32 MAX_COLLISION_STEPS_PER_SECOND = 480u;
+
+    constexpr U32 DEFAULT_VELOCITY_STEPS = 10u;
+    constexpr U32 MIN_VELOCITY_STEPS = 2u;
+    constexpr U32 MAX_VELOCITY_STEPS = 128u;
+
+    constexpr U32 DEFAULT_POSITION_STEPS = 2u;
+    constexpr U32 MIN_POSITION_STEPS = 1u;
+    constexpr U32 MAX_POSITION_STEPS = 64u;
 } // namespace Physics
 
 namespace Navigation

@@ -34,6 +34,7 @@
 #define DVD_SCENE_STATE_H_
 
 #include "Scenes/Headers/SceneComponent.h"
+#include "Physics/Headers/PhysicsSceneSettings.h"
 
 /// This class contains all the variables that define each scene's
 /// "unique"-ness:
@@ -249,6 +250,7 @@ class SceneState : public SceneComponent {
     PROPERTY_RW(F32, lightBleedBias, 0.2f);
     PROPERTY_RW(F32, minShadowVariance, 0.00001f);
     PROPERTY_RW(bool, screenshotRequestQueued, false);
+    PROPERTY_RW(PhysicsSceneSettings, physicsSettings);
 
 protected:
     SceneRenderState _renderState;

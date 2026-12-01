@@ -25,8 +25,9 @@ rule.
   interpolation (`GFXDevice::FrameInterpolationFactor`) blends the last two ticks.
 - Each tick runs `PhysicsSystem::Update(dt, collisionSteps)` with
   `dt = SimulatedTickSeconds(gameTickUS, simSpeed)` (`FIXED_UPDATE_RATE_US` scaled by
-  `simSpeed`) and `collisionSteps = CollisionStepsFor(dt)`, which keeps each sub-step at
-  or under 1 / `PHYSICS_COLLISION_STEPS_PER_SECOND` (two sub-steps at speed 1).
+  `simSpeed`) and `collisionSteps = CollisionStepsFor(dt, collisionStepsPerSecond)`, which keeps each sub-step at
+  or under 1 / the active scene's `collisionStepsPerSecond` (default
+  `Config::Physics::DEFAULT_COLLISION_STEPS_PER_SECOND`, two sub-steps at speed 1).
 - Body create, collision-group apply, collider rebuilds and world add/remove
   (`PhysicsAsset::syncShapeFromSceneNode`) stay on `RigidBodySystem::OnFrameStart`
   (frame start only), keeping structural changes out of the scene update. Per-tick
@@ -52,7 +53,7 @@ rule.
 - Hitch catch-up can run up to four Kernel physics ticks per present. Perf mode
   `stepMS` / `syncMS` / `writeBackMS` sum the ticks of each present
   (`PhysicsPhaseTimer`); `max` is the worst present.
-- The collision sub-step rate is a compiled constant until per-scene physics settings
-  are read from scene XML.
+- The collision sub-step rate is per-scene XML (`physics.collisionStepsPerSecond`), applied
+  on scene activation; the Kernel tick stays fixed.
 - Collider debug draw (Jolt `DebugRenderer`) is a separate follow-up and does not
   depend on this coupling.
