@@ -133,22 +133,32 @@ static void SDL_ASSERT( const bool condition )
 Image::Image( const std::filesystem::path& path, SDL_Renderer* renderer )
     : _path( path )
 {
-    _surface = IMG_Load( Divide::StartupLaunch::Utf8Name( path ).c_str() );
-    if ( _surface == nullptr )
+    std::unique_ptr<SDL_Surface, decltype( &SDL_DestroySurface )> surface(
+        IMG_Load( Divide::StartupLaunch::Utf8Name( path ).c_str() ), SDL_DestroySurface );
+    if ( surface == nullptr )
     {
         throw std::runtime_error( SDL_GetError() );
     }
-    _texture = SDL_ASSERT(SDL_CreateTextureFromSurface( renderer, _surface ));
+    std::unique_ptr<SDL_Texture, decltype( &SDL_DestroyTexture )> texture(
+        SDL_CreateTextureFromSurface( renderer, surface.get() ), SDL_DestroyTexture );
+    if ( texture == nullptr )
+    {
+        throw std::runtime_error( SDL_GetError() );
+    }
 
-    float w, h;
-    SDL_ASSERT(SDL_GetTextureSize(_texture, &w, &h));
+    float w = 0.f, h = 0.f;
+    if ( !SDL_GetTextureSize( texture.get(), &w, &h ) || w <= 0.f || h <= 0.f )
+    {
+        throw std::runtime_error( SDL_GetError() );
+    }
     _width = static_cast<int>(std::floor(w));
     _height = static_cast<int>(std::floor(h));
-    SDL_PropertiesID properties = SDL_GetTextureProperties(_texture);
+    SDL_PropertiesID properties = SDL_GetTextureProperties(texture.get());
     _aspectRatio = _width / float( _height );
     _format = (SDL_PixelFormat)SDL_GetNumberProperty(properties, SDL_PROP_TEXTURE_FORMAT_NUMBER, 0);
     _access = SDL_GetNumberProperty(properties, SDL_PROP_TEXTURE_ACCESS_NUMBER, 0);
-    
+    _surface = surface.release();
+    _texture = texture.release();
 }
 
 Image::~Image()
@@ -209,7 +219,16 @@ static void populateProjects( ProjectDB& projects, SDL_Renderer* renderer, Image
 {
     projects.clear();
     const auto projectsRoot = g_projectPath / PROJECTS_FOLDER_NAME;
-    const auto defaultLogo = loadImage( g_iconsPath / DEFAULT_ICON_NAME, renderer, imageDB );
+    std::weak_ptr<Image> defaultLogo;
+    try
+    {
+        defaultLogo = loadImage( g_iconsPath / DEFAULT_ICON_NAME, renderer, imageDB );
+    }
+    catch ( const std::runtime_error& e )
+    {
+        g_globalMessage = fmt::format( "Cannot load default project icon; using a placeholder: {}", e.what() );
+        std::fprintf( stderr, "%s\n", g_globalMessage.c_str() );
+    }
     std::string listingError;
     for ( const std::string& name : Divide::StartupLaunch::ListFolderNames( projectsRoot, listingError ) )
     {
@@ -336,7 +355,8 @@ static std::filesystem::path FindVSCodeExecutable()
     const std::filesystem::path localAppData = GetWindowsEnvironmentValue( L"LOCALAPPDATA" );
     const std::filesystem::path programFiles = GetWindowsEnvironmentValue( L"ProgramFiles" );
     const std::filesystem::path programFilesX86 = GetWindowsEnvironmentValue( L"ProgramFiles(x86)" );
-    for ( const std::filesystem::path& installBase : { localAppData / L"Programs", programFiles, programFilesX86 } )
+    const std::filesystem::path localPrograms = localAppData.empty() ? std::filesystem::path{} : localAppData / L"Programs";
+    for ( const std::filesystem::path& installBase : { localPrograms, programFiles, programFilesX86 } )
     {
         if ( installBase.empty() )
         {
@@ -741,6 +761,7 @@ int main( int, char** )
 
     // Main loop
     std::vector<LaunchedProcess> processes;
+    std::string launchResultMessage;
     bool done = false;
     while ( !done )
     {
@@ -1047,6 +1068,12 @@ int main( int, char** )
                                     const ImVec2 imageMax( imageMin.x + 48.f, imageMin.y + 48.f );
                                     ImGui::GetWindowDrawList()->AddImage( (ImTextureID)(intptr_t)projectLogo->_texture, imageMin, imageMax );
                                 }
+                                else
+                                {
+                                    ImGui::GetWindowDrawList()->AddRect( ImVec2( itemMin.x + 8.f, itemMin.y + 8.f ),
+                                                                         ImVec2( itemMin.x + 56.f, itemMin.y + 56.f ),
+                                                                         ImGui::GetColorU32( ImGuiCol_TextDisabled ), 4.f );
+                                }
                                 const ImVec2 textPos( itemMin.x + 64.f, itemMin.y + 13.f );
                                 ImGui::GetWindowDrawList()->PushClipRect( itemMin, itemMax, true );
                                 ImGui::GetWindowDrawList()->AddText( textPos, ImGui::GetColorU32( ImGuiCol_Text ), project._name.c_str() );
@@ -1221,11 +1248,13 @@ int main( int, char** )
                                                                ImVec2( sceneIconMax.x - 6.f, sceneIconMin.y + 17.f ), placeholderColor, 1.5f );
                                         }
                                         const ImVec2 titlePos( tileMin.x + 12.f, tileMin.y + 53.f );
+                                        const ImVec2 statePos( titlePos.x + 8.f, tileMax.y - ImGui::GetTextLineHeightWithSpacing() );
+                                        ImGui::GetWindowDrawList()->PushClipRect( titlePos, ImVec2( tileMax.x, statePos.y ), true );
                                         ImGui::GetWindowDrawList()->AddText( ImGui::GetFont(), ImGui::GetFontSize(), titlePos,
                                                                              ImGui::GetColorU32( ImGuiCol_Text ),
                                                                              scene._name.c_str(), nullptr, tileMax.x - tileMin.x - 24.f );
+                                        ImGui::GetWindowDrawList()->PopClipRect();
                                         const char* sceneState = scene._launchable ? "Ready to launch" : "Unavailable";
-                                        const ImVec2 statePos( titlePos.x + 8.f, tileMax.y - ImGui::GetTextLineHeightWithSpacing() );
                                         const ImU32 stateColor = ImGui::GetColorU32( scene._launchable ? brandTeal : brandAmber );
                                         ImGui::GetWindowDrawList()->AddCircleFilled( ImVec2( titlePos.x + 3.f, statePos.y + ImGui::GetTextLineHeight() * 0.5f ), 3.f, stateColor );
                                         ImGui::GetWindowDrawList()->AddText( statePos, ImGui::GetColorU32( ImGuiCol_TextDisabled ), sceneState );
@@ -1257,11 +1286,17 @@ int main( int, char** )
                                         {
                                             selectedSceneName = scene._name;
                                         }
-                                        if ( !scene._launchable &&
-                                             ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) &&
+                                        if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) &&
                                              ImGui::BeginItemTooltip() )
                                         {
-                                            ImGui::TextUnformatted( fmt::format( TOOLTIPS[18], scene._name, scene._issue ).c_str() );
+                                            if ( scene._launchable )
+                                            {
+                                                ImGui::TextUnformatted( scene._name.c_str() );
+                                            }
+                                            else
+                                            {
+                                                ImGui::TextUnformatted( fmt::format( TOOLTIPS[18], scene._name, scene._issue ).c_str() );
+                                            }
                                             ImGui::EndTooltip();
                                         }
                                         ImGui::PopID();
@@ -1381,6 +1416,7 @@ int main( int, char** )
                                         const Divide::StartupLaunch::LaunchRequest request{ launchProject->_name, selectedSceneName, launch_mode == LaunchMode::EDITOR };
                                         const auto [msg, error] = LaunchEngine( request, g_projectPath, processes );
                                         g_globalMessage = msg;
+                                        launchResultMessage = msg;
                                         showLaunchResult = !error;
                                     } );
                                 launchProject->_scenes = std::move( discovery._scenes );
@@ -1419,7 +1455,7 @@ int main( int, char** )
                 }
                 if ( ImGui::BeginPopupModal( "##launchResult", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
                 {
-                    ImGui::TextWrapped( "%s", g_globalMessage.c_str() );
+                    ImGui::TextWrapped( "%s", launchResultMessage.c_str() );
                     ImGui::Separator();
                     if ( ImGui::Button( "Continue", ImVec2( 120.f, 0.f ) ) )
                     {

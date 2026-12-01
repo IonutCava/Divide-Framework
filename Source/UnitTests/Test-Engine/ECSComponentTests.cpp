@@ -200,6 +200,21 @@ namespace Divide
         CHECK( engine.GetComponentManager()->GetComponent<ConstructionProbeComponent>( entityId ) == nullptr );
     }
 
+    TEST_CASE( "Entity constructor rollback handles an absent component map row", "[ecs]" )
+    {
+        ECS::ECSEngine engine;
+        ECS::EntityManager& manager = *engine.GetEntityManager();
+        for ( size_t i = 0; i < ENITY_LUT_GROW; ++i )
+        {
+            manager.CreateEntity<PlainEntity>();
+        }
+
+        CHECK_THROWS( manager.CreateEntity<ThrowingEntity>() );
+        const ECS::EntityId entityId = manager.CreateEntity<PlainEntity>();
+        CHECK( entityId.index == ENITY_LUT_GROW );
+        CHECK( manager.GetEntity( entityId ) != nullptr );
+    }
+
     TEST_CASE( "Unrelated entity construction does not consume the pending entity context", "[ecs]" )
     {
         ECS::ECSEngine engine;

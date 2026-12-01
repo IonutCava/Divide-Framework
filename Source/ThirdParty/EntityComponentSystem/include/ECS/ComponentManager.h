@@ -203,6 +203,9 @@ namespace ECS
 
 		void RemoveAllComponents(const EntityId entityId)
 		{
+			if (entityId.index >= this->m_EntityComponentMap.size())
+				return;
+
 			static const size_t NUM_COMPONENTS = this->m_EntityComponentMap[0].size();
 
 			for (ComponentTypeId componentTypeId = 0; componentTypeId < NUM_COMPONENTS; ++componentTypeId)

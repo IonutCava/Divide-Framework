@@ -83,6 +83,8 @@ The Project Manager finds the project root by looking for `Projects/` from the w
 
 The borderless launcher header uses SDL hit testing for native window dragging, excluding the VS Code and close buttons. Platforms without hit-test support fall back to a native window border and log the reason. Scene tiles fill their responsive table columns; teal borders and a scene badge identify the current selection. The footer's left-aligned, bordered Editor/Game buttons select exactly one launch mode. Duplicate and Delete are outlined text actions pinned below the independently scrollable project list, disabled without a selection; the default project can be duplicated but not deleted. The interface uses the bundled Open Sans font with Unicode fallbacks. The close control is a light X with a transparent idle background.
 
+Project logos fall back to the default icon or a drawn placeholder if image loading fails. Scene tile tooltips show full names and explain unavailable scenes. The launch-result dialog retains its own message while other process status changes.
+
 ## Loading flow
 
 1. `Project` discovers scenes under `Projects/<project>/Scenes/`.
