@@ -33,7 +33,10 @@
 #ifndef DVD_PHYSICS_API_WRAPPER_H_
 #define DVD_PHYSICS_API_WRAPPER_H_
 
+#include "PhysicsRayQueryScratch.h"
 #include "Core/Headers/PlatformContextComponent.h"
+
+#include <concepts>
 
 namespace Divide
 {
@@ -42,6 +45,12 @@ struct SGNRayResult;
 struct Ray;
 struct TransformValues;
 class TransformComponent;
+
+enum class PhysicsQueryStatus : U8
+{
+    UNAVAILABLE,
+    EXECUTED
+};
 
 enum class RigidBodyShape : U8 {
     SHAPE_SPHERE = 0,
@@ -206,7 +215,24 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     virtual PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) = 0;
     [[nodiscard]] virtual bool supportsRigidActor(const SceneGraphNode* node) const = 0;
 
-    virtual bool intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut) const = 0;
+    /// Replaces intersectionsOut, including when the query is unavailable or has no hits.
+    /// scratch is caller-owned temporary storage: cleared by every query, capacity retained, one per concurrent query.
+    virtual PhysicsQueryStatus intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const = 0;
+
+    /// Returns the scratch's storage as StorageType, creating it when empty or created by another storage type.
+    template<typename StorageType>
+    requires std::derived_from<StorageType, PhysicsRayQueryStorage>
+    [[nodiscard]] static StorageType& RayQueryStorage(PhysicsRayQueryScratch& scratch)
+    {
+        // Address-only identity token for this StorageType; never written
+        static char s_typeToken;
+        if (scratch._storage == nullptr || scratch._storageType != &s_typeToken)
+        {
+            scratch._storage = std::make_unique<StorageType>();
+            scratch._storageType = &s_typeToken;
+        }
+        return static_cast<StorageType&>(*scratch._storage);
+    }
 
     /// Step and write back using already-scaled simulated time.
     void fixedUpdate(U64 simulatedStepUS);

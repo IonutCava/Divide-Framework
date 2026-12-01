@@ -31,6 +31,55 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - `Source/Core/Kernel.cpp` selects `PXDevice::PhysicsAPI::Jolt` via
   `PXDevice::apiID`.
 
+## Ray queries and picking
+
+`PhysicsQueryStatus::UNAVAILABLE` means the backend cannot query its world.
+`EXECUTED` includes an empty result. Each query replaces its output vector,
+including on unavailable or empty results. Jolt casts against collision shapes, not
+their broad-phase boxes, over the requested ray interval. A hit at the interval
+start represents a ray already inside the shape at that point. The `inside`
+flag refers to the original ray origin, not the interval start.
+
+`SceneGraph::intersect` appends sphere/OBB bounds hits to the physics hits for
+nodes without an active collider. When the backend is unavailable, bounds cover
+all nodes. Ignored collision groups, suspended degenerate shapes, unsupported
+types, and nodes that could not obtain a body therefore remain pickable by
+bounds. Active colliders never fall back to bounds after a shape miss, but an
+active collider only excludes its own OBB test: its descendants are still
+traversed under the existing bounding-sphere rule and are tested on their own
+eligibility. `SceneGraphNode::intersect` takes `includeActiveColliders`, which
+is true only when the backend query was unavailable. Results are filtered by
+node type, deduplicated by GUID, and sorted by distance then GUID
+(`FinalizeSceneRayHits`, which works in place on the output vector). Callers
+control transform-node inclusion independently of the ignored-type list, which
+takes precedence. Rays are expected to have normalized directions so their
+parameters are world distances.
+
+### Ray query scratch
+
+Every `intersect` call takes a caller-owned `PhysicsRayQueryScratch`
+(`Source/Physics/Headers/PhysicsRayQueryScratch.h`) next to its retained output
+vector. The scratch holds the backend's temporary hit buffers so repeated
+queries do not allocate:
+
+- Each query clears the scratch sizes but keeps capacity, whatever the outcome
+  (hit, miss, invalid ray, unavailable backend, backend re-initialised). First
+  use and growth past the previous high-water mark may allocate; a warmed
+  query that fits does not. Results are never capped.
+- The storage is opaque, created lazily by the backend that first uses it, and
+  tagged with that backend's storage type. It holds engine containers only, no
+  backend world pointers or resources, so it can be destroyed after the backend
+  closed. A different backend replaces the storage.
+- Concurrent or nested queries need distinct scratch objects; sequential reuse
+  of one is supported. `Scene` owns one scratch next to its retained result
+  buffer (`Scene::_sceneSelectionCandidates`) and passes both to hover picking
+  and to `ProjectManager::getNodesInScreenRect` (line-of-sight checks); those
+  paths never overlap, so they share the pair. There is no static or
+  thread-local scratch.
+- Backend types stay private to the backend source (`JoltRayQueryScratch` in
+  `Jolt.cpp`). Jolt collects all ray and origin-point hits into the scratch
+  before taking any body lock, then resolves bodies.
+
 ## Current state
 
 The Jolt backend now simulates: primitives get real bodies, and flipping a body
@@ -57,7 +106,7 @@ to dynamic makes it fall under gravity.
   [docs/decisions/0002-physics-step-coupling.md](../decisions/0002-physics-step-coupling.md).
 - While paused (`freezeGameTime`, so the game tick is 0) or at `simSpeed` 0, ticks still
   sync bodies to their nodes but do not step or write back, so colliders follow editor
-  moves while paused (and `intersect` will see them once it is implemented). Scenes without a
+  moves while paused; `intersect` sees the synced colliders. Scenes without a
   `RigidBodyComponent` skip `tickPhysics` entirely.
 - An editor step (paused, `Editor::stepQueue` above 0) runs exactly one Kernel tick for
   its unpaused present, whatever real time has accumulated, so each step advances
@@ -275,9 +324,7 @@ planned.
   XML and applied on scene activation instead of the explicit default. Capacities are not
   part of this; they are global (see Design decisions).
 - Instanced vegetation colliders (a dedicated system).
-- Automated kinematic target drivers, ragdoll, vehicle, and a Jolt character controller.
-- `intersect` ray casts through the Jolt broad phase (still a stub). Editor scene picking
-  will need merge/fallback semantics for nodes without physics bodies.
+- Kinematic body driving, ragdoll, vehicle, and a Jolt character controller.
 
 Planned-work constraints (not implemented; recorded so later phases stay consistent):
 static mesh collision attaches to `TYPE_SUBMESH` nodes; `Object3D::computeTriangleList`

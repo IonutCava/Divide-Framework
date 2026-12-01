@@ -57,6 +57,7 @@ public:
 
     /// Backend write-back generation in which the simulation last moved this node; 0 if it never has
     [[nodiscard]] virtual U64 simulationMoveGeneration() const noexcept;
+    [[nodiscard]] virtual bool isInWorld() const noexcept { return false; }
     /// Bodies of an inactive (retained) scene leave the world until the scene is active again
     virtual void sceneActive(bool state);
 

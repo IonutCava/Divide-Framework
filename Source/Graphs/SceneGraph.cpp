@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/SceneGraph.h"
+#include "Headers/SceneGraphIntersection.h"
 
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/ByteBuffer.h"
@@ -638,53 +639,21 @@ namespace Divide
         Attorney::SceneGraphNodeSceneGraph::onNetworkSend( _root, frameCount );
     }
 
-    bool SceneGraph::intersect( const SGNIntersectionParams& params, vector<SGNRayResult>& intersectionsOut ) const
+    bool SceneGraph::intersect( const SGNIntersectionParams& params, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch ) const
     {
         intersectionsOut.clear();
-
-        // Try to leverage our physics system as it will always be way more faster and accurate
-        if ( !parentScene().context().pfx().intersect( params._ray, params._range, intersectionsOut ) )
+        const PhysicsQueryStatus status = parentScene().context().pfx().intersect( params._ray, params._range, intersectionsOut, scratch );
+        _root->intersect( GetIntersectionRay(params._ray), params._range, status == PhysicsQueryStatus::UNAVAILABLE, intersectionsOut );
+        const auto resolveNode = [this](const I64 guid)
         {
-            // Fallback to Sphere/AABB/OBB intersections
-            const IntersectionRay intersectRay = GetIntersectionRay(params._ray);
-
-            if ( !_root->intersect(intersectRay, params._range, intersectionsOut ) )
+            const SceneGraphNode* node = findNode(guid);
+            if (node == nullptr)
             {
-                return false;
+                return SceneRayNodeInfo{};
             }
-        }
-
-
-        DIVIDE_ASSERT( !intersectionsOut.empty() );
-
-        const auto isIgnored = [&params]( const SceneNodeType type )
-        {
-            for ( size_t i = 0; i < params._ignoredTypesCount; ++i )
-            {
-                if ( type == params._ignoredTypes[i] )
-                {
-                    return true;
-                }
-            }
-            return false;
+            return SceneRayNodeInfo{ true, node->getNode().type() };
         };
-
-        for ( SGNRayResult& result : intersectionsOut )
-        {
-            SceneGraphNode* node = findNode( result.sgnGUID );
-            const SceneNodeType snType = node->getNode().type();
-
-            if ( isIgnored( snType ) || (!params._includeTransformNodes && IsTransformNode( snType )) )
-            {
-                result.sgnGUID = -1;
-            }
-        }
-
-        erase_if( intersectionsOut,
-                  []( const SGNRayResult& res )
-                  {
-                      return res.dist < 0.f || res.sgnGUID == -1;
-                  } );
+        FinalizeSceneRayHits(params, intersectionsOut, resolveNode);
 
         return !intersectionsOut.empty();
     }
