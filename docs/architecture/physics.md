@@ -327,7 +327,8 @@ planned.
 
 - Mesh and other 3D object nodes: convex-hull (or opt-in `MeshShape`) colliders plus
   the `ComponentType::RIGID_BODY` masks in `Scene.cpp`, so every appropriate node gets
-  a body.
+  a body. `Object3D::computeTriangleList` now respects the requested index partition
+  and topology when extracting triangles.
 - Terrain: `HeightFieldShape` with height data plumbed in, replacing the current
   no-body fallback.
 - Water: a buoyancy system (currently returns no body).
@@ -335,11 +336,10 @@ planned.
 - Kinematic body driving, ragdoll, vehicle, and a Jolt character controller.
 
 Planned-work constraints (not implemented; recorded so later phases stay consistent):
-static mesh collision attaches to `TYPE_SUBMESH` nodes; `Object3D::computeTriangleList`
-currently ignores its partition and its triangle loop needs fixing before it feeds
-colliders; terrain collision should use the CPU `_physicsVerts` with validated shape
-dimensions; vegetation frees its CPU instance candidates after upload, so tree colliders
-cannot read them later; the tree proxy strategy should avoid one body per instance.
+static mesh collision attaches to `TYPE_SUBMESH` nodes; terrain collision should use the
+CPU `_physicsVerts` with validated shape dimensions; vegetation frees its CPU instance
+candidates after upload, so tree colliders cannot read them later; the tree proxy strategy
+should avoid one body per instance.
 Water is planned as a buoyancy system rather than a solid collider.
 
 ## Invariants
