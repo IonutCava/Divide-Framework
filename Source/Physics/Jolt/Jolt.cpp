@@ -12,6 +12,9 @@ JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/ScaledShape.h>
+#include <Jolt/Physics/Collision/Shape/ScaleHelpers.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyActivationListener.h>
 #include <Jolt/Physics/Body/BodyManager.h>
@@ -28,6 +31,9 @@ JPH_SUPPRESS_WARNING_POP
 
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Graphs/Headers/SceneNode.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
+#include "Geometry/Shapes/Headers/Object3DTriangleList.h"
+#include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Systems/Headers/TransformHierarchy.h"
@@ -407,6 +413,67 @@ namespace Divide
 
         /// Builds the collision shape for a supported node from its local bounds and the given world scale.
         /// Returns null when the node type has no shape or the result would be degenerate.
+        bool IsFinite(const float3& value)
+        {
+            return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+        }
+
+        JPH::ShapeRefC CookStaticMesh(const vector<VertexBuffer::Vertex>& vertices, const vector<U32>& sourceIndices,
+                                      const size_t offset, const size_t count)
+        {
+            vector<uint3> indices;
+            if (!Geometry::detail::ExtractTriangleList(sourceIndices, offset, count, vertices.size(),
+                                                       PrimitiveTopology::TRIANGLES, indices))
+            {
+                return {};
+            }
+
+            JPH::TriangleList triangles;
+            triangles.reserve(indices.size());
+            for (const uint3& triangle : indices)
+            {
+                const float3& a = vertices[triangle.x]._position;
+                const float3& b = vertices[triangle.y]._position;
+                const float3& c = vertices[triangle.z]._position;
+                if (!IsFinite(a) || !IsFinite(b) || !IsFinite(c))
+                {
+                    return {};
+                }
+                triangles.emplace_back(JPH::Float3(a.x, a.y, a.z), JPH::Float3(b.x, b.y, b.z), JPH::Float3(c.x, c.y, c.z));
+            }
+
+            const auto result = JPH::MeshShapeSettings(triangles).Create();
+            return result.IsValid() ? JPH::ShapeRefC(result.Get().GetPtr()) : JPH::ShapeRefC{};
+        }
+
+        JPH::ShapeRefC CookStaticMesh(SubMesh& mesh)
+        {
+            Object3D& geometry = mesh;
+            if (!geometry.hasGeometryBuffer())
+            {
+                return {};
+            }
+            VertexBuffer* buffer = geometry.geometryBuffer();
+            const U16 partition = mesh.getGeometryPartitionID(0u);
+            if (partition >= buffer->partitionCount())
+            {
+                return {};
+            }
+
+            return CookStaticMesh(buffer->getVertices(), buffer->getIndices(), buffer->getPartitionOffset(partition),
+                                  buffer->getPartitionIndexCount(partition));
+        }
+
+        JPH::ShapeRefC ScaleStaticMesh(const JPH::Shape& mesh, const float3& scale)
+        {
+            const JPH::Vec3 joltScale(scale.x, scale.y, scale.z);
+            if (!IsFinite(scale) || !mesh.IsValidScale(joltScale))
+            {
+                return {};
+            }
+            return new JPH::ScaledShape(&mesh, joltScale);
+        }
+
         JPH::ShapeRefC CreateShapeForNode(const SceneGraphNode& node, const BoundingBox& localBounds, const float3& scale)
         {
             const SceneNodeType nodeType = node.handle()._type;
@@ -509,10 +576,11 @@ namespace Divide
     class PhysicsAssetJolt final : public PhysicsAsset
     {
     public:
-        PhysicsAssetJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& metrics, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const U64& writeBackGeneration, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds) noexcept
+        PhysicsAssetJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& metrics, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const U64& writeBackGeneration, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds, JPH::ShapeRefC meshShape) noexcept
             : PhysicsAsset(parent)
             , _localAtSync()
             , _parentWorldAtSync()
+            , _meshShape(MOV(meshShape))
             , _shapeBounds(localBounds)
             , _syncedOrientation(worldTransform._orientation)
             , _syncedPosition(worldTransform._translation)
@@ -951,7 +1019,9 @@ namespace Divide
             _syncedScale = worldScale;
             _shapeBounds = localBounds;
 
-            const JPH::ShapeRefC shape = CreateShapeForNode(*node, localBounds, worldScale);
+            const JPH::ShapeRefC shape = _meshShape != nullptr
+                ? ScaleStaticMesh(*_meshShape.GetPtr(), worldScale)
+                : CreateShapeForNode(*node, localBounds, worldScale);
             _shapeSuspended = shape == nullptr;
             if (_shapeSuspended)
             {
@@ -967,6 +1037,7 @@ namespace Divide
     private:
         TransformValues _localAtSync;
         TransformValues _parentWorldAtSync;
+        JPH::ShapeRefC _meshShape;
         BoundingBox _shapeBounds;
         quatf _syncedOrientation;
         float3 _syncedPosition;
@@ -1188,13 +1259,21 @@ namespace Divide
             return false;
         }
 
-        // Meshes (convex hulls), terrain (height fields) and water are handled in later steps
         switch (node->handle()._type)
         {
             case SceneNodeType::TYPE_SPHERE_3D:
             case SceneNodeType::TYPE_BOX_3D:
             case SceneNodeType::TYPE_QUAD_3D:
                 return true;
+            case SceneNodeType::TYPE_SUBMESH:
+            {
+                const auto* body = node->get<RigidBodyComponent>();
+                const auto& mesh = node->getNode<SubMesh>();
+                return body != nullptr && body->staticMeshColliderEnabled() &&
+                       body->physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC &&
+                       mesh.boneCount() == 0u && node->instanceCount() == 1u &&
+                       !RigidBodyComponent::Attorney::meshGeometryRejected(*body);
+            }
             default:
                 return false;
         }
@@ -1232,7 +1311,29 @@ namespace Divide
         const TransformValues worldTransform = PendingWorldTransform(*tComp);
         const BoundingBox localBounds = node->getNode().getBounds();
 
-        const JPH::ShapeRefC shape = CreateShapeForNode(*node, localBounds, worldTransform._scale);
+        const bool staticMesh = node->handle()._type == SceneNodeType::TYPE_SUBMESH;
+        JPH::ShapeRefC meshShape;
+        JPH::ShapeRefC shape;
+        if (staticMesh)
+        {
+            const float3& scale = worldTransform._scale;
+            if (!IsFinite(scale) || JPH::ScaleHelpers::IsZeroScale(JPH::Vec3(scale.x, scale.y, scale.z)))
+            {
+                return nullptr;
+            }
+            meshShape = CookStaticMesh(node->getNode<SubMesh>());
+            if (meshShape == nullptr)
+            {
+                Console::warnfn("PhysicsJolt: invalid collision mesh on submesh [ {} ]", node->name().c_str());
+                RigidBodyComponent::Attorney::rejectMeshGeometry(parentComp);
+                return nullptr;
+            }
+            shape = ScaleStaticMesh(*meshShape.GetPtr(), scale);
+        }
+        else
+        {
+            shape = CreateShapeForNode(*node, localBounds, worldTransform._scale);
+        }
         if (shape == nullptr)
         {
             return nullptr;
@@ -1244,7 +1345,7 @@ namespace Divide
                                            JPH::EMotionType::Static,
                                            Layers::NON_MOVING);
         // Static bodies keep mass properties around so they can be switched to dynamic later
-        settings.mAllowDynamicOrKinematic = true;
+        settings.mAllowDynamicOrKinematic = !staticMesh;
 
         JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
         const JPH::BodyID bodyID = bodyInterface.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
@@ -1255,7 +1356,7 @@ namespace Divide
 
         _broadPhaseDirty = true;
 
-        auto* asset = new PhysicsAssetJolt(parentComp, *this, *_physicsSystem, _wakeScratch, _writeBackGeneration, bodyID, worldTransform, localBounds);
+        auto* asset = new PhysicsAssetJolt(parentComp, *this, *_physicsSystem, _wakeScratch, _writeBackGeneration, bodyID, worldTransform, localBounds, MOV(meshShape));
         bodyInterface.SetUserData(bodyID, reinterpret_cast<JPH::uint64>(asset));
         asset->physicsCollisionGroup(parentComp.physicsCollisionGroup());
         asset->wakeBodiesTouchingAddedStatic(bodyInterface);
@@ -1360,6 +1461,75 @@ namespace Divide
                 result = RayResult{ true, hit.inside, hit.dist };
             }
         }
+        return true;
+    }
+
+    bool PhysicsJoltRayTestAccess::intersectPartitionedMesh(PhysicsJolt& backend, const Ray& ray, RayResult& result, F32& restingHeight)
+    {
+        const vector<VertexBuffer::Vertex> vertices
+        {
+            { ._position = { 0.f, 0.f, 0.f } },
+            { ._position = { 0.f, 0.f, 2.f } },
+            { ._position = { 2.f, 0.f, 0.f } },
+            { ._position = { 2.f, 0.f, 2.f } }
+        };
+        const vector<U32> indices{ 1u, 3u, 2u, 0u, 1u, 2u };
+        const JPH::ShapeRefC mesh = CookStaticMesh(vertices, indices, 3u, 3u);
+        if (mesh == nullptr)
+        {
+            return false;
+        }
+        const JPH::ShapeRefC shape = ScaleStaticMesh(*mesh.GetPtr(), { -2.f, 1.f, 3.f });
+        if (shape == nullptr)
+        {
+            return false;
+        }
+
+        const JPH::BodyCreationSettings settings(shape.GetPtr(), JPH::RVec3(10.f, 4.f, 10.f),
+                                                 JPH::Quat::sRotation(JPH::Vec3::sAxisY(), JPH::JPH_PI / 2.f),
+                                                 JPH::EMotionType::Static, Layers::NON_MOVING);
+        auto& bodies = backend._physicsSystem->GetBodyInterface();
+        const JPH::BodyID id = bodies.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+        if (id.IsInvalid())
+        {
+            return false;
+        }
+        SCOPE_EXIT
+        {
+            bodies.RemoveBody(id);
+            bodies.DestroyBody(id);
+        };
+
+        result = {};
+        JoltRayQueryScratch storage;
+        CastRay(*backend._physicsSystem, ray, { 0.f, 10.f }, storage,
+                      [&](const JPH::BodyID hitID, const RayResult& hit)
+        {
+            if (hitID == id)
+            {
+                result = hit;
+            }
+        });
+
+        const JPH::ShapeRefC sphere = new JPH::SphereShape(0.25f);
+        const JPH::BodyCreationSettings falling(sphere.GetPtr(), toJoltVec3(ray._origin.xyz),
+                                                JPH::Quat::sIdentity(), JPH::EMotionType::Dynamic, Layers::MOVING);
+        const JPH::BodyID fallingID = bodies.CreateAndAddBody(falling, JPH::EActivation::Activate);
+        if (fallingID.IsInvalid())
+        {
+            return false;
+        }
+        SCOPE_EXIT
+        {
+            bodies.RemoveBody(fallingID);
+            bodies.DestroyBody(fallingID);
+        };
+
+        for (U32 tick = 0u; tick < 120u; ++tick)
+        {
+            backend.frameStartedInternal(16'666u);
+        }
+        restingHeight = to_F32(bodies.GetPosition(fallingID).GetY());
         return true;
     }
 

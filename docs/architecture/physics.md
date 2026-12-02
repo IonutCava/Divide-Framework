@@ -256,7 +256,7 @@ yet fails a run when they are missed.
   not fail on them. The sync/write-back outcome fields count since the previous line
   (teleport/skipLocal staying high while writeBack stays 0 means bodies are being
   pinned to the node instead of falling).
-- **Validation scene:** `Projects/Rendering Experiments/Scenes/TestPhysics` uses
+- **Validation scene:** `Projects/Feature Tests/Scenes/TestPhysics` uses
   greybox primitives. Materials are matte (`metallic` 0, `roughness` 1) so `ApplySSR`
   fades fully to the surface colour and the floor/stacks stay readable:
   - a thin static ground box (0.01 half-height, the same collider a quad gets) and a
@@ -270,7 +270,7 @@ yet fails a run when they are missed.
   - a small sphere spawned at world y = 120 above the ground centre at y = −7
     (about 127 m to contact, continuous collision)
 
-  Run it with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments" -Scene
+  Run it with `Tools/FrameworkSmokeTest.ps1 -Project "Feature Tests" -Scene
   TestPhysics`. It has no animated or randomly coloured lights. To try the kinematic
   fixture, let the boxes settle, then move `Platform` in the editor while simulation is
   running. The scene has no automatic mover; paused edits teleport without pushing.
@@ -310,9 +310,7 @@ planned.
   body to dynamic (below) flips it to `EMotionType::Dynamic` on the `MOVING` layer so it
   falls under gravity.
 - **Collision shape selection.** Shape is derived from the node: primitives use
-  `BoxShape`/`SphereShape`; meshes use a convex hull by default with an optional
-  triangle `MeshShape` for specific nodes (an editor toggle); terrain uses Jolt's
-  `HeightFieldShape` with height data plumbed in.
+  `BoxShape`/`SphereShape`. Eligible submeshes can opt in to a triangle `MeshShape`.
 - **Terrain is static and read-only.** The terrain node's collision-group option is
   `_readOnly` in the editor, and its body is always static.
 - **Instanced vegetation.** Trees are instanced, so per-node `RigidBodyComponent`s do
@@ -323,20 +321,31 @@ planned.
   follow node targets through Jolt velocity. Ragdoll and vehicle bodies are plain
   dynamics for now. The body/layer design keeps room for a Jolt character controller.
 
+## Static triangle-mesh colliders
+
+Enable **Static Mesh Collider** on an imported, unskinned, single-instance submesh
+with the Static collision group. The option defaults off and is saved with the
+rigid-body fields in scene XML. The collider uses the submesh's LOD 0 triangles,
+follows the node's world transform, and has one-sided contact surfaces. Changing
+the option or group takes effect at frame start.
+
+Each enabled collider consumes one body slot and one cooked mesh. Cook at frame
+start and reuse the cooked mesh for scale edits. The steady-state budget is zero
+mesh-cooking work and zero collider allocations per fixed tick on all tiers.
+Inspect the collider with the physics debug renderer and use the smoke body and
+physics timing counters to verify it.
+
 ## Remaining work
 
-- Mesh and other 3D object nodes: convex-hull (or opt-in `MeshShape`) colliders plus
-  the `ComponentType::RIGID_BODY` masks in `Scene.cpp`, so every appropriate node gets
-  a body. `Object3D::computeTriangleList` now respects the requested index partition
-  and topology when extracting triangles.
+- Convex-hull collision for meshes and other 3D objects.
 - Terrain: `HeightFieldShape` with height data plumbed in, replacing the current
   no-body fallback.
 - Water: a buoyancy system (currently returns no body).
 - Instanced vegetation colliders (a dedicated system).
-- Kinematic body driving, ragdoll, vehicle, and a Jolt character controller.
+- Ragdoll, vehicle, and a Jolt character controller.
 
 Planned-work constraints (not implemented; recorded so later phases stay consistent):
-static mesh collision attaches to `TYPE_SUBMESH` nodes; terrain collision should use the
+terrain collision should use the
 CPU `_physicsVerts` with validated shape dimensions; vegetation frees its CPU instance
 candidates after upload, so tree colliders cannot read them later; the tree proxy strategy
 should avoid one body per instance.
@@ -381,8 +390,8 @@ Water is planned as a buoyancy system rather than a solid collider.
 
 ## Known limitations / open items
 
-- Bodies exist for primitives only; mesh convex hulls, terrain height fields, and water
-  colliders are pending (see [Remaining work](#remaining-work)).
+- Bodies exist for primitives and opt-in static submeshes. Convex hulls, terrain
+  height fields, and buoyancy are pending. See [Remaining work](#remaining-work).
 - Ragdoll and vehicle bodies simulate as plain dynamic bodies. Kinematic targets come
   from node transforms; there is no built-in movement driver. Jolt's discrete kinematic
   collision detection can miss contacts during fast motion.
