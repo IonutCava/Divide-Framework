@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>SPHERE_3D</model>
+<radius>0.5</radius>
+<resolution>16</resolution>
+<SPHERE_3D/>
+<TRANSFORM>
+    <Transform>
+        <position x="-9" y="1" z="-5"/>
+    </Transform>
+</TRANSFORM>
+<RIGID_BODY>
+    <Collision__Group>1</Collision__Group>
+</RIGID_BODY>
