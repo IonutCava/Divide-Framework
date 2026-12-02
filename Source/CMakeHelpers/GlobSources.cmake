@@ -937,6 +937,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
                         UnitTests/Test-Engine/ScriptingTests.cpp
                         UnitTests/Test-Engine/OpenGLSyncTests.cpp
+                        UnitTests/Test-Engine/SplashRevealTests.cpp
                         UnitTests/Test-Engine/StartupLaunchTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp

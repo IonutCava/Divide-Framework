@@ -857,7 +857,7 @@ namespace Divide
         return true;
     }
 
-    void GL_API::flushWindow( DisplayWindow& window )
+    bool GL_API::flushWindow( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
@@ -946,6 +946,8 @@ namespace Divide
                 _uniformContextFences[GFXDevice::FrameCount() % Config::MAX_FRAMES_IN_FLIGHT].push_back( fence );
             }
         }
+
+        return swapSucceeded;
     }
 
     bool GL_API::frameSlotBusy() noexcept

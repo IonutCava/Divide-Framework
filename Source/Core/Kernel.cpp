@@ -6,6 +6,7 @@
 #include "Headers/RenderSmokeTest.h"
 #include "Headers/StartupLaunch.h"
 #include "Headers/ThreadPoolSizing.h"
+#include "Headers/WindowManager.h"
 
 #include "Core/Debugging/Headers/DebugInterface.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
@@ -120,15 +121,41 @@ void Kernel::startSplashScreen()
     _splashScreen = std::make_unique<GUISplash>( "divideLogo.jpg", _platformContext.config().runtime.splashScreenSize );
 
     _platformContext.app().windowManager().drawToWindow(window);
-    _splashScreen->render(_platformContext.gfx());
+    _splashScreen->render(_platformContext.gfx(), window.getDrawableSize());
     _platformContext.app().windowManager().flushWindow();
+
+    _splashLastDrawableSize = {};
+    _splashStableFrames = 0u;
+    _splashScenePresentationPending = false;
+    _splashScenePresented = false;
+    _splashRevealTimedOut = false;
+
+    // From here the splash is re-presented every frame until the scene is revealed.
+    _splashPresenting = true;
 }
 
 void Kernel::stopSplashScreen()
 {
+    _splashPresenting = false;
+    _splashScreenUpdating = false;
+    _splashScenePresentationPending = false;
+    const DisplayWindow& window = _platformContext.mainWindow();
+    const auto& backBuffer = _platformContext.gfx().renderTargetPool().getRenderTarget( RenderTargetNames::BACK_BUFFER );
+    const SizeChangeParams resolution{
+        .winGUID = window.getGUID(),
+        .width = to_U16( backBuffer->getWidth() ),
+        .height = to_U16( backBuffer->getHeight() ),
+        .isFullScreen = window.fullscreen(),
+        .isMainWindow = true
+    };
+    _platformContext.gui().onResolutionChange( resolution );
+    _splashScreen.reset();
+}
+
+void Kernel::restoreMainWindowGeometry()
+{
     DisplayWindow& window = _platformContext.mainWindow();
     const vec2<U16> previousDimensions = window.getPreviousDimensions();
-    _splashScreenUpdating = false;
 
     // Restore the windowed geometry while still windowed: setDimensions would otherwise
     // replace the exclusive mode or drop borderless fullscreen back to a window.
@@ -138,13 +165,12 @@ void Kernel::stopSplashScreen()
     window.setPosition(int2(-1));
     window.changeToPreviousType();
 
-    if (window.type() == WindowType::WINDOW && _platformContext.config().runtime.maximizeOnStart)
+    if ( window.type() == WindowType::WINDOW &&
+         ( _platformContext.config().runtime.maximizeOnStart || _openEditorAtStartup ) )
     {
         window.maximized(true);
     }
     SDLEventManager::pollEvents();
-
-    _splashScreen.reset();
 }
 
 void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTimeUSApp )
@@ -514,6 +540,11 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
 
+    if ( _splashScenePresented && _splashPresenting.load( std::memory_order_acquire ) ) [[unlikely]]
+    {
+        stopSplashScreen();
+    }
+
     Time::ScopedTimer timer(_appScenePass);
     {
         Time::ScopedTimer timer2(_cameraMgrTimer);
@@ -837,32 +868,131 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         RenderSmokeTest::MarkSceneFrame();
     }
 
+    // Keep the splash visible until the scene frame selected for handoff is presented.
+    // That frame is sent through the normal scene path by GFXDevice::frameEnded().
+    if ( _splashPresenting.load( std::memory_order_acquire ) && _splashScreen != nullptr ) [[unlikely]]
+    {
+        const vec2<U16> drawableSize = _platformContext.mainWindow().getDrawableSize();
+        if ( drawableSize == _splashLastDrawableSize && drawableSize.width > 0u && drawableSize.height > 0u )
+        {
+            if ( _splashStableFrames < Config::Startup::SPLASH_REVEAL_STABLE_FRAMES )
+            {
+                ++_splashStableFrames;
+            }
+        }
+        else
+        {
+            _splashStableFrames = 0u;
+        }
+        _splashLastDrawableSize = drawableSize;
+
+        _splashScenePresentationPending = Config::Startup::ShouldPresentSceneFrame( _splashStableFrames, splashRevealReady() );
+        if ( !_splashScenePresentationPending )
+        {
+            _splashScreen->render( _platformContext.gfx(), drawableSize );
+        }
+    }
+
     return true;
 }
 
-// Render one initial frame behind the splash before enabling the editor.
+// Warm the scene behind the splash and reveal the editor/game only once the final-size
+// window displays an actual scene frame (sky is enough).
 void Kernel::warmup()
 {
     Console::printfn(LOCALE_STR("START_RENDER_LOOP"));
 
     _timingData.freezeGameTime(true);
 
-    for (U8 i = 0u; i < STARTUP_WARMUP_FRAME_COUNT; ++i)
-    {
-        onLoop();
-    }
+    // Restore the final window geometry while the splash is still visible, then keep
+    // presenting the splash and warming the scene until a settled scene frame is drawn.
+    restoreMainWindowGeometry();
+    warmupSplashUntilSceneReady();
+
     _timingData.freezeGameTime(false);
 
     _timingData.update(Time::App::ElapsedMicroseconds(), FIXED_UPDATE_RATE_US );
 
-    stopSplashScreen();
+    if ( _splashScenePresented )
+    {
+        stopSplashScreen();
+    }
 
     Attorney::ProjectManagerKernel::initPostLoadState( _projectManager.get(), _openEditorAtStartup );
-    if ( RenderSmokeTest::Enabled() && keepAlive() && _projectManager->loadComplete() )
+    if ( RenderSmokeTest::Enabled() && keepAlive() && _projectManager->loadComplete() && _splashScenePresented )
     {
         _platformContext.gfx().queueMaterialDebugFlag( RenderSmokeTest::MaterialView() );
         RenderSmokeTest::MarkSceneReady();
     }
+}
+
+void Kernel::warmupSplashUntilSceneReady()
+{
+    const D64 startUS = Time::App::ElapsedMicroseconds();
+    constexpr D64 timeoutUS = to_D64( Config::Startup::SPLASH_REVEAL_TIMEOUT_MS ) * 1000.0;
+
+    U32 frameIndex = 0u;
+
+    while ( keepAlive() )
+    {
+        onLoop();
+        ++frameIndex;
+
+        if ( _splashScenePresented )
+        {
+            Console::printfn( "Splash revealed after {} warmup frames.", frameIndex );
+            return;
+        }
+
+        if ( !keepAlive() ||
+             _platformContext.app().ShutdownRequested() ||
+             _platformContext.app().RestartRequested() )
+        {
+            break;
+        }
+
+        if ( Time::App::ElapsedMicroseconds() - startUS >= timeoutUS )
+        {
+            _splashRevealTimedOut = true;
+            Console::warnfn( "Splash reveal timed out after {} frames; keeping the splash visible until a scene frame is ready.", frameIndex );
+            return;
+        }
+    }
+}
+
+void Kernel::onSplashScenePresented() noexcept
+{
+    _splashScenePresented = true;
+    _splashScenePresentationPending = false;
+
+    if ( _splashRevealTimedOut && RenderSmokeTest::Enabled() && keepAlive() && _projectManager->loadComplete() )
+    {
+        _platformContext.gfx().queueMaterialDebugFlag( RenderSmokeTest::MaterialView() );
+        RenderSmokeTest::MarkSceneReady();
+    }
+}
+
+bool Kernel::splashRevealReady() const
+{
+    if ( !_projectManager->loadComplete() )
+    {
+        return false;
+    }
+
+    if ( _projectManager->activePlayerCount() == 0u )
+    {
+        return false;
+    }
+
+    if ( _platformContext.mainWindow().minimized() )
+    {
+        return false;
+    }
+
+    // A real scene draw (sky qualifies) was submitted in the display stage this frame.
+    // Draw submission is a readiness proxy, not proof of visible pixels. The drawable-size
+    // stability gate (in warmupSplashUntilSceneReady) confirms the window has settled.
+    return _renderPassManager->getLastTotalBinSize( RenderStage::DISPLAY ) > 0u;
 }
 
 
@@ -1227,6 +1357,7 @@ void Kernel::shutdown()
 
     SceneEnvironmentProbePool::OnShutdown(_platformContext.gfx());
     // A failed startup returns before stopSplashScreen(); release its texture while the resource cache is alive.
+    _splashPresenting = false;
     _splashScreen.reset();
     ResourceCache::Stop();
     _platformContext.terminate();

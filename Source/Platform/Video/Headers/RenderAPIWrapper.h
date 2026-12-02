@@ -282,7 +282,8 @@ protected:
 
     [[nodiscard]] virtual bool drawToWindow(DisplayWindow& window) = 0;
     [[nodiscard]] virtual bool prepareFlushWindow(DisplayWindow& window) = 0;
-                  virtual void flushWindow(DisplayWindow& window) = 0;
+    /// Returns true only when the acquired window frame was successfully submitted/presented.
+    [[nodiscard]] virtual bool flushWindow(DisplayWindow& window) = 0;
     [[nodiscard]] virtual bool frameStarted() = 0;
     [[nodiscard]] virtual bool frameEnded() = 0;
     [[nodiscard]] virtual bool waitForGPUIdle() noexcept = 0;

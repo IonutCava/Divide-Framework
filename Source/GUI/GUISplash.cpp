@@ -8,8 +8,30 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
+#include "Utility/Headers/Colours.h"
+
+#include <algorithm>
+#include <cmath>
 
 namespace Divide {
+
+Rect<I32> ComputeSplashViewport( const vec2<U16>& image, const vec2<U16>& drawable )
+{
+    if ( image.width == 0u || image.height == 0u || drawable.width == 0u || drawable.height == 0u )
+    {
+        return Rect<I32>( 0, 0, to_I32( drawable.width ), to_I32( drawable.height ) );
+    }
+
+    const F32 scale = std::min( to_F32( drawable.width ) / to_F32( image.width ),
+                                to_F32( drawable.height ) / to_F32( image.height ) );
+    I32 width  = to_I32( std::round( to_F32( image.width ) * scale ) );
+    I32 height = to_I32( std::round( to_F32( image.height ) * scale ) );
+    width  = width > 0 ? width : 1;
+    height = height > 0 ? height : 1;
+    const I32 x = ( to_I32( drawable.width ) - width ) / 2;
+    const I32 y = ( to_I32( drawable.height ) - height ) / 2;
+    return Rect<I32>( x, y, width, height );
+}
 
 GUISplash::GUISplash(const std::string_view splashImageName, vec2<U16> dimensions) 
     : _dimensions(MOV(dimensions))
@@ -53,7 +75,7 @@ GUISplash::~GUISplash()
     DestroyResource(_splashImage );
 }
 
-void GUISplash::render(GFXDevice& context)
+void GUISplash::render(GFXDevice& context, const vec2<U16>& drawableSize)
 {
 
     SamplerDescriptor splashSampler = {};
@@ -78,6 +100,7 @@ void GUISplash::render(GFXDevice& context)
     beginRenderPassCmd._target = SCREEN_TARGET_ID;
     beginRenderPassCmd._name = "BLIT_TO_BACKBUFFER";
     beginRenderPassCmd._descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
+    beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLACK, true };
     GFX::EnqueueCommand( buffer, beginRenderPassCmd);
 
     GFX::BindPipelineCommand pipelineCmd;
@@ -88,8 +111,11 @@ void GUISplash::render(GFXDevice& context)
     _uniformData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, GFXDevice::GetDeviceInformation()._screenSRGB ? 0u : 1u );
     GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( buffer )->_uniformData = &_uniformData;
 
+    // Draw the splash aspect-preserving at the current drawable size; the surroundings
+    // were cleared by the render pass above.
+    const Rect<I32> viewport = ComputeSplashViewport( _dimensions, drawableSize );
     GFX::SetViewportCommand viewportCommand;
-    viewportCommand._viewport.set(0, 0, _dimensions.width, _dimensions.height);
+    viewportCommand._viewport.set( viewport.x, viewport.y, viewport.z, viewport.w );
     GFX::EnqueueCommand( buffer, viewportCommand);
 
     if ( !WaitForReady( Get(_splashShader) ) ||

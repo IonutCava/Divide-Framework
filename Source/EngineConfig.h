@@ -133,6 +133,32 @@ namespace AllocationTracking
     constexpr U32 RECORD_VERSION = 1u;
 } // namespace AllocationTracking
 
+namespace Startup
+{
+    /// Consecutive frames the main window's drawable size must stay unchanged while the
+    /// display stage records a real scene draw before the splash is dropped. A resize
+    /// request alone is not proof the final size has settled (async swapchain/maximize),
+    /// so the gate waits for a stable drawable size plus a scene draw.
+    constexpr U8 SPLASH_REVEAL_STABLE_FRAMES = 2u;
+
+    /// Time spent waiting synchronously during warmup before handing control back to the
+    /// main loop. If the scene is still not ready, keep showing the splash and continue
+    /// checking on subsequent frames instead of revealing a blank frame.
+    constexpr U32 SPLASH_REVEAL_TIMEOUT_MS = 15000u;
+
+    /// A scene frame may be presented once the drawable size has been stable for at least
+    /// `stableFrames` consecutive frames and a real scene draw was submitted at that size.
+    [[nodiscard]] constexpr bool ShouldPresentSceneFrame( const U8 stableFrames, const bool sceneDrawn ) noexcept
+    {
+        return stableFrames >= SPLASH_REVEAL_STABLE_FRAMES && sceneDrawn;
+    }
+
+    [[nodiscard]] constexpr bool ShouldCompleteSplashHandoff( const bool scenePresentationPending, const bool presentSucceeded ) noexcept
+    {
+        return scenePresentationPending && presentSucceeded;
+    }
+} // namespace Startup
+
 namespace FrameArena
 {
     constexpr size_t MAIN_THREAD_INITIAL_BYTES = 4u * 1024u * 1024u;
