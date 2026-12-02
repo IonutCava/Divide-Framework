@@ -1,4 +1,4 @@
-﻿
+
 set(DIVIDE_COMPILE_OPTIONS "")
 set(PCH_COMPILE_OPTIONS "")
 set(THIRD_PARTY_COMPILE_OPTIONS "")
@@ -185,7 +185,7 @@ target_precompile_headers(${APP_LIB_DIVIDE} PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:En
                                                    "$<$<COMPILE_LANGUAGE:CXX>:CEGUIIncludes_pch.h>"
 )
 
-add_executable( ${APP_EXE_DIVIDE} "Executable/main.cpp" )
+add_executable( ${APP_EXE_DIVIDE} "Executable/main.cpp" ${ALLOCATION_OBSERVER_SOURCE} )
 target_compile_options(${APP_EXE_DIVIDE} PRIVATE ${DIVIDE_VECTOR_EXTENSION_COMPILE_OPTIONS})
 target_precompile_headers(${APP_EXE_DIVIDE} REUSE_FROM ${APP_LIB_DIVIDE})
 
@@ -252,10 +252,10 @@ if( BUILD_TESTING_INTERNAL )
 
     message(STATUS "CATCH_DISCOVER_TESTS_ENABLED=${CATCH_DISCOVER_TESTS_ENABLED}")
 
-    add_executable( ${APP_EXE_TEST_PLATFORM} "UnitTests/main.cpp" ${TEST_PLATFORM_SOURCE})
+    add_executable( ${APP_EXE_TEST_PLATFORM} "UnitTests/main.cpp" ${ALLOCATION_OBSERVER_SOURCE} ${TEST_PLATFORM_SOURCE})
     target_compile_definitions( ${APP_EXE_TEST_PLATFORM} PRIVATE PLATFORM_TESTS )
 
-    add_executable( ${APP_EXE_TEST_ENGINE} "UnitTests/main.cpp" ${TEST_ENGINE_SOURCE})
+    add_executable( ${APP_EXE_TEST_ENGINE} "UnitTests/main.cpp" ${ALLOCATION_OBSERVER_SOURCE} ${TEST_ENGINE_SOURCE})
     target_compile_definitions( ${APP_EXE_TEST_ENGINE} PRIVATE ENGINE_TESTS )
     if( TARGET Divide-Shader-Math-Runner )
         add_dependencies( ${APP_EXE_TEST_ENGINE} Divide-Shader-Math-Runner )

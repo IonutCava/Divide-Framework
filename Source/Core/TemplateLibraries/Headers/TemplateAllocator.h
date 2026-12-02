@@ -35,6 +35,8 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include <EASTL/internal/config.h>
 
+#if !DVD_ALLOCATION_TRACKING
+
 #if !defined(ENABLE_MIMALLOC)
 
 template<typename T>
@@ -46,6 +48,74 @@ class dvd_allocator : public std::allocator<T>
 
 template<typename T>
 using dvd_allocator = mi_stl_allocator<T>;
+
+#endif //ENABLE_MIMALLOC
+
+#else //DVD_ALLOCATION_TRACKING
+
+#include <memory>
+#include <new>
+
+template<typename T>
+class dvd_allocator
+{
+public:
+#if defined(ENABLE_MIMALLOC)
+    using Backend = mi_stl_allocator<T>;
+#else
+    using Backend = std::allocator<T>;
+#endif
+    using value_type = T;
+    using size_type = size_t;
+    using difference_type = ptrdiff_t;
+    using propagate_on_container_move_assignment = typename std::allocator_traits<Backend>::propagate_on_container_move_assignment;
+    using propagate_on_container_copy_assignment = typename std::allocator_traits<Backend>::propagate_on_container_copy_assignment;
+    using propagate_on_container_swap = typename std::allocator_traits<Backend>::propagate_on_container_swap;
+    using is_always_equal = std::true_type;
+
+    constexpr dvd_allocator() noexcept = default;
+    constexpr dvd_allocator( const dvd_allocator& ) noexcept = default;
+
+    template<typename U>
+    constexpr dvd_allocator( const dvd_allocator<U>& ) noexcept
+    {
+    }
+
+    [[nodiscard]] T* allocate( const size_t n )
+    {
+        if ( n > ( std::numeric_limits<size_t>::max() / sizeof( T ) ) )
+        {
+            Divide::Memory::RecordHeapRequestOverflow( Divide::Memory::AllocationOrigin::DVD_ALLOCATOR );
+            throw std::bad_array_new_length();
+        }
+        const size_t bytes = n * sizeof( T );
+        Divide::Memory::ScopedHeapSeam seam( Divide::Memory::AllocationOrigin::DVD_ALLOCATOR, bytes );
+        Backend backend{};
+        return backend.allocate( n );
+    }
+
+    void deallocate( T* p, const size_t n ) noexcept
+    {
+        Backend backend{};
+        backend.deallocate( p, n );
+    }
+};
+
+template<typename T, typename U>
+[[nodiscard]] constexpr bool operator==( const dvd_allocator<T>&, const dvd_allocator<U>& ) noexcept
+{
+    return true;
+}
+
+template<typename T, typename U>
+[[nodiscard]] constexpr bool operator!=( const dvd_allocator<T>&, const dvd_allocator<U>& ) noexcept
+{
+    return false;
+}
+
+#endif //DVD_ALLOCATION_TRACKING
+
+#if defined(ENABLE_MIMALLOC)
 
 #if defined(EASTL_USER_DEFINED_ALLOCATOR)
 namespace eastl
@@ -108,12 +178,18 @@ namespace eastl
 #else
 #define pName EASTL_ALLOCATOR_DEFAULT_NAME
 #endif
+#if DVD_ALLOCATION_TRACKING
+		Divide::Memory::ScopedHeapSeam seam( Divide::Memory::AllocationOrigin::EASTL_ALLOCATOR, n );
+#endif
 		return mi_new( n );
 	}
 
 
 	inline void* allocator::allocate( size_t n, size_t alignment, [[maybe_unused]] size_t offset, [[maybe_unused]] int flags )
 	{
+#if DVD_ALLOCATION_TRACKING
+		Divide::Memory::ScopedHeapSeam seam( Divide::Memory::AllocationOrigin::EASTL_ALLOCATOR, n );
+#endif
 		return mi_new_aligned(n, alignment);
 #undef pName  // See above for the definition of this.
 	}

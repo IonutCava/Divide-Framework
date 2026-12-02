@@ -88,6 +88,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/VulkanRecoveryPolicy.h
                          Core/Headers/WindowManager.h
                          Core/Headers/WindowManager.inl
+                         Core/Memory/Headers/AllocationTracker.h
                          Core/Math/BoundingVolumes/Headers/BoundingBox.h
                          Core/Math/BoundingVolumes/Headers/BoundingBox.inl
                          Core/Math/BoundingVolumes/Headers/BoundingSphere.h
@@ -142,6 +143,7 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/Hashable.cpp
                  Core/Kernel.cpp
                  Core/LoopTimingData.cpp
+                 Core/Memory/AllocationTracker.cpp
                  Core/PlatformContext.cpp
                  Core/Profiler.cpp
                  Core/RenderSmokeTest.cpp
@@ -888,9 +890,12 @@ set( UTILITY_SOURCE Utility/Colours.cpp
                     Utility/XMLParser.cpp
 )
 
+set( ALLOCATION_OBSERVER_SOURCE Core/Memory/GlobalAllocationObserver.cpp )
 set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/unitTestCommon.cpp
+                        UnitTests/Test-Engine/AllocationTrackerTestAccess.h
                         UnitTests/Test-Engine/KernelTestAccess.h
+                        UnitTests/Test-Engine/AllocationTrackerTests.cpp
                         UnitTests/Test-Engine/AnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
                         UnitTests/Test-Engine/BoundsTests.cpp

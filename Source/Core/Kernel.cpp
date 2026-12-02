@@ -224,20 +224,134 @@ void Kernel::onLoop()
 
         {
             _platformContext.componentMask( to_base( PlatformContext::SystemComponentType::ALL ) );
+#if DVD_ALLOCATION_TRACKING
+            struct ScopedMidFrameTracker
+            {
+                bool _armed{ false };
+                bool _suspended{ false };
+                bool _ended{ false };
+                Memory::FrameAllocationSnapshot* _snapshotOut{ nullptr };
+
+                ScopedMidFrameTracker( const ScopedMidFrameTracker& ) = delete;
+                ScopedMidFrameTracker& operator=( const ScopedMidFrameTracker& ) = delete;
+
+                explicit ScopedMidFrameTracker( Memory::FrameAllocationSnapshot* snapshotOut ) noexcept
+                    : _snapshotOut( snapshotOut )
+                {
+                }
+
+                void begin() noexcept
+                {
+                    _armed = ( Attorney::AllocationTrackerKernel::BeginMidFrameTracking() != 0u );
+                }
+
+                void suspend() noexcept
+                {
+                    if ( _armed && !_suspended )
+                    {
+                        _suspended = true;
+                        Attorney::AllocationTrackerKernel::SuspendMidFrameTracking();
+                    }
+                }
+
+                void end( const bool frameEndOk, const U8 fixedSteps ) noexcept
+                {
+                    if ( _armed && !_ended )
+                    {
+                        if ( !_suspended )
+                        {
+                            _suspended = true;
+                            Attorney::AllocationTrackerKernel::SuspendMidFrameTracking();
+                        }
+                        _ended = true;
+                        const Memory::FrameAllocationSnapshot snap =
+                            Attorney::AllocationTrackerKernel::EndMidFrameTracking( frameEndOk, fixedSteps );
+                        if ( _snapshotOut != nullptr )
+                        {
+                            *_snapshotOut = snap;
+                        }
+                    }
+                }
+
+                ~ScopedMidFrameTracker() noexcept
+                {
+                    end( false, 0u );
+                }
+            };
+
+            const bool smokeAllocsActive = RenderSmokeTest::MidFrameAllocsActive();
+            const U32 smokePresentsBefore = smokeAllocsActive ? RenderSmokeTest::PresentCount() : 0u;
+            const bool inSmokeMeasureWindow =
+                smokeAllocsActive && RenderSmokeTest::InMidFrameAllocMeasurementWindow( smokePresentsBefore );
+
+            bool diagSceneLoaded = false;
+            bool diagWantArm = false;
+            ScopedMidFrameTracker midFrameTracker{ &_lastAllocationSnapshot };
+            bool frameStartedOk = false;
+            bool wasMinimized = false;
+            bool attemptArmed = false;
+            _lastFrameFixedSteps = 0u;
+#endif
             {
                 Time::ScopedTimer timer3(_frameTimer);
 
                 // Launch the FRAME_STARTED event
+#if DVD_ALLOCATION_TRACKING
+                frameStartedOk = frameListenerMgr().createAndProcessEvent(FrameEventType::FRAME_EVENT_STARTED, evt);
+                if ( !frameStartedOk )
+                {
+                    keepAlive(false);
+                }
+
+                if ( !RenderSmokeTest::Enabled() )
+                {
+                    const Scene* activeScene =
+                        ( _projectManager != nullptr && _projectManager->loadComplete() && _projectManager->activeProject() != nullptr )
+                            ? _projectManager->activeProject()->getActiveScene()
+                            : nullptr;
+                    if ( activeScene != nullptr )
+                    {
+                        diagSceneLoaded = true;
+                        const I64 sceneGUID = activeScene->getGUID();
+                        if ( sceneGUID != _diagAllocSceneGUID )
+                        {
+                            _diagAllocSceneGUID = sceneGUID;
+                            _diagAllocWarmupFrames = 0u;
+                            _lastAllocationSnapshot = {};
+                        }
+                        diagWantArm = platformContext().debug().enabled() &&
+                                      _diagAllocWarmupFrames >= Config::AllocationTracking::SMOKE_WARMUP_PRESENTS;
+                    }
+                    else
+                    {
+                        _diagAllocSceneGUID = -1;
+                        _diagAllocWarmupFrames = 0u;
+                        _lastAllocationSnapshot = {};
+                    }
+                }
+
+                wasMinimized = _platformContext.mainWindow().minimized();
+                if ( ( inSmokeMeasureWindow || diagWantArm ) && frameStartedOk && !wasMinimized )
+                {
+                    attemptArmed = true;
+                    midFrameTracker.begin();
+                }
+#else
                 if (!frameListenerMgr().createAndProcessEvent(FrameEventType::FRAME_EVENT_STARTED, evt))
                 {
                     keepAlive(false);
                 }
+#endif
 
                 // Process the current frame
                 if (!mainLoopScene(evt))
                 {
                     keepAlive(false);
                 }
+
+#if DVD_ALLOCATION_TRACKING
+                midFrameTracker.suspend();
+#endif
 
                 // Launch the FRAME_PROCESS event (a.k.a. the frame processing has ended event)
                 if (!frameListenerMgr().createAndProcessEvent(FrameEventType::FRAME_EVENT_PROCESS, evt))
@@ -246,10 +360,53 @@ void Kernel::onLoop()
                 }
             }
 
+#if DVD_ALLOCATION_TRACKING
+            const bool frameEndedOk = frameListenerMgr().createAndProcessEvent(FrameEventType::FRAME_EVENT_ENDED, evt);
+            if ( !frameEndedOk )
+            {
+                keepAlive(false);
+            }
+
+            midFrameTracker.end( frameEndedOk, _lastFrameFixedSteps );
+
+            if ( inSmokeMeasureWindow )
+            {
+                const U32 smokePresentsAfter = RenderSmokeTest::PresentCount();
+                if ( attemptArmed )
+                {
+                    Memory::FrameAllocationSnapshot sample = _lastAllocationSnapshot;
+                    if ( !midFrameTracker._armed )
+                    {
+                        sample = Memory::FrameAllocationSnapshot{};
+                        sample._valid = false;
+                        sample._failureFlags = Memory::COVERAGE_SESSION_POISONED;
+                        sample._fixedSteps = _lastFrameFixedSteps;
+                        _lastAllocationSnapshot = sample;
+                    }
+                    RenderSmokeTest::RecordAllocationSample( sample, smokePresentsBefore, smokePresentsAfter );
+                }
+                else
+                {
+                    RenderSmokeTest::RecordUnarmedLoop( smokePresentsBefore, smokePresentsAfter, frameStartedOk, wasMinimized );
+                }
+            }
+            else if ( !RenderSmokeTest::Enabled() && diagSceneLoaded && frameStartedOk && !wasMinimized &&
+                      _diagAllocWarmupFrames < Config::AllocationTracking::SMOKE_WARMUP_PRESENTS )
+            {
+                ++_diagAllocWarmupFrames;
+            }
+
+            if ( midFrameTracker._armed )
+            {
+                PROFILE_TAG( "AllocDisallowedCount", _lastAllocationSnapshot._disallowed._count );
+                PROFILE_TAG( "AllocDisallowedBytes", _lastAllocationSnapshot._disallowed._bytes );
+            }
+#else
             if (!frameListenerMgr().createAndProcessEvent(FrameEventType::FRAME_EVENT_ENDED, evt))
             {
                 keepAlive(false);
             }
+#endif
 
             if ( RenderSmokeTest::Enabled() && RenderSmokeTest::ReadyToStop() ) [[unlikely]]
             {
@@ -282,9 +439,9 @@ void Kernel::onLoop()
             // Our stats should be up to date now
             if (GFXDevice::FrameCount() % (Config::TARGET_FRAME_RATE * Time::Seconds<U16>(10u)) == 0u)
             {
-#               if ENABLE_FUNCTION_PROFILING
+#               if ENABLE_FUNCTION_PROFILING || DVD_ALLOCATION_TRACKING
                     Console::printfn(platformContext().debug().output().c_str());
-#               endif //ENABLE_FUNCTION_PROFILING
+#               endif //ENABLE_FUNCTION_PROFILING || DVD_ALLOCATION_TRACKING
 
                 if (!statsEnabled)
                 {
@@ -292,12 +449,12 @@ void Kernel::onLoop()
                 }
             }
 
-#           if ENABLE_FUNCTION_PROFILING
+#           if ENABLE_FUNCTION_PROFILING || DVD_ALLOCATION_TRACKING
                 if (GFXDevice::FrameCount() % (Config::TARGET_FRAME_RATE / 2) == 0u)
                 {
                     _platformContext.gui().modifyText("ProfileData", platformContext().debug().output(), true);
                 }
-#           endif //ENABLE_FUNCTION_PROFILING
+#           endif //ENABLE_FUNCTION_PROFILING || DVD_ALLOCATION_TRACKING
         }
 
         if constexpr(!Config::Build::IS_SHIPPING_BUILD)
@@ -366,6 +523,9 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
     if (_platformContext.mainWindow().minimized())
     {
+#if DVD_ALLOCATION_TRACKING
+        Attorney::AllocationTrackerKernel::MarkMinimizedWhileArmed();
+#endif
         idle(false, 0u, evt._time._app._deltaTimeUS );
         SDLEventManager::pollEvents();
         return true;
@@ -486,6 +646,10 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
     _projectManager->updateCameraAnimations( to_U64( cameraSimTicksThisFrame ) * FIXED_UPDATE_RATE_US,
                                              evt._time._app._deltaTimeUS,
                                              _timingData.freezeGameTime() );
+
+#if DVD_ALLOCATION_TRACKING
+    _lastFrameFixedSteps = cameraSimTicksThisFrame;
+#endif
 
     return presentToScreen(evt);
 }
@@ -988,7 +1152,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         return ErrorCode::MISSING_SCENE_LOAD_CALL;
     }
 
-#if ENABLE_FUNCTION_PROFILING
+#if ENABLE_FUNCTION_PROFILING || DVD_ALLOCATION_TRACKING
     _platformContext.gui().addText("ProfileData",                // Unique ID
                                     RelativePosition2D{
                                          ._x = RelativeValue{

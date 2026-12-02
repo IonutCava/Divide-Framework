@@ -9,6 +9,8 @@ namespace Divide::Profiler
     namespace
     {
         Divide::Application* g_appPtr = nullptr;
+        std::atomic_bool g_optickCaptureActive{ false };
+        std::atomic<U64> g_optickCaptureGeneration{ 0u };
     }
 
     bool OnProfilerStateChanged( const Profiler::State state )
@@ -26,17 +28,41 @@ namespace Divide::Profiler
     {
         switch(state)
         {
-            case Optick::State::START_CAPTURE:  return OnProfilerStateChanged( Profiler::State::STARTED );
+            case Optick::State::START_CAPTURE:
+                g_optickCaptureActive.store( true, std::memory_order_release );
+                g_optickCaptureGeneration.fetch_add( 1u, std::memory_order_acq_rel );
+                return g_TrackOptickStateChange ? OnProfilerStateChanged( Profiler::State::STARTED ) : true;
             case Optick::State::STOP_CAPTURE:
-            case Optick::State::CANCEL_CAPTURE: return OnProfilerStateChanged( Profiler::State::STOPPED );
+            case Optick::State::CANCEL_CAPTURE:
+                g_optickCaptureActive.store( false, std::memory_order_release );
+                g_optickCaptureGeneration.fetch_add( 1u, std::memory_order_acq_rel );
+                return g_TrackOptickStateChange ? OnProfilerStateChanged( Profiler::State::STOPPED ) : true;
 
             default:
             case Optick::State::DUMP_CAPTURE: break;
         }
 
-        return OnProfilerStateChanged( Profiler::State::COUNT );
+        return g_TrackOptickStateChange ? OnProfilerStateChanged( Profiler::State::COUNT ) : true;
     }
 #endif //USE_OPTICK
+
+    bool IsCaptureActive() noexcept
+    {
+#if USE_OPTICK
+        return g_optickCaptureActive.load( std::memory_order_acquire );
+#else
+        return false;
+#endif
+    }
+
+    U64 CaptureGeneration() noexcept
+    {
+#if USE_OPTICK
+        return g_optickCaptureGeneration.load( std::memory_order_acquire );
+#else
+        return 0u;
+#endif
+    }
 
     void RegisterApp( Application * app )
     {
@@ -65,16 +91,14 @@ namespace Divide::Profiler
                                                  NOP();
                                              })
 #           endif //ENABLE_MIMALLOC
-            if constexpr (g_TrackOptickStateChange)
-            {
-                OPTICK_SET_STATE_CHANGED_CALLBACK( OnOptickStateChanged )
-            }
+            OPTICK_SET_STATE_CHANGED_CALLBACK( OnOptickStateChanged )
 #       endif //USE_OPTICK
     }
 
     void Shutdown()
     {
 #       if USE_OPTICK
+            g_optickCaptureActive.store( false, std::memory_order_release );
             g_appPtr = nullptr;
             OPTICK_SHUTDOWN()
 #       endif //USE_OPTICK

@@ -125,6 +125,14 @@ namespace Terrain
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
 } // namespace Terrain
 
+namespace AllocationTracking
+{
+    constexpr U32 SMOKE_WARMUP_PRESENTS = 60u;
+    constexpr size_t TAG_TABLE_SIZE = 64u;
+    constexpr size_t MAX_ALLOW_REASONS = 16u;
+    constexpr U32 RECORD_VERSION = 1u;
+} // namespace AllocationTracking
+
 constexpr float ALPHA_DISCARD_THRESHOLD = 1.f - 0.05f;
 
 constexpr unsigned char MINIMUM_VULKAN_MINOR_VERSION = 4u;
