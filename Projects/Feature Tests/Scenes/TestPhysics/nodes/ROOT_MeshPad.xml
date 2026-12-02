@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>TestPhysicsMeshPad.obj</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-10" y="-3" z="-8"/>
+    </Transform>
+</TRANSFORM>
