@@ -65,14 +65,14 @@ namespace Divide {
         {
             _parent = CreateTask( TASK_NOP );
         }
-        _pool.enqueue( *CreateTask( _parent, MOV( function ) ) );
+        _pool.enqueueJoined( *CreateTask( _parent, MOV( function ) ) );
     }
 
     inline void TaskGroup::wait()
     {
         if ( _parent != nullptr )
         {
-            _pool.enqueue( *_parent );
+            _pool.enqueueJoined( *_parent );
             _pool.wait( *_parent );
             _parent = nullptr;
         }

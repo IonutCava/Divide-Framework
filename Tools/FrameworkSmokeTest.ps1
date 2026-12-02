@@ -35,6 +35,8 @@ param(
     [switch] $GpuScopeTimings,
     [switch] $SerialViewRecording,
     [switch] $DisableBindingCache,
+    [ValidateSet('Off', 'Report', 'Gate')]
+    [string] $MidFrameAllocations = 'Off',
     [ValidateSet('Debug', 'Release')]
     [string] $Configuration = 'Debug',
     [ValidateRange(0, 2147483647)]
@@ -90,6 +92,25 @@ if ($DiagnosticPresents -gt 0 -and $PSBoundParameters.ContainsKey('MinimumPresen
 {
     throw '-MinimumPresents cannot be combined with -DiagnosticPresents.'
 }
+$script:SmokeWarmupPresents = 60
+$script:MidFrameAllocationsLower = $MidFrameAllocations.ToLowerInvariant()
+$script:TargetPresents = if ($DiagnosticPresents -gt 0) { $DiagnosticPresents } else { $MinimumPresents }
+if ($MidFrameAllocations -ne 'Off')
+{
+    if ($Configuration -eq 'Release')
+    {
+        throw '-MidFrameAllocations requires an instrumented Debug build (not Release).'
+    }
+    if ($script:TargetPresents -le $script:SmokeWarmupPresents)
+    {
+        throw "-MidFrameAllocations requires target presents greater than $script:SmokeWarmupPresents."
+    }
+    if ($MidFrameAllocations -eq 'Gate' -and
+        ($PerfMode -or $TracePipelines -or $EditorPaused -or $MaterialDebugView -or $SerialViewRecording -or $RenderDocInjectExe))
+    {
+        throw '-MidFrameAllocations Gate cannot be combined with -PerfMode, -TracePipelines, -EditorPaused, -MaterialDebugView, -SerialViewRecording, or -RenderDocInjectExe.'
+    }
+}
 
 $script:Repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd('\')
 $script:Root = [IO.Path]::GetFullPath($OutputRoot).TrimEnd('\')
@@ -106,7 +127,6 @@ $script:StatePath = Join-Path $script:Root 'state.json'
 $script:Timeline = Join-Path $script:Root 'timeline.log'
 $script:ConfigurePreset = 'windows-msvc-editor-instrumentation'
 $script:BuildPreset = if ($Configuration -eq 'Release') { 'windows-msvc-release-editor-instrumentation' } else { 'windows-msvc-debug-editor-instrumentation' }
-$script:TargetPresents = if ($DiagnosticPresents -gt 0) { $DiagnosticPresents } else { $MinimumPresents }
 
 $lock = [IO.File]::Open((Join-Path $script:Root 'supervisor.lock'), [IO.FileMode]::OpenOrCreate,
                         [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
@@ -848,10 +868,292 @@ exit $LASTEXITCODE
         {
             foreach ($line in [IO.File]::ReadAllLines($Path))
             {
-                if ($line -match '^([a-z_]+)=(.*)$') { $values[$matches[1]] = $matches[2] }
+                if ($line -match '^([a-z0-9_]+)=(.*)$') { $values[$matches[1]] = $matches[2] }
             }
         }
         return $values
+    }
+
+    function Read-StrictKeyValues([string] $Path)
+    {
+        if (-not [IO.File]::Exists($Path)) { return $null }
+        $values = @{}
+        foreach ($line in [IO.File]::ReadAllLines($Path))
+        {
+            if ([string]::IsNullOrEmpty($line)) { continue }
+            if ($line -notmatch '^([a-z0-9_]+)=(.+)$') { return $null }
+            $k = $matches[1]
+            if ($values.ContainsKey($k)) { return $null }
+            $values[$k] = $matches[2]
+        }
+        return $values
+    }
+
+    function Get-AttemptEnvironment([string] $Attempt)
+    {
+        $envPath = Join-Path $Attempt 'environment.json'
+        if (-not [IO.File]::Exists($envPath)) { return $null }
+        try
+        {
+            return (Get-Content -LiteralPath $envPath -Raw | ConvertFrom-Json)
+        }
+        catch
+        {
+            return $null
+        }
+    }
+
+    function Read-MidFrameAlloc([string] $Attempt, [string] $ExpectedRunID, [int] $ExpectedTarget, [string] $ExpectedMode)
+    {
+        $invalid = {
+            param([string] $msg)
+            return [PSCustomObject]@{
+                Valid = $false
+                Error = $msg
+                Fields = @{}
+                ParsedU64 = @{}
+                RenderOutcome = ''
+                AllocOutcome = ''
+                FailureReason = ''
+                ExcessVector = $null
+            }
+        }
+
+        if ($ExpectedMode -notin @('report', 'gate')) { return (& $invalid 'Unexpected mid-frame allocation mode.') }
+        if ($ExpectedTarget -le $script:SmokeWarmupPresents) { return (& $invalid 'Target presents must exceed warmup.') }
+
+        $eventsPath = Join-Path $Attempt 'events.log'
+        $resultPath = Join-Path $Attempt 'result.txt'
+        if (-not [IO.File]::Exists($eventsPath) -or -not [IO.File]::Exists($resultPath))
+        {
+            return (& $invalid 'Missing events.log or result.txt for mid-frame allocation check.')
+        }
+
+        $resultFields = Read-StrictKeyValues $resultPath
+        if ($null -eq $resultFields)
+        {
+            return (& $invalid 'result.txt contains malformed or duplicate keys.')
+        }
+
+        $allocLines = New-Object 'System.Collections.Generic.List[string]'
+        $allocIndex = -1
+        $resultIndex = -1
+        $lines = [IO.File]::ReadAllLines($eventsPath)
+        for ($i = 0; $i -lt $lines.Length; $i++)
+        {
+            $line = $lines[$i]
+            if ($line.StartsWith('MID_FRAME_ALLOC ', [StringComparison]::Ordinal))
+            {
+                $allocLines.Add($line)
+                $allocIndex = $i
+            }
+            elseif ($line.StartsWith('RESULT ', [StringComparison]::Ordinal))
+            {
+                if ($resultIndex -lt 0) { $resultIndex = $i }
+            }
+        }
+        if ($allocLines.Count -ne 1)
+        {
+            return (& $invalid "Expected exactly 1 MID_FRAME_ALLOC line, found $($allocLines.Count).")
+        }
+        if ($resultIndex -lt 0 -or $allocIndex -gt $resultIndex)
+        {
+            return (& $invalid 'MID_FRAME_ALLOC line must appear before RESULT.')
+        }
+
+        $payload = $allocLines[0].Substring('MID_FRAME_ALLOC '.Length)
+        $tokens = $payload.Split(' ')
+        $fields = @{}
+        foreach ($token in $tokens)
+        {
+            if ($token -notmatch '^([a-z0-9_]+)=(.+)$')
+            {
+                return (& $invalid "Malformed MID_FRAME_ALLOC token: $token")
+            }
+            $k = $matches[1]
+            if ($fields.ContainsKey($k))
+            {
+                return (& $invalid "Duplicate MID_FRAME_ALLOC key: $k")
+            }
+            $fields[$k] = $matches[2]
+        }
+
+        $requiredU64Keys = @(
+            'version', 'mimalloc', 'global_new', 'optick_capture',
+            'perf_mode', 'editor_paused', 'serial_view_recording', 'renderdoc_capture', 'pipeline_trace',
+            'warmup', 'target', 'measured_frames', 'measured_presents', 'fixed_steps_total', 'minimized_frames',
+            'disallowed_count_total', 'disallowed_count_max', 'disallowed_bytes_total', 'disallowed_bytes_max', 'disallowed_peak_request_max',
+            'allowed_count_total', 'allowed_count_max', 'allowed_bytes_total', 'allowed_bytes_max', 'allowed_peak_request_max',
+            'origin_global_new', 'origin_eastl_extended', 'origin_eastl_allocator', 'origin_dvd_allocator',
+            'origin_task_queue', 'origin_frame_arena_slab', 'origin_command_memory', 'origin_ecs_pool',
+            'ext_imgui_count', 'ext_imgui_bytes', 'ext_vulkan_count', 'ext_vulkan_bytes',
+            'ext_vma_count', 'ext_vma_bytes', 'ext_fontstash_count', 'ext_fontstash_bytes',
+            'ext_jolt_count', 'ext_jolt_bytes', 'ext_detour_count', 'ext_detour_bytes',
+            'unticketed_waits', 'late_admissions', 'first_offending_epoch', 'first_offending_present'
+        )
+        $requiredStringKeys = @(
+            'run_id', 'mode', 'coverage', 'material_view', 'allowed_reasons', 'failure_reason', 'render_outcome', 'alloc_outcome'
+        )
+
+        foreach ($k in ($requiredU64Keys + $requiredStringKeys))
+        {
+            if (-not $fields.ContainsKey($k))
+            {
+                return (& $invalid "Missing required MID_FRAME_ALLOC key: $k")
+            }
+        }
+
+        foreach ($k in $fields.Keys)
+        {
+            if (-not $resultFields.ContainsKey($k) -or $resultFields[$k] -ne $fields[$k])
+            {
+                return (& $invalid "MID_FRAME_ALLOC key '$k' does not match result.txt.")
+            }
+        }
+
+        $parsed = @{}
+        $inv = [Globalization.CultureInfo]::InvariantCulture
+        foreach ($k in $requiredU64Keys)
+        {
+            [uint64] $val = 0
+            if (-not [uint64]::TryParse($fields[$k], [Globalization.NumberStyles]::None, $inv, [ref]$val))
+            {
+                return (& $invalid "Invalid UInt64 value for $k`: $($fields[$k])")
+            }
+            $parsed[$k] = $val
+        }
+
+        if ($parsed['version'] -ne [uint64]1) { return (& $invalid "Unsupported MID_FRAME_ALLOC version: $($parsed['version'])") }
+        if ($fields['coverage'] -ne 'engine_v2') { return (& $invalid "Unexpected coverage label: $($fields['coverage'])") }
+        if ($fields['mode'] -ne $ExpectedMode) { return (& $invalid "Mode mismatch: expected $ExpectedMode, got $($fields['mode'])") }
+        if ($ExpectedRunID -and $fields['run_id'] -ne $ExpectedRunID) { return (& $invalid "Run ID mismatch in MID_FRAME_ALLOC.") }
+        if ($parsed['warmup'] -ne [uint64]$script:SmokeWarmupPresents) { return (& $invalid "Unexpected warmup count: $($parsed['warmup'])") }
+        if ($parsed['target'] -ne [uint64]$ExpectedTarget) { return (& $invalid "Target mismatch: expected $ExpectedTarget, got $($parsed['target'])") }
+        if ($fields['render_outcome'] -notin @('success', 'failed')) { return (& $invalid "Invalid render_outcome: $($fields['render_outcome'])") }
+
+        $validCoverageReasons = @(
+            'session_poisoned', 'outstanding_at_suspend', 'outstanding_at_end',
+            'minimized_while_armed', 'frame_end_aborted', 'missing_present_segment',
+            'duplicate_present_segment', 'unticketed_join', 'late_admission',
+            'counter_overflow', 'invalid_allow_reason', 'out_of_window',
+            'present_gap', 'out_of_order_present', 'invalid_present_delta',
+            'reducer_overflow', 'unarmed_present', 'frame_started_failed',
+            'unarmed_loop', 'missing_global_observer', 'optick_capture_active',
+            'zero_measured_frames', 'incomplete_presents', 'frame_present_mismatch',
+            'zero_fixed_steps'
+        )
+        if ($fields['failure_reason'] -notin (@('none', 'mid_frame_alloc_budget') + $validCoverageReasons))
+        {
+            return (& $invalid "Unrecognized failure_reason: $($fields['failure_reason']).")
+        }
+
+        $expectedPresents = [uint64]($ExpectedTarget - $script:SmokeWarmupPresents)
+        # Tracker failures are latched before finalization; unticketed_join and
+        # late_admission can also be latched, even when final counters are incomplete.
+        $latchedCoverageReasons = @(
+            'session_poisoned', 'outstanding_at_suspend', 'outstanding_at_end',
+            'minimized_while_armed', 'frame_end_aborted', 'missing_present_segment',
+            'duplicate_present_segment', 'unticketed_join', 'late_admission',
+            'counter_overflow', 'invalid_allow_reason', 'out_of_window',
+            'present_gap', 'out_of_order_present', 'invalid_present_delta',
+            'reducer_overflow', 'unarmed_present', 'frame_started_failed', 'unarmed_loop'
+        )
+        $derivedCoverageReason = if ($ExpectedMode -eq 'gate' -and $parsed['global_new'] -eq [uint64]0) { 'missing_global_observer' }
+                                 elseif ($ExpectedMode -eq 'gate' -and $parsed['optick_capture'] -ne [uint64]0) { 'optick_capture_active' }
+                                 elseif ($parsed['measured_frames'] -eq [uint64]0) { 'zero_measured_frames' }
+                                 elseif ($parsed['measured_presents'] -ne $expectedPresents) { 'incomplete_presents' }
+                                 elseif ($parsed['measured_frames'] -lt $parsed['measured_presents']) { 'frame_present_mismatch' }
+                                 elseif ($parsed['unticketed_waits'] -gt [uint64]0) { 'unticketed_join' }
+                                 elseif ($parsed['late_admissions'] -gt [uint64]0) { 'late_admission' }
+                                 elseif ($ExpectedMode -eq 'gate' -and $parsed['fixed_steps_total'] -eq [uint64]0) { 'zero_fixed_steps' }
+                                 else { '' }
+        if ($fields['failure_reason'] -in $validCoverageReasons -and
+            $fields['failure_reason'] -notin $latchedCoverageReasons -and
+            $fields['failure_reason'] -ne $derivedCoverageReason)
+        {
+            return (& $invalid "failure_reason mismatch: $($fields['failure_reason']) is not the applicable derived coverage failure.")
+        }
+        if ($fields['failure_reason'] -eq 'unticketed_join' -and $parsed['unticketed_waits'] -eq [uint64]0)
+        {
+            return (& $invalid 'failure_reason mismatch: unticketed_join requires unticketed_waits > 0.')
+        }
+        if ($fields['failure_reason'] -eq 'late_admission' -and $parsed['late_admissions'] -eq [uint64]0)
+        {
+            return (& $invalid 'failure_reason mismatch: late_admission requires late_admissions > 0.')
+        }
+        $recomputedCoverageOk = ($parsed['measured_frames'] -gt [uint64]0) -and
+                                ($parsed['measured_presents'] -eq $expectedPresents) -and
+                                ($parsed['measured_frames'] -ge $parsed['measured_presents']) -and
+                                ($parsed['unticketed_waits'] -eq [uint64]0) -and
+                                ($parsed['late_admissions'] -eq [uint64]0) -and
+                                ($fields['failure_reason'] -in @('none', 'mid_frame_alloc_budget')) -and
+                                ($ExpectedMode -ne 'gate' -or
+                                 ($parsed['global_new'] -eq [uint64]1 -and
+                                  $parsed['optick_capture'] -eq [uint64]0 -and
+                                  $parsed['fixed_steps_total'] -gt [uint64]0))
+        $recomputedBudgetOk = ($parsed['disallowed_count_total'] -eq [uint64]0) -and
+                              ($parsed['disallowed_bytes_total'] -eq [uint64]0) -and
+                              ($parsed['allowed_count_total'] -eq [uint64]0) -and
+                              ($parsed['allowed_bytes_total'] -eq [uint64]0)
+
+        $expectedOutcome = if (-not $recomputedCoverageOk) { 'mid_frame_alloc_coverage' }
+                           elseif ($ExpectedMode -eq 'report') { 'report_ok' }
+                           elseif ($recomputedBudgetOk) { 'gate_pass' }
+                           else { 'mid_frame_alloc_budget' }
+
+        if ($fields['alloc_outcome'] -ne $expectedOutcome)
+        {
+            return (& $invalid "alloc_outcome mismatch: record says $($fields['alloc_outcome']), recomputed $expectedOutcome.")
+        }
+        if ($expectedOutcome -in @('report_ok', 'gate_pass') -and $fields['failure_reason'] -ne 'none')
+        {
+            return (& $invalid "failure_reason mismatch: expected none for $expectedOutcome, got $($fields['failure_reason']).")
+        }
+        if ($expectedOutcome -eq 'mid_frame_alloc_budget' -and $fields['failure_reason'] -ne 'mid_frame_alloc_budget')
+        {
+            return (& $invalid "failure_reason mismatch: expected mid_frame_alloc_budget, got $($fields['failure_reason']).")
+        }
+        if ($expectedOutcome -eq 'mid_frame_alloc_coverage' -and $fields['failure_reason'] -notin $validCoverageReasons)
+        {
+            return (& $invalid "failure_reason mismatch: expected valid coverage failure token, got $($fields['failure_reason']).")
+        }
+
+        $excess = [PSCustomObject]@{
+            measured_presents = $parsed['measured_presents']
+            disallowed_count = $parsed['disallowed_count_max']
+            disallowed_bytes = $parsed['disallowed_bytes_max']
+            allowed_count = $parsed['allowed_count_max']
+            allowed_bytes = $parsed['allowed_bytes_max']
+        }
+
+        return [PSCustomObject]@{
+            Valid = $true
+            Error = ''
+            Fields = $fields
+            ParsedU64 = $parsed
+            RenderOutcome = $fields['render_outcome']
+            AllocOutcome = $fields['alloc_outcome']
+            FailureReason = $fields['failure_reason']
+            ExcessVector = $excess
+        }
+    }
+
+    function Test-AllocExcessImproved($Previous, $Current)
+    {
+        if ($null -eq $Previous -or $null -eq $Current) { return $true }
+        if ($null -eq $Previous.PSObject.Properties['measured_presents'] -or
+            $null -eq $Current.PSObject.Properties['measured_presents'] -or
+            [uint64]$Previous.measured_presents -ne [uint64]$Current.measured_presents) { return $false }
+        $keys = @('disallowed_count', 'disallowed_bytes', 'allowed_count', 'allowed_bytes')
+        $strictDecrease = $false
+        foreach ($k in $keys)
+        {
+            $prevVal = [uint64]$Previous.$k
+            $currVal = [uint64]$Current.$k
+            if ($currVal -gt $prevVal) { return $false }
+            if ($currVal -lt $prevVal) { $strictDecrease = $true }
+        }
+        return $strictDecrease
     }
 
     function Get-Progress([string] $Attempt)
@@ -1410,6 +1712,22 @@ exit $LASTEXITCODE
         {
             return $false
         }
+        if ($MidFrameAllocations -ne 'Off')
+        {
+            $alloc = Read-MidFrameAlloc $Attempt $RunID $script:TargetPresents $script:MidFrameAllocationsLower
+            if (-not $alloc.Valid)
+            {
+                Write-Timeline ("Mid-frame allocation record invalid: " + $alloc.Error)
+                return $false
+            }
+            if ($alloc.RenderOutcome -ne 'success') { return $false }
+            if ($script:MidFrameAllocationsLower -eq 'report' -and $alloc.AllocOutcome -ne 'report_ok') { return $false }
+            if ($script:MidFrameAllocationsLower -eq 'gate' -and $alloc.AllocOutcome -ne 'gate_pass') { return $false }
+            Write-Timeline ("Mid-frame allocations ($($alloc.Fields['mode'])): outcome=$($alloc.AllocOutcome) " +
+                            "frames=$($alloc.ParsedU64['measured_frames']) presents=$($alloc.ParsedU64['measured_presents']) " +
+                            "disallowed=$($alloc.ParsedU64['disallowed_count_total'])/$($alloc.ParsedU64['disallowed_bytes_total'])B " +
+                            "allowed=$($alloc.ParsedU64['allowed_count_total'])/$($alloc.ParsedU64['allowed_bytes_total'])B")
+        }
         Add-Type -AssemblyName System.Drawing
         foreach ($name in @('scene.png', 'editor.pending.png'))
         {
@@ -1436,8 +1754,18 @@ exit $LASTEXITCODE
         return $true
     }
 
-    function Update-FailurePolicy([string] $Signature, [int] $Presents, [bool] $DeviceLoss, [string] $FailureAttempt = '')
+    function Update-FailurePolicy([string] $Signature, [int] $Presents, [bool] $DeviceLoss, [string] $FailureAttempt = '', $AllocExcess = $null)
     {
+        if (-not $DeviceLoss -and $Signature -like 'mid_frame_alloc_*' -and $null -ne $AllocExcess)
+        {
+            $previous = $script:State.bestAllocExcess
+            if ($null -ne $previous -and $null -ne $previous.PSObject.Properties['measured_presents'] -and
+                [uint64]$AllocExcess.measured_presents -lt [uint64]$previous.measured_presents)
+            {
+                Save-State
+                return
+            }
+        }
         if ($DeviceLoss)
         {
             if ($script:State.lastDeviceSignature -eq $Signature -and $Presents -le $script:State.maximumDevicePresents)
@@ -1457,8 +1785,36 @@ exit $LASTEXITCODE
             }
             $script:State.deviceFailureAccountedAttempt = $FailureAttempt
         }
+        elseif ($Signature -eq 'mid_frame_alloc_budget' -and $null -ne $AllocExcess)
+        {
+            if ($FailureAttempt -and $script:State.allocFailureAccountedAttempt -eq $FailureAttempt)
+            {
+                return
+            }
+            $previous = $script:State.bestAllocExcess
+            $hasWindow = $null -ne $previous -and $null -ne $previous.PSObject.Properties['measured_presents']
+            $sameWindow = $hasWindow -and [uint64]$AllocExcess.measured_presents -eq [uint64]$previous.measured_presents
+            if ($sameWindow -and $script:State.lastSignature -eq $Signature -and -not (Test-AllocExcessImproved $previous $AllocExcess))
+            {
+                $script:State.repeatCount++
+            }
+            else
+            {
+                $script:State.lastSignature = $Signature
+                $script:State.bestAllocExcess = $AllocExcess
+                $script:State.maximumPresents = [Math]::Max($script:State.maximumPresents, $Presents)
+                $script:State.repeatCount = 1
+            }
+            $script:State.allocFailureAccountedAttempt = $FailureAttempt
+            if ($script:State.repeatCount - 1 -ge 3) { $script:State.phase = 'stopped_no_progress' }
+        }
         else
         {
+            if ($FailureAttempt -and $Signature -like 'mid_frame_alloc_coverage:*' -and
+                $script:State.allocFailureAccountedAttempt -eq $FailureAttempt)
+            {
+                return
+            }
             if ($script:State.lastSignature -eq $Signature -and $Presents -le $script:State.maximumPresents)
             {
                 $script:State.repeatCount++
@@ -1469,9 +1825,34 @@ exit $LASTEXITCODE
                 $script:State.maximumPresents = $Presents
                 $script:State.repeatCount = 1
             }
+            if ($FailureAttempt -and $Signature -like 'mid_frame_alloc_coverage:*')
+            {
+                $script:State.allocFailureAccountedAttempt = $FailureAttempt
+            }
             if ($script:State.repeatCount - 1 -ge 3) { $script:State.phase = 'stopped_no_progress' }
         }
         Save-State
+    }
+
+    function Get-InterruptedAllocFailure([string] $Attempt)
+    {
+        if ($script:State.midFrameAllocations -eq 'off') { return $null }
+        $envInfo = Get-AttemptEnvironment $Attempt
+        if ($null -eq $envInfo -or $null -eq $envInfo.PSObject.Properties['targetPresents']) { return $null }
+        $envTarget = [int]$envInfo.targetPresents
+        $envMode = if ($null -ne $envInfo.PSObject.Properties['midFrameAllocations'] -and $envInfo.midFrameAllocations)
+                   { [string]$envInfo.midFrameAllocations }
+                   else { [string]$script:State.midFrameAllocations }
+        $envRunID = if ($null -ne $envInfo.PSObject.Properties['runID'] -and $envInfo.runID)
+                    { [string]$envInfo.runID }
+                    else { '' }
+        $alloc = Read-MidFrameAlloc $Attempt $envRunID $envTarget $envMode
+        if ($alloc.Valid -and $alloc.RenderOutcome -eq 'success' -and
+            $alloc.AllocOutcome -in @('mid_frame_alloc_budget', 'mid_frame_alloc_coverage'))
+        {
+            return $alloc
+        }
+        return $null
     }
 
     function Complete-InterruptedAttempt()
@@ -1486,11 +1867,30 @@ exit $LASTEXITCODE
         {
             $reset = Record-DisplayReset $attempt ([IO.File]::GetCreationTimeUtc($launch))
         }
+        $allocFailure = $null
         if (-not $failure.ContainsKey('kind') -and -not $reset -and (Get-FailureKind $attempt '') -ne 'gpu_crash')
         {
-            $script:State.phase = 'interrupted'
+            $allocFailure = Get-InterruptedAllocFailure $attempt
+            if ($null -eq $allocFailure)
+            {
+                $script:State.phase = 'interrupted'
+                Save-State
+                throw 'The interrupted renderer left no complete failure record; inspect its artifacts before continuing.'
+            }
+        }
+
+        if ($null -ne $allocFailure)
+        {
+            $kind = $allocFailure.AllocOutcome
+            $deviceLoss = $false
+            $signature = if ($kind -eq 'mid_frame_alloc_budget') { 'mid_frame_alloc_budget' }
+                         else { "mid_frame_alloc_coverage:$($allocFailure.FailureReason)" }
+            $script:State.phase = if ($stalledContinuation) { 'stopped_no_progress' } else { 'needs_fix' }
+            if ($stalledContinuation) { $script:State.stalledNonDeviceAttempt = '' }
+            Update-FailurePolicy $signature $progress.Presents $false $attempt $allocFailure.ExcessVector
             Save-State
-            throw 'The interrupted renderer left no complete failure record; inspect its artifacts before continuing.'
+            Write-Timeline "Recovered interrupted attempt: kind=$kind signature=$signature presents=$($progress.Presents)."
+            return
         }
 
         $fallback = if ($failure.ContainsKey('kind')) { $failure['kind'] } else { 'driver_reset' }
@@ -1525,6 +1925,8 @@ exit $LASTEXITCODE
             expectedGPU = $ExpectedGPU
             project = $Project
             scene = $Scene
+            midFrameAllocations = $script:MidFrameAllocationsLower
+            minimumPresents = 0
             attempts = 0
             phase = 'ready'
             gpu = ''
@@ -1534,6 +1936,8 @@ exit $LASTEXITCODE
             lastSignature = ''
             maximumPresents = 0
             repeatCount = 0
+            bestAllocExcess = $null
+            allocFailureAccountedAttempt = ''
             lastDeviceSignature = ''
             maximumDevicePresents = 0
             deviceRepeatCount = 0
@@ -1552,6 +1956,10 @@ exit $LASTEXITCODE
         @{ Name = 'expectedGPU'; Value = '' },
         @{ Name = 'project'; Value = '' },
         @{ Name = 'scene'; Value = '' },
+        @{ Name = 'midFrameAllocations'; Value = 'off' },
+        @{ Name = 'minimumPresents'; Value = 0 },
+        @{ Name = 'bestAllocExcess'; Value = $null },
+        @{ Name = 'allocFailureAccountedAttempt'; Value = '' },
         @{ Name = 'lastDeviceSignature'; Value = '' },
         @{ Name = 'maximumDevicePresents'; Value = 0 },
         @{ Name = 'deviceRepeatCount'; Value = 0 },
@@ -1570,9 +1978,12 @@ exit $LASTEXITCODE
     }
     if ($script:State.backend -ne $Backend -or
         ($Backend -eq 'OpenGL' -and $script:State.expectedGPU -ne $ExpectedGPU) -or
-        $script:State.project -ne $Project -or $script:State.scene -ne $Scene)
+        $script:State.project -ne $Project -or $script:State.scene -ne $Scene -or
+        $script:State.midFrameAllocations -ne $script:MidFrameAllocationsLower -or
+        (-not $PreflightOnly -and $DiagnosticPresents -eq 0 -and
+         $script:State.minimumPresents -gt 0 -and $script:State.minimumPresents -ne $MinimumPresents))
     {
-        throw 'The output directory belongs to a different backend, GPU, project or scene; use its original settings or a new directory.'
+        throw 'The output directory belongs to a different backend, GPU, project, scene, allocation mode, or acceptance present target; use its original settings or a new directory.'
     }
     if ($script:State.phase -eq 'needs_fix' -and $script:State.attempt -and
         $script:State.lastSignature -like 'unexpected_exit:unexpected_exit:*' -and
@@ -1783,8 +2194,24 @@ exit $LASTEXITCODE
                 Copy-Logs (Join-Path $script:State.attempt 'logs-after')
             }
             $failure = Read-KeyValues (Join-Path $script:State.attempt 'failure.txt')
-            if ($script:State.gpu -or ($failure.ContainsKey('kind') -and $failure['kind'] -in @('device_lost', 'gpu_hang')))
+            $launch = Join-Path $script:State.attempt 'renderer\launch.json'
+            $reset = [IO.File]::Exists((Join-Path $script:State.attempt 'display-reset.json'))
+            if (-not $reset -and [IO.File]::Exists($launch))
             {
+                $reset = Record-DisplayReset $script:State.attempt ([IO.File]::GetCreationTimeUtc($launch))
+            }
+            $hasHardwareFailure = ($failure.ContainsKey('kind') -and $failure['kind'] -in @('device_lost', 'gpu_hang', 'gpu_crash', 'driver_reset')) -or
+                                  ((Get-FailureKind $script:State.attempt '') -eq 'gpu_crash') -or
+                                  $reset
+            $cleanAllocFailure = $null
+            if (-not $hasHardwareFailure -and -not $failure.ContainsKey('kind'))
+            {
+                $cleanAllocFailure = Get-InterruptedAllocFailure $script:State.attempt
+            }
+            if ($null -eq $cleanAllocFailure -and
+                ($hasHardwareFailure -or $script:State.gpu))
+            {
+                $script:State.recoveryRequiredForAttempt = $script:State.attempt
                 $script:State.recoveryContinuation = 'interrupted'
                 Save-State
                 Wait-GPURecovery $script:State.gpu $script:State.probe $script:State.attempt
@@ -1829,7 +2256,15 @@ exit $LASTEXITCODE
         if ($script:State.recoveryRequiredForAttempt -and
             $script:State.recoveryRequiredForAttempt -ne $script:State.recoveryVerifiedForAttempt)
         {
-            throw 'The previous attempt still requires verified GPU recovery before continuing.'
+            if ($script:State.renderer) { Assert-NoConflictingRenderer $script:State.renderer }
+            $progress = Get-Progress $script:State.recoveryRequiredForAttempt
+            if ($progress.GPU) { $script:State.gpu = $progress.GPU }
+            $script:State.recoveryContinuation = 'stopped_no_progress'
+            Save-State
+            Wait-GPURecovery $script:State.gpu $script:State.probe $script:State.recoveryRequiredForAttempt
+            $script:State.phase = 'stopped_no_progress'
+            Save-State
+            Write-Timeline 'GPU recovery was verified; the approved diagnostic may continue.'
         }
         $approvedStalledNonDevice = $true
     }
@@ -1876,6 +2311,10 @@ exit $LASTEXITCODE
         {
             $script:State.stalledNonDeviceAttempt = $attempt
             Write-Timeline "User approved one non-device-loss diagnostic: iteration=$attemptNumber signature=$($script:State.lastSignature) repeats=$($script:State.repeatCount)."
+        }
+        if ($DiagnosticPresents -eq 0 -and $script:State.minimumPresents -eq 0)
+        {
+            $script:State.minimumPresents = $MinimumPresents
         }
         $script:State.attempt = $attempt
         $script:State.phase = 'building'
@@ -2038,11 +2477,14 @@ int main(int argc, char** argv)
     $script:State.renderer = $engine.Executable
     $script:State.phase = 'testing'
     Save-State
+    $runID = 'attempt-{0:D2}' -f $script:State.attempts
     $metadata = @{
+        runID = $runID
         backend = $Backend
         expectedGPU = if ($Backend -eq 'OpenGL') { $ExpectedGPU } else { $null }
         project = $Project
         scene = $Scene
+        midFrameAllocations = $script:MidFrameAllocationsLower
         targetPresents = $script:TargetPresents
         diagnosticOnly = $DiagnosticPresents -gt 0
         materialDebugView = if ($MaterialDebugView) { $MaterialDebugView } else { $null }
@@ -2068,7 +2510,8 @@ int main(int argc, char** argv)
     [IO.File]::WriteAllText((Join-Path $attempt 'environment.json'), $metadata, [Text.UTF8Encoding]::new($false))
     if ($tests)
     {
-        $test = Start-OwnedProcess (Join-Path $attempt 'tests') $tests.Executable @('[render_smoke]') $tests.WorkingDirectory
+        $testFilter = if ($MidFrameAllocations -ne 'Off') { '[render_smoke],[mid_frame_alloc]' } else { '[render_smoke]' }
+        $test = Start-OwnedProcess (Join-Path $attempt 'tests') $tests.Executable @($testFilter) $tests.WorkingDirectory
         $testResult = Wait-OwnedProcess $test 120
         if ($testResult.TimedOut -or $testResult.ExitCode -ne 0)
         {
@@ -2081,7 +2524,6 @@ int main(int argc, char** argv)
     else { Write-Timeline 'Unit tests are deferred until the framework smoke test passes.' }
 
     Assert-NoConflictingRenderer $engine.Executable
-    $runID = 'attempt-{0:D2}' -f $script:State.attempts
     $smokeMode = if ($Backend -eq 'OpenGL') { '--frameworkSmokeTest=OpenGL' } else { '--frameworkSmokeTest=Vulkan' }
     $arguments = @($smokeMode, '--smokeWindowCapture', '--smokeSupervisorGate',
                    "--smokeOutput=$attempt", "--smokeRun=$runID", "--smokeFrames=$script:TargetPresents")
@@ -2096,6 +2538,7 @@ int main(int argc, char** argv)
     if ($GpuScopeTimings) { $arguments += '--smokeGpuScopeTimings' }
     if ($SerialViewRecording) { $arguments += '--smokeSerialViewRecording' }
     if ($DisableBindingCache) { $arguments += '--smokeDisableBindingCache' }
+    if ($MidFrameAllocations -ne 'Off') { $arguments += "--smokeMidFrameAllocs=$script:MidFrameAllocationsLower" }
     $program = $engine.Executable
     if ($debugger)
     {
@@ -2145,8 +2588,15 @@ int main(int argc, char** argv)
         $script:State.stalledNonDeviceAttempt = ''
         if ($DiagnosticPresents -gt 0)
         {
-            $script:State.maximumPresents = [Math]::Max($script:State.maximumPresents, $progress.Presents)
-            $script:State.repeatCount = 0
+            $previous = $script:State.bestAllocExcess
+            $shorterAllocWindow = $null -ne $previous -and
+                                  $null -ne $previous.PSObject.Properties['measured_presents'] -and
+                                  [uint64]($script:TargetPresents - $script:SmokeWarmupPresents) -lt [uint64]$previous.measured_presents
+            if (-not $shorterAllocWindow)
+            {
+                $script:State.maximumPresents = [Math]::Max($script:State.maximumPresents, $progress.Presents)
+                $script:State.repeatCount = 0
+            }
             $script:State.maximumDevicePresents = [Math]::Max($script:State.maximumDevicePresents, $progress.Presents)
             $script:State.deviceRepeatCount = 0
         }
@@ -2173,16 +2623,44 @@ int main(int argc, char** argv)
         $kind = 'driver_reset'
         $deviceLoss = $true
     }
+    $allocFailure = $null
+    if ($MidFrameAllocations -ne 'Off' -and -not $deviceLoss -and -not $reset -and
+        -not $failure.ContainsKey('kind') -and -not $processResult.Reason -and $processResult.OwnershipVerified)
+    {
+        $allocCheck = Read-MidFrameAlloc $attempt $runID $script:TargetPresents $script:MidFrameAllocationsLower
+        if ($allocCheck.Valid -and $allocCheck.RenderOutcome -eq 'success' -and
+            $allocCheck.AllocOutcome -in @('mid_frame_alloc_budget', 'mid_frame_alloc_coverage'))
+        {
+            $allocFailure = $allocCheck
+            $kind = $allocFailure.AllocOutcome
+        }
+    }
     $captureUncertain = $null -ne $amdResult -and ($amdResult.TimedOut -or $amdResult.ExitCode -ne 0)
-    $needsRecovery = $deviceLoss -or $reset -or
-                     (($kind -in @('startup_timeout', 'crash_capture_stopped', 'unexpected_exit') -or $captureUncertain) -and
-                      ($progress.GPU -or $script:State.gpu))
-    $signature = Get-FailureSignature $attempt $kind
+    $needsRecovery = if ($null -ne $allocFailure -and -not $captureUncertain)
+                     {
+                         $false
+                     }
+                     else
+                     {
+                         $deviceLoss -or $reset -or
+                         (($kind -in @('startup_timeout', 'crash_capture_stopped', 'unexpected_exit') -or $captureUncertain) -and
+                          ($progress.GPU -or $script:State.gpu))
+                     }
+    $signature = if ($null -ne $allocFailure)
+                 {
+                     if ($kind -eq 'mid_frame_alloc_budget') { 'mid_frame_alloc_budget' }
+                     else { "mid_frame_alloc_coverage:$($allocFailure.FailureReason)" }
+                 }
+                 else
+                 {
+                     Get-FailureSignature $attempt $kind
+                 }
     $script:State.phase = if ($approvedStalledNonDevice) { 'stopped_no_progress' } else { 'needs_fix' }
     if ($approvedStalledNonDevice) { $script:State.stalledNonDeviceAttempt = '' }
     $script:State.recoveryRequiredForAttempt = if ($needsRecovery) { $attempt } else { '' }
     if ($needsRecovery -and $approvedStalledNonDevice) { $script:State.recoveryContinuation = 'stopped_no_progress' }
-    Update-FailurePolicy $signature $progress.Presents $deviceLoss $attempt
+    $allocExcess = if ($null -ne $allocFailure) { $allocFailure.ExcessVector } else { $null }
+    Update-FailurePolicy $signature $progress.Presents $deviceLoss $attempt $allocExcess
     Write-Timeline "Attempt failed: kind=$kind signature=$signature presents=$($progress.Presents)."
     if ($needsRecovery)
     {

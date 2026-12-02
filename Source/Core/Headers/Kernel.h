@@ -194,6 +194,12 @@ class Kernel final : public Input::InputAggregatorInterface,
 
         Rect<I32> _prevViewport = { -1, -1, -1, -1 };
         U8 _prevPlayerCount = 0u;
+#if DVD_ALLOCATION_TRACKING
+        Memory::FrameAllocationSnapshot _lastAllocationSnapshot{};
+        I64 _diagAllocSceneGUID{ -1 };
+        U32 _diagAllocWarmupFrames{ 0u };
+        U8 _lastFrameFixedSteps{ 0u };
+#endif
 };
 
 namespace Attorney
@@ -237,6 +243,12 @@ namespace Attorney
         static const LoopTimingData& timingData(const Kernel& kernel) noexcept {
             return kernel._timingData;
         }
+
+#if DVD_ALLOCATION_TRACKING
+        static const Memory::FrameAllocationSnapshot& lastAllocationSnapshot(const Kernel& kernel) noexcept {
+            return kernel._lastAllocationSnapshot;
+        }
+#endif
 
         friend struct Divide::DebugInterface;
     };

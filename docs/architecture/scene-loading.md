@@ -102,22 +102,29 @@ exposing the editor; later shader work may continue asynchronously.
 
 ## Frame phases
 
-`Kernel::onLoop()` runs each frame in this order:
+`Kernel::onLoop()` runs each frame in this order (brackets mark the
+[mid-frame allocation tracking window](memory.md#mid-frame-window-phases)):
 
-1. **Frame start.** `ResourceCache::OnFrameStart()`, then `FRAME_EVENT_STARTED`.
-   `SceneGraph::frameStarted()` rebuilds the node list if nodes were added or
-   removed.
-2. **Fixed update loop** (`Kernel::mainLoopScene()`, up to four steps). It
-   flushes threaded task callbacks, then runs `Scene::processInput()` and
-   `Scene::processTasks()`. `ProjectManager::updateSceneState()` follows: the
-   ECS updates, per-node `sceneUpdate()`, queued node events,
-   `Scene::flushDirtySceneData()`, static-geometry bounds, and AI.
-3. **Render.** `Kernel::presentToScreen()` records and submits the frame.
-4. **Frame end.** `FRAME_EVENT_PROCESS` and `FRAME_EVENT_ENDED`.
-   `SceneGraph::frameEnded()` applies queued parent changes and node deletions.
-   `Kernel::idle()` then lets `ProjectManager::idle()` apply queued player
-   additions and removals and lets the scene poll its tasks. Finally
-   `ResourceCache::OnFrameEnd()` runs.
+1. **Frame start** *(outside tracking window)*. `ResourceCache::OnFrameStart()`,
+   then `FRAME_EVENT_STARTED`. `SceneGraph::frameStarted()` rebuilds the node
+   list if nodes were added or removed. Minimized/no-present loops exit before
+   arming the window.
+2. **Fixed update loop** *(inside tracking window)* (`Kernel::mainLoopScene()`,
+   up to four steps). It flushes threaded task callbacks (untracked), then runs
+   `Scene::processInput()` and `Scene::processTasks()`.
+   `ProjectManager::updateSceneState()` follows: the ECS updates, per-node
+   `sceneUpdate()`, queued node events, `Scene::flushDirtySceneData()`,
+   static-geometry bounds, and AI.
+3. **Render** *(inside tracking window)*. `Kernel::presentToScreen()` records
+   and submits the frame.
+4. **Frame end** *(suspended except swapchain presentation)*.
+   `FRAME_EVENT_PROCESS` and `FRAME_EVENT_ENDED` run with tracking suspended,
+   except `GFXDevice::frameEnded()`, which resumes tracking solely for its
+   presentation work. `SceneGraph::frameEnded()` applies queued parent changes
+   and node deletions. Tracking closes before `Kernel::idle()`, which lets
+   `ProjectManager::idle()` apply queued player additions and removals and lets
+   the scene poll its tasks. Finally `ResourceCache::OnFrameEnd()` runs outside
+   the window.
 
 The fixed update loop is simulation only. Loading, unloading, and validating
 resources or graph structure belong in a queue that frame start or frame end

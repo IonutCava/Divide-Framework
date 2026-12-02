@@ -118,6 +118,21 @@ Use the runner's preflight mode before relying on local debugger or process
 supervision. See [GPU resources](gpu-resources.md#vulkan-smoke-readback-and-recovery)
 for readback and recovery behavior.
 
+Mid-frame allocation tracking can be enabled in smoke runs with
+`-MidFrameAllocations Report|Gate` on `Tools/FrameworkSmokeTest.ps1` (or
+`--smokeMidFrameAllocs=report|gate` directly on `Divide-Framework`). When
+enabled, `RenderSmokeTest` emits a `MID_FRAME_ALLOC` record in `events.log`
+before `RESULT` and matching keys in `result.txt` (`version`, `mode`,
+`coverage`, `mimalloc`, `global_new`, `optick_capture`, `warmup`,
+`measured_frames`, `measured_presents`, `fixed_steps_total`,
+`minimized_frames`, `disallowed_*`, `allowed_*`, `origin_*`, `ext_*`,
+`unticketed_waits`, `late_admissions`, `first_offending_epoch`,
+`first_offending_present`, `failure_reason`, `render_outcome`,
+`alloc_outcome`). `Gate` failures classify as `mid_frame_alloc_coverage` or
+`mid_frame_alloc_budget` without running GPU recovery. See
+[Memory and allocation tracking](memory.md#smoke-usage-schema-and-budgets) for
+the full protocol and budgets.
+
 ## Stage dependencies
 
 `Kernel.cpp` registers the coarse stage graph. `RenderPassManager::setRenderPass`

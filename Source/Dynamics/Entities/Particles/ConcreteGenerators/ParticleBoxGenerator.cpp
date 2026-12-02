@@ -19,7 +19,7 @@ void ParticleBoxGenerator::generate(Task& packagedTasksParent,
                               ParticleData::g_threadPartitionSize,
                               [&](iter_t from, iter_t to)
     {
-        parentPool.enqueue(*CreateTask(
+        parentPool.enqueueJoined(*CreateTask(
             &packagedTasksParent,
             [from, to, min, max](const Task&) mutable
             {

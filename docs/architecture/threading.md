@@ -39,6 +39,43 @@ Use `TaskGroup` for optional batches of child tasks. It joins queued children
 when waited or destroyed; captured data and the task pool must remain alive
 until then. Empty groups should not create work.
 
+### Allocation tickets and `enqueueJoined`
+
+In instrumented builds (`DVD_ALLOCATION_TRACKING`), mid-frame allocation
+tracking attributes worker allocations to the active frame through per-task
+tickets stored on `Task` (`Source/Platform/Threading/Headers/Task.h`):
+
+- **Structural ticket rule:** a task receives an active frame ticket only when
+  it is submitted via `TaskPool::enqueueJoined(...)` (and `EnqueueJoined(...)`),
+  or when its parent task currently carries an active ticket. A non-null parent
+  alone is not enough: children of a detached parent enqueued with plain
+  `TaskPool::enqueue(...)` stay unticketed, and so does any plain root, so
+  background work (such as asset loads) is never attributed to a frame.
+  Bottom-up task graphs (children enqueued before their joined parent) must
+  enqueue each child with `enqueueJoined(...)`: `TaskGroup::enqueue`,
+  `RenderPassManager::startRenderTasks` stage tasks, and the particle generator
+  partition tasks do so.
+- **Unticketed-wait audit:** waiting on an unticketed task (`TaskPool::wait` or
+  `Wait`) from a thread currently inside an armed mid-frame epoch increments
+  `unticketedWaits` and triggers a `mid_frame_alloc_coverage` (`unticketed_join`)
+  failure in smoke `Gate` mode. Make frame-waited roots joined via
+  `enqueueJoined(...)` rather than relaxing the audit.
+- **Ticket lifetime:** `TaskPool::runTask()` wraps queued task execution in
+  `ScopedTaskExecution`, acquiring/restoring the thread's allocation context
+  and retiring the ticket *before* signalling task completion or waking waiters.
+  `Parallel_For` helpers acquire a `ScopedParallelForHelperTicket` only while
+  executing inside the entered `(_active & closed) == 0` window and retire it
+  before decrementing `state->_active`, so unstarted helpers left queued on a
+  saturated pool never hold tickets past `Parallel_For`'s return.
+- **`REALTIME` vs deferred callbacks:** inline `REALTIME` tasks and their
+  inline completion callbacks inherit the caller's lexical allocation epoch,
+  tag, and allowance reason. Deferred completion callbacks flushed on the main
+  thread (`TaskPool::flushCallbackQueue()`) are never frame-owned and run under
+  `ScopedUntracked` with no inherited ticket context.
+
+See [Memory and allocation tracking](memory.md#allocation-tracking) for the
+full tracking contract.
+
 ## Render-stage ordering
 
 Render-stage tasks record into their own command buffers. The main thread

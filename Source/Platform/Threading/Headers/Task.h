@@ -54,7 +54,14 @@ struct alignas(128) Task
     Task* _parent{ nullptr };
     std::atomic_uint _unfinishedJobs{ 0u };
     U32 _globalId{ INVALID_TASK_ID };
+#if DVD_ALLOCATION_TRACKING
+    U32 _allocEpoch{ 0u };
+    U16 _allocTag{ Memory::UNTAGGED_ALLOCATION_TAG };
+    std::atomic<U8> _allocTicketActive{ 0u };
+#endif
 };
+
+static_assert( sizeof( Task ) == 128u, "Task must stay within a single 128-byte aligned slot" );
 
 constexpr auto TASK_NOP = [](Task&) { NOP(); };
 
