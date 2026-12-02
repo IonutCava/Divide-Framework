@@ -211,7 +211,14 @@ class TaskPool final : public GUIDWrapper {
         ParallelForState* _state{ nullptr };
     };
 
-    using PoolTask = std::variant<DELEGATE_STD<bool, bool>, ParallelForStateRef>;
+    struct QueuedTask
+    {
+        Task* _task{ nullptr };
+        TaskPriority _priority{ TaskPriority::DONT_CARE };
+        DELEGATE<void> _onCompletion;
+    };
+
+    using PoolTask = std::variant<QueuedTask, ParallelForStateRef>;
     using QueueType = std::conditional_t<IsBlocking, moodycamel::BlockingConcurrentQueue<PoolTask>, moodycamel::ConcurrentQueue<PoolTask>>;
 
     /// Returns an empty reference when every slot is held; never blocks.
@@ -219,6 +226,7 @@ class TaskPool final : public GUIDWrapper {
 
     void enqueueInternal(Task& task, TaskPriority priority, DELEGATE<void>&& onCompletionFunction, bool joinedRoot);
     void runTask(Task& task, DELEGATE<void>&& onCompletionFunction = {}, bool inlineRealtime = false);
+    bool runQueuedTask(QueuedTask& work, bool isIdleCall);
 
 #if DVD_ALLOCATION_TRACKING
     using ParallelForHelperTicket = Attorney::AllocationTrackerTaskPool::ScopedParallelForHelperTicket;
