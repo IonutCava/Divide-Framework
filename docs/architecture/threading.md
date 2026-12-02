@@ -46,11 +46,15 @@ tracking attributes worker allocations to the active frame through per-task
 tickets stored on `Task` (`Source/Platform/Threading/Headers/Task.h`):
 
 - **Structural ticket rule:** a task receives an active frame ticket only when
-  it is structurally joined to the frame—either it has a parent task carrying
-  an active ticket, or it is submitted as a joined root via
-  `TaskPool::enqueueJoined(...)` (and `EnqueueJoined(...)`). Plain
-  `TaskPool::enqueue(...)` on a root task leaves it unticketed so background
-  work (such as asset loads) is never attributed to a frame.
+  it is submitted via `TaskPool::enqueueJoined(...)` (and `EnqueueJoined(...)`),
+  or when its parent task currently carries an active ticket. A non-null parent
+  alone is not enough: children of a detached parent enqueued with plain
+  `TaskPool::enqueue(...)` stay unticketed, and so does any plain root, so
+  background work (such as asset loads) is never attributed to a frame.
+  Bottom-up task graphs (children enqueued before their joined parent) must
+  enqueue each child with `enqueueJoined(...)`: `TaskGroup::enqueue`,
+  `RenderPassManager::startRenderTasks` stage tasks, and the particle generator
+  partition tasks do so.
 - **Unticketed-wait audit:** waiting on an unticketed task (`TaskPool::wait` or
   `Wait`) from a thread currently inside an armed mid-frame epoch increments
   `unticketedWaits` and triggers a `mid_frame_alloc_coverage` (`unticketed_join`)

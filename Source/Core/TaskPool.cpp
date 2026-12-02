@@ -235,17 +235,17 @@ namespace Divide
         }
 
 #if DVD_ALLOCATION_TRACKING
-        if ( task._parent != nullptr || joinedRoot )
+        const U32 submitEpoch = Attorney::AllocationTrackerTaskPool::CurrentThreadEpoch();
+        const bool inheritsParentTicket = task._parent != nullptr &&
+                                          task._parent->_allocTicketActive.load( std::memory_order_acquire ) != 0u &&
+                                          task._parent->_allocEpoch == submitEpoch;
+        if ( submitEpoch != 0u && ( joinedRoot || inheritsParentTicket ) )
         {
-            const U32 submitEpoch = Attorney::AllocationTrackerTaskPool::CurrentThreadEpoch();
-            if ( submitEpoch != 0u )
+            if ( Attorney::AllocationTrackerTaskPool::AcquireTicket( submitEpoch ) )
             {
-                if ( Attorney::AllocationTrackerTaskPool::AcquireTicket( submitEpoch ) )
-                {
-                    task._allocEpoch = submitEpoch;
-                    task._allocTag = Attorney::AllocationTrackerTaskPool::CurrentThreadTag();
-                    task._allocTicketActive = 1u;
-                }
+                task._allocEpoch = submitEpoch;
+                task._allocTag = Attorney::AllocationTrackerTaskPool::CurrentThreadTag();
+                task._allocTicketActive = 1u;
             }
         }
 #else

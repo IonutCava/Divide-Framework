@@ -70,7 +70,10 @@ Allocations are observed at two layers:
      `malloc` / `free` on POSIX), preserving cross-module `new`/`delete`
      pairing.
    - Records `AllocationOrigin::GLOBAL_NEW` when the calling thread is armed
-     and not already inside an owned seam (`_seamDepth == 0`).
+     and not already inside an owned seam (`_seamDepth == 0`). Each overload
+     records the original request once via `Memory::RecordHeapRequest` and does
+     not hold a seam across the `std::new_handler` retry loop, so allocations
+     made by a new-handler are recorded as their own requests.
    - **Per-platform visibility & ABI verification:**
      - *Windows (PE/COFF):* sees calls from the executable and statically
        linked libraries (including `std::function`, STL containers, `fmt`, and
@@ -110,8 +113,8 @@ inside `FRAME_EVENT_ENDED` via `Attorney::AllocationTrackerKernel`:
     task completions (`TaskPool::flushCallbackQueue()`) clear any inherited
     ticket context so they are never frame-owned.
   - Render recording and submission (`Kernel::presentToScreen()`).
-  - `SuspendMidFrameTracking()` suspends main-thread tracking across
-    `FRAME_EVENT_PROCESS` and non-presentation `FRAME_EVENT_ENDED` listeners
+  - `SuspendMidFrameTracking()` suspends main-thread tracking as soon as
+    `Kernel::mainLoopScene()` returns, across `FRAME_EVENT_PROCESS` and non-presentation `FRAME_EVENT_ENDED` listeners
     (such as `SceneGraph::frameEnded()`, `ProjectManager::frameEnded()`, and
     `Editor::frameEnded()`).
   - `GFXDevice::frameEnded()` (`Source/Platform/Video/GFXDevice.cpp`) resumes
@@ -136,9 +139,12 @@ See [Threading](threading.md#allocation-tickets-and-enqueuejoined) for the full
 `TaskPool` contract:
 
 - Worker tasks only inherit the active frame's epoch and tag if they are
-  *structurally joined* to the frame: either they have a parent task that
-  carries a ticket, or they are submitted via `TaskPool::enqueueJoined(...)`.
-- Plain `TaskPool::enqueue(...)` of a root task is detached/unticketed.
+  *structurally joined* to the frame: either they are submitted via
+  `TaskPool::enqueueJoined(...)` (the required form for children of a bottom-up
+  joined graph) or their parent task currently carries an active ticket. A
+  non-null parent alone does not ticket a task.
+- Plain `TaskPool::enqueue(...)` of a root task, or of a child of a detached
+  parent, is detached/unticketed.
 - Waiting on an unticketed task from a tracked thread (`TaskPool::wait` /
   `Wait`) increments `_unticketedWaits` and fails coverage (`unticketed_join`)
   in `Gate` mode.

@@ -49,7 +49,7 @@ namespace
 {
     [[nodiscard]] void* AllocateUnaligned( const std::size_t size )
     {
-        Divide::Memory::ScopedHeapSeam seam( Divide::Memory::AllocationOrigin::GLOBAL_NEW, size );
+        Divide::Memory::RecordHeapRequest( Divide::Memory::AllocationOrigin::GLOBAL_NEW, size );
         const std::size_t allocSize = ( size == 0u ) ? 1u : size;
 
         while ( true )
@@ -72,7 +72,7 @@ namespace
 
     [[nodiscard]] void* AllocateAligned( const std::size_t size, const std::align_val_t align )
     {
-        Divide::Memory::ScopedHeapSeam seam( Divide::Memory::AllocationOrigin::GLOBAL_NEW, size );
+        Divide::Memory::RecordHeapRequest( Divide::Memory::AllocationOrigin::GLOBAL_NEW, size );
         const std::size_t allocSize = ( size == 0u ) ? 1u : size;
         const std::size_t requestedAlign = static_cast<std::size_t>( align );
 

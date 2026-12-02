@@ -300,6 +300,7 @@ void Kernel::onLoop()
                     {
                         _diagAllocSceneGUID = sceneGUID;
                         _diagAllocWarmupFrames = 0u;
+                        _lastAllocationSnapshot = {};
                     }
                     diagWantArm = platformContext().debug().enabled() &&
                                   _diagAllocWarmupFrames >= Config::AllocationTracking::SMOKE_WARMUP_PRESENTS;
@@ -308,6 +309,7 @@ void Kernel::onLoop()
                 {
                     _diagAllocSceneGUID = -1;
                     _diagAllocWarmupFrames = 0u;
+                    _lastAllocationSnapshot = {};
                 }
             }
 
@@ -347,6 +349,10 @@ void Kernel::onLoop()
                     keepAlive(false);
                 }
 
+#if DVD_ALLOCATION_TRACKING
+                midFrameTracker.suspend();
+#endif
+
                 // Launch the FRAME_PROCESS event (a.k.a. the frame processing has ended event)
                 if (!frameListenerMgr().createAndProcessEvent(FrameEventType::FRAME_EVENT_PROCESS, evt))
                 {
@@ -355,8 +361,6 @@ void Kernel::onLoop()
             }
 
 #if DVD_ALLOCATION_TRACKING
-            midFrameTracker.suspend();
-
             const bool frameEndedOk = frameListenerMgr().createAndProcessEvent(FrameEventType::FRAME_EVENT_ENDED, evt);
             if ( !frameEndedOk )
             {

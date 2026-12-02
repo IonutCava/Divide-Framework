@@ -958,7 +958,7 @@ namespace Divide
                 // Ticket hides caller allowance; must count as disallowed with tag 33.
                 Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 128u );
             } );
-            pool.enqueue( *child, TaskPriority::DONT_CARE_NO_IDLE );
+            pool.enqueueJoined( *child, TaskPriority::DONT_CARE_NO_IDLE );
             pool.enqueueJoined( *parent );
             pool.wait( *parent );
 
@@ -999,6 +999,60 @@ namespace Divide
             }
         }
         CHECK( tag33Bytes >= 192u );
+    }
+
+    TEST_CASE( "TaskPool does not ticket a plain child of a detached parent", "[threading][mid_frame_alloc]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        TaskPool pool{ "ALLOC_DETACHED_PARENT_TEST" };
+        REQUIRE( pool.init( 2u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        std::atomic_bool childStarted{ false };
+        std::atomic_bool releaseChild{ false };
+        std::atomic_bool childDone{ false };
+        SCOPE_EXIT
+        {
+            releaseChild.store( true, std::memory_order_release );
+        };
+
+        Task* parent = CreateTask( TASK_NOP );
+        Task* child = CreateTask( parent, [&]( Task& )
+        {
+            childStarted.store( true, std::memory_order_release );
+            while ( !releaseChild.load( std::memory_order_acquire ) )
+            {
+                std::this_thread::yield();
+            }
+            Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 256u );
+            childDone.store( true, std::memory_order_release );
+        } );
+
+        REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+        pool.enqueue( *child, TaskPriority::DONT_CARE_NO_IDLE );
+        while ( !childStarted.load( std::memory_order_acquire ) )
+        {
+            std::this_thread::yield();
+        }
+        const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+
+        releaseChild.store( true, std::memory_order_release );
+        pool.enqueue( *parent );
+        pool.wait( *parent );
+
+        CHECK( snap._valid );
+        CHECK( childDone.load( std::memory_order_acquire ) );
+        CHECK( snap._unticketedWaits == 0u );
+        CHECK( snap._originCounts[to_base( Memory::AllocationOrigin::COMMAND_MEMORY )] == 0u );
     }
 
     TEST_CASE( "TaskPool REALTIME inherits caller context and ignores helped unticketed tasks", "[threading][mid_frame_alloc]" )

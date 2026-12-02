@@ -102,7 +102,8 @@ class TaskPool final : public GUIDWrapper {
 
     /// REALTIME tasks and their completion callbacks run on the caller; other callbacks run on the main thread.
     void enqueue(Task& task, TaskPriority priority = TaskPriority::DONT_CARE, DELEGATE<void>&& onCompletionFunction = {});
-    /// Enqueue a parent-less root task that the caller will join via wait() within the current frame.
+    /// Enqueue a task that the caller will join via wait() within the current frame (a root, or a child of a joined graph).
+    /// Only joined enqueues and children of a parent holding an active frame ticket are tracked; plain enqueue() of a task with a detached parent is not.
     void enqueueJoined(Task& task, TaskPriority priority = TaskPriority::DONT_CARE);
     void wait(const Task& task);
 

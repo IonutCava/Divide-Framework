@@ -5,7 +5,9 @@
 #include "Core/Headers/RenderSmokeTest.h"
 
 #include <array>
+#include <atomic>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <new>
 #include <type_traits>
@@ -260,6 +262,57 @@ namespace Divide
             CHECK( snap._valid );
             CHECK( snap._disallowed._count == 3u );
             CHECK( snap._originCounts[to_base( Memory::AllocationOrigin::GLOBAL_NEW )] == 3u );
+        }
+
+        SECTION( "new-handler allocations are recorded and the handler is restored" )
+        {
+            static std::atomic_uint handlerCalls{ 0u };
+            static bool handlerThrows = false;
+            handlerCalls.store( 0u );
+
+            const std::new_handler previous = std::get_new_handler();
+            SCOPE_EXIT
+            {
+                std::set_new_handler( previous );
+            };
+
+            for ( const bool throwFromHandler : { false, true } )
+            {
+                handlerThrows = throwFromHandler;
+                handlerCalls.store( 0u );
+                std::set_new_handler( []()
+                {
+                    handlerCalls.fetch_add( 1u );
+                    ::operator delete( ::operator new( 4u ) );
+                    if ( handlerThrows )
+                    {
+                        throw std::bad_alloc();
+                    }
+                    std::set_new_handler( nullptr );
+                } );
+
+                REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+                bool threw = false;
+                try
+                {
+                    void* ptr = ::operator new( std::numeric_limits<std::size_t>::max() / 2u );
+                    ::operator delete( ptr );
+                }
+                catch ( const std::bad_alloc& )
+                {
+                    threw = true;
+                }
+                const Memory::FrameAllocationSnapshot snap = FinishCleanEpoch();
+
+                CHECK( threw );
+                CHECK( handlerCalls.load() == 1u );
+                // Original request + the allocation made inside the new-handler.
+                CHECK( snap._disallowed._count == 2u );
+                CHECK( snap._originCounts[to_base( Memory::AllocationOrigin::GLOBAL_NEW )] == 2u );
+            }
+
+            std::set_new_handler( previous );
+            CHECK( std::get_new_handler() == previous );
         }
     }
 #else

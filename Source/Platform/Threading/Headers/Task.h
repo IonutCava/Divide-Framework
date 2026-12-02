@@ -57,7 +57,7 @@ struct alignas(128) Task
 #if DVD_ALLOCATION_TRACKING
     U32 _allocEpoch{ 0u };
     U16 _allocTag{ Memory::UNTAGGED_ALLOCATION_TAG };
-    U8  _allocTicketActive{ 0u };
+    std::atomic<U8> _allocTicketActive{ 0u };
 #endif
 };
 

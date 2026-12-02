@@ -1048,6 +1048,39 @@ exit $LASTEXITCODE
         }
 
         $expectedPresents = [uint64]($ExpectedTarget - $script:SmokeWarmupPresents)
+        # Tracker failures are latched before finalization; unticketed_join and
+        # late_admission can also be latched, even when final counters are incomplete.
+        $latchedCoverageReasons = @(
+            'session_poisoned', 'outstanding_at_suspend', 'outstanding_at_end',
+            'minimized_while_armed', 'frame_end_aborted', 'missing_present_segment',
+            'duplicate_present_segment', 'unticketed_join', 'late_admission',
+            'counter_overflow', 'invalid_allow_reason', 'out_of_window',
+            'present_gap', 'out_of_order_present', 'invalid_present_delta',
+            'reducer_overflow', 'unarmed_present', 'frame_started_failed', 'unarmed_loop'
+        )
+        $derivedCoverageReason = if ($ExpectedMode -eq 'gate' -and $parsed['global_new'] -eq [uint64]0) { 'missing_global_observer' }
+                                 elseif ($ExpectedMode -eq 'gate' -and $parsed['optick_capture'] -ne [uint64]0) { 'optick_capture_active' }
+                                 elseif ($parsed['measured_frames'] -eq [uint64]0) { 'zero_measured_frames' }
+                                 elseif ($parsed['measured_presents'] -ne $expectedPresents) { 'incomplete_presents' }
+                                 elseif ($parsed['measured_frames'] -lt $parsed['measured_presents']) { 'frame_present_mismatch' }
+                                 elseif ($parsed['unticketed_waits'] -gt [uint64]0) { 'unticketed_join' }
+                                 elseif ($parsed['late_admissions'] -gt [uint64]0) { 'late_admission' }
+                                 elseif ($ExpectedMode -eq 'gate' -and $parsed['fixed_steps_total'] -eq [uint64]0) { 'zero_fixed_steps' }
+                                 else { '' }
+        if ($fields['failure_reason'] -in $validCoverageReasons -and
+            $fields['failure_reason'] -notin $latchedCoverageReasons -and
+            $fields['failure_reason'] -ne $derivedCoverageReason)
+        {
+            return (& $invalid "failure_reason mismatch: $($fields['failure_reason']) is not the applicable derived coverage failure.")
+        }
+        if ($fields['failure_reason'] -eq 'unticketed_join' -and $parsed['unticketed_waits'] -eq [uint64]0)
+        {
+            return (& $invalid 'failure_reason mismatch: unticketed_join requires unticketed_waits > 0.')
+        }
+        if ($fields['failure_reason'] -eq 'late_admission' -and $parsed['late_admissions'] -eq [uint64]0)
+        {
+            return (& $invalid 'failure_reason mismatch: late_admission requires late_admissions > 0.')
+        }
         $recomputedCoverageOk = ($parsed['measured_frames'] -gt [uint64]0) -and
                                 ($parsed['measured_presents'] -eq $expectedPresents) -and
                                 ($parsed['measured_frames'] -ge $parsed['measured_presents']) -and
@@ -1086,6 +1119,7 @@ exit $LASTEXITCODE
         }
 
         $excess = [PSCustomObject]@{
+            measured_presents = $parsed['measured_presents']
             disallowed_count = $parsed['disallowed_count_max']
             disallowed_bytes = $parsed['disallowed_bytes_max']
             allowed_count = $parsed['allowed_count_max']
@@ -1107,6 +1141,9 @@ exit $LASTEXITCODE
     function Test-AllocExcessImproved($Previous, $Current)
     {
         if ($null -eq $Previous -or $null -eq $Current) { return $true }
+        if ($null -eq $Previous.PSObject.Properties['measured_presents'] -or
+            $null -eq $Current.PSObject.Properties['measured_presents'] -or
+            [uint64]$Previous.measured_presents -ne [uint64]$Current.measured_presents) { return $false }
         $keys = @('disallowed_count', 'disallowed_bytes', 'allowed_count', 'allowed_bytes')
         $strictDecrease = $false
         foreach ($k in $keys)
@@ -1719,6 +1756,15 @@ exit $LASTEXITCODE
 
     function Update-FailurePolicy([string] $Signature, [int] $Presents, [bool] $DeviceLoss, [string] $FailureAttempt = '', $AllocExcess = $null)
     {
+        if (-not $DeviceLoss -and $Signature -like 'mid_frame_alloc_*' -and $null -ne $AllocExcess)
+        {
+            $previous = $script:State.bestAllocExcess
+            if ($null -ne $previous -and $null -ne $previous.PSObject.Properties['measured_presents'] -and
+                [uint64]$AllocExcess.measured_presents -lt [uint64]$previous.measured_presents)
+            {
+                return
+            }
+        }
         if ($DeviceLoss)
         {
             if ($script:State.lastDeviceSignature -eq $Signature -and $Presents -le $script:State.maximumDevicePresents)
@@ -1744,7 +1790,10 @@ exit $LASTEXITCODE
             {
                 return
             }
-            if ($script:State.lastSignature -eq $Signature -and -not (Test-AllocExcessImproved $script:State.bestAllocExcess $AllocExcess))
+            $previous = $script:State.bestAllocExcess
+            $hasWindow = $null -ne $previous -and $null -ne $previous.PSObject.Properties['measured_presents']
+            $sameWindow = $hasWindow -and [uint64]$AllocExcess.measured_presents -eq [uint64]$previous.measured_presents
+            if ($sameWindow -and $script:State.lastSignature -eq $Signature -and -not (Test-AllocExcessImproved $previous $AllocExcess))
             {
                 $script:State.repeatCount++
             }
@@ -2144,17 +2193,24 @@ exit $LASTEXITCODE
                 Copy-Logs (Join-Path $script:State.attempt 'logs-after')
             }
             $failure = Read-KeyValues (Join-Path $script:State.attempt 'failure.txt')
+            $launch = Join-Path $script:State.attempt 'renderer\launch.json'
+            $reset = [IO.File]::Exists((Join-Path $script:State.attempt 'display-reset.json'))
+            if (-not $reset -and [IO.File]::Exists($launch))
+            {
+                $reset = Record-DisplayReset $script:State.attempt ([IO.File]::GetCreationTimeUtc($launch))
+            }
             $hasHardwareFailure = ($failure.ContainsKey('kind') -and $failure['kind'] -in @('device_lost', 'gpu_hang', 'gpu_crash', 'driver_reset')) -or
                                   ((Get-FailureKind $script:State.attempt '') -eq 'gpu_crash') -or
-                                  [IO.File]::Exists((Join-Path $script:State.attempt 'display-reset.json'))
+                                  $reset
             $cleanAllocFailure = $null
             if (-not $hasHardwareFailure -and -not $failure.ContainsKey('kind'))
             {
                 $cleanAllocFailure = Get-InterruptedAllocFailure $script:State.attempt
             }
             if ($null -eq $cleanAllocFailure -and
-                ($script:State.gpu -or ($failure.ContainsKey('kind') -and $failure['kind'] -in @('device_lost', 'gpu_hang'))))
+                ($hasHardwareFailure -or $script:State.gpu))
             {
+                $script:State.recoveryRequiredForAttempt = $script:State.attempt
                 $script:State.recoveryContinuation = 'interrupted'
                 Save-State
                 Wait-GPURecovery $script:State.gpu $script:State.probe $script:State.attempt
@@ -2199,7 +2255,15 @@ exit $LASTEXITCODE
         if ($script:State.recoveryRequiredForAttempt -and
             $script:State.recoveryRequiredForAttempt -ne $script:State.recoveryVerifiedForAttempt)
         {
-            throw 'The previous attempt still requires verified GPU recovery before continuing.'
+            if ($script:State.renderer) { Assert-NoConflictingRenderer $script:State.renderer }
+            $progress = Get-Progress $script:State.recoveryRequiredForAttempt
+            if ($progress.GPU) { $script:State.gpu = $progress.GPU }
+            $script:State.recoveryContinuation = 'stopped_no_progress'
+            Save-State
+            Wait-GPURecovery $script:State.gpu $script:State.probe $script:State.recoveryRequiredForAttempt
+            $script:State.phase = 'stopped_no_progress'
+            Save-State
+            Write-Timeline 'GPU recovery was verified; the approved diagnostic may continue.'
         }
         $approvedStalledNonDevice = $true
     }
@@ -2523,8 +2587,15 @@ int main(int argc, char** argv)
         $script:State.stalledNonDeviceAttempt = ''
         if ($DiagnosticPresents -gt 0)
         {
-            $script:State.maximumPresents = [Math]::Max($script:State.maximumPresents, $progress.Presents)
-            $script:State.repeatCount = 0
+            $previous = $script:State.bestAllocExcess
+            $shorterAllocWindow = $null -ne $previous -and
+                                  $null -ne $previous.PSObject.Properties['measured_presents'] -and
+                                  [uint64]($script:TargetPresents - $script:SmokeWarmupPresents) -lt [uint64]$previous.measured_presents
+            if (-not $shorterAllocWindow)
+            {
+                $script:State.maximumPresents = [Math]::Max($script:State.maximumPresents, $progress.Presents)
+                $script:State.repeatCount = 0
+            }
             $script:State.maximumDevicePresents = [Math]::Max($script:State.maximumDevicePresents, $progress.Presents)
             $script:State.deviceRepeatCount = 0
         }

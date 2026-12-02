@@ -2,6 +2,8 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 
+#include "Core/Memory/Headers/AllocationTracker.h"
+
 #include <atomic>
 #include <cstdio>
 #include <string_view>
@@ -297,8 +299,13 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] inline bool BindingCacheDisabledRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::BINDING_CACHE_DISABLED ); }
     [[nodiscard]] inline bool MidFrameAllocsActive() noexcept
     {
-        return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::MID_FRAME_ALLOCS_REPORT ) ||
-               RuntimeOptions::HasOption( RuntimeOptions::OptionBit::MID_FRAME_ALLOCS_GATE );
+#if DVD_ALLOCATION_TRACKING
+        constexpr U32 mask = to_base( RuntimeOptions::OptionBit::MID_FRAME_ALLOCS_REPORT ) |
+                             to_base( RuntimeOptions::OptionBit::MID_FRAME_ALLOCS_GATE );
+        return ( RuntimeOptions::g_options.load( std::memory_order_relaxed ) & mask ) != 0u;
+#else
+        return false;
+#endif
     }
     [[nodiscard]] inline bool MidFrameAllocsGateRequested() noexcept
     {
