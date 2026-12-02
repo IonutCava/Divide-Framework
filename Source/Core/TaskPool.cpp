@@ -106,6 +106,7 @@ namespace Divide
                     {
                         if ( !executeOneTask( false ) )
                         {
+                            Memory::OnThreadIdle();
                             std::this_thread::yield();
                         }
                     }
@@ -323,6 +324,7 @@ namespace Divide
 
             if ( task._callback ) [[likely]]
             {
+                Memory::ScopedFrameArenaWorkUnit arenaUnit{};
                 task._callback( task );
                 task._callback = {}; //< Needed to cleanup any stale resources (e.g. captured by lambdas)
             }
@@ -331,6 +333,7 @@ namespace Divide
         DIVIDE_UNUSED( inlineRealtime );
         if (task._callback ) [[likely]]
         {
+            Memory::ScopedFrameArenaWorkUnit arenaUnit{};
             task._callback( task );
             task._callback = {}; //< Needed to cleanup any stale resources (e.g. captured by lambdas)
         }
@@ -606,6 +609,7 @@ namespace Divide
 #if DVD_ALLOCATION_TRACKING
                             TaskPool::ParallelForHelperTicket helperTicket( state->_allocEpoch, state->_allocTag );
 #endif
+                            Memory::ScopedFrameArenaWorkUnit arenaUnit{};
                             run( *state );
                         }
                         const U32 remaining = state->_active.fetch_sub( 1u, std::memory_order_seq_cst ) - 1u;

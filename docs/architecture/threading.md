@@ -39,6 +39,11 @@ Use `TaskGroup` for optional batches of child tasks. It joins queued children
 when waited or destroyed; captured data and the task pool must remain alive
 until then. Empty groups should not create work.
 
+Task bodies and `Parallel_For` helpers run inside a frame-arena work unit, so
+`ThreadFrameArena()` is usable inside them. Completion callbacks run on the main
+thread later and must not capture worker arena memory. See
+[Frame arenas](memory.md#frame-arenas).
+
 ### Allocation tickets and `enqueueJoined`
 
 In instrumented builds (`DVD_ALLOCATION_TRACKING`), mid-frame allocation
@@ -130,6 +135,10 @@ Separate CPU task completion from GPU completion. Recorded commands execute
 later, during window flush. Keep upload data and resources alive until every
 GPU consumer has completed. Do not infer completion from a lock, an elapsed
 frame count, or successful command recording.
+
+Frame-arena memory may be handed across threads only for work joined before
+frame end (main thread arena) or before the owning worker's next top-level unit;
+never publish it past that point. See [Frame arenas](memory.md#frame-arenas).
 
 Scene-graph events and removals are deferred so callbacks can publish new work
 without mutating the graph during traversal. Resolve queued removals against

@@ -1756,6 +1756,8 @@ namespace Divide
                 return false;
             }
             _uniformUploadFailurePolicy.beginFrame();
+            const U64 ringFrame = FrameCount();
+            Memory::ResetFrameRingSlot( to_U8( ringFrame % Config::MAX_FRAMES_IN_FLIGHT ), ringFrame );
             _context.app().windowManager().drawToWindow(context().mainWindow());
             return true;
         }
@@ -1795,6 +1797,7 @@ namespace Divide
                 flushCommandBuffer( MOV(bufferHandle) );
             }
 
+            Memory::EndFrameRingSlot( to_U8( FrameCount() % Config::MAX_FRAMES_IN_FLIGHT ) );
             context().app().windowManager().flushWindow();
         }
         _debugViews.releaseRetired();
