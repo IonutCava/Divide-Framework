@@ -114,6 +114,8 @@ namespace Divide
         {
             NONE = 0u,
             // Reviewed production exceptions only; each entry requires an owner and call-site comment.
+            // Owner: Core/Memory/FrameArena. Used only around arena reset/shrink slab release at a thread's frame-boundary point.
+            FRAME_ARENA_SHRINK,
             COUNT
         };
 
@@ -224,6 +226,7 @@ namespace Divide
             switch ( reason )
             {
                 case AllowReason::NONE:  return "none";
+                case AllowReason::FRAME_ARENA_SHRINK: return "frame_arena_shrink";
                 case AllowReason::COUNT: break;
             }
             return "unknown";

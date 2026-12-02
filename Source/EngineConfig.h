@@ -133,6 +133,31 @@ namespace AllocationTracking
     constexpr U32 RECORD_VERSION = 1u;
 } // namespace AllocationTracking
 
+namespace FrameArena
+{
+    constexpr size_t MAIN_THREAD_INITIAL_BYTES = 4u * 1024u * 1024u;
+    constexpr size_t WORKER_INITIAL_BYTES      = 256u * 1024u;
+    constexpr size_t RING_SLOT_INITIAL_BYTES   = 2u * 1024u * 1024u;
+    constexpr size_t SLAB_MIN_BYTES            = 64u * 1024u;
+    constexpr size_t SLAB_MAX_GROWTH_BYTES     = 16u * 1024u * 1024u;
+    constexpr size_t SLAB_ALIGNMENT            = 64u;
+    constexpr size_t OVERSIZE_ROUNDING_BYTES   = 4u * 1024u;
+    constexpr size_t MAX_SINGLE_ALLOCATION_BYTES = 1024u * 1024u * 1024u;
+    constexpr U32    SHRINK_INTERVAL_RESETS    = 120u;
+    constexpr U32    SHRINK_HEADROOM_PERCENT   = 125u;
+    constexpr size_t FORMAT_MIN_TAIL_BYTES     = 256u;
+    constexpr size_t FORMAT_TAIL_WINDOW_BYTES  = 1024u;
+    constexpr U8     FORMAT_MAX_PASSES         = 3u;
+    constexpr size_t SOFT_LIMIT_BYTES          = 256u * 1024u * 1024u;
+    constexpr size_t LONG_LIVED_WARNING_BYTES  = 32u * 1024u * 1024u;
+    constexpr U32    LONG_LIVED_WARNING_FRAMES = 300u;
+    constexpr size_t MAX_TELEMETRY_SLOTS       = 256u;
+    constexpr bool   DEBUG_CHECKS       = Build::IS_DEBUG_BUILD || Build::IS_PROFILE_BUILD;
+    constexpr bool   CHECK_OWNER_THREAD = DEBUG_CHECKS;
+    constexpr bool   FILL_ON_ALLOCATE   = Build::IS_DEBUG_BUILD;
+    constexpr bool   POISON_ON_RESET    = Build::IS_DEBUG_BUILD || Build::IS_PROFILE_BUILD;
+} // namespace FrameArena
+
 constexpr float ALPHA_DISCARD_THRESHOLD = 1.f - 0.05f;
 
 constexpr unsigned char MINIMUM_VULKAN_MINOR_VERSION = 4u;

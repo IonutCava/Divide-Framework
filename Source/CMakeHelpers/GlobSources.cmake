@@ -89,6 +89,11 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/WindowManager.h
                          Core/Headers/WindowManager.inl
                          Core/Memory/Headers/AllocationTracker.h
+                         Core/Memory/Headers/FrameArena.h
+                         Core/Memory/Headers/FrameContainers.h
+                         Core/Memory/Headers/FrameFormat.h
+                         Core/Memory/Headers/LinearArena.h
+                         Core/Memory/Headers/LinearArena.inl
                          Core/Math/BoundingVolumes/Headers/BoundingBox.h
                          Core/Math/BoundingVolumes/Headers/BoundingBox.inl
                          Core/Math/BoundingVolumes/Headers/BoundingSphere.h
@@ -144,6 +149,8 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/Kernel.cpp
                  Core/LoopTimingData.cpp
                  Core/Memory/AllocationTracker.cpp
+                 Core/Memory/FrameArena.cpp
+                 Core/Memory/LinearArena.cpp
                  Core/PlatformContext.cpp
                  Core/Profiler.cpp
                  Core/RenderSmokeTest.cpp
@@ -908,6 +915,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
                         UnitTests/Test-Engine/EasingTests.cpp
+                        UnitTests/Test-Engine/FrameArenaTests.cpp
                         UnitTests/Test-Engine/FrameListenerTests.cpp
                         UnitTests/Test-Engine/FullscreenToggleTests.cpp
                         UnitTests/Test-Engine/GUIButtonTests.cpp
