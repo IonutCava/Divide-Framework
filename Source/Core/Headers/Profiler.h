@@ -90,6 +90,8 @@ enum class State : U8
 };
 
 bool OnProfilerStateChanged( const Profiler::State state );
+[[nodiscard]] bool IsCaptureActive() noexcept;
+[[nodiscard]] U64 CaptureGeneration() noexcept;
 
 }; //namespace Profiler
 

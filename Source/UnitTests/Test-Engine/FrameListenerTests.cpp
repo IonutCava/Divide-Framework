@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 
 #include "Managers/Headers/FrameListenerManager.h"
 
@@ -149,4 +150,99 @@ namespace Divide
         REQUIRE(manager.frameEvent(evt));
         CHECK(calls == vector<U32>{1u, 2u});
     }
+
+#if DVD_ALLOCATION_TRACKING
+    TEST_CASE("Presentation resume only tracks GFXDevice slot during FRAME_EVENT_ENDED", "[frame_listener][mid_frame_alloc]")
+    {
+        platformInitRunListener::PlatformInit();
+
+        struct PresentationSlotListener final : public FrameListener
+        {
+            PresentationSlotListener(FrameListenerManager& manager, const U32 order, const U32 id, vector<U32>& calls, const bool resumePresentation, const size_t allocBytes, const bool result = true)
+                : FrameListener("present_slot_test", manager, order)
+                , _id(id)
+                , _calls(calls)
+                , _resumePresentation(resumePresentation)
+                , _allocBytes(allocBytes)
+                , _result(result)
+            {
+            }
+
+            bool frameEnded([[maybe_unused]] const FrameEvent& evt) override
+            {
+                _calls.push_back(_id);
+                if (_resumePresentation)
+                {
+                    Attorney::AllocationTrackerTest::ScopedPresentationResume resume{};
+                    Memory::RecordHeapRequest(Memory::AllocationOrigin::COMMAND_MEMORY, _allocBytes);
+                }
+                else if (_allocBytes > 0u)
+                {
+                    Memory::RecordHeapRequest(Memory::AllocationOrigin::COMMAND_MEMORY, _allocBytes);
+                }
+                return _result;
+            }
+
+            U32 _id;
+            vector<U32>& _calls;
+            bool _resumePresentation;
+            size_t _allocBytes;
+            bool _result;
+        };
+
+        SECTION("Allocating listeners before and after presentation slot are ignored and order is preserved")
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+            vector<U32> calls;
+            calls.reserve(4u);
+            FrameListenerManager manager;
+
+            PresentationSlotListener before{manager, 1u, 10u, calls, false, 128u};
+            PresentationSlotListener gfxSlot{manager, 2u, 20u, calls, true, 64u};
+            PresentationSlotListener after{manager, 3u, 30u, calls, false, 256u};
+
+            FrameEvent evt{};
+            evt._type = FrameEventType::FRAME_EVENT_ENDED;
+
+            REQUIRE(Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u);
+            Attorney::AllocationTrackerTest::SuspendMidFrameTracking();
+            const bool frameEndOk = manager.frameEvent(evt);
+            const Memory::FrameAllocationSnapshot snap = Attorney::AllocationTrackerTest::EndMidFrameTracking(frameEndOk, 1u);
+            Attorney::AllocationTrackerTest::ResetSession();
+
+            CHECK(frameEndOk);
+            CHECK(calls == vector<U32>{10u, 20u, 30u});
+            CHECK(snap._valid);
+            CHECK(snap._presentSegments == 1u);
+            CHECK(snap._disallowed._count == 1u);
+            CHECK(snap._disallowed._bytes == 64u);
+        }
+
+        SECTION("Short-circuited FRAME_EVENT_ENDED dispatch invalidates the sample")
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+            vector<U32> calls;
+            calls.reserve(4u);
+            FrameListenerManager manager;
+
+            PresentationSlotListener abortBefore{manager, 1u, 10u, calls, false, 128u, false};
+            PresentationSlotListener gfxSlot{manager, 2u, 20u, calls, true, 64u, true};
+
+            FrameEvent evt{};
+            evt._type = FrameEventType::FRAME_EVENT_ENDED;
+
+            REQUIRE(Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u);
+            Attorney::AllocationTrackerTest::SuspendMidFrameTracking();
+            const bool frameEndOk = manager.frameEvent(evt);
+            const Memory::FrameAllocationSnapshot snap = Attorney::AllocationTrackerTest::EndMidFrameTracking(frameEndOk, 1u);
+            Attorney::AllocationTrackerTest::ResetSession();
+
+            CHECK_FALSE(frameEndOk);
+            CHECK(calls == vector<U32>{10u});
+            CHECK_FALSE(snap._valid);
+            CHECK((snap._failureFlags & Memory::COVERAGE_FRAME_END_ABORTED) != 0u);
+            CHECK((snap._failureFlags & Memory::COVERAGE_MISSING_PRESENT) != 0u);
+        }
+    }
+#endif
 }

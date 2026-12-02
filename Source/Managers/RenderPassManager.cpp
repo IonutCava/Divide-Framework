@@ -222,14 +222,14 @@ void RenderPassManager::startRenderTasks(const RenderParams& params, TaskPool& p
 
                                            _stageSchedule.complete( i, [this, &pool]( const U8 readyStage )
                                            {
-                                               pool.enqueue( *_renderPassData[readyStage]._workTask, TaskPriority::DONT_CARE_NO_IDLE );
+                                               pool.enqueueJoined( *_renderPassData[readyStage]._workTask, TaskPriority::DONT_CARE_NO_IDLE );
                                            } );
                                        });
     }
 
     _stageSchedule.enqueueRoots( [this, &pool]( const U8 readyStage )
     {
-        pool.enqueue( *_renderPassData[readyStage]._workTask, TaskPriority::DONT_CARE_NO_IDLE );
+        pool.enqueueJoined( *_renderPassData[readyStage]._workTask, TaskPriority::DONT_CARE_NO_IDLE );
     } );
 }
 
@@ -352,7 +352,7 @@ void RenderPassManager::render(const RenderParams& params)
     TaskPool& pool = context.taskPool(TaskPoolType::RENDERER);
     Task* renderTask = CreateTask( TASK_NOP );
     startRenderTasks(params, pool, renderTask);
-    pool.enqueue( *renderTask );
+    pool.enqueueJoined( *renderTask );
     
     GFX::MemoryBarrierCommand flushMemCmd{};
     {

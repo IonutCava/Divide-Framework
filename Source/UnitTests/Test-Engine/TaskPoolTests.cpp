@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 
 #include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
@@ -876,4 +877,669 @@ namespace Divide
             CHECK( count.load() == 1u );
         }
     }
+
+#if DVD_ALLOCATION_TRACKING
+
+    struct TaskUTWrapper
+    {
+        static size_t flushCallbackQueue( TaskPool& pool )
+        {
+            return Attorney::MainThreadTaskPool::flushCallbackQueue( pool );
+        }
+    };
+
+    namespace
+    {
+        Memory::FrameAllocationSnapshot FinishTaskPoolTestEpoch() noexcept
+        {
+            Attorney::AllocationTrackerTest::SuspendMidFrameTracking();
+            {
+                Attorney::AllocationTrackerTest::ScopedPresentationResume present{};
+            }
+            return Attorney::AllocationTrackerTest::EndMidFrameTracking( true, 1u );
+        }
+    } // namespace
+
+    TEST_CASE( "TaskPool tickets attribute frame-owned workers and isolate detached work", "[threading][mid_frame_alloc]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        TaskPool pool{ "ALLOC_TICKET_TEST" };
+        REQUIRE( pool.init( 2u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        // Enqueue a detached asset-style task with a deferred completion OUTSIDE the epoch.
+        std::atomic_bool detachedGate{ false };
+        std::atomic_bool detachedDone{ false };
+        std::atomic_bool completionRan{ false };
+        Task* detached = CreateTask( [&]( Task& )
+        {
+            while ( !detachedGate.load( std::memory_order_acquire ) )
+            {
+                std::this_thread::yield();
+            }
+            Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 1024u );
+            detachedDone.store( true, std::memory_order_release );
+        } );
+        pool.enqueue( *detached, TaskPriority::HIGH, [&]()
+        {
+            Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 2048u );
+            completionRan.store( true, std::memory_order_release );
+        } );
+
+        std::atomic_bool workerExecuted{ false };
+        const auto mainId = std::this_thread::get_id();
+        Attorney::AllocationTrackerTest::ScopedAllowReasonRangeForTest allowRange( 2u );
+        constexpr auto allowReason = static_cast<Memory::AllowReason>( 1u );
+
+        REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+        {
+            Memory::ScopedAllowHeapAllocation callerAllow( allowReason );
+            Memory::ScopedAllocationTag callerTag( 33u );
+
+            // Release the detached task while the epoch is open.
+            detachedGate.store( true, std::memory_order_release );
+
+            Task* parent = CreateTask( TASK_NOP );
+            Task* child = CreateTask( parent, [&]( Task& )
+            {
+                if ( std::this_thread::get_id() != mainId )
+                {
+                    workerExecuted.store( true, std::memory_order_release );
+                }
+                // Ticket hides caller allowance; must count as disallowed with tag 33.
+                Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 128u );
+            } );
+            pool.enqueueJoined( *child, TaskPriority::DONT_CARE_NO_IDLE );
+            pool.enqueueJoined( *parent );
+            pool.wait( *parent );
+
+            while ( !detachedDone.load( std::memory_order_acquire ) )
+            {
+                std::this_thread::yield();
+            }
+            while ( !completionRan.load( std::memory_order_acquire ) )
+            {
+                Divide::TaskUTWrapper::flushCallbackQueue( pool );
+                std::this_thread::yield();
+            }
+
+            // Caller's allowance must still be active after waits and callback flushing.
+            Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 64u );
+        }
+
+        const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+        CHECK( workerExecuted.load() );
+        CHECK( detachedDone.load() );
+        CHECK( completionRan.load() );
+        CHECK( snap._valid );
+        CHECK( snap._unticketedWaits == 0u );
+        // Worker ticket hides caller allowance: only the ticketed child (128 B) is disallowed.
+        // Detached body (1024 B) + deferred completion (2048 B) must be completely excluded.
+        CHECK( snap._disallowed._count == 1u );
+        CHECK( snap._disallowed._bytes == 128u );
+        CHECK( snap._originCounts[to_base( Memory::AllocationOrigin::COMMAND_MEMORY )] == 2u );
+        CHECK( snap._allowed[1u]._count >= 1u );
+        CHECK( snap._allowed[1u]._bytes >= 64u );
+
+        U64 tag33Bytes = 0u;
+        for ( const Memory::AllocationTagBucket& b : snap._tagBuckets )
+        {
+            if ( b._tagId == 33u && b._count > 0u )
+            {
+                tag33Bytes = b._bytes;
+            }
+        }
+        CHECK( tag33Bytes >= 192u );
+    }
+
+    TEST_CASE( "TaskPool does not ticket a plain child of a detached parent", "[threading][mid_frame_alloc]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        TaskPool pool{ "ALLOC_DETACHED_PARENT_TEST" };
+        REQUIRE( pool.init( 2u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        std::atomic_bool childStarted{ false };
+        std::atomic_bool releaseChild{ false };
+        std::atomic_bool childDone{ false };
+        SCOPE_EXIT
+        {
+            releaseChild.store( true, std::memory_order_release );
+        };
+
+        Task* parent = CreateTask( TASK_NOP );
+        Task* child = CreateTask( parent, [&]( Task& )
+        {
+            childStarted.store( true, std::memory_order_release );
+            while ( !releaseChild.load( std::memory_order_acquire ) )
+            {
+                std::this_thread::yield();
+            }
+            Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 256u );
+            childDone.store( true, std::memory_order_release );
+        } );
+
+        REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+        pool.enqueue( *child, TaskPriority::DONT_CARE_NO_IDLE );
+        while ( !childStarted.load( std::memory_order_acquire ) )
+        {
+            std::this_thread::yield();
+        }
+        const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+
+        releaseChild.store( true, std::memory_order_release );
+        pool.enqueue( *parent );
+        pool.wait( *parent );
+
+        CHECK( snap._valid );
+        CHECK( childDone.load( std::memory_order_acquire ) );
+        CHECK( snap._unticketedWaits == 0u );
+        CHECK( snap._originCounts[to_base( Memory::AllocationOrigin::COMMAND_MEMORY )] == 0u );
+    }
+
+    TEST_CASE( "TaskPool REALTIME inherits caller context and ignores helped unticketed tasks", "[threading][mid_frame_alloc]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        TaskPool pool{ "ALLOC_REALTIME_TEST" };
+        REQUIRE( pool.init( 1u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        // Block the single worker so an unticketed HIGH task sits ready for main thread helping.
+        std::atomic_bool blockerEntered{ false };
+        std::atomic_bool releaseBlocker{ false };
+        Task* blocker = CreateTask( [&]( Task& )
+        {
+            blockerEntered.store( true, std::memory_order_release );
+            while ( !releaseBlocker.load( std::memory_order_acquire ) )
+            {
+                std::this_thread::yield();
+            }
+        } );
+        pool.enqueue( *blocker, TaskPriority::DONT_CARE_NO_IDLE );
+        while ( !blockerEntered.load( std::memory_order_acquire ) )
+        {
+            std::this_thread::yield();
+        }
+
+        // Queue an unticketed task before opening the epoch.
+        std::atomic_bool unticketedHelped{ false };
+        Task* unticketed = CreateTask( [&]( Task& )
+        {
+            Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 4096u );
+            unticketedHelped.store( true, std::memory_order_release );
+        } );
+        pool.enqueue( *unticketed, TaskPriority::HIGH );
+
+        Attorney::AllocationTrackerTest::ScopedAllowReasonRangeForTest allowRange( 2u );
+        constexpr auto allowReason = static_cast<Memory::AllowReason>( 1u );
+
+        REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+        {
+            Memory::ScopedAllowHeapAllocation callerAllow( allowReason );
+            Memory::ScopedAllocationTag callerTag( 55u );
+
+            // Help the unticketed task via threadWaiting() while epoch + allowance are active.
+            while ( !unticketedHelped.load( std::memory_order_acquire ) )
+            {
+                pool.threadWaiting();
+            }
+
+            Task* rtTask = CreateTask( [&]( Task& )
+            {
+                Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 100u );
+            } );
+            pool.enqueue( *rtTask, TaskPriority::REALTIME, [&]()
+            {
+                Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 200u );
+            } );
+            // Waiting on the already-finished REALTIME task in the same epoch must not flag unticketedWaits.
+            pool.wait( *rtTask );
+        }
+
+        const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+        releaseBlocker.store( true, std::memory_order_release );
+        pool.waitForAllTasks( true );
+
+        CHECK( unticketedHelped.load() );
+        CHECK( snap._valid );
+        CHECK( snap._unticketedWaits == 0u );
+        CHECK( snap._disallowed._count == 0u );
+        CHECK( snap._originCounts[to_base( Memory::AllocationOrigin::COMMAND_MEMORY )] == 2u );
+        CHECK( snap._allowed[1u]._count >= 2u );
+        CHECK( snap._allowed[1u]._bytes >= 300u );
+    }
+
+    TEST_CASE( "TaskPool fast-completion wait ordering and DONT_CARE_NO_IDLE requeue preserve tickets", "[threading][mid_frame_alloc]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        TaskPool pool{ "ALLOC_FAST_WAIT_TEST" };
+        REQUIRE( pool.init( 2u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        Attorney::AllocationTrackerTest::ScopedAllowReasonRangeForTest allowRange( 2u );
+        constexpr auto enqueueAllow = static_cast<Memory::AllowReason>( 1u );
+
+        SECTION( "Fast-completing enqueueJoined root retired before wait has unticketedWaits == 0" )
+        {
+            REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+            Task* root = nullptr;
+            {
+                Memory::ScopedAllowHeapAllocation allowSubmit( enqueueAllow );
+                root = CreateTask( [&]( Task& )
+                {
+                    Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 77u );
+                } );
+                pool.enqueueJoined( *root );
+            }
+            // Spin until the worker has already retired AND Finished(*root) is true.
+            while ( !Finished( *root ) )
+            {
+                std::this_thread::yield();
+            }
+            pool.wait( *root );
+            const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+
+            CHECK( snap._valid );
+            CHECK( snap._unticketedWaits == 0u );
+            CHECK( snap._disallowed._count == 1u );
+            CHECK( snap._disallowed._bytes == 77u );
+        }
+
+        SECTION( "Requeued DONT_CARE_NO_IDLE task retains its ticket for worker execution" )
+        {
+            // Block both workers briefly so main's threadWaiting() dequeues and requeues the DONT_CARE_NO_IDLE task.
+            std::atomic_uint blockersReady{ 0u };
+            std::atomic_bool releaseBlockers{ false };
+            for ( U32 i = 0u; i < 2u; ++i )
+            {
+                pool.enqueue( *CreateTask( [&]( Task& )
+                {
+                    blockersReady.fetch_add( 1u, std::memory_order_acq_rel );
+                    while ( !releaseBlockers.load( std::memory_order_acquire ) )
+                    {
+                        std::this_thread::yield();
+                    }
+                } ), TaskPriority::DONT_CARE_NO_IDLE );
+            }
+            while ( blockersReady.load( std::memory_order_acquire ) < 2u )
+            {
+                std::this_thread::yield();
+            }
+
+            REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+            Task* noIdle = nullptr;
+            {
+                Memory::ScopedAllowHeapAllocation allowSubmit( enqueueAllow );
+                noIdle = CreateTask( [&]( Task& )
+                {
+                    Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 88u );
+                } );
+                pool.enqueueJoined( *noIdle, TaskPriority::DONT_CARE_NO_IDLE );
+            }
+            // Main calls threadWaiting(): dequeues noIdle, sees DONT_CARE_NO_IDLE + isIdleCall, requeues it.
+            CHECK_FALSE( pool.threadWaiting() );
+            releaseBlockers.store( true, std::memory_order_release );
+            pool.wait( *noIdle );
+            const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+
+            pool.waitForAllTasks( true );
+            CHECK( snap._valid );
+            CHECK( snap._unticketedWaits == 0u );
+            CHECK( snap._disallowed._count == 1u );
+            CHECK( snap._disallowed._bytes == 88u );
+        }
+    }
+
+    TEST_CASE( "Parallel_For helper tickets retire cleanly across normal, saturated, and untracked helping paths", "[threading][mid_frame_alloc]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        SECTION( "Helper ticket retires before Parallel_For returns and carries caller tag" )
+        {
+            TaskPool pool{ "PF_TICKET_NORMAL" };
+            REQUIRE( pool.init( 2u ) );
+            SCOPE_EXIT
+            {
+                pool.shutdown();
+            };
+
+            const auto callerId = std::this_thread::get_id();
+            std::atomic_bool helperVisited{ false };
+            std::atomic_bool releaseHelper{ false };
+
+            REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+            {
+                Memory::ScopedAllocationTag tag( 71u );
+                ParallelForDescriptor desc{};
+                desc._iterCount = 32u;
+                desc._partitionSize = 1u;
+                desc._priority = TaskPriority::HIGH;
+                Parallel_For( pool, desc, [&]( const U32 start, const U32 end )
+                {
+                    (void)start;
+                    (void)end;
+                    if ( std::this_thread::get_id() == callerId )
+                    {
+                        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
+                        while ( !helperVisited.load( std::memory_order_acquire ) && std::chrono::steady_clock::now() < deadline )
+                        {
+                            std::this_thread::yield();
+                        }
+                        releaseHelper.store( true, std::memory_order_release );
+                    }
+                    else
+                    {
+                        helperVisited.store( true, std::memory_order_release );
+                        while ( !releaseHelper.load( std::memory_order_acquire ) )
+                        {
+                            std::this_thread::yield();
+                        }
+                        Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 16u );
+                    }
+                } );
+            }
+            const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+
+            CHECK( helperVisited.load() );
+            CHECK( snap._valid );
+            CHECK( ( snap._failureFlags & Memory::COVERAGE_OUTSTANDING_AT_SUSPEND ) == 0u );
+            CHECK( snap._originCounts[to_base( Memory::AllocationOrigin::COMMAND_MEMORY )] >= 1u );
+            U64 tag71Bytes = 0u;
+            for ( const Memory::AllocationTagBucket& b : snap._tagBuckets )
+            {
+                if ( b._tagId == 71u && b._count > 0u )
+                {
+                    tag71Bytes = b._bytes;
+                }
+            }
+            CHECK( tag71Bytes >= 16u );
+        }
+
+        SECTION( "Saturated pool leaves unstarted helpers queued past Suspend without leaking outstanding or lateAdmissions" )
+        {
+            TaskPool pool{ "PF_TICKET_SATURATED" };
+            REQUIRE( pool.init( 2u ) );
+            SCOPE_EXIT
+            {
+                pool.shutdown();
+            };
+
+            std::atomic_uint blockersReady{ 0u };
+            std::atomic_bool releaseBlockers{ false };
+            for ( U32 i = 0u; i < 2u; ++i )
+            {
+                pool.enqueue( *CreateTask( [&]( Task& )
+                {
+                    blockersReady.fetch_add( 1u, std::memory_order_acq_rel );
+                    while ( !releaseBlockers.load( std::memory_order_acquire ) )
+                    {
+                        std::this_thread::yield();
+                    }
+                } ), TaskPriority::DONT_CARE_NO_IDLE );
+            }
+            while ( blockersReady.load( std::memory_order_acquire ) < 2u )
+            {
+                std::this_thread::yield();
+            }
+
+            REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+            ParallelForDescriptor desc{};
+            desc._iterCount = 16u;
+            desc._partitionSize = 4u;
+            desc._priority = TaskPriority::DONT_CARE_NO_IDLE;
+            Parallel_For( pool, desc, []( const U32, const U32 ) {} );
+
+            const Memory::FrameAllocationSnapshot snap1 = FinishTaskPoolTestEpoch();
+            CHECK( snap1._valid );
+            CHECK( ( snap1._failureFlags & Memory::COVERAGE_OUTSTANDING_AT_SUSPEND ) == 0u );
+
+            // Now open a second epoch while releasing the saturated workers so unstarted helpers drain past closed.
+            REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+            releaseBlockers.store( true, std::memory_order_release );
+            pool.waitForAllTasks( true );
+            const Memory::FrameAllocationSnapshot snap2 = FinishTaskPoolTestEpoch();
+
+            CHECK( snap2._valid );
+            CHECK( snap2._lateAdmissions == 0u );
+        }
+
+        SECTION( "Main helping an untracked Parallel_For helper during an open epoch does not leak main TLS" )
+        {
+            TaskPool pool{ "PF_UNTRACKED_HELP" };
+            REQUIRE( pool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                pool.shutdown();
+            };
+
+            // Occupy the single worker so a background thread's Parallel_For helper stays queued for main to help.
+            std::atomic_bool blockerReady{ false };
+            std::atomic_bool releaseBlocker{ false };
+            pool.enqueue( *CreateTask( [&]( Task& )
+            {
+                blockerReady.store( true, std::memory_order_release );
+                while ( !releaseBlocker.load( std::memory_order_acquire ) )
+                {
+                    std::this_thread::yield();
+                }
+            } ), TaskPriority::DONT_CARE_NO_IDLE );
+            while ( !blockerReady.load( std::memory_order_acquire ) )
+            {
+                std::this_thread::yield();
+            }
+
+            std::atomic_bool bgStarted{ false };
+            std::atomic_bool releaseBg{ false };
+            std::atomic_bool mainHelped{ false };
+            const auto mainId = std::this_thread::get_id();
+
+            std::thread bgThread( [&]()
+            {
+                ParallelForDescriptor desc{};
+                desc._iterCount = 64u;
+                desc._partitionSize = 1u;
+                desc._priority = TaskPriority::HIGH;
+                Parallel_For( pool, desc, [&]( const U32, const U32 )
+                {
+                    if ( std::this_thread::get_id() != mainId )
+                    {
+                        bgStarted.store( true, std::memory_order_release );
+                        while ( !releaseBg.load( std::memory_order_acquire ) )
+                        {
+                            std::this_thread::yield();
+                        }
+                    }
+                    else
+                    {
+                        mainHelped.store( true, std::memory_order_release );
+                        Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 512u );
+                        releaseBg.store( true, std::memory_order_release );
+                    }
+                } );
+            } );
+
+            while ( !bgStarted.load( std::memory_order_acquire ) )
+            {
+                std::this_thread::yield();
+            }
+
+            REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+            while ( !mainHelped.load( std::memory_order_acquire ) )
+            {
+                pool.threadWaiting();
+                std::this_thread::yield();
+            }
+            const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+
+            bgThread.join();
+            releaseBlocker.store( true, std::memory_order_release );
+            pool.waitForAllTasks( true );
+
+            CHECK( mainHelped.load() );
+            CHECK( snap._valid );
+            CHECK( snap._disallowed._count == 0u );
+            CHECK( snap._disallowed._bytes == 0u );
+        }
+    }
+
+    TEST_CASE( "TaskPool coverage failures: unticketed waits, outstanding at suspend, late admission, slot reuse", "[threading][mid_frame_alloc]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        TaskPool pool{ "ALLOC_COVERAGE_TEST" };
+        REQUIRE( pool.init( 2u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        SECTION( "TaskPool::wait on an unticketed task flags COVERAGE_UNTICKETED_JOIN" )
+        {
+            Task* detached = CreateTask( []( Task& ) {} );
+            pool.enqueue( *detached );
+
+            REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+            pool.wait( *detached );
+            const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+
+            CHECK_FALSE( snap._valid );
+            CHECK( snap._unticketedWaits == 1u );
+            CHECK( ( snap._failureFlags & Memory::COVERAGE_UNTICKETED_JOIN ) != 0u );
+        }
+
+        SECTION( "Admission after close is rejected and increments lateAdmissions" )
+        {
+            const U32 epoch = Attorney::AllocationTrackerTest::BeginMidFrameTracking();
+            REQUIRE( epoch != 0u );
+            Attorney::AllocationTrackerTest::SuspendMidFrameTracking();
+            CHECK_FALSE( Attorney::AllocationTrackerTest::AcquireTicket( epoch ) );
+            {
+                Attorney::AllocationTrackerTest::ScopedPresentationResume present{};
+            }
+            const Memory::FrameAllocationSnapshot snap = Attorney::AllocationTrackerTest::EndMidFrameTracking( true, 1u );
+
+            CHECK_FALSE( snap._valid );
+            CHECK( snap._lateAdmissions == 1u );
+            CHECK( ( snap._failureFlags & Memory::COVERAGE_LATE_ADMISSION ) != 0u );
+        }
+
+        SECTION( "Suspend with outstanding ticket poisons session without waiting and next session is clean" )
+        {
+            std::atomic_bool workerRunning{ false };
+            std::atomic_bool releaseWorker{ false };
+
+            REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+            Task* straggler = CreateTask( [&]( Task& )
+            {
+                workerRunning.store( true, std::memory_order_release );
+                while ( !releaseWorker.load( std::memory_order_acquire ) )
+                {
+                    std::this_thread::yield();
+                }
+                Memory::RecordHeapRequest( Memory::AllocationOrigin::COMMAND_MEMORY, 999u );
+            } );
+            pool.enqueueJoined( *straggler, TaskPriority::DONT_CARE_NO_IDLE );
+            while ( !workerRunning.load( std::memory_order_acquire ) )
+            {
+                std::this_thread::yield();
+            }
+
+            // Suspend while straggler holds a ticket: must return immediately and poison session.
+            Attorney::AllocationTrackerTest::SuspendMidFrameTracking();
+            {
+                Attorney::AllocationTrackerTest::ScopedPresentationResume present{};
+            }
+            const Memory::FrameAllocationSnapshot badSnap = Attorney::AllocationTrackerTest::EndMidFrameTracking( true, 1u );
+
+            CHECK_FALSE( badSnap._valid );
+            CHECK( ( badSnap._failureFlags & Memory::COVERAGE_OUTSTANDING_AT_SUSPEND ) != 0u );
+            CHECK( Attorney::AllocationTrackerTest::IsSessionPoisoned() );
+            CHECK( Attorney::AllocationTrackerTest::BeginMidFrameTracking() == 0u );
+
+            // Release straggler cleanly and verify a freshly reset session is uncontaminated.
+            releaseWorker.store( true, std::memory_order_release );
+            pool.wait( *straggler );
+
+            Attorney::AllocationTrackerTest::ResetSession();
+            REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+            const Memory::FrameAllocationSnapshot cleanSnap = FinishTaskPoolTestEpoch();
+            CHECK( cleanSnap._valid );
+            CHECK( cleanSnap._disallowed._count == 0u );
+            CHECK( cleanSnap._disallowed._bytes == 0u );
+        }
+
+        SECTION( "Pooled Task slot reuse clears previous ticket fields" )
+        {
+            REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+            Task* first = CreateTask( []( Task& ) {} );
+            pool.enqueueJoined( *first );
+            pool.wait( *first );
+            CHECK( first->_allocEpoch != 0u );
+            const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+            CHECK( snap._valid );
+
+            // Cycle through the ring buffer to force slot reuse and verify fields are zeroed.
+            bool reusedCleanly = false;
+            for ( U32 i = 0u; i < Config::MAX_POOLED_TASKS; ++i )
+            {
+                Task* t = CreateTask( []( Task& ) {} );
+                const bool match = ( t == first );
+                const bool clean = ( t->_allocEpoch == 0u && t->_allocTicketActive == 0u );
+                pool.enqueue( *t, TaskPriority::REALTIME );
+                if ( match )
+                {
+                    reusedCleanly = clean;
+                    break;
+                }
+            }
+            CHECK( reusedCleanly );
+        }
+    }
+#endif
 }

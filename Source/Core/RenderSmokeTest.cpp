@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/RenderSmokeTest.h"
+#include "Headers/Profiler.h"
 #include "Headers/SmokeOutput.h"
 #include "Headers/SmokeRuntimeDialogs.h"
 
@@ -8,6 +9,7 @@
 
 #include <cstdarg>
 #include <cinttypes>
+#include <limits>
 #include <mutex>
 
 #if defined(IS_WINDOWS_BUILD)
@@ -59,6 +61,11 @@ namespace Divide::RenderSmokeTest
         return std::fflush( output ) == 0;
     }
 
+    struct AllocationTrackerSmokeAccess
+    {
+        using ScopedUntracked = Attorney::AllocationTrackerSmoke::ScopedUntracked;
+    };
+
     namespace
     {
         constexpr U32 MAX_TARGET_PRESENTS = 1000000u;
@@ -67,6 +74,7 @@ namespace Divide::RenderSmokeTest
         {
             Options _options{};
             Progress _progress{ 300u };
+            MidFrameAllocReducer _midFrameAllocReducer{};
             FirstFailureLatch _failureLatch{};
             std::mutex _eventMutex{};
             std::FILE* _events{ nullptr };
@@ -79,6 +87,17 @@ namespace Divide::RenderSmokeTest
             return state;
         }
 
+        [[nodiscard]] bool CheckedAddU64( U64& dst, const U64 add ) noexcept
+        {
+            if ( add > std::numeric_limits<U64>::max() - dst )
+            {
+                dst = std::numeric_limits<U64>::max();
+                return false;
+            }
+            dst += add;
+            return true;
+        }
+
         [[noreturn]] void FailOutput() noexcept
         {
             std::fprintf( stderr, "Render smoke test could not write its diagnostic output.\n" );
@@ -88,6 +107,7 @@ namespace Divide::RenderSmokeTest
 
         void Emit( const char* format, ... ) noexcept
         {
+            AllocationTrackerSmokeAccess::ScopedUntracked untracked{};
             Runtime& state = State();
             std::lock_guard<std::mutex> lock( state._eventMutex );
             if ( state._events == nullptr )
@@ -171,6 +191,7 @@ namespace Divide::RenderSmokeTest
         bool hasProject = false;
         bool hasScene = false;
         bool hasMaterialView = false;
+        bool hasMidFrameAllocs = false;
         bool incompatible = compatibility._disableRenderAPIDebugging || compatibility._disableEditor;
 
         for ( const std::string_view argument : arguments )
@@ -381,6 +402,35 @@ namespace Divide::RenderSmokeTest
                 }
                 options._disableBindingCache = true;
             }
+            else if ( argument == "--smokeMidFrameAllocs" || argument.starts_with( "--smokeMidFrameAllocs=" ) )
+            {
+                sawOption = true;
+                if ( hasMidFrameAllocs || argument == "--smokeMidFrameAllocs" )
+                {
+                    errorOut = "Invalid or duplicate --smokeMidFrameAllocs option";
+                    return ParseResult::ERROR;
+                }
+                const std::string_view value = argument.substr( std::string_view{ "--smokeMidFrameAllocs=" }.size() );
+                if ( value == "report" )
+                {
+                    options._midFrameAllocs = MidFrameAllocMode::REPORT;
+                }
+                else if ( value == "gate" )
+                {
+                    options._midFrameAllocs = MidFrameAllocMode::GATE;
+                }
+                else
+                {
+                    errorOut = "Invalid --smokeMidFrameAllocs mode; expected report or gate";
+                    return ParseResult::ERROR;
+                }
+                hasMidFrameAllocs = true;
+            }
+            else if ( Util::MatchCommandLineArgument( argument, "disableRenderAPIDebugging" )._kind == Util::CommandLineArgumentKind::FLAG ||
+                      Util::MatchCommandLineArgument( argument, "disableEditor" )._kind == Util::CommandLineArgumentKind::FLAG )
+            {
+                incompatible = true;
+            }
         }
 
         if ( !mode )
@@ -427,6 +477,41 @@ namespace Divide::RenderSmokeTest
         {
             errorOut = "--smokeDisableBindingCache requires --smokePerfMode";
             return ParseResult::ERROR;
+        }
+
+        if ( options._midFrameAllocs != MidFrameAllocMode::OFF )
+        {
+#if !DVD_ALLOCATION_TRACKING
+            errorOut = "--smokeMidFrameAllocs requires an instrumented (Debug or Profile) build";
+            return ParseResult::ERROR;
+#else
+            if ( options._targetPresents <= Config::AllocationTracking::SMOKE_WARMUP_PRESENTS )
+            {
+                errorOut = "--smokeMidFrameAllocs requires --smokeFrames greater than the warmup present count";
+                return ParseResult::ERROR;
+            }
+
+            if ( options._midFrameAllocs == MidFrameAllocMode::GATE )
+            {
+                if ( !Memory::HasGlobalNewObserver() )
+                {
+                    errorOut = "--smokeMidFrameAllocs=gate requires the global operator new observer";
+                    return ParseResult::ERROR;
+                }
+
+                if ( options._renderDocCapture ||
+                     options._pipelineTrace ||
+                     options._perfMode ||
+                     options._pausedEditor ||
+                     !options._materialView.empty() ||
+                     options._serialViewRecording )
+                {
+                    errorOut = "--smokeMidFrameAllocs=gate cannot be combined with RenderDoc capture, pipeline tracing, "
+                               "perf mode, paused editor, material view, or serial view recording";
+                    return ParseResult::ERROR;
+                }
+            }
+#endif
         }
 
         if ( incompatible || !hasOutput || options._outputDirectory.empty() || !hasRunID || !IsValidRunID( options._runID ) ||
@@ -577,6 +662,453 @@ namespace Divide::RenderSmokeTest
         return _presentCount.load( std::memory_order_relaxed );
     }
 
+    bool Progress::sceneReady() const noexcept
+    {
+        return _sceneReady.load( std::memory_order_acquire );
+    }
+
+    void MidFrameAllocReducer::reset( const MidFrameAllocMode mode, const U32 warmupPresents, const U32 targetPresents ) noexcept
+    {
+        _mode = mode;
+        _warmupPresents = warmupPresents;
+        _targetPresents = targetPresents;
+        _expectedNextPresent = warmupPresents;
+        _windowEntered = false;
+        _warmupCaptureGen = 0u;
+        _optickCaptureDetected = false;
+        _coverageFailure = nullptr;
+        _measuredFrames = 0u;
+        _measuredPresents = 0u;
+        _fixedStepsTotal = 0u;
+        _minimizedFrames = 0u;
+        _disallowedCountTotal = 0u;
+        _disallowedCountMax = 0u;
+        _disallowedBytesTotal = 0u;
+        _disallowedBytesMax = 0u;
+        _disallowedPeakRequestMax = 0u;
+        _allowedCountTotal = 0u;
+        _allowedCountMax = 0u;
+        _allowedBytesTotal = 0u;
+        _allowedBytesMax = 0u;
+        _allowedPeakRequestMax = 0u;
+        _allowedByReason = {};
+        _originTotals = {};
+        _externalTotals = {};
+        _unticketedWaits = 0u;
+        _lateAdmissions = 0u;
+        _firstOffendingEpoch = 0u;
+        _firstOffendingPresent = 0u;
+    }
+
+    void MidFrameAllocReducer::latchCoverageFailure( const char* reason ) noexcept
+    {
+        if ( _coverageFailure == nullptr && reason != nullptr )
+        {
+            _coverageFailure = reason;
+        }
+    }
+
+    void MidFrameAllocReducer::markWindowStart( const bool optickCaptureActive, const U64 optickCaptureGeneration ) noexcept
+    {
+        if ( !_windowEntered )
+        {
+            _windowEntered = true;
+            _warmupCaptureGen = optickCaptureGeneration;
+            if ( optickCaptureActive )
+            {
+                _optickCaptureDetected = true;
+            }
+        }
+    }
+
+    void MidFrameAllocReducer::checkOptickCapture( const bool optickCaptureActive, const U64 optickCaptureGeneration ) noexcept
+    {
+        if ( !_windowEntered )
+        {
+            _windowEntered = true;
+            _warmupCaptureGen = optickCaptureGeneration;
+        }
+        if ( optickCaptureActive || optickCaptureGeneration != _warmupCaptureGen )
+        {
+            _optickCaptureDetected = true;
+        }
+    }
+
+    void MidFrameAllocReducer::checkPresentProgression( const U32 presentsBefore, const U32 presentsAfter ) noexcept
+    {
+        if ( presentsBefore < _warmupPresents || presentsBefore >= _targetPresents )
+        {
+            latchCoverageFailure( "out_of_window" );
+        }
+        if ( presentsBefore != _expectedNextPresent )
+        {
+            latchCoverageFailure( presentsBefore > _expectedNextPresent ? "present_gap" : "out_of_order_present" );
+        }
+        if ( presentsAfter < presentsBefore || ( presentsAfter - presentsBefore ) > 1u )
+        {
+            latchCoverageFailure( "invalid_present_delta" );
+        }
+        else
+        {
+            _expectedNextPresent = presentsAfter;
+        }
+    }
+
+    void MidFrameAllocReducer::recordSample( const Memory::FrameAllocationSnapshot& snapshot,
+                                             const U32 presentsBefore,
+                                             const U32 presentsAfter,
+                                             const bool optickCaptureActive,
+                                             const U64 optickCaptureGeneration ) noexcept
+    {
+        checkOptickCapture( optickCaptureActive, optickCaptureGeneration );
+        checkPresentProgression( presentsBefore, presentsAfter );
+
+        if ( !CheckedAddU64( _measuredFrames, 1u ) )
+        {
+            latchCoverageFailure( "reducer_overflow" );
+        }
+        if ( presentsAfter == presentsBefore + 1u )
+        {
+            if ( !CheckedAddU64( _measuredPresents, 1u ) )
+            {
+                latchCoverageFailure( "reducer_overflow" );
+            }
+        }
+
+        if ( !CheckedAddU64( _fixedStepsTotal, snapshot._fixedSteps ) )
+        {
+            latchCoverageFailure( "reducer_overflow" );
+        }
+
+        if ( !snapshot._valid )
+        {
+            latchCoverageFailure( Memory::CoverageFailureToken( snapshot._failureFlags ) );
+        }
+
+        const Memory::AllocationBucket allowedTotal = snapshot.totalAllowed();
+
+        bool overflowed = false;
+        overflowed |= !CheckedAddU64( _disallowedCountTotal, snapshot._disallowed._count );
+        overflowed |= !CheckedAddU64( _disallowedBytesTotal, snapshot._disallowed._bytes );
+        overflowed |= !CheckedAddU64( _allowedCountTotal, allowedTotal._count );
+        overflowed |= !CheckedAddU64( _allowedBytesTotal, allowedTotal._bytes );
+        overflowed |= !CheckedAddU64( _unticketedWaits, snapshot._unticketedWaits );
+        overflowed |= !CheckedAddU64( _lateAdmissions, snapshot._lateAdmissions );
+
+        _disallowedCountMax = std::max( _disallowedCountMax, snapshot._disallowed._count );
+        _disallowedBytesMax = std::max( _disallowedBytesMax, snapshot._disallowed._bytes );
+        _disallowedPeakRequestMax = std::max( _disallowedPeakRequestMax, snapshot._disallowed._peakRequest );
+        _allowedCountMax = std::max( _allowedCountMax, allowedTotal._count );
+        _allowedBytesMax = std::max( _allowedBytesMax, allowedTotal._bytes );
+        _allowedPeakRequestMax = std::max( _allowedPeakRequestMax, allowedTotal._peakRequest );
+
+        for ( size_t i = 0u; i < _allowedByReason.size(); ++i )
+        {
+            overflowed |= !CheckedAddU64( _allowedByReason[i]._count, snapshot._allowed[i]._count );
+            overflowed |= !CheckedAddU64( _allowedByReason[i]._bytes, snapshot._allowed[i]._bytes );
+            _allowedByReason[i]._peakRequest = std::max( _allowedByReason[i]._peakRequest, snapshot._allowed[i]._peakRequest );
+        }
+        for ( size_t i = 0u; i < _originTotals.size(); ++i )
+        {
+            overflowed |= !CheckedAddU64( _originTotals[i], snapshot._originCounts[i] );
+        }
+        for ( size_t i = 0u; i < _externalTotals.size(); ++i )
+        {
+            overflowed |= !CheckedAddU64( _externalTotals[i]._count, snapshot._external[i]._count );
+            overflowed |= !CheckedAddU64( _externalTotals[i]._bytes, snapshot._external[i]._bytes );
+            _externalTotals[i]._peakRequest = std::max( _externalTotals[i]._peakRequest, snapshot._external[i]._peakRequest );
+        }
+
+        if ( overflowed )
+        {
+            latchCoverageFailure( "reducer_overflow" );
+        }
+
+        if ( _firstOffendingEpoch == 0u && ( snapshot._disallowed._count > 0u || allowedTotal._count > 0u ) )
+        {
+            _firstOffendingEpoch = snapshot._epoch;
+            _firstOffendingPresent = presentsBefore + 1u;
+        }
+    }
+
+    void MidFrameAllocReducer::recordUnarmedLoop( const U32 presentsBefore,
+                                                  const U32 presentsAfter,
+                                                  const bool frameStartedOk,
+                                                  const bool wasMinimized,
+                                                  const bool optickCaptureActive,
+                                                  const U64 optickCaptureGeneration ) noexcept
+    {
+        checkOptickCapture( optickCaptureActive, optickCaptureGeneration );
+        checkPresentProgression( presentsBefore, presentsAfter );
+
+        if ( presentsAfter != presentsBefore )
+        {
+            latchCoverageFailure( "unarmed_present" );
+        }
+        else if ( wasMinimized && frameStartedOk )
+        {
+            if ( !CheckedAddU64( _minimizedFrames, 1u ) )
+            {
+                latchCoverageFailure( "reducer_overflow" );
+            }
+        }
+        else if ( !frameStartedOk )
+        {
+            latchCoverageFailure( "frame_started_failed" );
+        }
+        else
+        {
+            latchCoverageFailure( "unarmed_loop" );
+        }
+    }
+
+    MidFrameAllocSummary MidFrameAllocReducer::finalize( const bool renderSuccess,
+                                                         const bool optickCaptureActive,
+                                                         const U64 optickCaptureGeneration,
+                                                         const bool hasGlobalNewObserver ) const noexcept
+    {
+        MidFrameAllocSummary summary{};
+        summary._mode = _mode;
+        summary._warmupPresents = _warmupPresents;
+        summary._targetPresents = _targetPresents;
+        summary._measuredFrames = _measuredFrames;
+        summary._measuredPresents = _measuredPresents;
+        summary._fixedStepsTotal = _fixedStepsTotal;
+        summary._minimizedFrames = _minimizedFrames;
+        summary._disallowedCountTotal = _disallowedCountTotal;
+        summary._disallowedCountMax = _disallowedCountMax;
+        summary._disallowedBytesTotal = _disallowedBytesTotal;
+        summary._disallowedBytesMax = _disallowedBytesMax;
+        summary._disallowedPeakRequestMax = _disallowedPeakRequestMax;
+        summary._allowedCountTotal = _allowedCountTotal;
+        summary._allowedCountMax = _allowedCountMax;
+        summary._allowedBytesTotal = _allowedBytesTotal;
+        summary._allowedBytesMax = _allowedBytesMax;
+        summary._allowedPeakRequestMax = _allowedPeakRequestMax;
+        summary._allowedByReason = _allowedByReason;
+        summary._originTotals = _originTotals;
+        summary._externalTotals = _externalTotals;
+        summary._unticketedWaits = _unticketedWaits;
+        summary._lateAdmissions = _lateAdmissions;
+        summary._firstOffendingEpoch = _firstOffendingEpoch;
+        summary._firstOffendingPresent = _firstOffendingPresent;
+        summary._hasGlobalNewObserver = hasGlobalNewObserver;
+
+        const bool optickDetected = _optickCaptureDetected ||
+                                    optickCaptureActive ||
+                                    ( _windowEntered && optickCaptureGeneration != _warmupCaptureGen );
+        summary._optickCaptureDetected = optickDetected;
+        summary._renderOutcome = renderSuccess ? "success" : "failed";
+
+        const U64 expectedPresents = _targetPresents > _warmupPresents
+                                         ? static_cast<U64>( _targetPresents - _warmupPresents )
+                                         : 0u;
+
+        const char* coverageFailure = _coverageFailure;
+        if ( _mode == MidFrameAllocMode::GATE && !hasGlobalNewObserver && coverageFailure == nullptr )
+        {
+            coverageFailure = "missing_global_observer";
+        }
+        if ( _mode == MidFrameAllocMode::GATE && optickDetected && coverageFailure == nullptr )
+        {
+            coverageFailure = "optick_capture_active";
+        }
+        if ( coverageFailure == nullptr && _measuredFrames == 0u )
+        {
+            coverageFailure = "zero_measured_frames";
+        }
+        if ( coverageFailure == nullptr && _measuredPresents != expectedPresents )
+        {
+            coverageFailure = "incomplete_presents";
+        }
+        if ( coverageFailure == nullptr && _measuredFrames < _measuredPresents )
+        {
+            coverageFailure = "frame_present_mismatch";
+        }
+        if ( coverageFailure == nullptr && _unticketedWaits > 0u )
+        {
+            coverageFailure = "unticketed_join";
+        }
+        if ( coverageFailure == nullptr && _lateAdmissions > 0u )
+        {
+            coverageFailure = "late_admission";
+        }
+        if ( coverageFailure == nullptr && _mode == MidFrameAllocMode::GATE && _fixedStepsTotal == 0u )
+        {
+            coverageFailure = "zero_fixed_steps";
+        }
+
+        summary._coverageOk = ( coverageFailure == nullptr );
+        summary._budgetOk = ( _disallowedCountTotal == 0u &&
+                              _disallowedBytesTotal == 0u &&
+                              _allowedCountTotal == 0u &&
+                              _allowedBytesTotal == 0u );
+
+        if ( !summary._coverageOk )
+        {
+            summary._failureReason = coverageFailure;
+            summary._allocOutcome = "mid_frame_alloc_coverage";
+        }
+        else if ( _mode == MidFrameAllocMode::REPORT )
+        {
+            summary._failureReason = "none";
+            summary._allocOutcome = "report_ok";
+        }
+        else if ( summary._budgetOk )
+        {
+            summary._failureReason = "none";
+            summary._allocOutcome = "gate_pass";
+        }
+        else
+        {
+            summary._failureReason = "mid_frame_alloc_budget";
+            summary._allocOutcome = "mid_frame_alloc_budget";
+        }
+
+        return summary;
+    }
+
+    std::string FormatMidFrameAllocRecord( const Options& options,
+                                           const MidFrameAllocSummary& summary,
+                                           const bool multiLineResultFile )
+    {
+        std::string allowedReasons;
+        for ( size_t i = 1u; i < summary._allowedByReason.size(); ++i )
+        {
+            if ( summary._allowedByReason[i]._count == 0u && summary._allowedByReason[i]._bytes == 0u )
+            {
+                continue;
+            }
+            if ( !allowedReasons.empty() )
+            {
+                allowedReasons.push_back( ',' );
+            }
+            if ( i < to_base( Memory::AllowReason::COUNT ) )
+            {
+                allowedReasons += Memory::AllowReasonName( static_cast<Memory::AllowReason>( i ) );
+            }
+            else
+            {
+                allowedReasons += "reason_";
+                allowedReasons += std::to_string( i );
+            }
+            allowedReasons.push_back( ':' );
+            allowedReasons += std::to_string( summary._allowedByReason[i]._count );
+            allowedReasons.push_back( ':' );
+            allowedReasons += std::to_string( summary._allowedByReason[i]._bytes );
+        }
+        if ( allowedReasons.empty() )
+        {
+            allowedReasons = "none";
+        }
+
+        const char sep = multiLineResultFile ? '\n' : ' ';
+        std::string out;
+        out.reserve( 1024u );
+        if ( !multiLineResultFile )
+        {
+            out += "MID_FRAME_ALLOC ";
+        }
+
+        auto appendStr = [&]( const char* key, const char* val )
+        {
+            if ( !out.empty() && out.back() != ' ' && out.back() != '\n' )
+            {
+                out.push_back( sep );
+            }
+            out += key;
+            out.push_back( '=' );
+            out += val;
+        };
+        auto appendU64 = [&]( const char* key, const U64 val )
+        {
+            if ( !out.empty() && out.back() != ' ' && out.back() != '\n' )
+            {
+                out.push_back( sep );
+            }
+            out += key;
+            out.push_back( '=' );
+            out += std::to_string( val );
+        };
+
+        appendU64( "version", 1u );
+        if ( !multiLineResultFile )
+        {
+            appendStr( "run_id", options._runID.c_str() );
+        }
+        appendStr( "mode", MidFrameAllocModeName( summary._mode ) );
+        appendStr( "coverage", Memory::ALLOCATION_COVERAGE_LABEL );
+#if defined(ENABLE_MIMALLOC)
+        appendU64( "mimalloc", 1u );
+#else
+        appendU64( "mimalloc", 0u );
+#endif
+        appendU64( "global_new", summary._hasGlobalNewObserver ? 1u : 0u );
+        appendU64( "optick_capture", summary._optickCaptureDetected ? 1u : 0u );
+        appendU64( "perf_mode", options._perfMode ? 1u : 0u );
+        appendU64( "editor_paused", options._pausedEditor ? 1u : 0u );
+        appendStr( "material_view", options._materialView.empty() ? "none" : options._materialView.c_str() );
+        appendU64( "serial_view_recording", options._serialViewRecording ? 1u : 0u );
+        appendU64( "renderdoc_capture", options._renderDocCapture ? 1u : 0u );
+        appendU64( "pipeline_trace", options._pipelineTrace ? 1u : 0u );
+        appendU64( "warmup", summary._warmupPresents );
+        if ( !multiLineResultFile )
+        {
+            appendU64( "target", summary._targetPresents );
+        }
+        appendU64( "measured_frames", summary._measuredFrames );
+        appendU64( "measured_presents", summary._measuredPresents );
+        appendU64( "fixed_steps_total", summary._fixedStepsTotal );
+        appendU64( "minimized_frames", summary._minimizedFrames );
+        appendU64( "disallowed_count_total", summary._disallowedCountTotal );
+        appendU64( "disallowed_count_max", summary._disallowedCountMax );
+        appendU64( "disallowed_bytes_total", summary._disallowedBytesTotal );
+        appendU64( "disallowed_bytes_max", summary._disallowedBytesMax );
+        appendU64( "disallowed_peak_request_max", summary._disallowedPeakRequestMax );
+        appendU64( "allowed_count_total", summary._allowedCountTotal );
+        appendU64( "allowed_count_max", summary._allowedCountMax );
+        appendU64( "allowed_bytes_total", summary._allowedBytesTotal );
+        appendU64( "allowed_bytes_max", summary._allowedBytesMax );
+        appendU64( "allowed_peak_request_max", summary._allowedPeakRequestMax );
+        appendStr( "allowed_reasons", allowedReasons.c_str() );
+
+        appendU64( "origin_global_new", summary._originTotals[to_base( Memory::AllocationOrigin::GLOBAL_NEW )] );
+        appendU64( "origin_eastl_extended", summary._originTotals[to_base( Memory::AllocationOrigin::EASTL_EXTENDED )] );
+        appendU64( "origin_eastl_allocator", summary._originTotals[to_base( Memory::AllocationOrigin::EASTL_ALLOCATOR )] );
+        appendU64( "origin_dvd_allocator", summary._originTotals[to_base( Memory::AllocationOrigin::DVD_ALLOCATOR )] );
+        appendU64( "origin_task_queue", summary._originTotals[to_base( Memory::AllocationOrigin::TASK_QUEUE )] );
+        appendU64( "origin_frame_arena_slab", summary._originTotals[to_base( Memory::AllocationOrigin::FRAME_ARENA_SLAB )] );
+        appendU64( "origin_command_memory", summary._originTotals[to_base( Memory::AllocationOrigin::COMMAND_MEMORY )] );
+        appendU64( "origin_ecs_pool", summary._originTotals[to_base( Memory::AllocationOrigin::ECS_POOL )] );
+
+        appendU64( "ext_imgui_count", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::IMGUI )]._count );
+        appendU64( "ext_imgui_bytes", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::IMGUI )]._bytes );
+        appendU64( "ext_vulkan_count", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::VULKAN )]._count );
+        appendU64( "ext_vulkan_bytes", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::VULKAN )]._bytes );
+        appendU64( "ext_vma_count", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::VMA )]._count );
+        appendU64( "ext_vma_bytes", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::VMA )]._bytes );
+        appendU64( "ext_fontstash_count", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::FONTSTASH )]._count );
+        appendU64( "ext_fontstash_bytes", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::FONTSTASH )]._bytes );
+        appendU64( "ext_jolt_count", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::JOLT )]._count );
+        appendU64( "ext_jolt_bytes", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::JOLT )]._bytes );
+        appendU64( "ext_detour_count", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::DETOUR )]._count );
+        appendU64( "ext_detour_bytes", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::DETOUR )]._bytes );
+
+        appendU64( "unticketed_waits", summary._unticketedWaits );
+        appendU64( "late_admissions", summary._lateAdmissions );
+        appendU64( "first_offending_epoch", summary._firstOffendingEpoch );
+        appendU64( "first_offending_present", summary._firstOffendingPresent );
+        appendStr( "failure_reason", summary._failureReason );
+        appendStr( "render_outcome", summary._renderOutcome );
+        appendStr( "alloc_outcome", summary._allocOutcome );
+
+        if ( multiLineResultFile )
+        {
+            out.push_back( '\n' );
+        }
+        return out;
+    }
+
     bool Progress::readyToStop() const noexcept
     {
         return !_failed.load( std::memory_order_acquire ) &&
@@ -630,6 +1162,9 @@ namespace Divide::RenderSmokeTest
         }
 
         state._progress.reset( state._options._targetPresents, state._options._windowCapture );
+        state._midFrameAllocReducer.reset( state._options._midFrameAllocs,
+                                           Config::AllocationTracking::SMOKE_WARMUP_PRESENTS,
+                                           state._options._targetPresents );
         {
             using RuntimeOptions::OptionBit;
             const Options& options = state._options;
@@ -642,7 +1177,9 @@ namespace Divide::RenderSmokeTest
                                      bit( options._perfMode, OptionBit::PERF_MODE ) |
                                      bit( options._perfMode && options._gpuScopeTimings, OptionBit::GPU_SCOPE_TIMINGS ) |
                                      bit( options._serialViewRecording, OptionBit::SERIAL_VIEW_RECORDING ) |
-                                     bit( options._perfMode && options._disableBindingCache, OptionBit::BINDING_CACHE_DISABLED ),
+                                     bit( options._perfMode && options._disableBindingCache, OptionBit::BINDING_CACHE_DISABLED ) |
+                                     bit( options._midFrameAllocs == MidFrameAllocMode::REPORT, OptionBit::MID_FRAME_ALLOCS_REPORT ) |
+                                     bit( options._midFrameAllocs == MidFrameAllocMode::GATE, OptionBit::MID_FRAME_ALLOCS_GATE ),
                                      std::memory_order_relaxed );
         }
         Emit( "START run=%s target=%u backend=%s project=%s scene=%s", state._options._runID.c_str(), state._options._targetPresents,
@@ -795,13 +1332,74 @@ namespace Divide::RenderSmokeTest
 
     void RecordPresent( const bool mainWindow, const bool successful, const bool recreating ) noexcept
     {
+        AllocationTrackerSmokeAccess::ScopedUntracked untracked{};
         Runtime& state = State();
         if ( !Enabled() || !state._progress.recordPresent( mainWindow, successful, recreating ) )
         {
             return;
         }
 
-        Emit( "PRESENT count=%u", state._progress.presentCount() );
+        const U32 presentCount = state._progress.presentCount();
+        if ( MidFrameAllocsActive() && presentCount == Config::AllocationTracking::SMOKE_WARMUP_PRESENTS )
+        {
+            std::lock_guard<std::mutex> lock( state._eventMutex );
+            state._midFrameAllocReducer.markWindowStart( Profiler::IsCaptureActive(), Profiler::CaptureGeneration() );
+        }
+
+        Emit( "PRESENT count=%u", presentCount );
+    }
+
+    bool InMidFrameAllocMeasurementWindow( const U32 presentsBefore ) noexcept
+    {
+        if ( !MidFrameAllocsActive() )
+        {
+            return false;
+        }
+
+        const Runtime& state = State();
+        return state._progress.sceneReady() &&
+               presentsBefore >= Config::AllocationTracking::SMOKE_WARMUP_PRESENTS &&
+               presentsBefore < state._options._targetPresents;
+    }
+
+    void RecordAllocationSample( const Memory::FrameAllocationSnapshot& snapshot,
+                                 const U32 presentsBefore,
+                                 const U32 presentsAfter ) noexcept
+    {
+        if ( !MidFrameAllocsActive() )
+        {
+            return;
+        }
+
+        AllocationTrackerSmokeAccess::ScopedUntracked untracked{};
+        Runtime& state = State();
+        std::lock_guard<std::mutex> lock( state._eventMutex );
+        state._midFrameAllocReducer.recordSample( snapshot,
+                                                  presentsBefore,
+                                                  presentsAfter,
+                                                  Profiler::IsCaptureActive(),
+                                                  Profiler::CaptureGeneration() );
+    }
+
+    void RecordUnarmedLoop( const U32 presentsBefore,
+                            const U32 presentsAfter,
+                            const bool frameStartedOk,
+                            const bool wasMinimized ) noexcept
+    {
+        if ( !MidFrameAllocsActive() )
+        {
+            return;
+        }
+
+        AllocationTrackerSmokeAccess::ScopedUntracked untracked{};
+        Runtime& state = State();
+        std::lock_guard<std::mutex> lock( state._eventMutex );
+        state._midFrameAllocReducer.recordUnarmedLoop( presentsBefore,
+                                                       presentsAfter,
+                                                       frameStartedOk,
+                                                       wasMinimized,
+                                                       Profiler::IsCaptureActive(),
+                                                       Profiler::CaptureGeneration() );
     }
 
     bool TryBeginCapture() noexcept
@@ -854,13 +1452,35 @@ namespace Divide::RenderSmokeTest
 
     bool Complete( const bool engineClean ) noexcept
     {
+        AllocationTrackerSmokeAccess::ScopedUntracked untracked{};
         Runtime& state = State();
         if ( !Enabled() )
         {
             return engineClean;
         }
 
-        const bool success = IsSuccessfulResult( engineClean, state._normalStop, state._progress.readyToStop() );
+        const bool renderSuccess = IsSuccessfulResult( engineClean, state._normalStop, state._progress.readyToStop() );
+        bool success = renderSuccess;
+        std::string extraResultFields;
+
+        if ( MidFrameAllocsActive() )
+        {
+            MidFrameAllocSummary summary{};
+            {
+                std::lock_guard<std::mutex> lock( state._eventMutex );
+                summary = state._midFrameAllocReducer.finalize( renderSuccess,
+                                                                Profiler::IsCaptureActive(),
+                                                                Profiler::CaptureGeneration() );
+            }
+            const std::string eventRecord = FormatMidFrameAllocRecord( state._options, summary, false );
+            Emit( "%s", eventRecord.c_str() );
+
+            const bool allocSuccess = summary._coverageOk &&
+                                      ( state._options._midFrameAllocs == MidFrameAllocMode::REPORT || summary._budgetOk );
+            success = renderSuccess && allocSuccess;
+            extraResultFields = FormatMidFrameAllocRecord( state._options, summary, true );
+        }
+
         Emit( "RESULT status=%s presents=%u", success ? "success" : "failed", state._progress.presentCount() );
 
         const std::filesystem::path resultPath = std::filesystem::path{ state._options._outputDirectory } / "result.txt";
@@ -871,13 +1491,16 @@ namespace Divide::RenderSmokeTest
             return false;
         }
 
-        const bool written = std::fprintf( output, "run_id=%s\nstatus=%s\nbackend=%s\npresents=%u\ntarget=%u\ncapture=scene.png\nwindow_capture=%s\n",
-                                           state._options._runID.c_str(),
-                                           success ? "success" : "failed",
-                                           state._options._backend == Backend::VULKAN ? "Vulkan" : "OpenGL",
-                                           state._progress.presentCount(),
-                                           state._options._targetPresents,
-                                           state._options._windowCapture ? "editor.png" : "not_requested" ) >= 0;
+        const bool baseWritten = std::fprintf( output, "run_id=%s\nstatus=%s\nbackend=%s\npresents=%u\ntarget=%u\ncapture=scene.png\nwindow_capture=%s\n",
+                                               state._options._runID.c_str(),
+                                               success ? "success" : "failed",
+                                               state._options._backend == Backend::VULKAN ? "Vulkan" : "OpenGL",
+                                               state._progress.presentCount(),
+                                               state._options._targetPresents,
+                                               state._options._windowCapture ? "editor.png" : "not_requested" ) >= 0;
+        const bool extraWritten = extraResultFields.empty() ||
+                                  std::fwrite( extraResultFields.data(), 1u, extraResultFields.size(), output ) == extraResultFields.size();
+        const bool written = baseWritten && extraWritten;
         const bool closed = std::fclose( output ) == 0;
         const bool eventsClosed = std::fclose( state._events ) == 0;
         state._events = nullptr;

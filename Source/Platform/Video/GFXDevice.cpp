@@ -1767,32 +1767,36 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        const bool editorRunning = Config::Build::ENABLE_EDITOR && context().editor().running();
-        if ( !editorRunning )
         {
-            PROFILE_SCOPE("Blit Backbuffer", Profiler::Category::Graphics);
+            Attorney::AllocationTrackerGFX::ScopedPresentationResume allocPresentResume{};
 
-            Handle<GFX::CommandBuffer> bufferHandle = GFX::AllocateCommandBuffer("Blit Backbuffer");
-            GFX::CommandBuffer* buffer = GFX::Get(bufferHandle);
+            const bool editorRunning = Config::Build::ENABLE_EDITOR && context().editor().running();
+            if ( !editorRunning )
+            {
+                PROFILE_SCOPE("Blit Backbuffer", Profiler::Category::Graphics);
 
-            GFX::BeginRenderPassCommand beginRenderPassCmd{};
-            beginRenderPassCmd._target = SCREEN_TARGET_ID;
-            beginRenderPassCmd._name = "Blit Backbuffer";
-            beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLACK, true };
-            beginRenderPassCmd._descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
-            GFX::EnqueueCommand( *buffer, beginRenderPassCmd );
+                Handle<GFX::CommandBuffer> bufferHandle = GFX::AllocateCommandBuffer("Blit Backbuffer");
+                GFX::CommandBuffer* buffer = GFX::Get(bufferHandle);
 
-            const auto& screenAtt = renderTargetPool().getRenderTarget( RenderTargetNames::BACK_BUFFER )->getAttachment( RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO );
-            const auto& texData = Get(screenAtt->texture())->getView();
+                GFX::BeginRenderPassCommand beginRenderPassCmd{};
+                beginRenderPassCmd._target = SCREEN_TARGET_ID;
+                beginRenderPassCmd._name = "Blit Backbuffer";
+                beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLACK, true };
+                beginRenderPassCmd._descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
+                GFX::EnqueueCommand( *buffer, beginRenderPassCmd );
 
-            // The back buffer holds linear values (sRGB storage is decoded on read). If the screen can't encode to sRGB, do it in the shader.
-            drawTextureInViewport( texData, screenAtt->_descriptor._sampler, context().mainWindow().renderingViewport(), !GetDeviceInformation()._screenSRGB, false, false, *buffer );
+                const auto& screenAtt = renderTargetPool().getRenderTarget( RenderTargetNames::BACK_BUFFER )->getAttachment( RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO );
+                const auto& texData = Get(screenAtt->texture())->getView();
 
-            GFX::EnqueueCommand<GFX::EndRenderPassCommand>( *buffer );
-            flushCommandBuffer( MOV(bufferHandle) );
+                // The back buffer holds linear values (sRGB storage is decoded on read). If the screen can't encode to sRGB, do it in the shader.
+                drawTextureInViewport( texData, screenAtt->_descriptor._sampler, context().mainWindow().renderingViewport(), !GetDeviceInformation()._screenSRGB, false, false, *buffer );
+
+                GFX::EnqueueCommand<GFX::EndRenderPassCommand>( *buffer );
+                flushCommandBuffer( MOV(bufferHandle) );
+            }
+
+            context().app().windowManager().flushWindow();
         }
-
-        context().app().windowManager().flushWindow();
         _debugViews.releaseRetired();
 
         {

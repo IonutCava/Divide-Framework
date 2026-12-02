@@ -19,7 +19,7 @@ void ParticleColourGenerator::generate(Task& packagedTasksParent,
                                     ParticleData::g_threadPartitionSize,
                                     [&](iter_t_start from, iter_t_start to)
     {
-        parentPool.enqueue(*CreateTask(
+        parentPool.enqueueJoined(*CreateTask(
                    &packagedTasksParent,
                    [this, from, to](const Task&) {
                        std::for_each(from, to, [&](FColour4& colour)
@@ -35,7 +35,7 @@ void ParticleColourGenerator::generate(Task& packagedTasksParent,
                                   ParticleData::g_threadPartitionSize,
                                   [&](iter_t_end from, iter_t_end to)
     {
-        parentPool.enqueue(*CreateTask(
+        parentPool.enqueueJoined(*CreateTask(
                    &packagedTasksParent,
                    [this, from, to](const Task&) {
                        std::for_each(from, to, [&](FColour4& colour)
