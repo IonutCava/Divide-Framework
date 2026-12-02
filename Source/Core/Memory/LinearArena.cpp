@@ -258,16 +258,9 @@ namespace Divide::Memory
             }
         }
 
-        void CheckAlignment( const size_t alignment ) noexcept
+        void RejectAlignment( [[maybe_unused]] const size_t alignment ) noexcept
         {
-            if constexpr ( FA::DEBUG_CHECKS )
-            {
-                DIVIDE_ASSERT( IsPowerOfTwo( alignment ), "FrameArena: alignment must be a non-zero power of two" );
-            }
-            else
-            {
-                DIVIDE_UNUSED( alignment );
-            }
+            DIVIDE_UNEXPECTED_CALL_MSG( "FrameArena: alignment must be a non-zero power of two" );
         }
     } // namespace detail
 
@@ -719,7 +712,16 @@ namespace Divide::Memory
         return false;
     }
 
-    void* ConcurrentLinearArena::allocate( size_t bytes, const size_t alignment ) noexcept
+    void ConcurrentLinearArena::admitOrAbort() noexcept
+    {
+        const U64 requestSerial = _resetSerial.load( std::memory_order_acquire );
+        if ( tryAdmit( requestSerial ) != AdmissionResult::ADMITTED ) [[unlikely]]
+        {
+            DIVIDE_UNEXPECTED_CALL_MSG( "FrameRingArena: allocation attempted while the slot is closed or was reset" );
+        }
+    }
+
+    void ConcurrentLinearArena::ValidateRequest( size_t& bytes, const size_t alignment ) noexcept
     {
         if ( bytes == 0u )
         {
@@ -729,24 +731,18 @@ namespace Divide::Memory
         {
             detail::RejectAllocationSize( bytes );
         }
+        detail::RequireValidAlignment( alignment );
         if ( alignment > FA::MAX_SINGLE_ALLOCATION_BYTES ) [[unlikely]]
         {
             DIVIDE_UNEXPECTED_CALL_MSG( "FrameRingArena: alignment exceeds MAX_SINGLE_ALLOCATION_BYTES" );
         }
-        if constexpr ( FA::DEBUG_CHECKS )
-        {
-            detail::CheckAlignment( alignment );
-        }
+    }
 
-        const U64 requestSerial = _resetSerial.load( std::memory_order_acquire );
-        if ( tryAdmit( requestSerial ) != AdmissionResult::ADMITTED ) [[unlikely]]
-        {
-            DIVIDE_UNEXPECTED_CALL_MSG( "FrameRingArena: allocation attempted while the slot is closed or was reset" );
-        }
-
-        void* result = allocateAdmitted( bytes, alignment );
-        releaseAdmission();
-        return result;
+    void* ConcurrentLinearArena::allocate( size_t bytes, const size_t alignment ) noexcept
+    {
+        ValidateRequest( bytes, alignment );
+        const AdmissionGuard guard( *this );
+        return allocateAdmitted( bytes, alignment );
     }
 
     void* ConcurrentLinearArena::allocateAdmitted( const size_t bytes, const size_t alignment ) noexcept

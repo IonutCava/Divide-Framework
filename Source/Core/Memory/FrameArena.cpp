@@ -7,6 +7,7 @@
 
 #include <array>
 #include <utility>
+#include <vector>
 
 namespace Divide::Memory
 {
@@ -41,7 +42,7 @@ namespace Divide::Memory
             std::atomic<U8>     _loggedBits{ 0u };
         };
 
-        constinit std::array<TelemetrySlot, FA::MAX_TELEMETRY_SLOTS + 1u> g_slots{};
+        constinit std::array<TelemetrySlot, FA::MAX_TELEMETRY_SLOTS> g_slots{};
         constinit std::atomic<U32> g_threadCount{ 0u };
         constinit std::atomic<U64> g_retiredGrowth{ 0u };
         constinit std::atomic<U64> g_retiredOversize{ 0u };
@@ -67,7 +68,17 @@ namespace Divide::Memory
             U64         _publishedGrowth{ 0u };
             U64         _publishedOversize{ 0u };
             U64         _publishedPinClamps{ 0u };
+
+            /// Threads that did not get a fixed slot publish here; linked into g_overflowHead under g_overflowMutex
+            TelemetrySlot    _overflowTelemetry;
+            TelemetrySlot*   _telemetry{ nullptr };
+            ThreadArenaState* _overflowPrev{ nullptr };
+            ThreadArenaState* _overflowNext{ nullptr };
         };
+
+        constinit Mutex g_overflowMutex;
+        constinit ThreadArenaState* g_overflowHead = nullptr;
+        constinit std::atomic<U32> g_overflowCount{ 0u };
 
         constinit thread_local ThreadArenaState* t_state = nullptr;
         constinit thread_local bool t_destroyed = false;
@@ -118,7 +129,7 @@ namespace Divide::Memory
 
         void Publish( ThreadArenaState& state, const U64 epoch ) noexcept
         {
-            TelemetrySlot& slot = g_slots[state._slot];
+            TelemetrySlot& slot = *state._telemetry;
             const size_t capacity = state._arena.capacityBytes();
             const U64 growth = Internal::Growth( state._arena );
             const U64 oversize = Internal::Oversize( state._arena );
@@ -133,40 +144,56 @@ namespace Divide::Memory
             state._publishedOversize = oversize;
             state._publishedPinClamps = pins;
 
-            if ( state._slot == OVERFLOW_SLOT )
-            {
-                size_t old = slot._peak.load( std::memory_order_relaxed );
-                while ( old < state._peakSeen && !slot._peak.compare_exchange_weak( old, state._peakSeen, std::memory_order_relaxed ) )
-                {
-                }
-            }
-            else
-            {
-                slot._peak.store( state._peakSeen, std::memory_order_relaxed );
-            }
+            slot._peak.store( state._peakSeen, std::memory_order_relaxed );
             slot._lastResetEpoch.store( epoch, std::memory_order_relaxed );
         }
 
         void ResetThread( ThreadArenaState& state, const U64 epoch ) noexcept
         {
             const size_t used = Internal::Position( state._arena );
-            state._peakSeen = std::max( state._peakSeen, used );
+            // Rewinds and shrink-boundary resets can leave the cursor below what was reached this window
+            state._peakSeen = std::max( { state._peakSeen, used, state._arena.peakBytes() } );
             Internal::Reset( state._arena, epoch );
-            g_slots[state._slot]._usedLastReset.store( used, std::memory_order_relaxed );
+            state._telemetry->_usedLastReset.store( used, std::memory_order_relaxed );
             Publish( state, epoch );
         }
 
         void Unpublish( ThreadArenaState& state ) noexcept
         {
-            TelemetrySlot& slot = g_slots[state._slot];
-            slot._capacity.fetch_sub( state._publishedCapacity, std::memory_order_relaxed );
-            g_retiredGrowth.fetch_add( state._publishedGrowth, std::memory_order_relaxed );
-            g_retiredOversize.fetch_add( state._publishedOversize, std::memory_order_relaxed );
-            g_retiredPinClamps.fetch_add( state._publishedPinClamps, std::memory_order_relaxed );
-            state._publishedCapacity = 0u;
+            // Retire the arena's final counters (not just the last published ones) so late events are counted once
+            const U64 growth = Internal::Growth( state._arena );
+            const U64 oversize = Internal::Oversize( state._arena );
+            const U64 pins = Internal::PinClamps( state._arena );
+            TelemetrySlot& slot = *state._telemetry;
 
-            if ( state._slot != OVERFLOW_SLOT )
+            if ( state._slot == OVERFLOW_SLOT )
             {
+                LockGuard<Mutex> lock( g_overflowMutex );
+                if ( state._overflowPrev != nullptr )
+                {
+                    state._overflowPrev->_overflowNext = state._overflowNext;
+                }
+                else
+                {
+                    g_overflowHead = state._overflowNext;
+                }
+                if ( state._overflowNext != nullptr )
+                {
+                    state._overflowNext->_overflowPrev = state._overflowPrev;
+                }
+                state._overflowPrev = nullptr;
+                state._overflowNext = nullptr;
+                g_overflowCount.fetch_sub( 1u, std::memory_order_relaxed );
+                g_retiredGrowth.fetch_add( growth, std::memory_order_relaxed );
+                g_retiredOversize.fetch_add( oversize, std::memory_order_relaxed );
+                g_retiredPinClamps.fetch_add( pins, std::memory_order_relaxed );
+            }
+            else
+            {
+                slot._capacity.fetch_sub( state._publishedCapacity, std::memory_order_relaxed );
+                g_retiredGrowth.fetch_add( growth, std::memory_order_relaxed );
+                g_retiredOversize.fetch_add( oversize, std::memory_order_relaxed );
+                g_retiredPinClamps.fetch_add( pins, std::memory_order_relaxed );
                 slot._growth.store( 0u, std::memory_order_relaxed );
                 slot._oversize.store( 0u, std::memory_order_relaxed );
                 slot._pinClamps.store( 0u, std::memory_order_relaxed );
@@ -177,6 +204,7 @@ namespace Divide::Memory
                 slot._isMain.store( false, std::memory_order_relaxed );
                 slot._claimed.store( false, std::memory_order_release );
             }
+            state._publishedCapacity = 0u;
             g_threadCount.fetch_sub( 1u, std::memory_order_relaxed );
         }
 
@@ -212,13 +240,33 @@ namespace Divide::Memory
 
             const U64 epoch = g_frameEpoch.load( std::memory_order_acquire );
             state._slot = ClaimSlot();
-            g_slots[state._slot]._isMain.store( isMain, std::memory_order_relaxed );
+            if ( state._slot == OVERFLOW_SLOT )
+            {
+                state._telemetry = &state._overflowTelemetry;
+            }
+            else
+            {
+                state._telemetry = &g_slots[state._slot];
+            }
+            state._telemetry->_isMain.store( isMain, std::memory_order_relaxed );
             g_threadCount.fetch_add( 1u, std::memory_order_relaxed );
             Internal::SetManaged( state._arena );
             state._highestEntryEpoch = epoch;
             state._unitEpoch = epoch;
             Internal::Reset( state._arena, epoch );
             Publish( state, epoch );
+            if ( state._slot == OVERFLOW_SLOT )
+            {
+                LockGuard<Mutex> lock( g_overflowMutex );
+                state._overflowPrev = nullptr;
+                state._overflowNext = g_overflowHead;
+                if ( g_overflowHead != nullptr )
+                {
+                    g_overflowHead->_overflowPrev = &state;
+                }
+                g_overflowHead = &state;
+                g_overflowCount.fetch_add( 1u, std::memory_order_relaxed );
+            }
             t_state = &state;
             return t_state;
         }
@@ -236,62 +284,87 @@ namespace Divide::Memory
             return CreateState();
         }
 
+        struct WarningRecord
+        {
+            size_t _label{ 0u };
+            U8     _fresh{ 0u };
+            size_t _capacity{ 0u };
+            U64    _growth{ 0u };
+            U64    _staleFrames{ 0u };
+        };
+
+        void CollectWarnings( TelemetrySlot& slot, const size_t label, const U64 epoch, std::vector<WarningRecord>& out )
+        {
+            const size_t capacity = slot._capacity.load( std::memory_order_relaxed );
+            const U64 growth = slot._growth.load( std::memory_order_relaxed );
+            U8 bits = 0u;
+            if ( growth > WARMUP_GROWTH_EVENTS )
+            {
+                bits |= WARN_GROWTH;
+            }
+            if ( slot._oversize.load( std::memory_order_relaxed ) > 0u )
+            {
+                bits |= WARN_OVERSIZE;
+            }
+            if ( capacity > FA::SOFT_LIMIT_BYTES )
+            {
+                bits |= WARN_SOFT_LIMIT;
+            }
+            const U64 lastReset = slot._lastResetEpoch.load( std::memory_order_relaxed );
+            if ( capacity > FA::LONG_LIVED_WARNING_BYTES && epoch > lastReset && epoch - lastReset > FA::LONG_LIVED_WARNING_FRAMES )
+            {
+                bits |= WARN_STALE;
+            }
+
+            const U8 fresh = static_cast<U8>( bits & static_cast<U8>( ~slot._loggedBits.load( std::memory_order_relaxed ) ) );
+            if ( fresh == 0u )
+            {
+                return;
+            }
+            slot._loggedBits.fetch_or( fresh, std::memory_order_relaxed );
+            out.push_back( WarningRecord{ label, fresh, capacity, growth, epoch > lastReset ? epoch - lastReset : 0u } );
+        }
+
         void LogWarnings( const U64 epoch ) noexcept
         {
-            for ( size_t i = 0u; i <= FA::MAX_TELEMETRY_SLOTS; ++i )
+            std::vector<WarningRecord> records;
+            for ( size_t i = 0u; i < FA::MAX_TELEMETRY_SLOTS; ++i )
             {
-                TelemetrySlot& slot = g_slots[i];
-                if ( i != OVERFLOW_SLOT && !slot._claimed.load( std::memory_order_relaxed ) )
+                if ( g_slots[i]._claimed.load( std::memory_order_relaxed ) )
                 {
-                    continue;
+                    CollectWarnings( g_slots[i], i, epoch, records );
                 }
+            }
+            if ( g_overflowCount.load( std::memory_order_relaxed ) > 0u )
+            {
+                LockGuard<Mutex> lock( g_overflowMutex );
+                for ( ThreadArenaState* state = g_overflowHead; state != nullptr; state = state->_overflowNext )
+                {
+                    CollectWarnings( state->_overflowTelemetry, OVERFLOW_SLOT, epoch, records );
+                }
+            }
 
-                const size_t capacity = slot._capacity.load( std::memory_order_relaxed );
-                U8 bits = 0u;
-                if ( slot._growth.load( std::memory_order_relaxed ) > WARMUP_GROWTH_EVENTS )
+            for ( const WarningRecord& record : records )
+            {
+                const size_t i = record._label;
+                if ( ( record._fresh & WARN_GROWTH ) != 0u )
                 {
-                    bits |= WARN_GROWTH;
+                    Console::warnfn( "FrameArena slot {}: still growing after warm-up ({} growth events)", i, record._growth );
                 }
-                if ( slot._oversize.load( std::memory_order_relaxed ) > 0u )
-                {
-                    bits |= WARN_OVERSIZE;
-                }
-                if ( capacity > FA::SOFT_LIMIT_BYTES )
-                {
-                    bits |= WARN_SOFT_LIMIT;
-                }
-                const U64 lastReset = slot._lastResetEpoch.load( std::memory_order_relaxed );
-                if ( capacity > FA::LONG_LIVED_WARNING_BYTES && epoch > lastReset && epoch - lastReset > FA::LONG_LIVED_WARNING_FRAMES )
-                {
-                    bits |= WARN_STALE;
-                }
-
-                const U8 fresh = static_cast<U8>( bits & static_cast<U8>( ~slot._loggedBits.load( std::memory_order_relaxed ) ) );
-                if ( fresh == 0u )
-                {
-                    continue;
-                }
-                slot._loggedBits.fetch_or( fresh, std::memory_order_relaxed );
-
-                if ( ( fresh & WARN_GROWTH ) != 0u )
-                {
-                    Console::warnfn( "FrameArena slot {}: still growing after warm-up ({} growth events)", i, slot._growth.load( std::memory_order_relaxed ) );
-                }
-                if ( ( fresh & WARN_OVERSIZE ) != 0u )
+                if ( ( record._fresh & WARN_OVERSIZE ) != 0u )
                 {
                     Console::warnfn( "FrameArena slot {}: oversize slab allocated", i );
                 }
-                if ( ( fresh & WARN_SOFT_LIMIT ) != 0u )
+                if ( ( record._fresh & WARN_SOFT_LIMIT ) != 0u )
                 {
-                    Console::warnfn( "FrameArena slot {}: capacity {} bytes exceeds soft limit", i, capacity );
+                    Console::warnfn( "FrameArena slot {}: capacity {} bytes exceeds soft limit", i, record._capacity );
                 }
-                if ( ( fresh & WARN_STALE ) != 0u )
+                if ( ( record._fresh & WARN_STALE ) != 0u )
                 {
-                    Console::warnfn( "FrameArena slot {}: holds {} bytes but was not reset for {} frames", i, capacity, epoch - lastReset );
+                    Console::warnfn( "FrameArena slot {}: holds {} bytes but was not reset for {} frames", i, record._capacity, record._staleFrames );
                 }
             }
         }
-
         // ---- ring --------------------------------------------------------------------------------
         template<size_t N>
         struct RingSet
@@ -358,9 +431,11 @@ namespace Divide::Memory
             ResetThread( *state, epoch );
         }
 
-        state->_highestEntryEpoch = std::max( state->_highestEntryEpoch, epoch );
-        _previousUnitEpoch = state->_unitEpoch;
-        state->_unitEpoch = epoch;
+        if ( depth == 0u )
+        {
+            state->_highestEntryEpoch = std::max( state->_highestEntryEpoch, epoch );
+            state->_unitEpoch = epoch;
+        }
         _nested = depth > 0u;
         _entryPosition = Internal::Position( state->_arena );
     }
@@ -377,7 +452,6 @@ namespace Divide::Memory
         {
             Internal::PinIfAdvanced( state._arena, _entryPosition );
         }
-        state._unitEpoch = _previousUnitEpoch;
         --state._unitDepth;
     }
 
@@ -507,13 +581,8 @@ namespace Divide::Memory
         stats._oversizeEvents = g_retiredOversize.load( std::memory_order_relaxed );
         stats._pinClamps = g_retiredPinClamps.load( std::memory_order_relaxed );
 
-        for ( size_t i = 0u; i <= FA::MAX_TELEMETRY_SLOTS; ++i )
+        const auto accumulate = [&]( const TelemetrySlot& slot )
         {
-            const TelemetrySlot& slot = g_slots[i];
-            if ( i != OVERFLOW_SLOT && !slot._claimed.load( std::memory_order_relaxed ) )
-            {
-                continue;
-            }
             const size_t capacity = slot._capacity.load( std::memory_order_relaxed );
             stats._totalCapacityBytes += capacity;
             stats._growthEvents += slot._growth.load( std::memory_order_relaxed );
@@ -534,6 +603,23 @@ namespace Divide::Memory
             if ( capacity > FA::LONG_LIVED_WARNING_BYTES && epoch > lastReset && epoch - lastReset > FA::LONG_LIVED_WARNING_FRAMES )
             {
                 ++stats._staleThreads;
+            }
+        };
+
+        for ( size_t i = 0u; i < FA::MAX_TELEMETRY_SLOTS; ++i )
+        {
+            if ( g_slots[i]._claimed.load( std::memory_order_relaxed ) )
+            {
+                accumulate( g_slots[i] );
+            }
+        }
+
+        if ( g_overflowCount.load( std::memory_order_relaxed ) > 0u )
+        {
+            LockGuard<Mutex> lock( g_overflowMutex );
+            for ( const ThreadArenaState* state = g_overflowHead; state != nullptr; state = state->_overflowNext )
+            {
+                accumulate( state->_overflowTelemetry );
             }
         }
 

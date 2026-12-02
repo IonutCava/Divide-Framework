@@ -137,11 +137,20 @@ namespace Divide
             /// Fills with 0xDD (when enabled) and poisons for ASan. Safe on already-poisoned ranges.
             void PoisonRange( Byte* begin, const Byte* end ) noexcept;
             void CheckOwnerThread( const std::thread::id& owner ) noexcept;
-            void CheckAlignment( size_t alignment ) noexcept;
+            [[noreturn]] void RejectAlignment( size_t alignment ) noexcept;
 
             [[nodiscard]] constexpr bool IsPowerOfTwo( const size_t value ) noexcept
             {
                 return value != 0u && ( value & ( value - 1u ) ) == 0u;
+            }
+
+            /// The bump formulas mask with ( alignment - 1 ), so non-power-of-two alignment corrupts pointers in every build
+            inline void RequireValidAlignment( const size_t alignment ) noexcept
+            {
+                if ( !IsPowerOfTwo( alignment ) ) [[unlikely]]
+                {
+                    RejectAlignment( alignment );
+                }
             }
 
             [[nodiscard]] constexpr bool IsValidArrayCount( const size_t count, const size_t elementSize ) noexcept
@@ -295,7 +304,28 @@ namespace Divide
             static constexpr U32 ACTIVE_MASK = ~CLOSED_BIT;
 
             [[nodiscard]] AdmissionResult tryAdmit( U64 requestSerial ) noexcept;
+            void admitOrAbort() noexcept;
             void releaseAdmission() noexcept;
+            static void ValidateRequest( size_t& bytes, size_t alignment ) noexcept;
+
+            /// Holds admission so closeAndDrain() waits for the whole scope (e.g. placement construction)
+            class AdmissionGuard final : private NonCopyable, private NonMovable
+            {
+            public:
+                explicit AdmissionGuard( ConcurrentLinearArena& arena ) noexcept
+                    : _arena( arena )
+                {
+                    _arena.admitOrAbort();
+                }
+
+                ~AdmissionGuard() noexcept
+                {
+                    _arena.releaseAdmission();
+                }
+
+            private:
+                ConcurrentLinearArena& _arena;
+            };
             [[nodiscard]] void* allocateAdmitted( size_t bytes, size_t alignment ) noexcept;
             [[nodiscard]] void* tryFast( ArenaSlab* slab, size_t bytes, size_t alignment ) noexcept;
             [[nodiscard]] void* allocateSlow( ArenaSlab* observed, size_t bytes, size_t alignment ) noexcept;

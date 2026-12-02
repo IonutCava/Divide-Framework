@@ -68,7 +68,6 @@ namespace Divide::Memory
 
     private:
         size_t _entryPosition{ 0u };
-        U64    _previousUnitEpoch{ 0u };
         bool   _nested{ false };
         bool   _active{ false };
     };

@@ -240,10 +240,16 @@ them yet; consumers adopt them per subsystem. The design rationale is recorded i
   checked before multiplication. `mark`/`rewind` and RAII `ScopedArenaMarker`
   provide LIFO scopes. Slabs only come from `SlabSource`, which wraps the aligned
   allocation in `ScopedHeapSeam(AllocationOrigin::FRAME_ARENA_SLAB, bytes)` so growth is
-  counted (and disallowed mid-frame) exactly once, with no silent fallback.
+  counted (and disallowed mid-frame) exactly once, with no silent fallback. Both
+  arena types reject zero and non-power-of-two alignments in every build, because
+  the bump arithmetic masks with `alignment - 1`.
 - `ConcurrentLinearArena` (ring arena): any-thread allocation, with an admission
   gate (`closeAndDrain`/`openAdmission`), a reset serial checked before any slab
-  pointer is read, and growth under a mutex. `Memory::FrameRingArena(slot)`
+  pointer is read, and growth under a mutex. Typed `emplace`/`allocateArray` hold
+  admission across both the raw allocation and the placement construction (an
+  RAII guard, released if a constructor throws), so `closeAndDrain` waits for the
+  constructor. Raw `allocate` releases admission on return; the caller owns the
+  writes and must finish them before the slot is closed. `Memory::FrameRingArena(slot)`
   provides one per frame in flight. `GFXDevice::frameStarted` calls
   `ResetFrameRingSlot` (after the uniform arena `beginFrame`) and
   `frameEnded` calls `EndFrameRingSlot` before `flushWindow()`; no ring memory may
@@ -258,14 +264,23 @@ them yet; consumers adopt them per subsystem. The design rationale is recorded i
   `ScopedFrameArenaWorkUnit`. A top-level unit resets its worker's arena if a
   frame epoch passed since the thread's previous unit; nested/stolen units never
   reset and pin whatever they allocated past the enclosing `ScopedArenaMarker`
-  (`_pinClamps`). `OnThreadIdle()` performs the same lazy reset for idle workers.
+  (`_pinClamps`). A nested unit also inherits the enclosing unit's epoch
+  (`CurrentUnitEpoch()`) and does not advance the thread's reset bookkeeping, so
+  `frame_*` containers created in the outer unit stay valid across a frame-end
+  epoch change while the outer unit is live. `OnThreadIdle()` performs the same lazy reset for idle workers.
 - Arena memory is valid until the owning thread's next reset: for the main thread
   until the next `OnFrameEnd`; for a worker until its next top-level unit after an
   epoch bump. Join workers before frame end if their data is consumed on main.
 - Never store arena pointers or `frame_*` containers in persistent objects, statics,
   `thread_local`s or task completion callbacks. Threads that are not frame
   participants (Console, Jolt, audio) must check `ThreadFrameArenaAvailable()`.
-- A thread exit destroys its arena and releases its telemetry slot.
+- A thread exit destroys its arena and releases its telemetry slot, retiring its
+  final growth/oversize/pin counters exactly once. Threads beyond
+  `MAX_TELEMETRY_SLOTS` publish through telemetry embedded in their own thread
+  state, linked into a mutex-protected overflow registry that stats and warning
+  readers walk only while overflow threads exist; thread exit unlinks under the
+  same mutex, so each overflow thread keeps its own reset epoch, peak and warning
+  state.
 
 ### EASTL adapters and `FrameFormat`
 
@@ -286,9 +301,11 @@ them yet; consumers adopt them per subsystem. The design rationale is recorded i
 Constants are in `Config::FrameArena` (`EngineConfig.h`): initial sizes, slab
 min/max growth, shrink interval (`120` resets, `125%` headroom), soft/long-lived
 warning limits. `Memory::GetFrameArenaStats()` (main thread) returns capacity,
-peaks, growth/oversize/pin counters, ring usage and stale thread counts;
-`OnFrameEnd` logs each warning once per thread slot. Exporting these to the
+peaks (sampled at every reset from the cursor and the arena's window peak, so
+rewound allocations count), growth/oversize/pin counters, ring usage and stale thread counts;
+`OnFrameEnd` logs each warning once per thread slot or overflow thread, emitting them after
+releasing the overflow lock. Exporting these to the
 smoke `MID_FRAME_ALLOC` record is deferred. Debug/Profile builds check owner
-thread, alignment, LIFO markers and generations; Debug fills with `0xCD`/`0xDD`;
+thread, LIFO markers and generations; Debug fills with `0xCD`/`0xDD`;
 ASan builds poison unused arena ranges. Slab release during shrink runs inside
 `ScopedAllowHeapAllocation(AllowReason::FRAME_ARENA_SHRINK)`.

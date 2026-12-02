@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -42,7 +43,7 @@ namespace Divide
             static U64 ResetCount( const Memory::LinearArena& arena ) noexcept { return arena._resetCount; }
             static U64 PinClamps( const Memory::LinearArena& arena ) noexcept { return arena._pinClamps; }
             static U32 ScopedDepth( const Memory::LinearArena& arena ) noexcept { return arena._scopedDepth; }
-
+            static U64 GrowthEvents( const Memory::LinearArena& arena ) noexcept { return arena._growthEvents; }
             static size_t SlabCount( const Memory::LinearArena& arena ) noexcept
             {
                 size_t count = 0u;
@@ -104,6 +105,77 @@ namespace Divide
         struct alignas( 64 ) AlignedPayload
         {
             U8 _data[64]{};
+        };
+
+        void WaitFor( const std::atomic<int>& value, int target );
+
+        std::atomic<bool> g_blockConstructor{ false };
+        std::atomic<int>  g_constructorsEntered{ 0 };
+
+        struct BlockingConstructed
+        {
+            BlockingConstructed() noexcept
+            {
+                if ( g_blockConstructor.load( std::memory_order_acquire ) )
+                {
+                    g_constructorsEntered.fetch_add( 1, std::memory_order_release );
+                    while ( g_blockConstructor.load( std::memory_order_acquire ) )
+                    {
+                        std::this_thread::yield();
+                    }
+                }
+            }
+
+            U32 _value{ 7u };
+        };
+
+        struct ThrowingConstructed
+        {
+            ThrowingConstructed()
+            {
+                throw std::runtime_error( "constructor failure" );
+            }
+
+            U32 _value{ 0u };
+        };
+
+        /// Keeps more worker threads alive inside work units than there are fixed telemetry slots,
+        /// so threads created afterwards publish through the overflow registry
+        class TelemetrySlotFiller
+        {
+        public:
+            TelemetrySlotFiller()
+            {
+                const int count = to_I32( Config::FrameArena::MAX_TELEMETRY_SLOTS + 2u );
+                for ( int i = 0; i < count; ++i )
+                {
+                    _threads.emplace_back( [this]
+                    {
+                        Memory::ScopedFrameArenaWorkUnit unit;
+                        (void)Memory::ThreadFrameArena().allocate( 16u );
+                        _ready.fetch_add( 1, std::memory_order_release );
+                        while ( !_release.load( std::memory_order_acquire ) )
+                        {
+                            std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+                        }
+                    } );
+                }
+                WaitFor( _ready, count );
+            }
+
+            ~TelemetrySlotFiller()
+            {
+                _release.store( true, std::memory_order_release );
+                for ( std::thread& thread : _threads )
+                {
+                    thread.join();
+                }
+            }
+
+        private:
+            std::atomic<int>         _ready{ 0 };
+            std::atomic<bool>        _release{ false };
+            std::vector<std::thread> _threads;
         };
 
         void WaitFor( const std::atomic<int>& value, const int target )
@@ -888,6 +960,324 @@ namespace Divide
             CHECK( Attorney::LinearArenaTestAccess::TryAdmit( ring, Attorney::LinearArenaTestAccess::Serial( ring ) ) == Memory::AdmissionResult::ADMITTED );
             Attorney::LinearArenaTestAccess::ReleaseAdmission( ring );
             ring.closeAndDrain();
+        }
+    }
+
+    TEST_CASE( "Arena alignment validation accepts only non-zero powers of two", "[memory][frame-arena]" )
+    {
+        using Memory::detail::IsPowerOfTwo;
+        constexpr size_t highBit = size_t{ 1u } << ( std::numeric_limits<size_t>::digits - 1 );
+
+        static_assert( !IsPowerOfTwo( 0u ) );
+        static_assert( IsPowerOfTwo( 1u ) );
+        static_assert( IsPowerOfTwo( 2u ) );
+        static_assert( !IsPowerOfTwo( 3u ) );
+        static_assert( !IsPowerOfTwo( 6u ) );
+        static_assert( !IsPowerOfTwo( 48u ) );
+        static_assert( IsPowerOfTwo( 64u ) );
+        static_assert( IsPowerOfTwo( highBit ) );
+        static_assert( !IsPowerOfTwo( highBit + 1u ) );
+        static_assert( !IsPowerOfTwo( std::numeric_limits<size_t>::max() ) );
+
+        CHECK_FALSE( IsPowerOfTwo( 0u ) );
+        for ( size_t align = 1u; align != 0u; align <<= 1u )
+        {
+            CHECK( IsPowerOfTwo( align ) );
+            if ( align > 2u )
+            {
+                CHECK_FALSE( IsPowerOfTwo( align + 1u ) );
+                CHECK_FALSE( IsPowerOfTwo( align - 1u ) );
+            }
+        }
+    }
+
+    TEST_CASE( "Frame arena peak statistics include rewound allocations", "[memory][frame-arena]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Memory::OnFrameEnd();
+
+        SECTION( "main thread" )
+        {
+            const size_t request = Memory::GetFrameArenaStats()._mainPeakBytes + 1024u * 1024u;
+            Memory::LinearArena& arena = Memory::ThreadFrameArena();
+            {
+                Memory::ScopedArenaMarker marker( arena );
+                (void)arena.allocate( request, 64u );
+            }
+            Memory::OnFrameEnd();
+
+            const Memory::FrameArenaStats stats = Memory::GetFrameArenaStats();
+            CHECK( stats._mainPeakBytes >= request );
+            CHECK( stats._mainUsedBytesLastFrame < request );
+        }
+
+        SECTION( "worker thread" )
+        {
+            const size_t request = Memory::GetFrameArenaStats()._maxWorkerPeakBytes + 1024u * 1024u;
+            std::atomic<int> phase{ 0 };
+            std::thread worker( [&]
+            {
+                {
+                    Memory::ScopedFrameArenaWorkUnit unit;
+                    Memory::LinearArena& arena = Memory::ThreadFrameArena();
+                    Memory::ScopedArenaMarker marker( arena );
+                    (void)arena.allocate( request, 64u );
+                }
+                phase.store( 1, std::memory_order_release );
+                WaitFor( phase, 2 );
+                {
+                    Memory::ScopedFrameArenaWorkUnit unit; // first unit of a newer epoch resets the arena
+                    phase.store( 3, std::memory_order_release );
+                    WaitFor( phase, 4 );
+                }
+            } );
+            WaitFor( phase, 1 );
+            Memory::OnFrameEnd();
+            phase.store( 2, std::memory_order_release );
+            WaitFor( phase, 3 );
+            CHECK( Memory::GetFrameArenaStats()._maxWorkerPeakBytes >= request );
+            phase.store( 4, std::memory_order_release );
+            worker.join();
+        }
+    }
+
+    TEST_CASE( "Nested work units inherit the enclosing unit epoch", "[memory][frame-arena]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Memory::OnFrameEnd();
+        StampHookScope hook;
+
+        std::atomic<int> phase{ 0 };
+        U64 outerEpoch = 0u;
+        U64 nestedEpoch = 0u;
+        U64 afterNestedEpoch = 0u;
+        U64 nextUnitGeneration = 0u;
+        std::thread worker( [&]
+        {
+            {
+                Memory::ScopedFrameArenaWorkUnit outer;
+                outerEpoch = Memory::CurrentUnitEpoch();
+                frame_vector<int> values;
+                values.reserve( 4u );
+                phase.store( 1, std::memory_order_release );
+                WaitFor( phase, 2 );
+                {
+                    Memory::ScopedFrameArenaWorkUnit nested;
+                    nestedEpoch = Memory::CurrentUnitEpoch();
+                    values.reserve( 4096u );
+                }
+                afterNestedEpoch = Memory::CurrentUnitEpoch();
+                values.reset_lose_memory();
+            }
+            {
+                Memory::ScopedFrameArenaWorkUnit next;
+                nextUnitGeneration = Memory::ThreadFrameArena().frameGeneration();
+            }
+        } );
+        WaitFor( phase, 1 );
+        Memory::OnFrameEnd();
+        const U64 advancedEpoch = Memory::CurrentFrameEpoch();
+        phase.store( 2, std::memory_order_release );
+        worker.join();
+
+        CHECK( advancedEpoch > outerEpoch );
+        CHECK( nestedEpoch == outerEpoch );
+        CHECK( afterNestedEpoch == outerEpoch );
+        CHECK( nextUnitGeneration == advancedEpoch );
+        CHECK( g_stampReports.load() == 0 );
+    }
+
+    TEST_CASE( "Overflow telemetry is owned per thread", "[memory][frame-arena][threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Memory::OnFrameEnd();
+
+        SECTION( "a refreshed owner does not hide a stale one" )
+        {
+            TelemetrySlotFiller filler;
+            const U32 staleBefore = Memory::GetFrameArenaStats()._staleThreads;
+
+            std::atomic<int> phase{ 0 };
+            std::atomic<bool> stop{ false };
+            std::atomic<U64> freshEpoch{ 0u };
+            std::thread stale( [&]
+            {
+                {
+                    Memory::ScopedFrameArenaWorkUnit unit;
+                    (void)Memory::ThreadFrameArena().allocate( OVERSIZE_REQUEST, 64u );
+                    (void)Memory::ThreadFrameArena().allocate( OVERSIZE_REQUEST, 64u );
+                }
+                phase.store( 1, std::memory_order_release );
+                WaitFor( phase, 2 );
+                Memory::ScopedFrameArenaWorkUnit unit; // resets and publishes at the new epoch, then stays live
+                phase.store( 3, std::memory_order_release );
+                WaitFor( phase, 4 );
+            } );
+            std::thread fresh( [&]
+            {
+                while ( !stop.load( std::memory_order_acquire ) )
+                {
+                    {
+                        Memory::ScopedFrameArenaWorkUnit unit;
+                        freshEpoch.store( Memory::CurrentUnitEpoch(), std::memory_order_release );
+                    }
+                    Memory::OnThreadIdle();
+                    std::this_thread::sleep_for( std::chrono::milliseconds( 1 ) );
+                }
+            } );
+
+            WaitFor( phase, 1 );
+            Memory::OnFrameEnd();
+            phase.store( 2, std::memory_order_release );
+            WaitFor( phase, 3 );
+            for ( U32 i = 0u; i <= Config::FrameArena::LONG_LIVED_WARNING_FRAMES; ++i )
+            {
+                Memory::OnFrameEnd();
+            }
+
+            const U64 finalEpoch = Memory::CurrentFrameEpoch();
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 10 );
+            while ( freshEpoch.load( std::memory_order_acquire ) < finalEpoch && std::chrono::steady_clock::now() < deadline )
+            {
+                std::this_thread::yield();
+            }
+            REQUIRE( freshEpoch.load( std::memory_order_acquire ) >= finalEpoch );
+
+            CHECK( Memory::GetFrameArenaStats()._staleThreads == staleBefore + 1u );
+
+            phase.store( 4, std::memory_order_release );
+            stop.store( true, std::memory_order_release );
+            stale.join();
+            fresh.join();
+            CHECK( Memory::GetFrameArenaStats()._staleThreads == staleBefore );
+        }
+
+        const auto verifyExitRetiresEventsOnce = []
+        {
+            const U64 growthBefore = Memory::GetFrameArenaStats()._growthEvents;
+            std::atomic<int> phase{ 0 };
+            U64 publishedPortion = 0u;
+            U64 totalEvents = 0u;
+            std::thread worker( [&]
+            {
+                {
+                    Memory::ScopedFrameArenaWorkUnit unit;
+                    Memory::LinearArena& arena = Memory::ThreadFrameArena();
+                    for ( int i = 0; i < 4; ++i )
+                    {
+                        (void)arena.allocate( 1024u * 1024u, 64u );
+                    }
+                    publishedPortion = Attorney::LinearArenaTestAccess::GrowthEvents( arena );
+                }
+                phase.store( 1, std::memory_order_release );
+                WaitFor( phase, 2 );
+                {
+                    Memory::ScopedFrameArenaWorkUnit unit; // publishes the first portion
+                    Memory::LinearArena& arena = Memory::ThreadFrameArena();
+                    for ( int i = 0; i < 8; ++i )
+                    {
+                        (void)arena.allocate( 3u * 1024u * 1024u, 64u );
+                    }
+                    totalEvents = Attorney::LinearArenaTestAccess::GrowthEvents( arena ); // not yet published
+                }
+            } );
+            WaitFor( phase, 1 );
+            Memory::OnFrameEnd();
+            phase.store( 2, std::memory_order_release );
+            worker.join();
+
+            REQUIRE( totalEvents > publishedPortion );
+            CHECK( Memory::GetFrameArenaStats()._growthEvents == growthBefore + totalEvents );
+        };
+
+        SECTION( "thread exit retires each fixed-slot event once" )
+        {
+            verifyExitRetiresEventsOnce();
+        }
+
+        SECTION( "thread exit retires each overflow-owner event once" )
+        {
+            TelemetrySlotFiller filler;
+            verifyExitRetiresEventsOnce();
+        }
+    }
+
+    TEST_CASE( "ConcurrentLinearArena typed construction holds admission", "[memory][frame-arena][threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+
+        const auto drainWaitsForConstruction = []( auto&& construct )
+        {
+            Memory::ConcurrentLinearArena ring( 64u * 1024u );
+            ring.openAdmission();
+            g_constructorsEntered.store( 0, std::memory_order_relaxed );
+            g_blockConstructor.store( true, std::memory_order_release );
+
+            std::atomic<bool> drained{ false };
+            std::thread builder( [&] { construct( ring ); } );
+            WaitFor( g_constructorsEntered, 1 );
+            CHECK( Attorney::LinearArenaTestAccess::ActiveWriters( ring ) == 1u );
+
+            std::thread closer( [&]
+            {
+                ring.closeAndDrain();
+                drained.store( true, std::memory_order_release );
+            } );
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 10 );
+            while ( ring.isOpen() && std::chrono::steady_clock::now() < deadline )
+            {
+                std::this_thread::yield();
+            }
+            REQUIRE_FALSE( ring.isOpen() );
+            std::this_thread::sleep_for( std::chrono::milliseconds( 50 ) );
+            CHECK_FALSE( drained.load( std::memory_order_acquire ) );
+
+            g_blockConstructor.store( false, std::memory_order_release );
+            builder.join();
+            closer.join();
+            CHECK( drained.load( std::memory_order_acquire ) );
+            CHECK( Attorney::LinearArenaTestAccess::ActiveWriters( ring ) == 0u );
+        };
+
+        SECTION( "emplace" )
+        {
+            U32 value = 0u;
+            drainWaitsForConstruction( [&]( Memory::ConcurrentLinearArena& ring )
+            {
+                value = ring.emplace<BlockingConstructed>()->_value;
+            } );
+            CHECK( value == 7u );
+        }
+
+        SECTION( "allocateArray" )
+        {
+            size_t size = 0u;
+            drainWaitsForConstruction( [&]( Memory::ConcurrentLinearArena& ring )
+            {
+                size = ring.allocateArray<BlockingConstructed>( 3u ).size();
+            } );
+            CHECK( size == 3u );
+        }
+
+        SECTION( "throwing constructors release admission" )
+        {
+            Memory::ConcurrentLinearArena ring( 64u * 1024u );
+            ring.openAdmission();
+            CHECK_THROWS_AS( (void)ring.emplace<ThrowingConstructed>(), std::runtime_error );
+            CHECK( Attorney::LinearArenaTestAccess::ActiveWriters( ring ) == 0u );
+            CHECK_THROWS_AS( (void)ring.allocateArray<ThrowingConstructed>( 2u ), std::runtime_error );
+            CHECK( Attorney::LinearArenaTestAccess::ActiveWriters( ring ) == 0u );
+
+            ring.closeAndDrain();
+            CHECK_FALSE( ring.isOpen() );
+        }
+
+        SECTION( "zero-count arrays never need admission" )
+        {
+            Memory::ConcurrentLinearArena ring( 64u * 1024u );
+            CHECK_FALSE( ring.isOpen() );
+            CHECK( ring.allocateArray<BlockingConstructed>( 0u ).empty() );
+            CHECK( Attorney::LinearArenaTestAccess::ActiveWriters( ring ) == 0u );
         }
     }
 } // namespace Divide

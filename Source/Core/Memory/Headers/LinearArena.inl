@@ -66,10 +66,7 @@ namespace Divide::Memory
         {
             detail::CheckOwnerThread( _owner );
         }
-        if constexpr ( Config::FrameArena::DEBUG_CHECKS )
-        {
-            detail::CheckAlignment( alignment );
-        }
+        detail::RequireValidAlignment( alignment );
         if ( bytes == 0u ) [[unlikely]]
         {
             bytes = 1u;
@@ -116,7 +113,10 @@ namespace Divide::Memory
     inline T* ConcurrentLinearArena::emplace( Args&&... args )
     {
         static_assert( std::is_trivially_destructible_v<T>, "ConcurrentLinearArena::emplace requires trivially destructible types" );
-        void* mem = allocate( sizeof( T ), alignof( T ) );
+        size_t bytes = sizeof( T );
+        ValidateRequest( bytes, alignof( T ) );
+        const AdmissionGuard guard( *this );
+        void* mem = allocateAdmitted( bytes, alignof( T ) );
         return std::construct_at( static_cast<T*>( mem ), std::forward<Args>( args )... );
     }
 
@@ -128,8 +128,10 @@ namespace Divide::Memory
         {
             return {};
         }
-        const size_t bytes = detail::CheckedArrayBytes<T>( count );
-        T* data = static_cast<T*>( allocate( bytes, alignof( T ) ) );
+        size_t bytes = detail::CheckedArrayBytes<T>( count );
+        ValidateRequest( bytes, alignof( T ) );
+        const AdmissionGuard guard( *this );
+        T* data = static_cast<T*>( allocateAdmitted( bytes, alignof( T ) ) );
         std::uninitialized_default_construct_n( data, count );
         return std::span<T>( data, count );
     }
