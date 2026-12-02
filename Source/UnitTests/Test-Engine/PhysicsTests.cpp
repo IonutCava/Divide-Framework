@@ -125,7 +125,7 @@ namespace Divide
 
         Ray ray{};
         F32 restingHeight = 0.f;
-        ray._origin = { 11.5f, 9.f, 11.f, 1.f };
+        ray._origin = { 11.2f, 9.f, 11.f, 1.f };
         ray._direction = { 0.f, -1.f, 0.f, 0.f };
         RayResult result{};
         REQUIRE(PhysicsJoltRayTestAccess::intersectPartitionedMesh(jolt, ray, result, restingHeight));
@@ -134,7 +134,7 @@ namespace Divide
 
         CHECK(restingHeight == Catch::Approx(4.25f).margin(0.05f));
 
-        ray._origin = { 14.5f, 9.f, 13.f, 1.f };
+        ray._origin = { 14.5f, 9.f, 12.8f, 1.f };
         REQUIRE(PhysicsJoltRayTestAccess::intersectPartitionedMesh(jolt, ray, result, restingHeight));
         CHECK_FALSE(result.hit);
         CHECK(restingHeight < 4.f);
