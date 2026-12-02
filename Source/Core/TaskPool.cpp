@@ -504,7 +504,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Threading);
 
-        PoolTask task = {};
+        PoolTask task{ std::in_place_type<QueuedTask> };
         TaskPriority priorityOut = TaskPriority::DONT_CARE;
 
         if ( !deque( isIdleCall, task, priorityOut))
