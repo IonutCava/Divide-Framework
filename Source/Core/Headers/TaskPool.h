@@ -85,6 +85,7 @@ namespace TaskPoolDetail
 class TaskPool final : public GUIDWrapper {
   public:
      constexpr static bool IsBlocking = true;
+     using Completion = TaskDetail::TaskCallback<Config::TASK_COMPLETION_INLINE_BYTES>;
  
   public:
     explicit TaskPool(std::string_view workerName);
@@ -97,10 +98,10 @@ class TaskPool final : public GUIDWrapper {
     /// <param name="parentTask">A pointer to the parent Task, or nullptr if there is no parent.</param>
     /// <param name="func">A delegate representing the function to be executed by the new Task. The delegate takes a reference to the Task as its parameter.</param>
     /// <returns>A pointer to the newly allocated Task.</returns>
-    static Task* AllocateTask(Task* parentTask, DELEGATE<void, Task&>&& func ) noexcept;
+    static Task* AllocateTask(Task* parentTask, Task::Body&& func ) noexcept;
 
     /// REALTIME tasks and their completion callbacks run on the caller; other callbacks run on the main thread.
-    void enqueue(Task& task, TaskPriority priority = TaskPriority::DONT_CARE, DELEGATE<void>&& onCompletionFunction = {});
+    void enqueue(Task& task, TaskPriority priority = TaskPriority::DONT_CARE, Completion&& onCompletionFunction = {});
     /// Enqueue a task that the caller will join via wait() within the current frame (a root, or a child of a joined graph).
     /// Only joined enqueues and children of a parent holding an active frame ticket are tracked; plain enqueue() of a task with a detached parent is not.
     void enqueueJoined(Task& task, TaskPriority priority = TaskPriority::DONT_CARE);
@@ -215,7 +216,7 @@ class TaskPool final : public GUIDWrapper {
     {
         Task* _task{ nullptr };
         TaskPriority _priority{ TaskPriority::DONT_CARE };
-        DELEGATE<void> _onCompletion;
+        Completion _onCompletion;
     };
 
     using PoolTask = std::variant<QueuedTask, ParallelForStateRef>;
@@ -224,8 +225,8 @@ class TaskPool final : public GUIDWrapper {
     /// Returns an empty reference when every slot is held; never blocks.
     [[nodiscard]] ParallelForStateRef acquireParallelForState() noexcept;
 
-    void enqueueInternal(Task& task, TaskPriority priority, DELEGATE<void>&& onCompletionFunction, bool joinedRoot);
-    void runTask(Task& task, DELEGATE<void>&& onCompletionFunction = {}, bool inlineRealtime = false);
+    void enqueueInternal(Task& task, TaskPriority priority, Completion&& onCompletionFunction, bool joinedRoot);
+    void runTask(Task& task, Completion&& onCompletionFunction = {}, bool inlineRealtime = false);
     bool runQueuedTask(QueuedTask& work, bool isIdleCall);
 
 #if DVD_ALLOCATION_TRACKING
@@ -258,7 +259,7 @@ class TaskPool final : public GUIDWrapper {
      std::array<ParallelForState, Config::MAX_PARALLEL_FOR_STATES> _parallelForStates{};
      std::atomic_uint _parallelForCursor{ 0u };
 
-     moodycamel::ConcurrentQueue<DELEGATE<void>> _threadedCallbackBuffer{};
+     moodycamel::ConcurrentQueue<Completion> _threadedCallbackBuffer{};
 
      QueueType _normalQueue;
      QueueType _highPriorityqueue;
