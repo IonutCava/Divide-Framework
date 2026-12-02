@@ -1762,6 +1762,7 @@ exit $LASTEXITCODE
             if ($null -ne $previous -and $null -ne $previous.PSObject.Properties['measured_presents'] -and
                 [uint64]$AllocExcess.measured_presents -lt [uint64]$previous.measured_presents)
             {
+                Save-State
                 return
             }
         }

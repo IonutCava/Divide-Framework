@@ -286,33 +286,6 @@ void Kernel::onLoop()
 
             bool diagSceneLoaded = false;
             bool diagWantArm = false;
-            if ( !RenderSmokeTest::Enabled() )
-            {
-                const Scene* activeScene =
-                    ( _projectManager != nullptr && _projectManager->loadComplete() && _projectManager->activeProject() != nullptr )
-                        ? _projectManager->activeProject()->getActiveScene()
-                        : nullptr;
-                if ( activeScene != nullptr )
-                {
-                    diagSceneLoaded = true;
-                    const I64 sceneGUID = activeScene->getGUID();
-                    if ( sceneGUID != _diagAllocSceneGUID )
-                    {
-                        _diagAllocSceneGUID = sceneGUID;
-                        _diagAllocWarmupFrames = 0u;
-                        _lastAllocationSnapshot = {};
-                    }
-                    diagWantArm = platformContext().debug().enabled() &&
-                                  _diagAllocWarmupFrames >= Config::AllocationTracking::SMOKE_WARMUP_PRESENTS;
-                }
-                else
-                {
-                    _diagAllocSceneGUID = -1;
-                    _diagAllocWarmupFrames = 0u;
-                    _lastAllocationSnapshot = {};
-                }
-            }
-
             ScopedMidFrameTracker midFrameTracker{ &_lastAllocationSnapshot };
             bool frameStartedOk = false;
             bool wasMinimized = false;
@@ -328,6 +301,33 @@ void Kernel::onLoop()
                 if ( !frameStartedOk )
                 {
                     keepAlive(false);
+                }
+
+                if ( !RenderSmokeTest::Enabled() )
+                {
+                    const Scene* activeScene =
+                        ( _projectManager != nullptr && _projectManager->loadComplete() && _projectManager->activeProject() != nullptr )
+                            ? _projectManager->activeProject()->getActiveScene()
+                            : nullptr;
+                    if ( activeScene != nullptr )
+                    {
+                        diagSceneLoaded = true;
+                        const I64 sceneGUID = activeScene->getGUID();
+                        if ( sceneGUID != _diagAllocSceneGUID )
+                        {
+                            _diagAllocSceneGUID = sceneGUID;
+                            _diagAllocWarmupFrames = 0u;
+                            _lastAllocationSnapshot = {};
+                        }
+                        diagWantArm = platformContext().debug().enabled() &&
+                                      _diagAllocWarmupFrames >= Config::AllocationTracking::SMOKE_WARMUP_PRESENTS;
+                    }
+                    else
+                    {
+                        _diagAllocSceneGUID = -1;
+                        _diagAllocWarmupFrames = 0u;
+                        _lastAllocationSnapshot = {};
+                    }
                 }
 
                 wasMinimized = _platformContext.mainWindow().minimized();
