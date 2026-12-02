@@ -8,6 +8,7 @@
 #include "Geometry/Importer/Headers/DVDConverter.h"
 #include "Geometry/Importer/Headers/MeshImporter.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
+#include "Geometry/Shapes/Headers/Object3DTriangleList.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 
@@ -16,6 +17,68 @@
 
 namespace Divide
 {
+    TEST_CASE( "Triangle extraction respects partition offsets and triangle-list counts", "[mesh_import]" )
+    {
+        const vector<U32> indices{ 0u, 1u, 2u, 4u, 5u, 6u, 6u, 5u, 7u };
+        vector<uint3> triangles;
+
+        REQUIRE( Geometry::detail::ExtractTriangleList(indices,
+                                                       3u,
+                                                       6u,
+                                                       8u,
+                                                       PrimitiveTopology::TRIANGLES,
+                                                       triangles) );
+        REQUIRE( triangles.size() == 2u );
+        CHECK( triangles[0] == uint3{ 4u, 5u, 6u } );
+        CHECK( triangles[1] == uint3{ 6u, 5u, 7u } );
+    }
+
+    TEST_CASE( "Triangle-strip winding is relative to each partition and degenerate triangles are skipped", "[mesh_import]" )
+    {
+        const vector<U32> indices{ 0u, 1u, 2u, 3u, 4u, 5u, 5u, 6u, 7u };
+        vector<uint3> triangles;
+
+        REQUIRE( Geometry::detail::ExtractTriangleList(indices,
+                                                       3u,
+                                                       6u,
+                                                       8u,
+                                                       PrimitiveTopology::TRIANGLE_STRIP,
+                                                       triangles) );
+        REQUIRE( triangles.size() == 2u );
+        CHECK( triangles[0] == uint3{ 3u, 4u, 5u } );
+        CHECK( triangles[1] == uint3{ 5u, 7u, 6u } );
+    }
+
+    TEST_CASE( "Triangle extraction rejects invalid index ranges and vertex references", "[mesh_import]" )
+    {
+        const vector<U32> indices{ 0u, 1u, 2u, 0u, 1u, 9u };
+        vector<uint3> triangles{ uint3{ 1u, 2u, 3u } };
+
+        CHECK_FALSE( Geometry::detail::ExtractTriangleList(indices,
+                                                          4u,
+                                                          3u,
+                                                          10u,
+                                                          PrimitiveTopology::TRIANGLES,
+                                                          triangles) );
+        CHECK( triangles.empty() );
+
+        CHECK_FALSE( Geometry::detail::ExtractTriangleList(indices,
+                                                          3u,
+                                                          3u,
+                                                          8u,
+                                                          PrimitiveTopology::TRIANGLES,
+                                                          triangles) );
+        CHECK( triangles.empty() );
+
+        CHECK_FALSE( Geometry::detail::ExtractTriangleList(indices,
+                                                          0u,
+                                                          4u,
+                                                          10u,
+                                                          PrimitiveTopology::TRIANGLES,
+                                                          triangles) );
+        CHECK( triangles.empty() );
+    }
+
     TEST_CASE( "Character import normalization grounds bind and animated poses at the intended sizes", "[mesh_import][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
