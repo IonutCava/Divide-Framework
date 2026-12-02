@@ -57,7 +57,7 @@ namespace Divide
         return true;
     }
 
-    void NVIDIA_RENDER_INTERFACE_API::flushWindow( DisplayWindow& window )
+    bool NVIDIA_RENDER_INTERFACE_API::flushWindow( DisplayWindow& window )
     {
         constexpr U32 ChangeTimerInSeconds = 3;
 
@@ -94,7 +94,7 @@ namespace Divide
             SDL_FRect dstrect = { to_F32(offsetX), to_F32(offsetY), to_F32(w), to_F32(h) };
             SDL_RenderTexture( _renderer, _texture, NULL, &dstrect );
         }
-        SDL_RenderPresent( _renderer );
+        return SDL_RenderPresent( _renderer );
     }
 
     bool NVIDIA_RENDER_INTERFACE_API::frameStarted()

@@ -74,7 +74,7 @@ public:
     bool destroyWindow(DisplayWindow*& window);
 
     void drawToWindow( DisplayWindow& window );
-    void flushWindow();
+    bool flushWindow();
 
     void toggleFullScreen() const;
     void increaseResolution();

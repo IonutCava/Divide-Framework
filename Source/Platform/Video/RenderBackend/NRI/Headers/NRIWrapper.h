@@ -51,7 +51,7 @@ class NVIDIA_RENDER_INTERFACE_API final : public RenderAPIWrapper {
 
       [[nodiscard]] bool drawToWindow( DisplayWindow& window ) override;
       [[nodiscard]] bool prepareFlushWindow( DisplayWindow& window ) override;
-                    void flushWindow( DisplayWindow& window ) override;
+      [[nodiscard]] bool flushWindow( DisplayWindow& window ) override;
       [[nodiscard]] bool frameStarted() override;
       [[nodiscard]] bool frameEnded() override;
       [[nodiscard]] bool waitForGPUIdle() noexcept override { return true; }
