@@ -283,34 +283,7 @@ namespace Divide
         DIVIDE_UNUSED( joinedRoot );
 #endif
 
-        // Returning false from a PoolTask lambda will just reschedule it for later execution again. 
-        // This may leave the task in an infinite loop, always re-queuing!
-        auto poolTask = [this, &task, priority, onCompletion = MOV(onCompletionFunction)](const bool isIdleCall) mutable
-        {
-            while (task._unfinishedJobs.load() > 1u)
-            {
-                if (isIdleCall)
-                {
-                    // Can't be run at this time as we'll just recurse to infinity
-                    return false;
-                }
-
-                // Else, we wait until our child tasks finish running. We also try and do some other work while waiting
-                if ( !threadWaiting() )
-                {
-                    WaitForChildren( _taskFinishedMutex, _taskFinishedCV, _waiterCount, task );
-                }
-            }
-
-            if (priority == TaskPriority::DONT_CARE_NO_IDLE && isIdleCall)
-            {
-                return false;
-            }
-
-            runTask( task, MOV( onCompletion ), false );
-
-            return true;
-        };
+        PoolTask poolTask{ QueuedTask{ &task, priority, MOV( onCompletionFunction ) } };
 
 #if DVD_ALLOCATION_TRACKING
         if ( !getQueue( priority ).enqueue( MOV( poolTask ) ) )
@@ -326,6 +299,30 @@ namespace Divide
 #else
         DIVIDE_EXPECTED_CALL( getQueue(priority).enqueue(MOV(poolTask)) );
 #endif
+    }
+
+    bool TaskPool::runQueuedTask( QueuedTask& work, const bool isIdleCall )
+    {
+        Task& task = *work._task;
+        while ( task._unfinishedJobs.load() > 1u )
+        {
+            if ( isIdleCall )
+            {
+                return false;
+            }
+            if ( !threadWaiting() )
+            {
+                WaitForChildren( _taskFinishedMutex, _taskFinishedCV, _waiterCount, task );
+            }
+        }
+
+        if ( work._priority == TaskPriority::DONT_CARE_NO_IDLE && isIdleCall )
+        {
+            return false;
+        }
+
+        runTask( task, MOV( work._onCompletion ), false );
+        return true;
     }
 
     void TaskPool::runTask( Task& task, DELEGATE<void>&& onCompletionFunction, const bool inlineRealtime )
@@ -518,7 +515,7 @@ namespace Divide
         auto* helper = std::get_if<ParallelForStateRef>( &task );
         const bool executed = helper != nullptr
                             ? ( *helper )->runHelper( isIdleCall )
-                            : std::get<0>( task )( isIdleCall );
+                            : runQueuedTask( std::get<QueuedTask>( task ), isIdleCall );
         if ( !executed )
         {
 #if DVD_ALLOCATION_TRACKING
