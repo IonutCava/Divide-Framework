@@ -663,7 +663,7 @@ namespace Divide
                 }
 
                 WaitForSignal( pool._taskFinishedMutex, pool._taskFinishedCV, pool._waiterCount,
-                               std::chrono::milliseconds( 2 ), [&state]() noexcept
+                               std::chrono::milliseconds( 2 ), [&state, closed]() noexcept
                 {
                     return ( state->_active.load( std::memory_order_seq_cst ) & ~closed ) == 0u;
                 } );
