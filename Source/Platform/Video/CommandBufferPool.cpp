@@ -19,6 +19,7 @@ void DestroyPools() noexcept
 {
     delete g_sCommandBufferPool;
     g_sCommandBufferPool = nullptr;
+    CommandMemory::Trim();
 }
 
 CommandBufferPool::CommandBufferPool(const size_t poolSizeFactor)

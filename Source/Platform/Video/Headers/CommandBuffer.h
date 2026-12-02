@@ -33,6 +33,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_COMMAND_BUFFER_H_
 #define DVD_COMMAND_BUFFER_H_
 
+#include "Platform/Video/Headers/CommandMemory.h"
 
 namespace Divide {
 struct GenericDrawCommand;
@@ -174,7 +175,7 @@ class CommandBuffer : private NonCopyable
 {
   public:
     static constexpr U32 COMMAND_BUFFER_INIT_SIZE = 32u;
-    using CommandList = fixed_vector<CommandBase*, COMMAND_BUFFER_INIT_SIZE, true>;
+    using CommandList = CommandPayloadVector<CommandBase*, COMMAND_BUFFER_INIT_SIZE>;
 
   public:
     ~CommandBuffer();
