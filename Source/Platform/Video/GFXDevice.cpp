@@ -1598,7 +1598,7 @@ namespace Divide
         }
     }
 
-    void GFXDevice::flushWindow( DisplayWindow& window )
+    bool GFXDevice::flushWindow( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
@@ -1677,7 +1677,7 @@ namespace Divide
             }
             ResetCommandBufferQueue(queue);
         }
-        _api->flushWindow( window );
+        return canFlush && _api->flushWindow( window );
     }
 
     void GFXDevice::queueMaterialDebugFlag( const MaterialDebugFlag flag ) noexcept
@@ -1769,11 +1769,17 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
+        bool splashScenePresented = false;
+        bool presentSucceeded = false;
         {
             Attorney::AllocationTrackerGFX::ScopedPresentationResume allocPresentResume{};
 
             const bool editorRunning = Config::Build::ENABLE_EDITOR && context().editor().running();
-            if ( !editorRunning )
+            const bool splashPresenting = Attorney::KernelGFXDevice::splashPresenting( context().kernel() );
+            splashScenePresented = splashPresenting &&
+                                   Attorney::KernelGFXDevice::scenePresentationPending( context().kernel() );
+            // Present the scene only for the selected handoff frame; otherwise keep the splash.
+            if ( splashScenePresented || (!editorRunning && !splashPresenting) )
             {
                 PROFILE_SCOPE("Blit Backbuffer", Profiler::Category::Graphics);
 
@@ -1798,7 +1804,7 @@ namespace Divide
             }
 
             Memory::EndFrameRingSlot( to_U8( FrameCount() % Config::MAX_FRAMES_IN_FLIGHT ) );
-            context().app().windowManager().flushWindow();
+            presentSucceeded = context().app().windowManager().flushWindow();
         }
         _debugViews.releaseRetired();
 
@@ -1842,6 +1848,11 @@ namespace Divide
         if ( !_api->frameEnded() || !keepRunning )
         {
             return false;
+        }
+
+        if ( Config::Startup::ShouldCompleteSplashHandoff( splashScenePresented, presentSucceeded ) )
+        {
+            Attorney::KernelGFXDevice::scenePresented( context().kernel() );
         }
 
         {

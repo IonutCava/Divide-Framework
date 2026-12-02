@@ -552,7 +552,7 @@ protected:
     [[nodiscard]] bool fitViewportInWindow(U16 w, U16 h);
 
     void drawToWindow( DisplayWindow& window );
-    void flushWindow( DisplayWindow& window );
+    [[nodiscard]] bool flushWindow( DisplayWindow& window );
 
     void onWindowSizeChange(const SizeChangeParams& params);
     void onResolutionChange(const SizeChangeParams& params);
@@ -839,9 +839,9 @@ namespace Attorney
         {
             device.drawToWindow( window );
         }
-        static void flushWindow( GFXDevice& device, DisplayWindow& window )
+        [[nodiscard]] static bool flushWindow( GFXDevice& device, DisplayWindow& window )
         {
-            device.flushWindow( window );
+            return device.flushWindow( window );
         }
 
         friend class Divide::DisplayWindow;

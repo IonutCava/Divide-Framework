@@ -1015,11 +1015,17 @@ namespace Divide
 
     bool VK_API::prepareFlushWindow( DisplayWindow& window )
     {
-        const VKPerWindowState& windowState = _perWindowState[window.getGUID()];
+        VKPerWindowState& windowState = _perWindowState[window.getGUID()];
+        if ( windowState._skipEndFrame )
+        {
+            windowState._skipEndFrame = false;
+            GetStateTracker()._activeWindow = nullptr;
+            return false;
+        }
         return !s_stateTracker._immediateSubmitStatus.failed() && windowState._frameInProgress && !windowState._skipEndFrame;
     }
 
-    void VK_API::flushWindow( DisplayWindow& window )
+    bool VK_API::flushWindow( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
@@ -1033,18 +1039,18 @@ namespace Divide
         if ( s_stateTracker._immediateSubmitStatus.failed() )
         {
             windowState._frameInProgress = false;
-            return;
+            return false;
         }
 
         if ( windowState._skipEndFrame )
         {
             windowState._skipEndFrame = false;
-            return;
+            return false;
         }
 
         if ( !DIVIDE_ASSERT( windowState._frameInProgress, "VK_API::flushWindow: no acquired frame" ) )
         {
-            return;
+            return false;
         }
 
         FlushBufferTransferRequests( GetCurrentCommandBuffer() );
@@ -1261,6 +1267,8 @@ namespace Divide
                 DIVIDE_UNEXPECTED_CALL();
             }
         }
+
+        return result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
     }
 
     bool VK_API::frameSlotBusy() noexcept

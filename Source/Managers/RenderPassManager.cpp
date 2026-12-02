@@ -388,7 +388,10 @@ void RenderPassManager::render(const RenderParams& params)
 
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            Attorney::EditorRenderPassExecutor::getCommandBuffer(context.editor(), *postRenderBuffer, flushMemCmd);
+            if ( !Attorney::KernelGFXDevice::splashPresenting( context.kernel() ) )
+            {
+                Attorney::EditorRenderPassExecutor::getCommandBuffer(context.editor(), *postRenderBuffer, flushMemCmd);
+            }
         }
 
         for ( RenderPassData& passData : _renderPassData )
