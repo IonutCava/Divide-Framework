@@ -489,6 +489,7 @@ void Kernel::onLoop()
         }
 
         ResourceCache::OnFrameEnd();
+        Memory::OnFrameEnd();
     }
 
     // Cap FPS
@@ -1235,6 +1236,7 @@ void Kernel::shutdown()
     {
         _platformContext.taskPool( static_cast<TaskPoolType>(i) ).shutdown();
     }
+    Memory::Shutdown();
     ResourceCache::PrintLeakedResources();
     Console::printfn(LOCALE_STR("STOP_ENGINE_OK"));
 }
