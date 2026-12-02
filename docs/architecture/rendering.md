@@ -133,6 +133,22 @@ before `RESULT` and matching keys in `result.txt` (`version`, `mode`,
 [Memory and allocation tracking](memory.md#smoke-usage-schema-and-budgets) for
 the full protocol and budgets.
 
+## Command payload memory
+
+Command pointer lists, draw records, buffer locks, and texture layout changes
+keep their inline capacity. Their overflow allocations use the thread-safe
+`GFX::CommandMemory` pool, so a payload can be released on a different thread
+or in a later frame. The payload remains owned by its container.
+
+The pool retains at most 64 MiB of free blocks. It uses 64-byte-aligned
+power-of-two classes up to 1 MiB and frees larger requests directly. New
+classes, demand beyond cached capacity, and requests above the largest class
+can reach the heap. A thread's first return to a size class can also allocate
+queue metadata. `GFXDevice::frameEnded` trims unused blocks against the
+last 120 frames of demand. Performance smoke logs report block heap misses,
+retained bytes, and live usage. The command objects still use the existing
+per-type allocator.
+
 ## Stage dependencies
 
 `Kernel.cpp` registers the coarse stage graph. `RenderPassManager::setRenderPass`

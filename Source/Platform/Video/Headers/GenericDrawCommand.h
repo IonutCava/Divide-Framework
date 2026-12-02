@@ -33,6 +33,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_GENERIC_DRAW_COMMAND_H_
 #define DVD_GENERIC_DRAW_COMMAND_H_
 
+#include "Platform/Video/Headers/CommandMemory.h"
 #include "Core/Headers/PoolHandle.h"
 
 namespace Divide {
@@ -90,7 +91,7 @@ struct GenericDrawCommand
     U16 _renderOptions{ to_base(CmdRenderOptions::RENDER_GEOMETRY) };
 };
 
-using GenericDrawCommandContainer = fixed_vector<GenericDrawCommand, 1, true>;
+using GenericDrawCommandContainer = GFX::CommandPayloadVector<GenericDrawCommand, 1>;
 
 [[nodiscard]] bool isEnabledOption(const GenericDrawCommand& cmd, CmdRenderOptions option) noexcept;
 void toggleOption(GenericDrawCommand& cmd, CmdRenderOptions option) noexcept;
