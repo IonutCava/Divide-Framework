@@ -1,6 +1,7 @@
 
 
 #include "Headers/Object3D.h"
+#include "Headers/Object3DTriangleList.h"
 
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Configuration.h"
@@ -15,6 +16,76 @@
 #include "ECS/Components/Headers/RenderingComponent.h"
 
 namespace Divide {
+
+namespace Geometry::detail
+{
+    bool ExtractTriangleList(const vector<U32>& indices,
+                             const size_t partitionOffset,
+                             const size_t partitionIndexCount,
+                             const size_t vertexCount,
+                             const PrimitiveTopology topology,
+                             vector<uint3>& triangles)
+    {
+        triangles.clear();
+        if ( partitionOffset > indices.size() || partitionIndexCount > indices.size() - partitionOffset )
+        {
+            return false;
+        }
+
+        if ( (topology == PrimitiveTopology::TRIANGLES && partitionIndexCount % 3u != 0u) ||
+             (topology != PrimitiveTopology::TRIANGLES && topology != PrimitiveTopology::TRIANGLE_STRIP) )
+        {
+            return false;
+        }
+
+        const size_t indexEnd = partitionOffset + partitionIndexCount;
+        for ( size_t i = partitionOffset; i < indexEnd; ++i )
+        {
+            if ( indices[i] >= vertexCount )
+            {
+                return false;
+            }
+        }
+
+        const auto appendIfNonDegenerate = [&triangles](const uint3& triangle)
+        {
+            if ( triangle.x != triangle.y && triangle.x != triangle.z && triangle.y != triangle.z )
+            {
+                triangles.push_back(triangle);
+            }
+        };
+
+        if ( topology == PrimitiveTopology::TRIANGLES )
+        {
+            triangles.reserve(partitionIndexCount / 3u);
+            for ( size_t i = partitionOffset; i < indexEnd; i += 3u )
+            {
+                appendIfNonDegenerate(uint3{ indices[i], indices[i + 1u], indices[i + 2u] });
+            }
+        }
+        else
+        {
+            if ( partitionIndexCount >= 3u )
+            {
+                triangles.reserve(partitionIndexCount - 2u);
+            }
+
+            for ( size_t i = 2u; i < partitionIndexCount; ++i )
+            {
+                uint3 triangle{ indices[partitionOffset + i - 2u],
+                                indices[partitionOffset + i - 1u],
+                                indices[partitionOffset + i] };
+                if ( i % 2u != 0u )
+                {
+                    std::swap(triangle.y, triangle.z);
+                }
+                appendIfNonDegenerate(triangle);
+            }
+        }
+
+        return true;
+    }
+}
 
 Object3D::Object3D( const ResourceDescriptorBase& descriptor, const SceneNodeType type)
     : SceneNode(descriptor,
@@ -107,7 +178,8 @@ void Object3D::buildDrawCommands(SceneGraphNode* sgn, GenericDrawCommandContaine
 }
 
 // Create a list of triangles from the vertices + indices lists based on primitive type
-bool Object3D::computeTriangleList(const U16 partitionID, const bool force) {
+bool Object3D::computeTriangleList(const U16 partitionID, const bool force)
+{
     if ( _geometryBuffer == nullptr )
     {
         return true;
@@ -132,54 +204,16 @@ bool Object3D::computeTriangleList(const U16 partitionID, const bool force) {
         return true;
     }
 
-    triangles.clear();
-
-    const size_t partitionOffset = _geometryBuffer->getPartitionOffset(_geometryPartitionIDs[0]);
-    const size_t partitionCount = _geometryBuffer->getPartitionIndexCount(_geometryPartitionIDs[0]);
     const PrimitiveTopology topology = GetGeometryTopology();
-
-    size_t indiceCount = partitionCount;
-    if ( topology == PrimitiveTopology::TRIANGLE_STRIP)
+    if ( !Geometry::detail::ExtractTriangleList(_geometryBuffer->getIndices(),
+                                                _geometryBuffer->getPartitionOffset(partitionID),
+                                                _geometryBuffer->getPartitionIndexCount(partitionID),
+                                                _geometryBuffer->getVertices().size(),
+                                                topology,
+                                                triangles) )
     {
-        const size_t indiceStart = 2 + partitionOffset;
-        const size_t indiceEnd = indiceCount + partitionOffset;
-        uint3 curTriangle;
-        triangles.reserve(indiceCount / 2);
-        const vector<U32>& indices = _geometryBuffer->getIndices();
-        for (size_t i = indiceStart; i < indiceEnd; i++)
-        {
-            curTriangle.set(indices[i - 2], indices[i - 1], indices[i]);
-            // Check for correct winding
-            if (i % 2 != 0)
-            {
-                std::swap(curTriangle.y, curTriangle.z);
-            }
-            triangles.push_back(curTriangle);
-        }
+        return false;
     }
-    else if ( topology == PrimitiveTopology::TRIANGLES)
-    {
-        indiceCount /= 3;
-        triangles.reserve(indiceCount);
-        const vector<U32>& indices = _geometryBuffer->getIndices();
-        for (size_t i = 0; i < indiceCount; i += 3)
-        {
-            triangles.push_back(uint3(indices[i + 0],
-                                          indices[i + 1],
-                                          indices[i + 2]));
-        }
-    }
-
-    // Check for degenerate triangles
-    triangles.erase(
-        eastl::partition(
-            begin(triangles), end(triangles),
-            [](const uint3& triangle) -> bool
-            {
-                return triangle.x != triangle.y && triangle.x != triangle.z &&
-                    triangle.y != triangle.z;
-            }),
-        end(triangles));
 
     DIVIDE_ASSERT(!triangles.empty(), "Object3D error: computeTriangleList() failed to generate any triangles!");
     return true;
