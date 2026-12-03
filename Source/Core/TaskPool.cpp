@@ -663,9 +663,9 @@ namespace Divide
                 }
 
                 WaitForSignal( pool._taskFinishedMutex, pool._taskFinishedCV, pool._waiterCount,
-                               std::chrono::milliseconds( 2 ), [&state, closed]() noexcept
+                               std::chrono::milliseconds( 2 ), [&state]() noexcept
                 {
-                    return ( state->_active.load( std::memory_order_seq_cst ) & ~closed ) == 0u;
+                    return ( state->_active.load( std::memory_order_seq_cst ) & ~TaskPool::ParallelForState::CLOSED ) == 0u;
                 } );
             }
         };
