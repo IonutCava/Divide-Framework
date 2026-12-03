@@ -310,11 +310,13 @@ namespace Divide
 
         Application app;
         Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
         SCOPE_EXIT
         {
             Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
         };
-        SFXDevice& sfx = kernel.platformContext().sfx();
+        SFXDevice& sfx = context.sfx();
         sfx.apiID( SFXDevice::AudioAPI::SDL );
         REQUIRE( sfx.initAudioAPI() == ErrorCode::NO_ERR );
 
