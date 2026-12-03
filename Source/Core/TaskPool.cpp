@@ -157,7 +157,7 @@ namespace Divide
         join();
         _threads.clear();
 
-        DELEGATE<void> discarded;
+        Completion discarded;
         while ( _threadedCallbackBuffer.try_dequeue( discarded ) )
         {
             discarded = {};
@@ -218,7 +218,7 @@ namespace Divide
         WAIT_FOR_CONDITION(_activeThreads.load() == 0u, false);
     }
 
-    void TaskPool::enqueue( Task& task, const TaskPriority priority, DELEGATE<void>&& onCompletionFunction )
+    void TaskPool::enqueue( Task& task, const TaskPriority priority, Completion&& onCompletionFunction )
     {
         enqueueInternal( task, priority, MOV( onCompletionFunction ), false );
     }
@@ -228,7 +228,7 @@ namespace Divide
         enqueueInternal( task, priority, {}, true );
     }
 
-    void TaskPool::enqueueInternal( Task& task, const TaskPriority priority, DELEGATE<void>&& onCompletionFunction, const bool joinedRoot )
+    void TaskPool::enqueueInternal( Task& task, const TaskPriority priority, Completion&& onCompletionFunction, const bool joinedRoot )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
@@ -325,7 +325,7 @@ namespace Divide
         return true;
     }
 
-    void TaskPool::runTask( Task& task, DELEGATE<void>&& onCompletionFunction, const bool inlineRealtime )
+    void TaskPool::runTask( Task& task, Completion&& onCompletionFunction, const bool inlineRealtime )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
@@ -421,7 +421,7 @@ namespace Divide
         DIVIDE_ASSERT( Runtime::isMainThread() );
 
         constexpr size_t maxDequeueItems = 16u;
-        std::array<DELEGATE<void>, maxDequeueItems> completedCallbacks{};
+        std::array<Completion, maxDequeueItems> completedCallbacks{};
 
         size_t ret = 0u;
         while ( true )
@@ -451,7 +451,7 @@ namespace Divide
         return ret;
     }
 
-    Task* TaskPool::AllocateTask( Task* parentTask, DELEGATE<void, Task&>&& func ) noexcept
+    Task* TaskPool::AllocateTask( Task* parentTask, Task::Body&& func ) noexcept
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
