@@ -10,9 +10,10 @@
   input action in `Source/Scenes/Scene.cpp`).
 - `Source/Platform/DisplayWindow.cpp`: the SDL window, its `WindowType`, the
   type change (`DisplayWindow::changeType()`) and the drawable size.
-- `Source/Core/Kernel.cpp`: `Kernel::startSplashScreen()` and
-  `Kernel::stopSplashScreen()`, which switch the main window to `WINDOW` for the
-  splash and back to the configured type.
+- `Source/Core/Kernel.cpp`: `Kernel::startSplashScreen()`,
+  `Kernel::restoreMainWindowGeometry()` and `Kernel::stopSplashScreen()`, which
+  switch the main window to `WINDOW` for the splash, restore the configured
+  geometry, and then drop the splash.
 - `Source/UnitTests/Test-Engine/FullscreenToggleTests.cpp`: toggle order,
   applied-type mapping, pixel sizes and mode resolution.
 
@@ -38,9 +39,11 @@ the windowed size with `runtime.windowSize` and the display with
 2. The main window is created hidden. For `FULLSCREEN`, `DisplayWindow::init`
    applies the stored mode before the window is shown; if SDL has no exclusive
    mode for the window, the type becomes `FULLSCREEN_WINDOWED`.
-3. The splash switches to `WINDOW`. `stopSplashScreen` restores the windowed
-   size and position first, then switches back to the startup type, so leaving
-   fullscreen later returns to `runtime.windowSize`.
+3. The splash switches to `WINDOW`. `restoreMainWindowGeometry` restores the
+   windowed size and position first, then switches back to the startup type, so
+   leaving fullscreen later returns to `runtime.windowSize`. The splash is kept
+   visible through the restore and only dropped once the final-size window shows
+   a scene frame (see [Scene loading](scene-loading.md#startup-splash-handoff)).
 
 ## Type changes
 
