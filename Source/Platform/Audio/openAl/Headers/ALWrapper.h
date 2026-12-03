@@ -51,6 +51,8 @@ public:
     void pauseMusic() noexcept override;
     void resumeMusic() noexcept override;
     void stopMusic() noexcept override;
+    void pauseAllSounds() noexcept override;
+    void resumeAllSounds() noexcept override;
     void stopAllSounds() noexcept override;
 
     void setMusicVolume(I8 value) noexcept override;
