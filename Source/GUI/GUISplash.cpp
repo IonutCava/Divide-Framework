@@ -15,6 +15,14 @@
 
 namespace Divide {
 
+namespace
+{
+    [[nodiscard]] F32 SRGBToLinear( const F32 value ) noexcept
+    {
+        return value <= 0.04045f ? value / 12.92f : std::pow( ( value + 0.055f ) / 1.055f, 2.4f );
+    }
+}
+
 Rect<I32> ComputeSplashViewport( const vec2<U16>& image, const vec2<U16>& drawable )
 {
     if ( image.width == 0u || image.height == 0u || drawable.width == 0u || drawable.height == 0u )
@@ -80,6 +88,14 @@ void GUISplash::render( GFXDevice& context,
                         const bool fullscreen,
                         const FColour4& backgroundColour )
 {
+    FColour4 clearColour{ backgroundColour.x, backgroundColour.y, backgroundColour.z, 1.f };
+    if ( GFXDevice::GetDeviceInformation()._screenSRGB )
+    {
+        clearColour.x = SRGBToLinear( clearColour.x );
+        clearColour.y = SRGBToLinear( clearColour.y );
+        clearColour.z = SRGBToLinear( clearColour.z );
+    }
+
     Handle<GFX::CommandBuffer> handle = GFX::AllocateCommandBuffer("Splash Screen", 16u);
     GFX::CommandBuffer& buffer = *GFX::Get(handle);
 
@@ -87,7 +103,7 @@ void GUISplash::render( GFXDevice& context,
     beginRenderPassCmd._target = SCREEN_TARGET_ID;
     beginRenderPassCmd._name = "BLIT_TO_BACKBUFFER";
     beginRenderPassCmd._descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
-    beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { backgroundColour, true };
+    beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { clearColour, true };
     GFX::EnqueueCommand( buffer, beginRenderPassCmd);
 
     if ( !fullscreen )
