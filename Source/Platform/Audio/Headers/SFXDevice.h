@@ -82,10 +82,14 @@ public:
     void playSound( Handle<AudioDescriptor> sound ) override;
     void preloadSound( Handle<AudioDescriptor> sound ) override;
     void playMusic( Handle<AudioDescriptor> music ) override;
+    void setSimulationPaused( bool paused );
+    [[nodiscard]] bool simulationPaused() const noexcept { return _simulationPaused; }
 
     void pauseMusic() override;
     void resumeMusic() override;
     void stopMusic() override;
+    void pauseAllSounds() override;
+    void resumeAllSounds() override;
     void stopAllSounds() override;
     void setMusicVolume(I8 value) override;
     void setSoundVolume(I8 value) override;
@@ -115,6 +119,8 @@ protected:
 private:
     AudioAPIWrapper_uptr _api;
     MusicAdvanceState _musicAdvance;
+    bool _simulationPaused = false;
+    bool _musicPaused = false;
 };
 
 };  // namespace Divide

@@ -111,6 +111,8 @@ NOINITVTABLE_CLASS(AudioAPIWrapper) : public PlatformContextComponent, public Fr
     virtual void pauseMusic() = 0;
     virtual void resumeMusic() = 0;
     virtual void stopMusic() = 0;
+    virtual void pauseAllSounds() = 0;
+    virtual void resumeAllSounds() = 0;
     virtual void stopAllSounds() = 0;
     virtual void setMusicVolume(I8 value) = 0;
     virtual void setSoundVolume(I8 value) = 0;
