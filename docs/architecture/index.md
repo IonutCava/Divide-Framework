@@ -22,7 +22,7 @@ Source paths below and in the guides are relative to the repository root.
 | [Threading](threading.md) | `PlatformContext`, task pools, render preparation, resource synchronization, Vulkan queue usage |
 | [Memory and allocation tracking](memory.md) | `AllocationTracker`, `GlobalAllocationObserver`, `dvd_allocator`, mid-frame tracking phases, worker tickets, smoke allocation gate, frame arenas (`LinearArena`, ring arena, `frame_vector`, `FrameFormat`) |
 | [Networking](networking.md) | `Client`, `Connection`; context ownership, heartbeat cancellation and loopback test initialization |
-| [Audio](audio.md) | `SFXDevice`, `SDL_API`, `EnsureAudioLoaded`; music playlists, editor pause, clip loading and failure policy, scene selection sound |
+| [Audio](audio.md) | `SFXDevice`, `SDL_API`, `EnsureAudioLoaded`; music playlists, simulation pause, clip loading and failure policy, scene selection sound |
 
 ## Assertions and fatal calls
 

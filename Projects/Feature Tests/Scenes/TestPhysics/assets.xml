@@ -7,6 +7,10 @@
         <node name="Ground" type="BOX_3D"/>
         <node name="QuadPad" type="QUAD_3D"/>
         <node name="QuadSphere" type="SPHERE_3D"/>
+        <node name="MeshPad" type="MESH">
+            <node name="MeshPad_0" type="SUBMESH"/>
+        </node>
+        <node name="MeshPadSphere" type="SPHERE_3D"/>
         <node name="Platform" type="BOX_3D"/>
         <node name="DropBox_0" type="BOX_3D"/>
         <node name="DropBox_1" type="BOX_3D"/>
