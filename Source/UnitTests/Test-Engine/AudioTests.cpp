@@ -78,6 +78,7 @@ namespace Divide
         {
             Playing,
             Paused,
+            SimulationPaused,
         };
 
         // Drives the production shutdown path: PlatformContext::terminate resets its owning pointer to the SFXDevice,
@@ -157,6 +158,18 @@ namespace Divide
             if ( expectInitSuccess )
             {
                 REQUIRE( initResult == ErrorCode::NO_ERR );
+                if ( mode == TeardownMode::SimulationPaused )
+                {
+                    sfx.setSimulationPaused( true );
+                    sfx.playSound( music );
+                    CHECK( musicPtr->dirty() );
+
+                    sfx.setSimulationPaused( false );
+                    sfx.playSound( music );
+                    REQUIRE_FALSE( musicPtr->dirty() );
+
+                    sfx.setSimulationPaused( true );
+                }
                 sfx.addMusic( 0u, music );
                 REQUIRE( sfx.playMusic( 0u ) );
                 if ( mode == TeardownMode::Paused )
@@ -277,6 +290,11 @@ namespace Divide
     TEST_CASE( "Destroying the device while music is paused does not touch the platform context", "[audio]" )
     {
         RunTeardown( "dummy", "divide-audio-teardown-paused.wav", true, TeardownMode::Paused );
+    }
+
+    TEST_CASE( "One-shot sound requests are processed only while simulation playback is active", "[audio]" )
+    {
+        RunTeardown( "dummy", "divide-audio-simulation-paused.wav", true, TeardownMode::SimulationPaused );
     }
 
     TEST_CASE( "Destroying a device whose audio initialisation failed is safe", "[audio]" )
