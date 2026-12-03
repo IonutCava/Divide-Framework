@@ -521,12 +521,6 @@ namespace Divide
         {
             if ( openEditor )
             {
-                DisplayWindow& window = platformContext().mainWindow();
-                if ( window.type() == WindowType::WINDOW )
-                {
-                    window.maximized( true );
-                }
-
                 platformContext().editor().toggle( true );
             }
             editorRunning = platformContext().editor().running();

@@ -69,6 +69,7 @@ namespace Attorney {
     class KernelApplication;
     class KernelWindowManager;
     class KernelDebugInterface;
+    class KernelGFXDevice;
     class KernelTestAccess;
 };
 
@@ -83,6 +84,7 @@ class Kernel final : public Input::InputAggregatorInterface,
     friend class Attorney::KernelApplication;
     friend class Attorney::KernelWindowManager;
     friend class Attorney::KernelDebugInterface;
+    friend class Attorney::KernelGFXDevice;
     friend class Attorney::KernelTestAccess;
 
     public:
@@ -98,8 +100,6 @@ class Kernel final : public Input::InputAggregatorInterface,
         };
 
     public:
-
-        static constexpr U8 STARTUP_WARMUP_FRAME_COUNT = 2u;
 
         Kernel(const EngineCommandLine& commandLine, Application& parentApp);
         ~Kernel() override;
@@ -148,6 +148,10 @@ class Kernel final : public Input::InputAggregatorInterface,
         void shutdown();
         void startSplashScreen();
         void stopSplashScreen();
+        void restoreMainWindowGeometry();
+        void warmupSplashUntilSceneReady();
+        bool splashRevealReady() const;
+        void onSplashScenePresented() noexcept;
         bool mainLoopScene(FrameEvent& evt);
         bool presentToScreen(FrameEvent& evt);
 
@@ -186,7 +190,13 @@ class Kernel final : public Input::InputAggregatorInterface,
         vector<Time::ProfileTimer*> _renderTimer{};
 
         std::atomic_bool _splashScreenUpdating{};
+        std::atomic_bool _splashPresenting{};
         std::unique_ptr<GUISplash> _splashScreen;
+        vec2<U16> _splashLastDrawableSize{};
+        U8 _splashStableFrames = 0u;
+        bool _splashScenePresentationPending = false;
+        bool _splashScenePresented = false;
+        bool _splashRevealTimedOut = false;
 
         EngineCommandLine _commandLine;
 
@@ -251,6 +261,23 @@ namespace Attorney
 #endif
 
         friend struct Divide::DebugInterface;
+    };
+
+    class KernelGFXDevice {
+        static bool splashPresenting(const Kernel& kernel) noexcept {
+            return kernel._splashPresenting.load(std::memory_order_acquire);
+        }
+
+        static bool scenePresentationPending(const Kernel& kernel) noexcept {
+            return kernel._splashScenePresentationPending;
+        }
+
+        static void scenePresented(Kernel& kernel) noexcept {
+            kernel.onSplashScenePresented();
+        }
+
+        friend class Divide::GFXDevice;
+        friend class Divide::RenderPassManager;
     };
 };
 

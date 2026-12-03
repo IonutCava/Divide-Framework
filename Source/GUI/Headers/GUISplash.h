@@ -43,13 +43,19 @@ class ShaderProgram;
 
 class GFXDevice;
 class ResourceCache;
+
+/// Compute the aspect-preserving, centered viewport the splash image fills within
+/// `drawable` (in drawable pixels). The surrounding letterbox/pillarbox area is left
+/// clear. Exposed as a free function so the geometry is unit-testable.
+[[nodiscard]] Rect<I32> ComputeSplashViewport( const vec2<U16>& image, const vec2<U16>& drawable );
+
 class GUISplash
 {
    public:
     GUISplash(std::string_view splashImageName, vec2<U16> dimensions);
     ~GUISplash();
 
-    void render(GFXDevice& context);
+    void render(GFXDevice& context, const vec2<U16>& drawableSize);
 
    private:
     vec2<U16> _dimensions;

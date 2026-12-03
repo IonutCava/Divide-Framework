@@ -100,6 +100,46 @@ Asset loading uses the bounded pool described in [Threading](threading.md).
 Scene activation waits for required resources and a render warmup before
 exposing the editor; later shader work may continue asynchronously.
 
+## Startup splash handoff
+
+`Kernel::startSplashScreen()` shows a small, undecorated splash window while the
+rest of startup runs. `Kernel::warmup()` then owns the handoff:
+
+1. `Kernel::restoreMainWindowGeometry()` restores the window's decoration,
+   dimensions, position, type and maximize state while the splash is still up.
+   A resize request alone is not proof the final size has settled (fullscreen
+   and maximize can apply asynchronously), so the splash stays visible through
+   the resize.
+2. `Kernel::warmupSplashUntilSceneReady()` runs warmup frames. Each frame still
+   renders the scene to warm shaders and resources, but `Kernel::presentToScreen()`
+   re-presents the splash at the current drawable size and
+   `GFXDevice::frameEnded()` skips its back-buffer blit while the splash is
+   presenting, except for the selected scene frame that performs the handoff,
+   so the unready scene/clear colour/UI never reaches the screen.
+3. The readiness gate (`Config::Startup::ShouldPresentSceneFrame`) selects a scene
+   frame only when the drawable size has been stable for
+   `SPLASH_REVEAL_STABLE_FRAMES` consecutive frames **and** the DISPLAY stage
+   recorded a real scene draw that frame (sky qualifies).
+   `RenderPassManager::getLastTotalBinSize(RenderStage::DISPLAY)` counts visible
+   nodes with draw commands, excluding UI, background blits and debug draws.
+   Draw submission is a readiness proxy, not proof of visible pixels. The
+   selected frame goes through the normal presentation path; the splash is
+   released only after that presentation succeeds.
+4. If no scene frame is ready within `SPLASH_REVEAL_TIMEOUT_MS`, warmup stops
+   waiting synchronously and logs a warning, but the splash remains visible.
+   The main loop keeps checking for a ready scene frame and performs the handoff
+   once one is presented, so an empty or broken scene does not reveal a blank
+   clear-colour frame or block the application loop indefinitely.
+
+`GUISplash::render()` draws the splash aspect-preserving at the current drawable
+size with the surrounding letterbox/pillarbox cleared
+(`ComputeSplashViewport`). Editor and game paths share this handoff; the editor
+is enabled by `ProjectManager::initPostLoadState()` after synchronous warmup
+returns; if warmup timed out, editor rendering remains suppressed behind the
+splash until the scene handoff succeeds. Render-smoke runs call
+`RenderSmokeTest::MarkSceneReady()` only after the scene frame has been
+presented, so splash presents are excluded from scene-present accounting.
+
 ## Frame phases
 
 `Kernel::onLoop()` runs each frame in this order (brackets mark the
