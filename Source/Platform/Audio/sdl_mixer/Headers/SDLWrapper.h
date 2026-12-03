@@ -50,6 +50,8 @@ public:
     void playMusic(const Handle<AudioDescriptor> music) override;
 
     void stopMusic() noexcept override;
+    void pauseAllSounds() noexcept override;
+    void resumeAllSounds() noexcept override;
     void stopAllSounds() noexcept override;
     void pauseMusic() noexcept override;
     void resumeMusic() noexcept override;
@@ -88,6 +90,7 @@ private:
         MIX_Point3D _position{};
         MIX_StereoGains _stereoGains{};
         bool _loadFailureReported{ false };
+        bool _looping{ false };
     };
 
     struct MusicEntry
