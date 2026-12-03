@@ -113,6 +113,33 @@ namespace Divide
         CHECK(jolt.bodyCounts()._bodies == 0u);
     }
 
+    TEST_CASE( "A transformed static mesh collider uses only its selected partition", "[physics][jolt][mesh]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE(jolt.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
+        SCOPE_EXIT { CHECK(jolt.closePhysicsAPI()); };
+
+        Ray ray{};
+        F32 restingHeight = 0.f;
+        ray._origin = { 11.2f, 9.f, 11.f, 1.f };
+        ray._direction = { 0.f, -1.f, 0.f, 0.f };
+        RayResult result{};
+        REQUIRE(PhysicsJoltRayTestAccess::intersectPartitionedMesh(jolt, ray, result, restingHeight));
+        REQUIRE(result.hit);
+        CHECK(result.dist == Catch::Approx(5.f));
+
+        CHECK(restingHeight == Catch::Approx(4.25f).margin(0.05f));
+
+        ray._origin = { 14.5f, 9.f, 12.8f, 1.f };
+        REQUIRE(PhysicsJoltRayTestAccess::intersectPartitionedMesh(jolt, ray, result, restingHeight));
+        CHECK_FALSE(result.hit);
+        CHECK(restingHeight < 4.f);
+    }
+
     TEST_CASE( "Jolt ray scratch keeps capacity across queries and never truncates hits", "[physics][jolt][raycast]" )
     {
         platformInitRunListener::PlatformInit();
