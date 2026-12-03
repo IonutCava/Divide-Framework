@@ -316,8 +316,9 @@ class Material final : public CachedResource {
     [[nodiscard]] bool getDescriptorSet(const RenderStagePass& renderStagePass,
                                         const ShaderProgramDescriptor& shaderDescriptor,
                                         DescriptorSet& descriptorOut);
-    [[nodiscard]] ResourceBindingHandle getResourceBindings( const RenderStagePass& renderStagePass,
-                                                            const ShaderProgramDescriptor& shaderDescriptor );
+    [[nodiscard]] bool refreshResourceBindings( const RenderStagePass& renderStagePass,
+                                                const ShaderProgramDescriptor& shaderDescriptor,
+                                                ResourceBindingHandle& bindingsInOut );
     [[nodiscard]] Handle<ShaderProgram> getProgramHandle(RenderStagePass renderStagePass) const;
     [[nodiscard]] Handle<ShaderProgram> computeAndGetProgramHandle(RenderStagePass renderStagePass);
     [[nodiscard]] bool hasTransparency() const noexcept;

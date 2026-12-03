@@ -64,6 +64,30 @@ commands retain the revision they use, while package and view overrides remain
 separate. Replacing a resource publishes a new revision; existing commands may
 continue using the old one until their work completes.
 
+`ResourceBindingHandle` owns one reference to a pooled `ResourceBindingSet`.
+Copies increment the record's atomic count, moves transfer the reference, and
+the final release destroys its retained textures before returning its pool
+slot. Independent handles may be used on different threads. Concurrent writes
+to the same handle require external synchronization. Borrowed record and slot
+pointers must stay within the lifetime of an owning handle.
+
+The ownership budget is one pointer per handle and one `U32` atomic per record,
+with natural record alignment. Ownership adds no heap allocation once a pool
+slot is available. Copies, moves and unchanged material refresh allocate no
+heap memory. Texture retention logging and resource-cache deletion queues are
+outside this guarantee. Pool growth may allocate a 256 KiB block when capacity
+is exhausted. The pool mutex protects slot allocation and recycling;
+texture retention and destruction run outside it. All handles must be released
+before static pool teardown.
+
+`Material::refreshResourceBindings` updates the package's existing handle under
+the material texture lock. An unchanged cached publication needs only a pointer
+comparison and performs no reference-count updates. Replacement releases the
+package's previous publication after unlocking. The cache's existing
+invalidation path may still release its own references under the texture lock.
+If publication fails, refresh clears the package handle and returns false.
+Commands continue to retain their own revisions until destruction.
+
 Backend compiled-binding caches are non-owning. Their keys must identify the
 resource revision and descriptor slot. A cache miss may cost work; a false hit
 can bind stale resources. Clear these caches before tearing down the native
