@@ -41,6 +41,19 @@ namespace
     ThreadPoolSizing::Counts g_threadPoolSizes = ThreadPoolSizing::Calculate( ThreadPoolSizing::MIN_TOTAL_WORKERS );
 
     U32 g_printTimer = g_printTimerBase;
+
+    [[nodiscard]] FColour4 SplashBackgroundColour( const PlatformContext& context )
+    {
+        if ( context.hasEditor() )
+        {
+            if ( const std::optional<FColour4> editorBackgroundColour = context.editor().splashBackgroundColour() )
+            {
+                return *editorBackgroundColour;
+            }
+        }
+
+        return { 0.12f, 0.12f, 0.12f, 1.f };
+    }
 };
 
 size_t Kernel::TotalThreadCount( const TaskPoolType type ) noexcept
@@ -118,10 +131,14 @@ void Kernel::startSplashScreen()
     window.hidden(false);
     SDLEventManager::pollEvents();
 
-    _splashScreen = std::make_unique<GUISplash>( "divideLogo.jpg", _platformContext.config().runtime.splashScreenSize );
+    _splashScreen = std::make_unique<GUISplash>( "divideLogo.jpg",
+                                                 _platformContext.config().runtime.splashScreenSize );
 
     _platformContext.app().windowManager().drawToWindow(window);
-    _splashScreen->render(_platformContext.gfx(), window.getDrawableSize());
+    _splashScreen->render( _platformContext.gfx(),
+                           window.getDrawableSize(),
+                           window.fullscreen(),
+                           SplashBackgroundColour( _platformContext ) );
     _platformContext.app().windowManager().flushWindow();
 
     _splashLastDrawableSize = {};
@@ -889,7 +906,10 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         _splashScenePresentationPending = Config::Startup::ShouldPresentSceneFrame( _splashStableFrames, splashRevealReady() );
         if ( !_splashScenePresentationPending )
         {
-            _splashScreen->render( _platformContext.gfx(), drawableSize );
+            _splashScreen->render( _platformContext.gfx(),
+                                   drawableSize,
+                                   _platformContext.mainWindow().fullscreen(),
+                                   SplashBackgroundColour( _platformContext ) );
         }
     }
 
