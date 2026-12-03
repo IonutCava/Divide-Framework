@@ -6,7 +6,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Entry points
 
-Engine-owned asset paths under `assets/` use lowercase directory names and extensions. Asset filename stems preserve their authored case. References use the same spelling on every platform. Logical resource names, scene node names and shader section names retain their own case. Run `node Tools/CheckAssetPaths.mjs` to check tracked asset names, import sidecars, scene model and texture references and engine shader filenames against the Git index.
+Engine-owned asset paths under `assets/` use lowercase directory names and extensions. Asset filename stems preserve their authored case. References use the same spelling on every platform. Logical resource names, scene node names and shader section names retain their own case. Run `node Tools/CheckAssetPaths.mjs` to check tracked asset names, import sidecars, scene model and texture references, C++ shader-asset includes, engine shader filenames, and shader atom includes against the Git index.
 
 - `Source/Geometry/Importer/MeshImporter.cpp` loads and caches geometry and animation.
 - `Source/Geometry/Importer/DVDConverter.cpp` converts imported scene data.
