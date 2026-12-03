@@ -206,6 +206,7 @@ namespace Divide
         ~Editor() override;
 
         [[nodiscard]] bool init( const vec2<U16> renderResolution );
+        void prepareSimulation( bool openEditor );
         void close();
         void idle() noexcept;
         void update( U64 deltaTimeUS );
@@ -278,6 +279,7 @@ namespace Divide
         [[nodiscard]] bool render( );
 
         void toggleInternal(bool state);
+        void setSimulationPaused( bool paused );
 
         BoundingSphere teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const;
         void saveNode( const SceneGraphNode* sgn ) const;
@@ -465,7 +467,7 @@ namespace Divide
 
             static void simulationPaused( Editor& editor, const bool state ) noexcept
             {
-                editor._simulationPaused = state;
+                editor.setSimulationPaused( state );
             }
 
             static FColour3& nodePreviewBGColour( Editor& editor ) noexcept
