@@ -166,6 +166,8 @@ namespace CommandMemory
     constexpr size_t MAX_RETAINED_BYTES = 64u * 1024u * 1024u;
     constexpr size_t TRIM_WINDOW_FRAMES = 120u;
     constexpr size_t QUEUE_CAPACITY = 1024u;
+    constexpr size_t MIN_QUEUE_PRODUCERS = 64u;
+    constexpr size_t MAX_TRIM_BLOCKS_PER_CLASS = 16u;
 }
 
 constexpr float ALPHA_DISCARD_THRESHOLD = 1.f - 0.05f;
