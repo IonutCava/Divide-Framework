@@ -65,11 +65,20 @@ namespace Divide {
 
         PROPERTY_R(PhysicsGroup, physicsCollisionGroup, PhysicsGroup::GROUP_COUNT);
         PROPERTY_R(bool, isKinematic, false);
+        PROPERTY_RW(bool, staticMeshColliderEnabled, false);
+
+        class Attorney
+        {
+            friend class PhysicsJolt;
+            static bool meshGeometryRejected(const RigidBodyComponent& body) noexcept { return body._meshGeometryRejected; }
+            static void rejectMeshGeometry(RigidBodyComponent& body) noexcept { body._meshGeometryRejected = true; }
+        };
 
       private:
         bool filterCollision(const RigidBodyComponent& collider);
 
       private:
+        bool _meshGeometryRejected = false;
         PhysicsAsset_uptr _rigidBody;
         DELEGATE<void, const RigidBodyComponent&> _collisionCbk;
         /// Group last applied to _rigidBody; RigidBodySystem applies changes at frame start
