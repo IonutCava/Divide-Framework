@@ -872,6 +872,18 @@ namespace Divide
         return false;
     }
 
+    std::optional<FColour4> Editor::splashBackgroundColour() const
+    {
+        ImGuiContext* const editorContext = _imguiContexts[to_base( ImGuiContextType::Editor )];
+        if ( editorContext == nullptr )
+        {
+            return std::nullopt;
+        }
+
+        const ImVec4& backgroundColour = editorContext->Style.Colors[ImGuiCol_WindowBg];
+        return FColour4{ backgroundColour.x, backgroundColour.y, backgroundColour.z, 1.f };
+    }
+
     void Editor::close()
     {
         processInput(false);

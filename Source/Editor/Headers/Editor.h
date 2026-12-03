@@ -206,6 +206,7 @@ namespace Divide
         ~Editor() override;
 
         [[nodiscard]] bool init( const vec2<U16> renderResolution );
+        [[nodiscard]] std::optional<FColour4> splashBackgroundColour() const;
         void prepareSimulation( bool openEditor );
         void close();
         void idle() noexcept;
