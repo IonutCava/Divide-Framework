@@ -131,12 +131,15 @@ rest of startup runs. `Kernel::warmup()` then owns the handoff:
    once one is presented, so an empty or broken scene does not reveal a blank
    clear-colour frame or block the application loop indefinitely.
 
-`GUISplash::render()` draws the splash aspect-preserving at the current drawable
-size with the surrounding letterbox/pillarbox cleared
-(`ComputeSplashViewport`). Editor and game paths share this handoff; the editor
-is enabled by `ProjectManager::initPostLoadState()` after synchronous warmup
-returns; if warmup timed out, editor rendering remains suppressed behind the
-splash until the scene handoff succeeds. Render-smoke runs call
+`GUISplash::render()` draws `divideLogo.jpg` aspect-preserving in the temporary
+windowed splash, with its surrounding letterbox/pillarbox cleared to the
+background colour. When the restored window is fullscreen, it clears the display
+to the editor's `ImGuiCol_WindowBg` colour, or a neutral charcoal before the
+editor context exists and in builds without an editor. Editor and game paths
+share this handoff; the editor is enabled by
+`ProjectManager::initPostLoadState()` after synchronous warmup returns; if
+warmup timed out, editor rendering remains suppressed behind the splash until
+the scene handoff succeeds. Render-smoke runs call
 `RenderSmokeTest::MarkSceneReady()` only after the scene frame has been
 presented, so splash presents are excluded from scene-present accounting.
 
