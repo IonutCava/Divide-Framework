@@ -49,8 +49,16 @@ work.
 `TaskPool::enqueueInternal` stores the task pointer, priority, and optional
 completion directly in a queue entry. Creating and moving the entry has a zero
 heap allocation budget. The same entry is moved when a waiting thread returns
-it to the queue. Constructing a caller's delegate and growing a queue can still
-allocate.
+it to the queue. Growing a queue can still allocate.
+
+`Task::Body` owns up to 64 inline bytes within the existing 128-byte task slot.
+`TaskPool::Completion` owns up to 32 inline bytes and follows the task through
+requeues before moving to the main-thread completion queue. Both have a zero
+heap allocation budget for callables that fit, including their alignment and
+nonthrowing move requirements. Larger or incompatible callables use owning
+heap storage. Captured values can allocate independently when constructed.
+The body releases its captures before the task slot is reusable. A queued
+completion owns its captures independently of the task slot.
 
 Use `TaskGroup` for optional batches of child tasks. It joins queued children
 when waited or destroyed; captured data and the task pool must remain alive

@@ -33,9 +33,141 @@
 #ifndef DVD_TASKS_H_
 #define DVD_TASKS_H_
 
+#include <cstddef>
+#include <functional>
+#include <memory>
+#include <type_traits>
+#include <utility>
+
 namespace Divide {
 
 class TaskPool;
+
+namespace TaskDetail
+{
+    template<typename T>
+    inline constexpr bool IsStdFunction = false;
+
+    template<typename Signature>
+    inline constexpr bool IsStdFunction<std::function<Signature>> = true;
+
+    template<size_t InlineBytes, typename... Args>
+    class TaskCallback
+    {
+      public:
+        TaskCallback() noexcept {}
+        TaskCallback( std::nullptr_t ) noexcept {}
+
+        template<typename F>
+            requires ( !std::is_same_v<std::decay_t<F>, TaskCallback> &&
+                       std::is_constructible_v<std::decay_t<F>, F&&> &&
+                       std::is_invocable_r_v<void, std::decay_t<F>&, Args...> )
+        TaskCallback( F&& callback )
+        {
+            using Target = std::decay_t<F>;
+            if constexpr ( std::is_pointer_v<Target> || std::is_member_pointer_v<Target> ||
+                           IsStdFunction<Target> )
+            {
+                if ( !callback )
+                {
+                    return;
+                }
+            }
+
+            if constexpr ( sizeof( Target ) <= InlineBytes && alignof( Target ) <= alignof( void* ) &&
+                           std::is_nothrow_move_constructible_v<Target> && std::is_nothrow_destructible_v<Target> )
+            {
+                store( std::forward<F>( callback ) );
+            }
+            else
+            {
+                store( [target = std::make_unique<Target>( std::forward<F>( callback ) )]( Args... args )
+                {
+                    std::invoke( *target, std::forward<Args>( args )... );
+                } );
+            }
+        }
+
+        TaskCallback( TaskCallback&& other ) noexcept { moveFrom( other ); }
+
+        TaskCallback& operator=( TaskCallback&& other ) noexcept
+        {
+            if ( this != &other )
+            {
+                reset();
+                moveFrom( other );
+            }
+            return *this;
+        }
+
+        ~TaskCallback() { reset(); }
+
+        [[nodiscard]] explicit operator bool() const noexcept { return _operations != nullptr; }
+
+        void operator()( Args... args )
+        {
+            if ( _operations == nullptr )
+            {
+                throw std::bad_function_call{};
+            }
+            _operations->_invoke( _storage, std::forward<Args>( args )... );
+        }
+
+      private:
+        struct Operations
+        {
+            void ( *_invoke )( void*, Args... );
+            void ( *_move )( void*, void* ) noexcept;
+            void ( *_destroy )( void* ) noexcept;
+        };
+
+        template<typename F>
+        void store( F&& callback )
+        {
+            using Target = std::decay_t<F>;
+            static_assert( sizeof( Target ) <= InlineBytes && alignof( Target ) <= alignof( void* ) );
+            static_assert( std::is_nothrow_move_constructible_v<Target> && std::is_nothrow_destructible_v<Target> );
+            static constexpr Operations operations{
+                []( void* storage, Args... args )
+                {
+                    std::invoke( *std::launder( static_cast<Target*>( storage ) ), std::forward<Args>( args )... );
+                },
+                []( void* from, void* to ) noexcept
+                {
+                    Target* source = std::launder( static_cast<Target*>( from ) );
+                    std::construct_at( static_cast<Target*>( to ), std::move( *source ) );
+                    std::destroy_at( source );
+                },
+                []( void* storage ) noexcept
+                {
+                    std::destroy_at( std::launder( static_cast<Target*>( storage ) ) );
+                }
+            };
+            std::construct_at( reinterpret_cast<Target*>( _storage ), std::forward<F>( callback ) );
+            _operations = &operations;
+        }
+
+        void moveFrom( TaskCallback& other ) noexcept
+        {
+            _operations = std::exchange( other._operations, nullptr );
+            if ( _operations != nullptr )
+            {
+                _operations->_move( other._storage, _storage );
+            }
+        }
+
+        void reset() noexcept
+        {
+            if ( const Operations* operations = std::exchange( _operations, nullptr ); operations != nullptr )
+            {
+                operations->_destroy( _storage );
+            }
+        }
+
+        alignas( void* ) std::byte _storage[InlineBytes];
+        const Operations* _operations{ nullptr };
+    };
+}
 
 enum class TaskPriority : U8
 {
@@ -49,8 +181,9 @@ enum class TaskPriority : U8
 struct alignas(128) Task
 {
     static constexpr U32 INVALID_TASK_ID = Config::MAX_POOLED_TASKS;
+    using Body = TaskDetail::TaskCallback<Config::TASK_BODY_INLINE_BYTES, Task&>;
 
-    DELEGATE<void, Task&> _callback;
+    Body _callback;
     Task* _parent{ nullptr };
     std::atomic_uint _unfinishedJobs{ 0u };
     U32 _globalId{ INVALID_TASK_ID };

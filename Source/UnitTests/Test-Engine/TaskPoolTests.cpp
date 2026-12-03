@@ -14,6 +14,38 @@
 
 namespace Divide
 {
+    TEST_CASE( "Task callable storage preserves empty and oversized targets", "[threading]" )
+    {
+        struct Work
+        {
+            std::array<U32, 16u> _offsets;
+            std::shared_ptr<U32> _value;
+            U32& _result;
+
+            void operator()( Task& ) const
+            {
+                _result = *_value + _offsets[0];
+            }
+        };
+
+        U32 result = 0u;
+        auto value = std::make_shared<U32>( 42u );
+        const std::weak_ptr<U32> lifetime = value;
+        const std::function<int( Task& )> empty;
+        CHECK_FALSE( Task::Body{ empty } );
+
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "TASK_BOXED_BODY" };
+        REQUIRE( pool.init( 1u ) );
+        Task* task = CreateTask( Work{ { 1u }, MOV( value ), result } );
+        pool.enqueueJoined( *task, TaskPriority::DONT_CARE_NO_IDLE );
+        pool.wait( *task );
+        pool.shutdown();
+
+        CHECK( result == 43u );
+        CHECK( lifetime.expired() );
+    }
+
     TEST_CASE( "Parallel_For uses available workers", "[threading]" )
     {
         platformInitRunListener::PlatformInit();
@@ -1701,6 +1733,44 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Task body capture uses no heap allocation inside the task slot", "[threading][mid_frame_alloc]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        TaskPool pool{ "TASK_BODY_NO_ALLOC" };
+        REQUIRE( pool.init( 1u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        Task* warmup = CreateTask( TASK_NOP );
+        pool.enqueueJoined( *warmup, TaskPriority::HIGH );
+        pool.wait( *warmup );
+
+        std::atomic_uint result{ 0u };
+        const auto work = [values = std::array<U32, 14u>{ 42u }, &result]( Task& )
+        {
+            result.store( values[0], std::memory_order_relaxed );
+        };
+        static_assert( sizeof( work ) == 64u );
+
+        REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+        Task* task = CreateTask( work );
+        pool.enqueueJoined( *task, TaskPriority::HIGH );
+        pool.wait( *task );
+        const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+
+        CHECK( result.load() == 42u );
+        CHECK( snap._valid );
+        CHECK( snap._disallowed._count == 0u );
+    }
+
     TEST_CASE( "Joined task dispatch performs no tracked allocations after warmup", "[threading][mid_frame_alloc]" )
     {
         platformInitRunListener::PlatformInit();
@@ -1743,6 +1813,47 @@ namespace Divide
         CHECK( snap._valid );
         CHECK( snap._disallowed._count == 0u );
         CHECK( snap._disallowed._bytes == 0u );
+    }
+
+    TEST_CASE( "Task completion owns a move-only capture without allocating on submission", "[threading][mid_frame_alloc]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        TaskPool pool{ "TASK_COMPLETION_NO_ALLOC" };
+        REQUIRE( pool.init( 1u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        Task* warmup = CreateTask( TASK_NOP );
+        pool.enqueue( *warmup, TaskPriority::DONT_CARE_NO_IDLE, [] {} );
+        pool.wait( *warmup );
+        REQUIRE( TaskUTWrapper::flushCallbackQueue( pool ) == 1u );
+
+        auto value = std::make_unique<U32>( 42u );
+        U32 result = 0u;
+        REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+        Task* task = CreateTask( TASK_NOP );
+        pool.enqueue( *task, TaskPriority::DONT_CARE_NO_IDLE, [value = MOV( value ), &result]
+        {
+            result = *value;
+        } );
+        const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+        pool.wait( *task );
+        const U32 beforeFlush = result;
+        const size_t completions = TaskUTWrapper::flushCallbackQueue( pool );
+
+        CHECK( beforeFlush == 0u );
+        CHECK( completions == 1u );
+        CHECK( result == 42u );
+        CHECK( snap._valid );
+        CHECK( snap._disallowed._count == 0u );
     }
 
     TEST_CASE( "Worker-assisted Parallel_For performs no tracked global-new allocations after warmup", "[threading][mid_frame_alloc]" )
