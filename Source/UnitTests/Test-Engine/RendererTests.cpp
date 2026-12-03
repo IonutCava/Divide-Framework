@@ -3116,6 +3116,275 @@ namespace Divide
                (BufferRange<>{ 0u, 32u }) );
     }
 
+    TEST_CASE( "Command memory recycles blocks returned by another thread", "[renderer][command_buffer]" )
+    {
+        GFX::CommandMemory::Trim();
+        SCOPE_EXIT { GFX::CommandMemory::Trim(); };
+        const auto initial = GFX::CommandMemory::GetStats();
+        constexpr size_t requestBytes = 200u;
+        void* block = GFX::CommandMemory::Acquire( requestBytes );
+        CHECK( reinterpret_cast<uintptr_t>( block ) % Config::CommandMemory::ALIGNMENT == 0u );
+        const auto acquired = GFX::CommandMemory::GetStats();
+        CHECK( acquired._heapAllocations == initial._heapAllocations + 1u );
+        CHECK( acquired._liveBytes > initial._liveBytes );
+        std::thread producer( [block]
+        {
+            GFX::CommandMemory::Release( block, requestBytes );
+        } );
+        producer.join();
+
+        const auto returned = GFX::CommandMemory::GetStats();
+        CHECK( returned._retainedBytes > 0u );
+        CHECK( returned._liveBytes == initial._liveBytes );
+        void* recycled = GFX::CommandMemory::Acquire( requestBytes );
+        CHECK( recycled == block );
+        CHECK( GFX::CommandMemory::GetStats()._heapAllocations == acquired._heapAllocations );
+        GFX::CommandMemory::Release( recycled, requestBytes );
+        GFX::CommandMemory::EndFrame();
+        CHECK( GFX::CommandMemory::GetStats()._retainedBytes > 0u );
+        for ( size_t i = 0u; i < Config::CommandMemory::TRIM_WINDOW_FRAMES; ++i )
+        {
+            GFX::CommandMemory::EndFrame();
+        }
+        CHECK( GFX::CommandMemory::GetStats()._retainedBytes == 0u );
+    }
+
+    TEST_CASE( "Command memory retains returns from many simultaneous producers", "[renderer][command_buffer]" )
+    {
+        GFX::CommandMemory::Trim();
+        SCOPE_EXIT { GFX::CommandMemory::Trim(); };
+        constexpr size_t producerCount = 40u;
+        constexpr size_t requestBytes = 200u;
+        std::array<void*, producerCount> blocks;
+        for ( void*& block : blocks )
+        {
+            block = GFX::CommandMemory::Acquire( requestBytes );
+        }
+        std::atomic_size_t returned{ 0u };
+        std::atomic_bool stop{ false };
+        vector<std::thread> producers;
+        for ( void* block : blocks )
+        {
+            producers.emplace_back( [&, block]
+            {
+                GFX::CommandMemory::Release( block, requestBytes );
+                returned.fetch_add( 1u );
+                while ( !stop.load() )
+                {
+                    std::this_thread::yield();
+                }
+            } );
+        }
+        while ( returned.load() != producerCount )
+        {
+            std::this_thread::yield();
+        }
+        const size_t allocations = GFX::CommandMemory::GetStats()._heapAllocations;
+        for ( void*& block : blocks )
+        {
+            block = GFX::CommandMemory::Acquire( requestBytes );
+        }
+        const size_t afterAcquire = GFX::CommandMemory::GetStats()._heapAllocations;
+        stop.store( true );
+        for ( auto& producer : producers )
+        {
+            producer.join();
+        }
+        for ( void* block : blocks )
+        {
+            GFX::CommandMemory::Release( block, requestBytes );
+        }
+        CHECK( afterAcquire == allocations );
+    }
+
+    TEST_CASE( "Command memory spreads expired block trimming across frames", "[renderer][command_buffer]" )
+    {
+        GFX::CommandMemory::Trim();
+        SCOPE_EXIT { GFX::CommandMemory::Trim(); };
+        constexpr size_t blockCount = Config::CommandMemory::MAX_TRIM_BLOCKS_PER_CLASS * 3u;
+        constexpr size_t requestBytes = 200u;
+        std::array<void*, blockCount> blocks;
+        for ( void*& block : blocks )
+        {
+            block = GFX::CommandMemory::Acquire( requestBytes );
+        }
+        for ( void* block : blocks )
+        {
+            GFX::CommandMemory::Release( block, requestBytes );
+        }
+        GFX::CommandMemory::EndFrame();
+        const size_t retained = GFX::CommandMemory::GetStats()._retainedBytes;
+        for ( size_t i = 1u; i < Config::CommandMemory::TRIM_WINDOW_FRAMES; ++i )
+        {
+            GFX::CommandMemory::EndFrame();
+        }
+        CHECK( GFX::CommandMemory::GetStats()._retainedBytes == retained );
+        GFX::CommandMemory::EndFrame();
+        CHECK( GFX::CommandMemory::GetStats()._retainedBytes == retained * 2u / 3u );
+        GFX::CommandMemory::EndFrame();
+        GFX::CommandMemory::EndFrame();
+        CHECK( GFX::CommandMemory::GetStats()._retainedBytes == 0u );
+    }
+
+    TEST_CASE( "Command memory reserves free capacity independently of live blocks", "[renderer][command_buffer]" )
+    {
+        GFX::CommandMemory::Trim();
+        SCOPE_EXIT { GFX::CommandMemory::Trim(); };
+        constexpr size_t requestBytes = 200u;
+        void* first = GFX::CommandMemory::Acquire( requestBytes );
+        void* second = GFX::CommandMemory::Acquire( requestBytes );
+        GFX::CommandMemory::Release( first, requestBytes );
+        GFX::CommandMemory::EndFrame();
+        const size_t retained = GFX::CommandMemory::GetStats()._retainedBytes;
+        for ( size_t i = 0u; i < Config::CommandMemory::TRIM_WINDOW_FRAMES; ++i )
+        {
+            GFX::CommandMemory::EndFrame();
+        }
+        CHECK( GFX::CommandMemory::GetStats()._retainedBytes == retained );
+        GFX::CommandMemory::Release( second, requestBytes );
+        CHECK( GFX::CommandMemory::GetStats()._retainedBytes == retained * 2u );
+        const size_t allocations = GFX::CommandMemory::GetStats()._heapAllocations;
+        first = GFX::CommandMemory::Acquire( requestBytes );
+        second = GFX::CommandMemory::Acquire( requestBytes );
+        CHECK( GFX::CommandMemory::GetStats()._heapAllocations == allocations );
+        GFX::CommandMemory::Release( first, requestBytes );
+        GFX::CommandMemory::Release( second, requestBytes );
+    }
+
+    TEST_CASE( "Command payload overflow storage is reused after clear", "[renderer][command_buffer]" )
+    {
+        GFX::CommandMemory::Trim();
+        SCOPE_EXIT { GFX::CommandMemory::Trim(); };
+        GFX::CommandBuffer commands;
+        const auto record = [&commands]
+        {
+            GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( commands )->_bufferLocks.reserve( 8u );
+        };
+
+        const size_t before = GFX::CommandMemory::GetStats()._heapAllocations;
+        record();
+        const size_t warmed = GFX::CommandMemory::GetStats()._heapAllocations;
+        CHECK( warmed > before );
+        commands.clear();
+        record();
+        CHECK( GFX::CommandMemory::GetStats()._heapAllocations == warmed );
+    }
+
+    TEST_CASE( "Command memory frees oversize blocks directly", "[renderer][command_buffer]" )
+    {
+        const auto initial = GFX::CommandMemory::GetStats();
+        constexpr size_t requestBytes = ( size_t{ 1u } << Config::CommandMemory::MAX_CLASS_SHIFT ) + 1u;
+        void* block = GFX::CommandMemory::Acquire( requestBytes );
+        const auto acquired = GFX::CommandMemory::GetStats();
+        CHECK( acquired._heapAllocations == initial._heapAllocations + 1u );
+        CHECK( acquired._liveBytes >= initial._liveBytes + requestBytes );
+        GFX::CommandMemory::Release( block, requestBytes );
+        const auto released = GFX::CommandMemory::GetStats();
+        CHECK( released._liveBytes == initial._liveBytes );
+        CHECK( released._retainedBytes == initial._retainedBytes );
+    }
+
+    TEST_CASE( "Command buffer batching preserves overflow barrier payloads", "[renderer][command_buffer]" )
+    {
+        std::array<LockableBuffer, 8u> buffers;
+        GFX::CommandBuffer commands;
+        for ( size_t i = 0u; i < buffers.size(); i += 4u )
+        {
+            auto& locks = GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( commands )->_bufferLocks;
+            for ( size_t j = i; j < i + 4u; ++j )
+            {
+                locks.push_back( { { j * 16u, 16u }, BufferSyncUsage::GPU_WRITE_TO_GPU_READ, &buffers[j] } );
+            }
+        }
+
+        commands.batch();
+
+        REQUIRE( commands.commands().size() == 1u );
+        const auto& locks = commands.commands().front()->As<GFX::MemoryBarrierCommand>()->_bufferLocks;
+        REQUIRE( locks.size() == buffers.size() );
+        for ( size_t i = 0u; i < buffers.size(); ++i )
+        {
+            CHECK( locks[i]._buffer == &buffers[i] );
+            CHECK( locks[i]._range == ( BufferRange<>{ i * 16u, 16u } ) );
+        }
+    }
+
+    TEST_CASE( "Command buffer batching preserves large draw payloads and nested scopes", "[renderer][command_buffer]" )
+    {
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        const Pipeline pipeline{ descriptor };
+        GFX::CommandBuffer commands;
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( commands )->_scopeName = "outer";
+        GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( commands );
+        GFX::EnqueueCommand<GFX::BindPipelineCommand>( commands )->_pipeline = &pipeline;
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( commands )->_scopeName = "inner";
+
+        constexpr U32 drawsPerBatch = 2500u;
+        for ( const U32 parity : { 1u, 0u } )
+        {
+            auto& draws = GFX::EnqueueCommand<GFX::DrawCommand>( commands )->_drawCommands;
+            draws.reserve( drawsPerBatch );
+            for ( U32 i = 0u; i < drawsPerBatch; ++i )
+            {
+                GenericDrawCommand& draw = draws.emplace_back();
+                draw._commandOffset = ( i * 2u + parity ) * 2u;
+                draw._cmd.indexCount = 3u;
+            }
+        }
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( commands );
+        GFX::EnqueueCommand<GFX::EndRenderPassCommand>( commands );
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( commands );
+
+        commands.batch();
+
+        CHECK( std::get<0>( commands.validate() ) == GFX::ErrorType::NONE );
+        REQUIRE( commands.commands().size() == 8u );
+        REQUIRE( commands.commands()[4]->type() == GFX::CommandType::DRAW_COMMANDS );
+        const auto& draws = commands.commands()[4]->As<GFX::DrawCommand>()->_drawCommands;
+        REQUIRE( draws.size() == drawsPerBatch * 2u );
+        for ( U32 i = 0u; i < draws.size(); ++i )
+        {
+            CHECK( draws[i]._commandOffset == i * 2u );
+            CHECK( draws[i]._cmd.indexCount == 3u );
+        }
+        const string text = commands.toString();
+        const size_t outer = text.find( "outer" );
+        const size_t inner = text.find( "inner" );
+        REQUIRE( inner != string::npos );
+        CHECK( outer < inner );
+    }
+
+    TEST_CASE( "Command buffer copies own readback callbacks independently", "[renderer][command_buffer]" )
+    {
+        auto payload = std::make_shared<U32>( 7u );
+        const std::weak_ptr<U32> lifetime = payload;
+        U32 readbackValue = 0u;
+        GFX::CommandBuffer source;
+        auto* readback = GFX::EnqueueCommand<GFX::ReadTextureCommand>( source );
+        readback->_texture = { ._generation = 0u, ._index = 1u };
+        readback->_callback = [payload = MOV( payload ), &readbackValue]( const ImageReadbackData& )
+        {
+            readbackValue = *payload;
+        };
+        source.batch();
+        REQUIRE( lifetime.use_count() == 1 );
+
+        GFX::CommandBuffer copy;
+        copy.add( source );
+        REQUIRE( copy.commands().size() == 1u );
+        CHECK( source.commands().front() != copy.commands().front() );
+        CHECK( lifetime.use_count() == 2 );
+        copy.batch();
+        source.clear();
+        REQUIRE( lifetime.use_count() == 1 );
+
+        copy.commands().front()->As<GFX::ReadTextureCommand>()->_callback( ImageReadbackData{} );
+        CHECK( readbackValue == 7u );
+        copy.clear();
+        CHECK( lifetime.expired() );
+    }
+
     TEST_CASE( "Overlapping and ordinary compute packages retain their ordering", "[render_smoke][vegetation][compute_batch]" )
     {
         GFX::InitPools( 4u );

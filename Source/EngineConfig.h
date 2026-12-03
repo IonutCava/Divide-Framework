@@ -158,6 +158,18 @@ namespace FrameArena
     constexpr bool   POISON_ON_RESET    = Build::IS_DEBUG_BUILD || Build::IS_PROFILE_BUILD;
 } // namespace FrameArena
 
+namespace CommandMemory
+{
+    constexpr size_t ALIGNMENT = 64u;
+    constexpr U8 MIN_CLASS_SHIFT = 6u;
+    constexpr U8 MAX_CLASS_SHIFT = 20u;
+    constexpr size_t MAX_RETAINED_BYTES = 64u * 1024u * 1024u;
+    constexpr size_t TRIM_WINDOW_FRAMES = 120u;
+    constexpr size_t QUEUE_CAPACITY = 1024u;
+    constexpr size_t MIN_QUEUE_PRODUCERS = 64u;
+    constexpr size_t MAX_TRIM_BLOCKS_PER_CLASS = 16u;
+}
+
 constexpr float ALPHA_DISCARD_THRESHOLD = 1.f - 0.05f;
 
 constexpr unsigned char MINIMUM_VULKAN_MINOR_VERSION = 4u;

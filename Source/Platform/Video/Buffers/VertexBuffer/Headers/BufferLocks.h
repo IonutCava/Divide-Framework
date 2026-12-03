@@ -34,6 +34,7 @@
 #define DVD_BUFFER_LOCKS_H_
 
 #include "Platform/Video/Headers/LockManager.h"
+#include "Platform/Video/Headers/CommandMemory.h"
 #include "Platform/Video/Buffers/Headers/BufferRange.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/BufferParams.h"
 
@@ -57,7 +58,7 @@ namespace Divide {
         LockableBuffer* _buffer{nullptr};
     };
 
-    using BufferLocks = fixed_vector<BufferLock, 6, true>;
+    using BufferLocks = GFX::CommandPayloadVector<BufferLock, 6>;
 
     bool IsEmpty(const BufferLocks& locks) noexcept;
 

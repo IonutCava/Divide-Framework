@@ -35,6 +35,7 @@
 
 #include "Core/Resources/Headers/Resource.h"
 #include "Platform/Video/Headers/TextureData.h"
+#include "Platform/Video/Headers/CommandMemory.h"
 #include "Platform/Video/Headers/DescriptorSets.h"
 
 #include "Platform/Video/Headers/GraphicsResource.h"
@@ -75,7 +76,7 @@ struct TextureLayoutChange
     ImageUsage _targetLayout{ ImageUsage::COUNT };
 };
 
-using TextureLayoutChanges = fixed_vector<TextureLayoutChange, 6, true>;
+using TextureLayoutChanges = GFX::CommandPayloadVector<TextureLayoutChange, 6>;
 
 [[nodiscard]] bool IsEmpty( const TextureLayoutChanges& changes ) noexcept;
 
