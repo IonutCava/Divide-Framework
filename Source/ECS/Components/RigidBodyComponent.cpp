@@ -20,6 +20,14 @@ namespace Divide {
             "Ignore"
         };
         static_assert(std::size(g_physicsGroupNames) == to_base(PhysicsGroup::GROUP_COUNT), "Every PhysicsGroup needs an editor name");
+
+        const char* g_staticSubmeshColliderNames[] =
+        {
+            "None",
+            "Triangle Mesh",
+            "Convex Hull"
+        };
+        static_assert(std::size(g_staticSubmeshColliderNames) == to_base(StaticSubmeshCollider::COUNT), "Every static submesh collider needs an editor name");
     }
 
     DVD_INSTANTIATE_SGN_COMPONENT_NODE_OPS(RigidBodyComponent);
@@ -52,16 +60,55 @@ namespace Divide {
         if (parentSGN->handle()._type == SceneNodeType::TYPE_SUBMESH)
         {
             EditorComponentField meshColliderField = {};
-            meshColliderField._name = "Static Mesh Collider";
-            meshColliderField._type = EditorComponentFieldType::PUSH_TYPE;
-            meshColliderField._basicType = PushConstantType::BOOL;
-            meshColliderField._data = &_staticMeshColliderEnabled;
+            meshColliderField._name = "Submesh Collider";
+            meshColliderField._type = EditorComponentFieldType::DROPDOWN_TYPE;
+            meshColliderField._basicType = PushConstantType::UINT;
+            meshColliderField._range = { 0u, to_U32(StaticSubmeshCollider::COUNT) };
+            meshColliderField._dataGetter = [this](void* dataOut, [[maybe_unused]] void* user_data)
+            {
+                *static_cast<U32*>(dataOut) = to_U32(_staticSubmeshCollider);
+            };
+            meshColliderField._dataSetter = [this](const void* data, [[maybe_unused]] void* user_data)
+            {
+                const U32 value = *static_cast<const U32*>(data);
+                if (value < to_U32(StaticSubmeshCollider::COUNT))
+                {
+                    staticSubmeshCollider(static_cast<StaticSubmeshCollider>(value));
+                }
+            };
+            meshColliderField._displayNameGetter = [](const U32 index, [[maybe_unused]] void* user_data) noexcept
+            {
+                return index < to_U32(StaticSubmeshCollider::COUNT) ? g_staticSubmeshColliderNames[index] : "Invalid";
+            };
             editorComponent().registerField(MOV(meshColliderField));
         }
     }
 
     RigidBodyComponent::~RigidBodyComponent()
     {
+    }
+
+    void RigidBodyComponent::loadFromXML(const boost::property_tree::ptree& pt)
+    {
+        Parent::loadFromXML(pt);
+        if (parentSGN()->handle()._type != SceneNodeType::TYPE_SUBMESH)
+        {
+            return;
+        }
+
+        const std::string componentName{ editorComponent().name().c_str() };
+        const std::string colliderFieldName = componentName + "." + Util::MakeXMLSafe("Submesh Collider").c_str();
+        if (pt.get_child_optional(colliderFieldName))
+        {
+            return;
+        }
+
+        const std::string legacyFieldName = componentName + "." + Util::MakeXMLSafe("Static Mesh Collider").c_str();
+        const auto legacyCollider = pt.get_optional<bool>(legacyFieldName);
+        if (legacyCollider && *legacyCollider)
+        {
+            staticSubmeshCollider(StaticSubmeshCollider::TRIANGLE_MESH);
+        }
     }
 
     U64 RigidBodyComponent::simulationMoveGeneration() const noexcept

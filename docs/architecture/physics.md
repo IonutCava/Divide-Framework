@@ -310,7 +310,8 @@ planned.
   body to dynamic (below) flips it to `EMotionType::Dynamic` on the `MOVING` layer so it
   falls under gravity.
 - **Collision shape selection.** Shape is derived from the node: primitives use
-  `BoxShape`/`SphereShape`. Eligible submeshes can opt in to a triangle `MeshShape`.
+  `BoxShape`/`SphereShape`. Eligible submeshes select no collider, an opt-in triangle
+  `MeshShape`, or an opt-in `ConvexHullShape` using the selected LOD 0 partition.
 - **Terrain is static and read-only.** The terrain node's collision-group option is
   `_readOnly` in the editor, and its body is always static.
 - **Instanced vegetation.** Trees are instanced, so per-node `RigidBodyComponent`s do
@@ -321,23 +322,68 @@ planned.
   follow node targets through Jolt velocity. Ragdoll and vehicle bodies are plain
   dynamics for now. The body/layer design keeps room for a Jolt character controller.
 
-## Static triangle-mesh colliders
+## Static submesh colliders
 
-Enable **Static Mesh Collider** on an imported, unskinned, single-instance submesh
-with the Static collision group. The option defaults off and is saved with the
-rigid-body fields in scene XML. The collider uses the submesh's LOD 0 triangles,
-follows the node's world transform, and has one-sided contact surfaces. Changing
-the option or group takes effect at frame start.
+The **Submesh Collider** field is saved with the rigid-body component and defaults
+to **None**. Eligible unskinned, single-instance submeshes in the Static collision
+group may select **Triangle Mesh** or **Convex Hull**. Existing
+`Static__Mesh__Collider` scene XML remains supported and maps `true` to
+**Triangle Mesh**; triangle-mesh collision therefore remains explicitly opt-in.
+Changing the collider mode or group takes effect at frame start.
 
-Each enabled collider consumes one body slot and one cooked mesh. Cook at frame
-start and reuse the cooked mesh for scale edits. The steady-state budget is zero
-mesh-cooking work and zero collider allocations per fixed tick on all tiers.
-Inspect the collider with the physics debug renderer and use the smoke body and
-physics timing counters to verify it.
+Both shapes use only the selected LOD 0 partition, follow the node's pending world
+transform, and use Jolt's scaled-shape wrapper for non-uniform and mirrored scale.
+Triangle meshes retain their existing one-sided contact surfaces. Convex hulls
+approximate the partition's referenced positions as a single convex volume; concave
+recesses are filled. Jolt's hull limit is 256 output points: geometry that cannot be
+cooked within that limit, or that is non-finite or degenerate, gets no collider and
+logs a warning once for that collider mode. Rejection is mode-specific, so a failed
+hull cook does not disable a triangle mesh collider.
+
+Each enabled collider consumes one body slot and one cooked shape. Cook at frame
+start and reuse the unscaled cooked shape for scale edits; do not cook or allocate
+collider data per fixed tick. Inspect colliders with the physics debug renderer and
+use the smoke body and physics timing counters to verify them. Nodes with no active
+shape continue to follow the scene-graph bounds-picking fallback.
+
+### Cooked shape cache
+
+`JoltShapeCache` (`Source/Physics/Jolt/Jolt.cpp`) is owned by `PhysicsJolt` and used
+only by `PhysicsJolt::createRigidActor`, so cooking and disk I/O happen at frame start
+(`RigidBodySystem::OnFrameStart`) on the calling thread and never in a fixed tick. There is
+no cache ID in `RigidBodyComponent` or scene XML.
+
+- **Default.** Active whenever a static submesh collider is cooked. It is independent of
+  `debug.cache.enabled` and `debug.cache.geometry`; there is no per-body cache ID in scene XML.
+- **Key.** A 128-bit content hash of the canonical source: collider mode (triangle mesh or
+  convex hull), the selected partition's triangles in extraction order (mesh) or the sorted,
+  de-duplicated points (hull), and a signature of the cache format version, `COOKING_REVISION`,
+  Jolt version id, `JPH::GetConfigurationString()` and `sizeof(JPH::Real)`. Instance scale is not
+  part of the key because the cached shape is unscaled. Bump `COOKING_REVISION` when the cooking
+  code or its settings change.
+- **Memory.** Equal keys share one `JPH::ShapeRefC`. `PhysicsJolt::destroyPhysicsScene` schedules
+  eviction for the next frame start, after scene-graph teardown has released body references.
+  `closePhysicsAPI` destroys the cache before `JPH::UnregisterTypes` and the factory are torn down.
+- **Disk.** `Paths::g_collisionMeshCacheLocation` (`Cache/CollisionMeshes`), one
+  `<key>.jshape` file per shape: a 48-byte header (magic, format version, signature, key,
+  payload size, payload checksum) followed by `Shape::SaveWithChildren` data. Files are written
+  to a temporary sibling and renamed, so readers never see a partial file.
+- **Validation and invalidation.** Jolt's serialized shape format is not backward compatible, so
+  a restore is attempted only after the magic, format version, signature, key, exact payload size
+  (capped at 256 MiB) and payload checksum all match. The restored shape must consume the whole
+  payload, have the expected sub type (`Mesh` or `ConvexHull`) and finite, valid bounds.
+  Any mismatch, including a Jolt upgrade or configuration change, logs one warning, recooks,
+  and overwrites the file; the body is never failed by the cache. A failed disk write logs once and
+  the shape stays memory-only. Stale files for old keys are not deleted; clear
+  `Cache/CollisionMeshes` to reclaim space.
+- **Threading.** Not thread-safe; touched only from the frame-start body-creation path.
+
+Unit coverage lives in `PhysicsTests.cpp` (`[cache]`), using
+`PhysicsJoltRayTestAccess::acquireCachedCube` and `shapeCacheCounters` (cooks, memory hits, disk
+hits, disk writes, disk rejects), so tests assert on counters rather than timing.
 
 ## Remaining work
 
-- Convex-hull collision for meshes and other 3D objects.
 - Terrain: `HeightFieldShape` with height data plumbed in, replacing the current
   no-body fallback.
 - Water: a buoyancy system (currently returns no body).
@@ -390,8 +436,8 @@ Water is planned as a buoyancy system rather than a solid collider.
 
 ## Known limitations / open items
 
-- Bodies exist for primitives and opt-in static submeshes. Convex hulls, terrain
-  height fields, and buoyancy are pending. See [Remaining work](#remaining-work).
+- Bodies exist for primitives, opt-in static triangle meshes, and convex hull
+  submeshes. Terrain height fields and buoyancy are pending. See [Remaining work](#remaining-work).
 - Ragdoll and vehicle bodies simulate as plain dynamic bodies. Kinematic targets come
   from node transforms; there is no built-in movement driver. Jolt's discrete kinematic
   collision detection can miss contacts during fast motion.
