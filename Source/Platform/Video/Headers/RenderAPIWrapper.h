@@ -297,7 +297,8 @@ protected:
     virtual void closeRenderingAPI() = 0;
 
     virtual void preFlushCommandBuffer(Handle<GFX::CommandBuffer> commandBuffer) = 0;
-    virtual void flushCommand(GFX::CommandBase* cmd) = 0;
+    /// Returns true only when a DRAW_COMMANDS command submitted at least one draw.
+    virtual bool flushCommand(GFX::CommandBase* cmd) = 0;
     virtual void postFlushCommandBuffer(Handle<GFX::CommandBuffer> commandBuffer) = 0;
     [[nodiscard]] virtual bool supportsIndirectDrawBatching( const GenericDrawCommand& ) const noexcept { return false; }
 

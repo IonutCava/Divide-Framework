@@ -59,7 +59,7 @@ class NVIDIA_RENDER_INTERFACE_API final : public RenderAPIWrapper {
       ErrorCode initRenderingAPI(I32 argc, char** argv, Configuration& config) noexcept override;
       void closeRenderingAPI() noexcept override;
       void preFlushCommandBuffer( Handle<GFX::CommandBuffer> commandBuffer) override;
-      void flushCommand( GFX::CommandBase* cmd ) noexcept override;
+      bool flushCommand( GFX::CommandBase* cmd ) noexcept override;
       void postFlushCommandBuffer( Handle<GFX::CommandBuffer> commandBuffer ) noexcept override;
       bool setViewportInternal(const Rect<I32>& newViewport) noexcept override;
       bool setScissorInternal(const Rect<I32>& newScissor) noexcept override;

@@ -2125,6 +2125,11 @@ namespace Divide
         PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
 
         DIVIDE_GPU_ASSERT( cmd._drawCount < GFXDevice::GetDeviceInformation()._maxDrawIndirectCount );
+        if ( cmd._drawCount == 0u ||
+             ( !isEnabledOption( cmd, CmdRenderOptions::RENDER_INDIRECT ) && cmd._cmd.instanceCount == 0u ) )
+        {
+            return false;
+        }
 
         if ( cmd._sourceBuffersCount == 0u )
         {
@@ -3253,8 +3258,9 @@ namespace Divide
         s_processor.flushBarriers( cmdBuffer );
     }
 
-    void VK_API::flushCommand( GFX::CommandBase* cmd ) noexcept
+    bool VK_API::flushCommand( GFX::CommandBase* cmd ) noexcept
     {
+        bool drawSubmitted = false;
         VkCommandBuffer cmdBuffer = GetCurrentCommandBuffer();
         PROFILE_VK_EVENT_AUTO_AND_CONTEXT(cmdBuffer);
 
@@ -3590,7 +3596,7 @@ namespace Divide
 
                         if ( isEnabledOption( currentDrawCommand, CmdRenderOptions::RENDER_GEOMETRY ) )
                         {
-                            Draw( currentDrawCommand, cmdBuffer );
+                            drawSubmitted = Draw( currentDrawCommand, cmdBuffer ) || drawSubmitted;
                             ++drawCount;
                         }
 
@@ -3599,7 +3605,7 @@ namespace Divide
                             PrimitiveTopology oldTopology = stateTracker._pipeline._topology;
                             stateTracker._pipeline._topology = PrimitiveTopology::LINES;
                             VK_PROFILE( vkCmdBindPipeline, cmdBuffer, stateTracker._pipeline._bindPoint, stateTracker._pipeline._vkPipelineWireframe );
-                            Draw( currentDrawCommand, cmdBuffer );
+                            drawSubmitted = Draw( currentDrawCommand, cmdBuffer ) || drawSubmitted;
                             ++drawCount;
                             VK_PROFILE( vkCmdBindPipeline, cmdBuffer, stateTracker._pipeline._bindPoint, stateTracker._pipeline._vkPipeline );
                             stateTracker._pipeline._topology = oldTopology;
@@ -3964,6 +3970,7 @@ namespace Divide
             default:
                 DIVIDE_UNEXPECTED_CALL();
         }
+        return drawSubmitted;
     }
 
     void VK_API::preFlushCommandBuffer( [[maybe_unused]] const Handle<GFX::CommandBuffer> commandBuffer )

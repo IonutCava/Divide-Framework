@@ -1254,6 +1254,11 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
         DIVIDE_GPU_ASSERT(cmd._drawCount < GFXDevice::GetDeviceInformation()._maxDrawIndirectCount);
+        if ( cmd._drawCount == 0u ||
+             ( !isEnabledOption( cmd, CmdRenderOptions::RENDER_INDIRECT ) && cmd._cmd.instanceCount == 0u ) )
+        {
+            return false;
+        }
 
         if ( cmd._sourceBuffersCount == 0u )
         {
@@ -1447,9 +1452,10 @@ namespace Divide
         GetStateTracker()._activeRenderTargetDimensions = _context.context().mainWindow().getDrawableSize();
     }
 
-    void GL_API::flushCommand( GFX::CommandBase* cmd )
+    bool GL_API::flushCommand( GFX::CommandBase* cmd )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+        bool drawSubmitted = false;
 
         if ( GFXDevice::IsSubmitCommand( cmd->type() ) )
         {
@@ -1771,7 +1777,7 @@ namespace Divide
                     {
                         if ( isEnabledOption( currentDrawCommand, CmdRenderOptions::RENDER_GEOMETRY ))
                         {
-                            Draw( currentDrawCommand );
+                            drawSubmitted = Draw( currentDrawCommand ) || drawSubmitted;
                             ++drawCount;
                         }
 
@@ -1779,7 +1785,7 @@ namespace Divide
                         {
                             PrimitiveTopology oldTopology = s_stateTracker._activeTopology;
                             s_stateTracker.setPrimitiveTopology(PrimitiveTopology::LINES);
-                            Draw(currentDrawCommand);
+                            drawSubmitted = Draw( currentDrawCommand ) || drawSubmitted;
                             s_stateTracker.setPrimitiveTopology(oldTopology);
                             ++drawCount;
                         }
@@ -1967,6 +1973,7 @@ namespace Divide
             default:
                 DIVIDE_UNEXPECTED_CALL();
         }
+        return drawSubmitted;
     }
 
     void GL_API::postFlushCommandBuffer( [[maybe_unused]] const Handle<GFX::CommandBuffer> commandBuffer )
