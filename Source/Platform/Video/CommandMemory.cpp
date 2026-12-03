@@ -24,7 +24,9 @@ namespace Divide::GFX
 
         struct alignas( ALIGNMENT ) SizeClass
         {
-            moodycamel::ConcurrentQueue<void*> _free{ QUEUE_CAPACITY };
+            moodycamel::ConcurrentQueue<void*> _free{
+                QUEUE_CAPACITY, 0u, std::max( MIN_QUEUE_PRODUCERS, to_size( std::thread::hardware_concurrency() ) + 1u )
+            };
             std::atomic_size_t _live{ 0u };
             std::atomic_size_t _peak{ 0u };
             std::array<size_t, TRIM_WINDOW_FRAMES> _recentPeaks{};
@@ -178,13 +180,13 @@ namespace Divide::GFX
         {
             SizeClass& sizeClass = pool._classes[i];
             const size_t live = sizeClass._live.load( std::memory_order_relaxed );
-            sizeClass._recentPeaks[pool._historyIndex] = sizeClass._peak.exchange( live, std::memory_order_relaxed );
+            sizeClass._recentPeaks[pool._historyIndex] = std::max( live, sizeClass._peak.exchange( live, std::memory_order_relaxed ) );
             const size_t peak = *std::max_element( sizeClass._recentPeaks.begin(), sizeClass._recentPeaks.end() );
-            const size_t keep = std::max( peak, live ) - live;
+            const size_t keep = peak;
             const size_t available = sizeClass._free.size_approx();
             if ( available > keep )
             {
-                TrimClass( pool, i, available - keep );
+                TrimClass( pool, i, std::min( available - keep, MAX_TRIM_BLOCKS_PER_CLASS ) );
             }
         }
         pool._historyIndex = ( pool._historyIndex + 1u ) % TRIM_WINDOW_FRAMES;

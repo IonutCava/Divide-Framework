@@ -145,7 +145,11 @@ power-of-two classes up to 1 MiB and frees larger requests directly. New
 classes, demand beyond cached capacity, and requests above the largest class
 can reach the heap. A thread's first return to a size class can also allocate
 queue metadata. `GFXDevice::frameEnded` trims unused blocks against the
-last 120 frames of demand. Performance smoke logs report block heap misses,
+last 120 frames of demand, retaining that peak as free capacity independently
+of blocks still in use. Each frame frees at most 16 blocks per size class.
+Free queues reserve producer capacity for at least 64 threads, increasing with
+the reported CPU thread count. Larger producer populations or bursts can still
+exhaust their finite capacity. Performance smoke logs report block heap misses,
 retained bytes, and live usage. The command objects still use the existing
 per-type allocator.
 

@@ -3149,6 +3149,108 @@ namespace Divide
         CHECK( GFX::CommandMemory::GetStats()._retainedBytes == 0u );
     }
 
+    TEST_CASE( "Command memory retains returns from many simultaneous producers", "[renderer][command_buffer]" )
+    {
+        GFX::CommandMemory::Trim();
+        SCOPE_EXIT { GFX::CommandMemory::Trim(); };
+        constexpr size_t producerCount = 40u;
+        constexpr size_t requestBytes = 200u;
+        std::array<void*, producerCount> blocks;
+        for ( void*& block : blocks )
+        {
+            block = GFX::CommandMemory::Acquire( requestBytes );
+        }
+        std::atomic_size_t returned{ 0u };
+        std::atomic_bool stop{ false };
+        vector<std::thread> producers;
+        for ( void* block : blocks )
+        {
+            producers.emplace_back( [&, block]
+            {
+                GFX::CommandMemory::Release( block, requestBytes );
+                returned.fetch_add( 1u );
+                while ( !stop.load() )
+                {
+                    std::this_thread::yield();
+                }
+            } );
+        }
+        while ( returned.load() != producerCount )
+        {
+            std::this_thread::yield();
+        }
+        const size_t allocations = GFX::CommandMemory::GetStats()._heapAllocations;
+        for ( void*& block : blocks )
+        {
+            block = GFX::CommandMemory::Acquire( requestBytes );
+        }
+        const size_t afterAcquire = GFX::CommandMemory::GetStats()._heapAllocations;
+        stop.store( true );
+        for ( auto& producer : producers )
+        {
+            producer.join();
+        }
+        for ( void* block : blocks )
+        {
+            GFX::CommandMemory::Release( block, requestBytes );
+        }
+        CHECK( afterAcquire == allocations );
+    }
+
+    TEST_CASE( "Command memory spreads expired block trimming across frames", "[renderer][command_buffer]" )
+    {
+        GFX::CommandMemory::Trim();
+        SCOPE_EXIT { GFX::CommandMemory::Trim(); };
+        constexpr size_t blockCount = Config::CommandMemory::MAX_TRIM_BLOCKS_PER_CLASS * 3u;
+        constexpr size_t requestBytes = 200u;
+        std::array<void*, blockCount> blocks;
+        for ( void*& block : blocks )
+        {
+            block = GFX::CommandMemory::Acquire( requestBytes );
+        }
+        for ( void* block : blocks )
+        {
+            GFX::CommandMemory::Release( block, requestBytes );
+        }
+        GFX::CommandMemory::EndFrame();
+        const size_t retained = GFX::CommandMemory::GetStats()._retainedBytes;
+        for ( size_t i = 1u; i < Config::CommandMemory::TRIM_WINDOW_FRAMES; ++i )
+        {
+            GFX::CommandMemory::EndFrame();
+        }
+        CHECK( GFX::CommandMemory::GetStats()._retainedBytes == retained );
+        GFX::CommandMemory::EndFrame();
+        CHECK( GFX::CommandMemory::GetStats()._retainedBytes == retained * 2u / 3u );
+        GFX::CommandMemory::EndFrame();
+        GFX::CommandMemory::EndFrame();
+        CHECK( GFX::CommandMemory::GetStats()._retainedBytes == 0u );
+    }
+
+    TEST_CASE( "Command memory reserves free capacity independently of live blocks", "[renderer][command_buffer]" )
+    {
+        GFX::CommandMemory::Trim();
+        SCOPE_EXIT { GFX::CommandMemory::Trim(); };
+        constexpr size_t requestBytes = 200u;
+        void* first = GFX::CommandMemory::Acquire( requestBytes );
+        void* second = GFX::CommandMemory::Acquire( requestBytes );
+        GFX::CommandMemory::Release( first, requestBytes );
+        GFX::CommandMemory::EndFrame();
+        const size_t retained = GFX::CommandMemory::GetStats()._retainedBytes;
+        for ( size_t i = 0u; i < Config::CommandMemory::TRIM_WINDOW_FRAMES; ++i )
+        {
+            GFX::CommandMemory::EndFrame();
+        }
+        CHECK( GFX::CommandMemory::GetStats()._retainedBytes == retained );
+        GFX::CommandMemory::Release( second, requestBytes );
+        CHECK( GFX::CommandMemory::GetStats()._retainedBytes == retained * 2u );
+        const size_t allocations = GFX::CommandMemory::GetStats()._heapAllocations;
+        first = GFX::CommandMemory::Acquire( requestBytes );
+        second = GFX::CommandMemory::Acquire( requestBytes );
+        CHECK( GFX::CommandMemory::GetStats()._heapAllocations == allocations );
+        GFX::CommandMemory::Release( first, requestBytes );
+        GFX::CommandMemory::Release( second, requestBytes );
+    }
+
     TEST_CASE( "Command payload overflow storage is reused after clear", "[renderer][command_buffer]" )
     {
         GFX::CommandMemory::Trim();
