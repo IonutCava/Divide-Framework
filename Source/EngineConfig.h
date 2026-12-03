@@ -186,6 +186,18 @@ namespace FrameArena
     constexpr bool   POISON_ON_RESET    = Build::IS_DEBUG_BUILD || Build::IS_PROFILE_BUILD;
 } // namespace FrameArena
 
+namespace CommandMemory
+{
+    constexpr size_t ALIGNMENT = 64u;
+    constexpr U8 MIN_CLASS_SHIFT = 6u;
+    constexpr U8 MAX_CLASS_SHIFT = 20u;
+    constexpr size_t MAX_RETAINED_BYTES = 64u * 1024u * 1024u;
+    constexpr size_t TRIM_WINDOW_FRAMES = 120u;
+    constexpr size_t QUEUE_CAPACITY = 1024u;
+    constexpr size_t MIN_QUEUE_PRODUCERS = 64u;
+    constexpr size_t MAX_TRIM_BLOCKS_PER_CLASS = 16u;
+}
+
 constexpr float ALPHA_DISCARD_THRESHOLD = 1.f - 0.05f;
 
 constexpr unsigned char MINIMUM_VULKAN_MINOR_VERSION = 4u;
@@ -210,6 +222,12 @@ constexpr size_t REQUIRED_RAM_SIZE_IN_BYTES = 2u * (1024u * 1024 * 1024); //2Gb
 
 /// How many tasks should we keep in a per-thread pool to avoid using new/delete (must be power of two)
 constexpr U32 MAX_POOLED_TASKS = 1 << 16;
+
+/// How many worker-assisted Parallel_For calls can have live shared state per task pool (must be power of two).
+/// Extra calls run their partitions inline on the caller.
+constexpr U32 MAX_PARALLEL_FOR_STATES = 128u;
+constexpr size_t TASK_BODY_INLINE_BYTES = 64u;
+constexpr size_t TASK_COMPLETION_INLINE_BYTES = 32u;
 
 /// Maximum number of bones available per node
 constexpr U16 MAX_BONE_COUNT_PER_NODE = 1 << 7;

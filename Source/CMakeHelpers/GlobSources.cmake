@@ -584,6 +584,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Headers/CommandBuffer.h
                              Platform/Video/Headers/CommandBuffer.inl
                              Platform/Video/Headers/CommandBufferPool.h
+                             Platform/Video/Headers/CommandMemory.h
                              Platform/Video/Headers/CommandBufferPool.inl
                              Platform/Video/Headers/Commands.h
                              Platform/Video/Headers/Commands.inl
@@ -698,6 +699,7 @@ set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/Video/BlendingProperties.cpp
                      Platform/Video/CommandBuffer.cpp
                      Platform/Video/CommandBufferPool.cpp
+                     Platform/Video/CommandMemory.cpp
                      Platform/Video/Commands.cpp
                      Platform/Video/DescriptorSets.cpp
                      Platform/Video/DrawBatchingMetrics.cpp
