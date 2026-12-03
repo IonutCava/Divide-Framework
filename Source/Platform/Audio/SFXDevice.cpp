@@ -50,6 +50,8 @@ ErrorCode SFXDevice::initAudioAPI() {
 void SFXDevice::closeAudioAPI() {
     _musicPlaylists.clear();
     _currentPlaylist.second.clear();
+    _simulationPaused = false;
+    _musicPaused = false;
 
     if (_api != nullptr) {
         _api->closeAudioAPI();
@@ -85,7 +87,10 @@ void SFXDevice::playSound(const Handle<AudioDescriptor> sound) {
 
     DIVIDE_ASSERT(_api != nullptr, "SFXDevice error: playSound called without init!");
 
-    _api->playSound(sound);
+    if (!_simulationPaused)
+    {
+        _api->playSound(sound);
+    }
 }
 
 void SFXDevice::preloadSound(const Handle<AudioDescriptor> sound) {
@@ -127,22 +132,62 @@ void SFXDevice::playMusic(const Handle<AudioDescriptor> music) {
     _api->playMusic(music);
 }
 
+void SFXDevice::setSimulationPaused( const bool paused )
+{
+    if (_simulationPaused == paused)
+    {
+        return;
+    }
+
+    _simulationPaused = paused;
+    if (paused)
+    {
+        _api->pauseMusic();
+        _api->pauseAllSounds();
+    }
+    else
+    {
+        _api->resumeAllSounds();
+        if (!_musicPaused)
+        {
+            _api->resumeMusic();
+        }
+    }
+}
+
 void SFXDevice::pauseMusic() {
     DIVIDE_ASSERT(_api != nullptr, "SFXDevice error: pauseMusic called without init!");
 
+    _musicPaused = true;
     _api->pauseMusic();
 }
 
 void SFXDevice::resumeMusic() {
-    DIVIDE_ASSERT(_api != nullptr, "SFXDevice error: pauseMusic called without init!");
+    DIVIDE_ASSERT(_api != nullptr, "SFXDevice error: resumeMusic called without init!");
 
-    _api->resumeMusic();
+    _musicPaused = false;
+    if (!_simulationPaused)
+    {
+        _api->resumeMusic();
+    }
 }
 
 void SFXDevice::stopMusic() {
     DIVIDE_ASSERT(_api != nullptr, "SFXDevice error: stopMusic called without init!");
 
     _api->stopMusic();
+}
+
+void SFXDevice::pauseAllSounds() {
+    DIVIDE_ASSERT(_api != nullptr, "SFXDevice error: pauseAllSounds called without init!");
+
+    _api->pauseAllSounds();
+}
+
+void SFXDevice::resumeAllSounds() {
+    DIVIDE_ASSERT(_api != nullptr, "SFXDevice error: resumeAllSounds called without init!");
+
+    _api->resumeAllSounds();
 }
 
 void SFXDevice::stopAllSounds() {
