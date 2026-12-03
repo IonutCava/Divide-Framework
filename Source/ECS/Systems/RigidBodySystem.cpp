@@ -28,6 +28,13 @@ namespace Divide {
         PXDevice& pfx = context().pfx();
         for (RigidBodyComponent* comp : _componentCache)
         {
+            if (comp->_rigidBody != nullptr && comp->parentSGN()->handle()._type == SceneNodeType::TYPE_SUBMESH &&
+                !pfx.supportsRigidActor(comp->parentSGN()))
+            {
+                comp->_rigidBody.reset();
+                continue;
+            }
+
             if (comp->_rigidBody != nullptr)
             {
                 if (comp->_appliedCollisionGroup != comp->physicsCollisionGroup())
