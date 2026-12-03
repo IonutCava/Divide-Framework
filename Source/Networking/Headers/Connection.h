@@ -73,8 +73,9 @@ namespace Networking
 
             // Blocks until the socket has been closed or the timeout expires. True if closed.
             bool waitUntilClosed(std::chrono::milliseconds timeout);
+            bool waitUntilClosed(std::chrono::steady_clock::time_point deadline);
 
-            // Immediately close the socket. Only safe when the context is not running.
+            // Immediately close the socket on the context thread or after it has stopped.
             void closeNow();
 
             bool isConnected() const;

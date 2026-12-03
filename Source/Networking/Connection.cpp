@@ -56,25 +56,22 @@ namespace Divide::Networking
 
     void Connection::disconnect()
     {
-        if (isConnected())
+        // The second post lets sends already queued by the caller's handler run first.
+        boost::asio::post(_asioContext, [this, lifetime = weak_from_this().lock()]()
         {
-            // Double post: a send() issued from the context thread just before this call
-            // posts its own work item; the second hop keeps shutdown ordered after it.
-            boost::asio::post
-            (
-                _asioContext,
-                [this]()
-                {
-                    boost::asio::post(_asioContext, [this]() { beginDisconnect(); });
-                }
-            );
-        }
+            boost::asio::post(_asioContext, [this, lifetime]() { beginDisconnect(); });
+        });
     }
 
     bool Connection::waitUntilClosed(const std::chrono::milliseconds timeout)
     {
+        return waitUntilClosed(std::chrono::steady_clock::now() + timeout);
+    }
+
+    bool Connection::waitUntilClosed(const std::chrono::steady_clock::time_point deadline)
+    {
         std::unique_lock lock(_closeMutex);
-        return _closeCv.wait_for(lock, timeout, [this]() { return _closed; });
+        return _closeCv.wait_until(lock, deadline, [this]() { return _closed; });
     }
 
     void Connection::closeNow()
@@ -192,7 +189,7 @@ namespace Divide::Networking
         boost::asio::post
         (
             _asioContext,
-            [this, p]()
+            [this, lifetime = weak_from_this().lock(), p]()
             {
                 if (_closeRequested || !_socket.is_open())
                 {
@@ -225,7 +222,7 @@ namespace Divide::Networking
         (
             _socket,
             boost::asio::buffer(&_messagesOut.front().header(), NetworkPacket::HEADER_SIZE),
-            [this](std::error_code ec, [[maybe_unused]] std::size_t length)
+            [this, lifetime = weak_from_this().lock()](std::error_code ec, [[maybe_unused]] std::size_t length)
             {
                 // asio has now sent the bytes - if there was a problem an error would be available...
                 if (!ec)
@@ -275,7 +272,7 @@ namespace Divide::Networking
         (
             _socket,
             boost::asio::buffer(_messagesOut.front().body().contents(), _messagesOut.front().body().bufferSize()),
-            [this](std::error_code ec, [[maybe_unused]] std::size_t length)
+            [this, lifetime = weak_from_this().lock()](std::error_code ec, [[maybe_unused]] std::size_t length)
             {
                 if (!ec)
                 {
@@ -317,7 +314,7 @@ namespace Divide::Networking
         (
             _socket,
             boost::asio::buffer(&_msgTemporaryIn._header, NetworkPacket::HEADER_SIZE),
-            [this](const boost::system::error_code ec, [[maybe_unused]] std::size_t length)
+            [this, lifetime = weak_from_this().lock()](const boost::system::error_code ec, [[maybe_unused]] std::size_t length)
             {
                 if (!ec)
                 {
@@ -358,7 +355,7 @@ namespace Divide::Networking
         (
             _socket,
             boost::asio::buffer(storage.data(), storage.size()),
-            [this](const boost::system::error_code ec, [[maybe_unused]] std::size_t length)
+            [this, lifetime = weak_from_this().lock()](const boost::system::error_code ec, [[maybe_unused]] std::size_t length)
             {
                 if (!ec)
                 {

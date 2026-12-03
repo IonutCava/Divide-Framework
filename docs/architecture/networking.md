@@ -22,10 +22,15 @@ force-closes anything left and releases the connection. Stopping the context bef
 the close ran, or closing with unread data, makes the OS reset the peer
 (`WSAECONNRESET`) and was the source of the logged shutdown error. EOF/abort caused
 by our own shutdown is not logged; resets and other errors always are.
-Server-side EOF is logged as a normal client disconnect.
-Server shutdown stops accepting new clients, requests a graceful disconnect for
-each active connection, waits a bounded interval for peer EOF, then stops and
-joins the server context and force-closes any remaining sockets.
+Server-side EOF is logged as a normal client disconnect. The server context
+thread closes the acceptor and queues graceful disconnects for all accepted
+connections. The server owner waits against one deadline for the entire
+graceful phase, including the handoff to the context thread. It then stops and
+joins the context before force-closing remaining sockets. Server connection
+handlers retain their connection until the pending operation completes or Asio
+discards it during teardown. Call `Server::stop()` from the server owner's
+thread, outside the context thread, and serialize it with the other owner
+operations. An executing context callback must return before the join can finish.
 
 Tests that exercise client sends must initialize the platform and localization
 services explicitly, then destroy clients before clearing localization.

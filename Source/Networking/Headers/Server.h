@@ -50,9 +50,6 @@ namespace Networking
         [[nodiscard]] bool start();
         void stop();
 
-        // ASYNC - Instruct asio to wait for connection
-        void waitForClientConnection();
-
         // Send a message to a specific client
         void messageClient(Connection_ptr client, const NetworkPacket& msg);
         // Send message to all clients
@@ -87,7 +84,6 @@ namespace Networking
         boost::asio::io_context _asioContext;
         std::thread _threadContext;
         std::chrono::milliseconds _disconnectTimeout{ 1000 };
-        std::atomic_bool _stopping{ false };
         std::atomic_bool _shutdownTimedOut{ false };
 
         // These things need an asio context
@@ -95,6 +91,13 @@ namespace Networking
 
         // Clients will be identified in the "wider system" via an ID
         U32 _IDCounter = 123000;
+
+    private:
+        void waitForClientConnection();
+
+        std::mutex _shutdownMutex;
+        std::condition_variable _shutdownCv;
+        bool _shutdownStarted{ false };
     };
 
 } //namespace Networking

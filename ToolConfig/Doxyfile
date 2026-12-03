@@ -61,7 +61,7 @@ PROJECT_BRIEF          = "A free and open-source 3D Framework under heavy develo
 # pixels and the maximum width should not exceed 200 pixels. Doxygen will copy
 # the logo to the output directory.
 
-PROJECT_LOGO           = ../Assets/MiscImages/divideLogoMobile.jpg
+PROJECT_LOGO           = assets/miscimages/divideLogoMobile.jpg
 
 # With the PROJECT_ICON tag one can specify an icon that is included in the tabs
 # when the HTML document is shown. Doxygen will copy the logo to the output
@@ -1006,7 +1006,7 @@ WARN_LOGFILE           =
 # Note: If this tag is empty the current directory is searched.
 
 INPUT                  = Source \
-                         Assets/Shaders/GLSL
+                         assets/shaders/glsl
 
 # This tag can be used to specify the character encoding of the source files
 # that Doxygen parses. Internally Doxygen uses the UTF-8 encoding. Doxygen uses
