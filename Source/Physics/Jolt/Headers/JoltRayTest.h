@@ -34,6 +34,8 @@ namespace Divide
                                                    const Ray& ray, float2 range, PhysicsRayQueryScratch& scratch,
                                                    vector<SGNRayResult>& hitsOut);
 
+        [[nodiscard]] static bool intersectPartitionedMesh(PhysicsJolt& backend, const Ray& ray, RayResult& result, F32& restingHeight);
+
         [[nodiscard]] static ScratchStats scratchStats(PhysicsJolt& backend, PhysicsRayQueryScratch& scratch);
 
         /// Settings as held by the Jolt world itself, not the cached copy
