@@ -390,6 +390,7 @@ void SDL_API::playSound(const Handle<AudioDescriptor> sound)
     if ( playAudio( playbackProps ) )
     {
         _activeSoundChannels[to_U32( channel )] = &soundEntry;
+        soundEntry._looping = soundPtr->isLooping();
     }
 }
 
@@ -437,7 +438,37 @@ void SDL_API::stopAllSounds() noexcept
         {
             MIX_StopTrack(entry->_track, 0);
         }
-        entry = nullptr;
+    }
+}
+
+void SDL_API::pauseAllSounds() noexcept
+{
+    for (SoundEntry* entry : _activeSoundChannels)
+    {
+        if (entry == nullptr || !MIX_TrackPlaying(entry->_track))
+        {
+            continue;
+        }
+
+        if (entry->_looping)
+        {
+            MIX_PauseTrack(entry->_track);
+        }
+        else
+        {
+            MIX_StopTrack(entry->_track, 0);
+        }
+    }
+}
+
+void SDL_API::resumeAllSounds() noexcept
+{
+    for (SoundEntry* entry : _activeSoundChannels)
+    {
+        if (entry != nullptr && MIX_TrackPaused(entry->_track))
+        {
+            MIX_ResumeTrack(entry->_track);
+        }
     }
 }
 
