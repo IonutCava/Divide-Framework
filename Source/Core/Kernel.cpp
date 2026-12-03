@@ -168,7 +168,7 @@ void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTim
 
     if constexpr(Config::Build::ENABLE_EDITOR) 
     {
-        const bool freezeLoopTime = _platformContext.editor().simulationPaused() && _platformContext.editor().stepQueue() == 0u;
+        const bool freezeLoopTime = _platformContext.editor().inEditMode() && _platformContext.editor().stepQueue() == 0u;
         _timingData.freezeGameTime(freezeLoopTime);
         _platformContext.app().mainLoopPaused(freezeLoopTime);
 
@@ -1103,6 +1103,11 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         return initError;
     }
 
+    if constexpr (Config::Build::ENABLE_EDITOR)
+    {
+        _platformContext.editor().prepareSimulation( _openEditorAtStartup );
+    }
+
     Console::printfn(LOCALE_STR("START_PHYSICS_INTERFACE"));
     initError = _platformContext.pfx().initPhysicsAPI(config.runtime.simSpeed);
     if (initError != ErrorCode::NO_ERR)
@@ -1215,6 +1220,10 @@ void Kernel::shutdown()
     
     if constexpr (Config::Build::ENABLE_EDITOR)
     {
+        if ( _platformContext.editor().inEditMode() )
+        {
+            _platformContext.sfx().stopMusic();
+        }
         _platformContext.editor().toggle(false);
     }
 
