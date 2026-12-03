@@ -134,8 +134,9 @@ namespace Divide
         _renderer = nullptr;
     }
 
-    void NONE_API::flushCommand( [[maybe_unused]] GFX::CommandBase* cmd ) noexcept
+    bool NONE_API::flushCommand( [[maybe_unused]] GFX::CommandBase* cmd ) noexcept
     {
+        return false;
     }
 
     void NONE_API::preFlushCommandBuffer( [[maybe_unused]] const Handle<GFX::CommandBuffer> commandBuffer )

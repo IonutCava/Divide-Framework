@@ -612,6 +612,7 @@ private:
     Renderer_uptr _renderer;
     std::unique_ptr<UniformUploadArena> _uniformUploadArena;
     UniformUploadFailurePolicy _uniformUploadFailurePolicy{};
+    bool _displayStageDrawSubmittedThisFrame = false;
 
     std::unique_ptr<ShaderComputeQueue> _shaderComputeQueue;
 

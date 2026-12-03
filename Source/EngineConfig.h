@@ -153,9 +153,11 @@ namespace Startup
         return stableFrames >= SPLASH_REVEAL_STABLE_FRAMES && sceneDrawn;
     }
 
-    [[nodiscard]] constexpr bool ShouldCompleteSplashHandoff( const bool scenePresentationPending, const bool presentSucceeded ) noexcept
+    [[nodiscard]] constexpr bool ShouldCompleteSplashHandoff( const bool scenePresentationPending,
+                                                              const bool sceneDrawSubmitted,
+                                                              const bool presentSucceeded ) noexcept
     {
-        return scenePresentationPending && presentSucceeded;
+        return scenePresentationPending && sceneDrawSubmitted && presentSucceeded;
     }
 } // namespace Startup
 
