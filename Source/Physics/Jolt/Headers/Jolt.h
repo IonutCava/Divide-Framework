@@ -50,6 +50,7 @@ namespace Divide
 class PhysicsAsset;
 class SceneGraphNode;
 class JoltDebugRenderer;
+class JoltShapeCache;
 class PhysicsJolt final : public PhysicsAPIWrapper
 {
 #if defined(ENABLE_UNIT_TESTING)
@@ -101,6 +102,8 @@ private:
     std::unique_ptr<JPH::PhysicsSystem> _physicsSystem;
     std::unique_ptr<JPH::TempAllocatorImpl> _allocator;
     std::unique_ptr<JoltDebugRenderer> _debugRenderer;
+    /// Declared last so cooked shapes are released before the Jolt types and factory are torn down
+    std::unique_ptr<JoltShapeCache> _shapeCache;
     U32 _maxBodies = 0u;
     U32 _maxBodyPairs = 0u;
     U32 _maxContactConstraints = 0u;
@@ -108,6 +111,7 @@ private:
     PhysicsSceneSettings _sceneSettings;
     bool _broadPhaseDirty = false;
     bool _capacityWarned = false;
+    bool _shapeCacheReleasePending = false;
 };
 
 };  // namespace Divide
