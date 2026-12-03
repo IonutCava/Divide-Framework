@@ -183,6 +183,10 @@ constexpr size_t REQUIRED_RAM_SIZE_IN_BYTES = 2u * (1024u * 1024 * 1024); //2Gb
 /// How many tasks should we keep in a per-thread pool to avoid using new/delete (must be power of two)
 constexpr U32 MAX_POOLED_TASKS = 1 << 16;
 
+/// How many worker-assisted Parallel_For calls can have live shared state per task pool (must be power of two).
+/// Extra calls run their partitions inline on the caller.
+constexpr U32 MAX_PARALLEL_FOR_STATES = 128u;
+
 /// Maximum number of bones available per node
 constexpr U16 MAX_BONE_COUNT_PER_NODE = 1 << 7;
 
