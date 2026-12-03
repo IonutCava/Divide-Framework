@@ -186,6 +186,8 @@ constexpr U32 MAX_POOLED_TASKS = 1 << 16;
 /// How many worker-assisted Parallel_For calls can have live shared state per task pool (must be power of two).
 /// Extra calls run their partitions inline on the caller.
 constexpr U32 MAX_PARALLEL_FOR_STATES = 128u;
+constexpr size_t TASK_BODY_INLINE_BYTES = 64u;
+constexpr size_t TASK_COMPLETION_INLINE_BYTES = 32u;
 
 /// Maximum number of bones available per node
 constexpr U16 MAX_BONE_COUNT_PER_NODE = 1 << 7;
