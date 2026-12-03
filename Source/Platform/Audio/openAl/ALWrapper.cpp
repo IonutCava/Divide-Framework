@@ -47,6 +47,10 @@ void OpenAL_API::resumeMusic() noexcept {}
 
 void OpenAL_API::stopMusic() noexcept {}
 
+void OpenAL_API::pauseAllSounds() noexcept {}
+
+void OpenAL_API::resumeAllSounds() noexcept {}
+
 void OpenAL_API::stopAllSounds() noexcept {}
 
 void OpenAL_API::setMusicVolume([[maybe_unused]] I8 value) noexcept {}
