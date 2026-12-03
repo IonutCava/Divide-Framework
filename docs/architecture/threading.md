@@ -46,6 +46,12 @@ on the main thread while holding a lock it may need. Callback dispatch releases
 its lock between callbacks, allowing callbacks to enqueue or wait for further
 work.
 
+`TaskPool::enqueueInternal` stores the task pointer, priority, and optional
+completion directly in a queue entry. Creating and moving the entry has a zero
+heap allocation budget. The same entry is moved when a waiting thread returns
+it to the queue. Constructing a caller's delegate and growing a queue can still
+allocate.
+
 Use `TaskGroup` for optional batches of child tasks. It joins queued children
 when waited or destroyed; captured data and the task pool must remain alive
 until then. Empty groups should not create work.
