@@ -20,9 +20,12 @@ stopping, waits (bounded by `_disconnectTimeout`, error logged on expiry) for th
 connection to close, then stops and joins its context thread, cancels the timer,
 force-closes anything left and releases the connection. Stopping the context before
 the close ran, or closing with unread data, makes the OS reset the peer
-(`WSAECONNRESET`) and was the source of the logged shutdown error. EOF/abort caused
-by our own shutdown is not logged; resets and other errors always are.
-Server-side EOF is logged as a normal client disconnect. The server context
+(`WSAECONNRESET`) and was the source of the logged shutdown error. Both endpoints
+treat peer EOF between packets as a normal disconnect. During normal operation,
+the client reports EOF mid-packet as an error. The server logs a peer disconnect
+at info level.
+An abort caused by local shutdown is expected. Resets and other socket
+errors still go to the error log. The server context
 thread closes the acceptor and queues graceful disconnects for all accepted
 connections. The server owner waits against one deadline for the entire
 graceful phase, including the handoff to the context thread. It then stops and

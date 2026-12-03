@@ -259,6 +259,73 @@ namespace Divide::Networking
         CHECK_FALSE(client.isConnected());
     }
 
+    TEST_CASE("A client distinguishes clean server EOF from a truncated packet", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+        using boost::asio::ip::tcp;
+
+#if defined(IS_WINDOWS_BUILD)
+        constexpr std::string_view nullDevice = "NUL";
+#else
+        constexpr std::string_view nullDevice = "/dev/null";
+#endif
+        auto* out = std::cout.rdbuf();
+        auto* err = std::cerr.rdbuf();
+        Console::Start(ResourcePath{}, nullDevice, nullDevice, false);
+        std::cout.rdbuf(out);
+        std::cerr.rdbuf(err);
+        SCOPE_EXIT { Console::Stop(); };
+        const Console::ScopedFlags flags{0u, to_U32(to_base(Console::Flags::PRINT_TO_STD_CONSOLE))};
+        size_t errors = 0u;
+        size_t callback = Console::BindConsoleOutput([&errors](const Console::OutputEntry& entry)
+        {
+            if (entry._type == Console::EntryType::ERR)
+            {
+                ++errors;
+            }
+        });
+        SCOPE_EXIT { (void)Console::UnbindConsoleOutput(callback); };
+
+        boost::asio::io_context context;
+        tcp::acceptor acceptor(context, tcp::endpoint(boost::asio::ip::address_v4::loopback(), 0));
+        tcp::socket peer(context);
+        OwnedPacketQueue incoming;
+        Connection client(Connection::Owner::CLIENT, context, tcp::socket(context), incoming);
+        const auto endpoint = acceptor.local_endpoint();
+        bool sentFin = false;
+        bool sendPartialHeader = false;
+        SECTION("EOF between packets")
+        {
+            sendPartialHeader = false;
+        }
+        SECTION("EOF during a packet header")
+        {
+            sendPartialHeader = true;
+        }
+        acceptor.async_accept(peer, [&](const boost::system::error_code acceptError)
+        {
+            if (!acceptError)
+            {
+                if (sendPartialHeader)
+                {
+                    const char partialHeader = 0;
+                    boost::asio::write(peer, boost::asio::buffer(&partialHeader, sizeof(partialHeader)));
+                }
+                boost::system::error_code shutdownError;
+                peer.shutdown(tcp::socket::shutdown_send, shutdownError);
+                sentFin = !shutdownError;
+            }
+        });
+        client.connectToServer(tcp::resolver(context).resolve(endpoint.address().to_string(), std::to_string(endpoint.port())));
+        context.run_for(std::chrono::seconds{ 2 });
+
+        REQUIRE(sentFin);
+        CHECK(client.waitUntilClosed(std::chrono::milliseconds{ 0 }));
+        Console::Flush();
+        CHECK(errors == (sendPartialHeader ? 1u : 0u));
+    }
+
     TEST_CASE("Disconnect from a stalled peer completes after a bounded wait", "[networking_tests]")
     {
         platformInitRunListener::PlatformInit();

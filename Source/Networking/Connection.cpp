@@ -139,7 +139,7 @@ namespace Divide::Networking
         }
     }
 
-    void Connection::handleReadError(const boost::system::error_code& ec)
+    void Connection::handleReadError(const boost::system::error_code& ec, const bool atPacketBoundary)
     {
         _reading = false;
 
@@ -160,10 +160,12 @@ namespace Divide::Networking
                 return;
             }
         }
-        else if (ec == boost::asio::error::eof && _ownerType == Owner::SERVER)
+        else if (ec == boost::asio::error::eof && (atPacketBoundary || _ownerType == Owner::SERVER))
         {
-            // Peer closed cleanly
-            Console::printfn(LOCALE_STR("SERVER_CLIENT_DISCONNECTED"), _id);
+            if (_ownerType == Owner::SERVER)
+            {
+                Console::printfn(LOCALE_STR("SERVER_CLIENT_DISCONNECTED"), _id);
+            }
         }
         else
         {
@@ -314,7 +316,7 @@ namespace Divide::Networking
         (
             _socket,
             boost::asio::buffer(&_msgTemporaryIn._header, NetworkPacket::HEADER_SIZE),
-            [this, lifetime = weak_from_this().lock()](const boost::system::error_code ec, [[maybe_unused]] std::size_t length)
+            [this, lifetime = weak_from_this().lock()](const boost::system::error_code ec, std::size_t length)
             {
                 if (!ec)
                 {
@@ -336,7 +338,7 @@ namespace Divide::Networking
                 {
                     // Reading form the client went wrong, most likely a disconnect
                     // has occurred. Close the socket and let the system tidy it up later.
-                    handleReadError(ec);
+                    handleReadError(ec, length == 0u);
                 }
             }
         );
@@ -365,7 +367,7 @@ namespace Divide::Networking
                 else
                 {
                     // As above!
-                    handleReadError(ec);
+                    handleReadError(ec, false);
                 }
             }
         );
