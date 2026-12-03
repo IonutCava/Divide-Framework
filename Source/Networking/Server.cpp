@@ -54,38 +54,16 @@ namespace Divide::Networking
     // Stops the server!
     void Server::stop()
     {
-        _stopping.store(true, std::memory_order_release);
         _shutdownTimedOut.store(false, std::memory_order_release);
-
-        boost::system::error_code ignored;
-        if (_asioAcceptor.is_open())
-        {
-            _asioAcceptor.cancel(ignored);
-            _asioAcceptor.close(ignored);
-        }
 
         if (_threadContext.joinable())
         {
-            std::mutex barrierMutex;
-            std::condition_variable barrierCv;
-            bool barrierReached = false;
-            boost::asio::post(_asioContext, [&barrierMutex, &barrierCv, &barrierReached]()
+            const auto deadline = std::chrono::steady_clock::now() + _disconnectTimeout;
+            boost::asio::post(_asioContext, [this]()
             {
-                std::lock_guard lock(barrierMutex);
-                barrierReached = true;
-                barrierCv.notify_all();
-            });
-            std::unique_lock lock(barrierMutex);
-            if (!barrierCv.wait_for(lock, std::chrono::milliseconds{ 500 }, [&barrierReached]()
-            {
-                return barrierReached;
-            }))
-            {
-                _shutdownTimedOut.store(true, std::memory_order_release);
-            }
-            if (barrierReached)
-            {
-                for (Connection_ptr& connection : _deqConnections)
+                boost::system::error_code ignored;
+                _asioAcceptor.close(ignored);
+                for (const Connection_ptr& connection : _deqConnections)
                 {
                     if (connection)
                     {
@@ -93,18 +71,33 @@ namespace Divide::Networking
                     }
                 }
 
-                for (Connection_ptr& connection : _deqConnections)
                 {
-                    if (connection)
+                    std::lock_guard lock(_shutdownMutex);
+                    _shutdownStarted = true;
+                }
+                _shutdownCv.notify_one();
+            });
+
+            bool completed = false;
+            {
+                std::unique_lock lock(_shutdownMutex);
+                completed = _shutdownCv.wait_until(lock, deadline, [this]() { return _shutdownStarted; });
+            }
+            if (completed)
+            {
+                for (const Connection_ptr& connection : _deqConnections)
+                {
+                    if (connection && !connection->waitUntilClosed(deadline))
                     {
-                        if (!connection->waitUntilClosed(_disconnectTimeout))
-                        {
-                            _shutdownTimedOut.store(true, std::memory_order_release);
-                            Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"),
-                                             "Timed out waiting for client to close connection");
-                        }
+                        completed = false;
+                        break;
                     }
                 }
+            }
+            if (!completed)
+            {
+                _shutdownTimedOut.store(true, std::memory_order_release);
+                Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), "Timed out shutting down server connections");
             }
         }
 
@@ -114,6 +107,9 @@ namespace Divide::Networking
         {
             _threadContext.join();
         }
+
+        boost::system::error_code ignored;
+        _asioAcceptor.close(ignored);
 
         for (Connection_ptr& connection : _deqConnections)
         {
@@ -139,7 +135,7 @@ namespace Divide::Networking
         (
             [this](std::error_code ec, boost::asio::ip::tcp::socket socket)
             {
-                if (_stopping.load(std::memory_order_acquire))
+                if (!_asioAcceptor.is_open())
                 {
                     boost::system::error_code ignored;
                     socket.close(ignored);
@@ -158,12 +154,6 @@ namespace Divide::Networking
                     // Give the user server a chance to deny connection
                     if (onClientConnect(newconn))
                     {
-                        if (_stopping.load(std::memory_order_acquire))
-                        {
-                            newconn->closeNow();
-                            return;
-                        }
-
                         // Connection allowed, so add to container of new connections
                         _deqConnections.push_back(MOV(newconn));
 
@@ -177,8 +167,7 @@ namespace Divide::Networking
                     {
                         Console::printfn(LOCALE_STR("SERVER_NEW_CONNECTION_DENIED"));
 
-                        // Connection will go out of scope with no pending tasks, so will
-                        // get destroyed automagically due to the wonder of smart pointers
+                        newconn->closeNow();
                     }
                 }
                 else
@@ -187,10 +176,7 @@ namespace Divide::Networking
                     Console::errorfn(LOCALE_STR("SERVER_EXCEPTION"), ec.message());
                 }
 
-                if (!_stopping.load(std::memory_order_acquire))
-                {
-                    waitForClientConnection();
-                }
+                waitForClientConnection();
             });
     }
 

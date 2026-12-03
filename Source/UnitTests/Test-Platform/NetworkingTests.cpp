@@ -43,12 +43,12 @@ namespace Divide::Networking
                 return _shutdownTimedOut.load(std::memory_order_acquire);
             }
 
-            bool waitForConnection(const std::chrono::milliseconds timeout)
+            bool waitForConnections(const U32 count, const std::chrono::milliseconds timeout)
             {
                 const auto deadline = std::chrono::steady_clock::now() + timeout;
                 while (std::chrono::steady_clock::now() < deadline)
                 {
-                    if (_connectionCount.load(std::memory_order_acquire) > 0u)
+                    if (_connectionCount.load(std::memory_order_acquire) >= count)
                     {
                         return true;
                     }
@@ -60,7 +60,7 @@ namespace Divide::Networking
         protected:
             bool onClientConnect(Connection_ptr client) override
             {
-                _connectionCount.store(1u, std::memory_order_release);
+                _connectionCount.fetch_add(1u, std::memory_order_release);
                 client->send(NetworkPacket{ OPCodes::SMSG_ACCEPT });
                 return true;
             }
@@ -278,15 +278,16 @@ namespace Divide::Networking
 
         LoopbackServer server;
         server.setShutdownTimeout(std::chrono::milliseconds{ 500 });
+        const auto endpoint = server.endpoint();
         REQUIRE(server.start());
 
         boost::asio::io_context peerContext;
         using boost::asio::ip::tcp;
         tcp::socket peer(peerContext);
         boost::system::error_code connectError;
-        peer.connect(server.endpoint(), connectError);
+        peer.connect(endpoint, connectError);
         REQUIRE_FALSE(connectError);
-        REQUIRE(server.waitForConnection(std::chrono::milliseconds{ 500 }));
+        REQUIRE(server.waitForConnections(1u, std::chrono::milliseconds{ 500 }));
 
         std::thread stopping([&server]() { server.stop(); });
 
@@ -324,6 +325,36 @@ namespace Divide::Networking
         CHECK(readError == boost::asio::error::eof);
         CHECK(bytesRead >= NetworkPacket::HEADER_SIZE);
         CHECK_FALSE(server.shutdownTimedOut());
+    }
+
+    TEST_CASE("Unresponsive peers share one server shutdown deadline", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        LoopbackServer server;
+        server.setShutdownTimeout(std::chrono::milliseconds{ 250 });
+        const auto endpoint = server.endpoint();
+        REQUIRE(server.start());
+
+        boost::asio::io_context peerContext;
+        constexpr U32 peerCount = 6u;
+        std::vector<boost::asio::ip::tcp::socket> peers;
+        peers.reserve(peerCount);
+        for (U32 i = 0u; i < peerCount; ++i)
+        {
+            peers.emplace_back(peerContext);
+            boost::system::error_code ec;
+            peers.back().connect(endpoint, ec);
+            REQUIRE_FALSE(ec);
+        }
+        REQUIRE(server.waitForConnections(peerCount, std::chrono::seconds{ 2 }));
+
+        const auto start = std::chrono::steady_clock::now();
+        server.stop();
+
+        CHECK(server.shutdownTimedOut());
+        CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds{ 1 });
     }
 
     TEST_CASE("Heartbeat startup belongs to each client", "[networking_tests]")
