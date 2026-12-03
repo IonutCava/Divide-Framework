@@ -9,7 +9,7 @@
   state. `Kernel::mainLoopScene` calls `Camera::Update` once per frame on app time.
 - `Source/Core/Math/Headers/Easing.h`: `EaseType`, `EaseCurve`, `Ease`,
   `CubicBezierEase` and centripetal `CatmullRom`. The `IN_*` to `IN_OUT_BOUNCE`
-  curves mirror the easing macros in `Assets/Shaders/GLSL/Common/utility.cmn`;
+  curves mirror the easing macros in `assets/shaders/glsl/common/utility.cmn`;
   change both together.
 - `Source/Rendering/Camera/Headers/CameraTrack.h`: keyframe data and evaluation.
 - `Source/Rendering/Camera/Headers/CameraAnimator.h`: playbacks that drive

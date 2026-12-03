@@ -917,6 +917,57 @@ namespace Divide
             CHECK( std::filesystem::is_regular_file( directory / "nested" ) );
         }
 
+        SECTION( "Writers using aliases of the same cache path serialise" )
+        {
+            std::vector<ResourcePath> aliases;
+            aliases.emplace_back( ( directory / "nested" / ".." ).string() );
+            for ( const ResourcePath& alias : aliases )
+            {
+                conversionCount.store( 0u );
+                std::atomic_bool generating{ false };
+                std::atomic_bool releaseGenerator{ false };
+                std::atomic_bool waiterDone{ false };
+                WriteResult generatorResult{ WriteStatus::CONVERSION_ERROR, FileError::NONE };
+                WriteResult waiterResult{ WriteStatus::CONVERSION_ERROR, FileError::NONE };
+
+                std::thread generator{ [&]()
+                {
+                    generatorResult = Write( cachePath, cacheName, [&]( const ResourcePath& path )
+                    {
+                        generating.store( true );
+                        while ( !releaseGenerator.load() )
+                        {
+                            std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+                        }
+                        return writeData( path );
+                    } );
+                } };
+                while ( !generating.load() )
+                {
+                    std::this_thread::yield();
+                }
+
+                std::thread waiter{ [&]()
+                {
+                    waiterResult = Write( alias, cacheName, writeData );
+                    waiterDone.store( true );
+                } };
+                std::this_thread::sleep_for( std::chrono::milliseconds{ 50 } );
+                const bool waiterFinishedEarly = waiterDone.load();
+
+                releaseGenerator.store( true );
+                generator.join();
+                waiter.join();
+
+                CHECK_FALSE( waiterFinishedEarly );
+                CHECK( conversionCount.load() == 1u );
+                CHECK( generatorResult._status == WriteStatus::CREATED );
+                CHECK( waiterResult._status == WriteStatus::ALREADY_EXISTS );
+                CHECK_FALSE( std::filesystem::exists( temp ) );
+                REQUIRE( std::filesystem::remove( target ) );
+            }
+        }
+
         SECTION( "Failed publication removes only the incomplete temporary file" )
         {
             const WriteResult failed = Write( cachePath, cacheName, [&]( const ResourcePath& path )

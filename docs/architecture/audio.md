@@ -12,7 +12,7 @@
   (SDL3_mixer). `fmod/` and `openAl/` are empty stubs.
 - `Source/Utility/XMLParser.cpp` (`loadMusicPlaylist`): reads a scene's
   `musicPlaylist.xml` and resolves each `src` under `Paths::g_musicLocation`
-  (`Assets/Music`).
+  (`assets/music`).
 - `Source/UnitTests/Test-Engine/AudioTests.cpp`: `[audio]` tests for the playlist
   advance and loading policies.
 
@@ -22,6 +22,16 @@ alive, including when `PlatformContext` resets its device pointer. Stopping
 music during teardown must also tolerate a mixer that was never initialized.
 
 ## Music playlists
+
+`Scene::addMusic` creates one owned `AudioDescriptor` handle per track name in
+`SceneState::music`. A repeated name keeps the first track and releases the handle the
+duplicate call acquired. `Scene::unload` calls `Scene::releaseMusic` once the scene's
+pending loads have finished: for each handle it first calls `SFXDevice::removeMusic`
+(which drops it from every playlist and stops the music if it was in the current
+playlist), then `DestroyResource`, then clears the scene's list. A handle whose load
+failed was already released by the resource cache; the generation check makes the
+second release a no-op. `ScenePool` unloads every scene on shutdown, so no theme handle
+outlives the cache.
 
 `Scene::onSetActive` stops the current music, rebuilds the playlists from the
 scene state and plays playlist 0. A track that ends on its own advances the
@@ -66,7 +76,7 @@ or confirmed a selection. A click counts when `findSelection` succeeds; a box dr
 counts only when it replaced the selection itself, not when locked nodes were left
 in place. Focus loss and the editor-focus early-out never call it.
 
-`WarScene` owns the policy: it plays `Assets/Sounds/beep.wav` when a selected node
+`WarScene` owns the policy: it plays `assets/sounds/beep.wav` when a selected node
 is one of its AI agents (`WarScene::findAI`) and the gesture did not start while
 the editor had the simulation paused. It preloads the clip in
 `WarScene::onSetActive`.
@@ -78,7 +88,7 @@ the editor had the simulation paused. It preloads the clip in
   a cached clip plays without file I/O or allocation in engine code. The selection
   check runs once per mouse-up and scans both WarScene armies per selected node.
 - Memory: each music track keeps its whole encoded file in RAM while cached
-  (`Assets/Music/background_music.ogg` is about 1.9 MB). Each sound keeps its
+  (`assets/music/background_music.ogg` is about 1.9 MB). Each sound keeps its
   decoded PCM and one `MIX_Track`; `beep.wav` is a 0.56 s mono clip, well under
   32 KB decoded.
 

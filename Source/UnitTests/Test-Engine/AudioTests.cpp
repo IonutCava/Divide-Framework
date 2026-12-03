@@ -284,6 +284,39 @@ namespace Divide
         RunTeardown( "divide-no-such-audio-driver", "divide-audio-teardown-failed.wav", false, TeardownMode::Playing );
     }
 
+    TEST_CASE( "Removing a music handle drops it from every playlist and the current one", "[audio]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const AudioDriverScope audioDriver( "dummy" );
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+        };
+        SFXDevice& sfx = kernel.platformContext().sfx();
+        sfx.apiID( SFXDevice::AudioAPI::SDL );
+        REQUIRE( sfx.initAudioAPI() == ErrorCode::NO_ERR );
+
+        const Handle<AudioDescriptor> first{ ._generation = 0u, ._index = 1u };
+        const Handle<AudioDescriptor> second{ ._generation = 0u, ._index = 2u };
+        sfx.addMusic( 0u, first );
+        sfx.addMusic( 0u, second );
+        sfx.addMusic( 1u, first );
+
+        sfx.removeMusic( first );
+        CHECK( sfx.musicTrackCount( 0u ) == 1u );
+        CHECK( sfx.musicTrackCount( 1u ) == 0u );
+
+        // A removed handle may be freed, so a second removal and an unrelated handle must be harmless
+        sfx.removeMusic( first );
+        CHECK( sfx.musicTrackCount( 0u ) == 1u );
+        sfx.removeMusic( second );
+        CHECK( sfx.musicTrackCount( 0u ) == 0u );
+    }
+
     TEST_CASE( "A finished music track advances the playlist once", "[audio]" )
     {
         MusicAdvanceState state;

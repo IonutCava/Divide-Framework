@@ -86,6 +86,9 @@ namespace Networking
         // Order of declaration is important - it is also the order of initialisation
         boost::asio::io_context _asioContext;
         std::thread _threadContext;
+        std::chrono::milliseconds _disconnectTimeout{ 1000 };
+        std::atomic_bool _stopping{ false };
+        std::atomic_bool _shutdownTimedOut{ false };
 
         // These things need an asio context
         boost::asio::ip::tcp::acceptor _asioAcceptor; // Handles new incoming connection attempts...

@@ -91,7 +91,12 @@ DISABLE_GCC_WARNING_POP()
 #include <stack>
 #include <span>
 #include <array>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <functional>
+#include <mutex>
+#include <optional>
 
 #include <fmt/printf.h>
 
