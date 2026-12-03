@@ -12,11 +12,59 @@
 
 #include "Utility/Headers/Localization.h"
 
+#include <bit>
+
 namespace Divide::GFX
 {
 
 namespace
 {
+    using DestroyFunction = void ( * )( CommandBase& ) noexcept;
+    using CopyFunction = void ( * )( const CommandBase&, CommandBuffer& );
+
+    template<CommandType Type>
+    void DestroyAs( CommandBase& command ) noexcept
+    {
+        std::destroy_at( static_cast<MapToDataType<Type>*>( &command ) );
+    }
+
+    template<CommandType Type>
+    void CopyAs( const CommandBase& command, CommandBuffer& destination )
+    {
+        destination.add( static_cast<const MapToDataType<Type>&>( command ) );
+    }
+
+    template<size_t... Indices>
+    consteval auto DestroyTable( std::index_sequence<Indices...> )
+    {
+        static_assert( ( ( alignof( MapToDataType<static_cast<CommandType>( Indices )> ) <= Config::CommandMemory::ALIGNMENT ) && ... ) );
+        static_assert( ( ( sizeof( MapToDataType<static_cast<CommandType>( Indices )> ) <= Config::CommandMemory::MAX_COMMAND_CHUNK_BYTES / 4u ) && ... ) );
+        return std::array<DestroyFunction, sizeof...( Indices )>{
+            ( std::is_trivially_destructible_v<MapToDataType<static_cast<CommandType>( Indices )>>
+                ? nullptr : &DestroyAs<static_cast<CommandType>( Indices )> )...
+        };
+    }
+
+    template<size_t... Indices>
+    consteval auto CopyTable( std::index_sequence<Indices...> )
+    {
+        return std::array<CopyFunction, sizeof...( Indices )>{
+            &CopyAs<static_cast<CommandType>( Indices )>...
+        };
+    }
+
+    constexpr auto destroyFunctions = DestroyTable( std::make_index_sequence<to_base( CommandType::COUNT )>{} );
+    constexpr auto copyFunctions = CopyTable( std::make_index_sequence<to_base( CommandType::COUNT )>{} );
+
+    void DestroyCommand( CommandBase*& command ) noexcept
+    {
+        if ( const DestroyFunction destroy = destroyFunctions[to_base( command->type() )]; destroy != nullptr )
+        {
+            destroy( *command );
+        }
+        command = nullptr;
+    }
+
     [[nodiscard]] FORCE_INLINE bool ShouldSkipBatch( const CommandType type ) noexcept
     {
         switch ( type )
@@ -105,17 +153,50 @@ namespace
         clear();
     }
 
+    void CommandBuffer::updateChunkHint() noexcept
+    {
+        if ( _acquiredBytes > 0u )
+        {
+            _nextChunkBytes = std::bit_ceil( std::clamp( _acquiredBytes,
+                Config::CommandMemory::MIN_COMMAND_CHUNK_BYTES, Config::CommandMemory::MAX_COMMAND_CHUNK_BYTES ) );
+        }
+    }
+
+    void* CommandBuffer::acquireChunk( const size_t bytes )
+    {
+        const size_t chunkBytes = std::max( _nextChunkBytes, std::bit_ceil( bytes ) );
+        if ( _chunks.size() == _chunks.capacity() )
+        {
+            _chunks.reserve( std::max<size_t>( 1u, _chunks.capacity() * 2u ) );
+        }
+        auto* storage = static_cast<std::byte*>( CommandMemory::Acquire( chunkBytes ) );
+        _chunks.push_back( { storage, chunkBytes } );
+        _cursor = storage + bytes;
+        _chunkEnd = storage + chunkBytes;
+        _acquiredBytes += chunkBytes;
+        _nextChunkBytes = std::min( chunkBytes * 2u, Config::CommandMemory::MAX_COMMAND_CHUNK_BYTES );
+        return storage;
+    }
+
     void CommandBuffer::clear()
     {
         for (CommandBase*& cmd : _commands)
         {
             if (cmd != nullptr)
             {
-                cmd->DeleteCmd( cmd );
+                DestroyCommand( cmd );
             }
         }
 
         _commands.clear();
+        updateChunkHint();
+        for ( const Chunk& chunk : _chunks )
+        {
+            CommandMemory::Release( chunk._data, chunk._bytes );
+        }
+        _chunks.clear();
+        _cursor = _chunkEnd = nullptr;
+        _acquiredBytes = 0u;
 
         _batched = true;
     }
@@ -148,7 +229,7 @@ namespace
 
         for ( size_t i = first; i < first + count; ++i )
         {
-            other._commands[i]->addToBuffer( this );
+            copyFunctions[to_base( other._commands[i]->type() )]( *other._commands[i], *this );
         }
         _batched = false;
     }
@@ -171,7 +252,15 @@ namespace
         {
             DIVIDE_UNEXPECTED_CALL_MSG( "Invalid command-buffer insertion" );
         }
+        _commands.reserve( _commands.size() + other._commands.size() );
+        _chunks.reserve( _chunks.size() + other._chunks.size() );
         _commands.insert( _commands.begin() + position, other._commands.begin(), other._commands.end() );
+        other.updateChunkHint();
+        _chunks.insert( _chunks.end(), other._chunks.begin(), other._chunks.end() );
+        _acquiredBytes += other._acquiredBytes;
+        other._chunks.clear();
+        other._cursor = other._chunkEnd = nullptr;
+        other._acquiredBytes = 0u;
         other._commands.clear();
         _batched = false;
         other._batched = false;
@@ -212,7 +301,7 @@ namespace
                          prevType == cmd->type() &&
                          TryMergeCommands( cmd->type(), prevCommand, cmd ) )
                     {
-                        cmd->DeleteCmd( cmd );
+                        DestroyCommand( cmd );
                         tryMerge = true;
                     }
                     else
@@ -434,7 +523,7 @@ namespace
 
             if ( erase )
             {
-                cmd->DeleteCmd(cmd);
+                DestroyCommand( cmd );
                 ret = true;
             }
         }
@@ -443,17 +532,17 @@ namespace
             PROFILE_SCOPE( "Remove redundant Pipelines", Profiler::Category::Graphics );
 
             // Remove redundant pipeline changes
-            CommandBase* prev = nullptr;
-            for ( CommandBase* cmd : _commands )
+            CommandBase** prev = nullptr;
+            for ( CommandBase*& cmd : _commands )
             {
                 if ( (cmd != nullptr  && cmd->type() == CommandType::BIND_PIPELINE) && // current command is a bind pipeline request 
-                     (prev != nullptr && prev->type() == CommandType::BIND_PIPELINE))  // previous command was also a bind pipeline request
+                     (prev != nullptr && *prev != nullptr && ( *prev )->type() == CommandType::BIND_PIPELINE))
                 {
-                    prev->DeleteCmd(prev); //Remove the previous bind pipeline request as it's redundant
+                    DestroyCommand( *prev );
                     ret = true;
                 }
 
-                prev = cmd;
+                prev = &cmd;
             }
         }
 
@@ -494,7 +583,7 @@ namespace
                 {
                     if ( pushedPass )
                     {
-                        return { ErrorType::MISSING_END_RENDER_PASS, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                        return { ErrorType::MISSING_END_RENDER_PASS, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
                     pushedPass = true;
 
@@ -503,7 +592,7 @@ namespace
                     {
                         if ( it._layer._offset == INVALID_INDEX )
                         {
-                            return { ErrorType::INVALID_BEGIN_RENDER_PASS, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                            return { ErrorType::INVALID_BEGIN_RENDER_PASS, cmdIndex, Names::commandType[to_base(cmd->type())] };
                         }
                     }
                 } break;
@@ -511,7 +600,7 @@ namespace
                 {
                     if ( !pushedPass )
                     {
-                        return { ErrorType::MISSING_BEGIN_RENDER_PASS, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                        return { ErrorType::MISSING_BEGIN_RENDER_PASS, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
                     pushedPass = false;
                 } break;
@@ -519,7 +608,7 @@ namespace
                 {
                     if ( pushedQuery )
                     {
-                        return { ErrorType::MISSING_END_GPU_QUERY, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                        return { ErrorType::MISSING_END_GPU_QUERY, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
                     pushedQuery = true;
                 } break;
@@ -527,7 +616,7 @@ namespace
                 {
                     if ( !pushedQuery )
                     {
-                        return { ErrorType::MISSING_BEGIN_GPU_QUERY, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                        return { ErrorType::MISSING_BEGIN_GPU_QUERY, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
                     pushedQuery = false;
                 } break;
@@ -539,7 +628,7 @@ namespace
                 {
                     if ( pushedDebugScope == 0 )
                     {
-                        return { ErrorType::MISSING_PUSH_DEBUG_SCOPE, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                        return { ErrorType::MISSING_PUSH_DEBUG_SCOPE, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
                     --pushedDebugScope;
                 } break;
@@ -567,7 +656,7 @@ namespace
                     {
                         if ( activeTopology != PrimitiveTopology::COMPUTE)
                         {
-                            return { ErrorType::INVALID_RENDER_PASS_FOR_PIPELINE, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                            return { ErrorType::INVALID_RENDER_PASS_FOR_PIPELINE, cmdIndex, Names::commandType[to_base(cmd->type())] };
                         }
                     }
                     hasPipeline = true;
@@ -576,17 +665,17 @@ namespace
                 {
                     if ( !hasPipeline )
                     {
-                        return { ErrorType::MISSING_VALID_PIPELINE, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                        return { ErrorType::MISSING_VALID_PIPELINE, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
                     if (activeTopology != PrimitiveTopology::COMPUTE && activeTopology != PrimitiveTopology::MESHLET)
                     {
-                        return { ErrorType::INVALID_TASK_TYPE, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                        return { ErrorType::INVALID_TASK_TYPE, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
 
                     const uint3& workGroupCount = cmd->As<GFX::DispatchShaderTaskCommand>()->_workGroupSize;
                     if ( workGroupCount.x == 0  )
                     {
-                        return { ErrorType::INVALID_DISPATCH_COUNT, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                        return { ErrorType::INVALID_DISPATCH_COUNT, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
 
                     if (activeTopology == PrimitiveTopology::COMPUTE )
@@ -595,7 +684,7 @@ namespace
                             workGroupCount.y > GFXDevice::GetDeviceInformation()._maxWorkgroupCount[1] ||
                             workGroupCount.z > GFXDevice::GetDeviceInformation()._maxWorkgroupCount[2])
                         {
-                            return { ErrorType::INVALID_DISPATCH_COUNT, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                            return { ErrorType::INVALID_DISPATCH_COUNT, cmdIndex, Names::commandType[to_base(cmd->type())] };
                         }
                     }
                     else 
@@ -603,7 +692,7 @@ namespace
                         const ShaderProgram* shader = Get(activePipeline->descriptor()._shaderProgramHandle);
                         if ( shader == nullptr )
                         {
-                            return { ErrorType::INVALID_SHADER_PROGRAM, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                            return { ErrorType::INVALID_SHADER_PROGRAM, cmdIndex, Names::commandType[to_base(cmd->type())] };
                         }
                         const auto shaderDescriptor = shader->descriptor();
 
@@ -621,7 +710,7 @@ namespace
 
                         if (workGroupCount.x > limits[0] || workGroupCount.y > limits[1] || workGroupCount.z > limits[2])
                         {
-                            return { ErrorType::INVALID_DISPATCH_COUNT, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                            return { ErrorType::INVALID_DISPATCH_COUNT, cmdIndex, Names::commandType[to_base(cmd->type())] };
                         }
                     }
                 }break;
@@ -629,7 +718,7 @@ namespace
                 {
                     if ( !hasPipeline || activeTopology == PrimitiveTopology::COUNT || activeTopology == PrimitiveTopology::COMPUTE || activeTopology == PrimitiveTopology::MESHLET)
                     {
-                        return { ErrorType::MISSING_VALID_PIPELINE, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                        return { ErrorType::MISSING_VALID_PIPELINE, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
                 }break;
                 case CommandType::BIND_SHADER_RESOURCES:
@@ -637,13 +726,13 @@ namespace
                     const GFX::BindShaderResourcesCommand* resCmd = cmd->As<GFX::BindShaderResourcesCommand>();
                     if ( resCmd->_usage == DescriptorSetUsage::COUNT )
                     {
-                        return { ErrorType::INVALID_DESCRIPTOR_SET, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                        return { ErrorType::INVALID_DESCRIPTOR_SET, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
                     for ( const DescriptorSetBinding* binding : ComposeResourceBindingSlots( resCmd->_resources, resCmd->_set ) )
                     {
                         if ( binding != nullptr && binding->_shaderStageVisibility == to_base( ShaderStageVisibility::COUNT ) )
                         {
-                            return { ErrorType::INVALID_DESCRIPTOR_SET, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                            return { ErrorType::INVALID_DESCRIPTOR_SET, cmdIndex, Names::commandType[to_base(cmd->type())] };
                         }
                     }
                 }break;
@@ -652,7 +741,7 @@ namespace
                     const GFX::ReadTextureCommand* crtCmd = cmd->As<GFX::ReadTextureCommand>();
                     if  (crtCmd->_texture == INVALID_HANDLE<Texture>)
                     {
-                        return { ErrorType::INVALID_TEXTURE_HANDLE, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                        return { ErrorType::INVALID_TEXTURE_HANDLE, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
                 }break;
                 case CommandType::CLEAR_TEXTURE:
@@ -660,7 +749,7 @@ namespace
                     const GFX::ClearTextureCommand* crtCmd = cmd->As<GFX::ClearTextureCommand>();
                     if (crtCmd->_texture == INVALID_HANDLE<Texture>)
                     {
-                        return { ErrorType::INVALID_TEXTURE_HANDLE, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                        return { ErrorType::INVALID_TEXTURE_HANDLE, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
                 }break;
                 case CommandType::COMPUTE_MIPMAPS:
@@ -668,11 +757,11 @@ namespace
                     const GFX::ComputeMipMapsCommand* crtCmd = cmd->As<GFX::ComputeMipMapsCommand>();
                     if ( crtCmd->_usage == ImageUsage::COUNT )
                     {
-                        return { ErrorType::INVALID_IMAGE_USAGE, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                        return { ErrorType::INVALID_IMAGE_USAGE, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
                     if (crtCmd->_texture == INVALID_HANDLE<Texture>)
                     {
-                        return { ErrorType::INVALID_TEXTURE_HANDLE, cmdIndex, Names::commandType[to_base(cmd->_type)] };
+                        return { ErrorType::INVALID_TEXTURE_HANDLE, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
                 }break;
                 default:
