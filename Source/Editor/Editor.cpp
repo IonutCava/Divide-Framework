@@ -324,6 +324,13 @@ namespace Divide
         }
     }
 
+    void Editor::prepareSimulation( const bool openEditor )
+    {
+        _simulationPaused = RenderSmokeTest::InitialSimulationPaused( RenderSmokeTest::Enabled(), _simulationPaused,
+                                                                      RenderSmokeTest::PausedEditorRequested() );
+        _context.sfx().setSimulationPaused( openEditor && _simulationPaused );
+    }
+
     bool Editor::init( const vec2<U16> renderResolution )
     {
         if ( isInit() )
@@ -331,8 +338,6 @@ namespace Divide
             return false;
         }
 
-        _simulationPaused = RenderSmokeTest::InitialSimulationPaused( RenderSmokeTest::Enabled(), _simulationPaused,
-                                                                      RenderSmokeTest::PausedEditorRequested() );
         DIVIDE_EXPECTED_CALL( createDirectory( Paths::g_saveLocation / Paths::Editor::g_saveLocation ) == FileError::NONE );
 
         _mainWindow = &_context.app().windowManager().getWindow( 0u );
@@ -947,6 +952,12 @@ namespace Divide
         }
     }
 
+    void Editor::setSimulationPaused( const bool paused )
+    {
+        _simulationPaused = paused;
+        _context.sfx().setSimulationPaused( inEditMode() );
+    }
+
     void Editor::toggleInternal( const bool state )
     {
         DIVIDE_ASSERT(state != running());
@@ -969,11 +980,9 @@ namespace Divide
             {
                 NOP();
             }
-            _context.sfx().resumeMusic();
         }
         else
         {
-            _context.sfx().pauseMusic();
             _stepQueue = 0;
             playerState.overrideCamera( editorCamera() );
             sceneGizmoEnabled( true );
@@ -1054,6 +1063,7 @@ namespace Divide
         }
 
         running(state);
+        _context.sfx().setSimulationPaused( inEditMode() );
         processInput(state);
     }
 

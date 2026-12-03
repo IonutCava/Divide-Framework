@@ -106,6 +106,11 @@ void GUIConsoleCommandParser::handleHelpCommand(const string& args) {
 }
 
 void GUIConsoleCommandParser::handlePlaySoundCommand(const string& args) {
+    if (_context.sfx().simulationPaused())
+    {
+        return;
+    }
+
     const ResourcePath filename(Paths::g_assetsLocation / args);
 
     const std::ifstream soundfile(filename.string().c_str() );
