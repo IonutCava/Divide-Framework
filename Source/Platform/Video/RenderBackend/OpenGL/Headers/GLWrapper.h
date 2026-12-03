@@ -91,7 +91,7 @@ private:
 
     [[nodiscard]] bool drawToWindow( DisplayWindow& window ) override;
     [[nodiscard]] bool prepareFlushWindow( DisplayWindow& window ) override;
-                  void flushWindow( DisplayWindow& window) override;
+    [[nodiscard]] bool flushWindow( DisplayWindow& window) override;
     [[nodiscard]] bool frameStarted() override;
     [[nodiscard]] bool frameEnded() override;
     [[nodiscard]] bool waitForGPUIdle() noexcept override;
@@ -106,7 +106,7 @@ private:
 
     void preFlushCommandBuffer(Handle<GFX::CommandBuffer> commandBuffer) override;
 
-    void flushCommand( GFX::CommandBase* cmd ) override;
+    bool flushCommand( GFX::CommandBase* cmd ) override;
 
     void postFlushCommandBuffer( Handle<GFX::CommandBuffer> commandBuffer ) override;
 

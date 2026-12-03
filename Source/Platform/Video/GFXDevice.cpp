@@ -1598,7 +1598,7 @@ namespace Divide
         }
     }
 
-    void GFXDevice::flushWindow( DisplayWindow& window )
+    bool GFXDevice::flushWindow( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
@@ -1677,7 +1677,7 @@ namespace Divide
             }
             ResetCommandBufferQueue(queue);
         }
-        _api->flushWindow( window );
+        return canFlush && _api->flushWindow( window );
     }
 
     void GFXDevice::queueMaterialDebugFlag( const MaterialDebugFlag flag ) noexcept
@@ -1755,6 +1755,7 @@ namespace Divide
             {
                 return false;
             }
+            _displayStageDrawSubmittedThisFrame = false;
             _uniformUploadFailurePolicy.beginFrame();
             const U64 ringFrame = FrameCount();
             Memory::ResetFrameRingSlot( to_U8( ringFrame % Config::MAX_FRAMES_IN_FLIGHT ), ringFrame );
@@ -1769,11 +1770,17 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
+        bool splashScenePresented = false;
+        bool presentSucceeded = false;
         {
             Attorney::AllocationTrackerGFX::ScopedPresentationResume allocPresentResume{};
 
             const bool editorRunning = Config::Build::ENABLE_EDITOR && context().editor().running();
-            if ( !editorRunning )
+            const bool splashPresenting = Attorney::KernelGFXDevice::splashPresenting( context().kernel() );
+            splashScenePresented = splashPresenting &&
+                                   Attorney::KernelGFXDevice::scenePresentationPending( context().kernel() );
+            // Present the scene only for the selected handoff frame; otherwise keep the splash.
+            if ( splashScenePresented || (!editorRunning && !splashPresenting) )
             {
                 PROFILE_SCOPE("Blit Backbuffer", Profiler::Category::Graphics);
 
@@ -1798,7 +1805,7 @@ namespace Divide
             }
 
             Memory::EndFrameRingSlot( to_U8( FrameCount() % Config::MAX_FRAMES_IN_FLIGHT ) );
-            context().app().windowManager().flushWindow();
+            presentSucceeded = context().app().windowManager().flushWindow();
         }
         _debugViews.releaseRetired();
 
@@ -1849,6 +1856,13 @@ namespace Divide
         if ( !_api->frameEnded() || !keepRunning )
         {
             return false;
+        }
+
+        if ( Config::Startup::ShouldCompleteSplashHandoff( splashScenePresented,
+                                                           _displayStageDrawSubmittedThisFrame,
+                                                           presentSucceeded ) )
+        {
+            Attorney::KernelGFXDevice::scenePresented( context().kernel() );
         }
 
         {
@@ -2570,12 +2584,15 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
+        const GFX::CommandBuffer* const buffer = GFX::Get( commandBuffer );
+        const bool displayStageBuffer = std::strcmp( buffer->name().c_str(),
+                                                     TypeUtil::RenderStageToString( RenderStage::DISPLAY ) ) == 0;
         const Rect<I32> initialViewport = activeViewport();
         const Rect<I32> initialScissor = activeScissor();
 
         _api->preFlushCommandBuffer( commandBuffer );
 
-        const GFX::CommandBuffer::CommandList& commands = GFX::Get(commandBuffer)->commands();
+        const GFX::CommandBuffer::CommandList& commands = buffer->commands();
         for ( size_t commandIndex = 0u; commandIndex < commands.size(); ++commandIndex )
         {
             GFX::CommandBase* cmd = commands[commandIndex];
@@ -2621,7 +2638,11 @@ namespace Divide
 
                             PROFILE_SCOPE( "Batched indirect draw", Profiler::Category::Graphics );
                             GFX::DrawCommand combined{ MOV( batch ) };
-                            _api->flushCommand( &combined );
+                            const bool drawSubmitted = _api->flushCommand( &combined );
+                            if ( displayStageBuffer && drawSubmitted )
+                            {
+                                _displayStageDrawSubmittedThisFrame = true;
+                            }
                             commandIndex += consumed;
                             continue;
                         }
@@ -2786,7 +2807,11 @@ namespace Divide
                 default: break;
             }
 
-            _api->flushCommand( cmd );
+            const bool drawSubmitted = _api->flushCommand( cmd );
+            if ( displayStageBuffer && drawSubmitted )
+            {
+                _displayStageDrawSubmittedThisFrame = true;
+            }
         }
 
         GFXBuffers::PerFrameBuffers& frameBuffers = _gfxBuffers.crtBuffers();
