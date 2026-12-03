@@ -33,7 +33,7 @@ Rect<I32> ComputeSplashViewport( const vec2<U16>& image, const vec2<U16>& drawab
     return Rect<I32>( x, y, width, height );
 }
 
-GUISplash::GUISplash(const std::string_view splashImageName, vec2<U16> dimensions) 
+GUISplash::GUISplash(const std::string_view splashImageName, vec2<U16> dimensions)
     : _dimensions(MOV(dimensions))
 {
     TextureDescriptor textureDescriptor{};
@@ -75,24 +75,11 @@ GUISplash::~GUISplash()
     DestroyResource(_splashImage );
 }
 
-void GUISplash::render(GFXDevice& context, const vec2<U16>& drawableSize)
+void GUISplash::render( GFXDevice& context,
+                        const vec2<U16>& drawableSize,
+                        const bool fullscreen,
+                        const FColour4& backgroundColour )
 {
-
-    SamplerDescriptor splashSampler = {};
-    splashSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
-    splashSampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
-    splashSampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
-    splashSampler._minFilter = TextureFilter::LINEAR;
-    splashSampler._magFilter = TextureFilter::LINEAR;
-    splashSampler._mipSampling = TextureMipSampling::NONE;
-    splashSampler._anisotropyLevel = 0u;
-
-
-    PipelineDescriptor pipelineDescriptor;
-    pipelineDescriptor._stateBlock = context.get2DStateBlock();
-    pipelineDescriptor._shaderProgramHandle = _splashShader;
-    pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
-
     Handle<GFX::CommandBuffer> handle = GFX::AllocateCommandBuffer("Splash Screen", 16u);
     GFX::CommandBuffer& buffer = *GFX::Get(handle);
 
@@ -100,37 +87,52 @@ void GUISplash::render(GFXDevice& context, const vec2<U16>& drawableSize)
     beginRenderPassCmd._target = SCREEN_TARGET_ID;
     beginRenderPassCmd._name = "BLIT_TO_BACKBUFFER";
     beginRenderPassCmd._descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
-    beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLACK, true };
+    beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { backgroundColour, true };
     GFX::EnqueueCommand( buffer, beginRenderPassCmd);
 
-    GFX::BindPipelineCommand pipelineCmd;
-    pipelineCmd._pipeline = context.newPipeline(pipelineDescriptor);
-    GFX::EnqueueCommand( buffer, pipelineCmd);
-
-    // The splash is drawn straight to the screen. If the screen doesn't encode to sRGB, output the (sRGB) image as-is.
-    _uniformData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, GFXDevice::GetDeviceInformation()._screenSRGB ? 0u : 1u );
-    GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( buffer )->_uniformData = &_uniformData;
-
-    // Draw the splash aspect-preserving at the current drawable size; the surroundings
-    // were cleared by the render pass above.
-    const Rect<I32> viewport = ComputeSplashViewport( _dimensions, drawableSize );
-    GFX::SetViewportCommand viewportCommand;
-    viewportCommand._viewport.set( viewport.x, viewport.y, viewport.z, viewport.w );
-    GFX::EnqueueCommand( buffer, viewportCommand);
-
-    if ( !WaitForReady( Get(_splashShader) ) ||
-         !WaitForReady( Get(_splashImage) ) )
+    if ( !fullscreen )
     {
-        DIVIDE_UNEXPECTED_CALL();
+        SamplerDescriptor splashSampler = {};
+        splashSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
+        splashSampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
+        splashSampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
+        splashSampler._minFilter = TextureFilter::LINEAR;
+        splashSampler._magFilter = TextureFilter::LINEAR;
+        splashSampler._mipSampling = TextureMipSampling::NONE;
+        splashSampler._anisotropyLevel = 0u;
+
+        PipelineDescriptor pipelineDescriptor;
+        pipelineDescriptor._stateBlock = context.get2DStateBlock();
+        pipelineDescriptor._shaderProgramHandle = _splashShader;
+        pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+
+        GFX::BindPipelineCommand pipelineCmd;
+        pipelineCmd._pipeline = context.newPipeline(pipelineDescriptor);
+        GFX::EnqueueCommand( buffer, pipelineCmd);
+
+        // The splash is drawn straight to the screen. If the screen doesn't encode to sRGB, output the (sRGB) image as-is.
+        _uniformData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, GFXDevice::GetDeviceInformation()._screenSRGB ? 0u : 1u );
+        GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( buffer )->_uniformData = &_uniformData;
+
+        const Rect<I32> viewport = ComputeSplashViewport( _dimensions, drawableSize );
+        GFX::SetViewportCommand viewportCommand;
+        viewportCommand._viewport.set( viewport.x, viewport.y, viewport.z, viewport.w );
+        GFX::EnqueueCommand( buffer, viewportCommand);
+
+        if ( !WaitForReady( Get(_splashShader) ) ||
+             !WaitForReady( Get(_splashImage) ) )
+        {
+            DIVIDE_UNEXPECTED_CALL();
+        }
+
+        auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( buffer );
+        cmd->_usage = DescriptorSetUsage::PER_DRAW;
+
+        DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
+        Set( binding._data, _splashImage, splashSampler );
+
+        GFX::EnqueueCommand<GFX::DrawCommand>( buffer )->_drawCommands.emplace_back();
     }
-
-    auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( buffer );
-    cmd->_usage = DescriptorSetUsage::PER_DRAW;
-
-    DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
-    Set( binding._data, _splashImage, splashSampler );
-
-    GFX::EnqueueCommand<GFX::DrawCommand>( buffer )->_drawCommands.emplace_back();
 
     GFX::EnqueueCommand<GFX::EndRenderPassCommand>( buffer );
 
