@@ -47,9 +47,9 @@ constexpr const char* CLANG_NAME = "Clang";
 constexpr const char* MSVC_PREFIX = "msvc";
 constexpr const char* MSVC_NAME = "MSVC";
 
-constexpr const char* ICONS_INV_FOLDER_NAME = "Inverse";
-constexpr const char* ASSESTS_FOLDER_NAME = "Assets";
-constexpr const char* ICONS_FOLDER_NAME = "Icons";
+constexpr const char* ICONS_INV_FOLDER_NAME = "inverse";
+constexpr const char* ASSESTS_FOLDER_NAME = "assets";
+constexpr const char* ICONS_FOLDER_NAME = "icons";
 constexpr const char* BUILD_FOLDER_NAME = "Build";
 constexpr const char* PROJECTS_FOLDER_NAME = "Projects";
 constexpr const char* PROJECT_MANAGER_FOLDER_NAME = "ProjectManager";

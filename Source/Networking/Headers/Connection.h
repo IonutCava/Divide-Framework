@@ -66,7 +66,16 @@ namespace Networking
             void connectToServer(const boost::asio::ip::tcp::resolver::results_type& endpoints);
 
 
+            // ASYNC - Gracefully disconnect: flush queued writes, send FIN, keep draining
+            // incoming data until the peer closes, then close the socket. Requires a running
+            // context thread. Use waitUntilClosed() to observe completion.
             void disconnect();
+
+            // Blocks until the socket has been closed or the timeout expires. True if closed.
+            bool waitUntilClosed(std::chrono::milliseconds timeout);
+
+            // Immediately close the socket. Only safe when the context is not running.
+            void closeNow();
 
             bool isConnected() const;
 
@@ -92,6 +101,13 @@ namespace Networking
             // Once a full message is received, add it to the incoming queue
             void addToIncomingMessageQueue();
 
+            // Context thread: start a graceful shutdown
+            void beginDisconnect();
+            void onWriteQueueDrained();
+            void shutdownSend();
+            void handleReadError(const boost::system::error_code& ec);
+            void closeSocket();
+
     protected:
         // Each connection has a unique socket to a remote 
         boost::asio::ip::tcp::socket _socket;
@@ -112,6 +128,14 @@ namespace Networking
         // The "owner" decides how some of the connection behaves
         Owner _ownerType{ Owner::SERVER };
 
+        // Context thread only
+        bool _reading{ false };
+        std::atomic_bool _closeRequested{ false };
+        bool _peerEof{ false };
+
+        std::mutex _closeMutex;
+        std::condition_variable _closeCv;
+        bool _closed{ false };
     };
 
     FWD_DECLARE_MANAGED_CLASS(Connection);

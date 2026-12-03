@@ -3,15 +3,80 @@
 
 #include "Networking/Headers/Client.h"
 #include "Networking/Headers/Connection.h"
+#include "Networking/Headers/Server.h"
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/read.hpp>
-#include <chrono>
+#include <boost/asio/write.hpp>
+#include <array>
+#include <thread>
 
 namespace Divide::Networking
 {
     namespace
     {
+        class LoopbackServer final : public Server
+        {
+        public:
+            LoopbackServer()
+                : Server(0u)
+            {
+            }
+
+            boost::asio::ip::tcp::endpoint endpoint() const
+            {
+                const U16 port = _asioAcceptor.local_endpoint().port();
+                return boost::asio::ip::tcp::endpoint(
+                    boost::asio::ip::address_v4::loopback(),
+                    port
+                );
+            }
+
+            void setShutdownTimeout(const std::chrono::milliseconds timeout)
+            {
+                _disconnectTimeout = timeout;
+            }
+
+            bool shutdownTimedOut() const
+            {
+                return _shutdownTimedOut.load(std::memory_order_acquire);
+            }
+
+            bool waitForConnection(const std::chrono::milliseconds timeout)
+            {
+                const auto deadline = std::chrono::steady_clock::now() + timeout;
+                while (std::chrono::steady_clock::now() < deadline)
+                {
+                    if (_connectionCount.load(std::memory_order_acquire) > 0u)
+                    {
+                        return true;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+                }
+                return false;
+            }
+
+        protected:
+            bool onClientConnect(Connection_ptr client) override
+            {
+                _connectionCount.store(1u, std::memory_order_release);
+                client->send(NetworkPacket{ OPCodes::SMSG_ACCEPT });
+                return true;
+            }
+
+            void onClientDisconnect(Connection_ptr) override
+            {
+            }
+
+            void receiveMessage(Connection_ptr, NetworkPacket&) override
+            {
+            }
+
+        private:
+            std::atomic<U32> _connectionCount{ 0u };
+        };
+
         class HeartbeatClient final : public Client
         {
         public:
@@ -62,7 +127,51 @@ namespace Divide::Networking
                 return codes;
             }
 
-            void start() { _contextThread = std::thread([this]() { _context.run(); }); }
+            void start()
+            {
+                _work.emplace(_context.get_executor());
+                _context.restart();
+                _contextThread = std::thread([this]() { _context.run(); });
+            }
+
+            void setDisconnectTimeout(const std::chrono::milliseconds timeout) { _disconnectTimeout = timeout; }
+            bool disconnectTimedOut() const { return _disconnectTimedOut; }
+
+            void peerSend(const NetworkPacket& packet)
+            {
+                const NetworkPacket::Header header = packet.header();
+                boost::asio::write(_peer, boost::asio::buffer(&header, sizeof(header)));
+            }
+
+            // Reads (non-blocking, bounded by a deadline) until the connection fails or is closed.
+            boost::system::error_code peerReadUntilClosed(size_t& bytesRead)
+            {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                boost::system::error_code error;
+                _peer.non_blocking(true, error);
+                std::array<char, 256> buffer;
+                while (std::chrono::steady_clock::now() < deadline)
+                {
+                    const size_t count = _peer.read_some(boost::asio::buffer(buffer), error);
+                    bytesRead += count;
+                    if (error == boost::asio::error::would_block || error == boost::asio::error::try_again)
+                    {
+                        std::this_thread::yield();
+                        continue;
+                    }
+                    if (error)
+                    {
+                        return error;
+                    }
+                }
+                return boost::asio::error::timed_out;
+            }
+
+            void closePeer()
+            {
+                boost::system::error_code ignored;
+                _peer.close(ignored);
+            }
 
         private:
             void readPeer(const boost::asio::mutable_buffer buffer, const std::chrono::steady_clock::time_point deadline)
@@ -93,6 +202,7 @@ namespace Divide::Networking
             }
 
             boost::asio::ip::tcp::socket _peer;
+            std::optional<boost::asio::executor_work_guard<boost::asio::io_context::executor_type>> _work;
         };
     }
 
@@ -116,12 +226,104 @@ namespace Divide::Networking
         platformInitRunListener::PlatformInit();
         platformInitRunListener::LocalizationScope localization;
         HeartbeatClient client;
+        client.setDisconnectTimeout(std::chrono::milliseconds(50));
         client.resetHeartbeat();
         client.runFor(std::chrono::milliseconds(20));
         client.start();
         client.disconnect();
         CHECK(client.heartbeatCount() == 0u);
         CHECK(client.generation() == 1u);
+    }
+
+    TEST_CASE("Disconnect closes gracefully without resetting the peer", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+        HeartbeatClient client;
+        client.start();
+
+        // Leave unread data in the client's receive buffer: closing the socket in that state
+        // makes the OS reset the connection instead of sending a clean FIN.
+        client.peerSend(NetworkPacket{ OPCodes::SMSG_ACCEPT });
+        client.send(NetworkPacket{ OPCodes::CMSG_HEARTBEAT });
+
+        std::thread disconnecting([&client]() { client.disconnect(); });
+
+        size_t bytesRead = 0u;
+        const boost::system::error_code result = client.peerReadUntilClosed(bytesRead);
+        client.closePeer();
+        disconnecting.join();
+
+        CHECK(result == boost::asio::error::eof);
+        CHECK(bytesRead >= NetworkPacket::HEADER_SIZE);
+        CHECK_FALSE(client.isConnected());
+    }
+
+    TEST_CASE("Disconnect from a stalled peer completes after a bounded wait", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+        HeartbeatClient client;
+        client.setDisconnectTimeout(std::chrono::milliseconds(50));
+        client.start();
+        client.disconnect();
+        CHECK_FALSE(client.isConnected());
+        CHECK(client.disconnectTimedOut());
+    }
+
+    TEST_CASE("Server shutdown closes accepted connections gracefully", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        LoopbackServer server;
+        server.setShutdownTimeout(std::chrono::milliseconds{ 500 });
+        REQUIRE(server.start());
+
+        boost::asio::io_context peerContext;
+        using boost::asio::ip::tcp;
+        tcp::socket peer(peerContext);
+        boost::system::error_code connectError;
+        peer.connect(server.endpoint(), connectError);
+        REQUIRE_FALSE(connectError);
+        REQUIRE(server.waitForConnection(std::chrono::milliseconds{ 500 }));
+
+        std::thread stopping([&server]() { server.stop(); });
+
+        peer.non_blocking(true);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+        std::array<char, 256> buffer{};
+        size_t bytesRead = 0u;
+        boost::system::error_code readError;
+        while (std::chrono::steady_clock::now() < deadline)
+        {
+            const size_t count = peer.read_some(boost::asio::buffer(buffer), readError);
+            bytesRead += count;
+            if (readError == boost::asio::error::eof)
+            {
+                break;
+            }
+            if (readError == boost::asio::error::would_block ||
+                readError == boost::asio::error::try_again)
+            {
+                readError.clear();
+                std::this_thread::yield();
+                continue;
+            }
+            if (readError)
+            {
+                break;
+            }
+        }
+
+        boost::system::error_code closeError;
+        peer.shutdown(tcp::socket::shutdown_both, closeError);
+        peer.close(closeError);
+        stopping.join();
+
+        CHECK(readError == boost::asio::error::eof);
+        CHECK(bytesRead >= NetworkPacket::HEADER_SIZE);
+        CHECK_FALSE(server.shutdownTimedOut());
     }
 
     TEST_CASE("Heartbeat startup belongs to each client", "[networking_tests]")

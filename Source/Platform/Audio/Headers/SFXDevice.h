@@ -93,6 +93,9 @@ public:
     void ignoreNextMusicFinished() noexcept { _musicAdvance.ignoreNextFinished(); }
 
     void addMusic(U32 playlistEntry, Handle<AudioDescriptor> music);
+    // Drops every playlist reference to a handle that is about to be destroyed by its owner
+    void removeMusic(Handle<AudioDescriptor> music);
+    [[nodiscard]] size_t musicTrackCount(U32 playlistEntry) const;
     [[nodiscard]] bool playMusic(U32 playlistEntry);
     [[nodiscard]] bool playMusic(const MusicPlaylist& playlist);
 

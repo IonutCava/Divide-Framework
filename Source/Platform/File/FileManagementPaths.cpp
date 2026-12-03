@@ -87,7 +87,7 @@ ErrorCode Paths::initPaths()
     g_screenshotPath   = ResourcePath( "Screenshots" );
     g_projectsLocation = ResourcePath( "Projects" );
     g_saveLocation     = ResourcePath( "SaveData" );
-    g_assetsLocation   = ResourcePath( "Assets" );
+    g_assetsLocation   = ResourcePath( "assets" );
     g_localisationPath = ResourcePath( "Localisation" );
     g_cacheLocation    = ResourcePath( "Cache" );
 
@@ -95,24 +95,24 @@ ErrorCode Paths::initPaths()
     g_geometryCacheLocation      = g_cacheLocation / "Geometry";
     g_collisionMeshCacheLocation = g_cacheLocation / "CollisionMeshes";
 
-    g_modelsLocation    = g_assetsLocation / "Models";
-    g_shadersLocation   = g_assetsLocation / "Shaders";
-    g_imagesLocation    = g_assetsLocation / "MiscImages";
-    g_materialsLocation = g_assetsLocation / "Materials";
-    g_GUILocation       = g_assetsLocation / "GUI";
-    g_iconsPath         = g_assetsLocation / "Icons";
-    g_soundsLocation    = g_assetsLocation / "Sounds";
-    g_musicLocation     = g_assetsLocation / "Music";
-    g_texturesLocation  = g_assetsLocation / "Textures";
-    g_heightmapLocation = g_assetsLocation / "Terrain";
+    g_modelsLocation    = g_assetsLocation / "models";
+    g_shadersLocation   = g_assetsLocation / "shaders";
+    g_imagesLocation    = g_assetsLocation / "miscimages";
+    g_materialsLocation = g_assetsLocation / "materials";
+    g_GUILocation       = g_assetsLocation / "gui";
+    g_iconsPath         = g_assetsLocation / "icons";
+    g_soundsLocation    = g_assetsLocation / "sounds";
+    g_musicLocation     = g_assetsLocation / "music";
+    g_texturesLocation  = g_assetsLocation / "textures";
+    g_heightmapLocation = g_assetsLocation / "terrain";
 
-    g_fontsPath = g_GUILocation / "Fonts";
+    g_fontsPath = g_GUILocation / "fonts";
 
-    g_proceduralTexturesLocation = g_texturesLocation / "ProcTextures";
+    g_proceduralTexturesLocation = g_texturesLocation / "proctextures";
 
-    g_climatesLowResLocation  = g_heightmapLocation / "Climates_05k";
-    g_climatesMedResLocation  = g_heightmapLocation / "Climates_1k";
-    g_climatesHighResLocation = g_heightmapLocation / "Climates_4k";
+    g_climatesLowResLocation  = g_heightmapLocation / "climates_05k";
+    g_climatesMedResLocation  = g_heightmapLocation / "climates_1k";
+    g_climatesHighResLocation = g_heightmapLocation / "climates_4k";
 
     // Project dependent
     g_scenesLocation = ResourcePath( "Scenes" );
@@ -134,8 +134,8 @@ ErrorCode Paths::initPaths()
         g_buildTypeLocation = ResourcePath("Release");
     }
 
-    Scripts::g_scriptsLocation      = g_assetsLocation / "Scripts";
-    Scripts::g_scriptsAtomsLocation = Scripts::g_scriptsLocation / "Atoms";
+    Scripts::g_scriptsLocation      = g_assetsLocation / "scripts";
+    Scripts::g_scriptsAtomsLocation = Scripts::g_scriptsLocation / "atoms";
 
     Editor::g_saveLocation        = ResourcePath("Editor");
 
@@ -152,7 +152,7 @@ ErrorCode Paths::initPaths()
 
     Shaders::g_ReflectionExt = "refl";
     Shaders::g_SPIRVExt = "spv";
-    Shaders::g_SPIRVShaderLoc = ResourcePath("SPIRV");
+    Shaders::g_SPIRVShaderLoc = ResourcePath("spirv");
 
     // these must match the last 4 characters of the atom file
     Shaders::GLSL::g_fragAtomExt = "frag";
@@ -165,17 +165,17 @@ ErrorCode Paths::initPaths()
     Shaders::GLSL::g_taskAtomExt = "task";
     Shaders::GLSL::g_comnAtomExt = "cmn";
 
-    Shaders::GLSL::g_GLSLShaderLoc = g_shadersLocation / "GLSL";
+    Shaders::GLSL::g_GLSLShaderLoc = g_shadersLocation / "glsl";
     // Atom folder names in parent shader folder
-    Shaders::GLSL::g_fragAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "FragmentAtoms";
-    Shaders::GLSL::g_vertAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "VertexAtoms";
-    Shaders::GLSL::g_geomAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "GeometryAtoms";
-    Shaders::GLSL::g_tescAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "TessellationCAtoms";
-    Shaders::GLSL::g_teseAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "TessellationEAtoms";
-    Shaders::GLSL::g_compAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "ComputeAtoms";
-    Shaders::GLSL::g_meshAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "MeshAtoms";
-    Shaders::GLSL::g_taskAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "TaskAtoms";
-    Shaders::GLSL::g_comnAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "Common";
+    Shaders::GLSL::g_fragAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "fragmentatoms";
+    Shaders::GLSL::g_vertAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "vertexatoms";
+    Shaders::GLSL::g_geomAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "geometryatoms";
+    Shaders::GLSL::g_tescAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "tessellationcatoms";
+    Shaders::GLSL::g_teseAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "tessellationeatoms";
+    Shaders::GLSL::g_compAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "computeatoms";
+    Shaders::GLSL::g_meshAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "meshatoms";
+    Shaders::GLSL::g_taskAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "taskatoms";
+    Shaders::GLSL::g_comnAtomLoc = Shaders::GLSL::g_GLSLShaderLoc / "common";
 
     ErrorCode ret = ErrorCode::NO_ERR;
 

@@ -285,7 +285,17 @@ namespace Divide
 
         [[nodiscard]] ResourcePath ShaderAPILocation()
         {
-            return (s_renderAPI == RenderAPI::OpenGL ? Paths::Shaders::g_cacheLocationGL : Paths::Shaders::g_cacheLocationVK);
+            switch ( s_renderAPI )
+            {
+                case RenderAPI::OpenGL:       return Paths::Shaders::g_cacheLocationGL;
+                case RenderAPI::Vulkan:       return Paths::Shaders::g_cacheLocationVK;
+                case RenderAPI::NRI_Vulkan:   return ResourcePath{ "NRI_Vulkan" };
+                case RenderAPI::NRI_D3D12:    return ResourcePath{ "NRI_D3D12" };
+                case RenderAPI::NRI_D3D11:    return ResourcePath{ "NRI_D3D11" };
+                case RenderAPI::NRI_None:     return ResourcePath{ "NRI_None" };
+                case RenderAPI::None:
+                default:                      return ResourcePath{ "None" };
+            }
         }
 
         [[nodiscard]] ResourcePath ShaderBuildCacheLocation()
@@ -315,35 +325,19 @@ namespace Divide
             return ShaderParentCacheLocation() / Paths::Shaders::g_cacheLocationText;
         }
 
-        [[nodiscard]] const char* ShaderBinaryCacheTag()
-        {
-            static constexpr auto s_renderAPICacheTags = std::to_array<const char*>({
-                "None-GL450-SPV1.0",
-                "GL450-SPV1.0",
-                "VK1.3-SPV1.6-FreqOrderedSets",
-                "NRI_Vulkan-GL450-SPV1.0",
-                "NRI_D3D12-GL450-SPV1.0",
-                "NRI_D3D11-GL450-SPV1.0",
-                "NRI_None-GL450-SPV1.0"
-            });
-            static_assert(s_renderAPICacheTags.size() == to_base(RenderAPI::COUNT), "Missing cache tag for a RenderAPI entry");
-
-            return s_renderAPICacheTags[to_base(s_renderAPI)];
-        }
-
         [[nodiscard]] ResourcePath TxtTargetName( const Str<256>& fileName )
         {
-            return ResourcePath{ Util::StringFormat("{}.{}", ShaderBinaryCacheTag(), fileName.c_str())  };
+            return ResourcePath{ fileName.c_str() };
         }
 
         [[nodiscard]] ResourcePath SpvTargetName( const Str<256>& fileName )
         {
-            return ResourcePath{ fileName + "." + ShaderBinaryCacheTag() + "." + Paths::Shaders::g_SPIRVExt.c_str() };
+            return ResourcePath{ fileName + "." + Paths::Shaders::g_SPIRVExt.c_str() };
         }
 
         [[nodiscard]] ResourcePath ReflTargetName( const Str<256>& fileName )
         {
-            return ResourcePath { fileName + "." + ShaderBinaryCacheTag() + "." + Paths::Shaders::g_ReflectionExt.c_str() };
+            return ResourcePath{ fileName + "." + Paths::Shaders::g_ReflectionExt.c_str() };
         }
 
         [[nodiscard]] bool ValidateCacheLocked( const ShaderProgram::LoadData::ShaderCacheType type, const Str<256>& sourceFileName, const Str<256>& fileName )
