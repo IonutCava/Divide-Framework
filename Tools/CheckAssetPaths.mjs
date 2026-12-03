@@ -6,15 +6,50 @@ import { posix } from "node:path";
 const root = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
 const assets = new Set(tracked.filter(file => /^assets\//i.test(file)));
+const assetsByLowercase = new Map([...assets].map(file => [file.toLowerCase(), file]));
 const failures = new Set();
 const modelExtensions = new Set([...assets].filter(file => file.startsWith("assets/models/")).map(file => posix.extname(file)));
+const shaderRoot = "assets/shaders/glsl";
+const shaderAtomDirectories = new Map([
+    [".cmn", "common"],
+    [".comp", "computeatoms"],
+    [".frag", "fragmentatoms"],
+    [".geom", "geometryatoms"],
+    [".mesh", "meshatoms"],
+    [".task", "taskatoms"],
+    [".tesc", "tessellationcatoms"],
+    [".tese", "tessellationeatoms"],
+    [".vert", "vertexatoms"],
+]);
+const shaderSourceExtensions = new Set([...shaderAtomDirectories.keys(), ".glsl"]);
 let references = 0;
 
 function checkReference(source, directory, name) {
     const target = posix.join(directory, name.trim());
     ++references;
     if (!assets.has(target)) {
-        failures.add(source + " references missing asset " + target);
+        const caseInsensitiveMatch = assetsByLowercase.get(target.toLowerCase());
+        failures.add(caseInsensitiveMatch
+            ? source + " references asset with incorrect casing " + target + "; tracked path is " + caseInsensitiveMatch
+            : source + " references missing asset " + target);
+    }
+}
+
+function checkShaderIncludes(file, source) {
+    for (const [index, line] of source.split(/\r?\n/).entries()) {
+        const match = line.match(/^\s*#\s*include\s+(["<])([^">]+)([">])[ \t]*(?:(?:\/\/.*)|(?:\/\*.*\*\/[ \t]*))?$/);
+        if (!match || (match[1] === "\"" ? match[3] !== "\"" : match[3] !== ">")) {
+            continue;
+        }
+
+        const include = match[2].trim();
+        const directory = shaderAtomDirectories.get(posix.extname(include));
+        if (!directory) {
+            failures.add(file + ":" + (index + 1) + " uses unsupported shader atom include " + include);
+            continue;
+        }
+
+        checkReference(file + ":" + (index + 1), posix.join(shaderRoot, directory), include);
     }
 }
 
@@ -44,14 +79,26 @@ for (const file of tracked) {
             }
         }
     }
-    if (file.startsWith("Source/") && !file.includes("/ThirdParty/") && !file.includes("/UnitTests/") && /\.(cpp|h|inl)$/.test(file)) {
+    if (file.startsWith("Source/") && !file.includes("/ThirdParty/") && /\.(cpp|h|inl)$/.test(file)) {
         const code = readFileSync(posix.join(root, file), "utf8");
-        for (const match of code.matchAll(/"([^"\r\n/]+\.glsl)"/gi)) {
-            checkReference(file, "assets/shaders/glsl", match[1]);
+        if (!file.includes("/UnitTests/")) {
+            for (const match of code.matchAll(/"([^"\r\n/]+\.glsl)"/gi)) {
+                checkReference(file, shaderRoot, match[1]);
+            }
         }
+        for (const match of code.matchAll(/^\s*#\s*include\s+"([^"\r\n]+)"/gm)) {
+            const target = posix.normalize(posix.join(posix.dirname(file), match[1]));
+            if (target.toLowerCase().startsWith("assets/")) {
+                checkReference(file, posix.dirname(file), match[1]);
+            }
+        }
+    }
+
+    if (file.startsWith(shaderRoot + "/") && shaderSourceExtensions.has(posix.extname(file))) {
+        checkShaderIncludes(file, readFileSync(posix.join(root, file), "utf8"));
     }
 }
 
 for (const failure of failures) console.error(failure);
-console.log("Checked", assets.size, "asset paths and", references, "scene model, texture and shader references.");
+console.log("Checked", assets.size, "asset paths and", references, "scene model, texture, shader and shader atom references.");
 process.exitCode = failures.size ? 1 : 0;
