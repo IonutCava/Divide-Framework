@@ -55,7 +55,10 @@ class GUISplash
     GUISplash(std::string_view splashImageName, vec2<U16> dimensions);
     ~GUISplash();
 
-    void render(GFXDevice& context, const vec2<U16>& drawableSize);
+    void render( GFXDevice& context,
+                 const vec2<U16>& drawableSize,
+                 bool fullscreen,
+                 const FColour4& backgroundColour );
 
    private:
     vec2<U16> _dimensions;
