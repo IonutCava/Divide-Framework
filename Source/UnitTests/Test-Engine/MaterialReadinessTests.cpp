@@ -2,6 +2,7 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 
 #include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
@@ -409,27 +410,169 @@ namespace Divide
         Material material{ ResourceDescriptor<Material>{ "binding-revision-test" } };
         const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
         const ShaderProgramDescriptor custom{};
-        const auto initial = material.getResourceBindings( pass, custom );
+        ResourceBindingHandle current;
+        REQUIRE( material.refreshResourceBindings( pass, custom, current ) );
+        const auto initial = current;
         REQUIRE( initial != nullptr );
-        CHECK( initial == material.getResourceBindings( pass, custom ) );
+        CHECK( material.refreshResourceBindings( pass, custom, current ) );
+        CHECK( initial == current );
+        CHECK( current.use_count() == 3u );
         CHECK( initial->_bindings._bindingCount == 0u );
         material.properties().roughness( 0.3f );
-        CHECK( initial == material.getResourceBindings( pass, custom ) );
+        CHECK( material.refreshResourceBindings( pass, custom, current ) );
+        CHECK( initial == current );
         SamplerDescriptor sampler{};
         sampler._lod._bias = 0.5f;
         CHECK( material.setSampler( TextureSlot::UNIT0, sampler ) );
-        const auto changed = material.getResourceBindings( pass, custom );
+        CHECK( material.refreshResourceBindings( pass, custom, current ) );
+        const auto changed = current;
         REQUIRE( changed != nullptr );
         CHECK( changed != initial );
         CHECK( changed->_revision != initial->_revision );
         CHECK( material.setSampler( TextureSlot::UNIT0, sampler ) );
-        CHECK( changed == material.getResourceBindings( pass, custom ) );
+        CHECK( material.refreshResourceBindings( pass, custom, current ) );
+        CHECK( changed == current );
         CHECK( initial->_bindings._bindingCount == 0u );
         material.properties().texturesInFragmentStageOnly( false );
-        CHECK( changed != material.getResourceBindings( pass, custom ) );
+        CHECK( material.refreshResourceBindings( pass, custom, current ) );
+        CHECK( changed != current );
         material.setTextureOperation( TextureSlot::UNIT0, TextureOperation::REPLACE );
-        CHECK( changed != material.getResourceBindings( pass, custom ) );
+        CHECK( material.refreshResourceBindings( pass, custom, current ) );
+        CHECK( changed != current );
     }
+
+    TEST_CASE( "Failed material binding refresh releases the package revision", "[materials][bindings]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        REQUIRE( Texture::DefaultTexture2DArray() == INVALID_HANDLE<Texture> );
+        const U64 liveBefore = GetResourceBindingStorageStats()._live;
+        Material material{ ResourceDescriptor<Material>{ "binding-refresh-failure-test" } };
+        const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        auto common = MaterialProgram( "baseVertexShaders.glsl", "material.glsl" );
+        MaterialTestAccess::AppendTextureDefines( material, common, false, false );
+        REQUIRE( MaterialTestAccess::HasCommonInputs( common ) );
+        auto current = CreateResourceBindings( DescriptorSet{}, {} );
+        REQUIRE( current != nullptr );
+        CHECK_FALSE( material.refreshResourceBindings( pass, common, current ) );
+        CHECK( current == nullptr );
+        CHECK( GetResourceBindingStorageStats()._live == liveBefore );
+    }
+
+    TEST_CASE( "Binding handles transfer and release pooled ownership", "[materials][bindings][render_smoke]" )
+    {
+        const U64 liveBefore = GetResourceBindingStorageStats()._live;
+        ResourceBindingHandle empty;
+        CHECK( empty == nullptr );
+        CHECK_FALSE( empty );
+        CHECK( empty.use_count() == 0u );
+        empty.reset();
+
+        auto record = CreateResourceBindings( DescriptorSet{}, {} );
+        REQUIRE( record != nullptr );
+        CHECK( record.use_count() == 1u );
+        CHECK( GetResourceBindingStorageStats()._live == liveBefore + 1u );
+        const auto* address = record.get();
+        CHECK( &*record == address );
+        ResourceBindingHandle copy = record;
+        CHECK( copy.use_count() == 2u );
+        auto& alias = copy;
+        copy = alias;
+        copy = MOV( alias );
+        CHECK( copy.get() == address );
+        CHECK( copy.use_count() == 2u );
+        empty = copy;
+        CHECK( copy.use_count() == 3u );
+        empty = MOV( copy );
+        CHECK( copy == nullptr );
+        CHECK( empty.use_count() == 2u );
+        ResourceBindingHandle moved = MOV( empty );
+        CHECK( empty == nullptr );
+        record.reset();
+        CHECK( moved.use_count() == 1u );
+        const U64 revision = moved->_revision;
+        moved = nullptr;
+        CHECK( GetResourceBindingStorageStats()._live == liveBefore );
+        auto recycled = CreateResourceBindings( DescriptorSet{}, {} );
+        REQUIRE( recycled != nullptr );
+        CHECK( recycled->_revision > revision );
+        CHECK( recycled.use_count() == 1u );
+        recycled = empty;
+        CHECK( recycled == nullptr );
+        CHECK( GetResourceBindingStorageStats()._live == liveBefore );
+    }
+
+    TEST_CASE( "Independent binding handles release safely across threads", "[materials][bindings][threading]" )
+    {
+        const U64 liveBefore = GetResourceBindingStorageStats()._live;
+        auto record = CreateResourceBindings( DescriptorSet{}, {} );
+        REQUIRE( record != nullptr );
+        const U64 revision = record->_revision;
+        std::atomic<bool> ready{ false }, valid{ true };
+        std::array<std::thread, 4u> workers;
+        for ( auto& worker : workers )
+        {
+            worker = std::thread( [owned = record, revision, &ready, &valid]() mutable
+            {
+                while ( !ready.load( std::memory_order_acquire ) )
+                {
+                    std::this_thread::yield();
+                }
+                for ( U32 i = 0u; i < 10000u; ++i )
+                {
+                    auto copy = owned;
+                    ResourceBindingHandle moved = MOV( copy );
+                    if ( moved->_revision != revision )
+                    {
+                        valid.store( false, std::memory_order_relaxed );
+                    }
+                }
+                owned.reset();
+            } );
+        }
+        record.reset();
+        ready.store( true, std::memory_order_release );
+        for ( auto& worker : workers )
+        {
+            worker.join();
+        }
+        CHECK( valid.load( std::memory_order_relaxed ) );
+        CHECK( GetResourceBindingStorageStats()._live == liveBefore );
+    }
+
+#if DVD_ALLOCATION_TRACKING
+    TEST_CASE( "Warm empty binding publication and material refresh allocate no heap memory", "[materials][bindings][mid_frame_alloc]" )
+    {
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT { Attorney::AllocationTrackerTest::ResetSession(); };
+        Material material{ ResourceDescriptor<Material>{ "binding-allocation-test" } };
+        const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        const ShaderProgramDescriptor custom{};
+        ResourceBindingHandle current;
+        REQUIRE( material.refreshResourceBindings( pass, custom, current ) );
+        auto warm = CreateResourceBindings( DescriptorSet{}, {} );
+        REQUIRE( warm != nullptr );
+        warm.reset();
+        REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+        bool refreshed = true;
+        for ( U32 i = 0u; i < 1024u; ++i )
+        {
+            auto record = CreateResourceBindings( DescriptorSet{}, {} );
+            auto copy = record;
+            ResourceBindingHandle moved = MOV( copy );
+            refreshed &= material.refreshResourceBindings( pass, custom, current );
+        }
+        Attorney::AllocationTrackerTest::SuspendMidFrameTracking();
+        {
+            Attorney::AllocationTrackerTest::ScopedPresentationResume present{};
+        }
+        const auto snapshot = Attorney::AllocationTrackerTest::EndMidFrameTracking( true, 1u );
+        CHECK( refreshed );
+        CHECK( snapshot._valid );
+        CHECK( snapshot._disallowed._count == 0u );
+        CHECK( std::ranges::all_of( snapshot._allowed, []( const auto& bucket ) { return bucket._count == 0u; } ) );
+    }
+#endif
 
     TEST_CASE( "Immutable bindings retain generation-checked texture resources", "[materials][bindings][resources][render_smoke]" )
     {
@@ -479,7 +622,12 @@ namespace Divide
         DestroyResource( texture );
         ResourceCache::OnFrameStart();
         CHECK( ResourceCache::Inspect( original )._state == ResourceState::RES_LOADED );
+        auto finalOwner = record;
         record.reset();
+        ResourceCache::OnFrameStart();
+        CHECK( ResourceCache::Inspect( original )._state == ResourceState::RES_LOADED );
+        std::thread releaseWorker( [owned = MOV( finalOwner )]() mutable { owned.reset(); } );
+        releaseWorker.join();
         ResourceCache::OnFrameStart();
         CHECK( ResourceCache::Inspect( original )._state == ResourceState::RES_UNKNOWN );
         const std::array stale{ original };
