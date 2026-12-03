@@ -282,7 +282,8 @@ protected:
 
     [[nodiscard]] virtual bool drawToWindow(DisplayWindow& window) = 0;
     [[nodiscard]] virtual bool prepareFlushWindow(DisplayWindow& window) = 0;
-                  virtual void flushWindow(DisplayWindow& window) = 0;
+    /// Returns true only when the acquired window frame was successfully submitted/presented.
+    [[nodiscard]] virtual bool flushWindow(DisplayWindow& window) = 0;
     [[nodiscard]] virtual bool frameStarted() = 0;
     [[nodiscard]] virtual bool frameEnded() = 0;
     [[nodiscard]] virtual bool waitForGPUIdle() noexcept = 0;
@@ -296,7 +297,8 @@ protected:
     virtual void closeRenderingAPI() = 0;
 
     virtual void preFlushCommandBuffer(Handle<GFX::CommandBuffer> commandBuffer) = 0;
-    virtual void flushCommand(GFX::CommandBase* cmd) = 0;
+    /// Returns true only when a DRAW_COMMANDS command submitted at least one draw.
+    virtual bool flushCommand(GFX::CommandBase* cmd) = 0;
     virtual void postFlushCommandBuffer(Handle<GFX::CommandBuffer> commandBuffer) = 0;
     [[nodiscard]] virtual bool supportsIndirectDrawBatching( const GenericDrawCommand& ) const noexcept { return false; }
 
