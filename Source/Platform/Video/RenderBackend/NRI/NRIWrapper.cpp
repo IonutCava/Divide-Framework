@@ -154,8 +154,9 @@ namespace Divide
         _renderer = nullptr;
     }
 
-    void NVIDIA_RENDER_INTERFACE_API::flushCommand( [[maybe_unused]] GFX::CommandBase* cmd ) noexcept
+    bool NVIDIA_RENDER_INTERFACE_API::flushCommand( [[maybe_unused]] GFX::CommandBase* cmd ) noexcept
     {
+        return false;
     }
 
     void NVIDIA_RENDER_INTERFACE_API::preFlushCommandBuffer( [[maybe_unused]] const Handle<GFX::CommandBuffer> commandBuffer )

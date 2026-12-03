@@ -100,7 +100,7 @@ protected:
     [[nodiscard]] ErrorCode initRenderingAPI(I32 argc, char** argv, Configuration& config) noexcept override;
     void closeRenderingAPI() override;
     void preFlushCommandBuffer( Handle<GFX::CommandBuffer> commandBuffer) override;
-    void flushCommand( GFX::CommandBase* cmd ) noexcept override;
+    bool flushCommand( GFX::CommandBase* cmd ) noexcept override;
     void postFlushCommandBuffer( Handle<GFX::CommandBuffer> commandBuffer ) noexcept override;
     [[nodiscard]] bool supportsIndirectDrawBatching( const GenericDrawCommand& draw ) const noexcept override;
     void writePassTimestamp( U32 index ) override;

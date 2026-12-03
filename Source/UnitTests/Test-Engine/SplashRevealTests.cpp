@@ -75,8 +75,9 @@ namespace Divide
         CHECK( Config::Startup::ShouldPresentSceneFrame( stable, true ) );
         CHECK( Config::Startup::ShouldPresentSceneFrame( stable + 1u, true ) );
 
-        CHECK_FALSE( Config::Startup::ShouldCompleteSplashHandoff( false, true ) );
-        CHECK_FALSE( Config::Startup::ShouldCompleteSplashHandoff( true, false ) );
-        CHECK( Config::Startup::ShouldCompleteSplashHandoff( true, true ) );
+        CHECK_FALSE( Config::Startup::ShouldCompleteSplashHandoff( false, true, true ) );
+        CHECK_FALSE( Config::Startup::ShouldCompleteSplashHandoff( true, false, true ) );
+        CHECK_FALSE( Config::Startup::ShouldCompleteSplashHandoff( true, true, false ) );
+        CHECK( Config::Startup::ShouldCompleteSplashHandoff( true, true, true ) );
     }
 } // namespace Divide
