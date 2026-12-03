@@ -768,12 +768,12 @@ void WindowManager::drawToWindow( DisplayWindow& window )
     Attorney::GFXDeviceWindowManager::drawToWindow( _context->gfx(), window);
 }
 
-void WindowManager::flushWindow()
+bool WindowManager::flushWindow()
 {
     DisplayWindow* window = activeWindow();
     DIVIDE_ASSERT( window != nullptr );
 
-    Attorney::GFXDeviceWindowManager::flushWindow( _context->gfx(), *window );
+    const bool presentSucceeded = Attorney::GFXDeviceWindowManager::flushWindow( _context->gfx(), *window );
 
     const size_t remainingWindows = popActiveWindow();
 
@@ -786,6 +786,8 @@ void WindowManager::flushWindow()
 
         drawToWindow( *window );
     }
+
+    return presentSucceeded;
 }
 
 void WindowManager::toggleFullScreen() const
