@@ -48,6 +48,16 @@ namespace Divide {
         };
 
         editorComponent().registerField(MOV(collisionGroupField));
+
+        if (parentSGN->handle()._type == SceneNodeType::TYPE_SUBMESH)
+        {
+            EditorComponentField meshColliderField = {};
+            meshColliderField._name = "Static Mesh Collider";
+            meshColliderField._type = EditorComponentFieldType::PUSH_TYPE;
+            meshColliderField._basicType = PushConstantType::BOOL;
+            meshColliderField._data = &_staticMeshColliderEnabled;
+            editorComponent().registerField(MOV(meshColliderField));
+        }
     }
 
     RigidBodyComponent::~RigidBodyComponent()

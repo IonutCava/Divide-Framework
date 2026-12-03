@@ -50,9 +50,17 @@ recursive), so the flag is always consumed by that stop.
 sound owns one `MIX_Track`, and a repeated play reuses that entry's channel slot
 instead of occupying another.
 
-`Editor::toggleInternal` pauses music while the editor is open and resumes it when the
-editor closes. A track started while music is paused is paused again under
-`MIX_LockMixer`, so a scene switch with the editor open stays silent.
+The editor pauses audio while Scene View playback is paused, including during
+frame stepping. A paused startup sets this state before the first scene starts
+its playlist. Play resumes the current music and allows new sound effects.
+Entering the paused state stops active one-shot sounds, pauses looping sounds,
+and drops new one-shot requests until Play. Resuming restarts active looping
+sounds and music unless music is explicitly held paused. Audio playback
+commands entered in the console while paused are also ignored.
+
+A scene switch still starts the new playlist. Tracks started while paused
+inherit the paused state under `MIX_LockMixer`. An explicit
+`SFXDevice::pauseMusic` also holds music paused until `SFXDevice::resumeMusic`.
 
 ## Sound effects and loading
 
