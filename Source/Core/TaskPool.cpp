@@ -2,6 +2,7 @@
 
 #include "Platform/Headers/PlatformRuntime.h"
 
+#include <bit>
 #include <iostream>
 
 namespace Divide
@@ -122,12 +123,41 @@ namespace Divide
         return true;
     }
 
+    TaskPool::ParallelForStateRef TaskPool::acquireParallelForState() noexcept
+    {
+        static_assert( std::has_single_bit( Config::MAX_PARALLEL_FOR_STATES ) );
+        constexpr U32 mask = Config::MAX_PARALLEL_FOR_STATES - 1u;
+
+        const U32 first = _parallelForCursor.fetch_add( 1u, std::memory_order_relaxed );
+        for ( U32 i = 0u; i < Config::MAX_PARALLEL_FOR_STATES; ++i )
+        {
+            ParallelForState& slot = _parallelForStates[( first + i ) & mask];
+            U32 expected = 0u;
+            if ( slot._refs.load( std::memory_order_relaxed ) == 0u &&
+                 slot._refs.compare_exchange_strong( expected, 1u, std::memory_order_acquire, std::memory_order_relaxed ) )
+            {
+                return ParallelForStateRef{ &slot };
+            }
+        }
+        return {};
+    }
+
+    U32 TaskPool::freeParallelForStateCount() const noexcept
+    {
+        U32 free = 0u;
+        for ( const ParallelForState& slot : _parallelForStates )
+        {
+            free += slot._refs.load( std::memory_order_acquire ) == 0u ? 1u : 0u;
+        }
+        return free;
+    }
+
     void TaskPool::shutdown()
     {
         join();
         _threads.clear();
 
-        DELEGATE<void> discarded;
+        Completion discarded;
         while ( _threadedCallbackBuffer.try_dequeue( discarded ) )
         {
             discarded = {};
@@ -188,7 +218,7 @@ namespace Divide
         WAIT_FOR_CONDITION(_activeThreads.load() == 0u, false);
     }
 
-    void TaskPool::enqueue( Task& task, const TaskPriority priority, DELEGATE<void>&& onCompletionFunction )
+    void TaskPool::enqueue( Task& task, const TaskPriority priority, Completion&& onCompletionFunction )
     {
         enqueueInternal( task, priority, MOV( onCompletionFunction ), false );
     }
@@ -198,7 +228,7 @@ namespace Divide
         enqueueInternal( task, priority, {}, true );
     }
 
-    void TaskPool::enqueueInternal( Task& task, const TaskPriority priority, DELEGATE<void>&& onCompletionFunction, const bool joinedRoot )
+    void TaskPool::enqueueInternal( Task& task, const TaskPriority priority, Completion&& onCompletionFunction, const bool joinedRoot )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
@@ -253,34 +283,7 @@ namespace Divide
         DIVIDE_UNUSED( joinedRoot );
 #endif
 
-        // Returning false from a PoolTask lambda will just reschedule it for later execution again. 
-        // This may leave the task in an infinite loop, always re-queuing!
-        auto poolTask = [this, &task, priority, onCompletion = MOV(onCompletionFunction)](const bool isIdleCall) mutable
-        {
-            while (task._unfinishedJobs.load() > 1u)
-            {
-                if (isIdleCall)
-                {
-                    // Can't be run at this time as we'll just recurse to infinity
-                    return false;
-                }
-
-                // Else, we wait until our child tasks finish running. We also try and do some other work while waiting
-                if ( !threadWaiting() )
-                {
-                    WaitForChildren( _taskFinishedMutex, _taskFinishedCV, _waiterCount, task );
-                }
-            }
-
-            if (priority == TaskPriority::DONT_CARE_NO_IDLE && isIdleCall)
-            {
-                return false;
-            }
-
-            runTask( task, MOV( onCompletion ), false );
-
-            return true;
-        };
+        PoolTask poolTask{ QueuedTask{ &task, priority, MOV( onCompletionFunction ) } };
 
 #if DVD_ALLOCATION_TRACKING
         if ( !getQueue( priority ).enqueue( MOV( poolTask ) ) )
@@ -298,7 +301,31 @@ namespace Divide
 #endif
     }
 
-    void TaskPool::runTask( Task& task, DELEGATE<void>&& onCompletionFunction, const bool inlineRealtime )
+    bool TaskPool::runQueuedTask( QueuedTask& work, const bool isIdleCall )
+    {
+        Task& task = *work._task;
+        while ( task._unfinishedJobs.load() > 1u )
+        {
+            if ( isIdleCall )
+            {
+                return false;
+            }
+            if ( !threadWaiting() )
+            {
+                WaitForChildren( _taskFinishedMutex, _taskFinishedCV, _waiterCount, task );
+            }
+        }
+
+        if ( work._priority == TaskPriority::DONT_CARE_NO_IDLE && isIdleCall )
+        {
+            return false;
+        }
+
+        runTask( task, MOV( work._onCompletion ), false );
+        return true;
+    }
+
+    void TaskPool::runTask( Task& task, Completion&& onCompletionFunction, const bool inlineRealtime )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
@@ -394,7 +421,7 @@ namespace Divide
         DIVIDE_ASSERT( Runtime::isMainThread() );
 
         constexpr size_t maxDequeueItems = 16u;
-        std::array<DELEGATE<void>, maxDequeueItems> completedCallbacks{};
+        std::array<Completion, maxDequeueItems> completedCallbacks{};
 
         size_t ret = 0u;
         while ( true )
@@ -424,7 +451,7 @@ namespace Divide
         return ret;
     }
 
-    Task* TaskPool::AllocateTask( Task* parentTask, DELEGATE<void, Task&>&& func ) noexcept
+    Task* TaskPool::AllocateTask( Task* parentTask, Task::Body&& func ) noexcept
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
@@ -477,7 +504,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Threading);
 
-        PoolTask task = {};
+        PoolTask task{ std::in_place_type<QueuedTask> };
         TaskPriority priorityOut = TaskPriority::DONT_CARE;
 
         if ( !deque( isIdleCall, task, priorityOut))
@@ -485,7 +512,11 @@ namespace Divide
             return false;
         }
 
-        if ( !task( isIdleCall ) )
+        auto* helper = std::get_if<ParallelForStateRef>( &task );
+        const bool executed = helper != nullptr
+                            ? ( *helper )->runHelper( isIdleCall )
+                            : runQueuedTask( std::get<QueuedTask>( task ), isIdleCall );
+        if ( !executed )
         {
 #if DVD_ALLOCATION_TRACKING
             if ( !getQueue( priorityOut ).enqueue( MOV( task ) ) )
@@ -529,6 +560,47 @@ namespace Divide
         return getQueue(priorityIn).try_dequeue(taskOut);
     }
 
+    void TaskPool::ParallelForState::runPartitions()
+    {
+        for ( U32 part = _next.fetch_add( 1u ); part < _partitionCount; part = _next.fetch_add( 1u ) )
+        {
+            const U32 start = part * _partitionSize;
+            const U32 end = start + std::min( _partitionSize, _count - start );
+            ( *_callback )( start, end );
+        }
+    }
+
+    bool TaskPool::ParallelForState::runHelper( const bool isIdleCall )
+    {
+        U32 active = _active.load( std::memory_order_acquire );
+        while ( ( active & CLOSED ) == 0u )
+        {
+            if ( _priority == TaskPriority::DONT_CARE_NO_IDLE && isIdleCall )
+            {
+                return false;
+            }
+            if ( _active.compare_exchange_weak( active, active + 1u, std::memory_order_acq_rel ) )
+            {
+                SCOPE_EXIT
+                {
+                    const U32 remaining = _active.fetch_sub( 1u, std::memory_order_seq_cst ) - 1u;
+                    if ( remaining == CLOSED && _pool->_waiterCount.load( std::memory_order_seq_cst ) > 0u )
+                    {
+                        LockGuard<Mutex> lock( _pool->_taskFinishedMutex );
+                        _pool->_taskFinishedCV.notify_all();
+                    }
+                };
+#if DVD_ALLOCATION_TRACKING
+                ParallelForHelperTicket helperTicket( _allocEpoch, _allocTag );
+#endif
+                Memory::ScopedFrameArenaWorkUnit arenaUnit{};
+                runPartitions();
+                return true;
+            }
+        }
+        return true;
+    }
+
     void Parallel_For( TaskPool& pool, const ParallelForDescriptor& descriptor, const DELEGATE<void, U32/*start*/, U32/*end*/>& cbk )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
@@ -546,7 +618,10 @@ namespace Divide
             return;
         }
 
-        if ( descriptor._priority == TaskPriority::REALTIME || pool._threads.empty() )
+        constexpr U32 closed = TaskPool::ParallelForState::CLOSED;
+        TaskPool::ParallelForStateRef state = descriptor._priority == TaskPriority::REALTIME || pool._threads.empty()
+                                           ? TaskPool::ParallelForStateRef{} : pool.acquireParallelForState();
+        if ( !state )
         {
             for ( U32 start = 0u; start < descriptor._iterCount; )
             {
@@ -557,93 +632,46 @@ namespace Divide
             return;
         }
 
-        struct State
-        {
-            const DELEGATE<void, U32, U32>* _callback;
-            TaskPool* _pool;
-            U32 _count;
-            U32 _partitionSize;
-            U32 _partitionCount;
+        state->_callback = &cbk;
+        state->_pool = &pool;
+        state->_count = descriptor._iterCount;
+        state->_partitionSize = crtPartitionSize;
+        state->_partitionCount = partitionCount;
+        state->_priority = descriptor._priority;
 #if DVD_ALLOCATION_TRACKING
-            U32 _allocEpoch{ 0u };
-            U16 _allocTag{ Memory::UNTAGGED_ALLOCATION_TAG };
+        state->_allocEpoch = TaskPool::CurrentAllocEpoch();
+        state->_allocTag = TaskPool::CurrentAllocTag();
 #endif
-            std::atomic_uint _next{ 0u };
-            std::atomic_uint _active{ 0u };
-        };
-        constexpr U32 closed = 1u << 31u;
-#if DVD_ALLOCATION_TRACKING
-        const auto state = std::make_shared<State>( &cbk, &pool, descriptor._iterCount,
-                                                    crtPartitionSize, partitionCount,
-                                                    TaskPool::CurrentAllocEpoch(), TaskPool::CurrentAllocTag() );
-#else
-        const auto state = std::make_shared<State>( &cbk, &pool, descriptor._iterCount,
-                                                    crtPartitionSize, partitionCount );
-#endif
-        const auto run = []( State& work )
+        state->_next.store( 0u, std::memory_order_relaxed );
+        state->_active.store( 0u, std::memory_order_relaxed );
+
+        SCOPE_EXIT
         {
-            for ( U32 part = work._next.fetch_add( 1u ); part < work._partitionCount;
-                  part = work._next.fetch_add( 1u ) )
+            state->_active.fetch_or( closed, std::memory_order_seq_cst );
+            while ( ( state->_active.load( std::memory_order_seq_cst ) & ~closed ) != 0u )
             {
-                const U32 start = part * work._partitionSize;
-                const U32 end = start + std::min( work._partitionSize, work._count - start );
-                ( *work._callback )( start, end );
+                if ( Runtime::isMainThread() )
+                {
+                    PlatformContextIdleCall();
+                }
+                if ( pool.threadWaiting() )
+                {
+                    continue;
+                }
+
+                WaitForSignal( pool._taskFinishedMutex, pool._taskFinishedCV, pool._waiterCount,
+                               std::chrono::milliseconds( 2 ), [&state]() noexcept
+                {
+                    return ( state->_active.load( std::memory_order_seq_cst ) & ~TaskPool::ParallelForState::CLOSED ) == 0u;
+                } );
             }
         };
 
         const U32 helpers = std::min( partitionCount - 1u, to_U32( pool._threads.size() ) );
         for ( U32 i = 0u; i < helpers; ++i )
         {
-            PoolTask helper = [state, run, priority = descriptor._priority]( const bool isIdleCall ) -> bool
-            {
-                if ( priority == TaskPriority::DONT_CARE_NO_IDLE && isIdleCall )
-                {
-                    return false;
-                }
-                U32 active = state->_active.load( std::memory_order_acquire );
-                while ( ( active & closed ) == 0u )
-                {
-                    if ( state->_active.compare_exchange_weak( active, active + 1u, std::memory_order_acq_rel ) )
-                    {
-                        {
-#if DVD_ALLOCATION_TRACKING
-                            TaskPool::ParallelForHelperTicket helperTicket( state->_allocEpoch, state->_allocTag );
-#endif
-                            Memory::ScopedFrameArenaWorkUnit arenaUnit{};
-                            run( *state );
-                        }
-                        const U32 remaining = state->_active.fetch_sub( 1u, std::memory_order_seq_cst ) - 1u;
-                        if ( remaining == closed && state->_pool->_waiterCount.load( std::memory_order_seq_cst ) > 0u )
-                        {
-                            LockGuard<Mutex> lock( state->_pool->_taskFinishedMutex );
-                            state->_pool->_taskFinishedCV.notify_all();
-                        }
-                        break;
-                    }
-                }
-                return true;
-            };
-            DIVIDE_EXPECTED_CALL( pool.getQueue( descriptor._priority ).enqueue( MOV( helper ) ) );
+            DIVIDE_EXPECTED_CALL( pool.getQueue( descriptor._priority ).enqueue( TaskPool::PoolTask{ state } ) );
         }
-
-        run( *state );
-        state->_active.fetch_or( closed, std::memory_order_seq_cst );
-        while ( ( state->_active.load( std::memory_order_seq_cst ) & ~closed ) != 0u )
-        {
-            if ( Runtime::isMainThread() )
-            {
-                PlatformContextIdleCall();
-            }
-            if ( pool.threadWaiting() )
-            {
-                continue;
-            }
-
-            WaitForSignal( pool._taskFinishedMutex, pool._taskFinishedCV, pool._waiterCount,
-                           std::chrono::milliseconds( 2 ), [&state]() noexcept
-            {
-                return ( state->_active.load( std::memory_order_seq_cst ) & ~closed ) == 0u;
-            } );
-        }
+        state->runPartitions();
     }
 } //namespace Divide
