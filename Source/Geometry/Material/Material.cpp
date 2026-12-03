@@ -1636,8 +1636,9 @@ namespace Divide
         return getDescriptorSetLocked( renderStagePass, commonInputs, descriptorOut );
     }
 
-    ResourceBindingHandle Material::getResourceBindings( const RenderStagePass& renderStagePass,
-                                                        const ShaderProgramDescriptor& shaderDescriptor )
+    bool Material::refreshResourceBindings( const RenderStagePass& renderStagePass,
+                                            const ShaderProgramDescriptor& shaderDescriptor,
+                                            ResourceBindingHandle& bindingsInOut )
     {
         // A READY stage's cached flag was computed from the descriptor of the shader it holds, so steady-state calls skip the define scans.
         const ShaderProgramInfo& info = shaderInfo( renderStagePass );
@@ -1648,12 +1649,18 @@ namespace Divide
                                : renderStagePass._passType == RenderPassType::PRE_PASS ? 1u
                                : renderStagePass._stage == RenderStage::DISPLAY ? 2u : 3u;
         const size_t visibilityIndex = properties().texturesInFragmentStageOnly() ? 0u : 1u;
+        ResourceBindingHandle released;
         {
             SharedLock<SharedMutex> lock( _textureLock );
             const auto& cached = _resourceBindings[passIndex][commonInputs ? 1u : 0u][visibilityIndex];
             if ( cached != nullptr )
             {
-                return cached;
+                if ( bindingsInOut != cached )
+                {
+                    released = MOV( bindingsInOut );
+                    bindingsInOut = cached;
+                }
+                return true;
             }
         }
         LockGuard<SharedMutex> lock( _textureLock );
@@ -1663,7 +1670,8 @@ namespace Divide
             DescriptorSet bindings{};
             if ( !getDescriptorSetLocked( renderStagePass, commonInputs, bindings ) )
             {
-                return {};
+                released = MOV( bindingsInOut );
+                return false;
             }
             fixed_vector<Handle<Texture>, MAX_BINDINGS_PER_DESCRIPTOR_SET> textures;
             const auto usesTexture = [&]( const Handle<Texture> texture )
@@ -1687,7 +1695,12 @@ namespace Divide
             }
             cached = CreateResourceBindings( bindings, { textures.data(), textures.size() } );
         }
-        return cached;
+        if ( bindingsInOut != cached )
+        {
+            released = MOV( bindingsInOut );
+            bindingsInOut = cached;
+        }
+        return cached != nullptr;
     }
 
     bool Material::getDescriptorSetLocked( const RenderStagePass& renderStagePass,
