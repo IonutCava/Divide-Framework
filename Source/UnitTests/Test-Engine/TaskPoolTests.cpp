@@ -1701,6 +1701,50 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Joined task dispatch performs no tracked allocations after warmup", "[threading][mid_frame_alloc]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        TaskPool pool{ "TASK_DISPATCH_NO_ALLOC" };
+        REQUIRE( pool.init( 2u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        Task* warmup = CreateTask( TASK_NOP );
+        pool.enqueueJoined( *warmup, TaskPriority::HIGH );
+        pool.wait( *warmup );
+
+        std::atomic_uint executions{ 0u };
+        std::array<Task*, 16u> tasks{};
+        for ( Task*& task : tasks )
+        {
+            task = CreateTask( [&executions]( Task& )
+            {
+                executions.fetch_add( 1u, std::memory_order_relaxed );
+            } );
+        }
+
+        REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+        for ( Task* task : tasks )
+        {
+            pool.enqueueJoined( *task, TaskPriority::HIGH );
+            pool.wait( *task );
+        }
+        const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+
+        CHECK( executions.load() == tasks.size() );
+        CHECK( snap._valid );
+        CHECK( snap._disallowed._count == 0u );
+        CHECK( snap._disallowed._bytes == 0u );
+    }
+
     TEST_CASE( "Worker-assisted Parallel_For performs no tracked global-new allocations after warmup", "[threading][mid_frame_alloc]" )
     {
         platformInitRunListener::PlatformInit();
