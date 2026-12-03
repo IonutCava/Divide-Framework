@@ -106,7 +106,7 @@ namespace Networking
             void beginDisconnect();
             void onWriteQueueDrained();
             void shutdownSend();
-            void handleReadError(const boost::system::error_code& ec);
+            void handleReadError(const boost::system::error_code& ec, bool atPacketBoundary);
             void closeSocket();
 
     protected:
