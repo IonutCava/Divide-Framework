@@ -878,6 +878,165 @@ namespace Divide
         }
     }
 
+    namespace
+    {
+        struct ParallelForBlockers
+        {
+            explicit ParallelForBlockers( TaskPool& pool, const U32 count )
+            {
+                for ( U32 i = 0u; i < count; ++i )
+                {
+                    pool.enqueue( *CreateTask( [this]( Task& )
+                    {
+                        _ready.fetch_add( 1u, std::memory_order_acq_rel );
+                        while ( !_release.load( std::memory_order_acquire ) )
+                        {
+                            std::this_thread::yield();
+                        }
+                    } ), TaskPriority::DONT_CARE_NO_IDLE );
+                }
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+                while ( _ready.load( std::memory_order_acquire ) < count && std::chrono::steady_clock::now() < deadline )
+                {
+                    std::this_thread::yield();
+                }
+            }
+
+            void release() noexcept { _release.store( true, std::memory_order_release ); }
+
+            std::atomic_uint _ready{ 0u };
+            std::atomic_bool _release{ false };
+        };
+
+        bool WaitForFreeParallelForStates( const TaskPool& pool, const U32 expected )
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+            while ( pool.freeParallelForStateCount() != expected && std::chrono::steady_clock::now() < deadline )
+            {
+                std::this_thread::yield();
+            }
+            return pool.freeParallelForStateCount() == expected;
+        }
+
+        ParallelForDescriptor UnstartedHelperDescriptor() noexcept
+        {
+            ParallelForDescriptor descriptor{};
+            descriptor._iterCount = 16u;
+            descriptor._partitionSize = 4u;
+            descriptor._priority = TaskPriority::DONT_CARE_NO_IDLE;
+            return descriptor;
+        }
+    } // namespace
+
+    TEST_CASE( "Parallel_For state of unstarted helpers survives return and is recycled", "[threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "PF_STATE_LIFETIME" };
+        REQUIRE( pool.init( 2u ) );
+        ParallelForBlockers blockers{ pool, 2u };
+        SCOPE_EXIT
+        {
+            blockers.release();
+            pool.shutdown();
+        };
+        REQUIRE( blockers._ready.load() == 2u );
+        const U32 totalStates = pool.freeParallelForStateCount();
+        CHECK( totalStates == Config::MAX_PARALLEL_FOR_STATES );
+
+        std::array<std::atomic_uint, 16u> visits{};
+        const DELEGATE<void, U32, U32> work = [&visits]( const U32 start, const U32 end )
+        {
+            for ( U32 i = start; i < end; ++i )
+            {
+                visits[i].fetch_add( 1u );
+            }
+        };
+        Parallel_For( pool, UnstartedHelperDescriptor(), work );
+
+        for ( const auto& visit : visits )
+        {
+            CHECK( visit.load() == 1u );
+        }
+        CHECK( pool.freeParallelForStateCount() == totalStates - 1u );
+
+        blockers.release();
+        CHECK( WaitForFreeParallelForStates( pool, totalStates ) );
+        for ( const auto& visit : visits )
+        {
+            CHECK( visit.load() == 1u );
+        }
+
+        Parallel_For( pool, UnstartedHelperDescriptor(), work );
+        CHECK( WaitForFreeParallelForStates( pool, totalStates ) );
+        for ( const auto& visit : visits )
+        {
+            CHECK( visit.load() == 2u );
+        }
+    }
+
+    TEST_CASE( "Parallel_For falls back inline when every state slot is held and recovers", "[threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "PF_STATE_EXHAUSTION" };
+        REQUIRE( pool.init( 2u ) );
+        ParallelForBlockers blockers{ pool, 2u };
+        SCOPE_EXIT
+        {
+            blockers.release();
+            pool.shutdown();
+        };
+        REQUIRE( blockers._ready.load() == 2u );
+
+        std::atomic_uint calls{ 0u };
+        const DELEGATE<void, U32, U32> countCalls = [&calls]( const U32, const U32 )
+        {
+            calls.fetch_add( 1u );
+        };
+        for ( U32 i = 0u; i < Config::MAX_PARALLEL_FOR_STATES; ++i )
+        {
+            Parallel_For( pool, UnstartedHelperDescriptor(), countCalls );
+        }
+        CHECK( pool.freeParallelForStateCount() == 0u );
+        CHECK( calls.load() == Config::MAX_PARALLEL_FOR_STATES * 4u );
+
+        const auto caller = std::this_thread::get_id();
+        std::atomic_uint callerPartitions{ 0u };
+        std::atomic_uint otherPartitions{ 0u };
+        Parallel_For( pool, UnstartedHelperDescriptor(), [&]( const U32, const U32 )
+        {
+            ( std::this_thread::get_id() == caller ? callerPartitions : otherPartitions ).fetch_add( 1u );
+        } );
+        CHECK( callerPartitions.load() == 4u );
+        CHECK( otherPartitions.load() == 0u );
+        CHECK( pool.freeParallelForStateCount() == 0u );
+
+        blockers.release();
+        CHECK( WaitForFreeParallelForStates( pool, Config::MAX_PARALLEL_FOR_STATES ) );
+
+        std::atomic_bool workerVisited{ false };
+        ParallelForDescriptor descriptor{};
+        descriptor._iterCount = 32u;
+        descriptor._partitionSize = 1u;
+        descriptor._priority = TaskPriority::HIGH;
+        Parallel_For( pool, descriptor, [&]( const U32, const U32 )
+        {
+            if ( std::this_thread::get_id() == caller )
+            {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
+                while ( !workerVisited.load() && std::chrono::steady_clock::now() < deadline )
+                {
+                    std::this_thread::yield();
+                }
+            }
+            else
+            {
+                workerVisited = true;
+            }
+        } );
+        CHECK( workerVisited.load() );
+        CHECK( WaitForFreeParallelForStates( pool, Config::MAX_PARALLEL_FOR_STATES ) );
+    }
+
 #if DVD_ALLOCATION_TRACKING
 
     struct TaskUTWrapper
@@ -1540,6 +1699,75 @@ namespace Divide
             }
             CHECK( reusedCleanly );
         }
+    }
+
+    TEST_CASE( "Worker-assisted Parallel_For performs no tracked global-new allocations after warmup", "[threading][mid_frame_alloc]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        TaskPool pool{ "PF_NO_ALLOC" };
+        REQUIRE( pool.init( 2u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        const auto caller = std::this_thread::get_id();
+        std::atomic_bool workerVisited{ false };
+        std::atomic_uint partitions{ 0u };
+        const DELEGATE<void, U32, U32> work = [&]( const U32, const U32 )
+        {
+            if ( std::this_thread::get_id() != caller )
+            {
+                workerVisited.store( true );
+            }
+            partitions.fetch_add( 1u, std::memory_order_relaxed );
+        };
+        ParallelForDescriptor desc{};
+        desc._iterCount = 64u;
+        desc._partitionSize = 1u;
+        desc._priority = TaskPriority::HIGH;
+
+        for ( U32 i = 0u; i < 64u; ++i )
+        {
+            Parallel_For( pool, desc, work );
+        }
+        REQUIRE( WaitForFreeParallelForStates( pool, Config::MAX_PARALLEL_FOR_STATES ) );
+        partitions.store( 0u );
+        workerVisited.store( false );
+        const DELEGATE<void, U32, U32> rendezvous = [&]( const U32 start, const U32 end )
+        {
+            work( start, end );
+            if ( std::this_thread::get_id() == caller && !workerVisited.load() )
+            {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 2 );
+                while ( !workerVisited.load() && std::chrono::steady_clock::now() < deadline )
+                {
+                    std::this_thread::yield();
+                }
+            }
+        };
+
+        REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+        constexpr U32 calls = 16u;
+        Parallel_For( pool, desc, rendezvous );
+        for ( U32 i = 1u; i < calls; ++i )
+        {
+            Parallel_For( pool, desc, work );
+        }
+        const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+
+        CHECK( workerVisited.load() );
+        CHECK( partitions.load() == calls * desc._iterCount );
+        CHECK( snap._valid );
+        CHECK( snap._disallowed._count == 0u );
+        CHECK( snap._disallowed._bytes == 0u );
+        CHECK( snap._originCounts[to_base( Memory::AllocationOrigin::GLOBAL_NEW )] == 0u );
     }
 #endif
 }

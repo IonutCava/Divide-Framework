@@ -22,7 +22,18 @@ outlive the work.
 Task waits may execute eligible work while waiting. Do not hold a lock across a
 wait if the work or a completion callback may need that lock. `Parallel_For`
 pulls fixed-size partitions atomically across the caller and available pool
-workers, so it completes even when the pool is saturated. While waiting for
+workers, so it completes even when the pool is saturated. Each pool reserves
+128 cache-line-sized state slots (8 KiB) using
+`Config::MAX_PARALLEL_FOR_STATES`. The caller and each queued helper hold a
+`TaskPool::ParallelForStateRef`. The queue stores helper references directly,
+so creating loop state and constructing helper entries have a zero heap
+allocation budget. Queue storage can still grow under load.
+
+A helper that starts after the loop returns skips the callback and releases its
+reference. Requeueing transfers the reference to the new entry. When all slots
+are held, acquiring a slot makes at most one pass through the array, and the
+caller processes its partitions inline. Later calls can enlist workers as slots
+become available. While waiting for
 active helper partitions to finish, every caller helps eligible pool work so
 nested pool waits never starve, and the main thread also services main-thread
 completion callbacks. Queue background work that must never be stolen by a
