@@ -271,7 +271,7 @@ namespace
 #define _LIGHTING_CALC_FRAG_
 #define in
 #define ApplySSAO(R) ((R) * visibility)
-#include "../../../Assets/Shaders/GLSL/FragmentAtoms/BRDF.frag"
+#include "../../../assets/shaders/glsl/fragmentatoms/BRDF.frag"
 #undef ApplySSAO
 #undef in
 #undef _BRDF_FRAG_

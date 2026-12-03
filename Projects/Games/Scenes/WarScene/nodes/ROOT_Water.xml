@@ -115,7 +115,7 @@
         <texture>
             <NORMALMAP>
                 <name>terrain_water_NM_old.jpg</name>
-                <path>Assets/MiscImages</path>
+                <path>assets/miscimages</path>
                 <usage>REPLACE</usage>
                 <Sampler>
                     <id>1</id>

@@ -4,7 +4,7 @@
 
 ## Project overview
 
-- Divide-Framework is a C++23 game engine and editor. Engine code is under `Source/`; assets are under `Assets/`.
+- Divide-Framework is a C++23 game engine and editor. Engine code is under `Source/`; assets are under `assets/`.
 - The framework is 3D-first and must not limit the kinds of 3D games it can build, from side-scrollers, RTS, FPS, and racing games to open-world MMOs. 2D is not a focus, but never make changes that would prevent adding 2D support later. Keep engine systems genre-agnostic and leave genre-specific assumptions to game projects.
 - `Source/EngineMain.cpp` starts the application. Executable entry points are `Source/Executable/main.cpp` and `Source/ProjectManager/ProjectManager.cpp`.
 - CMake configuration lives in the repository root and `Source/CMakeLists.txt`. Dependencies use recursive submodules and vcpkg.

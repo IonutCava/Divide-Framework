@@ -2,8 +2,8 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
-#include "../../../Assets/Shaders/GLSL/Common/vegetationWind.cmn"
-#include "../../../Assets/Shaders/GLSL/Common/terrainTessellation.cmn"
+#include "../../../assets/shaders/glsl/common/vegetationWind.cmn"
+#include "../../../assets/shaders/glsl/common/terrainTessellation.cmn"
 
 namespace Divide
 {
@@ -295,13 +295,13 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         boost::property_tree::ptree terrainNode;
-        terrainNode.put( "descriptor", "Main" );
+        terrainNode.put( "descriptor", "main" );
         terrainNode.put( "waterCaustics", "terrain_water_caustics.jpg" );
 
         TerrainDescriptor descriptor{};
         Init( descriptor, "TerrainTest" );
         REQUIRE( LoadFromXML( descriptor, terrainNode, "TerrainTest" ) );
-        CHECK( GetVariable( descriptor, "vegetationTextureLocation" ) == "Assets/MiscImages" );
+        CHECK( GetVariable( descriptor, "vegetationTextureLocation" ) == "assets/miscimages" );
         CHECK( GetVariable( descriptor, "grassBillboard1" ) == "billboardgrass0001.png" );
     }
 
@@ -309,7 +309,7 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         boost::property_tree::ptree terrainNode;
-        terrainNode.put( "descriptor", "Main" );
+        terrainNode.put( "descriptor", "main" );
         terrainNode.put( "waterCaustics", "terrain_water_caustics.jpg" );
 
         TerrainDescriptor defaults{};
@@ -340,7 +340,7 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         boost::property_tree::ptree terrainNode;
-        terrainNode.put( "descriptor", "Main" );
+        terrainNode.put( "descriptor", "main" );
         terrainNode.put( "waterCaustics", "terrain_water_caustics.jpg" );
 
         TerrainDescriptor descriptor{};
