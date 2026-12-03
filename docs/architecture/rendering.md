@@ -133,7 +133,7 @@ before `RESULT` and matching keys in `result.txt` (`version`, `mode`,
 [Memory and allocation tracking](memory.md#smoke-usage-schema-and-budgets) for
 the full protocol and budgets.
 
-## Command payload memory
+## Command memory
 
 Command pointer lists, draw records, buffer locks, and texture layout changes
 keep their inline capacity. Their overflow allocations use the thread-safe
@@ -150,8 +150,22 @@ of blocks still in use. Each frame frees at most 16 blocks per size class.
 Free queues reserve producer capacity for at least 64 threads, increasing with
 the reported CPU thread count. Larger producer populations or bursts can still
 exhaust their finite capacity. Performance smoke logs report block heap misses,
-retained bytes, and live usage. The command objects still use the existing
-per-type allocator.
+retained bytes, and live usage.
+
+Each `CommandBuffer` owns stable linear chunks for its command objects.
+Chunks start at 4 KiB, grow to 64 KiB, and return to `CommandMemory` on
+`clear()`. Empty buffers acquire no chunks. The next recording uses a bounded
+size hint from the previous recording. Steady-state command recording has a
+zero heap-allocation budget once the block pool and pointer lists are warm.
+Chunk growth and producer registration remain visible allocation sources.
+
+`batch()` destroys removed commands immediately and clears their pointer
+slots. Chunk bytes remain reserved until `clear()`, which releases each
+remaining command and chunk once. `insert()` transfers chunk ownership while
+preserving command addresses and order. Copying a buffer constructs independent
+command values. CPU command lifetime can span frames and threads, and ends
+after submission has consumed their contents. It is independent of GPU
+execution lifetime.
 
 ## Stage dependencies
 
