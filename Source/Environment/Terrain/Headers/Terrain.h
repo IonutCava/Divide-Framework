@@ -99,7 +99,10 @@ struct TessellationParams
 [[nodiscard]] std::string TerrainHeightCacheName( std::string_view descriptorPath,
                                                   std::string_view heightfieldFile,
                                                   vec2<U16> dimensions,
-                                                  float2 altitudeRange );
+                                                  float2 altitudeRange, U64 rawHash, bool flipHeight );
+
+/// Finite, ordered endpoints whose difference also fits in F32. Equal endpoints are flat terrain and stay valid.
+[[nodiscard]] bool TerrainAltitudeRangeIsValid( float2 altitudeRange ) noexcept;
 
 /// Regular-grid heightfield triangles (two per cell, row-major). Fewer than 2 vertices on either axis yields an empty list.
 /// Grids above Config::Terrain::PARALLEL_TRIANGLE_VERTEX_THRESHOLD are generated in row partitions on 'pool' when it has at least
@@ -150,6 +153,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     void toggleBoundingBoxes();
 
     [[nodiscard]] const vector<VertexBuffer::Vertex>& getVerts() const noexcept;
+    [[nodiscard]] bool hasCollisionHeightData() const noexcept { return _collisionHeightDataValid; }
     [[nodiscard]] Vert      getVert(F32 x_clampf, F32 z_clampf, bool smooth) const;
     [[nodiscard]] Vert      getVertFromGlobal(F32 x, F32 z, bool smooth) const;
     [[nodiscard]] vec2<U16> getDimensions() const noexcept;
@@ -188,6 +192,9 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
      void createVegetation( PlatformContext& context );
 
+     void clearGeometryRejection(SceneGraphNode& node);
+     void clearLoadedGeometryRejection();
+
      [[nodiscard]] bool loadResources( PlatformContext& context );
 
      PROPERTY_R(TessellationParams, tessParams);
@@ -197,9 +204,12 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
      bool postLoad() override;
 
    public:
-     vector<VertexBuffer::Vertex> _physicsVerts;
+    bool _collisionHeightDataValid = false;
+    vector<VertexBuffer::Vertex> _physicsVerts;
 
    protected:
+    // Non-owning. Set by load so the main-thread postLoad can reach nodes that already use this terrain.
+    PlatformContext* _loadContext = nullptr;
     Quadtree _terrainQuadtree;
     vector<TerrainChunk*> _terrainChunks;
     GPUBuffer_uptr _terrainVBBuffer = nullptr;

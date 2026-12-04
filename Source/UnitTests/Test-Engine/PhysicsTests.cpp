@@ -878,6 +878,91 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Terrain heightfields preserve local triangles and miss rectangular padding", "[physics][jolt][terrain][cache]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), true, [&](PhysicsJolt& jolt)
+        {
+            auto terrain = PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 0.f);
+            REQUIRE(terrain._valid);
+            CHECK_FALSE(terrain._outsideHit);
+            CHECK(terrain._hitHeights.x == Catch::Approx(6.105f).margin(0.02f));
+            CHECK(terrain._hitHeights.y == Catch::Approx(6.275f).margin(0.02f));
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 1u);
+            CHECK(PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 0.f)._valid);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._memoryHits == 1u);
+            CHECK_FALSE(PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 0.f, true)._valid);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 1u);
+            CHECK_FALSE(PhysicsJoltRayTestAccess::probeTerrain(jolt, { 1u, 1u }, 0.f, true)._valid);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 1u);
+
+            terrain = PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 1.f);
+            CHECK(terrain._valid);
+            CHECK(terrain._hitHeights.x == Catch::Approx(8.105f).margin(0.02f));
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 2u);
+        });
+        WithJolt(directory.path(), true, [&](PhysicsJolt& jolt)
+        {
+            const auto restored = PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 0.f);
+            CHECK(restored._valid);
+            CHECK_FALSE(restored._outsideHit);
+            CHECK(restored._hitHeights.x == Catch::Approx(6.105f).margin(0.02f));
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._diskHits == 1u);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 0u);
+        });
+        for (const auto& file : directory.cacheFiles())
+        {
+            auto bytes = ReadAll(file);
+            REQUIRE(bytes.size() > PhysicsJoltRayTestAccess::SHAPE_CACHE_HEADER_SIZE);
+            bytes.back() ^= 1;
+            WriteAll(file, bytes);
+        }
+        WithJolt(directory.path(), true, [&](PhysicsJolt& jolt)
+        {
+            CHECK(PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 0.f)._valid);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._diskRejects == 1u);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 1u);
+        });
+    }
+
+    TEST_CASE( "A body slides off the quad ramp and settles on terrain", "[physics][jolt][terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            const auto result = PhysicsJoltRayTestAccess::dropSphereFromRamp(jolt);
+            REQUIRE(result._rampContactTick > 0u);
+            REQUIRE(result._rampExitTick > result._rampContactTick);
+            REQUIRE(result._terrainContactTick > result._rampExitTick);
+            CHECK(result._restingHeight == Catch::Approx(0.5f).margin(0.03f));
+            CHECK(result._restingSpeed < 0.03f);
+        });
+    }
+
+    TEST_CASE( "A main-size Jolt heightfield fits the retained shape budget", "[.terrain-budget]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), true, [&](PhysicsJolt& jolt)
+        {
+            const auto field = PhysicsJoltRayTestAccess::probeTerrain(jolt, { 2048u, 2048u }, 0.f);
+            REQUIRE(field._valid);
+            CAPTURE(field._cookedBytes);
+            CHECK(field._cookedBytes <= 16u * 1024u * 1024u);
+        });
+        WithJolt(directory.path(), true, [&](PhysicsJolt& jolt)
+        {
+            const auto field = PhysicsJoltRayTestAccess::probeTerrain(jolt, { 2048u, 2048u }, 0.f);
+            REQUIRE(field._valid);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._diskHits == 1u);
+        });
+    }
+
     TEST_CASE( "Cooked Jolt shapes are shared in memory and survive scale changes", "[physics][jolt][mesh][cache]" )
     {
         platformInitRunListener::PlatformInit();

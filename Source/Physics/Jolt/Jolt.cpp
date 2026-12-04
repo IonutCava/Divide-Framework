@@ -1,5 +1,6 @@
 #include "Headers/Jolt.h"
 #include "Headers/JoltRayTest.h"
+#include "Environment/Terrain/Headers/Terrain.h"
 
 #include "Physics/Headers/PXDevice.h"
 #include "Core/Headers/Configuration.h"
@@ -11,6 +12,8 @@ JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/RegisterTypes.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
+#include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
@@ -107,6 +110,31 @@ namespace Divide
         void DrawText3D([[maybe_unused]] JPH::RVec3Arg position, [[maybe_unused]] const JPH::string_view& text,
                         [[maybe_unused]] JPH::ColorArg color, [[maybe_unused]] float height) override {}
 
+        class TerrainDrawFilter final : public JPH::BodyDrawFilter
+        {
+        public:
+            explicit TerrainDrawFilter(JoltDebugRenderer& renderer) : _renderer(renderer) {}
+
+            bool ShouldDraw(const JPH::Body& body) const override
+            {
+                const JPH::Shape* shape = body.GetShape();
+                if (shape->GetSubType() == JPH::EShapeSubType::Scaled)
+                {
+                    shape = static_cast<const JPH::ScaledShape*>(shape)->GetInnerShape();
+                }
+                if (shape->GetSubType() == JPH::EShapeSubType::HeightField &&
+                    static_cast<const JPH::HeightFieldShape*>(shape)->GetSampleCount() > Config::Physics::MAX_TERRAIN_WIREFRAME_SIDE)
+                {
+                    _renderer.DrawWireBox(body.GetWorldSpaceBounds(), JPH::Color::sWhite);
+                    return false;
+                }
+                return true;
+            }
+
+        private:
+            JoltDebugRenderer& _renderer;
+        };
+
         void draw(JPH::PhysicsSystem& physics, const float3& cameraPosition,
                   GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
         {
@@ -120,7 +148,8 @@ namespace Divide
             settings.mDrawShapeWireframe = true;
             settings.mDrawShapeColor = JPH::BodyManager::EShapeColor::SleepColor;
             settings.mDrawVelocity = true;
-            physics.DrawBodies(settings, this);
+            const TerrainDrawFilter filter(*this);
+            physics.DrawBodies(settings, this, &filter);
             _primitive->end();
             if (_hasLines)
             {
@@ -372,7 +401,7 @@ namespace Divide
         }
 
         template<typename CookFn>
-        [[nodiscard]] JPH::ShapeRefC acquire(const Key& key, const JPH::EShapeSubType expectedSubType, CookFn&& cook)
+        [[nodiscard]] JPH::ShapeRefC acquire(const Key& key, const JPH::EShapeSubType expectedSubType, CookFn&& cook, const U32 heightfieldSide = 0u)
         {
             if (!_enabled)
             {
@@ -386,7 +415,7 @@ namespace Divide
                 return it->second;
             }
 
-            if (JPH::ShapeRefC restored = restoreFromDisk(key, expectedSubType); restored != nullptr)
+            if (JPH::ShapeRefC restored = restoreFromDisk(key, expectedSubType, heightfieldSide); restored != nullptr)
             {
                 ++_counters._diskHits;
                 _shapes[key] = restored;
@@ -437,6 +466,10 @@ namespace Divide
         public:
             void WriteBytes(const void* data, const size_t size) override
             {
+                if (size == 0u || data == nullptr)
+                {
+                    return;
+                }
                 const U8* bytes = static_cast<const U8*>(data);
                 _bytes.insert(_bytes.end(), bytes, bytes + size);
             }
@@ -456,6 +489,15 @@ namespace Divide
             void ReadBytes(void* data, const size_t size) override
             {
                 if (_overrun || size > _size - _position)
+                {
+                    _overrun = true;
+                    return;
+                }
+                if (size == 0u)
+                {
+                    return;
+                }
+                if (data == nullptr || _data == nullptr)
                 {
                     _overrun = true;
                     return;
@@ -491,7 +533,7 @@ namespace Divide
             return {};
         }
 
-        JPH::ShapeRefC restoreFromDisk(const Key& key, const JPH::EShapeSubType expectedSubType)
+        JPH::ShapeRefC restoreFromDisk(const Key& key, const JPH::EShapeSubType expectedSubType, const U32 heightfieldSide)
         {
             if (_directory.empty())
             {
@@ -567,6 +609,15 @@ namespace Divide
             if (shape == nullptr || shape->GetSubType() != expectedSubType)
             {
                 return rejectFile(path, "restored shape has an unexpected type");
+            }
+
+            if (heightfieldSide != 0u)
+            {
+                const auto& field = static_cast<const JPH::HeightFieldShape&>(*shape.GetPtr());
+                if (field.GetSampleCount() != heightfieldSide || field.GetBlockSize() != Config::Physics::TERRAIN_HEIGHTFIELD_BLOCK_SIZE)
+                {
+                    return rejectFile(path, "restored heightfield has unexpected dimensions");
+                }
             }
 
             const JPH::AABox bounds = shape->GetLocalBounds();
@@ -1035,6 +1086,109 @@ namespace Divide
                                            buffer->getPartitionIndexCount(partition));
         }
 
+        JPH::ShapeRefC AcquireTerrainHeightfield(JoltShapeCache* cache, const vector<VertexBuffer::Vertex>& vertices,
+                                                 const vec2<U16> dimensions)
+        {
+            using namespace Config::Physics;
+            const U32 width = dimensions.x;
+            const U32 depth = dimensions.y;
+            if (width < 2u || depth < 2u || std::max(width, depth) > MAX_TERRAIN_HEIGHTFIELD_SIDE ||
+                vertices.size() != to_size(width) * depth)
+            {
+                return {};
+            }
+
+            const U32 blockSize = TERRAIN_HEIGHTFIELD_BLOCK_SIZE;
+            const U32 bitsPerSample = TERRAIN_HEIGHTFIELD_SAMPLE_BITS;
+            const U32 side = std::max(2u * blockSize, ((std::max(width, depth) + blockSize - 1u) / blockSize) * blockSize);
+            const float3& first = vertices.front()._position;
+            const float3& last = vertices.back()._position;
+            const F32 stepX = (last.x - first.x) / to_F32(width - 1u);
+            const F32 stepZ = (last.z - first.z) / to_F32(depth - 1u);
+            if (!std::isfinite(stepX) || !std::isfinite(stepZ) || stepX <= 0.f || stepZ <= 0.f)
+            {
+                return {};
+            }
+
+            JoltShapeCache::KeyBuilder key(JPH::EShapeSubType::HeightField);
+            const U32 layout[] = { width, depth, side, blockSize, bitsPerSample };
+            const F32 grid[] = { first.x, first.z, stepX, stepZ };
+            key.add(layout, sizeof(layout));
+            key.add(grid, sizeof(grid));
+            std::array<F32, 256u> heights;
+            size_t count = 0u;
+            F32 minHeight = F32_MAX;
+            F32 maxHeight = -F32_MAX;
+            for (U32 z = 0u; z < depth; ++z)
+            {
+                const F32 expectedZ = first.z + to_F32(z) * stepZ;
+                for (U32 x = 0u; x < width; ++x)
+                {
+                    const float3& point = vertices[to_size(z) * width + x]._position;
+                    if (!IsFinite(point) || point.y == JPH::HeightFieldShapeConstants::cNoCollisionValue ||
+                        std::abs(point.x - (first.x + to_F32(x) * stepX)) > TERRAIN_HEIGHTFIELD_GRID_TOLERANCE ||
+                        std::abs(point.z - expectedZ) > TERRAIN_HEIGHTFIELD_GRID_TOLERANCE)
+                    {
+                        return {};
+                    }
+
+                    minHeight = std::min(minHeight, point.y);
+                    maxHeight = std::max(maxHeight, point.y);
+                    heights[count++] = point.y;
+                    if (count == heights.size())
+                    {
+                        key.add(heights.data(), sizeof(heights));
+                        count = 0u;
+                    }
+                }
+            }
+            if (!std::isfinite(maxHeight - minHeight))
+            {
+                return {};
+            }
+            if (count != 0u)
+            {
+                key.add(heights.data(), count * sizeof(F32));
+            }
+
+            const auto cook = [&]() -> JPH::ShapeRefC
+            {
+                JPH::HeightFieldShapeSettings settings;
+                settings.mSampleCount = side;
+                settings.mBlockSize = blockSize;
+                settings.mBitsPerSample = bitsPerSample;
+                settings.mOffset = JPH::Vec3(first.x, 0.f, first.z);
+                settings.mScale = JPH::Vec3(stepX, 1.f, stepZ);
+                settings.mHeightSamples.resize(to_size(side) * side);
+                for (U32 z = 0u; z < side; ++z)
+                {
+                    F32* row = settings.mHeightSamples.data() + to_size(z) * side;
+                    const U32 rowWidth = z < depth ? width : 0u;
+                    for (U32 x = 0u; x < rowWidth; ++x)
+                    {
+                        row[x] = vertices[to_size(z) * width + x]._position.y;
+                    }
+                    std::fill(row + rowWidth, row + side, JPH::HeightFieldShapeConstants::cNoCollisionValue);
+                }
+
+                const auto result = settings.Create();
+                return result.IsValid() ? JPH::ShapeRefC(result.Get().GetPtr()) : JPH::ShapeRefC{};
+            };
+            return cache != nullptr ? cache->acquire(key.finish(), JPH::EShapeSubType::HeightField, cook, side) : cook();
+        }
+
+        bool IsValidTerrainPose(const TransformValues& world)
+        {
+            const auto& q = world._orientation;
+            const JPH::Quat rotation(q.X(), q.Y(), q.Z(), q.W());
+            const F32 lengthSq = rotation.LengthSq();
+            const float3& scale = world._scale;
+            const JPH::Vec3 joltScale(scale.x, scale.y, scale.z);
+            return IsFinite(world._translation) && std::isfinite(lengthSq) && lengthSq > 1e-12f &&
+                   IsFinite(scale) && scale.x > 0.f && scale.y > 0.f && scale.z > 0.f &&
+                   !JPH::ScaleHelpers::IsZeroScale(joltScale);
+        }
+
         JPH::ShapeRefC ScaleStaticShape(const JPH::Shape& shape, const float3& scale)
         {
             const JPH::Vec3 joltScale(scale.x, scale.y, scale.z);
@@ -1157,11 +1311,11 @@ namespace Divide
     class PhysicsAssetJolt final : public PhysicsAsset
     {
     public:
-        PhysicsAssetJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& metrics, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const U64& writeBackGeneration, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds, JPH::ShapeRefC staticSubmeshShape) noexcept
+        PhysicsAssetJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& metrics, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const U64& writeBackGeneration, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds, JPH::ShapeRefC cookedStaticShape) noexcept
             : PhysicsAsset(parent)
             , _localAtSync()
             , _parentWorldAtSync()
-            , _staticSubmeshShape(MOV(staticSubmeshShape))
+            , _cookedStaticShape(MOV(cookedStaticShape))
             , _shapeBounds(localBounds)
             , _syncedOrientation(worldTransform._orientation)
             , _syncedPosition(worldTransform._translation)
@@ -1172,6 +1326,7 @@ namespace Divide
             , _writeBackGeneration(&writeBackGeneration)
             , _seenGeneration(writeBackGeneration)
             , _bodyID(bodyID)
+            , _terrainCollider(_cookedStaticShape != nullptr && _cookedStaticShape->GetSubType() == JPH::EShapeSubType::HeightField)
         {
         }
 
@@ -1187,7 +1342,7 @@ namespace Divide
 
         void physicsCollisionGroup(const PhysicsGroup group) override
         {
-            if (!isValid())
+            if (!isValid() || (_terrainCollider && group != PhysicsGroup::GROUP_STATIC))
             {
                 return;
             }
@@ -1259,7 +1414,17 @@ namespace Divide
 
             JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
             // Pending values: the resolved world transform can be a tick behind at frame start
-            pushNodeShape(bodyInterface, PendingWorldTransform(*tComp)._scale);
+            const TransformValues world = PendingWorldTransform(*tComp);
+            if (suspendInvalidTerrainPose(bodyInterface, world))
+            {
+                return;
+            }
+
+            pushNodeShape(bodyInterface, world._scale);
+            if (_terrainCollider && !_shapeSuspended)
+            {
+                pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate, world);
+            }
             updateWorldMembership(bodyInterface);
         }
 
@@ -1278,6 +1443,15 @@ namespace Divide
 
             JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
             const TransformValues nodeWorld = PendingWorldTransform(*tComp);
+            if (_terrainCollider)
+            {
+                // Heightfield cooking and scale stay on the frame-start shape sync.
+                if (!suspendInvalidTerrainPose(bodyInterface, nodeWorld))
+                {
+                    pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate, nodeWorld);
+                }
+                return;
+            }
 
             if (_motionType == JPH::EMotionType::Dynamic)
             {
@@ -1420,6 +1594,30 @@ namespace Divide
             return true;
         }
 
+        /// True when this terrain pose cannot be used and the collider has been taken out of the world.
+        /// A body left outside the world rejoins from the frame-start membership update, not from the tick.
+        bool suspendInvalidTerrainPose(JPH::BodyInterface& bodyInterface, const TransformValues& world)
+        {
+            if (!_terrainCollider)
+            {
+                return false;
+            }
+
+            if (IsValidTerrainPose(world))
+            {
+                _terrainPoseSuspended = false;
+                return false;
+            }
+
+            if (!_terrainPoseSuspended)
+            {
+                Console::warnfn("PhysicsJolt: suspending terrain collider [ {} ] with invalid transform", getParent().parentSGN()->name().c_str());
+                _terrainPoseSuspended = true;
+            }
+            removeFromWorld(bodyInterface);
+            return true;
+        }
+
         /// The body belongs in the world unless it is ignored, its node is too small for a collider, or its scene is inactive
         void updateWorldMembership(JPH::BodyInterface& bodyInterface)
         {
@@ -1439,6 +1637,10 @@ namespace Divide
             if (const TransformComponent* tComp = getParent().parentSGN()->get<TransformComponent>())
             {
                 const TransformValues nodeWorld = PendingWorldTransform(*tComp);
+                if (_terrainCollider && !IsValidTerrainPose(nodeWorld))
+                {
+                    return;
+                }
                 pushNodeShape(bodyInterface, nodeWorld._scale);
                 if (_shapeSuspended)
                 {
@@ -1600,8 +1802,8 @@ namespace Divide
             _syncedScale = worldScale;
             _shapeBounds = localBounds;
 
-            const JPH::ShapeRefC shape = _staticSubmeshShape != nullptr
-                ? ScaleStaticShape(*_staticSubmeshShape.GetPtr(), worldScale)
+            const JPH::ShapeRefC shape = _cookedStaticShape != nullptr
+                ? ScaleStaticShape(*_cookedStaticShape.GetPtr(), worldScale)
                 : CreateShapeForNode(*node, localBounds, worldScale);
             _shapeSuspended = shape == nullptr;
             if (_shapeSuspended)
@@ -1618,7 +1820,7 @@ namespace Divide
     private:
         TransformValues _localAtSync;
         TransformValues _parentWorldAtSync;
-        JPH::ShapeRefC _staticSubmeshShape;
+        JPH::ShapeRefC _cookedStaticShape;
         BoundingBox _shapeBounds;
         quatf _syncedOrientation;
         float3 _syncedPosition;
@@ -1639,6 +1841,8 @@ namespace Divide
         bool _shapeSuspended = false;
         bool _poseCacheValid = true;
         bool _syncRecorded = false;
+        const bool _terrainCollider;
+        bool _terrainPoseSuspended = false;
     };
 
     PhysicsJolt::PhysicsJolt( PlatformContext& context )
@@ -1861,6 +2065,14 @@ namespace Divide
             case SceneNodeType::TYPE_BOX_3D:
             case SceneNodeType::TYPE_QUAD_3D:
                 return true;
+            case SceneNodeType::TYPE_TERRAIN:
+            {
+                const auto* body = node->get<RigidBodyComponent>();
+                const auto& terrain = node->getNode<Terrain>();
+                return body != nullptr && body->physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC &&
+                       terrain.getState() == ResourceState::RES_LOADED && terrain.hasCollisionHeightData() &&
+                       !RigidBodyComponent::Attorney::terrainGeometryRejected(*body);
+            }
             case SceneNodeType::TYPE_SUBMESH:
             {
                 const auto* body = node->get<RigidBodyComponent>();
@@ -1913,9 +2125,41 @@ namespace Divide
         const BoundingBox localBounds = node->getNode().getBounds();
 
         const bool staticMesh = node->handle()._type == SceneNodeType::TYPE_SUBMESH;
-        JPH::ShapeRefC staticSubmeshShape;
+        const bool terrainNode = node->handle()._type == SceneNodeType::TYPE_TERRAIN;
+        JPH::ShapeRefC cookedStaticShape;
         JPH::ShapeRefC shape;
-        if (staticMesh)
+        if (terrainNode)
+        {
+            const bool invalidPose = !IsValidTerrainPose(worldTransform);
+            const bool alreadyRejected = RigidBodyComponent::Attorney::setTerrainTransformRejected(parentComp, invalidPose);
+            if (invalidPose)
+            {
+                if (!alreadyRejected)
+                {
+                    Console::warnfn("PhysicsJolt: terrain collider [ {} ] has an invalid transform", node->name().c_str());
+                }
+                return nullptr;
+            }
+
+            if (_shapeCache != nullptr)
+            {
+                _shapeCache->configure(Paths::g_collisionMeshCacheLocation.fileSystemPath(), true);
+            }
+            const Terrain& terrain = node->getNode<Terrain>();
+            const auto start = std::chrono::steady_clock::now();
+            cookedStaticShape = AcquireTerrainHeightfield(_shapeCache.get(), terrain.getVerts(), terrain.getDimensions());
+            if (cookedStaticShape == nullptr)
+            {
+                Console::warnfn("PhysicsJolt: invalid heightfield grid on terrain [ {} ]", node->name().c_str());
+                RigidBodyComponent::Attorney::rejectTerrainGeometry(parentComp);
+                return nullptr;
+            }
+            const auto duration = std::chrono::duration<D64, std::milli>(std::chrono::steady_clock::now() - start);
+            Console::printfn("PhysicsJolt: terrain [ {} ] heightfield ready in {:.2f} ms, cooked bytes={}",
+                              node->name().c_str(), duration.count(), cookedStaticShape->GetStats().mSizeBytes);
+            shape = ScaleStaticShape(*cookedStaticShape.GetPtr(), worldTransform._scale);
+        }
+        else if (staticMesh)
         {
             const float3& scale = worldTransform._scale;
             if (!IsFinite(scale) || JPH::ScaleHelpers::IsZeroScale(JPH::Vec3(scale.x, scale.y, scale.z)))
@@ -1931,15 +2175,15 @@ namespace Divide
             switch (collider)
             {
                 case StaticSubmeshCollider::TRIANGLE_MESH:
-                    staticSubmeshShape = CookStaticMesh(_shapeCache.get(), node->getNode<SubMesh>());
+                    cookedStaticShape = CookStaticMesh(_shapeCache.get(), node->getNode<SubMesh>());
                     break;
                 case StaticSubmeshCollider::CONVEX_HULL:
-                    staticSubmeshShape = CookStaticConvexHull(_shapeCache.get(), node->getNode<SubMesh>());
+                    cookedStaticShape = CookStaticConvexHull(_shapeCache.get(), node->getNode<SubMesh>());
                     break;
                 default:
                     break;
             }
-            if (staticSubmeshShape == nullptr)
+            if (cookedStaticShape == nullptr)
             {
                 const char* failureHint = collider == StaticSubmeshCollider::CONVEX_HULL
                     ? "check indices, finite positions, volume, and Jolt's 256-point limit"
@@ -1949,7 +2193,7 @@ namespace Divide
                 RigidBodyComponent::Attorney::rejectSubmeshColliderGeometry(parentComp, collider);
                 return nullptr;
             }
-            shape = ScaleStaticShape(*staticSubmeshShape.GetPtr(), scale);
+            shape = ScaleStaticShape(*cookedStaticShape.GetPtr(), scale);
         }
         else
         {
@@ -1966,7 +2210,7 @@ namespace Divide
                                            JPH::EMotionType::Static,
                                            Layers::NON_MOVING);
         // Static bodies keep mass properties around so they can be switched to dynamic later
-        settings.mAllowDynamicOrKinematic = !staticMesh;
+        settings.mAllowDynamicOrKinematic = !staticMesh && !terrainNode;
 
         JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
         const JPH::BodyID bodyID = bodyInterface.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
@@ -1977,7 +2221,7 @@ namespace Divide
 
         _broadPhaseDirty = true;
 
-        auto* asset = new PhysicsAssetJolt(parentComp, *this, *_physicsSystem, _wakeScratch, _writeBackGeneration, bodyID, worldTransform, localBounds, MOV(staticSubmeshShape));
+        auto* asset = new PhysicsAssetJolt(parentComp, *this, *_physicsSystem, _wakeScratch, _writeBackGeneration, bodyID, worldTransform, localBounds, MOV(cookedStaticShape));
         bodyInterface.SetUserData(bodyID, reinterpret_cast<JPH::uint64>(asset));
         asset->physicsCollisionGroup(parentComp.physicsCollisionGroup());
         asset->wakeBodiesTouchingAddedStatic(bodyInterface);
@@ -2238,6 +2482,192 @@ namespace Divide
         return queryShape(*hull.GetPtr(), gapRay, hullGap) &&
                queryShape(*hull.GetPtr(), otherPartitionRay, hullOtherPartition) &&
                queryShape(*mesh.GetPtr(), gapRay, meshGap);
+    }
+
+    PhysicsJoltRayTestAccess::TerrainProbe PhysicsJoltRayTestAccess::probeTerrain(PhysicsJolt& backend,
+                                                                                const vec2<U16> dimensions,
+                                                                                const F32 heightOffset,
+                                                                                const bool invalidGrid)
+    {
+        const U32 width = dimensions.x;
+        const U32 depth = dimensions.y;
+        if (width < 2u || depth < 2u || std::max(width, depth) > Config::Physics::MAX_TERRAIN_HEIGHTFIELD_SIDE)
+        {
+            return {};
+        }
+
+        vector<VertexBuffer::Vertex> vertices(to_size(width) * depth);
+        for (U32 z = 0u; z < dimensions.y; ++z)
+        {
+            for (U32 x = 0u; x < dimensions.x; ++x)
+            {
+                const F32 xf = to_F32(x);
+                const F32 zf = to_F32(z);
+                const F32 height = dimensions.y > 64u
+                    ? std::sin(xf * 0.017f) * std::cos(zf * 0.013f) * 55.f
+                    : 0.05f * xf * xf + 0.12f * zf + 0.04f * xf * zf;
+                vertices[to_size(z) * dimensions.x + x]._position = { -3.f + 2.f * xf, height + heightOffset, 7.f + 3.f * zf };
+            }
+        }
+        if (invalidGrid)
+        {
+            vertices[1]._position.x += 0.5f;
+        }
+
+        const JPH::ShapeRefC field = AcquireTerrainHeightfield(backend._shapeCache.get(), vertices, dimensions);
+        if (field == nullptr)
+        {
+            return {};
+        }
+        const JPH::ShapeRefC shape = ScaleStaticShape(*field.GetPtr(), { 0.5f, 2.f, 1.5f });
+        const JPH::RVec3 translation(10.f, 4.f, -7.f);
+        const JPH::Quat rotation = JPH::Quat::sRotation(JPH::Vec3::sAxisY(), JPH::JPH_PI * 0.5f);
+        const JPH::BodyCreationSettings settings(shape.GetPtr(), translation, rotation, JPH::EMotionType::Static, Layers::NON_MOVING);
+        auto& bodies = backend._physicsSystem->GetBodyInterface();
+        const JPH::BodyID id = bodies.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+        if (id.IsInvalid())
+        {
+            return {};
+        }
+        SCOPE_EXIT
+        {
+            bodies.RemoveBody(id);
+            bodies.DestroyBody(id);
+        };
+
+        const auto castDown = [&](const F32 x, const F32 z) -> RayResult
+        {
+            const JPH::RVec3 origin = translation + rotation * JPH::Vec3((-3.f + 2.f * x) * 0.5f, 200.f, (7.f + 3.f * z) * 1.5f);
+            Ray ray{};
+            ray._origin = { to_F32(origin.GetX()), to_F32(origin.GetY()), to_F32(origin.GetZ()), 1.f };
+            ray._direction = { 0.f, -1.f, 0.f, 0.f };
+            RayResult result{};
+            JoltRayQueryScratch scratch;
+            CastRay(*backend._physicsSystem, ray, { 0.f, 400.f }, scratch, [&](const JPH::BodyID hit, const RayResult& hitResult)
+            {
+                if (hit == id)
+                {
+                    result = hitResult;
+                }
+            });
+            return result;
+        };
+
+        const RayResult first = castDown(2.25f, 3.75f);
+        const RayResult second = castDown(2.75f, 3.25f);
+        return TerrainProbe{ first.hit && second.hit, castDown(to_F32(dimensions.x) - 0.5f, 3.25f).hit,
+                             { 204.f - first.dist, 204.f - second.dist }, field->GetStats().mSizeBytes };
+    }
+
+    PhysicsJoltRayTestAccess::RampProbe PhysicsJoltRayTestAccess::dropSphereFromRamp(PhysicsJolt& backend)
+    {
+        const vec2<U16> dimensions{ 16u, 20u };
+        vector<VertexBuffer::Vertex> vertices(to_size(dimensions.x) * dimensions.y);
+        for (U32 z = 0u; z < dimensions.y; ++z)
+        {
+            for (U32 x = 0u; x < dimensions.x; ++x)
+            {
+                const F32 xf = to_F32(x) - 8.f;
+                const F32 zf = to_F32(z) - 6.f;
+                const F32 height = 0.2f * std::max(0.f, std::abs(xf) - 3.f) + 0.2f * std::max(0.f, std::abs(zf - 3.f) - 5.f);
+                vertices[to_size(z) * dimensions.x + x]._position = { xf, height, zf };
+            }
+        }
+
+        const JPH::ShapeRefC terrain = AcquireTerrainHeightfield(nullptr, vertices, dimensions);
+        if (terrain == nullptr)
+        {
+            return {};
+        }
+
+        const JPH::ShapeRefC ramp = new JPH::BoxShape(JPH::Vec3(2.f, 0.01f, 1.5f), 0.01f);
+        const JPH::ShapeRefC sphere = new JPH::SphereShape(0.5f);
+        const JPH::BodyCreationSettings ground(terrain.GetPtr(), JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
+                                               JPH::EMotionType::Static, Layers::NON_MOVING);
+        const JPH::BodyCreationSettings incline(ramp.GetPtr(), JPH::RVec3(0.f, 2.5f, 0.f),
+                                                JPH::Quat::sRotation(JPH::Vec3::sAxisX(), JPH::JPH_PI / 6.f),
+                                                JPH::EMotionType::Static, Layers::NON_MOVING);
+        JPH::BodyCreationSettings falling(sphere.GetPtr(), JPH::RVec3(0.f, 5.f, -0.4f), JPH::Quat::sIdentity(),
+                                          JPH::EMotionType::Dynamic, Layers::MOVING);
+        falling.mMotionQuality = JPH::EMotionQuality::LinearCast;
+        falling.mLinearDamping = 0.5f;
+        falling.mAngularDamping = 0.5f;
+        auto& world = *backend._physicsSystem;
+        auto& bodies = world.GetBodyInterface();
+        const JPH::BodyID terrainID = bodies.CreateAndAddBody(ground, JPH::EActivation::DontActivate);
+        const JPH::BodyID rampID = bodies.CreateAndAddBody(incline, JPH::EActivation::DontActivate);
+        const JPH::BodyID sphereID = bodies.CreateAndAddBody(falling, JPH::EActivation::Activate);
+        SCOPE_EXIT
+        {
+            for (const JPH::BodyID id : { sphereID, rampID, terrainID })
+            {
+                if (!id.IsInvalid())
+                {
+                    bodies.RemoveBody(id);
+                    bodies.DestroyBody(id);
+                }
+            }
+        };
+        if (terrainID.IsInvalid() || rampID.IsInvalid() || sphereID.IsInvalid())
+        {
+            return {};
+        }
+
+        class ContactProbe final : public JPH::ContactListener
+        {
+        public:
+            ContactProbe(const JPH::BodyID sphere, const JPH::BodyID ramp, const JPH::BodyID terrain)
+                : _sphere(sphere), _ramp(ramp), _terrain(terrain)
+            {
+            }
+
+            void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold&, JPH::ContactSettings&) override
+            {
+                const JPH::BodyID other = a.GetID() == _sphere ? b.GetID() : b.GetID() == _sphere ? a.GetID() : JPH::BodyID{};
+                if (other == _ramp)
+                {
+                    _rampHit.store(true, std::memory_order_relaxed);
+                }
+                if (other == _terrain)
+                {
+                    _terrainHit.store(true, std::memory_order_relaxed);
+                }
+            }
+
+            std::atomic_bool _rampHit = false;
+            std::atomic_bool _terrainHit = false;
+
+        private:
+            JPH::BodyID _sphere;
+            JPH::BodyID _ramp;
+            JPH::BodyID _terrain;
+        };
+
+        ContactProbe listener(sphereID, rampID, terrainID);
+        auto* previous = world.GetContactListener();
+        world.SetContactListener(&listener);
+        SCOPE_EXIT { world.SetContactListener(previous); };
+
+        RampProbe result;
+        for (U32 tick = 1u; tick <= 900u; ++tick)
+        {
+            backend.frameStartedInternal(16'666u);
+            if (result._rampContactTick == 0u && listener._rampHit.load(std::memory_order_relaxed))
+            {
+                result._rampContactTick = tick;
+            }
+            if (result._rampContactTick != 0u && result._rampExitTick == 0u && bodies.GetPosition(sphereID).GetZ() > 1.8f)
+            {
+                result._rampExitTick = tick;
+            }
+            if (result._terrainContactTick == 0u && listener._terrainHit.load(std::memory_order_relaxed))
+            {
+                result._terrainContactTick = tick;
+            }
+        }
+        result._restingHeight = to_F32(bodies.GetPosition(sphereID).GetY());
+        result._restingSpeed = bodies.GetLinearVelocity(sphereID).Length();
+        return result;
     }
 
     void PhysicsJoltRayTestAccess::configureShapeCache(PhysicsJolt& backend, const std::filesystem::path& directory, const bool enabled)
