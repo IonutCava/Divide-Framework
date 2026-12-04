@@ -40,6 +40,15 @@ playlist at the next `SFXDevice::frameStarted`; a single-track playlist restarts
 the same track. Background music is not looped through `AudioDescriptor::isLooping`,
 so multi-track playlists can advance.
 
+During startup, `Kernel` holds music playback until the splash handoff presents
+a scene frame that passes the drawable-stability and real-scene-draw readiness
+checks. While the splash is up, a music request loads its initial track into the
+backend cache. The latest pending request starts from that cache on the next
+frame after successful presentation releases the gate. If the clip failed to load,
+the handoff stays silent and a later playback request can retry the load. If startup
+never presents a ready scene frame, its music stays silent. Outside that startup
+gate, music requests play immediately.
+
 `SDL_API::stopMusic` stops a playing or paused track and marks the stop as
 intentional with `SFXDevice::ignoreNextMusicFinished`, so it never advances the
 playlist. The active-track check, the ignore arm, and `MIX_StopTrack` run under
@@ -73,8 +82,9 @@ Both music and sounds load through `EnsureAudioLoaded`:
 
 - A loaded clip stays cached until its `AudioDescriptor` is marked dirty, which
   releases it and loads again.
-- A clip that fails to load is retried on every play, so it recovers once the
-  file becomes readable. Only the first failure after a descriptor change is
+- A clip that fails to load is retried on the next request that can load clips,
+  so it recovers once the file becomes readable. The splash handoff consumes
+  cached clips only. Only the first failure after a descriptor change is
   logged. A missing or broken file never stops the engine.
 
 ## Selection sound (WarScene)
