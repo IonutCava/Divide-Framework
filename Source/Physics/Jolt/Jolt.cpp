@@ -2453,7 +2453,14 @@ namespace Divide
                                                                                 const F32 heightOffset,
                                                                                 const bool invalidGrid)
     {
-        vector<VertexBuffer::Vertex> vertices(to_size(dimensions.x) * dimensions.y);
+        const U32 width = dimensions.x;
+        const U32 depth = dimensions.y;
+        if (width < 2u || depth < 2u || std::max(width, depth) > Config::Physics::MAX_TERRAIN_HEIGHTFIELD_SIDE)
+        {
+            return {};
+        }
+
+        vector<VertexBuffer::Vertex> vertices(to_size(width) * depth);
         for (U32 z = 0u; z < dimensions.y; ++z)
         {
             for (U32 x = 0u; x < dimensions.x; ++x)

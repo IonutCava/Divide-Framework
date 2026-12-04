@@ -101,6 +101,9 @@ struct TessellationParams
                                                   vec2<U16> dimensions,
                                                   float2 altitudeRange, U64 rawHash, bool flipHeight );
 
+/// Finite, ordered endpoints whose difference also fits in F32. Equal endpoints are flat terrain and stay valid.
+[[nodiscard]] bool TerrainAltitudeRangeIsValid( float2 altitudeRange ) noexcept;
+
 /// Regular-grid heightfield triangles (two per cell, row-major). Fewer than 2 vertices on either axis yields an empty list.
 /// Grids above Config::Terrain::PARALLEL_TRIANGLE_VERTEX_THRESHOLD are generated in row partitions on 'pool' when it has at least
 /// two running workers; the output is identical to the serial path. The calling thread must not hold locks that task work needs.
