@@ -1057,7 +1057,7 @@ namespace Divide
             {
                 GFX::SendPushConstantsCommand cullConstantsCmd = pkg.additionalPushConstantsCmd();
                 UniformData* uniforms = cullConstantsCmd._uniformData;
-                const float3& rangeCameraEye = sgn->sceneGraph()->parentScene().playerCamera()->snapshot()._eye;
+                const float3& rangeCameraEye = cameraSnapshot._eye;
                 uniforms->set( _ID( "dvd_cameraPosition" ), PushConstantType::VEC3, rangeCameraEye );
                 uniforms->set( _ID( "dvd_frustumPlanes" ), PushConstantType::VEC4, cameraSnapshot._frustumPlanes );
                 uniforms->set( _ID( "dvd_grassVisibilityDistance" ), PushConstantType::FLOAT, _grassDistance );
