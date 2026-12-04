@@ -235,6 +235,7 @@ void RenderPassManager::startRenderTasks(const RenderParams& params, TaskPool& p
 
 void RenderPassManager::render(const RenderParams& params)
 {
+    const Memory::ScopedAllocationTag allocTag{ Memory::AllocationPhase::RENDER_RECORDING };
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
     if (params._parentTimer != nullptr && !params._parentTimer->hasChildTimer(*_renderPassTimer))
@@ -291,7 +292,10 @@ void RenderPassManager::render(const RenderParams& params)
         }
 
         const Rect<I32>& targetViewport = params._targetViewport;
-        context.gui().preDraw( gfx, targetViewport, *postFXCmdBuffer, memCmd );
+        {
+            const Memory::ScopedAllocationTag guiTag{ Memory::AllocationPhase::SCENE_UI };
+            context.gui().preDraw( gfx, targetViewport, *postFXCmdBuffer, memCmd );
+        }
         {
 
             PROFILE_SCOPE("PostFX: CommandBuffer build", Profiler::Category::Scene);
@@ -300,6 +304,7 @@ void RenderPassManager::render(const RenderParams& params)
         }
         {
             PROFILE_SCOPE("In-game GUI overlays", Profiler::Category::Scene);
+            const Memory::ScopedAllocationTag guiTag{ Memory::AllocationPhase::SCENE_UI };
             Time::ScopedTimer timeGUIBuffer(*_processGUISceneTimer);
 
             GFX::BeginRenderPassCommand beginRenderPassCmd{};
@@ -313,6 +318,7 @@ void RenderPassManager::render(const RenderParams& params)
             Attorney::ProjectManagerRenderPass::drawCustomUI(projectManager, targetViewport, *postFXCmdBuffer, memCmd);
             if constexpr(Config::Build::ENABLE_EDITOR)
             {
+                const Memory::ScopedAllocationTag editorTag{ Memory::AllocationPhase::EDITOR_UI };
                 context.editor().drawScreenOverlay(cam, targetViewport, *postFXCmdBuffer, memCmd);
             }
 
@@ -335,6 +341,7 @@ void RenderPassManager::render(const RenderParams& params)
             const auto& texData = Get(screenAtt->texture())->getView();
             {
                 PROFILE_SCOPE("Backbuffer GUI overlays", Profiler::Category::Scene);
+                const Memory::ScopedAllocationTag guiTag{ Memory::AllocationPhase::SCENE_UI };
                 Time::ScopedTimer timeGUIBuffer(*_processGUIDisplayTimer);
                 gfx.drawTextureInViewport(texData, screenAtt->_descriptor._sampler, targetViewport, false, false, false, *postFXCmdBuffer );
                 context.gui().draw(gfx, targetViewport, *postFXCmdBuffer, memCmd);
@@ -357,6 +364,7 @@ void RenderPassManager::render(const RenderParams& params)
     GFX::MemoryBarrierCommand flushMemCmd{};
     {
         PROFILE_SCOPE("RenderPassManager::FlushCommandBuffers", Profiler::Category::Scene );
+        const Memory::ScopedAllocationTag submitTag{ Memory::AllocationPhase::RENDER_SUBMISSION };
         Time::ScopedTimer timeCommands(*_flushCommandBufferTimer);
 
         gfx.flushCommandBuffer(MOV(skyLightRenderBufferHandle));
@@ -390,6 +398,7 @@ void RenderPassManager::render(const RenderParams& params)
         {
             if ( !Attorney::KernelGFXDevice::splashPresenting( context.kernel() ) )
             {
+                const Memory::ScopedAllocationTag editorTag{ Memory::AllocationPhase::EDITOR_UI };
                 Attorney::EditorRenderPassExecutor::getCommandBuffer(context.editor(), *postRenderBuffer, flushMemCmd);
             }
         }
@@ -404,10 +413,12 @@ void RenderPassManager::render(const RenderParams& params)
     }
     {
         PROFILE_SCOPE( "PostFX: CommandBuffer flush", Profiler::Category::Scene );
+        const Memory::ScopedAllocationTag submitTag{ Memory::AllocationPhase::RENDER_SUBMISSION };
         _context.flushCommandBuffer( MOV(postFXCmdBufferHandle) );
     }
     {
         Time::ScopedTimer time(*_blitToDisplayTimer);
+        const Memory::ScopedAllocationTag submitTag{ Memory::AllocationPhase::RENDER_SUBMISSION };
         GFX::EnqueueCommand( *postRenderBuffer, flushMemCmd );
         gfx.flushCommandBuffer( MOV(postRenderBufferHandle) );
     }

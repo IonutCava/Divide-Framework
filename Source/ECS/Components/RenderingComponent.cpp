@@ -30,6 +30,7 @@
 #include "Geometry/Shapes/Headers/Mesh.h"
 
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Core/Memory/Headers/AllocationTracker.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
@@ -533,6 +534,7 @@ namespace Divide
                                                  GFX::MemoryBarrierCommand& postDrawMemCmd,
                                                  const bool refreshData )
     {
+        const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::DRAW_PACKAGES };
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         bool hasCommands = false;
@@ -866,6 +868,7 @@ namespace Divide
 
     void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut )
     {
+        const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::DRAW_COMMANDS };
         bufferInOut.add( GetCommandBuffer( *pkg ) );
         bufferInOut.add( pkg->pipelineCmd() );
         bufferInOut.add( pkg->descriptorSetCmd() );
