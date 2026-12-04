@@ -56,22 +56,132 @@ namespace Divide::Networking
 
     void Connection::disconnect()
     {
-        if (isConnected())
+        // The second post lets sends already queued by the caller's handler run first.
+        boost::asio::post(_asioContext, [this, lifetime = weak_from_this().lock()]()
         {
-            boost::asio::post
-            (
-                _asioContext,
-                [this]()
-                {
-                    _socket.close();
-                }
-            );
+            boost::asio::post(_asioContext, [this, lifetime]() { beginDisconnect(); });
+        });
+    }
+
+    bool Connection::waitUntilClosed(const std::chrono::milliseconds timeout)
+    {
+        return waitUntilClosed(std::chrono::steady_clock::now() + timeout);
+    }
+
+    bool Connection::waitUntilClosed(const std::chrono::steady_clock::time_point deadline)
+    {
+        std::unique_lock lock(_closeMutex);
+        return _closeCv.wait_until(lock, deadline, [this]() { return _closed; });
+    }
+
+    void Connection::closeNow()
+    {
+        closeSocket();
+    }
+
+    void Connection::closeSocket()
+    {
+        boost::system::error_code ignored;
+        _socket.close(ignored);
+        {
+            std::lock_guard lock(_closeMutex);
+            _closed = true;
         }
+        _closeCv.notify_all();
+    }
+
+    void Connection::beginDisconnect()
+    {
+        if (_closeRequested.exchange(true))
+        {
+            return;
+        }
+
+        if (!_socket.is_open())
+        {
+            closeSocket();
+            return;
+        }
+
+        // Keep reading so unread peer data is drained and we observe the peer's FIN.
+        // Closing a socket with unread data makes the OS send RST (WSAECONNRESET on the peer).
+        if (!_reading)
+        {
+            readHeader();
+        }
+
+        if (_messagesOut.empty())
+        {
+            shutdownSend();
+        }
+    }
+
+    void Connection::onWriteQueueDrained()
+    {
+        if (_closeRequested)
+        {
+            shutdownSend();
+        }
+    }
+
+    void Connection::shutdownSend()
+    {
+        boost::system::error_code ec;
+        _socket.shutdown(boost::asio::ip::tcp::socket::shutdown_send, ec);
+        if (ec)
+        {
+            Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
+            closeSocket();
+        }
+        else if (_peerEof)
+        {
+            closeSocket();
+        }
+    }
+
+    void Connection::handleReadError(const boost::system::error_code& ec, const bool atPacketBoundary)
+    {
+        _reading = false;
+
+        const bool closing = _closeRequested;
+        const bool eof = ec == boost::asio::error::eof;
+        if (eof && !atPacketBoundary)
+        {
+            Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
+        }
+        if (closing && (eof || ec == boost::asio::error::operation_aborted))
+        {
+            if (eof)
+            {
+                _peerEof = true;
+                if (_messagesOut.empty())
+                {
+                    closeSocket();
+                    return;
+                }
+
+                // Keep the send side alive until queued writes drain.
+                return;
+            }
+        }
+        else if (eof)
+        {
+            if (atPacketBoundary && _ownerType == Owner::SERVER)
+            {
+                Console::printfn(LOCALE_STR("SERVER_CLIENT_DISCONNECTED"), _id);
+            }
+        }
+        else
+        {
+            Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
+        }
+
+        closeSocket();
     }
 
     bool Connection::isConnected() const
     {
-        return _socket.is_open();
+        return _socket.is_open() && !_closeRequested;
     }
 
     // Prime the connection to wait for incoming messages
@@ -85,8 +195,13 @@ namespace Divide::Networking
         boost::asio::post
         (
             _asioContext,
-            [this, p]()
+            [this, lifetime = weak_from_this().lock(), p]()
             {
+                if (_closeRequested || !_socket.is_open())
+                {
+                    return;
+                }
+
                 // If the queue has a message in it, then we must 
                 // assume that it is in the process of asynchronously being written.
                 // Either way add the message to the queue to be output. If no messages
@@ -113,7 +228,7 @@ namespace Divide::Networking
         (
             _socket,
             boost::asio::buffer(&_messagesOut.front().header(), NetworkPacket::HEADER_SIZE),
-            [this](std::error_code ec, [[maybe_unused]] std::size_t length)
+            [this, lifetime = weak_from_this().lock()](std::error_code ec, [[maybe_unused]] std::size_t length)
             {
                 // asio has now sent the bytes - if there was a problem an error would be available...
                 if (!ec)
@@ -134,6 +249,10 @@ namespace Divide::Networking
                         {
                             writeHeader();
                         }
+                        else
+                        {
+                            onWriteQueueDrained();
+                        }
                     }
                 }
                 else
@@ -143,7 +262,7 @@ namespace Divide::Networking
                     // socket. When a future attempt to write to this client fails due
                     // to the closed socket, it will be tidied up.
                     Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
-                    _socket.close();
+                    closeSocket();
                 }
             }
         );
@@ -159,7 +278,7 @@ namespace Divide::Networking
         (
             _socket,
             boost::asio::buffer(_messagesOut.front().body().contents(), _messagesOut.front().body().bufferSize()),
-            [this](std::error_code ec, [[maybe_unused]] std::size_t length)
+            [this, lifetime = weak_from_this().lock()](std::error_code ec, [[maybe_unused]] std::size_t length)
             {
                 if (!ec)
                 {
@@ -173,12 +292,16 @@ namespace Divide::Networking
                     {
                         writeHeader();
                     }
+                    else
+                    {
+                        onWriteQueueDrained();
+                    }
                 }
                 else
                 {
                     // Sending failed, see WriteHeader() equivalent for description :P
                     Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
-                    _socket.close();
+                    closeSocket();
                 }
             }
         );
@@ -192,11 +315,12 @@ namespace Divide::Networking
         // size, so allocate a transmission buffer large enough to store it. In fact, 
         // we will construct the message in a "temporary" message object as it's 
         // convenient to work with.
+        _reading = true;
         boost::asio::async_read
         (
             _socket,
             boost::asio::buffer(&_msgTemporaryIn._header, NetworkPacket::HEADER_SIZE),
-            [this](std::error_code ec, [[maybe_unused]] std::size_t length)
+            [this, lifetime = weak_from_this().lock()](const boost::system::error_code ec, std::size_t length)
             {
                 if (!ec)
                 {
@@ -218,8 +342,7 @@ namespace Divide::Networking
                 {
                     // Reading form the client went wrong, most likely a disconnect
                     // has occurred. Close the socket and let the system tidy it up later.
-                    Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
-                    _socket.close();
+                    handleReadError(ec, length == 0u);
                 }
             }
         );
@@ -238,7 +361,7 @@ namespace Divide::Networking
         (
             _socket,
             boost::asio::buffer(storage.data(), storage.size()),
-            [this](std::error_code ec, [[maybe_unused]] std::size_t length)
+            [this, lifetime = weak_from_this().lock()](const boost::system::error_code ec, [[maybe_unused]] std::size_t length)
             {
                 if (!ec)
                 {
@@ -248,8 +371,7 @@ namespace Divide::Networking
                 else
                 {
                     // As above!
-                    Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
-                    _socket.close();
+                    handleReadError(ec, false);
                 }
             }
         );

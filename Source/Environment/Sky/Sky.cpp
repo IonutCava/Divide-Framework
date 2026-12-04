@@ -379,7 +379,7 @@ bool Sky::load( PlatformContext& context )
             "skyboxDay_FRONT.jpg, skyboxDay_BACK.jpg, skyboxDay_UP.jpg, skyboxDay_DOWN.jpg, skyboxDay_LEFT.jpg, skyboxDay_RIGHT.jpg," //Day
             "Milkyway_posx.jpg, Milkyway_negx.jpg, Milkyway_posy.jpg, Milkyway_negy.jpg, Milkyway_posz.jpg, Milkyway_negz.jpg"  //Night
         );
-        skyboxTextures.assetLocation( Paths::g_imagesLocation / "SkyBoxes" );
+        skyboxTextures.assetLocation( Paths::g_imagesLocation / "skyboxes" );
         skyboxTextures.waitForReady( false );
 
         TextureDescriptor& skyboxTexture = skyboxTextures._propertyDescriptor;

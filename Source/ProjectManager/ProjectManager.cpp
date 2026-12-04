@@ -644,7 +644,7 @@ int main( int, char** )
     style.Colors[ImGuiCol_SeparatorActive] = brandAmber;
     ImFontConfig interfaceFont{};
     interfaceFont.Flags |= ImFontFlags_NoLoadError;
-    const auto interfaceFontPath = g_projectPath / ASSESTS_FOLDER_NAME / "GUI" / "Fonts" / "OpenSans.ttf";
+    const auto interfaceFontPath = g_projectPath / ASSESTS_FOLDER_NAME / "gui" / "fonts" / "OpenSans.ttf";
     if ( !std::filesystem::is_regular_file( interfaceFontPath, ec ) ||
          io.Fonts->AddFontFromFileTTF( Divide::StartupLaunch::Utf8Name( interfaceFontPath ).c_str(), 15.f, &interfaceFont ) == nullptr )
     {
@@ -656,7 +656,7 @@ int main( int, char** )
     fallbackFont.Flags |= ImFontFlags_NoLoadError;
     for ( const char* font : { "DejaVuSans.ttf", "DroidSansJapanese.ttf" } )
     {
-        const auto fontPath = g_projectPath / ASSESTS_FOLDER_NAME / "GUI" / "Fonts" / font;
+        const auto fontPath = g_projectPath / ASSESTS_FOLDER_NAME / "gui" / "fonts" / font;
         if ( !std::filesystem::is_regular_file( fontPath, ec ) ||
              io.Fonts->AddFontFromFileTTF( fontPath.string().c_str(), 0.f, &fallbackFont ) == nullptr )
         {
