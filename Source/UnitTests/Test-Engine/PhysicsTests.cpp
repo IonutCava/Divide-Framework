@@ -62,6 +62,30 @@ namespace Divide
         CHECK( physics._steps == 1u );
     }
 
+    TEST_CASE( "Jolt backend destruction explicitly closes the API", "[physics][jolt][lifecycle]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+
+        {
+            PhysicsJolt jolt{ context };
+            REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+            REQUIRE( JPH::Factory::sInstance != nullptr );
+            CHECK( jolt.closePhysicsAPI() );
+            CHECK( jolt.closePhysicsAPI() );
+        }
+        CHECK( JPH::Factory::sInstance == nullptr );
+
+        {
+            PhysicsJolt jolt{ context };
+            REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+            REQUIRE( JPH::Factory::sInstance != nullptr );
+        }
+        CHECK( JPH::Factory::sInstance == nullptr );
+    }
+
     TEST_CASE( "Jolt raycasts hit sphere shapes rather than their broad-phase bounds", "[physics][jolt][raycast]" )
     {
         platformInitRunListener::PlatformInit();
