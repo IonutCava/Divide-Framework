@@ -635,14 +635,8 @@ namespace Divide
         };
 
         PROFILE_SCOPE( "LightPool::SortLights", Profiler::Category::Scene );
-        if ( sortedLights.size() > LightList::kMaxSize )
-        {
-            UNSEQ_STD_SORT( begin( sortedLights ), end( sortedLights ), lightSortCbk );
-        }
-        else
-        {
-            eastl::sort( begin( sortedLights ), end( sortedLights ), lightSortCbk );
-        }
+        // par_unseq std::sort allocates a work-stealing deque on every call (~1.5 KiB per worker).
+        eastl::sort( begin( sortedLights ), end( sortedLights ), lightSortCbk );
         {
             SharedLock<SharedMutex> r_lock( _lightLock );
             const LightList& dirLights = _lights[to_base( LightType::DIRECTIONAL )];
@@ -797,29 +791,12 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        constexpr U16 k_parallelSortThreshold = 16u;
-
         SharedLock<SharedMutex> r_lock( _lightLock );
-        if ( _lights.size() > k_parallelSortThreshold )
+        for ( const LightList& list : _lights )
         {
-            UNSEQ_STD_FOR_EACH( std::cbegin( _lights ),
-                                std::cend( _lights ),
-                                [playerCamera](const LightList& lightList)
-                                {
-                                    for (Light* light : lightList)
-                                    {
-                                        light->updateBoundingVolume(playerCamera);
-                                    }
-                                });
-        }
-        else
-        {
-            for ( const LightList& list : _lights )
+            for (Light* light : list)
             {
-                for (Light* light : list)
-                {
-                    light->updateBoundingVolume(playerCamera);
-                }
+                light->updateBoundingVolume(playerCamera);
             }
         }
 

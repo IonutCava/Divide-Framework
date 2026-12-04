@@ -28,6 +28,9 @@ workers, so it completes even when the pool is saturated. Each pool reserves
 `TaskPool::ParallelForStateRef`. The queue stores helper references directly,
 so creating loop state and constructing helper entries have a zero heap
 allocation budget. Queue storage can still grow under load.
+An existing `DELEGATE` is borrowed until `Parallel_For` returns. Other
+callables are stored by value on the caller's stack. Active partitions share
+the callback, so mutable state accessed concurrently needs synchronization.
 
 A helper that starts after the loop returns skips the callback and releases its
 reference. Requeueing transfers the reference to the new entry. When all slots

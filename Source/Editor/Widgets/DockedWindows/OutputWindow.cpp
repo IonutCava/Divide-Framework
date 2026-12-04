@@ -11,6 +11,7 @@
 namespace Divide
 {
     constexpr U16 g_maxLogEntries = 1024u;
+    constexpr size_t g_logTextCapacity = 512u;
     static_assert(g_maxLogEntries == OutputLogQueue::CAPACITY);
     static U16 g_logEntries = 256;
 
@@ -37,6 +38,13 @@ namespace Divide
         g_writeIndex = 0u;
         g_pendingLog.clear();
         g_log.resize( g_maxLogEntries );
+        // Reserve before the first present. Copying a console line into a fresh slot
+        // otherwise allocates once per message for the whole ring.
+        for ( Console::OutputEntry& entry : g_log )
+        {
+            entry._text.reserve( g_logTextCapacity );
+        }
+        g_pendingLog.reserveStoredText( g_logTextCapacity );
         _consoleCallbackIndex = Console::BindConsoleOutput( []( const Console::OutputEntry& entry )
                                                             {
                                                                 PrintText( entry );
@@ -56,7 +64,8 @@ namespace Divide
         g_pendingLog.clear();
         for ( auto& entry : g_log)
         {
-            entry = {};
+            entry._text.clear();
+            entry._type = Console::EntryType::INFO;
         }
 
         g_writeIndex = 0u;

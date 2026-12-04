@@ -15,8 +15,6 @@ namespace Divide
 
     void RenderBin::sort( const RenderBinType type, const RenderingOrder renderOrder )
     {
-        constexpr U16 k_parallelSortThreshold = 16u;
-
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         if ( renderOrder == RenderingOrder::NONE || renderOrder == RenderingOrder::COUNT )
@@ -93,14 +91,8 @@ namespace Divide
             return false;
         };
 
-        if ( binSize > k_parallelSortThreshold )
-        {
-            UNSEQ_STD_SORT( begin( _renderBinStack ), begin( _renderBinStack ) + binSize, sortFunc );
-        }
-        else
-        {
-            eastl::sort( begin( _renderBinStack ), begin( _renderBinStack ) + binSize, sortFunc );
-        }
+        // par_unseq std::sort allocates a work-stealing deque on every call (~1.5 KiB per worker).
+        eastl::sort( begin( _renderBinStack ), begin( _renderBinStack ) + binSize, sortFunc );
     }
 
     void RenderBin::clear() noexcept
