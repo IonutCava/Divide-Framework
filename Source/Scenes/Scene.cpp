@@ -179,7 +179,25 @@ namespace Divide
 
         Handle<AudioDescriptor> handle = CreateResource( music, _loadingTasks );
 
-        insert( state()->music( type ), _ID( name ), handle );
+        if ( !insert( state()->music( type ), _ID( name ), handle ).second )
+        {
+            // The playlist keeps the first track registered under a name; drop the reference this call just acquired
+            DestroyResource( handle );
+        }
+    }
+
+    void Scene::releaseMusic()
+    {
+        for ( U32 i = 0u; i < to_base( MusicType::COUNT ); ++i )
+        {
+            SceneState::MusicPlaylist& playlist = state()->music( static_cast<MusicType>(i) );
+            for ( auto& song : playlist )
+            {
+                _context.sfx().removeMusic( song.second );
+                DestroyResource( song.second );
+            }
+            playlist.clear();
+        }
     }
 
     bool Scene::saveNodeToXML( const SceneGraphNode* node ) const
@@ -1319,6 +1337,9 @@ namespace Divide
         }
 
         clearTasks();
+
+        // Every pending load has finished, so no handle is in flight. Playlists drop their copies before the release.
+        releaseMusic();
 
         for ( const size_t idx : _selectionCallbackIndices )
         {

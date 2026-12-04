@@ -10,10 +10,14 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - `GLSLToSPIRV.cpp` compiles Vulkan shader stages.
 - `ShaderDataUploader.cpp` serializes reflection and shader data.
 - `GFXDevice.cpp` registers descriptor bindings.
-- `Assets/Shaders/GLSL/` contains shader declarations and shared shader code.
+- `assets/shaders/glsl/` contains shader declarations and shared shader code.
 - The OpenGL and Vulkan shader backends consume the shared program and descriptor data.
 
 ## Shader flow and caches
+
+`ShaderCache::BackendDirectory` gives each render backend a separate cache
+directory. `Tools/CheckAssetPaths.mjs` reports malformed shader atom include
+directives with the source path and line number.
 
 `ShaderProgram` loads GLSL, preprocesses it, creates SPIR-V where needed,
 builds reflection data, and passes the results to the backend. OpenGL consumes

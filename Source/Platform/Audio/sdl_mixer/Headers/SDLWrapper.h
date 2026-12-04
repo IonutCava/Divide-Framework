@@ -38,6 +38,8 @@
 
 namespace Divide {
 
+namespace Attorney { class MusicRemovalTestAccess; }
+
 class SDL_API final : public AudioAPIWrapper {
 public:
     explicit SDL_API( PlatformContext& context, SFXDevice& owner );
@@ -50,6 +52,7 @@ public:
     void playMusic(const Handle<AudioDescriptor> music) override;
 
     void stopMusic() noexcept override;
+    void releaseMusic( Handle<AudioDescriptor> music ) override;
     void pauseAllSounds() noexcept override;
     void resumeAllSounds() noexcept override;
     void stopAllSounds() noexcept override;
@@ -80,6 +83,7 @@ protected:
 
     bool playAudio(const AudioPlaybackProperties& playback) const;
 private:
+    friend class Attorney::MusicRemovalTestAccess;
 
     struct SoundEntry
     {

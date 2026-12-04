@@ -17,8 +17,8 @@
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Graphs/Headers/SceneNodeRenderState.h"
-#include "../../../Assets/Shaders/GLSL/Common/shadowStrength.cmn"
-#include "../../../Assets/Shaders/GLSL/Common/spotShadowProjection.cmn"
+#include "../../../assets/shaders/glsl/common/shadowStrength.cmn"
+#include "../../../assets/shaders/glsl/common/spotShadowProjection.cmn"
 
 #include <algorithm>
 
