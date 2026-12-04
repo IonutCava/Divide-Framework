@@ -79,6 +79,12 @@ namespace Divide {
         class Attorney
         {
             friend class PhysicsJolt;
+            static bool terrainGeometryRejected(const RigidBodyComponent& body) noexcept { return body._terrainGeometryRejected; }
+            static void rejectTerrainGeometry(RigidBodyComponent& body) noexcept { body._terrainGeometryRejected = true; }
+            static bool setTerrainTransformRejected(RigidBodyComponent& body, const bool rejected) noexcept
+            {
+                return std::exchange(body._terrainTransformRejected, rejected);
+            }
             static bool submeshColliderGeometryRejected(const RigidBodyComponent& body, const StaticSubmeshCollider mode) noexcept
             {
                 const U32 modeValue = to_U32(mode);
@@ -101,6 +107,8 @@ namespace Divide {
 
       private:
         U8 _rejectedSubmeshColliderModes = 0u;
+        bool _terrainGeometryRejected = false;
+        bool _terrainTransformRejected = false;
         PhysicsAsset_uptr _rigidBody;
         DELEGATE<void, const RigidBodyComponent&> _collisionCbk;
         /// Group last applied to _rigidBody; RigidBodySystem applies changes at frame start

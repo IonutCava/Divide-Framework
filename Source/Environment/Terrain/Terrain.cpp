@@ -36,7 +36,7 @@ namespace Divide {
 std::string TerrainHeightCacheName( const std::string_view descriptorPath,
                                     const std::string_view heightfieldFile,
                                     const vec2<U16> dimensions,
-                                    const float2 altitudeRange )
+                                    const float2 altitudeRange, const U64 rawHash, const bool flipHeight )
 {
     std::string name;
     name.reserve( descriptorPath.size() + heightfieldFile.size() + 48u );
@@ -64,18 +64,18 @@ std::string TerrainHeightCacheName( const std::string_view descriptorPath,
     };
     hashPath( descriptorPath );
     hashPath( heightfieldFile );
-    name += Util::StringFormat<string>( "_{}x{}_{}_{}_{}.cache",
+    name += Util::StringFormat<string>( "_{}x{}_{}_{}_{}_{:016x}_{}.cache",
                                         dimensions.x,
                                         dimensions.y,
                                         altitudeRange.x,
                                         altitudeRange.y,
-                                        sourceHash ).c_str();
+                                        sourceHash, rawHash, flipHeight ).c_str();
     return name;
 }
 
 namespace
 {
-    constexpr U16 BYTE_BUFFER_VERSION = 1u;
+    constexpr U16 BYTE_BUFFER_VERSION = 2u;
 
     ResourcePath ClimatesLocation( U8 textureQuality )
     {
@@ -638,6 +638,11 @@ bool Terrain::loadResources( PlatformContext& context )
 
     const F32 minAltitude = _descriptor._altitudeRange.x;
     const F32 maxAltitude = _descriptor._altitudeRange.y;
+    if ( terrainDimensions.x < 5u || terrainDimensions.y < 5u ||
+         !std::isfinite( minAltitude ) || !std::isfinite( maxAltitude ) || minAltitude > maxAltitude )
+    {
+        return false;
+    }
     BoundingBox& terrainBB = _boundingBox;
 
     terrainBB.set( float3( -terrainDimensions.x * 0.5f, minAltitude, -terrainDimensions.y * 0.5f ),
@@ -646,40 +651,57 @@ bool Terrain::loadResources( PlatformContext& context )
     const float3& bMin = terrainBB._min;
     const float3& bMax = terrainBB._max;
 
+    const size_t expectedVertexCount = to_size( terrainDimensions.x ) * terrainDimensions.y;
+    const bool flipHeight = !ImageTools::UseUpperLeftOrigin();
+    const auto rawSize = to_I64( expectedVertexCount * sizeof(U16) );
+    vector<U8> raw;
+    U64 rawHash = val_64_const;
+    {
+        std::ifstream stream;
+        if ( readFile( terrainMapLocation, terrainRawFile.string(), FileType::BINARY, stream ) == FileError::NONE &&
+             stream.seekg( 0, std::ios::end ).tellg() == rawSize )
+        {
+            raw.resize( to_size( rawSize ) );
+            stream.seekg( 0, std::ios::beg ).read( reinterpret_cast<char*>(raw.data()), rawSize );
+            if ( !stream || stream.peek() != std::char_traits<char>::eof() || stream.bad() )
+            {
+                raw.clear();
+            }
+        }
+        for ( const U8 value : raw )
+        {
+            rawHash = (rawHash ^ value) * prime_64_const;
+        }
+    }
+    _collisionHeightDataValid = !raw.empty();
+    if ( !_collisionHeightDataValid )
+    {
+        Console::warnfn( "Terrain [ {} ] has no collider: expected {} bytes in [ {} ]",
+                         resourceName().c_str(), rawSize, terrainRawFile.string().c_str() );
+    }
+
     const std::string heightCacheName = TerrainHeightCacheName( GetVariable( _descriptor, "descriptor" ),
                                                                 terrainRawFile.string(),
                                                                 terrainDimensions,
-                                                                _descriptor._altitudeRange );
-    const size_t expectedVertexCount = to_size( terrainDimensions.x ) * terrainDimensions.y;
+                                                                _descriptor._altitudeRange, rawHash, flipHeight );
 
+    _physicsVerts.clear();
     ByteBuffer terrainCache;
-    if ( terrainCache.loadFromFile( Paths::g_terrainCacheLocation, heightCacheName ) )
+    const size_t vertexBytes = expectedVertexCount * sizeof(VertexBuffer::Vertex);
+    if ( _collisionHeightDataValid && terrainCache.loadFromFile( Paths::g_terrainCacheLocation, heightCacheName ) &&
+         terrainCache.bufferSize() == sizeof(U16) + vertexBytes + sizeof(U8) )
     {
-        auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
-        terrainCache >> tempVer;
-        if ( tempVer == BYTE_BUFFER_VERSION )
+        U16 version = 0u;
+        terrainCache >> version;
+        if ( version == BYTE_BUFFER_VERSION )
         {
-            terrainCache >> _physicsVerts;
-            if ( _physicsVerts.size() != expectedVertexCount )
-            {
-                _physicsVerts.clear();
-                terrainCache.clear();
-            }
-        }
-        else
-        {
-            terrainCache.clear();
+            _physicsVerts.resize( expectedVertexCount );
+            terrainCache.read( reinterpret_cast<Byte*>(_physicsVerts.data()), vertexBytes );
         }
     }
 
     if ( _physicsVerts.empty() )
     {
-        size_t dataSize = to_size( terrainDimensions.width ) * terrainDimensions.height * (sizeof( U16 ) / sizeof( char ));
-        vector<Byte> data( dataSize, Byte_ZERO );
-        if ( readFile( terrainMapLocation, terrainRawFile.string(), FileType::BINARY, data.data(), dataSize ) != FileError::NONE )
-        {
-            NOP();
-        }
 
         constexpr F32 ushortMax = 1.f + U16_MAX;
 
@@ -694,7 +716,6 @@ bool Terrain::loadResources( PlatformContext& context )
         const F32 bXRange = bMax.x - bMin.x;
         const F32 bZRange = bMax.z - bMin.z;
 
-        const bool flipHeight = !ImageTools::UseUpperLeftOrigin();
 
         ParallelForDescriptor descriptor = {};
         descriptor._iterCount = terrainHeight;
@@ -709,8 +730,7 @@ bool Terrain::loadResources( PlatformContext& context )
                     float3& vertexData = _physicsVerts[idxTER]._position;
 
 
-                    F32 yOffset = 0.0f;
-                    const U16* heightData = reinterpret_cast<U16*>(data.data());
+                    U32 heightSample = 0u;
 
                     const U32 coordX = width < terrainWidth - 1 ? width : width - 1;
                     U32 coordY = (height < terrainHeight - 1 ? height : height - 1);
@@ -718,8 +738,12 @@ bool Terrain::loadResources( PlatformContext& context )
                     {
                         coordY = terrainHeight - 1 - coordY;
                     }
-                    const U32 idxIMG = TER_COORD( coordX, coordY, terrainWidth );
-                    yOffset = altitudeRange * (heightData[idxIMG] / ushortMax) + minAltitude;
+                    if ( !raw.empty() )
+                    {
+                        const size_t idx = to_size( TER_COORD( coordX, coordY, terrainWidth ) ) * sizeof(U16);
+                        heightSample = to_U32(raw[idx]) | (to_U32(raw[idx + 1u]) << 8u);
+                    }
+                    const F32 yOffset = altitudeRange * (to_F32(heightSample) / ushortMax) + minAltitude;
 
 
                     //Surely the id is unique and memory has also been allocated beforehand
@@ -795,9 +819,17 @@ bool Terrain::loadResources( PlatformContext& context )
             }
         }
 
-        terrainCache << BYTE_BUFFER_VERSION;
-        terrainCache << _physicsVerts;
-        DIVIDE_EXPECTED_CALL( terrainCache.dumpToFile( Paths::g_terrainCacheLocation, heightCacheName ) );
+        if ( _collisionHeightDataValid )
+        {
+            terrainCache.clear();
+            terrainCache << BYTE_BUFFER_VERSION;
+            terrainCache.append( _physicsVerts.data(), _physicsVerts.size() );
+            terrainCache << U8{0u};
+            if ( !terrainCache.dumpToFile( Paths::g_terrainCacheLocation, heightCacheName, 0u ) )
+            {
+                Console::warnfn( "Terrain [ {} ] could not write its height cache", resourceName().c_str() );
+            }
+        }
     }
 
     // Then compute quadtree and all additional terrain-related structures

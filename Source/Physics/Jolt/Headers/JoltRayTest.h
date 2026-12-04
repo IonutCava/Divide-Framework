@@ -39,6 +39,27 @@ namespace Divide
         [[nodiscard]] static bool queryPartitionedConvexHull(PhysicsJolt& backend, const Ray& gapRay, const Ray& otherPartitionRay,
                                                              RayResult& hullGap, RayResult& hullOtherPartition, RayResult& meshGap);
 
+        struct TerrainProbe
+        {
+            bool _valid = false;
+            bool _outsideHit = false;
+            float2 _hitHeights{};
+            size_t _cookedBytes = 0u;
+        };
+
+        struct RampProbe
+        {
+            U32 _rampContactTick = 0u;
+            U32 _rampExitTick = 0u;
+            U32 _terrainContactTick = 0u;
+            F32 _restingHeight = 0.f;
+            F32 _restingSpeed = 0.f;
+        };
+
+        [[nodiscard]] static TerrainProbe probeTerrain(PhysicsJolt& backend, vec2<U16> dimensions, F32 heightOffset,
+                                                       bool invalidGrid = false);
+        [[nodiscard]] static RampProbe dropSphereFromRamp(PhysicsJolt& backend);
+
         static constexpr size_t SHAPE_CACHE_HEADER_SIZE = 48u;
         static constexpr size_t SHAPE_CACHE_VERSION_OFFSET = 4u;
         static constexpr size_t SHAPE_CACHE_CHECKSUM_OFFSET = 40u;
