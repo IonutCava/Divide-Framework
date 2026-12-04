@@ -365,13 +365,20 @@ namespace Divide {
         static F32 max_ms_per_frame = 0;
 
         static F32 ms_per_frame[g_maxEntryCount] = { 0 };
+        static F32 frameTimeAverages[g_maxEntryCount]{};
+        static I32 frameTimeAverageCount = 0;
         static I32 ms_per_frame_idx = 0;
         static F32 ms_per_frame_accum = 0.0f;
         ms_per_frame_accum -= ms_per_frame[ms_per_frame_idx];
         ms_per_frame[ms_per_frame_idx] = ImGui::GetIO().DeltaTime * 1000.0f;
         ms_per_frame_accum += ms_per_frame[ms_per_frame_idx];
-        ms_per_frame_idx = (ms_per_frame_idx + 1) % g_maxEntryCount;
         const F32 ms_per_frame_avg = ms_per_frame_accum / g_maxEntryCount;
+        frameTimeAverages[ms_per_frame_idx] = ms_per_frame_avg;
+        ms_per_frame_idx = (ms_per_frame_idx + 1) % g_maxEntryCount;
+        if (frameTimeAverageCount < g_maxEntryCount)
+        {
+            ++frameTimeAverageCount;
+        }
         if (ms_per_frame_avg + Config::TARGET_FRAME_RATE / 1000.0f > max_ms_per_frame) {
             max_ms_per_frame = ms_per_frame_avg + Config::TARGET_FRAME_RATE / 1000.0f;
         }
@@ -380,12 +387,10 @@ namespace Divide {
         {
             Str<64> overlay;
             Util::StringFormatTo(overlay, "{:.3f} ms/frame ({:.1f} FPS)", ms_per_frame_avg, ms_per_frame_avg > 0.01f ? 1000.0f / ms_per_frame_avg : 0.0f);
-            // ms_per_frame is already a ring. Plot it in place. A deque of the same
-            // samples allocates a new block every time the window slides.
             ImGui::PlotHistogram("##FPSHistogram",
-                                 ms_per_frame,
-                                 g_maxEntryCount,
-                                 ms_per_frame_idx,
+                                 frameTimeAverages,
+                                 frameTimeAverageCount,
+                                 frameTimeAverageCount == g_maxEntryCount ? ms_per_frame_idx : 0,
                                  overlay.c_str(),
                                  0.0f,
                                  max_ms_per_frame,

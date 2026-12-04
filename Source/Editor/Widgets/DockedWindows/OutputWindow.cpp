@@ -64,8 +64,8 @@ namespace Divide
         g_pendingLog.clear();
         for ( auto& entry : g_log)
         {
-            entry = {};
-            entry._text.reserve( g_logTextCapacity );
+            entry._text.clear();
+            entry._type = Console::EntryType::INFO;
         }
 
         g_writeIndex = 0u;

@@ -50,6 +50,17 @@ namespace Divide
 
             if ( input[0] != '\0' )
             {
+                const std::less<const char*> less;
+                for ( const T_str& element : elems )
+                {
+                    const char* begin = element.c_str();
+                    if ( !less( input, begin ) && less( input, begin + element.size() ) )
+                    {
+                        const T_str snapshot( input );
+                        Split<T_vec, T_str>( snapshot.c_str(), delimiter, elems );
+                        return;
+                    }
+                }
                 // Count the pieces, then write each one into the string that slot already holds.
                 // Building a temporary string per piece allocates on every split.
                 size_t parts = 1u;
@@ -68,7 +79,7 @@ namespace Divide
                 {
                     if ( *cursor == delimiter || *cursor == '\0' )
                     {
-                        elems[idx++].assign( start, static_cast<size_t>( cursor - start ) );
+                        elems[idx++].assign( start, to_size( cursor - start ) );
                         if ( *cursor == '\0' )
                         {
                             break;

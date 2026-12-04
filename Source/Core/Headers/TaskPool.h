@@ -302,7 +302,7 @@ struct ParallelForCallable final : ParallelForCallback
 
     explicit ParallelForCallable( Fn fn )
         : ParallelForCallback{ &ParallelForCallable::Call }
-        , _fn( static_cast<Fn&&>( fn ) )
+        , _fn( std::forward<Fn>( fn ) )
     {
     }
 
@@ -315,9 +315,16 @@ struct ParallelForCallable final : ParallelForCallback
 template<typename Callback>
 void Parallel_For( TaskPool& pool, const ParallelForDescriptor& descriptor, Callback&& callback )
 {
-    using Fn = std::decay_t<Callback>;
-    ParallelForCallable<Fn> callable{ static_cast<Callback&&>( callback ) };
-    RunParallelFor( pool, descriptor, callable );
+    if constexpr ( std::is_same_v<std::remove_cvref_t<Callback>, DELEGATE<void, U32, U32>> )
+    {
+        ParallelForCallable<Callback&> callable{ callback };
+        RunParallelFor( pool, descriptor, callable );
+    }
+    else
+    {
+        ParallelForCallable<std::decay_t<Callback>> callable{ std::forward<Callback>( callback ) };
+        RunParallelFor( pool, descriptor, callable );
+    }
 }
 
 namespace Attorney {

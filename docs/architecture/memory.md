@@ -6,6 +6,10 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Allocation tracking
 
+`Util::Split` reuses the destination's existing strings when possible. If the
+input points into a destination string, it snapshots the input before rewriting
+the destination. This also covers changes from single-line to multiline HUD text.
+
 Smoke allocation reports include `tag_<phase>_count` and
 `tag_<phase>_bytes` for the measured frames. Each tracked engine request
 belongs to the innermost active phase, including on joined workers that

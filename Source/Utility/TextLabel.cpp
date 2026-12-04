@@ -107,10 +107,11 @@ void TextElement::text(const char* text, const bool multiLine) {
     } else {
         // Replace the characters in the existing string. Assigning a braced list
         // builds a new string and drops the buffer the label already owns.
-        if (_text.size() != 1u) {
-            _text.resize(1u);
+        if (_text.empty()) {
+            _text.emplace_back();
         }
         _text.front().assign(text);
+        _text.resize(1u);
     }
 
     // Keep a buffer large enough for the HUD values that arrive later. The first
