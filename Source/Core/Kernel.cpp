@@ -589,6 +589,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
     if (!_platformContext.app().freezeRendering())
     {
         {
+            const Memory::ScopedAllocationTag allocTag{ Memory::AllocationPhase::SIMULATION };
             Time::ScopedTimer timer2(_sceneUpdateTimer);
 
             const U8 playerCount = _projectManager->activePlayerCount();
@@ -599,6 +600,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
             {
                 PROFILE_SCOPE("GUI Update", Profiler::Category::IO );
+                const Memory::ScopedAllocationTag guiTag{ Memory::AllocationPhase::SCENE_UI };
                 _projectManager->activeProject()->getActiveScene()->processGUI( evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
             }
 
