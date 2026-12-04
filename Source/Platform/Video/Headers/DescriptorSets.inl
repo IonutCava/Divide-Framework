@@ -35,6 +35,64 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 namespace Divide
 {
+    inline void Attorney::ResourceBindingSetHandle::Retain( const ResourceBindingSet* set ) noexcept
+    {
+        if ( set != nullptr )
+        {
+            set->_refCount.fetch_add( 1u, std::memory_order_relaxed );
+        }
+    }
+
+    inline U32 Attorney::ResourceBindingSetHandle::UseCount( const ResourceBindingSet* set ) noexcept
+    {
+        return set != nullptr ? set->_refCount.load( std::memory_order_relaxed ) : 0u;
+    }
+
+    inline ResourceBindingHandle::ResourceBindingHandle( const ResourceBindingHandle& other ) noexcept
+        : _set( other._set )
+    {
+        Attorney::ResourceBindingSetHandle::Retain( _set );
+    }
+
+    inline ResourceBindingHandle::ResourceBindingHandle( ResourceBindingHandle&& other ) noexcept
+        : _set( std::exchange( other._set, nullptr ) )
+    {
+    }
+
+    inline ResourceBindingHandle& ResourceBindingHandle::operator=( const ResourceBindingHandle& other ) noexcept
+    {
+        if ( _set != other._set )
+        {
+            Attorney::ResourceBindingSetHandle::Retain( other._set );
+            Attorney::ResourceBindingSetHandle::Release( std::exchange( _set, other._set ) );
+        }
+        return *this;
+    }
+
+    inline ResourceBindingHandle& ResourceBindingHandle::operator=( ResourceBindingHandle&& other ) noexcept
+    {
+        if ( this != &other )
+        {
+            Attorney::ResourceBindingSetHandle::Release( std::exchange( _set, std::exchange( other._set, nullptr ) ) );
+        }
+        return *this;
+    }
+
+    inline ResourceBindingHandle::~ResourceBindingHandle()
+    {
+        Attorney::ResourceBindingSetHandle::Release( _set );
+    }
+
+    inline void ResourceBindingHandle::reset() noexcept
+    {
+        Attorney::ResourceBindingSetHandle::Release( std::exchange( _set, nullptr ) );
+    }
+
+    inline U32 ResourceBindingHandle::use_count() const noexcept
+    {
+        return Attorney::ResourceBindingSetHandle::UseCount( _set );
+    }
+
     inline bool ImageView::operator==( const ImageView& other ) const noexcept
     {
         return _srcTexture       == other._srcTexture &&
