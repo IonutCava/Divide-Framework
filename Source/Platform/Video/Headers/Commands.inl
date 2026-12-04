@@ -53,21 +53,6 @@ class ShaderBuffer;
 
 namespace GFX {
 
-template<CommandType EnumVal>
-void Command<EnumVal>::addToBuffer( CommandBuffer* buffer ) const
-{
-    using CType = MapToDataType<EnumVal>;
-    buffer->add( static_cast<const CType&>(*this) );
-}
-
-template<CommandType EnumVal>
-void Command<EnumVal>::DeleteCmd( CommandBase*& cmd ) const
-{
-    using CType = MapToDataType<EnumVal>;
-    CmdAllocator<CType>::GetPool().deleteElement( cmd->As<CType>() );
-    cmd = nullptr;
-}
-
 DEFINE_COMMAND_BEGIN(BindPipelineCommand, CommandType::BIND_PIPELINE);
     const Pipeline* _pipeline = nullptr;
 DEFINE_COMMAND_END(BindPipelineCommand);

@@ -50,6 +50,7 @@ namespace Divide
 class PhysicsAsset;
 class SceneGraphNode;
 class JoltDebugRenderer;
+class JoltShapeCache;
 class PhysicsJolt final : public PhysicsAPIWrapper
 {
 #if defined(ENABLE_UNIT_TESTING)
@@ -97,6 +98,7 @@ private:
     /// Advances once per write-back pass; bodies record when the simulation last moved them against it
     U64 _writeBackGeneration = 0u;
     std::unique_ptr<JPH::Factory> _factory;
+    std::unique_ptr<JoltShapeCache> _shapeCache;
     std::unique_ptr<JPH::JobSystemThreadPool> _threadPool;
     std::unique_ptr<JPH::PhysicsSystem> _physicsSystem;
     std::unique_ptr<JPH::TempAllocatorImpl> _allocator;
@@ -108,6 +110,7 @@ private:
     PhysicsSceneSettings _sceneSettings;
     bool _broadPhaseDirty = false;
     bool _capacityWarned = false;
+    bool _shapeCacheReleasePending = false;
 };
 
 };  // namespace Divide

@@ -13,9 +13,6 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Utility/Headers/XMLParser.h"
 
-#include <algorithm>
-#include <limits>
-
 namespace Divide
 {
     namespace
@@ -63,6 +60,30 @@ namespace Divide
         physics.fixedUpdate( SimulatedTickMicroseconds( 100000u, 0.f ) );
         physics.fixedUpdate( SimulatedTickMicroseconds( 1u, 0.1f ) );
         CHECK( physics._steps == 1u );
+    }
+
+    TEST_CASE( "Jolt backend destruction explicitly closes the API", "[physics][jolt][lifecycle]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+
+        {
+            PhysicsJolt jolt{ context };
+            REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+            REQUIRE( JPH::Factory::sInstance != nullptr );
+            CHECK( jolt.closePhysicsAPI() );
+            CHECK( jolt.closePhysicsAPI() );
+        }
+        CHECK( JPH::Factory::sInstance == nullptr );
+
+        {
+            PhysicsJolt jolt{ context };
+            REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+            REQUIRE( JPH::Factory::sInstance != nullptr );
+        }
+        CHECK( JPH::Factory::sInstance == nullptr );
     }
 
     TEST_CASE( "Jolt raycasts hit sphere shapes rather than their broad-phase bounds", "[physics][jolt][raycast]" )
@@ -138,6 +159,49 @@ namespace Divide
         REQUIRE(PhysicsJoltRayTestAccess::intersectPartitionedMesh(jolt, ray, result, restingHeight));
         CHECK_FALSE(result.hit);
         CHECK(restingHeight < 4.f);
+    }
+
+    TEST_CASE( "A transformed convex hull fills concavities and uses only its selected partition", "[physics][jolt][mesh]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE(jolt.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
+        SCOPE_EXIT { CHECK(jolt.closePhysicsAPI()); };
+
+        Ray gapRay{};
+        gapRay._origin = { 10.f, 8.f, 10.f, 1.f };
+        gapRay._direction = { 0.f, -1.f, 0.f, 0.f };
+
+        Ray otherPartitionRay{};
+        otherPartitionRay._origin = { -7.f, 8.f, 10.f, 1.f };
+        otherPartitionRay._direction = { 0.f, -1.f, 0.f, 0.f };
+
+        RayResult hullGap{};
+        RayResult hullOtherPartition{};
+        RayResult meshGap{};
+        REQUIRE(PhysicsJoltRayTestAccess::queryPartitionedConvexHull(jolt, gapRay, otherPartitionRay,
+                                                                      hullGap, hullOtherPartition, meshGap));
+        CHECK(hullGap.hit);
+        CHECK_FALSE(hullOtherPartition.hit);
+        CHECK_FALSE(meshGap.hit);
+        CHECK(jolt.bodyCounts()._bodies == 0u);
+    }
+
+    TEST_CASE( "Convex hull cooking rejects degenerate and malformed geometry", "[physics][jolt][mesh]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE(jolt.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
+        SCOPE_EXIT { CHECK(jolt.closePhysicsAPI()); };
+
+        CHECK(PhysicsJoltRayTestAccess::rejectsDegenerateConvexHull(jolt));
+        CHECK(PhysicsJoltRayTestAccess::rejectsMalformedConvexHullIndices(jolt));
     }
 
     TEST_CASE( "Jolt ray scratch keeps capacity across queries and never truncates hits", "[physics][jolt][raycast]" )
@@ -746,5 +810,251 @@ namespace Divide
             CHECK( context.config().physics.maxBodies == 1u );
             CHECK( context.config().physics.maxBodyPairs == Config::Physics::MAX_CAPACITY );
         }
+    }
+    namespace
+    {
+        class ScopedCacheDirectory
+        {
+        public:
+            ScopedCacheDirectory()
+            {
+                static std::atomic_uint32_t counter = 0u;
+                _path = std::filesystem::temp_directory_path() /
+                        ("divide_jolt_shape_cache_" + std::to_string(counter.fetch_add(1u)) + "_" +
+                         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+                std::filesystem::remove_all(_path);
+            }
+
+            ~ScopedCacheDirectory()
+            {
+                std::error_code error;
+                std::filesystem::remove_all(_path, error);
+            }
+
+            [[nodiscard]] const std::filesystem::path& path() const { return _path; }
+
+            [[nodiscard]] std::vector<std::filesystem::path> cacheFiles() const
+            {
+                std::vector<std::filesystem::path> files;
+                std::error_code error;
+                if (std::filesystem::exists(_path, error))
+                {
+                    for (const auto& entry : std::filesystem::directory_iterator(_path))
+                    {
+                        files.push_back(entry.path());
+                    }
+                }
+                std::sort(files.begin(), files.end());
+                return files;
+            }
+
+        private:
+            std::filesystem::path _path;
+        };
+
+        std::vector<char> ReadAll(const std::filesystem::path& path)
+        {
+            std::ifstream file(path, std::ios::binary);
+            return std::vector<char>((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        }
+
+        void WriteAll(const std::filesystem::path& path, const std::vector<char>& bytes)
+        {
+            std::ofstream file(path, std::ios::binary | std::ios::trunc);
+            file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        }
+
+        /// One cache-owner lifetime: a fresh Jolt backend, hence a fresh in-memory cache
+        template<typename Fn>
+        void WithJolt(const std::filesystem::path& directory, const bool cacheEnabled, Fn&& fn)
+        {
+            Application app;
+            PlatformContext context{ app };
+            PhysicsJolt jolt{ context };
+            REQUIRE(jolt.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
+            SCOPE_EXIT { CHECK(jolt.closePhysicsAPI()); };
+            PhysicsJoltRayTestAccess::configureShapeCache(jolt, directory, cacheEnabled);
+            fn(jolt);
+        }
+    }
+
+    TEST_CASE( "Cooked Jolt shapes are shared in memory and survive scale changes", "[physics][jolt][mesh][cache]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        ScopedCacheDirectory directory;
+
+        for ( const bool convexHull : { false, true } )
+        {
+            WithJolt( directory.path(), true, [&]( PhysicsJolt& jolt )
+            {
+                const auto first = PhysicsJoltRayTestAccess::acquireCachedCube( jolt, convexHull, 1.f, float3{ 1.f, 1.f, 1.f } );
+                const auto scaled = PhysicsJoltRayTestAccess::acquireCachedCube( jolt, convexHull, 1.f, float3{ 2.f, 1.f, 3.f } );
+                const auto mirrored = PhysicsJoltRayTestAccess::acquireCachedCube( jolt, convexHull, 1.f, float3{ -2.f, 1.f, 1.f } );
+                REQUIRE( first._valid );
+                REQUIRE( scaled._valid );
+                REQUIRE( mirrored._valid );
+                CHECK( first._shape == scaled._shape );
+                CHECK( first._shape == mirrored._shape );
+                CHECK( scaled._scaledExtents.x == Catch::Approx( first._scaledExtents.x * 2.f ).margin( 0.01 ) );
+                CHECK( scaled._scaledExtents.z == Catch::Approx( first._scaledExtents.z * 3.f ).margin( 0.01 ) );
+                CHECK( mirrored._scaledExtents.x == Catch::Approx( first._scaledExtents.x * 2.f ).margin( 0.01 ) );
+
+                const auto counters = PhysicsJoltRayTestAccess::shapeCacheCounters( jolt );
+                CHECK( counters._cooks == 1u );
+                CHECK( counters._memoryHits == 2u );
+                CHECK( counters._memoryEntries == 1u );
+            } );
+            std::filesystem::remove_all( directory.path() );
+        }
+    }
+
+    TEST_CASE( "Jolt shape cache keys separate geometry and collider mode", "[physics][jolt][mesh][cache]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        ScopedCacheDirectory directory;
+
+        WithJolt( directory.path(), true, [&]( PhysicsJolt& jolt )
+        {
+            const float3 unitScale{ 1.f, 1.f, 1.f };
+            const auto mesh = PhysicsJoltRayTestAccess::acquireCachedCube( jolt, false, 1.f, unitScale );
+            const auto hull = PhysicsJoltRayTestAccess::acquireCachedCube( jolt, true, 1.f, unitScale );
+            const auto larger = PhysicsJoltRayTestAccess::acquireCachedCube( jolt, false, 2.f, unitScale );
+            REQUIRE( mesh._valid );
+            REQUIRE( hull._valid );
+            REQUIRE( larger._valid );
+            CHECK( mesh._shape != hull._shape );
+            CHECK( mesh._shape != larger._shape );
+            CHECK( larger._scaledExtents.x == Catch::Approx( mesh._scaledExtents.x * 2.f ).margin( 0.01 ) );
+
+            const auto counters = PhysicsJoltRayTestAccess::shapeCacheCounters( jolt );
+            CHECK( counters._cooks == 3u );
+            CHECK( counters._memoryHits == 0u );
+            CHECK( counters._memoryEntries == 3u );
+        } );
+        CHECK( directory.cacheFiles().size() == 3u );
+    }
+
+    TEST_CASE( "Jolt cooked shapes restore from disk in a later cache lifetime", "[physics][jolt][mesh][cache]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        ScopedCacheDirectory directory;
+
+        PhysicsJoltRayTestAccess::ShapeCacheProbe cooked[2];
+        WithJolt( directory.path(), true, [&]( PhysicsJolt& jolt )
+        {
+            cooked[0] = PhysicsJoltRayTestAccess::acquireCachedCube( jolt, false, 1.5f, float3{ 1.f, 2.f, 1.f } );
+            cooked[1] = PhysicsJoltRayTestAccess::acquireCachedCube( jolt, true, 1.5f, float3{ 1.f, 2.f, 1.f } );
+            const auto counters = PhysicsJoltRayTestAccess::shapeCacheCounters( jolt );
+            CHECK( counters._cooks == 2u );
+            CHECK( counters._diskWrites == 2u );
+        } );
+        REQUIRE( directory.cacheFiles().size() == 2u );
+
+        WithJolt( directory.path(), true, [&]( PhysicsJolt& jolt )
+        {
+            for ( U32 i = 0u; i < 2u; ++i )
+            {
+                const auto restored = PhysicsJoltRayTestAccess::acquireCachedCube( jolt, i == 1u, 1.5f, float3{ 1.f, 2.f, 1.f } );
+                REQUIRE( restored._valid );
+                CHECK( restored._scaledExtents.x == Catch::Approx( cooked[i]._scaledExtents.x ) );
+                CHECK( restored._scaledExtents.y == Catch::Approx( cooked[i]._scaledExtents.y ) );
+                CHECK( restored._scaledExtents.z == Catch::Approx( cooked[i]._scaledExtents.z ) );
+            }
+            const auto counters = PhysicsJoltRayTestAccess::shapeCacheCounters( jolt );
+            CHECK( counters._cooks == 0u );
+            CHECK( counters._diskHits == 2u );
+            CHECK( counters._diskRejects == 0u );
+
+            PhysicsJoltRayTestAccess::releaseUnusedCachedShapes( jolt );
+            CHECK( PhysicsJoltRayTestAccess::shapeCacheCounters( jolt )._memoryEntries == 0u );
+            CHECK( PhysicsJoltRayTestAccess::acquireCachedCube( jolt, false, 1.5f, float3{ 1.f, 1.f, 1.f } )._valid );
+            CHECK( PhysicsJoltRayTestAccess::shapeCacheCounters( jolt )._diskHits == 3u );
+        } );
+    }
+
+    TEST_CASE( "Invalid Jolt shape cache files fall back to recooking and are repaired", "[physics][jolt][mesh][cache]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        enum class Damage { FLIP_PAYLOAD, FLIP_CHECKSUM, BAD_VERSION, TRUNCATE_PAYLOAD, TRUNCATE_HEADER, EMPTY, EXTRA_BYTES, GARBAGE };
+        for ( const bool convexHull : { false, true } )
+        {
+            for ( const Damage damage : { Damage::FLIP_PAYLOAD, Damage::FLIP_CHECKSUM, Damage::BAD_VERSION, Damage::TRUNCATE_PAYLOAD,
+                                          Damage::TRUNCATE_HEADER, Damage::EMPTY, Damage::EXTRA_BYTES, Damage::GARBAGE } )
+            {
+                ScopedCacheDirectory directory;
+                float3 reference{};
+                WithJolt( directory.path(), true, [&]( PhysicsJolt& jolt )
+                {
+                    const auto probe = PhysicsJoltRayTestAccess::acquireCachedCube( jolt, convexHull, 1.f, float3{ 1.f, 1.f, 1.f } );
+                    REQUIRE( probe._valid );
+                    reference = probe._scaledExtents;
+                } );
+
+                const auto files = directory.cacheFiles();
+                REQUIRE( files.size() == 1u );
+                std::vector<char> bytes = ReadAll( files[0] );
+                REQUIRE( bytes.size() > PhysicsJoltRayTestAccess::SHAPE_CACHE_HEADER_SIZE );
+                switch ( damage )
+                {
+                    case Damage::FLIP_PAYLOAD: bytes[bytes.size() / 2u + 8u] ^= 0x5A; break;
+                    case Damage::FLIP_CHECKSUM: bytes[PhysicsJoltRayTestAccess::SHAPE_CACHE_CHECKSUM_OFFSET] ^= 0x01; break;
+                    case Damage::BAD_VERSION: bytes[PhysicsJoltRayTestAccess::SHAPE_CACHE_VERSION_OFFSET] = static_cast<char>( bytes[PhysicsJoltRayTestAccess::SHAPE_CACHE_VERSION_OFFSET] + 1 ); break;
+                    case Damage::TRUNCATE_PAYLOAD: bytes.resize( bytes.size() - 5u ); break;
+                    case Damage::TRUNCATE_HEADER: bytes.resize( PhysicsJoltRayTestAccess::SHAPE_CACHE_HEADER_SIZE - 3u ); break;
+                    case Damage::EMPTY: bytes.clear(); break;
+                    case Damage::EXTRA_BYTES: bytes.push_back( 0 ); break;
+                    case Damage::GARBAGE: std::fill( bytes.begin(), bytes.end(), static_cast<char>( 0xA5 ) ); break;
+                }
+                WriteAll( files[0], bytes );
+
+                WithJolt( directory.path(), true, [&]( PhysicsJolt& jolt )
+                {
+                    const auto probe = PhysicsJoltRayTestAccess::acquireCachedCube( jolt, convexHull, 1.f, float3{ 1.f, 1.f, 1.f } );
+                    REQUIRE( probe._valid );
+                    CHECK( probe._scaledExtents.x == Catch::Approx( reference.x ) );
+                    const auto counters = PhysicsJoltRayTestAccess::shapeCacheCounters( jolt );
+                    CHECK( counters._cooks == 1u );
+                    CHECK( counters._diskHits == 0u );
+                    CHECK( counters._diskRejects == 1u );
+                    CHECK( counters._diskWrites == 1u );
+                } );
+
+                WithJolt( directory.path(), true, [&]( PhysicsJolt& jolt )
+                {
+                    REQUIRE( PhysicsJoltRayTestAccess::acquireCachedCube( jolt, convexHull, 1.f, float3{ 1.f, 1.f, 1.f } )._valid );
+                    const auto counters = PhysicsJoltRayTestAccess::shapeCacheCounters( jolt );
+                    CHECK( counters._diskHits == 1u );
+                    CHECK( counters._cooks == 0u );
+                } );
+            }
+        }
+    }
+
+    TEST_CASE( "A disabled Jolt shape cache neither shares nor persists shapes", "[physics][jolt][mesh][cache]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        ScopedCacheDirectory directory;
+
+        WithJolt( directory.path(), false, [&]( PhysicsJolt& jolt )
+        {
+            const auto first = PhysicsJoltRayTestAccess::acquireCachedCube( jolt, false, 1.f, float3{ 1.f, 1.f, 1.f } );
+            const auto scaled = PhysicsJoltRayTestAccess::acquireCachedCube( jolt, false, 1.f, float3{ 3.f, 1.f, 1.f } );
+            REQUIRE( first._valid );
+            REQUIRE( scaled._valid );
+            CHECK( scaled._scaledExtents.x == Catch::Approx( first._scaledExtents.x * 3.f ).margin( 0.01 ) );
+
+            const auto counters = PhysicsJoltRayTestAccess::shapeCacheCounters( jolt );
+            CHECK( counters._cooks == 2u );
+            CHECK( counters._memoryHits == 0u );
+            CHECK( counters._memoryEntries == 0u );
+            CHECK( counters._diskWrites == 0u );
+        } );
+        CHECK( directory.cacheFiles().empty() );
     }
 } //namespace Divide

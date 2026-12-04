@@ -71,8 +71,20 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <xmmintrin.h>
 #endif //HAS_NEON
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <stdio.h>
+#include <type_traits>
+#include <vector>
 #include <bytell_hash_map.hpp>
 
 DISABLE_GCC_WARNING_PUSH(nonnull)
