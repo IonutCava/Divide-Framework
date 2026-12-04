@@ -3116,6 +3116,108 @@ namespace Divide
                (BufferRange<>{ 0u, 32u }) );
     }
 
+    TEST_CASE( "Command chunks preserve addresses across growth and cross-thread adoption", "[renderer][command_buffer]" )
+    {
+        GFX::CommandBuffer source;
+        GFX::CommandBuffer destination;
+        CHECK( source.commandStorageBytes() == 0u );
+        constexpr size_t commandCount = 5000u;
+        std::array<GFX::SetViewportCommand*, commandCount> addresses{};
+        std::thread recorder( [&]
+        {
+            for ( size_t i = 0u; i < commandCount; ++i )
+            {
+                addresses[i] = source.add<GFX::SetViewportCommand>();
+                addresses[i]->_viewport = Rect<I32>{ to_I32( i ), 0, 1, 1 };
+            }
+        } );
+        recorder.join();
+        REQUIRE( source.commandStorageBytes() > Config::CommandMemory::MIN_COMMAND_CHUNK_BYTES );
+        const size_t bytes = source.commandStorageBytes();
+        destination.insert( MOV( source ), 0u );
+        CHECK( source.commandStorageBytes() == 0u );
+        source.clear();
+        CHECK( destination.commandStorageBytes() == bytes );
+        for ( size_t i = 0u; i < commandCount; ++i )
+        {
+            CHECK( destination.commands()[i] == addresses[i] );
+            CHECK( addresses[i]->_viewport.x == to_I32( i ) );
+        }
+        destination.clear();
+        CHECK( destination.commandStorageBytes() == 0u );
+        destination.add<GFX::SetViewportCommand>();
+        destination.clear();
+        source.add<GFX::SetViewportCommand>();
+        source.clear();
+    }
+
+    TEST_CASE( "Command chunks reuse pooled storage after warmup", "[renderer][command_buffer]" )
+    {
+        GFX::CommandBuffer commands;
+        const auto record = [&commands]
+        {
+            for ( size_t i = 0u; i < 5000u; ++i )
+            {
+                commands.add<GFX::SetViewportCommand>()->_viewport.x = to_I32( i );
+            }
+            commands.clear();
+        };
+        for ( size_t i = 0u; i < 3u; ++i )
+        {
+            record();
+        }
+        const size_t allocations = GFX::CommandMemory::GetStats()._heapAllocations;
+        record();
+        CHECK( GFX::CommandMemory::GetStats()._heapAllocations == allocations );
+    }
+
+    TEST_CASE( "Consecutive pipeline cleanup clears the owned command pointer", "[renderer][command_buffer]" )
+    {
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        const Pipeline first{ descriptor };
+        descriptor._stateBlock._depthTestEnabled = !descriptor._stateBlock._depthTestEnabled;
+        const Pipeline second{ descriptor };
+        REQUIRE( first.stateHash() != second.stateHash() );
+        GFX::CommandBuffer commands;
+        commands.add<GFX::BeginRenderPassCommand>();
+        commands.add<GFX::BindPipelineCommand>()->_pipeline = &first;
+        commands.add<GFX::BindPipelineCommand>()->_pipeline = &second;
+        commands.add<GFX::DrawCommand>()->_drawCommands.emplace_back()._cmd.indexCount = 3u;
+        commands.add<GFX::EndRenderPassCommand>();
+        commands.batch();
+        REQUIRE( commands.commands().size() == 4u );
+        CHECK( commands.commands()[1]->As<GFX::BindPipelineCommand>()->_pipeline == &second );
+        CHECK( std::get<0>( commands.validate() ) == GFX::ErrorType::NONE );
+        commands.clear();
+        CHECK( commands.commands().empty() );
+    }
+
+    namespace
+    {
+        template<size_t... Indices>
+        void PopulateEveryCommandType( GFX::CommandBuffer& buffer, std::index_sequence<Indices...> )
+        {
+            ( buffer.add<GFX::MapToDataType<static_cast<GFX::CommandType>( Indices )>>(), ... );
+        }
+    }
+
+    TEST_CASE( "Command chunks copy and destroy every command type", "[renderer][command_buffer]" )
+    {
+        GFX::CommandBuffer source;
+        GFX::CommandBuffer copy;
+        PopulateEveryCommandType( source, std::make_index_sequence<to_base( GFX::CommandType::COUNT )>{} );
+        copy.add( source );
+        REQUIRE( copy.commands().size() == to_base( GFX::CommandType::COUNT ) );
+        source.clear();
+        for ( size_t i = 0u; i < copy.commands().size(); ++i )
+        {
+            CHECK( to_base( copy.commands()[i]->type() ) == i );
+        }
+        copy.clear();
+        CHECK( copy.commandStorageBytes() == 0u );
+    }
+
     TEST_CASE( "Command memory recycles blocks returned by another thread", "[renderer][command_buffer]" )
     {
         GFX::CommandMemory::Trim();
