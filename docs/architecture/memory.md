@@ -6,6 +6,18 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Allocation tracking
 
+Smoke allocation reports include `tag_<phase>_count` and
+`tag_<phase>_bytes` for the measured frames. Each tracked engine request
+belongs to the innermost active phase, including on joined workers that
+inherit the submitting thread's tag. The totals include allowed requests.
+Requests without a recognized tag, including tag-table overflow, appear under
+`unattributed`. External allocation counters and Gate budgets are separate.
+The phase totals use fixed storage. Formatting runs after measurement.
+Render recording has nested tags for view recording, visibility, node
+preparation, draw packages, draw command building, and post-processing. The
+render recording total covers work outside those scopes. Command batching has
+its own tag whether called during recording or submission.
+
 Steady-state frames must not perform unbudgeted heap allocations inside the
 mid-frame window. `AllocationTracker` (`Source/Core/Memory/Headers/AllocationTracker.h`,
 `Source/Core/Memory/AllocationTracker.cpp`) measures mid-frame heap activity on
@@ -211,7 +223,8 @@ Constants live in `Config::AllocationTracking` (`Source/EngineConfig.h`):
   `allowed_bytes_total`, `allowed_bytes_max`, `allowed_peak_request_max`,
   `allowed_reasons`, `origin_*` (`global_new`, `eastl_extended`,
   `eastl_allocator`, `dvd_allocator`, `task_queue`, `frame_arena_slab`,
-  `command_memory`, `ecs_pool`), `ext_*_count` / `ext_*_bytes` (`imgui`,
+  `command_memory`, `ecs_pool`), `tag_<phase>_count` and `tag_<phase>_bytes`,
+  `ext_*_count` / `ext_*_bytes` (`imgui`,
   `vulkan`, `vma`, `fontstash`, `jolt`, `detour`), `unticketed_waits`,
   `late_admissions`, `first_offending_epoch`, `first_offending_present`,
   `failure_reason`, `render_outcome`, `alloc_outcome`.
