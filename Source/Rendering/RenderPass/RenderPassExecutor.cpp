@@ -2,6 +2,7 @@
 // Copyright (c) 2009-2026 Ionut Cava
 
 #include "Headers/RenderPassExecutor.h"
+#include "Core/Memory/Headers/AllocationTracker.h"
 #include "Headers/RenderQueue.h"
 
 #include "Core/Headers/Kernel.h"
@@ -777,6 +778,7 @@ namespace Divide
 
     RenderPassExecutor::PreparedNodeData RenderPassExecutor::buildDrawCommands( const PlayerIndex index, const RenderPassParams& params, const bool doPrePass, const bool doOITPass, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
+        const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::DRAW_COMMANDS };
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
         constexpr bool doMainPass = true;
@@ -1079,6 +1081,7 @@ namespace Divide
                                                                               GFX::CommandBuffer& bufferInOut,
                                                                               GFX::MemoryBarrierCommand& memCmdInOut )
     {
+        const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::NODE_PREPARATION };
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         if ( hasInvalidNodes )
@@ -1211,6 +1214,7 @@ namespace Divide
                                                   GFX::CommandBuffer& bufferInOut,
                                                   GFX::MemoryBarrierCommand& memCmdInOut )
     {
+        const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::NODE_PREPARATION };
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         RenderStagePass stagePass = params._stagePass;
@@ -1707,6 +1711,7 @@ namespace Divide
                                           GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut,
                                           const bool independentView )
     {
+        const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::VIEW_RECORDING };
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
         DIVIDE_ASSERT( params._stagePass._stage == _stage );
         _lightDataBinding = lightData;
@@ -1735,6 +1740,7 @@ namespace Divide
         }
         else if ( params._singleNodeRenderGUID == -1 ) [[likely]]
         {
+            const Memory::ScopedAllocationTag visibilityTag{ Memory::AllocationPhase::VISIBILITY };
             // Cull the scene and grab the visible nodes
             I64 ignoreGUID = params._sourceNode == nullptr ? -1 : params._sourceNode->getGUID();
 
@@ -1780,6 +1786,7 @@ namespace Divide
         }
         else
         {
+            const Memory::ScopedAllocationTag visibilityTag{ Memory::AllocationPhase::VISIBILITY };
             Attorney::ProjectManagerRenderPass::findNode( _parent.parent().projectManager().get(), camSnapshot._eye, params._singleNodeRenderGUID, params._singleNodeIncludeSky, _visibleNodesCache );
         }
 
@@ -1796,6 +1803,7 @@ namespace Divide
         bool hasInvalidNodes = false;
         {
             PROFILE_SCOPE( "doCustomPass: Validate draw", Profiler::Category::Scene );
+            const Memory::ScopedAllocationTag visibilityTag{ Memory::AllocationPhase::VISIBILITY };
             if ( doPrePass )
             {
                 params._stagePass._passType = RenderPassType::PRE_PASS;
