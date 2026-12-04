@@ -5,6 +5,7 @@
         <node name="DefaultSky" type="SKY"/>
         <node name="DefaultLight" type="TRANSFORM"/>
         <node name="Ground" type="BOX_3D"/>
+        <node name="PhysicsBasin" type="TERRAIN"/>
         <node name="QuadPad" type="QUAD_3D"/>
         <node name="QuadSphere" type="SPHERE_3D"/>
         <node name="MeshPad" type="MESH">
