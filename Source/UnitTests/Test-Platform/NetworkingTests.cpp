@@ -259,7 +259,7 @@ namespace Divide::Networking
         CHECK_FALSE(client.isConnected());
     }
 
-    TEST_CASE("A client distinguishes clean server EOF from a truncated packet", "[networking_tests]")
+    TEST_CASE("Connections distinguish clean EOF from a truncated packet", "[networking_tests]")
     {
         platformInitRunListener::PlatformInit();
         platformInitRunListener::LocalizationScope localization;
@@ -291,10 +291,11 @@ namespace Divide::Networking
         tcp::acceptor acceptor(context, tcp::endpoint(boost::asio::ip::address_v4::loopback(), 0));
         tcp::socket peer(context);
         OwnedPacketQueue incoming;
-        Connection client(Connection::Owner::CLIENT, context, tcp::socket(context), incoming);
         const auto endpoint = acceptor.local_endpoint();
         bool sentFin = false;
         bool sendPartialHeader = false;
+        bool localShutdown = false;
+        Connection::Owner owner = Connection::Owner::CLIENT;
         SECTION("EOF between packets")
         {
             sendPartialHeader = false;
@@ -303,25 +304,81 @@ namespace Divide::Networking
         {
             sendPartialHeader = true;
         }
-        acceptor.async_accept(peer, [&](const boost::system::error_code acceptError)
+        SECTION("EOF during a packet header while the client drains")
         {
-            if (!acceptError)
+            sendPartialHeader = true;
+            localShutdown = true;
+        }
+        SECTION("EOF during a packet header on the server")
+        {
+            sendPartialHeader = true;
+            owner = Connection::Owner::SERVER;
+        }
+        const auto finishPeer = [&]()
+        {
+            if (sendPartialHeader)
             {
-                if (sendPartialHeader)
-                {
-                    const char partialHeader = 0;
-                    boost::asio::write(peer, boost::asio::buffer(&partialHeader, sizeof(partialHeader)));
-                }
-                boost::system::error_code shutdownError;
-                peer.shutdown(tcp::socket::shutdown_send, shutdownError);
-                sentFin = !shutdownError;
+                const char partialHeader = 0;
+                boost::asio::write(peer, boost::asio::buffer(&partialHeader, sizeof(partialHeader)));
             }
-        });
-        client.connectToServer(tcp::resolver(context).resolve(endpoint.address().to_string(), std::to_string(endpoint.port())));
+            boost::system::error_code shutdownError;
+            peer.shutdown(tcp::socket::shutdown_send, shutdownError);
+            sentFin = !shutdownError;
+        };
+        char unexpectedData = 0;
+        tcp::socket socket(context);
+        if (owner == Connection::Owner::SERVER)
+        {
+            peer.connect(endpoint);
+            acceptor.accept(socket);
+        }
+        const auto connection = std::make_shared<Connection>(owner, context, MOV(socket), incoming);
+        if (owner == Connection::Owner::SERVER)
+        {
+            connection->connectToClient();
+            finishPeer();
+        }
+        else
+        {
+            acceptor.async_accept(peer, [&](const boost::system::error_code acceptError)
+            {
+                if (!acceptError)
+                {
+                    if (localShutdown)
+                    {
+                        const NetworkPacket packet{ OPCodes::MSG_NOP };
+                        const NetworkPacket::Header header = packet.header();
+                        boost::asio::write(peer, boost::asio::buffer(&header, sizeof(header)));
+                    }
+                    else
+                    {
+                        finishPeer();
+                    }
+                }
+            });
+            connection->connectToServer(tcp::resolver(context).resolve(endpoint.address().to_string(), std::to_string(endpoint.port())));
+        }
+        if (localShutdown)
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 2 };
+            while (incoming.empty() && context.run_one_until(deadline) != 0u)
+            {
+            }
+            REQUIRE_FALSE(incoming.empty());
+            connection->disconnect();
+            peer.async_read_some(boost::asio::buffer(&unexpectedData, sizeof(unexpectedData)),
+                                 [&](const boost::system::error_code ec, const size_t)
+            {
+                if (ec == boost::asio::error::eof)
+                {
+                    finishPeer();
+                }
+            });
+        }
         context.run_for(std::chrono::seconds{ 2 });
 
         REQUIRE(sentFin);
-        CHECK(client.waitUntilClosed(std::chrono::milliseconds{ 0 }));
+        CHECK(connection->waitUntilClosed(std::chrono::milliseconds{ 0 }));
         Console::Flush();
         CHECK(errors == (sendPartialHeader ? 1u : 0u));
     }

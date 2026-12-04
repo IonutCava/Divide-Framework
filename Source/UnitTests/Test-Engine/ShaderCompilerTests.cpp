@@ -1760,6 +1760,20 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         CHECK( detect( "PushDa\rta0[0];\r\n", RenderAPI::Vulkan ) == State::USED_SLOT_1 );
     }
 
+    TEST_CASE( "Shader cache directories distinguish every render backend", "[shader][cache]" )
+    {
+        platformInitRunListener::PlatformInit();
+        eastl::set<std::filesystem::path> directories;
+        for ( U8 index = 0u; index < to_base( RenderAPI::COUNT ); ++index )
+        {
+            const RenderAPI api = static_cast<RenderAPI>( index );
+            CAPTURE( Names::renderAPI[index] );
+            const ResourcePath directory = ShaderCache::BackendDirectory( api );
+            CHECK( directory.fileSystemPath() == Names::renderAPI[index] );
+            CHECK( directories.insert( directory.fileSystemPath() ).second );
+        }
+    }
+
     TEST_CASE( "Cached SPIR-V rejects incomplete words", "[shader][cache][render_smoke]" )
     {
         const std::array<SpvWord, 2u> expected{ 0x07230203u, 0x00010600u };
