@@ -199,6 +199,7 @@ class Scene : public Resource, public PlatformContextComponent {
 #pragma region Task Management
         void registerTask(Task& taskItem, bool start = true, TaskPriority priority = TaskPriority::DONT_CARE);
         void clearTasks();
+        void releaseMusic();
         void removeTask(const Task& task);
 #pragma endregion
 

@@ -240,7 +240,7 @@ Alpha-tested materials:
   write depth before the alpha test can discard the fragment.
 - Use alpha-to-coverage on multisampled targets: the display stage with screen
   MSAA, and CSM or spot shadow maps with shadow MSAA. `alphaTestCoverage()` in
-  `FragmentAtoms/alphaTest.frag` sharpens alpha around the cutoff and is a plain
+  `fragmentatoms/alphaTest.frag` sharpens alpha around the cutoff and is a plain
   alpha test elsewhere. `alphaTestFade()` fades coverage without moving the
   cutoff. Shaders and pipelines must agree, so turning MSAA on or off for those
   targets recompiles material shaders.
@@ -315,7 +315,7 @@ stay out of the fit, which would otherwise widen cascades and change their size
 
 ### Vegetation wind
 
-`Common/vegetationWind.cmn` defines the tree and grass sway used by
+`common/vegetationWind.cmn` defines the tree and grass sway used by
 `tree.glsl`, `grass.glsl`, the cull shader and the unit tests. The sway combines
 a steady downwind lean, a gust that rolls downwind across instances with a
 cross-wind wobble, and a faster flutter. The scene wind scales all three. Trees
@@ -363,7 +363,7 @@ Screen-space god rays (`FILTER_GOD_RAYS`, `GodRaysPreRenderOperator`) build a
 depth occlusion mask and radial-blur toward each directional light's projected
 screen position. The mask keeps sky pixels (`depth >= INV_Z_TEST_SIGMA`, the
 depth `sky.glsl` writes) weighted by `GOD_RAYS_SUN_FALLOFF`
-(`Common/godRays.cmn`) around the light. The halo radius follows the sky's
+(`common/godRays.cmn`) around the light. The halo radius follows the sky's
 "Sun Disk Size" (`Atmosphere::_sunDiskSize`) through
 `GodRays::SunHaloScreenRadius`. Per-light gating uses
 `DirectionalLightComponent::enableGodRays` (default on). The half-res result (`GOD_RAYS_RESULT`) composites additively in
