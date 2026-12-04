@@ -13,6 +13,7 @@ JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaleHelpers.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -27,8 +28,10 @@ JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/Physics/Collision/CollidePointResult.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/ConfigurationString.h>
 JPH_SUPPRESS_WARNING_POP
 
+#include "Platform/File/Headers/FileManagement.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
@@ -269,6 +272,386 @@ namespace Divide
         }
     };
 
+    class JoltShapeCache final
+    {
+    public:
+        struct Key
+        {
+            U64 _hi = 0u;
+            U64 _lo = 0u;
+            [[nodiscard]] bool operator==(const Key&) const noexcept = default;
+        };
+
+        struct Counters
+        {
+            U32 _cooks = 0u;
+            U32 _memoryHits = 0u;
+            U32 _diskHits = 0u;
+            U32 _diskWrites = 0u;
+            U32 _diskRejects = 0u;
+        };
+
+        /// Bump when the cooking code or its settings change in a way that alters the cooked shape
+        static constexpr U32 COOKING_REVISION = 1u;
+        static constexpr U32 FORMAT_VERSION = 1u;
+
+        /// Derives a content-addressed key. The signature covers the cache format, cooking revision and Jolt version and build configuration.
+        class KeyBuilder
+        {
+        public:
+            explicit KeyBuilder(const JPH::EShapeSubType subType) noexcept
+                : _key{ JPH::HashBytes(&Signature(), sizeof(U64), 0x9E3779B97F4A7C15ull),
+                        JPH::HashBytes(&Signature(), sizeof(U64), 0xC2B2AE3D27D4EB4Full) }
+            {
+                add(&subType, sizeof(subType));
+            }
+
+            void add(const void* data, const size_t size) noexcept
+            {
+                _key._hi = JPH::HashBytes(data, to_U32(size), _key._hi);
+                _key._lo = JPH::HashBytes(data, to_U32(size), _key._lo ^ 0xFF51AFD7ED558CCDull);
+            }
+
+            [[nodiscard]] Key finish() const noexcept
+            {
+                return _key;
+            }
+
+        private:
+            Key _key;
+        };
+
+        static const U64& Signature() noexcept
+        {
+            static const U64 signature = []() noexcept
+            {
+                const char* configuration = JPH::GetConfigurationString();
+                const U64 joltVersion = []() noexcept
+                {
+                    using namespace JPH;
+                    return static_cast<U64>(JPH_VERSION_ID);
+                }();
+                const U64 fields[]
+                {
+                    FORMAT_VERSION,
+                    COOKING_REVISION,
+                    joltVersion,
+                    sizeof(JPH::Real),
+                    sizeof(void*)
+                };
+                const U64 configurationHash = JPH::HashBytes(configuration, to_U32(std::strlen(configuration)));
+                return JPH::HashBytes(fields, sizeof(fields), configurationHash);
+            }();
+            return signature;
+        }
+
+        void configure(std::filesystem::path directory, const bool enabled)
+        {
+            _directory = MOV(directory);
+            _enabled = enabled;
+        }
+
+        [[nodiscard]] const Counters& counters() const noexcept { return _counters; }
+        [[nodiscard]] size_t memoryEntries() const noexcept { return _shapes.size(); }
+
+        /// Entries still referenced by a body keep their shape; the rest can be recooked or restored from disk later
+        void releaseUnused()
+        {
+            vector<Key> unused;
+            for (const auto& entry : _shapes)
+            {
+                if (entry.second->GetRefCount() == 1u)
+                {
+                    unused.push_back(entry.first);
+                }
+            }
+            for (const Key& key : unused)
+            {
+                _shapes.erase(key);
+            }
+        }
+
+        template<typename CookFn>
+        [[nodiscard]] JPH::ShapeRefC acquire(const Key& key, const JPH::EShapeSubType expectedSubType, CookFn&& cook)
+        {
+            if (!_enabled)
+            {
+                ++_counters._cooks;
+                return cook();
+            }
+
+            if (const auto it = _shapes.find(key); it != _shapes.end())
+            {
+                ++_counters._memoryHits;
+                return it->second;
+            }
+
+            if (JPH::ShapeRefC restored = restoreFromDisk(key, expectedSubType); restored != nullptr)
+            {
+                ++_counters._diskHits;
+                _shapes[key] = restored;
+                return restored;
+            }
+
+            JPH::ShapeRefC cooked = cook();
+            if (cooked == nullptr)
+            {
+                return cooked;
+            }
+
+            ++_counters._cooks;
+            _shapes[key] = cooked;
+            saveToDisk(key, *cooked.GetPtr());
+            return cooked;
+        }
+
+    private:
+        struct FileHeader
+        {
+            U32 _magic = 0u;
+            U32 _formatVersion = 0u;
+            U64 _signature = 0u;
+            U64 _keyHi = 0u;
+            U64 _keyLo = 0u;
+            U64 _payloadSize = 0u;
+            U64 _payloadChecksum = 0u;
+        };
+
+        static_assert(sizeof(FileHeader) == 48u);
+        static_assert(offsetof(FileHeader, _formatVersion) == 4u && offsetof(FileHeader, _payloadChecksum) == 40u);
+        static_assert(std::is_trivially_copyable_v<FileHeader>);
+
+        static constexpr U32 FILE_MAGIC = 0x4353484Au;
+        static constexpr U64 MAX_PAYLOAD_BYTES = 256ull * 1024ull * 1024ull;
+
+        struct KeyHash
+        {
+            [[nodiscard]] size_t operator()(const Key& key) const noexcept
+            {
+                return to_size(key._lo ^ (key._hi * 0x9E3779B97F4A7C15ull));
+            }
+        };
+
+        class MemoryStreamOut final : public JPH::StreamOut
+        {
+        public:
+            void WriteBytes(const void* data, const size_t size) override
+            {
+                const U8* bytes = static_cast<const U8*>(data);
+                _bytes.insert(_bytes.end(), bytes, bytes + size);
+            }
+
+            [[nodiscard]] bool IsFailed() const override { return false; }
+            [[nodiscard]] const vector<U8>& bytes() const noexcept { return _bytes; }
+
+        private:
+            vector<U8> _bytes;
+        };
+
+        class MemoryStreamIn final : public JPH::StreamIn
+        {
+        public:
+            MemoryStreamIn(const U8* data, const size_t size) noexcept : _data(data), _size(size) {}
+
+            void ReadBytes(void* data, const size_t size) override
+            {
+                if (_overrun || size > _size - _position)
+                {
+                    _overrun = true;
+                    return;
+                }
+                std::memcpy(data, _data + _position, size);
+                _position += size;
+            }
+
+            [[nodiscard]] bool IsEOF() const override { return _overrun; }
+            [[nodiscard]] bool IsFailed() const override { return _overrun; }
+            [[nodiscard]] bool fullyConsumed() const noexcept { return !_overrun && _position == _size; }
+
+        private:
+            const U8* _data = nullptr;
+            size_t _size = 0u;
+            size_t _position = 0u;
+            bool _overrun = false;
+        };
+
+        [[nodiscard]] std::filesystem::path filePath(const Key& key) const
+        {
+            char name[48];
+            std::snprintf(name, sizeof(name), "%016llx%016llx.jshape",
+                          static_cast<unsigned long long>(key._hi), static_cast<unsigned long long>(key._lo));
+            return _directory / name;
+        }
+
+        JPH::ShapeRefC rejectFile(const std::filesystem::path& path, const char* reason)
+        {
+            ++_counters._diskRejects;
+            Console::warnfn("PhysicsJolt: ignoring collision shape cache file [ {} ]: {}; the shape will be recooked",
+                            path.filename().string().c_str(), reason);
+            return {};
+        }
+
+        JPH::ShapeRefC restoreFromDisk(const Key& key, const JPH::EShapeSubType expectedSubType)
+        {
+            if (_directory.empty())
+            {
+                return {};
+            }
+
+            const std::filesystem::path path = filePath(key);
+            std::error_code error;
+            const std::uintmax_t fileSize = std::filesystem::file_size(path, error);
+            if (error)
+            {
+                return {};
+            }
+            if (fileSize < sizeof(FileHeader))
+            {
+                return rejectFile(path, "file is truncated");
+            }
+
+            FILE* file = std::fopen(path.string().c_str(), "rb");
+            if (file == nullptr)
+            {
+                return {};
+            }
+            SCOPE_EXIT { std::fclose(file); };
+
+            FileHeader header;
+            if (std::fread(&header, sizeof(header), 1u, file) != 1u)
+            {
+                return rejectFile(path, "header could not be read");
+            }
+            if (header._magic != FILE_MAGIC)
+            {
+                return rejectFile(path, "unrecognized file");
+            }
+            if (header._formatVersion != FORMAT_VERSION)
+            {
+                return rejectFile(path, "unsupported cache format version");
+            }
+            if (header._signature != Signature())
+            {
+                return rejectFile(path, "written by a different Jolt version or build configuration");
+            }
+            if (header._keyHi != key._hi || header._keyLo != key._lo)
+            {
+                return rejectFile(path, "key mismatch");
+            }
+            if (header._payloadSize == 0u || header._payloadSize > MAX_PAYLOAD_BYTES ||
+                header._payloadSize != fileSize - sizeof(FileHeader))
+            {
+                return rejectFile(path, "payload size mismatch");
+            }
+
+            vector<U8> payload(to_size(header._payloadSize));
+            if (std::fread(payload.data(), 1u, payload.size(), file) != payload.size())
+            {
+                return rejectFile(path, "payload could not be read");
+            }
+            if (JPH::HashBytes(payload.data(), to_U32(payload.size())) != header._payloadChecksum)
+            {
+                return rejectFile(path, "checksum mismatch");
+            }
+
+            MemoryStreamIn stream(payload.data(), payload.size());
+            JPH::Shape::IDToShapeMap shapes;
+            JPH::Shape::IDToMaterialMap materials;
+            const JPH::Shape::ShapeResult result = JPH::Shape::sRestoreWithChildren(stream, shapes, materials);
+            if (result.HasError() || !stream.fullyConsumed())
+            {
+                return rejectFile(path, "shape data could not be restored");
+            }
+
+            JPH::ShapeRefC shape(result.Get().GetPtr());
+            if (shape == nullptr || shape->GetSubType() != expectedSubType)
+            {
+                return rejectFile(path, "restored shape has an unexpected type");
+            }
+
+            const JPH::AABox bounds = shape->GetLocalBounds();
+            const bool finiteBounds = std::isfinite(bounds.mMin.GetX()) && std::isfinite(bounds.mMin.GetY()) && std::isfinite(bounds.mMin.GetZ()) &&
+                                      std::isfinite(bounds.mMax.GetX()) && std::isfinite(bounds.mMax.GetY()) && std::isfinite(bounds.mMax.GetZ());
+            if (!finiteBounds || !bounds.IsValid())
+            {
+                return rejectFile(path, "restored shape has invalid bounds");
+            }
+
+            return shape;
+        }
+
+        void saveToDisk(const Key& key, const JPH::Shape& shape)
+        {
+            if (_directory.empty())
+            {
+                return;
+            }
+
+            MemoryStreamOut stream;
+            JPH::Shape::ShapeToIDMap shapes;
+            JPH::Shape::MaterialToIDMap materials;
+            shape.SaveWithChildren(stream, shapes, materials);
+            const vector<U8>& payload = stream.bytes();
+            if (payload.empty() || payload.size() > MAX_PAYLOAD_BYTES)
+            {
+                return;
+            }
+
+            FileHeader header;
+            header._magic = FILE_MAGIC;
+            header._formatVersion = FORMAT_VERSION;
+            header._signature = Signature();
+            header._keyHi = key._hi;
+            header._keyLo = key._lo;
+            header._payloadSize = payload.size();
+            header._payloadChecksum = JPH::HashBytes(payload.data(), to_U32(payload.size()));
+
+            std::error_code error;
+            std::filesystem::create_directories(_directory, error);
+
+            static std::atomic_uint64_t sequence = 0u;
+            const std::filesystem::path finalPath = filePath(key);
+            std::filesystem::path tempPath = finalPath;
+            tempPath += ".tmp." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
+                        "." + std::to_string(sequence.fetch_add(1u, std::memory_order_relaxed));
+
+            bool success = false;
+            if (FILE* file = std::fopen(tempPath.string().c_str(), "wb"); file != nullptr)
+            {
+                success = std::fwrite(&header, sizeof(header), 1u, file) == 1u &&
+                          std::fwrite(payload.data(), 1u, payload.size(), file) == payload.size() &&
+                          std::fflush(file) == 0 && !std::ferror(file);
+                success = std::fclose(file) == 0 && success;
+            }
+
+            if (success)
+            {
+                std::filesystem::rename(tempPath, finalPath, error);
+                success = !error;
+            }
+
+            if (!success)
+            {
+                std::filesystem::remove(tempPath, error);
+                if (!_writeWarned)
+                {
+                    Console::warnfn("PhysicsJolt: could not write collision shape cache file under [ {} ]; shapes are cooked in memory only",
+                                    _directory.string().c_str());
+                    _writeWarned = true;
+                }
+                return;
+            }
+
+            ++_counters._diskWrites;
+        }
+
+        JPH::UnorderedMap<Key, JPH::ShapeRefC, KeyHash> _shapes;
+        std::filesystem::path _directory;
+        Counters _counters;
+        bool _enabled = false;
+        bool _writeWarned = false;
+    };
+
     namespace 
     {
         constexpr JPH::uint cNumBodyMutexes = 0;
@@ -418,17 +801,17 @@ namespace Divide
             return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
         }
 
-        JPH::ShapeRefC CookStaticMesh(const vector<VertexBuffer::Vertex>& vertices, const vector<U32>& sourceIndices,
-                                      const size_t offset, const size_t count)
+        bool BuildMeshTriangles(const vector<VertexBuffer::Vertex>& vertices, const vector<U32>& sourceIndices,
+                                const size_t offset, const size_t count, JPH::TriangleList& triangles)
         {
             vector<uint3> indices;
             if (!Geometry::detail::ExtractTriangleList(sourceIndices, offset, count, vertices.size(),
                                                        PrimitiveTopology::TRIANGLES, indices))
             {
-                return {};
+                return false;
             }
 
-            JPH::TriangleList triangles;
+            triangles.clear();
             triangles.reserve(indices.size());
             for (const uint3& triangle : indices)
             {
@@ -437,41 +820,239 @@ namespace Divide
                 const float3& c = vertices[triangle.z]._position;
                 if (!IsFinite(a) || !IsFinite(b) || !IsFinite(c))
                 {
-                    return {};
+                    return false;
                 }
                 triangles.emplace_back(JPH::Float3(a.x, a.y, a.z), JPH::Float3(b.x, b.y, b.z), JPH::Float3(c.x, c.y, c.z));
             }
+            return true;
+        }
 
+        JPH::ShapeRefC CookMeshTriangles(const JPH::TriangleList& triangles)
+        {
             const auto result = JPH::MeshShapeSettings(triangles).Create();
             return result.IsValid() ? JPH::ShapeRefC(result.Get().GetPtr()) : JPH::ShapeRefC{};
         }
 
-        JPH::ShapeRefC CookStaticMesh(SubMesh& mesh)
+        JPH::ShapeRefC CookStaticMesh(const vector<VertexBuffer::Vertex>& vertices, const vector<U32>& sourceIndices,
+                                      const size_t offset, const size_t count)
+        {
+            JPH::TriangleList triangles;
+            return BuildMeshTriangles(vertices, sourceIndices, offset, count, triangles)
+                ? CookMeshTriangles(triangles)
+                : JPH::ShapeRefC{};
+        }
+
+        JPH::ShapeRefC AcquireStaticMesh(JoltShapeCache* cache, const vector<VertexBuffer::Vertex>& vertices, const vector<U32>& sourceIndices,
+                                         const size_t offset, const size_t count)
+        {
+            JPH::TriangleList triangles;
+            if (!BuildMeshTriangles(vertices, sourceIndices, offset, count, triangles))
+            {
+                return {};
+            }
+            if (cache == nullptr)
+            {
+                return CookMeshTriangles(triangles);
+            }
+
+            JoltShapeCache::KeyBuilder builder(JPH::EShapeSubType::Mesh);
+            const U64 triangleCount = triangles.size();
+            builder.add(&triangleCount, sizeof(triangleCount));
+            for (const JPH::Triangle& triangle : triangles)
+            {
+                builder.add(triangle.mV, sizeof(triangle.mV));
+            }
+            return cache->acquire(builder.finish(), JPH::EShapeSubType::Mesh, [&]() { return CookMeshTriangles(triangles); });
+        }
+
+        bool SelectSubmeshPartition(SubMesh& mesh, VertexBuffer*& buffer, U16& partition)
         {
             Object3D& geometry = mesh;
             if (!geometry.hasGeometryBuffer())
             {
-                return {};
+                return false;
             }
-            VertexBuffer* buffer = geometry.geometryBuffer();
-            const U16 partition = mesh.getGeometryPartitionID(0u);
-            if (partition >= buffer->partitionCount())
-            {
-                return {};
-            }
-
-            return CookStaticMesh(buffer->getVertices(), buffer->getIndices(), buffer->getPartitionOffset(partition),
-                                  buffer->getPartitionIndexCount(partition));
+            buffer = geometry.geometryBuffer();
+            partition = mesh.getGeometryPartitionID(0u);
+            return partition < buffer->partitionCount();
         }
 
-        JPH::ShapeRefC ScaleStaticMesh(const JPH::Shape& mesh, const float3& scale)
+        JPH::ShapeRefC CookStaticMesh(JoltShapeCache* cache, SubMesh& mesh)
         {
-            const JPH::Vec3 joltScale(scale.x, scale.y, scale.z);
-            if (!IsFinite(scale) || !mesh.IsValidScale(joltScale))
+            VertexBuffer* buffer = nullptr;
+            U16 partition = 0u;
+            if (!SelectSubmeshPartition(mesh, buffer, partition))
             {
                 return {};
             }
-            return new JPH::ScaledShape(&mesh, joltScale);
+
+            return AcquireStaticMesh(cache, buffer->getVertices(), buffer->getIndices(), buffer->getPartitionOffset(partition),
+                                     buffer->getPartitionIndexCount(partition));
+        }
+
+        bool BuildHullPoints(const vector<VertexBuffer::Vertex>& vertices, const vector<U32>& sourceIndices,
+                             const size_t offset, const size_t count, vector<float3>& pointsOut)
+        {
+            vector<uint3> indices;
+            if (!Geometry::detail::ExtractTriangleList(sourceIndices, offset, count, vertices.size(),
+                                                       PrimitiveTopology::TRIANGLES, indices))
+            {
+                return false;
+            }
+
+            vector<float3> points;
+            points.reserve(indices.size() * 3u);
+            for (const uint3& triangle : indices)
+            {
+                const float3& a = vertices[triangle.x]._position;
+                const float3& b = vertices[triangle.y]._position;
+                const float3& c = vertices[triangle.z]._position;
+                if (!IsFinite(a) || !IsFinite(b) || !IsFinite(c))
+                {
+                    return false;
+                }
+                points.push_back(a);
+                points.push_back(b);
+                points.push_back(c);
+            }
+
+            std::sort(points.begin(), points.end(), [](const float3& lhs, const float3& rhs)
+            {
+                if (lhs.x != rhs.x) return lhs.x < rhs.x;
+                if (lhs.y != rhs.y) return lhs.y < rhs.y;
+                return lhs.z < rhs.z;
+            });
+            points.erase(std::unique(points.begin(), points.end(), [](const float3& lhs, const float3& rhs)
+            {
+                return lhs.x == rhs.x && lhs.y == rhs.y && lhs.z == rhs.z;
+            }), points.end());
+            if (points.size() < 4u)
+            {
+                return false;
+            }
+
+            const float3& origin = points[0];
+            const float3& axisPoint = points[1];
+            const D64 axisX = to_D64(axisPoint.x) - to_D64(origin.x);
+            const D64 axisY = to_D64(axisPoint.y) - to_D64(origin.y);
+            const D64 axisZ = to_D64(axisPoint.z) - to_D64(origin.z);
+            D64 normalX = 0.0;
+            D64 normalY = 0.0;
+            D64 normalZ = 0.0;
+            bool hasNonCollinearPoint = false;
+            for (size_t i = 2u; i < points.size(); ++i)
+            {
+                const D64 offsetX = to_D64(points[i].x) - to_D64(origin.x);
+                const D64 offsetY = to_D64(points[i].y) - to_D64(origin.y);
+                const D64 offsetZ = to_D64(points[i].z) - to_D64(origin.z);
+                normalX = axisY * offsetZ - axisZ * offsetY;
+                normalY = axisZ * offsetX - axisX * offsetZ;
+                normalZ = axisX * offsetY - axisY * offsetX;
+                hasNonCollinearPoint = normalX != 0.0 || normalY != 0.0 || normalZ != 0.0;
+                if (hasNonCollinearPoint)
+                {
+                    break;
+                }
+            }
+            if (!hasNonCollinearPoint)
+            {
+                return false;
+            }
+
+            // Jolt can create a thin hull from planar points; static submesh hulls require volume.
+            const bool hasVolume = std::any_of(points.begin() + 2, points.end(), [&](const float3& point)
+            {
+                const D64 offsetX = to_D64(point.x) - to_D64(origin.x);
+                const D64 offsetY = to_D64(point.y) - to_D64(origin.y);
+                const D64 offsetZ = to_D64(point.z) - to_D64(origin.z);
+                return normalX * offsetX + normalY * offsetY + normalZ * offsetZ != 0.0;
+            });
+            if (!hasVolume)
+            {
+                return false;
+            }
+
+            pointsOut = MOV(points);
+            return true;
+        }
+
+        JPH::ShapeRefC CookHullPoints(const vector<float3>& points)
+        {
+            JPH::Array<JPH::Vec3> joltPoints;
+            joltPoints.reserve(points.size());
+            for (const float3& point : points)
+            {
+                joltPoints.emplace_back(point.x, point.y, point.z);
+            }
+
+            const auto result = JPH::ConvexHullShapeSettings(joltPoints).Create();
+            return result.IsValid() ? JPH::ShapeRefC(result.Get().GetPtr()) : JPH::ShapeRefC{};
+        }
+
+        JPH::ShapeRefC CookStaticConvexHull(const vector<VertexBuffer::Vertex>& vertices, const vector<U32>& sourceIndices,
+                                            const size_t offset, const size_t count)
+        {
+            vector<float3> points;
+            return BuildHullPoints(vertices, sourceIndices, offset, count, points)
+                ? CookHullPoints(points)
+                : JPH::ShapeRefC{};
+        }
+
+        JPH::ShapeRefC AcquireStaticConvexHull(JoltShapeCache* cache, const vector<VertexBuffer::Vertex>& vertices, const vector<U32>& sourceIndices,
+                                               const size_t offset, const size_t count)
+        {
+            vector<float3> points;
+            if (!BuildHullPoints(vertices, sourceIndices, offset, count, points))
+            {
+                return {};
+            }
+            if (cache == nullptr)
+            {
+                return CookHullPoints(points);
+            }
+
+            JoltShapeCache::KeyBuilder builder(JPH::EShapeSubType::ConvexHull);
+            const U64 pointCount = points.size();
+            builder.add(&pointCount, sizeof(pointCount));
+            for (const float3& point : points)
+            {
+                const F32 coordinates[3]{ point.x, point.y, point.z };
+                builder.add(coordinates, sizeof(coordinates));
+            }
+            return cache->acquire(builder.finish(), JPH::EShapeSubType::ConvexHull, [&]() { return CookHullPoints(points); });
+        }
+
+        JPH::ShapeRefC CookStaticConvexHull(JoltShapeCache* cache, SubMesh& mesh)
+        {
+            VertexBuffer* buffer = nullptr;
+            U16 partition = 0u;
+            if (!SelectSubmeshPartition(mesh, buffer, partition))
+            {
+                return {};
+            }
+
+            return AcquireStaticConvexHull(cache, buffer->getVertices(), buffer->getIndices(), buffer->getPartitionOffset(partition),
+                                           buffer->getPartitionIndexCount(partition));
+        }
+
+        JPH::ShapeRefC ScaleStaticShape(const JPH::Shape& shape, const float3& scale)
+        {
+            const JPH::Vec3 joltScale(scale.x, scale.y, scale.z);
+            if (!IsFinite(scale) || !shape.IsValidScale(joltScale))
+            {
+                return {};
+            }
+            return new JPH::ScaledShape(&shape, joltScale);
+        }
+
+        const char* SubmeshColliderName(const StaticSubmeshCollider collider) noexcept
+        {
+            switch (collider)
+            {
+                case StaticSubmeshCollider::TRIANGLE_MESH: return "triangle mesh";
+                case StaticSubmeshCollider::CONVEX_HULL: return "convex hull";
+                default: return "unknown";
+            }
         }
 
         JPH::ShapeRefC CreateShapeForNode(const SceneGraphNode& node, const BoundingBox& localBounds, const float3& scale)
@@ -576,11 +1157,11 @@ namespace Divide
     class PhysicsAssetJolt final : public PhysicsAsset
     {
     public:
-        PhysicsAssetJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& metrics, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const U64& writeBackGeneration, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds, JPH::ShapeRefC meshShape) noexcept
+        PhysicsAssetJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& metrics, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const U64& writeBackGeneration, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds, JPH::ShapeRefC staticSubmeshShape) noexcept
             : PhysicsAsset(parent)
             , _localAtSync()
             , _parentWorldAtSync()
-            , _meshShape(MOV(meshShape))
+            , _staticSubmeshShape(MOV(staticSubmeshShape))
             , _shapeBounds(localBounds)
             , _syncedOrientation(worldTransform._orientation)
             , _syncedPosition(worldTransform._translation)
@@ -1019,8 +1600,8 @@ namespace Divide
             _syncedScale = worldScale;
             _shapeBounds = localBounds;
 
-            const JPH::ShapeRefC shape = _meshShape != nullptr
-                ? ScaleStaticMesh(*_meshShape.GetPtr(), worldScale)
+            const JPH::ShapeRefC shape = _staticSubmeshShape != nullptr
+                ? ScaleStaticShape(*_staticSubmeshShape.GetPtr(), worldScale)
                 : CreateShapeForNode(*node, localBounds, worldScale);
             _shapeSuspended = shape == nullptr;
             if (_shapeSuspended)
@@ -1037,7 +1618,7 @@ namespace Divide
     private:
         TransformValues _localAtSync;
         TransformValues _parentWorldAtSync;
-        JPH::ShapeRefC _meshShape;
+        JPH::ShapeRefC _staticSubmeshShape;
         BoundingBox _shapeBounds;
         quatf _syncedOrientation;
         float3 _syncedPosition;
@@ -1065,7 +1646,10 @@ namespace Divide
     {
     }
 
-    PhysicsJolt::~PhysicsJolt() = default;
+    PhysicsJolt::~PhysicsJolt()
+    {
+        static_cast<void>(closePhysicsAPI());
+    }
 
     ErrorCode PhysicsJolt::initPhysicsAPI( [[maybe_unused]] const F32 simSpeed )
     {
@@ -1080,7 +1664,7 @@ namespace Divide
         JPH::Factory::sInstance = _factory.get();
 
         JPH::RegisterTypes();
-
+        _shapeCache = std::make_unique<JoltShapeCache>();
         Configuration::Physics& physicsConfig = context().config().physics;
         _maxBodies = ClampCapacity("maxBodies", physicsConfig.maxBodies);
         _maxBodyPairs = ClampCapacity("maxBodyPairs", physicsConfig.maxBodyPairs);
@@ -1128,13 +1712,18 @@ namespace Divide
     bool PhysicsJolt::closePhysicsAPI()
     {
         _debugRenderer.reset();
+        _shapeCache.reset();
         _physicsSystem.reset();
         _threadPool.reset();
         _allocator.reset();
-        JPH::UnregisterTypes();
-        _factory.reset();
-        JPH::Factory::sInstance = nullptr;
+        if (_factory != nullptr)
+        {
+            JPH::UnregisterTypes();
+            JPH::Factory::sInstance = nullptr;
+            _factory.reset();
+        }
         _capacityWarned = false;
+        _shapeCacheReleasePending = false;
 
         return true;
     }
@@ -1142,6 +1731,12 @@ namespace Divide
     /// Process results
     void PhysicsJolt::frameStartedInternal(const U64 deltaTimeGameUS )
     {
+        if (_shapeCacheReleasePending && _shapeCache != nullptr)
+        {
+            _shapeCache->releaseUnused();
+            _shapeCacheReleasePending = false;
+        }
+
         const F32 deltaTimeSec = Time::MicrosecondsToSeconds<F32>(deltaTimeGameUS);
         const I32 collisionSteps = CollisionStepsFor(deltaTimeSec, _sceneSettings._collisionStepsPerSecond);
 
@@ -1218,6 +1813,7 @@ namespace Divide
 
     bool PhysicsJolt::destroyPhysicsScene([[maybe_unused]] const Scene& scene )
     {
+        _shapeCacheReleasePending = _shapeCache != nullptr;
         return true;
     }
 
@@ -1269,10 +1865,15 @@ namespace Divide
             {
                 const auto* body = node->get<RigidBodyComponent>();
                 const auto& mesh = node->getNode<SubMesh>();
-                return body != nullptr && body->staticMeshColliderEnabled() &&
+                const StaticSubmeshCollider collider = body != nullptr
+                    ? body->staticSubmeshCollider()
+                    : StaticSubmeshCollider::NONE;
+                return body != nullptr &&
+                       to_U32(collider) > to_U32(StaticSubmeshCollider::NONE) &&
+                       to_U32(collider) < to_U32(StaticSubmeshCollider::COUNT) &&
                        body->physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC &&
                        mesh.boneCount() == 0u && node->instanceCount() == 1u &&
-                       !RigidBodyComponent::Attorney::meshGeometryRejected(*body);
+                       !RigidBodyComponent::Attorney::submeshColliderGeometryRejected(*body, collider);
             }
             default:
                 return false;
@@ -1312,7 +1913,7 @@ namespace Divide
         const BoundingBox localBounds = node->getNode().getBounds();
 
         const bool staticMesh = node->handle()._type == SceneNodeType::TYPE_SUBMESH;
-        JPH::ShapeRefC meshShape;
+        JPH::ShapeRefC staticSubmeshShape;
         JPH::ShapeRefC shape;
         if (staticMesh)
         {
@@ -1321,14 +1922,34 @@ namespace Divide
             {
                 return nullptr;
             }
-            meshShape = CookStaticMesh(node->getNode<SubMesh>());
-            if (meshShape == nullptr)
+
+            const StaticSubmeshCollider collider = parentComp.staticSubmeshCollider();
+            if (_shapeCache != nullptr)
             {
-                Console::warnfn("PhysicsJolt: invalid collision mesh on submesh [ {} ]", node->name().c_str());
-                RigidBodyComponent::Attorney::rejectMeshGeometry(parentComp);
+                _shapeCache->configure(Paths::g_collisionMeshCacheLocation.fileSystemPath(), true);
+            }
+            switch (collider)
+            {
+                case StaticSubmeshCollider::TRIANGLE_MESH:
+                    staticSubmeshShape = CookStaticMesh(_shapeCache.get(), node->getNode<SubMesh>());
+                    break;
+                case StaticSubmeshCollider::CONVEX_HULL:
+                    staticSubmeshShape = CookStaticConvexHull(_shapeCache.get(), node->getNode<SubMesh>());
+                    break;
+                default:
+                    break;
+            }
+            if (staticSubmeshShape == nullptr)
+            {
+                const char* failureHint = collider == StaticSubmeshCollider::CONVEX_HULL
+                    ? "check indices, finite positions, volume, and Jolt's 256-point limit"
+                    : "check indices and finite positions";
+                Console::warnfn("PhysicsJolt: failed to cook {} collider geometry on submesh [ {} ]; {}",
+                                SubmeshColliderName(collider), node->name().c_str(), failureHint);
+                RigidBodyComponent::Attorney::rejectSubmeshColliderGeometry(parentComp, collider);
                 return nullptr;
             }
-            shape = ScaleStaticMesh(*meshShape.GetPtr(), scale);
+            shape = ScaleStaticShape(*staticSubmeshShape.GetPtr(), scale);
         }
         else
         {
@@ -1356,7 +1977,7 @@ namespace Divide
 
         _broadPhaseDirty = true;
 
-        auto* asset = new PhysicsAssetJolt(parentComp, *this, *_physicsSystem, _wakeScratch, _writeBackGeneration, bodyID, worldTransform, localBounds, MOV(meshShape));
+        auto* asset = new PhysicsAssetJolt(parentComp, *this, *_physicsSystem, _wakeScratch, _writeBackGeneration, bodyID, worldTransform, localBounds, MOV(staticSubmeshShape));
         bodyInterface.SetUserData(bodyID, reinterpret_cast<JPH::uint64>(asset));
         asset->physicsCollisionGroup(parentComp.physicsCollisionGroup());
         asset->wakeBodiesTouchingAddedStatic(bodyInterface);
@@ -1479,7 +2100,7 @@ namespace Divide
         {
             return false;
         }
-        const JPH::ShapeRefC shape = ScaleStaticMesh(*mesh.GetPtr(), { -2.f, 1.f, 3.f });
+        const JPH::ShapeRefC shape = ScaleStaticShape(*mesh.GetPtr(), { -2.f, 1.f, 3.f });
         if (shape == nullptr)
         {
             return false;
@@ -1531,6 +2152,186 @@ namespace Divide
         }
         restingHeight = to_F32(bodies.GetPosition(fallingID).GetY());
         return true;
+    }
+
+    bool PhysicsJoltRayTestAccess::queryPartitionedConvexHull(PhysicsJolt& backend, const Ray& gapRay, const Ray& otherPartitionRay,
+                                                              RayResult& hullGap, RayResult& hullOtherPartition, RayResult& meshGap)
+    {
+        if (backend._physicsSystem == nullptr)
+        {
+            return false;
+        }
+
+        vector<VertexBuffer::Vertex> vertices;
+        vector<U32> indices;
+        const auto appendCube = [&](const F32 minX, const F32 maxX)
+        {
+            const U32 vertexOffset = to_U32(vertices.size());
+            vertices.push_back({ ._position = { minX, -1.f, -1.f } });
+            vertices.push_back({ ._position = { maxX, -1.f, -1.f } });
+            vertices.push_back({ ._position = { maxX, -1.f, 1.f } });
+            vertices.push_back({ ._position = { minX, -1.f, 1.f } });
+            vertices.push_back({ ._position = { minX, 1.f, -1.f } });
+            vertices.push_back({ ._position = { maxX, 1.f, -1.f } });
+            vertices.push_back({ ._position = { maxX, 1.f, 1.f } });
+            vertices.push_back({ ._position = { minX, 1.f, 1.f } });
+
+            static constexpr U32 cubeTriangles[]
+            {
+                4u, 6u, 5u, 4u, 7u, 6u, 0u, 1u, 2u, 0u, 2u, 3u,
+                0u, 5u, 1u, 0u, 4u, 5u, 3u, 2u, 6u, 3u, 6u, 7u,
+                0u, 3u, 7u, 0u, 7u, 4u, 1u, 5u, 6u, 1u, 6u, 2u
+            };
+            for (const U32 index : cubeTriangles)
+            {
+                indices.push_back(vertexOffset + index);
+            }
+        };
+
+        appendCube(8.f, 9.f);
+        const size_t selectedPartitionOffset = indices.size();
+        appendCube(-3.f, -2.f);
+        appendCube(2.f, 3.f);
+        const size_t selectedPartitionCount = indices.size() - selectedPartitionOffset;
+
+        const JPH::ShapeRefC hull = CookStaticConvexHull(vertices, indices, selectedPartitionOffset, selectedPartitionCount);
+        const JPH::ShapeRefC mesh = CookStaticMesh(vertices, indices, selectedPartitionOffset, selectedPartitionCount);
+        if (hull == nullptr || mesh == nullptr)
+        {
+            return false;
+        }
+
+        auto queryShape = [&](const JPH::Shape& cookedShape, const Ray& ray, RayResult& result)
+        {
+            const JPH::ShapeRefC scaledShape = ScaleStaticShape(cookedShape, { -2.f, 1.f, 3.f });
+            if (scaledShape == nullptr)
+            {
+                return false;
+            }
+
+            const JPH::BodyCreationSettings settings(scaledShape.GetPtr(), JPH::RVec3(10.f, 4.f, 10.f),
+                                                     JPH::Quat::sIdentity(), JPH::EMotionType::Static, Layers::NON_MOVING);
+            JPH::BodyInterface& bodies = backend._physicsSystem->GetBodyInterface();
+            const JPH::BodyID id = bodies.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+            if (id.IsInvalid())
+            {
+                return false;
+            }
+            SCOPE_EXIT
+            {
+                bodies.RemoveBody(id);
+                bodies.DestroyBody(id);
+            };
+
+            result = {};
+            JoltRayQueryScratch storage;
+            CastRay(*backend._physicsSystem, ray, { 0.f, 20.f }, storage, [&](const JPH::BodyID hitID, const RayResult& hit)
+            {
+                if (hitID == id)
+                {
+                    result = hit;
+                }
+            });
+            return true;
+        };
+
+        return queryShape(*hull.GetPtr(), gapRay, hullGap) &&
+               queryShape(*hull.GetPtr(), otherPartitionRay, hullOtherPartition) &&
+               queryShape(*mesh.GetPtr(), gapRay, meshGap);
+    }
+
+    void PhysicsJoltRayTestAccess::configureShapeCache(PhysicsJolt& backend, const std::filesystem::path& directory, const bool enabled)
+    {
+        backend._shapeCache->configure(directory, enabled);
+    }
+
+    PhysicsJoltRayTestAccess::ShapeCacheCounters PhysicsJoltRayTestAccess::shapeCacheCounters(PhysicsJolt& backend)
+    {
+        const JoltShapeCache::Counters& counters = backend._shapeCache->counters();
+        return ShapeCacheCounters{ counters._cooks, counters._memoryHits, counters._diskHits, counters._diskWrites,
+                                   counters._diskRejects, backend._shapeCache->memoryEntries() };
+    }
+
+    void PhysicsJoltRayTestAccess::releaseUnusedCachedShapes(PhysicsJolt& backend)
+    {
+        backend._shapeCache->releaseUnused();
+    }
+
+    PhysicsJoltRayTestAccess::ShapeCacheProbe PhysicsJoltRayTestAccess::acquireCachedCube(PhysicsJolt& backend, const bool convexHull,
+                                                                                         const F32 halfSize, const float3& scale)
+    {
+        const vector<VertexBuffer::Vertex> vertices
+        {
+            { ._position = { -halfSize, -halfSize, -halfSize } },
+            { ._position = {  halfSize, -halfSize, -halfSize } },
+            { ._position = {  halfSize, -halfSize,  halfSize } },
+            { ._position = { -halfSize, -halfSize,  halfSize } },
+            { ._position = { -halfSize,  halfSize, -halfSize } },
+            { ._position = {  halfSize,  halfSize, -halfSize } },
+            { ._position = {  halfSize,  halfSize,  halfSize } },
+            { ._position = { -halfSize,  halfSize,  halfSize } }
+        };
+        const vector<U32> indices
+        {
+            4u, 6u, 5u, 4u, 7u, 6u, 0u, 1u, 2u, 0u, 2u, 3u,
+            0u, 5u, 1u, 0u, 4u, 5u, 3u, 2u, 6u, 3u, 6u, 7u,
+            0u, 3u, 7u, 0u, 7u, 4u, 1u, 5u, 6u, 1u, 6u, 2u
+        };
+
+        const JPH::ShapeRefC shape = convexHull
+            ? AcquireStaticConvexHull(backend._shapeCache.get(), vertices, indices, 0u, indices.size())
+            : AcquireStaticMesh(backend._shapeCache.get(), vertices, indices, 0u, indices.size());
+        ShapeCacheProbe probe;
+        if (shape == nullptr)
+        {
+            return probe;
+        }
+        const JPH::ShapeRefC scaled = ScaleStaticShape(*shape.GetPtr(), scale);
+        if (scaled == nullptr)
+        {
+            return probe;
+        }
+
+        const JPH::Vec3 extent = scaled->GetLocalBounds().GetSize();
+        probe._valid = true;
+        probe._shape = shape.GetPtr();
+        probe._scaledExtents = float3{ extent.GetX(), extent.GetY(), extent.GetZ() };
+        return probe;
+    }
+
+    bool PhysicsJoltRayTestAccess::rejectsDegenerateConvexHull(PhysicsJolt& backend)
+    {
+        if (backend._physicsSystem == nullptr)
+        {
+            return false;
+        }
+
+        const vector<VertexBuffer::Vertex> vertices
+        {
+            { ._position = { 0.f, 0.f, 0.f } },
+            { ._position = { 1.f, 0.f, 0.f } },
+            { ._position = { 1.f, 0.f, 1.f } },
+            { ._position = { 0.f, 0.f, 1.f } }
+        };
+        const vector<U32> indices{ 0u, 1u, 2u, 0u, 2u, 3u };
+        return CookStaticConvexHull(vertices, indices, 0u, indices.size()) == nullptr;
+    }
+
+    bool PhysicsJoltRayTestAccess::rejectsMalformedConvexHullIndices(PhysicsJolt& backend)
+    {
+        if (backend._physicsSystem == nullptr)
+        {
+            return false;
+        }
+
+        const vector<VertexBuffer::Vertex> vertices
+        {
+            { ._position = { 0.f, 0.f, 0.f } },
+            { ._position = { 1.f, 0.f, 0.f } },
+            { ._position = { 0.f, 1.f, 0.f } }
+        };
+        const vector<U32> indices{ 0u, 1u, 99u };
+        return CookStaticConvexHull(vertices, indices, 0u, indices.size()) == nullptr;
     }
 
     PhysicsJoltRayTestAccess::ScratchStats PhysicsJoltRayTestAccess::scratchStats([[maybe_unused]] PhysicsJolt& backend, PhysicsRayQueryScratch& scratch)
