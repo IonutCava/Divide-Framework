@@ -28,7 +28,8 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
 	<tileFactor material="1" channel="1" s="1.5" t="1.5"/> 
 </alphaMaps>
 
-<vegetation>
+<!-- cameraPush bends nearby grass away from the active camera. nearDensity adds extra instances near it. All values are editable per vegetation node in the editor. -->
+<vegetation cameraPush="true" cameraPushRadius="1.2" cameraPushStrength="0.5" cameraPushDrop="0.2" cameraPushHeight="4" nearDensity="true" nearDensityRadius="12">
     <vegetationTextureLocation>assets/miscimages</vegetationTextureLocation>
     <!-- One grassMap element per layer (up to 8). RGBA masks: 1=red, 2=green, 4=blue, 8=alpha. Only grass materials generate grass. -->
     <grassMap channelMask="3">alpha_maps_Alpha1.png</grassMap>

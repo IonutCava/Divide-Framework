@@ -1,0 +1,29 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _VEGETATION_CAMERA_PUSH_CMN_
+#define _VEGETATION_CAMERA_PUSH_CMN_
+
+// x = horizontal radius, y = tip strength (0 when disabled), z = vertical drop fraction, w = height fade end.
+uniform vec4 dvd_grassCameraPush;
+
+float grassCameraPushReach() {
+    return dvd_grassCameraPush.y * sqrt(1.f + dvd_grassCameraPush.z * dvd_grassCameraPush.z);
+}
+
+// Horizontal push away from the camera, weighted towards the card tip, plus a drop that bends the card over.
+vec3 grassCameraPushOffset( const in vec3 rootW, const in vec3 cameraW, const in float cardFraction ) {
+    const vec2 toRoot = rootW.xz - cameraW.xz;
+    const float distXZ = length(toRoot);
+    const float heightFade = 1.f - smoothstep(dvd_grassCameraPush.w * 0.5f, dvd_grassCameraPush.w, abs(cameraW.y - rootW.y));
+    const float push = dvd_grassCameraPush.y * (1.f - smoothstep(0.f, dvd_grassCameraPush.x, distXZ)) * heightFade;
+    if (push <= 0.f) {
+        return vec3(0.f);
+    }
+
+    // Directly above the root the horizontal direction is undefined. Nudge along +X so the blade still moves.
+    const vec2 direction = distXZ > 1e-4f ? toRoot / distXZ : vec2(1.f, 0.f);
+    const float bend = cardFraction * cardFraction;
+    return vec3(direction.x * push * bend, -dvd_grassCameraPush.z * push * bend, direction.y * push * bend);
+}
+
+#endif //_VEGETATION_CAMERA_PUSH_CMN_

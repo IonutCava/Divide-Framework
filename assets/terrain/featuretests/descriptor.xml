@@ -7,7 +7,7 @@
 <alphaMaps file="alpha_maps.xml">
     <tileFactor material="0" channel="0" s="4" t="4"/>
 </alphaMaps>
-<vegetation>
+<vegetation cameraPush="false" cameraPushRadius="1.2" cameraPushStrength="0.5" cameraPushDrop="0.2" cameraPushHeight="4" nearDensity="false" nearDensityRadius="12">
     <vegetationTextureLocation>assets/miscimages</vegetationTextureLocation>
     <grassMap channelMask="0">alpha_maps_Alpha1.png</grassMap>
     <grassBillboard1 scale="0.75">billboardgrass0001.png</grassBillboard1>

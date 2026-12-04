@@ -35,6 +35,48 @@
 
 namespace Divide
 {
+inline void GrassCameraPushSettings::saveToXML( boost::property_tree::ptree& pt ) const
+{
+    pt.put( "vegetation.cameraPush", _enabled );
+    pt.put( "vegetation.cameraPushRadius", _radius );
+    pt.put( "vegetation.cameraPushStrength", _strength );
+    pt.put( "vegetation.cameraPushDrop", _drop );
+    pt.put( "vegetation.cameraPushHeight", _height );
+}
+
+inline void GrassCameraPushSettings::loadFromXML( const boost::property_tree::ptree& pt )
+{
+    const auto readPositive = [&pt]( const char* key, const F32 fallback )
+    {
+        const F32 value = pt.get<F32>( key, fallback );
+        return std::isfinite( value ) && value > 0.f ? value : fallback;
+    };
+    const auto readNonNegative = [&pt]( const char* key, const F32 fallback )
+    {
+        const F32 value = pt.get<F32>( key, fallback );
+        return std::isfinite( value ) && value >= 0.f ? value : fallback;
+    };
+
+    _enabled = pt.get<bool>( "vegetation.cameraPush", _enabled );
+    _radius = readPositive( "vegetation.cameraPushRadius", _radius );
+    _strength = readNonNegative( "vegetation.cameraPushStrength", _strength );
+    _drop = std::clamp( readNonNegative( "vegetation.cameraPushDrop", _drop ), 0.f, 1.f );
+    _height = readPositive( "vegetation.cameraPushHeight", _height );
+}
+
+inline void GrassNearDensitySettings::saveToXML( boost::property_tree::ptree& pt ) const
+{
+    pt.put( "vegetation.grassNearDensity", _enabled );
+    pt.put( "vegetation.grassNearDensityRadius", _radius );
+}
+
+inline void GrassNearDensitySettings::loadFromXML( const boost::property_tree::ptree& pt )
+{
+    const F32 radius = pt.get<F32>( "vegetation.grassNearDensityRadius", _radius );
+    _enabled = pt.get<bool>( "vegetation.grassNearDensity", _enabled );
+    _radius = std::isfinite( radius ) && radius > 0.f ? radius : _radius;
+}
+
 template<>
 inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
 {
@@ -66,6 +108,13 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
     Util::Hash_combine( hash,
                         descriptor.name,
                         descriptor.chunkSize,
+                        descriptor.grassCameraPush._enabled,
+                        descriptor.grassCameraPush._radius,
+                        descriptor.grassCameraPush._strength,
+                        descriptor.grassCameraPush._drop,
+                        descriptor.grassCameraPush._height,
+                        descriptor.grassNearDensity._enabled,
+                        descriptor.grassNearDensity._radius,
                         descriptor.billboardTextureArray,
                         descriptor.treeScales.x,
                         descriptor.treeScales.y,

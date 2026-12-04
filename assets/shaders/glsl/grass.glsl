@@ -11,6 +11,7 @@
 #include "sceneData.cmn"
 #include "lightingDefaults.vert"
 #include "vegetationWind.cmn"
+#include "vegetationCameraPush.cmn"
 
 VegetationData GrassData(in uint instanceID) {
     return grassData[dvd_InstanceDataOffset + instanceID];
@@ -64,6 +65,9 @@ void main() {
 #if !defined(VEGETATION_WIND_DISABLED)
         VAR._vertexW.xz += grassWindSway(data.positionAndScale.xyz, VAR._vertexW.xyz, GRASS_WIND_BEND(max(dvd_Vertex.y, 0.f), cardFraction));
 #endif //!VEGETATION_WIND_DISABLED
+#if !defined(SHADOW_PASS) && !defined(VEGETATION_CAMERA_PUSH_DISABLED)
+        VAR._vertexW.xyz += grassCameraPushOffset(data.positionAndScale.xyz, dvd_CameraPosition, cardFraction);
+#endif //!SHADOW_PASS && !VEGETATION_CAMERA_PUSH_DISABLED
 
 #       if 1
             const vec2 viewDirection = normalize(VAR._vertexW.xz - dvd_CameraPosition.xz);

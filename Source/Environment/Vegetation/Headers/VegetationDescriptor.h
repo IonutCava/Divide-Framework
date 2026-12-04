@@ -55,6 +55,27 @@ struct GrassPlacementSample
     U8 _channelMask = 15u;
 };
 
+struct GrassCameraPushSettings
+{
+    void saveToXML( boost::property_tree::ptree& pt ) const;
+    void loadFromXML( const boost::property_tree::ptree& pt );
+
+    bool _enabled = true;
+    F32 _radius = 1.2f;
+    F32 _strength = 0.5f;
+    F32 _drop = 0.2f;
+    F32 _height = 4.0f;
+};
+
+struct GrassNearDensitySettings
+{
+    void saveToXML( boost::property_tree::ptree& pt ) const;
+    void loadFromXML( const boost::property_tree::ptree& pt );
+
+    bool _enabled = true;
+    F32 _radius = 12.0f;
+};
+
 template<>
 struct PropertyDescriptor<Vegetation>
 {
@@ -65,6 +86,8 @@ struct PropertyDescriptor<Vegetation>
     string billboardTextureArray = "";
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
     float4 grassScales = VECTOR4_UNIT;
+    GrassCameraPushSettings grassCameraPush{};
+    GrassNearDensitySettings grassNearDensity{};
     float4 treeScales = VECTOR4_UNIT;
     float4 treeDensities = VECTOR4_UNIT;
     Terrain* parentTerrain = nullptr;

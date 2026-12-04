@@ -851,6 +851,13 @@ void Terrain::createVegetation( PlatformContext& context )
         GetVariableF( _descriptor, "grassScale2" ),
         GetVariableF( _descriptor, "grassScale3" ),
         GetVariableF( _descriptor, "grassScale4" ) );
+    vegDetails.grassCameraPush._enabled = GetVariableF( _descriptor, "grassCameraPush" ) > 0.5f;
+    vegDetails.grassCameraPush._radius = GetVariableF( _descriptor, "grassCameraPushRadius" );
+    vegDetails.grassCameraPush._strength = GetVariableF( _descriptor, "grassCameraPushStrength" );
+    vegDetails.grassCameraPush._drop = GetVariableF( _descriptor, "grassCameraPushDrop" );
+    vegDetails.grassCameraPush._height = GetVariableF( _descriptor, "grassCameraPushHeight" );
+    vegDetails.grassNearDensity._enabled = GetVariableF( _descriptor, "grassNearDensity" ) > 0.5f;
+    vegDetails.grassNearDensity._radius = GetVariableF( _descriptor, "grassNearDensityRadius" );
 
     string currentImage = GetVariable( _descriptor, "grassBillboard1" );
     if ( !currentImage.empty() )
@@ -1460,12 +1467,26 @@ float2 Terrain::getAltitudeRange() const noexcept
 void Terrain::saveToXML(boost::property_tree::ptree& pt) const
 {
     SaveToXML(_descriptor, pt);
+    if ( _vegetation != INVALID_HANDLE<Vegetation> )
+    {
+        if ( const Vegetation* vegetation = Get( _vegetation ) )
+        {
+            vegetation->saveSettingsToXML( pt );
+        }
+    }
     Object3D::saveToXML(pt);
 }
 
 void Terrain::loadFromXML(const boost::property_tree::ptree& pt)
 {
     Object3D::loadFromXML(pt);
+    if ( _vegetation != INVALID_HANDLE<Vegetation> )
+    {
+        if ( Vegetation* vegetation = Get( _vegetation ) )
+        {
+            vegetation->loadSettingsFromXML( pt );
+        }
+    }
 }
 
 } //namespace Divide
