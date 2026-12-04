@@ -466,6 +466,10 @@ namespace Divide
         public:
             void WriteBytes(const void* data, const size_t size) override
             {
+                if (size == 0u || data == nullptr)
+                {
+                    return;
+                }
                 const U8* bytes = static_cast<const U8*>(data);
                 _bytes.insert(_bytes.end(), bytes, bytes + size);
             }
@@ -485,6 +489,15 @@ namespace Divide
             void ReadBytes(void* data, const size_t size) override
             {
                 if (_overrun || size > _size - _position)
+                {
+                    _overrun = true;
+                    return;
+                }
+                if (size == 0u)
+                {
+                    return;
+                }
+                if (data == nullptr || _data == nullptr)
                 {
                     _overrun = true;
                     return;
