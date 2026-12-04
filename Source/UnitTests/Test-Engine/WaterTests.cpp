@@ -5,13 +5,13 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Environment/Water/Headers/Water.h"
 #include "Scenes/Headers/SceneState.h"
-#include "../../../Assets/Shaders/GLSL/Common/waterComposite.cmn"
+#include "../../../assets/shaders/glsl/common/waterComposite.cmn"
 
 #define UNDERWATER_SMOOTHSTEP(EDGE0, EDGE1, X) WaterTestSmoothStep((EDGE0), (EDGE1), (X))
 #define UNDERWATER_SATURATE(X) WaterTestSaturate((X))
 #define UNDERWATER_MIN(A, B) std::min((A), (B))
 #define UNDERWATER_MAX(A, B) std::max((A), (B))
-#include "../../../Assets/Shaders/GLSL/Common/underwaterBlend.cmn"
+#include "../../../assets/shaders/glsl/common/underwaterBlend.cmn"
 
 #include <algorithm>
 #include <cmath>

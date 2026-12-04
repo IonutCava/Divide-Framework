@@ -315,6 +315,7 @@ namespace Divide::RenderSmokeTest
         U64 _allowedPeakRequestMax{ 0u };
         std::array<Memory::AllocationBucket, Config::AllocationTracking::MAX_ALLOW_REASONS> _allowedByReason{};
         std::array<U64, to_base( Memory::AllocationOrigin::COUNT )> _originTotals{};
+        std::array<Memory::AllocationTagBucket, to_base( Memory::AllocationPhase::COUNT )> _phaseTotals{};
         std::array<Memory::AllocationBucket, to_base( Memory::ExternalAllocationOrigin::COUNT )> _externalTotals{};
         U64 _unticketedWaits{ 0u };
         U64 _lateAdmissions{ 0u };
@@ -380,6 +381,7 @@ namespace Divide::RenderSmokeTest
         U64 _allowedPeakRequestMax{ 0u };
         std::array<Memory::AllocationBucket, Config::AllocationTracking::MAX_ALLOW_REASONS> _allowedByReason{};
         std::array<U64, to_base( Memory::AllocationOrigin::COUNT )> _originTotals{};
+        decltype( MidFrameAllocSummary::_phaseTotals ) _phaseTotals{};
         std::array<Memory::AllocationBucket, to_base( Memory::ExternalAllocationOrigin::COUNT )> _externalTotals{};
         U64 _unticketedWaits{ 0u };
         U64 _lateAdmissions{ 0u };

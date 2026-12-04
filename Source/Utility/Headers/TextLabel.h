@@ -41,7 +41,7 @@ namespace Divide {
 
 namespace Font {
     constexpr const char* DIVIDE_DEFAULT = "DroidSerif-Regular.ttf"; /*"Test.ttf"*/
-    constexpr const char* BATANG = "Batang.ttf";
+    constexpr const char* BATANG = "batang.ttf";
     constexpr const char* DEJA_VU = "DejaVuSans.ttf";
     constexpr const char* DROID_SERIF = "DroidSerif-Regular.ttf";
     constexpr const char* DROID_SERIF_ITALIC = "DroidSerif-Italic.ttf";

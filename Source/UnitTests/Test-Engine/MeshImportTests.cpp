@@ -86,12 +86,12 @@ namespace Divide
         for ( const auto& [name, minHeight, maxHeight] : {
             std::tuple{"dwarf.x", 1.7f, 1.9f},
             std::tuple{"Bob.md5mesh", 2.5f, 2.9f},
-            std::tuple{"Testwuson.X", 0.8f, 1.2f} } )
+            std::tuple{"Testwuson.x", 0.8f, 1.2f} } )
         {
             CAPTURE( name );
             XML::detail::SerializerContext settings;
             const string settingsName = Util::StringFormat( "{}.import.xml", name );
-            REQUIRE( settings.read( ResourcePath{"Assets"} / "Models", settingsName.c_str(), "import" ) );
+            REQUIRE( settings.read( ResourcePath{"assets"} / "models", settingsName.c_str(), "import" ) );
             const float3 angles{
                 settings.XmlTree.get<F32>( "import.rotation.<xmlattr>.x" ),
                 settings.XmlTree.get<F32>( "import.rotation.<xmlattr>.y" ),
@@ -99,7 +99,7 @@ namespace Divide
             };
             const F32 scale = settings.XmlTree.get<F32>( "import.scale" );
             Assimp::Importer importer;
-            const std::filesystem::path path = std::filesystem::path{"Assets"} / "Models" / name;
+            const std::filesystem::path path = std::filesystem::path{"assets"} / "models" / name;
             const aiScene* scene = importer.ReadFile( path.string(), 0u );
             REQUIRE( scene != nullptr );
             REQUIRE( scene->mRootNode != nullptr );
@@ -392,7 +392,7 @@ namespace Divide
     {
         using namespace DVDConverter::detail;
 
-        const std::filesystem::path model = std::filesystem::path{ "Assets" } / "Models" / "Bob.md5mesh";
+        const std::filesystem::path model = std::filesystem::path{ "assets" } / "models" / "Bob.md5mesh";
         Assimp::Importer importer;
         const aiScene* scene = importer.ReadFile( model.string(), 0u );
         INFO( importer.GetErrorString() );
