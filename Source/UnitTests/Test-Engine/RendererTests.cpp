@@ -407,12 +407,11 @@ namespace Divide
         image._targetType = TextureType::TEXTURE_2D_ARRAY;
         Set( AddBinding( bindings, 0u, ShaderStageVisibility::FRAGMENT )._data, image, SamplerDescriptor{} );
         GFXDevice::GFXDescriptorSet merged{};
-        std::weak_ptr<const ResourceBindingSet> old;
+        const U64 liveBefore = GetResourceBindingStorageStats()._live;
         {
             GFX::BindShaderResourcesCommand command{};
             command._usage = DescriptorSetUsage::PER_DRAW;
             command._resources = CreateResourceBindings( bindings, {} );
-            old = command._resources;
             const U64 materialRevision = command._resources->_revision;
             merged.update( command );
             GFX::BindShaderResourcesCommand partial{};
@@ -423,16 +422,16 @@ namespace Divide
             CHECK( merged.impl()._bindingCount == 2u );
             CHECK( merged.stableBindingRevisions()[0] == materialRevision );
             CHECK( merged.stableBindingRevisions()[10] == 0u );
-            CHECK_FALSE( old.expired() );
+            CHECK( GetResourceBindingStorageStats()._live == liveBefore + 1u );
         }
-        CHECK_FALSE( old.expired() );
+        CHECK( GetResourceBindingStorageStats()._live == liveBefore + 1u );
         merged.clear();
-        CHECK( old.expired() );
+        CHECK( GetResourceBindingStorageStats()._live == liveBefore );
     }
 
     TEST_CASE( "Command pools release immutable bindings while retaining reusable buffers", "[renderer][bindings][render_smoke]" )
     {
-        std::weak_ptr<const ResourceBindingSet> revision;
+        const U64 liveBefore = GetResourceBindingStorageStats()._live;
         {
             GFX::CommandBufferPool pool{ 1u };
             const auto populate = [&]
@@ -440,22 +439,21 @@ namespace Divide
                 auto handle = pool.allocateBuffer( "Retained bindings", 32u );
                 auto* command = pool.get( handle )->add<GFX::BindShaderResourcesCommand>();
                 command->_resources = CreateResourceBindings( DescriptorSet{}, {} );
-                revision = command->_resources;
                 return handle;
             };
             auto handle = populate();
             auto* buffer = pool.get( handle );
             pool.deallocateBuffer( handle );
-            CHECK( revision.expired() );
+            CHECK( GetResourceBindingStorageStats()._live == liveBefore );
             handle = populate();
             CHECK( pool.get( handle ) == buffer );
             pool.reset();
-            CHECK( revision.expired() );
+            CHECK( GetResourceBindingStorageStats()._live == liveBefore );
             handle = populate();
             CHECK( pool.get( handle ) == buffer );
-            CHECK_FALSE( revision.expired() );
+            CHECK( GetResourceBindingStorageStats()._live == liveBefore + 1u );
         }
-        CHECK( revision.expired() );
+        CHECK( GetResourceBindingStorageStats()._live == liveBefore );
     }
 
     TEST_CASE( "Binding diagnostics canonicalize effective tuples and stay bounded", "[renderer][bindings][render_smoke]" )
