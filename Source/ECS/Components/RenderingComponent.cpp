@@ -721,8 +721,7 @@ namespace Divide
                     Console::errorfn( "Material binding preparation failed: package shader is unavailable." );
                     return false;
                 }
-                pkg.descriptorSetCmd()._resources = material->getResourceBindings( renderStagePass, program->descriptor() );
-                if ( pkg.descriptorSetCmd()._resources == nullptr )
+                if ( !material->refreshResourceBindings( renderStagePass, program->descriptor(), pkg.descriptorSetCmd()._resources ) )
                 {
                     return false;
                 }
