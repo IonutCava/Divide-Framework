@@ -29,7 +29,7 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
 </alphaMaps>
 
 <vegetation>
-    <vegetationTextureLocation>Assets/MiscImages</vegetationTextureLocation>
+    <vegetationTextureLocation>assets/miscimages</vegetationTextureLocation>
     <!-- One grassMap element per layer (up to 8). RGBA masks: 1=red, 2=green, 4=blue, 8=alpha. Only grass materials generate grass. -->
     <grassMap channelMask="3">alpha_maps_Alpha1.png</grassMap>
     <grassMap channelMask="8">alpha_maps_Alpha2.png</grassMap>

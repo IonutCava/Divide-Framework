@@ -8,6 +8,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Platform/Audio/Headers/AudioDescriptor.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
+#include "Platform/Audio/sdl_mixer/Headers/SDLWrapper.h"
 #include "Platform/File/Headers/FileManagement.h"
 
 #include <SDL3/SDL.h>
@@ -17,6 +18,37 @@
 
 namespace Divide
 {
+    namespace Attorney
+    {
+        class MusicRemovalTestAccess
+        {
+        public:
+            static bool HasCurrentPlaylist(const SFXDevice& sfx)
+            {
+                return !sfx._currentPlaylist.second.empty();
+            }
+
+            static bool HasCachedMusic(const SFXDevice& sfx, const Handle<AudioDescriptor> music)
+            {
+                const auto& backend = static_cast<const SDL_API&>(*sfx._api);
+                const auto entry = backend._musicMap.find(to_U32(music));
+                return entry != backend._musicMap.end() && entry->second._audio != nullptr;
+            }
+
+            static bool HasTrackAudio(const SFXDevice& sfx)
+            {
+                const auto& backend = static_cast<const SDL_API&>(*sfx._api);
+                return MIX_GetTrackAudio(backend._activeSong) != nullptr;
+            }
+
+            static bool IsTrackPlaying(const SFXDevice& sfx)
+            {
+                const auto& backend = static_cast<const SDL_API&>(*sfx._api);
+                return MIX_TrackPlaying(backend._activeSong);
+            }
+        };
+    }
+
     namespace
     {
         struct AudioDriverScope
@@ -79,6 +111,7 @@ namespace Divide
             Playing,
             Paused,
             SimulationPaused,
+            RemovePlaying,
         };
 
         // Drives the production shutdown path: PlatformContext::terminate resets its owning pointer to the SFXDevice,
@@ -172,6 +205,24 @@ namespace Divide
                 }
                 sfx.addMusic( 0u, music );
                 REQUIRE( sfx.playMusic( 0u ) );
+                if ( mode == TeardownMode::RemovePlaying )
+                {
+                    using Access = Attorney::MusicRemovalTestAccess;
+                    REQUIRE( Access::HasCurrentPlaylist( sfx ) );
+                    REQUIRE( Access::HasCachedMusic( sfx, music ) );
+                    REQUIRE( Access::IsTrackPlaying( sfx ) );
+                    sfx.removeMusic( music );
+                    CHECK_FALSE( Access::HasCurrentPlaylist( sfx ) );
+                    CHECK_FALSE( Access::HasCachedMusic( sfx, music ) );
+                    CHECK_FALSE( Access::HasTrackAudio( sfx ) );
+                    CHECK_FALSE( Access::IsTrackPlaying( sfx ) );
+                    CHECK( sfx.musicTrackCount( 0u ) == 0u );
+
+                    sfx.addMusic( 0u, music );
+                    REQUIRE( sfx.playMusic( 0u ) );
+                    CHECK( Access::HasCachedMusic( sfx, music ) );
+                    CHECK( Access::IsTrackPlaying( sfx ) );
+                }
                 if ( mode == TeardownMode::Paused )
                 {
                     sfx.pauseMusic();
@@ -300,6 +351,46 @@ namespace Divide
     TEST_CASE( "Destroying a device whose audio initialisation failed is safe", "[audio]" )
     {
         RunTeardown( "divide-no-such-audio-driver", "divide-audio-teardown-failed.wav", false, TeardownMode::Playing );
+    }
+
+    TEST_CASE( "Removing playing music clears the current playlist and evicts the audio", "[audio]" )
+    {
+        RunTeardown( "dummy", "divide-audio-remove-playing.wav", true, TeardownMode::RemovePlaying );
+    }
+
+    TEST_CASE( "Removing a music handle drops it from every registered playlist", "[audio]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const AudioDriverScope audioDriver( "dummy" );
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        SFXDevice& sfx = context.sfx();
+        sfx.apiID( SFXDevice::AudioAPI::SDL );
+        REQUIRE( sfx.initAudioAPI() == ErrorCode::NO_ERR );
+
+        const Handle<AudioDescriptor> first{ ._generation = 0u, ._index = 1u };
+        const Handle<AudioDescriptor> second{ ._generation = 0u, ._index = 2u };
+        sfx.addMusic( 0u, first );
+        sfx.addMusic( 0u, second );
+        sfx.addMusic( 1u, first );
+
+        sfx.removeMusic( first );
+        CHECK( sfx.musicTrackCount( 0u ) == 1u );
+        CHECK( sfx.musicTrackCount( 1u ) == 0u );
+
+        // A removed handle may be freed, so a second removal and an unrelated handle must be harmless
+        sfx.removeMusic( first );
+        CHECK( sfx.musicTrackCount( 0u ) == 1u );
+        sfx.removeMusic( second );
+        CHECK( sfx.musicTrackCount( 0u ) == 0u );
     }
 
     TEST_CASE( "A finished music track advances the playlist once", "[audio]" )

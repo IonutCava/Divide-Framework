@@ -59,7 +59,7 @@
         static bool seen_this = false;                    \
         if (!seen_this) {                                 \
             seen_this = true;                             \
-            Console::errorfn("[ STUBBED ] {} ({} : {})\n",\
+            Console::warnfn("[ STUBBED ] {} ({} : {})\n",\
                              x, __FILE__, __LINE__);      \
         }                                                 \
     } while (0)

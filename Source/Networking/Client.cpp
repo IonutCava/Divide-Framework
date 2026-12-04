@@ -60,12 +60,22 @@ namespace Divide::Networking
     void Client::disconnect()
     {
         _stopping = true;
+        _disconnectTimedOut = false;
 
-        // If connection exists, and it's connected then...
         if (isConnected())
         {
-            // ...disconnect from server gracefully
-            _connection->disconnect();
+            if (_contextThread.joinable())
+            {
+                // Graceful close on the context thread: flush writes, FIN, drain until the peer
+                // closes. Stopping the context before this completes would leave the socket to be
+                // destroyed with unread data, which the OS reports to the peer as a reset.
+                _connection->disconnect();
+                if (!_connection->waitUntilClosed(_disconnectTimeout))
+                {
+                    _disconnectTimedOut = true;
+                    Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), "Timed out waiting for peer to close connection");
+                }
+            }
         }
 
         // Either way, we're also done with the asio context...
@@ -79,6 +89,12 @@ namespace Divide::Networking
 
         // The context thread has stopped, so cancellation cannot race a timer reset.
         _heartbeatTimer.cancel();
+
+        // Forced close for a timed out or never-started graceful shutdown
+        if (_connection != nullptr)
+        {
+            _connection->closeNow();
+        }
 
         // Destroy the connection object
         _connection.reset();
@@ -98,11 +114,11 @@ namespace Divide::Networking
     
     void Client::send(const NetworkPacket& p)
     {
-        if (isConnected())
+        if (!_stopping && isConnected())
         {
             boost::asio::post(_context, [this, p]()
             {
-                if (!_stopping && isConnected())
+                if (isConnected())
                 {
                     sendMessage(p);
                     heartbeatWait();

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <static>true</static>
-<descriptor>Main</descriptor>
+<descriptor>main</descriptor>
 <waterCaustics>terrain_water_caustics.jpg</waterCaustics>
 <underwaterAlbedoTexture>sandfloor009a.jpg</underwaterAlbedoTexture>
 <underwaterDetailTexture>terrain_detail_NM.png</underwaterDetailTexture>
@@ -191,7 +191,7 @@
             </UNIT0>
             <OPACITY>
                 <name>alpha_maps_Alpha1.png,alpha_maps_Alpha2.png</name>
-                <path>assets/terrain/Main,assets/terrain/Main</path>
+                <path>assets/terrain/main,assets/terrain/main</path>
                 <usage>NONE</usage>
                 <Sampler>
                     <id>2</id>
@@ -209,7 +209,7 @@
             </NORMALMAP>
             <HEIGHTMAP>
                 <name>heightfield.png</name>
-                <path>assets/terrain/Main</path>
+                <path>assets/terrain/main</path>
                 <usage>NONE</usage>
                 <Sampler>
                     <id>3</id>
@@ -218,7 +218,7 @@
             </HEIGHTMAP>
             <SPECULAR>
                 <name>terrain_water_caustics.jpg,sandfloor009a.jpg,terrain_detail_NM.png,bruit_gaussien_2.jpg</name>
-                <path>assets/misc_images/,assets/misc_images/,assets/misc_images/,assets/misc_images/,assets/misc_images/,assets/misc_images/,assets/misc_images/,assets/misc_images/</path>
+                <path>assets/miscimages/,assets/miscimages/,assets/miscimages/,assets/miscimages/,assets/miscimages/,assets/miscimages/,assets/miscimages/,assets/miscimages/</path>
                 <usage>NONE</usage>
                 <Sampler>
                     <id>1</id>
@@ -245,7 +245,7 @@
             </EMISSIVE>
             <UNIT1>
                 <name>medium_noise.png</name>
-                <path>assets/misc_images/</path>
+                <path>assets/miscimages/</path>
                 <usage>NONE</usage>
                 <Sampler>
                     <id>1</id>

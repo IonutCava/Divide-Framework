@@ -3,7 +3,7 @@
 
 namespace Divide
 {
-    /// The IN_* to IN_OUT_BOUNCE curves mirror the easing macros in Assets/Shaders/GLSL/Common/utility.cmn.
+    /// The IN_* to IN_OUT_BOUNCE curves mirror the easing macros in assets/shaders/glsl/common/utility.cmn.
     enum class EaseType : U8
     {
         LINEAR = 0,
