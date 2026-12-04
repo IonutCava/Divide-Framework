@@ -1277,19 +1277,6 @@ namespace Divide::RenderSmokeTest
         }
     }
 
-    void ReportValidationAdvisory( const char* messageID, const char* message ) noexcept
-    {
-        if ( Enabled() )
-        {
-            Emit( "VALIDATION_ADVISORY severity=warning message_id=%s message=%s", messageID, message );
-            if ( std::fprintf( stderr, "Vulkan smoke advisory [%s]: %s\n", messageID, message ) < 0 ||
-                 std::fflush( stderr ) != 0 )
-            {
-                FailOutput();
-            }
-        }
-    }
-
     void ReportVulkanToolEnumerationSkipped() noexcept
     {
         if ( RenderDocCaptureRequested() )
