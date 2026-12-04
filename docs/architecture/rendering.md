@@ -329,6 +329,43 @@ and tip rows, because grass that far away does not sway. Keep the sway inside
 `TREE_WIND_PADDING` and the `VegetationGrassReach()` padding.
 `TerrainTests.cpp` checks both bounds.
 
+### Grass camera push
+
+`common/vegetationCameraPush.cmn` bends grass away from the active render
+camera, so walking through a patch in the editor or as the player parts it.
+The push uses the horizontal direction from the camera to the blade root and
+falls off over the node's push radius. It is weighted by the card fraction,
+like the wind bend, and the node's drop value lowers the tips so the card
+reads as bent rather than shifted. The camera's height above the root fades
+the effect out between half the push height and the full push height, so a
+camera flying over the terrain does not carve a hole. Trees never use it.
+
+The settings live on each vegetation node. `GrassCameraPushSettings` starts
+from the terrain descriptor's `<vegetation cameraPush="..." ...>` attributes.
+The vegetation node exposes them as **Camera grass push**, **Camera push
+radius**, **Camera push strength**, **Camera push drop**, and **Camera push
+height**. Generated vegetation nodes are not serialized themselves, so the
+parent terrain node writes and reads `Vegetation::saveSettingsToXML()` and
+`Vegetation::loadSettingsFromXML()` through its own saved XML. Disabling the
+push writes a zero strength into the shader uniform, so the toggle takes effect
+without a shader rebuild. The cull shader and `VegetationGrassReach()` both use
+`VegetationGrassCameraPushReach()` so pushed blades stay inside the node and
+cull bounds while the values change.
+
+### Grass near-density instances
+
+The grass cull also fills its empty output slots with extra copies of visible
+grass within `GrassNearDensitySettings::_radius` of the camera. Compaction
+already leaves a gap between the visible count and the source count, so this
+adds instances near the camera without another buffer or more source data.
+Each copy gets a stable hash-based offset, scale, and yaw, so it does not swim
+between frames. The duplication runs only in the source culling pass, not the
+occlusion pass, so the count cannot grow twice. The settings live on each
+vegetation node as **Near grass density** and **Near density radius**, start
+from the terrain descriptor's `nearDensity` attributes, and serialize through
+the terrain node like the camera push settings. Bump `GRASS_CACHE_VERSION` when
+the generated grass placement changes.
+
 ### GPU instance-count patch
 
 Some backends reject zero-instance indirect draws before GPU execution. When

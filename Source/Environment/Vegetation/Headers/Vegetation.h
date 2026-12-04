@@ -116,14 +116,27 @@ struct VegetationData
     return height;
 }
 
-/// Reach of a grass instance from its origin: the blades with their wind sway and view displacement (grass.glsl),
-/// and the sphere the cull shader tests half a blade above the origin.
-[[nodiscard]] inline F32 VegetationGrassReach( const float4& grassExtents, const F32 scale, const F32 windX, const F32 windZ ) noexcept
+/// Largest displacement of a blade tip pushed away from the active camera by common/vegetationCameraPush.cmn,
+/// including the vertical drop. Keep in sync with the cull shader's reach formula.
+[[nodiscard]] inline F32 VegetationGrassCameraPushReach( const F32 strength, const F32 drop ) noexcept
+{
+    const F32 safeStrength = std::max( strength, 0.f );
+    const F32 safeDrop = std::max( drop, 0.f );
+    return safeStrength * std::sqrt( 1.f + SQUARED( safeDrop ) );
+}
+
+/// Largest offset of a near-density duplicate from its source blade. Keep in sync with vegetationDensity.cmn.
+inline constexpr F32 VEGETATION_GRASS_NEAR_DENSITY_OFFSET = 0.35f;
+
+/// Reach of a grass instance from its origin: the blades with their wind sway, camera push and view displacement
+/// (grass.glsl), and the sphere the cull shader tests half a blade above the origin.
+[[nodiscard]] inline F32 VegetationGrassReach( const float4& grassExtents, const F32 scale, const F32 windX, const F32 windZ, const F32 cameraPushReach = 0.f ) noexcept
 {
     const F32 absScale = std::abs( scale );
     const F32 blade = grassExtents.w * absScale + 0.25f * std::max( 1.f, std::abs( absScale - 1.f ) );
     const F32 sway = 0.075f * (3.f * std::abs( windX ) + 1.5f * std::abs( windZ ) + 0.128f);
-    return blade * (1.f + sway) + 0.5f * grassExtents.y * absScale + 0.5f;
+    return blade * (1.f + sway) + 0.5f * grassExtents.y * absScale + 0.5f + std::max( cameraPushReach, 0.f ) +
+           VEGETATION_GRASS_NEAR_DENSITY_OFFSET;
 }
 
 /// Reach of a tree instance from its origin, as the cull shader tests it: the mesh plus TREE_WIND_PADDING.
@@ -231,6 +244,10 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
 
     void finalizeInstance(SceneGraphNode* sgn, const SceneState& sceneState);
 
+    void saveSettingsToXML( boost::property_tree::ptree& pt ) const;
+    void loadSettingsFromXML( const boost::property_tree::ptree& pt );
+
+
   protected:
     void postLoad(SceneGraphNode* sgn) override;
 
@@ -248,8 +265,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
    private:
     void uploadVegetationData(vector<Byte>& grassDataOut, vector<Byte> treeDataOut);
     void prepareDraw(SceneGraphNode* sgn, VegetationInstance& instance);
-    /// Sets the chunk's node bounds from its instances, padded for the strongest wind seen so far.
-    void updateChunkBounds(SceneGraphNode* sgn, VegetationInstance& instance, F32 windX, F32 windZ) const;
+    /// Sets the chunk's node bounds from its instances, padded for the strongest wind and camera push seen so far.
+    void updateChunkBounds(SceneGraphNode* sgn, VegetationInstance& instance, F32 windX, F32 windZ, F32 cameraPushReach) const;
     [[nodiscard]] Handle<Material> treeMaterialFor(Handle<Material> source);
     [[nodiscard]] VegetationInstance* findInstance(U32 chunkID);
     void applyWindAnimation();
@@ -271,7 +288,11 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     VegetationWindState _windShadowState;
     /// Editor-controlled. Disabling it compiles wind out of the vegetation shaders and keeps every shadow static.
     bool _windAnimation = true;
-    /// State currently applied to the vegetation materials. Written on the main thread by applyWindAnimation.
+    /// Editor-controlled. Disabling it compiles the camera-proximity grass bend out of the grass shader.
+    GrassCameraPushSettings _cameraPush{};
+    /// Editor-controlled. Duplicates nearby visible grass into empty cull slots.
+    GrassNearDensitySettings _nearDensity{};
+    /// State currently applied to the vegetation materials. Written by applyWindAnimation during the scene update.
     std::atomic_bool _appliedWindAnimation{ true };
     F32 _windBoundsPadding = 0.f;
     float4 _grassExtents = VECTOR4_UNIT;
@@ -336,6 +357,8 @@ protected:
     VegetationChunkDrawState _drawState;
     /// Largest absolute wind components the chunk's node bounds are padded for. Negative until they are first set.
     float2 _boundsWind{ -1.f, -1.f };
+    /// Camera push reach the chunk's node bounds are padded for. Negative until they are first set.
+    F32 _boundsCameraPushReach = -1.f;
     bool _initialized = false;
 
 private:
