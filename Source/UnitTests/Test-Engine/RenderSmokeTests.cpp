@@ -4,6 +4,7 @@
 #include "Core/Headers/SmokeOutput.h"
 #include "Core/Headers/SmokeRuntimeDialogs.h"
 #include "Core/Headers/VulkanRecoveryPolicy.h"
+#include "Platform/Video/RenderBackend/Vulkan/Headers/vkValidationAdvisory.h"
 
 #if defined(IS_WINDOWS_BUILD)
 #include <share.h>
@@ -560,23 +561,41 @@ namespace Divide
         CHECK( result == SupervisorGateResult::RELEASED );
     }
 
-    TEST_CASE( "Vulkan smoke validation exempts only the approved custom-border advisory", "[render_smoke][validation]" )
+    TEST_CASE( "Vulkan excludes only configured warning messages", "[render_smoke][validation]" )
     {
-        using RenderSmokeTest::IsFatalValidationSeverity;
+        using VKUtil::IsExcludedValidationAdvisory;
         constexpr std::string_view advisoryID = "BestPractices-specialuse-extension";
-        constexpr std::string_view advisory = "vkCreateDevice(): Attempting to enable extension VK_EXT_custom_border_color, but this extension is intended for D3D emulation.";
-        CHECK_FALSE( IsFatalValidationSeverity( false, false ) );
-        CHECK( IsFatalValidationSeverity( true, false ) );
-        CHECK( IsFatalValidationSeverity( false, true ) );
-        CHECK( IsFatalValidationSeverity( true, true ) );
-        CHECK_FALSE( IsFatalValidationSeverity( true, false, advisoryID, advisory ) );
-        CHECK( IsFatalValidationSeverity( false, true, advisoryID, advisory ) );
-        CHECK( IsFatalValidationSeverity( true, true, advisoryID, advisory ) );
-        CHECK( IsFatalValidationSeverity( true, false, "another-warning", advisory ) );
-        CHECK( IsFatalValidationSeverity( true, false, advisoryID, "Attempting to enable extension VK_EXT_other," ) );
-        CHECK( IsFatalValidationSeverity( true, false, advisoryID, "Attempting to enable extension VK_EXT_custom_border_color_other," ) );
-        CHECK( IsFatalValidationSeverity( true, false, advisoryID, "Unrelated warning: vkCreateDevice(): Attempting to enable extension VK_EXT_custom_border_color," ) );
-        CHECK( IsFatalValidationSeverity( true, false, advisoryID, "" ) );
+        constexpr std::string_view advisories[] = {
+            "vkCreateDevice(): Attempting to enable extension VK_EXT_custom_border_color, "
+            "but this extension is intended to support D3D emulation layers, and applications ported from D3D, "
+            "by adding functionality specific to D3D and it is strongly recommended that it be otherwise avoided.",
+            "vkCreateDevice(): Attempting to enable extension VK_EXT_custom_border_color, "
+            "but this extension is intended to support OpenGL and/or OpenGL ES emulation layers, "
+            "and applications ported from those APIs, by adding functionality specific to those APIs "
+            "and it is strongly recommended that it be otherwise avoided."
+        };
+
+        for ( const std::string_view advisory : advisories )
+        {
+            CAPTURE( advisory );
+            CHECK( IsExcludedValidationAdvisory( true, false, advisoryID, advisory ) );
+            CHECK_FALSE( IsExcludedValidationAdvisory( false, false, advisoryID, advisory ) );
+            CHECK_FALSE( IsExcludedValidationAdvisory( false, true, advisoryID, advisory ) );
+            CHECK_FALSE( IsExcludedValidationAdvisory( true, true, advisoryID, advisory ) );
+            CHECK_FALSE( IsExcludedValidationAdvisory( true, false, "BestPractices-specialuse-extension-other", advisory ) );
+            CHECK_FALSE( IsExcludedValidationAdvisory( true, false, {}, advisory ) );
+            CHECK_FALSE( IsExcludedValidationAdvisory( true, false, advisoryID, advisory.substr( 0u, advisory.size() - 1u ) ) );
+        }
+
+        CHECK_FALSE( IsExcludedValidationAdvisory( true, false, advisoryID, {} ) );
+        CHECK_FALSE( IsExcludedValidationAdvisory( true, false, advisoryID,
+            "vkCreateDevice(): Attempting to enable extension VK_EXT_custom_border_color, but this warning has a different reason." ) );
+        CHECK_FALSE( IsExcludedValidationAdvisory( true, false, advisoryID,
+            "vkCreateDevice(): Attempting to enable extension VK_EXT_other, but this extension is intended for emulation." ) );
+        CHECK_FALSE( IsExcludedValidationAdvisory( true, false, "BestPractices-vkBindImageMemory-small-dedicated-allocation",
+            "vkBindImageMemory(): Small dedicated allocation." ) );
+        CHECK_FALSE( IsExcludedValidationAdvisory( true, false, "UNASSIGNED-BestPractices-Error-Result",
+            "vkAllocateMemory(): Returned error VK_ERROR_OUT_OF_DEVICE_MEMORY." ) );
     }
 
     TEST_CASE( "Only the first concurrent Vulkan failure owns diagnostic capture", "[render_smoke][validation]" )

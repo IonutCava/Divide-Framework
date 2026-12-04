@@ -105,7 +105,9 @@ and one renderer attempt. It keeps logs and captures outside the checkout.
 Smoke mode does not change ordinary editor behavior or persist diagnostic
 configuration changes.
 
-Vulkan validation failures stop the attempt and preserve the first failure.
+Vulkan validation warnings and errors stop the attempt and preserve the first
+failure. The [Vulkan advisory exclusions](gpu-resources.md#vulkan-validation-advisory-exclusions)
+apply before smoke records validation output.
 The runner owns and bounds the renderer process; it must not terminate
 unrelated applications. Captures and crash evidence remain local.
 
