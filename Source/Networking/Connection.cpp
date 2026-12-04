@@ -144,10 +144,14 @@ namespace Divide::Networking
         _reading = false;
 
         const bool closing = _closeRequested;
-        if (closing && (ec == boost::asio::error::eof || ec == boost::asio::error::operation_aborted))
+        const bool eof = ec == boost::asio::error::eof;
+        if (eof && !atPacketBoundary)
         {
-            // Expected result of our own graceful shutdown. Anything else (e.g. a reset) is still reported.
-            if (ec == boost::asio::error::eof)
+            Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
+        }
+        if (closing && (eof || ec == boost::asio::error::operation_aborted))
+        {
+            if (eof)
             {
                 _peerEof = true;
                 if (_messagesOut.empty())
@@ -160,9 +164,9 @@ namespace Divide::Networking
                 return;
             }
         }
-        else if (ec == boost::asio::error::eof && (atPacketBoundary || _ownerType == Owner::SERVER))
+        else if (eof)
         {
-            if (_ownerType == Owner::SERVER)
+            if (atPacketBoundary && _ownerType == Owner::SERVER)
             {
                 Console::printfn(LOCALE_STR("SERVER_CLIENT_DISCONNECTED"), _id);
             }

@@ -38,6 +38,8 @@
 
 namespace Divide {
 
+namespace Attorney { class MusicRemovalTestAccess; }
+
 /// Decides whether a finished music track advances the playlist. Written from the audio thread, read at frame start.
 class MusicAdvanceState
 {
@@ -109,6 +111,7 @@ public:
 
 protected:
     friend class SDL_API;
+    friend class Attorney::MusicRemovalTestAccess;
     void trackFinished(const TrackDetails& details) noexcept override;
 
     [[nodiscard]] bool frameStarted( const FrameEvent& evt ) override;

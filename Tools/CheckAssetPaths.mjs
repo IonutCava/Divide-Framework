@@ -37,19 +37,24 @@ function checkReference(source, directory, name) {
 
 function checkShaderIncludes(file, source) {
     for (const [index, line] of source.split(/\r?\n/).entries()) {
-        const match = line.match(/^\s*#\s*include\s+(["<])([^">]+)([">])[ \t]*(?:(?:\/\/.*)|(?:\/\*.*\*\/[ \t]*))?$/);
-        if (!match || (match[1] === "\"" ? match[3] !== "\"" : match[3] !== ">")) {
+        if (!/^\s*#\s*include(?=$|\s|["<])/.test(line)) {
+            continue;
+        }
+        const match = line.match(/^\s*#\s*include\s+(["<])([^">]+)([">])[ \t]*(?:(?:\/\/.*)|(?:\/\*(?:[^*]|\*(?!\/))*\*\/[ \t]*))?$/);
+        const location = file + ":" + (index + 1);
+        if (!match || !match[2].trim() || (match[1] === "\"" ? match[3] !== "\"" : match[3] !== ">")) {
+            failures.add(location + " has an invalid shader include: " + line.trim());
             continue;
         }
 
         const include = match[2].trim();
         const directory = shaderAtomDirectories.get(posix.extname(include));
         if (!directory) {
-            failures.add(file + ":" + (index + 1) + " uses unsupported shader atom include " + include);
+            failures.add(location + " uses unsupported shader atom include " + include);
             continue;
         }
 
-        checkReference(file + ":" + (index + 1), posix.join(shaderRoot, directory), include);
+        checkReference(location, posix.join(shaderRoot, directory), include);
     }
 }
 

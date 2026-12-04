@@ -27,8 +27,9 @@ music during teardown must also tolerate a mixer that was never initialized.
 `SceneState::music`. A repeated name keeps the first track and releases the handle the
 duplicate call acquired. `Scene::unload` calls `Scene::releaseMusic` once the scene's
 pending loads have finished: for each handle it first calls `SFXDevice::removeMusic`
-(which drops it from every playlist and stops the music if it was in the current
-playlist), then `DestroyResource`, then clears the scene's list. A handle whose load
+(which drops it from every playlist, stops the current playlist if affected,
+and evicts the backend's cached audio), then `DestroyResource`, then clears the
+scene's list. A handle whose load
 failed was already released by the resource cache; the generation check makes the
 second release a no-op. `ScenePool` unloads every scene on shutdown, so no theme handle
 outlives the cache.

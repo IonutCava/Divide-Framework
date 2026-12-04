@@ -283,21 +283,25 @@ namespace Divide
         constexpr std::string_view s_shaderPreprocessCacheVersion = "preprocess-v3";
         constexpr std::string_view s_compiledShaderCacheVersion = "target-env-v2";
 
-        [[nodiscard]] ResourcePath ShaderAPILocation()
-        {
-            switch ( s_renderAPI )
-            {
-                case RenderAPI::OpenGL:       return Paths::Shaders::g_cacheLocationGL;
-                case RenderAPI::Vulkan:       return Paths::Shaders::g_cacheLocationVK;
-                case RenderAPI::NRI_Vulkan:   return ResourcePath{ "NRI_Vulkan" };
-                case RenderAPI::NRI_D3D12:    return ResourcePath{ "NRI_D3D12" };
-                case RenderAPI::NRI_D3D11:    return ResourcePath{ "NRI_D3D11" };
-                case RenderAPI::NRI_None:     return ResourcePath{ "NRI_None" };
-                case RenderAPI::None:
-                default:                      return ResourcePath{ "None" };
-            }
-        }
+    }
 
+    ResourcePath ShaderCache::BackendDirectory( const RenderAPI api )
+    {
+        switch ( api )
+        {
+            case RenderAPI::OpenGL:       return Paths::Shaders::g_cacheLocationGL;
+            case RenderAPI::Vulkan:       return Paths::Shaders::g_cacheLocationVK;
+            case RenderAPI::NRI_Vulkan:   return ResourcePath{ "NRI_Vulkan" };
+            case RenderAPI::NRI_D3D12:    return ResourcePath{ "NRI_D3D12" };
+            case RenderAPI::NRI_D3D11:    return ResourcePath{ "NRI_D3D11" };
+            case RenderAPI::NRI_None:     return ResourcePath{ "NRI_None" };
+            case RenderAPI::None:
+            default:                      return ResourcePath{ "None" };
+        }
+    }
+
+    namespace
+    {
         [[nodiscard]] ResourcePath ShaderBuildCacheLocation()
         {
             return Paths::Shaders::g_cacheLocation / Paths::g_buildTypeLocation;
@@ -305,7 +309,7 @@ namespace Divide
 
         [[nodiscard]] ResourcePath ShaderParentCacheLocation()
         {
-            return ShaderBuildCacheLocation() / ShaderAPILocation() /
+            return ShaderBuildCacheLocation() / ShaderCache::BackendDirectory( s_renderAPI ) /
                    ResourcePath{ Util::StringFormat( "header-{:016x}", s_generatedHeaderHash.load() ) } /
                    s_shaderPreprocessCacheVersion;
         }

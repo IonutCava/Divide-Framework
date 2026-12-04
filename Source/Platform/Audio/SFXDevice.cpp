@@ -132,6 +132,11 @@ void SFXDevice::removeMusic(const Handle<AudioDescriptor> music) {
         }
         _currentPlaylist = MusicPlaylist();
     }
+
+    if (_api != nullptr)
+    {
+        _api->releaseMusic(music);
+    }
 }
 
 size_t SFXDevice::musicTrackCount(const U32 playlistEntry) const {

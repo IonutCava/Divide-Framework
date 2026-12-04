@@ -15,6 +15,10 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Shader flow and caches
 
+`ShaderCache::BackendDirectory` gives each render backend a separate cache
+directory. `Tools/CheckAssetPaths.mjs` reports malformed shader atom include
+directives with the source path and line number.
+
 `ShaderProgram` loads GLSL, preprocesses it, creates SPIR-V where needed,
 builds reflection data, and passes the results to the backend. OpenGL consumes
 GLSL; Vulkan consumes SPIR-V. Reflection is shared by both.
