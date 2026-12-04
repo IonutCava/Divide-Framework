@@ -8,7 +8,7 @@
     <tileFactor material="0" channel="0" s="4" t="4"/>
 </alphaMaps>
 <vegetation>
-    <vegetationTextureLocation>Assets/MiscImages</vegetationTextureLocation>
+    <vegetationTextureLocation>assets/miscimages</vegetationTextureLocation>
     <grassMap channelMask="0">alpha_maps_Alpha1.png</grassMap>
     <grassBillboard1 scale="0.75">billboardgrass0001.png</grassBillboard1>
     <treeMap>tree_map.png</treeMap>

@@ -408,7 +408,7 @@ bool Load(PlatformContext& context, Import::ImportData& target)
             const aiAnimation* animation = aiScenePointer->mAnimations[i];
             if (IS_ZERO(animation->mDuration))
             {
-                Console::errorfn(LOCALE_STR("LOADED_0_LENGTH_ANIMATION"), animation->mName.C_Str());
+                Console::warnfn(LOCALE_STR("LOADED_0_LENGTH_ANIMATION"), animation->mName.C_Str());
             }
             else
             {
@@ -966,6 +966,19 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
 
         ResourcePath filePath = Paths::g_texturesLocation;
         string fileName(name.C_Str());
+        std::replace(fileName.begin(), fileName.end(), '\\', '/');
+        const size_t separator = fileName.rfind('/');
+        const size_t extension = fileName.rfind('.');
+        for (size_t i = 0; i < fileName.size(); ++i)
+        {
+            const bool inDirectory = separator != string::npos && i < separator;
+            char& c = fileName[i];
+            const bool inExtension = i >= extension && (separator == string::npos || extension > separator);
+            if ((inDirectory || inExtension) && c >= 'A' && c <= 'Z')
+            {
+                c += 'a' - 'A';
+            }
+        }
         const auto originalExtension = getExtension(fileName);
 
         bool found = fileExists(filePath / fileName);

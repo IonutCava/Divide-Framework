@@ -268,6 +268,27 @@ void SDL_API::playMusic(const Handle<AudioDescriptor> music)
     }
 }
 
+void SDL_API::releaseMusic(const Handle<AudioDescriptor> music)
+{
+    const U32 id = to_U32(music);
+    const auto entry = _musicMap.find(id);
+    if (entry == _musicMap.end())
+    {
+        return;
+    }
+
+    if (_activeSong != nullptr && _activeSongDetails._trackID == id)
+    {
+        stopMusic();
+        SDL_CHECKED(MIX_SetTrackAudio, _activeSong, nullptr);
+    }
+    if (entry->second._audio != nullptr)
+    {
+        MIX_DestroyAudio(entry->second._audio);
+    }
+    _musicMap.erase(entry);
+}
+
 SDL_API::SoundEntry* SDL_API::acquireSoundEntry(const Handle<AudioDescriptor> sound)
 {
     if (sound == INVALID_HANDLE<AudioDescriptor> )

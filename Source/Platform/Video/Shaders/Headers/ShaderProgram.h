@@ -61,6 +61,11 @@ namespace Divide
 
     class ShaderProgram;
 
+    namespace ShaderCache
+    {
+        [[nodiscard]] ResourcePath BackendDirectory( RenderAPI api );
+    }
+
     namespace Attorney
     {
         class ShaderProgramTestAccess;

@@ -54,13 +54,69 @@ namespace Divide::Networking
     // Stops the server!
     void Server::stop()
     {
-        // Request the context to close
+        _shutdownTimedOut.store(false, std::memory_order_release);
+
+        if (_threadContext.joinable())
+        {
+            const auto deadline = std::chrono::steady_clock::now() + _disconnectTimeout;
+            boost::asio::post(_asioContext, [this]()
+            {
+                boost::system::error_code ignored;
+                _asioAcceptor.close(ignored);
+                for (const Connection_ptr& connection : _deqConnections)
+                {
+                    if (connection)
+                    {
+                        connection->disconnect();
+                    }
+                }
+
+                {
+                    std::lock_guard lock(_shutdownMutex);
+                    _shutdownStarted = true;
+                }
+                _shutdownCv.notify_one();
+            });
+
+            bool completed = false;
+            {
+                std::unique_lock lock(_shutdownMutex);
+                completed = _shutdownCv.wait_until(lock, deadline, [this]() { return _shutdownStarted; });
+            }
+            if (completed)
+            {
+                for (const Connection_ptr& connection : _deqConnections)
+                {
+                    if (connection && !connection->waitUntilClosed(deadline))
+                    {
+                        completed = false;
+                        break;
+                    }
+                }
+            }
+            if (!completed)
+            {
+                _shutdownTimedOut.store(true, std::memory_order_release);
+                Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), "Timed out shutting down server connections");
+            }
+        }
+
         _asioContext.stop();
 
-        // Tidy up the context thread
         if (_threadContext.joinable())
         {
             _threadContext.join();
+        }
+
+        boost::system::error_code ignored;
+        _asioAcceptor.close(ignored);
+
+        for (Connection_ptr& connection : _deqConnections)
+        {
+            if (connection)
+            {
+                connection->closeNow();
+            }
         }
 
         _messagesIn.clear();
@@ -79,6 +135,12 @@ namespace Divide::Networking
         (
             [this](std::error_code ec, boost::asio::ip::tcp::socket socket)
             {
+                if (!_asioAcceptor.is_open())
+                {
+                    boost::system::error_code ignored;
+                    socket.close(ignored);
+                    return;
+                }
                 // Triggered by incoming connection request
                 if (!ec)
                 {
@@ -105,8 +167,7 @@ namespace Divide::Networking
                     {
                         Console::printfn(LOCALE_STR("SERVER_NEW_CONNECTION_DENIED"));
 
-                        // Connection will go out of scope with no pending tasks, so will
-                        // get destroyed automagically due to the wonder of smart pointers
+                        newconn->closeNow();
                     }
                 }
                 else
@@ -115,7 +176,6 @@ namespace Divide::Networking
                     Console::errorfn(LOCALE_STR("SERVER_EXCEPTION"), ec.message());
                 }
 
-                // Prime the asio context with more work - again simply wait for another connection...
                 waitForClientConnection();
             });
     }

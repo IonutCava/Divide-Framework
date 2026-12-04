@@ -35,7 +35,6 @@
 #define DVD_NETWORKING_CLIENT_H_	
 
 #include "Common.h"
-#include <atomic>
 #include <boost/asio/steady_timer.hpp>
 
 namespace Divide
@@ -73,6 +72,7 @@ namespace Networking
 
     protected:
         static constexpr U8 HeartbeastPerPingRequest = 4u;
+        std::chrono::milliseconds _disconnectTimeout{ 1000 };
 
         boost::asio::io_context _context;
         std::thread _contextThread;
@@ -80,6 +80,7 @@ namespace Networking
         boost::asio::steady_timer _heartbeatTimer;
         U64 _heartbeatGeneration = 0u;
         std::atomic_bool _stopping{false};
+        bool _disconnectTimedOut{ false };
         bool _heartbeatStarted = false;
 
         // The client has a single instance of a "connection" object, which handles data transfer

@@ -216,8 +216,26 @@ namespace
     }
 }
 
+namespace
+{
+    // Aliases of one file (separators, "." / ".." segments, relative vs absolute) must share a guard.
+    // All platforms retain exact case; Windows' filesystem case-insensitivity does not make aliases valid.
+    [[nodiscard]] U64 GuardKey( const ResourcePath& cacheFilePath )
+    {
+        std::error_code error;
+        std::filesystem::path path = std::filesystem::absolute( cacheFilePath.fileSystemPath(), error );
+        if ( error )
+        {
+            path = cacheFilePath.fileSystemPath();
+        }
+
+        const std::string key = path.lexically_normal().generic_string();
+        return _ID( key.c_str() );
+    }
+}
+
 DDSCache::PathGuard::PathGuard( const ResourcePath& cacheFilePath )
-    : _pathHash( _ID( cacheFilePath.string() ) )
+    : _pathHash( GuardKey( cacheFilePath ) )
 {
     UniqueLock<Mutex> lock( s_imageCompressionMutex );
     s_fileLoadingCV.wait( lock, [this]()
