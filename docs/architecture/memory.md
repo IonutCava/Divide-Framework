@@ -29,6 +29,13 @@ builds.
 - **Compiled in** for `Debug` and `Profile` builds (`DVD_ALLOCATION_TRACKING`,
   defined as `1` when `_DEBUG` or `_PROFILE` is set, and `0` in `Release`).
   Zero tracker or observer symbols remain in `Release`.
+- **Runtime switch, off by default:** `Memory::RuntimeAllocationTrackingEnabled()`
+  (`AllocationTracker.h`) is set by `Kernel::initialize` from
+  `debug.enableAllocationTracking` in `XML/config.xml`, or on by any smoke run
+  that requests `--smokeMidFrameAllocs`. While it is off,
+  `BeginMidFrameTracking()` never opens an epoch, so no seam records and no
+  `MID_FRAME_ALLOC` line is emitted. The editor overlay omits its allocation
+  line, and frame arena growth warnings are suppressed.
 - **Two allocation classes:**
   - *Disallowed*: engine-owned allocations that must reach `0` count and `0`
     bytes in steady state.
@@ -181,7 +188,8 @@ and stays within `Config::AllocationTracking::MAX_ALLOW_REASONS` (`16`).
 
 Never add a broad allowance to silence an engine hot-path allocation; fix the
 owning subsystem instead. `DebugInterface` (`Source/Core/Debugging/DebugInterface.cpp`)
-reports live last-frame mid-frame allocation metrics in the editor overlay.
+reports live last-frame mid-frame allocation metrics in the editor overlay while the
+runtime switch is on.
 
 ### Smoke usage, schema, and budgets
 
@@ -197,7 +205,9 @@ Constants live in `Config::AllocationTracking` (`Source/EngineConfig.h`):
   `Tools/FrameworkSmokeTest.ps1`).
 - **Overhead budget:**
   - *Release:* `0` bytes RAM, `0` instructions (`DVD_ALLOCATION_TRACKING == 0`).
-  - *Debug / Profile (unarmed):* one TLS load/branch per allocation; fixed
+  - *Debug / Profile (runtime switch off, the default):* one TLS load/branch per
+    allocation, and no tracker work beyond the switch check in
+    `BeginMidFrameTracking()`; fixed
     tracker tables (`TAG_TABLE_SIZE = 64`, `MAX_ALLOW_REASONS = 16`,
     `RECORD_VERSION = 1`), no per-frame heap allocations inside the tracker
     itself.
@@ -317,7 +327,8 @@ warning limits. `Memory::GetFrameArenaStats()` (main thread) returns capacity,
 peaks (sampled at every reset from the cursor and the arena's window peak, so
 rewound allocations count), growth/oversize/pin counters, ring usage and stale thread counts;
 `OnFrameEnd` logs each warning once per thread slot or overflow thread, emitting them after
-releasing the overflow lock. Exporting these to the
+releasing the overflow lock. Warnings are logged only while the runtime allocation
+switch is on. Exporting these to the
 smoke `MID_FRAME_ALLOC` record is deferred. Debug/Profile builds check owner
 thread, LIFO markers and generations; Debug fills with `0xCD`/`0xDD`;
 ASan builds poison unused arena ranges. Slab release during shrink runs inside
