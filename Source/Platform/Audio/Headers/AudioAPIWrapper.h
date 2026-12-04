@@ -107,6 +107,7 @@ NOINITVTABLE_CLASS(AudioAPIWrapper) : public PlatformContextComponent, public Fr
 
     // this stops the current track, if any, and plays the specified song
     virtual void playMusic( Handle<AudioDescriptor> music ) = 0;
+    virtual void releaseMusic( Handle<AudioDescriptor> ) {}
 
     virtual void pauseMusic() = 0;
     virtual void resumeMusic() = 0;
