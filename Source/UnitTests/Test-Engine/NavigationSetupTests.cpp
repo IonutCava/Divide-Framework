@@ -78,6 +78,18 @@ namespace Divide
         CHECK( unsafe.ends_with( ".cache" ) );
     }
 
+    TEST_CASE( "Terrain altitude ranges stay finite", "[terrain]" )
+    {
+        const F32 limit = std::numeric_limits<F32>::max();
+        CHECK( TerrainAltitudeRangeIsValid( { -12.f, 40.f } ) );
+        CHECK( TerrainAltitudeRangeIsValid( { 7.f, 7.f } ) );
+        CHECK( TerrainAltitudeRangeIsValid( { -limit, -limit } ) );
+        CHECK_FALSE( TerrainAltitudeRangeIsValid( { 3.f, -1.f } ) );
+        CHECK_FALSE( TerrainAltitudeRangeIsValid( { -limit, limit } ) );
+        CHECK_FALSE( TerrainAltitudeRangeIsValid( { std::numeric_limits<F32>::quiet_NaN(), 0.f } ) );
+        CHECK_FALSE( TerrainAltitudeRangeIsValid( { 0.f, std::numeric_limits<F32>::infinity() } ) );
+    }
+
     TEST_CASE( "Navigation geometry extraction accepts heightfield terrain data", "[navmesh][terrain]" )
     {
         using namespace AI::Navigation;
