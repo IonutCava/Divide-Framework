@@ -169,6 +169,8 @@ void main(void) {
     if (localIndex == 0u) {
         s_duplicateCount = 0u;
     }
+    // Make the compaction writes above visible to the duplicate pass that reads them below.
+    memoryBarrierBuffer();
     barrier();
     // Fill the slots culling left empty with extra copies of grass near the camera. No extra storage.
     const uint headroom = sourceCount > visibleCount ? sourceCount - visibleCount : 0u;
