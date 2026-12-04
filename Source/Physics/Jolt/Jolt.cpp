@@ -1646,7 +1646,10 @@ namespace Divide
     {
     }
 
-    PhysicsJolt::~PhysicsJolt() = default;
+    PhysicsJolt::~PhysicsJolt()
+    {
+        static_cast<void>(closePhysicsAPI());
+    }
 
     ErrorCode PhysicsJolt::initPhysicsAPI( [[maybe_unused]] const F32 simSpeed )
     {
@@ -1713,10 +1716,14 @@ namespace Divide
         _physicsSystem.reset();
         _threadPool.reset();
         _allocator.reset();
-        JPH::UnregisterTypes();
-        _factory.reset();
-        JPH::Factory::sInstance = nullptr;
+        if (_factory != nullptr)
+        {
+            JPH::UnregisterTypes();
+            JPH::Factory::sInstance = nullptr;
+            _factory.reset();
+        }
         _capacityWarned = false;
+        _shapeCacheReleasePending = false;
 
         return true;
     }

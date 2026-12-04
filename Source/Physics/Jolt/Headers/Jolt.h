@@ -98,12 +98,11 @@ private:
     /// Advances once per write-back pass; bodies record when the simulation last moved them against it
     U64 _writeBackGeneration = 0u;
     std::unique_ptr<JPH::Factory> _factory;
+    std::unique_ptr<JoltShapeCache> _shapeCache;
     std::unique_ptr<JPH::JobSystemThreadPool> _threadPool;
     std::unique_ptr<JPH::PhysicsSystem> _physicsSystem;
     std::unique_ptr<JPH::TempAllocatorImpl> _allocator;
     std::unique_ptr<JoltDebugRenderer> _debugRenderer;
-    /// Declared last so cooked shapes are released before the Jolt types and factory are torn down
-    std::unique_ptr<JoltShapeCache> _shapeCache;
     U32 _maxBodies = 0u;
     U32 _maxBodyPairs = 0u;
     U32 _maxContactConstraints = 0u;
