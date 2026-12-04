@@ -334,4 +334,28 @@ namespace Divide
         state.onMusicFinished();
         CHECK( state.consumeAdvance() );
     }
+
+    TEST_CASE( "Scene music playback waits for the scene-ready handoff", "[audio]" )
+    {
+        MusicPlaybackGate gate;
+
+        gate.setReady( false );
+        CHECK_FALSE( gate.requestPlayback() );
+        gate.setReady( false );
+        gate.setReady( true );
+        CHECK( gate.consumePendingPlayback() );
+        CHECK_FALSE( gate.consumePendingPlayback() );
+        CHECK( gate.requestPlayback() );
+    }
+
+    TEST_CASE( "Stopping music cancels playback deferred until the scene is ready", "[audio]" )
+    {
+        MusicPlaybackGate gate;
+
+        gate.setReady( false );
+        CHECK_FALSE( gate.requestPlayback() );
+        gate.cancelPending();
+        gate.setReady( true );
+        CHECK_FALSE( gate.consumePendingPlayback() );
+    }
 }

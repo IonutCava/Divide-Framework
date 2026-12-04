@@ -121,6 +121,8 @@ void Kernel::startSplashScreen()
         return;
     }
 
+    _platformContext.sfx().setMusicPlaybackReady( false );
+
     DisplayWindow& window = _platformContext.mainWindow();
     window.changeType(WindowType::WINDOW);
     window.decorated(false);
@@ -984,6 +986,7 @@ void Kernel::onSplashScenePresented() noexcept
 {
     _splashScenePresented = true;
     _splashScenePresentationPending = false;
+    _platformContext.sfx().setMusicPlaybackReady( true );
 
     if ( _splashRevealTimedOut && RenderSmokeTest::Enabled() && keepAlive() && _projectManager->loadComplete() )
     {

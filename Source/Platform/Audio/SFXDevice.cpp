@@ -50,6 +50,10 @@ ErrorCode SFXDevice::initAudioAPI() {
 void SFXDevice::closeAudioAPI() {
     _musicPlaylists.clear();
     _currentPlaylist.second.clear();
+    _musicPlaybackGate.cancelPending();
+    _musicPlaybackGate.setReady( true );
+    _pendingMusic = INVALID_HANDLE<AudioDescriptor>;
+    _pendingDirectMusic = false;
     _simulationPaused = false;
     _musicPaused = false;
 
@@ -66,6 +70,22 @@ void SFXDevice::idle() {
 bool SFXDevice::frameStarted( [[maybe_unused]] const FrameEvent& evt )
 {
     PROFILE_SCOPE_AUTO( Divide::Profiler::Category::Sound );
+
+    if ( _musicPlaybackGate.consumePendingPlayback() )
+    {
+        DIVIDE_ASSERT( _api != nullptr, "SFXDevice error: pending music playback requires an initialized audio API!" );
+        if ( _pendingDirectMusic )
+        {
+            _api->playMusic( _pendingMusic );
+        }
+        else if ( !_currentPlaylist.second.empty() )
+        {
+            _api->playMusic( _currentPlaylist.second[_currentPlaylist.first] );
+        }
+
+        _pendingMusic = INVALID_HANDLE<AudioDescriptor>;
+        _pendingDirectMusic = false;
+    }
 
     if (_musicAdvance.consumeAdvance()) {
         if (!_currentPlaylist.second.empty())
@@ -119,7 +139,12 @@ bool SFXDevice::playMusic(const MusicPlaylist& playlist) {
 
     if (!playlist.second.empty()) {
         _currentPlaylist = playlist;
-        _api->playMusic(_currentPlaylist.second[_currentPlaylist.first]);
+        _pendingMusic = INVALID_HANDLE<AudioDescriptor>;
+        _pendingDirectMusic = false;
+        if ( _musicPlaybackGate.requestPlayback() )
+        {
+            _api->playMusic(_currentPlaylist.second[_currentPlaylist.first]);
+        }
         return true;
     }
 
@@ -129,7 +154,21 @@ bool SFXDevice::playMusic(const MusicPlaylist& playlist) {
 void SFXDevice::playMusic(const Handle<AudioDescriptor> music) {
     PROFILE_SCOPE_AUTO( Divide::Profiler::Category::Sound );
 
-    _api->playMusic(music);
+    if ( music == INVALID_HANDLE<AudioDescriptor> || _musicPlaybackGate.requestPlayback() )
+    {
+        _pendingDirectMusic = false;
+        _api->playMusic(music);
+    }
+    else
+    {
+        _pendingMusic = music;
+        _pendingDirectMusic = true;
+    }
+}
+
+void SFXDevice::setMusicPlaybackReady( const bool ready )
+{
+    _musicPlaybackGate.setReady( ready );
 }
 
 void SFXDevice::setSimulationPaused( const bool paused )
@@ -175,6 +214,9 @@ void SFXDevice::resumeMusic() {
 void SFXDevice::stopMusic() {
     DIVIDE_ASSERT(_api != nullptr, "SFXDevice error: stopMusic called without init!");
 
+    _musicPlaybackGate.cancelPending();
+    _pendingMusic = INVALID_HANDLE<AudioDescriptor>;
+    _pendingDirectMusic = false;
     _api->stopMusic();
 }
 
@@ -219,6 +261,9 @@ void SFXDevice::trackFinished(const TrackDetails& details) noexcept
 void SFXDevice::dumpPlaylists() {
     _currentPlaylist = MusicPlaylist();
     _musicPlaylists.clear();
+    _musicPlaybackGate.cancelPending();
+    _pendingMusic = INVALID_HANDLE<AudioDescriptor>;
+    _pendingDirectMusic = false;
 }
 
 }; //namespace Divide

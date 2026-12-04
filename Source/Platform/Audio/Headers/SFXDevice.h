@@ -59,6 +59,41 @@ private:
     std::atomic_bool _ignoreNext{ false };
 };
 
+class MusicPlaybackGate
+{
+public:
+    [[nodiscard]] bool requestPlayback() noexcept
+    {
+        if ( _ready )
+        {
+            _pending = false;
+            return true;
+        }
+
+        _pending = true;
+        return false;
+    }
+
+    void setReady( const bool ready ) noexcept
+    {
+        _ready = ready;
+    }
+
+    [[nodiscard]] bool consumePendingPlayback() noexcept
+    {
+        return _ready && std::exchange( _pending, false );
+    }
+
+    void cancelPending() noexcept
+    {
+        _pending = false;
+    }
+
+private:
+    bool _ready{ true };
+    bool _pending{ false };
+};
+
 class SFXDevice final : public AudioAPIWrapper {
 public:
     enum class AudioAPI : U8 {
@@ -82,6 +117,7 @@ public:
     void playSound( Handle<AudioDescriptor> sound ) override;
     void preloadSound( Handle<AudioDescriptor> sound ) override;
     void playMusic( Handle<AudioDescriptor> music ) override;
+    void setMusicPlaybackReady( bool ready );
     void setSimulationPaused( bool paused );
     [[nodiscard]] bool simulationPaused() const noexcept { return _simulationPaused; }
 
@@ -119,6 +155,9 @@ protected:
 private:
     AudioAPIWrapper_uptr _api;
     MusicAdvanceState _musicAdvance;
+    MusicPlaybackGate _musicPlaybackGate;
+    Handle<AudioDescriptor> _pendingMusic = INVALID_HANDLE<AudioDescriptor>;
+    bool _pendingDirectMusic{ false };
     bool _simulationPaused = false;
     bool _musicPaused = false;
 };
