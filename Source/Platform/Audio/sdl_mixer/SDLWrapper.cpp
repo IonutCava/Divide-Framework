@@ -220,20 +220,52 @@ void SDL_API::playMusic(const Handle<AudioDescriptor> music)
     }
 
     ResourcePtr<AudioDescriptor> musicPtr = Get(music);
+    startMusic( music, *musicPtr, loadMusic( music, *musicPtr ) );
+}
+
+void SDL_API::preloadMusic( const Handle<AudioDescriptor> music )
+{
+    if ( music == INVALID_HANDLE<AudioDescriptor> )
+    {
+        DIVIDE_UNEXPECTED_CALL();
+    }
+
+    ResourcePtr<AudioDescriptor> musicPtr = Get( music );
+    DIVIDE_UNUSED( loadMusic( music, *musicPtr ) );
+}
+
+void SDL_API::playPreloadedMusic( const Handle<AudioDescriptor> music )
+{
+    const auto entry = _musicMap.find( to_U32( music ) );
+    if ( entry != _musicMap.end() && entry->second._audio != nullptr )
+    {
+        ResourcePtr<AudioDescriptor> musicPtr = Get( music );
+        if ( !musicPtr->dirty() )
+        {
+            startMusic( music, *musicPtr, entry->second._audio );
+        }
+    }
+}
+
+MIX_Audio* SDL_API::loadMusic( const Handle<AudioDescriptor> music, AudioDescriptor& descriptor )
+{
     MusicEntry& musicEntry = _musicMap[to_U32(music)];
-    const bool loaded = EnsureAudioLoaded(*musicPtr, musicEntry._audio, musicEntry._loadFailureReported,
-                                          [this, &musicPtr](const bool reportErrors)
+    const bool loaded = EnsureAudioLoaded(descriptor, musicEntry._audio, musicEntry._loadFailureReported,
+                                          [this, &descriptor](const bool reportErrors)
                                           {
-                                              const string musicPath = (musicPtr->assetLocation() / musicPtr->assetName()).string();
+                                              const string musicPath = (descriptor.assetLocation() / descriptor.assetName()).string();
                                               return load_audio(_musicMixer, musicPath.c_str(), false, reportErrors);
                                           },
                                           MIX_DestroyAudio);
-    MIX_Audio* mixMusicPtr = loaded ? musicEntry._audio : nullptr;
+    return loaded ? musicEntry._audio : nullptr;
+}
 
-    if( mixMusicPtr )
+void SDL_API::startMusic( const Handle<AudioDescriptor> music, const AudioDescriptor& descriptor, MIX_Audio* audio )
+{
+    if ( audio != nullptr )
     {
         stopMusic();
-        const F32 pan = CLAMPED(musicPtr->stereoGain(), -1.f, 1.f);
+        const F32 pan = CLAMPED(descriptor.stereoGain(), -1.f, 1.f);
         auto [left, right] = panToStereoEqualPower(pan);
         _activeSongDetails._trackID = to_U32(music);
 
@@ -241,21 +273,21 @@ void SDL_API::playMusic(const Handle<AudioDescriptor> music)
         {
             ._details = &_activeSongDetails,
             ._mixer = _musicMixer,
-            ._audio = mixMusicPtr,
+            ._audio = audio,
             ._track = _activeSong,
             ._position = {
-                musicPtr->position().x,
-                musicPtr->position().y,
-                musicPtr->position().z
+                descriptor.position().x,
+                descriptor.position().y,
+                descriptor.position().z
             },
             ._stereoGains = {
                 .left = left,
                 .right = right
             },
             ._properties = _activeSongProperties,
-            ._volume = musicPtr->volume() / 100.f,
-            ._loop = musicPtr->isLooping(),
-            ._is3D = !musicPtr->position().compare(VECTOR3_ZERO)
+            ._volume = descriptor.volume() / 100.f,
+            ._loop = descriptor.isLooping(),
+            ._is3D = !descriptor.position().compare(VECTOR3_ZERO)
         };
 
         // Hold the mixer so a track started while paused never reaches the output.
