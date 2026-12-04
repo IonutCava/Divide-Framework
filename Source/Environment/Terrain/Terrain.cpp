@@ -73,6 +73,14 @@ std::string TerrainHeightCacheName( const std::string_view descriptorPath,
     return name;
 }
 
+bool TerrainAltitudeRangeIsValid( const float2 altitudeRange ) noexcept
+{
+    const F32 minAltitude = altitudeRange.x;
+    const F32 maxAltitude = altitudeRange.y;
+    return std::isfinite( minAltitude ) && std::isfinite( maxAltitude ) &&
+           minAltitude <= maxAltitude && std::isfinite( maxAltitude - minAltitude );
+}
+
 namespace
 {
     constexpr U16 BYTE_BUFFER_VERSION = 2u;
@@ -639,7 +647,7 @@ bool Terrain::loadResources( PlatformContext& context )
     const F32 minAltitude = _descriptor._altitudeRange.x;
     const F32 maxAltitude = _descriptor._altitudeRange.y;
     if ( terrainDimensions.x < 5u || terrainDimensions.y < 5u ||
-         !std::isfinite( minAltitude ) || !std::isfinite( maxAltitude ) || minAltitude > maxAltitude )
+         !TerrainAltitudeRangeIsValid( _descriptor._altitudeRange ) )
     {
         return false;
     }
@@ -824,8 +832,10 @@ bool Terrain::loadResources( PlatformContext& context )
             terrainCache.clear();
             terrainCache << BYTE_BUFFER_VERSION;
             terrainCache.append( _physicsVerts.data(), _physicsVerts.size() );
-            terrainCache << U8{0u};
-            if ( !terrainCache.dumpToFile( Paths::g_terrainCacheLocation, heightCacheName, 0u ) )
+            // Always store the footer the reader checks. dumpToFile skips its own append when the
+            // payload already ends in BUFFER_FORMAT_VERSION, which would drop the byte the size check requires.
+            terrainCache << ByteBuffer::BUFFER_FORMAT_VERSION;
+            if ( !terrainCache.dumpToFile( Paths::g_terrainCacheLocation, heightCacheName ) )
             {
                 Console::warnfn( "Terrain [ {} ] could not write its height cache", resourceName().c_str() );
             }
