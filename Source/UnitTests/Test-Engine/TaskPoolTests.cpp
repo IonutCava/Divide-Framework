@@ -1924,5 +1924,47 @@ namespace Divide
         CHECK( snap._disallowed._bytes == 0u );
         CHECK( snap._originCounts[to_base( Memory::AllocationOrigin::GLOBAL_NEW )] == 0u );
     }
+
+    TEST_CASE( "Parallel_For keeps an oversized callable off the heap", "[threading][mid_frame_alloc]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        TaskPool pool{ "PF_NO_HEAP" };
+        REQUIRE( pool.init( 2u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        // Larger than the MSVC std::function small-object buffer, so the old DELEGATE parameter allocated.
+        std::array<const void*, 12u> captures{};
+        std::atomic_uint hits{ 0u };
+
+        REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+        ParallelForDescriptor desc{};
+        desc._iterCount = 32u;
+        desc._partitionSize = 8u;
+        desc._priority = TaskPriority::HIGH;
+        Parallel_For( pool, desc, [&hits, captures]( const U32 start, const U32 end )
+        {
+            hits.fetch_add( end - start, std::memory_order_relaxed );
+            if ( captures[0] != nullptr )
+            {
+                hits.fetch_add( 1u, std::memory_order_relaxed );
+            }
+        } );
+        const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+
+        CHECK( hits.load() == 32u );
+        CHECK( snap._valid );
+        CHECK( snap._disallowed._count == 0u );
+        CHECK( snap._disallowed._bytes == 0u );
+        CHECK( snap._originCounts[to_base( Memory::AllocationOrigin::GLOBAL_NEW )] == 0u );
+    }
 #endif
 }

@@ -28,11 +28,16 @@ namespace Divide
         template<typename Consumer>
         size_t drain(Consumer&& consume)
         {
-            size_t count = 0u;
-            Console::OutputEntry entry;
-            while (_queue.try_dequeue(entry))
+            // The editor drains this queue every frame. Skip the scratch entry when nothing is queued.
+            if (_count.load(std::memory_order_relaxed) == 0u)
             {
-                consume(entry);
+                return 0u;
+            }
+
+            size_t count = 0u;
+            while (_queue.try_dequeue(_scratch))
+            {
+                consume(_scratch);
                 ++count;
             }
             _count.fetch_sub(count, std::memory_order_relaxed);
@@ -45,8 +50,14 @@ namespace Divide
             DIVIDE_UNUSED(ret);
         }
 
+        void reserveStoredText(const size_t characters)
+        {
+            _scratch._text.reserve(characters);
+        }
+
     private:
         moodycamel::ConcurrentQueue<Console::OutputEntry> _queue;
+        Console::OutputEntry _scratch{};
         std::atomic<size_t> _count{ 0u };
     };
 }

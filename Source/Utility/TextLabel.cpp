@@ -4,6 +4,17 @@
 
 namespace Divide {
 
+namespace {
+    constexpr size_t k_retainedLineCapacity = 256u;
+
+    void RetainLine(eastl::string& line, const size_t incomingSize) {
+        const size_t needed = std::max(incomingSize, k_retainedLineCapacity);
+        if (line.capacity() < needed) {
+            line.reserve(needed);
+        }
+    }
+}
+
 NO_DESTROY TextLabelStyle::TextLabelStyleMap TextLabelStyle::s_textLabelStyle;
 SharedMutex TextLabelStyle::s_textLableStyleMutex = {};
 size_t TextLabelStyle::s_defaultHashValue = 0;
@@ -93,10 +104,43 @@ TextElement::TextElement(const size_t textLabelStyleHash, const RelativePosition
 void TextElement::text(const char* text, const bool multiLine) {
     if (multiLine) {
         Util::Split<TextType, eastl::string>(text, '\n', _text);
+    } else {
+        // Replace the characters in the existing string. Assigning a braced list
+        // builds a new string and drops the buffer the label already owns.
+        if (_text.size() != 1u) {
+            _text.resize(1u);
+        }
+        _text.front().assign(text);
+    }
+
+    // Keep a buffer large enough for the HUD values that arrive later. The first
+    // write is at load. A later, longer line would otherwise allocate mid-frame.
+    for (eastl::string& line : _text) {
+        RetainLine(line, line.size());
+    }
+}
+
+void TextElement::assignRetaining(const TextElement& source) {
+    if (this == &source) {
         return;
     }
 
-    _text = { text };
+    _textLabelStyleHash = source._textLabelStyleHash;
+    _position = source._position;
+
+    const TextType& incoming = source._text;
+    if (_text.size() < incoming.size()) {
+        _text.resize(incoming.size());
+    }
+
+    for (size_t i = 0u; i < incoming.size(); ++i) {
+        RetainLine(_text[i], incoming[i].size());
+        _text[i].assign(incoming[i]);
+    }
+
+    if (_text.size() > incoming.size()) {
+        _text.resize(incoming.size());
+    }
 }
 
 TextElementBatch::TextElementBatch(const TextElement& element)

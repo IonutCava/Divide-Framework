@@ -1,0 +1,26 @@
+diff --git a/cegui/src/GlobalEventSet.cpp b/cegui/src/GlobalEventSet.cpp
+index e257eaf3d..2258c9601 100644
+--- a/cegui/src/GlobalEventSet.cpp
++++ b/cegui/src/GlobalEventSet.cpp
+@@ -74,12 +74,15 @@ namespace CEGUI
+ 	*************************************************************************/
+ 	void GlobalEventSet::fireEvent(const String& name, EventArgs& args, const String& eventNamespace)
+ 	{
+-        // here we are very explicit about how we construct the event string.
+-        // Doing it 'longhand' like this saves significant time when compared
+-        // to the obvious - and previous - implementation:
+-        //     fireEvent_impl(eventNamespace + "/" + name, args);
+-        String evt_name;
+-        evt_name.reserve(eventNamespace.length() + name.length() + 1);
++        // Reuse one buffer per thread. A fresh String grows past the quick buffer for these
++        // names, and that growth is a heap allocation on every GUI draw.
++        thread_local String evt_name;
++        const String::size_type needed = eventNamespace.length() + name.length() + 1;
++        if (evt_name.capacity() < needed)
++        {
++            evt_name.reserve(needed);
++        }
++        evt_name.resize(0);
+         evt_name.append(eventNamespace);
+         evt_name.append(1, '/');
+         evt_name.append(name);

@@ -48,31 +48,34 @@ namespace Divide
         {
             DIVIDE_ASSERT( input != nullptr );
 
-            const T_str original( input );
-            if ( !original.empty() )
+            if ( input[0] != '\0' )
             {
+                // Count the pieces, then write each one into the string that slot already holds.
+                // Building a temporary string per piece allocates on every split.
+                size_t parts = 1u;
+                for ( const char* cursor = input; *cursor != '\0'; ++cursor )
                 {
-                    size_t i = 0u;
-                    const char* o = input;
-                    for ( i = 0u; input[i]; (input[i] == delimiter) ? i++ : *(input++) )
+                    if ( *cursor == delimiter )
                     {
-                        NOP();
+                        ++parts;
                     }
-                    elems.resize( i + 1 );
-                    input = o;
                 }
+                elems.resize( parts );
 
-                size_t idx = 0;
-                typename T_str::const_iterator start = eastl::begin( original );
-                typename T_str::const_iterator end = eastl::end( original );
-                typename T_str::const_iterator next = eastl::find( start, end, delimiter );
-                while ( next != end )
+                size_t idx = 0u;
+                const char* start = input;
+                for ( const char* cursor = input; ; ++cursor )
                 {
-                    elems[idx++] = { start, next };
-                    start = next + 1;
-                    next = eastl::find( start, end, delimiter );
+                    if ( *cursor == delimiter || *cursor == '\0' )
+                    {
+                        elems[idx++].assign( start, static_cast<size_t>( cursor - start ) );
+                        if ( *cursor == '\0' )
+                        {
+                            break;
+                        }
+                        start = cursor + 1;
+                    }
                 }
-                elems[idx] = { start, next };
             }
             else
             {

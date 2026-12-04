@@ -47,8 +47,6 @@ namespace Divide {
     namespace {
         bool s_onlyVisibleNodes = false;
         constexpr U8 g_maxEntryCount = 32;
-        eastl::deque<F32> g_framerateBuffer;
-        vector<F32> g_framerateBufferCont;
         SceneNodeType g_currentNodeType = SceneNodeType::TYPE_TRANSFORM;
         SceneGraphNodeDescriptor g_nodeDescriptor;
         std::shared_ptr<ParticleData> g_particleEmitterData = nullptr;
@@ -63,7 +61,6 @@ namespace Divide {
         : DockedWindow(parent, descriptor),
           PlatformContextComponent(context)
     {
-        g_framerateBufferCont.reserve(g_maxEntryCount);
     }
 
     void SolutionExplorerWindow::printCameraNode(ProjectManager* projectManager, Camera* const camera) const {
@@ -379,23 +376,17 @@ namespace Divide {
             max_ms_per_frame = ms_per_frame_avg + Config::TARGET_FRAME_RATE / 1000.0f;
         }
 
-        // We need this bit to get a nice "flowing" feel
-        g_framerateBuffer.push_back(ms_per_frame_avg);
-        if (g_framerateBuffer.size() > g_maxEntryCount)
-        {
-            g_framerateBuffer.pop_front();
-        }
-        g_framerateBufferCont.clear();
-        g_framerateBufferCont.insert(cbegin(g_framerateBufferCont),
-                                     cbegin(g_framerateBuffer),
-                                     cend(g_framerateBuffer));
         ImGui::PushItemWidth(-1);
         {
+            Str<64> overlay;
+            Util::StringFormatTo(overlay, "{:.3f} ms/frame ({:.1f} FPS)", ms_per_frame_avg, ms_per_frame_avg > 0.01f ? 1000.0f / ms_per_frame_avg : 0.0f);
+            // ms_per_frame is already a ring. Plot it in place. A deque of the same
+            // samples allocates a new block every time the window slides.
             ImGui::PlotHistogram("##FPSHistogram",
-                                 g_framerateBufferCont.data(),
-                                 to_I32(g_framerateBufferCont.size()),
-                                 0,
-                                 Util::StringFormat("{:.3f} ms/frame ({:.1f} FPS)", ms_per_frame_avg, ms_per_frame_avg > 0.01f ? 1000.0f / ms_per_frame_avg : 0.0f).c_str(),
+                                 ms_per_frame,
+                                 g_maxEntryCount,
+                                 ms_per_frame_idx,
+                                 overlay.c_str(),
                                  0.0f,
                                  max_ms_per_frame,
                                  ImVec2(0, 50));

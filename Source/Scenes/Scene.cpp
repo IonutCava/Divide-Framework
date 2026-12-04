@@ -1717,10 +1717,14 @@ namespace Divide
 
     void Scene::flushDirtySceneData()
     {
-        fixed_vector<DirtyNodeEvent, 512u, true> dirtyEvents;
+        _dirtyNodeEventsPending.clear();
         {
             LockGuard<Mutex> w_lock( _dirtyNodeEventLock );
-            dirtyEvents.swap( _dirtyNodeEvents );
+            for ( const DirtyNodeEvent& event : _dirtyNodeEvents )
+            {
+                _dirtyNodeEventsPending.push_back( event );
+            }
+            _dirtyNodeEvents.clear();
         }
 
         bool finalizeAllVegetation = _vegetationFinalizeDirty;
@@ -1739,7 +1743,7 @@ namespace Divide
             _waterBodiesDirty = false;
         }
 
-        for ( const DirtyNodeEvent& event : dirtyEvents )
+        for ( const DirtyNodeEvent& event : _dirtyNodeEventsPending )
         {
             if ( event._dirtyMask & to_base( SceneNode::DirtyFlushType::REBUILD_WATER_BODIES ) )
             {

@@ -31,6 +31,7 @@ FetchContent_Declare(
   GIT_TAG origin/v0-8
   SYSTEM
   EXCLUDE_FROM_ALL
+  PATCH_COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=<SOURCE_DIR> -DPATCH_FILE=${CMAKE_CURRENT_LIST_DIR}/../patches/cegui-reuse-global-event-name.patch -P ${CMAKE_CURRENT_LIST_DIR}/../patches/apply-cegui-event-name.cmake
 )
 
 set(CEGUI_BUILD_STATIC_CONFIGURATION TRUE CACHE BOOL "" FORCE)
