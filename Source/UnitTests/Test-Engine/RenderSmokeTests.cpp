@@ -906,6 +906,40 @@ namespace Divide
             CHECK( summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::IMGUI )]._bytes == 768u );
         }
 
+        SECTION( "Phase totals aggregate tagged requests and account for unknown tags and overflow" )
+        {
+            constexpr U16 recording = to_base( Memory::AllocationPhase::RENDER_RECORDING );
+            constexpr U16 unattributed = to_base( Memory::AllocationPhase::UNATTRIBUTED );
+            MidFrameAllocReducer reducer{};
+            reducer.reset( MidFrameAllocMode::REPORT, 60u, 62u );
+            reducer.markWindowStart( false, 1u );
+
+            auto first = makeCleanSnapshot( 1u );
+            first._tagBuckets[0] = { recording, 2u, 96u };
+            first._tagBuckets[1] = { U16_MAX, 3u, 64u };
+            first._tagOverflow = { 1u, 32u, 32u };
+            auto second = makeCleanSnapshot( 2u );
+            second._tagBuckets[0] = { unattributed, 1u, 16u };
+            second._tagBuckets[1] = { recording, 1u, 24u };
+            reducer.recordSample( first, 60u, 61u, false, 1u );
+            reducer.recordSample( second, 61u, 62u, false, 1u );
+
+            const auto summary = reducer.finalize( true, false, 1u, true );
+            REQUIRE( summary._coverageOk );
+            CHECK( summary._phaseTotals[recording]._count == 3u );
+            CHECK( summary._phaseTotals[recording]._bytes == 120u );
+            CHECK( summary._phaseTotals[unattributed]._count == 5u );
+            CHECK( summary._phaseTotals[unattributed]._bytes == 112u );
+
+            Options options{};
+            options._midFrameAllocs = MidFrameAllocMode::REPORT;
+            CHECK( FormatMidFrameAllocRecord( options, summary, false ).find( " tag_render_recording_count=3 " ) != std::string::npos );
+            CHECK( FormatMidFrameAllocRecord( options, summary, true ).find( "\ntag_unattributed_bytes=112\n" ) != std::string::npos );
+
+            reducer.reset( MidFrameAllocMode::REPORT, 60u, 61u );
+            CHECK( reducer.finalize( true, false, 1u, true )._phaseTotals[recording]._count == 0u );
+        }
+
         SECTION( "Disallowed and allowed allocations pass Report but fail Gate with budget outcome" )
         {
             Memory::FrameAllocationSnapshot dirty = makeCleanSnapshot( 2u );

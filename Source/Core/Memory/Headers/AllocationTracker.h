@@ -139,6 +139,25 @@ namespace Divide
         };
 
         constexpr U16 UNTAGGED_ALLOCATION_TAG = 0u;
+        enum class AllocationPhase : U16
+        {
+            UNATTRIBUTED = UNTAGGED_ALLOCATION_TAG,
+            SIMULATION,
+            RENDER_RECORDING,
+            RENDER_SUBMISSION,
+            SCENE_UI,
+            EDITOR_UI,
+            PRESENTATION,
+            VIEW_RECORDING,
+            VISIBILITY,
+            NODE_PREPARATION,
+            DRAW_PACKAGES,
+            DRAW_COMMANDS,
+            COMMAND_BATCHING,
+            POST_PROCESSING,
+            COUNT
+        };
+
         constexpr const char* ALLOCATION_COVERAGE_LABEL = "engine_v2";
 
         struct AllocationBucket
@@ -409,6 +428,11 @@ namespace Divide
                 }
             }
 
+            explicit ScopedAllocationTag( const AllocationPhase phase ) noexcept
+                : ScopedAllocationTag( to_base( phase ) )
+            {
+            }
+
             ~ScopedAllocationTag() noexcept
             {
                 if ( _active ) [[unlikely]]
@@ -459,6 +483,7 @@ namespace Divide
         {
         public:
             explicit ScopedAllocationTag( U16 ) noexcept {}
+            explicit ScopedAllocationTag( AllocationPhase ) noexcept {}
             ~ScopedAllocationTag() noexcept = default;
             ScopedAllocationTag( const ScopedAllocationTag& ) = delete;
             ScopedAllocationTag& operator=( const ScopedAllocationTag& ) = delete;

@@ -1774,6 +1774,7 @@ namespace Divide
         bool presentSucceeded = false;
         {
             Attorney::AllocationTrackerGFX::ScopedPresentationResume allocPresentResume{};
+            const Memory::ScopedAllocationTag presentTag{ Memory::AllocationPhase::PRESENTATION };
 
             const bool editorRunning = Config::Build::ENABLE_EDITOR && context().editor().running();
             const bool splashPresenting = Attorney::KernelGFXDevice::splashPresenting( context().kernel() );
