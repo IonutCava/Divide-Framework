@@ -29,10 +29,10 @@ namespace Divide {
         for (RigidBodyComponent* comp : _componentCache)
         {
             if (comp->_rigidBody != nullptr && comp->parentSGN()->handle()._type == SceneNodeType::TYPE_SUBMESH &&
-                !pfx.supportsRigidActor(comp->parentSGN()))
+                (!pfx.supportsRigidActor(comp->parentSGN()) ||
+                 comp->_appliedSubmeshCollider != comp->staticSubmeshCollider()))
             {
                 comp->_rigidBody.reset();
-                continue;
             }
 
             if (comp->_rigidBody != nullptr)
@@ -53,6 +53,10 @@ namespace Divide {
             {
                 comp->_rigidBody.reset(pfx.createRigidActor(comp->parentSGN(), *comp));
                 comp->_appliedCollisionGroup = comp->physicsCollisionGroup();
+                if (comp->_rigidBody != nullptr && comp->parentSGN()->handle()._type == SceneNodeType::TYPE_SUBMESH)
+                {
+                    comp->_appliedSubmeshCollider = comp->staticSubmeshCollider();
+                }
             }
         }
     }
