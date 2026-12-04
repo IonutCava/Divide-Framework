@@ -27,6 +27,7 @@
 
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/Headers/PlatformDefines.h"
+#include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/RenderPackage.h"
@@ -639,6 +640,8 @@ bool Terrain::unload()
 
 bool Terrain::loadResources( PlatformContext& context )
 {
+    _loadContext = &context;
+
     ResourcePath terrainMapLocation{ Paths::g_heightmapLocation / GetVariable( _descriptor, "descriptor" ) };
     ResourcePath terrainRawFile{ GetVariable( _descriptor, "heightfield" ) };
 
@@ -943,8 +946,49 @@ void Terrain::createVegetation( PlatformContext& context )
     _vegetation = CreateResource(descriptor);
 }
 
+void Terrain::clearGeometryRejection(SceneGraphNode& node)
+{
+    if (RigidBodyComponent* body = node.get<RigidBodyComponent>())
+    {
+        RigidBodyComponent::Attorney::rejectTerrainGeometry(*body, false);
+    }
+}
+
+void Terrain::clearLoadedGeometryRejection()
+{
+    if (_loadContext == nullptr || !Runtime::isMainThread() || !_collisionHeightDataValid)
+    {
+        return;
+    }
+
+    const auto& projects = _loadContext->kernel().projectManager();
+    if (projects == nullptr || projects->activeProject() == nullptr)
+    {
+        return;
+    }
+
+    Scene* scene = projects->activeProject()->getActiveScene();
+    if (scene == nullptr || scene->sceneGraph() == nullptr)
+    {
+        return;
+    }
+
+    for (SceneGraphNode* node : scene->sceneGraph()->getNodesByType(SceneNodeType::TYPE_TERRAIN))
+    {
+        if (node != nullptr && &node->getNode<Terrain>() == this)
+        {
+            clearGeometryRejection(*node);
+        }
+    }
+}
+
 void Terrain::postLoad(SceneGraphNode* sgn)
 {
+    if (sgn != nullptr && _collisionHeightDataValid)
+    {
+        clearGeometryRejection(*sgn);
+    }
+
     if (!_initialSetupDone)
     {
         PlatformContext& pContext = sgn->context();
@@ -1140,6 +1184,7 @@ void Terrain::postLoad(SceneGraphNode* sgn)
 
 bool Terrain::postLoad()
 {
+    clearLoadedGeometryRejection();
     return Object3D::postLoad();
 }
 

@@ -1402,19 +1402,9 @@ namespace Divide
             JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
             // Pending values: the resolved world transform can be a tick behind at frame start
             const TransformValues world = PendingWorldTransform(*tComp);
-            if (_terrainCollider)
+            if (suspendInvalidTerrainPose(bodyInterface, world))
             {
-                if (!IsValidTerrainPose(world))
-                {
-                    if (!_terrainPoseSuspended)
-                    {
-                        Console::warnfn("PhysicsJolt: suspending terrain collider [ {} ] with invalid transform", getParent().parentSGN()->name().c_str());
-                        _terrainPoseSuspended = true;
-                    }
-                    removeFromWorld(bodyInterface);
-                    return;
-                }
-                _terrainPoseSuspended = false;
+                return;
             }
 
             pushNodeShape(bodyInterface, world._scale);
@@ -1427,7 +1417,7 @@ namespace Divide
 
         void syncPoseFromSceneNode(const U64 simulatedStepUS) override
         {
-            if (_terrainCollider || !isValid() || _group == PhysicsGroup::GROUP_IGNORE || !_inWorld)
+            if (!isValid() || _group == PhysicsGroup::GROUP_IGNORE || !_inWorld)
             {
                 return;
             }
@@ -1440,6 +1430,15 @@ namespace Divide
 
             JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
             const TransformValues nodeWorld = PendingWorldTransform(*tComp);
+            if (_terrainCollider)
+            {
+                // Heightfield cooking and scale stay on the frame-start shape sync.
+                if (!suspendInvalidTerrainPose(bodyInterface, nodeWorld))
+                {
+                    pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate, nodeWorld);
+                }
+                return;
+            }
 
             if (_motionType == JPH::EMotionType::Dynamic)
             {
@@ -1579,6 +1578,30 @@ namespace Divide
             tComp.setRotation(local._orientation);
             recordSyncState(tComp);
             _metrics->noteWriteBackApplied();
+            return true;
+        }
+
+        /// True when this terrain pose cannot be used and the collider has been taken out of the world.
+        /// A body left outside the world rejoins from the frame-start membership update, not from the tick.
+        bool suspendInvalidTerrainPose(JPH::BodyInterface& bodyInterface, const TransformValues& world)
+        {
+            if (!_terrainCollider)
+            {
+                return false;
+            }
+
+            if (IsValidTerrainPose(world))
+            {
+                _terrainPoseSuspended = false;
+                return false;
+            }
+
+            if (!_terrainPoseSuspended)
+            {
+                Console::warnfn("PhysicsJolt: suspending terrain collider [ {} ] with invalid transform", getParent().parentSGN()->name().c_str());
+                _terrainPoseSuspended = true;
+            }
+            removeFromWorld(bodyInterface);
             return true;
         }
 
