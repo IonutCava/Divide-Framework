@@ -36,6 +36,42 @@ namespace Divide
 
         [[nodiscard]] static bool intersectPartitionedMesh(PhysicsJolt& backend, const Ray& ray, RayResult& result, F32& restingHeight);
 
+        [[nodiscard]] static bool queryPartitionedConvexHull(PhysicsJolt& backend, const Ray& gapRay, const Ray& otherPartitionRay,
+                                                             RayResult& hullGap, RayResult& hullOtherPartition, RayResult& meshGap);
+
+        static constexpr size_t SHAPE_CACHE_HEADER_SIZE = 48u;
+        static constexpr size_t SHAPE_CACHE_VERSION_OFFSET = 4u;
+        static constexpr size_t SHAPE_CACHE_CHECKSUM_OFFSET = 40u;
+
+        struct ShapeCacheCounters
+        {
+            U32 _cooks = 0u;
+            U32 _memoryHits = 0u;
+            U32 _diskHits = 0u;
+            U32 _diskWrites = 0u;
+            U32 _diskRejects = 0u;
+            size_t _memoryEntries = 0u;
+        };
+
+        struct ShapeCacheProbe
+        {
+            bool _valid = false;
+            const void* _shape = nullptr;
+            /// Local bounds extents of the cached shape wrapped in a scaled shape
+            float3 _scaledExtents{};
+        };
+
+        /// Points the cache at a directory and enables or disables it, as createRigidActor does from the configuration
+        static void configureShapeCache(PhysicsJolt& backend, const std::filesystem::path& directory, bool enabled);
+        [[nodiscard]] static ShapeCacheCounters shapeCacheCounters(PhysicsJolt& backend);
+        /// Acquires a unit cube (half extent halfSize) cooked as a triangle mesh or convex hull through the cache
+        [[nodiscard]] static ShapeCacheProbe acquireCachedCube(PhysicsJolt& backend, bool convexHull, F32 halfSize, const float3& scale);
+        /// Drops cache entries that no body references
+        static void releaseUnusedCachedShapes(PhysicsJolt& backend);
+
+        [[nodiscard]] static bool rejectsDegenerateConvexHull(PhysicsJolt& backend);
+        [[nodiscard]] static bool rejectsMalformedConvexHullIndices(PhysicsJolt& backend);
+
         [[nodiscard]] static ScratchStats scratchStats(PhysicsJolt& backend, PhysicsRayQueryScratch& scratch);
 
         /// Settings as held by the Jolt world itself, not the cached copy
