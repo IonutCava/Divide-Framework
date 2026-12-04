@@ -131,6 +131,9 @@ namespace Divide
         bool operator==( const DescriptorSet& ) const = default;
     };
 
+    class ResourceBindingHandle;
+    namespace Attorney { class ResourceBindingSetHandle; }
+
     struct ResourceBindingSet
     {
         ResourceBindingSet( const DescriptorSet& bindings, std::span<const Handle<Texture>> textures );
@@ -142,17 +145,58 @@ namespace Divide
         const U64 _revision;
 
     private:
+        friend class Attorney::ResourceBindingSetHandle;
         std::array<Handle<Texture>, MAX_BINDINGS_PER_DESCRIPTOR_SET> _textures{};
         U8 _textureCount{ 0u };
+        mutable std::atomic<U32> _refCount{ 1u };
     };
 
-    using ResourceBindingHandle = std::shared_ptr<const ResourceBindingSet>;
+    namespace Attorney
+    {
+        class ResourceBindingSetHandle
+        {
+            static void Retain( const ResourceBindingSet* set ) noexcept;
+            static void Release( const ResourceBindingSet* set ) noexcept;
+            [[nodiscard]] static U32 UseCount( const ResourceBindingSet* set ) noexcept;
+
+            friend class Divide::ResourceBindingHandle;
+        };
+    }
+
+    class ResourceBindingHandle
+    {
+    public:
+        ResourceBindingHandle() noexcept = default;
+        ResourceBindingHandle( std::nullptr_t ) noexcept {}
+        ResourceBindingHandle( const ResourceBindingHandle& other ) noexcept;
+        ResourceBindingHandle( ResourceBindingHandle&& other ) noexcept;
+        ResourceBindingHandle& operator=( const ResourceBindingHandle& other ) noexcept;
+        ResourceBindingHandle& operator=( ResourceBindingHandle&& other ) noexcept;
+        ~ResourceBindingHandle();
+
+        void reset() noexcept;
+        [[nodiscard]] const ResourceBindingSet* get() const noexcept { return _set; }
+        [[nodiscard]] const ResourceBindingSet* operator->() const noexcept { return _set; }
+        [[nodiscard]] const ResourceBindingSet& operator*() const noexcept { return *_set; }
+        [[nodiscard]] explicit operator bool() const noexcept { return _set != nullptr; }
+        [[nodiscard]] U32 use_count() const noexcept;
+
+        friend bool operator==( const ResourceBindingHandle& lhs, const ResourceBindingHandle& rhs ) noexcept { return lhs._set == rhs._set; }
+        friend bool operator==( const ResourceBindingHandle& lhs, std::nullptr_t ) noexcept { return lhs._set == nullptr; }
+
+    private:
+        friend ResourceBindingHandle CreateResourceBindings( const DescriptorSet&, std::span<const Handle<Texture>> );
+        struct AdoptTag {};
+        ResourceBindingHandle( const ResourceBindingSet* adopted, AdoptTag ) noexcept : _set( adopted ) {}
+        const ResourceBindingSet* _set{ nullptr };
+    };
+    static_assert( sizeof( ResourceBindingHandle ) == sizeof( void* ) );
     struct ResourceBindingStorageStats
     {
         U64 _published{ 0u }, _live{ 0u };
     };
     [[nodiscard]] ResourceBindingStorageStats GetResourceBindingStorageStats() noexcept;
-    // Publication allocates from the existing pool; command copies only retain the revision.
+    // Publication takes a pool slot; handles share the record through an intrusive count.
     [[nodiscard]] ResourceBindingHandle CreateResourceBindings( const DescriptorSet& bindings,
                                                                std::span<const Handle<Texture>> textures );
     [[nodiscard]] DescriptorSet ComposeResourceBindings( const ResourceBindingHandle& base, const DescriptorSet& overrides );
