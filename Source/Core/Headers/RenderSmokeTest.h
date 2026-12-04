@@ -172,24 +172,6 @@ namespace Divide::RenderSmokeTest
 
     [[nodiscard]] SupervisorGateResult WaitForSupervisorGate( const std::string& outputDirectory, U32 timeoutMilliseconds ) noexcept;
 
-    [[nodiscard]] constexpr bool IsAllowedValidationAdvisory( const bool warning,
-                                                              const bool error,
-                                                              const std::string_view messageID,
-                                                              const std::string_view message ) noexcept
-    {
-        return warning && !error &&
-               messageID == "BestPractices-specialuse-extension" &&
-               message.starts_with( "vkCreateDevice(): Attempting to enable extension VK_EXT_custom_border_color," );
-    }
-
-    [[nodiscard]] constexpr bool IsFatalValidationSeverity( const bool warning,
-                                                           const bool error,
-                                                           const std::string_view messageID = {},
-                                                           const std::string_view message = {} ) noexcept
-    {
-        return error || ( warning && !IsAllowedValidationAdvisory( warning, error, messageID, message ) );
-    }
-
     [[nodiscard]] constexpr bool IsQueueSubmitDeviceLossResult( const bool submitActive,
                                                                const std::string_view messageID,
                                                                const std::string_view message ) noexcept
@@ -422,7 +404,6 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] MaterialDebugFlag MaterialView() noexcept;
     void ReportGPU( const char* uuid, const char* name ) noexcept;
     void ReportDeviceFaultSupport( bool enabled, bool vendorBinary ) noexcept;
-    void ReportValidationAdvisory( const char* messageID, const char* message ) noexcept;
     void ReportVulkanToolEnumerationSkipped() noexcept;
     void ReportPipelineTrace( const char* program, I64 guid, bool graphics, bool wireframe,
                               std::span<const PipelineTraceStage> stages ) noexcept;

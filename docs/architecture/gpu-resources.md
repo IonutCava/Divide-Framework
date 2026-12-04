@@ -91,6 +91,20 @@ paths and validates the captured image after a successful present. See
 [Rendering smoke diagnosis](rendering.md#framework-smoke-diagnosis) for the
 runner's safety contract.
 
+### Vulkan validation advisory exclusions
+
+`Config::Vulkan::VALIDATION_ADVISORY_EXCLUSIONS` in `Source/EngineConfig.h`
+lists message ID and text pairs. The callback in `VKWrapper.cpp` drops a
+warning only when both fields match exactly. The filter runs before console
+logging, smoke failure recording, and device-loss follow-up logging. Every
+error and every other warning follows the normal reporting path, and stops
+an active smoke attempt or is recorded with its pending device-loss failure.
+
+The two entries cover the D3D and OpenGL emulation advisories for
+`VK_EXT_custom_border_color` during `vkCreateDevice`. If a validation layer
+changes the wording, review the new message before adding an exact pair.
+The callback uses a fixed table and allocates no memory for matching.
+
 ### Vulkan smoke readback and recovery
 
 Vulkan smoke readback transitions and copies the requested image, waits for its
