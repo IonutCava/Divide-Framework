@@ -79,8 +79,9 @@ namespace Divide {
         class Attorney
         {
             friend class PhysicsJolt;
+            friend class Terrain;
             static bool terrainGeometryRejected(const RigidBodyComponent& body) noexcept { return body._terrainGeometryRejected; }
-            static void rejectTerrainGeometry(RigidBodyComponent& body) noexcept { body._terrainGeometryRejected = true; }
+            static void rejectTerrainGeometry(RigidBodyComponent& body, const bool rejected = true) noexcept { body._terrainGeometryRejected = rejected; }
             static bool setTerrainTransformRejected(RigidBodyComponent& body, const bool rejected) noexcept
             {
                 return std::exchange(body._terrainTransformRejected, rejected);

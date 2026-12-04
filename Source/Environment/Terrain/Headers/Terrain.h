@@ -192,6 +192,9 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
      void createVegetation( PlatformContext& context );
 
+     void clearGeometryRejection(SceneGraphNode& node);
+     void clearLoadedGeometryRejection();
+
      [[nodiscard]] bool loadResources( PlatformContext& context );
 
      PROPERTY_R(TessellationParams, tessParams);
@@ -205,6 +208,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     vector<VertexBuffer::Vertex> _physicsVerts;
 
    protected:
+    // Non-owning. Set by load so the main-thread postLoad can reach nodes that already use this terrain.
+    PlatformContext* _loadContext = nullptr;
     Quadtree _terrainQuadtree;
     vector<TerrainChunk*> _terrainChunks;
     GPUBuffer_uptr _terrainVBBuffer = nullptr;
