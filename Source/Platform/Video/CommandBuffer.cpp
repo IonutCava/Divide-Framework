@@ -3,6 +3,7 @@
 #include "Headers/CommandBuffer.h"
 #include "Headers/CommandBufferPool.h"
 
+#include "Core/Memory/Headers/AllocationTracker.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/Pipeline.h"
@@ -273,6 +274,7 @@ namespace
             return;
         }
 
+        const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::COMMAND_BATCHING };
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
         clean();
