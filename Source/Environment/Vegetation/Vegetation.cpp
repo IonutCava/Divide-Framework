@@ -60,8 +60,6 @@ namespace Divide
         constexpr F32 g_slopeLimitTrees = 10.0f;
         // Compiles wind out of the grass and tree vertex shaders when the editor disables it.
         constexpr const char* g_windDisabledDefine = "VEGETATION_WIND_DISABLED";
-        // Compiles the camera-proximity bend out of the grass vertex shader when the editor disables it.
-        constexpr const char* g_cameraPushDisabledDefine = "VEGETATION_CAMERA_PUSH_DISABLED";
 
         [[nodiscard]] U64 TreePlacementHash( const VegetationDescriptor& descriptor, const TerrainDescriptor& terrainDescriptor )
         {
@@ -734,7 +732,7 @@ namespace Divide
 
     void Vegetation::finalizeInstance( SceneGraphNode* sgn, const SceneState& sceneState )
     {
-        applyShaderToggles();
+        applyWindAnimation();
         VegetationInstance* instance = findInstance( sgn->dataFlag() );
         if ( instance == nullptr || instance->_initialized )
         {
@@ -845,19 +843,16 @@ namespace Divide
         instance->_initialized = true;
     }
 
-    void Vegetation::applyShaderToggles()
+    void Vegetation::applyWindAnimation()
     {
         // Runs during the scene update, before rendering, so no render task reads or rebuilds these defines concurrently.
         const bool windAnimation = _windAnimation;
-        const bool cameraPush = _cameraPush._enabled;
-        const bool windChanged = windAnimation != _appliedWindAnimation.load( std::memory_order_relaxed );
-        const bool cameraPushChanged = cameraPush != _appliedCameraPush.load( std::memory_order_relaxed );
-        if ( !windChanged && !cameraPushChanged )
+        if ( windAnimation == _appliedWindAnimation.load( std::memory_order_relaxed ) )
         {
             return;
         }
 
-        const auto applyDefine = []( const Handle<Material> handle, const char* define, const bool disabled )
+        const auto applyDefine = [windDisabled = !windAnimation]( const Handle<Material> handle )
         {
             Material* material = Get( handle );
             if ( material == nullptr )
@@ -865,34 +860,26 @@ namespace Divide
                 return;
             }
 
-            material->setShaderDefine( ShaderType::COUNT, define, disabled );
+            material->setShaderDefine( ShaderType::COUNT, g_windDisabledDefine, windDisabled );
             material->lockInstancesForRead();
             for ( const Handle<Material> instance : material->getInstancesLocked() )
             {
                 Material* instanceMaterial = Get( instance );
                 if ( instanceMaterial != nullptr )
                 {
-                    instanceMaterial->setShaderDefine( ShaderType::COUNT, define, disabled );
+                    instanceMaterial->setShaderDefine( ShaderType::COUNT, g_windDisabledDefine, windDisabled );
                 }
             }
             material->unlockInstancesForRead();
         };
 
         LockGuard<Mutex> w_lock( _treeMaterialLock );
-        if ( windChanged )
+        applyDefine( _vegetationMaterial );
+        for ( const auto& entry : _treeMaterials )
         {
-            applyDefine( _vegetationMaterial, g_windDisabledDefine, !windAnimation );
-            for ( const auto& entry : _treeMaterials )
-            {
-                applyDefine( entry.second, g_windDisabledDefine, !windAnimation );
-            }
-            _appliedWindAnimation.store( windAnimation, std::memory_order_relaxed );
+            applyDefine( entry.second );
         }
-        if ( cameraPushChanged )
-        {
-            applyDefine( _vegetationMaterial, g_cameraPushDisabledDefine, !cameraPush );
-            _appliedCameraPush.store( cameraPush, std::memory_order_relaxed );
-        }
+        _appliedWindAnimation.store( windAnimation, std::memory_order_relaxed );
     }
 
     Handle<Material> Vegetation::treeMaterialFor( const Handle<Material> source )
@@ -1185,7 +1172,7 @@ namespace Divide
             {
                 GFX::SendPushConstantsCommand cullConstantsCmd = pkg.additionalPushConstantsCmd();
                 UniformData* uniforms = cullConstantsCmd._uniformData;
-                const float3& rangeCameraEye = sgn->sceneGraph()->parentScene().playerCamera()->snapshot()._eye;
+                const float3& rangeCameraEye = cameraSnapshot._eye;
                 uniforms->set( _ID( "dvd_cameraPosition" ), PushConstantType::VEC3, rangeCameraEye );
                 uniforms->set( _ID( "dvd_frustumPlanes" ), PushConstantType::VEC4, cameraSnapshot._frustumPlanes );
                 uniforms->set( _ID( "dvd_grassVisibilityDistance" ), PushConstantType::FLOAT, _grassDistance );
@@ -1308,8 +1295,8 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        // Editor toggles must reach the material in the safe window before rendering this frame.
-        applyShaderToggles();
+        // The editor wind toggle must reach the material before rendering this frame.
+        applyWindAnimation();
 
         VegetationInstance* instance = findInstance( sgn->dataFlag() );
         if ( instance != nullptr && instance->_drawState.hasInstances() )

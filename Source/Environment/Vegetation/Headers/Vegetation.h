@@ -269,7 +269,7 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void updateChunkBounds(SceneGraphNode* sgn, VegetationInstance& instance, F32 windX, F32 windZ, F32 cameraPushReach) const;
     [[nodiscard]] Handle<Material> treeMaterialFor(Handle<Material> source);
     [[nodiscard]] VegetationInstance* findInstance(U32 chunkID);
-    void applyShaderToggles();
+    void applyWindAnimation();
 
    protected:
     friend class VegetationInstance;
@@ -292,9 +292,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     GrassCameraPushSettings _cameraPush{};
     /// Editor-controlled. Duplicates nearby visible grass into empty cull slots.
     GrassNearDensitySettings _nearDensity{};
-    /// State currently applied to the vegetation materials. Written by applyShaderToggles during the scene update.
+    /// State currently applied to the vegetation materials. Written by applyWindAnimation during the scene update.
     std::atomic_bool _appliedWindAnimation{ true };
-    std::atomic_bool _appliedCameraPush{ true };
     F32 _windBoundsPadding = 0.f;
     float4 _grassExtents = VECTOR4_UNIT;
     Mutex _sceneUpdateLock;

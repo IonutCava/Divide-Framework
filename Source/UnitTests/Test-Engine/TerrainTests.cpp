@@ -341,10 +341,10 @@ namespace Divide
         CHECK( GetVariable( descriptor, "vegetationTextureLocation" ) == "assets/miscimages" );
         CHECK( GetVariable( descriptor, "grassBillboard1" ) == "billboardgrass0001.png" );
         CHECK( GetVariableF( descriptor, "grassCameraPush" ) == Catch::Approx( 1.0f ) );
-        CHECK( GetVariableF( descriptor, "grassCameraPushRadius" ) == Catch::Approx( 1.2f ) );
-        CHECK( GetVariableF( descriptor, "grassCameraPushStrength" ) == Catch::Approx( 0.5f ) );
-        CHECK( GetVariableF( descriptor, "grassCameraPushDrop" ) == Catch::Approx( 0.2f ) );
-        CHECK( GetVariableF( descriptor, "grassCameraPushHeight" ) == Catch::Approx( 4.0f ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPushRadius" ) == Catch::Approx( 5.0f ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPushStrength" ) == Catch::Approx( 2.0f ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPushDrop" ) == Catch::Approx( 0.6f ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPushHeight" ) == Catch::Approx( 8.0f ) );
         CHECK( GetVariableF( descriptor, "grassNearDensity" ) == Catch::Approx( 1.0f ) );
         CHECK( GetVariableF( descriptor, "grassNearDensityRadius" ) == Catch::Approx( 12.0f ) );
     }

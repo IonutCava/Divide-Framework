@@ -347,9 +347,8 @@ radius**, **Camera push strength**, **Camera push drop**, and **Camera push
 height**. Generated vegetation nodes are not serialized themselves, so the
 parent terrain node writes and reads `Vegetation::saveSettingsToXML()` and
 `Vegetation::loadSettingsFromXML()` through its own saved XML. Disabling the
-push compiles `VEGETATION_CAMERA_PUSH_DISABLED` into the grass material, so each
-vegetation resource owns its material instead of sharing one across the scene.
-The cull shader and `VegetationGrassReach()` both use
+push writes a zero strength into the shader uniform, so the toggle takes effect
+without a shader rebuild. The cull shader and `VegetationGrassReach()` both use
 `VegetationGrassCameraPushReach()` so pushed blades stay inside the node and
 cull bounds while the values change.
 

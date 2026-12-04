@@ -61,10 +61,10 @@ struct GrassCameraPushSettings
     void loadFromXML( const boost::property_tree::ptree& pt );
 
     bool _enabled = true;
-    F32 _radius = 1.2f;
-    F32 _strength = 0.5f;
-    F32 _drop = 0.2f;
-    F32 _height = 4.0f;
+    F32 _radius = 5.0f;
+    F32 _strength = 2.0f;
+    F32 _drop = 0.6f;
+    F32 _height = 8.0f;
 };
 
 struct GrassNearDensitySettings
