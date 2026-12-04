@@ -54,19 +54,15 @@ struct CommandBase
     CommandBase(const CommandBase&) = default;
     CommandBase& operator=(const CommandBase&) = default;
 
-    virtual ~CommandBase() = default;
+    ~CommandBase() = default;
 
     template<typename T> requires std::is_base_of_v<CommandBase, T>
     [[nodiscard]] FORCE_INLINE T* As() { return static_cast<T*>(this); }
 
-    virtual void addToBuffer(CommandBuffer* buffer) const = 0;
-
     PROPERTY_R( CommandType, type );
 
-protected:
-    friend class CommandBuffer;
-    virtual void DeleteCmd( CommandBase*& cmd ) const = 0;
 };
+static_assert( !std::is_polymorphic_v<CommandBase> );
 
 template<CommandType EnumVal>
 struct Command : CommandBase
@@ -75,10 +71,6 @@ struct Command : CommandBase
 
     Command() : CommandBase( EType ) {}
 
-    virtual void addToBuffer(CommandBuffer* buffer) const final;
-
-protected:
-     virtual void DeleteCmd(CommandBase*& cmd) const final;
 };
 
 string ToString(const CommandBase& cmd, CommandType type, U16 indent);
