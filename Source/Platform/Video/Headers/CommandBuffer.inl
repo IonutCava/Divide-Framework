@@ -41,60 +41,51 @@ struct DrawCommand;
 struct BindShaderResourcesCommand;
 struct SendPushConstantsCommand;
 
-namespace
+FORCE_INLINE void* CommandBuffer::allocateCommandStorage( const size_t bytes, const size_t alignment )
 {
-    template<typename T> requires std::is_base_of_v<CommandBase, T>
-    constexpr size_t MemoryPoolSize()
+    if ( _cursor != nullptr )
     {
-        constexpr size_t g_commandSize = prevPOW2( sizeof( T ) );
-
-        if constexpr ( std::is_same_v<T, GFX::BindShaderResourcesCommand> )
+        const size_t padding = ( alignment - reinterpret_cast<uintptr_t>( _cursor ) % alignment ) % alignment;
+        const size_t remaining = to_size( _chunkEnd - _cursor );
+        if ( padding <= remaining && bytes <= remaining - padding )
         {
-            return g_commandSize * (1u << 5);
+            std::byte* storage = _cursor + padding;
+            _cursor = storage + bytes;
+            return storage;
         }
-        else if constexpr ( std::is_same_v<T, GFX::DrawCommand> )
-        {
-            return g_commandSize * (1u << 6);
-        }
-
-        return g_commandSize * (1u << 4);
     }
+    return acquireChunk( bytes );
+}
 
-    template<typename T> requires std::is_base_of_v<CommandBase, T>
-    struct CmdAllocator 
+template<typename T, typename... Args>
+T* CommandBuffer::emplaceCommand( Args&&... args )
+{
+    static_assert( alignof( T ) <= Config::CommandMemory::ALIGNMENT );
+    if ( _commands.size() == _commands.capacity() )
     {
-        using Pool = MemoryPool<T, MemoryPoolSize<T>()>;
-
-        static Pool& GetPool()
-        {
-            NO_DESTROY thread_local Pool pool;
-            return pool;
-        }
-    };
+        _commands.reserve( std::max<size_t>( 1u, _commands.capacity() * 2u ) );
+    }
+    T* command = std::construct_at( static_cast<T*>( allocateCommandStorage( sizeof( T ), alignof( T ) ) ), FWD( args )... );
+    _commands.push_back( command );
+    return command;
 }
 
 template<typename T> requires std::is_base_of_v<CommandBase, T>
 T* CommandBuffer::add()
 {
-    T* mem = CmdAllocator<T>::GetPool().newElement();
-    _commands.emplace_back(mem);
-    return mem;
-}
-
-template<typename T>  requires std::is_base_of_v<CommandBase, T>
-T* CommandBuffer::add(const T& command)
-{
-    T* mem = CmdAllocator<T>::GetPool().newElement(command);
-    _commands.emplace_back( mem );
-    return mem;
+    return emplaceCommand<T>();
 }
 
 template<typename T> requires std::is_base_of_v<CommandBase, T>
-T* CommandBuffer::add(T&& command)
+T* CommandBuffer::add( const T& command )
 {
-    T* mem = CmdAllocator<T>::GetPool().newElement( MOV(command) );
-    _commands.emplace_back( mem );
-    return mem;
+    return emplaceCommand<T>( command );
+}
+
+template<typename T> requires std::is_base_of_v<CommandBase, T>
+T* CommandBuffer::add( T&& command )
+{
+    return emplaceCommand<T>( MOV( command ) );
 }
 
 template<typename T> requires std::is_base_of_v<CommandBase, T>

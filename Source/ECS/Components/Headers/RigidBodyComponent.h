@@ -48,12 +48,21 @@ namespace Divide {
         GROUP_COUNT
     };
 
+    enum class StaticSubmeshCollider : U32
+    {
+        NONE = 0,
+        TRIANGLE_MESH,
+        CONVEX_HULL,
+        COUNT
+    };
+
     BEGIN_COMPONENT(RigidBody, ComponentType::RIGID_BODY)
       public:
         RigidBodyComponent(SceneGraphNode* parentSGN, PlatformContext& context);
         ~RigidBodyComponent() override;
 
         void physicsCollisionGroup(PhysicsGroup group);
+        void loadFromXML(const boost::property_tree::ptree& pt) override;
 
         /// Write-back generation in which the simulation last moved this node's body; 0 without a body
         [[nodiscard]] U64 simulationMoveGeneration() const noexcept;
@@ -65,24 +74,38 @@ namespace Divide {
 
         PROPERTY_R(PhysicsGroup, physicsCollisionGroup, PhysicsGroup::GROUP_COUNT);
         PROPERTY_R(bool, isKinematic, false);
-        PROPERTY_RW(bool, staticMeshColliderEnabled, false);
+        PROPERTY_RW(StaticSubmeshCollider, staticSubmeshCollider, StaticSubmeshCollider::NONE);
 
         class Attorney
         {
             friend class PhysicsJolt;
-            static bool meshGeometryRejected(const RigidBodyComponent& body) noexcept { return body._meshGeometryRejected; }
-            static void rejectMeshGeometry(RigidBodyComponent& body) noexcept { body._meshGeometryRejected = true; }
+            static bool submeshColliderGeometryRejected(const RigidBodyComponent& body, const StaticSubmeshCollider mode) noexcept
+            {
+                const U32 modeValue = to_U32(mode);
+                return modeValue > to_U32(StaticSubmeshCollider::NONE) &&
+                       modeValue < to_U32(StaticSubmeshCollider::COUNT) &&
+                       (body._rejectedSubmeshColliderModes & (1u << (modeValue - 1u))) != 0u;
+            }
+            static void rejectSubmeshColliderGeometry(RigidBodyComponent& body, const StaticSubmeshCollider mode) noexcept
+            {
+                const U32 modeValue = to_U32(mode);
+                if (modeValue > to_U32(StaticSubmeshCollider::NONE) && modeValue < to_U32(StaticSubmeshCollider::COUNT))
+                {
+                    body._rejectedSubmeshColliderModes |= to_U8(1u << (modeValue - 1u));
+                }
+            }
         };
 
       private:
         bool filterCollision(const RigidBodyComponent& collider);
 
       private:
-        bool _meshGeometryRejected = false;
+        U8 _rejectedSubmeshColliderModes = 0u;
         PhysicsAsset_uptr _rigidBody;
         DELEGATE<void, const RigidBodyComponent&> _collisionCbk;
         /// Group last applied to _rigidBody; RigidBodySystem applies changes at frame start
         PhysicsGroup _appliedCollisionGroup = PhysicsGroup::GROUP_COUNT;
+        StaticSubmeshCollider _appliedSubmeshCollider = StaticSubmeshCollider::COUNT;
     END_COMPONENT(RigidBody)
 
     
