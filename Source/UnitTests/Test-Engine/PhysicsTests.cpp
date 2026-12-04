@@ -895,6 +895,8 @@ namespace Divide
             CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._memoryHits == 1u);
             CHECK_FALSE(PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 0.f, true)._valid);
             CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 1u);
+            CHECK_FALSE(PhysicsJoltRayTestAccess::probeTerrain(jolt, { 1u, 1u }, 0.f, true)._valid);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 1u);
 
             terrain = PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 1.f);
             CHECK(terrain._valid);
