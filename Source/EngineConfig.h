@@ -89,6 +89,31 @@ namespace Profile
     constexpr unsigned short MAX_PROFILE_TIMERS = 1 << 10;
 } // namespace Profile
 
+namespace Vulkan
+{
+    struct ValidationAdvisory
+    {
+        const char* _messageID;
+        const char* _message;
+    };
+
+    inline constexpr ValidationAdvisory VALIDATION_ADVISORY_EXCLUSIONS[] = {
+        {
+            "BestPractices-specialuse-extension",
+            "vkCreateDevice(): Attempting to enable extension VK_EXT_custom_border_color, "
+            "but this extension is intended to support D3D emulation layers, and applications ported from D3D, "
+            "by adding functionality specific to D3D and it is strongly recommended that it be otherwise avoided."
+        },
+        {
+            "BestPractices-specialuse-extension",
+            "vkCreateDevice(): Attempting to enable extension VK_EXT_custom_border_color, "
+            "but this extension is intended to support OpenGL and/or OpenGL ES emulation layers, "
+            "and applications ported from those APIs, by adding functionality specific to those APIs "
+            "and it is strongly recommended that it be otherwise avoided."
+        }
+    };
+} // namespace Vulkan
+
 namespace Physics
 {
     constexpr U32 MAX_TERRAIN_HEIGHTFIELD_SIDE = 2048u;
