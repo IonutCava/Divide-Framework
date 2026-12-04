@@ -40,6 +40,14 @@ playlist at the next `SFXDevice::frameStarted`; a single-track playlist restarts
 the same track. Background music is not looped through `AudioDescriptor::isLooping`,
 so multi-track playlists can advance.
 
+During startup, `Kernel` holds music playback until the splash handoff presents
+a scene frame that passes the drawable-stability and real-scene-draw readiness
+checks. Scene activation can still populate the playlist while the splash is
+up; the latest pending music request starts at the next frame start after that
+successful presentation releases the gate. If startup never presents a ready
+scene frame, its music does not start. Outside that startup gate, music
+requests play immediately.
+
 `SDL_API::stopMusic` stops a playing or paused track and marks the stop as
 intentional with `SFXDevice::ignoreNextMusicFinished`, so it never advances the
 playlist. The active-track check, the ignore arm, and `MIX_StopTrack` run under
