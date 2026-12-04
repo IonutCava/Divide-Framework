@@ -105,6 +105,45 @@ void SFXDevice::addMusic(const U32 playlistEntry, const Handle<AudioDescriptor> 
     crtPlaylistIndex = 0;
 }
 
+void SFXDevice::removeMusic(const Handle<AudioDescriptor> music) {
+    const auto removeFrom = [music](MusicPlaylist& playlist) -> bool
+    {
+        auto& [crtPlaylistIndex, songs] = playlist;
+        const size_t previousSize = songs.size();
+        songs.erase(eastl::remove(begin(songs), end(songs), music), end(songs));
+        if (crtPlaylistIndex >= songs.size())
+        {
+            crtPlaylistIndex = 0u;
+        }
+        return songs.size() != previousSize;
+    };
+
+    for (auto& entry : _musicPlaylists)
+    {
+        removeFrom(entry.second);
+    }
+
+    if (removeFrom(_currentPlaylist))
+    {
+        // The current track may be the one being released, so never let the backend touch it again
+        if (_api != nullptr)
+        {
+            _api->stopMusic();
+        }
+        _currentPlaylist = MusicPlaylist();
+    }
+
+    if (_api != nullptr)
+    {
+        _api->releaseMusic(music);
+    }
+}
+
+size_t SFXDevice::musicTrackCount(const U32 playlistEntry) const {
+    const MusicPlaylists::const_iterator it = _musicPlaylists.find(playlistEntry);
+    return it != std::cend(_musicPlaylists) ? it->second.second.size() : 0u;
+}
+
 bool SFXDevice::playMusic(const U32 playlistEntry) {
     const MusicPlaylists::iterator it = _musicPlaylists.find(playlistEntry);
     if (it != std::cend(_musicPlaylists)) {
