@@ -12,6 +12,8 @@ Status: planned. Implementation lands in PR-1 through PR-3 of [the XML property_
 - `boost-property-tree` is declared in `vcpkg.json` and pulls in 15 Boost dependencies.
 - `expat` is in `vcpkg.json` and linked through `expat::expat` in `Source/CMakeHelpers/ImportPackages.cmake`. No engine source includes `expat.h`. CEGUI is configured with `ExpatParser` in `Source/ThirdParty/CMakeHelpers/ImportLargeLibs.cmake`.
 - Expat is a streaming parser. It builds no tree and writes no XML, so it cannot serve as the read and write backend on its own.
+- Trunk `XML::readXML` on malformed input logs through `ERROR_XML_INVALID_FILE` and returns without throwing. It can leave the caller's tree partly filled, because Boost writes into the tree while it parses. The PR-0 golden test asserts only that the read does not throw. PR-1 decides whether `XML::Node` reads leave the target unchanged on error.
+- `XML::readXML` formats a localised message on its error path. Unit tests that reach that path need `platformInitRunListener::LocalizationScope`, or they crash in the message lookup.
 
 ## Decision
 
