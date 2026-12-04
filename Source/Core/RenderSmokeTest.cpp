@@ -693,6 +693,7 @@ namespace Divide::RenderSmokeTest
         _allowedPeakRequestMax = 0u;
         _allowedByReason = {};
         _originTotals = {};
+        _phaseTotals = {};
         _externalTotals = {};
         _unticketedWaits = 0u;
         _lateAdmissions = 0u;
@@ -812,6 +813,17 @@ namespace Divide::RenderSmokeTest
         {
             overflowed |= !CheckedAddU64( _originTotals[i], snapshot._originCounts[i] );
         }
+        for ( const Memory::AllocationTagBucket& tag : snapshot._tagBuckets )
+        {
+            const size_t phase = tag._tagId < _phaseTotals.size()
+                               ? tag._tagId
+                               : to_base( Memory::AllocationPhase::UNATTRIBUTED );
+            overflowed |= !CheckedAddU64( _phaseTotals[phase]._count, tag._count );
+            overflowed |= !CheckedAddU64( _phaseTotals[phase]._bytes, tag._bytes );
+        }
+        auto& unattributed = _phaseTotals[to_base( Memory::AllocationPhase::UNATTRIBUTED )];
+        overflowed |= !CheckedAddU64( unattributed._count, snapshot._tagOverflow._count );
+        overflowed |= !CheckedAddU64( unattributed._bytes, snapshot._tagOverflow._bytes );
         for ( size_t i = 0u; i < _externalTotals.size(); ++i )
         {
             overflowed |= !CheckedAddU64( _externalTotals[i]._count, snapshot._external[i]._count );
@@ -887,6 +899,7 @@ namespace Divide::RenderSmokeTest
         summary._allowedPeakRequestMax = _allowedPeakRequestMax;
         summary._allowedByReason = _allowedByReason;
         summary._originTotals = _originTotals;
+        summary._phaseTotals = _phaseTotals;
         summary._externalTotals = _externalTotals;
         summary._unticketedWaits = _unticketedWaits;
         summary._lateAdmissions = _lateAdmissions;
@@ -1020,7 +1033,7 @@ namespace Divide::RenderSmokeTest
             out.push_back( '=' );
             out += val;
         };
-        auto appendU64 = [&]( const char* key, const U64 val )
+        auto appendU64 = [&]( const std::string_view key, const U64 val )
         {
             if ( !out.empty() && out.back() != ' ' && out.back() != '\n' )
             {
@@ -1080,6 +1093,18 @@ namespace Divide::RenderSmokeTest
         appendU64( "origin_frame_arena_slab", summary._originTotals[to_base( Memory::AllocationOrigin::FRAME_ARENA_SLAB )] );
         appendU64( "origin_command_memory", summary._originTotals[to_base( Memory::AllocationOrigin::COMMAND_MEMORY )] );
         appendU64( "origin_ecs_pool", summary._originTotals[to_base( Memory::AllocationOrigin::ECS_POOL )] );
+
+        constexpr std::array phaseNames{ "unattributed", "simulation", "render_recording", "render_submission",
+                                         "scene_ui", "editor_ui", "presentation", "view_recording", "visibility",
+                                         "node_preparation", "draw_packages", "draw_commands", "command_batching",
+                                         "post_processing" };
+        static_assert( phaseNames.size() == to_base( Memory::AllocationPhase::COUNT ) );
+        for ( size_t i = 0u; i < phaseNames.size(); ++i )
+        {
+            const std::string key = std::string{ "tag_" } + phaseNames[i];
+            appendU64( key + "_count", summary._phaseTotals[i]._count );
+            appendU64( key + "_bytes", summary._phaseTotals[i]._bytes );
+        }
 
         appendU64( "ext_imgui_count", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::IMGUI )]._count );
         appendU64( "ext_imgui_bytes", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::IMGUI )]._bytes );
