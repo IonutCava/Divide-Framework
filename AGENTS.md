@@ -33,7 +33,7 @@
 - Reuse `APP_LIB_DIVIDE`, `APP_EXE_DIVIDE`, and `APP_EXE_PROJECT_MANAGER` in `Source/CMakeLists.txt`. Keep project and third-party compiler flags in their shared CMake lists.
 - Put engine constants in `Source/EngineConfig.h`, grouped under their subsystem's `Config` namespace; keep runtime configuration structures focused on data.
 - Prefer engine numeric aliases (`U8`, `U16`, `U32`, `U64`, `I8`, `I16`, `I32`, `I64`, `F32`, `D64`) and `size_t` for container sizes and indices. In engine code, use numeric conversion helpers from `PlatformDataTypes.h` rather than unchecked numeric casts.
-- Keep common or heavy headers in the appropriate precompiled header. Avoid adding them to broadly included headers.
+- Keep standard-library headers in `Source/EngineIncludes_pch.h`; do not include STL headers directly from engine source or header files. Add newly required standard headers to the PCH. Keep third-party and project headers in the files that use them. Avoid adding common or heavy headers outside the PCH to broadly included headers.
 - Put opening braces on their own lines. Put copyright headers before include guards; files using `#pragma once` may keep it first. End source, configuration, and documentation files with a newline.
 - Keep code self-documenting through clear function and variable names. Add comments only for obscure scenarios or genuinely complex algorithms, such as SIMD operations or hash steps; do not narrate straightforward code.
 - Reserve assertions mostly for programming errors, not data paths. Temporary data validation is fine while debugging an issue, but remove it once the issue is resolved. See the [assertion contract](docs/architecture/index.md#assertions-and-fatal-calls).
