@@ -188,6 +188,9 @@ namespace FrameArena
 
 namespace CommandMemory
 {
+    constexpr size_t MIN_COMMAND_CHUNK_BYTES = 4u * 1024u;
+    constexpr size_t MAX_COMMAND_CHUNK_BYTES = 64u * 1024u;
+    constexpr size_t INLINE_COMMAND_CHUNKS = 4u;
     constexpr size_t ALIGNMENT = 64u;
     constexpr U8 MIN_CLASS_SHIFT = 6u;
     constexpr U8 MAX_CLASS_SHIFT = 20u;

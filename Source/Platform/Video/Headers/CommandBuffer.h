@@ -178,6 +178,7 @@ class CommandBuffer : private NonCopyable
     using CommandList = CommandPayloadVector<CommandBase*, COMMAND_BUFFER_INIT_SIZE>;
 
   public:
+    CommandBuffer() = default;
     ~CommandBuffer();
 
     template<typename T> requires std::is_base_of_v<CommandBase, T>
@@ -207,11 +208,30 @@ class CommandBuffer : private NonCopyable
     PROPERTY_R( CommandList, commands);
 
     [[nodiscard]] const Str<64>& name() const noexcept { return _name; }
+    [[nodiscard]] size_t commandStorageBytes() const noexcept { return _acquiredBytes; }
 
   protected:
 
     void clean();
     bool cleanInternal();
+
+  private:
+    template<typename T, typename... Args>
+    T* emplaceCommand( Args&&... args );
+    void* allocateCommandStorage( size_t bytes, size_t alignment );
+    void* acquireChunk( size_t bytes );
+    void updateChunkHint() noexcept;
+
+    struct Chunk
+    {
+        std::byte* _data;
+        size_t _bytes;
+    };
+    CommandPayloadVector<Chunk, Config::CommandMemory::INLINE_COMMAND_CHUNKS> _chunks;
+    std::byte* _cursor{ nullptr };
+    std::byte* _chunkEnd{ nullptr };
+    size_t _acquiredBytes{ 0u };
+    size_t _nextChunkBytes{ Config::CommandMemory::MIN_COMMAND_CHUNK_BYTES };
 
   protected:
       bool _batched{ false };
