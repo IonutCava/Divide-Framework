@@ -3,6 +3,7 @@
 #include "Headers/VKWrapper.h"
 #include "Headers/vkDescriptorState.h"
 #include "Headers/vkToolProperties.h"
+#include "Headers/vkValidationAdvisory.h"
 
 #include "Core/Headers/Application.h"
 #include "Core/Headers/DisplayManager.h"
@@ -65,6 +66,11 @@ namespace
         const bool error = ( messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ) != 0u;
         const char* messageID = pCallbackData != nullptr && pCallbackData->pMessageIdName != nullptr ? pCallbackData->pMessageIdName : "UNKNOWN";
         const char* message = pCallbackData != nullptr && pCallbackData->pMessage != nullptr ? pCallbackData->pMessage : "<no message>";
+        if ( VKUtil::IsExcludedValidationAdvisory( warning, error, messageID, message ) )
+        {
+            return VK_FALSE;
+        }
+
         if ( RenderSmokeTest::Enabled() && ( warning || error ) )
         {
             if ( std::FILE* pendingFailure = VKDevice::PendingSmokeDeviceLossFailure(); pendingFailure != nullptr )
@@ -76,13 +82,7 @@ namespace
                 }
                 return VK_FALSE;
             }
-        }
-        if ( RenderSmokeTest::Enabled() && RenderSmokeTest::IsAllowedValidationAdvisory( warning, error, messageID, message ) )
-        {
-            RenderSmokeTest::ReportValidationAdvisory( messageID, message );
-        }
-        if ( RenderSmokeTest::Enabled() && RenderSmokeTest::IsFatalValidationSeverity( warning, error, messageID, message ) )
-        {
+
             const bool deferQueueDeviceLoss = RenderSmokeTest::IsQueueSubmitDeviceLossResult( VKDevice::SmokeQueueSubmitActive(),
                                                                                              messageID,
                                                                                              message );
@@ -170,43 +170,10 @@ namespace
             return ret;
         };
 
-        constexpr const char* kSkippedMessages[] = {
-            "UNASSIGNED-BestPractices-vkCreateInstance-specialuse-extension-debugging",
-            "BestPractices-specialuse-extension",
-            "UNASSIGNED-BestPractices-vkCreateDevice-specialuse-extension-d3demulation",
-            "UNASSIGNED-BestPractices-vkCreateDevice-specialuse-extension-glemulation",
-            "UNASSIGNED-BestPractices-vkBindMemory-small-dedicated-allocation",
-            "UNASSIGNED-BestPractices-vkAllocateMemory-small-allocation",
-            "BestPractices-vkBindImageMemory-small-dedicated-allocation",
-            "UNASSIGNED-BestPractices-SpirvDeprecated_WorkgroupSize"
-        };
-
-        if ( pCallbackData->pMessageIdName != nullptr )
-        {
-            if ( strstr( pCallbackData->pMessageIdName, "UNASSIGNED-BestPractices-Error-Result") != nullptr )
-            {
-                // We don't care about this error since we use VMA for our allocations and this is standard behaviour with that library
-                if ( strstr( pCallbackData->pMessage, "vkAllocateMemory()" ) != nullptr )
-                {
-                    return VK_FALSE;
-                }
-            }
-            else
-            {
-                for ( const char* msg : kSkippedMessages )
-                {
-                    if ( strstr( pCallbackData->pMessageIdName, msg ) != nullptr )
-                    {
-                        return VK_FALSE;
-                    }
-                }
-            }
-        }
-
         const string outputError = Util::StringFormat("[ {} ] {} : {}\n",
                                                       to_string_message_severity( messageSeverity ),
                                                       to_string_message_type( messageType ).c_str(),
-                                                      pCallbackData->pMessage );
+                                                      message );
 
         const Console::ScopedFlags consoleFlags{
             to_U32(to_base(Console::Flags::PRINT_IMMEDIATE)),
@@ -218,7 +185,7 @@ namespace
         {
             Console::printfn( "{}", outputError.c_str() );
         }
-        else if ( messageSeverity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT )
+        else if ( warning && !error )
         {
             Console::warnfn( "{}", outputError.c_str() );
         }
@@ -229,8 +196,7 @@ namespace
             const bool isValidationError = ( messageType & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT ) != 0u;
             if ( isValidationError )
             {
-                const char* messageId = pCallbackData->pMessageIdName != nullptr ? pCallbackData->pMessageIdName : "UNKNOWN_VALIDATION_MESSAGE";
-                Console::errorfn( "[ VK_VALIDATION_BREAKPOINT ] {}", messageId );
+                Console::errorfn( "[ VK_VALIDATION_BREAKPOINT ] {}", messageID );
                 DebugBreak(true);
             }
 
