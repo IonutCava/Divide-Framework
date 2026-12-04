@@ -28,7 +28,7 @@
         <accumPitchDegrees>28</accumPitchDegrees>
         <frustumLocked>false</frustumLocked>
         <euler x="28" y="0" z="0"/>
-        <eye x="5" y="6" z="22"/>
+        <eye x="-12" y="15" z="38"/>
         <orientation x="0.241921896" y="0" z="0" w="0.970295726"/>
         <aspectRatio>1.76999998</aspectRatio>
         <zPlanes min="0.100000001" max="1000"/>
