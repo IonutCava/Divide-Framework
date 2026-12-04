@@ -1,5 +1,5 @@
 ---
-applyTo: "Source/Rendering/**,Source/Platform/Video/**,Source/Managers/*RenderPass*,Source/Managers/Headers/*RenderPass*,Source/Core/Kernel.cpp,Assets/Shaders/**"
+applyTo: "Source/Rendering/**,Source/Platform/Video/**,Source/Managers/*RenderPass*,Source/Managers/Headers/*RenderPass*,Source/Core/Kernel.cpp,assets/shaders/**"
 ---
 
 Read the relevant task-scoped guides linked from `AGENTS.md` before changing rendering code:

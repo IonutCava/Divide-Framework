@@ -949,7 +949,7 @@ namespace Divide {
                 g_particleEmitterData = std::make_shared<ParticleData>(context().gfx(), 1000, options);
                 g_particleSource = std::make_shared<ParticleSource>(context().gfx(), 250.f);
 
-                g_particleEmitterData->_textureFileName = "particle.DDS";
+                g_particleEmitterData->_textureFileName = "particle.dds";
 
                 std::shared_ptr<ParticleBoxGenerator> boxGenerator = std::make_shared<ParticleBoxGenerator>();
                 boxGenerator->halfExtent({ 0.3f, 0.0f, 0.3f });

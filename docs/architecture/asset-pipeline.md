@@ -6,6 +6,8 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Entry points
 
+Engine-owned asset paths under `assets/` use lowercase directory names and extensions. Asset filename stems preserve their authored case. References use the same spelling on every platform. Logical resource names, scene node names and shader section names retain their own case. Run `node Tools/CheckAssetPaths.mjs` to check tracked asset names, import sidecars, scene model and texture references, C++ shader-asset includes, engine shader filenames, and shader atom includes against the Git index.
+
 - `Source/Geometry/Importer/MeshImporter.cpp` loads and caches geometry and animation.
 - `Source/Geometry/Importer/DVDConverter.cpp` converts imported scene data.
 - `Source/Geometry/Shapes/Mesh.cpp` and `SubMesh.cpp` own runtime geometry and partitions.
@@ -80,7 +82,7 @@ the weights also handles quantization in the blend maps. An all-zero mask
 produces black albedo, zero roughness, and a neutral tangent-space normal.
 
 Terrain switches to its underwater surface through `GetWaterDetails` in
-`Assets/Shaders/GLSL/Common/waterData.cmn`, using the water bodies in `dvd_waterEntities`
+`assets/shaders/glsl/common/waterData.cmn`, using the water bodies in `dvd_waterEntities`
 (`WaterBodyData`, filled by `WaterPlane::extractWaterBodyData`). The blend
 matches the water volume used by `IsUnderWater` and `PointInsideWater`: inside a
 body's footprint, from its bottom (`positionW.y - extents.y`) up to its surface
@@ -92,7 +94,7 @@ the shallow-fade distance. Where bodies overlap, the blend takes the
 largest body blend, and the shallow factor takes the smallest body factor after
 weighting each by its body's blend, so the result stays continuous across band
 edges. The curves and this per-body step (`UNDERWATER_ACCUMULATE_BODY`) live in
-`Assets/Shaders/GLSL/Common/underwaterBlend.cmn`, a macro-only header that
+`assets/shaders/glsl/common/underwaterBlend.cmn`, a macro-only header that
 `Source/UnitTests/Test-Engine/WaterTests.cpp` also includes. The tests mirror
 only the footprint test.
 

@@ -271,7 +271,7 @@ namespace
 #define _LIGHTING_CALC_FRAG_
 #define in
 #define ApplySSAO(R) ((R) * visibility)
-#include "../../../Assets/Shaders/GLSL/FragmentAtoms/BRDF.frag"
+#include "../../../assets/shaders/glsl/fragmentatoms/BRDF.frag"
 #undef ApplySSAO
 #undef in
 #undef _BRDF_FRAG_
@@ -1758,6 +1758,20 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         CHECK( detect( "notPushData0; PushData0suffix; _PushData1; PushData1_;\n", RenderAPI::OpenGL ) == State::NOT_USED );
         CHECK( detect( "/*Engine define: PushData0 */\n(PushData1);\n", RenderAPI::OpenGL ) == State::USED_SLOT_2 );
         CHECK( detect( "PushDa\rta0[0];\r\n", RenderAPI::Vulkan ) == State::USED_SLOT_1 );
+    }
+
+    TEST_CASE( "Shader cache directories distinguish every render backend", "[shader][cache]" )
+    {
+        platformInitRunListener::PlatformInit();
+        eastl::set<std::filesystem::path> directories;
+        for ( U8 index = 0u; index < to_base( RenderAPI::COUNT ); ++index )
+        {
+            const RenderAPI api = static_cast<RenderAPI>( index );
+            CAPTURE( Names::renderAPI[index] );
+            const ResourcePath directory = ShaderCache::BackendDirectory( api );
+            CHECK( directory.fileSystemPath() == Names::renderAPI[index] );
+            CHECK( directories.insert( directory.fileSystemPath() ).second );
+        }
     }
 
     TEST_CASE( "Cached SPIR-V rejects incomplete words", "[shader][cache][render_smoke]" )
