@@ -2,8 +2,6 @@
 #pragma once
 
 #if defined(ENABLE_UNIT_TESTING)
-#include <filesystem>
-
 #include "Physics/Headers/PhysicsRayQueryScratch.h"
 #include "Physics/Headers/PhysicsSceneSettings.h"
 
