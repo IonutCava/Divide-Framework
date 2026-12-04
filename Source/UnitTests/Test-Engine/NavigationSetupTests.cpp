@@ -59,19 +59,21 @@ namespace Divide
         const vec2<U16> dims{ 64u, 64u };
         const float2 range{ -1.f, 6.f };
 
-        const std::string main = TerrainHeightCacheName( "Main", "heightfield.raw", dims, range );
-        const std::string featureTests = TerrainHeightCacheName( "FeatureTests", "heightfield.raw", dims, range );
+        const std::string main = TerrainHeightCacheName( "Main", "heightfield.raw", dims, range, 1u, false );
+        const std::string featureTests = TerrainHeightCacheName( "FeatureTests", "heightfield.raw", dims, range, 1u, false );
         CHECK( main != featureTests );
-        CHECK( main == TerrainHeightCacheName( "Main", "heightfield.raw", dims, range ) );
-        CHECK( TerrainHeightCacheName( "a.b", "heightfield.raw", dims, range ) !=
-               TerrainHeightCacheName( "a_b", "heightfield.raw", dims, range ) );
+        CHECK( main != TerrainHeightCacheName( "Main", "heightfield.raw", dims, range, 2u, false ) );
+        CHECK( main != TerrainHeightCacheName( "Main", "heightfield.raw", dims, range, 1u, true ) );
+        CHECK( main == TerrainHeightCacheName( "Main", "heightfield.raw", dims, range, 1u, false ) );
+        CHECK( TerrainHeightCacheName( "a.b", "heightfield.raw", dims, range, 1u, false ) !=
+               TerrainHeightCacheName( "a_b", "heightfield.raw", dims, range, 1u, false ) );
 
         // Same descriptor but a different grid or altitude range must not share a cache either
-        CHECK( main != TerrainHeightCacheName( "Main", "heightfield.raw", vec2<U16>{ 128u, 64u }, range ) );
-        CHECK( main != TerrainHeightCacheName( "Main", "heightfield.raw", dims, float2{ 0.f, 6.f } ) );
+        CHECK( main != TerrainHeightCacheName( "Main", "heightfield.raw", vec2<U16>{ 128u, 64u }, range, 1u, false ) );
+        CHECK( main != TerrainHeightCacheName( "Main", "heightfield.raw", dims, float2{ 0.f, 6.f }, 1u, false ) );
 
         // Path separators and other unsafe characters never reach the file system
-        const std::string unsafe = TerrainHeightCacheName( "a/b\\c:d", "h f.raw", dims, range );
+        const std::string unsafe = TerrainHeightCacheName( "a/b\\c:d", "h f.raw", dims, range, 1u, false );
         CHECK( unsafe.find_first_of( "/\\: " ) == std::string::npos );
         CHECK( unsafe.ends_with( ".cache" ) );
     }
