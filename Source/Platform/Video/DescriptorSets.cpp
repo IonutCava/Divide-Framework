@@ -149,6 +149,17 @@ namespace Divide
         }
     }
 
+    void Attorney::ResourceBindingSetHandle::Release( const ResourceBindingSet* set ) noexcept
+    {
+        if ( set != nullptr && set->_refCount.fetch_sub( 1u, std::memory_order_acq_rel ) == 1u )
+        {
+            ResourceBindingSet* record = const_cast<ResourceBindingSet*>( set );
+            std::destroy_at( record );
+            LockGuard<Mutex> lock( s_bindingPoolLock );
+            s_bindingPool.deallocate( record );
+        }
+    }
+
     ResourceBindingStorageStats GetResourceBindingStorageStats() noexcept
     {
         return { s_bindingRevision.load( std::memory_order_relaxed ), s_liveBindings.load( std::memory_order_relaxed ) };
@@ -188,13 +199,9 @@ namespace Divide
         ResourceBindingSet* record = nullptr;
         {
             LockGuard<Mutex> lock( s_bindingPoolLock );
-            record = s_bindingPool.newElement( bindings, textures );
+            record = s_bindingPool.allocate();
         }
-        return ResourceBindingHandle( record, []( ResourceBindingSet* value )
-        {
-            LockGuard<Mutex> lock( s_bindingPoolLock );
-            s_bindingPool.deleteElement( value );
-        }, dvd_allocator<ResourceBindingSet>{} );
+        return ResourceBindingHandle( std::construct_at( record, bindings, textures ), ResourceBindingHandle::AdoptTag{} );
     }
 
     bool EqualActiveBindings( const DescriptorSet& lhs, const DescriptorSet& rhs ) noexcept
