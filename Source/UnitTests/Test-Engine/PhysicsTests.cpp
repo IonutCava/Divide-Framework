@@ -13,15 +13,6 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Utility/Headers/XMLParser.h"
 
-#include <algorithm>
-#include <atomic>
-#include <chrono>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
-#include <limits>
-#include <vector>
-
 namespace Divide
 {
     namespace

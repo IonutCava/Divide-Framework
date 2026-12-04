@@ -31,11 +31,6 @@ JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/ConfigurationString.h>
 JPH_SUPPRESS_WARNING_POP
 
-#include <atomic>
-#include <chrono>
-#include <cstdio>
-#include <filesystem>
-
 #include "Platform/File/Headers/FileManagement.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Graphs/Headers/SceneNode.h"
