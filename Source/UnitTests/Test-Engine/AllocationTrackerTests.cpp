@@ -54,6 +54,28 @@ namespace Divide
         };
     } // namespace
 
+    TEST_CASE( "Allocation tracking stays unarmed until the runtime switch enables it", "[mid_frame_alloc]" )
+    {
+        ScopedTrackerReset reset{};
+
+        Memory::SetRuntimeAllocationTrackingEnabled( false );
+        CHECK_FALSE( Memory::RuntimeAllocationTrackingEnabled() );
+        CHECK( Attorney::AllocationTrackerTest::BeginMidFrameTracking() == 0u );
+        {
+            vector<U64> values;
+            values.reserve( 64u );
+        }
+        const Memory::FrameAllocationSnapshot unarmed = Attorney::AllocationTrackerTest::EndMidFrameTracking( true, 1u );
+        CHECK( unarmed._epoch == 0u );
+        CHECK( unarmed._disallowed._count == 0u );
+
+        Memory::SetRuntimeAllocationTrackingEnabled( true );
+        CHECK( Memory::RuntimeAllocationTrackingEnabled() );
+        REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+        const Memory::FrameAllocationSnapshot armed = FinishCleanEpoch();
+        CHECK( armed._valid );
+    }
+
     TEST_CASE( "AllocationTracker owned seams count once per logical request", "[mid_frame_alloc]" )
     {
         ScopedTrackerReset reset{};

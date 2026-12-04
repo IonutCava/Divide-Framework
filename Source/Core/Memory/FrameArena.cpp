@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
+#include "Core/Memory/Headers/AllocationTracker.h"
 #include "Core/Memory/Headers/FrameArena.h"
 #include "Core/Memory/Headers/FrameFormat.h"
 #include "Core/Headers/Console.h"
@@ -327,6 +328,11 @@ namespace Divide::Memory
 
         void LogWarnings( const U64 epoch ) noexcept
         {
+            if ( !RuntimeAllocationTrackingEnabled() )
+            {
+                return;
+            }
+
             std::vector<WarningRecord> records;
             for ( size_t i = 0u; i < FA::MAX_TELEMETRY_SLOTS; ++i )
             {

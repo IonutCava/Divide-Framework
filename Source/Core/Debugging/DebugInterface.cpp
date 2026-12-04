@@ -60,6 +60,7 @@ namespace Divide
 #               endif //ENABLE_FUNCTION_PROFILING
 
 #               if DVD_ALLOCATION_TRACKING
+                if ( Memory::RuntimeAllocationTrackingEnabled() )
                 {
                     const Memory::FrameAllocationSnapshot& allocSnap = Attorney::KernelDebugInterface::lastAllocationSnapshot( context.kernel() );
                     Str<256> allocLine;

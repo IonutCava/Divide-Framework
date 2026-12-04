@@ -11,6 +11,7 @@ bool Configuration::fromXML(const ResourcePath& xmlFilePath, const char* fileNam
     Console::printfn(LOCALE_STR("XML_LOAD_CONFIG"), (xmlFilePath.string() + fileName).c_str());
     if (SerializerContext.read(xmlFilePath, fileName, "config."))
     {
+        GET_PARAM(debug.enableAllocationTracking);
         GET_PARAM(debug.renderer.enableRenderAPIDebugging);
         GET_PARAM(debug.renderer.enableRenderAPIBestPractices);
         GET_PARAM(debug.renderer.enableRenderAPIDebugGrouping);
@@ -194,6 +195,7 @@ bool Configuration::fromXML(const ResourcePath& xmlFilePath, const char* fileNam
 
 bool Configuration::toXML(const ResourcePath& xmlFilePath, const char* fileName ) const
 {
+    PUT_PARAM(debug.enableAllocationTracking);
     PUT_PARAM(debug.renderer.enableRenderAPIDebugging);
     PUT_PARAM(debug.renderer.enableRenderAPIBestPractices);
     PUT_PARAM(debug.renderer.enableRenderAPIDebugGrouping);
