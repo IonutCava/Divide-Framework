@@ -83,6 +83,8 @@ protected:
 
     bool playAudio(const AudioPlaybackProperties& playback) const;
 private:
+    void preloadMusic( Handle<AudioDescriptor> music ) override;
+    void playPreloadedMusic( Handle<AudioDescriptor> music ) override;
     friend class Attorney::MusicRemovalTestAccess;
 
     struct SoundEntry
@@ -104,6 +106,8 @@ private:
     };
 
     [[nodiscard]] SoundEntry* acquireSoundEntry(Handle<AudioDescriptor> sound);
+    [[nodiscard]] MIX_Audio* loadMusic( Handle<AudioDescriptor> music, AudioDescriptor& descriptor );
+    void startMusic( Handle<AudioDescriptor> music, const AudioDescriptor& descriptor, MIX_Audio* audio );
 
     using MusicMap = hashMap<U32, MusicEntry>;
     using SoundMap = hashMap<U32, SoundEntry>;
