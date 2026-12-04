@@ -13,6 +13,11 @@ namespace Divide::Attorney
     class KernelTestAccess
     {
     public:
+        static void PresentStartupScene( Kernel& kernel )
+        {
+            kernel.onSplashScenePresented();
+        }
+
         static void ReleaseUninitializedManagers( Kernel& kernel )
         {
             kernel._projectManager.reset();

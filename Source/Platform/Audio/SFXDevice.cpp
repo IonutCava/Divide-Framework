@@ -76,11 +76,11 @@ bool SFXDevice::frameStarted( [[maybe_unused]] const FrameEvent& evt )
         DIVIDE_ASSERT( _api != nullptr, "SFXDevice error: pending music playback requires an initialized audio API!" );
         if ( _pendingDirectMusic )
         {
-            _api->playMusic( _pendingMusic );
+            _api->playPreloadedMusic( _pendingMusic );
         }
         else if ( !_currentPlaylist.second.empty() )
         {
-            _api->playMusic( _currentPlaylist.second[_currentPlaylist.first] );
+            _api->playPreloadedMusic( _currentPlaylist.second[_currentPlaylist.first] );
         }
 
         _pendingMusic = INVALID_HANDLE<AudioDescriptor>;
@@ -126,6 +126,13 @@ void SFXDevice::addMusic(const U32 playlistEntry, const Handle<AudioDescriptor> 
 }
 
 void SFXDevice::removeMusic(const Handle<AudioDescriptor> music) {
+    if ( _pendingDirectMusic && _pendingMusic == music )
+    {
+        _musicPlaybackGate.cancelPending();
+        _pendingMusic = INVALID_HANDLE<AudioDescriptor>;
+        _pendingDirectMusic = false;
+    }
+
     const auto removeFrom = [music](MusicPlaylist& playlist) -> bool
     {
         auto& [crtPlaylistIndex, songs] = playlist;
@@ -184,6 +191,10 @@ bool SFXDevice::playMusic(const MusicPlaylist& playlist) {
         {
             _api->playMusic(_currentPlaylist.second[_currentPlaylist.first]);
         }
+        else
+        {
+            _api->preloadMusic( _currentPlaylist.second[_currentPlaylist.first] );
+        }
         return true;
     }
 
@@ -200,6 +211,7 @@ void SFXDevice::playMusic(const Handle<AudioDescriptor> music) {
     }
     else
     {
+        _api->preloadMusic( music );
         _pendingMusic = music;
         _pendingDirectMusic = true;
     }
