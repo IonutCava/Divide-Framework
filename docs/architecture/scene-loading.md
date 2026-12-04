@@ -188,6 +188,12 @@ Known exceptions to this rule:
 - `Scene::flushDirtySceneData()` runs inside the update and performs one-time
   vegetation instance finalization (`Vegetation::finalizeInstance()`).
 
+## XML backend
+
+Implemented today: scene, config, key binding, and editor XML go through `boost::property_tree`. `XML::loadFromXML`, `XML::saveToXML`, `XML::readXML`, and `XML::writeSnapshot` in `Source/Utility/XMLParser.cpp` take and return ptrees, and `SerializerContext` in `Source/Utility/Headers/XMLParser.h` holds the tree per serializable object.
+
+Planned, per [ADR 0004](../decisions/0004-xml-backend.md): pugixml replaces the ptree, behind `XML::Document` and `XML::Node`. The key grammar stays the same, with dotted paths, `<xmlattr>`, and `<xmlcomment>`. Unedited files keep their current bytes. Until PR-2 lands, every serializer keeps its ptree signature.
+
 ## Invariants and safe changes
 
 - Keep scene selection, scene XML, graph XML, and per-node component data in sync. Update readers and writers together when serialized data changes.
