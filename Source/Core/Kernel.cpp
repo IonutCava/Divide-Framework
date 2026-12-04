@@ -348,7 +348,7 @@ void Kernel::onLoop()
                     keepAlive(false);
                 }
 
-                if ( !RenderSmokeTest::Enabled() )
+                if ( !RenderSmokeTest::Enabled() && Memory::RuntimeAllocationTrackingEnabled() )
                 {
                     const Scene* activeScene =
                         ( _projectManager != nullptr && _projectManager->loadComplete() && _projectManager->activeProject() != nullptr )
@@ -1104,6 +1104,8 @@ ErrorCode Kernel::initialize(const string& entryPoint)
             config.debug.renderer.enableRenderAPIBestPractices = false;
         }
     }
+
+    Memory::SetRuntimeAllocationTrackingEnabled( config.debug.enableAllocationTracking || RenderSmokeTest::MidFrameAllocsActive() );
 
     if (config.runtime.targetRenderingAPI >= to_U8(RenderAPI::COUNT))
     {
