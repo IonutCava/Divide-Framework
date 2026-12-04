@@ -120,9 +120,10 @@ Use the runner's preflight mode before relying on local debugger or process
 supervision. See [GPU resources](gpu-resources.md#vulkan-smoke-readback-and-recovery)
 for readback and recovery behavior.
 
-Mid-frame allocation tracking can be enabled in smoke runs with
+Mid-frame allocation tracking is off by default. It can be enabled in smoke runs with
 `-MidFrameAllocations Report|Gate` on `Tools/FrameworkSmokeTest.ps1` (or
-`--smokeMidFrameAllocs=report|gate` directly on `Divide-Framework`). When
+`--smokeMidFrameAllocs=report|gate` directly on `Divide-Framework`), or for ordinary runs
+with `debug.enableAllocationTracking` in `XML/config.xml`. When
 enabled, `RenderSmokeTest` emits a `MID_FRAME_ALLOC` record in `events.log`
 before `RESULT` and matching keys in `result.txt` (`version`, `mode`,
 `coverage`, `mimalloc`, `global_new`, `optick_capture`, `warmup`,
