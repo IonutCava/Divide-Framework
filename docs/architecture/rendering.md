@@ -191,6 +191,37 @@ recording, submission, and any deferred translation that retains pointers.
 
 ## Per-node GPU preparation
 
+### CPU particle revival contract
+
+The particle revival uses the existing `ParticleEmitter` scene node, fixed game
+tick, packed live prefix in `ParticleData`, and indexed instanced translucent
+draw. Each emitter owns its mutable simulation state. Game simulation finishes
+before render preparation reads positions, sizes, and colours. World-space
+particle positions and bounds use the same coordinates. On spawn, apply the
+emitter's scale, rotation, and translation to local positions. Rotate
+velocities and preserve world-space particle size. Within each tick, emit,
+retire expired particles, apply forces, integrate, resolve plane contacts
+when enabled, and update colour. Particle gravity comes from the active scene
+physics settings.
+
+Reserve particle simulation and draw storage during emitter setup. Weighted OIT
+can share a camera-independent instance upload for a frame. Each instance
+interleaves position, size, and colour in one vertex binding. Forward
+transparency reserves one sorted view direction per frame. Additional forward
+directions use the shared upload and increment the overflow counter. Draw
+commands retain the selected buffers through the last consumer on both GL and
+Vulkan. A full particle pool drops excess whole emissions and retains
+fractional carry.
+
+The Rendering Experiments project has `test-particles` and
+`test-particles-stress`, with simultaneous peaks of 8,192 and 32,768 live
+particles. Both scenes use the same four emitters. The fountain uses a floor
+plane, the transformed parent holds a periodic burst, and the two overlapping
+emitters exercise solid occlusion and textured and untextured transparency.
+Smoke performance mode logs particle counts, uploaded bytes, and forward-view
+overflow. Particle-owned per-frame heap allocations and render-time GPU
+resource creation are failures. World collision is a separate follow-up.
+
 `RenderPassExecutor` prepares transform, material, indirection, and indirect
 draw data in shared GPU buffers. Dirty-range updates allow partial uploads.
 Keep CPU records aligned with their shader-visible layouts and test those

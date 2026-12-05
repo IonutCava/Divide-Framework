@@ -43,8 +43,13 @@ class ParticlePositionColourUpdater final : public ParticleUpdater {
     float4 _maxPos = VECTOR4_UNIT;
 
    public:
-    ParticlePositionColourUpdater(PlatformContext& context) noexcept : ParticleUpdater(context)
+    using ParticleUpdater::ParticleUpdater;
+
+    [[nodiscard]] U32 requiredChannels() const noexcept override
     {
+        return to_U32(ParticleDataProperties::PROPERTIES_POS) |
+               to_U32(ParticleDataProperties::PROPERTIES_COLOR) |
+               to_U32(ParticleDataProperties::PROPERTIES_COLOR_TRANS);
     }
 
     void update(U64 deltaTimeUS, ParticleData& p) override;

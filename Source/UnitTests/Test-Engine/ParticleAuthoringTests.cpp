@@ -1,0 +1,125 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#include "UnitTests/unitTestCommon.h"
+#include "Dynamics/Entities/Particles/Headers/ParticleEmitterSettings.h"
+
+namespace Divide
+{
+TEST_CASE("Particle authoring defaults and versioned XML round trip", "[particles][authoring]")
+{
+    ParticleEmitterSettings settings;
+    REQUIRE(LoadParticleEmitterSettings({}, settings));
+    CHECK(settings._capacity == 1024u);
+    CHECK(settings._enabled);
+    CHECK(settings._collision == 0u);
+    CHECK(settings._texture.empty());
+    CHECK(settings._lifetime == float2{2.f, 4.f});
+
+    for (const U32 shape : {0u, 1u})
+    {
+        for (const U32 velocity : {0u, 1u, 2u})
+        {
+            for (const U32 collision : {0u, 1u})
+            {
+                settings._capacity = 8192u;
+                settings._enabled = false;
+                settings._seed = 187u;
+                settings._rate = 0.f;
+                settings._burstCount = 128u;
+                settings._burstPeriodUS = 3000000u;
+                settings._burstDelayUS = 150000u;
+                settings._shape = shape;
+                settings._position = {1.f, 2.f, 3.f};
+                settings._halfExtent = {2.f, 0.5f, 3.f};
+                settings._radius = {3.f, 5.f};
+                settings._velocityMode = velocity;
+                settings._velocityMin = {-2.f, 1.f, 0.f};
+                settings._velocityMax = {4.f, 5.f, 6.f};
+                settings._speed = {2.f, 8.f};
+                settings._lifetime = {1.f, 5.f};
+                settings._size = {0.25f, 0.75f};
+                settings._colourStart = {1.f, 0.5f, 0.25f, 0.75f};
+                settings._colourEnd = {0.25f, 0.5f, 1.f, 0.f};
+                settings._gravityScale = -0.5f;
+                settings._acceleration = {2.f, -3.f, 4.f};
+                settings._collision = collision;
+                settings._floorHeight = 3.5f;
+                settings._restitution = 0.25f;
+                settings._texture = "particle.dds";
+                boost::property_tree::ptree saved;
+                SaveParticleEmitterSettings(settings, saved);
+                ParticleEmitterSettings reopened;
+                REQUIRE(LoadParticleEmitterSettings(saved, reopened));
+                boost::property_tree::ptree resaved;
+                SaveParticleEmitterSettings(reopened, resaved);
+                CHECK(saved == resaved);
+                CHECK_FALSE(reopened._enabled);
+                CHECK(reopened._shape == shape);
+                CHECK(reopened._velocityMode == velocity);
+                CHECK(reopened._collision == collision);
+            }
+        }
+    }
+}
+
+TEST_CASE("Particle XML covers every supported authoring field", "[particles][authoring]")
+{
+    constexpr const char* fields[] =
+    {
+        "capacity", "enabled", "seed", "rate", "burstCount", "burstPeriodUS", "burstDelayUS", "shape", "position",
+        "halfExtent", "radius", "velocityMode", "velocityMin", "velocityMax", "speed", "lifetime", "size",
+        "colourStart", "colourEnd", "gravityScale", "acceleration", "collision", "floorHeight", "restitution", "texture"
+    };
+    boost::property_tree::ptree saved;
+    SaveParticleEmitterSettings({}, saved);
+    const auto& particles = saved.get_child("particles");
+    CHECK(particles.size() == std::size(fields) + 2u);
+    for (const char* field : fields)
+    {
+        INFO(field);
+        CHECK(particles.count(field) == 1u);
+    }
+    const auto& operations = particles.get_child("operations");
+    REQUIRE(operations.size() == 7u);
+    CHECK(operations.begin()->second.get_value<std::string>() == "shape");
+    CHECK(operations.back().second.get_value<std::string>() == "colourOverLifetime");
+}
+
+TEST_CASE("Particle XML rejects malformed settings without changing the descriptor", "[particles][authoring]")
+{
+    ParticleEmitterSettings previous;
+    previous._seed = 19u;
+    const auto checkRejected = [&previous](const char* path, const char* value)
+    {
+        boost::property_tree::ptree tree;
+        tree.put(path, value);
+        CHECK_FALSE(LoadParticleEmitterSettings(tree, previous));
+        CHECK(previous._seed == 19u);
+        CHECK(previous._capacity == 1024u);
+    };
+    checkRejected("particles.<xmlattr>.version", "2");
+    checkRejected("particles.capacity", "0");
+    checkRejected("particles.capacity", "32769");
+    checkRejected("particles.capacity", "potato");
+    checkRejected("particles.enabled", "perhaps");
+    checkRejected("particles.rate", "-0.1");
+    checkRejected("particles.rate", "nan");
+    checkRejected("particles.shape", "2");
+    checkRejected("particles.velocityMode", "3");
+    checkRejected("particles.collision", "2");
+    checkRejected("particles.position.<xmlattr>.x", "broken");
+    checkRejected("particles.halfExtent.<xmlattr>.z", "-1");
+    checkRejected("particles.lifetime.<xmlattr>.x", "0");
+    checkRejected("particles.size.<xmlattr>.x", "1");
+    checkRejected("particles.colourStart.<xmlattr>.a", "2");
+    checkRejected("particles.restitution", "1.1");
+    checkRejected("particles.texture", std::string(256u, 'x').c_str());
+    checkRejected("particles.operations.operation", "velocity");
+
+    boost::property_tree::ptree ordered;
+    SaveParticleEmitterSettings({}, ordered);
+    auto& operations = ordered.get_child("particles.operations");
+    operations.front().second.put_value("unknownGenerator");
+    CHECK_FALSE(LoadParticleEmitterSettings(ordered, previous));
+}
+}

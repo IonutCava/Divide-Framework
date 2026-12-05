@@ -134,6 +134,13 @@ namespace Physics
     constexpr U32 MAX_POSITION_STEPS = 64u;
 } // namespace Physics
 
+namespace Particles
+{
+    constexpr U32 MAX_AUTHORED_CAPACITY = 32768u;
+    constexpr F32 MAX_AUTHORED_RATE = 1000000.f;
+    constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
+} // namespace Particles
+
 namespace Navigation
 {
     /// Geometry capture with more vertices than this is spread over the high-priority task pool

@@ -11,6 +11,7 @@
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
+#include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Editor/Headers/Editor.h"
 
@@ -135,11 +136,36 @@ namespace Divide
 
     bool Scene::frameStarted()
     {
+        for (SceneGraphNode* node : sceneGraph()->getNodesByType(SceneNodeType::TYPE_PARTICLE_EMITTER))
+        {
+            static_cast<ParticleEmitter&>(node->getNode()).applyPendingSettings(node);
+        }
         return true;
     }
 
     bool Scene::frameEnded()
     {
+        if (RenderSmokeTest::PerfModeRequested()) [[unlikely]]
+        {
+            const U32 present = RenderSmokeTest::PresentCount();
+            const auto& emitters = sceneGraph()->getNodesByType(SceneNodeType::TYPE_PARTICLE_EMITTER);
+            if (present > 0u && present % Config::Particles::PERF_LOG_INTERVAL_PRESENTS == 0u && !emitters.empty())
+            {
+                U64 alive = 0u, emitted = 0u, retired = 0u, dropped = 0u, uploaded = 0u, overflow = 0u;
+                for (const SceneGraphNode* node : emitters)
+                {
+                    const auto& emitter = static_cast<const ParticleEmitter&>(node->getNode());
+                    alive += emitter.getAliveParticleCount();
+                    emitted += emitter.emittedCount();
+                    retired += emitter.retiredCount();
+                    dropped += emitter.droppedCount();
+                    uploaded += emitter.uploadedBytes();
+                    overflow += emitter.uploadOverflowCount();
+                }
+                Console::printfn("[PerfMetrics] particles present={} alive={} emitted={} retired={} dropped={} uploadBytes={} uploadOverflow={}",
+                                 present, alive, emitted, retired, dropped, uploaded, overflow);
+            }
+        }
         return true;
     }
 
@@ -548,6 +574,19 @@ namespace Divide
                         normalMask |= to_base( ComponentType::RENDERING );
                         DIVIDE_UNUSED( addWater( parent, nodeTree, sceneNode.name ) );
                     } break;
+                    case _ID( "PARTICLE_EMITTER" ):
+                    {
+                        ParticleEmitterSettings settings;
+                        if (!LoadParticleEmitterSettings(nodeTree, settings))
+                        {
+                            Console::errorfn("Invalid particle XML for [{}]; using defaults", sceneNode.name);
+                        }
+                        if (SceneGraphNode* emitter = addParticleEmitter(sceneNode.name, settings, parent))
+                        {
+                            crtNode = emitter;
+                            crtNode->loadFromXML(nodeTree);
+                        }
+                    } break;
                     case _ID( "MESH" ):
                     {
                         if ( !modelName.empty() )
@@ -632,37 +671,54 @@ namespace Divide
 
     SceneGraphNode* Scene::addParticleEmitter( const std::string_view name,
                                               std::shared_ptr<ParticleData> data,
-                                              SceneGraphNode* parentNode )
+                                              SceneGraphNode* parentNode,
+                                              const ParticleEmitterSettings* settings )
     {
         DIVIDE_ASSERT( !name.empty(),
                       "Scene::addParticleEmitter error: invalid name specified!" );
 
-        const ResourceDescriptor<ParticleEmitter> particleEmitter( name );
+        static std::atomic<U64> emitterIdentity{0u};
+        ResourceDescriptor<ParticleEmitter> particleEmitter( Util::StringFormat("{}_particle_{}", name, emitterIdentity.fetch_add(1u, std::memory_order_relaxed)) );
+        particleEmitter.waitForReady(true);
         Handle<ParticleEmitter> emitter = CreateResource( particleEmitter, _loadingTasks );
 
         DIVIDE_ASSERT( emitter != INVALID_HANDLE<ParticleEmitter>, "Scene::addParticleEmitter error: Could not instantiate emitter!" );
 
-
-        auto initData = [emitter, data]( )
+        WAIT_FOR_CONDITION(Get(emitter)->getState() == ResourceState::RES_LOADED);
+        if (settings != nullptr)
         {
-            DIVIDE_EXPECTED_CALL( Get(emitter)->initData( data ) );
-        };
+            DIVIDE_UNUSED(Get(emitter)->applySettings(*settings));
+            Get(emitter)->applyPendingSettings();
+        }
 
-        TaskPool& pool = _context.taskPool( TaskPoolType::ASSET_LOADER );
-        Task* initTask = CreateTask( TASK_NOP );
-        pool.enqueue( *initTask, TaskPriority::DONT_CARE, initData);
-        pool.wait( *initTask );
+        if (data != nullptr && !Get(emitter)->initData(data))
+        {
+            DestroyResource(emitter);
+            return nullptr;
+        }
 
         SceneGraphNodeDescriptor particleNodeDescriptor;
+        particleNodeDescriptor._name = name;
         particleNodeDescriptor._nodeHandle = FromHandle(emitter);
         particleNodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
         particleNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
                                                 to_base( ComponentType::BOUNDS ) |
                                                 to_base( ComponentType::RENDERING ) |
-                                                to_base( ComponentType::NETWORKING ) |
                                                 to_base( ComponentType::SELECTION );
 
         return parentNode->addChildNode( particleNodeDescriptor );
+    }
+
+    SceneGraphNode* Scene::addParticleEmitter(const std::string_view name,
+                                             const ParticleEmitterSettings& settings,
+                                             SceneGraphNode* parentNode)
+    {
+        if (!ValidateParticleEmitterSettings(settings))
+        {
+            Console::errorfn("Invalid particle settings for [{}]", name);
+            return nullptr;
+        }
+        return addParticleEmitter(name, std::shared_ptr<ParticleData>{}, parentNode, &settings);
     }
 
     void Scene::addTerrain( SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName )

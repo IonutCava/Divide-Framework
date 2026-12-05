@@ -20,17 +20,14 @@
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/GPUBuffer.h"
 
-#include <algorithm>
-#include <numeric>
+#include "Platform/File/Headers/FileManagement.h"
 
 namespace Divide
 {
 namespace
 {
     constexpr U32 g_particleGeometryBuffer = 0;
-    constexpr U32 g_particlePositionBuffer = g_particleGeometryBuffer + 1;
-    constexpr U32 g_particleColourBuffer = g_particlePositionBuffer + 1;
-    //constexpr U32 g_particleIndexBuffer = g_particleColourBuffer + 1;
+    constexpr U32 g_particleInstanceBuffer = g_particleGeometryBuffer + 1;
 
     [[nodiscard]] vector<U32> ParticleGeometryIndices(const vector<float3>& vertices, const vector<U32>& indices)
     {
@@ -40,7 +37,10 @@ namespace
         }
 
         vector<U32> result(vertices.size());
-        std::iota(result.begin(), result.end(), 0u);
+        for (U32 i = 0u; i < result.size(); ++i)
+        {
+            result[i] = i;
+        }
         return result;
     }
 }
@@ -52,6 +52,8 @@ ParticleEmitter::ParticleEmitter( const ResourceDescriptor<ParticleEmitter>& des
                 to_base(ComponentType::BOUNDS) |
                 to_base(ComponentType::RENDERING))
 {
+    renderState().addToDrawExclusionMask(RenderStage::SHADOW);
+    renderState().addToDrawExclusionMask(RenderStage::COUNT, RenderPassType::PRE_PASS);
 }
 
 ParticleEmitter::~ParticleEmitter()
@@ -61,98 +63,101 @@ ParticleEmitter::~ParticleEmitter()
 
 bool ParticleEmitter::load( PlatformContext& context )
 {
-    _geometryBuffer = context.gfx().newGPUBuffer(1u, Util::StringFormat("{}_geometry", resourceName()).c_str());
-    _indexBuffer = context.gfx().newGPUBuffer(1u, Util::StringFormat("{}_indices", resourceName()).c_str());
-
-    return SceneNode::load( context );
+    if (!SceneNode::load(context))
+    {
+        return false;
+    }
+    _particleGFX = &context.gfx();
+    registerParticleEditorFields(context);
+    return true;
 }
 
-ParticleEmitter::ParticleUpload& ParticleEmitter::getUpload(const U64 frame, const float3& eye)
+ParticleEmitter::ParticleUpload& ParticleEmitter::getUpload(const U64 frame, const float3* forwardAxis)
 {
-    // Vulkan waits for this main-window frame slot before scene preparation.
-    // Within it, never recycle a view's upload while commands are still being recorded.
     ParticleFrameUploads& uploads = _frameUploads[frame % _frameUploads.size()];
     if (uploads._frame != frame)
     {
         uploads._frame = frame;
-        uploads._used = 0u;
+        uploads._shared._uploaded = uploads._forward._uploaded = false;
+        uploads._shared._commandsPrepared = uploads._forward._commandsPrepared = false;
+        uploads._forwardAxis.reset();
     }
-    for (size_t i = 0u; i < uploads._used; ++i)
+    if (forwardAxis != nullptr)
     {
-        if (uploads._slots[i]->_eye == eye)
+        if (!uploads._forwardAxis || *uploads._forwardAxis == *forwardAxis)
         {
-            return *uploads._slots[i];
+            uploads._forwardAxis = *forwardAxis;
+            return uploads._forward;
         }
+        _uploadOverflowCount.fetch_add(1u, std::memory_order_relaxed);
     }
-    if (uploads._used == uploads._slots.size())
-    {
-        uploads._slots.emplace_back(std::make_unique<ParticleUpload>());
-    }
-    ParticleUpload& upload = *uploads._slots[uploads._used++];
-    upload._eye = eye;
-    upload._uploaded = false;
-    return upload;
+    return uploads._shared;
 }
 
 bool ParticleEmitter::initData(const std::shared_ptr<ParticleData>& particleData)
 {
-    if ( !DIVIDE_ASSERT(particleData != nullptr, "ParticleEmitter::initData: invalid particle data") )
+    if (!particleData || !_particleGFX)
     {
         return false;
     }
-
     const U32 particleCount = particleData->totalCount();
-    const vector<float3>& geometry = particleData->particleGeometryVertices();
+    const auto& geometry = particleData->particleGeometryVertices();
     const vector<U32> indices = ParticleGeometryIndices(geometry, particleData->particleGeometryIndices());
-    const bool validIndices = std::all_of(indices.begin(), indices.end(), [&geometry](const U32 index)
+    const PrimitiveTopology topology = particleData->particleGeometryType();
+    const bool strip = topology == PrimitiveTopology::TRIANGLE_STRIP;
+    U32 required = to_U32(ParticleDataProperties::PROPERTIES_POS) | to_U32(ParticleDataProperties::PROPERTIES_COLOR);
+    for (const auto& source : _sources)
     {
-        return index == U32_MAX || index < geometry.size();
-    });
-    if ( !DIVIDE_ASSERT(particleCount > 0u &&
-                        particleData->_position.size() >= particleCount &&
-                        particleData->_acceleration.size() >= particleCount &&
-                        particleData->_colour.size() >= particleCount &&
-                        particleData->_misc.size() >= particleCount &&
-                        (!geometry.empty() || indices.empty()) && validIndices,
-                        "ParticleEmitter::initData: invalid capacity, particle properties, or geometry") )
+        required |= source->requiredChannels();
+    }
+    for (const auto& updater : _updaters)
+    {
+        required |= updater->requiredChannels();
+    }
+    if (particleCount == 0u || particleData->_position.size() < particleCount ||
+        !particleData->hasChannels(required) ||
+        particleData->_colour.size() < particleCount || particleData->_misc.size() < particleCount ||
+        geometry.empty() || (!strip && topology != PrimitiveTopology::TRIANGLES) || indices.size() < 3u ||
+        (!strip && indices.size() % 3u != 0u) ||
+        !std::all_of(indices.begin(), indices.end(), [&](const U32 i) { return i < geometry.size() || (strip && i == U32_MAX); }))
     {
         return false;
     }
 
-    _particles = particleData;
-    _geometryIndexCount = to_U32(indices.size());
+    GFXDevice& gfx = *_particleGFX;
+    GPUBuffer_ptr geometryBuffer = gfx.newGPUBuffer(1u, Util::StringFormat("{}_geometry", resourceName()).c_str());
+    GPUBuffer_ptr indexBuffer = gfx.newGPUBuffer(1u, Util::StringFormat("{}_indices", resourceName()).c_str());
+    GPUBuffer::SetBufferParams params{};
+    params._elementCount = to_U32(geometry.size());
+    params._elementSize = sizeof(float3);
+    params._usageType = BufferUsageType::VERTEX_BUFFER;
+    params._updateFrequency = BufferUpdateFrequency::OCCASIONAL;
+    params._bindIdx = g_particleGeometryBuffer;
+    params._initialData = { const_cast<float3*>(geometry.data()), geometry.size() * sizeof(float3) };
+    const BufferLock geometryLock = geometryBuffer->setBuffer(params);
+    params._elementCount = to_U32(indices.size());
+    params._elementSize = sizeof(U32);
+    params._usageType = BufferUsageType::INDEX_BUFFER;
+    params._initialData = { const_cast<U32*>(indices.data()), indices.size() * sizeof(U32) };
+    const BufferLock indexLock = indexBuffer->setBuffer(params);
 
-    if (!geometry.empty())
+    decltype(_frameUploads) frameUploads{};
+    params._elementCount = particleCount;
+    params._usageType = BufferUsageType::VERTEX_BUFFER;
+    params._updateFrequency = BufferUpdateFrequency::OFTEN;
+    params._initialData = {};
+    params._elementSize = sizeof(ParticleInstance);
+    params._bindIdx = g_particleInstanceBuffer;
+    for (ParticleFrameUploads& frame : frameUploads)
     {
-        GPUBuffer::SetBufferParams vbParams = {};
-        vbParams._elementCount = to_U32(geometry.size());
-        vbParams._elementSize = sizeof(float3);
-        vbParams._updateFrequency = BufferUpdateFrequency::ONCE;
-        vbParams._usageType = BufferUsageType::VERTEX_BUFFER;
-        vbParams._bindIdx = g_particleGeometryBuffer;
-        vbParams._initialData = { (bufferPtr)geometry.data(), geometry.size() * vbParams._elementSize};
-        const BufferLock lock = _geometryBuffer->setBuffer(vbParams);
-        DIVIDE_UNUSED(lock);
-    }
-    if (!indices.empty())
-    {
-        GPUBuffer::SetBufferParams ibParams = {};
-        ibParams._elementCount = to_U32(indices.size());
-        ibParams._elementSize = sizeof(U32);
-        ibParams._updateFrequency = BufferUpdateFrequency::ONCE;
-        ibParams._usageType = BufferUsageType::INDEX_BUFFER;
-        ibParams._initialData = { (bufferPtr)indices.data(), indices.size() * ibParams._elementSize };
-        const BufferLock lock = _indexBuffer->setBuffer(ibParams);
-        DIVIDE_UNUSED(lock);
+        for (ParticleUpload* upload : { &frame._shared, &frame._forward })
+        {
+            upload->_instances = gfx.newGPUBuffer(1u, Util::StringFormat("{}_instances", resourceName()).c_str());
+            DIVIDE_UNUSED(upload->_instances->setBuffer(params));
+            upload->_handles = { geometryBuffer->_handle, upload->_instances->_handle, indexBuffer->_handle };
+        }
     }
 
-    for ( U32 i = 0; i < particleCount; ++i )
-    {
-        // Distance to camera (squared)
-        _particles->_misc[i].w = -1.0f;
-    }
-
-    const PrimitiveTopology topology = _particles->particleGeometryType();
     AttributeMap vertexFormat{};
     {
         AttributeDescriptor& desc = vertexFormat._attributes[to_base(AttribLocation::POSITION)];
@@ -166,109 +171,90 @@ bool ParticleEmitter::initData(const std::shared_ptr<ParticleData>& particleData
     }
     {
         AttributeDescriptor& desc = vertexFormat._attributes[to_base(AttribLocation::NORMAL)];
-        desc._vertexBindingIndex = g_particlePositionBuffer;
+        desc._vertexBindingIndex = g_particleInstanceBuffer;
         desc._componentsPerElement = 4u;
         desc._dataType = GFXDataFormat::FLOAT_32;
         desc._normalized = false;
-        desc._strideInBytes = 0u;
+        desc._strideInBytes = offsetof(ParticleInstance, _positionSize);
         
         auto& vertBinding = vertexFormat._vertexBindings.emplace_back();
         vertBinding._bufferBindIndex = desc._vertexBindingIndex;
-        vertBinding._strideInBytes = sizeof( float4 );
+        vertBinding._strideInBytes = sizeof(ParticleInstance);
         vertBinding._perVertexInputRate = false;
     }
     {
         AttributeDescriptor& desc = vertexFormat._attributes[to_base(AttribLocation::COLOR)];
-        desc._vertexBindingIndex = g_particleColourBuffer;
+        desc._vertexBindingIndex = g_particleInstanceBuffer;
         desc._componentsPerElement = 4u;
         desc._dataType = GFXDataFormat::UNSIGNED_BYTE;
         desc._normalized = true;
-        desc._strideInBytes = 0u;
-
-        auto& vertBinding = vertexFormat._vertexBindings.emplace_back();
-        vertBinding._bufferBindIndex = desc._vertexBindingIndex;
-        vertBinding._strideInBytes = sizeof( UColour4 );
-        vertBinding._perVertexInputRate = false;
+        desc._strideInBytes = offsetof(ParticleInstance, _colour);
     }
 
-    const bool useTexture = !_particles->_textureFileName.empty();
-    Handle<Material> matHandle = CreateResource(ResourceDescriptor<Material>("Material_particles_" + resourceName()));
+    ResourceDescriptor<Material> descriptor(Util::StringFormat("Material_particles_{}", geometryBuffer->getGUID()).c_str());
+    const Handle<Material> matHandle = CreateResource(descriptor);
     Material* mat = Get(matHandle);
-
+    if (!mat)
+    {
+        return false;
+    }
     mat->setPipelineLayout(topology, vertexFormat);
+    mat->properties().shadingMode(ShadingMode::FLAT);
     mat->properties().isInstanced(true);
-    mat->computeRenderStateCBK([]([[maybe_unused]] Material* material, const RenderStagePass stagePass, RenderStateBlock& blockInOut)
+    mat->computeRenderStateCBK([](Material*, RenderStagePass, RenderStateBlock& state)
     {
-        blockInOut._cullMode = CullMode::NONE;
-        if (stagePass._stage == RenderStage::DISPLAY && stagePass._passType == RenderPassType::PRE_PASS)
-        {
-            // Leave scene depth and G-buffer data untouched for soft particles.
-            blockInOut._depthWriteEnabled = false;
-            blockInOut._colourWrite.b[0] = blockInOut._colourWrite.b[1] =
-                blockInOut._colourWrite.b[2] = blockInOut._colourWrite.b[3] = false;
-        }
+        state._cullMode = CullMode::NONE;
+        state._depthWriteEnabled = false;
+        state._zFunc = ComparisonFunction::LEQUAL;
     });
 
-    mat->computeShaderCBK([useTexture]([[maybe_unused]] Material* material, const RenderStagePass stagePass)
+    mat->computeShaderCBK([](Material*, RenderStagePass)
     {
-        ShaderModuleDescriptor vertModule{ ShaderType::VERTEX, "particles.glsl", useTexture ? "WithTexture" : "NoTexture" };
-        ShaderModuleDescriptor fragModule{ ShaderType::FRAGMENT, "particles.glsl", useTexture ? "WithTexture" : "NoTexture" };
-
-        if (useTexture)
-        {
-            fragModule._defines.emplace_back("HAS_TEXTURE");
-        }
-
-        ShaderProgramDescriptor particleShaderDescriptor = {};
-        particleShaderDescriptor._name = useTexture ? "particles_WithTexture" : "particles_NoTexture";
-        particleShaderDescriptor._modules.push_back(vertModule);
-
-        if (stagePass._stage == RenderStage::DISPLAY)
-        {
-            if (IsDepthPass(stagePass))
-            {
-                fragModule._variant = "PrePass";
-                fragModule._defines.emplace_back("PRE_PASS");
-                particleShaderDescriptor._name = useTexture ? "particles_prePass_WithTexture" : "particles_prePass_NoTexture";
-            }
-            particleShaderDescriptor._modules.push_back(fragModule);
-        }
-        else if (IsDepthPass(stagePass))
-        {
-            if (stagePass._stage == RenderStage::SHADOW)
-            {
-                fragModule._variant = "Shadow.VSM";
-                particleShaderDescriptor._modules.push_back(fragModule);
-                particleShaderDescriptor._name = "particles_VSM";
-            }
-            else
-            {
-                particleShaderDescriptor._name = "particles_DepthPass";
-            }
-        }
-
-        return particleShaderDescriptor;
+        ShaderProgramDescriptor program{};
+        program._name = "particles";
+        program._modules.emplace_back(ShaderType::VERTEX, "particles.glsl");
+        program._modules.emplace_back(ShaderType::FRAGMENT, "particles.glsl");
+        return program;
     });
 
-    if ( useTexture )
+    if (!particleData->_textureFileName.empty())
     {
-        ResourceDescriptor<Texture> texture( _particles->_textureFileName );
-        TextureDescriptor& textureDescriptor = texture._propertyDescriptor;
-        textureDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-        textureDescriptor._packing = GFXImagePacking::NORMALIZED_SRGB;
-
-        mat->setTexture(TextureSlot::UNIT0, texture, {}, TextureOperation::NONE, true);
+        const auto& name = particleData->_textureFileName;
+        ResourceDescriptor<Texture> texture(name.c_str());
+        texture.assetName(name.c_str());
+        texture.assetLocation(Paths::g_texturesLocation);
+        texture._propertyDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+        texture._propertyDescriptor._packing = GFXImagePacking::NORMALIZED_SRGB;
+        mat->setTexture(TextureSlot::UNIT0, texture, {}, TextureOperation::MULTIPLY, true);
     }
 
-    setMaterialTemplate( matHandle, vertexFormat );
+    _sortKeys.resize(particleCount);
+    _packedInstances.resize(particleCount);
+    _geometryLocks = { geometryLock, indexLock };
+    _frameUploads = MOV(frameUploads);
+    _geometryBuffer = MOV(geometryBuffer);
+    _indexBuffer = MOV(indexBuffer);
+    _particles = particleData;
+    _geometryIndexCount = to_U32(indices.size());
+    F32 radiusSquared = 0.f;
+    for (const float3& vertex : geometry)
+    {
+        radiusSquared = std::max(radiusSquared, vertex.x * vertex.x + vertex.y * vertex.y);
+    }
+    _geometryRadius = std::sqrt(radiusSquared);
+    _restartIndices = std::find(indices.begin(), indices.end(), U32_MAX) != indices.end();
+    setMaterialTemplate(matHandle, vertexFormat);
 
     return true;
 }
 
 bool ParticleEmitter::unload()
 {
-    WAIT_FOR_CONDITION(getState() == ResourceState::RES_LOADED);
     _particles.reset();
+    _frameUploads = {};
+    _geometryBuffer.reset();
+    _indexBuffer.reset();
+    _particleGFX = nullptr;
 
     return SceneNode::unload();
 }
@@ -278,6 +264,9 @@ void ParticleEmitter::buildDrawCommands(SceneGraphNode* sgn, GenericDrawCommandC
     if (_geometryIndexCount > 0u)
     {
 
+        RenderingComponent* renderable = sgn->get<RenderingComponent>();
+        renderable->primitiveRestartRequired(_restartIndices);
+        renderable->setIndexBufferElementOffset(_indexBuffer->firstIndexOffsetCount());
         GenericDrawCommand& cmd = cmdsOut.emplace_back();
         toggleOption(cmd, CmdRenderOptions::RENDER_INDIRECT);
 
@@ -285,6 +274,36 @@ void ParticleEmitter::buildDrawCommands(SceneGraphNode* sgn, GenericDrawCommandC
     }
 
     SceneNode::buildDrawCommands(sgn, cmdsOut);
+}
+
+void ParticleEmitter::packInstances(const ParticleData& data, const float3* forwardAxis, const U32 count)
+{
+    PROFILE_SCOPE_AUTO(Profiler::Category::Graphics);
+    const auto pack = [this, &data](const U32 outputIndex, const U32 particleIndex)
+    {
+        const float4& position = data._position[particleIndex];
+        _packedInstances[outputIndex] = { {position.x, position.y, position.z, position.w},
+                                          Util::ToByteColour(data._colour[particleIndex]) };
+    };
+    if (forwardAxis)
+    {
+        for (U32 i = 0u; i < count; ++i)
+        {
+            _sortKeys[i] = { -data._position[i].xyz.dot(*forwardAxis), i };
+        }
+        std::sort(_sortKeys.begin(), _sortKeys.begin() + count);
+        for (U32 i = 0u; i < count; ++i)
+        {
+            pack(i, _sortKeys[i].second);
+        }
+    }
+    else
+    {
+        for (U32 i = 0u; i < count; ++i)
+        {
+            pack(i, i);
+        }
+    }
 }
 
 void ParticleEmitter::prepareRender(SceneGraphNode* sgn,
@@ -295,67 +314,48 @@ void ParticleEmitter::prepareRender(SceneGraphNode* sgn,
                                     const CameraSnapshot& cameraSnapshot,
                                     const bool refreshData)
 {
-
-    if (_enabled && _geometryIndexCount > 0u && getAliveParticleCount() > 0u)
+    static const GenericDrawCommandContainer empty;
+    const U32 count = getAliveParticleCount();
+    if (!_enabled || !_geometryIndexCount || !count)
+    {
+        pkg.drawCommandsOverride(&empty);
+    }
+    else
     {
         LockGuard<Mutex> renderLock(_particleRenderLock);
-        ParticleUpload& upload = getUpload(GFXDevice::FrameCount(), cameraSnapshot._eye);
-        rComp.setIndexBufferElementOffset(_indexBuffer->firstIndexOffsetCount());
-
-        if (!upload._uploaded)
+        const float3 axis = cameraSnapshot._viewMatrix.getForwardVec();
+        const bool sort = renderStagePass._passType == RenderPassType::TRANSPARENCY_PASS;
+        const U64 frame = GFXDevice::FrameCount();
+        ParticleUpload& upload = getUpload(frame, sort ? &axis : nullptr);
+        if (!upload._commandsPrepared)
         {
-            const float3& eyePos = cameraSnapshot._eye;
-            const U32 aliveCount = getAliveParticleCount();
-
-            vector<float4>& misc = _particles->_misc;
-            vector<float4>& pos = _particles->_position;
-
-            for (U32 i = 0u; i < aliveCount; ++i)
-            {
-                misc[i].w = pos[i].xyz.distanceSquared(eyePos);
-            }
-
-            _particles->sort();
-            if (upload._positions == nullptr)
-            {
-                GFXDevice& gfx = sgn->context().gfx();
-                upload._positions = gfx.newGPUBuffer(1u, Util::StringFormat("{}_positions", resourceName()).c_str());
-                upload._colours = gfx.newGPUBuffer(1u, Util::StringFormat("{}_colours", resourceName()).c_str());
-
-                GPUBuffer::SetBufferParams params{};
-                params._elementCount = _particles->totalCount();
-                params._usageType = BufferUsageType::VERTEX_BUFFER;
-                params._updateFrequency = BufferUpdateFrequency::OFTEN;
-                params._elementSize = sizeof(float4);
-                params._bindIdx = g_particlePositionBuffer;
-                const BufferLock positionLock = upload._positions->setBuffer(params);
-                params._elementSize = sizeof(UColour4);
-                params._bindIdx = g_particleColourBuffer;
-                const BufferLock colourLock = upload._colours->setBuffer(params);
-                DIVIDE_UNUSED(positionLock);
-                DIVIDE_UNUSED(colourLock);
-                upload._handles = { _geometryBuffer->_handle, upload._positions->_handle,
-                                    upload._colours->_handle, _indexBuffer->_handle };
-            }
-
-            upload._locks[0] = upload._positions->updateBuffer(0u, aliveCount, _particles->_renderingPositions.data());
-            upload._locks[1] = upload._colours->updateBuffer(0u, aliveCount, _particles->_renderingColours.data());
             RenderingComponent::DrawCommands& cmds = rComp.drawCommands();
-            SharedLock<SharedMutex> r_lock(cmds._dataLock);
+            SharedLock<SharedMutex> lock(cmds._dataLock);
             upload._commands = cmds._data;
             for (GenericDrawCommand& cmd : upload._commands)
             {
-                cmd._cmd.instanceCount = aliveCount;
+                cmd._cmd.instanceCount = count;
                 cmd._sourceBuffers = upload._handles.data();
                 cmd._sourceBuffersCount = to_U16(upload._handles.size());
             }
-            upload._uploaded = true;
+            upload._commandsPrepared = true;
         }
         pkg.drawCommandsOverride(&upload._commands);
-        // Every consuming pass extends the OpenGL fence to its last use.
-        for (const BufferLock& lock : upload._locks)
+        if (!refreshData)
         {
-            postDrawMemCmd._bufferLocks.push_back(lock);
+            if (!upload._uploaded)
+            {
+                const auto& uploads = _frameUploads[frame % _frameUploads.size()];
+                packInstances(*_particles, &upload == &uploads._forward ? &axis : nullptr, count);
+                upload._lock = upload._instances->updateBuffer(0u, count, _packedInstances.data());
+                _uploadedBytes.fetch_add(to_U64(count) * sizeof(ParticleInstance), std::memory_order_relaxed);
+                upload._uploaded = true;
+            }
+            for (const auto& lock : _geometryLocks)
+            {
+                postDrawMemCmd._bufferLocks.push_back(lock);
+            }
+            postDrawMemCmd._bufferLocks.push_back(upload._lock);
         }
     }
 
@@ -363,62 +363,55 @@ void ParticleEmitter::prepareRender(SceneGraphNode* sgn,
 }
 
 
-/// Pre-process particles
 void ParticleEmitter::sceneUpdate(const U64 deltaTimeUS,
                                   SceneGraphNode* sgn,
                                   SceneState& sceneState)
 {
-    constexpr U32 s_particlesPerThread = 1024;
+    PROFILE_SCOPE("CPU particle simulation", Profiler::Category::Scene);
 
     if (_enabled && _particles != nullptr)
     {
         const TransformComponent* transform = sgn->get<TransformComponent>();
-
-        const float3& pos = transform->getWorldPosition();
-        const quatf& rot = transform->getWorldOrientation();
+        ParticleData& data = *_particles;
+        const U32 beforeEmission = data.aliveCount();
 
         for (const std::shared_ptr<ParticleSource>& source : _sources)
         {
-            source->updateTransform(pos, rot);
+            source->updateTransform(transform->getWorldPosition(),
+                                    transform->getWorldOrientation(),
+                                    transform->getWorldScale());
             source->emit(deltaTimeUS, _particles);
         }
 
-        U32 aliveCount = getAliveParticleCount();
-
-        ParallelForDescriptor descriptor = {};
-        descriptor._iterCount = aliveCount;
-        descriptor._partitionSize = s_particlesPerThread;
-        Parallel_For( sgn->context().taskPool( TaskPoolType::HIGH_PRIORITY ), descriptor, [this](const U32 start, const U32 end)
+        if (!data._acceleration.empty())
         {
-            for (U32 i = start; i < end; ++i)
-            {
-                _particles->_position[i].w = _particles->_misc[i].z;
-                _particles->_acceleration[i].set(0.0f);
-            }
-        });
-
-        ParticleData& data = *_particles;
-        for (const std::shared_ptr<ParticleUpdater>& up : _updaters)
-        {
-            up->update(deltaTimeUS, data);
+            eastl::fill_n(data._acceleration.begin(), data.aliveCount(), float4{0.f});
         }
 
-        aliveCount = getAliveParticleCount();
-        renderState().drawState(aliveCount > 0u);
-        if (aliveCount > 0u)
+        const float3& gravity = sceneState.physicsSettings()._gravity;
+        for (const std::shared_ptr<ParticleUpdater>& up : _updaters)
         {
-            F32 geometryRadius = 0.0f;
-            for (const float3& vertex : _particles->particleGeometryVertices())
-            {
-                geometryRadius = std::max(geometryRadius, std::sqrt(vertex.x * vertex.x + vertex.y * vertex.y));
-            }
+            up->update(deltaTimeUS, data, gravity);
+        }
 
+        const U32 aliveCount = data.aliveCount();
+        renderState().drawState(aliveCount > 0u);
+        if (aliveCount == 0u)
+        {
+            if (beforeEmission > 0u)
+            {
+                const float3& worldPosition = transform->getWorldPosition();
+                setBounds(BoundingBox{worldPosition, worldPosition});
+            }
+        }
+        else
+        {
             BoundingBox aabb{};
             aabb.reset();
             for (U32 i = 0u; i < aliveCount; ++i)
             {
-                const float4& particle = _particles->_position[i];
-                const F32 radius = geometryRadius * std::abs(particle.w);
+                const float4& particle = data._position[i];
+                const F32 radius = _geometryRadius * std::abs(particle.w);
                 const float3 extent{radius, radius, radius};
                 aabb.add(particle.xyz - extent);
                 aabb.add(particle.xyz + extent);
@@ -437,6 +430,48 @@ void ParticleEmitter::sceneUpdate(const U64 deltaTimeUS,
 U32 ParticleEmitter::getAliveParticleCount() const noexcept
 {
     return _particles ? _particles->aliveCount() : 0u;
+}
+
+void ParticleEmitter::enableEmitter(const bool state) noexcept
+{
+    _enabled = state;
+    renderState().drawState(state && getAliveParticleCount() > 0u);
+}
+
+void ParticleEmitter::addSource(const std::shared_ptr<ParticleSource>& source)
+{
+    if (source && (!_particles || _particles->hasChannels(source->requiredChannels())))
+    {
+        _sources.push_back(source);
+    }
+}
+
+void ParticleEmitter::addUpdater(const std::shared_ptr<ParticleUpdater>& updater)
+{
+    if (updater && (!_particles || _particles->hasChannels(updater->requiredChannels())))
+    {
+        _updaters.push_back(updater);
+    }
+}
+
+U64 ParticleEmitter::emittedCount() const noexcept
+{
+    U64 count = 0u;
+    for (const auto& source : _sources)
+    {
+        count += source->emittedCount();
+    }
+    return count;
+}
+
+U64 ParticleEmitter::droppedCount() const noexcept
+{
+    U64 count = 0u;
+    for (const auto& source : _sources)
+    {
+        count += source->droppedCount();
+    }
+    return count;
 }
 
 }

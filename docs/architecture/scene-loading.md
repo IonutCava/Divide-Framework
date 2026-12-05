@@ -87,6 +87,20 @@ Project logos fall back to the default icon or a drawn placeholder if image load
 
 ## Loading flow
 
+### CPU particle authoring contract
+
+An ordinary scene can save and load a `PARTICLE_EMITTER` node. Save authored
+settings in the node XML alongside the existing transform and editor data.
+Loading and editor creation share the emitter configuration path. The visual
+node uses transform, bounds, rendering, and selection components. Each instance
+has its own mutable runtime state and starts from the saved seed.
+
+Particle collisions default to Off. An emitter can enable a plane at its own
+authored world-space height. Both modes use the active scene gravity. Apply
+resource-changing edits at an existing frame boundary and retain the current
+configuration if replacement setup fails. Keep runtime particles, emission
+carry, and GPU buffers out of the saved node data.
+
 1. `Project` discovers scenes under `Projects/<project>/Scenes/`.
    `ProjectManager` selects the startup project and scene.
 2. `ScenePool::getOrCreateScene()` creates the registered scene type or a generic `Scene`.
