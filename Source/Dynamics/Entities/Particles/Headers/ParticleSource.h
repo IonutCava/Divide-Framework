@@ -35,48 +35,47 @@
 
 #include "ParticleGenerator.h"
 
-#include <map>
-#include <memory>
+namespace Divide
+{
 
-namespace Divide {
-
-class ParticleSource {
-   public:
-    explicit ParticleSource(GFXDevice& context) noexcept;
-    explicit ParticleSource(GFXDevice& context, F32 emitRate) noexcept;
+class ParticleSource : public NonCopyable
+{
+  public:
+    explicit ParticleSource(F32 emitRate = 0.f) noexcept;
+    explicit ParticleSource(GFXDevice& context, F32 emitRate = 0.f) noexcept;
     virtual ~ParticleSource() = default;
 
     virtual void emit(U64 deltaTimeUS, const std::shared_ptr<ParticleData>& p);
+    virtual void emit(U64 deltaTimeUS, ParticleData& data);
 
-    void addGenerator(const std::shared_ptr<ParticleGenerator>& generator) {
-        _particleGenerators.push_back(generator);
-    }
+    void addGenerator(const std::shared_ptr<const ParticleGenerator>& generator);
+    void updateEmitRate(F32 emitRate) noexcept;
+    void setSeed(U32 seed) noexcept { _seed = seed; }
+    void setBurst(U32 count, U64 periodUS, U64 delayUS = 0u) noexcept;
+    void setParticleSize(F32 minSize, F32 maxSize) noexcept;
+    void updateTransform(const float3& position, const quatf& orientation, const float3& scale = VECTOR3_UNIT) noexcept;
 
-    void updateEmitRate(const F32 emitRate) noexcept {
-        LockGuard<Mutex> lock(_emissionLock);
-        _emitRate = emitRate;
-    }
+    [[nodiscard]] F32 emitRate() const noexcept { return _emitRate; }
+    [[nodiscard]] U64 emittedCount() const noexcept { return _emittedCount; }
+    [[nodiscard]] U64 droppedCount() const noexcept { return _droppedCount; }
+    [[nodiscard]] U32 requiredChannels() const noexcept { return _requiredChannels; }
 
-    [[nodiscard]] F32 emitRate() const noexcept {
-        LockGuard<Mutex> lock(_emissionLock);
-        return _emitRate;
-    }
-
-    void updateTransform(const float3& position, const quatf& orientation) noexcept {
-        for (const auto& generator : _particleGenerators) {
-            generator->updateTransform(position, orientation);
-        }
-    }
-
-   protected:
-    F32 _emitRate;
-    GFXDevice& _context;
-    vector<std::shared_ptr<ParticleGenerator> > _particleGenerators;
-
-   private:
-    mutable Mutex _emissionLock;
-    std::map<std::weak_ptr<ParticleData>, D64, std::owner_less<std::weak_ptr<ParticleData>>> _emissionRemainders;
-    U32 _emissionRemainderCleanupCounter = 0u;
+  private:
+    F32 _emitRate = 0.f;
+    F32 _minSize = 1.f;
+    F32 _maxSize = 1.f;
+    U32 _seed = 0u;
+    U32 _requiredChannels = to_U32(ParticleDataProperties::PROPERTIES_POS);
+    U32 _burstCount = 0u;
+    U64 _burstPeriodUS = 0u;
+    U64 _untilBurstUS = 0u;
+    U64 _emittedCount = 0u;
+    U64 _droppedCount = 0u;
+    D64 _emissionRemainder = 0.0;
+    float3 _position = VECTOR3_ZERO;
+    quatf _orientation{};
+    float3 _scale = VECTOR3_UNIT;
+    vector<std::shared_ptr<const ParticleGenerator>> _particleGenerators;
 };
 }
 

@@ -176,6 +176,7 @@ set( CORE_SOURCE Core/Application.cpp
 
 set ( DYNAMICS_SOURCE_HEADERS Dynamics/Entities/Particles/Headers/ParticleData.h
                               Dynamics/Entities/Particles/Headers/ParticleEmitter.h
+                              Dynamics/Entities/Particles/Headers/ParticleEmitterSettings.h
                               Dynamics/Entities/Particles/Headers/ParticleGenerator.h
                               Dynamics/Entities/Particles/Headers/ParticleSource.h
                               Dynamics/Entities/Particles/Headers/ParticleUpdater.h
@@ -202,6 +203,7 @@ set ( DYNAMICS_SOURCE_HEADERS Dynamics/Entities/Particles/Headers/ParticleData.h
 
 set( DYNAMICS_SOURCE Dynamics/Entities/Particles/ParticleData.cpp
                      Dynamics/Entities/Particles/ParticleEmitter.cpp
+                     Dynamics/Entities/Particles/ParticleEmitterSettings.cpp
                      Dynamics/Entities/Particles/ParticleGenerator.cpp
                      Dynamics/Entities/Particles/ParticleSource.cpp
                      Dynamics/Entities/Particles/ConcreteGenerators/ParticleBoxGenerator.cpp
@@ -932,6 +934,8 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/NavigationSetupTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
+                        UnitTests/Test-Engine/ParticleTests.cpp
+                        UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
                         UnitTests/Test-Engine/RenderSmokeTests.cpp
                         UnitTests/Test-Engine/RendererTests.cpp

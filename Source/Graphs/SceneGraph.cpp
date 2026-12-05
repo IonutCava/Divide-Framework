@@ -18,6 +18,7 @@
 #include "Platform/File/Headers/FileManagement.h"
 
 #include "ECS/Systems/Headers/ECSManager.h"
+#include "ECS/Systems/Headers/BoundsSystem.h"
 #include "ECS/Systems/Headers/RigidBodySystem.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
@@ -535,7 +536,43 @@ namespace Divide
         }
         {
             PROFILE_SCOPE( "ECS::Update", Profiler::Category::Scene );
+            const auto& emitters = getNodesByType(SceneNodeType::TYPE_PARTICLE_EMITTER);
+            BoundsSystem* bounds = nullptr;
+            struct ParticleTick
+            {
+                const vector<SceneGraphNode*>& _emitters;
+                TaskPool& _pool;
+                SceneState& _state;
+                U64 _deltaUS;
+            } particleTick{emitters, threadPool, sceneState, deltaTimeUS};
+            if (!emitters.empty())
+            {
+                bounds = GetECSEngine().GetSystemManager()->GetSystem<BoundsSystem>();
+                // Node transforms have resolved when BoundsSystem starts collecting bounds revisions.
+                Attorney::BoundsSystemSceneGraph::beforeBoundsUpdate(*bounds, [](void* context)
+                {
+                    ParticleTick& tick = *static_cast<ParticleTick*>(context);
+                    Parallel_For(tick._pool,
+                                 ParallelForDescriptor{._iterCount = to_U32(tick._emitters.size()),
+                                                       ._partitionSize = g_nodesPerPartition},
+                                 [&tick](const U32 start, const U32 end)
+                    {
+                        for (U32 i = start; i < end; ++i)
+                        {
+                            SceneGraphNode* emitter = tick._emitters[i];
+                            if (emitter->hasFlag(SceneGraphNode::Flags::ACTIVE))
+                            {
+                                emitter->sceneUpdate(tick._deltaUS, tick._state);
+                            }
+                        }
+                    });
+                }, &particleTick);
+            }
             GetECSEngine().Update( msTime );
+            if (bounds != nullptr)
+            {
+                Attorney::BoundsSystemSceneGraph::beforeBoundsUpdate(*bounds, nullptr, nullptr);
+            }
         }
         {
             PROFILE_SCOPE( "ECS::PostUpdate", Profiler::Category::Scene );
@@ -555,7 +592,12 @@ namespace Divide
                 {
                     for ( U32 i = start; i < end; ++i )
                     {
-                        _nodeList[i]->sceneUpdate( deltaTimeUS, sceneState );
+                        SceneGraphNode* node = _nodeList[i];
+                        if (node->getNode().type() != SceneNodeType::TYPE_PARTICLE_EMITTER ||
+                            !node->hasFlag(SceneGraphNode::Flags::ACTIVE))
+                        {
+                            node->sceneUpdate(deltaTimeUS, sceneState);
+                        }
                     }
                 }
             );

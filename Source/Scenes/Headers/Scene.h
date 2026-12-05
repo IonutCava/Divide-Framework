@@ -68,6 +68,7 @@ class ParticleData;
 class ProjectManager;
 class SceneGraphNode;
 class ParticleEmitter;
+struct ParticleEmitterSettings;
 class PlatformContext;
 class SceneShaderData;
 class RenderPassManager;
@@ -223,7 +224,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] SceneGraphNode* addInfPlane(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addWater(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
                       void            addTerrain(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
-        [[nodiscard]] SceneGraphNode* addParticleEmitter(const std::string_view name, std::shared_ptr<ParticleData> data,SceneGraphNode* parentNode);
+        [[nodiscard]] SceneGraphNode* addParticleEmitter(std::string_view name, std::shared_ptr<ParticleData> data, SceneGraphNode* parentNode, const ParticleEmitterSettings* settings = nullptr);
+        [[nodiscard]] SceneGraphNode* addParticleEmitter(std::string_view name, const ParticleEmitterSettings& settings, SceneGraphNode* parentNode);
 #pragma endregion
 
 #pragma region Time Of Day

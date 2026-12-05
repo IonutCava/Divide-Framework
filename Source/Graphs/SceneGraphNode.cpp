@@ -1319,6 +1319,11 @@ void SceneGraphNode::loadFromXML(const boost::property_tree::ptree& pt)
         return;
     }
 
+    if (getNode().type() == SceneNodeType::TYPE_PARTICLE_EMITTER)
+    {
+        getNode().loadFromXML(pt);
+    }
+
     U32 componentsToLoad = 0;
     for (auto i = 1u; i < to_base(ComponentType::COUNT) + 1; ++i)
     {
@@ -1332,6 +1337,10 @@ void SceneGraphNode::loadFromXML(const boost::property_tree::ptree& pt)
 
     if (componentsToLoad != 0)
     {
+        if (getNode().type() == SceneNodeType::TYPE_PARTICLE_EMITTER)
+        {
+            componentsToLoad &= ~to_base(ComponentType::NETWORKING);
+        }
         AddComponents(componentsToLoad, false);
     }
 
