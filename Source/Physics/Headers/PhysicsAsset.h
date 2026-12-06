@@ -44,6 +44,8 @@ class PhysicsAsset
 {
 public:
     explicit PhysicsAsset(RigidBodyComponent& parent) noexcept;
+    /// When the parent has no SceneGraphNode (unit harness), supply the PXDevice directly.
+    PhysicsAsset(RigidBodyComponent& parent, PXDevice& pfx) noexcept;
     virtual ~PhysicsAsset() = default;
 
     virtual void physicsCollisionGroup(PhysicsGroup group);

@@ -49,6 +49,19 @@ JPH_SUPPRESS_WARNING_POP
 #include "Platform/Video/Headers/IMPrimitive.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 
+#if defined(ENABLE_UNIT_TESTING)
+#include <ECS/ComponentManager.h>
+#include <ECS/Engine.h>
+#include <ECS/EntityManager.h>
+
+namespace
+{
+    struct TickPoseHarnessEntity final : ECS::Entity<TickPoseHarnessEntity>
+    {
+    };
+}
+#endif
+
 static void TraceImpl(const char* inFMT, ...)
 {
     // Format the message
@@ -1376,9 +1389,12 @@ namespace Divide
     /// does not leak into engine-wide code.
     class PhysicsAssetJolt final : public PhysicsAsset
     {
+#if defined(ENABLE_UNIT_TESTING)
+        friend class PhysicsJoltRayTestAccess;
+#endif
     public:
         PhysicsAssetJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& metrics, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const U64& writeBackGeneration, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds, JPH::ShapeRefC cookedStaticShape) noexcept
-            : PhysicsAsset(parent)
+            : PhysicsAsset(parent, parent.parentSGN() != nullptr ? parent.parentSGN()->context().pfx() : metrics.context().pfx())
             , _localAtSync()
             , _parentWorldAtSync()
             , _cookedStaticShape(MOV(cookedStaticShape))
@@ -1533,6 +1549,23 @@ namespace Divide
             {
                 return;
             }
+
+#if defined(ENABLE_UNIT_TESTING)
+            if (_testPoseActive)
+            {
+                JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
+                if (_terrainCollider)
+                {
+                    TransformValues poseAtAppliedScale = _testPendingWorld;
+                    poseAtAppliedScale._scale = _syncedScale;
+                    if (!suspendInvalidTerrainPose(bodyInterface, poseAtAppliedScale))
+                    {
+                        pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate, _testPendingWorld);
+                    }
+                }
+                return;
+            }
+#endif
 
             TransformComponent* tComp = getParent().parentSGN()->get<TransformComponent>();
             if (tComp == nullptr)
@@ -1705,7 +1738,11 @@ namespace Divide
                 return false;
             }
 
+#if defined(ENABLE_UNIT_TESTING)
+            const BoundingBox localBounds = _testPoseActive ? _testLocalBounds : getParent().parentSGN()->getNode().getBounds();
+#else
             const BoundingBox localBounds = getParent().parentSGN()->getNode().getBounds();
+#endif
             if (IsValidTerrainPose(world, localBounds))
             {
                 _terrainPoseSuspended = false;
@@ -1714,7 +1751,13 @@ namespace Divide
 
             if (!_terrainPoseSuspended)
             {
-                Console::warnfn("PhysicsJolt: suspending terrain collider [ {} ] with invalid transform", getParent().parentSGN()->name().c_str());
+#if defined(ENABLE_UNIT_TESTING)
+                const char* nodeName = _testPoseActive ? "tick-pose-test"
+                                                       : getParent().parentSGN()->name().c_str();
+#else
+                const char* nodeName = getParent().parentSGN()->name().c_str();
+#endif
+                Console::warnfn("PhysicsJolt: suspending terrain collider [ {} ] with invalid transform", nodeName);
                 _terrainPoseSuspended = true;
             }
             removeFromWorld(bodyInterface);
@@ -1951,6 +1994,11 @@ namespace Divide
         bool _syncRecorded = false;
         const bool _terrainCollider;
         bool _terrainPoseSuspended = false;
+#if defined(ENABLE_UNIT_TESTING)
+        bool _testPoseActive = false;
+        TransformValues _testPendingWorld{};
+        BoundingBox _testLocalBounds{};
+#endif
     };
 
     PhysicsJolt::PhysicsJolt( PlatformContext& context )
@@ -2720,6 +2768,104 @@ namespace Divide
     bool PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart(const bool terrainPoseSuspended, const bool poseValid) noexcept
     {
         return TerrainMayRejoinBeforeFrameStart(terrainPoseSuspended, poseValid);
+    }
+
+    bool PhysicsJoltRayTestAccess::tickPoseSuspendsTerrainOverflow(PhysicsJolt& backend,
+                                                                   const float3& appliedScale,
+                                                                   const float3& pendingTranslation,
+                                                                   const float3& pendingScale,
+                                                                   const BoundingBox& localBounds)
+    {
+        if (backend._physicsSystem == nullptr)
+        {
+            return false;
+        }
+
+        ECS::ECSEngine engine;
+        const ECS::EntityId entityId = engine.GetEntityManager()->CreateEntity<TickPoseHarnessEntity>();
+        auto* rigidBody = engine.GetComponentManager()->AddComponent<RigidBodyComponent>(entityId, nullptr, backend.context());
+        if (rigidBody == nullptr)
+        {
+            engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+            return false;
+        }
+
+        const vec2<U16> dimensions{ 64u, 64u };
+        vector<VertexBuffer::Vertex> vertices(to_size(dimensions.x) * dimensions.y);
+        for (U32 z = 0u; z < dimensions.y; ++z)
+        {
+            for (U32 x = 0u; x < dimensions.x; ++x)
+            {
+                vertices[to_size(z) * dimensions.x + x]._position =
+                {
+                    -to_F32(dimensions.x) * 0.5f + to_F32(x),
+                    0.f,
+                    -to_F32(dimensions.y) * 0.5f + to_F32(z)
+                };
+            }
+        }
+
+        const JPH::ShapeRefC field = AcquireTerrainHeightfield(backend._shapeCache.get(), vertices, dimensions);
+        if (field == nullptr)
+        {
+            engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+            return false;
+        }
+
+        // Body stays at unit scale so Jolt's broadphase accepts it; _syncedScale is then set to the
+        // applied overflow scale the tick path must validate against.
+        const float3 unitScale{ 1.f, 1.f, 1.f };
+        const JPH::ShapeRefC shape = ScaleStaticShape(*field.GetPtr(), unitScale);
+        if (shape == nullptr)
+        {
+            engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+            return false;
+        }
+
+        TransformValues initialWorld{};
+        initialWorld._translation = float3{};
+        initialWorld._orientation = quatf{};
+        initialWorld._scale = unitScale;
+
+        JPH::BodyInterface& bodies = backend._physicsSystem->GetBodyInterface();
+        const JPH::BodyCreationSettings settings(shape.GetPtr(),
+                                                 toJoltVec3(initialWorld._translation),
+                                                 toJoltQuat(initialWorld._orientation),
+                                                 JPH::EMotionType::Static,
+                                                 Layers::NON_MOVING);
+        const JPH::BodyID bodyID = bodies.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+        if (bodyID.IsInvalid())
+        {
+            engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+            return false;
+        }
+
+        bool suspended = false;
+        {
+            const std::unique_ptr<PhysicsAssetJolt> asset{
+                new PhysicsAssetJolt(*rigidBody,
+                                     backend,
+                                     *backend._physicsSystem,
+                                     backend._wakeScratch,
+                                     backend._writeBackGeneration,
+                                     bodyID,
+                                     initialWorld,
+                                     localBounds,
+                                     field)
+            };
+            asset->physicsCollisionGroup(PhysicsGroup::GROUP_STATIC);
+            asset->_syncedScale = appliedScale;
+            asset->_testLocalBounds = localBounds;
+            asset->_testPendingWorld._translation = pendingTranslation;
+            asset->_testPendingWorld._orientation = quatf{};
+            asset->_testPendingWorld._scale = pendingScale;
+            asset->_testPoseActive = true;
+            asset->syncPoseFromSceneNode(0u);
+            suspended = !asset->isInWorld();
+        }
+
+        engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+        return suspended;
     }
 
     PhysicsJoltRayTestAccess::RampProbe PhysicsJoltRayTestAccess::dropSphereFromRamp(PhysicsJolt& backend)
