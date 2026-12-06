@@ -120,8 +120,8 @@ TerrainCollisionRawUpdate LoadTerrainCollisionRaw( std::istream* const openedStr
         return result;
     }
 
-    const TerrainRawSampleLoad loaded = ReadTerrainRawSamples( *openedStream, expectedBytes );
-    result._bytes = loaded._bytes;
+    TerrainRawSampleLoad loaded = ReadTerrainRawSamples( *openedStream, expectedBytes );
+    result._bytes = MOV( loaded._bytes );
     result._collisionHeightDataValid = loaded._exactSize && !result._bytes.empty();
     result._hadTrailingBytes = !result._bytes.empty() && !loaded._exactSize;
     return result;

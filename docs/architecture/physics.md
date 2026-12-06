@@ -397,16 +397,26 @@ padding. The padded side is capped at 2048 samples. Missing or undersized RAW da
 keeps the terrain's fallback rendering and navigation geometry and disables
 collision. Oversized RAW files keep the leading sample prefix for CPU consumers
 (navigation and height queries) but still disable the Jolt collider until the
-file matches the expected size exactly. Each reload clears collision validity
-before the RAW open, so a previously valid terrain whose file disappears does
-not keep cooking a placeholder collider. Asset reload is the retry point for
-malformed source data. Pose admission uses the cooked heightfield's padded world
-bounds, not only the scene box. Frame-start sync recooks when
-`Terrain::collisionHeightRevision()` advances before target-pose rejection, so a
-shrinking reload is not blocked by the previous padded field. It then re-validates
-the target against the replacement field and checks each in-world intermediate
-against the field actually on the body. It suspends the body when collision height
-data is cleared or the post-recook target pose is non-finite.
+file matches the expected size exactly. Pose admission uses the cooked
+heightfield's padded world bounds, not only the scene box.
+
+Implemented today, terrain height data loads once: `Terrain::loadResources()`
+runs only from `Terrain::load()`, the resource cache calls `load()` only on newly
+allocated resources, and a terrain body is created only after the terrain is
+loaded with valid collision height data. A live body therefore never sees
+`Terrain::collisionHeightRevision()` or `hasCollisionHeightData()` change, and
+fixing a malformed RAW takes effect when the scene or terrain node is recreated.
+
+Planned, not yet triggerable: in-place terrain height reload. The physics side is
+already written for it. `loadResources()` clears collision validity before the
+RAW open and advances the revision when it finishes. Frame-start sync recooks
+when the revision advances, before target-pose rejection, so a shrinking reload
+is not blocked by the previous padded field. It then re-validates the target
+against the replacement field, checks each in-world intermediate against the
+field actually on the body, and suspends the body when collision height data is
+cleared or the post-recook target pose is non-finite. Unit tests exercise this
+path only through the `ENABLE_UNIT_TESTING` height-data hooks in `Jolt.cpp`; a
+test through a real `Terrain` must come with the reload trigger.
 
 Cooked heightfields use the existing Jolt cache. The content key includes the
 grid dimensions, local origin and spacing, heights, and cooking settings. Node
