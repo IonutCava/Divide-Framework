@@ -128,6 +128,58 @@ namespace Divide
         STATIC_CHECK( CameraScriptTimeUS( U32_MAX, std::numeric_limits<U64>::max() ) == std::numeric_limits<U64>::max() );
     }
 
+    TEST_CASE( "Camera track decimals parse portably and reject non-finite or malformed tokens", "[render_smoke][smoke][camera]" )
+    {
+        const auto parses = []( const std::string_view token, const F32 expected )
+        {
+            F32 value = -12345.f;
+            INFO( token );
+            CHECK( ParseDecimal( token, value ) );
+            CHECK( Near( value, expected, std::abs( expected ) * 1e-6f + 1e-6f ) );
+        };
+        parses( "0", 0.f );
+        parses( "42", 42.f );
+        parses( "2.5", 2.5f );
+        parses( "0.05", 0.05f );
+        parses( ".5", 0.5f );
+        parses( "7.", 7.f );
+        parses( "-2.5", -2.5f );
+        parses( "-0.125", -0.125f );
+        parses( "1e1", 10.f );
+        parses( "1.5E-3", 0.0015f );
+        parses( "2e+2", 200.f );
+        parses( "25000.75", 25000.75f );
+        parses( "000123.4500", 123.45f );
+        parses( "12345678901234567890123", 1.2345678901234568e22f );
+
+        const auto rejects = []( const std::string_view token )
+        {
+            F32 value = 3.f;
+            INFO( token );
+            CHECK_FALSE( ParseDecimal( token, value ) );
+            CHECK( value == 3.f );
+        };
+        rejects( "" );
+        rejects( "-" );
+        rejects( "." );
+        rejects( "+1" );
+        rejects( "1.5x" );
+        rejects( "1.2.3" );
+        rejects( "1e" );
+        rejects( "1e+" );
+        rejects( "--1" );
+        rejects( " 1" );
+        rejects( "0x10" );
+        rejects( "nan" );
+        rejects( "NaN" );
+        rejects( "inf" );
+        rejects( "-inf" );
+        rejects( "infinity" );
+        rejects( "1e39" );
+        rejects( "-1e39" );
+        rejects( "1e99999" );
+    }
+
     TEST_CASE( "Camera track files parse every item and name the failing line", "[render_smoke][camera_script]" )
     {
         CameraScript script{};
