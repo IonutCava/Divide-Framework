@@ -150,4 +150,114 @@ TEST_CASE("Particle XML rejects malformed settings without changing the descript
     operations.front().second.put_value("unknownGenerator");
     CHECK_FALSE(LoadParticleEmitterSettings(ordered, previous));
 }
+
+namespace
+{
+    // Stands in for the resource cache: a name is live until its emitter is destroyed and claiming is atomic.
+    struct ParticleNameRegistry
+    {
+        vector<std::string> _live;
+
+        [[nodiscard]] bool tryReserve(const std::string_view name)
+        {
+            if (eastl::find(_live.begin(), _live.end(), name) != _live.end())
+            {
+                return false;
+            }
+            _live.emplace_back(name);
+            return true;
+        }
+
+        [[nodiscard]] std::string add(const std::string_view nodeName, const std::initializer_list<std::string_view> ancestorsNearestFirst, const U64 xmlLoadPath = 0u)
+        {
+            const vector<std::string_view> ancestors(ancestorsNearestFirst);
+            const U64 identity = ParticleEmitterIdentityHash(nodeName, { ancestors.data(), ancestors.size() }, xmlLoadPath);
+            const Str<256> name = ReserveParticleEmitterName(nodeName, identity, [this](const std::string_view candidate) { return tryReserve(candidate); });
+            REQUIRE_FALSE(name.empty());
+            return name.c_str();
+        }
+
+        void remove(const std::string& name)
+        {
+            _live.erase(eastl::find(_live.begin(), _live.end(), name));
+        }
+
+        [[nodiscard]] bool allUnique() const
+        {
+            for (size_t i = 0u; i < _live.size(); ++i)
+            {
+                for (size_t j = i + 1u; j < _live.size(); ++j)
+                {
+                    if (_live[i] == _live[j])
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+    };
+}
+
+TEST_CASE("Particle emitter names stay unique after delete-then-add", "[particles]")
+{
+    ParticleNameRegistry registry;
+    const std::string first = registry.add("New_Child_Node_7", {"P", "Root"});
+    const std::string second = registry.add("New_Child_Node_7", {"P", "Root"});
+    CHECK(first != second);
+
+    registry.remove(first);
+    const std::string third = registry.add("New_Child_Node_7", {"P", "Root"});
+    CHECK(third != second);
+    CHECK(third == first);
+    CHECK(registry.allUnique());
+}
+
+TEST_CASE("Particle emitter names stay unique after reparent-then-add", "[particles]")
+{
+    ParticleNameRegistry registry;
+    // The resource keeps its name when its node moves from A to B.
+    const std::string moved = registry.add("Fx", {"A", "Root"});
+    const std::string created = registry.add("Fx", {"A", "Root"});
+    CHECK(moved != created);
+    CHECK(registry.allUnique());
+}
+
+TEST_CASE("Particle emitter names stay unique under same-named parents", "[particles]")
+{
+    SECTION("Editor creation probes for a free name")
+    {
+        ParticleNameRegistry registry;
+        const std::string left = registry.add("Fx", {"Group", "Root"});
+        const std::string right = registry.add("Fx", {"Group", "Root"});
+        CHECK(left != right);
+        CHECK(registry.allUnique());
+    }
+    SECTION("XML loading does not depend on the parallel load order")
+    {
+        constexpr U64 leftPath = 0x1111u;
+        constexpr U64 rightPath = 0x2222u;
+        ParticleNameRegistry forward;
+        const std::string forwardLeft = forward.add("Fx", {"Group", "Root"}, leftPath);
+        const std::string forwardRight = forward.add("Fx", {"Group", "Root"}, rightPath);
+        ParticleNameRegistry reverse;
+        const std::string reverseRight = reverse.add("Fx", {"Group", "Root"}, rightPath);
+        const std::string reverseLeft = reverse.add("Fx", {"Group", "Root"}, leftPath);
+        CHECK(forwardLeft != forwardRight);
+        CHECK(forwardLeft == reverseLeft);
+        CHECK(forwardRight == reverseRight);
+    }
+}
+
+TEST_CASE("Particle emitter naming fails cleanly when no name is free", "[particles]")
+{
+    U32 attempts = 0u;
+    const Str<256> name = ReserveParticleEmitterName("Fx", 1u, [&attempts](const std::string_view)
+    {
+        ++attempts;
+        return false;
+    });
+    CHECK(name.empty());
+    CHECK(attempts == Config::Particles::MAX_EMITTER_NAME_PROBES);
+}
 }

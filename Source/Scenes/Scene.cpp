@@ -74,32 +74,9 @@ namespace Divide
         constexpr U16 BYTE_BUFFER_VERSION = 1u;
         constexpr const char* const g_defaultPlayerName = "Player_{}";
 
-        // The resource cache shares resources by name, so each emitter needs a name that is unique in the scene.
-        // Derive it from the node's ancestry instead of creation order: XML children load in parallel.
-        [[nodiscard]] Str<256> ParticleEmitterResourceName( const SceneGraphNode* parentNode, const std::string_view name )
+        [[nodiscard]] constexpr U64 XMLChildLoadPath( const U64 parentLoadPath, const U32 childIndex ) noexcept
         {
-            U64 pathHash = _ID( name );
-            for ( const SceneGraphNode* node = parentNode; node != nullptr; node = node->parent() )
-            {
-                pathHash = _ID( node->name().c_str(), pathHash );
-            }
-
-            const U64 nameHash = _ID( name );
-            U32 sameNamedSiblings = 0u;
-            {
-                const SceneGraphNode::ChildContainer& children = parentNode->getChildren();
-                SharedLock<SharedMutex> r_lock( children._lock );
-                for ( U32 i = 0u; i < children._count; ++i )
-                {
-                    if ( children._data[i]->nameHash() == nameHash )
-                    {
-                        ++sameNamedSiblings;
-                    }
-                }
-            }
-
-            return sameNamedSiblings == 0u ? Util::StringFormat( "{}_particle_{:016x}", name, pathHash ).c_str()
-                                           : Util::StringFormat( "{}_particle_{:016x}_{}", name, pathHash, sameNamedSiblings ).c_str();
+            return ((parentLoadPath == 0u ? val_64_const : parentLoadPath) ^ (to_U64( childIndex ) + 1u)) * prime_64_const;
         }
     }
 
@@ -471,7 +448,7 @@ namespace Divide
         return crtNode;
     }
 
-    void Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent )
+    void Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent, const U64 xmlLoadPath )
     {
         DIVIDE_ASSERT( parent != nullptr );
 
@@ -609,7 +586,7 @@ namespace Divide
                         {
                             Console::errorfn("Invalid particle XML for [{}]; using defaults", sceneNode.name);
                         }
-                        if (SceneGraphNode* emitter = addParticleEmitter(sceneNode.name, settings, parent))
+                        if (SceneGraphNode* emitter = addParticleEmitter(sceneNode.name, settings, parent, nullptr, xmlLoadPath))
                         {
                             crtNode = emitter;
                             crtNode->loadFromXML(nodeTree);
@@ -676,9 +653,9 @@ namespace Divide
                  []( const XML::SceneNode& node ) { return node.typeHash == _ID( "SUBMESH" ); } )) )
         {
             // Synchronous material loads can contend on shared textures; do not enqueue sibling waiters.
-            for ( const XML::SceneNode& child : sceneNode.children )
+            for ( U32 i = 0u; i < childCount; ++i )
             {
-                loadAsset( child, crtNode );
+                loadAsset( sceneNode.children[i], crtNode, XMLChildLoadPath( xmlLoadPath, i ) );
             }
         }
         else if ( childCount > 1u )
@@ -687,11 +664,11 @@ namespace Divide
             descriptor._iterCount = childCount;
             descriptor._partitionSize = 3u;
             descriptor._priority = TaskPriority::HIGH;
-            Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &sceneNode, &crtNode]( const U32 start, const U32 end )
+            Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &sceneNode, &crtNode, xmlLoadPath]( const U32 start, const U32 end )
             {
                 for ( U32 i = start; i < end; ++i )
                 {
-                    loadAsset( sceneNode.children[i], crtNode );
+                    loadAsset( sceneNode.children[i], crtNode, XMLChildLoadPath( xmlLoadPath, i ) );
                 }
             });
         }
@@ -701,16 +678,41 @@ namespace Divide
                                               std::shared_ptr<ParticleData> data,
                                               SceneGraphNode* parentNode,
                                               const ParticleEmitterSettings* settings,
-                                              const SceneGraphNodeDescriptor* nodeDescriptor )
+                                              const SceneGraphNodeDescriptor* nodeDescriptor,
+                                              const U64 xmlLoadPath )
     {
         DIVIDE_ASSERT( !name.empty(),
                       "Scene::addParticleEmitter error: invalid name specified!" );
 
-        ResourceDescriptor<ParticleEmitter> particleEmitter( ParticleEmitterResourceName( parentNode, name ).c_str() );
-        particleEmitter.waitForReady(true);
-        Handle<ParticleEmitter> emitter = CreateResource( particleEmitter, _loadingTasks );
+        fixed_vector<std::string_view, 16, true> ancestorNames;
+        for ( const SceneGraphNode* node = parentNode; node != nullptr; node = node->parent() )
+        {
+            ancestorNames.emplace_back( node->name().c_str() );
+        }
 
-        DIVIDE_ASSERT( emitter != INVALID_HANDLE<ParticleEmitter>, "Scene::addParticleEmitter error: Could not instantiate emitter!" );
+        Handle<ParticleEmitter> emitter = INVALID_HANDLE<ParticleEmitter>;
+        const Str<256> resourceName = ReserveParticleEmitterName( name,
+                                                                  ParticleEmitterIdentityHash( name, { ancestorNames.data(), ancestorNames.size() }, xmlLoadPath ),
+                                                                  [this, &emitter]( const std::string_view candidate )
+        {
+            ResourceDescriptor<ParticleEmitter> particleEmitter( candidate );
+            particleEmitter.waitForReady( true );
+            bool wasInCache = false;
+            Handle<ParticleEmitter> handle = CreateResource( particleEmitter, wasInCache, _loadingTasks );
+            if ( wasInCache )
+            {
+                DestroyResource( handle );
+                return false;
+            }
+            emitter = handle;
+            return true;
+        });
+
+        if ( resourceName.empty() || emitter == INVALID_HANDLE<ParticleEmitter> )
+        {
+            Console::errorfn( "Scene::addParticleEmitter: no free resource name for [{}]", name );
+            return nullptr;
+        }
 
         WAIT_FOR_CONDITION(Get(emitter)->getState() == ResourceState::RES_LOADED);
         ParticleEmitter* particle = Get(emitter);
@@ -760,14 +762,15 @@ namespace Divide
     SceneGraphNode* Scene::addParticleEmitter(const std::string_view name,
                                              const ParticleEmitterSettings& settings,
                                              SceneGraphNode* parentNode,
-                                             const SceneGraphNodeDescriptor* nodeDescriptor)
+                                             const SceneGraphNodeDescriptor* nodeDescriptor,
+                                             const U64 xmlLoadPath)
     {
         if (!ValidateParticleEmitterSettings(settings))
         {
             Console::errorfn("Invalid particle settings for [{}]", name);
             return nullptr;
         }
-        return addParticleEmitter(name, std::shared_ptr<ParticleData>{}, parentNode, &settings, nodeDescriptor);
+        return addParticleEmitter(name, std::shared_ptr<ParticleData>{}, parentNode, &settings, nodeDescriptor, xmlLoadPath);
     }
 
     void Scene::addTerrain( SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName )
@@ -1382,7 +1385,7 @@ namespace Divide
         {
             for ( U32 i = start; i < end; ++i )
             {
-                loadAsset( rootChildren[i], rootNode );
+                loadAsset( rootChildren[i], rootNode, XMLChildLoadPath( 0u, i ) );
             }
         });
 

@@ -229,11 +229,13 @@ class Scene : public Resource, public PlatformContextComponent {
                                                          std::shared_ptr<ParticleData> data,
                                                          SceneGraphNode* parentNode,
                                                          const ParticleEmitterSettings* settings = nullptr,
-                                                         const SceneGraphNodeDescriptor* nodeDescriptor = nullptr);
+                                                         const SceneGraphNodeDescriptor* nodeDescriptor = nullptr,
+                                                         U64 xmlLoadPath = 0u);
         [[nodiscard]] SceneGraphNode* addParticleEmitter(std::string_view name,
                                                          const ParticleEmitterSettings& settings,
                                                          SceneGraphNode* parentNode,
-                                                         const SceneGraphNodeDescriptor* nodeDescriptor = nullptr);
+                                                         const SceneGraphNodeDescriptor* nodeDescriptor = nullptr,
+                                                         U64 xmlLoadPath = 0u);
 #pragma endregion
 
 #pragma region Time Of Day
@@ -307,7 +309,7 @@ class Scene : public Resource, public PlatformContextComponent {
         void       onNodeMoved(const SceneGraphNode& node);
         void       onNodeSpatialChange(const SceneGraphNode& node);
         void       onNodeDestroy(SceneGraphNode* node);
-        void       loadAsset(const XML::SceneNode& sceneNode, SceneGraphNode* parent);
+        void       loadAsset(const XML::SceneNode& sceneNode, SceneGraphNode* parent, U64 xmlLoadPath);
 
         /// Draw debug entities
         virtual void debugDraw(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );

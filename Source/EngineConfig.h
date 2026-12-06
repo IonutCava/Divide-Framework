@@ -139,6 +139,8 @@ namespace Particles
     constexpr U32 MAX_AUTHORED_CAPACITY = 32768u;
     constexpr F32 MAX_AUTHORED_RATE = 1000000.f;
     constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
+    /// Suffixes tried before giving up on finding a free emitter resource name
+    constexpr U32 MAX_EMITTER_NAME_PROBES = 4096u;
 } // namespace Particles
 
 namespace Navigation

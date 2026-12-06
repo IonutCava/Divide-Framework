@@ -79,6 +79,30 @@ namespace
     }
 }
 
+U64 ParticleEmitterIdentityHash(const std::string_view nodeName, const std::span<const std::string_view> ancestorNames, const U64 xmlLoadPath) noexcept
+{
+    U64 hash = _ID(nodeName);
+    for (const std::string_view ancestor : ancestorNames)
+    {
+        hash = _ID(ancestor, hash);
+    }
+    return xmlLoadPath == 0u ? hash : (hash ^ xmlLoadPath) * prime_64_const;
+}
+
+Str<256> ReserveParticleEmitterName(const std::string_view nodeName, const U64 identityHash, const DELEGATE<bool, std::string_view>& tryReserve)
+{
+    for (U32 suffix = 0u; suffix < Config::Particles::MAX_EMITTER_NAME_PROBES; ++suffix)
+    {
+        const auto candidate = suffix == 0u ? Util::StringFormat("{}_particle_{:016x}", nodeName, identityHash)
+                                            : Util::StringFormat("{}_particle_{:016x}_{}", nodeName, identityHash, suffix);
+        if (tryReserve(candidate.c_str()))
+        {
+            return candidate.c_str();
+        }
+    }
+    return {};
+}
+
 bool ValidateParticleEmitterSettings(const ParticleEmitterSettings& settings) noexcept
 {
     bool finite = true;
