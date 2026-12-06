@@ -86,7 +86,7 @@ void main() {
 #endif //!SHADOW_PASS
 
     VAR._vertexWV = dvd_ViewMatrix * VAR._vertexW;
-    computeLightVectors(data.orientationQuad, vec3(scale));
+    computeLightVectors(QuaternionDot(grassBendRotation(data.positionAndScale.xyz, dvd_CameraPosition, cardFraction), data.orientationQuad), vec3(scale));
 
     const vec4 clipPosition = dvd_ProjectionMatrix * VAR._vertexWV;
     gl_Position = clipPosition;

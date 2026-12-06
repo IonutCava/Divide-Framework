@@ -63,7 +63,11 @@ namespace Divide
                             descriptor._altitudeRange.y,
                             descriptor._dimensions.x,
                             descriptor._dimensions.y,
-                            descriptor._startWidth
+                            descriptor._startWidth,
+                            descriptor._grassBend._radius,
+                            descriptor._grassBend._angleDegrees,
+                            descriptor._grassBend._fadeHeight,
+                            descriptor._grassBend._enabled
                            );
 
         for ( U8 i = 0; i < descriptor._ringCount; ++i )

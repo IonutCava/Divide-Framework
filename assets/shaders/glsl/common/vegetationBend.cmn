@@ -15,17 +15,22 @@ uniform vec4 dvd_grassBend;
 
 // Tips away from the camera: each vertex turns about the root, in the vertical plane through the camera, by an
 // angle that grows with its fraction up the card, so the card curves over. TerrainTests.cpp mirrors this function.
-vec3 grassBend(in vec3 rootW, in vec3 vertexW, in vec3 cameraW, in float cardFraction) {
+float grassBendAngle(in vec3 rootW, in vec3 cameraW, in float cardFraction, out vec2 direction) {
     const vec2 away = rootW.xz - cameraW.xz;
     const float distanceXZ = length(away);
+    // Right under the camera any direction is as good as another.
+    direction = distanceXZ > 1e-4f ? away / distanceXZ : vec2(1.f, 0.f);
     const float heightFade = 1.f - smoothstep(dvd_grassBend.z, dvd_grassBend.w, abs(cameraW.y - rootW.y));
-    const float angle = dvd_grassBend.y * cardFraction * heightFade * (1.f - smoothstep(0.f, dvd_grassBend.x, distanceXZ));
+    return dvd_grassBend.y * cardFraction * heightFade * (1.f - smoothstep(0.f, dvd_grassBend.x, distanceXZ));
+}
+
+vec3 grassBend(in vec3 rootW, in vec3 vertexW, in vec3 cameraW, in float cardFraction) {
+    vec2 direction;
+    const float angle = grassBendAngle(rootW, cameraW, cardFraction, direction);
     if (angle <= 0.f) {
         return vertexW;
     }
 
-    // Right under the camera any direction is as good as another.
-    const vec2 direction = distanceXZ > 1e-4f ? away / distanceXZ : vec2(1.f, 0.f);
     const vec3 offset = vertexW - rootW;
     const float along = dot(offset.xz, direction);
     const float s = sin(angle);
@@ -33,6 +38,14 @@ vec3 grassBend(in vec3 rootW, in vec3 vertexW, in vec3 cameraW, in float cardFra
     const float bentAlong = along * c + offset.y * s;
     const float bentUp = offset.y * c - along * s;
     return rootW + vec3(offset.x + direction.x * (bentAlong - along), bentUp, offset.z + direction.y * (bentAlong - along));
+}
+
+// The rotation grassBend() applies at this vertex, as a quaternion, so normals and tangents tilt with the blade.
+vec4 grassBendRotation(in vec3 rootW, in vec3 cameraW, in float cardFraction) {
+    vec2 direction;
+    const float halfAngle = 0.5f * max(grassBendAngle(rootW, cameraW, cardFraction, direction), 0.f);
+    // Rotating about (dz, 0, -dx) turns +Y towards (dx, 0, dz), matching grassBend().
+    return vec4(vec3(direction.y, 0.f, -direction.x) * sin(halfAngle), cos(halfAngle));
 }
 
 #endif //_VEGETATION_BEND_CMN_

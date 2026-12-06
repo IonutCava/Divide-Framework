@@ -250,9 +250,24 @@ void SaveToXML( const TerrainDescriptor& descriptor, boost::property_tree::ptree
 GrassBendSettings LoadGrassBendFromXML( const boost::property_tree::ptree& pt, const std::string_view terrainName )
 {
     const GrassBendSettings defaults{};
-    const auto readInRange = [&pt, terrainName]( const char* key, const F32 fallback, const F32 minValue, const F32 maxValue, const bool minInclusive )
+    const auto readParsed = [&pt, terrainName]<typename T>( const char* key, const T fallback ) -> T
     {
-        const F32 value = pt.get<F32>( key, fallback );
+        if ( !pt.get_optional<std::string>( key ) )
+        {
+            return fallback;
+        }
+        const boost::optional<T> parsed = pt.get_optional<T>( key );
+        if ( !parsed )
+        {
+            Console::errorfn( "Terrain {}: {} value [ {} ] could not be parsed. Using {}.", terrainName, key, pt.get<std::string>( key ), fallback );
+            return fallback;
+        }
+        return *parsed;
+    };
+
+    const auto readInRange = [&readParsed, terrainName]( const char* key, const F32 fallback, const F32 minValue, const F32 maxValue, const bool minInclusive )
+    {
+        const F32 value = readParsed( key, fallback );
         const bool aboveMin = minInclusive ? value >= minValue : value > minValue;
         if ( std::isfinite( value ) && aboveMin && value <= maxValue )
         {
@@ -263,7 +278,7 @@ GrassBendSettings LoadGrassBendFromXML( const boost::property_tree::ptree& pt, c
     };
 
     GrassBendSettings settings{};
-    settings._enabled = pt.get<bool>( "grassBend", defaults._enabled );
+    settings._enabled = readParsed( "grassBend", defaults._enabled );
     settings._radius = readInRange( "grassBendRadius", defaults._radius, 0.f, Config::Vegetation::GRASS_BEND_MAX_RADIUS, false );
     settings._angleDegrees = readInRange( "grassBendAngle", defaults._angleDegrees, 0.f, Config::Vegetation::GRASS_BEND_MAX_ANGLE_DEGREES, true );
     settings._fadeHeight = readInRange( "grassBendFadeHeight", defaults._fadeHeight, 0.f, Config::Vegetation::GRASS_BEND_MAX_FADE_HEIGHT, false );

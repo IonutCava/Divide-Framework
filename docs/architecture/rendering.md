@@ -352,7 +352,9 @@ shader variant.
   smoothstep over the horizontal radius, and with the camera's height above the
   root between half the fade height and the full fade height, so a camera
   flying over the terrain does not carve holes. It runs after the wind sway and
-  before the view displacement.
+  before the view displacement. `grassBendRotation()` returns the same rotation
+  as a quaternion, which `grass.glsl` composes with the instance orientation
+  before `computeLightVectors()`, so normals and tangents tilt with the blade.
 - **Bounds.** A rotation about the root keeps every vertex at its distance from
   the root, so node bounds (`VegetationGrassReach()`) and the Hi-Z sphere,
   which is centred on the root, need no extra padding and never change with the
@@ -364,8 +366,10 @@ shader variant.
   its single source of truth. The defaults are in `Config::Vegetation` in
   `Source/EngineConfig.h`. A scene's terrain node overrides them with
   `grassBend`, `grassBendRadius` (metres), `grassBendAngle` (degrees) and
-  `grassBendFadeHeight` (metres). `LoadGrassBendFromXML()` reports values
-  outside the `Config::Vegetation` ranges once and keeps the default, and
+  `grassBendFadeHeight` (metres). `LoadGrassBendFromXML()` reports values that
+  do not parse or fall outside the `Config::Vegetation` ranges once and keeps
+  the default. `GetHash(TerrainDescriptor)` includes these settings, so terrain
+  nodes that differ only in bend tuning do not share a cached terrain, and
   `SaveToXML()` writes the current values back. The terrain node's editor
   fields (**Grass camera bend**, **Grass bend radius**, **Grass bend angle**,
   **Grass bend fade height**) edit the descriptor directly.
@@ -377,7 +381,7 @@ shader variant.
 - **Budget.** CPU: one in-place `UniformData::set()` per grass package per
   pass, with no allocation after the first frame. Memory: 16 bytes in each
   grass package's push constants and 16 bytes per terrain descriptor; no VRAM.
-  GPU: about 20 ALU operations and a `sin`/`cos` pair per grass vertex inside
+  GPU: about 30 ALU operations and two `sin`/`cos` pairs per grass vertex inside
   the radius, and a distance, two smoothsteps and a branch for the rest. That
   is well under 0.05 ms per frame on every Vulkan 1.4 tier at the shipped
   density, so it does not scale with hardware.

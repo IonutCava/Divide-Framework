@@ -471,6 +471,28 @@ namespace Divide
         CHECK( invalid._radius == Catch::Approx( defaults._radius ) );
         CHECK( invalid._angleDegrees == Catch::Approx( defaults._angleDegrees ) );
         CHECK( invalid._fadeHeight == Catch::Approx( defaults._fadeHeight ) );
+
+        terrainNode.put( "grassBend", "yes" );
+        terrainNode.put( "grassBendRadius", "2.5m" );
+        const GrassBendSettings unparsed = LoadGrassBendFromXML( terrainNode, "TerrainBendUnparsed" );
+        CHECK( unparsed._enabled == defaults._enabled );
+        CHECK( unparsed._radius == Catch::Approx( defaults._radius ) );
+    }
+
+    TEST_CASE( "Terrain descriptor hashes include grass bend tuning", "[terrain][vegetation]" )
+    {
+        TerrainDescriptor first{};
+        Init( first, "TerrainBendHash" );
+        TerrainDescriptor second{};
+        Init( second, "TerrainBendHash" );
+        CHECK( GetHash( first ) == GetHash( second ) );
+
+        second._grassBend._enabled = !first._grassBend._enabled;
+        CHECK( GetHash( first ) != GetHash( second ) );
+
+        second._grassBend = first._grassBend;
+        second._grassBend._radius += 1.f;
+        CHECK( GetHash( first ) != GetHash( second ) );
     }
 
     TEST_CASE( "Terrain descriptors carry grass bend tuning from the terrain node", "[terrain][vegetation][serialization][render_smoke]" )
