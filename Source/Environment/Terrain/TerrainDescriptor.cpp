@@ -74,11 +74,11 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const boost::property_tree::ptr
 
         AddVariable( descriptor, "vegetationTextureLocation", descTree.get<string>( "vegetation.vegetationTextureLocation", "" ) );
         const GrassCameraPushSettings pushDefaults{};
-        const F32 grassCameraPushRadius = descTree.get<F32>( "vegetation.<xmlattr>.cameraPushRadius", pushDefaults._radius );
-        const F32 grassCameraPushBendAngle = descTree.get<F32>( "vegetation.<xmlattr>.cameraPushBendAngle", pushDefaults._bendAngle );
-        const F32 grassCameraPushHeight = descTree.get<F32>( "vegetation.<xmlattr>.cameraPushHeight", pushDefaults._height );
-        const F32 grassCameraPushSpringFrequency = descTree.get<F32>( "vegetation.<xmlattr>.cameraPushSpringFrequency", pushDefaults._springFrequency );
-        const F32 grassCameraPushSpringDamping = descTree.get<F32>( "vegetation.<xmlattr>.cameraPushSpringDamping", pushDefaults._springDamping );
+        const F32 grassCameraPushRadius = ReadVegetationTuning( descTree, "vegetation.<xmlattr>.cameraPushRadius", pushDefaults._radius );
+        const F32 grassCameraPushBendAngle = ReadVegetationTuning( descTree, "vegetation.<xmlattr>.cameraPushBendAngle", pushDefaults._bendAngle );
+        const F32 grassCameraPushHeight = ReadVegetationTuning( descTree, "vegetation.<xmlattr>.cameraPushHeight", pushDefaults._height );
+        const F32 grassCameraPushSpringFrequency = ReadVegetationTuning( descTree, "vegetation.<xmlattr>.cameraPushSpringFrequency", pushDefaults._springFrequency );
+        const F32 grassCameraPushSpringDamping = ReadVegetationTuning( descTree, "vegetation.<xmlattr>.cameraPushSpringDamping", pushDefaults._springDamping );
         const auto inRange = []( const F32 value, const F32 minValue, const F32 maxValue )
         {
             return std::isfinite( value ) && value >= minValue && value <= maxValue;
@@ -92,7 +92,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const boost::property_tree::ptr
             Console::errorfn( "Invalid grass camera push settings in terrain descriptor {}", terrainDescriptorPath.string().c_str() );
             return false;
         }
-        const F32 grassNearDensityRadius = descTree.get<F32>( "vegetation.<xmlattr>.nearDensityRadius", 12.0f );
+        const F32 grassNearDensityRadius = ReadVegetationTuning( descTree, "vegetation.<xmlattr>.nearDensityRadius", 12.0f );
         if ( !std::isfinite( grassNearDensityRadius ) || grassNearDensityRadius <= 0.f )
         {
             Console::errorfn( "Invalid grass near-density radius in terrain descriptor {}", terrainDescriptorPath.string().c_str() );

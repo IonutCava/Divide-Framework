@@ -123,6 +123,13 @@ namespace Divide
         CHECK( loaded._springFrequency == Catch::Approx( GrassCameraPushSettings::MAX_SPRING_FREQUENCY ) );
         CHECK( loaded._springDamping == Catch::Approx( 0.5f ) );
 
+        tree.put( "vegetation.cameraPushHeight", "tall" );
+        loaded.loadFromXML( tree );
+        CHECK( loaded._height == Catch::Approx( settings._height ) );
+        CHECK( ReadVegetationTuning( tree, "vegetation.cameraPushHeight", 3.f ) == Catch::Approx( 3.f ) );
+        CHECK( ReadVegetationTuning( tree, "vegetation.missingKey", 3.f ) == Catch::Approx( 3.f ) );
+        CHECK( ReadVegetationTuning( tree, "vegetation.cameraPushSpringDamping", 3.f ) == Catch::Approx( 0.f ) );
+
         GrassNearDensitySettings density{};
         density._enabled = false;
         density._radius = 20.0f;

@@ -55,7 +55,9 @@ vec2 grassCameraPush(in vec3 rootW) {
 }
 
 // Bends the blade along a circular arc that starts upright at the root, so the card keeps its length.
-vec3 grassCameraPushBend(in vec3 rootW, in vec3 vertexW, in float cardFraction) {
+// rotation receives the turn of the blade's surface at this vertex, so normals and tangents can follow the bend.
+vec3 grassCameraPushBend(in vec3 rootW, in vec3 vertexW, in float cardFraction, out vec4 rotation) {
+    rotation = vec4(0.f, 0.f, 0.f, 1.f);
     if (dvd_grassCameraPush.y <= 0.f) {
         return vertexW;
     }
@@ -79,6 +81,8 @@ vec3 grassCameraPushBend(in vec3 rootW, in vec3 vertexW, in float cardFraction) 
     const vec3 fromRoot = vertexW - rootW;
     const vec3 alongAxis = axis * dot(axis, fromRoot);
     const vec3 acrossAxis = fromRoot - alongAxis;
+    // The surface turns by twice the chord angle, so the quaternion's half angle is the chord angle itself.
+    rotation = vec4(axis * sin(angle), cos(angle));
     return rootW + alongAxis + chord * (acrossAxis * cos(angle) + cross(axis, acrossAxis) * sin(angle));
 }
 

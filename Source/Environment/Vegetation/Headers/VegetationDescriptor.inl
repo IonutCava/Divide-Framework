@@ -35,6 +35,23 @@
 
 namespace Divide
 {
+inline F32 ReadVegetationTuning( const boost::property_tree::ptree& pt, const char* key, const F32 fallback )
+{
+    const boost::optional<string> text = pt.get_optional<string>( key );
+    if ( !text )
+    {
+        return fallback;
+    }
+
+    const boost::optional<F32> value = pt.get_optional<F32>( key );
+    if ( !value )
+    {
+        Console::warnfn( "Vegetation setting [ {} ] has value [ {} ], which is not a number. Using [ {} ] instead.", key, text->c_str(), fallback );
+        return fallback;
+    }
+    return *value;
+}
+
 inline void GrassCameraPushSettings::saveToXML( boost::property_tree::ptree& pt ) const
 {
     pt.put( "vegetation.cameraPush", _enabled );
@@ -49,12 +66,12 @@ inline void GrassCameraPushSettings::loadFromXML( const boost::property_tree::pt
 {
     const auto readPositive = [&pt]( const char* key, const F32 fallback )
     {
-        const F32 value = pt.get<F32>( key, fallback );
+        const F32 value = ReadVegetationTuning( pt, key, fallback );
         return std::isfinite( value ) && value > 0.f ? value : fallback;
     };
     const auto readNonNegative = [&pt]( const char* key, const F32 fallback )
     {
-        const F32 value = pt.get<F32>( key, fallback );
+        const F32 value = ReadVegetationTuning( pt, key, fallback );
         return std::isfinite( value ) && value >= 0.f ? value : fallback;
     };
 
@@ -74,7 +91,7 @@ inline void GrassNearDensitySettings::saveToXML( boost::property_tree::ptree& pt
 
 inline void GrassNearDensitySettings::loadFromXML( const boost::property_tree::ptree& pt )
 {
-    const F32 radius = pt.get<F32>( "vegetation.grassNearDensityRadius", _radius );
+    const F32 radius = ReadVegetationTuning( pt, "vegetation.grassNearDensityRadius", _radius );
     _enabled = pt.get<bool>( "vegetation.grassNearDensity", _enabled );
     _radius = std::isfinite( radius ) && radius > 0.f ? radius : _radius;
 }
