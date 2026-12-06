@@ -71,7 +71,8 @@ void main(void) {
     const vec2 sceneUV = SSAO_SOURCE_UV(vec2(sourcePixel), vec2(fullSize));
     const float sceneDepth = depthAndNormal.r;
     const vec2 encodedNormal = depthAndNormal.gb;
-    const float screenHeight = float(fullSize.y);
+    // Kernel samples read the half-res depth, so the radius is measured in half-res texels
+    const float screenHeight = float(halfSize.y);
 #else
     const vec2 sceneUV = VAR._texCoord;
     const float sceneDepth = texture(texDepthMap, VAR._texCoord).r;
