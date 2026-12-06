@@ -10,6 +10,12 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 input points into a destination string, it snapshots the input before rewriting
 the destination. This also covers changes from single-line to multiline HUD text.
 
+Light and render-bin sorts use `ParallelStableSort` with grow-only scratch
+owned by `LightPool` and `RenderBin`, and the light bounding-volume update
+gathers into a persistent `LightPool` array. Their first frames, or a frame
+that exceeds the previous high-water mark, grow that storage; later frames do
+not allocate. See [Threading](threading.md#tasks-and-callbacks).
+
 Smoke allocation reports include `tag_<phase>_count` and
 `tag_<phase>_bytes` for the measured frames. Each tracked engine request
 belongs to the innermost active phase, including on joined workers that

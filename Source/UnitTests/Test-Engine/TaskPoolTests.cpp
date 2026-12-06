@@ -5,6 +5,7 @@
 #include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
+#include "Core/Headers/ParallelSort.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Headers/ThreadPoolSizing.h"
 #include "Managers/Headers/RenderStageSchedule.h"
@@ -1069,6 +1070,80 @@ namespace Divide
         CHECK( WaitForFreeParallelForStates( pool, Config::MAX_PARALLEL_FOR_STATES ) );
     }
 
+    namespace
+    {
+        struct SortTestItem
+        {
+            U32 _key{ 0u };
+            U32 _order{ 0u };
+        };
+
+        [[nodiscard]] bool SortTestItemLess( const SortTestItem& lhs, const SortTestItem& rhs ) noexcept
+        {
+            return lhs._key < rhs._key;
+        }
+
+        [[nodiscard]] vector<SortTestItem> MakeSortTestInput( const size_t count, const U32 keyRange, U32 seed )
+        {
+            vector<SortTestItem> items( count );
+            for ( size_t i = 0u; i < count; ++i )
+            {
+                seed ^= seed << 13u;
+                seed ^= seed >> 17u;
+                seed ^= seed << 5u;
+                items[i] = { seed % keyRange, to_U32( i ) };
+            }
+            return items;
+        }
+    } // namespace
+
+    TEST_CASE( "ParallelStableSort matches a serial stable sort for any partitioning", "[threading][parallel_sort]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "SORT_MATCH" };
+        REQUIRE( pool.init( 3u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        constexpr std::array<size_t, 9u> sizes{ 0u, 1u, 2u, 17u, 255u, 256u, 1000u, 4099u, 8192u };
+        constexpr std::array<U32, 3u> minPartitions{ 2u, 64u, 1024u };
+        U32 seed = 1u;
+        for ( const size_t size : sizes )
+        {
+            for ( const U32 minPartition : minPartitions )
+            {
+                // Few distinct keys, so equal keys are common and stability is visible.
+                const vector<SortTestItem> input = MakeSortTestInput( size, 16u, seed++ );
+                vector<SortTestItem> expected = input;
+                std::stable_sort( expected.begin(), expected.end(), SortTestItemLess );
+
+                for ( const U32 threshold : { 0u, U32_MAX } )
+                {
+                    vector<SortTestItem> data = input;
+                    vector<SortTestItem> scratch( input.size() );
+                    const ParallelSortDescriptor descriptor
+                    {
+                        ._parallelThreshold = threshold,
+                        ._minPartitionSize = minPartition,
+                        ._priority = TaskPriority::HIGH
+                    };
+                    ParallelStableSort( pool, data.data(), data.size(), scratch.data(), descriptor, SortTestItemLess );
+
+                    INFO( "size " << size << " minPartition " << minPartition << " threshold " << threshold );
+                    REQUIRE( data.size() == expected.size() );
+                    bool identical = true;
+                    for ( size_t i = 0u; i < data.size(); ++i )
+                    {
+                        identical = identical && data[i]._key == expected[i]._key && data[i]._order == expected[i]._order;
+                    }
+                    CHECK( identical );
+                }
+            }
+        }
+    }
+
 #if DVD_ALLOCATION_TRACKING
 
     struct TaskUTWrapper
@@ -1970,6 +2045,50 @@ namespace Divide
         const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
 
         CHECK( hits.load() == 96u );
+        CHECK( snap._valid );
+        CHECK( snap._disallowed._count == 0u );
+        CHECK( snap._disallowed._bytes == 0u );
+        CHECK( snap._originCounts[to_base( Memory::AllocationOrigin::GLOBAL_NEW )] == 0u );
+    }
+
+    TEST_CASE( "ParallelStableSort allocates nothing after its scratch buffer is sized", "[threading][mid_frame_alloc][parallel_sort]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        TaskPool pool{ "SORT_NO_HEAP" };
+        REQUIRE( pool.init( 3u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        const vector<SortTestItem> input = MakeSortTestInput( 4096u, 64u, 0xC0FFEEu );
+        vector<SortTestItem> data = input;
+        vector<SortTestItem> scratch( input.size() );
+        const ParallelSortDescriptor descriptor
+        {
+            ._parallelThreshold = 256u,
+            ._minPartitionSize = 128u,
+            ._priority = TaskPriority::HIGH
+        };
+        ParallelStableSort( pool, data.data(), data.size(), scratch.data(), descriptor, SortTestItemLess );
+
+        REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+        bool sorted = true;
+        for ( U32 frame = 0u; frame < 8u; ++frame )
+        {
+            eastl::copy( input.begin(), input.end(), data.begin() );
+            ParallelStableSort( pool, data.data(), data.size(), scratch.data(), descriptor, SortTestItemLess );
+            sorted = sorted && eastl::is_sorted( data.begin(), data.end(), SortTestItemLess );
+        }
+        const Memory::FrameAllocationSnapshot snap = FinishTaskPoolTestEpoch();
+
+        CHECK( sorted );
         CHECK( snap._valid );
         CHECK( snap._disallowed._count == 0u );
         CHECK( snap._disallowed._bytes == 0u );

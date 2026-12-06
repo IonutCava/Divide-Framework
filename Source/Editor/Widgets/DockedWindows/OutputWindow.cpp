@@ -11,12 +11,11 @@
 namespace Divide
 {
     constexpr U16 g_maxLogEntries = 1024u;
-    constexpr size_t g_logTextCapacity = 512u;
     static_assert(g_maxLogEntries == OutputLogQueue::CAPACITY);
     static U16 g_logEntries = 256;
 
     static size_t g_writeIndex = 0u;
-    static vector<Console::OutputEntry> g_log;
+    static vector<OutputLogQueue::Entry> g_log;
     static OutputLogQueue g_pendingLog;
 
     namespace 
@@ -38,13 +37,6 @@ namespace Divide
         g_writeIndex = 0u;
         g_pendingLog.clear();
         g_log.resize( g_maxLogEntries );
-        // Reserve before the first present. Copying a console line into a fresh slot
-        // otherwise allocates once per message for the whole ring.
-        for ( Console::OutputEntry& entry : g_log )
-        {
-            entry._text.reserve( g_logTextCapacity );
-        }
-        g_pendingLog.reserveStoredText( g_logTextCapacity );
         _consoleCallbackIndex = Console::BindConsoleOutput( []( const Console::OutputEntry& entry )
                                                             {
                                                                 PrintText( entry );
@@ -76,7 +68,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
-        if (g_pendingLog.drain([](const Console::OutputEntry& entry)
+        if (g_pendingLog.drain([](const OutputLogQueue::Entry& entry)
         {
             g_log[g_writeIndex++ % g_maxLogEntries] = entry;
         }) > 0u)
@@ -182,7 +174,7 @@ namespace Divide
 
             for ( U16 i = 0u; i < g_logEntries; ++i )
             {
-                const Console::OutputEntry& message = g_log[(readIndex + i) % g_maxLogEntries];
+                const OutputLogQueue::Entry& message = g_log[(readIndex + i) % g_maxLogEntries];
                 const char* msgBegin = message._text.c_str();
                 const char* msgEnd = message._text.c_str() + message._text.length();
 
@@ -230,7 +222,7 @@ namespace Divide
                     previousType = message._type;
                 }
 
-                output.append( message._text );
+                output.append( message._text.c_str(), message._text.length() );
                 output.append( "\n" );
             }
 

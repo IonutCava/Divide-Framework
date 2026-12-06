@@ -2,6 +2,8 @@
 
 #include "Headers/RenderBin.h"
 
+#include "Core/Headers/ParallelSort.h"
+
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "Geometry/Material/Headers/Material.h"
@@ -13,7 +15,7 @@
 namespace Divide
 {
 
-    void RenderBin::sort( const RenderBinType type, const RenderingOrder renderOrder )
+    void RenderBin::sort( TaskPool& pool, const RenderBinType type, const RenderingOrder renderOrder )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
@@ -91,8 +93,15 @@ namespace Divide
             return false;
         };
 
-        // par_unseq std::sort allocates a work-stealing deque on every call (~1.5 KiB per worker).
-        eastl::sort( begin( _renderBinStack ), begin( _renderBinStack ) + binSize, sortFunc );
+        if ( _sortScratch.size() < binSize )
+        {
+            _sortScratch.resize( binSize );
+        }
+        const ParallelSortDescriptor sortDescriptor
+        {
+            ._parallelThreshold = Config::RENDER_BIN_PARALLEL_SORT_THRESHOLD
+        };
+        ParallelStableSort( pool, _renderBinStack.data(), binSize, _sortScratch.data(), sortDescriptor, sortFunc );
     }
 
     void RenderBin::clear() noexcept

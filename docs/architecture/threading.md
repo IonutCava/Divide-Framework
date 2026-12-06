@@ -32,6 +32,31 @@ An existing `DELEGATE` is borrowed until `Parallel_For` returns. Other
 callables are stored by value on the caller's stack. Active partitions share
 the callback, so mutable state accessed concurrently needs synchronization.
 
+`ParallelStableSort` (`Source/Core/Headers/ParallelSort.h`) sorts on the frame
+path without allocating. Each `Parallel_For` partition sorts one run with
+`eastl::merge_sort_buffer`, then pairwise merge passes alternate between the
+data and a caller-owned scratch buffer of at least the same length. The sort is
+stable, so its result matches a serial stable sort for any worker count and on
+either side of the threshold. Ranges below the descriptor's
+`_parallelThreshold`, or too short for two runs of
+`Config::PARALLEL_SORT_MIN_PARTITION_SIZE`, sort on the caller. Callers keep
+grow-only scratch: `LightPool` one `Light*` per sorted light per render stage
+(`Config::Lighting::PARALLEL_SORT_THRESHOLD`), and `RenderBin` one
+`RenderBinItem` per item at the bin's high-water mark
+(`Config::RENDER_BIN_PARALLEL_SORT_THRESHOLD`). Both use the `RENDERER` pool
+and may run inside its tasks; the caller always runs partitions itself, so a
+nested call cannot deadlock. Do not use `std::execution` policies on frame
+paths: MSVC's parallel algorithms allocate a work queue on every call.
+
+`LightPool::preRenderAllPasses` copies light pointers into a persistent array
+under `_lightLock`, releases the lock, and then updates bounding volumes, in
+`Parallel_For` partitions of `Config::Lighting::BOUNDS_UPDATE_PARTITION_SIZE`
+once the scene has `Config::Lighting::PARALLEL_BOUNDS_UPDATE_THRESHOLD` lights.
+`SceneGraph::frameEnded()` applies the node deletions that destroy lights
+([Scene loading](scene-loading.md#frame-phases)), so the pointers stay valid
+through the render passes without the lock, as they already do for the light
+sort.
+
 A helper that starts after the loop returns skips the callback and releases its
 reference. Requeueing transfers the reference to the new entry. When all slots
 are held, acquiring a slot makes at most one pass through the array, and the
