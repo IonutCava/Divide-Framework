@@ -9,8 +9,13 @@
 
 namespace Divide {
 PhysicsAsset::PhysicsAsset(RigidBodyComponent& parent) noexcept
+    : PhysicsAsset(parent, parent.parentSGN()->context().pfx())
+{
+}
+
+PhysicsAsset::PhysicsAsset(RigidBodyComponent& parent, PXDevice& pfx) noexcept
     : _parentComponent(parent)
-    , _context(parent.parentSGN()->context().pfx())
+    , _context(pfx)
 {
 }
 
