@@ -54,6 +54,8 @@ namespace Divide::RenderSmokeTest
         CameraScriptFrame _frame{ CameraScriptFrame::WORLD };
     };
 
+    /// Parses a finite decimal such as "-2.5" or "1e3" (no sign "+", hex, "inf" or "nan"), independent of the C locale. Never throws.
+    [[nodiscard]] bool ParseDecimal( std::string_view token, F32& valueOut ) noexcept;
     /// Parses a ".camtrack" file. On failure, errorOut names the line and scriptOut is left unchanged.
     [[nodiscard]] bool ParseCameraScript( std::string_view text, CameraScript& scriptOut, std::string& errorOut );
     [[nodiscard]] bool IsBuiltInCameraScript( std::string_view name ) noexcept;
