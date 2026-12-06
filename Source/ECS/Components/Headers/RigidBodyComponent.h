@@ -110,6 +110,7 @@ namespace Divide {
         U8 _rejectedSubmeshColliderModes = 0u;
         bool _terrainGeometryRejected = false;
         bool _terrainTransformRejected = false;
+        bool _nonStaticTerrainGroupLogged = false;
         PhysicsAsset_uptr _rigidBody;
         DELEGATE<void, const RigidBodyComponent&> _collisionCbk;
         /// Group last applied to _rigidBody; RigidBodySystem applies changes at frame start
