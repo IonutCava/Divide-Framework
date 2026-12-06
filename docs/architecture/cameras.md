@@ -18,6 +18,11 @@
   look-at node targets through the active scene graph and drives depth of field.
 - `Source/UnitTests/Test-Engine/CameraTrackTests.cpp`: easing, track and
   animator tests.
+- Starting views: a player camera starts from the `DEFAULT` utility camera,
+  which a scene may pose in its `load()`, then takes any `camera.Player_Cam_N`
+  values from the scene XML (`ProjectManager::addPlayerInternal`). After a scene
+  switch, `Editor::update` copies the first player camera to the editor camera
+  once that player exists, so the editor opens on the scene's own view.
 
 ChaiScript bindings, scene startup scripts, the smoke `-CameraScript` hook and
 editor track controls are planned and not implemented yet.

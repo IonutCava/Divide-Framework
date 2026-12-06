@@ -5,9 +5,9 @@
 <QUAD_3D/>
 <TRANSFORM>
     <Transform>
-        <position x="-100" y="0" z="100"/>
+        <position x="-200" y="0" z="200"/>
         <orientation x="-90" y="0" z="0"/>
-        <scale x="200" y="200" z="200"/>
+        <scale x="400" y="400" z="400"/>
     </Transform>
 </TRANSFORM>
 <BOUNDS/>

@@ -268,35 +268,40 @@ feature capacities in shared shader code.
 `Source/Scenes/LightEngine/`) is the dedicated clustered-lighting test scene.
 Its contract:
 
-- **Layout:** one static, colour-neutral 600 m quad as the floor; a cluster of
-  boxes near (40, 0, 40); a cluster of spheres near (190, 0, 190). The whole
-  layout is WarScene's light-field geometry scaled 4× down (grid spacing 115 m
-  → 28.75 m, orbit radius 150 m → 37.5 m, bob 25 m → 6.25 m) so the full field
-  fits inside the default 1000 m camera far plane and adjacent 12.5 m light
-  ranges actually overlap within a cluster — otherwise each Forward+ cluster
-  would see about one light and the per-cluster limits would never engage.
-- **Light inventory:** a 10×10 grid of 100 point lights (28.75 m spacing, x/z
-  from −5.25, 5 m height, 12.5 m range, no shadows) above the quad; 4
+- **Layout:** one static, colour-neutral 400 m quad centred on the origin as
+  the floor; a cluster of boxes near (40, 0, 40); a cluster of spheres near
+  (−40, 0, −40). The light field is WarScene's geometry scaled 4× down (grid
+  spacing 115 m → 28.75 m, orbit radius 150 m → 37.5 m, bob 25 m → 6.25 m) so
+  the full field fits inside the default 1000 m camera far plane and adjacent
+  light ranges actually overlap within a cluster — otherwise each Forward+
+  cluster would see about one light and the per-cluster limits would never
+  engage. Grid and orbits stay over the quad.
+- **Light inventory:** a 10×10 grid of 100 point lights (28.75 m spacing,
+  centred on the origin, 8 m height, 15 m range, no shadows) above the quad; 4
   non-shadow spotlights and 2 shadow-casting omni point lights near the boxes;
   2 shadow-casting spotlights over the spheres. All counts stay within
   `Config::Lighting` limits (`MAX_SHADOW_CASTING_POINT_LIGHTS`,
-  `MAX_SHADOW_CASTING_SPOT_LIGHTS`).
-- **Animation ownership:** C++ owns the static grid layout, the 33 ms game-time
-  tick, and a small bridge (home positions handed to the script once as
-  `lightHomeX/Y/Z` f64 arrays, plus `setLightPosition` and `setLightColour`).
-  Motion and colour live in the scene-specific ChaiScript file
+  `MAX_SHADOW_CASTING_SPOT_LIGHTS`). The scene XML sets the time of day to
+  20:00 so the sun does not wash out the local lights.
+- **Camera:** `LightEngine::load()` poses the `DEFAULT` utility camera at
+  (0, 110, 230) looking at the origin, which frames the whole field. The player
+  camera starts from it and the editor camera copies the player camera on scene
+  load (see [Cameras](cameras.md#scope-and-ownership)).
+- **Animation ownership:** C++ owns the static grid layout and the 33 ms
+  game-time tick, and passes the grid size to the script as `lightGridRows` and
+  `lightGridCols`. Motion and colour live in the scene-specific ChaiScript file
   `Projects/Rendering Experiments/Scenes/LightEngine/scripts/lightEngineAnimation.chai`,
-  loaded by `LightEngine::load()` from the scene folder and driven once per
-  tick through `Script::evalCode()`. The per-tick script cost stays at two
-  bridge calls per light so the tick does not eat into the frame budget.
-  Missing or broken script content is logged once and the lights stay static;
-  scene load never fails on script content.
+  evaluated by `LightEngine::postLoadMainThread()` once every scene node exists
+  and driven once per tick through `Script::evalCode()`. The script resolves
+  each light by name once with the generic [scene-node script
+  calls](scripting.md) and then makes two calls per light per tick
+  (`setPosition`, `setLightColour`). Missing or broken script content is logged
+  once and the lights stay static; scene load never fails on script content.
 - **Shared script surface:** the ChaiScript bindings module
   (`create_chaiscript_bindings()` in `Source/Scripting/ScriptBindings.cpp`)
-  provides math functions to every script; scene-specific bridge functions are
-  registered by the owning scene only. ChaiScript's bundled prelude and
-  standard library do not include math functions, so scripts rely on these
-  bindings.
+  provides math functions to every script, and `SceneScriptBindings` provides
+  the scene-node calls. ChaiScript's bundled prelude and standard library do
+  not include math functions, so scripts rely on these bindings.
 - **Hot reload:** `Script`'s file watcher only covers `assets/scripts/`, so
   scene-folder scripts are not hot-reloaded until the watcher learns to watch
   project scene folders.

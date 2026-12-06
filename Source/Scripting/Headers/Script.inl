@@ -39,10 +39,11 @@ void Script::addGlobal(const T& var, const std::string& name, const bool asConst
     if (overwrite) {
         _script->set_global(chaiscript::var(var), name); // verwrites existing object
     } else {
+        // Global scope, so functions defined by the script can see the value when called later
         if (asConst) {
-            _script->add(chaiscript::const_var(var), name); // copied in and made const
+            _script->add_global_const(chaiscript::const_var(var), name); // copied in and made const
         } else {
-            _script->add(chaiscript::var(var), name); // copied in
+            _script->add_global(chaiscript::var(var), name); // copied in
         }
     }
 }

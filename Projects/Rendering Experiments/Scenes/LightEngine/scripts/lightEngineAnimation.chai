@@ -1,24 +1,43 @@
 // LightEngine animated light field: motion and colour cycling.
 //
-// Owned by LightEngine::loadLightAnimationScript() in
-// Source/Scenes/LightEngine/LightEngine.cpp, which drives animateLights()
-// once per 33 ms game-time tick and provides:
+// LightEngine::postLoadMainThread() in Source/Scenes/LightEngine/LightEngine.cpp
+// evaluates this script once every scene node exists, then calls
+// animateLights(deltaSeconds) once per 33 ms game-time tick. It provides:
 //
-//   lightHomeX/lightHomeY/lightHomeZ : f64vector, static grid position per light
-//   setLightPosition(i, x, y, z)
-//   setLightColour(i, r, g, b)
+//   lightGridRows, lightGridCols : size of the point-light grid it created,
+//                                  named "Light_point_<row>_<col>"
+//   the generic scene-node calls from Source/Scripting/Headers/SceneScriptBindings.h
+//   (findNode, getPosition, setPosition, setLightColour, ...)
 //
 // The C++ side owns the grid layout; this script owns all time-based
 // motion and colour.
 
 global ORBIT_RADIUS  = 37.5;  // m, horizontal orbit amplitude (WarScene's 150 m, scaled 4x down)
 global BOB_HEIGHT    = 6.25;  // m, vertical bob amplitude (WarScene's 25 m, scaled 4x down)
-global SPIN_RATE     = 0.303; // rad/s (0.01 rad per 33 ms tick, as in WarScene)
+global SPIN_RATE     = 1.0;   // rad/s, one orbit about every 6 s
 global COLOUR_RATE   = 0.25;  // hue cycles per second
 
 global phase = 0.0;
 global colourTime = 0.0;
-global lightCount = lightHomeX.size();
+global lights = [];
+global lightHomeX = [];
+global lightHomeY = [];
+global lightHomeZ = [];
+
+for (var row = 0; row < lightGridRows; ++row) {
+    for (var col = 0; col < lightGridCols; ++col) {
+        var light = findNode("Light_point_" + to_string(row) + "_" + to_string(col));
+        if (light >= 0) {
+            var home = getPosition(light);
+            lights.push_back(light);
+            lightHomeX.push_back(home[0]);
+            lightHomeY.push_back(home[1]);
+            lightHomeZ.push_back(home[2]);
+        }
+    }
+}
+
+global lightCount = lights.size();
 
 // hue in [0, 1) -> [r, g, b], value/saturation fixed at 1
 global hueToRgb = fun(h) {
@@ -60,12 +79,12 @@ global animateLights = fun(deltaSeconds) {
         var hy = lightHomeY[i];
         var hz = lightHomeZ[i];
 
-        setLightPosition(i,
+        setPosition(lights[i],
             hx + ORBIT_RADIUS * cos(phase * dir),
             hy + BOB_HEIGHT * sin(phase * dir),
             hz + ORBIT_RADIUS * sin(phase * dir));
 
         var rgb = hueToRgb(colourTime + to_double(i) / to_double(lightCount));
-        setLightColour(i, rgb[0], rgb[1], rgb[2]);
+        setLightColour(lights[i], rgb[0], rgb[1], rgb[2]);
     }
 }

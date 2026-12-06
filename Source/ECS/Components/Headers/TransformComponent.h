@@ -40,10 +40,12 @@ namespace Divide
 {
 class PhysicsAsset;
 class PhysicsAPIWrapper;
+class SceneScriptBindings;
 
 namespace Attorney {
     class TransformComponentSGN;
     class TransformComponentPhysics;
+    class TransformComponentScript;
 }
 
 enum class NodeUsageContext : U8;
@@ -61,6 +63,7 @@ DIVIDE_ENUM_FLAGS(TransformType);
 BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
     friend class Attorney::TransformComponentSGN;
     friend class Attorney::TransformComponentPhysics;
+    friend class Attorney::TransformComponentScript;
 
     public:
         enum class ScalingMode : U8
@@ -259,6 +262,16 @@ namespace Attorney
         }
         friend class Divide::PhysicsAsset;
         friend class Divide::PhysicsAPIWrapper;
+    };
+
+    class TransformComponentScript
+    {
+        /// Scripts read back values they set earlier in the same frame, before TransformSystem applies them
+        [[nodiscard]] static TransformValues pendingLocalValues(const TransformComponent& comp)
+        {
+            return comp.pendingLocalValues();
+        }
+        friend class Divide::SceneScriptBindings;
     };
 
 } //namespace Attorney

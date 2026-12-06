@@ -110,4 +110,5 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | Memory, mid-frame allocation tracking, smoke allocation gate, frame arenas, scratch allocation, and frame-lifetime containers | [Memory and allocation tracking](docs/architecture/memory.md) |
 | Client connections and heartbeat timers | [Networking](docs/architecture/networking.md) |
 | Music playlists, sound effects, and audio loading | [Audio](docs/architecture/audio.md) |
+| ChaiScript contexts and the generic scene-node script calls | [Scripting](docs/architecture/scripting.md) |
 | Assertions and fatal unexpected calls | [Assertion contract](docs/architecture/index.md#assertions-and-fatal-calls) |

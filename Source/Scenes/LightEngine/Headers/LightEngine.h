@@ -9,8 +9,7 @@
 namespace Divide {
 
 class Script;
-class PointLightComponent;
-class TransformComponent;
+class SceneScriptBindings;
 
 BEGIN_SCENE(LightEngine)
     explicit LightEngine(PlatformContext& context, Project& parent, const SceneEntry& entry);
@@ -23,10 +22,8 @@ BEGIN_SCENE(LightEngine)
     void loadLightAnimationScript();
 
    private:
-    /// Static grid the ChaiScript animation moves around
-    vector<TransformComponent*> _lightNodeTransforms;
-    vector<PointLightComponent*> _lightNodeComponents;
-    vector<float3> _lightHomePositions;
+    /// Declared before the script so it outlives the functions it registers there
+    std::unique_ptr<SceneScriptBindings> _scriptBindings;
     std::unique_ptr<Script> _lightAnimationScript;
     /// ChaiScript provided by the scene's animation script; empty when the
     /// script is missing or broken

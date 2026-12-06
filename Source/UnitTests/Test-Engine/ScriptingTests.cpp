@@ -78,4 +78,28 @@ TEST_CASE("Scripts expose their functions to C++ via evalCode", "[scripting]")
 #endif
 }
 
+TEST_CASE("Globals added from C++ are visible to script functions called later", "[scripting]")
+{
+#if defined(DIVIDE_UBSAN_REQUESTED)
+    STUBBED("ToDo: Fix chaiscript function binding issues with UBSAN - Ionut");
+#else
+    platformInitRunListener::PlatformInit();
+
+    Script input
+    (R"(
+        global readGlobals = fun(offset)
+        {
+            return offset + constValue + mutableValue;
+        };
+    )");
+    input.addGlobal(1.5, "constValue", true, false);
+    input.addGlobal(2.0, "mutableValue", false, false);
+    input.eval();
+
+    const std::function<D64(D64)> readGlobals = input.evalCode<std::function<D64(D64)>>("readGlobals");
+    CHECK_TRUE(readGlobals);
+    CHECK_COMPARE(readGlobals(0.5), 4.0);
+#endif
+}
+
 } //namespace Divide
