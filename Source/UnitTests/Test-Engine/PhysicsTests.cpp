@@ -1150,16 +1150,21 @@ namespace Divide
         const platformInitRunListener::LocalizationScope localization{};
         const ScopedCacheDirectory directory;
         const BoundingBox localBounds{ float3{ -32.f, 0.f, -32.f }, float3{ 32.f, 1.f, 32.f } };
+        const float3 unitScale{ 1.f, 1.f, 1.f };
+        const float3 overflowScale{ F32_MAX / 64.f, 1.f, 1.f };
+        const float3 overflowTranslation{ 0.75f * F32_MAX, 0.f, 0.f };
 
-        CHECK( PhysicsJoltRayTestAccess::acceptsTerrainPose( float3{ 1.f, 1.f, 1.f }, localBounds ) );
-        CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsTerrainPose( float3{ F32_MAX, 1.f, 1.f }, localBounds ) );
+        CHECK( PhysicsJoltRayTestAccess::acceptsTerrainPose( float3{}, unitScale, localBounds ) );
+        CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsTerrainPose( float3{}, float3{ F32_MAX, 1.f, 1.f }, localBounds ) );
+        CHECK( PhysicsJoltRayTestAccess::acceptsTerrainPose( float3{}, overflowScale, localBounds ) );
+        CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsTerrainPose( overflowTranslation, overflowScale, localBounds ) );
         CHECK( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( false, true ) );
         CHECK_FALSE( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( true, true ) );
         CHECK_FALSE( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( false, false ) );
 
         WithJolt( directory.path(), false, [&]( PhysicsJolt& jolt )
         {
-            CHECK( PhysicsJoltRayTestAccess::scalesTerrainHeightfield( jolt, { 64u, 64u }, float3{ 1.f, 1.f, 1.f } ) );
+            CHECK( PhysicsJoltRayTestAccess::scalesTerrainHeightfield( jolt, { 64u, 64u }, unitScale ) );
             CHECK_FALSE( PhysicsJoltRayTestAccess::scalesTerrainHeightfield( jolt, { 64u, 64u }, float3{ F32_MAX, 1.f, 1.f } ) );
         } );
     }
