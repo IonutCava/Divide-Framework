@@ -310,8 +310,22 @@ out near the visibility range, so distant grass thins instead of cutting off.
 Tree nodes carry `VEGETATION_TREE` for vegetation policy: horizontal range,
 reflection filters, static-geometry bounds and the CSM scene-AABB fit. Shadow
 passes draw trees in every cascade they intersect, but their chunk-sized boxes
-stay out of the fit, which would otherwise widen cascades and change their size
-(rebuilding the static shadow cache) whenever a chunk enters or leaves them.
+stay out of the fit, which would otherwise deepen cascades (rebuilding the
+static shadow cache) whenever a chunk enters or leaves them.
+
+A cascade's lateral extents come only from its camera slice: a bounding sphere
+whose radius does not change under camera motion, centred on a light-space grid
+and texel-snapped. `ShadowMap::CascadeSliceSphere()` builds that sphere in view
+space from near-plane corners scaled to the slice depths, so the radius depends
+on the projection alone and is bit-identical for every view. Do not rebuild the
+slice corners from the inverse view-projection: its float error changes with
+the view, the rounded radius then flips between steps on most frames of camera
+motion, and each flip changes the texel size, moves the snap grid and rebuilds
+the static shadow cache. The scene-AABB fit
+(`ShadowMap::CascadeCasterDepthExtension()`) may only move the cascade's near
+plane towards the light so that tall casters are not clipped. It never changes
+the texel size, because a texel size that followed the visible casters made
+every shadow edge jump as the camera moved.
 
 ### Vegetation wind
 

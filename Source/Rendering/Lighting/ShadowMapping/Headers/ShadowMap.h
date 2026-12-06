@@ -52,7 +52,9 @@ namespace Names {
 }
 
 class Light;
+class BoundingBox;
 class Camera;
+struct CameraSnapshot;
 class ShadowMapInfo;
 class SceneRenderState;
 struct WorldAOCacheKey;
@@ -114,6 +116,15 @@ NOINITVTABLE_CLASS(ShadowMap)
     // Snaps a cascade centre to a light-space grid so the cascade view-projection only changes when the camera crosses
     // a cell. The result stays within step / 2 of the input along each light-space axis.
     [[nodiscard]] static float3 SnapCascadeCenter( const float3& center, const float3& lightDirection, F32 step ) noexcept;
+
+    // Bounding sphere of the camera frustum slice between two fractions of its near-to-far range: xyz is the world-space
+    // centre, w the radius rounded up to 1/16 m. The radius depends on the projection alone, so it is identical for every view.
+    [[nodiscard]] static float4 CascadeSliceSphere( const CameraSnapshot& camera, F32 nearFraction, F32 farFraction ) noexcept;
+
+    // Extra distance, rounded up to a whole step, that a cascade's near plane must move towards the light beyond
+    // halfDepth from its centre so the given casters are not clipped. Zero when they already fit.
+    [[nodiscard]] static F32 CascadeCasterDepthExtension( const BoundingBox& casters, const float3& center, const float3& lightDirection,
+                                                          F32 halfDepth, F32 step ) noexcept;
 
     [[nodiscard]] static ShadowStaticCacheKey StaticCacheKey(const Configuration& config, const Light& light, const Camera& shadowCamera,
                                                              const Camera& playerCamera, const RenderTarget& target,
