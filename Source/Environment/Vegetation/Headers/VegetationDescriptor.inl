@@ -39,9 +39,10 @@ inline void GrassCameraPushSettings::saveToXML( boost::property_tree::ptree& pt 
 {
     pt.put( "vegetation.cameraPush", _enabled );
     pt.put( "vegetation.cameraPushRadius", _radius );
-    pt.put( "vegetation.cameraPushStrength", _strength );
-    pt.put( "vegetation.cameraPushDrop", _drop );
+    pt.put( "vegetation.cameraPushBendAngle", _bendAngle );
     pt.put( "vegetation.cameraPushHeight", _height );
+    pt.put( "vegetation.cameraPushSpringFrequency", _springFrequency );
+    pt.put( "vegetation.cameraPushSpringDamping", _springDamping );
 }
 
 inline void GrassCameraPushSettings::loadFromXML( const boost::property_tree::ptree& pt )
@@ -59,9 +60,10 @@ inline void GrassCameraPushSettings::loadFromXML( const boost::property_tree::pt
 
     _enabled = pt.get<bool>( "vegetation.cameraPush", _enabled );
     _radius = readPositive( "vegetation.cameraPushRadius", _radius );
-    _strength = readNonNegative( "vegetation.cameraPushStrength", _strength );
-    _drop = std::clamp( readNonNegative( "vegetation.cameraPushDrop", _drop ), 0.f, 1.f );
+    _bendAngle = std::min( readNonNegative( "vegetation.cameraPushBendAngle", _bendAngle ), MAX_BEND_ANGLE );
     _height = readPositive( "vegetation.cameraPushHeight", _height );
+    _springFrequency = std::clamp( readPositive( "vegetation.cameraPushSpringFrequency", _springFrequency ), MIN_SPRING_FREQUENCY, MAX_SPRING_FREQUENCY );
+    _springDamping = std::clamp( readPositive( "vegetation.cameraPushSpringDamping", _springDamping ), MIN_SPRING_DAMPING, MAX_SPRING_DAMPING );
 }
 
 inline void GrassNearDensitySettings::saveToXML( boost::property_tree::ptree& pt ) const
@@ -110,9 +112,10 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.chunkSize,
                         descriptor.grassCameraPush._enabled,
                         descriptor.grassCameraPush._radius,
-                        descriptor.grassCameraPush._strength,
-                        descriptor.grassCameraPush._drop,
+                        descriptor.grassCameraPush._bendAngle,
                         descriptor.grassCameraPush._height,
+                        descriptor.grassCameraPush._springFrequency,
+                        descriptor.grassCameraPush._springDamping,
                         descriptor.grassNearDensity._enabled,
                         descriptor.grassNearDensity._radius,
                         descriptor.billboardTextureArray,

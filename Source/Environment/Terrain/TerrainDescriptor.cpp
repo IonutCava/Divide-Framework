@@ -2,6 +2,8 @@
 
 #include "Headers/TerrainDescriptor.h"
 
+#include "Environment/Vegetation/Headers/VegetationDescriptor.h"
+
 #include "Platform/File/Headers/FileManagement.h"
 namespace Divide
 {
@@ -71,14 +73,21 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const boost::property_tree::ptr
                                        descTree.get<F32>( "altitudeRange.<xmlattr>.max", 255.0f ) );
 
         AddVariable( descriptor, "vegetationTextureLocation", descTree.get<string>( "vegetation.vegetationTextureLocation", "" ) );
-        const F32 grassCameraPushRadius = descTree.get<F32>( "vegetation.<xmlattr>.cameraPushRadius", 1.2f );
-        const F32 grassCameraPushStrength = descTree.get<F32>( "vegetation.<xmlattr>.cameraPushStrength", 0.5f );
-        const F32 grassCameraPushDrop = descTree.get<F32>( "vegetation.<xmlattr>.cameraPushDrop", 0.2f );
-        const F32 grassCameraPushHeight = descTree.get<F32>( "vegetation.<xmlattr>.cameraPushHeight", 4.0f );
+        const GrassCameraPushSettings pushDefaults{};
+        const F32 grassCameraPushRadius = descTree.get<F32>( "vegetation.<xmlattr>.cameraPushRadius", pushDefaults._radius );
+        const F32 grassCameraPushBendAngle = descTree.get<F32>( "vegetation.<xmlattr>.cameraPushBendAngle", pushDefaults._bendAngle );
+        const F32 grassCameraPushHeight = descTree.get<F32>( "vegetation.<xmlattr>.cameraPushHeight", pushDefaults._height );
+        const F32 grassCameraPushSpringFrequency = descTree.get<F32>( "vegetation.<xmlattr>.cameraPushSpringFrequency", pushDefaults._springFrequency );
+        const F32 grassCameraPushSpringDamping = descTree.get<F32>( "vegetation.<xmlattr>.cameraPushSpringDamping", pushDefaults._springDamping );
+        const auto inRange = []( const F32 value, const F32 minValue, const F32 maxValue )
+        {
+            return std::isfinite( value ) && value >= minValue && value <= maxValue;
+        };
         if ( !std::isfinite( grassCameraPushRadius ) || grassCameraPushRadius <= 0.f ||
-             !std::isfinite( grassCameraPushStrength ) || grassCameraPushStrength < 0.f ||
-             !std::isfinite( grassCameraPushDrop ) || grassCameraPushDrop < 0.f || grassCameraPushDrop > 1.f ||
-             !std::isfinite( grassCameraPushHeight ) || grassCameraPushHeight <= 0.f )
+             !std::isfinite( grassCameraPushHeight ) || grassCameraPushHeight <= 0.f ||
+             !inRange( grassCameraPushBendAngle, 0.f, GrassCameraPushSettings::MAX_BEND_ANGLE ) ||
+             !inRange( grassCameraPushSpringFrequency, GrassCameraPushSettings::MIN_SPRING_FREQUENCY, GrassCameraPushSettings::MAX_SPRING_FREQUENCY ) ||
+             !inRange( grassCameraPushSpringDamping, GrassCameraPushSettings::MIN_SPRING_DAMPING, GrassCameraPushSettings::MAX_SPRING_DAMPING ) )
         {
             Console::errorfn( "Invalid grass camera push settings in terrain descriptor {}", terrainDescriptorPath.string().c_str() );
             return false;
@@ -91,9 +100,10 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const boost::property_tree::ptr
         }
         AddVariableF( descriptor, "grassCameraPush", descTree.get<bool>( "vegetation.<xmlattr>.cameraPush", true ) ? 1.0f : 0.0f );
         AddVariableF( descriptor, "grassCameraPushRadius", grassCameraPushRadius );
-        AddVariableF( descriptor, "grassCameraPushStrength", grassCameraPushStrength );
-        AddVariableF( descriptor, "grassCameraPushDrop", grassCameraPushDrop );
+        AddVariableF( descriptor, "grassCameraPushBendAngle", grassCameraPushBendAngle );
         AddVariableF( descriptor, "grassCameraPushHeight", grassCameraPushHeight );
+        AddVariableF( descriptor, "grassCameraPushSpringFrequency", grassCameraPushSpringFrequency );
+        AddVariableF( descriptor, "grassCameraPushSpringDamping", grassCameraPushSpringDamping );
         AddVariableF( descriptor, "grassNearDensity", descTree.get<bool>( "vegetation.<xmlattr>.nearDensity", true ) ? 1.0f : 0.0f );
         AddVariableF( descriptor, "grassNearDensityRadius", grassNearDensityRadius );
         if ( !ParseGrassMaps( descTree.get_child( "vegetation" ), descriptor._grassMaps, terrainDescriptorPath.string() ) )

@@ -60,11 +60,23 @@ struct GrassCameraPushSettings
     void saveToXML( boost::property_tree::ptree& pt ) const;
     void loadFromXML( const boost::property_tree::ptree& pt );
 
+    static constexpr F32 MAX_BEND_ANGLE = 85.f;
+    static constexpr F32 MIN_SPRING_FREQUENCY = 1.f;
+    static constexpr F32 MAX_SPRING_FREQUENCY = 3.5f;
+    static constexpr F32 MIN_SPRING_DAMPING = 0.15f;
+    static constexpr F32 MAX_SPRING_DAMPING = 0.9f;
+
+    /// Horizontal distance from the camera, in metres, at which grass still bends.
+    F32 _radius = 1.75f;
+    /// How far the blade tips lean over next to the camera, in degrees from upright.
+    F32 _bendAngle = 70.0f;
+    /// Camera height above the blade root, in metres, at which the bend fades to zero.
+    F32 _height = 4.0f;
+    /// Oscillations per second of a released blade.
+    F32 _springFrequency = 2.0f;
+    /// Damping ratio of a released blade. Low values wobble for longer.
+    F32 _springDamping = 0.35f;
     bool _enabled = true;
-    F32 _radius = 5.0f;
-    F32 _strength = 2.0f;
-    F32 _drop = 0.6f;
-    F32 _height = 8.0f;
 };
 
 struct GrassNearDensitySettings

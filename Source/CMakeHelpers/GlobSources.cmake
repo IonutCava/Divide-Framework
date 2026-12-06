@@ -770,6 +770,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Camera/Headers/Camera.inl
                               Rendering/Camera/Headers/CameraAnimator.h
                               Rendering/Camera/Headers/CameraSnapshot.h
+                              Rendering/Camera/Headers/CameraTrail.h
                               Rendering/Camera/Headers/CameraTrack.h
                               Rendering/Camera/Headers/Frustum.h
                               Rendering/Headers/ClipRegion.h
@@ -911,6 +912,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ByteBufferTests.cpp
                         UnitTests/Test-Engine/CameraLookLockTests.cpp
                         UnitTests/Test-Engine/CameraTrackTests.cpp
+                        UnitTests/Test-Engine/CameraTrailTests.cpp
                         UnitTests/Test-Engine/ConsoleTests.cpp
                         UnitTests/Test-Engine/CommandLineOptionsTests.cpp
                         UnitTests/Test-Engine/CullCounterReadbackTests.cpp

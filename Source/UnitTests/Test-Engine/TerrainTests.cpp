@@ -96,9 +96,10 @@ namespace Divide
         GrassCameraPushSettings settings{};
         settings._enabled = false;
         settings._radius = 2.5f;
-        settings._strength = 1.25f;
-        settings._drop = 0.4f;
+        settings._bendAngle = 55.f;
         settings._height = 8.0f;
+        settings._springFrequency = 3.f;
+        settings._springDamping = 0.5f;
 
         boost::property_tree::ptree tree;
         settings.saveToXML( tree );
@@ -107,15 +108,20 @@ namespace Divide
         loaded.loadFromXML( tree );
         CHECK_FALSE( loaded._enabled );
         CHECK( loaded._radius == Catch::Approx( settings._radius ) );
-        CHECK( loaded._strength == Catch::Approx( settings._strength ) );
-        CHECK( loaded._drop == Catch::Approx( settings._drop ) );
+        CHECK( loaded._bendAngle == Catch::Approx( settings._bendAngle ) );
         CHECK( loaded._height == Catch::Approx( settings._height ) );
+        CHECK( loaded._springFrequency == Catch::Approx( settings._springFrequency ) );
+        CHECK( loaded._springDamping == Catch::Approx( settings._springDamping ) );
 
         tree.put( "vegetation.cameraPushRadius", -1.f );
-        tree.put( "vegetation.cameraPushDrop", 2.f );
+        tree.put( "vegetation.cameraPushBendAngle", 170.f );
+        tree.put( "vegetation.cameraPushSpringFrequency", 50.f );
+        tree.put( "vegetation.cameraPushSpringDamping", 0.f );
         loaded.loadFromXML( tree );
         CHECK( loaded._radius == Catch::Approx( 2.5f ) );
-        CHECK( loaded._drop == Catch::Approx( 1.f ) );
+        CHECK( loaded._bendAngle == Catch::Approx( GrassCameraPushSettings::MAX_BEND_ANGLE ) );
+        CHECK( loaded._springFrequency == Catch::Approx( GrassCameraPushSettings::MAX_SPRING_FREQUENCY ) );
+        CHECK( loaded._springDamping == Catch::Approx( 0.5f ) );
 
         GrassNearDensitySettings density{};
         density._enabled = false;
@@ -341,10 +347,11 @@ namespace Divide
         CHECK( GetVariable( descriptor, "vegetationTextureLocation" ) == "assets/miscimages" );
         CHECK( GetVariable( descriptor, "grassBillboard1" ) == "billboardgrass0001.png" );
         CHECK( GetVariableF( descriptor, "grassCameraPush" ) == Catch::Approx( 1.0f ) );
-        CHECK( GetVariableF( descriptor, "grassCameraPushRadius" ) == Catch::Approx( 5.0f ) );
-        CHECK( GetVariableF( descriptor, "grassCameraPushStrength" ) == Catch::Approx( 2.0f ) );
-        CHECK( GetVariableF( descriptor, "grassCameraPushDrop" ) == Catch::Approx( 0.6f ) );
-        CHECK( GetVariableF( descriptor, "grassCameraPushHeight" ) == Catch::Approx( 8.0f ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPushRadius" ) == Catch::Approx( 1.75f ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPushBendAngle" ) == Catch::Approx( 70.0f ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPushHeight" ) == Catch::Approx( 4.0f ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPushSpringFrequency" ) == Catch::Approx( 2.0f ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPushSpringDamping" ) == Catch::Approx( 0.35f ) );
         CHECK( GetVariableF( descriptor, "grassNearDensity" ) == Catch::Approx( 1.0f ) );
         CHECK( GetVariableF( descriptor, "grassNearDensityRadius" ) == Catch::Approx( 12.0f ) );
     }
@@ -564,16 +571,18 @@ namespace Divide
         REQUIRE_FALSE( bounds.empty() );
         CHECK( bounds._maxScale == 2.f );
 
-        const F32 cameraPushReach = VegetationGrassCameraPushReach( 0.5f, 0.2f );
-        CHECK( cameraPushReach == Catch::Approx( 0.5f * std::sqrt( 1.f + 0.2f * 0.2f ) ) );
-        const BoundingBox grassBox = bounds.padded( VegetationGrassReach( grassExtents, bounds._maxScale, wind.x, wind.y, cameraPushReach ) );
+        const F32 cameraPushFactor = VegetationGrassCameraPushFactor( 70.f );
+        CHECK( cameraPushFactor == Catch::Approx( 0.6f * 70.f * to_F32( M_PI ) / 180.f ) );
+        CHECK( VegetationGrassCameraPushFactor( -10.f ) == 0.f );
+        const BoundingBox grassBox = bounds.padded( VegetationGrassReach( grassExtents, bounds._maxScale, wind.x, wind.y, cameraPushFactor ) );
         const BoundingBox treeBox = bounds.padded( VegetationTreeReach( cullRadius, bounds._maxScale, wind.x, wind.y ) );
         for ( const VegetationData& instance : instances )
         {
             const float3 origin = instance._positionAndScale.xyz;
             const F32 scale = instance._positionAndScale.w;
             const float3 grassCentre = origin + rotate( float3{ 0.f, grassExtents.y * scale * 0.5f, 0.f }, instance._orientationQuat );
-            CHECK( holds( grassBox, grassCentre, grassExtents.w * scale + cameraPushReach ) );
+            // The cull sphere, grown by how far a blade bent about its root can move. Matches instanceCullVegetation.glsl.
+            CHECK( holds( grassBox, grassCentre, grassExtents.w * scale + (grassExtents.w + grassExtents.y * 0.5f) * scale * cameraPushFactor ) );
 
             const F32 treeRadius = cullRadius * scale;
             CHECK( holds( treeBox, origin, treeRadius + TREE_WIND_PADDING( treeRadius, wind.length() ) ) );

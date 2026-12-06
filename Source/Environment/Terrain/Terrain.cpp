@@ -853,9 +853,10 @@ void Terrain::createVegetation( PlatformContext& context )
         GetVariableF( _descriptor, "grassScale4" ) );
     vegDetails.grassCameraPush._enabled = GetVariableF( _descriptor, "grassCameraPush" ) > 0.5f;
     vegDetails.grassCameraPush._radius = GetVariableF( _descriptor, "grassCameraPushRadius" );
-    vegDetails.grassCameraPush._strength = GetVariableF( _descriptor, "grassCameraPushStrength" );
-    vegDetails.grassCameraPush._drop = GetVariableF( _descriptor, "grassCameraPushDrop" );
+    vegDetails.grassCameraPush._bendAngle = GetVariableF( _descriptor, "grassCameraPushBendAngle" );
     vegDetails.grassCameraPush._height = GetVariableF( _descriptor, "grassCameraPushHeight" );
+    vegDetails.grassCameraPush._springFrequency = GetVariableF( _descriptor, "grassCameraPushSpringFrequency" );
+    vegDetails.grassCameraPush._springDamping = GetVariableF( _descriptor, "grassCameraPushSpringDamping" );
     vegDetails.grassNearDensity._enabled = GetVariableF( _descriptor, "grassNearDensity" ) > 0.5f;
     vegDetails.grassNearDensity._radius = GetVariableF( _descriptor, "grassNearDensityRadius" );
 

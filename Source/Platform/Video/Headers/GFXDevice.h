@@ -55,6 +55,7 @@
 #include "Geometry/Material/Headers/MaterialEnums.h"
 #include "Rendering/Camera/Headers/Frustum.h"
 #include "Rendering/Camera/Headers/CameraSnapshot.h"
+#include "Rendering/Camera/Headers/CameraTrail.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/RenderPass.h"
 
@@ -418,6 +419,12 @@ public:  // GPU interface
     CameraSnapshot& getCameraSnapshot(PlayerIndex index) noexcept;
     const CameraSnapshot& getCameraSnapshot(PlayerIndex index) const noexcept;
 
+    /// Records where this player's rendering camera is and makes its trail the active one.
+    /// Call once per rendered view on the main thread, before the view's passes are built.
+    void recordCameraTrail( PlayerIndex index, const float3& eye, U64 appTimeUS, I64 cameraGUID ) noexcept;
+    /// Trail of the camera whose view is being rendered. Read-only while the passes are built.
+    [[nodiscard]] const CameraTrail& activeCameraTrail() const noexcept;
+
     F32 renderingAspectRatio() const noexcept;
     vec2<U16> renderingResolution() const noexcept;
 
@@ -748,6 +755,8 @@ private:
     std::stack<CameraSnapshot, fixed_vector<CameraSnapshot, MAX_CAMERA_SNAPSHOTS>> _cameraSnapshots;
 
     std::array<CameraSnapshot, Config::MAX_LOCAL_PLAYER_COUNT> _cameraSnapshotHistory;
+    std::array<CameraTrail, Config::MAX_LOCAL_PLAYER_COUNT> _cameraTrails;
+    PlayerIndex _activeCameraTrail = 0u;
 
     std::stack<Rect<I32>> _viewportStack;
     Mutex _imprimitiveMutex;

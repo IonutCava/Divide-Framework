@@ -150,6 +150,14 @@ namespace Terrain
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
 } // namespace Terrain
 
+namespace Camera
+{
+    /// Eye positions kept per local player for effects that react to recent camera motion. See CameraTrail.
+    constexpr U8 TRAIL_SAMPLE_COUNT = 16u;
+    /// Time between two stored eye positions. Count times interval is the history those effects can see.
+    constexpr U64 TRAIL_SAMPLE_INTERVAL_US = 60'000u;
+} // namespace Camera
+
 namespace AllocationTracking
 {
     constexpr U32 SMOKE_WARMUP_PRESENTS = 60u;

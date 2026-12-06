@@ -3,27 +3,85 @@
 #ifndef _VEGETATION_CAMERA_PUSH_CMN_
 #define _VEGETATION_CAMERA_PUSH_CMN_
 
-// x = horizontal radius, y = tip strength (0 when disabled), z = vertical drop fraction, w = height fade end.
+// x = horizontal radius, y = largest tip bend in radians (0 when disabled),
+// z = 1 / distance the camera covers between two trail samples at which grass behind it is fully released,
+// w = height fade end.
 uniform vec4 dvd_grassCameraPush;
 
-float grassCameraPushReach() {
-    return dvd_grassCameraPush.y * sqrt(1.f + dvd_grassCameraPush.z * dvd_grassCameraPush.z);
+// A bent blade turns about its root, so no vertex moves further than this fraction of its distance from the root.
+// Keep in sync with VegetationGrassCameraPushFactor() in Vegetation.h.
+float grassCameraPushFactor() {
+    return 0.6f * dvd_grassCameraPush.y;
 }
 
-// Horizontal push away from the camera, weighted towards the card tip, plus a drop that bends the card over.
-vec3 grassCameraPushOffset( const in vec3 rootW, const in vec3 cameraW, const in float cardFraction ) {
-    const vec2 toRoot = rootW.xz - cameraW.xz;
-    const float distXZ = length(toRoot);
-    const float heightFade = 1.f - smoothstep(dvd_grassCameraPush.w * 0.5f, dvd_grassCameraPush.w, abs(cameraW.y - rootW.y));
-    const float push = dvd_grassCameraPush.y * (1.f - smoothstep(0.f, dvd_grassCameraPush.x, distXZ)) * heightFade;
-    if (push <= 0.f) {
-        return vec3(0.f);
+#if defined(VEGETATION_GRASS_DRAW)
+
+// Keep in sync with Config::Camera::TRAIL_SAMPLE_COUNT.
+#define GRASS_CAMERA_TRAIL_SAMPLES 16
+
+// xyz = centre of the sphere around the camera trail, w = its radius plus the push radius.
+uniform vec4 dvd_grassCameraTrailBounds;
+// xyz = eye position, w = spring weight. Sample 0 is the newest. The weights sum to one.
+uniform vec4 dvd_grassCameraTrail[GRASS_CAMERA_TRAIL_SAMPLES];
+
+// The blade is a damped spring driven by the camera. Its response is the convolution of the spring's impulse response
+// with the push the camera applied at each earlier position, so the CPU sends the impulse response sampled at the
+// trail's ages as weights and no per-blade state is needed.
+vec2 grassCameraPush(in vec3 rootW) {
+    vec2 push = vec2(0.f);
+    for (int i = 0; i < GRASS_CAMERA_TRAIL_SAMPLES; ++i) {
+        const vec4 trailSample = dvd_grassCameraTrail[i];
+        const vec2 toRoot = rootW.xz - trailSample.xz;
+        const float distXZ = length(toRoot);
+        if (distXZ >= dvd_grassCameraPush.x || distXZ < 1e-4f) {
+            continue;
+        }
+
+        const vec2 direction = toRoot / distXZ;
+        const float heightFade = 1.f - smoothstep(dvd_grassCameraPush.w * 0.5f, dvd_grassCameraPush.w, abs(trailSample.y - rootW.y));
+        float amount = (1.f - smoothstep(dvd_grassCameraPush.x * 0.25f, dvd_grassCameraPush.x, distXZ)) * heightFade;
+
+        // A moving body pushes what is ahead and beside it and lets go of what is behind, which then springs back.
+        const vec2 travel = trailSample.xz - dvd_grassCameraTrail[min(i + 1, GRASS_CAMERA_TRAIL_SAMPLES - 1)].xz;
+        const float travelled = length(travel);
+        if (travelled > 1e-5f) {
+            const float behind = Saturate(-dot(direction, travel) / travelled);
+            amount *= 1.f - Saturate(travelled * dvd_grassCameraPush.z) * behind;
+        }
+
+        push += direction * (amount * trailSample.w);
+    }
+    return push;
+}
+
+// Bends the blade along a circular arc that starts upright at the root, so the card keeps its length.
+vec3 grassCameraPushBend(in vec3 rootW, in vec3 vertexW, in float cardFraction) {
+    if (dvd_grassCameraPush.y <= 0.f) {
+        return vertexW;
+    }
+    const vec2 toTrail = rootW.xz - dvd_grassCameraTrailBounds.xz;
+    if (dot(toTrail, toTrail) > dvd_grassCameraTrailBounds.w * dvd_grassCameraTrailBounds.w) {
+        return vertexW;
     }
 
-    // Directly above the root the horizontal direction is undefined. Nudge along +X so the blade still moves.
-    const vec2 direction = distXZ > 1e-4f ? toRoot / distXZ : vec2(1.f, 0.f);
-    const float bend = cardFraction * cardFraction;
-    return vec3(direction.x * push * bend, -dvd_grassCameraPush.z * push * bend, direction.y * push * bend);
+    const vec2 push = grassCameraPush(rootW);
+    const float amount = length(push);
+    if (amount < 1e-4f) {
+        return vertexW;
+    }
+
+    // The chord to a point on the arc turns by half the angle its tangent has turned by.
+    const float angle = 0.5f * dvd_grassCameraPush.y * min(amount, 1.f) * cardFraction;
+    const float chord = angle > 1e-3f ? sin(angle) / angle : 1.f;
+
+    const vec2 direction = push / amount;
+    const vec3 axis = vec3(direction.y, 0.f, -direction.x);
+    const vec3 fromRoot = vertexW - rootW;
+    const vec3 alongAxis = axis * dot(axis, fromRoot);
+    const vec3 acrossAxis = fromRoot - alongAxis;
+    return rootW + alongAxis + chord * (acrossAxis * cos(angle) + cross(axis, acrossAxis) * sin(angle));
 }
+
+#endif //VEGETATION_GRASS_DRAW
 
 #endif //_VEGETATION_CAMERA_PUSH_CMN_

@@ -332,25 +332,62 @@ and tip rows, because grass that far away does not sway. Keep the sway inside
 ### Grass camera push
 
 `common/vegetationCameraPush.cmn` bends grass away from the active render
-camera, so walking through a patch in the editor or as the player parts it.
-The push uses the horizontal direction from the camera to the blade root and
-falls off over the node's push radius. It is weighted by the card fraction,
-like the wind bend, and the node's drop value lowers the tips so the card
-reads as bent rather than shifted. The camera's height above the root fades
-the effect out between half the push height and the full push height, so a
-camera flying over the terrain does not carve a hole. Trees never use it.
+camera, so moving through a patch in the editor or as the player parts it and
+the blades spring back behind the camera. Trees never use it.
 
-The settings live on each vegetation node. `GrassCameraPushSettings` starts
-from the terrain descriptor's `<vegetation cameraPush="..." ...>` attributes.
-The vegetation node exposes them as **Camera grass push**, **Camera push
-radius**, **Camera push strength**, **Camera push drop**, and **Camera push
-height**. Generated vegetation nodes are not serialized themselves, so the
-parent terrain node writes and reads `Vegetation::saveSettingsToXML()` and
-`Vegetation::loadSettingsFromXML()` through its own saved XML. Disabling the
-push writes a zero strength into the shader uniform, so the toggle takes effect
-without a shader rebuild. The cull shader and `VegetationGrassReach()` both use
-`VegetationGrassCameraPushReach()` so pushed blades stay inside the node and
-cull bounds while the values change.
+**Bend.** A pushed blade turns about its root along a circular arc: the root
+stays upright, the tip leans by up to the node's bend angle, and the card keeps
+its length. The push points horizontally away from the camera and falls off
+between a quarter of the push radius and the full radius. The camera's height
+above the root fades it out between half the push height and the full push
+height, so a camera flying over the terrain does not carve a hole.
+
+**Spring.** Each blade behaves like a damped spring driven by the camera, with
+no per-blade state. `GFXDevice::recordCameraTrail()` keeps a `CameraTrail` per
+local player: `Config::Camera::TRAIL_SAMPLE_COUNT` eye positions, one every
+`Config::Camera::TRAIL_SAMPLE_INTERVAL_US` of application time, interpolated so
+the spacing does not depend on the frame rate. `RenderPassManager::render()`
+records the rendering camera once per view, before the passes are built, and
+the trail restarts when the camera changes. `VegetationGrassCameraPushWeights()`
+samples the spring's impulse response at each sample's age, fades it out over
+the trail's length, and normalises the weights. The vertex shader sums the push
+of every trail sample with those weights, which is the spring's response to the
+camera's recent path. A camera at rest gives the plain push; released grass
+swings back past upright and settles. The spring uses application time, so it
+also runs while the simulation is paused.
+
+**Release.** A moving camera pushes what is ahead of and beside it and lets go
+of what is behind it. Each trail sample scales its push down for roots behind
+its direction of travel, fully once the camera moves faster than
+`g_grassCameraPushReleaseSpeed` (`Vegetation.cpp`). A camera standing still
+parts the grass evenly all around.
+
+**Settings.** `GrassCameraPushSettings` lives on each vegetation node and
+starts from the terrain descriptor's `<vegetation cameraPush="..." ...>`
+attributes. The node exposes **Camera grass push**, **Camera push radius**
+(metres), **Camera push bend angle** (degrees from upright), **Camera push
+height** (metres), **Camera push spring frequency** (oscillations per second),
+and **Camera push spring damping** (damping ratio). The frequency and damping
+ranges on `GrassCameraPushSettings` are the ones the trail's length and sample
+interval can represent. Generated vegetation nodes are not serialized
+themselves, so the parent terrain node writes and reads
+`Vegetation::saveSettingsToXML()` and `Vegetation::loadSettingsFromXML()`
+through its own saved XML. Disabling the push sends a zero bend angle, so the
+toggle takes effect without a shader rebuild.
+
+**Bounds.** A blade bent about its root never moves a vertex further than
+`VegetationGrassCameraPushFactor()` times that vertex's distance from the root.
+`VegetationGrassReach()` and the cull shader's `grassCameraPushFactor()` both
+pad by that factor. `Vegetation::prepareRender()` sends the bend angle only to
+chunks that `VegetationGrassCameraPushBounds()` shows the trail can reach; every
+other chunk gets a zero angle, so its vertices skip the trail loop and its cull
+adds no padding.
+
+**Budget.** CPU: one trail update per rendered view, plus 16 weights for each
+chunk within reach of the trail, which is a handful of chunks. GPU: 16 trail
+samples for each grass vertex within the trail bounds at LoD 0 and 1; every
+other vertex pays two comparisons. Memory: one `CameraTrail` per local player
+and 272 bytes of uniform data per grass render package.
 
 ### Grass near-density instances
 

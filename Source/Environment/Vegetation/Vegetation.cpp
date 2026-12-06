@@ -42,6 +42,8 @@ namespace Divide
     namespace
     {
         constexpr U16 GRASS_CACHE_VERSION = 5u;
+        /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
+        constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
         constexpr U16 TREE_CACHE_VERSION = 6u;
 
         constexpr U32 WORK_GROUP_SIZE = 64;
@@ -288,14 +290,16 @@ namespace Divide
             _editorComponent->registerField( MOV( field ) );
         };
 
-        registerPushSlider( "Camera push radius", "Horizontal distance from the camera at which grass still bends.",
+        registerPushSlider( "Camera push radius", "Horizontal distance from the camera, in metres, at which grass still bends.",
                             &_cameraPush._radius, 0.05f, 10.0f, 0.05f );
-        registerPushSlider( "Camera push strength", "Horizontal distance the blade tips move away from the camera.",
-                            &_cameraPush._strength, 0.0f, 3.0f, 0.01f );
-        registerPushSlider( "Camera push drop", "Fraction of the push that lowers the blade tips, so the card bends instead of shifting.",
-                            &_cameraPush._drop, 0.0f, 1.0f, 0.01f );
-        registerPushSlider( "Camera push height", "Camera height above the blade root at which the push fades to zero.",
+        registerPushSlider( "Camera push bend angle", "How far the blade tips lean over next to the camera, in degrees from upright.",
+                            &_cameraPush._bendAngle, 0.0f, GrassCameraPushSettings::MAX_BEND_ANGLE, 1.0f );
+        registerPushSlider( "Camera push height", "Camera height above the blade root, in metres, at which the bend fades to zero.",
                             &_cameraPush._height, 0.5f, 20.0f, 0.1f );
+        registerPushSlider( "Camera push spring frequency", "Oscillations per second of grass the camera has let go of.",
+                            &_cameraPush._springFrequency, GrassCameraPushSettings::MIN_SPRING_FREQUENCY, GrassCameraPushSettings::MAX_SPRING_FREQUENCY, 0.05f );
+        registerPushSlider( "Camera push spring damping", "Damping ratio of released grass. Low values wobble for longer.",
+                            &_cameraPush._springDamping, GrassCameraPushSettings::MIN_SPRING_DAMPING, GrassCameraPushSettings::MAX_SPRING_DAMPING, 0.01f );
 
         EditorComponentField nearDensityField = {};
         nearDensityField._name = "Near grass density";
@@ -789,10 +793,10 @@ namespace Divide
                 range._bounds.add( instance->_treeCandidates[i] );
             }
         }
-        const F32 cameraPushReach = _cameraPush._enabled
-            ? VegetationGrassCameraPushReach( _cameraPush._strength, _cameraPush._drop )
+        const F32 cameraPushFactor = _cameraPush._enabled
+            ? VegetationGrassCameraPushFactor( _cameraPush._bendAngle )
             : 0.f;
-        updateChunkBounds( sgn, *instance, sceneState.windDirX(), sceneState.windDirZ(), cameraPushReach );
+        updateChunkBounds( sgn, *instance, sceneState.windDirX(), sceneState.windDirZ(), cameraPushFactor );
 
         if ( instancePadding > _instanceBoundsPadding )
         {
@@ -1028,18 +1032,18 @@ namespace Divide
         }
     }
 
-    void Vegetation::updateChunkBounds( SceneGraphNode* sgn, VegetationInstance& instance, const F32 windX, const F32 windZ, const F32 cameraPushReach ) const
+    void Vegetation::updateChunkBounds( SceneGraphNode* sgn, VegetationInstance& instance, const F32 windX, const F32 windZ, const F32 cameraPushFactor ) const
     {
         // The padding only grows, so wind that keeps changing direction does not rebuild the bounds every frame.
         const float2 wind{ std::max( instance._boundsWind.x, std::abs( windX ) ),
                            std::max( instance._boundsWind.y, std::abs( windZ ) ) };
-        const F32 pushReach = std::max( instance._boundsCameraPushReach, cameraPushReach );
-        if ( wind == instance._boundsWind && COMPARE( pushReach, instance._boundsCameraPushReach ) )
+        const F32 pushFactor = std::max( instance._boundsCameraPushFactor, cameraPushFactor );
+        if ( wind == instance._boundsWind && COMPARE( pushFactor, instance._boundsCameraPushFactor ) )
         {
             return;
         }
         instance._boundsWind = wind;
-        instance._boundsCameraPushReach = pushReach;
+        instance._boundsCameraPushFactor = pushFactor;
 
         // A chunk without instances keeps its terrain chunk's box.
         BoundingBox chunkBounds = instance._chunk->bounds();
@@ -1059,7 +1063,7 @@ namespace Divide
 
         if ( !instance._grassBounds.empty() )
         {
-            addInstanceBounds( instance._grassBounds.padded( VegetationGrassReach( _grassExtents, instance._grassBounds._maxScale, wind.x, wind.y, instance._boundsCameraPushReach ) ) );
+            addInstanceBounds( instance._grassBounds.padded( VegetationGrassReach( _grassExtents, instance._grassBounds._maxScale, wind.x, wind.y, instance._boundsCameraPushFactor ) ) );
         }
 
         for ( const VegetationTreeRange& range : instance._treeRanges )
@@ -1110,11 +1114,34 @@ namespace Divide
 
         if ( instance->_drawState._grassInstanceCount > 0u )
         {
-            const F32 strength = _cameraPush._enabled ? _cameraPush._strength : 0.f;
-            pkg.pushConstantsCmd()._uniformData->set( _ID( "dvd_grassCameraPush" ), PushConstantType::VEC4,
-                                                     float4{ _cameraPush._radius, strength, _cameraPush._drop, _cameraPush._height } );
-            pkg.pushConstantsCmd()._uniformData->set( _ID( "dvd_grassNearDensityRadius" ), PushConstantType::FLOAT,
-                                                     _nearDensity._enabled ? _nearDensity._radius : 0.f );
+            UniformData* uniforms = pkg.pushConstantsCmd()._uniformData;
+            const CameraTrail& trail = instance->context().gfx().activeCameraTrail();
+            const float4 trailBounds = VegetationGrassCameraPushBounds( trail, _cameraPush._radius );
+            const float3 nearestRoot = instance->_grassBounds._origins.nearestPoint( trailBounds.xyz );
+            const F32 trailReach = trailBounds.w + VEGETATION_GRASS_NEAR_DENSITY_OFFSET;
+
+            // A chunk the trail cannot reach gets a zero bend angle, so its vertices skip the trail and its cull adds no padding.
+            F32 bendAngle = 0.f;
+            std::array<float4, CameraTrail::SAMPLE_COUNT> trailSamples{};
+            if ( _cameraPush._enabled &&
+                 SQUARED( nearestRoot.x - trailBounds.x ) + SQUARED( nearestRoot.z - trailBounds.z ) <= SQUARED( trailReach ) )
+            {
+                std::array<F32, CameraTrail::SAMPLE_COUNT> weights;
+                VegetationGrassCameraPushWeights( trail, _cameraPush._springFrequency, _cameraPush._springDamping, weights );
+                for ( U8 i = 0u; i < CameraTrail::SAMPLE_COUNT; ++i )
+                {
+                    trailSamples[i].set( trail._eyes[i], weights[i] );
+                }
+                bendAngle = Angle::to_RADIANS( Angle::DEGREES_F{ _cameraPush._bendAngle } ).value;
+            }
+
+            const F32 releaseStep = g_grassCameraPushReleaseSpeed * Time::MicrosecondsToSeconds<F32, U64>( CameraTrail::SAMPLE_INTERVAL_US );
+            uniforms->set( _ID( "dvd_grassCameraPush" ), PushConstantType::VEC4,
+                           float4{ _cameraPush._radius, bendAngle, 1.f / releaseStep, _cameraPush._height } );
+            uniforms->set( _ID( "dvd_grassCameraTrailBounds" ), PushConstantType::VEC4, trailBounds );
+            uniforms->set( _ID( "dvd_grassCameraTrail" ), PushConstantType::VEC4, trailSamples );
+            uniforms->set( _ID( "dvd_grassNearDensityRadius" ), PushConstantType::FLOAT,
+                           _nearDensity._enabled ? _nearDensity._radius : 0.f );
         }
 
         if ( IsZPrePass( renderStagePass ) )
@@ -1304,14 +1331,14 @@ namespace Divide
             DIVIDE_ASSERT( getState() == ResourceState::RES_LOADED );
             const F32 windX = sceneState.windDirX();
             const F32 windZ = sceneState.windDirZ();
-            const F32 cameraPushReach = _cameraPush._enabled
-                ? VegetationGrassCameraPushReach( _cameraPush._strength, _cameraPush._drop )
+            const F32 cameraPushFactor = _cameraPush._enabled
+                ? VegetationGrassCameraPushFactor( _cameraPush._bendAngle )
                 : 0.f;
             // Each chunk writes only its own nodes' bounds.
-            updateChunkBounds( sgn, *instance, windX, windZ, cameraPushReach );
+            updateChunkBounds( sgn, *instance, windX, windZ, cameraPushFactor );
 
             LockGuard<Mutex> w_lock( _sceneUpdateLock );
-            const F32 windPadding = (_instanceBoundsPadding + cameraPushReach) *
+            const F32 windPadding = _instanceBoundsPadding * (1.f + cameraPushFactor) *
                 (1.f + 0.075f * (3.f * std::abs(windX) + 1.5f * std::abs(windZ) + 0.128f)) + 0.75f;
             if (windPadding > _windBoundsPadding)
             {

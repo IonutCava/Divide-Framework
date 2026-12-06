@@ -66,7 +66,7 @@ void main() {
         VAR._vertexW.xz += grassWindSway(data.positionAndScale.xyz, VAR._vertexW.xyz, GRASS_WIND_BEND(max(dvd_Vertex.y, 0.f), cardFraction));
 #endif //!VEGETATION_WIND_DISABLED
 #if !defined(SHADOW_PASS)
-        VAR._vertexW.xyz += grassCameraPushOffset(data.positionAndScale.xyz, dvd_CameraPosition, cardFraction);
+        VAR._vertexW.xyz = grassCameraPushBend(data.positionAndScale.xyz, VAR._vertexW.xyz, cardFraction);
 #endif //!SHADOW_PASS
 #       if 1
             const vec2 viewDirection = normalize(VAR._vertexW.xz - dvd_CameraPosition.xz);

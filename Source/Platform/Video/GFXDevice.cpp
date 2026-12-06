@@ -2505,6 +2505,17 @@ namespace Divide
         return _cameraSnapshotHistory[index];
     }
 
+    void GFXDevice::recordCameraTrail( const PlayerIndex index, const float3& eye, const U64 appTimeUS, const I64 cameraGUID ) noexcept
+    {
+        _cameraTrails[index].record( eye, appTimeUS, cameraGUID );
+        _activeCameraTrail = index;
+    }
+
+    const CameraTrail& GFXDevice::activeCameraTrail() const noexcept
+    {
+        return _cameraTrails[_activeCameraTrail];
+    }
+
     const GFXShaderData::CamData& GFXDevice::cameraData() const noexcept
     {
         return _gpuBlock._camData;
