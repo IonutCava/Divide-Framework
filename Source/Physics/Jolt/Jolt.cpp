@@ -1545,7 +1545,10 @@ namespace Divide
             if (_terrainCollider)
             {
                 // Heightfield cooking and scale stay on the frame-start shape sync.
-                if (!suspendInvalidTerrainPose(bodyInterface, nodeWorld))
+                // Validate the pending pose against the scale already on the body: the pending scale is not applied yet.
+                TransformValues poseAtAppliedScale = nodeWorld;
+                poseAtAppliedScale._scale = _syncedScale;
+                if (!suspendInvalidTerrainPose(bodyInterface, poseAtAppliedScale))
                 {
                     pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate, nodeWorld);
                 }
