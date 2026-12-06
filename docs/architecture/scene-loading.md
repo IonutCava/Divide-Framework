@@ -192,7 +192,7 @@ Known exceptions to this rule:
 
 Implemented today: scene, config, key binding, and editor XML go through `boost::property_tree`. `XML::loadFromXML`, `XML::saveToXML`, `XML::readXML`, and `XML::writeSnapshot` in `Source/Utility/XMLParser.cpp` take and return ptrees, and `SerializerContext` in `Source/Utility/Headers/XMLParser.h` holds the tree per serializable object.
 
-Planned, per [ADR 0004](../decisions/0004-xml-backend.md): pugixml replaces the ptree, behind `XML::Document` and `XML::Node`. The key grammar stays the same, with dotted paths, `<xmlattr>`, and `<xmlcomment>`. Unedited files keep their current bytes. Until PR-2 lands, every serializer keeps its ptree signature.
+Planned, per [ADR 0004](../decisions/0004-xml-backend.md): pugixml replaces the ptree, behind `XML::Document` and `XML::Node`. `XML::Node` has a typed API for children, attributes, and values, with no dotted paths and no throwing reads. Config and project manager lookups stay case-insensitive. A failed parse leaves the target unchanged. Saved files keep their data, not their formatting. Until PR-2 lands, every serializer keeps its ptree signature.
 
 ## Invariants and safe changes
 

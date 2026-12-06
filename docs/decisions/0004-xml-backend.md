@@ -2,30 +2,37 @@
 
 # 0004. XML backend: replace Boost property_tree with pugixml
 
-Status: planned. Implementation lands in PR-1 through PR-3 of [the XML property_tree removal plan](../plans/xml-expat-port-plan.md).
+Status: planned. Implementation lands in PR-1 through PR-3 of [the XML property_tree removal plan](../plans/xml-pugixml-port-plan.md).
 
 ## Context
 
-- The engine reads and writes XML through `boost::property_tree`. `Source/Utility/XMLParser.h` declares `SerializerContext::XmlTree` as `boost::property_tree::iptree`, `FileSnapshot::_tree` as `boost::property_tree::ptree`, and the `readXML` and `writeXML` helpers. `Source/Utility/XMLParser.cpp` includes `boost/property_tree/xml_parser.hpp`.
+- The engine reads and writes XML through `boost::property_tree`. `Source/Utility/Headers/XMLParser.h` declares `SerializerContext::XmlTree` as `boost::property_tree::iptree`, `FileSnapshot::_tree` as `boost::property_tree::ptree`, and the `readXML` and `writeXML` helpers. `Source/Utility/XMLParser.cpp` includes `boost/property_tree/xml_parser.hpp`.
 - About 47 engine files and 7 test files name the ptree type or its methods. Serializers across ECS, scene graph, environment, geometry, rendering, video, scenes, physics, editor, and managers take `ptree` parameters.
-- The engine's file format relies on `<xmlattr>` for attributes, `<xmlcomment>` for comments, dotted key paths, and repeated `node` children. These conventions are the on-disk contract for about 639 XML files in the repo.
+- Callers address data through property_tree's key grammar: dotted paths, `<xmlattr>` for attributes, `<xmlcomment>` for comments, and repeated `node` children. On disk these are ordinary XML elements, attributes, and comments, in about 639 XML files in the repo.
+- Two callers use the case-insensitive `iptree`: `SerializerContext::XmlTree` in `XMLParser.h`, and `GetXmlTree` in `Source/ProjectManager/ProjectManager.cpp`. Their key lookups ignore case today.
 - `boost-property-tree` is declared in `vcpkg.json` and pulls in 15 Boost dependencies.
 - `expat` is in `vcpkg.json` and linked through `expat::expat` in `Source/CMakeHelpers/ImportPackages.cmake`. No engine source includes `expat.h`. CEGUI is configured with `ExpatParser` in `Source/ThirdParty/CMakeHelpers/ImportLargeLibs.cmake`.
 - Expat is a streaming parser. It builds no tree and writes no XML, so it cannot serve as the read and write backend on its own.
-- Trunk `XML::readXML` on malformed input logs through `ERROR_XML_INVALID_FILE` and returns without throwing. It can leave the caller's tree partly filled, because Boost writes into the tree while it parses. The PR-0 golden test asserts only that the read does not throw. PR-1 decides whether `XML::Node` reads leave the target unchanged on error.
+- Trunk `XML::readXML` on malformed input logs through `ERROR_XML_INVALID_FILE` and returns without throwing. It can leave the caller's tree partly filled, because Boost writes into the tree while it parses. The PR-0 golden test asserts only that the read does not throw.
 - `XML::readXML` formats a localised message on its error path. Unit tests that reach that path need `platformInitRunListener::LocalizationScope`, or they crash in the message lookup.
 
 ## Decision
 
-- **D1. Backend.** Use pugixml, available in the vcpkg tree with no runtime dependencies, for both reading and writing. The engine wraps it in `XML::Document` and `XML::Node`. Expat stays linked for CEGUI. tinyxml2 is the fallback if pugixml fails the writer parity check in PR-1.
-- **D2. API shape.** `XML::Node` keeps the ptree key grammar: dotted paths, `<xmlattr>` for attributes, and `<xmlcomment>` for comments. Throwing reads become explicit results. The serializer call sites change their type names and their throwing reads, and nothing else.
-- **D3. Output.** Unedited XML files keep the bytes Boost writes today. Byte parity is checked against golden hashes captured from trunk before the change.
+- **D1. Backend.** Use pugixml, available in the vcpkg tree with no runtime dependencies, for both reading and writing. The engine wraps it in `XML::Document` and `XML::Node`. Expat stays linked for CEGUI.
+- **D2. API shape.** `XML::Node` has a native, typed API: child lookup by name, iteration over same-named children, attribute lookup, and typed value reads with a default or an `std::optional` result. Reads never throw. `XML::Node` does not parse dotted paths and has no `<xmlattr>` or `<xmlcomment>` keys. If a dotted-path helper eases the migration of the ptree call sites, it lives in a separate migration-only header and is deleted before the series ends.
+- **D3. Output.** Saved files must keep their data, not their bytes. Indentation, empty-element form, and float formatting may differ from what Boost writes. Semantic round-trip tests check that save, load, and save again give the same data. One dedicated commit re-saves all repo XML through the new writer, so later diffs show only real edits.
 - **D4. Numbers.** Keep the digits Boost writes today. Changing numeric precision is a separate decision, because it changes saved values.
+- **D5. Case-insensitive lookup.** `XML::Document` has a lookup mode chosen at construction. The default is case-sensitive, as pugixml is. The config serializer and the project manager use the case-insensitive mode, so their lookups behave as `iptree` does today.
+- **D6. Failed parse.** A read parses into a temporary document and replaces the target only on success. On a parse error the target is left unchanged, and the error is logged once with the line and column.
+- **D7. Allocation.** pugixml allocates through the engine's allocation path, installed with `pugi::set_memory_management_functions`, and records each request through `Memory::RecordExternalRequest` with its own `ExternalAllocationOrigin`. XML loading then shows up in allocation tracking as described in [Memory and allocation tracking](../architecture/memory.md).
 
 ## Consequences
 
-- Scene, config, key binding, and editor XML keep their on-disk shape. The golden corpus in `Source/UnitTests/Test-Engine/XMLGoldenFixtures/` pins representative shapes.
-- A `ptree` to `XML::Node` migration is one wave. No compatibility adapter remains after PR-2, per the migrate-callers-then-delete-legacy-apis rule.
-- `XMLParser.cpp` keeps the trimming and non-trimming read modes that already exist. The two modes must survive the port.
+- The benefits are load-time speed, less memory churn while loading, and a lighter dependency tree. Frame time does not change, because XML is read and written only while loading and saving, never in the per-frame update.
+- The first save of each file after the switch may change its formatting. The re-save commit absorbs that change for every file in the repo at once.
+- Serializers move from ptree key strings to typed node calls. This changes more lines in PR-2 than a type rename, but it removes runtime path parsing and ptree's key quirks from every read.
+- No ptree adapter or dotted-path helper remains when the series ends. A shim that outlives the migration keeps two ways to address the same data, and every new caller would have to choose between them.
+- `XMLParser.cpp` keeps the trimming and non-trimming read modes that already exist. Both modes must survive the port.
 - The engine gains a pugixml dependency and loses the `boost-property-tree` dependency. `boost-asio` still needs `boost-headers` and `boost-system`, so the Boost tree shrinks without disappearing.
 - Serializer headers that take `XML::Node` include the pugixml-backed header directly. This raises compile-time cost for those translation units, and PR-2 measures it.
+- The migration edits serializers in terrain, vegetation, particles, and physics. Open PRs #106, #111, and #119 touch the same files, so PR-1 starts only after those three merge.
