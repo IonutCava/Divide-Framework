@@ -346,4 +346,13 @@ namespace Divide
         data._startColour.clear();
         CHECK_FALSE(data.hasChannels(ParticleBasicColourUpdater{}.requiredChannels()));
     }
+
+    TEST_CASE("Particle source attach is exclusive", "[particles]")
+    {
+        auto source = std::make_shared<ParticleSource>(1.f);
+        REQUIRE(source->attach());
+        CHECK_FALSE(source->attach());
+        source->detach();
+        CHECK(source->attach());
+    }
 }

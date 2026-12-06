@@ -98,7 +98,13 @@ TEST_CASE("Particle XML rejects malformed settings without changing the descript
         CHECK(previous._capacity == 1024u);
     };
     checkRejected("particles.<xmlattr>.version", "2");
+    checkRejected("particles.<xmlattr>.version", "bad");
     checkRejected("particles.capacity", "0");
+    {
+        ParticleEmitterSettings tooLong;
+        tooLong._texture = std::string(256u, 'x').c_str();
+        CHECK_FALSE(ValidateParticleEmitterSettings(tooLong));
+    }
     checkRejected("particles.capacity", "32769");
     checkRejected("particles.capacity", "potato");
     checkRejected("particles.enabled", "perhaps");

@@ -138,7 +138,7 @@ namespace Divide
     {
         for (SceneGraphNode* node : sceneGraph()->getNodesByType(SceneNodeType::TYPE_PARTICLE_EMITTER))
         {
-            static_cast<ParticleEmitter&>(node->getNode()).applyPendingSettings(node);
+            DIVIDE_UNUSED(static_cast<ParticleEmitter&>(node->getNode()).applyPendingSettings(node));
         }
         return true;
     }
@@ -672,7 +672,8 @@ namespace Divide
     SceneGraphNode* Scene::addParticleEmitter( const std::string_view name,
                                               std::shared_ptr<ParticleData> data,
                                               SceneGraphNode* parentNode,
-                                              const ParticleEmitterSettings* settings )
+                                              const ParticleEmitterSettings* settings,
+                                              const SceneGraphNodeDescriptor* nodeDescriptor )
     {
         DIVIDE_ASSERT( !name.empty(),
                       "Scene::addParticleEmitter error: invalid name specified!" );
@@ -685,40 +686,61 @@ namespace Divide
         DIVIDE_ASSERT( emitter != INVALID_HANDLE<ParticleEmitter>, "Scene::addParticleEmitter error: Could not instantiate emitter!" );
 
         WAIT_FOR_CONDITION(Get(emitter)->getState() == ResourceState::RES_LOADED);
+        ParticleEmitter* particle = Get(emitter);
         if (settings != nullptr)
         {
-            DIVIDE_UNUSED(Get(emitter)->applySettings(*settings));
-            Get(emitter)->applyPendingSettings();
+            if (!particle->applySettings(*settings) || !particle->applyPendingSettings())
+            {
+                DestroyResource(emitter);
+                return nullptr;
+            }
         }
 
-        if (data != nullptr && !Get(emitter)->initData(data))
+        if (data != nullptr)
         {
-            DestroyResource(emitter);
-            return nullptr;
+            if (settings != nullptr && settings->_capacity != data->totalCount())
+            {
+                DestroyResource(emitter);
+                return nullptr;
+            }
+            if (!particle->initData(data))
+            {
+                DestroyResource(emitter);
+                return nullptr;
+            }
         }
 
         SceneGraphNodeDescriptor particleNodeDescriptor;
+        if (nodeDescriptor != nullptr)
+        {
+            particleNodeDescriptor = *nodeDescriptor;
+        }
         particleNodeDescriptor._name = name;
         particleNodeDescriptor._nodeHandle = FromHandle(emitter);
-        particleNodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
-        particleNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
-                                                to_base( ComponentType::BOUNDS ) |
-                                                to_base( ComponentType::RENDERING ) |
-                                                to_base( ComponentType::SELECTION );
+        if (nodeDescriptor == nullptr)
+        {
+            particleNodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
+        }
+        particleNodeDescriptor._componentMask |= to_base( ComponentType::TRANSFORM ) |
+                                                 to_base( ComponentType::BOUNDS ) |
+                                                 to_base( ComponentType::RENDERING ) |
+                                                 to_base( ComponentType::SELECTION );
+        particleNodeDescriptor._componentMask &= ~to_base( ComponentType::NETWORKING );
 
         return parentNode->addChildNode( particleNodeDescriptor );
     }
 
     SceneGraphNode* Scene::addParticleEmitter(const std::string_view name,
                                              const ParticleEmitterSettings& settings,
-                                             SceneGraphNode* parentNode)
+                                             SceneGraphNode* parentNode,
+                                             const SceneGraphNodeDescriptor* nodeDescriptor)
     {
         if (!ValidateParticleEmitterSettings(settings))
         {
             Console::errorfn("Invalid particle settings for [{}]", name);
             return nullptr;
         }
-        return addParticleEmitter(name, std::shared_ptr<ParticleData>{}, parentNode, &settings);
+        return addParticleEmitter(name, std::shared_ptr<ParticleData>{}, parentNode, &settings, nodeDescriptor);
     }
 
     void Scene::addTerrain( SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName )

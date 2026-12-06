@@ -908,14 +908,24 @@ namespace Divide {
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
 
+            const bool particleSettingsValid = g_currentNodeType != SceneNodeType::TYPE_PARTICLE_EMITTER ||
+                                               ValidateParticleEmitterSettings(g_particleSettings);
+            if (!particleSettingsValid)
+            {
+                ImGui::BeginDisabled();
+            }
             if (ImGui::Button("Yes", ImVec2(120, 0)))
             {
-                createNode(); 
-                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
-
-                ImGui::CloseCurrentPopup();
-              
-                _parentNode = nullptr;
+                if (createNode())
+                {
+                    Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+                    ImGui::CloseCurrentPopup();
+                    _parentNode = nullptr;
+                }
+            }
+            if (!particleSettingsValid)
+            {
+                ImGui::EndDisabled();
             }
             ImGui::EndPopup();
         }
@@ -962,17 +972,25 @@ namespace Divide {
         Attorney::EditorSolutionExplorerWindow::loadNode(_parent, sgn);
     }
 
-    void SolutionExplorerWindow::createNode()
+    bool SolutionExplorerWindow::createNode()
     {
         switch ( g_currentNodeType )
         {
             case SceneNodeType::TYPE_PARTICLE_EMITTER:
             {
+                if (!ValidateParticleEmitterSettings(g_particleSettings))
+                {
+                    return false;
+                }
                 ProjectManager* manager = context().kernel().projectManager().get();
                 Scene* scene = manager->activeProject()->getActiveScene();
-                DIVIDE_UNUSED(scene->addParticleEmitter(g_nodeDescriptor._name.c_str(), g_particleSettings, _parentNode));
+                if (scene->addParticleEmitter(g_nodeDescriptor._name.c_str(), g_particleSettings, _parentNode, &g_nodeDescriptor) == nullptr)
+                {
+                    return false;
+                }
                 g_particleSettings = {};
-            } break;
+                return true;
+            }
             case SceneNodeType::TYPE_WATER:
             case SceneNodeType::TYPE_INFINITEPLANE:
             case SceneNodeType::TYPE_SPHERE_3D:
@@ -983,12 +1001,10 @@ namespace Divide {
             case SceneNodeType::TYPE_TERRAIN:
             case SceneNodeType::TYPE_TRANSFORM:
             case SceneNodeType::TYPE_SKY:
-            case SceneNodeType::TYPE_VEGETATION: break;
+            case SceneNodeType::TYPE_VEGETATION: return true;
             case SceneNodeType::COUNT:
-            default: DIVIDE_UNEXPECTED_CALL();
+            default: DIVIDE_UNEXPECTED_CALL(); return false;
         }
-
-        return;
     }
 
     void SolutionExplorerWindow::drawChangeParentWindow()

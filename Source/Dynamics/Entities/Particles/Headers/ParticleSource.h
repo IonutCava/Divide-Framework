@@ -59,6 +59,8 @@ class ParticleSource : public NonCopyable
     [[nodiscard]] U64 emittedCount() const noexcept { return _emittedCount; }
     [[nodiscard]] U64 droppedCount() const noexcept { return _droppedCount; }
     [[nodiscard]] U32 requiredChannels() const noexcept { return _requiredChannels; }
+    [[nodiscard]] bool attach() noexcept;
+    void detach() noexcept;
 
   private:
     F32 _emitRate = 0.f;
@@ -75,6 +77,7 @@ class ParticleSource : public NonCopyable
     float3 _position = VECTOR3_ZERO;
     quatf _orientation{};
     float3 _scale = VECTOR3_UNIT;
+    bool _attached = false;
     vector<std::shared_ptr<const ParticleGenerator>> _particleGenerators;
 };
 }

@@ -105,7 +105,8 @@ bool ValidateParticleEmitterSettings(const ParticleEmitterSettings& settings) no
         return colour.r >= 0.f && colour.r <= 1.f && colour.g >= 0.f && colour.g <= 1.f &&
                colour.b >= 0.f && colour.b <= 1.f && colour.a >= 0.f && colour.a <= 1.f;
     };
-    return finite && settings._capacity > 0u && settings._capacity <= Config::Particles::MAX_AUTHORED_CAPACITY &&
+    return finite && settings._texture.size() < 256u &&
+           settings._capacity > 0u && settings._capacity <= Config::Particles::MAX_AUTHORED_CAPACITY &&
            settings._rate >= 0.f && settings._rate <= Config::Particles::MAX_AUTHORED_RATE && settings._shape <= 1u &&
            settings._velocityMode <= 2u && settings._collision <= 1u &&
            settings._halfExtent.x >= 0.f && settings._halfExtent.y >= 0.f && settings._halfExtent.z >= 0.f &&
@@ -122,7 +123,8 @@ bool LoadParticleEmitterSettings(const boost::property_tree::ptree& tree, Partic
     ParticleEmitterSettings candidate{};
     try
     {
-        if (tree.get<U32>("particles.<xmlattr>.version", 1u) != 1u)
+        if (tree.get_optional<std::string>("particles.<xmlattr>.version") &&
+            tree.get<U32>("particles.<xmlattr>.version") != 1u)
         {
             return false;
         }
@@ -295,17 +297,17 @@ void ParticleEmitter::registerParticleEditorFields(PlatformContext& context)
     _editorComponent->onChangedCbk([this](const std::string_view field) { onParticleEditorChange(field); });
 }
 
-void ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
+bool ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
 {
     if (!_settingsDirty || _editorComponent == nullptr)
     {
-        return;
+        return true;
     }
     const ParticleEmitterSettings candidate = _settings;
     if (_settingsInitialized && candidate == _appliedSettings)
     {
         _settingsDirty = false;
-        return;
+        return true;
     }
     if (_settingsInitialized && candidate._capacity == _appliedSettings._capacity &&
         candidate._texture == _appliedSettings._texture)
@@ -332,7 +334,7 @@ void ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
             enableEmitter(candidate._enabled);
             _appliedSettings = candidate;
             _settingsDirty = false;
-            return;
+            return true;
         }
     }
     constexpr U32 channels = to_U32(ParticleDataProperties::PROPERTIES_POS) | to_U32(ParticleDataProperties::PROPERTIES_VEL) |
@@ -403,15 +405,27 @@ void ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
         updaters.push_back(floor);
     }
     updaters.push_back(std::make_shared<ParticleBasicColourUpdater>());
-    vector<std::shared_ptr<ParticleSource>> sources;
-    sources.push_back(MOV(source));
-    if (!initData(data))
+    if (!source->attach())
     {
         _settings = _appliedSettings;
         _settingsDirty = false;
-        return;
+        return false;
     }
-    _sources = MOV(sources);
+    if (!initData(data))
+    {
+        source->detach();
+        _settings = _appliedSettings;
+        _settingsDirty = false;
+        return false;
+    }
+    for (const std::shared_ptr<ParticleSource>& oldSource : _sources)
+    {
+        if (oldSource)
+        {
+            oldSource->detach();
+        }
+    }
+    _sources = { MOV(source) };
     _updaters = MOV(updaters);
     enableEmitter(candidate._enabled);
     _appliedSettings = candidate;
@@ -425,5 +439,6 @@ void ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
             rebuildDrawCommands(true);
         }
     }
+    return true;
 }
 }

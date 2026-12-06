@@ -244,6 +244,8 @@ bool ParticleEmitter::initData(const std::shared_ptr<ParticleData>& particleData
     _geometryRadius = std::sqrt(radiusSquared);
     _restartIndices = std::find(indices.begin(), indices.end(), U32_MAX) != indices.end();
     setMaterialTemplate(matHandle, vertexFormat);
+    _settings._capacity = particleCount;
+    _appliedSettings._capacity = particleCount;
 
     return true;
 }
@@ -440,7 +442,9 @@ void ParticleEmitter::enableEmitter(const bool state) noexcept
 
 void ParticleEmitter::addSource(const std::shared_ptr<ParticleSource>& source)
 {
-    if (source && (!_particles || _particles->hasChannels(source->requiredChannels())))
+    if (source &&
+        (!_particles || _particles->hasChannels(source->requiredChannels())) &&
+        source->attach())
     {
         _sources.push_back(source);
     }

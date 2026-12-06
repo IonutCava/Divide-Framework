@@ -77,7 +77,7 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
     void saveToXML(boost::property_tree::ptree& tree) const override;
     void loadFromXML(const boost::property_tree::ptree& tree) override;
     void registerParticleEditorFields(PlatformContext& context);
-    void applyPendingSettings(SceneGraphNode* node = nullptr);
+    [[nodiscard]] bool applyPendingSettings(SceneGraphNode* node = nullptr);
     void onParticleEditorChange(std::string_view fieldName);
 
     /// SceneNode concrete implementations

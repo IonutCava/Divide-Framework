@@ -63,6 +63,21 @@ void ParticleSource::updateTransform(const float3& position, const quatf& orient
     _scale = scale;
 }
 
+bool ParticleSource::attach() noexcept
+{
+    if (_attached)
+    {
+        return false;
+    }
+    _attached = true;
+    return true;
+}
+
+void ParticleSource::detach() noexcept
+{
+    _attached = false;
+}
+
 void ParticleSource::emit(const U64 deltaTimeUS, const std::shared_ptr<ParticleData>& p)
 {
     if (DIVIDE_ASSERT(p != nullptr, "Particle data is null"))

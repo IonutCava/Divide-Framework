@@ -19,6 +19,7 @@
 
 #include "ECS/Systems/Headers/ECSManager.h"
 #include "ECS/Systems/Headers/BoundsSystem.h"
+#include "ECS/Systems/Headers/TransformSystem.h"
 #include "ECS/Systems/Headers/RigidBodySystem.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
@@ -548,10 +549,14 @@ namespace Divide
             if (!emitters.empty())
             {
                 bounds = GetECSEngine().GetSystemManager()->GetSystem<BoundsSystem>();
-                // Node transforms have resolved when BoundsSystem starts collecting bounds revisions.
+                // Local transforms are current. Resolve world values before emission so moving emitters spawn in place.
                 Attorney::BoundsSystemSceneGraph::beforeBoundsUpdate(*bounds, [](void* context)
                 {
                     ParticleTick& tick = *static_cast<ParticleTick*>(context);
+                    if (TransformSystem* transforms = tick._emitters.front()->sceneGraph()->GetECSEngine().GetSystemManager()->GetSystem<TransformSystem>())
+                    {
+                        transforms->resolveWorldTransforms({tick._emitters.data(), tick._emitters.size()});
+                    }
                     Parallel_For(tick._pool,
                                  ParallelForDescriptor{._iterCount = to_U32(tick._emitters.size()),
                                                        ._partitionSize = g_nodesPerPartition},
