@@ -1179,6 +1179,8 @@ namespace Divide
             CHECK( PhysicsJoltRayTestAccess::tickPoseKeepsTerrainInWorld( jolt, unitScale, float3{ 8.f, 0.f, 0.f }, unitScale, localBounds ) );
             CHECK( PhysicsJoltRayTestAccess::suspendsTerrainWhenHeightDataCleared( jolt ) );
             CHECK( PhysicsJoltRayTestAccess::rebuildsTerrainShapeWhenHeightDataReloaded( jolt ) );
+            // Recook must re-validate the target pose; ShapeThenPose would otherwise publish the padded field far away.
+            CHECK( PhysicsJoltRayTestAccess::suspendsTerrainWhenReloadExpandsBoundsDuringPoseChange( jolt ) );
 
             // Scene box can accept a pose whose cooked padded heightfield world bounds overflow.
             const float3 paddedScale{ F32_MAX / 80.f, 1.f, 1.f };
