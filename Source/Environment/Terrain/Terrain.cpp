@@ -111,6 +111,22 @@ TerrainRawSampleLoad ReadTerrainRawSamples( std::istream& stream, const I64 expe
     return result;
 }
 
+TerrainCollisionRawUpdate LoadTerrainCollisionRaw( std::istream* const openedStream, const I64 expectedBytes )
+{
+    // Always start cleared so a reload after a missing RAW cannot keep a previous true.
+    TerrainCollisionRawUpdate result{};
+    if ( openedStream == nullptr )
+    {
+        return result;
+    }
+
+    const TerrainRawSampleLoad loaded = ReadTerrainRawSamples( *openedStream, expectedBytes );
+    result._bytes = loaded._bytes;
+    result._collisionHeightDataValid = loaded._exactSize && !result._bytes.empty();
+    result._hadTrailingBytes = !result._bytes.empty() && !loaded._exactSize;
+    return result;
+}
+
 namespace
 {
     constexpr U16 BYTE_BUFFER_VERSION = 3u;
@@ -698,16 +714,18 @@ bool Terrain::loadResources( PlatformContext& context )
     U64 rawHash = val_64_const;
     {
         std::ifstream stream;
+        std::istream* opened = nullptr;
         if ( readFile( terrainMapLocation, terrainRawFile.string(), FileType::BINARY, stream ) == FileError::NONE )
         {
-            TerrainRawSampleLoad loaded = ReadTerrainRawSamples( stream, rawSize );
-            raw = MOV( loaded._bytes );
-            _collisionHeightDataValid = loaded._exactSize && !raw.empty();
-            if ( !raw.empty() && !loaded._exactSize )
-            {
-                Console::warnfn( "Terrain [ {} ] RAW [ {} ] has trailing bytes; CPU samples kept, Jolt collider disabled",
-                                 resourceName().c_str(), terrainRawFile.string().c_str() );
-            }
+            opened = &stream;
+        }
+        TerrainCollisionRawUpdate loaded = LoadTerrainCollisionRaw( opened, rawSize );
+        raw = MOV( loaded._bytes );
+        _collisionHeightDataValid = loaded._collisionHeightDataValid;
+        if ( loaded._hadTrailingBytes )
+        {
+            Console::warnfn( "Terrain [ {} ] RAW [ {} ] has trailing bytes; CPU samples kept, Jolt collider disabled",
+                             resourceName().c_str(), terrainRawFile.string().c_str() );
         }
         for ( const U8 value : raw )
         {
