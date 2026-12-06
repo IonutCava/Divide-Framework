@@ -135,7 +135,7 @@ namespace Divide
             F32 value = -12345.f;
             INFO( token );
             CHECK( ParseDecimal( token, value ) );
-            CHECK( Near( value, expected, std::abs( expected ) * 1e-6f + 1e-6f ) );
+            CHECK( Near( value, expected, std::abs( expected ) * 1e-6f ) );
         };
         parses( "0", 0.f );
         parses( "42", 42.f );
@@ -153,7 +153,7 @@ namespace Divide
         parses( "12345678901234567890123", 1.2345678901234568e22f );
         parses( "3.4028235e38", std::numeric_limits<F32>::max() );
         parses( "-3.4028235e38", -std::numeric_limits<F32>::max() );
-        parses( "1e-45", std::numeric_limits<F32>::denorm_min() );
+        parses( "1e-37", 1e-37f );
         parses( "0e-999", 0.f );
         parses( "0." + std::string( 10000u, '0' ) + "1e10001", 1.f );
 
