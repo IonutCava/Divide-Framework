@@ -54,6 +54,57 @@ namespace Divide
         return right * snap( Dot( center, right ) ) + up * snap( Dot( center, up ) ) + forward * snap( Dot( center, forward ) );
     }
 
+    float4 ShadowMap::CascadeSliceSphere( const CameraSnapshot& camera, const F32 nearFraction, const F32 farFraction ) noexcept
+    {
+        static constexpr F32 ndcCorners[4][2]{ { -1.f, 1.f }, { 1.f, 1.f }, { 1.f, -1.f }, { -1.f, -1.f } };
+
+        const F32 clipRange = camera._zPlanes.max - camera._zPlanes.min;
+        const F32 sliceDepths[2]{ camera._zPlanes.min + clipRange * nearFraction, camera._zPlanes.min + clipRange * farFraction };
+
+        // The corners stay in view space until the centre is known. Unprojecting them through the inverse view-projection
+        // adds float error that changes with the view, and the rounded radius then flips between steps from frame to frame.
+        // Only near-plane points are unprojected: at the far plane the inverse projection loses most of its precision.
+        float3 corners[8];
+        float3 center = VECTOR3_ZERO;
+        for ( U8 i = 0u; i < 4u; ++i )
+        {
+            const float4 nearPoint = camera._invProjectionMatrix * float4( ndcCorners[i][0], ndcCorners[i][1], 0.f, 1.f );
+            const float3 nearCorner = nearPoint.xyz / nearPoint.w;
+            for ( U8 j = 0u; j < 2u; ++j )
+            {
+                float3& corner = corners[i + j * 4u];
+                corner = camera._isOrthoCamera ? float3( nearCorner.x, nearCorner.y, -sliceDepths[j] )
+                                               : nearCorner * (sliceDepths[j] / -nearCorner.z);
+                center += corner;
+            }
+        }
+        center /= 8.f;
+
+        F32 radiusSq = 0.f;
+        for ( const float3& corner : corners )
+        {
+            radiusSq = std::max( radiusSq, (corner - center).lengthSquared() );
+        }
+
+        const F32 radius = std::ceil( Sqrt<F32>( radiusSq ) * 16.f ) / 16.f;
+        return float4( (camera._invViewMatrix * float4( center, 1.f )).xyz, radius );
+    }
+
+    F32 ShadowMap::CascadeCasterDepthExtension( const BoundingBox& casters, const float3& center, const float3& lightDirection,
+                                                const F32 halfDepth, const F32 step ) noexcept
+    {
+        if ( lightDirection.lengthSquared() <= EPSILON_F32 )
+        {
+            return 0.f;
+        }
+
+        const float3 forward = Normalized( lightDirection );
+        const float3 halfExtent = casters.getHalfExtent();
+        const F32 projectedHalfExtent = Dot( halfExtent, float3( std::abs( forward.x ), std::abs( forward.y ), std::abs( forward.z ) ) );
+        const F32 reachTowardsLight = projectedHalfExtent - Dot( casters.getCenter() - center, forward );
+        return QuantiseUpToStep( std::max( 0.f, reachTowardsLight - halfDepth ), step );
+    }
+
     ShadowStaticCacheKey ShadowMap::StaticCacheKey(const Configuration& config, const Light& light, const Camera& shadowCamera,
                                                    const Camera& playerCamera, const RenderTarget& target,
                                                    const U8 splitCount)
