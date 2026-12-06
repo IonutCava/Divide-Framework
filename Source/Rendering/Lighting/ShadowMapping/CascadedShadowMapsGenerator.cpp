@@ -246,13 +246,11 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        const float2 cameraPlanes = shadowCamera.snapshot()._zPlanes;
+        const CameraSnapshot& cameraSnapshot = shadowCamera.snapshot();
+        const float2 cameraPlanes = cameraSnapshot._zPlanes;
         const SplitDepths splitDepths = calculateSplitDepths( light, cameraPlanes );
         const F32 clipRange = cameraPlanes.max - cameraPlanes.min;
 
-        const mat4<F32> invViewProj = GetInverse( shadowCamera.viewProjectionMatrix() );
-
-        F32 appliedDiff = 0.0f;
         for ( U8 cascadeIterator = 0; cascadeIterator < numSplits; ++cascadeIterator )
         {
             Camera* lightCam = ShadowMap::shadowCameras( ShadowType::CSM )[cascadeIterator];
@@ -269,88 +267,37 @@ namespace Divide
             }
             const F32 splitDistance = splitDepths[cascadeIterator];
 
-            float3 frustumCornersWS[8]
-            {
-                {-1.0f,  1.0f,  0.0f},
-                { 1.0f,  1.0f,  0.0f},
-                { 1.0f, -1.0f,  0.0f},
-                {-1.0f, -1.0f,  0.0f},
-                {-1.0f,  1.0f,  1.0f},
-                { 1.0f,  1.0f,  1.0f},
-                { 1.0f, -1.0f,  1.0f},
-                {-1.0f, -1.0f,  1.0f},
-            };
-
-            for ( float3& corner : frustumCornersWS )
-            {
-                const float4 inversePoint = invViewProj * float4( corner, 1.0f );
-                corner.set( inversePoint / inversePoint.w );
-            }
-
-            for ( U8 i = 0; i < 4; ++i )
-            {
-                const float3 cornerRay = frustumCornersWS[i + 4] - frustumCornersWS[i];
-                const float3 nearCornerRay = cornerRay * prevSplitDistance;
-                const float3 farCornerRay = cornerRay * splitDistance;
-
-                frustumCornersWS[i + 4] = frustumCornersWS[i] + farCornerRay;
-                frustumCornersWS[i] = frustumCornersWS[i] + nearCornerRay;
-            }
-
-            float3 frustumCenter = VECTOR3_ZERO;
-            for ( const float3& corner : frustumCornersWS )
-            {
-                frustumCenter += corner;
-            }
-            frustumCenter /= 8.0f;
-
-            F32 radius = 0.0f;
-            for ( const float3& corner : frustumCornersWS )
-            {
-                const F32 distance = (corner - frustumCenter).lengthSquared();
-                radius = std::max( radius, distance );
-            }
-            radius = std::ceil( Sqrt<F32>( radius ) * 16.0f ) / 16.0f;
-            // The radius is invariant under camera motion; snapping the centre makes the whole cascade stable within a cell.
+            const float4 sliceSphere = ShadowMap::CascadeSliceSphere( cameraSnapshot, prevSplitDistance, splitDistance );
+            const F32 radius = sliceSphere.w;
+            // The radius is the same for every view; snapping the centre makes the whole cascade stable within a cell.
             const F32 snapStep = (2.f * radius) / 16.f;
-            radius += appliedDiff;
-            frustumCenter = ShadowMap::SnapCascadeCenter( frustumCenter, light.directionCache(), snapStep );
+            const float3 frustumCenter = ShadowMap::SnapCascadeCenter( sliceSphere.xyz, light.directionCache(), snapStep );
             // Padding by half a cell keeps the true slice inside the cascade wherever the camera sits in its cell.
             const F32 snapPadding = snapStep * 0.5f;
 
-            float3 maxExtents( radius + snapPadding, radius + snapPadding, radius + snapPadding );
-            float3 minExtents = -maxExtents;
+            // The lateral extents set the texel size and must never depend on what the camera sees, or every texel
+            // moves whenever they change. Scene fitting may only pull the near plane towards the light.
+            const float3 maxExtents( radius + snapPadding, radius + snapPadding, radius + snapPadding );
+            const float3 minExtents = -maxExtents;
 
-            //Position the view matrix looking down the center of the frustum with an arbitrary light direction
-            float3 lightPosition = frustumCenter - light.directionCache() * (light.csmNearClipOffset() - minExtents.z);
-            mat4<F32> lightViewMatrix = lightCam->lookAt( lightPosition, frustumCenter, WORLD_Y_AXIS );
-
+            F32 casterDepthExtension = 0.f;
             if ( cascadeIterator > 0 && light.csmUseSceneAABBFit()[cascadeIterator] )
             {
                 const ShadowCasterBounds& previous = light.cascadeBoundsFeedback()[cascadeIterator];
                 if ( previous._valid )
                 {
-                    BoundingBox meshAABB{ previous._bounds };
-                    meshAABB.transform( lightViewMatrix );
-                    appliedDiff = QuantiseUpToStep( std::max( 0.f, meshAABB.getHalfExtent().y - radius ), snapStep );
-                    if ( appliedDiff > 0.5f )
-                    {
-                        radius += appliedDiff * 0.75f;
-
-                        maxExtents.set( radius + snapPadding, radius + snapPadding, radius + snapPadding );
-                        minExtents = -maxExtents;
-
-                        //Position the view matrix looking down the center of the frustum with an arbitrary light direction
-                        lightPosition = frustumCenter - light.directionCache() * (light.csmNearClipOffset() - minExtents.z);
-                        lightViewMatrix = lightCam->lookAt( lightPosition, frustumCenter, WORLD_Y_AXIS );
-                    }
+                    casterDepthExtension = ShadowMap::CascadeCasterDepthExtension( previous._bounds, frustumCenter, light.directionCache(), maxExtents.z, snapStep );
                 }
             }
+
+            //Position the view matrix looking down the center of the frustum with an arbitrary light direction
+            const float3 lightPosition = frustumCenter - light.directionCache() * (light.csmNearClipOffset() + casterDepthExtension - minExtents.z);
+            const mat4<F32> lightViewMatrix = lightCam->lookAt( lightPosition, frustumCenter, WORLD_Y_AXIS );
 
             const float2 clip
             {
                 0.0001f,
-                maxExtents.z - minExtents.z + std::max( 0.f, light.csmNearClipOffset() )
+                maxExtents.z - minExtents.z + casterDepthExtension + std::max( 0.f, light.csmNearClipOffset() )
             };
 
             mat4<F32> lightOrthoMatrix = Camera::Ortho( minExtents.x, maxExtents.x, minExtents.y, maxExtents.y, clip.min, clip.max );
