@@ -168,6 +168,22 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
         }
     }
     {
+        ResourceDescriptor<Texture> texture( "Disabled SSAO" );
+        texture.waitForReady( true );
+        texture._propertyDescriptor._mipMappingState = MipMappingState::OFF;
+        texture._propertyDescriptor._textureOptions._outputSRGB = false;
+        _disabledSSAO = CreateResource( texture );
+
+        constexpr std::array<Byte, 4> unoccluded{ Byte{ 255u }, Byte{ 255u }, Byte{ 255u }, Byte{ 255u } };
+        if ( _disabledSSAO == INVALID_HANDLE<Texture> ||
+             Get( _disabledSSAO )->createWithData( unoccluded, vec3<U16>( 1u ), {} ) != ImageUsage::SHADER_READ )
+        {
+            Console::errorfn( "Failed to create the disabled SSAO fallback texture." );
+            Console::Flush();
+            std::abort();
+        }
+    }
+    {
         const SamplerDescriptor defaultSampler
         {
             ._minFilter = TextureFilter::NEAREST,
@@ -410,6 +426,7 @@ PreRenderBatch::~PreRenderBatch()
 
     DestroyResource(_currentLuminance);
     DestroyResource(_disabledSSR);
+    DestroyResource(_disabledSSAO);
     DestroyResource(_toneMap);
     DestroyResource(_createHistogram);
     DestroyResource(_averageHistogram);
@@ -426,6 +443,13 @@ Handle<Texture> PreRenderBatch::ssrTexture(const bool enabled) const noexcept
     return enabled
         ? _context.renderTargetPool().getRenderTarget( RenderTargetNames::SSR_RESULT )->getAttachment( RTAttachmentType::COLOUR )->texture()
         : _disabledSSR;
+}
+
+Handle<Texture> PreRenderBatch::ssaoTexture(const bool enabled) const noexcept
+{
+    return enabled
+        ? _context.renderTargetPool().getRenderTarget( RenderTargetNames::SSAO_RESULT )->getAttachment( RTAttachmentType::COLOUR )->texture()
+        : _disabledSSAO;
 }
 
 bool PreRenderBatch::operatorsReady() const noexcept
@@ -591,7 +615,8 @@ void PreRenderBatch::prePass(const PlayerIndex idx, const CameraSnapshot& camera
     }
     {
         DescriptorSetBinding& binding = AddBinding( cmd->_set, 4u, ShaderStageVisibility::FRAGMENT );
-        Set( binding._data, ssaoDataAtt->texture(), ssaoDataAtt->_descriptor._sampler );
+        const bool ssaoEnabled = (filterStack & (1u << to_U32( FilterType::FILTER_SS_AMBIENT_OCCLUSION ))) != 0u;
+        Set( binding._data, ssaoTexture( ssaoEnabled ), ssaoDataAtt->_descriptor._sampler );
     } 
 }
 

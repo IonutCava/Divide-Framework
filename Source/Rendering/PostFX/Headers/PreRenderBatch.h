@@ -130,6 +130,8 @@ class PreRenderBatch {
     [[nodiscard]] RenderTargetHandle edgesRT() const noexcept;
     [[nodiscard]] Handle<Texture> luminanceTex() const noexcept;
     [[nodiscard]] Handle<Texture> ssrTexture(bool enabled) const noexcept;
+    /// When SSAO is off its result target is never written, so lighting reads a white (unoccluded) texel instead
+    [[nodiscard]] Handle<Texture> ssaoTexture(bool enabled) const noexcept;
 
     [[nodiscard]] PreRenderOperator* getOperator(FilterType type) const;
 
@@ -198,6 +200,7 @@ class PreRenderBatch {
     ShaderBuffer_uptr _histogramBuffer{ nullptr };
     Handle<Texture> _currentLuminance{ INVALID_HANDLE<Texture> };
     Handle<Texture> _disabledSSR{ INVALID_HANDLE<Texture> };
+    Handle<Texture> _disabledSSAO{ INVALID_HANDLE<Texture> };
     Handle<ShaderProgram> _toneMap{ INVALID_HANDLE<ShaderProgram> };
     Handle<ShaderProgram> _createHistogram{ INVALID_HANDLE<ShaderProgram> };
     Handle<ShaderProgram> _averageHistogram{ INVALID_HANDLE<ShaderProgram> };

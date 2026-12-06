@@ -540,25 +540,6 @@ U8 SSAOPreRenderOperator::sampleCount() const noexcept
     return _kernelSampleCount[_genHalfRes ? 1 : 0];
 }
 
-void SSAOPreRenderOperator::prepare([[maybe_unused]] const PlayerIndex idx, GFX::CommandBuffer& bufferInOut)
-{
-    PreRenderOperator::prepare(idx, bufferInOut);
-
-    if (_stateChanged && !_enabled)
-    {
-        GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
-        renderPassCmd->_name = "DO_SSAO_CLEAR_TARGET";
-        renderPassCmd->_target = RenderTargetNames::SSAO_RESULT;
-        renderPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
-        renderPassCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_CLEAR_ENTRY;
-        renderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = DEFAULT_CLEAR_ENTRY;
-
-        GFX::EnqueueCommand<GFX::EndRenderPassCommand>(bufferInOut);
-    }
-
-    _stateChanged = false;
-}
-
 bool SSAOPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, [[maybe_unused]] const RenderTargetHandle& input, [[maybe_unused]] const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut)
 {
     DIVIDE_ASSERT(_enabled);
