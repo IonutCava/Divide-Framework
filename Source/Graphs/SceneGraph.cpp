@@ -340,7 +340,7 @@ namespace Divide
     void SceneGraph::onNodeDestroy( SceneGraphNode* oldNode )
     {
         invalidateWorldAO(*oldNode);
-        _nodeRemovalRevision.fetch_add( 1u, std::memory_order_release );
+        invalidateStructure();
         const I64 guid = oldNode->getGUID();
         const bool isRoot = oldNode == _root;
 
@@ -747,6 +747,18 @@ namespace Divide
         }
 
         return _root->findChild( nameHash, sceneNodeName, true );
+    }
+
+    SceneGraphNode* SceneGraph::findNodeByGUID( const I64 guid ) const
+    {
+        if ( _root != nullptr && _root->getGUID() == guid )
+        {
+            return _root;
+        }
+
+        SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
+        const auto it = _nodesByGUID.find( guid );
+        return it != _nodesByGUID.end() ? it->second : nullptr;
     }
 
     SceneGraphNode* SceneGraph::findNode( const I64 guid ) const

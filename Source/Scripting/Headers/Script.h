@@ -76,6 +76,7 @@ protected:
     void extractAtoms();
     void preprocessIncludes(const std::string& source, I32 level /*= 0 */);
     void caughtException(const std::string_view message, bool isEvalException) const;
+    void caughtThrownValue(const chaiscript::Boxed_Value& thrownValue) const;
 
 protected:
     static void handleOutput(std::string_view msg);

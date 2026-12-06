@@ -127,7 +127,11 @@ TEST_CASE("Scene script bindings register every call and ignore invalid handles"
             return to_string(handle) + ":" + to_string(position.size());
         };
     )");
+    const size_t functionsBefore = input.evalCode<size_t>("get_functions().size()");
     bindings.registerWith(input);
+    const size_t functionsAfter = input.evalCode<size_t>("get_functions().size()");
+    // Fails when registerWith gains a call that CallNames() does not list
+    CHECK_EQUAL(functionsAfter - functionsBefore, SceneScriptBindings::CallNames().size());
     input.eval();
 
     for (const char* name : SceneScriptBindings::CallNames())
@@ -139,6 +143,53 @@ TEST_CASE("Scene script bindings register every call and ignore invalid handles"
     const std::function<std::string()> callInvalidHandles = input.evalCode<std::function<std::string()>>("callInvalidHandles");
     CHECK_TRUE(callInvalidHandles);
     CHECK_EQUAL(callInvalidHandles(), std::string("-1:3"));
+#endif
+}
+
+TEST_CASE("Script eval logs content errors instead of throwing", "[scripting]")
+{
+    platformInitRunListener::PlatformInit();
+    const platformInitRunListener::LocalizationScope localization{};
+
+    Script emptyScript("");
+    CHECK_NOTHROW(emptyScript.eval());
+    CHECK_COMPARE(emptyScript.eval<D64>(), 0.0);
+
+    Script badCast("\"not a number\"");
+    CHECK_COMPARE(badCast.eval<D64>(), 0.0);
+
+    Script badSyntax("var x = ;");
+    CHECK_NOTHROW(badSyntax.eval());
+    CHECK_COMPARE(badSyntax.eval<D64>(), 0.0);
+}
+
+TEST_CASE("Script eval logs values thrown by the script itself", "[scripting]")
+{
+    platformInitRunListener::PlatformInit();
+    const platformInitRunListener::LocalizationScope localization{};
+
+    Script throwsString("throw(\"bad tuning\")");
+    CHECK_NOTHROW(throwsString.eval());
+    CHECK_COMPARE(throwsString.eval<D64>(), 0.0);
+
+    Script throwsNumber("throw(42)");
+    CHECK_NOTHROW(throwsNumber.eval());
+    CHECK_COMPARE(throwsNumber.eval<D64>(), 0.0);
+}
+
+TEST_CASE("Script eval logs exceptions thrown by bound functions", "[scripting]")
+{
+#if defined(DIVIDE_UBSAN_REQUESTED)
+    STUBBED("ToDo: Fix chaiscript function binding issues with UBSAN - Ionut");
+#else
+    platformInitRunListener::PlatformInit();
+    const platformInitRunListener::LocalizationScope localization{};
+
+    Script input("throwing_function()");
+    input.registerFunction([]() -> D64 { throw std::runtime_error("bound function failure"); }, "throwing_function");
+
+    CHECK_NOTHROW(input.eval());
+    CHECK_COMPARE(input.eval<D64>(), 0.0);
 #endif
 }
 

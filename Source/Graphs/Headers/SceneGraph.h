@@ -84,6 +84,8 @@ class SceneGraph final : NonCopyable,
     SceneGraphNode* findNode(const Str<128>& name, bool sceneNodeName = false) const;
     SceneGraphNode* findNode(U64 nameHash, bool sceneNodeName = false) const;
     SceneGraphNode* findNode(I64 guid) const;
+    /// Constant-time lookup of a live node; returns nullptr once the node is destroyed
+    [[nodiscard]] SceneGraphNode* findNodeByGUID(I64 guid) const;
 
     /// Update all nodes. Called from "updateSceneState" from class Scene
     void sceneUpdate(U64 deltaTimeUS, SceneState& sceneState);
@@ -99,8 +101,10 @@ class SceneGraph final : NonCopyable,
     void invalidateWorldAO(const SceneGraphNode& node) noexcept;
     void invalidateWorldAO() noexcept { _worldAORevision.fetch_add(1u, std::memory_order_relaxed); }
     [[nodiscard]] U64 worldAORevision() const noexcept { return _worldAORevision.load(std::memory_order_relaxed); }
-    /// Changes every time a node is destroyed, so callers that cache node pointers know to revalidate them
-    [[nodiscard]] U64 nodeRemovalRevision() const noexcept { return _nodeRemovalRevision.load(std::memory_order_acquire); }
+    /// Changes whenever a node is destroyed or gains or loses a component, so callers that cache node or
+    /// component pointers know to revalidate them
+    [[nodiscard]] U64 structureRevision() const noexcept { return _structureRevision.load(std::memory_order_acquire); }
+    void invalidateStructure() noexcept { _structureRevision.fetch_add(1u, std::memory_order_release); }
 
     /// Scratch is caller-owned temporary physics query storage, reused across calls (see docs/architecture/physics.md)
     bool intersect(const SGNIntersectionParams& params, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const;
@@ -184,7 +188,7 @@ class SceneGraph final : NonCopyable,
     bool _unloading = false;
     std::atomic<U64> _staticGeometryRevision{ 1u };
     std::atomic<U64> _worldAORevision{ 1u };
-    std::atomic<U64> _nodeRemovalRevision{ 0u };
+    std::atomic<U64> _structureRevision{ 0u };
     U64 _computedStaticGeometryRevision = 0u;
     BoundingBox _staticGeometryBounds{};
     bool _hasStaticGeometryBounds = false;

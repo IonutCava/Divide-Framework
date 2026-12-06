@@ -18,6 +18,10 @@ BEGIN_SCENE(LightEngine)
     bool load() override;
     void postLoadMainThread() override;
 
+   protected:
+    /// Runs on the fixed simulation step, so the animation speed does not depend on frame rate
+    void updateSceneStateInternal(U64 deltaTimeUS) override;
+
    private:
     void loadLightAnimationScript();
 

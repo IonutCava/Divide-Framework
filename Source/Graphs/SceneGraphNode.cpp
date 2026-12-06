@@ -70,6 +70,7 @@ void SceneGraphNode::AddSGNComponentInternal(SGNComponent* comp)
     Hacks._editorComponents.emplace_back(&comp->editorComponent());
 
     _componentMask |= to_U32(comp->type());
+    sceneGraph()->invalidateStructure();
 
     if (comp->type() == ComponentType::TRANSFORM)
     {   //Ewww
@@ -107,6 +108,7 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
                                   std::end(Hacks._editorComponents));
 
     _componentMask &= ~to_U32(comp->type());
+    sceneGraph()->invalidateStructure();
 
     if (comp->type() == ComponentType::TRANSFORM)
     {

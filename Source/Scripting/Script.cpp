@@ -3,6 +3,8 @@
 #include "Headers/Script.h"
 #include "Headers/ScriptBindings.h"
 
+#include "Core/Headers/StringHelper.h"
+
 #include "Utility/Headers/Localization.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/File/Headers/FileUpdateMonitor.h"
@@ -216,6 +218,17 @@ void Script::caughtException(const std::string_view message, const bool isEvalEx
     Console::printfn(Locale::Get(isEvalException ? _ID("SCRIPT_EVAL_EXCEPTION")
                                                  : _ID("SCRIPT_OTHER_EXCEPTION")),
                      message);
+}
+
+void Script::caughtThrownValue(const chaiscript::Boxed_Value& thrownValue) const
+{
+    if (thrownValue.get_type_info().bare_equal(chaiscript::user_type<std::string>()))
+    {
+        caughtException(chaiscript::boxed_cast<const std::string&>(thrownValue), true);
+        return;
+    }
+
+    caughtException(Util::StringFormat("Script threw a value of type [ {} ]", thrownValue.get_type_info().name()), true);
 }
 
 } //namespace Divide

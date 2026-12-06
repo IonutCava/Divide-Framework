@@ -27,8 +27,9 @@ class TransformComponent;
 ///
 /// Resolve handles once (for example at script load) and reuse them every
 /// tick: findNode searches the scene graph, the other calls do not. When a
-/// resolved node is destroyed its handle becomes invalid. Calls with an
-/// invalid handle, or a light call on a node without a light, do nothing.
+/// resolved node is destroyed its handle becomes invalid; when it loses its
+/// light, light calls on it do nothing. Calls with an invalid handle, or a
+/// light call on a node without a light, do nothing.
 class SceneScriptBindings
 {
 public:
@@ -60,11 +61,12 @@ private:
     };
 
     [[nodiscard]] const NodeEntry* entry( I32 handle );
-    void dropDestroyedNodes();
+    /// Re-resolves cached node and component pointers after a node is destroyed or loses a component
+    void refreshNodes();
 
 private:
     vector<NodeEntry> _nodes;
-    U64 _nodeRemovalRevision{ 0u };
+    U64 _structureRevision{ 0u };
     SceneGraph* _sceneGraph{ nullptr };
 };
 

@@ -59,51 +59,47 @@ void Script::registerFunction(const Func& function, const std::string& functionN
 }
 
 template<typename T>
-T Script::eval() {
-    DIVIDE_ASSERT(!_scriptSource.empty());
-    try {
-        return _script->eval<T>(_scriptSource);
-    } catch (const chaiscript::exception::eval_error &e) {
-        caughtException(e.pretty_print().c_str(), true);
-    }
-
-    return {};
-}
-
-template<>
-inline void Script::eval() {
-    DIVIDE_ASSERT(!_scriptSource.empty());
-    try {
-        _script->eval(_scriptSource);
-    } catch (const chaiscript::exception::eval_error &e) {
-        caughtException(e.pretty_print().c_str(), true);
-    }
+T Script::eval()
+{
+    return evalCode<T>(_scriptSource);
 }
 
 template<typename T>
-T Script::evalCode(const std::string& code) {
-    DIVIDE_ASSERT(!code.empty());
-    try {
-        return _script->eval<T>(code);
-    } catch (const chaiscript::exception::eval_error &e) {
-        caughtException(e.pretty_print().c_str(), true);
-    } catch (const std::exception &e) {
-        // bad_boxed_cast and friends. Content-driven code paths log and
-        // return an empty value instead of crashing the application.
-        caughtException(e.what(), true);
+T Script::evalCode(const std::string& code)
+{
+    // Script content must never stop the engine: every failure is logged and yields an empty value
+    if (code.empty())
+    {
+        caughtException("Empty script source", false);
+        return T();
     }
 
-    return {};
-}
-
-template<>
-inline void Script::evalCode(const std::string& code) {
-    DIVIDE_ASSERT(!code.empty());
-    try {
-        _script->eval(code);
-    } catch (const chaiscript::exception::eval_error &e) {
-        caughtException(e.pretty_print().c_str(), true);
+    try
+    {
+        if constexpr (std::is_void_v<T>)
+        {
+            _script->eval(code);
+            return;
+        }
+        else
+        {
+            return _script->eval<T>(code);
+        }
     }
+    catch (const chaiscript::exception::eval_error& e)
+    {
+        caughtException(e.pretty_print(), true);
+    }
+    catch (const std::exception& e)
+    {
+        caughtException(e.what(), false);
+    }
+    catch (const chaiscript::Boxed_Value& thrownValue)
+    {
+        caughtThrownValue(thrownValue);
+    }
+
+    return T();
 }
 
 } //namespace Divide

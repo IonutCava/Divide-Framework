@@ -1,8 +1,9 @@
 // LightEngine animated light field: motion and colour cycling.
 //
 // LightEngine::postLoadMainThread() in Source/Scenes/LightEngine/LightEngine.cpp
-// evaluates this script once every scene node exists, then calls
-// animateLights(deltaSeconds) once per 33 ms game-time tick. It provides:
+// evaluates this script once every scene node exists, then
+// LightEngine::updateSceneStateInternal() calls animateLights(deltaSeconds) on
+// every fixed simulation step. It provides:
 //
 //   lightGridRows, lightGridCols : size of the point-light grid it created,
 //                                  named "Light_point_<row>_<col>"

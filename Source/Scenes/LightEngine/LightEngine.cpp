@@ -38,8 +38,6 @@ namespace
     constexpr F32 g_lightGridHeight = 8.0f;
     constexpr F32 g_lightRange = 15.0f;
     constexpr const char* g_animationScriptFile = "scripts/lightEngineAnimation.chai";
-    /// Matches the 33 ms game-time tick the animation is driven with
-    constexpr D64 g_animationTickDelta = 0.033;
 }
 
 LightEngine::LightEngine(PlatformContext& context, Project& parent, const SceneEntry& entry)
@@ -144,33 +142,33 @@ void LightEngine::postLoadMainThread()
 
     // Every scene node exists by now, so the script can resolve any of them
     loadLightAnimationScript();
+}
 
-    if (_updateLightAnimation)
+void LightEngine::updateSceneStateInternal(const U64 deltaTimeUS)
+{
+    if (!_updateLightAnimation)
     {
-        addTaskTimer( TimerClass::GAME_TIME,
-                      Time::MillisecondsToMicroseconds( 33 ),
-                      [this]( [[maybe_unused]] const U64 elapsedTimeUS )
-                      {
-                          if (!_updateLightAnimation)
-                          {
-                              return;
-                          }
+        return;
+    }
 
-                          try
-                          {
-                              _updateLightAnimation(g_animationTickDelta);
-                          }
-                          catch (const chaiscript::exception::eval_error& e)
-                          {
-                              Console::errorfn("LightEngine: light animation script failed, animation stopped [ {} ]", e.pretty_print());
-                              _updateLightAnimation = {};
-                          }
-                          catch (const std::exception& e)
-                          {
-                              Console::errorfn("LightEngine: light animation script failed, animation stopped [ {} ]", e.what());
-                              _updateLightAnimation = {};
-                          }
-                      });
+    try
+    {
+        _updateLightAnimation(Time::MicrosecondsToSeconds<D64>(deltaTimeUS));
+    }
+    catch (const chaiscript::exception::eval_error& e)
+    {
+        Console::errorfn("LightEngine: light animation script failed, animation stopped [ {} ]", e.pretty_print());
+        _updateLightAnimation = {};
+    }
+    catch (const std::exception& e)
+    {
+        Console::errorfn("LightEngine: light animation script failed, animation stopped [ {} ]", e.what());
+        _updateLightAnimation = {};
+    }
+    catch (const chaiscript::Boxed_Value&)
+    {
+        Console::errorfn("LightEngine: light animation script threw, animation stopped");
+        _updateLightAnimation = {};
     }
 }
 

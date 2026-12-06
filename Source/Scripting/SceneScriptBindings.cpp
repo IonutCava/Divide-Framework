@@ -43,7 +43,7 @@ namespace
 }
 
 SceneScriptBindings::SceneScriptBindings( SceneGraph* sceneGraph )
-    : _nodeRemovalRevision( sceneGraph != nullptr ? sceneGraph->nodeRemovalRevision() : 0u )
+    : _structureRevision( sceneGraph != nullptr ? sceneGraph->structureRevision() : 0u )
     , _sceneGraph( sceneGraph )
 {
 }
@@ -74,7 +74,7 @@ I32 SceneScriptBindings::findNode( const std::string& name )
         return -1;
     }
 
-    dropDestroyedNodes();
+    refreshNodes();
 
     const I64 guid = node->getGUID();
     for ( size_t i = 0u; i < _nodes.size(); ++i )
@@ -89,22 +89,27 @@ I32 SceneScriptBindings::findNode( const std::string& name )
     return to_I32( _nodes.size() - 1u );
 }
 
-void SceneScriptBindings::dropDestroyedNodes()
+void SceneScriptBindings::refreshNodes()
 {
-    const U64 removalRevision = _sceneGraph->nodeRemovalRevision();
-    if ( removalRevision == _nodeRemovalRevision )
+    const U64 structureRevision = _sceneGraph->structureRevision();
+    if ( structureRevision == _structureRevision )
     {
         return;
     }
-    _nodeRemovalRevision = removalRevision;
+    _structureRevision = structureRevision;
 
     // Handles are indices, so dead entries are cleared in place rather than erased
     for ( NodeEntry& node : _nodes )
     {
-        if ( node._node != nullptr && _sceneGraph->findNode( node._guid ) == nullptr )
+        if ( node._guid == -1 )
         {
-            node = NodeEntry{};
+            continue;
         }
+
+        SceneGraphNode* liveNode = _sceneGraph->findNodeByGUID( node._guid );
+        node = liveNode != nullptr
+             ? NodeEntry{ node._guid, liveNode, liveNode->get<TransformComponent>(), FindLight( liveNode ) }
+             : NodeEntry{};
     }
 }
 
@@ -115,7 +120,7 @@ const SceneScriptBindings::NodeEntry* SceneScriptBindings::entry( const I32 hand
         return nullptr;
     }
 
-    dropDestroyedNodes();
+    refreshNodes();
 
     const NodeEntry& node = _nodes[to_size( handle )];
     return node._node != nullptr ? &node : nullptr;

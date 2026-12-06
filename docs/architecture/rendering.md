@@ -287,16 +287,25 @@ Its contract:
   (0, 110, 230) looking at the origin, which frames the whole field. The player
   camera starts from it and the editor camera copies the player camera on scene
   load (see [Cameras](cameras.md#scope-and-ownership)).
-- **Animation ownership:** C++ owns the static grid layout and the 33 ms
-  game-time tick, and passes the grid size to the script as `lightGridRows` and
-  `lightGridCols`. Motion and colour live in the scene-specific ChaiScript file
+- **Animation ownership:** C++ owns the static grid layout and passes the
+  grid size to the script as `lightGridRows` and `lightGridCols`. Motion and
+  colour live in the scene-specific ChaiScript file
   `Projects/Rendering Experiments/Scenes/LightEngine/scripts/lightEngineAnimation.chai`,
-  evaluated by `LightEngine::postLoadMainThread()` once every scene node exists
-  and driven once per tick through `Script::evalCode()`. The script resolves
-  each light by name once with the generic [scene-node script
-  calls](scripting.md) and then makes two calls per light per tick
-  (`setPosition`, `setLightColour`). Missing or broken script content is logged
-  once and the lights stay static; scene load never fails on script content.
+  evaluated by `LightEngine::postLoadMainThread()` once every scene node exists.
+  `LightEngine::postLoadMainThread()` fetches the script's `animateLights`
+  function once with `Script::evalCode()`, and
+  `LightEngine::updateSceneStateInternal()` calls it on every fixed simulation
+  step with that step's game-time delta, so speed does not depend on frame
+  rate. The script resolves each light by name once with the generic
+  [scene-node script calls](scripting.md) and then makes two calls per light
+  per step (`setPosition`, `setLightColour`). Missing or broken script content
+  is logged once and the lights stay static; scene load never fails on script
+  content.
+- **Allocation budget (not met):** running the animation in ChaiScript
+  allocates on every step, because ChaiScript boxes every temporary value on
+  the heap. A Debug `-MidFrameAllocations Report` run measured about 44,000
+  `simulation`-tag allocations per fixed step with the script, against 178 in
+  total without it, so the scene fails the `Gate` budget.
 - **Shared script surface:** the ChaiScript bindings module
   (`create_chaiscript_bindings()` in `Source/Scripting/ScriptBindings.cpp`)
   provides math functions to every script, and `SceneScriptBindings` provides

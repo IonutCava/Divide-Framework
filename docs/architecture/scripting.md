@@ -39,9 +39,11 @@ Rules:
   is evaluated, and reuse them every tick; the other calls are constant time.
 - Evaluate scripts that resolve nodes after the scene has loaded, for example
   from `Scene::postLoadMainThread()`, so nodes loaded from XML exist.
-- A handle becomes invalid when its node is destroyed. `SceneGraph` bumps
-  `nodeRemovalRevision()` on every node destruction; the bindings compare it
-  once per call and only search the graph again when it changed.
+- A handle becomes invalid when its node is destroyed, and light calls stop
+  once the node loses its light. `SceneGraph::structureRevision()` changes
+  whenever a node is destroyed or gains or loses a component; the bindings
+  compare it once per call and, only when it changed, re-resolve each handle
+  with the constant-time `SceneGraph::findNodeByGUID()`.
 - An invalid handle, or a light call on a node without a light, does nothing.
 - `SceneScriptBindings` must outlive every script it is registered with.
   Release the script, and any `std::function` fetched from it, first.
@@ -51,11 +53,14 @@ Rules:
 
 ## Error handling
 
-`eval` and `evalCode` catch ChaiScript errors and log them. A `std::function`
-fetched from a script calls ChaiScript directly, so the caller must catch
-`chaiscript::exception::eval_error` and `std::exception` itself, log once, and
-stop calling the function (see `LightEngine::postLoadMainThread()`). Broken
-script content must never stop the engine.
+`eval` and `evalCode` log and return an empty value for empty source,
+ChaiScript errors, `std::exception`s thrown by bound functions, and values the
+script passes to `throw()`. A `std::function` fetched from a script calls
+ChaiScript directly, so the caller must catch
+`chaiscript::exception::eval_error`, `std::exception` and
+`chaiscript::Boxed_Value` itself, log once, and stop calling the function (see
+`LightEngine::updateSceneStateInternal()`). Broken script content must never
+stop the engine.
 
 ## Adding calls
 
@@ -63,7 +68,8 @@ Add calls that work on any node, or on any node with a given component,
 rather than calls tied to one scene or feature. Keep per-call work constant
 time by caching what the call needs when `findNode` resolves the handle.
 Add each new call to `SceneScriptBindings::CallNames()`; the
-`[scripting]` unit tests check that every listed name resolves in a script.
+`[scripting]` unit tests check that every listed name resolves in a script and
+fail when `registerWith` registers a call the list does not name.
 Document new calls in the table above and in
 `Source/Scripting/Headers/SceneScriptBindings.h`.
 
@@ -74,3 +80,7 @@ Document new calls in the table above and in
 - Handles of destroyed nodes are cleared, not reused, so a script that keeps
   resolving short-lived nodes grows the handle table until the bindings are
   recreated.
+- ChaiScript allocates on the heap for every temporary value, so per-step
+  script code cannot meet the zero mid-frame allocation budget.
+- The unit tests exercise the calls without a scene graph; calls against real
+  nodes are only covered by the LightEngine smoke run.
