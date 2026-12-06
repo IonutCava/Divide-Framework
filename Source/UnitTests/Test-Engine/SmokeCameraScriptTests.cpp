@@ -151,6 +151,11 @@ namespace Divide
         parses( "25000.75", 25000.75f );
         parses( "000123.4500", 123.45f );
         parses( "12345678901234567890123", 1.2345678901234568e22f );
+        parses( "3.4028235e38", std::numeric_limits<F32>::max() );
+        parses( "-3.4028235e38", -std::numeric_limits<F32>::max() );
+        parses( "1e-45", std::numeric_limits<F32>::denorm_min() );
+        parses( "0e-999", 0.f );
+        parses( "0." + std::string( 10000u, '0' ) + "1e10001", 1.f );
 
         const auto rejects = []( const std::string_view token )
         {
@@ -178,6 +183,11 @@ namespace Divide
         rejects( "1e39" );
         rejects( "-1e39" );
         rejects( "1e99999" );
+        rejects( "3.4028236e38" );
+        rejects( "1e-50" );
+        rejects( "-1e-50" );
+        rejects( "e5" );
+        rejects( ".e1" );
     }
 
     TEST_CASE( "Camera track files parse every item and name the failing line", "[render_smoke][camera_script]" )

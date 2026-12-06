@@ -242,7 +242,10 @@ namespace Divide::RenderSmokeTest
     {
         // Floating-point std::from_chars is missing from Apple libc++ and strtof depends on the C locale
         constexpr size_t MAX_SIGNIFICANT_DIGITS = 19u;
-        constexpr I32 MAX_EXPONENT_MAGNITUDE = 9999;
+        // Far beyond any F32, and above the digit count a camera track file can hold, so clamping never changes a result
+        constexpr I32 MAX_EXPONENT_MAGNITUDE = 1'000'000;
+        // Decimals below FLT_MAX plus half an ulp still round to FLT_MAX
+        constexpr D64 F32_ROUNDING_LIMIT = 0x1.ffffffp+127;
 
         size_t position = 0u;
         const bool negative = position < token.size() && token[position] == '-';
@@ -332,12 +335,18 @@ namespace Divide::RenderSmokeTest
         {
             value *= std::pow( 10.0, to_D64( std::clamp( decimalExponent, -MAX_EXPONENT_MAGNITUDE, MAX_EXPONENT_MAGNITUDE ) ) );
         }
-        if ( !std::isfinite( value ) || value > to_D64( std::numeric_limits<F32>::max() ) )
+        if ( !std::isfinite( value ) || value >= F32_ROUNDING_LIMIT )
         {
             return false;
         }
 
-        valueOut = to_F32( negative ? -value : value );
+        const F32 magnitude = value >= to_D64( std::numeric_limits<F32>::max() ) ? std::numeric_limits<F32>::max() : to_F32( value );
+        if ( mantissa != 0u && magnitude == 0.f )
+        {
+            return false;
+        }
+
+        valueOut = negative ? -magnitude : magnitude;
         return true;
     }
 
