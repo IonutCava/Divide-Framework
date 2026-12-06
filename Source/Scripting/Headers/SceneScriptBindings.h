@@ -26,40 +26,46 @@ class TransformComponent;
 ///   setLightRange(handle, metres)
 ///
 /// Resolve handles once (for example at script load) and reuse them every
-/// tick: findNode searches the scene graph, the other calls do not. A handle
-/// stays valid while its node lives; the owner must not keep calling into the
-/// script after it removes nodes the script has resolved. Calls with an
+/// tick: findNode searches the scene graph, the other calls do not. When a
+/// resolved node is destroyed its handle becomes invalid. Calls with an
 /// invalid handle, or a light call on a node without a light, do nothing.
 class SceneScriptBindings
 {
 public:
-    explicit SceneScriptBindings( SceneGraph& sceneGraph );
+    /// With no scene graph, findNode finds nothing and every handle is invalid
+    explicit SceneScriptBindings( SceneGraph* sceneGraph );
 
     /// The bindings must outlive the script they are registered with.
     void registerWith( Script& script );
 
     [[nodiscard]] I32 findNode( const std::string& name );
-    [[nodiscard]] std::vector<D64> getPosition( I32 handle ) const;
-    void setPosition( I32 handle, D64 x, D64 y, D64 z ) const;
-    void setRotation( I32 handle, D64 yaw, D64 pitch, D64 roll ) const;
-    void setScale( I32 handle, D64 x, D64 y, D64 z ) const;
-    void setLightColour( I32 handle, D64 r, D64 g, D64 b ) const;
-    void setLightIntensity( I32 handle, D64 intensity ) const;
-    void setLightRange( I32 handle, D64 range ) const;
+    [[nodiscard]] std::vector<D64> getPosition( I32 handle );
+    void setPosition( I32 handle, D64 x, D64 y, D64 z );
+    void setRotation( I32 handle, D64 yaw, D64 pitch, D64 roll );
+    void setScale( I32 handle, D64 x, D64 y, D64 z );
+    void setLightColour( I32 handle, D64 r, D64 g, D64 b );
+    void setLightIntensity( I32 handle, D64 intensity );
+    void setLightRange( I32 handle, D64 range );
+
+    /// Names of every call registerWith exposes to scripts
+    [[nodiscard]] static std::span<const char* const> CallNames() noexcept;
 
 private:
     struct NodeEntry
     {
+        I64 _guid{ -1 };
         SceneGraphNode* _node{ nullptr };
         TransformComponent* _transform{ nullptr };
         Light* _light{ nullptr };
     };
 
-    [[nodiscard]] const NodeEntry* entry( I32 handle ) const noexcept;
+    [[nodiscard]] const NodeEntry* entry( I32 handle );
+    void dropDestroyedNodes();
 
 private:
     vector<NodeEntry> _nodes;
-    SceneGraph& _sceneGraph;
+    U64 _nodeRemovalRevision{ 0u };
+    SceneGraph* _sceneGraph{ nullptr };
 };
 
 } //namespace Divide

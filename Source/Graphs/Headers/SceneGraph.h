@@ -99,6 +99,8 @@ class SceneGraph final : NonCopyable,
     void invalidateWorldAO(const SceneGraphNode& node) noexcept;
     void invalidateWorldAO() noexcept { _worldAORevision.fetch_add(1u, std::memory_order_relaxed); }
     [[nodiscard]] U64 worldAORevision() const noexcept { return _worldAORevision.load(std::memory_order_relaxed); }
+    /// Changes every time a node is destroyed, so callers that cache node pointers know to revalidate them
+    [[nodiscard]] U64 nodeRemovalRevision() const noexcept { return _nodeRemovalRevision.load(std::memory_order_acquire); }
 
     /// Scratch is caller-owned temporary physics query storage, reused across calls (see docs/architecture/physics.md)
     bool intersect(const SGNIntersectionParams& params, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const;
@@ -182,6 +184,7 @@ class SceneGraph final : NonCopyable,
     bool _unloading = false;
     std::atomic<U64> _staticGeometryRevision{ 1u };
     std::atomic<U64> _worldAORevision{ 1u };
+    std::atomic<U64> _nodeRemovalRevision{ 0u };
     U64 _computedStaticGeometryRevision = 0u;
     BoundingBox _staticGeometryBounds{};
     bool _hasStaticGeometryBounds = false;

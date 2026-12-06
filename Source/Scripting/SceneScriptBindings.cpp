@@ -28,11 +28,29 @@ namespace
         }
         return node->get<DirectionalLightComponent>();
     }
+
+    constexpr const char* g_callNames[] =
+    {
+        "findNode",
+        "getPosition",
+        "setPosition",
+        "setRotation",
+        "setScale",
+        "setLightColour",
+        "setLightIntensity",
+        "setLightRange"
+    };
 }
 
-SceneScriptBindings::SceneScriptBindings( SceneGraph& sceneGraph )
-    : _sceneGraph( sceneGraph )
+SceneScriptBindings::SceneScriptBindings( SceneGraph* sceneGraph )
+    : _nodeRemovalRevision( sceneGraph != nullptr ? sceneGraph->nodeRemovalRevision() : 0u )
+    , _sceneGraph( sceneGraph )
 {
+}
+
+std::span<const char* const> SceneScriptBindings::CallNames() noexcept
+{
+    return g_callNames;
 }
 
 void SceneScriptBindings::registerWith( Script& script )
@@ -49,36 +67,61 @@ void SceneScriptBindings::registerWith( Script& script )
 
 I32 SceneScriptBindings::findNode( const std::string& name )
 {
-    SceneGraphNode* node = _sceneGraph.findNode( Str<128>( name.c_str() ) );
+    SceneGraphNode* node = _sceneGraph != nullptr ? _sceneGraph->findNode( Str<128>( name.c_str() ) ) : nullptr;
     if ( node == nullptr )
     {
         Console::errorfn( "Script: findNode could not find a scene node named [ {} ]", name );
         return -1;
     }
 
+    dropDestroyedNodes();
+
+    const I64 guid = node->getGUID();
     for ( size_t i = 0u; i < _nodes.size(); ++i )
     {
-        if ( _nodes[i]._node == node )
+        if ( _nodes[i]._guid == guid )
         {
             return to_I32( i );
         }
     }
 
-    _nodes.push_back( NodeEntry{ node, node->get<TransformComponent>(), FindLight( node ) } );
+    _nodes.push_back( NodeEntry{ guid, node, node->get<TransformComponent>(), FindLight( node ) } );
     return to_I32( _nodes.size() - 1u );
 }
 
-const SceneScriptBindings::NodeEntry* SceneScriptBindings::entry( const I32 handle ) const noexcept
+void SceneScriptBindings::dropDestroyedNodes()
 {
-    if ( handle < 0 || to_size( handle ) >= _nodes.size() )
+    const U64 removalRevision = _sceneGraph->nodeRemovalRevision();
+    if ( removalRevision == _nodeRemovalRevision )
+    {
+        return;
+    }
+    _nodeRemovalRevision = removalRevision;
+
+    // Handles are indices, so dead entries are cleared in place rather than erased
+    for ( NodeEntry& node : _nodes )
+    {
+        if ( node._node != nullptr && _sceneGraph->findNode( node._guid ) == nullptr )
+        {
+            node = NodeEntry{};
+        }
+    }
+}
+
+const SceneScriptBindings::NodeEntry* SceneScriptBindings::entry( const I32 handle )
+{
+    if ( _sceneGraph == nullptr || handle < 0 || to_size( handle ) >= _nodes.size() )
     {
         return nullptr;
     }
 
-    return &_nodes[to_size( handle )];
+    dropDestroyedNodes();
+
+    const NodeEntry& node = _nodes[to_size( handle )];
+    return node._node != nullptr ? &node : nullptr;
 }
 
-std::vector<D64> SceneScriptBindings::getPosition( const I32 handle ) const
+std::vector<D64> SceneScriptBindings::getPosition( const I32 handle )
 {
     const NodeEntry* node = entry( handle );
     if ( node == nullptr || node->_transform == nullptr )
@@ -92,7 +135,7 @@ std::vector<D64> SceneScriptBindings::getPosition( const I32 handle ) const
     return { to_D64( position.x ), to_D64( position.y ), to_D64( position.z ) };
 }
 
-void SceneScriptBindings::setPosition( const I32 handle, const D64 x, const D64 y, const D64 z ) const
+void SceneScriptBindings::setPosition( const I32 handle, const D64 x, const D64 y, const D64 z )
 {
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
@@ -101,7 +144,7 @@ void SceneScriptBindings::setPosition( const I32 handle, const D64 x, const D64 
     }
 }
 
-void SceneScriptBindings::setRotation( const I32 handle, const D64 yaw, const D64 pitch, const D64 roll ) const
+void SceneScriptBindings::setRotation( const I32 handle, const D64 yaw, const D64 pitch, const D64 roll )
 {
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
@@ -112,7 +155,7 @@ void SceneScriptBindings::setRotation( const I32 handle, const D64 yaw, const D6
     }
 }
 
-void SceneScriptBindings::setScale( const I32 handle, const D64 x, const D64 y, const D64 z ) const
+void SceneScriptBindings::setScale( const I32 handle, const D64 x, const D64 y, const D64 z )
 {
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
@@ -121,7 +164,7 @@ void SceneScriptBindings::setScale( const I32 handle, const D64 x, const D64 y, 
     }
 }
 
-void SceneScriptBindings::setLightColour( const I32 handle, const D64 r, const D64 g, const D64 b ) const
+void SceneScriptBindings::setLightColour( const I32 handle, const D64 r, const D64 g, const D64 b )
 {
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_light != nullptr )
@@ -130,7 +173,7 @@ void SceneScriptBindings::setLightColour( const I32 handle, const D64 r, const D
     }
 }
 
-void SceneScriptBindings::setLightIntensity( const I32 handle, const D64 intensity ) const
+void SceneScriptBindings::setLightIntensity( const I32 handle, const D64 intensity )
 {
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_light != nullptr )
@@ -139,7 +182,7 @@ void SceneScriptBindings::setLightIntensity( const I32 handle, const D64 intensi
     }
 }
 
-void SceneScriptBindings::setLightRange( const I32 handle, const D64 range ) const
+void SceneScriptBindings::setLightRange( const I32 handle, const D64 range )
 {
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_light != nullptr )

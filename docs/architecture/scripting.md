@@ -39,10 +39,13 @@ Rules:
   is evaluated, and reuse them every tick; the other calls are constant time.
 - Evaluate scripts that resolve nodes after the scene has loaded, for example
   from `Scene::postLoadMainThread()`, so nodes loaded from XML exist.
-- A handle stays valid while its node lives. The owner must stop calling into
-  a script before it removes nodes that script resolved.
+- A handle becomes invalid when its node is destroyed. `SceneGraph` bumps
+  `nodeRemovalRevision()` on every node destruction; the bindings compare it
+  once per call and only search the graph again when it changed.
 - An invalid handle, or a light call on a node without a light, does nothing.
 - `SceneScriptBindings` must outlive every script it is registered with.
+  Release the script, and any `std::function` fetched from it, first.
+- Bindings created without a scene graph find nothing; every call is inert.
 - Calls that change state run on the thread that calls into the script. Drive
   scripts that change scene state from the game thread.
 
@@ -59,6 +62,8 @@ script content must never stop the engine.
 Add calls that work on any node, or on any node with a given component,
 rather than calls tied to one scene or feature. Keep per-call work constant
 time by caching what the call needs when `findNode` resolves the handle.
+Add each new call to `SceneScriptBindings::CallNames()`; the
+`[scripting]` unit tests check that every listed name resolves in a script.
 Document new calls in the table above and in
 `Source/Scripting/Headers/SceneScriptBindings.h`.
 
@@ -66,4 +71,6 @@ Document new calls in the table above and in
 
 - `Script`'s file watcher only covers `assets/scripts/`, so scripts in project
   scene folders are not hot-reloaded.
-- Handles are plain indices; a removed node is not detected.
+- Handles of destroyed nodes are cleared, not reused, so a script that keeps
+  resolving short-lived nodes grows the handle table until the bindings are
+  recreated.

@@ -340,6 +340,7 @@ namespace Divide
     void SceneGraph::onNodeDestroy( SceneGraphNode* oldNode )
     {
         invalidateWorldAO(*oldNode);
+        _nodeRemovalRevision.fetch_add( 1u, std::memory_order_release );
         const I64 guid = oldNode->getGUID();
         const bool isRoot = oldNode == _root;
 

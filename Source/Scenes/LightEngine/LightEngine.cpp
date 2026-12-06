@@ -106,6 +106,11 @@ bool LightEngine::load()
 
 void LightEngine::loadLightAnimationScript()
 {
+    // The callback calls into the script, and the script calls into the bindings
+    _updateLightAnimation = {};
+    _lightAnimationScript.reset();
+    _scriptBindings.reset();
+
     const ResourcePath scriptPath = GetSceneFullPath(*this) / g_animationScriptFile;
     if (!fileExists(scriptPath))
     {
@@ -113,7 +118,7 @@ void LightEngine::loadLightAnimationScript()
         return;
     }
 
-    _scriptBindings = std::make_unique<SceneScriptBindings>(*_sceneGraph);
+    _scriptBindings = std::make_unique<SceneScriptBindings>(_sceneGraph.get());
     _lightAnimationScript = std::make_unique<Script>(scriptPath.string());
     _scriptBindings->registerWith(*_lightAnimationScript);
 

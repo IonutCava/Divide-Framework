@@ -1,5 +1,6 @@
 #include "UnitTests/unitTestCommon.h"
 
+#include "Scripting/Headers/SceneScriptBindings.h"
 #include "Scripting/Headers/Script.h"
 
 namespace Divide
@@ -99,6 +100,45 @@ TEST_CASE("Globals added from C++ are visible to script functions called later",
     const std::function<D64(D64)> readGlobals = input.evalCode<std::function<D64(D64)>>("readGlobals");
     CHECK_TRUE(readGlobals);
     CHECK_COMPARE(readGlobals(0.5), 4.0);
+#endif
+}
+
+TEST_CASE("Scene script bindings register every call and ignore invalid handles", "[scripting]")
+{
+#if defined(DIVIDE_UBSAN_REQUESTED)
+    STUBBED("ToDo: Fix chaiscript function binding issues with UBSAN - Ionut");
+#else
+    platformInitRunListener::PlatformInit();
+
+    SceneScriptBindings bindings(nullptr);
+    Script input
+    (R"(
+        global callInvalidHandles = fun()
+        {
+            var handle = findNode("NodeThatDoesNotExist");
+            var position = getPosition(handle);
+            setPosition(handle, 1.0, 2.0, 3.0);
+            setRotation(handle, 10.0, 20.0, 30.0);
+            setScale(handle, 2.0, 2.0, 2.0);
+            setLightColour(handle, 1.0, 0.5, 0.25);
+            setLightIntensity(handle, 2.0);
+            setLightRange(handle, 10.0);
+            setPosition(7, 1.0, 2.0, 3.0);
+            return to_string(handle) + ":" + to_string(position.size());
+        };
+    )");
+    bindings.registerWith(input);
+    input.eval();
+
+    for (const char* name : SceneScriptBindings::CallNames())
+    {
+        INFO(name);
+        CHECK_TRUE(input.evalCode<bool>(std::string("type_name(") + name + ") == \"Function\""));
+    }
+
+    const std::function<std::string()> callInvalidHandles = input.evalCode<std::function<std::string()>>("callInvalidHandles");
+    CHECK_TRUE(callInvalidHandles);
+    CHECK_EQUAL(callInvalidHandles(), std::string("-1:3"));
 #endif
 }
 
