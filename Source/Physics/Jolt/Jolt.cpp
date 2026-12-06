@@ -1215,6 +1215,37 @@ namespace Divide
             return !terrainPoseSuspended && poseValid;
         }
 
+        /// In-world order for a terrain shape/pose update. Shape-then-pose is the default; pose-then-shape
+        /// avoids publishing the new scale at the old translation; detach updates while removed from the broadphase
+        /// when both in-world intermediates would overflow.
+        enum class TerrainSyncOrder : U8
+        {
+            ShapeThenPose = 0u,
+            PoseThenShape,
+            DetachUpdate
+        };
+
+        [[nodiscard]] TerrainSyncOrder ChooseTerrainSyncOrder(const TransformValues& current,
+                                                              const TransformValues& target,
+                                                              const BoundingBox& localBounds)
+        {
+            TransformValues currentWithTargetScale = current;
+            currentWithTargetScale._scale = target._scale;
+            if (IsValidTerrainPose(currentWithTargetScale, localBounds))
+            {
+                return TerrainSyncOrder::ShapeThenPose;
+            }
+
+            TransformValues targetWithCurrentScale = target;
+            targetWithCurrentScale._scale = current._scale;
+            if (IsValidTerrainPose(targetWithCurrentScale, localBounds))
+            {
+                return TerrainSyncOrder::PoseThenShape;
+            }
+
+            return TerrainSyncOrder::DetachUpdate;
+        }
+
         JPH::ShapeRefC ScaleStaticShape(const JPH::Shape& shape, const float3& scale)
         {
             const JPH::Vec3 joltScale(scale.x, scale.y, scale.z);
@@ -1455,10 +1486,43 @@ namespace Divide
                 return;
             }
 
-            pushNodeShape(bodyInterface, world._scale);
-            if (_terrainCollider && !_shapeSuspended)
+            if (_terrainCollider)
             {
-                pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate, world);
+                const BoundingBox localBounds = getParent().parentSGN()->getNode().getBounds();
+                TransformValues current{};
+                current._translation = _syncedPosition;
+                current._orientation = _syncedOrientation;
+                current._scale = _syncedScale;
+                switch (ChooseTerrainSyncOrder(current, world, localBounds))
+                {
+                    case TerrainSyncOrder::ShapeThenPose:
+                    {
+                        pushNodeShape(bodyInterface, world._scale);
+                        if (!_shapeSuspended)
+                        {
+                            pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate, world);
+                        }
+                    } break;
+                    case TerrainSyncOrder::PoseThenShape:
+                    {
+                        pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate, world);
+                        pushNodeShape(bodyInterface, world._scale);
+                    } break;
+                    case TerrainSyncOrder::DetachUpdate:
+                    {
+                        // Both in-world intermediates overflow; refresh while absent from the broadphase.
+                        removeFromWorld(bodyInterface);
+                        pushNodeShape(bodyInterface, world._scale);
+                        if (!_shapeSuspended)
+                        {
+                            pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate, world);
+                        }
+                    } break;
+                }
+            }
+            else
+            {
+                pushNodeShape(bodyInterface, world._scale);
             }
             updateWorldMembership(bodyInterface);
         }
@@ -2633,6 +2697,21 @@ namespace Divide
         world._scale = scale;
         world._orientation = quatf{};
         return IsValidTerrainPose(world, localBounds);
+    }
+
+    U8 PhysicsJoltRayTestAccess::terrainSyncOrder(const float3& currentTranslation, const float3& currentScale,
+                                                  const float3& targetTranslation, const float3& targetScale,
+                                                  const BoundingBox& localBounds)
+    {
+        TransformValues current{};
+        current._translation = currentTranslation;
+        current._scale = currentScale;
+        current._orientation = quatf{};
+        TransformValues target{};
+        target._translation = targetTranslation;
+        target._scale = targetScale;
+        target._orientation = quatf{};
+        return to_U8(ChooseTerrainSyncOrder(current, target, localBounds));
     }
 
     bool PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart(const bool terrainPoseSuspended, const bool poseValid) noexcept
