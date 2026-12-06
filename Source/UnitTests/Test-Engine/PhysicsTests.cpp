@@ -1174,6 +1174,8 @@ namespace Divide
         {
             CHECK( PhysicsJoltRayTestAccess::scalesTerrainHeightfield( jolt, { 64u, 64u }, unitScale ) );
             CHECK_FALSE( PhysicsJoltRayTestAccess::scalesTerrainHeightfield( jolt, { 64u, 64u }, float3{ F32_MAX, 1.f, 1.f } ) );
+            // syncPoseFromSceneNode must validate against the applied scale, not the pending unit scale.
+            CHECK( PhysicsJoltRayTestAccess::tickPoseSuspendsTerrainOverflow( jolt, overflowScale, overflowTranslation, unitScale, localBounds ) );
         } );
     }
 } //namespace Divide

@@ -67,6 +67,13 @@ namespace Divide
         [[nodiscard]] static U8 terrainSyncOrder(const float3& currentTranslation, const float3& currentScale,
                                                  const float3& targetTranslation, const float3& targetScale,
                                                  const BoundingBox& localBounds);
+        /// Builds a terrain PhysicsAssetJolt at appliedScale, moves the node toward pendingTranslation with pendingScale,
+        /// then runs syncPoseFromSceneNode. True when the tick suspends the collider.
+        [[nodiscard]] static bool tickPoseSuspendsTerrainOverflow(PhysicsJolt& backend,
+                                                                  const float3& appliedScale,
+                                                                  const float3& pendingTranslation,
+                                                                  const float3& pendingScale,
+                                                                  const BoundingBox& localBounds);
         /// Mirrors the scene-reactivation rejoin guard for suspended terrain colliders.
         [[nodiscard]] static bool terrainMayRejoinBeforeFrameStart(bool terrainPoseSuspended, bool poseValid) noexcept;
         [[nodiscard]] static RampProbe dropSphereFromRamp(PhysicsJolt& backend);
