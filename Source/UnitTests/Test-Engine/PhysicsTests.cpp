@@ -1162,6 +1162,10 @@ namespace Divide
         // but shape-then-pose would publish the new scale at the old translation.
         CHECK( PhysicsJoltRayTestAccess::acceptsTerrainPose( overflowTranslation, unitScale, localBounds ) );
         CHECK( PhysicsJoltRayTestAccess::terrainSyncOrder( overflowTranslation, unitScale, float3{}, overflowScale, localBounds ) == 1u );
+        // Tick move the other way: pending unit scale at the far translation is valid, but the body still
+        // carries overflowScale until the next frame start, so the tick must reject that intermediate.
+        CHECK( PhysicsJoltRayTestAccess::acceptsTerrainPose( float3{}, overflowScale, localBounds ) );
+        CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsTerrainPose( overflowTranslation, overflowScale, localBounds ) );
         CHECK( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( false, true ) );
         CHECK_FALSE( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( true, true ) );
         CHECK_FALSE( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( false, false ) );
