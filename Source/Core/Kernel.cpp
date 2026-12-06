@@ -1105,7 +1105,9 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         }
     }
 
+#if DVD_ALLOCATION_TRACKING
     Memory::SetRuntimeAllocationTrackingEnabled( config.debug.enableAllocationTracking || RenderSmokeTest::MidFrameAllocsActive() );
+#endif
 
     if (config.runtime.targetRenderingAPI >= to_U8(RenderAPI::COUNT))
     {
