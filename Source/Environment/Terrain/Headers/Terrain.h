@@ -41,6 +41,8 @@
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 
+#include <iosfwd>
+
 namespace Divide {
 
 template <typename T>
@@ -104,6 +106,15 @@ struct TessellationParams
 /// Source RAW sample for decoded-grid vertex (width, height). Reads the true edge; flipHeight maps rows without clamping.
 [[nodiscard]] U32 TerrainDecodedRawSampleIndex( U32 width, U32 height, U32 terrainWidth, U32 terrainHeight, bool flipHeight ) noexcept;
 
+/// Bytes read from a heightfield RAW and whether the file matched the expected size exactly.
+/// Oversized files keep the leading expectedBytes for CPU consumers; only exact-size files feed Jolt.
+struct TerrainRawSampleLoad
+{
+    vector<U8> _bytes;
+    bool _exactSize = false;
+};
+[[nodiscard]] TerrainRawSampleLoad ReadTerrainRawSamples( std::istream& stream, I64 expectedBytes );
+
 /// Regular-grid heightfield triangles (two per cell, row-major). Fewer than 2 vertices on either axis yields an empty list.
 /// Grids above Config::Terrain::PARALLEL_TRIANGLE_VERTEX_THRESHOLD are generated in row partitions on 'pool' when it has at least
 /// two running workers; the output is identical to the serial path. The calling thread must not hold locks that task work needs.
@@ -154,6 +165,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
     [[nodiscard]] const vector<VertexBuffer::Vertex>& getVerts() const noexcept;
     [[nodiscard]] bool hasCollisionHeightData() const noexcept { return _collisionHeightDataValid; }
+    /// Advances whenever loadResources finishes; physics uses it to detect height-data reloads on the same node.
+    [[nodiscard]] U64 collisionHeightRevision() const noexcept { return _collisionHeightRevision; }
     [[nodiscard]] Vert      getVert(F32 x_clampf, F32 z_clampf, bool smooth) const;
     [[nodiscard]] Vert      getVertFromGlobal(F32 x, F32 z, bool smooth) const;
     [[nodiscard]] vec2<U16> getDimensions() const noexcept;
@@ -205,6 +218,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
    public:
     bool _collisionHeightDataValid = false;
+    U64 _collisionHeightRevision = 0u;
     vector<VertexBuffer::Vertex> _physicsVerts;
 
    protected:

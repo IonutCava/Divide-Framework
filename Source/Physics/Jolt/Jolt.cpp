@@ -1190,27 +1190,55 @@ namespace Divide
             return cache != nullptr ? cache->acquire(key.finish(), JPH::EShapeSubType::HeightField, cook, side) : cook();
         }
 
-        bool IsValidTerrainPose(const TransformValues& world, const BoundingBox& localBounds)
+        [[nodiscard]] bool TerrainPoseBasicsValid(const TransformValues& world, JPH::Quat& rotationOut, JPH::Vec3& scaleOut)
         {
             const auto& q = world._orientation;
-            const JPH::Quat rotation(q.X(), q.Y(), q.Z(), q.W());
-            const F32 lengthSq = rotation.LengthSq();
+            rotationOut = JPH::Quat(q.X(), q.Y(), q.Z(), q.W());
+            const F32 lengthSq = rotationOut.LengthSq();
             const float3& scale = world._scale;
-            const JPH::Vec3 joltScale(scale.x, scale.y, scale.z);
-            if (!(IsFinite(world._translation) && std::isfinite(lengthSq) && lengthSq > 1e-12f &&
-                  IsFinite(scale) && scale.x > 0.f && scale.y > 0.f && scale.z > 0.f &&
-                  !JPH::ScaleHelpers::IsZeroScale(joltScale)))
+            scaleOut = JPH::Vec3(scale.x, scale.y, scale.z);
+            return IsFinite(world._translation) && std::isfinite(lengthSq) && lengthSq > 1e-12f &&
+                   IsFinite(scale) && scale.x > 0.f && scale.y > 0.f && scale.z > 0.f &&
+                   !JPH::ScaleHelpers::IsZeroScale(scaleOut);
+        }
+
+        [[nodiscard]] bool IsFiniteAABox(const JPH::AABox& bounds)
+        {
+            return std::isfinite(bounds.mMin.GetX()) && std::isfinite(bounds.mMin.GetY()) && std::isfinite(bounds.mMin.GetZ()) &&
+                   std::isfinite(bounds.mMax.GetX()) && std::isfinite(bounds.mMax.GetY()) && std::isfinite(bounds.mMax.GetZ());
+        }
+
+        /// True when the pose keeps the cooked collider's world bounds finite (includes heightfield padding).
+        bool IsValidTerrainPose(const TransformValues& world, const JPH::Shape& shape)
+        {
+            JPH::Quat rotation;
+            JPH::Vec3 joltScale;
+            if (!TerrainPoseBasicsValid(world, rotation, joltScale))
             {
                 return false;
             }
 
-            // Scaled local extents can still be finite while translation pushes world bounds past F32.
+            const JPH::Mat44 transform = JPH::Mat44::sRotationTranslation(rotation.Normalized(), toJoltVec3(world._translation));
+            return IsFiniteAABox(shape.GetWorldSpaceBounds(transform, joltScale));
+        }
+
+        /// Scene-box overload for callers that do not have a cooked shape yet.
+        bool IsValidTerrainPose(const TransformValues& world, const BoundingBox& localBounds)
+        {
+            JPH::Quat rotation;
+            JPH::Vec3 joltScale;
+            if (!TerrainPoseBasicsValid(world, rotation, joltScale))
+            {
+                return false;
+            }
+
             const float3& min = localBounds._min;
             const float3& max = localBounds._max;
             const float3 corners[8] = {
                 { min.x, min.y, min.z }, { max.x, min.y, min.z }, { min.x, max.y, min.z }, { max.x, max.y, min.z },
                 { min.x, min.y, max.z }, { max.x, min.y, max.z }, { min.x, max.y, max.z }, { max.x, max.y, max.z }
             };
+            const float3& scale = world._scale;
             for (const float3& corner : corners)
             {
                 const float3 scaled{ corner.x * scale.x, corner.y * scale.y, corner.z * scale.z };
@@ -1237,6 +1265,27 @@ namespace Divide
             PoseThenShape,
             DetachUpdate
         };
+
+        [[nodiscard]] TerrainSyncOrder ChooseTerrainSyncOrder(const TransformValues& current,
+                                                              const TransformValues& target,
+                                                              const JPH::Shape& shape)
+        {
+            TransformValues currentWithTargetScale = current;
+            currentWithTargetScale._scale = target._scale;
+            if (IsValidTerrainPose(currentWithTargetScale, shape))
+            {
+                return TerrainSyncOrder::ShapeThenPose;
+            }
+
+            TransformValues targetWithCurrentScale = target;
+            targetWithCurrentScale._scale = current._scale;
+            if (IsValidTerrainPose(targetWithCurrentScale, shape))
+            {
+                return TerrainSyncOrder::PoseThenShape;
+            }
+
+            return TerrainSyncOrder::DetachUpdate;
+        }
 
         [[nodiscard]] TerrainSyncOrder ChooseTerrainSyncOrder(const TransformValues& current,
                                                               const TransformValues& target,
@@ -1393,7 +1442,7 @@ namespace Divide
         friend class PhysicsJoltRayTestAccess;
 #endif
     public:
-        PhysicsAssetJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& metrics, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const U64& writeBackGeneration, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds, JPH::ShapeRefC cookedStaticShape) noexcept
+        PhysicsAssetJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& metrics, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const U64& writeBackGeneration, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds, JPH::ShapeRefC cookedStaticShape, JoltShapeCache* shapeCache = nullptr, const U64 cookedHeightRevision = 0u) noexcept
             : PhysicsAsset(parent, parent.parentSGN() != nullptr ? parent.parentSGN()->context().pfx() : metrics.context().pfx())
             , _localAtSync()
             , _parentWorldAtSync()
@@ -1406,7 +1455,9 @@ namespace Divide
             , _physicsSystem(&physicsSystem)
             , _wakeScratch(&wakeScratch)
             , _writeBackGeneration(&writeBackGeneration)
+            , _shapeCache(shapeCache)
             , _seenGeneration(writeBackGeneration)
+            , _cookedHeightRevision(cookedHeightRevision)
             , _bodyID(bodyID)
             , _terrainCollider(_cookedStaticShape != nullptr && _cookedStaticShape->GetSubType() == JPH::EShapeSubType::HeightField)
         {
@@ -1488,15 +1539,27 @@ namespace Divide
                 return;
             }
 
-            const TransformComponent* tComp = getParent().parentSGN()->get<TransformComponent>();
-            if (tComp == nullptr)
+            TransformValues world{};
+#if defined(ENABLE_UNIT_TESTING)
+            if (_testPoseActive)
             {
-                return;
+                world = _testPendingWorld;
+            }
+            else
+#endif
+            {
+                const TransformComponent* tComp = getParent().parentSGN() != nullptr
+                    ? getParent().parentSGN()->get<TransformComponent>()
+                    : nullptr;
+                if (tComp == nullptr)
+                {
+                    return;
+                }
+                // Pending values: the resolved world transform can be a tick behind at frame start
+                world = PendingWorldTransform(*tComp);
             }
 
             JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
-            // Pending values: the resolved world transform can be a tick behind at frame start
-            const TransformValues world = PendingWorldTransform(*tComp);
             if (suspendInvalidTerrainPose(bodyInterface, world))
             {
                 return;
@@ -1504,12 +1567,22 @@ namespace Divide
 
             if (_terrainCollider)
             {
-                const BoundingBox localBounds = getParent().parentSGN()->getNode().getBounds();
+                if (!ensureCookedTerrainShape())
+                {
+                    _syncedScale = world._scale;
+                    _shapeBounds = getParent().parentSGN() != nullptr
+                        ? getParent().parentSGN()->getNode().getBounds()
+                        : BoundingBox{};
+                    _shapeSuspended = true;
+                    updateWorldMembership(bodyInterface);
+                    return;
+                }
+
                 TransformValues current{};
                 current._translation = _syncedPosition;
                 current._orientation = _syncedOrientation;
                 current._scale = _syncedScale;
-                switch (ChooseTerrainSyncOrder(current, world, localBounds))
+                switch (ChooseTerrainSyncOrder(current, world, *_cookedStaticShape.GetPtr()))
                 {
                     case TerrainSyncOrder::ShapeThenPose:
                     {
@@ -1550,31 +1623,26 @@ namespace Divide
                 return;
             }
 
+            TransformValues nodeWorld{};
 #if defined(ENABLE_UNIT_TESTING)
             if (_testPoseActive)
             {
-                JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
-                if (_terrainCollider)
-                {
-                    TransformValues poseAtAppliedScale = _testPendingWorld;
-                    poseAtAppliedScale._scale = _syncedScale;
-                    if (!suspendInvalidTerrainPose(bodyInterface, poseAtAppliedScale))
-                    {
-                        pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate, _testPendingWorld);
-                    }
-                }
-                return;
+                nodeWorld = _testPendingWorld;
             }
+            else
 #endif
-
-            TransformComponent* tComp = getParent().parentSGN()->get<TransformComponent>();
-            if (tComp == nullptr)
             {
-                return;
+                TransformComponent* tComp = getParent().parentSGN() != nullptr
+                    ? getParent().parentSGN()->get<TransformComponent>()
+                    : nullptr;
+                if (tComp == nullptr)
+                {
+                    return;
+                }
+                nodeWorld = PendingWorldTransform(*tComp);
             }
 
             JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
-            const TransformValues nodeWorld = PendingWorldTransform(*tComp);
             if (_terrainCollider)
             {
                 // Heightfield cooking and scale stay on the frame-start shape sync.
@@ -1585,6 +1653,14 @@ namespace Divide
                 {
                     pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate, nodeWorld);
                 }
+                return;
+            }
+
+            TransformComponent* tComp = getParent().parentSGN() != nullptr
+                ? getParent().parentSGN()->get<TransformComponent>()
+                : nullptr;
+            if (tComp == nullptr)
+            {
                 return;
             }
 
@@ -1738,12 +1814,14 @@ namespace Divide
                 return false;
             }
 
+            const bool poseValid = _cookedStaticShape != nullptr
+                ? IsValidTerrainPose(world, *_cookedStaticShape.GetPtr())
+                : IsValidTerrainPose(world,
 #if defined(ENABLE_UNIT_TESTING)
-            const BoundingBox localBounds = _testPoseActive ? _testLocalBounds : getParent().parentSGN()->getNode().getBounds();
-#else
-            const BoundingBox localBounds = getParent().parentSGN()->getNode().getBounds();
+                                     _testPoseActive ? _testLocalBounds :
 #endif
-            if (IsValidTerrainPose(world, localBounds))
+                                     getParent().parentSGN()->getNode().getBounds());
+            if (poseValid)
             {
                 _terrainPoseSuspended = false;
                 return false;
@@ -1751,17 +1829,77 @@ namespace Divide
 
             if (!_terrainPoseSuspended)
             {
-#if defined(ENABLE_UNIT_TESTING)
-                const char* nodeName = _testPoseActive ? "tick-pose-test"
-                                                       : getParent().parentSGN()->name().c_str();
-#else
-                const char* nodeName = getParent().parentSGN()->name().c_str();
-#endif
+                const char* nodeName = getParent().parentSGN() != nullptr
+                    ? getParent().parentSGN()->name().c_str()
+                    : "tick-pose-test";
                 Console::warnfn("PhysicsJolt: suspending terrain collider [ {} ] with invalid transform", nodeName);
                 _terrainPoseSuspended = true;
             }
             removeFromWorld(bodyInterface);
             return true;
+        }
+
+        /// Recooks the heightfield when terrain height data changes or disappears. False when no usable collider remains.
+        [[nodiscard]] bool ensureCookedTerrainShape()
+        {
+            if (!_terrainCollider)
+            {
+                return true;
+            }
+
+#if defined(ENABLE_UNIT_TESTING)
+            // Harness injects clear/reload without a Terrain SceneGraphNode.
+            if (_testClearHeightData)
+            {
+                if (_cookedStaticShape != nullptr)
+                {
+                    _cookedStaticShape = nullptr;
+                    _cookedShapeDirty = true;
+                }
+                return false;
+            }
+            if (_testReloadHeightData)
+            {
+                _testReloadHeightData = false;
+                ++_cookedHeightRevision;
+                _cookedStaticShape = AcquireTerrainHeightfield(_shapeCache, _testReloadVertices, _testReloadDimensions);
+                _cookedShapeDirty = true;
+                return _cookedStaticShape != nullptr;
+            }
+#endif
+
+            const SceneGraphNode* node = getParent().parentSGN();
+            if (node == nullptr || node->handle()._type != SceneNodeType::TYPE_TERRAIN)
+            {
+#if defined(ENABLE_UNIT_TESTING)
+                return _cookedStaticShape != nullptr;
+#else
+                return false;
+#endif
+            }
+
+            const Terrain& terrain = node->getNode<Terrain>();
+            const U64 revision = terrain.collisionHeightRevision();
+            if (!terrain.hasCollisionHeightData())
+            {
+                if (_cookedStaticShape != nullptr)
+                {
+                    _cookedStaticShape = nullptr;
+                    _cookedShapeDirty = true;
+                }
+                _cookedHeightRevision = revision;
+                return false;
+            }
+
+            if (_cookedStaticShape != nullptr && revision == _cookedHeightRevision)
+            {
+                return true;
+            }
+
+            _cookedStaticShape = AcquireTerrainHeightfield(_shapeCache, terrain.getVerts(), terrain.getDimensions());
+            _cookedHeightRevision = revision;
+            _cookedShapeDirty = true;
+            return _cookedStaticShape != nullptr;
         }
 
         /// The body belongs in the world unless it is ignored, its node is too small for a collider, or its scene is inactive
@@ -1785,9 +1923,13 @@ namespace Divide
                 const TransformValues nodeWorld = PendingWorldTransform(*tComp);
                 if (_terrainCollider)
                 {
-                    const BoundingBox localBounds = getParent().parentSGN()->getNode().getBounds();
+                    if (!ensureCookedTerrainShape())
+                    {
+                        return;
+                    }
                     // A repaired pose after a tick suspension still waits for frame-start syncShapeFromSceneNode.
-                    if (!TerrainMayRejoinBeforeFrameStart(_terrainPoseSuspended, IsValidTerrainPose(nodeWorld, localBounds)))
+                    if (!TerrainMayRejoinBeforeFrameStart(_terrainPoseSuspended,
+                                                          IsValidTerrainPose(nodeWorld, *_cookedStaticShape.GetPtr())))
                     {
                         return;
                     }
@@ -1938,13 +2080,18 @@ namespace Divide
             _metrics->noteSyncTeleported();
         }
 
-        /// Rebuilds the collider when the node's world scale or its primitive's local bounds change.
+        /// Rebuilds the collider when the node's world scale, primitive bounds, or terrain height data change.
         /// A degenerate result suspends the body (see updateWorldMembership) instead of keeping a stale collider.
         void pushNodeShape(JPH::BodyInterface& bodyInterface, const float3& worldScale)
         {
             const SceneGraphNode* node = getParent().parentSGN();
-            const BoundingBox localBounds = node->getNode().getBounds();
-            if (worldScale == _syncedScale && localBounds == _shapeBounds)
+            const BoundingBox localBounds = node != nullptr ? node->getNode().getBounds() : BoundingBox{};
+            const bool heightReady = !_terrainCollider || ensureCookedTerrainShape();
+            // ensureCookedTerrainShape may have already replaced the cooked field on this call or an
+            // earlier frame-start step; _cookedShapeDirty keeps that rebuild from early-outing here.
+            const bool cookedChanged = _cookedShapeDirty || (_terrainCollider && !heightReady);
+            _cookedShapeDirty = false;
+            if (!cookedChanged && worldScale == _syncedScale && localBounds == _shapeBounds)
             {
                 return;
             }
@@ -1952,6 +2099,12 @@ namespace Divide
             // Recorded even when no shape can be built, so a degenerate node is not retried every frame
             _syncedScale = worldScale;
             _shapeBounds = localBounds;
+
+            if (_terrainCollider && !heightReady)
+            {
+                _shapeSuspended = true;
+                return;
+            }
 
             const JPH::ShapeRefC shape = _cookedStaticShape != nullptr
                 ? ScaleStaticShape(*_cookedStaticShape.GetPtr(), worldScale)
@@ -1980,10 +2133,12 @@ namespace Divide
         JPH::PhysicsSystem* _physicsSystem = nullptr;
         JPH::BodyIDVector* _wakeScratch = nullptr;
         const U64* _writeBackGeneration = nullptr;
+        JoltShapeCache* _shapeCache = nullptr;
         /// Write-back generation in which the simulation last moved this node
         U64 _movedGeneration = 0u;
         /// Write-back generation current at this body's last sync; ancestors moved after it explain inherited motion
         U64 _seenGeneration = 0u;
+        U64 _cookedHeightRevision = 0u;
         JPH::BodyID _bodyID;
         PhysicsGroup _group = PhysicsGroup::GROUP_STATIC;
         JPH::EMotionType _motionType = JPH::EMotionType::Static;
@@ -1992,12 +2147,17 @@ namespace Divide
         bool _shapeSuspended = false;
         bool _poseCacheValid = true;
         bool _syncRecorded = false;
+        bool _cookedShapeDirty = false;
         const bool _terrainCollider;
         bool _terrainPoseSuspended = false;
 #if defined(ENABLE_UNIT_TESTING)
         bool _testPoseActive = false;
+        bool _testClearHeightData = false;
+        bool _testReloadHeightData = false;
         TransformValues _testPendingWorld{};
         BoundingBox _testLocalBounds{};
+        vector<VertexBuffer::Vertex> _testReloadVertices;
+        vec2<U16> _testReloadDimensions{};
 #endif
     };
 
@@ -2284,9 +2444,25 @@ namespace Divide
         const bool terrainNode = node->handle()._type == SceneNodeType::TYPE_TERRAIN;
         JPH::ShapeRefC cookedStaticShape;
         JPH::ShapeRefC shape;
+        U64 cookedHeightRevision = 0u;
         if (terrainNode)
         {
-            const bool invalidPose = !IsValidTerrainPose(worldTransform, localBounds);
+            if (_shapeCache != nullptr)
+            {
+                _shapeCache->configure(Paths::g_collisionMeshCacheLocation.fileSystemPath(), true);
+            }
+            const Terrain& terrain = node->getNode<Terrain>();
+            cookedHeightRevision = terrain.collisionHeightRevision();
+            const auto start = std::chrono::steady_clock::now();
+            cookedStaticShape = AcquireTerrainHeightfield(_shapeCache.get(), terrain.getVerts(), terrain.getDimensions());
+            if (cookedStaticShape == nullptr)
+            {
+                Console::warnfn("PhysicsJolt: invalid heightfield grid on terrain [ {} ]", node->name().c_str());
+                RigidBodyComponent::Attorney::rejectTerrainGeometry(parentComp);
+                return nullptr;
+            }
+
+            const bool invalidPose = !IsValidTerrainPose(worldTransform, *cookedStaticShape.GetPtr());
             const bool alreadyRejected = RigidBodyComponent::Attorney::setTerrainTransformRejected(parentComp, invalidPose);
             if (invalidPose)
             {
@@ -2297,19 +2473,6 @@ namespace Divide
                 return nullptr;
             }
 
-            if (_shapeCache != nullptr)
-            {
-                _shapeCache->configure(Paths::g_collisionMeshCacheLocation.fileSystemPath(), true);
-            }
-            const Terrain& terrain = node->getNode<Terrain>();
-            const auto start = std::chrono::steady_clock::now();
-            cookedStaticShape = AcquireTerrainHeightfield(_shapeCache.get(), terrain.getVerts(), terrain.getDimensions());
-            if (cookedStaticShape == nullptr)
-            {
-                Console::warnfn("PhysicsJolt: invalid heightfield grid on terrain [ {} ]", node->name().c_str());
-                RigidBodyComponent::Attorney::rejectTerrainGeometry(parentComp);
-                return nullptr;
-            }
             const auto duration = std::chrono::duration<D64, std::milli>(std::chrono::steady_clock::now() - start);
             Console::printfn("PhysicsJolt: terrain [ {} ] heightfield ready in {:.2f} ms, cooked bytes={}",
                               node->name().c_str(), duration.count(), cookedStaticShape->GetStats().mSizeBytes);
@@ -2377,7 +2540,7 @@ namespace Divide
 
         _broadPhaseDirty = true;
 
-        auto* asset = new PhysicsAssetJolt(parentComp, *this, *_physicsSystem, _wakeScratch, _writeBackGeneration, bodyID, worldTransform, localBounds, MOV(cookedStaticShape));
+        auto* asset = new PhysicsAssetJolt(parentComp, *this, *_physicsSystem, _wakeScratch, _writeBackGeneration, bodyID, worldTransform, localBounds, MOV(cookedStaticShape), _shapeCache.get(), cookedHeightRevision);
         bodyInterface.SetUserData(bodyID, reinterpret_cast<JPH::uint64>(asset));
         asset->physicsCollisionGroup(parentComp.physicsCollisionGroup());
         asset->wakeBodiesTouchingAddedStatic(bodyInterface);
@@ -2750,6 +2913,43 @@ namespace Divide
         return IsValidTerrainPose(world, localBounds);
     }
 
+    bool PhysicsJoltRayTestAccess::acceptsCookedTerrainPose(PhysicsJolt& backend, const vec2<U16> dimensions,
+                                                            const float3& translation, const float3& scale)
+    {
+        const U32 width = dimensions.x;
+        const U32 depth = dimensions.y;
+        if (width < 2u || depth < 2u)
+        {
+            return false;
+        }
+
+        vector<VertexBuffer::Vertex> vertices(to_size(width) * depth);
+        for (U32 z = 0u; z < depth; ++z)
+        {
+            for (U32 x = 0u; x < width; ++x)
+            {
+                vertices[to_size(z) * width + x]._position =
+                {
+                    -to_F32(width) * 0.5f + to_F32(x),
+                    0.f,
+                    -to_F32(depth) * 0.5f + to_F32(z)
+                };
+            }
+        }
+
+        const JPH::ShapeRefC field = AcquireTerrainHeightfield(backend._shapeCache.get(), vertices, dimensions);
+        if (field == nullptr)
+        {
+            return false;
+        }
+
+        TransformValues world{};
+        world._translation = translation;
+        world._scale = scale;
+        world._orientation = quatf{};
+        return IsValidTerrainPose(world, *field.GetPtr());
+    }
+
     U8 PhysicsJoltRayTestAccess::terrainSyncOrder(const float3& currentTranslation, const float3& currentScale,
                                                   const float3& targetTranslation, const float3& targetScale,
                                                   const BoundingBox& localBounds)
@@ -2770,11 +2970,12 @@ namespace Divide
         return TerrainMayRejoinBeforeFrameStart(terrainPoseSuspended, poseValid);
     }
 
-    bool PhysicsJoltRayTestAccess::tickPoseSuspendsTerrainOverflow(PhysicsJolt& backend,
-                                                                   const float3& appliedScale,
-                                                                   const float3& pendingTranslation,
-                                                                   const float3& pendingScale,
-                                                                   const BoundingBox& localBounds)
+    bool PhysicsJoltRayTestAccess::driveTerrainTickPose(PhysicsJolt& backend,
+                                                        const float3& appliedScale,
+                                                        const float3& pendingTranslation,
+                                                        const float3& pendingScale,
+                                                        const BoundingBox& localBounds,
+                                                        const bool expectSuspended)
     {
         if (backend._physicsSystem == nullptr)
         {
@@ -2840,6 +3041,120 @@ namespace Divide
             return false;
         }
 
+        bool matches = false;
+        {
+            const std::unique_ptr<PhysicsAssetJolt> asset{
+                new PhysicsAssetJolt(*rigidBody,
+                                     backend,
+                                     *backend._physicsSystem,
+                                     backend._wakeScratch,
+                                     backend._writeBackGeneration,
+                                     bodyID,
+                                     initialWorld,
+                                     localBounds,
+                                     field,
+                                     backend._shapeCache.get())
+            };
+            asset->physicsCollisionGroup(PhysicsGroup::GROUP_STATIC);
+            asset->_syncedScale = appliedScale;
+            asset->_testLocalBounds = localBounds;
+            asset->_testPendingWorld._translation = pendingTranslation;
+            asset->_testPendingWorld._orientation = quatf{};
+            asset->_testPendingWorld._scale = pendingScale;
+            asset->_testPoseActive = true;
+            asset->syncPoseFromSceneNode(0u);
+            matches = expectSuspended ? !asset->isInWorld() : asset->isInWorld();
+        }
+
+        engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+        return matches;
+    }
+
+    bool PhysicsJoltRayTestAccess::tickPoseSuspendsTerrainOverflow(PhysicsJolt& backend,
+                                                                   const float3& appliedScale,
+                                                                   const float3& pendingTranslation,
+                                                                   const float3& pendingScale,
+                                                                   const BoundingBox& localBounds)
+    {
+        return driveTerrainTickPose(backend, appliedScale, pendingTranslation, pendingScale, localBounds, true);
+    }
+
+    bool PhysicsJoltRayTestAccess::tickPoseKeepsTerrainInWorld(PhysicsJolt& backend,
+                                                               const float3& appliedScale,
+                                                               const float3& pendingTranslation,
+                                                               const float3& pendingScale,
+                                                               const BoundingBox& localBounds)
+    {
+        return driveTerrainTickPose(backend, appliedScale, pendingTranslation, pendingScale, localBounds, false);
+    }
+
+    namespace
+    {
+        [[nodiscard]] vector<VertexBuffer::Vertex> MakeFlatTerrainVerts(const vec2<U16> dimensions, const F32 height)
+        {
+            vector<VertexBuffer::Vertex> vertices(to_size(dimensions.x) * dimensions.y);
+            for (U32 z = 0u; z < dimensions.y; ++z)
+            {
+                for (U32 x = 0u; x < dimensions.x; ++x)
+                {
+                    vertices[to_size(z) * dimensions.x + x]._position =
+                    {
+                        -to_F32(dimensions.x) * 0.5f + to_F32(x),
+                        height,
+                        -to_F32(dimensions.y) * 0.5f + to_F32(z)
+                    };
+                }
+            }
+            return vertices;
+        }
+    }
+
+    bool PhysicsJoltRayTestAccess::suspendsTerrainWhenHeightDataCleared(PhysicsJolt& backend)
+    {
+        if (backend._physicsSystem == nullptr)
+        {
+            return false;
+        }
+
+        ECS::ECSEngine engine;
+        const ECS::EntityId entityId = engine.GetEntityManager()->CreateEntity<TickPoseHarnessEntity>();
+        auto* rigidBody = engine.GetComponentManager()->AddComponent<RigidBodyComponent>(entityId, nullptr, backend.context());
+        if (rigidBody == nullptr)
+        {
+            engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+            return false;
+        }
+
+        const vec2<U16> dimensions{ 16u, 16u };
+        const vector<VertexBuffer::Vertex> vertices = MakeFlatTerrainVerts(dimensions, 0.f);
+        const JPH::ShapeRefC field = AcquireTerrainHeightfield(backend._shapeCache.get(), vertices, dimensions);
+        if (field == nullptr)
+        {
+            engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+            return false;
+        }
+
+        const float3 unitScale{ 1.f, 1.f, 1.f };
+        const JPH::ShapeRefC shape = ScaleStaticShape(*field.GetPtr(), unitScale);
+        if (shape == nullptr)
+        {
+            engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+            return false;
+        }
+
+        TransformValues initialWorld{};
+        initialWorld._scale = unitScale;
+        const BoundingBox localBounds{ float3{ -8.f, 0.f, -8.f }, float3{ 8.f, 1.f, 8.f } };
+        JPH::BodyInterface& bodies = backend._physicsSystem->GetBodyInterface();
+        const JPH::BodyCreationSettings settings(shape.GetPtr(), JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
+                                                 JPH::EMotionType::Static, Layers::NON_MOVING);
+        const JPH::BodyID bodyID = bodies.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+        if (bodyID.IsInvalid())
+        {
+            engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+            return false;
+        }
+
         bool suspended = false;
         {
             const std::unique_ptr<PhysicsAssetJolt> asset{
@@ -2851,21 +3166,100 @@ namespace Divide
                                      bodyID,
                                      initialWorld,
                                      localBounds,
-                                     field)
+                                     field,
+                                     backend._shapeCache.get(),
+                                     1u)
             };
             asset->physicsCollisionGroup(PhysicsGroup::GROUP_STATIC);
-            asset->_syncedScale = appliedScale;
-            asset->_testLocalBounds = localBounds;
-            asset->_testPendingWorld._translation = pendingTranslation;
-            asset->_testPendingWorld._orientation = quatf{};
-            asset->_testPendingWorld._scale = pendingScale;
+            asset->_testPendingWorld = initialWorld;
             asset->_testPoseActive = true;
-            asset->syncPoseFromSceneNode(0u);
-            suspended = !asset->isInWorld();
+            asset->_testClearHeightData = true;
+            asset->syncShapeFromSceneNode();
+            suspended = !asset->isInWorld() && asset->_shapeSuspended;
         }
 
         engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
         return suspended;
+    }
+
+    bool PhysicsJoltRayTestAccess::rebuildsTerrainShapeWhenHeightDataReloaded(PhysicsJolt& backend)
+    {
+        if (backend._physicsSystem == nullptr)
+        {
+            return false;
+        }
+
+        ECS::ECSEngine engine;
+        const ECS::EntityId entityId = engine.GetEntityManager()->CreateEntity<TickPoseHarnessEntity>();
+        auto* rigidBody = engine.GetComponentManager()->AddComponent<RigidBodyComponent>(entityId, nullptr, backend.context());
+        if (rigidBody == nullptr)
+        {
+            engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+            return false;
+        }
+
+        const vec2<U16> dimensions{ 16u, 16u };
+        const vector<VertexBuffer::Vertex> initialVerts = MakeFlatTerrainVerts(dimensions, 0.f);
+        const JPH::ShapeRefC field = AcquireTerrainHeightfield(backend._shapeCache.get(), initialVerts, dimensions);
+        if (field == nullptr)
+        {
+            engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+            return false;
+        }
+
+        const float3 unitScale{ 1.f, 1.f, 1.f };
+        const JPH::ShapeRefC shape = ScaleStaticShape(*field.GetPtr(), unitScale);
+        if (shape == nullptr)
+        {
+            engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+            return false;
+        }
+
+        TransformValues initialWorld{};
+        initialWorld._scale = unitScale;
+        const BoundingBox localBounds{ float3{ -8.f, 0.f, -8.f }, float3{ 8.f, 1.f, 8.f } };
+        JPH::BodyInterface& bodies = backend._physicsSystem->GetBodyInterface();
+        const JPH::BodyCreationSettings settings(shape.GetPtr(), JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
+                                                 JPH::EMotionType::Static, Layers::NON_MOVING);
+        const JPH::BodyID bodyID = bodies.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+        if (bodyID.IsInvalid())
+        {
+            engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+            return false;
+        }
+
+        bool rebuilt = false;
+        {
+            const std::unique_ptr<PhysicsAssetJolt> asset{
+                new PhysicsAssetJolt(*rigidBody,
+                                     backend,
+                                     *backend._physicsSystem,
+                                     backend._wakeScratch,
+                                     backend._writeBackGeneration,
+                                     bodyID,
+                                     initialWorld,
+                                     localBounds,
+                                     field,
+                                     backend._shapeCache.get(),
+                                     1u)
+            };
+            asset->physicsCollisionGroup(PhysicsGroup::GROUP_STATIC);
+            const JPH::Shape* previousCooked = asset->_cookedStaticShape.GetPtr();
+            asset->_testPendingWorld = initialWorld;
+            asset->_testPoseActive = true;
+            asset->_testReloadDimensions = dimensions;
+            asset->_testReloadVertices = MakeFlatTerrainVerts(dimensions, 4.f);
+            asset->_testReloadHeightData = true;
+            asset->syncShapeFromSceneNode();
+            rebuilt = asset->isInWorld() &&
+                      !asset->_shapeSuspended &&
+                      asset->_cookedStaticShape != nullptr &&
+                      asset->_cookedStaticShape.GetPtr() != previousCooked &&
+                      asset->_cookedHeightRevision == 2u;
+        }
+
+        engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+        return rebuilt;
     }
 
     PhysicsJoltRayTestAccess::RampProbe PhysicsJoltRayTestAccess::dropSphereFromRamp(PhysicsJolt& backend)

@@ -7,6 +7,8 @@
 #include "../../../assets/shaders/glsl/common/vegetationWind.cmn"
 #include "../../../assets/shaders/glsl/common/terrainTessellation.cmn"
 
+#include <sstream>
+
 namespace Divide
 {
     namespace
@@ -300,6 +302,66 @@ namespace Divide
         CHECK_FALSE( TerrainAltitudeRangeIsValid( float2{ 10.f, 0.f } ) );
         CHECK_FALSE( TerrainAltitudeRangeIsValid( float2{ std::numeric_limits<F32>::quiet_NaN(), 1.f } ) );
         CHECK_FALSE( TerrainAltitudeRangeIsValid( float2{ 0.f, std::numeric_limits<F32>::infinity() } ) );
+    }
+
+    TEST_CASE( "Terrain altitude attributes reject malformed present values and default only when absent", "[terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        {
+            boost::property_tree::ptree tree;
+            float2 range{};
+            REQUIRE( ReadTerrainAltitudeRange( tree, range, "missing-attrs" ) );
+            CHECK( range.x == Catch::Approx( 0.f ) );
+            CHECK( range.y == Catch::Approx( 255.f ) );
+        }
+        {
+            boost::property_tree::ptree tree;
+            tree.put( "altitudeRange.<xmlattr>.min", "bogus" );
+            tree.put( "altitudeRange.<xmlattr>.max", "100" );
+            float2 range{ -1.f, -1.f };
+            CHECK_FALSE( ReadTerrainAltitudeRange( tree, range, "bogus-min" ) );
+        }
+        {
+            boost::property_tree::ptree tree;
+            tree.put( "altitudeRange.<xmlattr>.min", "12.5" );
+            tree.put( "altitudeRange.<xmlattr>.max", "12.5" );
+            float2 range{};
+            REQUIRE( ReadTerrainAltitudeRange( tree, range, "flat" ) );
+            CHECK( range.x == Catch::Approx( 12.5f ) );
+            CHECK( range.y == Catch::Approx( 12.5f ) );
+            CHECK( TerrainAltitudeRangeIsValid( range ) );
+        }
+    }
+
+    TEST_CASE( "Terrain RAW load keeps a complete sample prefix when trailing bytes are present", "[terrain]" )
+    {
+        constexpr I64 expectedBytes = 16;
+        {
+            std::stringstream exact;
+            exact.write( "0123456789ABCDEF", expectedBytes );
+            const TerrainRawSampleLoad loaded = ReadTerrainRawSamples( exact, expectedBytes );
+            REQUIRE( loaded._bytes.size() == to_size( expectedBytes ) );
+            CHECK( loaded._exactSize );
+            CHECK( loaded._bytes.front() == static_cast<U8>( '0' ) );
+            CHECK( loaded._bytes.back() == static_cast<U8>( 'F' ) );
+        }
+        {
+            std::stringstream trailing;
+            trailing.write( "0123456789ABCDEFX", expectedBytes + 1 );
+            const TerrainRawSampleLoad loaded = ReadTerrainRawSamples( trailing, expectedBytes );
+            REQUIRE( loaded._bytes.size() == to_size( expectedBytes ) );
+            CHECK_FALSE( loaded._exactSize );
+            CHECK( loaded._bytes.back() == static_cast<U8>( 'F' ) );
+        }
+        {
+            std::stringstream shortFile;
+            shortFile.write( "0123456789ABCDE", expectedBytes - 1 );
+            const TerrainRawSampleLoad loaded = ReadTerrainRawSamples( shortFile, expectedBytes );
+            CHECK( loaded._bytes.empty() );
+            CHECK_FALSE( loaded._exactSize );
+        }
     }
 
     TEST_CASE( "Decoded terrain RAW samples keep the true edges under flipHeight", "[terrain]" )
