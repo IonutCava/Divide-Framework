@@ -393,9 +393,15 @@ scale. Texture filtering and render tessellation are checked separately.
 
 Terrain bodies are static, use positive finite node scale, and consume one body
 slot per node. A rectangular grid fits into a square heightfield with no-collision
-padding. The padded side is capped at 2048 samples. Missing or malformed RAW data
+padding. The padded side is capped at 2048 samples. Missing or undersized RAW data
 keeps the terrain's fallback rendering and navigation geometry and disables
-collision. Asset reload is the retry point for malformed source data.
+collision. Oversized RAW files keep the leading sample prefix for CPU consumers
+(navigation and height queries) but still disable the Jolt collider until the
+file matches the expected size exactly. Asset reload is the retry point for
+malformed source data. Pose admission uses the cooked heightfield's padded world
+bounds, not only the scene box. Frame-start sync recooks when
+`Terrain::collisionHeightRevision()` advances and suspends the body when
+collision height data is cleared.
 
 Cooked heightfields use the existing Jolt cache. The content key includes the
 grid dimensions, local origin and spacing, heights, and cooking settings. Node
