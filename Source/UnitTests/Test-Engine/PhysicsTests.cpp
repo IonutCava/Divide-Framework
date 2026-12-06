@@ -1176,6 +1176,18 @@ namespace Divide
             CHECK_FALSE( PhysicsJoltRayTestAccess::scalesTerrainHeightfield( jolt, { 64u, 64u }, float3{ F32_MAX, 1.f, 1.f } ) );
             // syncPoseFromSceneNode must validate against the applied scale, not the pending unit scale.
             CHECK( PhysicsJoltRayTestAccess::tickPoseSuspendsTerrainOverflow( jolt, overflowScale, overflowTranslation, unitScale, localBounds ) );
+            CHECK( PhysicsJoltRayTestAccess::tickPoseKeepsTerrainInWorld( jolt, unitScale, float3{ 8.f, 0.f, 0.f }, unitScale, localBounds ) );
+            CHECK( PhysicsJoltRayTestAccess::suspendsTerrainWhenHeightDataCleared( jolt ) );
+            CHECK( PhysicsJoltRayTestAccess::rebuildsTerrainShapeWhenHeightDataReloaded( jolt ) );
+
+            // Scene box can accept a pose whose cooked padded heightfield world bounds overflow.
+            const float3 paddedScale{ F32_MAX / 80.f, 1.f, 1.f };
+            const float3 paddedTranslation{ 0.55f * F32_MAX, 0.f, 0.f };
+            const BoundingBox narrowBounds{ float3{ -16.f, 0.f, -32.f }, float3{ 16.f, 1.f, 32.f } };
+            CHECK( PhysicsJoltRayTestAccess::acceptsTerrainPose( paddedTranslation, paddedScale, narrowBounds ) );
+            CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsCookedTerrainPose( jolt, { 32u, 64u }, paddedTranslation, paddedScale ) );
+            CHECK( PhysicsJoltRayTestAccess::acceptsCookedTerrainPose( jolt, { 32u, 64u }, float3{}, unitScale ) );
+            CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsCookedTerrainPose( jolt, { 9u, 64u }, paddedTranslation, paddedScale ) );
         } );
     }
 } //namespace Divide

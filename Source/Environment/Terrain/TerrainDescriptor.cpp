@@ -23,6 +23,41 @@ bool TerrainAltitudeRangeIsValid( const float2 altitudeRange ) noexcept
            minAltitude <= maxAltitude && std::isfinite( maxAltitude - minAltitude );
 }
 
+bool ReadTerrainAltitudeRange( const boost::property_tree::ptree& descTree, float2& rangeOut, const std::string_view descriptorPath )
+{
+    const auto readEndpoint = [&]( const char* path, const F32 defaultValue, F32& valueOut ) -> bool
+    {
+        const auto attribute = descTree.get_child_optional( path );
+        if ( !attribute )
+        {
+            valueOut = defaultValue;
+            return true;
+        }
+
+        try
+        {
+            valueOut = attribute->get_value<F32>();
+            return true;
+        }
+        catch ( const boost::property_tree::ptree_bad_data& )
+        {
+            Console::errorfn( "Terrain descriptor {} has a non-numeric altitude attribute at {}", descriptorPath, path );
+            return false;
+        }
+    };
+
+    F32 minAltitude = 0.f;
+    F32 maxAltitude = 255.f;
+    if ( !readEndpoint( "altitudeRange.<xmlattr>.min", 0.0f, minAltitude ) ||
+         !readEndpoint( "altitudeRange.<xmlattr>.max", 255.0f, maxAltitude ) )
+    {
+        return false;
+    }
+
+    rangeOut.set( minAltitude, maxAltitude );
+    return true;
+}
+
 void Init( TerrainDescriptor& descriptor, const std::string_view name)
 {
     descriptor._name = name;
@@ -75,9 +110,8 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const boost::property_tree::ptr
         {
             return false;
         }
-        descriptor._altitudeRange.set( descTree.get<F32>( "altitudeRange.<xmlattr>.min", 0.0f ),
-                                       descTree.get<F32>( "altitudeRange.<xmlattr>.max", 255.0f ) );
-        if ( !TerrainAltitudeRangeIsValid( descriptor._altitudeRange ) )
+        if ( !ReadTerrainAltitudeRange( descTree, descriptor._altitudeRange, terrainDescriptorPath.string() ) ||
+             !TerrainAltitudeRangeIsValid( descriptor._altitudeRange ) )
         {
             return false;
         }

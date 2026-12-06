@@ -96,6 +96,9 @@ void AddVariableF( TerrainDescriptor& descriptor, std::string_view name, F32 val
 /// Finite, ordered endpoints whose difference also fits in F32. Equal endpoints are flat terrain and stay valid.
 [[nodiscard]] bool TerrainAltitudeRangeIsValid( float2 altitudeRange ) noexcept;
 
+/// Defaults min/max only when the attribute is absent. Present but unconvertible values fail and log descriptorPath.
+[[nodiscard]] bool ReadTerrainAltitudeRange( const boost::property_tree::ptree& descTree, float2& rangeOut, std::string_view descriptorPath );
+
 }  // namespace Divide
 
 #endif //DVD_TERRAIN_DESCRIPTOR_H_
