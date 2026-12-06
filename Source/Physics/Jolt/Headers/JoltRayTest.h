@@ -89,6 +89,8 @@ namespace Divide
         [[nodiscard]] static bool rebuildsTerrainShapeWhenHeightDataReloaded(PhysicsJolt& backend);
         /// Reloads 32x32 to 32x64 while translating to a pose that only the smaller field accepts; true when frame-start sync suspends.
         [[nodiscard]] static bool suspendsTerrainWhenReloadExpandsBoundsDuringPoseChange(PhysicsJolt& backend);
+        /// Reloads 32x64 to 32x32 at that same pose; true when the smaller replacement keeps the collider in the world.
+        [[nodiscard]] static bool keepsTerrainWhenReloadShrinksBoundsDuringPoseChange(PhysicsJolt& backend);
         /// Mirrors the scene-reactivation rejoin guard for suspended terrain colliders.
         [[nodiscard]] static bool terrainMayRejoinBeforeFrameStart(bool terrainPoseSuspended, bool poseValid) noexcept;
         [[nodiscard]] static RampProbe dropSphereFromRamp(PhysicsJolt& backend);

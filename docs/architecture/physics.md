@@ -402,10 +402,11 @@ before the RAW open, so a previously valid terrain whose file disappears does
 not keep cooking a placeholder collider. Asset reload is the retry point for
 malformed source data. Pose admission uses the cooked heightfield's padded world
 bounds, not only the scene box. Frame-start sync recooks when
-`Terrain::collisionHeightRevision()` advances, re-validates the target pose against
-the new cooked field, and checks each in-world intermediate against the field
-actually on the body. It suspends the body when collision height data is cleared
-or the post-recook target pose is non-finite.
+`Terrain::collisionHeightRevision()` advances before target-pose rejection, so a
+shrinking reload is not blocked by the previous padded field. It then re-validates
+the target against the replacement field and checks each in-world intermediate
+against the field actually on the body. It suspends the body when collision height
+data is cleared or the post-recook target pose is non-finite.
 
 Cooked heightfields use the existing Jolt cache. The content key includes the
 grid dimensions, local origin and spacing, heights, and cooking settings. Node
