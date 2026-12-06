@@ -1158,6 +1158,10 @@ namespace Divide
         CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsTerrainPose( float3{}, float3{ F32_MAX, 1.f, 1.f }, localBounds ) );
         CHECK( PhysicsJoltRayTestAccess::acceptsTerrainPose( float3{}, overflowScale, localBounds ) );
         CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsTerrainPose( overflowTranslation, overflowScale, localBounds ) );
+        // One-frame move from a far unit-scale pose to origin with overflowScale: both endpoints are valid,
+        // but shape-then-pose would publish the new scale at the old translation.
+        CHECK( PhysicsJoltRayTestAccess::acceptsTerrainPose( overflowTranslation, unitScale, localBounds ) );
+        CHECK( PhysicsJoltRayTestAccess::terrainSyncOrder( overflowTranslation, unitScale, float3{}, overflowScale, localBounds ) == 1u );
         CHECK( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( false, true ) );
         CHECK_FALSE( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( true, true ) );
         CHECK_FALSE( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( false, false ) );

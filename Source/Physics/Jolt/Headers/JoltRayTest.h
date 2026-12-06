@@ -63,6 +63,10 @@ namespace Divide
         [[nodiscard]] static bool scalesTerrainHeightfield(PhysicsJolt& backend, vec2<U16> dimensions, const float3& scale);
         /// True when the pose keeps every local-bounds corner finite in world space for a terrain collider.
         [[nodiscard]] static bool acceptsTerrainPose(const float3& translation, const float3& scale, const BoundingBox& localBounds);
+        /// 0 = shape then pose, 1 = pose then shape, 2 = detach then update. Mirrors ChooseTerrainSyncOrder.
+        [[nodiscard]] static U8 terrainSyncOrder(const float3& currentTranslation, const float3& currentScale,
+                                                 const float3& targetTranslation, const float3& targetScale,
+                                                 const BoundingBox& localBounds);
         /// Mirrors the scene-reactivation rejoin guard for suspended terrain colliders.
         [[nodiscard]] static bool terrainMayRejoinBeforeFrameStart(bool terrainPoseSuspended, bool poseValid) noexcept;
         [[nodiscard]] static RampProbe dropSphereFromRamp(PhysicsJolt& backend);
