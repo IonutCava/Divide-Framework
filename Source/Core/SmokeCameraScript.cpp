@@ -68,15 +68,7 @@ namespace Divide::RenderSmokeTest
 
         [[nodiscard]] bool ParseNumber( const std::string_view token, F32& valueOut ) noexcept
         {
-            F32 value = 0.f;
-            const char* end = token.data() + token.size();
-            const std::from_chars_result result = std::from_chars( token.data(), end, value );
-            if ( result.ec != std::errc{} || result.ptr != end || !std::isfinite( value ) )
-            {
-                return false;
-            }
-            valueOut = value;
-            return true;
+            return ParseDecimal( token, valueOut );
         }
 
         [[nodiscard]] bool ParseNumbers( LineTokens& tokens, const std::span<F32> valuesOut ) noexcept
@@ -244,6 +236,109 @@ namespace Divide::RenderSmokeTest
             }
             return startPose._eye + right * position.x + WORLD_Y_AXIS * position.y + forward * position.z;
         }
+    }
+
+    bool ParseDecimal( const std::string_view token, F32& valueOut ) noexcept
+    {
+        // Floating-point std::from_chars is missing from Apple libc++ and strtof depends on the C locale
+        constexpr size_t MAX_SIGNIFICANT_DIGITS = 19u;
+        constexpr I32 MAX_EXPONENT_MAGNITUDE = 9999;
+
+        size_t position = 0u;
+        const bool negative = position < token.size() && token[position] == '-';
+        if ( negative )
+        {
+            ++position;
+        }
+
+        U64 mantissa = 0u;
+        size_t significantDigits = 0u;
+        I32 decimalExponent = 0;
+        size_t digitCount = 0u;
+        bool fraction = false;
+        for ( ; position < token.size(); ++position )
+        {
+            const char character = token[position];
+            if ( character == '.' )
+            {
+                if ( fraction )
+                {
+                    return false;
+                }
+                fraction = true;
+                continue;
+            }
+            if ( character < '0' || character > '9' )
+            {
+                break;
+            }
+
+            ++digitCount;
+            if ( mantissa == 0u && character == '0' )
+            {
+                if ( fraction )
+                {
+                    --decimalExponent;
+                }
+                continue;
+            }
+            if ( significantDigits < MAX_SIGNIFICANT_DIGITS )
+            {
+                mantissa = mantissa * 10u + to_U64( character - '0' );
+                ++significantDigits;
+                if ( fraction )
+                {
+                    --decimalExponent;
+                }
+            }
+            else if ( !fraction )
+            {
+                ++decimalExponent;
+            }
+        }
+        if ( digitCount == 0u )
+        {
+            return false;
+        }
+
+        if ( position < token.size() && ( token[position] == 'e' || token[position] == 'E' ) )
+        {
+            ++position;
+            const bool negativeExponent = position < token.size() && token[position] == '-';
+            if ( position < token.size() && ( token[position] == '-' || token[position] == '+' ) )
+            {
+                ++position;
+            }
+            I32 exponent = 0;
+            size_t exponentDigits = 0u;
+            for ( ; position < token.size() && token[position] >= '0' && token[position] <= '9'; ++position )
+            {
+                exponent = std::min( exponent * 10 + ( token[position] - '0' ), MAX_EXPONENT_MAGNITUDE );
+                ++exponentDigits;
+            }
+            if ( exponentDigits == 0u )
+            {
+                return false;
+            }
+            decimalExponent += negativeExponent ? -exponent : exponent;
+        }
+        if ( position != token.size() )
+        {
+            return false;
+        }
+
+        D64 value = to_D64( mantissa );
+        if ( mantissa != 0u && decimalExponent != 0 )
+        {
+            value *= std::pow( 10.0, to_D64( std::clamp( decimalExponent, -MAX_EXPONENT_MAGNITUDE, MAX_EXPONENT_MAGNITUDE ) ) );
+        }
+        if ( !std::isfinite( value ) || value > to_D64( std::numeric_limits<F32>::max() ) )
+        {
+            return false;
+        }
+
+        valueOut = to_F32( negative ? -value : value );
+        return true;
     }
 
     bool ParseCameraScript( const std::string_view text, CameraScript& scriptOut, std::string& errorOut )
