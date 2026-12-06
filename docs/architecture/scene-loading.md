@@ -101,6 +101,13 @@ resource-changing edits at an existing frame boundary and retain the current
 configuration if replacement setup fails. Keep runtime particles, emission
 carry, and GPU buffers out of the saved node data.
 
+`Scene::addParticleEmitter` names the emitter resource after the node name and
+a hash of its ancestors' names, plus the count of same-named siblings when the
+parent already has one. The resource cache shares resources by name, so this
+gives every emitter its own resource without depending on creation order,
+which varies because sibling XML nodes load in parallel. The emitter's
+material and GPU buffer names derive from that resource name.
+
 1. `Project` discovers scenes under `Projects/<project>/Scenes/`.
    `ProjectManager` selects the startup project and scene.
 2. `ScenePool::getOrCreateScene()` creates the registered scene type or a generic `Scene`.

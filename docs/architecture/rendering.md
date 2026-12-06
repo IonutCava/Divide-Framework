@@ -222,6 +222,21 @@ Smoke performance mode logs particle counts, uploaded bytes, and forward-view
 overflow. Particle-owned per-frame heap allocations and render-time GPU
 resource creation are failures. World collision is a separate follow-up.
 
+Provisional budgets at 1080p, to be confirmed against the first measured
+baseline: at 8,192 live particles, at most 0.75 ms p95 particle CPU work,
+0.75 ms p95 added transparency GPU time, 1.5 MiB CPU and 1 MiB GPU of
+particle-owned data and upload buffers; at 32,768, 2.0 ms CPU, 2.0 ms GPU,
+6 MiB CPU and 4 MiB GPU. Shared textures are accounted separately.
+
+A settings rebuild in `ParticleEmitter::initData` replaces the geometry,
+index, and instance `GPUBuffer`s at frame start and drops the old ones. That
+is safe while earlier frames are in flight: Vulkan's `VMABuffer` destructor
+queues the allocation on the transient deletion queue, which releases it
+`Config::MAX_FRAMES_IN_FLIGHT + 1` frames later, and OpenGL's `glBufferImpl`
+destructor waits for the buffer's locked ranges first. The rebuild keeps the
+material template and only updates its texture and that of the node's material
+instance.
+
 `RenderPassExecutor` prepares transform, material, indirection, and indirect
 draw data in shared GPU buffers. Dirty-range updates allow partial uploads.
 Keep CPU records aligned with their shader-visible layouts and test those

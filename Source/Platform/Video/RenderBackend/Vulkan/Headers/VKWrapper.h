@@ -117,7 +117,7 @@ protected:
 
 private:
     void initStatePerWindow( VKPerWindowState& windowState );
-    void destroyStatePerWindow( I64 windowGUID, VKPerWindowState& windowState );
+    void destroyStatePerWindow( VKPerWindowState& windowState );
     [[nodiscard]] bool recreateSwapChain( VKPerWindowState& windowState );
     void pollBufferReadbacks( VkFence fence, I64 windowGUID = I64_LOWEST );
     void discardBufferReadbacks( I64 windowGUID = I64_LOWEST );

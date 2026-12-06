@@ -131,6 +131,7 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
 
     [[nodiscard]] ParticleUpload& getUpload(U64 frame, const float3* forwardAxis);
     void packInstances(const ParticleData& data, const float3* forwardAxis, U32 count);
+    static void ApplyParticleTexture(Material& material, const string& textureName);
 
    private:
     friend class Attorney::ParticleEmitterTestAccess;

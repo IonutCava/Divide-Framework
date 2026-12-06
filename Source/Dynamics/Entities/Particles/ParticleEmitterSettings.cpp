@@ -2,6 +2,8 @@
 
 #include "Headers/ParticleEmitter.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Resources/Headers/ResourceCache.h"
+#include "Geometry/Material/Headers/Material.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ConcreteGenerators/Headers/ParticleBoxGenerator.h"
@@ -418,6 +420,7 @@ bool ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
         _settingsDirty = false;
         return false;
     }
+    const bool textureChanged = !_settingsInitialized || candidate._texture != _appliedSettings._texture;
     releaseSources();
     _sources = { MOV(source) };
     _updaters = MOV(updaters);
@@ -429,7 +432,15 @@ bool ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
     {
         if (RenderingComponent* renderable = node->get<RenderingComponent>())
         {
-            renderable->instantiateMaterial(getMaterialTemplate());
+            const Handle<Material> instance = renderable->getMaterialInstance();
+            if (instance == INVALID_HANDLE<Material>)
+            {
+                renderable->instantiateMaterial(getMaterialTemplate());
+            }
+            else if (textureChanged)
+            {
+                ApplyParticleTexture(*Get(instance), data->_textureFileName);
+            }
             rebuildDrawCommands(true);
         }
     }

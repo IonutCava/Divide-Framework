@@ -73,6 +73,34 @@ namespace Divide
     {
         constexpr U16 BYTE_BUFFER_VERSION = 1u;
         constexpr const char* const g_defaultPlayerName = "Player_{}";
+
+        // The resource cache shares resources by name, so each emitter needs a name that is unique in the scene.
+        // Derive it from the node's ancestry instead of creation order: XML children load in parallel.
+        [[nodiscard]] Str<256> ParticleEmitterResourceName( const SceneGraphNode* parentNode, const std::string_view name )
+        {
+            U64 pathHash = _ID( name );
+            for ( const SceneGraphNode* node = parentNode; node != nullptr; node = node->parent() )
+            {
+                pathHash = _ID( node->name().c_str(), pathHash );
+            }
+
+            const U64 nameHash = _ID( name );
+            U32 sameNamedSiblings = 0u;
+            {
+                const SceneGraphNode::ChildContainer& children = parentNode->getChildren();
+                SharedLock<SharedMutex> r_lock( children._lock );
+                for ( U32 i = 0u; i < children._count; ++i )
+                {
+                    if ( children._data[i]->nameHash() == nameHash )
+                    {
+                        ++sameNamedSiblings;
+                    }
+                }
+            }
+
+            return sameNamedSiblings == 0u ? Util::StringFormat( "{}_particle_{:016x}", name, pathHash ).c_str()
+                                           : Util::StringFormat( "{}_particle_{:016x}_{}", name, pathHash, sameNamedSiblings ).c_str();
+        }
     }
 
     I64 Scene::DEFAULT_SCENE_GUID = 0;
@@ -678,8 +706,7 @@ namespace Divide
         DIVIDE_ASSERT( !name.empty(),
                       "Scene::addParticleEmitter error: invalid name specified!" );
 
-        static std::atomic<U64> emitterIdentity{0u};
-        ResourceDescriptor<ParticleEmitter> particleEmitter( Util::StringFormat("{}_particle_{}", name, emitterIdentity.fetch_add(1u, std::memory_order_relaxed)) );
+        ResourceDescriptor<ParticleEmitter> particleEmitter( ParticleEmitterResourceName( parentNode, name ).c_str() );
         particleEmitter.waitForReady(true);
         Handle<ParticleEmitter> emitter = CreateResource( particleEmitter, _loadingTasks );
 

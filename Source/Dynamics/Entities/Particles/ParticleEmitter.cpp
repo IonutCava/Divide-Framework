@@ -193,42 +193,39 @@ bool ParticleEmitter::initData(const std::shared_ptr<ParticleData>& particleData
         desc._strideInBytes = offsetof(ParticleInstance, _colour);
     }
 
-    ResourceDescriptor<Material> descriptor(Util::StringFormat("Material_particles_{}", geometryBuffer->getGUID()).c_str());
-    const Handle<Material> matHandle = CreateResource(descriptor);
+    // Settings rebuilds keep the template so the node's material instance stays valid.
+    Handle<Material> matHandle = getMaterialTemplate();
+    if (matHandle == INVALID_HANDLE<Material>)
+    {
+        matHandle = CreateResource(ResourceDescriptor<Material>(Util::StringFormat("Material_particles_{}", resourceName()).c_str()));
+        Material* mat = Get(matHandle);
+        if (mat == nullptr)
+        {
+            return false;
+        }
+        mat->properties().shadingMode(ShadingMode::FLAT);
+        mat->properties().isInstanced(true);
+        mat->computeRenderStateCBK([](Material*, RenderStagePass, RenderStateBlock& state)
+        {
+            state._cullMode = CullMode::NONE;
+            state._depthWriteEnabled = false;
+            state._zFunc = ComparisonFunction::LEQUAL;
+        });
+
+        mat->computeShaderCBK([](Material*, RenderStagePass)
+        {
+            ShaderProgramDescriptor program{};
+            program._name = "particles";
+            program._modules.emplace_back(ShaderType::VERTEX, "particles.glsl");
+            program._modules.emplace_back(ShaderType::FRAGMENT, "particles.glsl");
+            return program;
+        });
+        mat->setPipelineLayout(topology, vertexFormat);
+        setMaterialTemplate(matHandle, vertexFormat);
+    }
     Material* mat = Get(matHandle);
-    if (!mat)
-    {
-        return false;
-    }
     mat->setPipelineLayout(topology, vertexFormat);
-    mat->properties().shadingMode(ShadingMode::FLAT);
-    mat->properties().isInstanced(true);
-    mat->computeRenderStateCBK([](Material*, RenderStagePass, RenderStateBlock& state)
-    {
-        state._cullMode = CullMode::NONE;
-        state._depthWriteEnabled = false;
-        state._zFunc = ComparisonFunction::LEQUAL;
-    });
-
-    mat->computeShaderCBK([](Material*, RenderStagePass)
-    {
-        ShaderProgramDescriptor program{};
-        program._name = "particles";
-        program._modules.emplace_back(ShaderType::VERTEX, "particles.glsl");
-        program._modules.emplace_back(ShaderType::FRAGMENT, "particles.glsl");
-        return program;
-    });
-
-    if (!particleData->_textureFileName.empty())
-    {
-        const auto& name = particleData->_textureFileName;
-        ResourceDescriptor<Texture> texture(name.c_str());
-        texture.assetName(name.c_str());
-        texture.assetLocation(Paths::g_texturesLocation);
-        texture._propertyDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-        texture._propertyDescriptor._packing = GFXImagePacking::NORMALIZED_SRGB;
-        mat->setTexture(TextureSlot::UNIT0, texture, {}, TextureOperation::MULTIPLY, true);
-    }
+    ApplyParticleTexture(*mat, particleData->_textureFileName);
 
     _sortKeys.resize(particleCount);
     _packedInstances.resize(particleCount);
@@ -245,7 +242,6 @@ bool ParticleEmitter::initData(const std::shared_ptr<ParticleData>& particleData
     }
     _geometryRadius = std::sqrt(radiusSquared);
     _restartIndices = std::find(indices.begin(), indices.end(), U32_MAX) != indices.end();
-    setMaterialTemplate(matHandle, vertexFormat);
     _settings._capacity = particleCount;
     _appliedSettings._capacity = particleCount;
 
@@ -262,6 +258,25 @@ void ParticleEmitter::releaseSources()
         }
     }
     _sources.clear();
+}
+
+void ParticleEmitter::ApplyParticleTexture(Material& material, const string& textureName)
+{
+    if (textureName.empty())
+    {
+        if (material.getTexture(TextureSlot::UNIT0) != INVALID_HANDLE<Texture>)
+        {
+            material.setTexture(TextureSlot::UNIT0, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE);
+        }
+        return;
+    }
+
+    ResourceDescriptor<Texture> texture(textureName.c_str());
+    texture.assetName(textureName.c_str());
+    texture.assetLocation(Paths::g_texturesLocation);
+    texture._propertyDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+    texture._propertyDescriptor._packing = GFXImagePacking::NORMALIZED_SRGB;
+    material.setTexture(TextureSlot::UNIT0, texture, {}, TextureOperation::MULTIPLY, true);
 }
 
 bool ParticleEmitter::unload()
