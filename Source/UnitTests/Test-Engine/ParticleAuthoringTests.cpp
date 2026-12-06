@@ -153,19 +153,56 @@ TEST_CASE("Particle XML rejects malformed settings without changing the descript
 
 namespace
 {
-    // Stands in for the resource cache: a name is live until its emitter is destroyed and claiming is atomic.
+    // Stands in for the resource cache: claiming is atomic, every hit takes a reference, and releases
+    // (from deleted nodes and from probes that hit a live name) only take effect at the next frame start.
     struct ParticleNameRegistry
     {
-        vector<std::string> _live;
+        struct Entry
+        {
+            std::string _name;
+            U32 _refCount{ 0u };
+        };
+
+        vector<Entry> _live;
+        vector<std::string> _pendingReleases;
+
+        [[nodiscard]] Entry* find(const std::string_view name)
+        {
+            const auto it = eastl::find_if(_live.begin(), _live.end(), [name](const Entry& entry) { return entry._name == name; });
+            return it == _live.end() ? nullptr : &*it;
+        }
 
         [[nodiscard]] bool tryReserve(const std::string_view name)
         {
-            if (eastl::find(_live.begin(), _live.end(), name) != _live.end())
+            if (Entry* entry = find(name); entry != nullptr)
             {
+                ++entry->_refCount;
+                _pendingReleases.emplace_back(name);
                 return false;
             }
-            _live.emplace_back(name);
+            _live.push_back({ std::string(name), 1u });
             return true;
+        }
+
+        void frameStart()
+        {
+            for (const std::string& name : _pendingReleases)
+            {
+                Entry* entry = find(name);
+                REQUIRE(entry != nullptr);
+                REQUIRE(entry->_refCount > 0u);
+                if (--entry->_refCount == 0u)
+                {
+                    _live.erase(_live.begin() + (entry - _live.data()));
+                }
+            }
+            _pendingReleases.clear();
+        }
+
+        [[nodiscard]] U32 refCount(const std::string_view name)
+        {
+            const Entry* entry = find(name);
+            return entry == nullptr ? 0u : entry->_refCount;
         }
 
         [[nodiscard]] std::string add(const std::string_view nodeName, const std::initializer_list<std::string_view> ancestorsNearestFirst, const U64 xmlLoadPath = 0u)
@@ -179,7 +216,7 @@ namespace
 
         void remove(const std::string& name)
         {
-            _live.erase(eastl::find(_live.begin(), _live.end(), name));
+            _pendingReleases.emplace_back(name);
         }
 
         [[nodiscard]] bool allUnique() const
@@ -188,7 +225,7 @@ namespace
             {
                 for (size_t j = i + 1u; j < _live.size(); ++j)
                 {
-                    if (_live[i] == _live[j])
+                    if (_live[i]._name == _live[j]._name)
                     {
                         return false;
                     }
@@ -207,9 +244,22 @@ TEST_CASE("Particle emitter names stay unique after delete-then-add", "[particle
     CHECK(first != second);
 
     registry.remove(first);
-    const std::string third = registry.add("New_Child_Node_7", {"P", "Root"});
-    CHECK(third != second);
-    CHECK(third == first);
+    const std::string sameFrame = registry.add("New_Child_Node_7", {"P", "Root"});
+    CHECK(sameFrame != first);
+    CHECK(sameFrame != second);
+    CHECK(registry.allUnique());
+
+    registry.frameStart();
+    CHECK(registry.refCount(first) == 0u);
+    CHECK(registry.refCount(second) == 1u);
+    CHECK(registry.refCount(sameFrame) == 1u);
+
+    const std::string nextFrame = registry.add("New_Child_Node_7", {"P", "Root"});
+    CHECK(nextFrame == first);
+    registry.frameStart();
+    CHECK(registry.refCount(second) == 1u);
+    CHECK(registry.refCount(sameFrame) == 1u);
+    CHECK(registry.refCount(nextFrame) == 1u);
     CHECK(registry.allUnique());
 }
 
@@ -232,6 +282,9 @@ TEST_CASE("Particle emitter names stay unique under same-named parents", "[parti
         const std::string right = registry.add("Fx", {"Group", "Root"});
         CHECK(left != right);
         CHECK(registry.allUnique());
+        registry.frameStart();
+        CHECK(registry.refCount(left) == 1u);
+        CHECK(registry.refCount(right) == 1u);
     }
     SECTION("XML loading does not depend on the parallel load order")
     {
