@@ -1,0 +1,15 @@
+# Copyright (c) 2026 DIVIDE-Studio
+# Example smoke camera track; see docs/architecture/cameras.md#smoke-camera-tracks.
+# Rise 20 m above the start position while turning to look down at a point 25 m ahead,
+# then circle a quarter turn around that point. Positions are (right, up, forward) metres
+# from the start eye because of "frame start".
+camtrack 1
+frame start
+path CATMULL_ROM
+
+key 0 start
+key 2 eye 0 20 0 look 0 0 25 ease IN_OUT_SINE
+key 5 eye 9.567 20 1.903 look 0 0 25
+key 8 eye 17.678 20 7.322 look 0 0 25
+key 11 eye 23.097 20 15.433 look 0 0 25
+key 14 eye 25 20 25 look 0 0 25

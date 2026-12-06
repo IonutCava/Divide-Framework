@@ -229,6 +229,44 @@ namespace Divide
     {
         const ResourcePath PipelineCacheFileName{ "pipeline_cache.dvd" };
 
+        // Reused by every smoke frame capture; released in closeRenderingAPI
+        VKSmokeReadback g_smokeFrameReadback{};
+        ImageReadbackData g_smokeFrameData{};
+
+        void CaptureSmokeFrame( GFXDevice& context, const U32 present )
+        {
+            const RenderTarget* target = context.renderTargetPool().getRenderTarget( RenderTargetNames::BACK_BUFFER );
+            const RTAttachment* attachment = target != nullptr
+                                           ? target->getAttachment( RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO )
+                                           : nullptr;
+            const Texture* texture = attachment != nullptr ? Get( attachment->texture() ) : nullptr;
+            if ( texture == nullptr )
+            {
+                RenderSmokeTest::Fail( "frame_capture", "Scene colour attachment unavailable", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+            }
+
+            static_cast<const vkTexture*>( texture )->readDataForSmoke( g_smokeFrameReadback, g_smokeFrameData );
+
+            std::array<char, 64> relativePath{};
+            RenderSmokeTest::FrameCaptureRelativePath( present, relativePath );
+            const ResourcePath path = ResourcePath{ RenderSmokeTest::OutputDirectory() } / relativePath.data();
+            if ( g_smokeFrameData._data.empty() ||
+                 !ImageTools::SaveImage( path, g_smokeFrameData._width, g_smokeFrameData._height, g_smokeFrameData._numComponents,
+                                         g_smokeFrameData._bpp, g_smokeFrameData._sourceIsBGR, g_smokeFrameData._data.data(),
+                                         ImageTools::SaveImageFormat::PNG ) )
+            {
+                RenderSmokeTest::Fail( "frame_capture", "Unable to save frame image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+            }
+
+            std::error_code error;
+            const std::uintmax_t bytes = std::filesystem::file_size( path.fileSystemPath(), error );
+            if ( error )
+            {
+                RenderSmokeTest::Fail( "frame_capture", "Unable to inspect the saved frame image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+            }
+            RenderSmokeTest::RecordFrameCapture( present, to_U64( bytes ) );
+        }
+
         FORCE_INLINE ResourcePath PipelineCacheLocation()
         {
             return Paths::Shaders::g_cacheLocation / Paths::g_buildTypeLocation / Paths::Shaders::g_cacheLocationVK;
@@ -1206,6 +1244,15 @@ namespace Divide
             }
         }
 
+        if ( smokeEnabled && mainWindow && result == VK_SUCCESS && RenderSmokeTest::FrameCaptureRequested() ) [[unlikely]]
+        {
+            const U32 presentCount = RenderSmokeTest::PresentCount();
+            if ( presentCount > presentsBeforeCapture && RenderSmokeTest::FrameCaptureDue( presentCount ) )
+            {
+                CaptureSmokeFrame( _context, presentCount );
+            }
+        }
+
         for (VkSemaphore semaphore : s_localPendingSems)
         {
             VK_API::RegisterCustomAPIDelete([semaphore](VkDevice device)
@@ -1986,6 +2033,8 @@ namespace Divide
                 {
                     discardBufferReadbacks();
                 }
+                g_smokeFrameReadback.destroy( _device->getVKDevice() );
+                g_smokeFrameData = {};
                 {
                     LockGuard<Mutex> w_lock( s_submitSemaphores._lock );
                     for ( const VkSemaphore semaphore : s_submitSemaphores._pendingSubmitSemaphores )
