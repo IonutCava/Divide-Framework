@@ -337,7 +337,9 @@ the blades spring back behind the camera. Trees never use it.
 
 **Bend.** A pushed blade turns about its root along a circular arc: the root
 stays upright, the tip leans by up to the node's bend angle, and the card keeps
-its length. The push points horizontally away from the camera and falls off
+its length. `grassCameraPushBend()` also returns the surface's turn at each
+vertex, and `grass.glsl` applies it to the normal and tangent frame, so bent
+blades are lit as bent. The push points horizontally away from the camera and falls off
 between a quarter of the push radius and the full radius. The camera's height
 above the root fades it out between half the push height and the full push
 height, so a camera flying over the terrain does not carve a hole.
@@ -373,7 +375,9 @@ interval can represent. Generated vegetation nodes are not serialized
 themselves, so the parent terrain node writes and reads
 `Vegetation::saveSettingsToXML()` and `Vegetation::loadSettingsFromXML()`
 through its own saved XML. Disabling the push sends a zero bend angle, so the
-toggle takes effect without a shader rebuild.
+toggle takes effect without a shader rebuild. `ReadVegetationTuning()` reads
+every numeric setting; a value that is not a number is logged once at load and
+replaced by the default.
 
 **Bounds.** A blade bent about its root never moves a vertex further than
 `VegetationGrassCameraPushFactor()` times that vertex's distance from the root.
