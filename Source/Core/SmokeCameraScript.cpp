@@ -640,9 +640,14 @@ namespace Divide::RenderSmokeTest
 
         const U32 presentsBefore = PresentCount();
         const U64 timeUS = std::min( CameraScriptTimeUS( presentsBefore, CameraStepUS() ), state._durationUS );
-        CameraAnimator::Seek( state._playback, to_F32( Time::MicrosecondsToSeconds<D64>( timeUS ) ) );
-        if ( timeUS >= state._durationUS )
+        if ( timeUS < state._durationUS )
         {
+            CameraAnimator::Seek( state._playback, to_F32( Time::MicrosecondsToSeconds<D64>( timeUS ) ) );
+        }
+        else
+        {
+            // The microsecond duration is rounded, so seek the exact track end for the last key's pose
+            CameraAnimator::Seek( state._playback, state._track->duration() );
             state._ended = true;
             ReportCameraScriptEnd( presentsBefore + 1u );
         }
