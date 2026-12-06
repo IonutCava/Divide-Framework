@@ -397,7 +397,9 @@ padding. The padded side is capped at 2048 samples. Missing or undersized RAW da
 keeps the terrain's fallback rendering and navigation geometry and disables
 collision. Oversized RAW files keep the leading sample prefix for CPU consumers
 (navigation and height queries) but still disable the Jolt collider until the
-file matches the expected size exactly. Asset reload is the retry point for
+file matches the expected size exactly. Each reload clears collision validity
+before the RAW open, so a previously valid terrain whose file disappears does
+not keep cooking a placeholder collider. Asset reload is the retry point for
 malformed source data. Pose admission uses the cooked heightfield's padded world
 bounds, not only the scene box. Frame-start sync recooks when
 `Terrain::collisionHeightRevision()` advances, re-validates the target pose against
