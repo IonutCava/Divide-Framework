@@ -101,8 +101,8 @@ struct TessellationParams
                                                   vec2<U16> dimensions,
                                                   float2 altitudeRange, U64 rawHash, bool flipHeight );
 
-/// Finite, ordered endpoints whose difference also fits in F32. Equal endpoints are flat terrain and stay valid.
-[[nodiscard]] bool TerrainAltitudeRangeIsValid( float2 altitudeRange ) noexcept;
+/// Source RAW sample for decoded-grid vertex (width, height). Reads the true edge; flipHeight maps rows without clamping.
+[[nodiscard]] U32 TerrainDecodedRawSampleIndex( U32 width, U32 height, U32 terrainWidth, U32 terrainHeight, bool flipHeight ) noexcept;
 
 /// Regular-grid heightfield triangles (two per cell, row-major). Fewer than 2 vertices on either axis yields an empty list.
 /// Grids above Config::Terrain::PARALLEL_TRIANGLE_VERTEX_THRESHOLD are generated in row partitions on 'pool' when it has at least

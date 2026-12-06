@@ -93,6 +93,9 @@ void AddVariableF( TerrainDescriptor& descriptor, std::string_view name, F32 val
 [[nodiscard]] U8     TileRingCount( const TerrainDescriptor& descriptor, const U8 index ) noexcept;
 [[nodiscard]] string BuildTerrainTileFactorArrayHeader( U8 layerCount );
 
+/// Finite, ordered endpoints whose difference also fits in F32. Equal endpoints are flat terrain and stay valid.
+[[nodiscard]] bool TerrainAltitudeRangeIsValid( float2 altitudeRange ) noexcept;
+
 }  // namespace Divide
 
 #endif //DVD_TERRAIN_DESCRIPTOR_H_
