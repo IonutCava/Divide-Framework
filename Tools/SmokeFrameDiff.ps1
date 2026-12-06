@@ -30,6 +30,12 @@ if ($env:OS -ne 'Windows_NT')
     throw 'SmokeFrameDiff requires Windows (System.Drawing).'
 }
 
+$Directory = (Resolve-Path -LiteralPath $Directory).ProviderPath
+if ($HeatmapDirectory)
+{
+    $HeatmapDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($HeatmapDirectory)
+}
+
 $frames = @(Get-ChildItem -LiteralPath $Directory -Filter 'frame-*.png' |
             Where-Object { $_.Name -match '^frame-(\d+)\.png$' } |
             Sort-Object { [int]($_.Name -replace '^frame-(\d+)\.png$', '$1') })
@@ -39,7 +45,9 @@ if ($frames.Count -lt 2)
 }
 
 Add-Type -AssemblyName System.Drawing
-Add-Type -ReferencedAssemblies System.Drawing -Language CSharp -TypeDefinition @'
+if (-not ('SmokeFrameDiffer' -as [type]))
+{
+    Add-Type -ReferencedAssemblies System.Drawing -Language CSharp -TypeDefinition @'
 using System;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -159,6 +167,7 @@ public static class SmokeFrameDiffer
     }
 }
 '@
+}
 
 $maskValues = New-Object 'System.Collections.Generic.List[int]'
 foreach ($rect in $Mask)
