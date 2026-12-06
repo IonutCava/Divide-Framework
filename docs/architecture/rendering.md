@@ -123,7 +123,8 @@ for readback and recovery behavior.
 Mid-frame allocation tracking is off by default. It can be enabled in smoke runs with
 `-MidFrameAllocations Report|Gate` on `Tools/FrameworkSmokeTest.ps1` (or
 `--smokeMidFrameAllocs=report|gate` directly on `Divide-Framework`), or for ordinary runs
-with `debug.enableAllocationTracking` in `XML/config.xml`. When
+with `debug.enableAllocationTracking` in `XML/config.xml`. Both work only in Debug and
+Profile builds; Release compiles tracking out and ignores the setting. When
 enabled, `RenderSmokeTest` emits a `MID_FRAME_ALLOC` record in `events.log`
 before `RESULT` and matching keys in `result.txt` (`version`, `mode`,
 `coverage`, `mimalloc`, `global_new`, `optick_capture`, `warmup`,

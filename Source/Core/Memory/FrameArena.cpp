@@ -16,11 +16,13 @@ namespace Divide::Memory
 
     namespace
     {
+#if DVD_ALLOCATION_TRACKING
         constexpr U64 WARMUP_GROWTH_EVENTS = 16u;
         constexpr U8  WARN_GROWTH = 1u << 0u;
         constexpr U8  WARN_OVERSIZE = 1u << 1u;
         constexpr U8  WARN_SOFT_LIMIT = 1u << 2u;
         constexpr U8  WARN_STALE = 1u << 3u;
+#endif
         constexpr size_t OVERFLOW_SLOT = FA::MAX_TELEMETRY_SLOTS;
 
         enum class ResetPolicy : U8
@@ -40,7 +42,9 @@ namespace Divide::Memory
             std::atomic<U64>    _oversize{ 0u };
             std::atomic<U64>    _pinClamps{ 0u };
             std::atomic<U64>    _lastResetEpoch{ 0u };
+#if DVD_ALLOCATION_TRACKING
             std::atomic<U8>     _loggedBits{ 0u };
+#endif
         };
 
         constinit std::array<TelemetrySlot, FA::MAX_TELEMETRY_SLOTS> g_slots{};
@@ -201,7 +205,9 @@ namespace Divide::Memory
                 slot._usedLastReset.store( 0u, std::memory_order_relaxed );
                 slot._peak.store( 0u, std::memory_order_relaxed );
                 slot._lastResetEpoch.store( 0u, std::memory_order_relaxed );
+#if DVD_ALLOCATION_TRACKING
                 slot._loggedBits.store( 0u, std::memory_order_relaxed );
+#endif
                 slot._isMain.store( false, std::memory_order_relaxed );
                 slot._claimed.store( false, std::memory_order_release );
             }
@@ -285,6 +291,7 @@ namespace Divide::Memory
             return CreateState();
         }
 
+#if DVD_ALLOCATION_TRACKING
         struct WarningRecord
         {
             size_t _label{ 0u };
@@ -371,6 +378,7 @@ namespace Divide::Memory
                 }
             }
         }
+#endif // DVD_ALLOCATION_TRACKING
         // ---- ring --------------------------------------------------------------------------------
         template<size_t N>
         struct RingSet
@@ -501,7 +509,9 @@ namespace Divide::Memory
         state->_unitEpoch = epoch;
         state->_highestEntryEpoch = epoch;
 
+#if DVD_ALLOCATION_TRACKING
         LogWarnings( epoch );
+#endif
     }
 
     U64 CurrentFrameEpoch() noexcept
