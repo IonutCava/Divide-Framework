@@ -74,17 +74,15 @@ std::string TerrainHeightCacheName( const std::string_view descriptorPath,
     return name;
 }
 
-bool TerrainAltitudeRangeIsValid( const float2 altitudeRange ) noexcept
+U32 TerrainDecodedRawSampleIndex( const U32 width, const U32 height, const U32 terrainWidth, const U32 terrainHeight, const bool flipHeight ) noexcept
 {
-    const F32 minAltitude = altitudeRange.x;
-    const F32 maxAltitude = altitudeRange.y;
-    return std::isfinite( minAltitude ) && std::isfinite( maxAltitude ) &&
-           minAltitude <= maxAltitude && std::isfinite( maxAltitude - minAltitude );
+    const U32 coordY = flipHeight ? (terrainHeight - 1u - height) : height;
+    return to_U32( TER_COORD( width, coordY, terrainWidth ) );
 }
 
 namespace
 {
-    constexpr U16 BYTE_BUFFER_VERSION = 2u;
+    constexpr U16 BYTE_BUFFER_VERSION = 3u;
 
     ResourcePath ClimatesLocation( U8 textureQuality )
     {
@@ -743,15 +741,9 @@ bool Terrain::loadResources( PlatformContext& context )
 
                     U32 heightSample = 0u;
 
-                    const U32 coordX = width < terrainWidth - 1 ? width : width - 1;
-                    U32 coordY = (height < terrainHeight - 1 ? height : height - 1);
-                    if ( flipHeight )
-                    {
-                        coordY = terrainHeight - 1 - coordY;
-                    }
                     if ( !raw.empty() )
                     {
-                        const size_t idx = to_size( TER_COORD( coordX, coordY, terrainWidth ) ) * sizeof(U16);
+                        const size_t idx = to_size( TerrainDecodedRawSampleIndex( width, height, terrainWidth, terrainHeight, flipHeight ) ) * sizeof(U16);
                         heightSample = to_U32(raw[idx]) | (to_U32(raw[idx + 1u]) << 8u);
                     }
                     const F32 yOffset = altitudeRange * (to_F32(heightSample) / ushortMax) + minAltitude;
