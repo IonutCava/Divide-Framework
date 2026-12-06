@@ -41,7 +41,7 @@ namespace Divide
 struct Configuration final : XML::IXMLSerializable {
     struct Debug
     {
-        /// Mid-frame allocation tracking and its logs. Off unless enabled here or by a smoke run that requests it.
+        /// Mid-frame allocation tracking and its logs. Off unless enabled here or by a smoke run that requests it. Ignored in Release.
         bool enableAllocationTracking = false;
         struct Renderer
         {

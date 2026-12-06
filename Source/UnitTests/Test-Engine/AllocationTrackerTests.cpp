@@ -570,5 +570,13 @@ namespace Divide
         }
     }
 
+#else // DVD_ALLOCATION_TRACKING
+
+    TEST_CASE( "Release builds compile out the runtime allocation tracking switch", "[mid_frame_alloc][allocation]" )
+    {
+        STATIC_REQUIRE_FALSE( Memory::IsAllocationTrackingEnabled() );
+        STATIC_REQUIRE_FALSE( Memory::RuntimeAllocationTrackingEnabled() );
+    }
+
 #endif // DVD_ALLOCATION_TRACKING
 } // namespace Divide
