@@ -400,8 +400,10 @@ collision. Oversized RAW files keep the leading sample prefix for CPU consumers
 file matches the expected size exactly. Asset reload is the retry point for
 malformed source data. Pose admission uses the cooked heightfield's padded world
 bounds, not only the scene box. Frame-start sync recooks when
-`Terrain::collisionHeightRevision()` advances and suspends the body when
-collision height data is cleared.
+`Terrain::collisionHeightRevision()` advances, re-validates the target pose against
+the new cooked field, and checks each in-world intermediate against the field
+actually on the body. It suspends the body when collision height data is cleared
+or the post-recook target pose is non-finite.
 
 Cooked heightfields use the existing Jolt cache. The content key includes the
 grid dimensions, local origin and spacing, heights, and cooking settings. Node
