@@ -493,9 +493,10 @@ Water is planned as a buoyancy system rather than a solid collider.
 - Write-back reads body user data at frame end. This is safe only while scene unloads
   finish on the calling thread (`Project::switchSceneInternal` runs its load/unload
   task `REALTIME`, and threaded scene load is disabled).
-- The terrain group is read-only only in the editor. Code and XML can still set a
-  non-static group (deliberately, for experiments); `RigidBodyComponent` logs a warning
-  when the group changes to a non-static one.
+- Terrain collides through a Jolt `HeightFieldShape`, which `MustBeStatic()`, so terrain
+  bodies are always static. The editor shows the terrain group read-only; a non-static
+  group set from code or XML is ignored, the component keeps reporting `GROUP_STATIC`, and
+  `RigidBodyComponent` logs one warning per terrain node.
 - Body capacities default to 1024 bodies/pairs/contacts and are configurable through the
   global `physics.*` config values. Contacts past the contact capacity are dropped, so
   crowded stacks can fall through even under the body count limit. Raising defaults needs
