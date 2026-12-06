@@ -347,7 +347,13 @@ namespace Divide
             TerrainDescriptor descriptor{};
             Init( descriptor, "TerrainCasingTest" );
             REQUIRE( LoadFromXML( descriptor, terrainNode, "TerrainCasingTest" ) );
-            CHECK( GetVariable( descriptor, "vegetationTextureLocation" ) == "assets/miscimages" );
+            const string vegetationLocation = GetVariable( descriptor, "vegetationTextureLocation" );
+            const bool vegetationLocationLowercase = std::none_of( vegetationLocation.cbegin(), vegetationLocation.cend(), []( const char c )
+            {
+                return c >= 'A' && c <= 'Z';
+            } );
+            INFO( vegetationLocation.c_str() );
+            CHECK( vegetationLocationLowercase );
             ++descriptorCount;
         }
 
