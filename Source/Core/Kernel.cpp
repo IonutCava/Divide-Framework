@@ -1394,15 +1394,57 @@ void Kernel::shutdown()
     _splashPresenting = false;
     _splashScreen.reset();
     ResourceCache::Stop();
-    _platformContext.terminate();
-    CameraAnimator::Reset();
-    Camera::DestroyPool();
+
+    // Join workers before destroying GFX. Leaving pools running through terminate()
+    // keeps render/asset threads live against a torn-down device.
+    for (U8 i = 0u; i < to_U8(TaskPoolType::COUNT); ++i)
+    {
+        _platformContext.taskPool( static_cast<TaskPoolType>(i) ).waitForAllTasks( true );
+    }
+
+    const auto logShutdownPhase = []( const char* name, const D64 startMs )
+    {
+        if ( RenderSmokeTest::Enabled() )
+        {
+            Console::printfn( "Shutdown: {} took {:.1f} ms",
+                              name,
+                              Time::App::ElapsedMilliseconds() - startMs );
+        }
+    };
+
+    const D64 joinStartMs = Time::App::ElapsedMilliseconds();
     for ( U8 i = 0u; i < to_U8( TaskPoolType::COUNT ); ++i )
     {
+        const D64 poolStartMs = Time::App::ElapsedMilliseconds();
         _platformContext.taskPool( static_cast<TaskPoolType>(i) ).shutdown();
+        if ( RenderSmokeTest::Enabled() )
+        {
+            Console::printfn( "Shutdown: task pool {} joined in {:.1f} ms",
+                              to_U32( i ),
+                              Time::App::ElapsedMilliseconds() - poolStartMs );
+        }
     }
-    Memory::Shutdown();
+    logShutdownPhase( "all task pools", joinStartMs );
+
+    // Report leaks while the resource cache and GFX names are still valid. Doing
+    // this after terminate() left a multi-minute silent gap before STOP_ENGINE_OK.
+    const D64 leakStartMs = Time::App::ElapsedMilliseconds();
     ResourceCache::PrintLeakedResources();
+    logShutdownPhase( "PrintLeakedResources", leakStartMs );
+
+    _platformContext.componentMask( to_base( PlatformContext::SystemComponentType::NONE ) );
+
+    const D64 terminateStartMs = Time::App::ElapsedMilliseconds();
+    _platformContext.terminate();
+    logShutdownPhase( "platform terminate", terminateStartMs );
+
+    CameraAnimator::Reset();
+    Camera::DestroyPool();
+
+    const D64 memoryStartMs = Time::App::ElapsedMilliseconds();
+    Memory::Shutdown();
+    logShutdownPhase( "Memory::Shutdown", memoryStartMs );
+
     Console::printfn(LOCALE_STR("STOP_ENGINE_OK"));
 }
 
