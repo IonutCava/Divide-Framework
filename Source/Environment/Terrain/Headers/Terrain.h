@@ -176,7 +176,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
     [[nodiscard]] const vector<VertexBuffer::Vertex>& getVerts() const noexcept;
     [[nodiscard]] bool hasCollisionHeightData() const noexcept { return _collisionHeightDataValid; }
-    /// Advances whenever loadResources finishes; physics uses it to detect height-data reloads on the same node.
+    /// Advances whenever loadResources finishes. Physics checks it to recook on an in-place height reload, which
+    /// nothing triggers yet: loadResources only runs from load(), before any terrain body exists.
     [[nodiscard]] U64 collisionHeightRevision() const noexcept { return _collisionHeightRevision; }
     [[nodiscard]] Vert      getVert(F32 x_clampf, F32 z_clampf, bool smooth) const;
     [[nodiscard]] Vert      getVertFromGlobal(F32 x, F32 z, bool smooth) const;
