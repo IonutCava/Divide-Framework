@@ -270,6 +270,14 @@ struct VegetationWindState
     return ShadowMap::IsNearestCSMCascade( stagePass );
 }
 
+/// Instance distance culling and LoD follow the viewer, as node range culling does: every stage uses the main
+/// view's eye (the active player camera, or the editor camera while the editor renders the scene). Shadow passes
+/// would otherwise range trees around the light's camera. The editor node preview is its own viewer.
+[[nodiscard]] constexpr const float3& VegetationRangeEye( const RenderStage stage, const float3& passEye, const float3& mainViewEye ) noexcept
+{
+    return stage == RenderStage::NODE_PREVIEW ? passEye : mainViewEye;
+}
+
 class VegetationInstance;
 
 /// Generates grass on the terrain.

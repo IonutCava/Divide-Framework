@@ -183,6 +183,20 @@ namespace Divide
         CHECK_FALSE( TREE_WIND_ENABLED( 0.f ) );
     }
 
+    TEST_CASE( "Vegetation ranges instances from the main view except in the node preview", "[vegetation][shadow]" )
+    {
+        const float3 passEye{ 500.f, 300.f, -400.f };
+        const float3 mainViewEye{ 10.f, 2.f, 20.f };
+
+        for ( U8 stage = 0u; stage < to_base( RenderStage::COUNT ); ++stage )
+        {
+            CAPTURE( stage );
+            const RenderStage renderStage = static_cast<RenderStage>(stage);
+            const float3& expected = renderStage == RenderStage::NODE_PREVIEW ? passEye : mainViewEye;
+            CHECK( &VegetationRangeEye( renderStage, passEye, mainViewEye ) == &expected );
+        }
+    }
+
     TEST_CASE( "Terrain tessellation stops at two vertices per heightmap texel without cracking ring borders", "[terrain][shadow]" )
     {
         constexpr F32 uvDivisor = TessellationParams::PATCHES_PER_TILE_EDGE * 2.f;
