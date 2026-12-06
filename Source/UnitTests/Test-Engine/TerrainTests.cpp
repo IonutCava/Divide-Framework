@@ -2,6 +2,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "../../../assets/shaders/glsl/common/vegetationWind.cmn"
 #include "../../../assets/shaders/glsl/common/terrainTessellation.cmn"
 
@@ -303,6 +304,54 @@ namespace Divide
         REQUIRE( LoadFromXML( descriptor, terrainNode, "TerrainTest" ) );
         CHECK( GetVariable( descriptor, "vegetationTextureLocation" ) == "assets/miscimages" );
         CHECK( GetVariable( descriptor, "grassBillboard1" ) == "billboardgrass0001.png" );
+    }
+
+    // Paths::initPaths builds lowercase terrain paths; a capitalised folder only loads on case-insensitive file systems.
+    TEST_CASE( "Shipped terrain folders and vegetation locations use the engine's lowercase asset paths", "[terrain][render_smoke]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const std::filesystem::path terrainRoot = Paths::g_heightmapLocation.fileSystemPath();
+        REQUIRE( std::filesystem::is_directory( terrainRoot ) );
+
+        for ( const std::filesystem::directory_entry& entry : std::filesystem::recursive_directory_iterator( terrainRoot ) )
+        {
+            if ( !entry.is_directory() )
+            {
+                continue;
+            }
+
+            const std::string folderName = entry.path().filename().string();
+            const bool lowercase = std::none_of( folderName.cbegin(), folderName.cend(), []( const char c )
+            {
+                return c >= 'A' && c <= 'Z';
+            } );
+            INFO( entry.path().string() );
+            CHECK( lowercase );
+        }
+
+        size_t descriptorCount = 0u;
+        for ( const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator( terrainRoot ) )
+        {
+            if ( !entry.is_directory() || !std::filesystem::exists( entry.path() / "descriptor.xml" ) )
+            {
+                continue;
+            }
+
+            const std::string folderName = entry.path().filename().string();
+            INFO( entry.path().string() );
+
+            boost::property_tree::ptree terrainNode;
+            terrainNode.put( "descriptor", folderName.c_str() );
+            terrainNode.put( "waterCaustics", "terrain_water_caustics.jpg" );
+
+            TerrainDescriptor descriptor{};
+            Init( descriptor, "TerrainCasingTest" );
+            REQUIRE( LoadFromXML( descriptor, terrainNode, "TerrainCasingTest" ) );
+            CHECK( GetVariable( descriptor, "vegetationTextureLocation" ) == "assets/miscimages" );
+            ++descriptorCount;
+        }
+
+        CHECK( descriptorCount > 0u );
     }
 
     TEST_CASE( "Terrain descriptors round-trip underwater blend tuning", "[terrain][render_smoke]" )
