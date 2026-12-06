@@ -1443,10 +1443,9 @@ namespace Divide
         windowState._needsRecreate = !recreateSwapChain( windowState );
     }
 
-    void VK_API::destroyStatePerWindow( VKPerWindowState& windowState )
+    void VK_API::destroyStatePerWindow( const I64 windowGUID, VKPerWindowState& windowState )
     {
         bool hasPendingReadbacks = false;
-        const I64 windowGUID = windowState._window != nullptr ? windowState._window->getGUID() : I64_LOWEST;
         for ( const PendingBufferReadback& pending : _pendingBufferReadbacks )
         {
             hasPendingReadbacks |= pending._request._windowGUID == windowGUID;
@@ -2093,9 +2092,9 @@ namespace Divide
                 _allocator = VK_NULL_HANDLE;
             }
 
-            for ( auto& state : _perWindowState )
+            for ( auto& [windowGUID, windowState] : _perWindowState )
             {
-                destroyStatePerWindow(state.second);
+                destroyStatePerWindow(windowGUID, windowState);
             }
             _perWindowState.clear();
             s_stateTracker.reset();
