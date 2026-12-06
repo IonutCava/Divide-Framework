@@ -150,6 +150,22 @@ namespace Terrain
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
 } // namespace Terrain
 
+namespace Vegetation
+{
+    /// Camera grass bend defaults. A scene's terrain node overrides them with its grassBend* elements.
+    constexpr bool GRASS_BEND_ENABLED = true;
+    /// Horizontal distance from the camera, in metres, past which grass does not bend
+    constexpr F32 GRASS_BEND_RADIUS = 2.5f;
+    /// Tip rotation away from the camera, in degrees, for grass right next to it
+    constexpr F32 GRASS_BEND_ANGLE_DEGREES = 60.f;
+    /// Camera height above a blade root, in metres, at which the bend has faded out. Fading starts at half of it.
+    constexpr F32 GRASS_BEND_FADE_HEIGHT = 6.f;
+    /// Accepted tuning ranges. Values outside them are reported and replaced by the defaults above.
+    constexpr F32 GRASS_BEND_MAX_RADIUS = 50.f;
+    constexpr F32 GRASS_BEND_MAX_ANGLE_DEGREES = 85.f;
+    constexpr F32 GRASS_BEND_MAX_FADE_HEIGHT = 100.f;
+} // namespace Vegetation
+
 namespace AllocationTracking
 {
     constexpr U32 SMOKE_WARMUP_PRESENTS = 60u;

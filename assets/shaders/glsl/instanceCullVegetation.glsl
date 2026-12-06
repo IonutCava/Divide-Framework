@@ -33,6 +33,9 @@ uniform vec3 dvd_cameraPosition;
 #include "sceneData.cmn"
 #include "waterData.cmn"
 #include "vegetationWind.cmn"
+#if !defined(CULL_TREES)
+#include "vegetationBend.cmn"
+#endif
 #if defined(OCCLUSION_PASS)
 uniform mat4 dvd_occlusionViewProjection;
 #define viewProjectionMatrix dvd_occlusionViewProjection
@@ -133,7 +136,7 @@ void main(void) {
                 const vec4 extents = Extents * abs(instance.positionAndScale.w);
                 const vec3 positionW = rotate_vertex_position(vec3(0.f, extents.y * 0.5f, 0.f), instance.orientationQuad) + instance.positionAndScale.xyz;
                 const float dist = distance(positionW.xz, dvd_cameraPosition.xz);
-                if (dvd_visibilityDistance > 0.f && dist <= dvd_visibilityDistance && SphereInFrustum(positionW, extents.w)) {
+                if (dvd_visibilityDistance > 0.f && dist <= dvd_visibilityDistance && SphereInFrustum(positionW, extents.w + GRASS_BEND_CULL_PADDING(extents.y))) {
                     instance.data.z = max(1.f - smoothstep(dvd_visibilityDistance * 0.85f, dvd_visibilityDistance * 0.995f, dist), 0.05f);
                     // Preserve the original modulo-3/modulo-4 colour variation after reordering.
                     instance.data.y = float(GRASS_PACK_METADATA(uint(getLoD(dist)), idx));

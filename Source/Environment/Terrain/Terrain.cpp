@@ -1060,6 +1060,39 @@ void Terrain::postLoad(SceneGraphNode* sgn)
         underwaterTileScaleField._readOnly = false;
         _editorComponent->registerField( MOV( underwaterTileScaleField ) );
 
+        // The vegetation reads these every frame, and the terrain node saves them with the scene.
+        EditorComponentField grassBendField = {};
+        grassBendField._name = "Grass camera bend";
+        grassBendField._tooltip = "Bends grass near the active camera (the editor's while it renders the scene, otherwise the player's) away from it.";
+        grassBendField._data = &_descriptor._grassBend._enabled;
+        grassBendField._type = EditorComponentFieldType::SWITCH_TYPE;
+        grassBendField._basicType = PushConstantType::BOOL;
+        grassBendField._readOnly = false;
+        grassBendField._serialise = false;
+        _editorComponent->registerField( MOV( grassBendField ) );
+
+        const auto registerGrassBendSlider = [this]( const char* name, const char* tooltip, F32* value, const F32 minValue, const F32 maxValue, const F32 step )
+        {
+            EditorComponentField field = {};
+            field._name = name;
+            field._tooltip = tooltip;
+            field._data = value;
+            field._type = EditorComponentFieldType::SLIDER_TYPE;
+            field._basicType = PushConstantType::FLOAT;
+            field._basicTypeSize = PushConstantSize::DWORD;
+            field._readOnly = false;
+            field._serialise = false;
+            field._range = { minValue, maxValue };
+            field._step = step;
+            _editorComponent->registerField( MOV( field ) );
+        };
+        registerGrassBendSlider( "Grass bend radius", "Horizontal distance from the camera, in metres, past which grass does not bend.",
+                                 &_descriptor._grassBend._radius, 0.1f, Config::Vegetation::GRASS_BEND_MAX_RADIUS, 0.1f );
+        registerGrassBendSlider( "Grass bend angle", "Tip rotation away from the camera, in degrees, for grass right next to it.",
+                                 &_descriptor._grassBend._angleDegrees, 0.f, Config::Vegetation::GRASS_BEND_MAX_ANGLE_DEGREES, 1.f );
+        registerGrassBendSlider( "Grass bend fade height", "Camera height above the grass, in metres, at which the bend has faded out. Fading starts at half of it.",
+                                 &_descriptor._grassBend._fadeHeight, 0.1f, Config::Vegetation::GRASS_BEND_MAX_FADE_HEIGHT, 0.1f );
+
         _initialSetupDone = true;
     }
 

@@ -1007,6 +1007,11 @@ namespace Divide
             STUBBED("Vegetation::prepareRender: Vegetation motion vectors are intentionally zeroed until previous instance and deformation state is implemented.");
         }
 
+        // The draws and the cull share these uniforms. A disabled bend only zeroes the angle, so no shader is rebuilt.
+        pkg.pushConstantsCmd()._uniformData->set( _ID( "dvd_grassBend" ), PushConstantType::VEC4,
+                                                 VegetationGrassBendUniform( _descriptor.parentTerrain->descriptor()._grassBend,
+                                                                             GrassBendsInPass( renderStagePass ) ) );
+
         {
             LockGuard<Mutex> w_lock( _geometryLock );
             _buffer->commitData( postDrawMemCmd );

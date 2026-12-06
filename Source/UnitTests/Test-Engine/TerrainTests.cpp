@@ -23,6 +23,32 @@ namespace Divide
             }
             return maxSway;
         }
+
+        [[nodiscard]] F32 SmoothStep( const F32 edge0, const F32 edge1, const F32 x ) noexcept
+        {
+            const F32 t = std::clamp( (x - edge0) / (edge1 - edge0), 0.f, 1.f );
+            return t * t * (3.f - 2.f * t);
+        }
+
+        // Mirrors grassBend() in common/vegetationBend.cmn.
+        [[nodiscard]] float3 GrassBend( const float4& bend, const float3& root, const float3& vertex, const float3& camera, const F32 cardFraction ) noexcept
+        {
+            const float2 away{ root.x - camera.x, root.z - camera.z };
+            const F32 distanceXZ = away.length();
+            const F32 heightFade = 1.f - SmoothStep( bend.z, bend.w, std::abs( camera.y - root.y ) );
+            const F32 angle = bend.y * cardFraction * heightFade * (1.f - SmoothStep( 0.f, bend.x, distanceXZ ));
+            if ( angle <= 0.f )
+            {
+                return vertex;
+            }
+
+            const float2 direction = distanceXZ > 1e-4f ? away / distanceXZ : float2{ 1.f, 0.f };
+            const float3 offset = vertex - root;
+            const F32 along = offset.x * direction.x + offset.z * direction.y;
+            const F32 bentAlong = along * std::cos( angle ) + offset.y * std::sin( angle );
+            const F32 bentUp = offset.y * std::cos( angle ) - along * std::sin( angle );
+            return root + float3{ offset.x + direction.x * (bentAlong - along), bentUp, offset.z + direction.y * (bentAlong - along) };
+        }
     }
 
     TEST_CASE("Tree wind keeps the trunk still and sways the canopy inside conservative culling bounds", "[vegetation][wind]")
@@ -89,6 +115,81 @@ namespace Divide
                 CHECK(GRASS_WIND_BEND(grassExtents.w * scale, 1.f) * sway <= windReach);
             }
         }
+    }
+
+    TEST_CASE("Grass camera bend turns vertices about their roots and away from the camera", "[vegetation][render_smoke]")
+    {
+        const GrassBendSettings settings{};
+        const float4 uniform = VegetationGrassBendUniform( settings, true );
+        CHECK( uniform.x == Catch::Approx( Config::Vegetation::GRASS_BEND_RADIUS ) );
+        CHECK( uniform.y == Catch::Approx( Config::Vegetation::GRASS_BEND_ANGLE_DEGREES * M_PI_DIV_180_f ) );
+        CHECK( uniform.z == Catch::Approx( 0.5f * Config::Vegetation::GRASS_BEND_FADE_HEIGHT ) );
+        CHECK( uniform.w == Catch::Approx( Config::Vegetation::GRASS_BEND_FADE_HEIGHT ) );
+        // Off, the angle is zero but the fade range stays valid for smoothstep.
+        GrassBendSettings disabled{};
+        disabled._enabled = false;
+        for ( const float4& off : { VegetationGrassBendUniform( settings, false ), VegetationGrassBendUniform( disabled, true ) } )
+        {
+            CHECK( off.y == 0.f );
+            CHECK( off.z < off.w );
+        }
+
+        const float4 grassExtents{ 1.f, 1.f, 1.f, 1.9f };
+        const float3 root{ 4.f, 2.f, -3.f };
+        const float3 camera{ 3.f, 3.8f, -3.5f };
+        constexpr F32 scale = 1.25f;
+        const float3 cullCentre = root + float3{ 0.f, 0.5f * grassExtents.y * scale, 0.f };
+        const F32 cullRadius = grassExtents.w * scale + 0.5f * grassExtents.y * scale;
+        VegetationInstanceBounds bounds;
+        VegetationData data{};
+        data._positionAndScale = float4{ root, scale };
+        bounds.add( data );
+        const BoundingBox nodeBox = bounds.padded( VegetationGrassReach( grassExtents, scale, 0.f, 0.f ) );
+
+        bool movedAway = false;
+        for ( const F32 cardFraction : { 0.f, 1.f / 3.f, 2.f / 3.f, 1.f } )
+        {
+            for ( const float3& local : { float3{ -1.f, 1.f, 0.f }, float3{ 1.f, 1.f, 0.f }, float3{ 0.2f, 1.f, -0.9f }, float3{ -0.6f, 1.f, 0.7f } } )
+            {
+                const float3 vertex = root + float3{ local.x, local.y * cardFraction, local.z } * scale;
+                const float3 bent = GrassBend( uniform, root, vertex, camera, cardFraction );
+                CHECK( (bent - root).length() == Catch::Approx( (vertex - root).length() ).margin( 1e-4f ) );
+                CHECK( (bent - cullCentre).length() <= cullRadius + 1e-4f );
+                CHECK( nodeBox.containsPoint( bent ) );
+                if ( cardFraction == 0.f )
+                {
+                    CHECK( bent == vertex );
+                }
+                else
+                {
+                    // In the vertical plane through the camera, the root-to-vertex direction turns away from the camera.
+                    float2 away{ root.x - camera.x, root.z - camera.z };
+                    away /= away.length();
+                    const F32 along = (vertex.x - root.x) * away.x + (vertex.z - root.z) * away.y;
+                    const F32 bentAlong = (bent.x - root.x) * away.x + (bent.z - root.z) * away.y;
+                    const F32 turned = (vertex.y - root.y) * bentAlong - along * (bent.y - root.y);
+                    CHECK( turned >= -1e-5f );
+                    movedAway = movedAway || turned > 0.f;
+                }
+            }
+        }
+        CHECK( movedAway );
+
+        const float3 tip = root + float3{ 0.f, scale, 0.f };
+        CHECK( GrassBend( uniform, root, tip, root + float3{ settings._radius, 1.f, 0.f }, 1.f ) == tip );
+        CHECK( GrassBend( uniform, root, tip, root + float3{ 0.5f, settings._fadeHeight, 0.f }, 1.f ) == tip );
+        CHECK( GrassBend( VegetationGrassBendUniform( disabled, true ), root, tip, camera, 1.f ) == tip );
+        CHECK( GrassBend( uniform, root, tip, root + float3{ 0.f, 1.f, 0.f }, 1.f ) != tip );
+    }
+
+    TEST_CASE("Grass bends only in the colour view", "[vegetation][render_smoke]")
+    {
+        for ( U8 stage = 0u; stage < to_U8( RenderStage::COUNT ); ++stage )
+        {
+            const RenderStagePass stagePass{ static_cast<RenderStage>(stage), RenderPassType::MAIN_PASS };
+            CHECK( GrassBendsInPass( stagePass ) == (static_cast<RenderStage>(stage) == RenderStage::DISPLAY) );
+        }
+        CHECK( GrassBendsInPass( RenderStagePass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS } ) );
     }
 
     TEST_CASE("Tree wind invalidates cached shadows once per frame and when wind stops", "[vegetation][wind][shadow]")
@@ -334,6 +435,62 @@ namespace Divide
         CHECK( saved.get<F32>( "underwaterShorelineWidth" ) == Catch::Approx( 1.25f ) );
         CHECK( saved.get<F32>( "underwaterShallowFade" ) == Catch::Approx( 12.0f ) );
         CHECK( saved.get<F32>( "underwaterTileScale" ) == Catch::Approx( 80.0f ) );
+    }
+
+    TEST_CASE( "Terrain descriptors round-trip grass bend tuning and reject invalid values", "[terrain][vegetation][serialization]" )
+    {
+        boost::property_tree::ptree terrainNode;
+        const GrassBendSettings defaults = LoadGrassBendFromXML( terrainNode, "TerrainBendDefaults" );
+        CHECK( defaults._enabled == Config::Vegetation::GRASS_BEND_ENABLED );
+        CHECK( defaults._radius == Catch::Approx( Config::Vegetation::GRASS_BEND_RADIUS ) );
+        CHECK( defaults._angleDegrees == Catch::Approx( Config::Vegetation::GRASS_BEND_ANGLE_DEGREES ) );
+        CHECK( defaults._fadeHeight == Catch::Approx( Config::Vegetation::GRASS_BEND_FADE_HEIGHT ) );
+
+        terrainNode.put( "grassBend", false );
+        terrainNode.put( "grassBendRadius", 4.5f );
+        terrainNode.put( "grassBendAngle", 35.f );
+        terrainNode.put( "grassBendFadeHeight", 9.f );
+        const GrassBendSettings tuned = LoadGrassBendFromXML( terrainNode, "TerrainBendTuned" );
+        CHECK_FALSE( tuned._enabled );
+        CHECK( tuned._radius == Catch::Approx( 4.5f ) );
+        CHECK( tuned._angleDegrees == Catch::Approx( 35.f ) );
+        CHECK( tuned._fadeHeight == Catch::Approx( 9.f ) );
+
+        boost::property_tree::ptree saved;
+        SaveGrassBendToXML( tuned, saved );
+        const GrassBendSettings reloaded = LoadGrassBendFromXML( saved, "TerrainBendReloaded" );
+        CHECK( reloaded._enabled == tuned._enabled );
+        CHECK( reloaded._radius == Catch::Approx( tuned._radius ) );
+        CHECK( reloaded._angleDegrees == Catch::Approx( tuned._angleDegrees ) );
+        CHECK( reloaded._fadeHeight == Catch::Approx( tuned._fadeHeight ) );
+
+        terrainNode.put( "grassBendRadius", -1.f );
+        terrainNode.put( "grassBendAngle", Config::Vegetation::GRASS_BEND_MAX_ANGLE_DEGREES + 1.f );
+        terrainNode.put( "grassBendFadeHeight", 0.f );
+        const GrassBendSettings invalid = LoadGrassBendFromXML( terrainNode, "TerrainBendInvalid" );
+        CHECK( invalid._radius == Catch::Approx( defaults._radius ) );
+        CHECK( invalid._angleDegrees == Catch::Approx( defaults._angleDegrees ) );
+        CHECK( invalid._fadeHeight == Catch::Approx( defaults._fadeHeight ) );
+    }
+
+    TEST_CASE( "Terrain descriptors carry grass bend tuning from the terrain node", "[terrain][vegetation][serialization][render_smoke]" )
+    {
+        platformInitRunListener::PlatformInit();
+        boost::property_tree::ptree terrainNode;
+        terrainNode.put( "descriptor", "main" );
+        terrainNode.put( "waterCaustics", "terrain_water_caustics.jpg" );
+        terrainNode.put( "grassBendRadius", 3.5f );
+
+        TerrainDescriptor descriptor{};
+        Init( descriptor, "TerrainBend" );
+        REQUIRE( LoadFromXML( descriptor, terrainNode, "TerrainBend" ) );
+        CHECK( descriptor._grassBend._enabled == Config::Vegetation::GRASS_BEND_ENABLED );
+        CHECK( descriptor._grassBend._radius == Catch::Approx( 3.5f ) );
+
+        boost::property_tree::ptree saved;
+        SaveToXML( descriptor, saved );
+        CHECK( saved.get<F32>( "grassBendRadius" ) == Catch::Approx( 3.5f ) );
+        CHECK( saved.get<F32>( "grassBendAngle" ) == Catch::Approx( Config::Vegetation::GRASS_BEND_ANGLE_DEGREES ) );
     }
 
     TEST_CASE( "Terrain descriptors load every grass map layer in order", "[terrain][vegetation][render_smoke]" )

@@ -126,6 +126,25 @@ struct VegetationData
     return blade * (1.f + sway) + 0.5f * grassExtents.y * absScale + 0.5f;
 }
 
+/// The dvd_grassBend push constant of common/vegetationBend.cmn: radius, tip rotation in radians (0 when the bend is
+/// off or the pass does not bend) and the camera heights where the bend starts and finishes fading out.
+/// The bend rotates vertices about their roots, so VegetationGrassReach() needs no extra padding for it.
+[[nodiscard]] inline float4 VegetationGrassBendUniform( const GrassBendSettings& settings, const bool bendsInPass ) noexcept
+{
+    constexpr F32 minimumExtent = 0.01f;
+    const F32 fadeHeight = std::max( settings._fadeHeight, minimumExtent );
+    const F32 angle = settings._enabled && bendsInPass
+        ? std::clamp( settings._angleDegrees, 0.f, Config::Vegetation::GRASS_BEND_MAX_ANGLE_DEGREES ) * M_PI_DIV_180_f
+        : 0.f;
+    return float4{ std::max( settings._radius, minimumExtent ), angle, 0.5f * fadeHeight, fadeHeight };
+}
+
+/// Only the colour view bends grass. Reflection, refraction and preview cameras are not the viewer, so they keep the rest pose.
+[[nodiscard]] constexpr bool GrassBendsInPass( const RenderStagePass& stagePass ) noexcept
+{
+    return stagePass._stage == RenderStage::DISPLAY;
+}
+
 /// Reach of a tree instance from its origin, as the cull shader tests it: the mesh plus TREE_WIND_PADDING.
 [[nodiscard]] inline F32 VegetationTreeReach( const F32 cullRadius, const F32 scale, const F32 windX, const F32 windZ ) noexcept
 {

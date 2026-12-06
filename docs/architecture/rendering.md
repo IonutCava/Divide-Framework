@@ -329,6 +329,59 @@ and tip rows, because grass that far away does not sway. Keep the sway inside
 `TREE_WIND_PADDING` and the `VegetationGrassReach()` padding.
 `TerrainTests.cpp` checks both bounds.
 
+### Grass camera bend
+
+Grass near the camera bends away from it, so a camera moving through a patch
+parts it. The bend is vertex work only: no extra pass, buffer, instance or
+shader variant.
+
+- **Camera.** `grass.glsl` bends around `dvd_CameraPosition`, the camera of the
+  pass being drawn. In the colour view that is the editor camera while the
+  editor renders the scene, and the player camera otherwise. The bend does not
+  touch `dvd_cameraPosition`, the eye the vegetation cull uses for distance and
+  LoD, so every LoD bends.
+- **Passes.** Only `RenderStage::DISPLAY` bends (`GrassBendsInPass()`). Its
+  pre-pass and main pass run the same vertex code on the same push constant, so
+  their depths match exactly. Reflection, refraction and node-preview cameras
+  are not the viewer and draw the rest pose. Grass does not draw in shadow
+  passes.
+- **Shape.** `grassBend()` in `common/vegetationBend.cmn` turns each vertex
+  about its blade root, in the vertical plane through the camera, away from the
+  camera. The angle is the configured tip angle times the vertex's fraction up
+  the card, so roots stay put and the card curves over. It falls off with a
+  smoothstep over the horizontal radius, and with the camera's height above the
+  root between half the fade height and the full fade height, so a camera
+  flying over the terrain does not carve holes. It runs after the wind sway and
+  before the view displacement.
+- **Bounds.** A rotation about the root keeps every vertex at its distance from
+  the root, so node bounds (`VegetationGrassReach()`) and the Hi-Z sphere,
+  which is centred on the root, need no extra padding and never change with the
+  bend. The frustum sphere sits half a blade above the root, so it grows by
+  `GRASS_BEND_CULL_PADDING()` (half the blade height) while the bend is active.
+  `TerrainTests.cpp` mirrors `grassBend()` and checks the distance, the cull
+  sphere and the node box.
+- **Settings.** `GrassBendSettings` lives in `TerrainDescriptor::_grassBend`,
+  its single source of truth. The defaults are in `Config::Vegetation` in
+  `Source/EngineConfig.h`. A scene's terrain node overrides them with
+  `grassBend`, `grassBendRadius` (metres), `grassBendAngle` (degrees) and
+  `grassBendFadeHeight` (metres). `LoadGrassBendFromXML()` reports values
+  outside the `Config::Vegetation` ranges once and keeps the default, and
+  `SaveToXML()` writes the current values back. The terrain node's editor
+  fields (**Grass camera bend**, **Grass bend radius**, **Grass bend angle**,
+  **Grass bend fade height**) edit the descriptor directly.
+- **Per frame.** `Vegetation::prepareRender()` packs the settings into the
+  `dvd_grassBend` push constant with `VegetationGrassBendUniform()`. The draws
+  and the cull share it. Disabling the bend, or drawing a pass that does not
+  bend, sets the angle to zero, so toggling never changes shader defines or
+  rebuilds a shader, and nothing is queued for the scene update.
+- **Budget.** CPU: one in-place `UniformData::set()` per grass package per
+  pass, with no allocation after the first frame. Memory: 16 bytes in each
+  grass package's push constants and 16 bytes per terrain descriptor; no VRAM.
+  GPU: about 20 ALU operations and a `sin`/`cos` pair per grass vertex inside
+  the radius, and a distance, two smoothsteps and a branch for the rest. That
+  is well under 0.05 ms per frame on every Vulkan 1.4 tier at the shipped
+  density, so it does not scale with hardware.
+
 ### GPU instance-count patch
 
 Some backends reject zero-instance indirect draws before GPU execution. When

@@ -50,6 +50,18 @@ struct GrassMapEntry
     U8 _channelMask{ 15u };
 };
 
+/// Grass near the camera bends away from it. See "Grass camera bend" in docs/architecture/rendering.md.
+struct GrassBendSettings
+{
+    /// Horizontal distance from the camera, in metres, past which grass does not bend.
+    F32 _radius{ Config::Vegetation::GRASS_BEND_RADIUS };
+    /// Tip rotation away from the camera, in degrees, for grass right next to it.
+    F32 _angleDegrees{ Config::Vegetation::GRASS_BEND_ANGLE_DEGREES };
+    /// Camera height above a blade root, in metres, at which the bend has faded out.
+    F32 _fadeHeight{ Config::Vegetation::GRASS_BEND_FADE_HEIGHT };
+    bool _enabled{ Config::Vegetation::GRASS_BEND_ENABLED };
+};
+
 template<>
 struct PropertyDescriptor<Terrain>
 {
@@ -63,6 +75,7 @@ struct PropertyDescriptor<Terrain>
     LayerData            _layerDataEntries{};
     std::array<U8, 16>   _ringTileCount = {};
     string               _name;
+    GrassBendSettings    _grassBend{};
     float2            _altitudeRange{0.f, 1.f};
     vec2<U16>            _dimensions{ U16_ONE, U16_ONE };
     F32                  _startWidth{0.25f};
@@ -82,6 +95,10 @@ void Init( TerrainDescriptor& descriptor, std::string_view name );
 /// Reads every <grassMap channelMask="..">file</grassMap> child of the <vegetation> node, in order. Needs 1 to MAX_GRASS_MAP_LAYERS entries.
 [[nodiscard]] bool ParseGrassMaps( const boost::property_tree::ptree& vegetationNode, TerrainDescriptor::GrassMaps& mapsOut, std::string_view terrainDescriptorName );
               void SaveToXML( const TerrainDescriptor& descriptor, boost::property_tree::ptree& pt);
+/// Reads the grassBend, grassBendRadius, grassBendAngle and grassBendFadeHeight elements of a terrain node.
+/// Missing values keep the Config::Vegetation defaults. Invalid values are reported and keep the defaults too.
+[[nodiscard]] GrassBendSettings LoadGrassBendFromXML( const boost::property_tree::ptree& pt, std::string_view terrainName );
+              void SaveGrassBendToXML( const GrassBendSettings& settings, boost::property_tree::ptree& pt );
 
 void AddVariable( TerrainDescriptor& descriptor, std::string_view name, std::string_view value );
 [[nodiscard]] string GetVariable( const TerrainDescriptor& descriptor, std::string_view name );

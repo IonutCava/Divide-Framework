@@ -1,0 +1,38 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _VEGETATION_BEND_CMN_
+#define _VEGETATION_BEND_CMN_
+
+// Vegetation::prepareRender packs GrassBendSettings: x = horizontal radius, y = largest tip rotation in radians
+// (0 when the bend is off or the pass does not bend), z and w = camera height above the root where the bend starts
+// and finishes fading out.
+uniform vec4 dvd_grassBend;
+
+#define GRASS_BEND_ACTIVE() (dvd_grassBend.y > 0.f)
+// Bending rotates every vertex about its root, so it never leaves the reach VegetationGrassReach() pads for.
+// Only the cull sphere, centred half a blade above the root, has to grow by that half blade.
+#define GRASS_BEND_CULL_PADDING(EXTENTS_Y) (GRASS_BEND_ACTIVE() ? 0.5f * (EXTENTS_Y) : 0.f)
+
+// Tips away from the camera: each vertex turns about the root, in the vertical plane through the camera, by an
+// angle that grows with its fraction up the card, so the card curves over. TerrainTests.cpp mirrors this function.
+vec3 grassBend(in vec3 rootW, in vec3 vertexW, in vec3 cameraW, in float cardFraction) {
+    const vec2 away = rootW.xz - cameraW.xz;
+    const float distanceXZ = length(away);
+    const float heightFade = 1.f - smoothstep(dvd_grassBend.z, dvd_grassBend.w, abs(cameraW.y - rootW.y));
+    const float angle = dvd_grassBend.y * cardFraction * heightFade * (1.f - smoothstep(0.f, dvd_grassBend.x, distanceXZ));
+    if (angle <= 0.f) {
+        return vertexW;
+    }
+
+    // Right under the camera any direction is as good as another.
+    const vec2 direction = distanceXZ > 1e-4f ? away / distanceXZ : vec2(1.f, 0.f);
+    const vec3 offset = vertexW - rootW;
+    const float along = dot(offset.xz, direction);
+    const float s = sin(angle);
+    const float c = cos(angle);
+    const float bentAlong = along * c + offset.y * s;
+    const float bentUp = offset.y * c - along * s;
+    return rootW + vec3(offset.x + direction.x * (bentAlong - along), bentUp, offset.z + direction.y * (bentAlong - along));
+}
+
+#endif //_VEGETATION_BEND_CMN_

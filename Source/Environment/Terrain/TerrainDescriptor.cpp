@@ -42,6 +42,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const boost::property_tree::ptr
     AddVariableF( descriptor, "underwaterTileScale", pt.get<F32>( "underwaterTileScale", 1.0f ) );
     AddVariableF( descriptor, "underwaterShorelineWidth", pt.get<F32>( "underwaterShorelineWidth", 0.75f ) );
     AddVariableF( descriptor, "underwaterShallowFade", pt.get<F32>( "underwaterShallowFade", 20.0f ) );
+    descriptor._grassBend = LoadGrassBendFromXML( pt, name );
     ResourcePath alphaMapDescriptor;
     {
         boost::property_tree::ptree descTree = {};
@@ -243,6 +244,38 @@ void SaveToXML( const TerrainDescriptor& descriptor, boost::property_tree::ptree
     pt.put( "underwaterTileScale", GetVariableF( descriptor, "underwaterTileScale" ) );
     pt.put( "underwaterShorelineWidth", GetVariableF( descriptor, "underwaterShorelineWidth" ) );
     pt.put( "underwaterShallowFade", GetVariableF( descriptor, "underwaterShallowFade" ) );
+    SaveGrassBendToXML( descriptor._grassBend, pt );
+}
+
+GrassBendSettings LoadGrassBendFromXML( const boost::property_tree::ptree& pt, const std::string_view terrainName )
+{
+    const GrassBendSettings defaults{};
+    const auto readInRange = [&pt, terrainName]( const char* key, const F32 fallback, const F32 minValue, const F32 maxValue, const bool minInclusive )
+    {
+        const F32 value = pt.get<F32>( key, fallback );
+        const bool aboveMin = minInclusive ? value >= minValue : value > minValue;
+        if ( std::isfinite( value ) && aboveMin && value <= maxValue )
+        {
+            return value;
+        }
+        Console::errorfn( "Terrain {}: {} must be in the {}{}, {}] range. Using {}.", terrainName, key, minInclusive ? "[" : "(", minValue, maxValue, fallback );
+        return fallback;
+    };
+
+    GrassBendSettings settings{};
+    settings._enabled = pt.get<bool>( "grassBend", defaults._enabled );
+    settings._radius = readInRange( "grassBendRadius", defaults._radius, 0.f, Config::Vegetation::GRASS_BEND_MAX_RADIUS, false );
+    settings._angleDegrees = readInRange( "grassBendAngle", defaults._angleDegrees, 0.f, Config::Vegetation::GRASS_BEND_MAX_ANGLE_DEGREES, true );
+    settings._fadeHeight = readInRange( "grassBendFadeHeight", defaults._fadeHeight, 0.f, Config::Vegetation::GRASS_BEND_MAX_FADE_HEIGHT, false );
+    return settings;
+}
+
+void SaveGrassBendToXML( const GrassBendSettings& settings, boost::property_tree::ptree& pt )
+{
+    pt.put( "grassBend", settings._enabled );
+    pt.put( "grassBendRadius", settings._radius );
+    pt.put( "grassBendAngle", settings._angleDegrees );
+    pt.put( "grassBendFadeHeight", settings._fadeHeight );
 }
 
 void AddVariable( TerrainDescriptor& descriptor,  const std::string_view name, const std::string_view value )

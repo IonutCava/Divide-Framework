@@ -11,6 +11,7 @@
 #include "sceneData.cmn"
 #include "lightingDefaults.vert"
 #include "vegetationWind.cmn"
+#include "vegetationBend.cmn"
 
 VegetationData GrassData(in uint instanceID) {
     return grassData[dvd_InstanceDataOffset + instanceID];
@@ -60,11 +61,16 @@ void main() {
     dvd_Vertex.xyz = QuaternionRotate(data.orientationQuad, dvd_Vertex.xyz);
     VAR._vertexW = dvd_Vertex + vec4(data.positionAndScale.xyz, 0.0f);
 
-    if (animate) {
 #if !defined(VEGETATION_WIND_DISABLED)
+    if (animate) {
         VAR._vertexW.xz += grassWindSway(data.positionAndScale.xyz, VAR._vertexW.xyz, GRASS_WIND_BEND(max(dvd_Vertex.y, 0.f), cardFraction));
+    }
 #endif //!VEGETATION_WIND_DISABLED
 
+    // Every LoD bends, so grass culled from another eye (the player's while the editor renders) bends too.
+    VAR._vertexW.xyz = grassBend(data.positionAndScale.xyz, VAR._vertexW.xyz, dvd_CameraPosition, cardFraction);
+
+    if (animate) {
 #       if 1
             const vec2 viewDirection = normalize(VAR._vertexW.xz - dvd_CameraPosition.xz);
 #       else
