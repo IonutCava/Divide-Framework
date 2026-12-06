@@ -1177,22 +1177,45 @@ namespace Divide
             return cache != nullptr ? cache->acquire(key.finish(), JPH::EShapeSubType::HeightField, cook, side) : cook();
         }
 
-        bool IsValidTerrainPose(const TransformValues& world)
+        bool IsValidTerrainPose(const TransformValues& world, const BoundingBox& localBounds)
         {
             const auto& q = world._orientation;
             const JPH::Quat rotation(q.X(), q.Y(), q.Z(), q.W());
             const F32 lengthSq = rotation.LengthSq();
             const float3& scale = world._scale;
             const JPH::Vec3 joltScale(scale.x, scale.y, scale.z);
-            return IsFinite(world._translation) && std::isfinite(lengthSq) && lengthSq > 1e-12f &&
-                   IsFinite(scale) && scale.x > 0.f && scale.y > 0.f && scale.z > 0.f &&
-                   !JPH::ScaleHelpers::IsZeroScale(joltScale);
+            if (!(IsFinite(world._translation) && std::isfinite(lengthSq) && lengthSq > 1e-12f &&
+                  IsFinite(scale) && scale.x > 0.f && scale.y > 0.f && scale.z > 0.f &&
+                  !JPH::ScaleHelpers::IsZeroScale(joltScale)))
+            {
+                return false;
+            }
+
+            // Finite components alone are not enough: a huge scale can overflow local extents to infinity.
+            const float3 scaledMin{ localBounds._min.x * scale.x, localBounds._min.y * scale.y, localBounds._min.z * scale.z };
+            const float3 scaledMax{ localBounds._max.x * scale.x, localBounds._max.y * scale.y, localBounds._max.z * scale.z };
+            return IsFinite(scaledMin) && IsFinite(scaledMax);
+        }
+
+        /// Suspended terrain stays out of the world on scene reactivation until frame-start syncShapeFromSceneNode refreshes it.
+        [[nodiscard]] bool TerrainMayRejoinBeforeFrameStart(const bool terrainPoseSuspended, const bool poseValid) noexcept
+        {
+            return !terrainPoseSuspended && poseValid;
         }
 
         JPH::ShapeRefC ScaleStaticShape(const JPH::Shape& shape, const float3& scale)
         {
             const JPH::Vec3 joltScale(scale.x, scale.y, scale.z);
             if (!IsFinite(scale) || !shape.IsValidScale(joltScale))
+            {
+                return {};
+            }
+
+            const JPH::AABox local = shape.GetLocalBounds();
+            const JPH::Vec3 scaledMin = local.mMin * joltScale;
+            const JPH::Vec3 scaledMax = local.mMax * joltScale;
+            if (!std::isfinite(scaledMin.GetX()) || !std::isfinite(scaledMin.GetY()) || !std::isfinite(scaledMin.GetZ()) ||
+                !std::isfinite(scaledMax.GetX()) || !std::isfinite(scaledMax.GetY()) || !std::isfinite(scaledMax.GetZ()))
             {
                 return {};
             }
@@ -1603,7 +1626,8 @@ namespace Divide
                 return false;
             }
 
-            if (IsValidTerrainPose(world))
+            const BoundingBox localBounds = getParent().parentSGN()->getNode().getBounds();
+            if (IsValidTerrainPose(world, localBounds))
             {
                 _terrainPoseSuspended = false;
                 return false;
@@ -1637,9 +1661,14 @@ namespace Divide
             if (const TransformComponent* tComp = getParent().parentSGN()->get<TransformComponent>())
             {
                 const TransformValues nodeWorld = PendingWorldTransform(*tComp);
-                if (_terrainCollider && !IsValidTerrainPose(nodeWorld))
+                if (_terrainCollider)
                 {
-                    return;
+                    const BoundingBox localBounds = getParent().parentSGN()->getNode().getBounds();
+                    // A repaired pose after a tick suspension still waits for frame-start syncShapeFromSceneNode.
+                    if (!TerrainMayRejoinBeforeFrameStart(_terrainPoseSuspended, IsValidTerrainPose(nodeWorld, localBounds)))
+                    {
+                        return;
+                    }
                 }
                 pushNodeShape(bodyInterface, nodeWorld._scale);
                 if (_shapeSuspended)
@@ -2130,7 +2159,7 @@ namespace Divide
         JPH::ShapeRefC shape;
         if (terrainNode)
         {
-            const bool invalidPose = !IsValidTerrainPose(worldTransform);
+            const bool invalidPose = !IsValidTerrainPose(worldTransform, localBounds);
             const bool alreadyRejected = RigidBodyComponent::Attorney::setTerrainTransformRejected(parentComp, invalidPose);
             if (invalidPose)
             {
@@ -2557,6 +2586,45 @@ namespace Divide
         const RayResult second = castDown(2.75f, 3.25f);
         return TerrainProbe{ first.hit && second.hit, castDown(to_F32(dimensions.x) - 0.5f, 3.25f).hit,
                              { 204.f - first.dist, 204.f - second.dist }, field->GetStats().mSizeBytes };
+    }
+
+    bool PhysicsJoltRayTestAccess::scalesTerrainHeightfield(PhysicsJolt& backend, const vec2<U16> dimensions, const float3& scale)
+    {
+        const U32 width = dimensions.x;
+        const U32 depth = dimensions.y;
+        if (width < 2u || depth < 2u || std::max(width, depth) > Config::Physics::MAX_TERRAIN_HEIGHTFIELD_SIDE)
+        {
+            return false;
+        }
+
+        vector<VertexBuffer::Vertex> vertices(to_size(width) * depth);
+        for (U32 z = 0u; z < depth; ++z)
+        {
+            for (U32 x = 0u; x < width; ++x)
+            {
+                vertices[to_size(z) * width + x]._position = { -to_F32(width) * 0.5f + to_F32(x), 0.f, -to_F32(depth) * 0.5f + to_F32(z) };
+            }
+        }
+
+        const JPH::ShapeRefC field = AcquireTerrainHeightfield(backend._shapeCache.get(), vertices, dimensions);
+        if (field == nullptr)
+        {
+            return false;
+        }
+        return ScaleStaticShape(*field.GetPtr(), scale) != nullptr;
+    }
+
+    bool PhysicsJoltRayTestAccess::acceptsTerrainPose(const float3& scale, const BoundingBox& localBounds)
+    {
+        TransformValues world{};
+        world._scale = scale;
+        world._orientation = quatf{};
+        return IsValidTerrainPose(world, localBounds);
+    }
+
+    bool PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart(const bool terrainPoseSuspended, const bool poseValid) noexcept
+    {
+        return TerrainMayRejoinBeforeFrameStart(terrainPoseSuspended, poseValid);
     }
 
     PhysicsJoltRayTestAccess::RampProbe PhysicsJoltRayTestAccess::dropSphereFromRamp(PhysicsJolt& backend)

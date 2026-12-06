@@ -6,6 +6,7 @@
 #include "Physics/Jolt/Headers/JoltRayTest.h"
 #include "Physics/None/Headers/None.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
+#include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 #include "Core/Math/Headers/Ray.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
@@ -1141,5 +1142,25 @@ namespace Divide
             CHECK( counters._diskWrites == 0u );
         } );
         CHECK( directory.cacheFiles().empty() );
+    }
+
+    TEST_CASE( "Terrain scale rejects overflowed local bounds and keeps suspended colliders out until frame start", "[physics][jolt][terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        const BoundingBox localBounds{ float3{ -32.f, 0.f, -32.f }, float3{ 32.f, 1.f, 32.f } };
+
+        CHECK( PhysicsJoltRayTestAccess::acceptsTerrainPose( float3{ 1.f, 1.f, 1.f }, localBounds ) );
+        CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsTerrainPose( float3{ F32_MAX, 1.f, 1.f }, localBounds ) );
+        CHECK( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( false, true ) );
+        CHECK_FALSE( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( true, true ) );
+        CHECK_FALSE( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( false, false ) );
+
+        WithJolt( directory.path(), false, [&]( PhysicsJolt& jolt )
+        {
+            CHECK( PhysicsJoltRayTestAccess::scalesTerrainHeightfield( jolt, { 64u, 64u }, float3{ 1.f, 1.f, 1.f } ) );
+            CHECK_FALSE( PhysicsJoltRayTestAccess::scalesTerrainHeightfield( jolt, { 64u, 64u }, float3{ F32_MAX, 1.f, 1.f } ) );
+        } );
     }
 } //namespace Divide

@@ -8,6 +8,7 @@
 namespace Divide
 {
     class PhysicsJolt;
+    class BoundingBox;
     struct Ray;
     struct RayResult;
     struct SGNRayResult;
@@ -58,6 +59,12 @@ namespace Divide
 
         [[nodiscard]] static TerrainProbe probeTerrain(PhysicsJolt& backend, vec2<U16> dimensions, F32 heightOffset,
                                                        bool invalidGrid = false);
+        /// Cooks a heightfield and wraps it at the given scale. False when ScaleStaticShape rejects the scale.
+        [[nodiscard]] static bool scalesTerrainHeightfield(PhysicsJolt& backend, vec2<U16> dimensions, const float3& scale);
+        /// True when the pose and scaled local bounds stay finite for a terrain collider.
+        [[nodiscard]] static bool acceptsTerrainPose(const float3& scale, const BoundingBox& localBounds);
+        /// Mirrors the scene-reactivation rejoin guard for suspended terrain colliders.
+        [[nodiscard]] static bool terrainMayRejoinBeforeFrameStart(bool terrainPoseSuspended, bool poseValid) noexcept;
         [[nodiscard]] static RampProbe dropSphereFromRamp(PhysicsJolt& backend);
 
         static constexpr size_t SHAPE_CACHE_HEADER_SIZE = 48u;
