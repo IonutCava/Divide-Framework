@@ -23,10 +23,11 @@ vec3 ApplyFog(in vec3 rgb) // original color of the pixel
         const float cameraDistance = length(cameraToPoint);
         const float rayDir = cameraToPoint.y / max(cameraDistance, M_EPSILON);
         const float cameraFalloff = exp(-dvd_CameraPosition.y * b);
-        // Near-horizontal rays use the analytic limit; dividing by rayDir there produced Inf/NaN that SSR fed back.
-        const float fogAmount = abs(rayDir) > 1e-4f
+        const float opticalHeight = b * cameraToPoint.y;
+        // Small optical heights use the series of (1 - exp(-x)) / x; dividing by rayDir there produced Inf/NaN that SSR fed back.
+        const float fogAmount = abs(opticalHeight) > 1e-3f
                               ? c * (cameraFalloff - exp(-VAR._vertexW.y * b)) / rayDir
-                              : c * cameraFalloff * cameraDistance * b;
+                              : c * cameraFalloff * cameraDistance * b * (1.f - 0.5f * opticalHeight);
         return mix(rgb, dvd_fogDetails._colourAndDensity.rgb, Saturate(fogAmount));
     }
 
