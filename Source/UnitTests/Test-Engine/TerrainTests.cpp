@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Environment/Terrain/Headers/Terrain.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -290,6 +291,25 @@ namespace Divide
         CHECK( BuildTerrainTileFactorArrayHeader( 1u ) == "const vec2 CURRENT_TILE_FACTORS[4] = {\n" );
         CHECK( BuildTerrainTileFactorArrayHeader( 3u ) == "const vec2 CURRENT_TILE_FACTORS[12] = {\n" );
         CHECK( BuildTerrainTileFactorArrayHeader( 8u ) == "const vec2 CURRENT_TILE_FACTORS[32] = {\n" );
+    }
+
+    TEST_CASE( "Terrain altitude ranges keep equal endpoints and reject inverted values", "[terrain]" )
+    {
+        CHECK( TerrainAltitudeRangeIsValid( float2{ 0.f, 10.f } ) );
+        CHECK( TerrainAltitudeRangeIsValid( float2{ 5.f, 5.f } ) );
+        CHECK_FALSE( TerrainAltitudeRangeIsValid( float2{ 10.f, 0.f } ) );
+        CHECK_FALSE( TerrainAltitudeRangeIsValid( float2{ std::numeric_limits<F32>::quiet_NaN(), 1.f } ) );
+        CHECK_FALSE( TerrainAltitudeRangeIsValid( float2{ 0.f, std::numeric_limits<F32>::infinity() } ) );
+    }
+
+    TEST_CASE( "Decoded terrain RAW samples keep the true edges under flipHeight", "[terrain]" )
+    {
+        constexpr U32 side = 64u;
+        CHECK( TerrainDecodedRawSampleIndex( 63u, 0u, side, side, false ) == TER_COORD( 63u, 0u, side ) );
+        CHECK( TerrainDecodedRawSampleIndex( 63u, 63u, side, side, false ) == TER_COORD( 63u, 63u, side ) );
+        CHECK( TerrainDecodedRawSampleIndex( 0u, 63u, side, side, true ) == TER_COORD( 0u, 0u, side ) );
+        CHECK( TerrainDecodedRawSampleIndex( 63u, 0u, side, side, true ) == TER_COORD( 63u, 63u, side ) );
+        CHECK( TerrainDecodedRawSampleIndex( 62u, 1u, side, side, false ) == TER_COORD( 62u, 1u, side ) );
     }
 
     TEST_CASE( "Terrain descriptors load the vegetation billboard directory", "[terrain][render_smoke]" )

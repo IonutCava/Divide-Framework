@@ -15,6 +15,14 @@ string BuildTerrainTileFactorArrayHeader( const U8 layerCount )
     return Util::StringFormat( "const vec2 CURRENT_TILE_FACTORS[{}] = {{\n", layerCount * 4 );
 }
 
+bool TerrainAltitudeRangeIsValid( const float2 altitudeRange ) noexcept
+{
+    const F32 minAltitude = altitudeRange.x;
+    const F32 maxAltitude = altitudeRange.y;
+    return std::isfinite( minAltitude ) && std::isfinite( maxAltitude ) &&
+           minAltitude <= maxAltitude && std::isfinite( maxAltitude - minAltitude );
+}
+
 void Init( TerrainDescriptor& descriptor, const std::string_view name)
 {
     descriptor._name = name;
@@ -69,6 +77,10 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const boost::property_tree::ptr
         }
         descriptor._altitudeRange.set( descTree.get<F32>( "altitudeRange.<xmlattr>.min", 0.0f ),
                                        descTree.get<F32>( "altitudeRange.<xmlattr>.max", 255.0f ) );
+        if ( !TerrainAltitudeRangeIsValid( descriptor._altitudeRange ) )
+        {
+            return false;
+        }
 
         AddVariable( descriptor, "vegetationTextureLocation", descTree.get<string>( "vegetation.vegetationTextureLocation", "" ) );
         if ( !ParseGrassMaps( descTree.get_child( "vegetation" ), descriptor._grassMaps, terrainDescriptorPath.string() ) )
