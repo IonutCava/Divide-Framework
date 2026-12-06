@@ -3,7 +3,7 @@
 <!-- DEBUG: General purpose settings needed while the application is loading -->
 <config>
 	<debug>
-		<!-- Mid-frame allocation tracking and its logs. Off by default; the smoke harness enables it on request. -->
+		<!-- Mid-frame allocation tracking and its logs. Off by default; the smoke harness enables it on request. Ignored in Release builds. -->
 		<enableAllocationTracking>false</enableAllocationTracking>
 		<renderer>
 			<enableRenderAPIDebugging>true</enableRenderAPIDebugging>
