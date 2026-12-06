@@ -37,6 +37,14 @@ param(
     [switch] $DisableBindingCache,
     [ValidateSet('Off', 'Report', 'Gate')]
     [string] $MidFrameAllocations = 'Off',
+    [string] $CameraScript = '',
+    [ValidateRange(0, 1000000)]
+    [int] $CameraStepUS = 0,
+    [switch] $FreezeSimulation,
+    [ValidateRange(0, 1000000)]
+    [int] $CaptureEvery = 0,
+    [ValidatePattern('^$|^[1-9][0-9]{0,6}-[1-9][0-9]{0,6}$')]
+    [string] $CaptureRange = '',
     [ValidateSet('Debug', 'Release')]
     [string] $Configuration = 'Debug',
     [ValidateRange(0, 2147483647)]
@@ -91,6 +99,30 @@ if ($Configuration -ne 'Debug' -and -not $PerfMode)
 if ($DiagnosticPresents -gt 0 -and $PSBoundParameters.ContainsKey('MinimumPresents'))
 {
     throw '-MinimumPresents cannot be combined with -DiagnosticPresents.'
+}
+if (($CameraScript -or $FreezeSimulation -or $CaptureEvery -gt 0 -or $CaptureRange) -and $DiagnosticPresents -eq 0)
+{
+    throw '-CameraScript, -FreezeSimulation, -CaptureEvery and -CaptureRange are restricted to diagnostic runs; full acceptance uses the scene camera.'
+}
+if ($CameraStepUS -gt 0 -and -not $CameraScript)
+{
+    throw '-CameraStepUS requires -CameraScript.'
+}
+if ($CameraScript -and $CameraScript -ne 'orbit')
+{
+    if ($CameraScript -notlike '*.camtrack' -or -not (Test-Path -LiteralPath $CameraScript -PathType Leaf))
+    {
+        throw '-CameraScript expects the built-in name orbit or an existing .camtrack file.'
+    }
+    $CameraScript = (Resolve-Path -LiteralPath $CameraScript).ProviderPath
+}
+if ($CameraScript -and $MidFrameAllocations -eq 'Gate')
+{
+    throw '-CameraScript cannot be combined with -MidFrameAllocations Gate.'
+}
+if (($CaptureEvery -gt 0 -or $CaptureRange) -and ($Backend -ne 'Vulkan' -or $PerfMode -or $MidFrameAllocations -ne 'Off'))
+{
+    throw '-CaptureEvery and -CaptureRange require Vulkan and cannot be combined with -PerfMode or -MidFrameAllocations.'
 }
 $script:SmokeWarmupPresents = 60
 $script:MidFrameAllocationsLower = $MidFrameAllocations.ToLowerInvariant()
@@ -1712,6 +1744,17 @@ exit $LASTEXITCODE
         {
             return $false
         }
+        if ($CaptureEvery -gt 0 -or $CaptureRange)
+        {
+            $framesDirectory = Join-Path $Attempt 'frames'
+            $savedFrames = if ([IO.Directory]::Exists($framesDirectory)) { @([IO.Directory]::GetFiles($framesDirectory, 'frame-*.png')).Count } else { 0 }
+            if (-not $result.ContainsKey('frame_captures') -or [int]$result['frame_captures'] -le 0 -or [int]$result['frame_captures'] -ne $savedFrames)
+            {
+                Write-Timeline "Frame capture record does not match the saved frames ($savedFrames files)."
+                return $false
+            }
+            Write-Timeline "Saved $savedFrames frame captures ($($result['frame_capture_bytes']) bytes, truncated=$($result['frame_capture_truncated']))."
+        }
         if ($MidFrameAllocations -ne 'Off')
         {
             $alloc = Read-MidFrameAlloc $Attempt $RunID $script:TargetPresents $script:MidFrameAllocationsLower
@@ -2491,6 +2534,11 @@ int main(int argc, char** argv)
         editorPaused = [bool]$EditorPaused
         serialViewRecording = [bool]$SerialViewRecording
         disableBindingCache = [bool]$DisableBindingCache
+        cameraScript = if ($CameraScript) { $CameraScript } else { $null }
+        cameraStepUS = if ($CameraStepUS -gt 0) { $CameraStepUS } else { $null }
+        freezeSimulation = [bool]$FreezeSimulation
+        captureEvery = if ($CaptureEvery -gt 0) { $CaptureEvery } else { $null }
+        captureRange = if ($CaptureRange) { $CaptureRange } else { $null }
         approvedStalledNonDeviceLoss = $approvedStalledNonDevice
         renderTimeoutSeconds = $RenderTimeoutSeconds
         maxAttempts = $MaxAttempts
@@ -2539,6 +2587,11 @@ int main(int argc, char** argv)
     if ($SerialViewRecording) { $arguments += '--smokeSerialViewRecording' }
     if ($DisableBindingCache) { $arguments += '--smokeDisableBindingCache' }
     if ($MidFrameAllocations -ne 'Off') { $arguments += "--smokeMidFrameAllocs=$script:MidFrameAllocationsLower" }
+    if ($CameraScript) { $arguments += "--smokeCameraScript=$CameraScript" }
+    if ($CameraStepUS -gt 0) { $arguments += "--smokeCameraStepUS=$CameraStepUS" }
+    if ($FreezeSimulation) { $arguments += '--smokeFreezeSimulation' }
+    if ($CaptureEvery -gt 0) { $arguments += "--smokeCaptureEvery=$CaptureEvery" }
+    if ($CaptureRange) { $arguments += "--smokeCaptureRange=$CaptureRange" }
     $program = $engine.Executable
     if ($debugger)
     {

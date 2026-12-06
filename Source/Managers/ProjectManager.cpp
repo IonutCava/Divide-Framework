@@ -10,6 +10,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Headers/SmokeCameraScript.h"
 #include "Core/Headers/StartupLaunch.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Time/Headers/ProfileTimer.h"
@@ -931,6 +932,11 @@ namespace Divide
     void ProjectManager::updateCameraAnimations( const U64 deltaSimTimeUS, const U64 deltaAppTimeUS, const bool simulationPaused )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        if ( RenderSmokeTest::CameraScriptRequested() ) [[unlikely]]
+        {
+            RenderSmokeTest::UpdateCameraScript( activePlayerCount() > 0u ? playerCamera( 0u, false ) : nullptr );
+        }
 
         const SceneGraph* sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
         const F32 interpolationFactor = to_F32( GFXDevice::FrameInterpolationFactor() );

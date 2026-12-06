@@ -2,6 +2,7 @@
 
 #include "Headers/RenderSmokeTest.h"
 #include "Headers/Profiler.h"
+#include "Headers/SmokeCameraScript.h"
 #include "Headers/SmokeOutput.h"
 #include "Headers/SmokeRuntimeDialogs.h"
 
@@ -78,6 +79,14 @@ namespace Divide::RenderSmokeTest
             FirstFailureLatch _failureLatch{};
             std::mutex _eventMutex{};
             std::FILE* _events{ nullptr };
+            // Camera script and frame capture state is written on the main thread and read by Complete() after the loop
+            U64 _cameraTrackDurationUS{ 0u };
+            U64 _frameCaptureBytes{ 0u };
+            U32 _frameCaptures{ 0u };
+            U32 _frameFirst{ 0u };
+            U32 _frameLast{ 0u };
+            bool _cameraScriptStarted{ false };
+            bool _frameCaptureTruncated{ false };
             bool _normalStop{ false };
         };
 
@@ -176,6 +185,41 @@ namespace Divide::RenderSmokeTest
             }
             return true;
         }
+
+        [[nodiscard]] bool ParseCaptureRange( const std::string_view text, FrameCaptureRange& rangeOut ) noexcept
+        {
+            const size_t separator = text.find( '-' );
+            if ( separator == std::string_view::npos )
+            {
+                return false;
+            }
+            U32 first = 0u;
+            U32 last = 0u;
+            if ( !ParseCount( text.substr( 0u, separator ), first ) || !ParseCount( text.substr( separator + 1u ), last ) || first > last )
+            {
+                return false;
+            }
+            rangeOut._first = first;
+            rangeOut._last = last;
+            return true;
+        }
+
+        [[nodiscard]] bool ValidateCameraScriptName( const std::string_view value, std::string& errorOut )
+        {
+            if ( value.empty() || value.size() > Config::SmokeCapture::MAX_CAMERA_SCRIPT_PATH )
+            {
+                errorOut = "Invalid --smokeCameraScript value";
+                return false;
+            }
+            if ( IsBuiltInCameraScript( value ) || value.ends_with( ".camtrack" ) )
+            {
+                return true;
+            }
+            errorOut = value.ends_with( ".chai" )
+                     ? "--smokeCameraScript does not support ChaiScript files yet; use a .camtrack file or a built-in name"
+                     : "--smokeCameraScript expects a built-in name (orbit) or a .camtrack file";
+            return false;
+        }
     }
 
     ParseResult ParseOptions( const std::span<const std::string_view> arguments, Options& optionsOut, std::string& errorOut,
@@ -192,6 +236,10 @@ namespace Divide::RenderSmokeTest
         bool hasScene = false;
         bool hasMaterialView = false;
         bool hasMidFrameAllocs = false;
+        bool hasCameraScript = false;
+        bool hasCameraStep = false;
+        bool hasCaptureEvery = false;
+        bool hasCaptureRange = false;
         bool incompatible = compatibility._disableRenderAPIDebugging || compatibility._disableEditor;
 
         for ( const std::string_view argument : arguments )
@@ -426,6 +474,68 @@ namespace Divide::RenderSmokeTest
                 }
                 hasMidFrameAllocs = true;
             }
+            else if ( argument.starts_with( "--smokeCameraScript=" ) )
+            {
+                sawOption = true;
+                const std::string_view value = argument.substr( std::string_view{ "--smokeCameraScript=" }.size() );
+                if ( hasCameraScript )
+                {
+                    errorOut = "Duplicate --smokeCameraScript option";
+                    return ParseResult::ERROR;
+                }
+                if ( !ValidateCameraScriptName( value, errorOut ) )
+                {
+                    return ParseResult::ERROR;
+                }
+                options._cameraScript = value;
+                hasCameraScript = true;
+            }
+            else if ( argument.starts_with( "--smokeCameraStepUS=" ) )
+            {
+                sawOption = true;
+                U32 stepUS = 0u;
+                if ( hasCameraStep ||
+                     !ParseCount( argument.substr( std::string_view{ "--smokeCameraStepUS=" }.size() ), stepUS ) ||
+                     stepUS > Config::SmokeCapture::MAX_CAMERA_STEP_US )
+                {
+                    errorOut = "Invalid or duplicate --smokeCameraStepUS option";
+                    return ParseResult::ERROR;
+                }
+                options._cameraStepUS = stepUS;
+                hasCameraStep = true;
+            }
+            else if ( argument == "--smokeFreezeSimulation" )
+            {
+                sawOption = true;
+                if ( options._freezeSimulation )
+                {
+                    errorOut = "Duplicate --smokeFreezeSimulation option";
+                    return ParseResult::ERROR;
+                }
+                options._freezeSimulation = true;
+            }
+            else if ( argument.starts_with( "--smokeCaptureEvery=" ) )
+            {
+                sawOption = true;
+                if ( hasCaptureEvery ||
+                     !ParseCount( argument.substr( std::string_view{ "--smokeCaptureEvery=" }.size() ), options._frameCapture._every ) )
+                {
+                    errorOut = "Invalid or duplicate --smokeCaptureEvery option";
+                    return ParseResult::ERROR;
+                }
+                hasCaptureEvery = true;
+            }
+            else if ( argument.starts_with( "--smokeCaptureRange=" ) )
+            {
+                sawOption = true;
+                if ( hasCaptureRange ||
+                     !ParseCaptureRange( argument.substr( std::string_view{ "--smokeCaptureRange=" }.size() ), options._frameCapture ) )
+                {
+                    errorOut = "Invalid or duplicate --smokeCaptureRange option; expected <first>-<last>";
+                    return ParseResult::ERROR;
+                }
+                hasCaptureRange = true;
+            }
             else if ( Util::MatchCommandLineArgument( argument, "disableRenderAPIDebugging" )._kind == Util::CommandLineArgumentKind::FLAG ||
                       Util::MatchCommandLineArgument( argument, "disableEditor" )._kind == Util::CommandLineArgumentKind::FLAG )
             {
@@ -512,6 +622,48 @@ namespace Divide::RenderSmokeTest
                 }
             }
 #endif
+        }
+
+        if ( hasCameraStep && !hasCameraScript )
+        {
+            errorOut = "--smokeCameraStepUS requires --smokeCameraScript";
+            return ParseResult::ERROR;
+        }
+
+        if ( hasCameraScript && options._midFrameAllocs == MidFrameAllocMode::GATE )
+        {
+            errorOut = "--smokeCameraScript cannot be combined with --smokeMidFrameAllocs=gate";
+            return ParseResult::ERROR;
+        }
+
+        if ( hasCaptureEvery || hasCaptureRange )
+        {
+            FrameCaptureRange& range = options._frameCapture;
+            if ( !hasCaptureEvery )
+            {
+                range._every = 1u;
+            }
+            if ( !hasCaptureRange )
+            {
+                range._first = 1u;
+                range._last = options._targetPresents;
+            }
+            if ( range._last > options._targetPresents )
+            {
+                errorOut = "--smokeCaptureRange must end at or before --smokeFrames";
+                return ParseResult::ERROR;
+            }
+            const U32 captureCount = FrameCaptureCount( range );
+            if ( captureCount == 0u || captureCount > Config::SmokeCapture::MAX_FRAMES )
+            {
+                errorOut = "Frame capture options must select between 1 and " + std::to_string( Config::SmokeCapture::MAX_FRAMES ) + " presents";
+                return ParseResult::ERROR;
+            }
+            if ( options._backend != Backend::VULKAN || options._perfMode || options._midFrameAllocs != MidFrameAllocMode::OFF )
+            {
+                errorOut = "Frame captures require Vulkan and cannot be combined with --smokePerfMode or --smokeMidFrameAllocs";
+                return ParseResult::ERROR;
+            }
         }
 
         if ( incompatible || !hasOutput || options._outputDirectory.empty() || !hasRunID || !IsValidRunID( options._runID ) ||
@@ -1179,6 +1331,19 @@ namespace Divide::RenderSmokeTest
             return false;
         }
 
+        if ( !state._options._cameraScript.empty() && !LoadCameraScript( state._options._cameraScript, error ) )
+        {
+            std::fprintf( stderr, "Render smoke test camera script %s: %s\n", state._options._cameraScript.c_str(), error.c_str() );
+            return false;
+        }
+
+        if ( state._options._frameCapture._every != 0u &&
+             ( !std::filesystem::create_directory( directory / "frames", errorCode ) || errorCode ) )
+        {
+            std::fprintf( stderr, "Render smoke test could not create a new frames directory in its output directory.\n" );
+            return false;
+        }
+
         state._events = OpenSharedOutput( eventsPath );
         if ( state._events == nullptr )
         {
@@ -1204,7 +1369,10 @@ namespace Divide::RenderSmokeTest
                                      bit( options._serialViewRecording, OptionBit::SERIAL_VIEW_RECORDING ) |
                                      bit( options._perfMode && options._disableBindingCache, OptionBit::BINDING_CACHE_DISABLED ) |
                                      bit( options._midFrameAllocs == MidFrameAllocMode::REPORT, OptionBit::MID_FRAME_ALLOCS_REPORT ) |
-                                     bit( options._midFrameAllocs == MidFrameAllocMode::GATE, OptionBit::MID_FRAME_ALLOCS_GATE ),
+                                     bit( options._midFrameAllocs == MidFrameAllocMode::GATE, OptionBit::MID_FRAME_ALLOCS_GATE ) |
+                                     bit( !options._cameraScript.empty(), OptionBit::CAMERA_SCRIPT ) |
+                                     bit( options._freezeSimulation, OptionBit::FREEZE_SIMULATION ) |
+                                     bit( options._frameCapture._every != 0u, OptionBit::FRAME_CAPTURE ),
                                      std::memory_order_relaxed );
         }
         Emit( "START run=%s target=%u backend=%s project=%s scene=%s", state._options._runID.c_str(), state._options._targetPresents,
@@ -1453,6 +1621,96 @@ namespace Divide::RenderSmokeTest
         return State()._progress.presentCount();
     }
 
+    bool SceneReady() noexcept
+    {
+        return Enabled() && State()._progress.sceneReady();
+    }
+
+    const std::string& CameraScriptSource() noexcept
+    {
+        return State()._options._cameraScript;
+    }
+
+    U64 CameraStepUS() noexcept
+    {
+        return State()._options._cameraStepUS;
+    }
+
+    void ReportCameraScriptStart( const size_t keyCount, const U64 durationUS ) noexcept
+    {
+        if ( !CameraScriptRequested() )
+        {
+            return;
+        }
+
+        Runtime& state = State();
+        state._cameraTrackDurationUS = durationUS;
+        state._cameraScriptStarted = true;
+        const std::string& source = state._options._cameraScript;
+        const size_t nameStart = source.find_last_of( "/\\" );
+        const char* name = source.c_str() + ( nameStart == std::string::npos ? 0u : nameStart + 1u );
+        Emit( "CAMERA_SCRIPT_START source=%s keys=%zu duration_us=%" PRIu64 " step_us=%" PRIu64 " freeze=%u",
+              name, keyCount, durationUS, state._options._cameraStepUS, state._options._freezeSimulation ? 1u : 0u );
+    }
+
+    void ReportCameraScriptEnd( const U32 present ) noexcept
+    {
+        if ( CameraScriptRequested() )
+        {
+            Emit( "CAMERA_SCRIPT_END present=%u", present );
+        }
+    }
+
+    bool FrameCaptureDue( const U32 present ) noexcept
+    {
+        const Runtime& state = State();
+        return FrameCaptureRequested() && !state._frameCaptureTruncated && ShouldCaptureFrame( present, state._options._frameCapture );
+    }
+
+    void FrameCaptureRelativePath( const U32 present, const std::span<char> buffer ) noexcept
+    {
+        if ( !buffer.empty() )
+        {
+            std::snprintf( buffer.data(), buffer.size(), "frames/frame-%06u.png", present );
+        }
+    }
+
+    void RecordFrameCapture( const U32 present, const U64 bytes ) noexcept
+    {
+        if ( !FrameCaptureRequested() )
+        {
+            return;
+        }
+
+        Runtime& state = State();
+        if ( state._frameCaptures == 0u )
+        {
+            state._frameFirst = present;
+        }
+        state._frameLast = present;
+        ++state._frameCaptures;
+        if ( !CheckedAddU64( state._frameCaptureBytes, bytes ) || state._frameCaptureBytes >= Config::SmokeCapture::MAX_BYTES )
+        {
+            state._frameCaptureTruncated = true;
+        }
+
+        std::array<char, 64> file{};
+        FrameCaptureRelativePath( present, file );
+        if ( state._cameraScriptStarted )
+        {
+            const U64 trackUS = std::min( CameraScriptTimeUS( present - 1u, state._options._cameraStepUS ), state._cameraTrackDurationUS );
+            Emit( "FRAME_CAPTURE present=%u file=%s bytes=%" PRIu64 " track_us=%" PRIu64, present, file.data(), bytes, trackUS );
+        }
+        else
+        {
+            Emit( "FRAME_CAPTURE present=%u file=%s bytes=%" PRIu64 " track_us=none", present, file.data(), bytes );
+        }
+        if ( state._frameCaptureTruncated )
+        {
+            Emit( "FRAME_CAPTURE_LIMIT present=%u bytes=%" PRIu64, present, state._frameCaptureBytes );
+        }
+    }
+
     void RecordAppStop( const bool normalStop ) noexcept
     {
         if ( Enabled() )
@@ -1510,6 +1768,25 @@ namespace Divide::RenderSmokeTest
                                                state._progress.presentCount(),
                                                state._options._targetPresents,
                                                state._options._windowCapture ? "editor.png" : "not_requested" ) >= 0;
+        if ( CameraScriptRequested() || FreezeSimulationRequested() || FrameCaptureRequested() )
+        {
+            std::array<char, 2048> line{};
+            const int length = std::snprintf( line.data(), line.size(),
+                                              "camera_script=%s\ncamera_step_us=%" PRIu64 "\nfreeze_simulation=%u\nframe_captures=%u\n"
+                                              "frame_capture_bytes=%" PRIu64 "\nframe_capture_truncated=%u\nframe_first=%u\nframe_last=%u\n",
+                                              state._options._cameraScript.empty() ? "none" : state._options._cameraScript.c_str(),
+                                              state._options._cameraStepUS,
+                                              state._options._freezeSimulation ? 1u : 0u,
+                                              state._frameCaptures,
+                                              state._frameCaptureBytes,
+                                              state._frameCaptureTruncated ? 1u : 0u,
+                                              state._frameFirst,
+                                              state._frameLast );
+            if ( length > 0 && to_size( length ) < line.size() )
+            {
+                extraResultFields.append( line.data(), to_size( length ) );
+            }
+        }
         const bool extraWritten = extraResultFields.empty() ||
                                   std::fwrite( extraResultFields.data(), 1u, extraResultFields.size(), output ) == extraResultFields.size();
         const bool written = baseWritten && extraWritten;
