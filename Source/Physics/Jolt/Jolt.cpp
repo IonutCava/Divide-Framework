@@ -1191,10 +1191,22 @@ namespace Divide
                 return false;
             }
 
-            // Finite components alone are not enough: a huge scale can overflow local extents to infinity.
-            const float3 scaledMin{ localBounds._min.x * scale.x, localBounds._min.y * scale.y, localBounds._min.z * scale.z };
-            const float3 scaledMax{ localBounds._max.x * scale.x, localBounds._max.y * scale.y, localBounds._max.z * scale.z };
-            return IsFinite(scaledMin) && IsFinite(scaledMax);
+            // Scaled local extents can still be finite while translation pushes world bounds past F32.
+            const float3& min = localBounds._min;
+            const float3& max = localBounds._max;
+            const float3 corners[8] = {
+                { min.x, min.y, min.z }, { max.x, min.y, min.z }, { min.x, max.y, min.z }, { max.x, max.y, min.z },
+                { min.x, min.y, max.z }, { max.x, min.y, max.z }, { min.x, max.y, max.z }, { max.x, max.y, max.z }
+            };
+            for (const float3& corner : corners)
+            {
+                const float3 scaled{ corner.x * scale.x, corner.y * scale.y, corner.z * scale.z };
+                if (!IsFinite(scaled) || !IsFinite(world._translation + (world._orientation * scaled)))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         /// Suspended terrain stays out of the world on scene reactivation until frame-start syncShapeFromSceneNode refreshes it.
@@ -2614,9 +2626,10 @@ namespace Divide
         return ScaleStaticShape(*field.GetPtr(), scale) != nullptr;
     }
 
-    bool PhysicsJoltRayTestAccess::acceptsTerrainPose(const float3& scale, const BoundingBox& localBounds)
+    bool PhysicsJoltRayTestAccess::acceptsTerrainPose(const float3& translation, const float3& scale, const BoundingBox& localBounds)
     {
         TransformValues world{};
+        world._translation = translation;
         world._scale = scale;
         world._orientation = quatf{};
         return IsValidTerrainPose(world, localBounds);
