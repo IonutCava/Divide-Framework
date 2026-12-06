@@ -66,17 +66,12 @@ namespace Divide::RenderSmokeTest
             size_t _position{ 0u };
         };
 
-        [[nodiscard]] bool ParseNumber( const std::string_view token, F32& valueOut ) noexcept
-        {
-            return ParseDecimal( token, valueOut );
-        }
-
         [[nodiscard]] bool ParseNumbers( LineTokens& tokens, const std::span<F32> valuesOut ) noexcept
         {
             for ( F32& value : valuesOut )
             {
                 std::string_view token;
-                if ( !tokens.next( token ) || !ParseNumber( token, value ) )
+                if ( !tokens.next( token ) || !ParseDecimal( token, value ) )
                 {
                     return false;
                 }
@@ -175,7 +170,7 @@ namespace Divide::RenderSmokeTest
                         return false;
                     }
                     std::string_view token;
-                    if ( !tokens.next( token ) || !ParseNumber( token, roll ) )
+                    if ( !tokens.next( token ) || !ParseDecimal( token, roll ) )
                     {
                         errorOut = "'roll' expects a finite number of degrees";
                         return false;
@@ -187,7 +182,7 @@ namespace Divide::RenderSmokeTest
                 {
                     F32 fov = 0.f;
                     std::string_view token;
-                    if ( keyOut._hasFoV || !tokens.next( token ) || !ParseNumber( token, fov ) || fov <= 0.f || fov >= 180.f )
+                    if ( keyOut._hasFoV || !tokens.next( token ) || !ParseDecimal( token, fov ) || fov <= 0.f || fov >= 180.f )
                     {
                         errorOut = "'fov' appears twice or is not between 0 and 180 degrees";
                         return false;
@@ -441,7 +436,7 @@ namespace Divide::RenderSmokeTest
                 }
 
                 CameraScriptKey key{};
-                if ( !tokens.next( value ) || !ParseNumber( value, key._time ) || key._time < 0.f || key._time > CameraTrack::MAX_KEY_TIME )
+                if ( !tokens.next( value ) || !ParseDecimal( value, key._time ) || key._time < 0.f || key._time > CameraTrack::MAX_KEY_TIME )
                 {
                     return fail( "'key' expects a time in seconds between 0 and CameraTrack::MAX_KEY_TIME" );
                 }
