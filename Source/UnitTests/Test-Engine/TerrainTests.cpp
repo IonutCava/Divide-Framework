@@ -364,6 +364,33 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Terrain loader clears collision validity when a later RAW open fails", "[terrain]" )
+    {
+        constexpr I64 expectedBytes = 16;
+        bool collisionHeightDataValid = false;
+        vector<U8> raw;
+
+        {
+            std::stringstream exact;
+            exact.write( "0123456789ABCDEF", expectedBytes );
+            const TerrainCollisionRawUpdate loaded = LoadTerrainCollisionRaw( &exact, expectedBytes );
+            raw = loaded._bytes;
+            collisionHeightDataValid = loaded._collisionHeightDataValid;
+            REQUIRE( collisionHeightDataValid );
+            REQUIRE( raw.size() == to_size( expectedBytes ) );
+        }
+
+        // A reload whose RAW file is gone must not keep the previous true; loadResources assigns from this helper.
+        {
+            const TerrainCollisionRawUpdate loaded = LoadTerrainCollisionRaw( nullptr, expectedBytes );
+            raw = loaded._bytes;
+            collisionHeightDataValid = loaded._collisionHeightDataValid;
+            CHECK_FALSE( collisionHeightDataValid );
+            CHECK( raw.empty() );
+            CHECK_FALSE( loaded._hadTrailingBytes );
+        }
+    }
+
     TEST_CASE( "Decoded terrain RAW samples keep the true edges under flipHeight", "[terrain]" )
     {
         constexpr U32 side = 64u;
