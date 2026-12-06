@@ -63,6 +63,9 @@ namespace Divide
         [[nodiscard]] static bool scalesTerrainHeightfield(PhysicsJolt& backend, vec2<U16> dimensions, const float3& scale);
         /// True when the pose keeps every local-bounds corner finite in world space for a terrain collider.
         [[nodiscard]] static bool acceptsTerrainPose(const float3& translation, const float3& scale, const BoundingBox& localBounds);
+        /// True when the pose keeps the cooked heightfield's padded world bounds finite.
+        [[nodiscard]] static bool acceptsCookedTerrainPose(PhysicsJolt& backend, vec2<U16> dimensions,
+                                                           const float3& translation, const float3& scale);
         /// 0 = shape then pose, 1 = pose then shape, 2 = detach then update. Mirrors ChooseTerrainSyncOrder.
         [[nodiscard]] static U8 terrainSyncOrder(const float3& currentTranslation, const float3& currentScale,
                                                  const float3& targetTranslation, const float3& targetScale,
@@ -74,6 +77,16 @@ namespace Divide
                                                                   const float3& pendingTranslation,
                                                                   const float3& pendingScale,
                                                                   const BoundingBox& localBounds);
+        /// Same harness with a nearby valid pending pose; true when the collider stays in the world.
+        [[nodiscard]] static bool tickPoseKeepsTerrainInWorld(PhysicsJolt& backend,
+                                                              const float3& appliedScale,
+                                                              const float3& pendingTranslation,
+                                                              const float3& pendingScale,
+                                                              const BoundingBox& localBounds);
+        /// Clears cooked height data on a live terrain asset and runs frame-start sync; true when the body suspends.
+        [[nodiscard]] static bool suspendsTerrainWhenHeightDataCleared(PhysicsJolt& backend);
+        /// Reloads height data at a new revision on a live terrain asset; true when the cooked shape is replaced and the body stays in the world.
+        [[nodiscard]] static bool rebuildsTerrainShapeWhenHeightDataReloaded(PhysicsJolt& backend);
         /// Mirrors the scene-reactivation rejoin guard for suspended terrain colliders.
         [[nodiscard]] static bool terrainMayRejoinBeforeFrameStart(bool terrainPoseSuspended, bool poseValid) noexcept;
         [[nodiscard]] static RampProbe dropSphereFromRamp(PhysicsJolt& backend);
@@ -118,6 +131,14 @@ namespace Divide
 
         /// Drops a temporary dynamic sphere through one simulated step and returns its vertical velocity
         [[nodiscard]] static F32 stepFallingSphereVelocityY(PhysicsJolt& backend, U64 simulatedStepUS);
+
+    private:
+        [[nodiscard]] static bool driveTerrainTickPose(PhysicsJolt& backend,
+                                                       const float3& appliedScale,
+                                                       const float3& pendingTranslation,
+                                                       const float3& pendingScale,
+                                                       const BoundingBox& localBounds,
+                                                       bool expectSuspended);
     };
 }
 #endif

@@ -80,6 +80,37 @@ U32 TerrainDecodedRawSampleIndex( const U32 width, const U32 height, const U32 t
     return to_U32( TER_COORD( width, coordY, terrainWidth ) );
 }
 
+TerrainRawSampleLoad ReadTerrainRawSamples( std::istream& stream, const I64 expectedBytes )
+{
+    TerrainRawSampleLoad result{};
+    if ( expectedBytes <= 0 )
+    {
+        return result;
+    }
+
+    if ( !stream.seekg( 0, std::ios::end ) )
+    {
+        return result;
+    }
+
+    const auto fileSize = stream.tellg();
+    if ( fileSize < expectedBytes )
+    {
+        return result;
+    }
+
+    result._bytes.resize( to_size( expectedBytes ) );
+    if ( !stream.seekg( 0, std::ios::beg ).read( reinterpret_cast<char*>( result._bytes.data() ), expectedBytes ) ||
+         stream.gcount() != expectedBytes )
+    {
+        result._bytes.clear();
+        return result;
+    }
+
+    result._exactSize = fileSize == expectedBytes;
+    return result;
+}
+
 namespace
 {
     constexpr U16 BYTE_BUFFER_VERSION = 3u;
@@ -667,14 +698,15 @@ bool Terrain::loadResources( PlatformContext& context )
     U64 rawHash = val_64_const;
     {
         std::ifstream stream;
-        if ( readFile( terrainMapLocation, terrainRawFile.string(), FileType::BINARY, stream ) == FileError::NONE &&
-             stream.seekg( 0, std::ios::end ).tellg() == rawSize )
+        if ( readFile( terrainMapLocation, terrainRawFile.string(), FileType::BINARY, stream ) == FileError::NONE )
         {
-            raw.resize( to_size( rawSize ) );
-            stream.seekg( 0, std::ios::beg ).read( reinterpret_cast<char*>(raw.data()), rawSize );
-            if ( !stream || stream.peek() != std::char_traits<char>::eof() || stream.bad() )
+            TerrainRawSampleLoad loaded = ReadTerrainRawSamples( stream, rawSize );
+            raw = MOV( loaded._bytes );
+            _collisionHeightDataValid = loaded._exactSize && !raw.empty();
+            if ( !raw.empty() && !loaded._exactSize )
             {
-                raw.clear();
+                Console::warnfn( "Terrain [ {} ] RAW [ {} ] has trailing bytes; CPU samples kept, Jolt collider disabled",
+                                 resourceName().c_str(), terrainRawFile.string().c_str() );
             }
         }
         for ( const U8 value : raw )
@@ -682,7 +714,6 @@ bool Terrain::loadResources( PlatformContext& context )
             rawHash = (rawHash ^ value) * prime_64_const;
         }
     }
-    _collisionHeightDataValid = !raw.empty();
     if ( !_collisionHeightDataValid )
     {
         Console::warnfn( "Terrain [ {} ] has no collider: expected {} bytes in [ {} ]",
@@ -855,6 +886,7 @@ bool Terrain::loadResources( PlatformContext& context )
         }
     } );
 
+    ++_collisionHeightRevision;
     Console::printfn( LOCALE_STR( "TERRAIN_LOAD_END" ), resourceName() );
     return true;
 }
