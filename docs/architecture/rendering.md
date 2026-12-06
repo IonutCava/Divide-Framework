@@ -208,7 +208,10 @@ uploading their writes.
 1. Depth pre-pass for the opaque bins. The display stage also writes normals
    and velocity.
 2. Hi-Z culling, light culling, and display pre-render effects such as SSAO
-   and SSR.
+   and SSR. Their results are bound for the main pass even when the effect is
+   off; `PreRenderBatch::ssaoTexture()` and `ssrTexture()` then bind a 1x1
+   fallback (white for SSAO, transparent black for SSR), because a disabled
+   effect never writes its result target.
 3. Alpha-tested pass for the `ALPHA_TESTED` bin, grouped by pipeline state and
    sorted front to back within each group. It writes depth, and on the display
    stage it writes velocity and resolves it again under MSAA. As the first
