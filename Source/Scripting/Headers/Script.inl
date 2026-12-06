@@ -79,6 +79,32 @@ inline void Script::eval() {
     }
 }
 
+template<typename T>
+T Script::evalCode(const std::string& code) {
+    DIVIDE_ASSERT(!code.empty());
+    try {
+        return _script->eval<T>(code);
+    } catch (const chaiscript::exception::eval_error &e) {
+        caughtException(e.pretty_print().c_str(), true);
+    } catch (const std::exception &e) {
+        // bad_boxed_cast and friends. Content-driven code paths log and
+        // return an empty value instead of crashing the application.
+        caughtException(e.what(), true);
+    }
+
+    return {};
+}
+
+template<>
+inline void Script::evalCode(const std::string& code) {
+    DIVIDE_ASSERT(!code.empty());
+    try {
+        _script->eval(code);
+    } catch (const chaiscript::exception::eval_error &e) {
+        caughtException(e.pretty_print().c_str(), true);
+    }
+}
+
 } //namespace Divide
 
 #endif //DVD_SCRIPTING_SCRIPT_INL_

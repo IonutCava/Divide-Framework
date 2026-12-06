@@ -62,6 +62,12 @@ public:
     template<typename T = void>
     T eval();
 
+    /// Evaluate the provided code against this script's context without
+    /// touching the script's source code. Errors are caught and logged
+    /// exactly like eval().
+    template<typename T = void>
+    T evalCode(const std::string& code);
+
     static void onScriptModify(std::string_view dir, std::string_view script, FileUpdateEvent& evt);
 
 protected:

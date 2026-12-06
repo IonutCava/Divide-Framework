@@ -46,4 +46,36 @@ TEST_CASE( "External Function Script Test", "[scripting]" )
 
 }
 
+TEST_CASE("Script bindings expose the math helpers", "[scripting]")
+{
+    platformInitRunListener::PlatformInit();
+
+    // floor(2.7) + abs(-0.5) + fmod(5.5, 2.0) -> 2.0 + 0.5 + 1.5
+    Script input("floor(2.7) + abs(-0.5) + fmod(5.5, 2.0)");
+
+    CHECK_COMPARE(input.eval<D64>(), 4.0);
+}
+
+TEST_CASE("Scripts expose their functions to C++ via evalCode", "[scripting]")
+{
+#if defined(DIVIDE_UBSAN_REQUESTED)
+    STUBBED("ToDo: Fix chaiscript function binding issues with UBSAN - Ionut");
+#else
+    platformInitRunListener::PlatformInit();
+
+    Script input
+    (R"(
+        global doubled = fun(x)
+        {
+            return x * 2.0;
+        };
+    )");
+    input.eval();
+
+    const std::function<D64(D64)> doubled = input.evalCode<std::function<D64(D64)>>("doubled");
+    CHECK_TRUE(doubled);
+    CHECK_COMPARE(doubled(1.5), 3.0);
+#endif
+}
+
 } //namespace Divide

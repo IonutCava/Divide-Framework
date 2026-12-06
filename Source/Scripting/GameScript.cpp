@@ -11,7 +11,6 @@ GameScript::GameScript(const string& sourceCode, FrameListenerManager& parent, c
     : Script(sourceCode),
       FrameListener("Script", parent, callOrder)
 {
-    _script->add(create_chaiscript_bindings());
     addGameInstance();
 }
 
@@ -19,7 +18,6 @@ GameScript::GameScript(const string& scriptPath, const FileType fileType, FrameL
     : Script(scriptPath, fileType),
       FrameListener("Script", parent, callOrder)
 {
-    _script->add(create_chaiscript_bindings());
     addGameInstance();
 }
 

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<TRANSFORM>
+    <Transform>
+        <position x="186" y="15" z="189"/>
+        <orientation x="0" y="0" z="0"/>
+        <scale x="1" y="1" z="1"/>
+    </Transform>
+</TRANSFORM>
+<NETWORKING/>
+<SPOT_LIGHT>
+    <Cutoff__Angle>25</Cutoff__Angle>
+    <Outer__Cutoff__Angle>35</Outer__Cutoff__Angle>
+    <Direction x="0" y="-0.85" z="0.53"/>
+    <Show__direction__cone>false</Show__direction__cone>
+    <Range>22</Range>
+    <Intensity>1</Intensity>
+    <Colour r="1" g="0.6" b="0.35"/>
+    <Is__Shadow__Caster>true</Is__Shadow__Caster>
+</SPOT_LIGHT>

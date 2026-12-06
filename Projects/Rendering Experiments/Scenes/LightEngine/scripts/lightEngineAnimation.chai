@@ -1,0 +1,71 @@
+// LightEngine animated light field: motion and colour cycling.
+//
+// Owned by LightEngine::loadLightAnimationScript() in
+// Source/Scenes/LightEngine/LightEngine.cpp, which drives animateLights()
+// once per 33 ms game-time tick and provides:
+//
+//   lightHomeX/lightHomeY/lightHomeZ : f64vector, static grid position per light
+//   setLightPosition(i, x, y, z)
+//   setLightColour(i, r, g, b)
+//
+// The C++ side owns the grid layout; this script owns all time-based
+// motion and colour.
+
+global ORBIT_RADIUS  = 37.5;  // m, horizontal orbit amplitude (WarScene's 150 m, scaled 4x down)
+global BOB_HEIGHT    = 6.25;  // m, vertical bob amplitude (WarScene's 25 m, scaled 4x down)
+global SPIN_RATE     = 0.303; // rad/s (0.01 rad per 33 ms tick, as in WarScene)
+global COLOUR_RATE   = 0.25;  // hue cycles per second
+
+global phase = 0.0;
+global colourTime = 0.0;
+global lightCount = lightHomeX.size();
+
+// hue in [0, 1) -> [r, g, b], value/saturation fixed at 1
+global hueToRgb = fun(h) {
+    var hp = h - floor(h);
+    var sector = floor(hp * 6.0);
+    var frac = hp * 6.0 - sector;
+    var r = 0.0;
+    var g = 0.0;
+    var b = 0.0;
+    if (sector == 0.0) {
+        r = 1.0;
+        g = frac;
+    } else if (sector == 1.0) {
+        r = 1.0 - frac;
+        g = 1.0;
+    } else if (sector == 2.0) {
+        g = 1.0;
+        b = frac;
+    } else if (sector == 3.0) {
+        g = 1.0 - frac;
+        b = 1.0;
+    } else if (sector == 4.0) {
+        r = frac;
+        b = 1.0;
+    } else {
+        r = 1.0;
+        b = 1.0 - frac;
+    }
+    return [r, g, b];
+}
+
+global animateLights = fun(deltaSeconds) {
+    phase = fmod(phase + deltaSeconds * SPIN_RATE, 6.28318530717958647);
+    colourTime = fmod(colourTime + deltaSeconds * COLOUR_RATE, 1.0);
+
+    for (var i = 0; i < lightCount; i += 1) {
+        var dir = (i % 2 == 0) ? 1.0 : -1.0;
+        var hx = lightHomeX[i];
+        var hy = lightHomeY[i];
+        var hz = lightHomeZ[i];
+
+        setLightPosition(i,
+            hx + ORBIT_RADIUS * cos(phase * dir),
+            hy + BOB_HEIGHT * sin(phase * dir),
+            hz + ORBIT_RADIUS * sin(phase * dir));
+
+        var rgb = hueToRgb(colourTime + to_double(i) / to_double(lightCount));
+        setLightColour(i, rgb[0], rgb[1], rgb[2]);
+    }
+}

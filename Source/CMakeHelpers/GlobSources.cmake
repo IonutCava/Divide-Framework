@@ -835,6 +835,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
 )
 
 set( SCENES_SOURCE_HEADERS Scenes/DefaultScene/Headers/DefaultScene.h
+Scenes/LightEngine/Headers/LightEngine.h
 Scenes/TestNavigation/Headers/TestNavigation.h
 Scenes/TestNavigation/Headers/TestNavigationRoute.h
                            Scenes/Headers/CameraLookLock.h
@@ -859,6 +860,7 @@ set( SCENES_SOURCE Scenes/Scene.cpp
                    Scenes/SceneShaderData.cpp
                    Scenes/SceneState.cpp
                    Scenes/DefaultScene/DefaultScene.cpp
+                   Scenes/LightEngine/LightEngine.cpp
                    Scenes/TestNavigation/TestNavigation.cpp
                    Scenes/WarScene/WarScene.cpp
                    Scenes/WarScene/WarSceneAI.cpp

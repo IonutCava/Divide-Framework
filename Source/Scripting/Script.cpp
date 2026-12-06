@@ -126,6 +126,7 @@ void Script::bootstrap()
                                                         });
 
     _script->add(create_chaiscript_stl_extra());
+    _script->add(create_chaiscript_bindings());
 
     _script->add(chaiscript::fun(&Script::handleOutput), "handle_output");
 }
