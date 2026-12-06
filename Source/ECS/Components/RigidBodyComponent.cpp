@@ -118,8 +118,15 @@ namespace Divide {
 
     void RigidBodyComponent::physicsCollisionGroup(const PhysicsGroup group)
     {
+        // Terrain collides through a Jolt HeightFieldShape, which only static bodies may use.
         if (group != PhysicsGroup::GROUP_STATIC && parentSGN()->handle()._type == SceneNodeType::TYPE_TERRAIN)
         {
+            if (!std::exchange(_nonStaticTerrainGroupLogged, true))
+            {
+                Console::warnfn("RigidBodyComponent: terrain node [ {} ] ignored non-static collision group [ {} ]; terrain heightfield bodies are always static",
+                                parentSGN()->name().c_str(),
+                                to_U32(group) < to_U32(PhysicsGroup::GROUP_COUNT) ? g_physicsGroupNames[to_U32(group)] : "Invalid");
+            }
             return;
         }
 
