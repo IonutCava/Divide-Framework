@@ -418,13 +418,7 @@ bool ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
         _settingsDirty = false;
         return false;
     }
-    for (const std::shared_ptr<ParticleSource>& oldSource : _sources)
-    {
-        if (oldSource)
-        {
-            oldSource->detach();
-        }
-    }
+    releaseSources();
     _sources = { MOV(source) };
     _updaters = MOV(updaters);
     enableEmitter(candidate._enabled);

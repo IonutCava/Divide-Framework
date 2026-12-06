@@ -76,6 +76,7 @@ bool ParticleSource::attach() noexcept
 void ParticleSource::detach() noexcept
 {
     _attached = false;
+    _emissionRemainder = 0.0;
 }
 
 void ParticleSource::emit(const U64 deltaTimeUS, const std::shared_ptr<ParticleData>& p)

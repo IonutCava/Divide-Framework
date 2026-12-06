@@ -12,6 +12,7 @@
 #include "Dynamics/Entities/Particles/ConcreteUpdaters/Headers/ParticleBasicTimeUpdater.h"
 #include "Dynamics/Entities/Particles/ConcreteUpdaters/Headers/ParticleEulerUpdater.h"
 #include "Dynamics/Entities/Particles/ConcreteUpdaters/Headers/ParticleFloorUpdater.h"
+#include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
 #include "Dynamics/Entities/Particles/Headers/ParticleSource.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 
@@ -353,6 +354,32 @@ namespace Divide
         REQUIRE(source->attach());
         CHECK_FALSE(source->attach());
         source->detach();
+        CHECK(source->attach());
+    }
+
+    TEST_CASE("Particle source detach clears emission remainder", "[particles]")
+    {
+        ParticleData first(4u, kPosition);
+        ParticleData second(4u, kPosition);
+        auto source = std::make_shared<ParticleSource>(1.f);
+        REQUIRE(source->attach());
+        source->emit(500'000u, first);
+        CHECK(first.aliveCount() == 0u);
+        source->detach();
+        REQUIRE(source->attach());
+        source->emit(500'000u, second);
+        CHECK(second.aliveCount() == 0u);
+        source->emit(500'000u, second);
+        CHECK(second.aliveCount() == 1u);
+    }
+
+    TEST_CASE("Particle emitter releaseSources detaches owned sources", "[particles]")
+    {
+        ParticleEmitter emitter{ ResourceDescriptor<ParticleEmitter>{ "particle_source_release" } };
+        auto source = std::make_shared<ParticleSource>(1.f);
+        emitter.addSource(source);
+        CHECK_FALSE(source->attach());
+        emitter.releaseSources();
         CHECK(source->attach());
     }
 }

@@ -86,6 +86,7 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
 
     void addUpdater(const std::shared_ptr<ParticleUpdater>& updater);
     void addSource(const std::shared_ptr<ParticleSource>& source);
+    void releaseSources();
 
     [[nodiscard]] U32 getAliveParticleCount() const noexcept;
     [[nodiscard]] U64 emittedCount() const noexcept;

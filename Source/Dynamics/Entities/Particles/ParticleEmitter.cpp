@@ -57,7 +57,8 @@ ParticleEmitter::ParticleEmitter( const ResourceDescriptor<ParticleEmitter>& des
 }
 
 ParticleEmitter::~ParticleEmitter()
-{ 
+{
+    releaseSources();
     DIVIDE_ASSERT(_particles == nullptr);
 }
 
@@ -114,7 +115,8 @@ bool ParticleEmitter::initData(const std::shared_ptr<ParticleData>& particleData
     {
         required |= updater->requiredChannels();
     }
-    if (particleCount == 0u || particleData->_position.size() < particleCount ||
+    if (particleCount == 0u || particleCount > Config::Particles::MAX_AUTHORED_CAPACITY ||
+        particleData->_position.size() < particleCount ||
         !particleData->hasChannels(required) ||
         particleData->_colour.size() < particleCount || particleData->_misc.size() < particleCount ||
         geometry.empty() || (!strip && topology != PrimitiveTopology::TRIANGLES) || indices.size() < 3u ||
@@ -250,8 +252,22 @@ bool ParticleEmitter::initData(const std::shared_ptr<ParticleData>& particleData
     return true;
 }
 
+void ParticleEmitter::releaseSources()
+{
+    for (const std::shared_ptr<ParticleSource>& source : _sources)
+    {
+        if (source)
+        {
+            source->detach();
+        }
+    }
+    _sources.clear();
+}
+
 bool ParticleEmitter::unload()
 {
+    releaseSources();
+    _updaters.clear();
     _particles.reset();
     _frameUploads = {};
     _geometryBuffer.reset();

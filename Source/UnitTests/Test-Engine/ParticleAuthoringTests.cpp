@@ -85,6 +85,28 @@ TEST_CASE("Particle XML covers every supported authoring field", "[particles][au
     CHECK(operations.back().second.get_value<std::string>() == "colourOverLifetime");
 }
 
+TEST_CASE("Particle authored capacity round-trips at the maximum and rejects above it", "[particles][authoring]")
+{
+    ParticleEmitterSettings settings;
+    settings._capacity = Config::Particles::MAX_AUTHORED_CAPACITY;
+    REQUIRE(ValidateParticleEmitterSettings(settings));
+    boost::property_tree::ptree saved;
+    SaveParticleEmitterSettings(settings, saved);
+    ParticleEmitterSettings reopened;
+    REQUIRE(LoadParticleEmitterSettings(saved, reopened));
+    CHECK(reopened._capacity == Config::Particles::MAX_AUTHORED_CAPACITY);
+
+    settings._capacity = Config::Particles::MAX_AUTHORED_CAPACITY + 1u;
+    CHECK_FALSE(ValidateParticleEmitterSettings(settings));
+    boost::property_tree::ptree oversize;
+    oversize.put("particles.capacity", Config::Particles::MAX_AUTHORED_CAPACITY + 1u);
+    ParticleEmitterSettings previous;
+    previous._seed = 7u;
+    CHECK_FALSE(LoadParticleEmitterSettings(oversize, previous));
+    CHECK(previous._seed == 7u);
+    CHECK(previous._capacity == 1024u);
+}
+
 TEST_CASE("Particle XML rejects malformed settings without changing the descriptor", "[particles][authoring]")
 {
     ParticleEmitterSettings previous;
