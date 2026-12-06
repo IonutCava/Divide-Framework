@@ -108,11 +108,11 @@ if ($CameraStepUS -gt 0 -and -not $CameraScript)
 {
     throw '-CameraStepUS requires -CameraScript.'
 }
-if ($CameraScript -and $CameraScript -ne 'orbit')
+if ($CameraScript -and $CameraScript -cne 'orbit')
 {
-    if ($CameraScript -notlike '*.camtrack' -or -not (Test-Path -LiteralPath $CameraScript -PathType Leaf))
+    if ($CameraScript -cnotlike '*.camtrack' -or -not (Test-Path -LiteralPath $CameraScript -PathType Leaf))
     {
-        throw '-CameraScript expects the built-in name orbit or an existing .camtrack file.'
+        throw '-CameraScript expects the built-in name orbit or an existing .camtrack file (both case-sensitive, as in the engine).'
     }
     $CameraScript = (Resolve-Path -LiteralPath $CameraScript).ProviderPath
 }
