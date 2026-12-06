@@ -219,6 +219,7 @@ namespace
     {
         using vec3 = float3;
         using vec4 = float4;
+        using std::abs;
         using std::exp;
         using std::max;
 
@@ -251,6 +252,8 @@ namespace
 
         F32 dot( const vec3& a, const vec3& b ) { return a.dot( b ); }
         F32 distance( const vec3& a, const vec3& b ) { return a.distance( b ); }
+        F32 length( const vec3& v ) { return v.length(); }
+        F32 Saturate( const F32 x ) { return max( 0.f, std::min( x, 1.f ) ); }
         vec3 normalize( vec3 v ) { v.normalize(); return v; }
         vec3 mix( const vec3& a, const vec3& b, const F32 weight ) { return a * ( 1.f - weight ) + b * weight; }
         U32 dvd_ProbeIndex( const NodeMaterialData& ) { return 0u; }
@@ -325,7 +328,7 @@ TEST_CASE( "SSAO attenuates indirect lighting without dimming direct light, emis
         visibility = 0.f;
         dvd_fogDetails._colourAndDensity = float4{ 3.f, 2.f, 1.f, 0.1f };
         dvd_fogDetails._colourSunScatter.a = 0.8f;
-        const F32 fogAmount = 0.8f * ( 1.f - std::exp( -1.f ) ) / ( 1.f + M_EPSILON );
+        const F32 fogAmount = 0.8f * ( 1.f - std::exp( -1.f ) );
         checkPixel( pixel(), mix( direct + material._emissive, dvd_fogDetails._colourAndDensity.rgb, fogAmount ) );
     }
 }
