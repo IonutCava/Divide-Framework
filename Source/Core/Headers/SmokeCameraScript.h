@@ -55,6 +55,7 @@ namespace Divide::RenderSmokeTest
     };
 
     /// Parses a finite decimal such as "-2.5" or "1e3" (no sign "+", hex, "inf" or "nan"), independent of the C locale. Never throws.
+    /// Rounding may differ from std::from_chars by one ulp. Denormal results are rejected where flush-to-zero is on, as in the engine.
     [[nodiscard]] bool ParseDecimal( std::string_view token, F32& valueOut ) noexcept;
     /// Parses a ".camtrack" file. On failure, errorOut names the line and scriptOut is left unchanged.
     [[nodiscard]] bool ParseCameraScript( std::string_view text, CameraScript& scriptOut, std::string& errorOut );
