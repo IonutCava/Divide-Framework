@@ -2,7 +2,9 @@
 
 // Copyright (c) 2026 DIVIDE-Studio
 
-#define DEBUG_NAN_VALUES
+// Diagnostic: rejects NaN/Inf history samples and marks them in the SSR debug view (red: colour, blue: blend).
+// Leave disabled; fix NaN/Inf sources where they are produced.
+//#define DEBUG_NAN_VALUES
 
 #include "utility.frag"
 #include "sceneData.cmn"
@@ -287,19 +289,21 @@ void main() {
                     vec2 prevUV;
                     if (hitDepth < INV_Z_TEST_SIGMA && PreviousFrameUV(prevClip, prevUV) && PreviousFrameDepthMatches(prevUV, prevClip.z / prevClip.w)) {
                         // The material pass applies this confidence to the unweighted colour.
-                        reflBlend = ComputeBlendFactorForIntersection(iterations, hitPixel, hitPoint, vsPos, vsReflect);
+                        const float blend = ComputeBlendFactorForIntersection(iterations, hitPixel, hitPoint, vsPos, vsReflect);
                         const vec3 ssr = textureLod(texScreen, prevUV, roughness * maxScreenMips).rgb;
                         ambientReflected = ssr;
+                        reflBlend = blend;
 #if defined(DEBUG_NAN_VALUES)
-                        if (dvd_MaterialDebugFlag == DEBUG_SSR)
+                        // The lit result is copied to SCREEN_PREV and sampled here next frame, so one NaN/Inf would
+                        // self-sustain: rough surfaces sample coarse mips and reflect their own black pixels forever.
+                        const bool badBlend = !IsFinite(blend);
+                        const bool badColour = !IsFinite(ssr);
+                        if (badBlend || badColour)
                         {
-                            if (isnan(reflBlend)) {
-                                ambientReflected = vec3(0.f, 0.f, 1.f);
-                                reflBlend = 0.f;
-                            } else if(isnan(ssr.r) || isnan(ssr.g) || isnan(ssr.b)) {
-                                ambientReflected = vec3(1.f, 0.f, 0.f);
-                                reflBlend = 0.f;
-                            }
+                            ambientReflected = dvd_MaterialDebugFlag == DEBUG_SSR
+                                             ? (badColour ? vec3(1.f, 0.f, 0.f) : vec3(0.f, 0.f, 1.f))
+                                             : vec3(0.f);
+                            reflBlend = dvd_MaterialDebugFlag == DEBUG_SSR ? 1.f : 0.f;
                         }
 #endif //DEBUG_NAN_VALUES
                     }

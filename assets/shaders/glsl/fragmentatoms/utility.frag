@@ -58,6 +58,10 @@ float computeDepth(in vec4 posWV, in mat4 projMatrix, in vec2 zPlanes) {
 #define IsInScreenRect(COORDS) all(bvec4(COORDS.x >= 0.f, COORDS.x <= 1.f, COORDS.y >= 0.f, COORDS.y <= 1.f))
 #define IsInFrustum(COORDS)  (COORDS.z >= 0.f && COORDS.z <= 1.f && IsInScreenRect(COORDS.xy))
 
+// Exponent-bit test instead of isnan/isinf: Vulkan drivers may assume NaN/Inf never occur and fold those away.
+bool IsFinite(in float x) { return (floatBitsToUint(x) & 0x7F800000u) != 0x7F800000u; }
+bool IsFinite(in vec3 v)  { return IsFinite(v.x) && IsFinite(v.y) && IsFinite(v.z); }
+
 #define packVec2(X, Y) uintBitsToFloat(packHalf2x16(vec2((X), (Y))))
 vec2 unpackVec2(in uint pckd)  { return unpackHalf2x16(pckd); }
 vec2 unpackVec2(in float pckd) { return unpackHalf2x16(floatBitsToUint(pckd)); }

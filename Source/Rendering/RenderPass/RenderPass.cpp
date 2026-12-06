@@ -108,12 +108,6 @@ namespace Divide
                 params._targetHIZ = RenderTargetNames::UTILS.HI_Z;
                 params._clearDescriptorMainPass[RT_DEPTH_ATTACHMENT_IDX]._enabled = false;
 
-                if constexpr (true)
-                {
-                    STUBBED("TODO: Figure out why we need to clear the main render target in order to avoid NAN/INF issues in SSR -Ionut");
-                    params._clearDescriptorMainPass[to_base( GFXDevice::ScreenTargets::ALBEDO )] = { DefaultColours::DIVIDE_BLUE, true };
-                }
-
                 //Not everything gets drawn during the depth PrePass (E.g. sky)
                 params._clearDescriptorPrePass[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_CLEAR_ENTRY;
                 params._clearDescriptorPrePass[to_base( GFXDevice::ScreenTargets::VELOCITY )] = { VECTOR4_ZERO, true };
