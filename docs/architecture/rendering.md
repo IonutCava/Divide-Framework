@@ -162,11 +162,13 @@ Camera scripts:
 - A built-in name or a `.camtrack` file. The only built-in is `orbit`: it
   starts at the scene's start pose, rises 20 m over 2 s while turning to look
   at a point 25 m ahead at the start eye height, then orbits that point at
-  7.5 degrees per second for one full turn (50 s of track time, 3000 presents
-  at the default step). A run may stop before the track ends; a track
-  shorter than the run holds its final pose. Paths are absolute or relative to
-  the working directory (the repository root). `.chai` scripts are reserved for
-  the ChaiScript bindings and are rejected for now. The file format is in
+  7.5 degrees per second for one full turn (50 s of track time). At the default
+  step of 16667 µs, present `K` shows `(K - 1) * step`, so the duration is first
+  reached on present 3001 (`CAMERA_SCRIPT_END`); a 3000-present run stops just
+  short of a closed loop. A run may stop before the track ends; a track shorter
+  than the run holds its final pose. Paths are absolute or relative to the
+  working directory (the repository root). `.chai` scripts are reserved for the
+  ChaiScript bindings and are rejected for now. The file format is in
   [Cameras](cameras.md#smoke-camera-tracks); an example is
   `Tools/SmokeCameraTracks/rise-and-look-down.camtrack`.
 - The file is read and validated at startup. A bad script fails startup with
