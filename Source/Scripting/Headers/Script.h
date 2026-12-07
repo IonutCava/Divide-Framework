@@ -41,7 +41,7 @@ namespace Divide
 
 enum class FileUpdateEvent : U8;
 
-// One sandboxed Luau VM. See docs/decisions/0005-luau-scripting-runtime.md.
+// One sandboxed Luau VM. See docs/decisions/0006-luau-scripting-runtime.md.
 class Script : public GUIDWrapper
 {
 public:
