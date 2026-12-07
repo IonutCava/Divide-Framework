@@ -238,6 +238,7 @@
 			<csm>
 				<enabled>true</enabled>
 				<staticCaching>true</staticCaching>
+				<softShadows>true</softShadows>
 				<shadowMapResolution>2048</shadowMapResolution>
 				<MSAASamples>2</MSAASamples>
 				<enableBlurring>true</enableBlurring>

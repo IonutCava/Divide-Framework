@@ -411,6 +411,12 @@ namespace Divide
                 {
                     CSMShadowProperties& propsTarget = _shadowBufferData._dirLights[shadowIndex];
                     propsTarget._details = propsSource._lightDetails;
+                    const DirectionalLightComponent* dirLight = static_cast<const DirectionalLightComponent*>(light);
+                    const auto& csmSettings = _context.config().rendering.shadowMapping.csm;
+                    const F32 sourceAngle = csmSettings.softShadows ? dirLight->shadowSourceAngle() : 0.f;
+                    const U8 coarsestSplit = to_U8(std::clamp(to_I32(dirLight->csmSplitCount()) - 1, 0, to_I32(Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) - 1));
+                    const F32 coarsestTexelsPerMetre = DirectionalLightComponent::CascadeTexelsPerMetre(propsSource._lightVP[coarsestSplit], csmSettings.shadowMapResolution);
+                    propsTarget._softness = DirectionalLightComponent::ShadowSoftness(Angle::DEGREES_F{ sourceAngle }, coarsestTexelsPerMetre);
 
                     for ( U8 i = 0u; i < Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT; ++i)
                     {

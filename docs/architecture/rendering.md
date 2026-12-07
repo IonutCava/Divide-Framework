@@ -536,6 +536,74 @@ from their casters. Cascades store 32-bit float moments and accept a small
 floor. Spot and point maps store half floats and never go below
 `SHADOW_HALF_FLOAT_MIN_VARIANCE` (`common/shadowStrength.cmn`).
 
+#### Soft directional shadows (VSSM)
+
+Directional shadows use variance soft shadow mapping (VSSM): the penumbra grows
+with the distance between the occluder and the receiver, so a shadow is sharp
+at its caster and softens further away. Spot and point shadows keep a fixed
+filter width; soft spot and point shadows are planned, not implemented.
+
+- **Light parameter.** `DirectionalLightComponent` has a "Source Angle" in
+  degrees: the angular diameter of the light as seen from the scene, as in
+  Unreal's directional light. The default is the sun's diameter
+  (`SUN_ANGULAR_DIAMETER_RAD` in `Environment/Sky/Headers/Sun.h`). 0 gives
+  hard-edged VSM. The editor field is saved with the light node.
+- **Global switch.** `rendering.shadowMapping.csm.softShadows` in
+  `XML/config.xml` (default `true`) turns soft shadows off for every
+  directional light when more performance is needed. `LightPool` then uploads a
+  zero width per metre, and the shader takes the single hard-filtered sample
+  without the blocker search. The value is read every frame.
+- **GPU data.** `CSMShadowProperties` (`LightPool.h`, `shadowUtils.frag`)
+  carries `dvd_shadowLightSoftness`. Its x is the penumbra width per metre of
+  occluder-to-receiver distance, `2 * tan(angle / 2)`, its y is the blocker
+  search distance in metres, and its z is the penumbra cap in metres (see
+  Cascades). w is reserved.
+- **Algorithm** (`sampleDirectionalShadow` in `fragmentatoms/shadowMapping.frag`,
+  maths in `common/softShadows.cmn`), per cascade sample:
+  1. Read the mip-filtered moments over the search footprint, the penumbra a
+     blocker at the full search distance would cast.
+  2. Estimate the mean blocker depth from those moments. Chebyshev's bound `p`
+     is the lit fraction, so the mean is `(mean - p * receiver) / (1 - p)`.
+     The search sees no blocker when the receiver is at or in front of the
+     mean, or when `(receiver - mean)^2` is within the variance floor: a lit
+     surface reading back its own depth with rounding noise.
+  3. The penumbra width is the blocker-to-receiver distance in metres times the
+     light's width per metre, clamped to the shared cap below.
+  4. Read the moments again over the larger of the penumbra and the pixel's own
+     footprint, then apply the usual Chebyshev test, variance floor and
+     light-bleed reduction.
+- **Cascades.** Widths are computed in metres and converted with each cascade's
+  texels per metre. Both widths are capped in metres at
+  `Config::Lighting::SOFT_SHADOW_MAX_FILTER_TEXELS` texels of the light's
+  coarsest active cascade, so every cascade clamps to the same world size and a
+  penumbra keeps its width across cascade transitions. Finer cascades span more
+  texels for the same cap, so they filter from finer mips. `LightPool` computes the cap once per light
+  (`DirectionalLightComponent::ShadowSoftness`, `CascadeTexelsPerMetre`) and
+  uploads it as `dvd_shadowLightSoftness.z`; z is 0 for a hard light. A penumbra smaller than a texel falls back to the pixel
+  footprint, which is plain VSM.
+- **Budget.** One extra moment fetch per cascade sample (two in the cascade
+  blend band). Both filter widths are bounded by the cap, so their mip level
+  and cost are bounded. Measured with a Release `-PerfMode` A/B on WarScene at
+  1080p on an RX 9070 XT (median of frames 192-576): about 0.2-0.3 ms of
+  summed GPU pass time and 0.03-0.14 ms of GPU frame time over hard VSM, mostly
+  in the alpha-tested tree pass. Keep per-light values such as the penumbra cap
+  on the CPU: computing the cap per pixel from the cascade array cost about
+  4.5 ms of GPU frame time in the same test.
+  Projects that need the time back turn it off with the global switch above.
+  Memory: 16 bytes per directional light in the shadow buffer and no new
+  textures.
+- **Inspection.** The `SHADOW_PENUMBRA` material debug view shows the
+  directional penumbra width as a fraction of the shared cap on a turbo colour
+  map: blue is hard, red is the cap. The scale is the same in every cascade.
+- **Limits.** Mip filtering is a box filter, so very wide penumbrae look
+  blocky. The blocker estimate averages every occluder in the search footprint,
+  so a thin near caster under a far one (a trunk under its canopy) gets the far
+  one's wide penumbra and does not harden at its base. A second, contact-scale
+  blocker search (2 m, at least 4 texels wide, nearer estimate wins) was tried
+  on WarScene at a 4 degree source angle and made no visible difference, so it
+  was not kept. Fixing this needs per-tap blocker depths (PCSS-style point
+  samples) rather than filtered moments.
+
 Camera, frustum, and light data are captured per view. Do not share mutable
 utility cameras across concurrently recorded passes. Defer cache finalization
 until all recording work that can update it has joined.
