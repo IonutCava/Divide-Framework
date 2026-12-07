@@ -671,6 +671,13 @@ with their consumers. MSAA resolve and retained attachment contents are
 separate choices. Synchronize writes before later passes sample or copy the
 resource.
 
+MSAA depth resolves use sample zero on Vulkan (`VK_RESOLVE_MODE_SAMPLE_ZERO_BIT`
+in `vkRenderTarget::begin`), so a resolved depth texel is always a depth one of
+its samples had, never a blend of foreground and background at a silhouette.
+OpenGL resolves depth with a multisample blit (`glFramebuffer.cpp`); the blit
+filter is ignored and the per-sample conversion is implementation-defined, so
+blended depths at silhouettes are possible there.
+
 Screen-space effects that use existing inputs generally belong in PostFX or
 pre-render operators. Stage-specific lighting and visibility preparation belong
 in renderer or render-pass code. Preserve the shared
