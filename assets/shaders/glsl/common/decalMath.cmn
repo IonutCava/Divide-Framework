@@ -1,0 +1,271 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _DECAL_MATH_CMN_
+#define _DECAL_MATH_CMN_
+
+// Shared by the decal shaders and the C++ unit tests, so it is written in the subset both languages accept:
+// no swizzles, no in/out qualifiers and no brace or constructor initialisation of structs.
+//
+// Decal space: the box is the unit cube centred on the origin, so a point is inside when every component lies in
+// [-0.5, 0.5]. A decal projects along its local -Z. Local X maps to U and local Y to V.
+//
+// A transform is passed as three rows of an affine 3x4 matrix: (row.x, row.y, row.z) is the linear part and row.w
+// the translation. A world-to-decal transform built from a rotation and a size has orthogonal rows, each one a box
+// axis divided by the box size along that axis.
+
+#define DECAL_HALF_EXTENT 0.5f
+
+#define DECAL_BLEND_ALPHA 0u
+#define DECAL_BLEND_MULTIPLY 1u
+#define DECAL_BLEND_ADD 2u
+#define DECAL_BLEND_COUNT 3u
+
+struct DecalBounds
+{
+    vec3 _min;
+    vec3 _max;
+};
+
+struct DecalTangentFrame
+{
+    vec3 _tangent;
+    vec3 _bitangent;
+    vec3 _normal;
+};
+
+// Result = base * _scale + _bias. Any sequence of the blend modes below folds into one pair.
+struct DecalChannel1
+{
+    float _scale;
+    float _bias;
+};
+
+struct DecalChannel3
+{
+    vec3 _scale;
+    vec3 _bias;
+};
+
+vec3 DecalTransformPoint(const vec4 row0, const vec4 row1, const vec4 row2, const vec3 p)
+{
+    return vec3(row0.x * p.x + row0.y * p.y + row0.z * p.z + row0.w,
+                row1.x * p.x + row1.y * p.y + row1.z * p.z + row1.w,
+                row2.x * p.x + row2.y * p.y + row2.z * p.z + row2.w);
+}
+
+vec3 DecalTransformVector(const vec4 row0, const vec4 row1, const vec4 row2, const vec3 v)
+{
+    return vec3(row0.x * v.x + row0.y * v.y + row0.z * v.z,
+                row1.x * v.x + row1.y * v.y + row1.z * v.z,
+                row2.x * v.x + row2.y * v.y + row2.z * v.z);
+}
+
+// The unit-length box axis a world-to-decal row describes: row0 gives local X, row1 local Y and row2 local +Z,
+// which faces back towards the projector.
+vec3 DecalAxis(const vec4 row)
+{
+    return normalize(vec3(row.x, row.y, row.z));
+}
+
+bool DecalInsideBox(const vec3 local)
+{
+    return abs(local.x) <= DECAL_HALF_EXTENT && abs(local.y) <= DECAL_HALF_EXTENT && abs(local.z) <= DECAL_HALF_EXTENT;
+}
+
+vec2 DecalBoxUV(const vec3 local)
+{
+    return vec2(local.x + DECAL_HALF_EXTENT, local.y + DECAL_HALF_EXTENT);
+}
+
+// scaleOffset: xy scale and zw offset of the instance's UV sub-rectangle.
+vec2 DecalSubRectUV(const vec2 boxUV, const vec4 scaleOffset)
+{
+    return vec2(boxUV.x * scaleOffset.x + scaleOffset.z, boxUV.y * scaleOffset.y + scaleOffset.w);
+}
+
+// The UV change for a world-position change, such as dFdx(positionW), for textureGrad. Screen-space derivatives of
+// the decal UV break at box edges and inside divergent loops; this stays exact.
+vec2 DecalUVGradient(const vec4 row0, const vec4 row1, const vec4 row2, const vec3 dPositionW, const vec4 scaleOffset)
+{
+    const vec3 dLocal = DecalTransformVector(row0, row1, row2, dPositionW);
+    return vec2(dLocal.x * scaleOffset.x, dLocal.y * scaleOffset.y);
+}
+
+// Axis-aligned bounds of the decal box in the space the rows map from. Needs orthogonal rows.
+DecalBounds DecalBoxBounds(const vec4 row0, const vec4 row1, const vec4 row2)
+{
+    // For orthogonal rows the inverse's columns are row / |row|^2: the box axes scaled by the box size.
+    const vec3 axisX = vec3(row0.x, row0.y, row0.z) / dot(vec3(row0.x, row0.y, row0.z), vec3(row0.x, row0.y, row0.z));
+    const vec3 axisY = vec3(row1.x, row1.y, row1.z) / dot(vec3(row1.x, row1.y, row1.z), vec3(row1.x, row1.y, row1.z));
+    const vec3 axisZ = vec3(row2.x, row2.y, row2.z) / dot(vec3(row2.x, row2.y, row2.z), vec3(row2.x, row2.y, row2.z));
+    const vec3 centre = (axisX * row0.w + axisY * row1.w + axisZ * row2.w) * -1.f;
+    const vec3 extent = vec3(abs(axisX.x) + abs(axisY.x) + abs(axisZ.x),
+                             abs(axisX.y) + abs(axisY.y) + abs(axisZ.y),
+                             abs(axisX.z) + abs(axisY.z) + abs(axisZ.z)) * DECAL_HALF_EXTENT;
+    DecalBounds bounds;
+    bounds._min = centre - extent;
+    bounds._max = centre + extent;
+    return bounds;
+}
+
+// Conservative overlap of an axis-aligned box with a decal box, both in the space the rows map from. Tests the
+// separating axes of both boxes' faces: the decal's bounds against the box, then the box's centre and extent moved
+// into decal space against the unit cube. Edge-edge axes are skipped, so a few near misses count as overlaps; no
+// overlap is ever reported as a miss.
+bool DecalOverlapsAABB(const vec3 boxMin, const vec3 boxMax, const DecalBounds decalBounds,
+                       const vec4 row0, const vec4 row1, const vec4 row2)
+{
+    if (boxMax.x < decalBounds._min.x || boxMin.x > decalBounds._max.x ||
+        boxMax.y < decalBounds._min.y || boxMin.y > decalBounds._max.y ||
+        boxMax.z < decalBounds._min.z || boxMin.z > decalBounds._max.z)
+    {
+        return false;
+    }
+
+    const vec3 centre = (boxMin + boxMax) * 0.5f;
+    const vec3 extent = (boxMax - boxMin) * 0.5f;
+    const vec3 localCentre = DecalTransformPoint(row0, row1, row2, centre);
+    const vec3 localExtent = vec3(abs(row0.x) * extent.x + abs(row0.y) * extent.y + abs(row0.z) * extent.z,
+                                  abs(row1.x) * extent.x + abs(row1.y) * extent.y + abs(row1.z) * extent.z,
+                                  abs(row2.x) * extent.x + abs(row2.y) * extent.y + abs(row2.z) * extent.z);
+    return abs(localCentre.x) <= DECAL_HALF_EXTENT + localExtent.x &&
+           abs(localCentre.y) <= DECAL_HALF_EXTENT + localExtent.y &&
+           abs(localCentre.z) <= DECAL_HALF_EXTENT + localExtent.z;
+}
+
+// 1 while the receiver faces the projector within the start angle, 0 past the end angle. Both are cosines of the
+// angle between the receiver normal and the decal's +Z axis, with cosStart >= cosEnd.
+float DecalAngleFade(const vec3 receiverNormal, const vec3 decalAxisZ, const float cosStart, const float cosEnd)
+{
+    const float facing = dot(receiverNormal, decalAxisZ);
+    if (cosStart <= cosEnd)
+    {
+        return facing >= cosEnd ? 1.f : 0.f;
+    }
+    return clamp((facing - cosEnd) / (cosStart - cosEnd), 0.f, 1.f);
+}
+
+// 1 up to fadeStart, 0 from fadeEnd on.
+float DecalRangeFade(const float distance, const float fadeStart, const float fadeEnd)
+{
+    if (fadeEnd <= fadeStart)
+    {
+        return distance <= fadeEnd ? 1.f : 0.f;
+    }
+    return 1.f - clamp((distance - fadeStart) / (fadeEnd - fadeStart), 0.f, 1.f);
+}
+
+// A lifetime of 0 means forever. Otherwise the decal fades out linearly over the last fadeOutMS of its lifetime.
+float DecalLifetimeFade(const float nowMS, const float spawnMS, const float lifetimeMS, const float fadeOutMS)
+{
+    if (lifetimeMS <= 0.f)
+    {
+        return 1.f;
+    }
+    const float remainingMS = spawnMS + lifetimeMS - nowMS;
+    const float fadeMS = min(fadeOutMS, lifetimeMS);
+    if (fadeMS <= 0.f)
+    {
+        return remainingMS > 0.f ? 1.f : 0.f;
+    }
+    return clamp(remainingMS / fadeMS, 0.f, 1.f);
+}
+
+// Tangent frame for a decal's tangent-space normal on a receiver with the given normal. The tangent is the decal's
+// X axis projected onto the receiver's tangent plane, so the frame follows curved receivers. When X is parallel to
+// the normal the receiver is edge-on to the projection and any perpendicular tangent will do.
+DecalTangentFrame DecalBuildTangentFrame(const vec3 receiverNormal, const vec3 decalAxisX, const vec3 decalAxisY)
+{
+    vec3 tangent = decalAxisX - receiverNormal * dot(decalAxisX, receiverNormal);
+    if (dot(tangent, tangent) < 1e-8f)
+    {
+        tangent = cross(decalAxisY, receiverNormal);
+    }
+    DecalTangentFrame frame;
+    frame._normal = receiverNormal;
+    frame._tangent = normalize(tangent);
+    frame._bitangent = cross(receiverNormal, frame._tangent);
+    return frame;
+}
+
+// tangentNormal is a decoded tangent-space normal with z along the receiver normal.
+vec3 DecalBlendNormal(const DecalTangentFrame frame, const vec3 tangentNormal, const float weight)
+{
+    const vec3 decalNormal = normalize(frame._tangent * tangentNormal.x +
+                                       frame._bitangent * tangentNormal.y +
+                                       frame._normal * tangentNormal.z);
+    return normalize(mix(frame._normal, decalNormal, weight));
+}
+
+DecalChannel1 DecalChannel1Identity()
+{
+    DecalChannel1 channel;
+    channel._scale = 1.f;
+    channel._bias = 0.f;
+    return channel;
+}
+
+DecalChannel3 DecalChannel3Identity()
+{
+    DecalChannel3 channel;
+    channel._scale = vec3(1.f);
+    channel._bias = vec3(0.f);
+    return channel;
+}
+
+// Folds one more decal, on top of everything folded so far, into the channel.
+DecalChannel1 DecalFold1(const DecalChannel1 channel, const float value, const float weight, const uint mode)
+{
+    DecalChannel1 result;
+    if (mode == DECAL_BLEND_MULTIPLY)
+    {
+        const float factor = mix(1.f, value, weight);
+        result._scale = channel._scale * factor;
+        result._bias = channel._bias * factor;
+    }
+    else if (mode == DECAL_BLEND_ADD)
+    {
+        result._scale = channel._scale;
+        result._bias = channel._bias + value * weight;
+    }
+    else
+    {
+        result._scale = channel._scale * (1.f - weight);
+        result._bias = channel._bias * (1.f - weight) + value * weight;
+    }
+    return result;
+}
+
+DecalChannel3 DecalFold3(const DecalChannel3 channel, const vec3 value, const float weight, const uint mode)
+{
+    DecalChannel3 result;
+    if (mode == DECAL_BLEND_MULTIPLY)
+    {
+        const vec3 factor = mix(vec3(1.f), value, weight);
+        result._scale = channel._scale * factor;
+        result._bias = channel._bias * factor;
+    }
+    else if (mode == DECAL_BLEND_ADD)
+    {
+        result._scale = channel._scale;
+        result._bias = channel._bias + value * weight;
+    }
+    else
+    {
+        result._scale = channel._scale * (1.f - weight);
+        result._bias = channel._bias * (1.f - weight) + value * weight;
+    }
+    return result;
+}
+
+float DecalApply1(const DecalChannel1 channel, const float base)
+{
+    return base * channel._scale + channel._bias;
+}
+
+vec3 DecalApply3(const DecalChannel3 channel, const vec3 base)
+{
+    return base * channel._scale + channel._bias;
+}
+
+#endif //_DECAL_MATH_CMN_
