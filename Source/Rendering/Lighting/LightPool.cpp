@@ -186,6 +186,7 @@ namespace Divide
         {
             _movedSceneVolumes.erase( _movedSceneVolumes.begin(), _movedSceneVolumes.begin() + consumed );
         }
+        _interpolatingCasters.requeue( _movedSceneVolumes );
         return true;
     }
 
@@ -237,6 +238,13 @@ namespace Divide
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
         _movedSceneVolumes.push_back( { volume , staticSource } );
+        _interpolatingCasters.casterMoved( { volume, staticSource } );
+    }
+
+    void LightPool::onSimulationTick()
+    {
+        LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
+        _interpolatingCasters.simulationTick();
     }
 
     void LightPool::onVolumeChanged( const BoundingSphere& previous, const bool previousStatic,

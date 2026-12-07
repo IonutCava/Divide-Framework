@@ -571,6 +571,17 @@ plane towards the light so that tall casters are not clipped. It never changes
 the texel size, because a texel size that followed the visible casters made
 every shadow edge jump as the camera moved.
 
+Shadow maps are only redrawn for lights that a moved caster affects (`LightPool::onVolumeMoved()`). Rendered poses
+are interpolated between the last two simulation ticks, so a caster that moved on the latest tick is drawn at a new
+pose on every frame until the next tick, and once more at the pose that tick settles it at. `LightPool` keeps those
+casters in an `InterpolatingShadowCasters` list (`ShadowPassState.h`), re-queues them in `LightPool::frameEnded()`, and
+clears the list at the start of each tick (`LightPool::onSimulationTick()`, called from `Scene::updateSceneState()`).
+Without the re-queue, only the first frame after a moving tick redrew the shadow, so moving casters left shadows that
+lagged up to one tick behind them. Budget: no cost while nothing moves; with casters moving on every tick, TestPhysics
+(Release, RX 9070 XT, about 300 FPS) measured +0.9 ms GPU frame median and +0.14 ms CPU in the shadow stage. Memory:
+`Config::Lighting::INTERPOLATING_SHADOW_CASTERS_INLINE` entries inline; a larger list spills to the heap once and keeps
+that capacity.
+
 ### Vegetation wind
 
 `common/vegetationWind.cmn` defines the tree and grass sway used by

@@ -388,6 +388,42 @@ namespace Divide
         bool _invalidateAll = false;
     };
 
+    /// Shadow casters that moved on the latest simulation tick. Rendered poses interpolate between the last two
+    /// ticks, so these casters are drawn at a new pose on every frame until the next tick, and once more at the pose
+    /// that tick settles them at.
+    template<typename Storage>
+    class InterpolatingShadowCasters
+    {
+      public:
+        using Volume = typename Storage::value_type;
+
+        void simulationTick() noexcept
+        {
+            _moved.clear();
+        }
+
+        void casterMoved(const Volume& volume)
+        {
+            _moved.push_back(volume);
+        }
+
+        /// Called once per frame, after the frame consumed its pending movement, so the next frame redraws these
+        /// casters at their next interpolated pose.
+        template<typename Pending>
+        void requeue(Pending& pending) const
+        {
+            pending.insert(pending.end(), _moved.begin(), _moved.end());
+        }
+
+        [[nodiscard]] size_t size() const noexcept
+        {
+            return _moved.size();
+        }
+
+      private:
+        Storage _moved;
+    };
+
     template<typename Matrix>
     class ShadowCameraState
     {

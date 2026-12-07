@@ -511,6 +511,40 @@ namespace Divide
         CHECK(pending.empty());
     }
 
+    TEST_CASE("Casters moved on the latest tick are redrawn every frame until one frame after the next tick", "[lighting][shadows]")
+    {
+        InterpolatingShadowCasters<std::vector<int>> interpolating;
+        std::vector<int> pending;
+        const auto renderFrame = [&]()
+        {
+            std::vector<int> drawn;
+            drawn.swap(pending);
+            interpolating.requeue(pending);
+            return drawn;
+        };
+
+        interpolating.simulationTick();
+        pending.push_back(7);
+        interpolating.casterMoved(7);
+        CHECK(renderFrame() == std::vector<int>{ 7 });
+        CHECK(renderFrame() == std::vector<int>{ 7 });
+        CHECK(renderFrame() == std::vector<int>{ 7 });
+
+        interpolating.simulationTick();
+        CHECK(interpolating.size() == 0u);
+        CHECK(renderFrame() == std::vector<int>{ 7 });
+        CHECK(renderFrame().empty());
+
+        interpolating.simulationTick();
+        pending.push_back(8);
+        interpolating.casterMoved(8);
+        interpolating.simulationTick();
+        pending.push_back(9);
+        interpolating.casterMoved(9);
+        CHECK(renderFrame() == std::vector<int>{ 8, 9 });
+        CHECK(renderFrame() == std::vector<int>{ 9 });
+    }
+
     TEST_CASE("Directional shadow invalidation is not limited by a local-light sphere", "[lighting][shadows]")
     {
         const BoundingSphere light{ float3{ 0.f, 0.f, 0.f }, 10.f };

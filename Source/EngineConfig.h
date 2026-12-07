@@ -338,6 +338,8 @@ namespace Lighting {
     constexpr U32 PARALLEL_BOUNDS_UPDATE_THRESHOLD = 512u;
     /// Lights per Parallel_For partition when updating bounding volumes
     constexpr U32 BOUNDS_UPDATE_PARTITION_SIZE = 256u;
+    /// Inline capacity for shadow casters that moved on the latest simulation tick; more spill to the heap once and keep it
+    constexpr U16 INTERPOLATING_SHADOW_CASTERS_INLINE = 512u;
 
     /// These settings control the clustered renderer and how we batch lights per tile & cluster
     namespace ClusteredForward {
