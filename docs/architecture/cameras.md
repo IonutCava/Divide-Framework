@@ -18,12 +18,17 @@
   look-at node targets through the active scene graph and drives depth of field.
 - `Source/UnitTests/Test-Engine/CameraTrackTests.cpp`: easing, track and
   animator tests.
+- Starting views: a player camera starts from the `DEFAULT` utility camera,
+  which a scene may pose in its `load()`, then takes any `camera.Player_Cam_N`
+  values from the scene XML (`ProjectManager::addPlayerInternal`). After a scene
+  switch, `Editor::update` copies the first player camera to the editor camera
+  once that player exists, so the editor opens on the scene's own view.
 
 - `Source/Core/Headers/SmokeCameraScript.h`: the smoke `-CameraScript` hook's
   `.camtrack` parser, built-in tracks and per-present timing; see
   [Smoke camera tracks](#smoke-camera-tracks).
 
-ChaiScript bindings, scene startup scripts and editor track controls are
+Luau script bindings, scene startup scripts and editor track controls are
 planned and not implemented yet.
 
 ## Rotation convention
@@ -168,7 +173,7 @@ reference cameras such as WarScene's `Player_Cam_0`.
 The smoke `--smokeCameraScript` option (runner `-CameraScript`) plays a track
 on the first player's camera. See
 [Rendering smoke diagnosis](rendering.md#scripted-camera-and-frame-sequences)
-for timing, captures and results. Until the ChaiScript bindings exist, a script
+for timing, captures and results. Until the Luau camera bindings exist, a script
 is the built-in name `orbit` or a `.camtrack` text file, parsed by
 `RenderSmokeTest::ParseCameraScript`. Both become a `CameraScript` that
 `RenderSmokeTest::BuildCameraTrack` turns into a `CameraTrack` once the start
