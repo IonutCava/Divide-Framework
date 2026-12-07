@@ -4,6 +4,7 @@
 
 #include "Utility/Headers/Localization.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Time/Headers/ApplicationTimer.h"
 
 #include "Platform/Headers/PlatformRuntime.h"
 
@@ -97,12 +98,27 @@ void ResourceCache::Stop()
 
 void ResourceCache::PrintLeakedResources()
 {
+    // Drain once up front so pool summaries are not charged for the session backlog.
+    const D64 preFlushStartMs = Time::App::ElapsedMilliseconds();
+    Console::Flush();
+    const D64 preFlushMs = Time::App::ElapsedMilliseconds() - preFlushStartMs;
+
+    const D64 scanStartMs = Time::App::ElapsedMilliseconds();
     for ( ResourcePoolBase* pool : s_resourcePools )
     {
         pool->printResources( true );
     }
+    const D64 scanMs = Time::App::ElapsedMilliseconds() - scanStartMs;
 
+    const D64 flushStartMs = Time::App::ElapsedMilliseconds();
     Console::Flush();
+    const D64 flushMs = Time::App::ElapsedMilliseconds() - flushStartMs;
+
+    Console::printfn( "Shutdown: PrintLeakedResources pre-flush {:.1f} ms, scanned {} pools in {:.1f} ms, Console::Flush in {:.1f} ms",
+                      preFlushMs,
+                      to_U32( s_resourcePools.size() ),
+                      scanMs,
+                      flushMs );
 }
 
 void ResourceCache::OnFrameStart()
