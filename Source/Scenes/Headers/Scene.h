@@ -132,7 +132,7 @@ struct SceneEntry
 };
 
 using SceneEntries = vector<SceneEntry>;
-using PlayerList = eastl::array<Player_ptr, Config::MAX_LOCAL_PLAYER_COUNT>;
+using PlayerList = std::array<Player_ptr, Config::MAX_LOCAL_PLAYER_COUNT>;
 
 class Scene : public Resource, public PlatformContextComponent {
     friend class Attorney::SceneProjectManager;
