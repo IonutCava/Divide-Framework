@@ -404,9 +404,9 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
 
 **Engine**
 
-- [ ] Add `Config::Decals` to `Source/EngineConfig.h`, with `MAX_ACTIVE_DECALS`, `MAX_TRANSIENT_DECALS`, `MAX_VISIBLE_DECALS_PER_VIEW`, `MAX_DECALS_PER_CLUSTER`, `MAX_DECAL_DEFINITIONS` and `CULL_BATCH_SIZE`.
-- [ ] Add the `rendering` decal settings to `Configuration.h` and `Configuration.cpp`, and commit the two config XML files.
-- [ ] Create `Source/Rendering/Decals/Headers/DecalPool.h` and `DecalPool.cpp`. They provide:
+- [x] Add `Config::Decals` to `Source/EngineConfig.h`, with `MAX_ACTIVE_DECALS`, `MAX_TRANSIENT_DECALS`, `MAX_VISIBLE_DECALS_PER_VIEW`, `MAX_DECALS_PER_CLUSTER`, `MAX_DECAL_DEFINITIONS` and `CULL_BATCH_SIZE`.
+- [x] Add the `rendering` decal settings to `Configuration.h` and `Configuration.cpp`, and commit the two config XML files.
+- [x] Create `Source/Rendering/Decals/Headers/DecalPool.h` and `DecalPool.cpp`. They provide:
   - slot allocation;
   - the definitions table;
   - the ring upload rule;
@@ -414,18 +414,18 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
   - the stage and variant policy.
 
   The scene owns the pool as it owns its `LightPool`. A C++ API places authored decals; the `DecalComponent` that wraps it comes in PR-3.
-- [ ] Pass the pass variant through `ProjectManager::prepareLightData`.
-- [ ] Add the `--Compute.Decals` variant to `lightCull.glsl` and the decal slice and count accessors to `lightInput.cmn`. Register the new descriptor slots in `GFXDevice::initDescriptorSets()`.
-- [ ] Extend `Renderer::Renderer` and `Renderer::prepareLighting` to:
+- [x] Pass the pass variant through `ProjectManager::prepareLightData`.
+- [x] Add the `--Compute.Decals` variant to `lightCull.glsl` and the decal slice and count accessors to `lightInput.cmn`. Register the new descriptor slots in `GFXDevice::initDescriptorSets()`.
+- [x] Extend `Renderer::Renderer` and `Renderer::prepareLighting` to:
   - grow the index buffer;
   - dispatch the decal cull after the light cull, behind a buffer barrier;
   - skip the dispatch when the view's list is empty.
-- [ ] Add the decal heat-map mode to `debug.frag` and to the editor's debug view list.
-- [ ] Add the `[DecalMetrics]` perf line.
+- [x] Add the decal heat-map mode to `debug.frag` and to the editor's debug view list.
+- [x] Add the `[DecalMetrics]` perf line.
 
 **Test scene**
 
-- [ ] Create the test scene `Projects/Rendering Experiments/Scenes/TestDecals` and its scene class `Source/Scenes/TestDecals/` (`BEGIN_SCENE(TestDecals)`, as `LightEngine` does). Include its header in `Source/Scenes/ScenePool.cpp`, or the linker can drop the class and the scene loads as a plain `Scene` (see [Scene loading](../architecture/scene-loading.md#scope-and-ownership)). The scene class:
+- [x] Create the test scene `Projects/Rendering Experiments/Scenes/TestDecals` and its scene class `Source/Scenes/TestDecals/` (`BEGIN_SCENE(TestDecals)`, as `LightEngine` does). Include its header in `Source/Scenes/ScenePool.cpp`, or the linker can drop the class and the scene loads as a plain `Scene` (see [Scene loading](../architecture/scene-loading.md#scope-and-ownership)). The scene class:
   - places greybox geometry;
   - places authored decals through the `DecalPool` API;
   - places point and spot lights that overlap the decals, so an index slice that overwrites a light list shows up as wrong lighting;
@@ -433,15 +433,17 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
 
   Use greybox geometry only: a floor quad, walls at several angles, a sphere and a cylinder for curved receivers, a moving box, a translucent pane, a vegetation patch, and a skinned mesh that walks through a floor decal. Placeholder decal layers are generated procedurally and are visibly placeholders.
 
+  Landed in PR-2: the floor quad, two walls at different angles, the spheres, the moving box and the LightEngine lights, reusing that scene's greybox nodes. Decals are not shaded yet, so the heat map is the only output. The cylinder, translucent pane, vegetation patch, skinned mesh and placeholder texture layers move to PR-3, where receivers and textures first change what is drawn. The smoke tooling items are in their own PR, #152.
+
 **Smoke tooling**
 
-- [ ] Extend `Tools/SmokeFrameDiff.ps1` with a `-ReferenceDirectory <dir>` mode that compares same-named frames across two runs. Today it compares only consecutive frames in one directory.
-- [ ] Extend `Tools/FrameworkSmokeTest.ps1` with `-MSAASamples <n>`, forwarded as `--smokeMSAASamples=<n>`. It overrides `rendering.MSAASamples` in memory, the same way music is overridden, and records it in the `START` event.
-- [ ] Update [Rendering smoke diagnosis](../architecture/rendering.md#framework-smoke-diagnosis) for both changes.
+- [x] Extend `Tools/SmokeFrameDiff.ps1` with a `-ReferenceDirectory <dir>` mode that compares same-named frames across two runs. Today it compares only consecutive frames in one directory.
+- [x] Extend `Tools/FrameworkSmokeTest.ps1` with `-MSAASamples <n>`, forwarded as `--smokeMSAASamples=<n>`. It overrides `rendering.MSAASamples` in memory, the same way music is overridden, and records it in the `START` event.
+- [x] Update [Rendering smoke diagnosis](../architecture/rendering.md#framework-smoke-diagnosis) for both changes.
 
 **Tests**
 
-- [ ] Unit tests in `Source/UnitTests/Test-Engine/DecalTests.cpp`:
+- [x] Unit tests in `Source/UnitTests/Test-Engine/DecalTests.cpp`:
   - record layout and shared-entry size match the shader structs;
   - slot reuse;
   - ring dirty tracking reaches every copy;
@@ -449,12 +451,14 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
   - frustum and distance culling;
   - the stage and variant policy, including cube reflection and `NODE_PREVIEW`;
   - visible-cap overflow keeps the newest and highest-priority decals.
-- [ ] `LightingTests.cpp` still passes unchanged.
+
+  `ShaderCompilerTests.cpp` also compiles `lightCull.glsl` `Compute` and `Compute.Decals` for both backends.
+- [x] `LightingTests.cpp` still passes unchanged.
 
 **Smoke**
 
 - [ ] `LightEngine` with `-FreezeSimulation` and a camera track. Compare the captures against a pre-change run with `SmokeFrameDiff.ps1 -ReferenceDirectory`. With no decals in that scene, lighting must match within the stated tolerance.
-- [ ] `TestDecals` with the heat-map view. Check the counts against where the decals were placed, and check that clusters past the cap are marked.
+- [x] `TestDecals` with the heat-map view. Check the counts against where the decals were placed, and check that clusters past the cap are marked.
 
 ## PR-3. Shading and authored decals
 

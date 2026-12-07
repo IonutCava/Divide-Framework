@@ -83,6 +83,7 @@ struct ResourceDescriptorBase;
 FWD_DECLARE_MANAGED_CLASS(Mesh);
 FWD_DECLARE_MANAGED_CLASS(Player);
 FWD_DECLARE_MANAGED_CLASS(LightPool);
+FWD_DECLARE_MANAGED_CLASS(DecalPool);
 FWD_DECLARE_MANAGED_CLASS(SceneGraph);
 FWD_DECLARE_MANAGED_CLASS(SceneInput);
 FWD_DECLARE_MANAGED_CLASS(SceneGUIElements);
@@ -282,6 +283,7 @@ class Scene : public Resource, public PlatformContextComponent {
         PROPERTY_R(AI::AIManager_uptr, aiManager);
         PROPERTY_R(SceneGUIElements_uptr, GUI);
         PROPERTY_R(LightPool_uptr, lightPool);
+        PROPERTY_R(DecalPool_uptr, decalPool);
         PROPERTY_R(SceneInput_uptr, input);
         PROPERTY_R(SceneEnvironmentProbePool_uptr, envProbePool);
         PROPERTY_R_IW(bool, loadComplete, false);
