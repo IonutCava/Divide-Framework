@@ -220,13 +220,13 @@ namespace Divide
     {
         if ( !_imageViewCache.empty() )
         {
-            VK_API::RegisterCustomAPIDelete( [views = _imageViewCache]( VkDevice device )
-                                             {
-                                                 for ( auto [_, imageView] : views )
+            for ( const auto& [_, imageView] : _imageViewCache )
+            {
+                VK_API::RegisterCustomAPIDelete( [view = imageView._view]( VkDevice device )
                                                  {
-                                                     vkDestroyImageView( device, imageView._view, nullptr );
-                                                 }
-                                             }, true );
+                                                     vkDestroyImageView( device, view, nullptr );
+                                                 }, true );
+            }
             _imageViewCache.clear();
         }
     }
