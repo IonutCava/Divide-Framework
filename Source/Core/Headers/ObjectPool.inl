@@ -181,7 +181,6 @@ T* ObjectPool<T, N, allowResize>::unregisterExistingUnlocked(const PoolHandle ha
     if (id == 0u || id > _ids.size())
     {
         DIVIDE_UNEXPECTED_CALL();
-        return nullptr;
     }
 
     const U32 idx = id - 1u;
@@ -189,7 +188,6 @@ T* ObjectPool<T, N, allowResize>::unregisterExistingUnlocked(const PoolHandle ha
     if (it._generation != handle._generation)
     {
         DIVIDE_UNEXPECTED_CALL();
-        return nullptr;
     }
 
     T* obj = _pool[idx];
