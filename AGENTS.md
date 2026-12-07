@@ -54,6 +54,7 @@
 - Every piece of agent work should be reviewed by a separate agent with fresh context. The worker must not approve its own work. Use the harness's review automation where available, for example delegated reviews in T3 Code.
 - Reviewers may require a concrete failure scenario for every finding and discard findings that cannot provide one.
 - Any reference to code, features, paths, or assets that do not exist in the repository or its documentation is an automatic review failure. Reference only existing code.
+- Where a skill or any other instruction source mentions `origin/main`, read it as `origin/master`, or as the repository's default branch at the time. This repository's default branch is `master`.
 
 ## Game development
 
