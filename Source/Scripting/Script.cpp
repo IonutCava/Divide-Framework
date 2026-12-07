@@ -20,7 +20,7 @@ namespace
     {
         ResourcePath _directory;
         std::chrono::steady_clock::time_point _nextAttempt;
-        bool _failureLogged{ false };
+        bool _deferred{ false };
     };
 
     struct ScriptRegistry
@@ -30,7 +30,7 @@ namespace
         Mutex _lock;
         vector<Script*> _scripts;
         vector<ResourcePath> _watchedDirectories;
-        // Directories that could not be watched yet, retried every WATCH_RETRY_INTERVAL_MS
+        // Directories that do not exist yet, checked again every WATCH_RETRY_INTERVAL_MS
         vector<PendingWatch> _pendingWatches;
         FileWatcher* _watcher{ nullptr };
     };
@@ -48,8 +48,11 @@ namespace
         Script::onScriptModify( dir, file, evt );
     });
 
-    void WatchPendingDirectories()
+    // Returns the directories whose watch started only after they were missing, so their scripts
+    // may have been written before any change could be seen
+    [[nodiscard]] vector<ResourcePath> WatchPendingDirectories()
     {
+        vector<ResourcePath> lateDirectories;
         const auto now = std::chrono::steady_clock::now();
 
         ResourcePath directory;
@@ -66,7 +69,7 @@ namespace
 
         if ( g_registry._watcher == nullptr )
         {
-            return;
+            return lateDirectories;
         }
 
         for ( auto it = g_registry._pendingWatches.begin(); it != g_registry._pendingWatches.end(); )
@@ -77,25 +80,38 @@ namespace
                 continue;
             }
 
+            // Only a missing directory is retried: a failed watch can leak descriptors on some
+            // platforms, so a directory that exists but cannot be watched is reported once and dropped
+            std::error_code error;
+            if ( !std::filesystem::is_directory( it->_directory.fileSystemPath(), error ) )
+            {
+                if ( !it->_deferred )
+                {
+                    Console::warnfn( LOCALE_STR( "SCRIPT_WATCH_DEFERRED" ), it->_directory.string() );
+                    it->_deferred = true;
+                }
+                it->_nextAttempt = now + std::chrono::milliseconds( Config::Scripting::WATCH_RETRY_INTERVAL_MS );
+                ++it;
+                continue;
+            }
+
             try
             {
                 (*g_registry._watcher)().addWatch( it->_directory.string().c_str(), &g_fileWatcherListener );
                 g_registry._watchedDirectories.push_back( it->_directory );
-                it = g_registry._pendingWatches.erase( it );
-                continue;
+                if ( it->_deferred )
+                {
+                    lateDirectories.push_back( it->_directory );
+                }
             }
             catch ( const std::exception& e )
             {
-                if ( !it->_failureLogged )
-                {
-                    Console::errorfn( LOCALE_STR( "SCRIPT_WATCH_FAILED" ), it->_directory.string(), e.what() );
-                    it->_failureLogged = true;
-                }
+                Console::errorfn( LOCALE_STR( "SCRIPT_WATCH_FAILED" ), it->_directory.string(), e.what() );
             }
-
-            it->_nextAttempt = now + std::chrono::milliseconds( Config::Scripting::WATCH_RETRY_INTERVAL_MS );
-            ++it;
+            it = g_registry._pendingWatches.erase( it );
         }
+
+        return lateDirectories;
     }
 } //namespace
 
@@ -148,7 +164,24 @@ void Script::idle()
 {
     if constexpr ( !Config::Build::IS_SHIPPING_BUILD )
     {
-        WatchPendingDirectories();
+        const vector<ResourcePath> lateDirectories = WatchPendingDirectories();
+        if ( !lateDirectories.empty() )
+        {
+            // Files written before the watch started raised no event, so check those scripts now
+            LockGuard<Mutex> lock( g_registry._lock );
+            for ( const Script* script : g_registry._scripts )
+            {
+                if ( eastl::find( lateDirectories.cbegin(), lateDirectories.cend(), script->_scriptFile._path ) != lateDirectories.cend() )
+                {
+                    const ResourcePath scriptPath = script->_scriptFile._path / script->_scriptFile._fileName;
+                    std::error_code error;
+                    if ( std::filesystem::is_regular_file( scriptPath.fileSystemPath(), error ) )
+                    {
+                        g_registry._modifiedFiles.enqueue( scriptPath );
+                    }
+                }
+            }
+        }
 
         vector<ResourcePath> modifiedFiles;
         ResourcePath file;

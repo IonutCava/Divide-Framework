@@ -593,8 +593,10 @@ TEST_CASE( "Script handles only run on the script that issued them", "[scripting
     const Script::FunctionHandle secondValue = second.findFunction( "value" );
     REQUIRE( firstValue.valid() );
     REQUIRE( secondValue.valid() );
-    // Same generation and, as the first references in fresh VMs, the same registry reference
-    CHECK_EQUAL( firstValue._generation, secondValue._generation );
+    // Same generation and, as the first references in fresh VMs, the same registry reference, so
+    // only the issuing script's GUID tells the handles apart
+    REQUIRE( firstValue._generation == secondValue._generation );
+    REQUIRE( firstValue._ref == secondValue._ref );
 
     CHECK_FALSE( second.call( firstValue ) );
     CHECK_COMPARE( reported, 0.0 );
