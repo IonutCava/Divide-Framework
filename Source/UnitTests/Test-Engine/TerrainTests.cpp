@@ -422,8 +422,22 @@ namespace Divide
         const std::filesystem::path terrainRoot = Paths::g_heightmapLocation.fileSystemPath();
         REQUIRE( std::filesystem::is_directory( terrainRoot ) );
 
+        // A wrong-case folder only fails to load on case-sensitive file systems (Linux, CI). On case-insensitive ones
+        // (Windows, default macOS) the on-disk name can also lag a case-only rename in git, so it proves nothing there.
+        std::string upperRootName = terrainRoot.filename().string();
+        std::transform( upperRootName.begin(), upperRootName.end(), upperRootName.begin(), []( const char c )
+        {
+            constexpr const char* upperAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+            return c >= 'a' && c <= 'z' ? upperAlphabet[c - 'a'] : c;
+        } );
+        const bool caseSensitiveFileSystem = !std::filesystem::exists( terrainRoot.parent_path() / upperRootName );
+
         for ( const std::filesystem::directory_entry& entry : std::filesystem::recursive_directory_iterator( terrainRoot ) )
         {
+            if ( !caseSensitiveFileSystem )
+            {
+                break;
+            }
             if ( !entry.is_directory() )
             {
                 continue;
