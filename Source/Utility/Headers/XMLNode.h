@@ -36,6 +36,10 @@ namespace Divide::XML
         FOUR_SPACES
     };
 
+    // Routes pugixml allocations through the engine allocator and the PUGIXML allocation origin. pugixml is shared with
+    // assimp and its allocation functions are global, so call this once at startup, before any thread can parse XML.
+    void InstallAllocator();
+
     template<typename T>
     concept ScalarValue = eastl::is_arithmetic_v<T>;
 

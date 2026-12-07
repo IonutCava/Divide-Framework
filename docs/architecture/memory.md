@@ -88,10 +88,12 @@ Allocations are observed at two layers:
    - `Memory::RecordExternalRequest` records explicit external seams
      (`ExternalAllocationOrigin`: `IMGUI`, `VULKAN`, `VMA`, `FONTSTASH`,
      `JOLT`, `DETOUR`, `PUGIXML`). `PUGIXML` is recorded by the allocation
-     functions `XML::Document` installs with
-     `pugi::set_memory_management_functions` (`Source/Utility/XMLNode.cpp`).
-     XML is read and written outside the mid-frame window, so a non-zero
-     count means a parse or save ran mid-frame.
+     functions `XML::InstallAllocator` installs with
+     `pugi::set_memory_management_functions` (`Source/Utility/XMLNode.cpp`),
+     called from `PlatformInit` and the unit test `main`. The vcpkg assimp
+     port links the same pugixml, so assimp's XML importers count here too.
+     Neither XML documents nor asset imports belong in the mid-frame window,
+     so a non-zero count means one of them ran mid-frame.
 2. **Executable-level global `operator new` observer**
    (`Source/Core/Memory/GlobalAllocationObserver.cpp`, compiled as a direct
    object source on `Divide-Framework` and `Divide-Test-Engine`, never in a

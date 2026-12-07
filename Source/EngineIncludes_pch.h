@@ -109,6 +109,10 @@ DISABLE_GCC_WARNING_POP()
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <clocale>
+#if defined(__APPLE__)
+#include <xlocale.h>
+#endif //__APPLE__
 #include <condition_variable>
 #include <functional>
 #include <iostream>

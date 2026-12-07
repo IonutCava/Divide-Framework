@@ -117,7 +117,8 @@ namespace Divide
         CHECK( ( XML::ParseValue( ".5", floatValue ) && floatValue == 0.5f ) );
         CHECK( ( XML::ParseValue( "5.", floatValue ) && floatValue == 5.f ) );
         CHECK( ( XML::ParseValue( "1e3", floatValue ) && floatValue == 1000.f ) );
-        for ( const char* rejected : { "inf", "nan", "1,5", "0x10", "1e40", "", "-" } )
+        CHECK( ( XML::ParseValue( "1e-40", floatValue ) && floatValue > 0.f ) );
+        for ( const char* rejected : { "inf", "nan", "1,5", "0x10", "1e40", "1e-50", "", "-", "++5", "+ 5", "- 5", "--5", "-+5" } )
         {
             INFO( "float text [" << rejected << "]" );
             CHECK_FALSE( XML::ParseValue( rejected, floatValue ) );
@@ -209,7 +210,7 @@ namespace Divide
 
     TEST_CASE( "XML whitespace modes match the Boost read modes", "[xml][xml_node]" )
     {
-        constexpr eastl::string_view text = "<root a=\"  p   q  \"><t>  x   y\n\tz  </t><w>   </w><n>one</n></root>";
+        constexpr eastl::string_view text = "<root a=\"  p   q  \" b=\"x\ty\nz\"><t>  x   y\n\tz  </t><w>   </w><n>one</n></root>";
 
         XML::Document trimmed{};
         REQUIRE( trimmed.parse( text, XML::Whitespace::TRIM, "trim" ) );
@@ -218,6 +219,7 @@ namespace Divide
         CHECK( trimmedRoot.child( "w" ).text().empty() );
         CHECK( trimmedRoot.child( "n" ).text() == "one" );
         CHECK( trimmedRoot.attribute( "a" ) == eastl::optional<eastl::string_view>{ "  p   q  " } );
+        CHECK( trimmedRoot.attribute( "b" ) == eastl::optional<eastl::string_view>{ "x\ty\nz" } );
 
         XML::Document kept{};
         REQUIRE( kept.parse( text, XML::Whitespace::KEEP, "keep" ) );
@@ -225,6 +227,7 @@ namespace Divide
         CHECK( keptRoot.child( "t" ).text() == "  x   y\n\tz  " );
         CHECK( keptRoot.child( "w" ).text() == "   " );
         CHECK( keptRoot.attribute( "a" ) == eastl::optional<eastl::string_view>{ "  p   q  " } );
+        CHECK( keptRoot.attribute( "b" ) == eastl::optional<eastl::string_view>{ "x\ty\nz" } );
     }
 
     TEST_CASE( "XML case-insensitive documents match names in any case", "[xml][xml_node]" )
@@ -239,6 +242,11 @@ namespace Divide
         REQUIRE( runtime.setAttribute( "AssetLoaderThreads", 8 ) );
         CHECK( runtime.attribute( "assetLoaderThreads", 0 ) == 8 );
         CHECK( runtime.ensureChild( "ASSETLOADERTHREADS" ) == runtime.child( "assetLoaderThreads" ) );
+
+        XML::Document utf8{ XML::KeyCase::INSENSITIVE };
+        REQUIRE( utf8.parse( "<r><\xC3\xA9tat>1</\xC3\xA9tat><\xC3\x89tat>2</\xC3\x89tat></r>", XML::Whitespace::TRIM, "utf8" ) );
+        CHECK_FALSE( utf8.root().child( "R" ).child( "abcd" ).valid() );
+        CHECK( utf8.root().child( "R" ).child( "\xC3\x89TAT" ).value( 0 ) == 2 );
 
         XML::Document sensitive{};
         REQUIRE( sensitive.parse( text, XML::Whitespace::TRIM, "sensitive" ) );
@@ -353,6 +361,7 @@ namespace Divide
                 CHECK( document.root().children().begin() != document.root().children().end() );
 
                 const string firstSave = document.toString( XML::Indent::TAB );
+                CHECK( firstSave.starts_with( "<?xml version=\"1.0\"" ) );
                 const string secondSave = SaveAndReload( document, whitespace );
                 CHECK( firstSave == secondSave );
             }

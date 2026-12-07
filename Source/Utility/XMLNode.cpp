@@ -12,10 +12,6 @@
 #else
 // Floating-point std::from_chars is missing from some libc++ versions. Fall back to the C functions under a fixed "C" locale.
 #define DVD_XML_FLOAT_CHARCONV 0
-#include <locale.h>
-#if defined(__APPLE__)
-#include <xlocale.h>
-#endif //__APPLE__
 #endif
 
 namespace Divide::XML
@@ -41,14 +37,25 @@ namespace Divide::XML
 #endif
         }
 
-        void InstallAllocator()
+        [[nodiscard]] constexpr char ToLowerAscii( const char character ) noexcept
         {
-            static const bool installed = []()
+            return character >= 'A' && character <= 'Z' ? static_cast<char>( character - 'A' + 'a' ) : character;
+        }
+
+        [[nodiscard]] constexpr bool EqualIgnoreAsciiCase( const eastl::string_view lhs, const eastl::string_view rhs ) noexcept
+        {
+            if ( lhs.size() != rhs.size() )
             {
-                pugi::set_memory_management_functions( Allocate, Deallocate );
-                return true;
-            }();
-            DIVIDE_UNUSED( installed );
+                return false;
+            }
+            for ( size_t i = 0u; i < lhs.size(); ++i )
+            {
+                if ( ToLowerAscii( lhs[i] ) != ToLowerAscii( rhs[i] ) )
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         [[nodiscard]] constexpr bool IsSpace( const char character ) noexcept
@@ -56,7 +63,7 @@ namespace Divide::XML
             return character == ' ' || character == '\t' || character == '\n' || character == '\r';
         }
 
-        // pugixml, fmt and Util::CompareIgnoreCase take std::string_view.
+        // pugixml and fmt take std::string_view.
         [[nodiscard]] constexpr std::string_view ToStd( const eastl::string_view view ) noexcept
         {
             return std::string_view{ view.data(), view.size() };
@@ -106,8 +113,13 @@ namespace Divide::XML
                 return false;
             }
 #else
+            // strtod accepts more than from_chars: a second sign, inner whitespace, hex floats, inf and nan.
             constexpr size_t MAX_FLOAT_TEXT = 127u;
-            if ( text.size() > MAX_FLOAT_TEXT || text.find_first_of( "xXpP" ) != eastl::string_view::npos )
+            const eastl::string_view magnitude = text.front() == '-' ? text.substr( 1u ) : text;
+            if ( text.size() > MAX_FLOAT_TEXT ||
+                 magnitude.empty() ||
+                 !( magnitude.front() == '.' || ( magnitude.front() >= '0' && magnitude.front() <= '9' ) ) ||
+                 text.find_first_of( "xXpP" ) != eastl::string_view::npos )
             {
                 return false;
             }
@@ -127,7 +139,8 @@ namespace Divide::XML
                     value = std::strtod( buffer.data(), &end );
                 }
             }
-            if ( end != buffer.data() + text.size() || errno == ERANGE )
+            // Some C libraries set ERANGE for subnormal results. from_chars accepts those and rejects only underflow to zero.
+            if ( end != buffer.data() + text.size() || ( errno == ERANGE && value == T{} ) )
             {
                 return false;
             }
@@ -158,7 +171,8 @@ namespace Divide::XML
 
         [[nodiscard]] unsigned int ParseFlags( const Whitespace whitespace ) noexcept
         {
-            const unsigned int flags = pugi::parse_default | pugi::parse_comments | pugi::parse_declaration;
+            // No parse_wconv_attribute: attribute values keep their tabs and line breaks, as Boost keeps them.
+            const unsigned int flags = pugi::parse_cdata | pugi::parse_escapes | pugi::parse_eol | pugi::parse_comments | pugi::parse_declaration;
             return whitespace == Whitespace::TRIM ? flags | pugi::parse_trim_pcdata : flags | pugi::parse_ws_pcdata_single;
         }
 
@@ -265,6 +279,16 @@ namespace Divide::XML
         };
     } // namespace
 
+    void InstallAllocator()
+    {
+        static const bool installed = []()
+        {
+            pugi::set_memory_management_functions( Allocate, Deallocate );
+            return true;
+        }();
+        DIVIDE_UNUSED( installed );
+    }
+
     namespace detail
     {
         eastl::string_view TrimNumber( eastl::string_view text ) noexcept
@@ -330,7 +354,7 @@ namespace Divide::XML
 
     bool Node::namesMatch( const eastl::string_view lhs, const eastl::string_view rhs ) const noexcept
     {
-        return _keyCase == KeyCase::INSENSITIVE ? Util::CompareIgnoreCase( ToStd( lhs ), ToStd( rhs ) ) : lhs == rhs;
+        return _keyCase == KeyCase::INSENSITIVE ? EqualIgnoreAsciiCase( lhs, rhs ) : lhs == rhs;
     }
 
     eastl::string_view Node::name() const noexcept
@@ -494,7 +518,6 @@ namespace Divide::XML
     Document::Document( const KeyCase keyCase )
         : _keyCase( keyCase )
     {
-        InstallAllocator();
         _document = eastl::make_unique<pugi::xml_document>();
     }
 
