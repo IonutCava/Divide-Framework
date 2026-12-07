@@ -33,7 +33,7 @@ namespace
         static U32 s_counter = 0u;
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
         const std::filesystem::path directory = std::filesystem::temp_directory_path() /
-                                                ("divide-script-" + string( tag ) + "-" + Util::to_string( suffix ) + "-" + Util::to_string( s_counter++ ));
+                                                ("divide-script-" + std::string( tag ) + "-" + std::to_string( suffix ) + "-" + std::to_string( s_counter++ ));
         std::filesystem::create_directories( directory );
         return directory;
     }
@@ -135,18 +135,18 @@ TEST_CASE( "Script binder converts strings and number edges", "[scripting]" )
         function f32Inf() receiveF32(math.huge) end
     )" );
 
-    string text;
+    std::string text;
     I64 i64 = 0;
     U64 u64 = 0u;
     F32 f32 = 0.f;
-    CHECK_TRUE( input.registerFunction( "receiveText", [&text]( const eastl::string_view value ) { text.assign( value.data(), value.size() ); } ) );
+    CHECK_TRUE( input.registerFunction( "receiveText", [&text]( const std::string_view value ) { text = value; } ) );
     CHECK_TRUE( input.registerFunction( "receiveI64", [&i64]( const I64 value ) { i64 = value; } ) );
     CHECK_TRUE( input.registerFunction( "receiveU64", [&u64]( const U64 value ) { u64 = value; } ) );
     CHECK_TRUE( input.registerFunction( "receiveF32", [&f32]( const F32 value ) { f32 = value; } ) );
     CHECK_TRUE( input.eval() );
 
     CHECK_TRUE( input.call( input.findFunction( "text" ) ) );
-    CHECK_EQUAL( text, string( "hello" ) );
+    CHECK_EQUAL( text, std::string( "hello" ) );
 
     CHECK_FALSE( input.call( input.findFunction( "i64Max" ) ) );
     CHECK_EQUAL( i64, 0 );
@@ -392,7 +392,7 @@ TEST_CASE( "Script hot reload swaps the body and invalidates handles", "[scripti
 
     WriteTextFile( scriptPath, "function value() report(1) end" );
 
-    Script input( scriptPath.string().c_str() );
+    Script input( scriptPath.string() );
     D64 reported = 0.0;
     I32 reloads = 0;
     Script::FunctionHandle value{};
@@ -484,7 +484,7 @@ TEST_CASE( "Script hot reload recovers a script whose first eval failed", "[scri
         WriteTextFile( scriptPath, "function value() report(1) end error('broken body')" );
     }
 
-    Script input( scriptPath.string().c_str() );
+    Script input( scriptPath.string() );
     CHECK_TRUE( input.registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
     input.onReload( [&reloads, &value]( Script& script )
     {
@@ -520,8 +520,8 @@ TEST_CASE( "Script hot reload only touches the edited file", "[scripting]" )
     WriteTextFile( pathA, "function f() end" );
     WriteTextFile( pathB, "function f() end" );
 
-    Script scriptA( pathA.string().c_str() );
-    Script scriptB( pathB.string().c_str() );
+    Script scriptA( pathA.string() );
+    Script scriptB( pathB.string() );
     I32 reloadsA = 0;
     I32 reloadsB = 0;
     scriptA.onReload( [&reloadsA]( Script& ) { ++reloadsA; } );
@@ -552,8 +552,8 @@ TEST_CASE( "Script reload callbacks may create and destroy other scripts", "[scr
     WriteTextFile( sharedPath, "function f() end" );
     WriteTextFile( otherPath, "function g() end" );
 
-    Script first( sharedPath.string().c_str() );
-    auto second = eastl::make_unique<Script>( sharedPath.string().c_str() );
+    Script first( sharedPath.string() );
+    auto second = std::make_unique<Script>( sharedPath.string() );
     I32 firstReloads = 0;
     I32 secondReloads = 0;
     bool otherEvaluated = false;
@@ -561,7 +561,7 @@ TEST_CASE( "Script reload callbacks may create and destroy other scripts", "[scr
     {
         ++firstReloads;
         second.reset();
-        Script other( otherPath.string().c_str() );
+        Script other( otherPath.string() );
         otherEvaluated = other.eval();
     });
     second->onReload( [&secondReloads]( Script& ) { ++secondReloads; } );
@@ -619,7 +619,7 @@ TEST_CASE( "Script bound functions reject strings for numbers and numbers for st
         function textFromText() takeText("seven") end
     )" );
     CHECK_TRUE( input.registerFunction( "takeNumber", [&number]( const D64 v ) { number = v; } ) );
-    CHECK_TRUE( input.registerFunction( "takeText", [&text]( const eastl::string_view v ) { text.assign( v.data(), v.size() ); } ) );
+    CHECK_TRUE( input.registerFunction( "takeText", [&text]( const std::string_view v ) { text.assign( v.data(), v.size() ); } ) );
     CHECK_TRUE( input.eval() );
 
     CHECK_FALSE( input.call( input.findFunction( "numberFromString" ) ) );
@@ -670,7 +670,7 @@ TEST_CASE( "Script reload callbacks may register more callbacks", "[scripting]" 
     };
     WriteTextFile( scriptPath, "function f() end" );
 
-    Script input( scriptPath.string().c_str() );
+    Script input( scriptPath.string() );
     I32 outerCalls = 0;
     I32 innerCalls = 0;
     input.onReload( [&outerCalls, &innerCalls]( Script& script )
@@ -709,7 +709,7 @@ TEST_CASE( "Script file paths accept any extension case and bare file names", "[
         };
         WriteTextFile( scriptPath, "return 1" );
 
-        Script input( scriptPath.string().c_str() );
+        Script input( scriptPath.string() );
         I32 reloads = 0;
         input.onReload( [&reloads]( Script& ) { ++reloads; } );
         D64 result = 0.0;
@@ -723,7 +723,7 @@ TEST_CASE( "Script file paths accept any extension case and bare file names", "[
 
     SECTION( "A bare file name loads from the working directory" )
     {
-        const string fileName = "divide-script-bare-" + Util::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) + ".luau";
+        const std::string fileName = "divide-script-bare-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) + ".luau";
         const std::filesystem::path scriptPath = std::filesystem::current_path() / fileName;
         SCOPE_EXIT
         {
@@ -732,7 +732,7 @@ TEST_CASE( "Script file paths accept any extension case and bare file names", "[
         };
         WriteTextFile( scriptPath, "return 3" );
 
-        Script input( fileName.c_str() );
+        Script input( fileName );
         D64 result = 0.0;
         CHECK_TRUE( input.eval( result ) );
         CHECK_COMPARE( result, 3.0 );
