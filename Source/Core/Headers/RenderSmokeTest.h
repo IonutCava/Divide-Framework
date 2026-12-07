@@ -428,4 +428,5 @@ namespace Divide::RenderSmokeTest
     constexpr int DEVICE_LOST_EXIT = 87;
     constexpr int CAPTURE_FAILURE_EXIT = 88;
     constexpr int IO_FAILURE_EXIT = 89;
+    constexpr int SCENE_CHECK_FAILURE_EXIT = 90;
 }

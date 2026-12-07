@@ -287,8 +287,10 @@ Its contract:
   (0, 110, 230) looking at the origin, which frames the whole field. The player
   camera starts from it and the editor camera copies the player camera on scene
   load (see [Cameras](cameras.md#scope-and-ownership)).
-- **Animation ownership:** C++ owns the static grid layout and passes the
-  grid size to the script as `lightGridRows` and `lightGridCols`. Motion,
+- **Animation ownership:** C++ owns the static grid layout and passes it to
+  the script as `lightGridRows`, `lightGridCols`, `lightGridStart`,
+  `lightGridSpacing` and `lightGridHeight`. The script derives each light's
+  home position from these, never from the light's current position. Motion,
   colour and their tuning values live in the scene-specific Luau script
   `Projects/Rendering Experiments/Scenes/LightEngine/scripts/lightEngineAnimation.luau`,
   run by `LightEngine::postLoadMainThread()` once every scene node exists. The
@@ -306,8 +308,9 @@ Its contract:
   rate are locals at the top of the script. Saving the file in a non-shipping
   build reloads it at the next `Script::idle` (frame start, outside the scene
   update); the reload callback resolves `animateLights` again and the
-  animation restarts from its home positions. A broken edit keeps the
-  previous version running (see [Scripting](scripting.md#hot-reload)).
+  animation restarts from the grid layout. A broken edit keeps the previous
+  version running, and a script that failed to load starts animating once
+  the fix is saved (see [Scripting](scripting.md#hot-reload)).
 - **Budgets:**
   - *Allocations:* zero heap allocations per fixed step from the script and its
     bindings. A Debug `-MidFrameAllocations Report` run over 86 fixed steps
@@ -329,10 +332,22 @@ Its contract:
   runtime and the scene-node calls without a scene graph, including a
   coverage guard that fails when `SceneScriptBindings::registerWith()` and
   `SceneScriptBindings::CallNames()` disagree. Calls against real scene nodes
-  are covered by the LightEngine smoke run.
+  are checked by a smoke-only self-check: when `RenderSmokeTest::Enabled()`,
+  `LightEngine::load()` adds four nodes without lights (`BindingCheck_Yaw`,
+  `BindingCheck_Pitch`, `BindingCheck_Roll`, `BindingCheck_Destroyed`) and
+  `LightEngine` runs `scripts/bindingSelfCheck.luau` on the first fixed
+  steps. It checks `getPosition` after `setPosition`, that light calls on a
+  node without a light change nothing, that `setRotation(yaw, pitch, roll)`
+  turns about Y, X and Z respectively, and that a destroyed node's handle
+  reads as the origin and ignores calls while other handles keep working. A
+  mismatch fails the run with `kind=scene_check` in `failure.txt` (exit code
+  `RenderSmokeTest::SCENE_CHECK_FAILURE_EXIT`); a pass logs
+  `LightEngine: binding self-check passed`.
 - **Inspection:** the smoke allocation record (`origin_script_vm`,
   `tag_simulation_count`), the script VM memory line above, the light count
-  the script prints at load (`LightEngine: animating 100 lights`), and
+  the script prints at load
+  (`[ Scripting ] Script output: [ LightEngine: animating 100 lights ]` in
+  `console.log`), and
   `Script::errorCount()` for script errors. Lights are visible in the scene,
   so stalled animation shows up in captures.
 - **WarScene** keeps its XML-defined lights and light-type toggle (L key) but

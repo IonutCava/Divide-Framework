@@ -7,12 +7,17 @@
 --
 --   lightGridRows, lightGridCols : size of the point-light grid it created,
 --                                  named "Light_point_<row>_<col>"
+--   lightGridStart, lightGridSpacing, lightGridHeight : the grid layout, in metres;
+--                                  light <row>_<col> rests at
+--                                  (start + spacing * row, height, start + spacing * col)
 --   the generic scene-node calls from Source/Scripting/Headers/SceneScriptBindings.h
---   (findNode, getPosition, setPosition, setLightColour, ...)
+--   (findNode, setPosition, setLightColour, ...)
 --
 -- The C++ side owns the grid layout; this script owns all time-based motion
 -- and colour. Tuning lives below: saving this file in a non-shipping build
--- reloads it at the next frame start and restarts the animation.
+-- reloads it at the next frame start and restarts the animation from the grid
+-- layout. Home positions come from the layout, never from the lights' current
+-- positions, which have already moved by the time a reload runs.
 --
 -- animateLights allocates nothing: it only does arithmetic on numbers and
 -- vectors and passes them to bound calls.
@@ -32,7 +37,7 @@ for row = 0, lightGridRows - 1 do
         local light = findNode(`Light_point_{row}_{col}`)
         if light >= 0 then
             table.insert(lights, light)
-            table.insert(homes, getPosition(light))
+            table.insert(homes, vector.create(lightGridStart + lightGridSpacing * row, lightGridHeight, lightGridStart + lightGridSpacing * col))
         end
     end
 end

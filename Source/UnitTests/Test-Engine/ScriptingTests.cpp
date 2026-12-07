@@ -647,6 +647,8 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
     }
     CHECK_EQUAL( input.allocationCount(), allocationsBefore );
     CHECK_EQUAL( input.errorCount(), 0u );
+}
+
 TEST_CASE( "An empty script VM stays within its memory budget", "[scripting]" )
 {
     const ScriptTestScope scope{};

@@ -152,5 +152,7 @@ above and in `Source/Scripting/Headers/SceneScriptBindings.h`.
 - Handles of destroyed nodes are cleared, not reused, so a script that keeps
   resolving short-lived nodes grows the handle table until the bindings are
   recreated.
-- The unit tests exercise the scene-node calls without a scene graph; calls
-  against real nodes are covered by the LightEngine smoke run.
+- The unit tests exercise the scene-node calls without a scene graph, because
+  a `Scene` needs a GPU device and GUI to construct. Calls against real nodes
+  are checked by the LightEngine smoke-run self-check (see
+  [LightEngine test scene](rendering.md#lightengine-test-scene)).

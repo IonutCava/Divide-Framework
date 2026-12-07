@@ -4,6 +4,7 @@
 
 #include "Core/Headers/Console.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Headers/StringHelper.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
@@ -38,6 +39,39 @@ namespace
     constexpr F32 g_lightGridHeight = 8.0f;
     constexpr F32 g_lightRange = 15.0f;
     constexpr const char* g_animationScriptFile = "scripts/lightEngineAnimation.luau";
+
+    // Smoke runs only: light-less nodes that scripts/bindingSelfCheck.luau checks the scene-node calls against
+    constexpr const char* g_bindingCheckScriptFile = "scripts/bindingSelfCheck.luau";
+    constexpr const char* g_bindingCheckYawNode = "BindingCheck_Yaw";
+    constexpr const char* g_bindingCheckPitchNode = "BindingCheck_Pitch";
+    constexpr const char* g_bindingCheckRollNode = "BindingCheck_Roll";
+    constexpr const char* g_bindingCheckDestroyedNode = "BindingCheck_Destroyed";
+    constexpr const char* g_bindingCheckNodes[] =
+    {
+        g_bindingCheckYawNode,
+        g_bindingCheckPitchNode,
+        g_bindingCheckRollNode,
+        g_bindingCheckDestroyedNode
+    };
+    // Enough fixed steps for a queued node deletion to reach a frame end, even at a few frames per second
+    constexpr U16 g_bindingCheckMaxWaitSteps = 600u;
+
+    // A 90 degree rotation about axis keeps axis and moves the other world axes
+    [[nodiscard]] bool RotatesOnlyAbout(const quatf& orientation, const float3& axis)
+    {
+        constexpr F32 tolerance = 1e-3f;
+        const float3 axes[] = { WORLD_X_AXIS, WORLD_Y_AXIS, WORLD_Z_AXIS };
+        for (const float3& other : axes)
+        {
+            const F32 alignment = Dot(orientation * other, other);
+            const bool isAxis = other == axis;
+            if (isAxis ? alignment < 1.0f - tolerance : alignment > tolerance)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
 }
 
 LightEngine::LightEngine(PlatformContext& context, Project& parent, const SceneEntry& entry)
@@ -99,6 +133,22 @@ bool LightEngine::load()
         }
     }
 
+    if (RenderSmokeTest::Enabled())
+    {
+        SceneGraphNodeDescriptor checkNodeDescriptor;
+        checkNodeDescriptor._serialize = false;
+        checkNodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
+        checkNodeDescriptor._componentMask = to_base(ComponentType::TRANSFORM) |
+                                             to_base(ComponentType::BOUNDS) |
+                                             to_base(ComponentType::NETWORKING);
+        for (const char* name : g_bindingCheckNodes)
+        {
+            checkNodeDescriptor._name = name;
+            checkNodeDescriptor._nodeHandle = FromHandle( CreateResource( transformDescriptor ) );
+            _sceneGraph->getRoot()->addChildNode(checkNodeDescriptor)->get<BoundsComponent>()->collisionsEnabled(false);
+        }
+    }
+
     return loadState;
 }
 
@@ -119,9 +169,13 @@ void LightEngine::loadLightAnimationScript()
     _lightAnimationScript = std::make_unique<Script>(scriptPath.string());
     _scriptBindings->registerWith(*_lightAnimationScript);
 
-    // The grid layout is owned here; the script resolves the lights by name
+    // The grid layout is owned here; the script resolves the lights by name and derives their
+    // home positions from the layout, so a reload does not take the animated positions as homes
     _lightAnimationScript->setGlobal("lightGridRows", to_I32(g_lightRowCount));
     _lightAnimationScript->setGlobal("lightGridCols", to_I32(g_lightColCount));
+    _lightAnimationScript->setGlobal("lightGridStart", g_lightGridStart);
+    _lightAnimationScript->setGlobal("lightGridSpacing", g_lightGridSpacing);
+    _lightAnimationScript->setGlobal("lightGridHeight", g_lightGridHeight);
 
     _lightAnimationScript->onReload([this](Script& script)
     {
@@ -142,6 +196,113 @@ void LightEngine::postLoadMainThread()
 
     // Every scene node exists by now, so the script can resolve any of them
     loadLightAnimationScript();
+
+    if (RenderSmokeTest::Enabled())
+    {
+        loadBindingCheck();
+    }
+}
+
+void LightEngine::loadBindingCheck()
+{
+    const ResourcePath scriptPath = GetSceneFullPath(*this) / g_bindingCheckScriptFile;
+    if (!fileExists(scriptPath))
+    {
+        failBindingCheck("the binding self-check script is missing");
+    }
+
+    const SceneGraphNode* destroyedNode = _sceneGraph->findNode(Str<128>(g_bindingCheckDestroyedNode));
+    if (destroyedNode == nullptr)
+    {
+        failBindingCheck("the binding self-check nodes are missing");
+    }
+    _bindingCheck._destroyedNodeGUID = destroyedNode->getGUID();
+
+    _bindingCheck._bindings = std::make_unique<SceneScriptBindings>(_sceneGraph.get());
+    _bindingCheck._script = std::make_unique<Script>(scriptPath.string());
+    if (!_bindingCheck._bindings->registerWith(*_bindingCheck._script) ||
+        !_bindingCheck._script->registerFunction("checkFailed", [this](const std::string_view message)
+        {
+            if (_bindingCheck._failure.empty())
+            {
+                _bindingCheck._failure.assign(message.data(), message.size());
+            }
+        }) ||
+        !_bindingCheck._script->eval())
+    {
+        failBindingCheck("the binding self-check script did not load");
+    }
+
+    _bindingCheck._stage = BindingCheckStage::CHECK_LIVE_NODES;
+}
+
+void LightEngine::failBindingCheck(const std::string_view detail) const
+{
+    Console::errorfn("LightEngine binding self-check failed: {}", detail);
+    const string message = Util::StringFormat("LightEngine binding self-check failed: {}", detail);
+    RenderSmokeTest::Fail("scene_check", message.c_str(), RenderSmokeTest::SCENE_CHECK_FAILURE_EXIT);
+}
+
+void LightEngine::runBindingCheckStep()
+{
+    Script& script = *_bindingCheck._script;
+
+    if (_bindingCheck._stage == BindingCheckStage::CHECK_LIVE_NODES)
+    {
+        if (!script.call(script.findFunction("checkLiveNodes")))
+        {
+            failBindingCheck("checkLiveNodes raised an error");
+        }
+
+        // Applied at frame end, so the next steps see the node gone and the rotations committed
+        if (!_sceneGraph->removeNode(_bindingCheck._destroyedNodeGUID))
+        {
+            failBindingCheck("the node to destroy could not be removed");
+        }
+        _bindingCheck._stage = BindingCheckStage::WAIT_FOR_DESTROYED_NODE;
+    }
+    else if (_sceneGraph->findNodeByGUID(_bindingCheck._destroyedNodeGUID) != nullptr)
+    {
+        if (++_bindingCheck._stepsWaited > g_bindingCheckMaxWaitSteps)
+        {
+            failBindingCheck("the destroyed node was never removed from the graph");
+        }
+        return;
+    }
+    else
+    {
+        if (!script.call(script.findFunction("checkDestroyedNode")))
+        {
+            failBindingCheck("checkDestroyedNode raised an error");
+        }
+
+        const auto rotatesOnlyAbout = [this](const char* name, const float3& axis)
+        {
+            const SceneGraphNode* node = _sceneGraph->findNode(Str<128>(name));
+            return node != nullptr && RotatesOnlyAbout(node->get<TransformComponent>()->getLocalOrientation(), axis);
+        };
+        if (!rotatesOnlyAbout(g_bindingCheckYawNode, WORLD_Y_AXIS) ||
+            !rotatesOnlyAbout(g_bindingCheckPitchNode, WORLD_X_AXIS) ||
+            !rotatesOnlyAbout(g_bindingCheckRollNode, WORLD_Z_AXIS))
+        {
+            failBindingCheck("setRotation(yaw, pitch, roll) did not rotate about Y, X and Z respectively");
+        }
+
+        _bindingCheck._stage = BindingCheckStage::DONE;
+    }
+
+    if (!_bindingCheck._failure.empty())
+    {
+        failBindingCheck(_bindingCheck._failure);
+    }
+    if (script.errorCount() != 0u)
+    {
+        failBindingCheck("the script reported errors");
+    }
+    if (_bindingCheck._stage == BindingCheckStage::DONE)
+    {
+        Console::printfn("LightEngine: binding self-check passed");
+    }
 }
 
 void LightEngine::updateSceneStateInternal(const U64 deltaTimeUS)
@@ -150,6 +311,11 @@ void LightEngine::updateSceneStateInternal(const U64 deltaTimeUS)
     {
         // Errors are logged once by the script; a broken step leaves the lights where they are
         _lightAnimationScript->call(_animateLights, Time::MicrosecondsToSeconds<D64>(deltaTimeUS));
+    }
+
+    if (_bindingCheck._stage != BindingCheckStage::OFF && _bindingCheck._stage != BindingCheckStage::DONE)
+    {
+        runBindingCheckStep();
     }
 }
 
