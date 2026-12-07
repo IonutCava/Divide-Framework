@@ -116,6 +116,11 @@ namespace Vulkan
 
 namespace Physics
 {
+    constexpr U32 MAX_TERRAIN_HEIGHTFIELD_SIDE = 2048u;
+    constexpr U32 MAX_TERRAIN_WIREFRAME_SIDE = 128u;
+    constexpr U32 TERRAIN_HEIGHTFIELD_BLOCK_SIZE = 4u;
+    constexpr U32 TERRAIN_HEIGHTFIELD_SAMPLE_BITS = 16u;
+    constexpr F32 TERRAIN_HEIGHTFIELD_GRID_TOLERANCE = 0.001f;
     constexpr U32 DEFAULT_CAPACITY = 1024u;
     constexpr U32 MIN_CAPACITY = 1u;
     constexpr U32 MAX_CAPACITY = 1u << 20;
@@ -157,6 +162,20 @@ namespace AllocationTracking
     constexpr size_t MAX_ALLOW_REASONS = 16u;
     constexpr U32 RECORD_VERSION = 1u;
 } // namespace AllocationTracking
+
+namespace SmokeCapture
+{
+    /// Frames a single smoke run may save with --smokeCaptureEvery / --smokeCaptureRange
+    constexpr U32 MAX_FRAMES = 1000u;
+    /// PNG bytes a smoke run may write for frame captures before skipping the rest
+    constexpr U64 MAX_BYTES = 4ull * 1024u * 1024u * 1024u;
+    /// Camera track time per counted present, in microseconds (1/60 s)
+    constexpr U64 DEFAULT_CAMERA_STEP_US = 16667u;
+    constexpr U64 MAX_CAMERA_STEP_US = 1000000u;
+    constexpr size_t MAX_CAMERA_SCRIPT_BYTES = 64u * 1024u;
+    constexpr size_t MAX_CAMERA_SCRIPT_KEYS = 1024u;
+    constexpr size_t MAX_CAMERA_SCRIPT_PATH = 1024u;
+} // namespace SmokeCapture
 
 namespace Startup
 {
