@@ -6,14 +6,10 @@
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Utility/Headers/DDSCache.h"
 #include "Utility/Headers/ImageTools.h"
-
-#if !defined(IS_MACOS_BUILD)
-#include <nvtt/nvtt.h>
-#endif
+#include "Utility/Headers/TextureCompression.h"
 
 namespace Divide
 {
-#if !defined(IS_MACOS_BUILD)
     namespace
     {
         [[nodiscard]] std::vector<U8> MakeBitmap( const U16 bitsPerPixel, const bool topDown, const U32 padding )
@@ -96,28 +92,39 @@ namespace Divide
             return output.good();
         }
 
-        void CheckBitmapPixels( const nvtt::Surface& image, const bool alpha, const F32 tolerance )
+        /// The bitmaps are red on top and blue below; with a bottom-left origin, row 0 of the loaded image is the bottom row
+        void CheckBitmapPixels( const ImageTools::ImageData& image, const bool alpha, const I32 margin )
         {
-            REQUIRE( image.width() == 8 );
-            REQUIRE( image.height() == 8 );
-            const size_t top = 0u;
-            const size_t bottom = 7u * 8u;
-            CHECK( image.channel( 0 )[top] == Catch::Approx( 1.f ).margin( tolerance ) );
-            CHECK( image.channel( 1 )[top] == Catch::Approx( 0.f ).margin( tolerance ) );
-            CHECK( image.channel( 2 )[top] == Catch::Approx( 0.f ).margin( tolerance ) );
-            CHECK( image.channel( 0 )[bottom] == Catch::Approx( 0.f ).margin( tolerance ) );
-            CHECK( image.channel( 1 )[bottom] == Catch::Approx( 0.f ).margin( tolerance ) );
-            CHECK( image.channel( 2 )[bottom] == Catch::Approx( 1.f ).margin( tolerance ) );
+            REQUIRE( image.dimensions( 0u ).width == 8u );
+            REQUIRE( image.dimensions( 0u ).height == 8u );
+            const I32 topRow = ImageTools::UseUpperLeftOrigin() ? 0 : 7;
+            const I32 bottomRow = 7 - topRow;
+            const UColour4 top = image.getColour( 0, topRow );
+            const UColour4 bottom = image.getColour( 0, bottomRow );
+            CHECK( to_I32( top.r ) == Catch::Approx( 255 ).margin( margin ) );
+            CHECK( to_I32( top.g ) == Catch::Approx( 0 ).margin( margin ) );
+            CHECK( to_I32( top.b ) == Catch::Approx( 0 ).margin( margin ) );
+            CHECK( to_I32( bottom.r ) == Catch::Approx( 0 ).margin( margin ) );
+            CHECK( to_I32( bottom.g ) == Catch::Approx( 0 ).margin( margin ) );
+            CHECK( to_I32( bottom.b ) == Catch::Approx( 255 ).margin( margin ) );
             if ( alpha )
             {
-                CHECK( image.channel( 3 )[top] == Catch::Approx( 128.f / 255.f ).margin( tolerance ) );
-                CHECK( image.channel( 3 )[bottom] == Catch::Approx( 64.f / 255.f ).margin( tolerance ) );
+                CHECK( to_I32( top.a ) == Catch::Approx( 128 ).margin( margin ) );
+                CHECK( to_I32( bottom.a ) == Catch::Approx( 64 ).margin( margin ) );
             }
         }
     }
 
     TEST_CASE( "DDS conversion preserves BMP colour, alpha, and orientation", "[image_data][render_smoke][dds_cache]" )
     {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+        ImageTools::OnStartup( false );
+        SCOPE_EXIT
+        {
+            ImageTools::OnStartup( false );
+        };
+
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
         const std::filesystem::path directory = std::filesystem::temp_directory_path() /
                                                 ( "divide-bmp-cache-" + std::to_string( suffix ) );
@@ -127,92 +134,54 @@ namespace Divide
             std::error_code error;
             std::filesystem::remove_all( directory, error );
         };
-        const std::filesystem::path sourcePath = directory / "source.bmp";
-        const std::filesystem::path ddsPath = directory / "output.dds";
+
+        Application app;
+        PlatformContext context{ app };
+        TaskPool& pool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+        REQUIRE( pool.init( 1u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        const auto check = [&]( const std::vector<U8>& bitmap, const bool alpha )
+        {
+            REQUIRE( WriteBitmap( directory / "source.bmp", bitmap ) );
+            const ResourcePath path{ directory.string() };
+
+            ImageTools::ImportOptions options{};
+            options._useDDSCache = false;
+            ImageTools::ImageData source;
+            REQUIRE( source.loadFromFile( context, false, 0u, 0u, path, "source.bmp", options ) );
+            CheckBitmapPixels( source, alpha, 1 );
+
+            options = {};
+            options._waitForDDSConversion = true;
+            ImageTools::ImageData cached;
+            REQUIRE( cached.loadFromFile( context, false, 0u, 0u, path, "source.bmp", options ) );
+            CHECK( cached.format() == GFXImageFormat::BC7 );
+            CHECK( cached.mipCount() == 4u );
+            CheckBitmapPixels( cached, alpha, 6 );
+        };
 
         SECTION( "16-bit BMP with bitfield masks and padding" )
         {
-            REQUIRE( WriteBitmap( sourcePath, MakeBitmap( 16u, false, 8u ) ) );
-            nvtt::Surface image;
-            bool hasAlpha = true;
-            REQUIRE( image.load( sourcePath.string().c_str(), &hasAlpha ) );
-            CHECK_FALSE( hasAlpha );
-            CheckBitmapPixels( image, false, 0.001f );
+            check( MakeBitmap( 16u, false, 8u ), false );
         }
 
         SECTION( "24-bit bottom-up BMP" )
         {
-            REQUIRE( WriteBitmap( sourcePath, MakeBitmap( 24u, false, 0u ) ) );
-            nvtt::Surface image;
-            bool hasAlpha = true;
-            REQUIRE( image.load( sourcePath.string().c_str(), &hasAlpha ) );
-            CHECK_FALSE( hasAlpha );
-            CheckBitmapPixels( image, false, 0.001f );
+            check( MakeBitmap( 24u, false, 0u ), false );
         }
 
-        SECTION( "32-bit padded BMP is compressed to DDS" )
+        SECTION( "32-bit padded BMP" )
         {
-            REQUIRE( WriteBitmap( sourcePath, MakeBitmap( 32u, false, 16u ) ) );
-            nvtt::Surface image;
-            bool hasAlpha = false;
-            REQUIRE( image.load( sourcePath.string().c_str(), &hasAlpha ) );
-            CHECK( hasAlpha );
-            CheckBitmapPixels( image, true, 0.001f );
-
-            {
-                nvtt::Context context;
-                context.enableCudaAcceleration( false );
-                nvtt::CompressionOptions compression;
-                compression.setFormat( nvtt::Format_BC3 );
-                compression.setQuality( nvtt::Quality_Fastest );
-                nvtt::OutputOptions output;
-                output.setFileName( ddsPath.string().c_str() );
-                output.setContainer( nvtt::Container_DDS );
-                REQUIRE( context.outputHeader( image, 1, compression, output ) );
-                REQUIRE( context.compress( image, 0, 0, compression, output ) );
-            }
-
-            nvtt::Surface compressed;
-            REQUIRE( compressed.load( ddsPath.string().c_str() ) );
-            CheckBitmapPixels( compressed, true, 0.02f );
+            check( MakeBitmap( 32u, false, 16u ), true );
         }
 
         SECTION( "32-bit top-down BMP" )
         {
-            REQUIRE( WriteBitmap( sourcePath, MakeBitmap( 32u, true, 0u ) ) );
-            nvtt::Surface image;
-            bool hasAlpha = false;
-            REQUIRE( image.load( sourcePath.string().c_str(), &hasAlpha ) );
-            CHECK( hasAlpha );
-            CheckBitmapPixels( image, true, 0.001f );
-        }
-
-        SECTION( "Pixel offsets outside the input are rejected" )
-        {
-            auto bitmap = MakeBitmap( 32u, false, 0u );
-            for ( const U32 offset : { 40u, to_U32( bitmap.size() ), to_U32( bitmap.size() + 1u ) } )
-            {
-                for ( U32 i = 0u; i < 4u; ++i )
-                {
-                    bitmap[10u + i] = to_U8( ( offset >> ( i * 8u ) ) & 0xFFu );
-                }
-                REQUIRE( WriteBitmap( sourcePath, bitmap ) );
-                nvtt::Surface image;
-                CHECK_FALSE( image.load( sourcePath.string().c_str() ) );
-            }
-        }
-
-        SECTION( "PNG loading remains available" )
-        {
-            constexpr std::array<Byte, 3> red{{ Byte{ 255u }, Byte{ 0u }, Byte{ 0u } }};
-            const ResourcePath pngPath{ ( directory / "source.png" ).string() };
-            REQUIRE( ImageTools::SaveImage( pngPath, 1u, 1u, 3u, 3u, false, red.data(),
-                                            ImageTools::SaveImageFormat::PNG ) );
-            nvtt::Surface image;
-            REQUIRE( image.load( pngPath.string().c_str() ) );
-            CHECK( image.channel( 0 )[0] == Catch::Approx( 1.f ).margin( 0.001f ) );
-            CHECK( image.channel( 1 )[0] == Catch::Approx( 0.f ).margin( 0.001f ) );
-            CHECK( image.channel( 2 )[0] == Catch::Approx( 0.f ).margin( 0.001f ) );
+            check( MakeBitmap( 32u, true, 0u ), true );
         }
     }
 
@@ -223,7 +192,7 @@ namespace Divide
         ImageTools::OnStartup( false );
         SCOPE_EXIT
         {
-            ImageTools::OnShutdown();
+            ImageTools::OnStartup( false );
         };
 
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -255,14 +224,18 @@ namespace Divide
         };
         ImageTools::ImportOptions options{};
         options._fastCompression = true;
+        const auto cacheFile = [&]( const char* name )
+        {
+            return directory / ImageTools::DDSCacheFileName( name, options, false, true ).c_str();
+        };
 
         SECTION( "A requested synchronous conversion loads the newly created DDS" )
         {
             options._waitForDDSConversion = true;
             ImageTools::ImageData data;
             REQUIRE( load( data, options, "first.bmp" ) );
-            CHECK( std::filesystem::is_regular_file( directory / "first.bmp.dds" ) );
-            CHECK( data.format() == GFXImageFormat::DXT5_RGBA );
+            CHECK( std::filesystem::is_regular_file( cacheFile( "first.bmp" ) ) );
+            CHECK( data.format() == GFXImageFormat::BC7 );
             CHECK( data.mipCount() == 4u );
             REQUIRE( load( data, options, "second.bmp" ) );
             CHECK( data.layerCount() == 2u );
@@ -279,8 +252,8 @@ namespace Divide
             REQUIRE( load( data, options, "first.bmp" ) );
             REQUIRE( data.mipCount() == 4u );
             REQUIRE( load( data, options, "second.bmp" ) );
-            CHECK( std::filesystem::is_regular_file( directory / "second.bmp.dds" ) );
-            CHECK( data.format() == GFXImageFormat::DXT5_RGBA );
+            CHECK( std::filesystem::is_regular_file( cacheFile( "second.bmp" ) ) );
+            CHECK( data.format() == GFXImageFormat::BC7 );
             CHECK( data.layerCount() == 2u );
             CHECK( ImageTools::HaveCompatibleMipChains( data.imageLayers() ) );
         }
@@ -295,13 +268,13 @@ namespace Divide
             CHECK( data.layerCount() == 2u );
             CHECK( ImageTools::HaveCompatibleMipChains( data.imageLayers() ) );
             for ( U32 i = 0u; i < 500u &&
-                  !(std::filesystem::is_regular_file( directory / "first.bmp.dds" ) &&
-                    std::filesystem::is_regular_file( directory / "second.bmp.dds" )); ++i )
+                  !(std::filesystem::is_regular_file( cacheFile( "first.bmp" ) ) &&
+                    std::filesystem::is_regular_file( cacheFile( "second.bmp" ) )); ++i )
             {
                 std::this_thread::sleep_for( std::chrono::milliseconds{ 10 } );
             }
-            REQUIRE( std::filesystem::is_regular_file( directory / "first.bmp.dds" ) );
-            REQUIRE( std::filesystem::is_regular_file( directory / "second.bmp.dds" ) );
+            REQUIRE( std::filesystem::is_regular_file( cacheFile( "first.bmp" ) ) );
+            REQUIRE( std::filesystem::is_regular_file( cacheFile( "second.bmp" ) ) );
         }
 
         SECTION( "A failed later DDS conversion cannot fall back to source data" )
@@ -309,7 +282,7 @@ namespace Divide
             options._waitForDDSConversion = true;
             ImageTools::ImageData data;
             REQUIRE( load( data, options, "first.bmp" ) );
-            REQUIRE( std::filesystem::create_directory( directory / "second.bmp.dds" ) );
+            REQUIRE( std::filesystem::create_directory( cacheFile( "second.bmp" ) ) );
             CHECK_FALSE( load( data, options, "second.bmp" ) );
             CHECK( data.layerCount() == 1u );
             CHECK( data.mipCount() == 4u );
@@ -321,7 +294,7 @@ namespace Divide
             options._skipMipMaps = true;
             ImageTools::ImageData data;
             REQUIRE( load( data, options, "first.bmp" ) );
-            CHECK( data.format() == GFXImageFormat::DXT5_RGBA );
+            CHECK( data.format() == GFXImageFormat::BC7 );
             CHECK( data.mipCount() == 1u );
             CHECK( ImageTools::HaveCompatibleMipChains( data.imageLayers() ) );
         }
@@ -334,13 +307,12 @@ namespace Divide
             }
             SECTION( "Top-left origin" )
             {
-                ImageTools::OnShutdown();
                 ImageTools::OnStartup( true );
             }
             options._waitForDDSConversion = true;
             ImageTools::ImageData cached;
             REQUIRE( load( cached, options, "first.bmp" ) );
-            REQUIRE( cached.format() == GFXImageFormat::DXT5_RGBA );
+            REQUIRE( cached.format() == GFXImageFormat::BC7 );
             options._useDDSCache = false;
             ImageTools::ImageData source;
             REQUIRE( load( source, options, "first.bmp" ) );
@@ -374,8 +346,8 @@ namespace Divide
             {
                 ImageTools::ImageData cached;
                 REQUIRE( load( cached, options, "normal.bmp" ) );
-                CHECK( std::filesystem::is_regular_file( directory / "normal.bmp.dds" ) );
-                CHECK( cached.format() == GFXImageFormat::DXT5_RGBA );
+                CHECK( std::filesystem::is_regular_file( cacheFile( "normal.bmp" ) ) );
+                CHECK( cached.format() == GFXImageFormat::BC7 );
                 CHECK( cached.mipCount() == 4u );
                 for ( const I32 y : { 0, 7 } )
                 {
@@ -387,7 +359,6 @@ namespace Divide
             }
         }
     }
-#endif
 
     TEST_CASE( "Texture alpha inspection combines layers and validates cached source data", "[image_data][texture][render_smoke]" )
     {
@@ -396,7 +367,7 @@ namespace Divide
         ImageTools::OnStartup( false );
         SCOPE_EXIT
         {
-            ImageTools::OnShutdown();
+            ImageTools::OnStartup( false );
         };
 
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -716,6 +687,251 @@ namespace Divide
                 const Byte* data = static_cast<const Byte*>( layer.getMip( 0u )->data() );
                 CHECK( std::equal( texel.begin(), texel.end(), data ) );
             }
+        }
+    }
+
+    TEST_CASE( "Compressed layers carry a full mip chain and decode back to their texels", "[image_data][texture_compression]" )
+    {
+        constexpr U16 size = 64u;
+        std::vector<U8> texels( to_size( size ) * size * 4u );
+        for ( size_t i = 0u; i < texels.size(); i += 4u )
+        {
+            const bool left = (i / 4u) % size < size / 2u;
+            texels[i + 0u] = left ? 200u : 20u;
+            texels[i + 1u] = left ? 40u : 180u;
+            texels[i + 2u] = 90u;
+            texels[i + 3u] = left ? 255u : 64u;
+        }
+
+        for ( U8 f = 0u; f < to_base( ImageTools::BlockFormat::COUNT ); ++f )
+        {
+            const ImageTools::BlockFormat format = static_cast<ImageTools::BlockFormat>( f );
+            for ( const bool srgb : { false, true } )
+            {
+                INFO( ImageTools::Names::blockFormat[f] << " srgb " << srgb );
+                ImageTools::CompressionSettings settings{};
+                settings._format = format;
+                settings._srgb = srgb;
+                settings._alphaIsOpacity = true;
+
+                ImageTools::ImageData image{};
+                REQUIRE( image.appendCompressedLayer( texels, size, size, settings ) );
+                REQUIRE( image.appendCompressedLayer( texels, size, size, settings ) );
+                CHECK( image.format() == ImageTools::ToImageFormat( format ) );
+                CHECK( image.layerCount() == 2u );
+                REQUIRE( image.mipCount() == 7u );
+                CHECK( ImageTools::HaveCompatibleMipChains( image.imageLayers() ) );
+                for ( U8 mip = 0u; mip < image.mipCount(); ++mip )
+                {
+                    const size_t blocks = std::max<size_t>( 1u, (std::max<U16>( 1u, size >> mip ) + 3u) / 4u );
+                    CHECK( image.imageLayers()[0].getMip( mip )->_size == blocks * blocks * ImageTools::BlockBytes( format ) );
+                }
+
+                const ImageTools::LayerData* top = image.imageLayers()[1].getMip( 0u );
+                std::vector<U8> decoded( texels.size() );
+                REQUIRE( ImageTools::DecompressBlocks( format, { static_cast<const Byte*>(top->data()), top->_size }, size, size, decoded ) );
+                const size_t left = (to_size( size ) * 10u + 5u) * 4u;
+                const size_t right = (to_size( size ) * 10u + size - 5u) * 4u;
+                CHECK( to_I32( decoded[left] ) == Catch::Approx( 200 ).margin( 8 ) );
+                CHECK( to_I32( decoded[right] ) == Catch::Approx( 20 ).margin( 8 ) );
+                if ( format == ImageTools::BlockFormat::BC3 || format == ImageTools::BlockFormat::BC7 )
+                {
+                    CHECK( to_I32( decoded[left + 3u] ) == Catch::Approx( 255 ).margin( 8 ) );
+                    CHECK( to_I32( decoded[right + 3u] ) == Catch::Approx( 64 ).margin( 8 ) );
+                }
+            }
+        }
+
+        ImageTools::CompressionSettings settings{};
+        ImageTools::ImageData image{};
+        CHECK_FALSE( image.appendCompressedLayer( std::span<const U8>{ texels.data(), 16u }, size, size, settings ) );
+        REQUIRE( image.appendCompressedLayer( texels, size, size, settings ) );
+        CHECK_FALSE( image.appendCompressedLayer( texels, size / 2u, size / 2u, settings ) );
+        settings._format = ImageTools::BlockFormat::BC1;
+        CHECK_FALSE( image.appendCompressedLayer( texels, size, size, settings ) );
+        CHECK( image.layerCount() == 1u );
+    }
+
+    TEST_CASE( "Compressed mip chains renormalise normal maps and keep alpha-test coverage", "[image_data][texture_compression]" )
+    {
+        constexpr U16 size = 32u;
+        std::vector<U8> texels( to_size( size ) * size * 4u );
+        for ( size_t i = 0u; i < texels.size(); i += 4u )
+        {
+            const size_t x = (i / 4u) % size;
+            const size_t y = (i / 4u) / size;
+            // Alternating tilted normals average to a short vector in the lower levels
+            texels[i + 0u] = (x + y) % 2u == 0u ? 230u : 26u;
+            texels[i + 1u] = 128u;
+            texels[i + 2u] = 200u;
+            // A sparse alpha-tested pattern: a quarter of the texels are opaque
+            texels[i + 3u] = x % 2u == 0u && y % 2u == 0u ? 255u : 0u;
+        }
+
+        ImageTools::CompressionSettings settings{};
+        settings._format = ImageTools::BlockFormat::BC7;
+        settings._normalMap = true;
+        vector<vector<Byte>> mips;
+        REQUIRE( ImageTools::CompressMipChain( texels, size, size, settings, mips ) );
+        std::vector<U8> decoded( 8u * 8u * 4u );
+        REQUIRE( ImageTools::DecompressBlocks( settings._format, mips[2], 8u, 8u, decoded ) );
+        const float3 normal = float3( decoded[0] / 127.5f - 1.f, decoded[1] / 127.5f - 1.f, decoded[2] / 127.5f - 1.f );
+        CHECK( normal.length() == Catch::Approx( 1.f ).margin( 0.05f ) );
+
+        settings = {};
+        settings._preserveAlphaCoverage = true;
+        REQUIRE( ImageTools::CompressMipChain( texels, size, size, settings, mips ) );
+        REQUIRE( ImageTools::DecompressBlocks( settings._format, mips[2], 8u, 8u, decoded ) );
+        const U8 threshold = to_U8( Config::ALPHA_DISCARD_THRESHOLD * 255.f + 0.5f );
+        size_t covered = 0u;
+        for ( size_t i = 3u; i < decoded.size(); i += 4u )
+        {
+            covered += decoded[i] >= threshold ? 1u : 0u;
+        }
+        CHECK( to_F32( covered ) / 64.f == Catch::Approx( 0.25f ).margin( 0.1f ) );
+    }
+
+    TEST_CASE( "Authored DDS files keep their blocks and flip to the upload origin", "[image_data][texture_compression][dds_authored]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+        ImageTools::OnStartup( false );
+        SCOPE_EXIT
+        {
+            ImageTools::OnStartup( false );
+        };
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+                                                ( "divide-dds-authored-" + std::to_string( suffix ) );
+        REQUIRE( std::filesystem::create_directory( directory ) );
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( directory, error );
+        };
+
+        Application app;
+        PlatformContext context{ app };
+        const ResourcePath path{ directory.string() };
+
+        // File row 0 is the top of a DDS image: a bright band over a dark field
+        const auto makeTexels = []( const U16 width, const U16 height )
+        {
+            std::vector<U8> texels( to_size( width ) * height * 4u );
+            for ( size_t i = 0u; i < texels.size(); i += 4u )
+            {
+                const bool top = (i / 4u) / width < 4u;
+                texels[i + 0u] = top ? 240u : 16u;
+                texels[i + 1u] = top ? 200u : 40u;
+                texels[i + 2u] = 90u;
+                texels[i + 3u] = 255u;
+            }
+            return texels;
+        };
+        const auto red = []( const std::span<const U8> rgba8, const U16 width, const U16 row )
+        {
+            return to_I32( rgba8[to_size( row ) * width * 4u] );
+        };
+
+        constexpr U16 size = 16u;
+        const std::vector<U8> texels = makeTexels( size, size );
+        for ( U8 f = 0u; f < to_base( ImageTools::BlockFormat::COUNT ); ++f )
+        {
+            const ImageTools::BlockFormat format = static_cast<ImageTools::BlockFormat>( f );
+            ImageTools::CompressionSettings settings{};
+            settings._format = format;
+            settings._fast = true;
+            vector<vector<Byte>> mips;
+            REQUIRE( ImageTools::CompressMipChain( texels, size, size, settings, mips ) );
+            const string name = Util::StringFormat( "authored_{}.dds", ImageTools::Names::blockFormat[f] );
+            REQUIRE( ImageTools::WriteDDS( path / name, format, false, size, size, mips ) );
+
+            for ( const bool upperLeft : { false, true } )
+            {
+                INFO( ImageTools::Names::blockFormat[f] << " upper-left origin " << upperLeft );
+                ImageTools::OnStartup( upperLeft );
+                ImageTools::ImportOptions options{};
+                ImageTools::ImageData data;
+                REQUIRE( data.loadFromFile( context, false, 0u, 0u, path, name, options ) );
+                CHECK( data.format() == ImageTools::ToImageFormat( format ) );
+                REQUIRE( data.mipCount() == mips.size() );
+
+                const ImageTools::ImageLayer& layer = data.imageLayers()[0];
+                const ImageTools::LayerData* top = layer.getMip( 0u );
+                REQUIRE( top->_size == mips[0].size() );
+                if ( upperLeft )
+                {
+                    CHECK( std::memcmp( top->data(), mips[0].data(), mips[0].size() ) == 0 );
+                }
+
+                const std::span<const U8> inspection = layer.decompressedData();
+                REQUIRE( inspection.size() == texels.size() );
+                const U16 brightRow = upperLeft ? 0u : size - 1u;
+                const U16 darkRow = upperLeft ? size - 1u : 0u;
+                CHECK( red( inspection, size, brightRow ) == Catch::Approx( 240 ).margin( 12 ) );
+                CHECK( red( inspection, size, darkRow ) == Catch::Approx( 16 ).margin( 12 ) );
+
+                // The uploaded blocks must decode to the same orientation as the inspection copy
+                std::vector<U8> uploaded( texels.size() );
+                REQUIRE( ImageTools::DecompressBlocks( format, { static_cast<const Byte*>(top->data()), top->_size }, size, size, uploaded ) );
+                CHECK( red( uploaded, size, brightRow ) == Catch::Approx( 240 ).margin( 12 ) );
+                CHECK( red( uploaded, size, darkRow ) == Catch::Approx( 16 ).margin( 12 ) );
+            }
+        }
+        ImageTools::OnStartup( false );
+
+        SECTION( "Levels that are not whole blocks tall decode to RGBA8 when flipped" )
+        {
+            constexpr U16 width = 8u;
+            constexpr U16 height = 6u;
+            ImageTools::CompressionSettings settings{};
+            settings._format = ImageTools::BlockFormat::BC3;
+            vector<vector<Byte>> mips;
+            REQUIRE( ImageTools::CompressMipChain( makeTexels( width, height ), width, height, settings, mips ) );
+            REQUIRE( ImageTools::WriteDDS( path / "authored_partial.dds", settings._format, false, width, height, mips ) );
+
+            ImageTools::ImportOptions options{};
+            ImageTools::ImageData data;
+            REQUIRE( data.loadFromFile( context, false, 0u, 0u, path, "authored_partial.dds", options ) );
+            CHECK( data.format() == GFXImageFormat::RGBA );
+            REQUIRE( data.mipCount() == mips.size() );
+            const ImageTools::LayerData* top = data.imageLayers()[0].getMip( 0u );
+            const std::span<const U8> texelsOut{ static_cast<const U8*>(top->data()), top->_size };
+            CHECK( red( texelsOut, width, height - 1u ) == Catch::Approx( 240 ).margin( 12 ) );
+            CHECK( red( texelsOut, width, 0u ) == Catch::Approx( 16 ).margin( 12 ) );
+        }
+
+        SECTION( "A reference size resizes the first level" )
+        {
+            ImageTools::ImportOptions options{};
+            ImageTools::ImageData data;
+            REQUIRE( data.loadFromFile( context, false, 8u, 8u, path, "authored_BC3.dds", options ) );
+            CHECK( data.format() == GFXImageFormat::RGBA );
+            CHECK( data.mipCount() == 1u );
+            CHECK( data.dimensions( 0u, 0u ).width == 8u );
+        }
+    }
+
+    TEST_CASE( "Compression time for one 512 x 512 BC7 layer", "[.][image_data][texture_compression][perf]" )
+    {
+        constexpr U16 size = 512u;
+        std::vector<U8> texels( to_size( size ) * size * 4u );
+        for ( size_t i = 0u; i < texels.size(); ++i )
+        {
+            texels[i] = to_U8( (i * 2654435761u) >> 24u );
+        }
+        for ( const bool fast : { true, false } )
+        {
+            ImageTools::CompressionSettings settings{};
+            settings._srgb = true;
+            settings._alphaIsOpacity = true;
+            settings._fast = fast;
+            vector<vector<Byte>> mips;
+            const auto start = std::chrono::steady_clock::now();
+            REQUIRE( ImageTools::CompressMipChain( texels, size, size, settings, mips ) );
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start );
+            WARN( "BC7 512x512 with mips, fast " << fast << ": " << elapsed.count() << " ms" );
         }
     }
 

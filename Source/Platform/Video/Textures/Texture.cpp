@@ -88,7 +88,6 @@ namespace Divide
             }
         }
         s_defaultTexture2D = s_defaultTexture2DArray = INVALID_HANDLE<Texture>;
-        ImageTools::OnShutdown();
     }
 
     bool Texture::UseTextureDDSCache() noexcept

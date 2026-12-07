@@ -122,6 +122,11 @@ private:
 
 [[nodiscard]] bool HaveCompatibleMipChains( const vector<ImageLayer>& layers ) noexcept;
 
+struct CompressionSettings;
+
+/// The DDS cache file for a source image: "<source name>.<encoding key>.dds". See docs/architecture/asset-pipeline.md.
+[[nodiscard]] string DDSCacheFileName( std::string_view sourceName, const ImportOptions& options, bool srgb, bool sourceHasAlpha );
+
 struct ImageData final : NonCopyable
 {
     /// image origin information
@@ -176,6 +181,9 @@ struct ImageData final : NonCopyable
     FORCE_INLINE void getAlpha(const I32 x, const I32 y, U8& a, const U32 layer, const U8 mipLevel = 0, const U16 slice = 0u) const { getColourComponent(x, y, 3, a, layer, mipLevel, slice); }
 
     [[nodiscard]] bool loadFromMemory( std::span<const Byte> data, const vec3<U16>& dimensions, U16 layerCount, U8 numComponents);
+    /// Compresses tightly packed RGBA8 texels (width * height * 4 bytes, upload row order) with CompressMipChain and appends them as a new layer.
+    /// Every layer must share the first layer's size and block format. Returns false on bad input.
+    [[nodiscard]] bool appendCompressedLayer( std::span<const U8> rgba8, U16 width, U16 height, const CompressionSettings& settings );
     /// creates this image instance from the specified data
     [[nodiscard]] bool loadFromFile(PlatformContext& context, bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
     [[nodiscard]] bool loadFromFile( PlatformContext& context, bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name, ImportOptions& options, bool isRetry = false);
@@ -192,8 +200,10 @@ struct ImageData final : NonCopyable
 
   protected:
     friend class ImageDataInterface;
-    [[nodiscard]] bool loadDDS_NVTT(bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
-    [[nodiscard]] bool loadDDS_IL(bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
+    /// Reads a DDS cache file written by WriteDDS. The blocks are already in upload row order.
+    [[nodiscard]] bool loadDDSCache(const ResourcePath& path, std::string_view name);
+    /// Reads an authored DDS file. BC1 to BC5 blocks keep their compression and levels; see docs/architecture/asset-pipeline.md.
+    [[nodiscard]] bool loadDDS(bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
 
    private:
     struct LoadingData

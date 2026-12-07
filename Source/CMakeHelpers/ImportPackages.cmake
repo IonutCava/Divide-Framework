@@ -1,6 +1,5 @@
 set(IMGUI_USER_CONFIG_PATH "${CMAKE_SOURCE_DIR}/Source/Core/Headers/ImGUICustomConfig.h")
 
-add_compile_definitions(IL_STATIC_LIB)
 add_compile_definitions(BOOST_EXCEPTION_DISABLE)
 add_compile_definitions(GLBINDING_STATIC_DEFINE)
 add_compile_definitions(GLBINDING_AUX_STATIC_DEFINE)
@@ -32,7 +31,6 @@ find_package(PkgConfig REQUIRED)
 find_package(Stb REQUIRED)
 find_package(Freetype REQUIRED)
 find_package(fmt CONFIG REQUIRED)
-find_package(DevIL REQUIRED)
 find_package(EASTL CONFIG REQUIRED)
 find_package(glbinding CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
@@ -56,6 +54,7 @@ find_package(ZLIB REQUIRED)
 find_package(unofficial-spirv-reflect CONFIG REQUIRED)
 find_package(Jolt CONFIG REQUIRED)
 find_package(unofficial-luau CONFIG REQUIRED)
+find_package(basisu CONFIG REQUIRED)
 
 if(LINUX_OS_BUILD)
     include(CMakeHelpers/PlatformHelpers/FindWayland.cmake)
@@ -64,69 +63,9 @@ endif()
 
 find_path(expat_INCLUDE_DIR "expat.h")
 
-set(NVTT_LIBRARIES "")
-
-if(NOT MAC_OS_BUILD)
-    # NVTT loads source PNG/JPEG files before compression; its raw static
-    # libraries do not carry their codec dependencies into this link list.
-    find_package(JPEG REQUIRED)
-    find_package(PNG REQUIRED)
-
-    find_path(NVTT_INCLUDE_DIRS NAMES nvtt.h PATH_SUFFIXES nvtt)
-
-    find_library(NVTT_LIBRARY_RELEASE NAMES nvtt PATH_SUFFIXES nvtt static shared)
-    find_library(NVTT_LIBRARY_DEBUG NAMES nvtt_d PATH_SUFFIXES nvtt static shared)
-
-    find_library(NVIMAGE_LIBRARY_RELEASE NAMES nvimage PATH_SUFFIXES nvtt static shared)
-    find_library(NVIMAGE_LIBRARY_DEBUG NAMES nvimage_d PATH_SUFFIXES nvtt static shared)
-
-    find_library(NVMATH_LIBRARY_RELEASE NAMES nvmath PATH_SUFFIXES nvtt static shared)
-    find_library(NVMATH_LIBRARY_DEBUG NAMES nvmath_d PATH_SUFFIXES nvtt static shared)
-
-    find_library(NVCORE_LIBRARY_RELEASE NAMES nvcore PATH_SUFFIXES nvtt static shared)
-    find_library(NVCORE_LIBRARY_DEBUG NAMES nvcore_d PATH_SUFFIXES nvtt static shared)
-
-    find_library(NVTHREAD_LIBRARY_RELEASE NAMES nvthread PATH_SUFFIXES nvtt static shared)
-    find_library(NVTHREAD_LIBRARY_DEBUG NAMES nvthread_d PATH_SUFFIXES nvtt static shared)
-
-    find_library(NVSQUISH_LIBRARY_RELEASE NAMES nvsquish squish PATH_SUFFIXES nvtt static shared)
-    find_library(NVSQUISH_LIBRARY_DEBUG NAMES nvsquish_d squish_d PATH_SUFFIXES nvtt static shared)
-
-    find_library(NVBC6H_LIBRARY_RELEASE NAMES bc6h PATH_SUFFIXES nvtt static shared)
-    find_library(NVBC6H_LIBRARY_DEBUG NAMES bc6h_d PATH_SUFFIXES nvtt static shared)
-
-    find_library(NVBC7_LIBRARY_RELEASE NAMES bc7 PATH_SUFFIXES nvtt static shared)
-    find_library(NVBC7_LIBRARY_DEBUG NAMES bc7_d PATH_SUFFIXES nvtt static shared)
-
-    set(LIBS_TO_SETUP "NVTT" "NVIMAGE" "NVCORE" "NVTHREAD" "NVBC7" "NVBC6H" "NVSQUISH" "NVMATH")
-
-    foreach(LIB ${LIBS_TO_SETUP})
-        if(${LIB}_LIBRARY_DEBUG)
-           set(${LIB}_LIBRARIES  optimized ${${LIB}_LIBRARY_RELEASE} debug ${${LIB}_LIBRARY_DEBUG})
-        else(${LIB}_LIBRARY_DEBUG)
-           set(${LIB}_LIBRARY_DEBUG ${${LIB}_LIBRARY_RELEASE})
-           set(${LIB}_LIBRARIES  optimized  ${${LIB}_LIBRARY_RELEASE} debug ${${LIB}_LIBRARY_DEBUG}) 
-        endif(${LIB}_LIBRARY_DEBUG)
-    endforeach(LIB ${LIBS_TO_SETUP})
-
-    set(NVTT_LIBRARIES
-        ${NVTT_LIBRARIES}
-        ${NVIMAGE_LIBRARIES}
-        ${NVCORE_LIBRARIES}
-        ${NVTHREAD_LIBRARIES}
-        ${NVBC7_LIBRARIES}
-        ${NVBC6H_LIBRARIES}
-        ${NVSQUISH_LIBRARIES}
-        ${NVMATH_LIBRARIES}
-        JPEG::JPEG
-        PNG::PNG
-    )
-endif()
-
 include_directories(
     SYSTEM
     ${Stb_INCLUDE_DIR}
-    ${IL_INCLUDE_DIR}
     ${Vulkan_INCLUDE_DIR}
     ${PYTHON_INCLUDE_DIR}
     ${Boost_INCLUDE_DIR}
@@ -142,10 +81,6 @@ include_directories(
 include(ThirdParty/CMakeHelpers/ImportPackages.cmake)
 
 set(EXTERNAL_LIBS
-    ${NVTT_LIBRARIES}
-    ${IL_LIBRARIES}
-    ${ILU_LIBRARIES}
-    ${ILUT_LIBRARIES}
     ${PYTHON_LIBRARIES}
     ${CEGUI_LIBRARIES}
     fmt::fmt
@@ -155,6 +90,7 @@ set(EXTERNAL_LIBS
     assimp::assimp
     unofficial::spirv-reflect
     meshoptimizer::meshoptimizer
+    basisu::basisu_encoder
     glbinding::glbinding glbinding::glbinding-aux
     vk-bootstrap::vk-bootstrap
     expat::expat

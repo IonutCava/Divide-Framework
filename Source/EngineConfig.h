@@ -174,6 +174,12 @@ namespace Decals
     static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");
 } // namespace Decals
 
+namespace Textures
+{
+    /// Part of every DDS cache key (ImageTools::DDSCacheFileName). Bump it when the encoder output changes, so stale caches are not reused.
+    constexpr U32 DDS_CACHE_VERSION = 1u;
+} // namespace Textures
+
 namespace Navigation
 {
     /// Geometry capture with more vertices than this is spread over the high-priority task pool

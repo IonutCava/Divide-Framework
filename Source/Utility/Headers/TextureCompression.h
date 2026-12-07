@@ -1,0 +1,79 @@
+/*
+   Copyright (c) 2026 DIVIDE-Studio
+
+   This file is part of DIVIDE Framework.
+   SPDX-License-Identifier: MIT
+*/
+
+#pragma once
+#ifndef DVD_UTILITY_TEXTURE_COMPRESSION_H_
+#define DVD_UTILITY_TEXTURE_COMPRESSION_H_
+
+#include "ImageToolsFwd.h"
+
+namespace Divide
+{
+    enum class GFXImageFormat : U8;
+}
+
+namespace Divide::ImageTools
+{
+    /// Block formats the encoder can write. See docs/architecture/asset-pipeline.md, "Block compression and the DDS cache".
+    enum class BlockFormat : U8
+    {
+        BC1 = 0,
+        BC3,
+        BC4,
+        BC5,
+        BC7,
+        COUNT
+    };
+
+    namespace Names
+    {
+        static const char* blockFormat[] =
+        {
+            "BC1", "BC3", "BC4", "BC5", "BC7", "NONE"
+        };
+    }
+
+    static_assert(std::size( Names::blockFormat ) == to_base( BlockFormat::COUNT ) + 1u);
+
+    struct CompressionSettings
+    {
+        BlockFormat _format{ BlockFormat::BC7 };
+        MipMapFilter _mipFilter{ MipMapFilter::KAISER };
+        /// Filter in linear space and weight the BC7 error perceptually
+        bool _srgb{ false };
+        /// Renormalise the RGB vector of every level
+        bool _normalMap{ false };
+        /// Weight colour by alpha while filtering, so transparent texels do not bleed into their neighbours
+        bool _alphaIsOpacity{ false };
+        /// Keep the share of texels at or above Config::ALPHA_DISCARD_THRESHOLD constant across levels
+        bool _preserveAlphaCoverage{ false };
+        bool _generateMips{ true };
+        /// Trade quality for speed in the BC7 encoder
+        bool _fast{ false };
+    };
+
+    /// Bytes per 4x4 block
+    [[nodiscard]] U8 BlockBytes( BlockFormat format ) noexcept;
+    [[nodiscard]] GFXImageFormat ToImageFormat( BlockFormat format ) noexcept;
+    /// The encoder used for an ImageOutputFormat, and whether it had to fall back to another format
+    [[nodiscard]] BlockFormat ResolveBlockFormat( ImageOutputFormat format, bool& fellBackOut ) noexcept;
+    /// Mip levels down to 1 x 1
+    [[nodiscard]] U8 FullMipCount( U16 width, U16 height ) noexcept;
+
+    /// Compresses tightly packed RGBA8 texels (width * height * 4 bytes, upload row order) into one block buffer per level.
+    /// Returns false on bad input. Thread-safe.
+    [[nodiscard]] bool CompressMipChain( std::span<const U8> rgba8, U16 width, U16 height, const CompressionSettings& settings, vector<vector<Byte>>& mipsOut );
+
+    /// Decodes one level of blocks to tightly packed RGBA8. BC4 decodes to (r, 0, 0, 255) and BC5 to (r, g, 0, 255).
+    [[nodiscard]] bool DecompressBlocks( BlockFormat format, std::span<const Byte> blocks, U16 width, U16 height, std::span<U8> rgba8Out );
+
+    /// Writes a DDS file holding one layer and its levels. sRGB selects the sRGB DXGI format where one exists.
+    [[nodiscard]] bool WriteDDS( const ResourcePath& filePath, BlockFormat format, bool srgb, U16 width, U16 height, const vector<vector<Byte>>& mips );
+
+} // namespace Divide::ImageTools
+
+#endif //DVD_UTILITY_TEXTURE_COMPRESSION_H_

@@ -51,10 +51,56 @@ normal and other data maps use linear values. Keep decoded CPU pixels in the
 same row orientation as the uploaded image so tools that inspect texture data
 sample the intended texels.
 
-STB handles standard image formats and DevIL handles DDS. NVTT can generate DDS
-caches. Cache readers must reject incompatible data, and writers publish a
-completed file only after conversion succeeds. Keep cache keys tied to their
-inputs and encoding so stale data is not reused after a format change.
+STB decodes standard image formats; authored `.dds` assets are read with
+Basis Universal, as described below. Cache readers must reject
+incompatible data, and writers publish a completed file only after conversion
+succeeds. Keep cache keys tied to their inputs and encoding so stale data is not
+reused after a format change.
+
+### Block compression and the DDS cache
+
+Basis Universal (`basisu`, vcpkg) is the only block-compression library, on
+every platform. `Utility/Headers/TextureCompression.h` wraps it:
+
+- `ImageTools::CompressMipChain` takes RGBA8 texels in upload row order and
+  returns a full mip chain of BC1, BC3, BC4, BC5 or BC7 blocks. Mips are
+  resampled with the requested `MipMapFilter`, in linear space for sRGB
+  images. Normal maps are renormalised per level. When alpha is opacity, colour
+  is weighted by alpha while filtering, and alpha-tested images keep their
+  coverage at `Config::ALPHA_DISCARD_THRESHOLD` on every level.
+- `ImageOutputFormat::AUTO` selects BC7 for colour, data and normal maps.
+  Normal maps stay three-channel because `getNormalMap` reads `.rgb` and uses
+  the vector length. BC2, BC6 and BC3_RGBM have no encoder and fall back to
+  BC7 with a warning; BC1a falls back to BC3.
+- `ImageData::appendCompressedLayer` appends a compressed layer built from
+  memory, for textures generated at load such as the decal arrays.
+
+`ImageData::loadFromFile` converts source images through the cache when
+`ImportOptions::_useDDSCache` is set:
+
+- The cache file is `<source name>.<key>.dds` under
+  `Paths::Textures::g_metadataLocation`. The key hashes the encoder version,
+  the output format, colour space, normal-map flag, alpha mode, mip settings
+  and image origin, so a change to any of them writes a new file.
+- The writer decodes the source with STB in upload row order, compresses it and
+  writes a DX10 DDS with `basisu::write_dds_file`, through `DDSCache::Write`.
+- The reader parses cache files with `basist::dds_transcoder` and uploads the
+  stored blocks without flipping. It also keeps a decoded RGBA8 copy of the
+  first level for CPU inspection (`ImageData::getColour`).
+- Sources that are not 8 bits per channel skip the cache, as before.
+
+Authored `.dds` files bypass the cache. `ImageData::loadDDS` reads them with
+`basist::dds_transcoder` and brings them to the engine's lower-left origin:
+
+- BC1 to BC5 files keep their stored blocks and levels. Block rows are
+  reordered and the rows inside each block are flipped, which is lossless when
+  every level is a whole number of blocks tall or shorter than one block.
+- BC7 blocks cannot be flipped in place, so each level is decoded, flipped and
+  re-encoded to BC7 with the fast preset.
+- Uncompressed files, BC1 to BC5 levels that end in a partial block row, and
+  files resized to a reference size (the first level only) decode to RGBA8.
+- BC1 is treated as opaque unless its pixel format sets `DDPF_ALPHAPIXELS`.
+  Cubemap faces and array layers keep their file order.
 
 All layers in a file-backed texture must have compatible formats, dimensions,
 and mip chains. Read-only manual chains allocate only supplied levels.
