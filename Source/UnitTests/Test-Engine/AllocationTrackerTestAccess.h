@@ -14,6 +14,7 @@ namespace Divide::Attorney
         static void ResetSession() noexcept
         {
 #if DVD_ALLOCATION_TRACKING
+            Memory::SetRuntimeAllocationTrackingEnabled( true );
             Memory::Detail::ResetSessionForTest();
 #endif
         }

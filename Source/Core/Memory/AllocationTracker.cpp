@@ -311,7 +311,7 @@ namespace Divide::Memory::Detail
 
     U32 BeginMidFrameTracking() noexcept
     {
-        if ( g_slot._sessionPoisoned || g_slot._phase != SlotPhase::IDLE )
+        if ( !RuntimeAllocationTrackingEnabled() || g_slot._sessionPoisoned || g_slot._phase != SlotPhase::IDLE )
         {
             return 0u;
         }
