@@ -758,7 +758,8 @@ private:
     std::array<CameraTrail, Config::MAX_LOCAL_PLAYER_COUNT> _cameraTrails;
     PlayerIndex _activeCameraTrail = 0u;
 
-    std::stack<Rect<I32>> _viewportStack;
+    static constexpr U8 INLINE_VIEWPORT_STACK_DEPTH = 8u;
+    std::stack<Rect<I32>, fixed_vector<Rect<I32>, INLINE_VIEWPORT_STACK_DEPTH, true>> _viewportStack;
     Mutex _imprimitiveMutex;
 
     PerformanceMetrics _performanceMetrics{};
