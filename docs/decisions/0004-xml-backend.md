@@ -24,7 +24,7 @@ Status: planned. Implementation lands in PR-1 through PR-3 of [the XML property_
 - **D4. Numbers.** Keep the digits Boost writes today. Changing numeric precision is a separate decision, because it changes saved values.
 - **D5. Case-insensitive lookup.** `XML::Document` has a lookup mode chosen at construction. The default is case-sensitive, as pugixml is. The config serializer and the project manager use the case-insensitive mode, so their lookups behave as `iptree` does today.
 - **D6. Failed parse.** A read parses into a temporary document and replaces the target only on success. On a parse error the target is left unchanged, and the error is logged once with the line and column.
-- **D7. Allocation.** pugixml allocates through the engine's allocation path, installed with `pugi::set_memory_management_functions`, and records each request through `Memory::RecordExternalRequest` with its own `ExternalAllocationOrigin`. XML loading then shows up in allocation tracking as described in [Memory and allocation tracking](../architecture/memory.md).
+- **D7. Allocation.** pugixml allocates through the engine's allocation path, installed with `pugi::set_memory_management_functions`, and records each request through `Memory::RecordExternalRequest` with its own `ExternalAllocationOrigin`. When allocation tracking is enabled, XML loading then shows up in it as described in [Memory and allocation tracking](../architecture/memory.md).
 
 ## Consequences
 
