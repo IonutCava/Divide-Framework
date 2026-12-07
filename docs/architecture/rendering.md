@@ -638,6 +638,29 @@ plane towards the light so that tall casters are not clipped. It never changes
 the texel size, because a texel size that followed the visible casters made
 every shadow edge jump as the camera moved.
 
+Besides the camera and settings triggers above, a shadow caster that moves redraws
+the dynamic shadows of the lights it affects (`LightPool::onVolumeMoved()`).
+Rendered poses are interpolated between the last two simulation ticks, so a
+caster whose transform changed on the latest tick is drawn at a new pose on every
+frame until the next tick, and once more at the pose that tick settles it at.
+`SceneGraphNode` reports transform changes with `poseInterpolates` set; `LightPool`
+keeps those casters in an `InterpolatingShadowCasters` list (`ShadowPassState.h`),
+re-queues them in `FinishShadowMovementFrame()` at the end of each frame, and
+clears the list at the start of each tick (`LightPool::onSimulationTick()`,
+called from `Scene::updateSceneState()`). Other spatial changes, such as
+animation frames, bounds updates, shader swaps, and flag changes, do not
+interpolate and still redraw once. Without the re-queue, only the first frame
+after a moving tick redrew the shadow, so shadows lagged moving casters by up to
+one tick.
+
+Budget: transform movement adds no shadow redraws once casters stop moving. In
+TestPhysics, where some body moves on every tick, the re-queue measured
++0.9 ms GPU frame median and +0.14 ms CPU in the shadow stage (Release,
+RX 9070 XT, about 300 FPS). Memory:
+`Config::Lighting::INTERPOLATING_SHADOW_CASTERS_INLINE` entries are stored
+inline; a larger list grows on the heap and `clear()` keeps that capacity, so
+steady motion does not reallocate.
+
 ### Vegetation wind
 
 `common/vegetationWind.cmn` defines the tree and grass sway used by
