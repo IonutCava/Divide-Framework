@@ -50,6 +50,19 @@ namespace Divide
     FWD_DECLARE_MANAGED_STRUCT( AllocatedImage );
     FWD_DECLARE_MANAGED_STRUCT( VMABuffer );
 
+    /// Vulkan objects reused by repeated smoke frame captures, so a capture does not recreate them or reallocate pixels
+    struct VKSmokeReadback : private NonCopyable
+    {
+        ~VKSmokeReadback();
+        void destroy( VkDevice device ) noexcept;
+
+        VMABuffer_uptr _staging;
+        size_t _byteCount{ 0u };
+        VkCommandPool _pool{ VK_NULL_HANDLE };
+        VkCommandBuffer _commandBuffer{ VK_NULL_HANDLE };
+        VkFence _fence{ VK_NULL_HANDLE };
+    };
+
     class vkTexture final : public Texture
     {
     public:
@@ -203,6 +216,8 @@ namespace Divide
         [[nodiscard]] ImageReadbackData readData(U16 mipLevel, const PixelAlignment& pixelPackAlignment) const noexcept override;
         [[nodiscard]] ImageReadbackData readData( VkCommandBuffer cmdBuffer, U16 mipLevel, const PixelAlignment& pixelPackAlignment) const noexcept;
         [[nodiscard]] ImageReadbackData readDataForSmoke() const noexcept;
+        /// Reads the colour image into dataInOut, creating readback's objects on first use and reusing them while the size is unchanged
+        void readDataForSmoke( VKSmokeReadback& readback, ImageReadbackData& dataInOut ) const noexcept;
         [[nodiscard]] VkImageView getImageView( const CachedImageView::Descriptor& descriptor ) const;
 
         [[nodiscard]] static VkImageAspectFlags GetAspectFlags( const TextureDescriptor& descriptor ) noexcept;
