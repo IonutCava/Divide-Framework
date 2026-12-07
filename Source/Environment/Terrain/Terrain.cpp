@@ -99,7 +99,9 @@ TerrainRawSampleLoad ReadTerrainRawSamples( std::istream& stream, const I64 expe
         return result;
     }
 
-    const I64 readBytes = std::min( fileSize, expectedBytes );
+    // Whole U16 samples only, so a trailing half sample is zero-filled with the rest of the tail.
+    const I64 sampleBytes = to_I64( sizeof(U16) );
+    const I64 readBytes = (std::min( fileSize, expectedBytes ) / sampleBytes) * sampleBytes;
     result._bytes.resize( to_size( expectedBytes ), 0u );
     if ( !stream.seekg( 0, std::ios::beg ).read( reinterpret_cast<char*>( result._bytes.data() ), readBytes ) ||
          stream.gcount() != readBytes )

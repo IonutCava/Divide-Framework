@@ -460,8 +460,10 @@ namespace Divide
             std::stringstream shortFile;
             shortFile.write( "0123456789ABCDE", expectedBytes - 1 );
             const TerrainRawSampleLoad loaded = ReadTerrainRawSamples( shortFile, expectedBytes );
+            // An odd-length file drops its half sample: 'E' would otherwise decode as a low byte with a zero high byte.
             REQUIRE( loaded._bytes.size() == to_size( expectedBytes ) );
-            CHECK( loaded._bytes[expectedBytes - 2] == static_cast<U8>( 'E' ) );
+            CHECK( loaded._bytes[expectedBytes - 3] == static_cast<U8>( 'D' ) );
+            CHECK( loaded._bytes[expectedBytes - 2] == 0u );
             CHECK( loaded._bytes.back() == 0u );
             CHECK_FALSE( loaded._exactSize );
             CHECK( loaded._truncated );
