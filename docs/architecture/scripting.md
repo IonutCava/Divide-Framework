@@ -3,7 +3,7 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
 The runtime contract, its budgets and the reasons for choosing Luau are in
-[decision 0005](../decisions/0005-luau-scripting-runtime.md). This guide covers
+[decision 0006](../decisions/0006-luau-scripting-runtime.md). This guide covers
 how to use it.
 
 ## Scope and ownership
