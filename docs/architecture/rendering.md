@@ -389,6 +389,113 @@ Shaders that write images must reject invocations outside the target. Keep
 shader limits supplied by the owning C++ subsystem rather than duplicating
 feature capacities in shared shader code.
 
+### LightEngine test scene
+
+`LightEngine` (in `Projects/Rendering Experiments/Scenes/LightEngine`, code in
+`Source/Scenes/LightEngine/`) is the dedicated clustered-lighting test scene.
+Its contract:
+
+- **Layout:** one static, colour-neutral 400 m quad centred on the origin as
+  the floor; a cluster of boxes near (40, 0, 40); a cluster of spheres near
+  (−40, 0, −40). The light field is WarScene's geometry scaled 4× down (grid
+  spacing 115 m → 28.75 m, orbit radius 150 m → 37.5 m, bob 25 m → 6.25 m) so
+  the full field fits inside the default 1000 m camera far plane and adjacent
+  light ranges actually overlap within a cluster — otherwise each Forward+
+  cluster would see about one light and the per-cluster limits would never
+  engage. Grid and orbits stay over the quad.
+- **Light inventory:** a 10×10 grid of 100 point lights (28.75 m spacing,
+  centred on the origin, 8 m height, 15 m range, no shadows) above the quad; 4
+  non-shadow spotlights and 2 shadow-casting omni point lights near the boxes;
+  2 shadow-casting spotlights over the spheres. All counts stay within
+  `Config::Lighting` limits (`MAX_SHADOW_CASTING_POINT_LIGHTS`,
+  `MAX_SHADOW_CASTING_SPOT_LIGHTS`). The scene XML sets the time of day to
+  20:00 so the sun does not wash out the local lights.
+- **Camera:** `LightEngine::load()` poses the `DEFAULT` utility camera at
+  (0, 110, 230) looking at the origin, which frames the whole field. The player
+  camera starts from it and the editor camera copies the player camera on scene
+  load (see [Cameras](cameras.md#scope-and-ownership)).
+- **Animation ownership:** C++ owns the static grid layout and passes it to
+  the script as `lightGridRows`, `lightGridCols`, `lightGridStart`,
+  `lightGridSpacing` and `lightGridHeight`. The script derives each light's
+  home position from these, never from the light's current position. Motion,
+  colour and their tuning values live in the scene-specific Luau script
+  `Projects/Rendering Experiments/Scenes/LightEngine/scripts/lightEngineAnimation.luau`,
+  run by `LightEngine::postLoadMainThread()` once every scene node exists. The
+  script resolves each light by name once with the generic
+  [scene-node script calls](scripting.md#scene-node-calls).
+  `LightEngine::postLoadMainThread()` resolves the script's `animateLights`
+  function with `Script::findFunction()`, and
+  `LightEngine::updateSceneStateInternal()` calls it with `Script::call()` on
+  every fixed simulation step with that step's game-time delta, so speed does
+  not depend on frame rate. Each step makes two calls per light
+  (`setPosition`, `setLightColour`). Missing or broken script content is logged
+  once and the lights stay where they are; scene load never fails on script
+  content.
+- **Tuning and hot reload:** orbit radius, bob height, spin rate and colour
+  rate are locals at the top of the script. Saving the file in a non-shipping
+  build reloads it at the next `Script::idle` (frame start, outside the scene
+  update); the reload callback resolves `animateLights` again and the
+  animation restarts from the grid layout. A broken edit keeps the previous
+  version running, and a script that failed to compile or run at load starts
+  animating once the fix is saved. A script file missing at load is not
+  watched; reload the scene after restoring it (see [Scripting](scripting.md#hot-reload)).
+- **Budgets:**
+  - *Allocations:* zero heap allocations per fixed step from the script and its
+    bindings. A Debug `-MidFrameAllocations Report` run over 86 fixed steps
+    measured `origin_script_vm=0` and 172 `simulation`-tag allocations, the
+    same 172 as a run with the script removed; those come from the engine, not
+    the animation. The scene does not pass `-MidFrameAllocations Gate` yet: the
+    rest of the frame (mostly `render_recording` and `editor_ui`) still
+    allocates about 120 times per frame, with or without the script.
+  - *Frame time:* at most 0.1 ms of CPU per fixed step for the 100-light grid
+    on any supported CPU. The same animation with 100 lights ran at about
+    21 µs per step in Release in the out-of-tree runtime benchmark recorded in
+    [decision 0006](../decisions/0006-luau-scripting-runtime.md).
+  - *Memory:* the script VM, logged at load as `LightEngine: light animation
+    script VM uses [ N ] bytes` (about 410 KB in the smoke run: about 330 KB
+    for the VM and its libraries, the rest for the script and its 100-light
+    tables), plus 40 bytes per light for the binding handle entry. Budget:
+    512 KB for the VM and 64 bytes per light on the C++ side.
+- **Tests:** `Source/UnitTests/Test-Engine/ScriptingTests.cpp` covers the
+  runtime and the scene-node calls without a scene graph, including a
+  coverage guard that fails when `SceneScriptBindings::registerWith()` and
+  `SceneScriptBindings::CallNames()` disagree. Calls against real scene nodes
+  are checked by a smoke-only self-check: when `RenderSmokeTest::Enabled()`,
+  `LightEngine::load()` adds four nodes without lights (`BindingCheck_Yaw`,
+  `BindingCheck_Pitch`, `BindingCheck_Roll`, `BindingCheck_Destroyed`) and
+  `LightEngine` runs `scripts/bindingSelfCheck.luau` on the first fixed
+  steps. It checks:
+  - `getPosition` after `setPosition`;
+  - that light calls on a node without a light raise no error and leave its
+    position alone;
+  - that `setRotation(yaw, pitch, roll)` turns a positive quarter turn about
+    Y, X and Z respectively by the right-hand rule (one angle at a time, so
+    the order in which combined angles compose is not covered);
+  - that a destroyed node's handle reads as the origin and ignores calls
+    while other handles keep working.
+
+  The check registers with `RenderSmokeTest::BeginSceneCheck()`, and the run
+  does not stop while it is pending, so even a few-present diagnostic run
+  finishes it (it needs about three fixed steps). A mismatch, or a run that
+  stopped some other way with the check still pending, fails the run with
+  `kind=scene_check` in `failure.txt` (exit code
+  `RenderSmokeTest::SCENE_CHECK_FAILURE_EXIT`). A pass logs
+  `LightEngine: binding self-check passed`. `-EditorPaused` runs take no
+  fixed steps, so they skip the check and log that they did.
+- **Inspection:** the smoke allocation record (`origin_script_vm`,
+  `tag_simulation_count`), the script VM memory line above, the light count
+  the script prints at load
+  (`[ Scripting ] Script output: [ LightEngine: animating 100 lights ]` in
+  `console.log`), and
+  `Script::errorCount()` for script errors. Lights are visible in the scene,
+  so stalled animation shows up in captures.
+- **WarScene** keeps its XML-defined lights and light-type toggle (L key) but
+  no longer contains the animated test grid or its timer; that behaviour moved
+  here.
+
+Validate the scene with `Tools/FrameworkSmokeTest.ps1` against
+`-Project "Rendering Experiments" -Scene LightEngine`.
+
 ### Shadow maps and spotlights
 
 Directional, point, and spot shadows use cached render targets. Cache keys and

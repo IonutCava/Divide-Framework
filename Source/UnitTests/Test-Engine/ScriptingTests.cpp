@@ -1,6 +1,7 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Scripting/Headers/Script.h"
+#include "Scripting/Headers/SceneScriptBindings.h"
 #include "Platform/File/Headers/FileUpdateMonitor.h"
 
 namespace Divide
@@ -575,6 +576,103 @@ TEST_CASE( "Script reload callbacks may create and destroy other scripts", "[scr
     CHECK_EQUAL( secondReloads, 0 );
     CHECK_TRUE( otherEvaluated );
     CHECK_TRUE( second == nullptr );
+}
+
+TEST_CASE( "Scene script bindings register exactly their listed calls", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    constexpr const char* countGlobalFunctions = R"(
+        local count = 0
+        for _, value in getmetatable(getfenv()).__index do
+            if type(value) == "function" then
+                count += 1
+            end
+        end
+        return count
+    )";
+
+    Script withoutBindings( countGlobalFunctions );
+    D64 functionsBefore = 0.0;
+    REQUIRE( withoutBindings.eval( functionsBefore ) );
+
+    SceneScriptBindings bindings( nullptr );
+    Script withBindings( countGlobalFunctions );
+    CHECK_TRUE( bindings.registerWith( withBindings ) );
+    D64 functionsAfter = 0.0;
+    REQUIRE( withBindings.eval( functionsAfter ) );
+
+    CHECK_EQUAL( to_size( functionsAfter - functionsBefore ), SceneScriptBindings::CallNames().size() );
+
+    for ( const char* name : SceneScriptBindings::CallNames() )
+    {
+        INFO( name );
+        CHECK_TRUE( withBindings.findFunction( name ).valid() );
+    }
+}
+
+TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    SceneScriptBindings bindings( nullptr );
+    Script input( R"(
+        missing = findNode("does-not-exist")
+        function touch(handle)
+            local position = getPosition(handle)
+            setPosition(handle, position + vector.create(1, 2, 3))
+            setRotation(handle, 90, 45, 10)
+            setScale(handle, vector.create(2, 2, 2))
+            setLightColour(handle, vector.create(1, 0, 0))
+            setLightIntensity(handle, 3)
+            setLightRange(handle, 25)
+            report(position)
+        end
+    )" );
+
+    vec3<F32> reported{ -1.f };
+    CHECK_TRUE( bindings.registerWith( input ) );
+    CHECK_TRUE( input.registerFunction( "report", [&reported]( const vec3<F32> value ) { reported = value; } ) );
+    CHECK_TRUE( input.eval() );
+
+    const Script::FunctionHandle touch = input.findFunction( "touch" );
+    REQUIRE( touch.valid() );
+    CHECK_TRUE( input.call( touch, -1 ) );
+    CHECK_EQUAL( reported, VECTOR3_ZERO );
+
+    const U64 allocationsBefore = input.allocationCount();
+    for ( I32 handle = -1; handle < 100; ++handle )
+    {
+        CHECK_TRUE( input.call( touch, handle ) );
+    }
+    CHECK_EQUAL( input.allocationCount(), allocationsBefore );
+    CHECK_EQUAL( input.errorCount(), 0u );
+}
+
+TEST_CASE( "Scene script light colours are not checked without a live light", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    // Without a scene graph no handle has a light. The out-of-range rejection for a live light
+    // is covered by the LightEngine smoke self-check (bindingSelfCheck.luau).
+    SceneScriptBindings bindings( nullptr );
+    Script input( R"(
+        function colour(handle, r, g, b) setLightColour(handle, vector.create(r, g, b)) end
+        function notANumber(handle) setLightColour(handle, vector.create(0/0, 0, 0)) end
+    )" );
+    CHECK_TRUE( bindings.registerWith( input ) );
+    CHECK_TRUE( input.eval() );
+
+    const Script::FunctionHandle colour = input.findFunction( "colour" );
+    const Script::FunctionHandle notANumber = input.findFunction( "notANumber" );
+    for ( const I32 handle : { -1, 0, 7 } )
+    {
+        CHECK_TRUE( input.call( colour, handle, 0.0, 0.5, 1.0 ) );
+        CHECK_TRUE( input.call( colour, handle, 2.0, 0.0, 0.0 ) );
+        CHECK_TRUE( input.call( colour, handle, 0.0, -0.1, 0.0 ) );
+        CHECK_TRUE( input.call( notANumber, handle ) );
+    }
+    CHECK_EQUAL( input.errorCount(), 0u );
 }
 
 TEST_CASE( "Script handles only run on the script that issued them", "[scripting]" )

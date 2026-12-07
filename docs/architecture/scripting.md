@@ -11,12 +11,15 @@ how to use it.
 - `Source/Scripting/Script.cpp` and `Headers/Script.h`/`Script.inl`: one
   sandboxed Luau VM per `Script`, the typed binder, the function-handle call
   path and hot reload.
+- `Source/Scripting/SceneScriptBindings.cpp`: generic scene-node calls for
+  scripts. The owning scene or system creates one per scene graph and
+  registers it with its scripts.
 - `Source/Scripting/GameScript.cpp`: a `Script` that is also a
   `FrameListener`. Its frame hooks do nothing yet.
 - `Source/Core/Kernel.cpp`: calls `Script::OnStartup`, `Script::idle` (every
   frame, outside the scene update) and `Script::OnShutdown`.
 - `Source/UnitTests/Test-Engine/ScriptingTests.cpp`: evaluation, bindings,
-  handles, sandbox, error, allocation and hot-reload tests.
+  handles, sandbox, error, allocation, hot-reload and scene-binding tests.
 
 ## Using a script
 
@@ -114,8 +117,58 @@ being reloaded. A callback may register more callbacks on the same script;
 those run from the next reload. After the first `eval`, use and destroy a file-backed `Script` only
 on the main thread, because hot reload runs there.
 
+## Scene-node calls
+
+Scripts address every scene node the same way, so the call that moves a light
+also moves a box:
+
+| Call | Effect |
+|---|---|
+| `findNode(name)` | Returns a handle for the scene node with that name, or −1 and logs an error |
+| `getPosition(handle)` | `vector`, local space, including a position set earlier in the same frame |
+| `setPosition(handle, position)` | `vector`, local position in metres |
+| `setRotation(handle, yaw, pitch, roll)` | Local rotation in degrees |
+| `setScale(handle, scale)` | `vector`, local scale; a scale with unequal components switches the node to non-uniform scaling |
+| `setLightColour(handle, colour)` | `vector` (r, g, b), each channel in [0, 1], colour of the node's point, spot or directional light; for a live light, a channel outside that range or not finite raises a Luau error |
+| `setLightIntensity(handle, value)` | Intensity of the node's light |
+| `setLightRange(handle, metres)` | Range of the node's light |
+
+Rules:
+
+- `findNode` searches the scene graph and allocates. Resolve handles once,
+  when the script body runs, and reuse them every tick; the other calls are
+  constant time and allocate nothing.
+- Run scripts that resolve nodes after the scene has loaded, for example from
+  `Scene::postLoadMainThread()`, so nodes loaded from XML exist.
+- A handle becomes invalid when its node is destroyed, and light calls stop
+  once the node loses its light. `SceneGraph::structureRevision()` changes
+  whenever a node is destroyed or gains or loses a component. Each handle
+  remembers the revision it was resolved at; a call compares it and, only when
+  it changed, re-resolves that one handle with the constant-time
+  `SceneGraph::findNodeByGUID()`.
+- An invalid handle, or a light call on a node without a light, does nothing.
+- `SceneScriptBindings` must outlive every script it is registered with.
+- Bindings created without a scene graph find nothing; every call is inert.
+- Calls that change state run on the thread that calls into the script. Drive
+  scripts that change scene state from the fixed simulation step.
+
+Add calls that work on any node, or on any node with a given component,
+rather than calls tied to one scene or feature. Keep per-call work constant
+time by caching what the call needs when `findNode` resolves the handle. Add
+each new call to `SceneScriptBindings::CallNames()`; the `[scripting]` unit
+tests fail when `registerWith` registers a call the list does not name, or the
+list names a call that is not registered. Document new calls in the table
+above and in `Source/Scripting/Headers/SceneScriptBindings.h`.
+
 ## Known limitations
 
 - There is no `require`; each script is one file.
 - Script state is lost on reload. Keep anything that must survive a reload in
   the engine and pass it back in.
+- Handles of destroyed nodes are cleared, not reused, so a script that keeps
+  resolving short-lived nodes grows the handle table until the bindings are
+  recreated.
+- The unit tests exercise the scene-node calls without a scene graph, because
+  a `Scene` needs a GPU device and GUI to construct. Calls against real nodes
+  are checked by the LightEngine smoke-run self-check (see
+  [LightEngine test scene](rendering.md#lightengine-test-scene)).

@@ -82,6 +82,7 @@ namespace Divide::RenderSmokeTest
             // Camera script and frame capture state is written on the main thread and read by Complete() after the loop
             U64 _cameraTrackDurationUS{ 0u };
             U64 _frameCaptureBytes{ 0u };
+            std::atomic<U32> _pendingSceneChecks{ 0u };
             U32 _frameCaptures{ 0u };
             U32 _frameFirst{ 0u };
             U32 _frameLast{ 0u };
@@ -1507,6 +1508,22 @@ namespace Divide::RenderSmokeTest
         }
     }
 
+    void BeginSceneCheck() noexcept
+    {
+        if ( Enabled() )
+        {
+            State()._pendingSceneChecks.fetch_add( 1u, std::memory_order_relaxed );
+        }
+    }
+
+    void EndSceneCheck() noexcept
+    {
+        if ( Enabled() )
+        {
+            State()._pendingSceneChecks.fetch_sub( 1u, std::memory_order_relaxed );
+        }
+    }
+
     void BeginFrame() noexcept
     {
         if ( Enabled() )
@@ -1626,7 +1643,9 @@ namespace Divide::RenderSmokeTest
 
     bool ReadyToStop() noexcept
     {
-        return Enabled() && State()._progress.readyToStop();
+        // A pending scene check extends the run rather than failing a short one; checks are bounded
+        Runtime& state = State();
+        return Enabled() && state._progress.readyToStop() && state._pendingSceneChecks.load( std::memory_order_relaxed ) == 0u;
     }
 
     U32 PresentCount() noexcept
@@ -1743,6 +1762,10 @@ namespace Divide::RenderSmokeTest
         }
 
         const bool renderSuccess = IsSuccessfulResult( engineClean, state._normalStop, state._progress.readyToStop() );
+        if ( renderSuccess && state._pendingSceneChecks.load( std::memory_order_relaxed ) > 0u )
+        {
+            Fail( "scene_check", "a scene self-check (see the scene's log) was still pending when the run stopped", SCENE_CHECK_FAILURE_EXIT );
+        }
         bool success = renderSuccess;
         std::string extraResultFields;
 
