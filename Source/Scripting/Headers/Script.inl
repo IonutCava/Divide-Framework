@@ -57,7 +57,7 @@ namespace ScriptDetail
         using Return = R;
         static constexpr size_t ARG_COUNT = sizeof...(A);
         template<size_t I>
-        using Arg = std::decay_t<std::tuple_element_t<I, std::tuple<A...>>>;
+        using Arg = std::decay_t<eastl::tuple_element_t<I, eastl::tuple<A...>>>;
     };
 
     template<typename R, typename... A>

@@ -103,6 +103,7 @@ DISABLE_GCC_WARNING_PUSH(nonnull)
 #include <EASTL/string_view.h>
 #include <EASTL/unique_ptr.h>
 #include <EASTL/span.h>
+#include <EASTL/tuple.h>
 #include <EASTL/unordered_set.h>
 DISABLE_GCC_WARNING_POP()
 
