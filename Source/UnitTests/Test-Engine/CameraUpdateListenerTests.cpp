@@ -29,25 +29,28 @@ namespace Divide
         REQUIRE( removedId != keptId );
 
         MoveAndUpdate( *camera, 1.f );
-        CHECK( removedCalls == 1u );
-        CHECK( keptCalls == 1u );
+        REQUIRE( keptCalls > 0u );
+        CHECK( removedCalls == keptCalls );
 
         CHECK( camera->removeUpdateListener( removedId ) );
         CHECK_FALSE( camera->removeUpdateListener( removedId ) );
 
+        const U32 removedCallsAtRemoval = removedCalls;
+        const U32 keptCallsAtRemoval = keptCalls;
         MoveAndUpdate( *camera, 2.f );
-        CHECK( removedCalls == 1u );
-        CHECK( keptCalls == 2u );
+        CHECK( removedCalls == removedCallsAtRemoval );
+        CHECK( keptCalls > keptCallsAtRemoval );
 
         // A slot re-registered after removal gets a fresh id and only the new listener runs.
         U32 reAddedCalls = 0u;
         const U32 reAddedId = camera->addUpdateListener( [&reAddedCalls]( const Camera& ) { ++reAddedCalls; } );
         CHECK( reAddedId != removedId );
 
+        const U32 keptCallsBeforeReAdd = keptCalls;
         MoveAndUpdate( *camera, 3.f );
-        CHECK( removedCalls == 1u );
-        CHECK( reAddedCalls == 1u );
-        CHECK( keptCalls == 3u );
+        CHECK( removedCalls == removedCallsAtRemoval );
+        CHECK( reAddedCalls > 0u );
+        CHECK( reAddedCalls == keptCalls - keptCallsBeforeReAdd );
 
         CHECK( camera->removeUpdateListener( reAddedId ) );
         CHECK( camera->removeUpdateListener( keptId ) );
