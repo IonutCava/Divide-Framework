@@ -491,7 +491,9 @@ draw grass unbent.
 straight up from the instance origin, follows the arc: the root stays upright,
 the tip leans by up to the node's bend angle, and the centreline keeps its
 length. The rest of each vertex's offset (half the card width, plus wind sway)
-turns rigidly with the blade's surface, so the card keeps its width.
+turns rigidly with the blade's surface, so the card keeps its width. An edge
+that reaches along the push drops as it turns, so on a short, wide or offset
+card it turns only until it is level with the root, and never sinks below it.
 `grassCameraPushBend()` also returns that turn as a quaternion, and `grass.glsl`
 applies it to the normal and tangent frame, so bent blades are lit as bent.
 The push points horizontally away from the camera and falls off between a

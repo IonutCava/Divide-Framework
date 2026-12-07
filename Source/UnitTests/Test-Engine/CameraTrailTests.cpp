@@ -11,7 +11,7 @@ namespace Divide
         constexpr U64 g_intervalUS = CameraTrail::SAMPLE_INTERVAL_US;
         constexpr I64 g_cameraGUID = 7;
 
-        [[nodiscard]] F32 Sum( const std::array<F32, CameraTrail::SAMPLE_COUNT>& weights )
+        [[nodiscard]] F32 Sum( const eastl::array<F32, CameraTrail::SAMPLE_COUNT>& weights )
         {
             F32 sum = 0.f;
             for ( const F32 weight : weights )
@@ -23,7 +23,7 @@ namespace Divide
 
         /// How far a blade that was held fully bent stays bent once the camera lets go of it: the trail samples older
         /// than the release still push, the newer ones do not.
-        [[nodiscard]] F32 ReleaseResponse( const CameraTrail& trail, const std::array<F32, CameraTrail::SAMPLE_COUNT>& weights, const F32 secondsSinceRelease )
+        [[nodiscard]] F32 ReleaseResponse( const CameraTrail& trail, const eastl::array<F32, CameraTrail::SAMPLE_COUNT>& weights, const F32 secondsSinceRelease )
         {
             F32 response = 0.f;
             for ( U8 i = 0u; i < CameraTrail::SAMPLE_COUNT; ++i )
@@ -37,12 +37,12 @@ namespace Divide
         }
 
         /// Furthest released grass swings past upright, as a negative fraction of the full bend.
-        [[nodiscard]] F32 DeepestSwingBack( const CameraTrail& trail, const std::array<F32, CameraTrail::SAMPLE_COUNT>& weights )
+        [[nodiscard]] F32 DeepestSwingBack( const CameraTrail& trail, const eastl::array<F32, CameraTrail::SAMPLE_COUNT>& weights )
         {
             F32 lowest = 1.f;
             for ( U8 i = 0u; i < CameraTrail::SAMPLE_COUNT; ++i )
             {
-                lowest = std::min( lowest, ReleaseResponse( trail, weights, trail.ageSeconds( i ) ) );
+                lowest = eastl::min( lowest, ReleaseResponse( trail, weights, trail.ageSeconds( i ) ) );
             }
             return lowest;
         }
@@ -112,9 +112,9 @@ namespace Divide
 
     TEST_CASE( "Grass camera push weights behave like a damped spring", "[camera][vegetation]" )
     {
-        std::array<F32, CameraTrail::SAMPLE_COUNT> weights{};
-        const std::array<F32, 3> frequencies{ { GrassCameraPushSettings::MIN_SPRING_FREQUENCY, GrassCameraPushSettings{}._springFrequency, GrassCameraPushSettings::MAX_SPRING_FREQUENCY } };
-        const std::array<F32, 3> dampings{ { GrassCameraPushSettings::MIN_SPRING_DAMPING, GrassCameraPushSettings{}._springDamping, GrassCameraPushSettings::MAX_SPRING_DAMPING } };
+        eastl::array<F32, CameraTrail::SAMPLE_COUNT> weights{};
+        const eastl::array<F32, 3> frequencies{ { GrassCameraPushSettings::MIN_SPRING_FREQUENCY, GrassCameraPushSettings{}._springFrequency, GrassCameraPushSettings::MAX_SPRING_FREQUENCY } };
+        const eastl::array<F32, 3> dampings{ { GrassCameraPushSettings::MIN_SPRING_DAMPING, GrassCameraPushSettings{}._springDamping, GrassCameraPushSettings::MAX_SPRING_DAMPING } };
 
         // A camera at rest must give the plain push at every point of the sample interval, or still grass would shimmer.
         for ( const F32 frequency : frequencies )
@@ -150,18 +150,24 @@ namespace Divide
         CHECK( DeepestSwingBack( trail, weights ) > -0.02f );
     }
 
-    TEST_CASE( "A bent grass card keeps its width and stays inside the push bounds factor", "[camera][vegetation]" )
+    TEST_CASE( "A bent grass card keeps its edges at their width, above its base and inside the push bounds factor", "[camera][vegetation]" )
     {
         // Mirrors grassCameraPushBend() in common/vegetationCameraPush.cmn for a blade pushed along +X.
-        const auto bend = []( const float3& fromRoot, const F32 turn )
+        const auto bentCentre = []( const F32 height, const F32 bendTurn )
         {
-            const F32 angle = 0.5f * turn;
+            const F32 angle = 0.5f * bendTurn;
             const F32 chord = angle > 1e-3f ? std::sin( angle ) / angle : 1.f;
-            const float3 bentCentre = float3{ std::sin( angle ), std::cos( angle ), 0.f } * (fromRoot.y * chord);
-            // Turning about -Z by the full surface angle.
+            return float3{ std::sin( angle ), std::cos( angle ), 0.f } * (height * chord);
+        };
+        const auto bend = [&bentCentre]( const float3& fromRoot, const F32 bendTurn )
+        {
+            const float3 centre = bentCentre( fromRoot.y, bendTurn );
+            const F32 edgeReach = fromRoot.x;
+            const F32 turn = edgeReach > 1e-4f ? eastl::min( bendTurn, std::asin( CLAMPED( centre.y / edgeReach, 0.f, 1.f ) ) ) : bendTurn;
+            // Turning about -Z.
             const F32 x = fromRoot.x * std::cos( turn );
             const F32 y = -fromRoot.x * std::sin( turn );
-            return bentCentre + float3{ x, y, fromRoot.z };
+            return centre + float3{ x, y, fromRoot.z };
         };
 
         for ( const F32 degrees : { 10.f, 45.f, 70.f, GrassCameraPushSettings::MAX_BEND_ANGLE } )
@@ -170,21 +176,30 @@ namespace Divide
             const F32 turn = degrees * to_F32( M_PI ) / 180.f;
             const F32 factor = VegetationGrassCameraPushFactor( degrees );
 
-            // Left and right corners of a card 0.6 m wide, from root to tip, in every orientation around the push.
-            for ( U8 yaw = 0u; yaw < 8u; ++yaw )
+            // Corners of cards 0.6 m wide, centred on the root or offset from it like the outer cards of a clump,
+            // from root to tip, in every orientation around the push.
+            for ( const F32 offset : { 0.f, 0.2f } )
             {
-                const F32 yawAngle = yaw * to_F32( M_PI ) / 4.f;
-                const float3 halfWidth{ 0.3f * std::cos( yawAngle ), 0.f, 0.3f * std::sin( yawAngle ) };
-                for ( const F32 height : { 0.f, 0.4f, 1.2f } )
+                for ( U8 yaw = 0u; yaw < 8u; ++yaw )
                 {
-                    const float3 left = float3{ 0.f, height, 0.f } - halfWidth;
-                    const float3 right = float3{ 0.f, height, 0.f } + halfWidth;
-                    const float3 bentLeft = bend( left, turn );
-                    const float3 bentRight = bend( right, turn );
+                    const F32 yawAngle = yaw * to_F32( M_PI ) / 4.f;
+                    const float3 halfWidth{ 0.3f * std::cos( yawAngle ), 0.f, 0.3f * std::sin( yawAngle ) };
+                    const float3 cardOffset{ offset * std::sin( yawAngle ), 0.f, -offset * std::cos( yawAngle ) };
+                    for ( const F32 height : { 0.f, 0.1f, 0.4f, 1.2f } )
+                    {
+                        CAPTURE( offset, yaw, height );
+                        const float3 centre = bentCentre( height, turn );
+                        for ( const float3& corner : { float3{ 0.f, height, 0.f } + cardOffset - halfWidth,
+                                                       float3{ 0.f, height, 0.f } + cardOffset + halfWidth } )
+                        {
+                            const float3 bent = bend( corner, turn );
+                            const float3 sideways{ corner.x, 0.f, corner.z };
 
-                    CHECK( bentLeft.distance( bentRight ) == Catch::Approx( 0.6f ).epsilon( 1e-4 ) );
-                    CHECK( bentLeft.distance( left ) <= factor * left.length() + 1e-4f );
-                    CHECK( bentRight.distance( right ) <= factor * right.length() + 1e-4f );
+                            CHECK( bent.distance( centre ) == Catch::Approx( sideways.length() ).epsilon( 1e-4 ) );
+                            CHECK( bent.y >= -1e-5f );
+                            CHECK( bent.distance( corner ) <= factor * corner.length() + 1e-4f );
+                        }
+                    }
                 }
             }
         }

@@ -755,7 +755,7 @@ private:
     std::stack<CameraSnapshot, fixed_vector<CameraSnapshot, MAX_CAMERA_SNAPSHOTS>> _cameraSnapshots;
 
     std::array<CameraSnapshot, Config::MAX_LOCAL_PLAYER_COUNT> _cameraSnapshotHistory;
-    std::array<CameraTrail, Config::MAX_LOCAL_PLAYER_COUNT> _cameraTrails;
+    eastl::array<CameraTrail, Config::MAX_LOCAL_PLAYER_COUNT> _cameraTrails;
     PlayerIndex _activeCameraTrail = 0u;
 
     std::stack<Rect<I32>> _viewportStack;

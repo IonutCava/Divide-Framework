@@ -122,7 +122,7 @@ struct VegetationData
 /// lengths add up to at most sqrt(2) times that distance. Keep in sync with grassCameraPushFactor() in that file.
 [[nodiscard]] inline F32 VegetationGrassCameraPushFactor( const F32 bendAngleDegrees ) noexcept
 {
-    const F32 turn = Angle::to_RADIANS( Angle::DEGREES_F{ std::max( bendAngleDegrees, 0.f ) } ).value;
+    const F32 turn = Angle::to_RADIANS( Angle::DEGREES_F{ eastl::max( bendAngleDegrees, 0.f ) } ).value;
     return 2.f * std::numbers::sqrt2_v<F32> * std::sin( 0.5f * turn );
 }
 
@@ -131,12 +131,12 @@ struct VegetationData
 inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
                                               const F32 springFrequency,
                                               const F32 springDamping,
-                                              std::array<F32, CameraTrail::SAMPLE_COUNT>& weightsOut ) noexcept
+                                              eastl::array<F32, CameraTrail::SAMPLE_COUNT>& weightsOut ) noexcept
 {
     const F32 window = Time::MicrosecondsToSeconds<F32, U64>( CameraTrail::SAMPLE_INTERVAL_US * CameraTrail::SAMPLE_COUNT );
     const F32 angularFrequency = to_F32( M_PI_MUL_2 ) * springFrequency;
     const F32 decay = springDamping * angularFrequency;
-    const F32 dampedFrequency = angularFrequency * std::sqrt( std::max( 1.f - SQUARED( springDamping ), 0.f ) );
+    const F32 dampedFrequency = angularFrequency * std::sqrt( eastl::max( 1.f - SQUARED( springDamping ), 0.f ) );
 
     F32 sum = 0.f;
     for ( U8 i = 0u; i < CameraTrail::SAMPLE_COUNT; ++i )
@@ -171,7 +171,7 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
         minEye = Min( minEye, eye );
         maxEye = Max( maxEye, eye );
     }
-    return float4{ (minEye + maxEye) * 0.5f, (maxEye - minEye).length() * 0.5f + std::max( pushRadius, 0.f ) };
+    return float4{ (minEye + maxEye) * 0.5f, (maxEye - minEye).length() * 0.5f + eastl::max( pushRadius, 0.f ) };
 }
 
 /// Reach of a grass instance from its origin: the blades with their wind sway, camera push and view displacement
@@ -181,7 +181,7 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
     const F32 absScale = std::abs( scale );
     const F32 blade = grassExtents.w * absScale + 0.25f * std::max( 1.f, std::abs( absScale - 1.f ) );
     const F32 sway = 0.075f * (3.f * std::abs( windX ) + 1.5f * std::abs( windZ ) + 0.128f);
-    return (blade * (1.f + sway) + 0.5f * grassExtents.y * absScale + 0.5f) * (1.f + std::max( cameraPushFactor, 0.f ));
+    return (blade * (1.f + sway) + 0.5f * grassExtents.y * absScale + 0.5f) * (1.f + eastl::max( cameraPushFactor, 0.f ));
 }
 
 /// Reach of a tree instance from its origin, as the cull shader tests it: the mesh plus TREE_WIND_PADDING.

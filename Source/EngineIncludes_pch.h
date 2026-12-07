@@ -92,6 +92,8 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 DISABLE_GCC_WARNING_PUSH(nonnull)
 #include <EASTL/list.h>
 #include <EASTL/array.h>
+#include <EASTL/bit.h>
+#include <EASTL/numeric_limits.h>
 #include <EASTL/stack.h>
 #include <EASTL/queue.h>
 #include <EASTL/set.h>

@@ -69,7 +69,7 @@ namespace Divide
             return Time::MicrosecondsToSeconds<F32, U64>( (_latestTimeUS - _newestSampleTimeUS) + SAMPLE_INTERVAL_US * sample );
         }
 
-        std::array<float3, SAMPLE_COUNT> _eyes{};
+        eastl::array<float3, SAMPLE_COUNT> _eyes{};
         float3 _latestEye{};
         U64 _latestTimeUS = 0u;
         U64 _newestSampleTimeUS = 0u;

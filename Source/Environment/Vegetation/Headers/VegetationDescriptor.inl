@@ -53,14 +53,14 @@ inline F32 ReadVegetationTuning( const boost::property_tree::ptree& pt, const ch
 }
 
 /// Broken tuning is logged and replaced rather than rejected, so one bad value never stops a terrain from loading.
-inline F32 ClampVegetationTuning( const char* name, const F32 value, const F32 fallback, const F32 minValue, const F32 maxValue, const std::string_view source )
+inline F32 ClampVegetationTuning( const char* name, const F32 value, const F32 fallback, const F32 minValue, const F32 maxValue, const char* source )
 {
     if ( std::isfinite( value ) && value >= minValue && value <= maxValue )
     {
         return value;
     }
 
-    const F32 clamped = std::isfinite( value ) ? std::clamp( value, minValue, maxValue ) : fallback;
+    const F32 clamped = std::isfinite( value ) ? CLAMPED( value, minValue, maxValue ) : fallback;
     Console::warnfn( "Vegetation setting [ {} ] = [ {} ] in {} is outside [ {}, {} ]. Using [ {} ].", name, value, source, minValue, maxValue, clamped );
     return clamped;
 }
@@ -89,11 +89,11 @@ inline void GrassCameraPushSettings::loadFromXML( const boost::property_tree::pt
     };
 
     _enabled = pt.get<bool>( "vegetation.cameraPush", _enabled );
-    _radius = readPositive( "vegetation.cameraPushRadius", _radius );
-    _bendAngle = std::min( readNonNegative( "vegetation.cameraPushBendAngle", _bendAngle ), MAX_BEND_ANGLE );
-    _height = readPositive( "vegetation.cameraPushHeight", _height );
-    _springFrequency = std::clamp( readPositive( "vegetation.cameraPushSpringFrequency", _springFrequency ), MIN_SPRING_FREQUENCY, MAX_SPRING_FREQUENCY );
-    _springDamping = std::clamp( readPositive( "vegetation.cameraPushSpringDamping", _springDamping ), MIN_SPRING_DAMPING, MAX_SPRING_DAMPING );
+    _radius = eastl::max( readPositive( "vegetation.cameraPushRadius", _radius ), MIN_RADIUS );
+    _bendAngle = eastl::min( readNonNegative( "vegetation.cameraPushBendAngle", _bendAngle ), MAX_BEND_ANGLE );
+    _height = eastl::max( readPositive( "vegetation.cameraPushHeight", _height ), MIN_HEIGHT );
+    _springFrequency = CLAMPED( readPositive( "vegetation.cameraPushSpringFrequency", _springFrequency ), MIN_SPRING_FREQUENCY, MAX_SPRING_FREQUENCY );
+    _springDamping = CLAMPED( readPositive( "vegetation.cameraPushSpringDamping", _springDamping ), MIN_SPRING_DAMPING, MAX_SPRING_DAMPING );
 }
 
 inline boost::property_tree::ptree VegetationSavedSettings( const boost::property_tree::ptree& nodeXML )

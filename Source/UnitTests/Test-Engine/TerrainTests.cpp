@@ -133,6 +133,12 @@ namespace Divide
         CHECK( ReadVegetationTuning( tree, "vegetation.cameraPushHeight", 3.f ) == Catch::Approx( 3.f ) );
         CHECK( ReadVegetationTuning( tree, "vegetation.missingKey", 3.f ) == Catch::Approx( 3.f ) );
         CHECK( ReadVegetationTuning( tree, "vegetation.cameraPushSpringDamping", 3.f ) == Catch::Approx( 0.f ) );
+
+        tree.put( "vegetation.cameraPushRadius", 0.01f );
+        tree.put( "vegetation.cameraPushHeight", 0.1f );
+        loaded.loadFromXML( tree );
+        CHECK( loaded._radius == Catch::Approx( GrassCameraPushSettings::MIN_RADIUS ) );
+        CHECK( loaded._height == Catch::Approx( GrassCameraPushSettings::MIN_HEIGHT ) );
     }
 
     TEST_CASE( "Out-of-range vegetation tuning is clamped instead of failing the load", "[vegetation][serialization]" )
@@ -140,7 +146,7 @@ namespace Divide
         CHECK( ClampVegetationTuning( "frequency", 2.f, 1.f, 1.f, 3.5f, "test" ) == Catch::Approx( 2.f ) );
         CHECK( ClampVegetationTuning( "frequency", 4.f, 1.f, 1.f, 3.5f, "test" ) == Catch::Approx( 3.5f ) );
         CHECK( ClampVegetationTuning( "radius", -1.f, 1.75f, GrassCameraPushSettings::MIN_RADIUS, F32_MAX, "test" ) == Catch::Approx( GrassCameraPushSettings::MIN_RADIUS ) );
-        CHECK( ClampVegetationTuning( "radius", std::numeric_limits<F32>::quiet_NaN(), 1.75f, GrassCameraPushSettings::MIN_RADIUS, F32_MAX, "test" ) == Catch::Approx( 1.75f ) );
+        CHECK( ClampVegetationTuning( "radius", eastl::numeric_limits<F32>::quiet_NaN(), 1.75f, GrassCameraPushSettings::MIN_RADIUS, F32_MAX, "test" ) == Catch::Approx( 1.75f ) );
     }
 
     TEST_CASE( "Saved terrain node vegetation settings survive until the vegetation exists", "[vegetation][serialization]" )

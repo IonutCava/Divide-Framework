@@ -117,7 +117,7 @@ namespace Divide
             };
             for ( const F32 value : values )
             {
-                hash = (hash ^ std::bit_cast<U32>( value )) * prime_64_const;
+                hash = (hash ^ eastl::bit_cast<U32>( value )) * prime_64_const;
             }
 
             hash = (hash ^ descriptor.chunkSize) * prime_64_const;
@@ -127,8 +127,8 @@ namespace Divide
                 hash = _ID( GetVariable( terrain, "descriptor" ).c_str(), hash );
                 hash = _ID( GetVariable( terrain, "heightfield" ).c_str(), hash );
                 hash = (hash ^ (to_U64( terrain._dimensions.x ) << 16 | terrain._dimensions.y)) * prime_64_const;
-                hash = (hash ^ std::bit_cast<U32>( terrain._altitudeRange.x )) * prime_64_const;
-                hash = (hash ^ std::bit_cast<U32>( terrain._altitudeRange.y )) * prime_64_const;
+                hash = (hash ^ eastl::bit_cast<U32>( terrain._altitudeRange.x )) * prime_64_const;
+                hash = (hash ^ eastl::bit_cast<U32>( terrain._altitudeRange.y )) * prime_64_const;
             }
             return hash;
         }
@@ -1021,7 +1021,7 @@ namespace Divide
         // The padding only grows, so wind that keeps changing direction does not rebuild the bounds every frame.
         const float2 wind{ std::max( instance._boundsWind.x, std::abs( windX ) ),
                            std::max( instance._boundsWind.y, std::abs( windZ ) ) };
-        const F32 pushFactor = std::max( instance._boundsCameraPushFactor, cameraPushFactor );
+        const F32 pushFactor = eastl::max( instance._boundsCameraPushFactor, cameraPushFactor );
         if ( wind == instance._boundsWind && COMPARE( pushFactor, instance._boundsCameraPushFactor ) )
         {
             return;
@@ -1106,11 +1106,11 @@ namespace Divide
 
             // A chunk the trail cannot reach gets a zero bend angle, so its vertices skip the trail and its cull adds no padding.
             F32 bendAngle = 0.f;
-            std::array<float4, CameraTrail::SAMPLE_COUNT> trailSamples{};
+            eastl::array<float4, CameraTrail::SAMPLE_COUNT> trailSamples{};
             if ( _cameraPush._enabled &&
                  SQUARED( nearestRoot.x - trailBounds.x ) + SQUARED( nearestRoot.z - trailBounds.z ) <= SQUARED( trailReach ) )
             {
-                std::array<F32, CameraTrail::SAMPLE_COUNT> weights;
+                eastl::array<F32, CameraTrail::SAMPLE_COUNT> weights;
                 VegetationGrassCameraPushWeights( trail, _cameraPush._springFrequency, _cameraPush._springDamping, weights );
                 for ( U8 i = 0u; i < CameraTrail::SAMPLE_COUNT; ++i )
                 {

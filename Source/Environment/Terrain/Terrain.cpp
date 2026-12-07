@@ -1616,11 +1616,14 @@ float2 Terrain::getAltitudeRange() const noexcept
 void Terrain::saveToXML(boost::property_tree::ptree& pt) const
 {
     SaveToXML(_descriptor, pt);
-    if ( _vegetation != INVALID_HANDLE<Vegetation> )
     {
-        if ( const Vegetation* vegetation = Get( _vegetation ) )
+        LockGuard<Mutex> w_lock( _vegetationLock );
+        if ( _vegetation != INVALID_HANDLE<Vegetation> )
         {
-            vegetation->saveSettingsToXML( pt );
+            if ( const Vegetation* vegetation = Get( _vegetation ) )
+            {
+                vegetation->saveSettingsToXML( pt );
+            }
         }
     }
     Object3D::saveToXML(pt);

@@ -123,7 +123,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const boost::property_tree::ptr
         const auto readPushSetting = [&]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
         {
             const F32 value = ReadVegetationTuning( descTree, Util::StringFormat( "vegetation.<xmlattr>.{}", name ).c_str(), fallback );
-            return ClampVegetationTuning( name, value, fallback, minValue, maxValue, terrainDescriptorPath.string() );
+            return ClampVegetationTuning( name, value, fallback, minValue, maxValue, terrainDescriptorPath.string().c_str() );
         };
         const F32 grassCameraPushRadius = readPushSetting( "cameraPushRadius", pushDefaults._radius, GrassCameraPushSettings::MIN_RADIUS, F32_MAX );
         const F32 grassCameraPushBendAngle = readPushSetting( "cameraPushBendAngle", pushDefaults._bendAngle, 0.f, GrassCameraPushSettings::MAX_BEND_ANGLE );
