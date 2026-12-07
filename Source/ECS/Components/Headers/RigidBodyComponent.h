@@ -51,6 +51,12 @@ namespace Divide {
     /// Packed pending world pose (orientation, translation, scale) a terrain collider was last rejected at
     using TerrainPoseKey = std::array<F32, 10>;
 
+    struct TerrainPoseRejection
+    {
+        TerrainPoseKey _pose{};
+        U64 _heightRevision = 0u;
+    };
+
     enum class StaticSubmeshCollider : U32
     {
         NONE = 0,
@@ -86,17 +92,29 @@ namespace Divide {
             friend class Terrain;
             static bool terrainGeometryRejected(const RigidBodyComponent& body) noexcept { return body._terrainGeometryRejected; }
             static void rejectTerrainGeometry(RigidBodyComponent& body, const bool rejected = true) noexcept { body._terrainGeometryRejected = rejected; }
-            static bool setTerrainTransformRejected(RigidBodyComponent& body, const bool rejected, const TerrainPoseKey& pose = {}, const U64 heightRevision = 0u) noexcept
+            /// Returns whether the body was already rejected. Only a rejected terrain allocates the record.
+            static bool setTerrainTransformRejected(RigidBodyComponent& body, const bool rejected, const TerrainPoseKey& pose = {}, const U64 heightRevision = 0u)
             {
-                body._rejectedTerrainPose = pose;
-                body._rejectedTerrainHeightRevision = heightRevision;
-                return std::exchange(body._terrainTransformRejected, rejected);
+                const bool wasRejected = body._terrainPoseRejection != nullptr;
+                if (!rejected)
+                {
+                    body._terrainPoseRejection.reset();
+                    return wasRejected;
+                }
+                if (!wasRejected)
+                {
+                    body._terrainPoseRejection = std::make_unique<TerrainPoseRejection>();
+                }
+                body._terrainPoseRejection->_pose = pose;
+                body._terrainPoseRejection->_heightRevision = heightRevision;
+                return wasRejected;
             }
             /// True while the terrain stays rejected at the same pose and height revision, so creation is not retried
             [[nodiscard]] static bool terrainTransformStillRejected(const RigidBodyComponent& body, const TerrainPoseKey& pose, const U64 heightRevision) noexcept
             {
-                return body._terrainTransformRejected && body._rejectedTerrainHeightRevision == heightRevision &&
-                       std::memcmp(body._rejectedTerrainPose.data(), pose.data(), sizeof(F32) * pose.size()) == 0;
+                const TerrainPoseRejection* rejection = body._terrainPoseRejection.get();
+                return rejection != nullptr && rejection->_heightRevision == heightRevision &&
+                       std::memcmp(rejection->_pose.data(), pose.data(), sizeof(F32) * pose.size()) == 0;
             }
             static bool submeshColliderGeometryRejected(const RigidBodyComponent& body, const StaticSubmeshCollider mode) noexcept
             {
@@ -119,17 +137,16 @@ namespace Divide {
         bool filterCollision(const RigidBodyComponent& collider);
 
       private:
-        TerrainPoseKey _rejectedTerrainPose{};
-        U64 _rejectedTerrainHeightRevision = 0u;
-        U8 _rejectedSubmeshColliderModes = 0u;
-        bool _terrainGeometryRejected = false;
-        bool _terrainTransformRejected = false;
-        bool _nonStaticTerrainGroupLogged = false;
-        PhysicsAsset_uptr _rigidBody;
         DELEGATE<void, const RigidBodyComponent&> _collisionCbk;
+        PhysicsAsset_uptr _rigidBody;
+        /// Set only while a terrain collider is rejected for its transform, so other bodies pay one pointer
+        std::unique_ptr<TerrainPoseRejection> _terrainPoseRejection;
+        StaticSubmeshCollider _appliedSubmeshCollider = StaticSubmeshCollider::COUNT;
         /// Group last applied to _rigidBody; RigidBodySystem applies changes at frame start
         PhysicsGroup _appliedCollisionGroup = PhysicsGroup::GROUP_COUNT;
-        StaticSubmeshCollider _appliedSubmeshCollider = StaticSubmeshCollider::COUNT;
+        U8 _rejectedSubmeshColliderModes = 0u;
+        bool _terrainGeometryRejected = false;
+        bool _nonStaticTerrainGroupLogged = false;
     END_COMPONENT(RigidBody)
 
     
