@@ -203,8 +203,8 @@ namespace Divide
     [[nodiscard]] bool EqualActiveBindings( const DescriptorSet& lhs, const DescriptorSet& rhs ) noexcept;
 
     // The composed binding for each slot (overrides win over the base), without copying the bindings.
-    using ComposedBindingSlots = eastl::array<const DescriptorSetBinding*, MAX_BINDINGS_PER_DESCRIPTOR_SET>;
-    // Completes the eastl::array specialization before its use as a return type (MSVC C4686).
+    using ComposedBindingSlots = std::array<const DescriptorSetBinding*, MAX_BINDINGS_PER_DESCRIPTOR_SET>;
+    // Completes the std::array specialization before its use as a return type (MSVC C4686).
     static_assert( sizeof( ComposedBindingSlots ) > 0u );
     [[nodiscard]] ComposedBindingSlots ComposeResourceBindingSlots( const ResourceBindingHandle& base, const DescriptorSet& overrides ) noexcept;
     // Same result as comparing ComposeResourceBindings() of both sides slot by slot, independent of binding order.
