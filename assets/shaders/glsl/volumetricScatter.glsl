@@ -4,6 +4,9 @@
 // Output: rgb = in-scattered radiance, a = view distance of the depth sample used (for reprojection and upsampling).
 
 #include "utility.frag"
+
+// Largest view distance stored in the half-float scatter targets' alpha (half max is 65504).
+#define MAX_STORED_DISTANCE 65000.f
 #include "shadowMapping.frag"
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDepth;
@@ -47,6 +50,7 @@ void main()
 
     const vec3 viewPosition = ViewSpacePos(VAR._texCoord, depth, invProjectionMatrix);
     const float sceneDistance = length(viewPosition);
+    const float storedDistance = min(sceneDistance, MAX_STORED_DISTANCE);
     const vec3 cameraW = invViewMatrix[3].xyz;
     const vec3 rayDirW = normalize(mat3(invViewMatrix) * viewPosition);
 
@@ -66,7 +70,7 @@ void main()
 
     if (!anyLight)
     {
-        _scatterOut = vec4(0.f, 0.f, 0.f, sceneDistance);
+        _scatterOut = vec4(0.f, 0.f, 0.f, storedDistance);
         return;
     }
 
@@ -102,12 +106,15 @@ void main()
         transmittance *= stepTransmittance;
     }
 
-    _scatterOut = vec4(inScatter * mediumParams.w, sceneDistance);
+    _scatterOut = vec4(inScatter * mediumParams.w, storedDistance);
 }
 
 -- Fragment.Temporal
 
 #include "utility.frag"
+
+// Largest view distance stored in the half-float scatter targets' alpha (half max is 65504).
+#define MAX_STORED_DISTANCE 65000.f
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texCurrent;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texHistory;
@@ -146,7 +153,7 @@ void main()
     }
 
     const vec4 history = texture(texHistory, previousUV);
-    const float expectedDistance = length((previousViewMatrix * positionW).xyz);
+    const float expectedDistance = min(length((previousViewMatrix * positionW).xyz), MAX_STORED_DISTANCE);
     if (abs(history.a - expectedDistance) > 0.1f * expectedDistance + 0.5f)
     {
         return;
@@ -172,6 +179,9 @@ void main()
 -- Fragment.Composite
 
 #include "utility.frag"
+
+// Largest view distance stored in the half-float scatter targets' alpha (half max is 65504).
+#define MAX_STORED_DISTANCE 65000.f
 #include "sceneData.cmn"
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
@@ -187,7 +197,7 @@ void main()
     const ivec2 pixel = ivec2(gl_FragCoord.xy);
     const vec4 screenColour = texelFetch(texScreen, pixel, 0);
     const float depth = texelFetch(texDepth, pixel, 0).r;
-    const float sceneDistance = length(ViewSpacePos(VAR._texCoord, depth, invProjectionMatrix));
+    const float sceneDistance = min(length(ViewSpacePos(VAR._texCoord, depth, invProjectionMatrix)), MAX_STORED_DISTANCE);
 
     // Depth-aware 3x3 tent upsample: blurs the jittered march and keeps shafts off foreground edges.
     const ivec2 scatterSize = textureSize(texScatter, 0);
