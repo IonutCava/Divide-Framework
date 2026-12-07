@@ -1108,6 +1108,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         {
             config.debug.renderer.enableRenderAPIBestPractices = false;
         }
+        config.audio.enableMusic = RenderSmokeTest::MusicRequested();
     }
 
 #if DVD_ALLOCATION_TRACKING

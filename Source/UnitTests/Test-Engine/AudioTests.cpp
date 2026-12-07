@@ -3,6 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "Core/Headers/Application.h"
+#include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
@@ -448,6 +449,50 @@ namespace Divide
         CHECK( sfx.musicTrackCount( 0u ) == 1u );
         sfx.removeMusic( second );
         CHECK( sfx.musicTrackCount( 0u ) == 0u );
+    }
+
+    TEST_CASE( "Disabled music neither starts nor becomes the current playlist", "[audio]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const AudioDriverScope audioDriver( "dummy" );
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        SFXDevice& sfx = context.sfx();
+        sfx.apiID( SFXDevice::AudioAPI::SDL );
+        REQUIRE( sfx.initAudioAPI() == ErrorCode::NO_ERR );
+
+        CHECK( sfx.musicEnabled() );
+        context.config().changed( false );
+        sfx.setMusicEnabled( false );
+        CHECK_FALSE( sfx.musicEnabled() );
+        CHECK_FALSE( context.config().audio.enableMusic );
+        CHECK( context.config().changed() );
+
+        const Handle<AudioDescriptor> track{ ._generation = 0u, ._index = 1u };
+        sfx.addMusic( 0u, track );
+        CHECK_FALSE( sfx.playMusic( 0u ) );
+        CHECK_FALSE( Attorney::MusicRemovalTestAccess::HasCurrentPlaylist( sfx ) );
+        CHECK_FALSE( Attorney::MusicRemovalTestAccess::HasCachedMusic( sfx, track ) );
+
+        sfx.playMusic( track );
+        CHECK_FALSE( Attorney::MusicRemovalTestAccess::HasCachedMusic( sfx, track ) );
+        CHECK_FALSE( Attorney::MusicRemovalTestAccess::IsTrackPlaying( sfx ) );
+
+        sfx.removeMusic( track );
+
+        // Re-enabling restarts playlist 0, which is now empty, so nothing becomes current
+        sfx.setMusicEnabled( true );
+        CHECK( sfx.musicEnabled() );
+        CHECK_FALSE( Attorney::MusicRemovalTestAccess::HasCurrentPlaylist( sfx ) );
+        context.config().changed( false );
     }
 
     TEST_CASE( "A finished music track advances the playlist once", "[audio]" )

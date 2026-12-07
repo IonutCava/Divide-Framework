@@ -6,6 +6,8 @@
 #include "Platform/Audio/sdl_mixer/Headers/SDLWrapper.h"
 #include "Platform/Audio/openAl/Headers/ALWrapper.h"
 
+#include "Core/Headers/Configuration.h"
+#include "Core/Headers/PlatformContext.h"
 #include "Utility/Headers/Localization.h"
 
 namespace Divide {
@@ -180,10 +182,37 @@ bool SFXDevice::playMusic(const U32 playlistEntry) {
     return false;
 }
 
+bool SFXDevice::musicEnabled() const noexcept
+{
+    return _context.config().audio.enableMusic;
+}
+
+void SFXDevice::setMusicEnabled( const bool enabled )
+{
+    Configuration& config = _context.config();
+    if ( config.audio.enableMusic == enabled )
+    {
+        return;
+    }
+
+    config.audio.enableMusic = enabled;
+    config.changed( true );
+
+    if ( enabled )
+    {
+        auto ret = playMusic( 0u );
+        DIVIDE_UNUSED( ret );
+    }
+    else
+    {
+        stopMusic();
+    }
+}
+
 bool SFXDevice::playMusic(const MusicPlaylist& playlist) {
     PROFILE_SCOPE_AUTO( Divide::Profiler::Category::Sound );
 
-    if (!playlist.second.empty()) {
+    if (!playlist.second.empty() && musicEnabled()) {
         _currentPlaylist = playlist;
         _pendingMusic = INVALID_HANDLE<AudioDescriptor>;
         _pendingDirectMusic = false;
@@ -203,6 +232,11 @@ bool SFXDevice::playMusic(const MusicPlaylist& playlist) {
 
 void SFXDevice::playMusic(const Handle<AudioDescriptor> music) {
     PROFILE_SCOPE_AUTO( Divide::Profiler::Category::Sound );
+
+    if ( music != INVALID_HANDLE<AudioDescriptor> && !musicEnabled() )
+    {
+        return;
+    }
 
     if ( music == INVALID_HANDLE<AudioDescriptor> || _musicPlaybackGate.requestPlayback() )
     {
