@@ -11,7 +11,7 @@ namespace Divide
         constexpr U64 g_intervalUS = CameraTrail::SAMPLE_INTERVAL_US;
         constexpr I64 g_cameraGUID = 7;
 
-        [[nodiscard]] F32 Sum( const eastl::array<F32, CameraTrail::SAMPLE_COUNT>& weights )
+        [[nodiscard]] F32 Sum( const std::array<F32, CameraTrail::SAMPLE_COUNT>& weights )
         {
             F32 sum = 0.f;
             for ( const F32 weight : weights )
@@ -23,7 +23,7 @@ namespace Divide
 
         /// How far a blade that was held fully bent stays bent once the camera lets go of it: the trail samples older
         /// than the release still push, the newer ones do not.
-        [[nodiscard]] F32 ReleaseResponse( const CameraTrail& trail, const eastl::array<F32, CameraTrail::SAMPLE_COUNT>& weights, const F32 secondsSinceRelease )
+        [[nodiscard]] F32 ReleaseResponse( const CameraTrail& trail, const std::array<F32, CameraTrail::SAMPLE_COUNT>& weights, const F32 secondsSinceRelease )
         {
             F32 response = 0.f;
             for ( U8 i = 0u; i < CameraTrail::SAMPLE_COUNT; ++i )
@@ -37,12 +37,12 @@ namespace Divide
         }
 
         /// Furthest released grass swings past upright, as a negative fraction of the full bend.
-        [[nodiscard]] F32 DeepestSwingBack( const CameraTrail& trail, const eastl::array<F32, CameraTrail::SAMPLE_COUNT>& weights )
+        [[nodiscard]] F32 DeepestSwingBack( const CameraTrail& trail, const std::array<F32, CameraTrail::SAMPLE_COUNT>& weights )
         {
             F32 lowest = 1.f;
             for ( U8 i = 0u; i < CameraTrail::SAMPLE_COUNT; ++i )
             {
-                lowest = eastl::min( lowest, ReleaseResponse( trail, weights, trail.ageSeconds( i ) ) );
+                lowest = std::min( lowest, ReleaseResponse( trail, weights, trail.ageSeconds( i ) ) );
             }
             return lowest;
         }
@@ -112,9 +112,9 @@ namespace Divide
 
     TEST_CASE( "Grass camera push weights behave like a damped spring", "[camera][vegetation]" )
     {
-        eastl::array<F32, CameraTrail::SAMPLE_COUNT> weights{};
-        const eastl::array<F32, 3> frequencies{ { GrassCameraPushSettings::MIN_SPRING_FREQUENCY, GrassCameraPushSettings{}._springFrequency, GrassCameraPushSettings::MAX_SPRING_FREQUENCY } };
-        const eastl::array<F32, 3> dampings{ { GrassCameraPushSettings::MIN_SPRING_DAMPING, GrassCameraPushSettings{}._springDamping, GrassCameraPushSettings::MAX_SPRING_DAMPING } };
+        std::array<F32, CameraTrail::SAMPLE_COUNT> weights{};
+        const std::array<F32, 3> frequencies{ { GrassCameraPushSettings::MIN_SPRING_FREQUENCY, GrassCameraPushSettings{}._springFrequency, GrassCameraPushSettings::MAX_SPRING_FREQUENCY } };
+        const std::array<F32, 3> dampings{ { GrassCameraPushSettings::MIN_SPRING_DAMPING, GrassCameraPushSettings{}._springDamping, GrassCameraPushSettings::MAX_SPRING_DAMPING } };
 
         // A camera at rest must give the plain push at every point of the sample interval, or still grass would shimmer.
         for ( const F32 frequency : frequencies )
@@ -163,7 +163,7 @@ namespace Divide
         {
             const float3 centre = bentCentre( fromRoot.y, bendTurn );
             const F32 edgeReach = fromRoot.x;
-            const F32 turn = edgeReach > 1e-4f ? eastl::min( bendTurn, std::asin( CLAMPED( centre.y / edgeReach, 0.f, 1.f ) ) ) : bendTurn;
+            const F32 turn = edgeReach > 1e-4f ? std::min( bendTurn, std::asin( std::clamp( centre.y / edgeReach, 0.f, 1.f ) ) ) : bendTurn;
             // Turning about -Z.
             const F32 x = fromRoot.x * std::cos( turn );
             const F32 y = -fromRoot.x * std::sin( turn );
