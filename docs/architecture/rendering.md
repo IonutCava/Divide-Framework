@@ -521,6 +521,31 @@ depth `sky.glsl` writes) weighted by `GOD_RAYS_SUN_FALLOFF`
 `toneMap.glsl` before the tonemap curve. This is independent of shadow-map
 volumetric scattering.
 
+HDR operators run in `FilterType` order, so an operator that adds radiance must
+precede depth of field, motion blur, and bloom. The luminance histogram is built
+before the HDR operators, so their output does not affect auto-exposure.
+
+### Volumetric scattering
+
+`VolumetricScatterPreRenderOperator` (`FILTER_VOLUMETRIC_SCATTERING`) adds
+shadowed in-scattering from directional lights. It marches each view ray at
+reduced resolution through the cascaded shadow maps
+(`getVolumeShadowDirectional` in `shadowMapping.frag`), optionally blends the
+result with reprojected history, and adds it to the HDR target with a
+depth-aware upsample in `volumetricScatter.glsl`. Geometry fog stays in
+`ApplyFog`; the operator adds light and does not attenuate the scene.
+
+The shadow pass records in parallel with PostFX, so the operator cannot know
+this frame's shadow slots when it records. `LightPool::generateShadowMaps`
+therefore writes each directional slot's scattering colour and direction into
+`CSMShadowProperties` next to its matrices, and clears the colour of unused
+slots. A light scatters only when it casts shadows and its
+`DirectionalLightComponent::volumetricScattering` toggle is on.
+`LightPool::VolumetricScatterLightCount` lets the operator skip all passes when
+no slot scatters; it can lag by one frame. Global settings live under
+`rendering.postFX.volumetricScattering` and are clamped by
+`VolumetricScattering::Sanitise`.
+
 ## Planned/incomplete feature integration
 
 Treat planned or partially implemented features as unsupported until the full

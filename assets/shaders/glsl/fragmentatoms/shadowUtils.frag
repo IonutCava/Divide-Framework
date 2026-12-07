@@ -24,6 +24,10 @@ struct SpotShadowProperties
 struct CSMShadowProperties
 {
     vec4  dvd_shadowLightDetails;
+    // xyz = volumetric in-scatter colour (zero = no scattering), w = 1 when scattering
+    vec4  dvd_shadowLightScattering;
+    // xyz = world-space light travel direction
+    vec4  dvd_shadowLightDirection;
     vec4  dvd_shadowLightPosition[MAX_CSM_SPLITS_PER_LIGHT];
     mat4  dvd_shadowLightVP[MAX_CSM_SPLITS_PER_LIGHT];
 };

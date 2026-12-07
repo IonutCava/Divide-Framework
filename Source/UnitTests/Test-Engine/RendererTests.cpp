@@ -41,6 +41,7 @@
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
+#include "Rendering/Lighting/Headers/VolumetricScattering.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
 #include "Rendering/RenderPass/Headers/RenderPassExecutor.h"
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
@@ -866,10 +867,13 @@ namespace Divide
         STATIC_CHECK( offsetof(Point, _position) == sizeof(float4) );
         STATIC_CHECK( sizeof(Spot) == 2u * sizeof(float4) + sizeof(mat4<F32>) );
         STATIC_CHECK( offsetof(Spot, _vpMatrix) == 2u * sizeof(float4) );
-        STATIC_CHECK( sizeof(CSM) == (1u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) +
+        // Mirrors CSMShadowProperties in shadowUtils.frag: details, scattering, direction, positions, matrices.
+        STATIC_CHECK( sizeof(CSM) == (3u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) +
                                      Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT * sizeof(mat4<F32>) );
-        STATIC_CHECK( offsetof(CSM, _position) == sizeof(float4) );
-        STATIC_CHECK( offsetof(CSM, _vpMatrix) == (1u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) );
+        STATIC_CHECK( offsetof(CSM, _scattering) == sizeof(float4) );
+        STATIC_CHECK( offsetof(CSM, _direction) == 2u * sizeof(float4) );
+        STATIC_CHECK( offsetof(CSM, _position) == 3u * sizeof(float4) );
+        STATIC_CHECK( offsetof(CSM, _vpMatrix) == (3u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) );
         STATIC_CHECK( offsetof(Shadow, _cameraViewDepthRow) ==
                       Config::Lighting::MAX_SHADOW_CASTING_POINT_LIGHTS * sizeof(Point) +
                       Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS * sizeof(Spot) +
@@ -898,6 +902,8 @@ namespace Divide
             for ( const auto& csm : shadow._dirLights )
             {
                 CHECK( IsSimdAligned( &csm._details ) );
+                CHECK( IsSimdAligned( &csm._scattering ) );
+                CHECK( IsSimdAligned( &csm._direction ) );
                 for ( const auto& position : csm._position )
                 {
                     CHECK( IsSimdAligned( &position ) );
@@ -908,6 +914,60 @@ namespace Divide
                 }
             }
         }
+    }
+
+    TEST_CASE( "Volumetric scattering only lights shadow slots that opt in", "[renderer][lighting][volumetric]" )
+    {
+        const FColour3 colour{ 1.f, 0.5f, 0.25f };
+
+        const float4 lit = VolumetricScattering::LightScattering( true, colour, 2.f, 1.5f );
+        CHECK( lit.x == Catch::Approx( 3.f ) );
+        CHECK( lit.y == Catch::Approx( 1.5f ) );
+        CHECK( lit.z == Catch::Approx( 0.75f ) );
+        CHECK( lit.w == 1.f );
+
+        CHECK( VolumetricScattering::LightScattering( false, colour, 2.f, 1.5f ) == VECTOR4_ZERO );
+        CHECK( VolumetricScattering::LightScattering( true, colour, 2.f, 0.f ) == VECTOR4_ZERO );
+        CHECK( VolumetricScattering::LightScattering( true, colour, 0.f, 1.f ) == VECTOR4_ZERO );
+        CHECK( VolumetricScattering::LightScattering( true, FColour3{ 0.f }, 1.f, 1.f ) == VECTOR4_ZERO );
+    }
+
+    TEST_CASE( "Volumetric scattering settings are clamped to supported ranges", "[renderer][volumetric]" )
+    {
+        Configuration::Rendering::PostFX::VolumetricScattering config{};
+        config.maxDistance = -5.f;
+        config.density = -1.f;
+        config.anisotropy = 2.f;
+        config.intensity = -3.f;
+        config.resolutionScale = 3u;
+        config.sampleCount = 200u;
+
+        const VolumetricScattering::Settings settings = VolumetricScattering::Sanitise( config );
+        CHECK( settings.maxDistance == VolumetricScattering::MIN_MAX_DISTANCE );
+        CHECK( settings.density == 0.f );
+        CHECK( settings.anisotropy == VolumetricScattering::MAX_ANISOTROPY );
+        CHECK( settings.intensity == 0.f );
+        CHECK( settings.resolutionScale == 4u );
+        CHECK( settings.sampleCount == VolumetricScattering::MAX_SAMPLE_COUNT );
+
+        config.sampleCount = 0u;
+        config.anisotropy = -2.f;
+        CHECK( VolumetricScattering::Sanitise( config ).sampleCount == VolumetricScattering::MIN_SAMPLE_COUNT );
+        CHECK( VolumetricScattering::Sanitise( config ).anisotropy == -VolumetricScattering::MAX_ANISOTROPY );
+
+        STATIC_CHECK( VolumetricScattering::SanitiseResolutionScale( 0u ) == 1u );
+        STATIC_CHECK( VolumetricScattering::SanitiseResolutionScale( 1u ) == 1u );
+        STATIC_CHECK( VolumetricScattering::SanitiseResolutionScale( 2u ) == 2u );
+        STATIC_CHECK( VolumetricScattering::SanitiseResolutionScale( 9u ) == 4u );
+    }
+
+    TEST_CASE( "Volumetric scattering targets round up and never collapse", "[renderer][volumetric]" )
+    {
+        CHECK( VolumetricScattering::ScatterResolution( { 1920u, 1080u }, 2u ) == vec2<U16>( 960u, 540u ) );
+        CHECK( VolumetricScattering::ScatterResolution( { 1921u, 1081u }, 2u ) == vec2<U16>( 961u, 541u ) );
+        CHECK( VolumetricScattering::ScatterResolution( { 1921u, 1081u }, 4u ) == vec2<U16>( 481u, 271u ) );
+        CHECK( VolumetricScattering::ScatterResolution( { 1u, 1u }, 4u ) == vec2<U16>( 1u, 1u ) );
+        CHECK( VolumetricScattering::ScatterResolution( { 640u, 480u }, 1u ) == vec2<U16>( 640u, 480u ) );
     }
 
     TEST_CASE( "Draw command record sizes match their expected layout", "[renderer][gpu_data]" )

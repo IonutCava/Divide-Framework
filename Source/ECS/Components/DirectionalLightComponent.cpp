@@ -56,6 +56,26 @@ DirectionalLightComponent::DirectionalLightComponent(SceneGraphNode* sgn, Platfo
 
     editorComponent().registerField(MOV(csmNearClipField));
 
+    EditorComponentField volumetricField = {};
+    volumetricField._name = "Volumetric Scattering";
+    volumetricField._tooltip = "Shadowed light shafts. Requires 'Is Shadow Caster' and the Volumetric Scattering PostFX filter.";
+    volumetricField._data = &_volumetricScattering;
+    volumetricField._type = EditorComponentFieldType::PUSH_TYPE;
+    volumetricField._readOnly = false;
+    volumetricField._basicType = PushConstantType::BOOL;
+
+    editorComponent().registerField(MOV(volumetricField));
+
+    EditorComponentField volumetricIntensityField = {};
+    volumetricIntensityField._name = "Volumetric Intensity";
+    volumetricIntensityField._data = &_volumetricIntensity;
+    volumetricIntensityField._range = { 0.f, 10.f };
+    volumetricIntensityField._type = EditorComponentFieldType::PUSH_TYPE;
+    volumetricIntensityField._readOnly = false;
+    volumetricIntensityField._basicType = PushConstantType::FLOAT;
+
+    editorComponent().registerField(MOV(volumetricIntensityField));
+
     EditorComponentField showConeField = {};
     showConeField._name = "Show direction cone";
     showConeField._data = &_showDirectionCone;

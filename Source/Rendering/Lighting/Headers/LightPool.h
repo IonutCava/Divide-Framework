@@ -98,6 +98,10 @@ class LightPool final : public FrameListener,
       struct CSMShadowProperties
       {
           float4 _details;
+          /// xyz = volumetric in-scatter colour (zero = no scattering), w = 1 when scattering
+          float4 _scattering;
+          /// xyz = world-space light travel direction, w = unused
+          float4 _direction;
           std::array<float4, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _position{};
           std::array<mat4<F32>, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _vpMatrix{};
       };
@@ -218,6 +222,11 @@ class LightPool final : public FrameListener,
     friend class ShadowMap;
     static ShaderBuffer* ShadowBuffer() { return s_shadowBuffer.get(); }
 
+  public:
+    /// Directional lights whose shadow slot carried in-scattering in the most recent shadow pass.
+    /// The shadow pass records in parallel with PostFX, so this may lag by one frame; it only gates work.
+    [[nodiscard]] static U8 VolumetricScatterLightCount() noexcept { return s_volumetricScatterLightCount.load(std::memory_order_relaxed); }
+
   private:
       void setDebugLightLocked(Light* light);
 
@@ -283,6 +292,7 @@ class LightPool final : public FrameListener,
     static Handle<Texture>       s_lightIconsTexture;
     static Handle<ShaderProgram> s_lightImpostorShader;
     static ShaderBuffer_uptr s_shadowBuffer;
+    static std::atomic<U8> s_volumetricScatterLightCount;
 };
 
 FWD_DECLARE_MANAGED_CLASS(LightPool);

@@ -87,6 +87,39 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
 }
 #endif // !DISABLE_SHADOW_MAPPING_CSM
 
+#if !defined(DISABLE_SHADOW_MAPPING_CSM)
+// Visibility of an arbitrary world-space point (e.g. a raymarch sample): no surface normal, derivatives or cascade blending.
+float getVolumeShadowDirectional(in int shadowIndex, in vec3 positionW)
+{
+    const float viewDepth = dot(dvd_CSMCameraViewDepthRow, vec4(positionW, 1.f));
+    for (int split = 0; split < MAX_CSM_SPLITS_PER_LIGHT; ++split)
+    {
+        const float splitEnd = dvd_CSMShadowTransforms[shadowIndex].dvd_shadowLightPosition[split].w;
+        if (splitEnd > 0.f && viewDepth > -splitEnd)
+        {
+            const mat4 lightVP = dvd_CSMShadowTransforms[shadowIndex].dvd_shadowLightVP[split];
+            const vec3 shadowCoord = Homogenize(lightVP * vec4(positionW, 1.f));
+            if (!IsInFrustum(shadowCoord))
+            {
+                return 1.f;
+            }
+
+            const vec4 crtDetails = dvd_CSMShadowTransforms[shadowIndex].dvd_shadowLightDetails;
+            const vec3 depthGradient = vec3(lightVP[0].z, lightVP[1].z, lightVP[2].z);
+            const mat4 referenceVP = dvd_CSMShadowTransforms[shadowIndex].dvd_shadowLightVP[0];
+            const vec3 referenceGradient = vec3(referenceVP[0].z, referenceVP[1].z, referenceVP[2].z);
+            const float scaleSq = CSM_DEPTH_SCALE_SQUARED(dot(depthGradient, depthGradient), max(dot(referenceGradient, referenceGradient), 1e-20f));
+            const float bias = CSM_DEPTH_BIAS_FOR_SCALE(crtDetails.z, sqrt(scaleSq));
+            const vec2 moments = textureLod(layeredDepthMaps, vec3(shadowCoord.xy, crtDetails.y + split), 0.f).rg;
+            const float visibility = chebyshevUpperBound(moments, shadowCoord.z - bias, CSM_MIN_VARIANCE_FOR_SCALE(dvd_MinVariance, scaleSq));
+            return Saturate(SHADOW_VISIBILITY_WITH_STRENGTH(visibility, crtDetails.w));
+        }
+    }
+
+    return 1.f;
+}
+#endif // !DISABLE_SHADOW_MAPPING_CSM
+
 float getShadowMultiplierDirectional(in int shadowIndex, in float TanAcosNdotL, in vec4 positionDx, in vec4 positionDy)
 {
 #if !defined(DISABLE_SHADOW_MAPPING_CSM)

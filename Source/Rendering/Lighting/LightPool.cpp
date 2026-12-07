@@ -21,6 +21,7 @@
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/Lighting/Headers/LightUploadState.h"
+#include "Rendering/Lighting/Headers/VolumetricScattering.h"
 #include "Scenes/Headers/Scene.h"
 
 #include "ECS/Components/Headers/SpotLightComponent.h"
@@ -38,6 +39,7 @@ namespace Divide
     Handle<Texture>       LightPool::s_lightIconsTexture = INVALID_HANDLE<Texture>;
     Handle<ShaderProgram> LightPool::s_lightImpostorShader = INVALID_HANDLE<ShaderProgram>;
     ShaderBuffer_uptr LightPool::s_shadowBuffer = nullptr;
+    std::atomic<U8> LightPool::s_volumetricScatterLightCount{ 0u };
     std::array<U8, to_base( ShadowType::COUNT )> LightPool::s_shadowLocation =
     {{
         4,  //SINGLE
@@ -313,6 +315,13 @@ namespace Divide
             movementSnapshot = _shadowMovementBatch.begin( _movedSceneVolumes.size() );
         }
 
+        // Slots left unused this frame keep stale matrices, so the volumetric march must see them as non-scattering.
+        for ( CSMShadowProperties& csm : _shadowBufferData._dirLights )
+        {
+            csm._scattering = VECTOR4_ZERO;
+        }
+        U8 volumetricScatterLightCount = 0u;
+
         for ( Light* light : sortedLights )
         {
             light->shadowPropertyIndex( -1 );
@@ -412,6 +421,17 @@ namespace Divide
                     CSMShadowProperties& propsTarget = _shadowBufferData._dirLights[shadowIndex];
                     propsTarget._details = propsSource._lightDetails;
 
+                    const DirectionalLightComponent& directional = *static_cast<const DirectionalLightComponent*>( light );
+                    propsTarget._scattering = VolumetricScattering::LightScattering( directional.volumetricScattering(),
+                                                                                     directional.getDiffuseColour(),
+                                                                                     directional.intensity(),
+                                                                                     directional.volumetricIntensity() );
+                    propsTarget._direction = { directional.directionCache(), 0.f };
+                    if ( propsTarget._scattering.w > 0.f )
+                    {
+                        ++volumetricScatterLightCount;
+                    }
+
                     for ( U8 i = 0u; i < Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT; ++i)
                     {
                         std::memcpy( propsTarget._position[i]._v, propsSource._lightPosition[i]._v, sizeof(F32) * 4u);
@@ -471,6 +491,7 @@ namespace Divide
             }
         }
 
+        s_volumetricScatterLightCount.store( volumetricScatterLightCount, std::memory_order_relaxed );
         _shadowBufferData._cameraViewDepthRow = camera._viewMatrix.getCol( 2 );
         memCmdInOut._bufferLocks.push_back( s_shadowBuffer->writeData( _shadowBufferData.data() ) );
 

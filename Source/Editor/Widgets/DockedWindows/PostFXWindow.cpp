@@ -20,6 +20,7 @@
 #include "Rendering/PostFX/CustomOperators/Headers/MotionBlurPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/PostAAPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/SSAOPreRenderOperator.h"
+#include "Rendering/PostFX/CustomOperators/Headers/VolumetricScatterPreRenderOperator.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 
 namespace Divide
@@ -338,6 +339,39 @@ namespace
             {
                 PreRenderOperator* op = batch.getOperator(FilterType::FILTER_SS_REFLECTIONS);
                 static_cast<SSRPreRenderOperator&>(*op).parametersChanged();
+                context().config().changed(true);
+            }
+        }
+
+        if (ImGui::CollapsingHeader("Volumetric Scattering"))
+        {
+            checkBox(FilterType::FILTER_VOLUMETRIC_SCATTERING);
+            ImGui::TextDisabled("Per light: Directional Light > Volumetric Scattering");
+
+            auto& params = context().config().rendering.postFX.volumetricScattering;
+
+            bool dirty = false;
+            dirty = ImGui::SliderFloat("Density", &params.density, 0.f, 0.2f, "%.4f") || dirty;
+            dirty = ImGui::SliderFloat("Anisotropy (g)", &params.anisotropy, -VolumetricScattering::MAX_ANISOTROPY, VolumetricScattering::MAX_ANISOTROPY) || dirty;
+            dirty = ImGui::SliderFloat("Intensity", &params.intensity, 0.f, 10.f) || dirty;
+            dirty = ImGui::SliderFloat("Max Distance", &params.maxDistance, VolumetricScattering::MIN_MAX_DISTANCE, 2000.f) || dirty;
+            dirty = ImGui::SliderScalar("Samples", ImGuiDataType_U8, &params.sampleCount, &VolumetricScattering::MIN_SAMPLE_COUNT, &VolumetricScattering::MAX_SAMPLE_COUNT) || dirty;
+
+            constexpr const char* resolutionLabels[] = { "Full", "Half", "Quarter" };
+            I32 resolutionIndex = params.resolutionScale <= 1u ? 0 : params.resolutionScale <= 2u ? 1 : 2;
+            if (ImGui::Combo("Resolution", &resolutionIndex, resolutionLabels, 3))
+            {
+                params.resolutionScale = to_U8(1u << resolutionIndex);
+                dirty = true;
+            }
+
+            dirty = ImGui::Checkbox("Temporal accumulation", &params.temporal) || dirty;
+            dirty = ImGui::Checkbox("Use scene fog density", &params.useSceneFog) || dirty;
+
+            if (dirty)
+            {
+                PreRenderOperator* op = batch.getOperator(FilterType::FILTER_VOLUMETRIC_SCATTERING);
+                static_cast<VolumetricScatterPreRenderOperator&>(*op).parametersChanged();
                 context().config().changed(true);
             }
         }

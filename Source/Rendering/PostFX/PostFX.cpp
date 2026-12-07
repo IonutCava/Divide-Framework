@@ -31,6 +31,7 @@ namespace Divide
             case FilterType::FILTER_SS_ANTIALIASING:  return "SS_ANTIALIASING";
             case FilterType::FILTER_SS_REFLECTIONS:  return "SS_REFLECTIONS";
             case FilterType::FILTER_SS_AMBIENT_OCCLUSION:  return "SS_AMBIENT_OCCLUSION";
+            case FilterType::FILTER_VOLUMETRIC_SCATTERING:  return "VOLUMETRIC_SCATTERING";
             case FilterType::FILTER_DEPTH_OF_FIELD:  return "DEPTH_OF_FIELD";
             case FilterType::FILTER_MOTION_BLUR:  return "MOTION_BLUR";
             case FilterType::FILTER_BLOOM: return "BLOOM";

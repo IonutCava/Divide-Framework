@@ -200,6 +200,17 @@
 				<exposure>0.2</exposure>
 				<sampleCount>64</sampleCount>
 			</godRays>
+			<volumetricScattering>
+				<enabled>true</enabled>
+				<resolutionScale>2</resolutionScale>
+				<sampleCount>16</sampleCount>
+				<maxDistance>150</maxDistance>
+				<density>0.0199999996</density>
+				<anisotropy>0.600000024</anisotropy>
+				<intensity>1</intensity>
+				<useSceneFog>false</useSceneFog>
+				<temporal>true</temporal>
+			</volumetricScattering>
 			<ssao>
 				<enable>true</enable>
 				<UseHalfResolution>false</UseHalfResolution>
