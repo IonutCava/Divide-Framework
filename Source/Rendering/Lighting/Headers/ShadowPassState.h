@@ -424,6 +424,18 @@ namespace Divide
         Storage _moved;
     };
 
+    /// End of frame: drop the movement the shadow passes consumed, then queue the interpolating casters for the next frame.
+    template<typename Pending, typename Storage>
+    void FinishShadowMovementFrame(ShadowMovementBatch& batch, Pending& pending, const InterpolatingShadowCasters<Storage>& interpolating)
+    {
+        const size_t consumed = batch.finish(pending.size());
+        if (consumed > 0u)
+        {
+            pending.erase(pending.begin(), pending.begin() + consumed);
+        }
+        interpolating.requeue(pending);
+    }
+
     template<typename Matrix>
     class ShadowCameraState
     {

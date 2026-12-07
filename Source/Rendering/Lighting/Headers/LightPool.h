@@ -174,7 +174,8 @@ class LightPool final : public FrameListener,
 
     void preRenderAllPasses(const Camera* playerCamera);
 
-    void onVolumeMoved(const BoundingSphere& volume, bool staticSource);
+    /// poseInterpolates: the caster's rendered pose changes on every frame until the next simulation tick
+    void onVolumeMoved(const BoundingSphere& volume, bool staticSource, bool poseInterpolates = false);
     /// Start of every simulation tick, before nodes report this tick's movement.
     void onSimulationTick();
     void invalidateShadowLayers(const BoundingSphere& volume, U32 layerMask, LightType lightType,

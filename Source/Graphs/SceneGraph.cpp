@@ -306,7 +306,7 @@ namespace Divide
         }
     }
 
-    void SceneGraph::onNodeSpatialChange( const SceneGraphNode& node )
+    void SceneGraph::onNodeSpatialChange( const SceneGraphNode& node, const bool poseInterpolates )
     {
         invalidateWorldAO(node);
         BoundsComponent* bComp = node.get<BoundsComponent>();
@@ -317,7 +317,7 @@ namespace Divide
             if ( IsShadowCaster(node) )
             {
                 LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
-                pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC );
+                pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC, poseInterpolates );
             }
 
             if ( bComp->collisionsEnabled() )
