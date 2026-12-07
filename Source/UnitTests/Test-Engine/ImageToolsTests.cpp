@@ -116,6 +116,83 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Creating an NVTT context does not corrupt concurrent BC1 compression", "[image_data][dds_cache]" )
+    {
+        struct MemoryOutput final : nvtt::OutputHandler
+        {
+            void beginImage( int, int, int, int, int, int ) override {}
+            void endImage() override {}
+            bool writeData( const void* data, const int size ) override
+            {
+                const U8* bytes = static_cast<const U8*>( data );
+                _bytes.insert( _bytes.end(), bytes, bytes + size );
+                return true;
+            }
+
+            std::vector<U8> _bytes;
+        };
+
+        // One flat 4x4 block per 8-bit value, so every entry of NVTT's single-colour tables is read.
+        constexpr I32 blocksPerSide = 16;
+        constexpr I32 size = blocksPerSide * 4;
+        std::vector<U8> bgra( to_size( size ) * size * 4u );
+        for ( I32 y = 0; y < size; ++y )
+        {
+            for ( I32 x = 0; x < size; ++x )
+            {
+                const U8 value = to_U8( ( y / 4 ) * blocksPerSide + x / 4 );
+                U8* pixel = &bgra[( to_size( y ) * size + x ) * 4u];
+                pixel[0] = value;
+                pixel[1] = value;
+                pixel[2] = to_U8( 255u - value );
+                pixel[3] = 255u;
+            }
+        }
+
+        nvtt::Surface image;
+        REQUIRE( image.setImage( nvtt::InputFormat_BGRA_8UB, size, size, 1, bgra.data() ) );
+
+        const auto compress = [&image]()
+        {
+            const ImageTools::DDSCache::NVTTContextScope contextScope;
+            nvtt::Context& context = contextScope.context();
+            context.enableCudaAcceleration( false );
+            nvtt::CompressionOptions compression;
+            compression.setFormat( nvtt::Format_BC1 );
+            compression.setQuality( nvtt::Quality_Normal );
+            MemoryOutput handler;
+            nvtt::OutputOptions output;
+            output.setOutputHandler( &handler );
+            output.setOutputHeader( false );
+            const bool compressed = context.compress( image, 0, 0, compression, output );
+            return compressed ? handler._bytes : std::vector<U8>{};
+        };
+
+        const std::vector<U8> reference = compress();
+        REQUIRE( reference.size() == to_size( blocksPerSide ) * blocksPerSide * 8u );
+
+        constexpr U32 iterations = 12u;
+        std::thread contextCreator( []()
+        {
+            for ( U32 i = 0u; i < iterations; ++i )
+            {
+                const ImageTools::DDSCache::NVTTContextScope contextScope;
+            }
+        } );
+
+        U32 mismatches = 0u;
+        for ( U32 i = 0u; i < iterations; ++i )
+        {
+            if ( compress() != reference )
+            {
+                ++mismatches;
+            }
+        }
+        contextCreator.join();
+
+        CHECK( mismatches == 0u );
+    }
+
     TEST_CASE( "DDS conversion preserves BMP colour, alpha, and orientation", "[image_data][render_smoke][dds_cache]" )
     {
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -160,7 +237,8 @@ namespace Divide
             CheckBitmapPixels( image, true, 0.001f );
 
             {
-                nvtt::Context context;
+                const ImageTools::DDSCache::NVTTContextScope contextScope;
+                nvtt::Context& context = contextScope.context();
                 context.enableCudaAcceleration( false );
                 nvtt::CompressionOptions compression;
                 compression.setFormat( nvtt::Format_BC3 );

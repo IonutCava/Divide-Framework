@@ -56,6 +56,14 @@ caches. Cache readers must reject incompatible data, and writers publish a
 completed file only after conversion succeeds. Keep cache keys tied to their
 inputs and encoding so stale data is not reused after a format change.
 
+NVTT 2.1 rebuilds process-wide BC1 lookup tables in place whenever an
+`nvtt::Context` is constructed, so a context created during another conversion
+corrupts that conversion's flat-colour blocks. Create and use contexts only
+through `ImageTools::DDSCache::NVTTContextScope` (`Source/Utility/Headers/DDSCache.h`):
+context creation is exclusive, compression is shared. Caches written before
+this guard may hold corrupt blocks; delete `Cache/TextureData` to regenerate
+them.
+
 All layers in a file-backed texture must have compatible formats, dimensions,
 and mip chains. Read-only manual chains allocate only supplied levels.
 Compressed images cannot use automatic GPU mip generation, so do not expose

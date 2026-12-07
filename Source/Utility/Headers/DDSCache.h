@@ -1,6 +1,13 @@
 #pragma once
 // Copyright (c) 2026 DIVIDE-Studio
 
+#if !defined(IS_MACOS_BUILD)
+namespace nvtt
+{
+    struct Compressor;
+}
+#endif //!IS_MACOS_BUILD
+
 namespace Divide
 {
     enum class FileError : U8;
@@ -36,6 +43,26 @@ namespace Divide
         private:
             U64 _pathHash{ 0u };
         };
+
+#if !defined(IS_MACOS_BUILD)
+        // NVTT 2.1 rebuilds its process-wide BC1 lookup tables in place in every context constructor, so a
+        // context is only created while no other thread compresses. Compress only while the scope is alive.
+        class NVTTContextScope
+        {
+        public:
+            NVTTContextScope();
+            ~NVTTContextScope();
+
+            NVTTContextScope( const NVTTContextScope& ) = delete;
+            NVTTContextScope& operator=( const NVTTContextScope& ) = delete;
+
+            [[nodiscard]] nvtt::Compressor& context() const noexcept;
+
+        private:
+            SharedLock<SharedMutex> _compressionLock;
+            std::unique_ptr<nvtt::Compressor> _context;
+        };
+#endif //!IS_MACOS_BUILD
 
         [[nodiscard]] WriteResult Write( const ResourcePath& cachePath, std::string_view cacheFileName,
                                          const std::function<bool( const ResourcePath& )>& generate );

@@ -254,6 +254,29 @@ DDSCache::PathGuard::~PathGuard()
     s_fileLoadingCV.notify_all();
 }
 
+#if !defined(IS_MACOS_BUILD)
+namespace
+{
+    SharedMutex s_nvttLookupTablesMutex;
+}
+
+DDSCache::NVTTContextScope::NVTTContextScope()
+{
+    {
+        LockGuard<SharedMutex> tableRebuild( s_nvttLookupTablesMutex );
+        _context = std::make_unique<nvtt::Context>();
+    }
+    _compressionLock = SharedLock<SharedMutex>( s_nvttLookupTablesMutex );
+}
+
+DDSCache::NVTTContextScope::~NVTTContextScope() = default;
+
+nvtt::Compressor& DDSCache::NVTTContextScope::context() const noexcept
+{
+    return *_context;
+}
+#endif //!IS_MACOS_BUILD
+
 DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std::string_view cacheFileName,
                                       const std::function<bool( const ResourcePath& )>& generate )
 {
@@ -774,15 +797,16 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             {
                 const DDSCache::WriteResult result = DDSCache::Write( cachePath, cacheFileName, [&]( const ResourcePath& cacheFilePathTemp )
                 {
-                    nvtt::Context context;
-                    context.enableCudaAcceleration(true);
-
                     nvtt::Surface image;
                     bool hasAlpha = false;
                     if ( !image.load(fullPath.c_str(), &hasAlpha) )
                     {
                         return false;
                     }
+
+                    const DDSCache::NVTTContextScope contextScope;
+                    nvtt::Context& context = contextScope.context();
+                    context.enableCudaAcceleration(true);
 
                     image.setNormalMap(options._isNormalMap);
 
