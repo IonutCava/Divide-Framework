@@ -85,6 +85,28 @@ namespace ScriptDetail
     {
     };
 
+    // Script numbers are doubles, which hold every integer up to 2^53 in magnitude exactly
+    template<typename T> requires ScriptValue<T>
+    [[nodiscard]] constexpr bool ExactAsNumber( const T value ) noexcept
+    {
+        if constexpr ( std::is_integral_v<T> && !std::is_same_v<T, bool> && std::numeric_limits<T>::digits > std::numeric_limits<D64>::digits )
+        {
+            constexpr T limit = T{ 1 } << std::numeric_limits<D64>::digits;
+            if constexpr ( std::is_signed_v<T> )
+            {
+                return value >= -limit && value <= limit;
+            }
+            else
+            {
+                return value <= limit;
+            }
+        }
+        else
+        {
+            return true;
+        }
+    }
+
     template<typename T> requires ScriptValue<T>
     void Push( lua_State* state, const T value )
     {
@@ -220,7 +242,12 @@ namespace ScriptDetail
         else
         {
             static_assert(ScriptValue<std::decay_t<Return>>, "Bound functions may only return numbers, bool or vec3<F32>");
-            Push( state, callable( Read<typename Traits::template Arg<I>>( state, to_I32( I ) + 1 )... ) );
+            const std::decay_t<Return> result = callable( Read<typename Traits::template Arg<I>>( state, to_I32( I ) + 1 )... );
+            if ( !ExactAsNumber( result ) )
+            {
+                luaL_error( state, "the returned integer is too large for a script number" );
+            }
+            Push( state, result );
             return 1;
         }
     }
@@ -258,6 +285,12 @@ bool Script::setGlobal( const char* name, T value )
 
     if ( !canModifyGlobals( name ) )
     {
+        return false;
+    }
+
+    if ( !ScriptDetail::ExactAsNumber( value ) )
+    {
+        reportError( "a global integer is too large for a script number" );
         return false;
     }
 
@@ -313,6 +346,12 @@ bool Script::call( FunctionHandle handle, Args... args )
 
     if ( !isCallable( handle ) )
     {
+        return false;
+    }
+
+    if ( !(ScriptDetail::ExactAsNumber( args ) && ...) )
+    {
+        reportError( "a call argument is an integer too large for a script number" );
         return false;
     }
 

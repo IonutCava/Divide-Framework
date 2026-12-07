@@ -48,11 +48,18 @@ namespace
         Script::onScriptModify( dir, file, evt );
     });
 
-    // Returns the directories whose watch started only after they were missing, so their scripts
-    // may have been written before any change could be seen
+    [[nodiscard]] std::filesystem::file_time_type WriteTimeOf( const ResourcePath& file )
+    {
+        std::error_code error;
+        const std::filesystem::file_time_type ret = std::filesystem::last_write_time( file.fileSystemPath(), error );
+        return error ? std::filesystem::file_time_type::min() : ret;
+    }
+
+    // Returns the directories whose watch has just started. Writes made before that raised no
+    // change event, so their scripts must be checked against the files on disk.
     [[nodiscard]] vector<ResourcePath> WatchPendingDirectories()
     {
-        vector<ResourcePath> lateDirectories;
+        vector<ResourcePath> newlyWatched;
         const auto now = std::chrono::steady_clock::now();
 
         ResourcePath directory;
@@ -69,7 +76,7 @@ namespace
 
         if ( g_registry._watcher == nullptr )
         {
-            return lateDirectories;
+            return newlyWatched;
         }
 
         for ( auto it = g_registry._pendingWatches.begin(); it != g_registry._pendingWatches.end(); )
@@ -99,10 +106,7 @@ namespace
             {
                 (*g_registry._watcher)().addWatch( it->_directory.string().c_str(), &g_fileWatcherListener );
                 g_registry._watchedDirectories.push_back( it->_directory );
-                if ( it->_deferred )
-                {
-                    lateDirectories.push_back( it->_directory );
-                }
+                newlyWatched.push_back( it->_directory );
             }
             catch ( const std::exception& e )
             {
@@ -111,7 +115,7 @@ namespace
             it = g_registry._pendingWatches.erase( it );
         }
 
-        return lateDirectories;
+        return newlyWatched;
     }
 } //namespace
 
@@ -139,6 +143,12 @@ Script::Script( const std::string_view scriptPathOrCode )
     }
 
     _state = lua_newstate( &Script::Allocate, this );
+    if ( _state == nullptr )
+    {
+        reportError( "the Luau VM could not be created" );
+        return;
+    }
+
     luaL_openlibs( _state );
     lua_pushcfunction( _state, &Script::PrintToConsole, "print" );
     lua_setglobal( _state, "print" );
@@ -157,25 +167,28 @@ Script::~Script()
         g_registry._scripts.erase( eastl::remove( g_registry._scripts.begin(), g_registry._scripts.end(), this ), g_registry._scripts.end() );
     }
 
-    lua_close( _state );
+    if ( _state != nullptr )
+    {
+        lua_close( _state );
+    }
 }
 
 void Script::idle()
 {
     if constexpr ( !Config::Build::IS_SHIPPING_BUILD )
     {
-        const vector<ResourcePath> lateDirectories = WatchPendingDirectories();
-        if ( !lateDirectories.empty() )
+        const vector<ResourcePath> newlyWatched = WatchPendingDirectories();
+        if ( !newlyWatched.empty() )
         {
-            // Files written before the watch started raised no event, so check those scripts now
+            // Files written before the watch started raised no event, so reload the scripts whose file changed since it was read
             LockGuard<Mutex> lock( g_registry._lock );
             for ( const Script* script : g_registry._scripts )
             {
-                if ( eastl::find( lateDirectories.cbegin(), lateDirectories.cend(), script->_scriptFile._path ) != lateDirectories.cend() )
+                if ( eastl::find( newlyWatched.cbegin(), newlyWatched.cend(), script->_scriptFile._path ) != newlyWatched.cend() )
                 {
                     const ResourcePath scriptPath = script->_scriptFile._path / script->_scriptFile._fileName;
-                    std::error_code error;
-                    if ( std::filesystem::is_regular_file( scriptPath.fileSystemPath(), error ) )
+                    const std::filesystem::file_time_type writeTime = WriteTimeOf( scriptPath );
+                    if ( writeTime != std::filesystem::file_time_type::min() && writeTime != script->_readWriteTime )
                     {
                         g_registry._modifiedFiles.enqueue( scriptPath );
                     }
@@ -331,6 +344,8 @@ bool Script::compile( string& bytecodeOut )
     const string* source = &_source;
     if ( !_scriptFile._fileName.empty() )
     {
+        // Taken before the read, so a write that lands during the read still counts as a change
+        _readWriteTime = WriteTimeOf( _scriptFile._path / _scriptFile._fileName );
         if ( readFile( _scriptFile._path, _scriptFile._fileName.c_str(), FileType::TEXT, fileSource ) != FileError::NONE )
         {
             reportError( "unable to read the script file" );
@@ -374,6 +389,12 @@ bool Script::compile( string& bytecodeOut )
 
 bool Script::runBody( const I32 resultCount )
 {
+    if ( _state == nullptr )
+    {
+        reportError( "the script has no Luau VM" );
+        return false;
+    }
+
     // Registered on the first attempt, so a script that fails to load can still be fixed by hot reload
     if ( !_registered && !_scriptFile._fileName.empty() )
     {
@@ -435,6 +456,12 @@ bool Script::runBody( const I32 resultCount )
 
 bool Script::canModifyGlobals( const char* name )
 {
+    if ( _state == nullptr )
+    {
+        reportError( "the script has no Luau VM" );
+        return false;
+    }
+
     if ( _sandboxed )
     {
         reportError( Util::StringFormat( "global [ {} ] must be added before the first eval()", name ) );

@@ -128,6 +128,8 @@ protected:
     string _source;
     string _bytecode;
     string _name;
+    // The script file's write time when it was last read; file_time_type::min() if it could not be read
+    std::filesystem::file_time_type _readWriteTime{ std::filesystem::file_time_type::min() };
     size_t _memoryBytes{ 0u };
     U64 _allocationCount{ 0u };
     U64 _errorCount{ 0u };

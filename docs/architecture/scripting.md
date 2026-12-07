@@ -56,7 +56,7 @@ script.call( update, deltaSeconds );
 |---|---|
 | `bool` | `boolean` |
 | `F32`, `D64` | `number`; a finite value outside the target's range raises a Luau error |
-| Integral types | `number`; a fraction or an out-of-range value raises a Luau error. Integers above 2^53 lose precision as script numbers |
+| Integral types | `number`; a fraction or an out-of-range value raises a Luau error. An integer above 2^53 in magnitude has no exact script number: `setGlobal` and `call` reject it with an error, and a bound function that returns one raises a Luau error |
 | `vec3<F32>` | `vector` (`vector.create(x, y, z)`) |
 | `std::string_view` | `string`, arguments only; the view is valid only during the call |
 
@@ -106,10 +106,11 @@ version fails to compile or its body fails, the old version keeps running.
 A script is watched from its first `eval`, even if that eval fails, so fixing
 a script that never loaded reloads it and runs its reload callbacks. A script
 directory that does not exist yet is checked again every
-`Config::Scripting::WATCH_RETRY_INTERVAL_MS`. Once it is watched, every
-registered script in it whose file now exists is reloaded, because files
-written before the watch started raised no change event. A directory that
-exists but cannot be watched is logged and not retried.
+`Config::Scripting::WATCH_RETRY_INTERVAL_MS`. When a directory's watch starts,
+every registered script in it whose file was written since the script last
+read it is reloaded, because files written before the watch started raised no
+change event. A directory that exists but cannot be watched is logged and not
+retried.
 Reload callbacks run on the main thread without the script registry locked,
 so they may create, evaluate or destroy other scripts, but not the script
 being reloaded. A callback may register more callbacks on the same script;
