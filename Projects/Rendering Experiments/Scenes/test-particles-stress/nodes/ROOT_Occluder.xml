@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<static>true</static>
+<halfExtent x="1.2" y="0.85" z="0.35"/>
+<model>BOX_3D</model>
+<BOX_3D/>
+<TRANSFORM>
+    <Transform>
+        <position x="5" y="0.85" z="2.4"/>
+        <orientation x="0" y="0" z="0"/>
+        <scale x="1" y="1" z="1"/>
+    </Transform>
+</TRANSFORM>
+<RENDERING>
+    <Material>
+        <version>1</version>
+        <shadingMode>PBR_MR</shadingMode>
+        <colour r="0.36" g="0.39" b="0.46" a="1"/>
+        <roughness>0.85</roughness>
+    </Material>
+</RENDERING>
