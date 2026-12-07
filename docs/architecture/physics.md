@@ -124,7 +124,7 @@ to dynamic makes it fall under gravity.
   Jolt are normalized. Bodies are created with `mAllowDynamicOrKinematic` so they can
   become dynamic later. Creating a
   body marks the broad phase dirty, and `OptimizeBroadPhase` runs once before the next
-  step rather than every step. Terrain, water, and mesh nodes get no body yet.
+  step rather than every step. Terrain and opted-in submeshes have static bodies.
 - `PhysicsAssetJolt::physicsCollisionGroup` switches bodies between static and dynamic
   via `SetObjectLayer` + `SetMotionType`. Dynamic bodies use
   `EMotionQuality::LinearCast` (continuous collision), so fast small bodies do not tunnel
@@ -259,8 +259,8 @@ yet fails a run when they are missed.
 - **Validation scene:** `Projects/Feature Tests/Scenes/TestPhysics` uses
   greybox primitives. Materials are matte (`metallic` 0, `roughness` 1) so `ApplySSR`
   fades fully to the surface colour and the floor/stacks stay readable:
-  - a thin static ground box (0.01 half-height, the same collider a quad gets) and a
-    static quad pad
+  - a wide static quad ramp under the dynamic-body field; bodies slide or roll off
+    its low edge onto the asymmetric terrain basin
   - a kinematic platform with three dynamic boxes stacked onto it
   - a five-box tower with a heavy breaker sphere, a 3-2-1 pyramid, a short domino row,
     and a mixed box/sphere cluster so bodies collide with each other as they settle
@@ -353,7 +353,7 @@ only by `PhysicsJolt::createRigidActor`, so cooking and disk I/O happen at frame
 (`RigidBodySystem::OnFrameStart`) on the calling thread and never in a fixed tick. There is
 no cache ID in `RigidBodyComponent` or scene XML.
 
-- **Default.** Active whenever a static submesh collider is cooked. It is independent of
+- **Default.** Active whenever a terrain or static submesh collider is cooked. It is independent of
   `debug.cache.enabled` and `debug.cache.geometry`; there is no per-body cache ID in scene XML.
 - **Key.** A 128-bit content hash of the canonical source: collider mode (triangle mesh or
   convex hull), the selected partition's triangles in extraction order (mesh) or the sorted,
@@ -371,7 +371,8 @@ no cache ID in `RigidBodyComponent` or scene XML.
 - **Validation and invalidation.** Jolt's serialized shape format is not backward compatible, so
   a restore is attempted only after the magic, format version, signature, key, exact payload size
   (capped at 256 MiB) and payload checksum all match. The restored shape must consume the whole
-  payload, have the expected sub type (`Mesh` or `ConvexHull`) and finite, valid bounds.
+  payload, have the expected subtype (`Mesh`, `ConvexHull`, or `HeightField`) and finite, valid bounds.
+  Restored heightfields must also match the expected sample count and block size.
   Any mismatch, including a Jolt upgrade or configuration change, logs one warning, recooks,
   and overwrites the file; the body is never failed by the cache. A failed disk write logs once and
   the shape stays memory-only. Stale files for old keys are not deleted; clear
@@ -382,17 +383,68 @@ Unit coverage lives in `PhysicsTests.cpp` (`[cache]`), using
 `PhysicsJoltRayTestAccess::acquireCachedCube` and `shapeCacheCounters` (cooks, memory hits, disk
 hits, disk writes, disk rejects), so tests assert on counters rather than timing.
 
+## Terrain heightfield collision
+
+The CPU terrain grid is the collision source. A valid terrain resource supplies
+its row-major local positions to Jolt at frame start. The RAW decoder and render
+texture use their existing origin conventions. The collider ends at the CPU grid
+edge, and its triangle surface targets 1 cm local-space accuracy before node
+scale. Texture filtering and render tessellation are checked separately.
+
+Terrain bodies are static, use positive finite node scale, and consume one body
+slot per node. A rectangular grid fits into a square heightfield with no-collision
+padding. The padded side is capped at 2048 samples. Missing RAW data keeps the
+terrain's fallback rendering and navigation geometry and disables collision.
+Short RAW files keep every complete sample for CPU consumers (navigation and
+height queries) and zero-fill the missing tail. Oversized RAW files keep the
+leading sample prefix. Both still disable the Jolt collider until the file
+matches the expected size exactly. Pose admission uses the cooked heightfield's
+padded world bounds, not only the scene box.
+
+Body creation checks the cheap pose rules (finite translation and orientation,
+positive finite scale) before it acquires or scans the heightfield. A rejected
+pose logs once and is not retried at frame start until the pending world
+transform or `Terrain::collisionHeightRevision()` changes.
+
+Implemented today, terrain height data loads once: `Terrain::loadResources()`
+runs only from `Terrain::load()`, the resource cache calls `load()` only on newly
+allocated resources, and a terrain body is created only after the terrain is
+loaded with valid collision height data. A live body therefore never sees
+`Terrain::collisionHeightRevision()` or `hasCollisionHeightData()` change, and
+fixing a malformed RAW takes effect when the scene or terrain node is recreated.
+
+Planned, not yet triggerable: in-place terrain height reload. The physics side is
+already written for it. `loadResources()` clears collision validity before the
+RAW open and advances the revision when it finishes. Frame-start sync recooks
+when the revision advances, before target-pose rejection, so a shrinking reload
+is not blocked by the previous padded field. It then re-validates the target
+against the replacement field, checks each in-world intermediate against the
+field actually on the body, and suspends the body when collision height data is
+cleared or the post-recook target pose is non-finite. Unit tests exercise this
+path only through the `ENABLE_UNIT_TESTING` height-data hooks in `Jolt.cpp`; a
+test through a real `Terrain` must come with the reload trigger.
+
+Cooked heightfields use the existing Jolt cache. The content key includes the
+grid dimensions, local origin and spacing, heights, and cooking settings. Node
+pose and scale are applied to each body independently. The 2048-square acceptance
+targets on each hardware tier are at most 16 MiB retained and 64 MiB additional
+peak collision memory, excluding the existing CPU grid, and zero steady-state
+terrain collider allocations within the 16.66 ms frame budget. Measure cold cook
+and disk restore separately from steady-state frames. These are unverified
+targets: the hidden `[.terrain-budget]` test checks retained cooked shape size
+only, not peak collision memory or steady-state allocations. TestPhysics places
+its terrain beneath the dynamic-body field and the quad ramp, with the legacy
+box ground below the heightfield's minimum. The collider overlay draws small
+terrain grids and shows bounds for larger ones.
+
 ## Remaining work
 
-- Terrain: `HeightFieldShape` with height data plumbed in, replacing the current
-  no-body fallback.
 - Water: a buoyancy system (currently returns no body).
 - Instanced vegetation colliders (a dedicated system).
 - Ragdoll, vehicle, and a Jolt character controller.
 
 Planned-work constraints (not implemented; recorded so later phases stay consistent):
-terrain collision should use the
-CPU `_physicsVerts` with validated shape dimensions; vegetation frees its CPU instance
+vegetation frees its CPU instance
 candidates after upload, so tree colliders cannot read them later; the tree proxy strategy
 should avoid one body per instance.
 Water is planned as a buoyancy system rather than a solid collider.
@@ -437,7 +489,7 @@ Water is planned as a buoyancy system rather than a solid collider.
 ## Known limitations / open items
 
 - Bodies exist for primitives, opt-in static triangle meshes, and convex hull
-  submeshes. Terrain height fields and buoyancy are pending. See [Remaining work](#remaining-work).
+  submeshes and terrain. Buoyancy is pending. See [Remaining work](#remaining-work).
 - Ragdoll and vehicle bodies simulate as plain dynamic bodies. Kinematic targets come
   from node transforms; there is no built-in movement driver. Jolt's discrete kinematic
   collision detection can miss contacts during fast motion.
@@ -468,9 +520,10 @@ Water is planned as a buoyancy system rather than a solid collider.
 - Write-back reads body user data at frame end. This is safe only while scene unloads
   finish on the calling thread (`Project::switchSceneInternal` runs its load/unload
   task `REALTIME`, and threaded scene load is disabled).
-- The terrain group is read-only only in the editor. Code and XML can still set a
-  non-static group (deliberately, for experiments); `RigidBodyComponent` logs a warning
-  when the group changes to a non-static one.
+- Terrain collides through a Jolt `HeightFieldShape`, which `MustBeStatic()`, so terrain
+  bodies are always static. The editor shows the terrain group read-only; a non-static
+  group set from code or XML is ignored, the component keeps reporting `GROUP_STATIC`, and
+  `RigidBodyComponent` logs one warning per terrain node.
 - Body capacities default to 1024 bodies/pairs/contacts and are configurable through the
   global `physics.*` config values. Contacts past the contact capacity are dropped, so
   crowded stacks can fall through even under the body count limit. Raising defaults needs

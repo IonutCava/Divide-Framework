@@ -41,7 +41,7 @@ namespace Divide {
         collisionGroupField._type = EditorComponentFieldType::DROPDOWN_TYPE;
         collisionGroupField._basicType = PushConstantType::UINT;
         collisionGroupField._range = { 0u, to_U32(PhysicsGroup::GROUP_COUNT) };
-        collisionGroupField._readOnly = parentSGN->handle()._type == SceneNodeType::TYPE_TERRAIN;
+        collisionGroupField._readOnly = parentSGN != nullptr && parentSGN->handle()._type == SceneNodeType::TYPE_TERRAIN;
         collisionGroupField._dataGetter = [this](void* dataOut, [[maybe_unused]] void* user_data)
         {
             *static_cast<U32*>(dataOut) = to_U32(_physicsCollisionGroup);
@@ -57,7 +57,7 @@ namespace Divide {
 
         editorComponent().registerField(MOV(collisionGroupField));
 
-        if (parentSGN->handle()._type == SceneNodeType::TYPE_SUBMESH)
+        if (parentSGN != nullptr && parentSGN->handle()._type == SceneNodeType::TYPE_SUBMESH)
         {
             EditorComponentField meshColliderField = {};
             meshColliderField._name = "Submesh Collider";
@@ -118,13 +118,16 @@ namespace Divide {
 
     void RigidBodyComponent::physicsCollisionGroup(const PhysicsGroup group)
     {
-        // The editor keeps terrain static; code and XML are allowed through so non-static terrain can be experimented with.
-        // Logged only when the group actually changes, so repeated calls do not flood the log.
-        if (group != _physicsCollisionGroup && group != PhysicsGroup::GROUP_STATIC && parentSGN()->handle()._type == SceneNodeType::TYPE_TERRAIN)
+        // Terrain collides through a Jolt HeightFieldShape, which only static bodies may use.
+        if (group != PhysicsGroup::GROUP_STATIC && parentSGN()->handle()._type == SceneNodeType::TYPE_TERRAIN)
         {
-            Console::warnfn("RigidBodyComponent: terrain node [ {} ] set to non-static collision group [ {} ]; terrain is expected to stay static",
-                            parentSGN()->name().c_str(),
-                            to_U32(group) < to_U32(PhysicsGroup::GROUP_COUNT) ? g_physicsGroupNames[to_U32(group)] : "Invalid");
+            if (!std::exchange(_nonStaticTerrainGroupLogged, true))
+            {
+                Console::warnfn("RigidBodyComponent: terrain node [ {} ] ignored non-static collision group [ {} ]; terrain heightfield bodies are always static",
+                                parentSGN()->name().c_str(),
+                                to_U32(group) < to_U32(PhysicsGroup::GROUP_COUNT) ? g_physicsGroupNames[to_U32(group)] : "Invalid");
+            }
+            return;
         }
 
         // Applied to the body by RigidBodySystem::OnFrameStart, before the next physics step
