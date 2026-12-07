@@ -387,6 +387,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationEvaluator.h
                              Geometry/Shapes/Headers/Object3D.h
                              Geometry/Shapes/Headers/SubMesh.h
                              Geometry/Shapes/Predefined/Headers/Box3D.h
+                             Geometry/Shapes/Predefined/Headers/Box3DGeometry.h
                              Geometry/Shapes/Predefined/Headers/Quad3D.h
                              Geometry/Shapes/Predefined/Headers/Sphere3D.h
 )
@@ -925,6 +926,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/FrameArenaTests.cpp
                         UnitTests/Test-Engine/FrameListenerTests.cpp
                         UnitTests/Test-Engine/FullscreenToggleTests.cpp
+                        UnitTests/Test-Engine/GeometryShapeTests.cpp
                         UnitTests/Test-Engine/GUIButtonTests.cpp
                         UnitTests/Test-Engine/ImageToolsTests.cpp
                         UnitTests/Test-Engine/LightingTests.cpp
