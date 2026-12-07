@@ -5,6 +5,7 @@
 
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
+#include "Core/Headers/ParallelSort.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Resources/Headers/ResourceCache.h"
@@ -635,14 +636,16 @@ namespace Divide
         };
 
         PROFILE_SCOPE( "LightPool::SortLights", Profiler::Category::Scene );
-        if ( sortedLights.size() > LightList::kMaxSize )
+        LightList& scratch = _sortScratch[stageIndex];
+        if ( scratch.size() < sortedLights.size() )
         {
-            UNSEQ_STD_SORT( begin( sortedLights ), end( sortedLights ), lightSortCbk );
+            scratch.resize( sortedLights.size() );
         }
-        else
+        const ParallelSortDescriptor sortDescriptor
         {
-            eastl::sort( begin( sortedLights ), end( sortedLights ), lightSortCbk );
-        }
+            ._parallelThreshold = Config::Lighting::PARALLEL_SORT_THRESHOLD
+        };
+        ParallelStableSort( _context.taskPool( TaskPoolType::RENDERER ), sortedLights.data(), sortedLights.size(), scratch.data(), sortDescriptor, lightSortCbk );
         {
             SharedLock<SharedMutex> r_lock( _lightLock );
             const LightList& dirLights = _lights[to_base( LightType::DIRECTIONAL )];
@@ -797,30 +800,37 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        constexpr U16 k_parallelSortThreshold = 16u;
-
-        SharedLock<SharedMutex> r_lock( _lightLock );
-        if ( _lights.size() > k_parallelSortThreshold )
+        // Gather under the lock and release it before Parallel_For waits on its helpers.
+        _boundsUpdateLights.resize( 0 );
         {
-            UNSEQ_STD_FOR_EACH( std::cbegin( _lights ),
-                                std::cend( _lights ),
-                                [playerCamera](const LightList& lightList)
-                                {
-                                    for (Light* light : lightList)
-                                    {
-                                        light->updateBoundingVolume(playerCamera);
-                                    }
-                                });
+            SharedLock<SharedMutex> r_lock( _lightLock );
+            for ( const LightList& list : _lights )
+            {
+                _boundsUpdateLights.insert( cend( _boundsUpdateLights ), cbegin( list ), cend( list ) );
+            }
+        }
+
+        const U32 lightCount = to_U32( _boundsUpdateLights.size() );
+        const auto updateBounds = [this, playerCamera]( const U32 start, const U32 end )
+        {
+            for ( U32 i = start; i < end; ++i )
+            {
+                _boundsUpdateLights[i]->updateBoundingVolume( playerCamera );
+            }
+        };
+        if ( lightCount < Config::Lighting::PARALLEL_BOUNDS_UPDATE_THRESHOLD )
+        {
+            updateBounds( 0u, lightCount );
         }
         else
         {
-            for ( const LightList& list : _lights )
+            const ParallelForDescriptor descriptor
             {
-                for (Light* light : list)
-                {
-                    light->updateBoundingVolume(playerCamera);
-                }
-            }
+                ._iterCount = lightCount,
+                ._partitionSize = Config::Lighting::BOUNDS_UPDATE_PARTITION_SIZE,
+                ._priority = TaskPriority::DONT_CARE
+            };
+            Parallel_For( _context.taskPool( TaskPoolType::RENDERER ), descriptor, updateBounds );
         }
 
         if ( _shadowBufferDirty )

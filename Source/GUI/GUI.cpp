@@ -349,15 +349,27 @@ namespace Divide
 
         const GUIMap& elements = _guiElements[to_base( GUIType::GUI_TEXT )];
 
-        textBatch.data().clear();
-        textBatch.data().reserve( elements.size() );
+        // Keep the previous elements. clear() destroys their strings, so the next frame
+        // copy-constructs every label and allocates again.
+        TextElementBatch::BatchType& gathered = textBatch.data();
+        size_t write = 0u;
+        const auto appendElement = [&]( const TextElement& element )
+        {
+            if ( write == gathered.size() )
+            {
+                gathered.emplace_back();
+            }
+            // operator= copy-constructs each line at its current size and drops the reserved buffer.
+            gathered[write].assignRetaining( element );
+            ++write;
+        };
 
         for ( const GUIMap::value_type& guiStackIterator : elements )
         {
             const GUIText& textLabel = static_cast<GUIText&>(*guiStackIterator.second.first);
             if ( textLabel.visible() && !textLabel.text().empty() )
             {
-                textBatch.data().push_back( textLabel );
+                appendElement( textLabel );
             }
         }
 
@@ -368,8 +380,16 @@ namespace Divide
             if ( it != std::cend( _guiStack ) )
             {
                 const auto& batch = it->second->updateAndGetText();
-                textBatch.data().insert(textBatch.data().cend(), batch.data().cbegin(), batch.data().cend());
+                for ( const TextElement& element : batch.data() )
+                {
+                    appendElement( element );
+                }
             }
+        }
+
+        if ( gathered.size() > write )
+        {
+            gathered.resize( write );
         }
 
         if ( !textBatch.data().empty() )

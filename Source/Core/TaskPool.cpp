@@ -601,7 +601,7 @@ namespace Divide
         return true;
     }
 
-    void Parallel_For( TaskPool& pool, const ParallelForDescriptor& descriptor, const DELEGATE<void, U32/*start*/, U32/*end*/>& cbk )
+    void RunParallelFor( TaskPool& pool, const ParallelForDescriptor& descriptor, ParallelForCallback& callback )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
@@ -614,7 +614,7 @@ namespace Divide
         const U32 partitionCount = 1u + ( descriptor._iterCount - 1u ) / crtPartitionSize;
         if ( partitionCount == 1u )
         {
-            cbk( 0u, descriptor._iterCount );
+            callback( 0u, descriptor._iterCount );
             return;
         }
 
@@ -626,13 +626,13 @@ namespace Divide
             for ( U32 start = 0u; start < descriptor._iterCount; )
             {
                 const U32 end = start + std::min( crtPartitionSize, descriptor._iterCount - start );
-                cbk( start, end );
+                callback( start, end );
                 start = end;
             }
             return;
         }
 
-        state->_callback = &cbk;
+        state->_callback = &callback;
         state->_pool = &pool;
         state->_count = descriptor._iterCount;
         state->_partitionSize = crtPartitionSize;
@@ -665,6 +665,7 @@ namespace Divide
                     return ( state->_active.load( std::memory_order_seq_cst ) & ~TaskPool::ParallelForState::CLOSED ) == 0u;
                 } );
             }
+            state->_callback = nullptr;
         };
 
         const U32 helpers = std::min( partitionCount - 1u, to_U32( pool._threads.size() ) );
