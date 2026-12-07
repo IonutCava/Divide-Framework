@@ -138,7 +138,9 @@ void main()
         return;
     }
 
-    const vec3 viewRay = normalize(ViewSpacePos(VAR._texCoord, 1.f, invProjectionMatrix));
+    // Direction through this pixel for the symmetric perspective projection, independent of the depth convention.
+    const vec2 ndc = 2.f * VAR._texCoord - 1.f;
+    const vec3 viewRay = normalize(vec3(ndc.x * invProjectionMatrix[0][0], ndc.y * invProjectionMatrix[1][1], -1.f));
     const vec4 positionW = invViewMatrix * vec4(viewRay * current.a, 1.f);
     const vec4 previousClip = previousViewProjectionMatrix * positionW;
     if (previousClip.w <= 0.f)
