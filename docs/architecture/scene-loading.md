@@ -9,7 +9,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - `Source/EngineMain.cpp` parses shared engine arguments into `EngineCommandLine` once per run; `Source/Core/Kernel.cpp` selects and starts the project using `Source/Core/StartupLaunch.cpp` (see [Startup selection](#startup-selection-and-launch-flags)).
 - `Source/Core/Headers/StartupLaunch.h` declares the shared selection interface; `Source/ProjectManager/ProjectManager.cpp` is the standalone launcher, distinct from the engine's `Divide::ProjectManager`.
 - `Source/Managers/ProjectManager.cpp` discovers projects and coordinates scene switching and activation.
-- `Source/Scenes/ScenePool.cpp` owns registered scene factories and scene lifetime.
+- `Source/Scenes/ScenePool.cpp` owns registered scene factories and scene lifetime. A C++ scene class registers through `BEGIN_SCENE` only when `ScenePool.cpp` includes its header; otherwise the linker can drop the scene's object file and the scene silently loads as a plain `Scene`.
 - `Source/Scenes/Scene.cpp` loads scene settings and assets.
 - `Source/Graphs/SceneGraph.cpp` and `SceneGraphNode.cpp` load the scene hierarchy and node components.
 - `Source/ECS/Systems/TransformSystem.cpp` and `BoundsSystem.cpp` update world transforms and bounds.

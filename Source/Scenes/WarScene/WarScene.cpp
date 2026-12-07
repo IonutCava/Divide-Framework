@@ -37,7 +37,6 @@
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
-#include "ECS/Components/Headers/PointLightComponent.h"
 #include "ECS/Components/Headers/UnitComponent.h"
 
 #include "Environment/Terrain/Headers/Terrain.h"
@@ -427,52 +426,6 @@ bool WarScene::load() {
 
     //state().renderState().generalVisibility(state().renderState().generalVisibility() * 2);
 
-    ResourceDescriptor<TransformNode> transformDescriptor("LightTransform");
-
-    SceneGraphNodeDescriptor lightParentNodeDescriptor;
-    lightParentNodeDescriptor._nodeHandle = FromHandle( CreateResource( transformDescriptor ) );
-    lightParentNodeDescriptor._serialize = false;
-    lightParentNodeDescriptor._name = "Point Lights";
-    lightParentNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
-    lightParentNodeDescriptor._componentMask = to_base(ComponentType::TRANSFORM) |
-                                               to_base(ComponentType::BOUNDS) |
-                                               to_base(ComponentType::NETWORKING);
-    SceneGraphNode* pointLightNode = _sceneGraph->getRoot()->addChildNode(lightParentNodeDescriptor);
-    pointLightNode->get<BoundsComponent>()->collisionsEnabled(false);
-
-    SceneGraphNodeDescriptor lightNodeDescriptor;
-    lightNodeDescriptor._serialize = false;
-    lightNodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
-    lightNodeDescriptor._componentMask = to_base(ComponentType::TRANSFORM) |
-                                         to_base(ComponentType::BOUNDS) |
-                                         to_base(ComponentType::NETWORKING) |
-                                         to_base(ComponentType::POINT_LIGHT);
-
-    constexpr U8 rowCount = 10;
-    constexpr U8 colCount = 10;
-    for (U8 row = 0; row < rowCount; row++)
-    {
-        for (U8 col = 0; col < colCount; col++)
-        {
-            Util::StringFormatTo( lightNodeDescriptor._name, "Light_point_{}_{}", row, col);
-            lightNodeDescriptor._nodeHandle = FromHandle( CreateResource( transformDescriptor ) );
-
-            SceneGraphNode* lightSGN = pointLightNode->addChildNode(lightNodeDescriptor);
-
-            PointLightComponent* pointLight = lightSGN->get<PointLightComponent>();
-            pointLight->castsShadows(false);
-            pointLight->range(50.0f);
-            pointLight->setDiffuseColour(DefaultColours::RANDOM().rgb);
-
-            TransformComponent* tComp = lightSGN->get<TransformComponent>();
-            tComp->setPosition(float3(-21.0f + 115 * row, 20.0f, -21.0f + 115 * col));
-
-            lightSGN->get<BoundsComponent>()->collisionsEnabled(false);
-
-            _lightNodeTransforms.push_back(tComp);
-        }
-    }
-    
     Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setHorizontalFoV(110);
 
     _sceneReady = true;
@@ -697,53 +650,6 @@ void WarScene::postLoadMainThread() {
                      }
                  });
     */
-
-    addTaskTimer( TimerClass::GAME_TIME,
-                  Time::MillisecondsToMicroseconds( 33 ),
-                  [this]( [[maybe_unused]] const U64 elapsedTimeUS )
-                  {
-                      thread_local F32 phiLight = 0.0f;
-                      thread_local bool initPosSetLight = false;
-                      NO_DESTROY thread_local vector<float3> initPosLight;
-
-                      if ( !initPosSetLight )
-                      {
-                          const size_t lightCount = _lightNodeTransforms.size();
-                          initPosLight.resize( lightCount );
-                          for ( size_t i = 0u; i < lightCount; ++i )
-                          {
-                              initPosLight[i].set( _lightNodeTransforms[i]->getWorldPosition() );
-                          }
-                          initPosSetLight = true;
-                      }
-
-                      const size_t lightCount = _lightNodeTransforms.size();
-                      constexpr F32 radius = 150.f;
-                      constexpr F32 height = 25.f;
-                      
-                      phiLight += 0.01f;
-                      if (phiLight > 360.0f)
-                      {
-                          phiLight = 0.0f;
-                      }
-                      
-                      const F32 s1 = std::sin( phiLight);
-                      const F32 c1 = std::cos( phiLight);
-                      const F32 s2 = std::sin(-phiLight);
-                      const F32 c2 = std::cos(-phiLight);
-                      
-                      for ( size_t i = 0u; i < lightCount; ++i )
-                      {
-                          const F32 c = i % 2 == 0 ? c1 : c2;
-                          const F32 s = i % 2 == 0 ? s1 : s2;
-                      
-                          _lightNodeTransforms[i]->setPosition(
-                              radius  * c + initPosLight[i].x,
-                              height  * s + initPosLight[i].y,
-                              radius  * s + initPosLight[i].z
-                          );
-                      }
-                  });
 
     addGuiTimer( TimerClass::APP_TIME,
                  Time::SecondsToMicroseconds( 0.25),

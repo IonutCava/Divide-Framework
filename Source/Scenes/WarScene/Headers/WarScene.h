@@ -38,7 +38,6 @@
 namespace Divide {
 class NPC;
 class GUIMessageBox;
-class TransformComponent;
 class RigidBodyComponent;
 class SkinnedSubMesh;
 
@@ -80,7 +79,6 @@ BEGIN_SCENE(WarScene)
 
    private:
     GUIMessageBox* _infoBox = nullptr;
-    vector<TransformComponent*> _lightNodeTransforms;
     Handle<AudioDescriptor> _selectionSound{ INVALID_HANDLE<AudioDescriptor> };
 
    private:  // Game

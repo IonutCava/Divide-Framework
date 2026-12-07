@@ -54,8 +54,8 @@ namespace Divide
         REQUIRE( ParseWith( { "--smokeCameraScript=C:\\tracks\\shimmer.camtrack" }, options, error ) == ParseResult::ENABLED );
         CHECK( options._cameraScript == "C:\\tracks\\shimmer.camtrack" );
 
-        CHECK( ParseWith( { "--smokeCameraScript=orbit.chai" }, options, error ) == ParseResult::ERROR );
-        CHECK( error.find( "ChaiScript" ) != std::string::npos );
+        CHECK( ParseWith( { "--smokeCameraScript=orbit.luau" }, options, error ) == ParseResult::ERROR );
+        CHECK( error.find( "Luau" ) != std::string::npos );
         CHECK( ParseWith( { "--smokeCameraScript=spiral" }, options, error ) == ParseResult::ERROR );
         CHECK( ParseWith( { "--smokeCameraScript=" }, options, error ) == ParseResult::ERROR );
         CHECK( ParseWith( { "--smokeCameraScript=orbit", "--smokeCameraScript=orbit" }, options, error ) == ParseResult::ERROR );
