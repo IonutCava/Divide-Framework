@@ -78,6 +78,7 @@ namespace Divide::RenderSmokeTest
             FirstFailureLatch _failureLatch{};
             std::mutex _eventMutex{};
             std::FILE* _events{ nullptr };
+            std::atomic<U32> _pendingSceneChecks{ 0u };
             bool _normalStop{ false };
         };
 
@@ -1327,6 +1328,22 @@ namespace Divide::RenderSmokeTest
         }
     }
 
+    void BeginSceneCheck() noexcept
+    {
+        if ( Enabled() )
+        {
+            State()._pendingSceneChecks.fetch_add( 1u, std::memory_order_relaxed );
+        }
+    }
+
+    void EndSceneCheck() noexcept
+    {
+        if ( Enabled() )
+        {
+            State()._pendingSceneChecks.fetch_sub( 1u, std::memory_order_relaxed );
+        }
+    }
+
     void BeginFrame() noexcept
     {
         if ( Enabled() )
@@ -1473,6 +1490,10 @@ namespace Divide::RenderSmokeTest
         }
 
         const bool renderSuccess = IsSuccessfulResult( engineClean, state._normalStop, state._progress.readyToStop() );
+        if ( renderSuccess && state._pendingSceneChecks.load( std::memory_order_relaxed ) > 0u )
+        {
+            Fail( "scene_check", "a scene self-check did not finish before the run ended", SCENE_CHECK_FAILURE_EXIT );
+        }
         bool success = renderSuccess;
         std::string extraResultFields;
 

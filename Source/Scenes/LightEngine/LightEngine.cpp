@@ -53,24 +53,23 @@ namespace
         g_bindingCheckRollNode,
         g_bindingCheckDestroyedNode
     };
-    // Enough fixed steps for a queued node deletion to reach a frame end, even at a few frames per second
-    constexpr U16 g_bindingCheckMaxWaitSteps = 600u;
+    // A queued deletion is applied at the next frame end, and a frame runs at most a few fixed
+    // steps (Kernel's MAX_FRAME_SKIP), so waiting longer than this means removal is broken
+    constexpr U16 g_bindingCheckMaxWaitSteps = 16u;
 
-    // A 90 degree rotation about axis keeps axis and moves the other world axes
-    [[nodiscard]] bool RotatesOnlyAbout(const quatf& orientation, const float3& axis)
+    // Paused-editor smoke runs take no fixed steps, so the check could never finish there
+    [[nodiscard]] bool BindingCheckEnabled() noexcept
+    {
+        return RenderSmokeTest::Enabled() && !RenderSmokeTest::PausedEditorRequested();
+    }
+
+    // Right-hand rule: a positive 90 degree turn about the axis keeps the axis and carries
+    // 'from' onto 'to'
+    [[nodiscard]] bool TurnsQuarterAbout(const quatf& orientation, const float3& axis, const float3& from, const float3& to)
     {
         constexpr F32 tolerance = 1e-3f;
-        const float3 axes[] = { WORLD_X_AXIS, WORLD_Y_AXIS, WORLD_Z_AXIS };
-        for (const float3& other : axes)
-        {
-            const F32 alignment = Dot(orientation * other, other);
-            const bool isAxis = other == axis;
-            if (isAxis ? alignment < 1.0f - tolerance : alignment > tolerance)
-            {
-                return false;
-            }
-        }
-        return true;
+        return Dot(orientation * axis, axis) > 1.0f - tolerance &&
+               Dot(orientation * from, to) > 1.0f - tolerance;
     }
 }
 
@@ -133,7 +132,7 @@ bool LightEngine::load()
         }
     }
 
-    if (RenderSmokeTest::Enabled())
+    if (BindingCheckEnabled())
     {
         SceneGraphNodeDescriptor checkNodeDescriptor;
         checkNodeDescriptor._serialize = false;
@@ -197,9 +196,13 @@ void LightEngine::postLoadMainThread()
     // Every scene node exists by now, so the script can resolve any of them
     loadLightAnimationScript();
 
-    if (RenderSmokeTest::Enabled())
+    if (BindingCheckEnabled())
     {
         loadBindingCheck();
+    }
+    else if (RenderSmokeTest::Enabled())
+    {
+        Console::printfn("LightEngine: binding self-check skipped, the simulation starts paused");
     }
 }
 
@@ -234,6 +237,7 @@ void LightEngine::loadBindingCheck()
     }
 
     _bindingCheck._stage = BindingCheckStage::CHECK_LIVE_NODES;
+    RenderSmokeTest::BeginSceneCheck();
 }
 
 void LightEngine::failBindingCheck(const std::string_view detail) const
@@ -276,16 +280,16 @@ void LightEngine::runBindingCheckStep()
             failBindingCheck("checkDestroyedNode raised an error");
         }
 
-        const auto rotatesOnlyAbout = [this](const char* name, const float3& axis)
+        const auto turnsQuarterAbout = [this](const char* name, const float3& axis, const float3& from, const float3& to)
         {
             const SceneGraphNode* node = _sceneGraph->findNode(Str<128>(name));
-            return node != nullptr && RotatesOnlyAbout(node->get<TransformComponent>()->getLocalOrientation(), axis);
+            return node != nullptr && TurnsQuarterAbout(node->get<TransformComponent>()->getLocalOrientation(), axis, from, to);
         };
-        if (!rotatesOnlyAbout(g_bindingCheckYawNode, WORLD_Y_AXIS) ||
-            !rotatesOnlyAbout(g_bindingCheckPitchNode, WORLD_X_AXIS) ||
-            !rotatesOnlyAbout(g_bindingCheckRollNode, WORLD_Z_AXIS))
+        if (!turnsQuarterAbout(g_bindingCheckYawNode, WORLD_Y_AXIS, WORLD_Z_AXIS, WORLD_X_AXIS) ||
+            !turnsQuarterAbout(g_bindingCheckPitchNode, WORLD_X_AXIS, WORLD_Y_AXIS, WORLD_Z_AXIS) ||
+            !turnsQuarterAbout(g_bindingCheckRollNode, WORLD_Z_AXIS, WORLD_X_AXIS, WORLD_Y_AXIS))
         {
-            failBindingCheck("setRotation(yaw, pitch, roll) did not rotate about Y, X and Z respectively");
+            failBindingCheck("setRotation(yaw, pitch, roll) did not turn positively about Y, X and Z respectively");
         }
 
         _bindingCheck._stage = BindingCheckStage::DONE;
@@ -301,6 +305,7 @@ void LightEngine::runBindingCheckStep()
     }
     if (_bindingCheck._stage == BindingCheckStage::DONE)
     {
+        RenderSmokeTest::EndSceneCheck();
         Console::printfn("LightEngine: binding self-check passed");
     }
 }

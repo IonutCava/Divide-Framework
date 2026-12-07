@@ -309,8 +309,9 @@ Its contract:
   build reloads it at the next `Script::idle` (frame start, outside the scene
   update); the reload callback resolves `animateLights` again and the
   animation restarts from the grid layout. A broken edit keeps the previous
-  version running, and a script that failed to load starts animating once
-  the fix is saved (see [Scripting](scripting.md#hot-reload)).
+  version running, and a script that failed to compile or run at load starts
+  animating once the fix is saved. A script file missing at load is not
+  watched; reload the scene after restoring it (see [Scripting](scripting.md#hot-reload)).
 - **Budgets:**
   - *Allocations:* zero heap allocations per fixed step from the script and its
     bindings. A Debug `-MidFrameAllocations Report` run over 86 fixed steps
@@ -336,13 +337,22 @@ Its contract:
   `LightEngine::load()` adds four nodes without lights (`BindingCheck_Yaw`,
   `BindingCheck_Pitch`, `BindingCheck_Roll`, `BindingCheck_Destroyed`) and
   `LightEngine` runs `scripts/bindingSelfCheck.luau` on the first fixed
-  steps. It checks `getPosition` after `setPosition`, that light calls on a
-  node without a light change nothing, that `setRotation(yaw, pitch, roll)`
-  turns about Y, X and Z respectively, and that a destroyed node's handle
-  reads as the origin and ignores calls while other handles keep working. A
-  mismatch fails the run with `kind=scene_check` in `failure.txt` (exit code
-  `RenderSmokeTest::SCENE_CHECK_FAILURE_EXIT`); a pass logs
-  `LightEngine: binding self-check passed`.
+  steps. It checks:
+  - `getPosition` after `setPosition`;
+  - that light calls on a node without a light raise no error and leave its
+    position alone;
+  - that `setRotation(yaw, pitch, roll)` turns a positive quarter turn about
+    Y, X and Z respectively by the right-hand rule (one angle at a time, so
+    the order in which combined angles compose is not covered);
+  - that a destroyed node's handle reads as the origin and ignores calls
+    while other handles keep working.
+
+  The check registers with `RenderSmokeTest::BeginSceneCheck()`. A mismatch,
+  or a check still unfinished when the run ends, fails the run with
+  `kind=scene_check` in `failure.txt` (exit code
+  `RenderSmokeTest::SCENE_CHECK_FAILURE_EXIT`). A pass logs
+  `LightEngine: binding self-check passed`. `-EditorPaused` runs take no
+  fixed steps, so they skip the check and log that they did.
 - **Inspection:** the smoke allocation record (`origin_script_vm`,
   `tag_simulation_count`), the script VM memory line above, the light count
   the script prints at load
