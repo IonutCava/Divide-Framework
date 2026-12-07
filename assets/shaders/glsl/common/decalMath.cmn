@@ -150,7 +150,7 @@ float DecalRangeFade(const float distance, const float fadeStart, const float fa
 {
     if (fadeEnd <= fadeStart)
     {
-        return distance <= fadeEnd ? 1.f : 0.f;
+        return distance < fadeEnd ? 1.f : 0.f;
     }
     return 1.f - clamp((distance - fadeStart) / (fadeEnd - fadeStart), 0.f, 1.f);
 }
@@ -173,7 +173,8 @@ float DecalLifetimeFade(const float nowMS, const float spawnMS, const float life
 
 // Tangent frame for a decal's tangent-space normal on a receiver with the given normal. The tangent is the decal's
 // X axis projected onto the receiver's tangent plane, so the frame follows curved receivers. When X is parallel to
-// the normal the receiver is edge-on to the projection and any perpendicular tangent will do.
+// the normal the receiver is edge-on to the projection and any perpendicular tangent will do. The bitangent is flipped
+// to follow the decal's Y axis, so a receiver facing away from the projection does not mirror the normal map.
 DecalTangentFrame DecalBuildTangentFrame(const vec3 receiverNormal, const vec3 decalAxisX, const vec3 decalAxisY)
 {
     vec3 tangent = decalAxisX - receiverNormal * dot(decalAxisX, receiverNormal);
@@ -185,6 +186,10 @@ DecalTangentFrame DecalBuildTangentFrame(const vec3 receiverNormal, const vec3 d
     frame._normal = receiverNormal;
     frame._tangent = normalize(tangent);
     frame._bitangent = cross(receiverNormal, frame._tangent);
+    if (dot(frame._bitangent, decalAxisY) < 0.f)
+    {
+        frame._bitangent = frame._bitangent * -1.f;
+    }
     return frame;
 }
 

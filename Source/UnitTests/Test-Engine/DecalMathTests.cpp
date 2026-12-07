@@ -15,15 +15,50 @@ namespace DecalMathFixture
     using vec4 = float4;
     using uint = U32;
 
-    inline F32 abs( const F32 x ) noexcept { return x < 0.f ? -x : x; }
-    inline F32 min( const F32 a, const F32 b ) noexcept { return a < b ? a : b; }
-    inline F32 max( const F32 a, const F32 b ) noexcept { return a > b ? a : b; }
-    inline F32 clamp( const F32 x, const F32 low, const F32 high ) noexcept { return min( max( x, low ), high ); }
-    inline F32 mix( const F32 a, const F32 b, const F32 t ) noexcept { return a * ( 1.f - t ) + b * t; }
-    inline vec3 mix( const vec3& a, const vec3& b, const F32 t ) noexcept { return a * ( 1.f - t ) + b * t; }
-    inline F32 dot( const vec3& a, const vec3& b ) noexcept { return Divide::Dot( a, b ); }
-    inline vec3 cross( const vec3& a, const vec3& b ) noexcept { return Divide::Cross( a, b ); }
-    inline vec3 normalize( const vec3& v ) noexcept { return Divide::Normalized( v ); }
+    inline F32 abs( const F32 x ) noexcept
+    {
+        return x < 0.f ? -x : x;
+    }
+
+    inline F32 min( const F32 a, const F32 b ) noexcept
+    {
+        return a < b ? a : b;
+    }
+
+    inline F32 max( const F32 a, const F32 b ) noexcept
+    {
+        return a > b ? a : b;
+    }
+
+    inline F32 clamp( const F32 x, const F32 low, const F32 high ) noexcept
+    {
+        return min( max( x, low ), high );
+    }
+
+    inline F32 mix( const F32 a, const F32 b, const F32 t ) noexcept
+    {
+        return a * ( 1.f - t ) + b * t;
+    }
+
+    inline vec3 mix( const vec3& a, const vec3& b, const F32 t ) noexcept
+    {
+        return a * ( 1.f - t ) + b * t;
+    }
+
+    inline F32 dot( const vec3& a, const vec3& b ) noexcept
+    {
+        return Divide::Dot( a, b );
+    }
+
+    inline vec3 cross( const vec3& a, const vec3& b ) noexcept
+    {
+        return Divide::Cross( a, b );
+    }
+
+    inline vec3 normalize( const vec3& v ) noexcept
+    {
+        return Divide::Normalized( v );
+    }
 
 #include "../../../assets/shaders/glsl/common/decalMath.cmn"
 }
@@ -65,8 +100,15 @@ namespace
             return to_F32( _state >> 8u ) * ( 1.f / 16777216.f );
         }
 
-        F32 range( const F32 low, const F32 high ) noexcept { return low + ( high - low ) * next(); }
-        float3 inBox( const F32 extent ) noexcept { return float3( range( -extent, extent ), range( -extent, extent ), range( -extent, extent ) ); }
+        F32 range( const F32 low, const F32 high ) noexcept
+        {
+            return low + ( high - low ) * next();
+        }
+
+        float3 inBox( const F32 extent ) noexcept
+        {
+            return float3( range( -extent, extent ), range( -extent, extent ), range( -extent, extent ) );
+        }
     };
 
     [[nodiscard]] DecalRows WorldToDecalRows( const TestDecalBox& box ) noexcept
@@ -309,6 +351,7 @@ TEST_CASE( "Decal fades reach their end points", "[decals][math]" )
     CHECK( DecalRangeFade( 30.f, 20.f, 40.f ) == Catch::Approx( 0.5f ) );
     CHECK( DecalRangeFade( 40.f, 20.f, 40.f ) == Catch::Approx( 0.f ) );
     CHECK( DecalRangeFade( 15.f, 20.f, 20.f ) == Catch::Approx( 1.f ) );
+    CHECK( DecalRangeFade( 20.f, 20.f, 20.f ) == Catch::Approx( 0.f ) );
     CHECK( DecalRangeFade( 25.f, 20.f, 20.f ) == Catch::Approx( 0.f ) );
 
     CHECK( DecalLifetimeFade( 1.0e6f, 0.f, 0.f, 500.f ) == Catch::Approx( 1.f ) );
@@ -349,6 +392,15 @@ TEST_CASE( "Decal tangent frames follow the receiver and keep the decal's orient
             CHECK( Dot( frame._tangent, frame._bitangent ) == Catch::Approx( 0.f ).margin( g_tolerance ) );
             CheckVec( Cross( frame._tangent, frame._bitangent ), normal );
         }
+    }
+    SECTION( "a receiver facing away from the projector keeps the decal's V direction" )
+    {
+        const float3 backFacing( 0.f, 0.f, -1.f );
+        const DecalTangentFrame frame = DecalBuildTangentFrame( backFacing, decalX, decalY );
+        CheckVec( frame._tangent, decalX );
+        CheckVec( frame._bitangent, decalY );
+        const float3 tiltedV = Normalized( float3( 0.f, 0.5f, 0.87f ) );
+        CHECK( Dot( DecalBlendNormal( frame, tiltedV, 1.f ), decalY ) > 0.f );
     }
     SECTION( "normal blending" )
     {

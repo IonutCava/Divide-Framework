@@ -522,7 +522,7 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
 
 **Depends on.** PR-4.
 
-- [ ] Use `parallax.frag` in `decals.frag` for definitions with the height flag. Apply the POM quality setting and the distance cut-off.
+- [ ] Use `parallax.frag` in `decals.frag` for definitions with the height flag. Apply the POM quality setting and the distance cut-off. `ParallaxOcclusionUV` expects the view vector's x and y in UV units, but the decal tangent frame is orthonormal, so scale them per axis by the box's UV-per-metre rates (the row lengths) for non-square decals.
 - [ ] Add a bullet-hole definition with height to `TestDecals`, and view it at grazing angles with the camera track.
 - [ ] Check the captures:
   - the depth illusion holds at grazing angles;
