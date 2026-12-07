@@ -612,6 +612,10 @@ with their consumers. MSAA resolve and retained attachment contents are
 separate choices. Synchronize writes before later passes sample or copy the
 resource.
 
+Depth slots clear with `DEFAULT_DEPTH_CLEAR_ENTRY` (depth 1, stencil 0). The
+stencil bit allocation, highlight channels and the planned depth-stencil
+screen target follow [0007: Stencil buffer](../decisions/0007-stencil-buffer.md).
+
 Screen-space effects that use existing inputs generally belong in PostFX or
 pre-render operators. Stage-specific lighting and visibility preparation belong
 in renderer or render-pass code. Preserve the shared

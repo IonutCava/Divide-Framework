@@ -665,6 +665,8 @@ namespace Divide
             const FColour4& clearColour = descriptor[RT_DEPTH_ATTACHMENT_IDX]._colour;
             if ( _attachments[RT_DEPTH_ATTACHMENT_IDX]->_descriptor._type == RTAttachmentType::DEPTH_STENCIL )
             {
+                // Clears honour the stencil write mask; Vulkan load-op clears do not, so match Vulkan.
+                GL_API::GetStateTracker().setStencilWriteMask( 0xFFFFFFFFu );
                 gl46core::glClearNamedFramebufferfi( _framebufferHandle, gl46core::GL_DEPTH_STENCIL, 0, clearColour.r, to_I32( clearColour.g) );
             }
             else

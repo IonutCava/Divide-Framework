@@ -753,6 +753,7 @@ namespace Divide
 
         gl46core::glBindVertexArray( _dummyVAO );
         s_stateTracker.setDefaultState();
+        s_stateTracker.applyDefaultRenderState();
 
         constexpr U16 ringLength = 6u;
 
