@@ -127,6 +127,12 @@ a fresh device on the same GPU can submit work and complete a fence before
 starting another renderer attempt. A present count or a completed capture does
 not prove that the rendered image is correct; inspect the captured output.
 
+`-MaterialDebugView NORMALS` shows `abs()` of the world-space normal
+(`fragmentatoms/debug.frag`), so a face whose normal points the wrong way along
+an axis looks the same as a correct one. To confirm a normal's sign, check
+`LIGHTING` or `SSAO` as well: an inverted normal makes an open face dark in
+both, because lighting and the SSAO kernel hemisphere point into the surface.
+
 Smoke runs keep scene music off by overriding `audio.enableMusic` in memory.
 Pass `-Music` on `Tools/FrameworkSmokeTest.ps1` (or `--smokeMusic` directly on
 `Divide-Framework`) to play music during the run. The `START` event in
