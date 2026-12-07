@@ -158,6 +158,12 @@ namespace Navigation
     constexpr U32 GEOMETRY_PARTITION_SIZE = 8u * 1024u;
 } // namespace Navigation
 
+namespace TextureCache
+{
+    /// Bump when cached texture data changes encoding or must be regenerated; it names the cache folder
+    constexpr U32 VERSION = 2u;
+} // namespace TextureCache
+
 namespace Terrain
 {
     /// Heightfields with more vertices than this generate their triangles on the high-priority task pool
