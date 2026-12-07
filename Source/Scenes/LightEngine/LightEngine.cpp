@@ -165,8 +165,8 @@ void LightEngine::loadLightAnimationScript()
         return;
     }
 
-    _scriptBindings = eastl::make_unique<SceneScriptBindings>(_sceneGraph.get());
-    _lightAnimationScript = eastl::make_unique<Script>(scriptPath.string().c_str());
+    _scriptBindings = std::make_unique<SceneScriptBindings>(_sceneGraph.get());
+    _lightAnimationScript = std::make_unique<Script>(scriptPath.string());
     _scriptBindings->registerWith(*_lightAnimationScript);
 
     // The grid layout is owned here; the script resolves the lights by name and derives their
@@ -222,10 +222,10 @@ void LightEngine::loadBindingCheck()
     }
     _bindingCheck._destroyedNodeGUID = destroyedNode->getGUID();
 
-    _bindingCheck._bindings = eastl::make_unique<SceneScriptBindings>(_sceneGraph.get());
-    _bindingCheck._script = eastl::make_unique<Script>(scriptPath.string().c_str());
+    _bindingCheck._bindings = std::make_unique<SceneScriptBindings>(_sceneGraph.get());
+    _bindingCheck._script = std::make_unique<Script>(scriptPath.string());
     if (!_bindingCheck._bindings->registerWith(*_bindingCheck._script) ||
-        !_bindingCheck._script->registerFunction("checkFailed", [this](const eastl::string_view message)
+        !_bindingCheck._script->registerFunction("checkFailed", [this](const std::string_view message)
         {
             if (_bindingCheck._failure.empty())
             {
@@ -241,11 +241,10 @@ void LightEngine::loadBindingCheck()
     RenderSmokeTest::BeginSceneCheck();
 }
 
-void LightEngine::failBindingCheck(const eastl::string_view detail) const
+void LightEngine::failBindingCheck(const std::string_view detail) const
 {
-    const std::string_view text{ detail.data(), detail.size() };
-    Console::errorfn("LightEngine binding self-check failed: {}", text);
-    const string message = Util::StringFormat("LightEngine binding self-check failed: {}", text);
+    Console::errorfn("LightEngine binding self-check failed: {}", detail);
+    const string message = Util::StringFormat("LightEngine binding self-check failed: {}", detail);
     RenderSmokeTest::Fail("scene_check", message.c_str(), RenderSmokeTest::SCENE_CHECK_FAILURE_EXIT);
 }
 
@@ -299,7 +298,7 @@ void LightEngine::runBindingCheckStep()
 
     if (!_bindingCheck._failure.empty())
     {
-        failBindingCheck(eastl::string_view{ _bindingCheck._failure.data(), _bindingCheck._failure.size() });
+        failBindingCheck(_bindingCheck._failure);
     }
     if (script.errorCount() != 0u)
     {

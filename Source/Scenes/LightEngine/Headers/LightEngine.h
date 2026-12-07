@@ -26,12 +26,12 @@ BEGIN_SCENE(LightEngine)
     void loadLightAnimationScript();
     void loadBindingCheck();
     void runBindingCheckStep();
-    [[noreturn]] void failBindingCheck(eastl::string_view detail) const;
+    [[noreturn]] void failBindingCheck(std::string_view detail) const;
 
    private:
     /// Declared before the script so it outlives the functions it registers there
-    eastl::unique_ptr<SceneScriptBindings> _scriptBindings;
-    eastl::unique_ptr<Script> _lightAnimationScript;
+    std::unique_ptr<SceneScriptBindings> _scriptBindings;
+    std::unique_ptr<Script> _lightAnimationScript;
     /// The script's animateLights function; re-resolved when the script reloads
     Script::FunctionHandle _animateLights{};
 
@@ -48,8 +48,8 @@ BEGIN_SCENE(LightEngine)
     {
         string _failure;
         /// Declared before the script so it outlives the functions it registers there
-        eastl::unique_ptr<SceneScriptBindings> _bindings;
-        eastl::unique_ptr<Script> _script;
+        std::unique_ptr<SceneScriptBindings> _bindings;
+        std::unique_ptr<Script> _script;
         I64 _destroyedNodeGUID{ -1 };
         U16 _stepsWaited{ 0u };
         BindingCheckStage _stage{ BindingCheckStage::OFF };

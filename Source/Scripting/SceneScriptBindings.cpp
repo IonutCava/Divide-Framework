@@ -48,7 +48,7 @@ SceneScriptBindings::SceneScriptBindings( SceneGraph* sceneGraph )
 {
 }
 
-eastl::span<const char* const> SceneScriptBindings::CallNames() noexcept
+std::span<const char* const> SceneScriptBindings::CallNames() noexcept
 {
     return g_callNames;
 }
@@ -56,7 +56,7 @@ eastl::span<const char* const> SceneScriptBindings::CallNames() noexcept
 bool SceneScriptBindings::registerWith( Script& script )
 {
     bool ret = true;
-    ret = script.registerFunction( "findNode", [this]( const eastl::string_view name ) { return findNode( name ); } ) && ret;
+    ret = script.registerFunction( "findNode", [this]( const std::string_view name ) { return findNode( name ); } ) && ret;
     ret = script.registerFunction( "getPosition", [this]( const I32 handle ) { return getPosition( handle ); } ) && ret;
     ret = script.registerFunction( "setPosition", [this]( const I32 handle, const vec3<F32> position ) { setPosition( handle, position ); } ) && ret;
     ret = script.registerFunction( "setRotation", [this]( const I32 handle, const F32 yaw, const F32 pitch, const F32 roll ) { setRotation( handle, yaw, pitch, roll ); } ) && ret;
@@ -67,12 +67,12 @@ bool SceneScriptBindings::registerWith( Script& script )
     return ret;
 }
 
-I32 SceneScriptBindings::findNode( const eastl::string_view name )
+I32 SceneScriptBindings::findNode( const std::string_view name )
 {
     SceneGraphNode* node = _sceneGraph != nullptr ? _sceneGraph->findNode( Str<128>( name.data(), name.size() ) ) : nullptr;
     if ( node == nullptr )
     {
-        Console::errorfn( "Script: findNode could not find a scene node named [ {} ]", std::string_view{ name.data(), name.size() } );
+        Console::errorfn( "Script: findNode could not find a scene node named [ {} ]", name );
         return -1;
     }
 
