@@ -40,6 +40,12 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 namespace Divide {
 
+class SceneGraph;
+namespace Attorney
+{
+    class BoundsSystemSceneGraph;
+}
+
 class BoundsSystem final : public PlatformContextComponent,
                            public ECSSystem<BoundsSystem, BoundsComponent> {
     using Parent = ECSSystem<BoundsSystem, BoundsComponent>;
@@ -52,6 +58,10 @@ public:
     void PostUpdate(F32 dt) override;
 
 private:
+    friend class Attorney::BoundsSystemSceneGraph;
+    void (*_beforeBoundsUpdate)(void*) = nullptr;
+    void* _beforeBoundsContext = nullptr;
+
     // Components touched this frame, reused across frames so steady-state updates never allocate.
     vector<BoundsComponent*> _refChangedComponents;
     vector<BoundsComponent*> _dirtyComponents;
@@ -60,6 +70,20 @@ private:
     bool _renderOBB{false};
     bool _renderBS{false};
 };
+
+namespace Attorney
+{
+    class BoundsSystemSceneGraph
+    {
+        friend class Divide::SceneGraph;
+
+        static void beforeBoundsUpdate(BoundsSystem& system, void (*callback)(void*), void* context) noexcept
+        {
+            system._beforeBoundsUpdate = callback;
+            system._beforeBoundsContext = context;
+        }
+    };
+}
 }
 
 #endif //DVD_BOUNDS_SYSTEM_H_
