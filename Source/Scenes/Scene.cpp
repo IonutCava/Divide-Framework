@@ -384,8 +384,8 @@ namespace Divide
         dayNightCycleEnabled( pt.get( "dayNight.<xmlattr>.enabled", false ) );
         _dayNightData._time._hour = pt.get<U8>( "dayNight.timeOfDay.<xmlattr>.hour", _dayNightData._time._hour );
         _dayNightData._time._minutes = pt.get<U8>( "dayNight.timeOfDay.<xmlattr>.minute", _dayNightData._time._minutes );
-        _dayNightData._date._day = pt.get<U8>( "dayNight.timeOfDay.<xmlattr>.day", _dayNightData._date._day );
-        _dayNightData._date._month = pt.get<U8>( "dayNight.timeOfDay.<xmlattr>.month", _dayNightData._date._month );
+        _dayNightData._date._day = pt.get<U8>( "dayNight.timeOfDay.<xmlattr>.day", Config::DayNight::DEFAULT_SUN_DAY );
+        _dayNightData._date._month = pt.get<U8>( "dayNight.timeOfDay.<xmlattr>.month", Config::DayNight::DEFAULT_SUN_MONTH );
         _dayNightData._location._latitude = pt.get<F32>( "dayNight.location.<xmlattr>.latitude", _dayNightData._location._latitude );
         _dayNightData._location._longitude = pt.get<F32>( "dayNight.location.<xmlattr>.longitude", _dayNightData._location._longitude );
         _dayNightData._speedFactor = pt.get( "dayNight.timeOfDay.<xmlattr>.timeFactor", _dayNightData._speedFactor );
@@ -2142,9 +2142,7 @@ namespace Divide
             if (updateSun)
             {
                 // Normalize first so hour/minute reflect carried seconds (and negative factors).
-                // Pin the year so a long-running cycle never reaches a leap year's 29 February.
-                _dayNightData._timeOfDay.tm_year = Config::DayNight::SUN_YEAR - 1900;
-                const time_t now = mktime( &_dayNightData._timeOfDay );
+                const time_t now = NormalizeSunDateTime( _dayNightData._timeOfDay );
                 _dayNightData._time._hour = to_U8( _dayNightData._timeOfDay.tm_hour );
                 _dayNightData._time._minutes = to_U8( _dayNightData._timeOfDay.tm_min );
                 _dayNightData._date._day = to_U8( _dayNightData._timeOfDay.tm_mday );

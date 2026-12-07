@@ -236,7 +236,7 @@ The scene sun's position comes only from scene data, never from the wall clock. 
 ```
 
 - `Scene::loadXML` and `Scene::saveXML` read and write `day` and `month` next to `hour` and `minute`. A scene without them uses `Config::DayNight::DEFAULT_SUN_DAY` and `DEFAULT_SUN_MONTH` (21 June, the northern summer solstice) from `Source/EngineConfig.h`.
-- The year is not authored. Every scene sun uses `Config::DayNight::SUN_YEAR`, a non-leap year, and `Scene::processTasks` pins it again on every sun update so a long-running cycle wraps within that year.
+- The year is not authored. Every scene sun uses `Config::DayNight::SUN_YEAR`, a non-leap year, and `Scene::processTasks` normalizes every sun update with `NormalizeSunDateTime`, which wraps a cycle that crosses 31 December (or 1 January, with a negative time factor) back into that year before the sun is computed.
 - Until the scene applies its date, the `Sky` constructor seeds the sun with the default date at noon, not the wall clock.
 - `MakeSunDateTime` (`Source/Environment/Sky/Headers/Sun.h`) builds the `std::tm` that `Scene::processTasks` hands to `Sky::setDateTimeAndLocation`. It clamps out-of-range fields (month to 1-12, day to the month's length, hour to 23, minute to 59).
 - This applies whether or not the day/night cycle is enabled. `enabled="false"` only stops time from advancing; the sun still overrides the directional light's authored `<Direction>`.

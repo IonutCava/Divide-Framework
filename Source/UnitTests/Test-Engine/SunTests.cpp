@@ -32,6 +32,29 @@ namespace Divide
         CHECK( MakeSunDateTime( SimpleDate{ 31u, 4u }, SimpleTime{} ).tm_mday == 30 );
     }
 
+    TEST_CASE( "Sun date normalization stays in the sun year across the year boundary", "[sun][determinism]" )
+    {
+        std::tm forward = MakeSunDateTime( SimpleDate{ 31u, 12u }, SimpleTime{ 23u, 59u } );
+        forward.tm_sec += 61;
+        NormalizeSunDateTime( forward );
+        CHECK( forward.tm_year == Config::DayNight::SUN_YEAR - 1900 );
+        CHECK( forward.tm_mon == 0 );
+        CHECK( forward.tm_mday == 1 );
+        CHECK( forward.tm_hour == 0 );
+        CHECK( forward.tm_min == 0 );
+        CHECK( forward.tm_sec == 1 );
+
+        std::tm backward = MakeSunDateTime( SimpleDate{ 1u, 1u }, SimpleTime{ 0u, 0u } );
+        backward.tm_sec -= 1;
+        NormalizeSunDateTime( backward );
+        CHECK( backward.tm_year == Config::DayNight::SUN_YEAR - 1900 );
+        CHECK( backward.tm_mon == 11 );
+        CHECK( backward.tm_mday == 31 );
+        CHECK( backward.tm_hour == 23 );
+        CHECK( backward.tm_min == 59 );
+        CHECK( backward.tm_sec == 59 );
+    }
+
     TEST_CASE( "Default sun date is the northern summer solstice", "[sun][determinism]" )
     {
         const SimpleDate defaultDate{ Config::DayNight::DEFAULT_SUN_DAY, Config::DayNight::DEFAULT_SUN_MONTH };

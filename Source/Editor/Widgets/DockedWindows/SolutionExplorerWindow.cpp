@@ -642,6 +642,7 @@ namespace Divide {
             if (dayChanged || monthChanged)
             {
                 activeScene->setSunDate(date);
+                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
             }
             F32 timeFactor = activeScene->getDayNightCycleTimeFactor();
             if (ImGui::InputFloat("Time factor", &timeFactor))

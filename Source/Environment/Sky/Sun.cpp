@@ -117,6 +117,14 @@ std::tm MakeSunDateTime( const SimpleDate date, const SimpleTime time ) noexcept
     return ret;
 }
 
+time_t NormalizeSunDateTime( std::tm& dateTime ) noexcept
+{
+    auto ret = mktime( &dateTime );
+    DIVIDE_UNUSED( ret );
+    dateTime.tm_year = Config::DayNight::SUN_YEAR - 1900;
+    return mktime( &dateTime );
+}
+
 SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle::DEGREES_F latitude, const Angle::DEGREES_F longitude)
 {
     const Angle::DEGREES_D longit = to_D64(longitude);
