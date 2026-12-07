@@ -117,8 +117,12 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 - [ ] List every throwing read with `rg 'get<[^>]*>\("[^"]*"\)'` before editing. Convert each to a read with a default or an optional. Exceptions do not carry data errors.
 - [ ] Replace the static `g_emptyPtree` singletons in `XMLParser.cpp`, `SceneGraph.cpp`, `Material.cpp`, and `SceneGraphNode.cpp` with the `const` empty-node sentinel.
 - [ ] Keep the `SaveSnapshot` ordering in `Scene::saveXML` and `SceneGraph::saveToXML` unchanged, because `writeSnapshot` runs on another thread.
-- [ ] Legacy names. Change the writers that produce the names listed under PR-1 "Verify, live" so that every element and attribute name is valid XML, and convert the repo files that hold them. The conversion has to read them with Boost, because pugixml rejects them, so it runs before PR-3 removes Boost. How the new names look, and whether files outside the repo need a converter, is an open decision for the user.
-- [ ] Last commit of the PR, on its own: re-save every repo XML file through the new writer. The commit changes formatting only. A semantic diff of each file against trunk, comparing element names, attributes, comments, and text, is empty.
+- [ ] Legacy names. Every element and attribute name the engine writes is valid XML. Compatibility with Boost-written files is not required (ADR D8), so the engine ships no converter for files outside the repo.
+  - `Material` render states: each per-pass entry is a `<State index="N">` child of `<RenderStates>`, in place of an element named `N`.
+  - `EditorComponent` matrix fields: the attributes are `m00` through `m33`, in place of `00` through `33`.
+  - `Util::MakeXMLSafe` in `Source/Core/Headers/StringHelper.inl` also replaces `(` and `)` with `__`, and prefixes `_` to a name that starts with a digit.
+  - Convert the repo files that hold the old names in the same commit as the writer changes. The conversion is a one-off script run outside the engine, not engine code, and is not committed.
+- [ ] Last commit of the PR, on its own: re-save every repo XML file through the new writer. The commit changes formatting only. A semantic diff of each file against the legacy-names commit, comparing element names, attributes, comments, and text, is empty.
 
 **You see.**
 
