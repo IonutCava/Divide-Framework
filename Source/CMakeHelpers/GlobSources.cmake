@@ -918,6 +918,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ByteBufferTests.cpp
                         UnitTests/Test-Engine/CameraLookLockTests.cpp
                         UnitTests/Test-Engine/CameraTrackTests.cpp
+                        UnitTests/Test-Engine/CameraUpdateListenerTests.cpp
                         UnitTests/Test-Engine/ConsoleTests.cpp
                         UnitTests/Test-Engine/CommandLineOptionsTests.cpp
                         UnitTests/Test-Engine/CullCounterReadbackTests.cpp
