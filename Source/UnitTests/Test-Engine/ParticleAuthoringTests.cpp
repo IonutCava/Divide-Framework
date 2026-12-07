@@ -14,6 +14,7 @@ TEST_CASE("Particle authoring defaults and versioned XML round trip", "[particle
     CHECK(settings._collision == 0u);
     CHECK(settings._texture.empty());
     CHECK(settings._lifetime == float2{2.f, 4.f});
+    CHECK(settings._softDistance == 0.25f);
 
     for (const U32 shape : {0u, 1u})
     {
@@ -45,6 +46,7 @@ TEST_CASE("Particle authoring defaults and versioned XML round trip", "[particle
                 settings._collision = collision;
                 settings._floorHeight = 3.5f;
                 settings._restitution = 0.25f;
+                settings._softDistance = 1.5f;
                 settings._texture = "particle.dds";
                 boost::property_tree::ptree saved;
                 SaveParticleEmitterSettings(settings, saved);
@@ -57,6 +59,7 @@ TEST_CASE("Particle authoring defaults and versioned XML round trip", "[particle
                 CHECK(reopened._shape == shape);
                 CHECK(reopened._velocityMode == velocity);
                 CHECK(reopened._collision == collision);
+                CHECK(reopened._softDistance == 1.5f);
             }
         }
     }
@@ -68,7 +71,7 @@ TEST_CASE("Particle XML covers every supported authoring field", "[particles][au
     {
         "capacity", "enabled", "seed", "rate", "burstCount", "burstPeriodUS", "burstDelayUS", "shape", "position",
         "halfExtent", "radius", "velocityMode", "velocityMin", "velocityMax", "speed", "lifetime", "size",
-        "colourStart", "colourEnd", "gravityScale", "acceleration", "collision", "floorHeight", "restitution", "texture"
+        "colourStart", "colourEnd", "gravityScale", "acceleration", "collision", "floorHeight", "restitution", "softDistance", "texture"
     };
     boost::property_tree::ptree saved;
     SaveParticleEmitterSettings({}, saved);
@@ -141,6 +144,9 @@ TEST_CASE("Particle XML rejects malformed settings without changing the descript
     checkRejected("particles.size.<xmlattr>.x", "1");
     checkRejected("particles.colourStart.<xmlattr>.a", "2");
     checkRejected("particles.restitution", "1.1");
+    checkRejected("particles.softDistance", "-0.1");
+    checkRejected("particles.softDistance", "inf");
+    checkRejected("particles.softDistance", "100.5");
     checkRejected("particles.texture", std::string(256u, 'x').c_str());
     checkRejected("particles.operations.operation", "velocity");
 

@@ -54,6 +54,7 @@ namespace
         visit("collision", "Collision (off / plane)", s._collision);
         visit("floorHeight", "Floor height", s._floorHeight);
         visit("restitution", "Restitution", s._restitution);
+        visit("softDistance", "Soft fade distance (0 = off)", s._softDistance);
         visit("texture", "Texture", s._texture);
     }
 
@@ -141,7 +142,8 @@ bool ValidateParticleEmitterSettings(const ParticleEmitterSettings& settings) no
            settings._velocityMin.z <= settings._velocityMax.z && validRange(settings._speed, false) &&
            validRange(settings._lifetime, true) && validRange(settings._size, true) &&
            validColour(settings._colourStart) && validColour(settings._colourEnd) &&
-           settings._restitution >= 0.f && settings._restitution <= 1.f;
+           settings._restitution >= 0.f && settings._restitution <= 1.f &&
+           settings._softDistance >= 0.f && settings._softDistance <= Config::Particles::MAX_SOFT_DISTANCE;
 }
 
 bool LoadParticleEmitterSettings(const boost::property_tree::ptree& tree, ParticleEmitterSettings& settings)
@@ -345,6 +347,7 @@ bool ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
         previous._acceleration = candidate._acceleration;
         previous._floorHeight = candidate._floorHeight;
         previous._restitution = candidate._restitution;
+        previous._softDistance = candidate._softDistance;
         if (previous == candidate)
         {
             _sources.front()->updateEmitRate(candidate._rate);

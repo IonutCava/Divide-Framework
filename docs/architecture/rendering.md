@@ -337,6 +337,19 @@ commands retain the selected buffers through the last consumer on both GL and
 Vulkan. A full particle pool drops excess whole emissions and retains
 fractional carry.
 
+Particles fade where they meet opaque geometry (soft particles). Each emitter
+authors `softDistance` in world units (default 0.25, 0 turns it off, at most
+`Config::Particles::MAX_SOFT_DISTANCE`); `ParticleEmitter::prepareRender`
+passes it in `PushData0[0].x`. In `MAIN_DISPLAY_PASS` variants the fragment
+shader reads the scene depth bound at `PER_PASS` binding 1, converts it and
+the fragment depth to view distance with `ViewDistanceFromDepth`, and scales
+alpha by their gap over `softDistance`. On the display stage that binding is
+the Hi-Z base level, so depth includes only pre-pass geometry. Its 3x3 max
+dilation reads the farther neighbour at silhouettes, so edges fade up to one
+texel late and objects two or fewer pixels wide, such as wires, do not fade.
+Other stages, such as reflections, draw particles without the fade. The cost
+is one texel fetch per particle fragment.
+
 The Rendering Experiments project has `test-particles` and
 `test-particles-stress`, with simultaneous peaks of 8,192 and 32,768 live
 particles. Both scenes use the same four emitters. The fountain uses a floor

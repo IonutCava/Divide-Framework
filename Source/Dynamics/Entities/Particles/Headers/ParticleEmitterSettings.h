@@ -31,6 +31,7 @@ struct ParticleEmitterSettings
     F32 _gravityScale = 1.f;
     F32 _floorHeight = 0.f;
     F32 _restitution = 0.65f;
+    F32 _softDistance = 0.25f;
     bool _enabled = true;
 
     bool operator==(const ParticleEmitterSettings&) const = default;

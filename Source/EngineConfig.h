@@ -146,6 +146,8 @@ namespace Particles
     constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
     /// Suffixes tried before giving up on finding a free emitter resource name
     constexpr U32 MAX_EMITTER_NAME_PROBES = 4096u;
+    /// Largest authored soft-particle fade distance, in world units
+    constexpr F32 MAX_SOFT_DISTANCE = 100.f;
 } // namespace Particles
 
 namespace Navigation

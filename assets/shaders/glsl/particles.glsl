@@ -29,11 +29,28 @@ void main()
 
 layout(location = ATTRIB_FREE_START) in vec4 particleColour;
 
+#if defined(MAIN_DISPLAY_PASS)
+#if !defined(OIT_PASS)
+DESCRIPTOR_SET_RESOURCE(PER_PASS, 1) uniform sampler2D texDepth;
+#endif //!OIT_PASS
+#define dvd_SoftDistance PushData0[0].x
+#endif //MAIN_DISPLAY_PASS
+
 void main()
 {
     vec4 colour = particleColour;
 #if defined(USE_UNIT0_TEXTURE)
     colour *= texture(texDiffuse0, vec3(VAR._texCoord, 0.f));
 #endif
+#if defined(MAIN_DISPLAY_PASS)
+    // Soft particles: fade out where the quad nears the opaque depth behind it, in view-space world units.
+    if (dvd_SoftDistance > 0.f)
+    {
+        const ivec2 texel = clamp(ivec2(gl_FragCoord.xy), ivec2(0), textureSize(texDepth, 0) - 1);
+        const float sceneDistance = ViewDistanceFromDepth(texelFetch(texDepth, texel, 0).r, dvd_ProjectionMatrix);
+        const float particleDistance = ViewDistanceFromDepth(gl_FragCoord.z, dvd_ProjectionMatrix);
+        colour.a *= Saturate((sceneDistance - particleDistance) / dvd_SoftDistance);
+    }
+#endif //MAIN_DISPLAY_PASS
     writeScreenColour(colour, vec3(0.f), vec3(0.f, 0.f, 1.f));
 }

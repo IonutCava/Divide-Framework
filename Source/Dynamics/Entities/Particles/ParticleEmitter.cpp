@@ -392,6 +392,7 @@ void ParticleEmitter::prepareRender(SceneGraphNode* sgn,
         }
     }
 
+    pkg.pushConstantsCmd()._fastData.data[0]._vec[0].x = _appliedSettings._softDistance;
     SceneNode::prepareRender(sgn, rComp, pkg, postDrawMemCmd, renderStagePass, cameraSnapshot, refreshData);
 }
 
