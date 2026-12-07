@@ -1407,47 +1407,96 @@ namespace Divide
         class ParticleEmitterTestAccess
         {
         public:
-            static auto& Upload(ParticleEmitter& emitter, const U64 frame, const float3& eye)
+            static auto& Upload(ParticleEmitter& emitter, const U64 frame, const float3* forwardAxis = nullptr)
             {
-                return emitter.getUpload(frame, eye);
+                return emitter.getUpload(frame, forwardAxis);
+            }
+
+            static auto Pack(ParticleEmitter& emitter, const ParticleData& data, const float3* axis, const U32 count)
+            {
+                emitter._sortKeys.resize(data.totalCount());
+                emitter._packedInstances.resize(data.totalCount());
+                emitter.packInstances(data, axis, count);
+                return emitter._packedInstances.data();
             }
         };
     }
 
-    TEST_CASE("Particle uploads retain every view until its frame slot is recycled", "[renderer][particles]")
+    TEST_CASE("Particle uploads share OIT views and retain forward order through frame retirement", "[renderer][particles]")
     {
         platformInitRunListener::PlatformInit();
         ParticleEmitter emitter{ ResourceDescriptor<ParticleEmitter>{ "particle_upload_lifetime" } };
-        auto& first = Attorney::ParticleEmitterTestAccess::Upload(emitter, 0u, float3{0.f});
-        first._uploaded = true;
-        first._handles[1] = { 7u, 1u };
-        GenericDrawCommand& command = first._commands.emplace_back();
-        command._sourceBuffers = first._handles.data();
-        command._sourceBuffersCount = to_U16(first._handles.size());
+        using Access = Attorney::ParticleEmitterTestAccess;
+        auto& shared = Access::Upload(emitter, 0u);
+        shared._uploaded = true;
+        shared._handles[1] = { 7u, 1u };
+        GenericDrawCommand& command = shared._commands.emplace_back();
+        command._sourceBuffers = shared._handles.data();
+        command._sourceBuffersCount = to_U16(shared._handles.size());
         command._cmd.instanceCount = 17u;
         const GenericDrawCommand queued = command;
 
-        // More views than the old three-slot ring and four-player modulo.
-        for (U32 i = 1u; i < 32u; ++i)
+        const float3 north{0.f, 0.f, -1.f}, east{1.f, 0.f, 0.f};
+        auto& forward = Access::Upload(emitter, 0u, &north);
+        REQUIRE(&forward != &shared);
+        forward._uploaded = true;
+        forward._handles[1] = { 8u, 1u };
+        for (U32 view = 0u; view < 32u; ++view)
         {
-            auto& other = Attorney::ParticleEmitterTestAccess::Upload(emitter, 0u, float3{to_F32(i), 0.f, 0.f});
-            CHECK(&other != &first);
-            other._handles[1] = { to_U16(i + 8u), 1u };
-            CHECK(queued._sourceBuffers[1] == GPUBuffer::Handle{7u, 1u});
+            CHECK(&Access::Upload(emitter, 0u) == &shared);
         }
-        CHECK(&Attorney::ParticleEmitterTestAccess::Upload(emitter, 0u, float3{0.f}) == &first);
-        CHECK(first._uploaded);
+        CHECK(&Access::Upload(emitter, 0u, &north) == &forward);
+        CHECK(emitter.uploadOverflowCount() == 0u);
+        CHECK(&Access::Upload(emitter, 0u, &east) == &shared);
+        CHECK(emitter.uploadOverflowCount() == 1u);
+        CHECK(queued._sourceBuffers[1] == GPUBuffer::Handle{7u, 1u});
         CHECK(queued._cmd.instanceCount == 17u);
 
         for (U64 frame = 1u; frame < Config::MAX_FRAMES_IN_FLIGHT; ++frame)
         {
-            auto& inFlight = Attorney::ParticleEmitterTestAccess::Upload(emitter, frame, float3{0.f});
-            CHECK(&inFlight != &first);
-            CHECK(first._uploaded);
+            CHECK(&Access::Upload(emitter, frame) != &shared);
+            CHECK(&Access::Upload(emitter, frame, &east) != &forward);
+            CHECK(shared._uploaded);
+            CHECK(forward._uploaded);
         }
-        auto& recycled = Attorney::ParticleEmitterTestAccess::Upload(emitter, Config::MAX_FRAMES_IN_FLIGHT, float3{0.f});
-        CHECK(&recycled == &first);
-        CHECK_FALSE(recycled._uploaded);
+        CHECK(&Access::Upload(emitter, Config::MAX_FRAMES_IN_FLIGHT, &east) == &forward);
+        CHECK_FALSE(forward._uploaded);
+        CHECK_FALSE(shared._uploaded);
+        CHECK(emitter.uploadOverflowCount() == 1u);
+    }
+
+    TEST_CASE("Forward particles sort the live prefix by view depth and preserve colour and size", "[renderer][particles]")
+    {
+        platformInitRunListener::PlatformInit();
+        ParticleEmitter emitter{ ResourceDescriptor<ParticleEmitter>{ "particle_upload_order" } };
+        ParticleData particles(4u, to_U32(ParticleDataProperties::PROPERTIES_POS) | to_U32(ParticleDataProperties::PROPERTIES_COLOR));
+        particles._position[0].set(100.f, 0.f, -1.f, 0.5f);
+        particles._position[1].set(0.f, 0.f, -3.f, 2.f);
+        particles._position[2].set(1.f, 0.f, -3.f, 1.f);
+        particles._position[3].set(0.f, 0.f, -100.f, 7.f);
+        particles._colour[0] = FColour4{1.f, 0.f, 0.f, 1.f};
+        particles._colour[1] = FColour4{0.f, 1.f, 0.f, 0.5f};
+        particles._colour[2] = FColour4{0.f, 0.f, 1.f, 0.f};
+        using Access = Attorney::ParticleEmitterTestAccess;
+        const float3 north{0.f, 0.f, -1.f};
+        const auto checkParticle = [&particles](const auto& instance, const U32 index)
+        {
+            const float4& position = particles._position[index];
+            CHECK(instance._positionSize == std::array{position.x, position.y, position.z, position.w});
+            CHECK(instance._colour == Util::ToByteColour(particles._colour[index]));
+        };
+        const auto* northInstances = Access::Pack(emitter, particles, &north, 3u);
+        const std::array<U32, 3> expected{1u, 2u, 0u};
+        for (U32 i = 0u; i < expected.size(); ++i)
+        {
+            checkParticle(northInstances[i], expected[i]);
+        }
+        const float3 east{1.f, 0.f, 0.f};
+        const auto* eastInstances = Access::Pack(emitter, particles, &east, 3u);
+        checkParticle(eastInstances[0], 0u);
+        const auto* shared = Access::Pack(emitter, particles, nullptr, 2u);
+        checkParticle(shared[0], 0u);
+        checkParticle(shared[1], 1u);
     }
 
     TEST_CASE("Render packages retain immutable per-view particle commands", "[renderer][particles]")

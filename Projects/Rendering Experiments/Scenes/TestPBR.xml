@@ -20,11 +20,10 @@
             <distance>0</distance>
             <active>false</active>
         </reflectionPlane>
-        <accumPitchDegrees>-47.2816772</accumPitchDegrees>
         <frustumLocked>false</frustumLocked>
-        <euler x="132.720398" y="-52.7874603" z="179.997467"/>
-        <eye x="-30.4690342" y="35.4494858" z="-5.72873163"/>
-        <orientation x="-0.178271413" y="-0.82058692" z="-0.359195411" w="0.407226205"/>
+        <euler x="52.5896492" y="61.8607788" z="49.062851"/>
+        <eye x="-4.90435743" y="1.15718901" z="6.06796026"/>
+        <orientation x="0.154367715" y="0.576985955" z="0.112154707" w="0.794153094"/>
         <aspectRatio>1.76999998</aspectRatio>
         <zPlanes min="0.100000001" max="1000"/>
         <FoV>58.9304428</FoV>

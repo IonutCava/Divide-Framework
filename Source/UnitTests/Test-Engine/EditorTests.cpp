@@ -4,6 +4,8 @@
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 #include "Editor/Headers/GizmoSelectionRefresh.h"
 #include "Editor/Headers/OutputLogQueue.h"
+#include "Editor/Headers/Utils.h"
+#include "ECS/Components/Headers/EditorComponent.h"
 
 #include <charconv>
 
@@ -283,4 +285,36 @@ namespace Divide
         CHECK( snap._originCounts[to_base( Memory::AllocationOrigin::GLOBAL_NEW )] == 0u );
     }
 #endif
+
+    TEST_CASE( "Scientific display formats accept scientific input so displayed values parse back", "[editor]" )
+    {
+        CHECK( Util::FormatUsesScientificNotation( "%.2e" ) );
+        CHECK( Util::FormatUsesScientificNotation( "%E" ) );
+        CHECK( Util::FormatUsesScientificNotation( "%10.3g" ) );
+        CHECK( Util::FormatUsesScientificNotation( "Variance: %.2e" ) );
+        CHECK_FALSE( Util::FormatUsesScientificNotation( "%.6f" ) );
+        CHECK_FALSE( Util::FormatUsesScientificNotation( "%d degrees" ) );
+        CHECK_FALSE( Util::FormatUsesScientificNotation( "100%% %.1f" ) );
+        CHECK_FALSE( Util::FormatUsesScientificNotation( "" ) );
+        CHECK_FALSE( Util::FormatUsesScientificNotation( nullptr ) );
+
+        EditorComponentField field = {};
+        field._format = "%.2e";
+        CHECK( (Util::GetDefaultFlagsForField( field ) & ImGuiInputTextFlags_CharsScientific) != 0 );
+        CHECK( (Util::GetDefaultFlagsForField( field ) & ImGuiInputTextFlags_CharsDecimal) == 0 );
+        field._format = "%.3f";
+        CHECK( (Util::GetDefaultFlagsForField( field ) & ImGuiInputTextFlags_CharsDecimal) != 0 );
+        field._hexadecimal = true;
+        field._format = "%.2e";
+        CHECK( (Util::GetDefaultFlagsForField( field ) & ImGuiInputTextFlags_CharsScientific) == 0 );
+    }
+
+    TEST_CASE( "Field edits on tiny floats count as changes for the setter and undo history", "[editor]" )
+    {
+        CHECK_FALSE( Util::FieldValueUnchanged( 1e-7f, 5e-8f ) );
+        CHECK_FALSE( Util::FieldValueUnchanged( 1e-7f, 0.f ) );
+        CHECK( Util::FieldValueUnchanged( 1e-7f, 1e-7f ) );
+        CHECK( Util::FieldValueUnchanged( 3, 3 ) );
+        CHECK_FALSE( Util::FieldValueUnchanged( 3, 4 ) );
+    }
 }

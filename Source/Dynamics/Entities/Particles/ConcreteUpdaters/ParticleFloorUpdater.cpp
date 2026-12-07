@@ -1,44 +1,27 @@
-
+// Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/ParticleFloorUpdater.h"
-#include "Core/Headers/Kernel.h"
-#include "Platform/Video/Headers/GFXDevice.h"
 
-namespace Divide {
+namespace Divide
+{
 
-void ParticleFloorUpdater::update( [[maybe_unused]] const U64 deltaTimeUS, ParticleData& p) {
-    constexpr U32 s_particlesPerThread = 1024;
-    const U32 endID = p.aliveCount();
-
-    STUBBED("ToDo: add proper orientation support! -Ionut");
-
-    const F32 floorY = _floorY;
-    const F32 bounce = _bounceFactor;
-
-
-    ParallelForDescriptor descriptor = {};
-    descriptor._iterCount = endID;
-    descriptor._partitionSize = s_particlesPerThread;
-    Parallel_For( context().taskPool( TaskPoolType::HIGH_PRIORITY ), descriptor, [&p, floorY, bounce](const U32 start, const U32 end)
+void ParticleFloorUpdater::update([[maybe_unused]] const U64 deltaTimeUS, ParticleData& data)
+{
+    for (U32 i = 0; i < data.aliveCount(); ++i)
     {
-        for (U32 i = start; i < end; ++i)
+        float4& position = data._position[i];
+        const F32 contactY = _floorY + position.w * 0.5f;
+        const bool crossedPlane = data._previousY[i] >= contactY && position.y <= contactY;
+        if (position.y < contactY || crossedPlane)
         {
-            if (p._position[i].y - p._position[i].w / 2 < floorY)
+            position.y = contactY;
+            F32& normalVelocity = data._velocity[i].y;
+            if (normalVelocity < 0.f)
             {
-                float3 force(p._acceleration[i]);
-
-                const F32 normalFactor = force.dot(WORLD_Y_AXIS);
-                if (normalFactor < 0.0f)
-                {
-                    force -= WORLD_Y_AXIS * normalFactor;
-                }
-                const F32 velFactor = p._velocity[i].xyz.dot(WORLD_Y_AXIS);
-                // if (velFactor < 0.0)
-                p._velocity[i] -= float4(WORLD_Y_AXIS * (1.0f + bounce) * velFactor, 0.0f);
-                p._acceleration[i].xyz = force;
+                normalVelocity *= -_bounceFactor;
             }
         }
-    });
+    }
 }
 
 } //namespace Divide
