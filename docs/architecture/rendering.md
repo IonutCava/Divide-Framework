@@ -120,9 +120,11 @@ Use the runner's preflight mode before relying on local debugger or process
 supervision. See [GPU resources](gpu-resources.md#vulkan-smoke-readback-and-recovery)
 for readback and recovery behavior.
 
-Mid-frame allocation tracking can be enabled in smoke runs with
+Mid-frame allocation tracking is off by default. It can be enabled in smoke runs with
 `-MidFrameAllocations Report|Gate` on `Tools/FrameworkSmokeTest.ps1` (or
-`--smokeMidFrameAllocs=report|gate` directly on `Divide-Framework`). When
+`--smokeMidFrameAllocs=report|gate` directly on `Divide-Framework`), or for ordinary runs
+with `debug.enableAllocationTracking` in `XML/config.xml`. Both work only in Debug and
+Profile builds; Release compiles tracking out and ignores the setting. When
 enabled, `RenderSmokeTest` emits a `MID_FRAME_ALLOC` record in `events.log`
 before `RESULT` and matching keys in `result.txt` (`version`, `mode`,
 `coverage`, `mimalloc`, `global_new`, `optick_capture`, `warmup`,
@@ -134,6 +136,111 @@ before `RESULT` and matching keys in `result.txt` (`version`, `mode`,
 `mid_frame_alloc_budget` without running GPU recovery. See
 [Memory and allocation tracking](memory.md#smoke-usage-schema-and-budgets) for
 the full protocol and budgets.
+
+### Scripted camera and frame sequences
+
+View-dependent artifacts, such as shadow shimmer while the camera moves, need
+a moving camera and a sequence of frames. These smoke options are opt-in. A run
+without them behaves exactly as before: same camera, same `events.log` lines
+and the same `result.txt` keys.
+
+| Runner (`FrameworkSmokeTest.ps1`) | Engine (`Divide-Framework`) | Meaning |
+|---|---|---|
+| `-CameraScript <name or file>` | `--smokeCameraScript=<name or file>` | Play a camera track on the first player's camera from the first present after `SCENE_READY`. |
+| `-CameraStepUS <n>` | `--smokeCameraStepUS=<n>` | Track microseconds per counted present, 1 to 1000000. Default 16667 (1/60 s). Requires a camera script. |
+| `-FreezeSimulation` | `--smokeFreezeSimulation` | Freeze game time for the whole run. |
+| `-CaptureEvery <n>` | `--smokeCaptureEvery=<n>` | Save every n-th counted present as a PNG. |
+| `-CaptureRange <first>-<last>` | `--smokeCaptureRange=<first>-<last>` | Only capture presents `first` to `last`, inclusive. Alone, it captures every present in the range. |
+
+The runner accepts these only with `-DiagnosticPresents`, because full
+acceptance renders the scene's own camera. It resolves a `.camtrack` path to an
+absolute path before launch and, when frames are captured, checks that
+`frame_captures` matches the PNGs in `frames/`.
+
+Camera scripts:
+
+- A built-in name or a `.camtrack` file. The only built-in is `orbit`: it
+  starts at the scene's start pose, rises 20 m over 2 s while turning to look
+  at a point 25 m ahead at the start eye height, then orbits that point at
+  7.5 degrees per second for one full turn (50 s of track time). At the default
+  step of 16667 µs, present `K` shows `(K - 1) * step`, so the duration is first
+  reached on present 3001 (`CAMERA_SCRIPT_END`); a 3000-present run stops just
+  short of a closed loop. A run may stop before the track ends; a track shorter
+  than the run holds its final pose. Paths are absolute or relative to the
+  working directory (the repository root). `.chai` scripts are reserved for the
+  ChaiScript bindings and are rejected for now. The file format is in
+  [Cameras](cameras.md#smoke-camera-tracks); an example is
+  `Tools/SmokeCameraTracks/rise-and-look-down.camtrack`.
+- The file is read and validated at startup. A bad script fails startup with
+  the line number and reason, before any window opens.
+- Playback is deterministic per present, not per wall-clock second. Present
+  `K` (the `PRESENT count=K` line) shows the track at `(K - 1) * step`. The
+  smoke code starts a paused `CameraAnimator` playback (owner
+  `RenderSmokeTest::SMOKE_CAMERA_OWNER`) and seeks it each frame before
+  `CameraAnimator::Update`, so a frame that is rendered but not counted repeats
+  the same pose. Debug builds running at 2 fps and Release builds at 200 fps
+  show the same pose at present `K`.
+- The track ends on the present whose time reaches its duration
+  (`CAMERA_SCRIPT_END`). The camera then holds the final pose until the run
+  stops.
+
+Simulation:
+
+- Without `-FreezeSimulation`, game time keeps running at the real frame rate.
+  In WarScene the point lights move and take random colours, and weather,
+  animated units and physics keep moving. Consecutive frames then differ in
+  those regions too.
+- `--smokeFreezeSimulation` holds game time at zero delta for the whole run,
+  the same as pausing the simulation in the editor, but the scene stays in
+  play mode. Only the scripted camera moves, so differences between
+  consecutive frames in one run come from the view alone. Random colours and
+  spawn positions chosen at load still differ between runs, so compare frames
+  within one run, not across runs.
+
+Frame sequences:
+
+- Present `K` is saved when `first <= K <= last` and `K % every == 0`.
+  `first` defaults to 1 and `last` to the `--smokeFrames` target. The image is
+  the scene colour target, the same one `scene.png` uses, written to
+  `frames/frame-KKKKKK.png` (zero-padded to six digits) in the output
+  directory. Captures need Vulkan.
+- At most `Config::SmokeCapture::MAX_FRAMES` (1000) frames per run. Startup
+  rejects options that select more. When the PNGs written reach
+  `Config::SmokeCapture::MAX_BYTES` (4 GiB), later captures are skipped and
+  `frame_capture_truncated=1` is recorded; the run still reports its render
+  result.
+- Each capture waits for the GPU to finish the frame and then encodes the PNG
+  on the main thread. The staging buffer, command pool, command buffer, fence
+  and pixel array are created on the first capture and reused; they are
+  recreated only if the scene target's size changes. The PNG encoder still
+  allocates its own compression buffers. Captures stall the frame they read,
+  so they cannot be combined with `--smokePerfMode`, and they are excluded from
+  mid-frame allocation tracking (`--smokeMidFrameAllocs`). A camera script
+  cannot be combined with `--smokeMidFrameAllocs=gate`.
+- `events.log` records `CAMERA_SCRIPT_START source=<name> keys=<n>
+  duration_us=<n> step_us=<n> freeze=<0|1>`, `CAMERA_SCRIPT_END present=<K>`,
+  one `FRAME_CAPTURE present=<K> file=frames/frame-KKKKKK.png bytes=<n>
+  track_us=<n>` per saved frame and `FRAME_CAPTURE_LIMIT present=<K>
+  bytes=<n>` when the byte limit stops captures. `track_us` is the camera
+  track time shown, or `none` without a camera script.
+- With any of these options, `result.txt` adds `camera_script` (`none` when
+  not set), `camera_step_us`, `freeze_simulation`, `frame_captures`,
+  `frame_capture_bytes`, `frame_capture_truncated`, `frame_first` and
+  `frame_last` (`0` when no frame was saved).
+
+On Linux and macOS, pass the engine flags directly, for example
+`--frameworkSmokeTest=Vulkan --smokeOutput=<dir> --smokeRun=orbit-01
+--smokeFrames=600 --smokeProject=Games --smokeScene=WarScene
+--smokeCameraScript=orbit --smokeFreezeSimulation --smokeCaptureEvery=10`.
+
+`Tools/SmokeFrameDiff.ps1 -Directory <attempt>\frames` compares consecutive
+captures and writes `frame-diff.csv` next to them: per pair, the changed pixel
+count, the mean and maximum absolute channel difference, and the fraction of
+pixels above `-Threshold` (default 8 of 255). `-Mask x,y,w,h` excludes a
+screen rectangle and can be repeated, for example to hide the editor overlay
+or a known dynamic region. `-HeatmapDirectory <dir>` also writes one
+grey-scale difference image per pair. The tool is Windows-only like the runner
+and is not a unit test.
 
 ## Command memory
 
