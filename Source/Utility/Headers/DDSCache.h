@@ -64,6 +64,10 @@ namespace Divide
         };
 #endif //!IS_MACOS_BUILD
 
+        // Cache folder for textures loaded from sourceDirectory. Absolute and ".." paths map to keys inside the
+        // versioned cache root, so every cache file is invalidated by Config::TextureCache::VERSION.
+        [[nodiscard]] ResourcePath CacheDirectory( const ResourcePath& sourceDirectory );
+
         [[nodiscard]] WriteResult Write( const ResourcePath& cachePath, std::string_view cacheFileName,
                                          const std::function<bool( const ResourcePath& )>& generate );
     }

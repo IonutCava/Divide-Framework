@@ -254,6 +254,31 @@ DDSCache::PathGuard::~PathGuard()
     s_fileLoadingCV.notify_all();
 }
 
+ResourcePath DDSCache::CacheDirectory( const ResourcePath& sourceDirectory )
+{
+    const std::filesystem::path source = sourceDirectory.fileSystemPath().lexically_normal();
+
+    std::string rootKey;
+    for ( const char c : source.root_name().generic_string() )
+    {
+        if ( c != ':' && c != '/' && c != '\\' )
+        {
+            rootKey.push_back( c );
+        }
+    }
+
+    std::filesystem::path key{ rootKey };
+    for ( const std::filesystem::path& part : source.relative_path() )
+    {
+        if ( part != ".." && part != "." && !part.empty() )
+        {
+            key /= part;
+        }
+    }
+
+    return Paths::Textures::g_metadataLocation / ResourcePath{ key.generic_string() };
+}
+
 #if !defined(IS_MACOS_BUILD)
 namespace
 {
@@ -786,7 +811,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
 #else //IS_MACOS_BUILD
         _loadingData._createdDDSData = true;
 
-        const ResourcePath cachePath = Paths::Textures::g_metadataLocation / _path;
+        const ResourcePath cachePath = DDSCache::CacheDirectory( _path );
 
         const string cacheFileName = Util::StringFormat("{}.{}", _name, Paths::Textures::g_ddsExtension);
 

@@ -67,6 +67,9 @@ Texture caches live in `Cache/TextureData_v<N>`, where `N` is
 `Config::TextureCache::VERSION` in `Source/EngineConfig.h`. Bump it when cached
 data changes encoding or existing caches must be regenerated. The engine never
 reads older `Cache/TextureData*` folders, so they can be deleted by hand.
+Build cache folders with `ImageTools::DDSCache::CacheDirectory`: it maps
+absolute and `..` source directories to keys inside the versioned root, so no
+cache file is written beside its source.
 
 All layers in a file-backed texture must have compatible formats, dimensions,
 and mip chains. Read-only manual chains allocate only supplied levels.
