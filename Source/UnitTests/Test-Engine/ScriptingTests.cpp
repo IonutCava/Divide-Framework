@@ -739,6 +739,70 @@ TEST_CASE( "Script file paths accept any extension case and bare file names", "[
     }
 }
 
+TEST_CASE( "Script rejects integers a script number cannot hold exactly", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    constexpr I64 exactLimit = I64{ 1 } << 53;
+    Script input( "function take(v) end function give() return giveTooLarge() end" );
+    CHECK_TRUE( input.setGlobal( "atLimit", exactLimit ) );
+    CHECK_TRUE( input.setGlobal( "atNegativeLimit", -exactLimit ) );
+    CHECK_FALSE( input.setGlobal( "aboveLimit", exactLimit + 1 ) );
+    CHECK_FALSE( input.setGlobal( "belowNegativeLimit", -exactLimit - 1 ) );
+    CHECK_FALSE( input.setGlobal( "unsignedAboveLimit", (U64{ 1u } << 53) + 1u ) );
+    CHECK_TRUE( input.registerFunction( "giveTooLarge", []() { return (U64{ 1u } << 53) + 1u; } ) );
+    CHECK_TRUE( input.eval() );
+
+    const U64 errorsBefore = input.errorCount();
+    CHECK_TRUE( input.call( input.findFunction( "take" ), exactLimit ) );
+    CHECK_FALSE( input.call( input.findFunction( "take" ), exactLimit + 1 ) );
+    CHECK_FALSE( input.call( input.findFunction( "give" ) ) );
+    CHECK_EQUAL( input.errorCount(), errorsBefore + 2u );
+}
+
+TEST_CASE( "Script hot reload picks up writes made before its directory was watched", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    // Clears directories queued by earlier tests, which ran without a watcher
+    Script::OnShutdown();
+    REQUIRE( Script::OnStartup() );
+    SCOPE_EXIT
+    {
+        Script::OnShutdown();
+    };
+
+    const std::filesystem::path directory = MakeFixtureDirectory( "watchstart" );
+    REQUIRE( std::filesystem::is_directory( directory ) );
+    const std::filesystem::path changedPath = directory / "changed.luau";
+    const std::filesystem::path unchangedPath = directory / "unchanged.luau";
+    SCOPE_EXIT
+    {
+        std::error_code error;
+        std::filesystem::remove_all( directory, error );
+    };
+    WriteTextFile( changedPath, "function value() return 1 end" );
+    WriteTextFile( unchangedPath, "function value() return 1 end" );
+
+    I32 changedReloads = 0;
+    I32 unchangedReloads = 0;
+    Script changed( changedPath.string() );
+    Script unchanged( unchangedPath.string() );
+    changed.onReload( [&changedReloads]( Script& ) { ++changedReloads; } );
+    unchanged.onReload( [&unchangedReloads]( Script& ) { ++unchangedReloads; } );
+    CHECK_TRUE( changed.eval() );
+    CHECK_TRUE( unchanged.eval() );
+
+    WriteTextFile( changedPath, "function value() return 2 end" );
+    std::filesystem::last_write_time( changedPath, std::filesystem::last_write_time( changedPath ) + std::chrono::seconds( 1 ) );
+
+    // The first idle starts the directory watch; neither write raised a change event
+    Script::idle();
+
+    CHECK_EQUAL( changedReloads, 1 );
+    CHECK_EQUAL( unchangedReloads, 0 );
+}
+
 TEST_CASE( "An empty script VM stays within its memory budget", "[scripting]" )
 {
     const ScriptTestScope scope{};

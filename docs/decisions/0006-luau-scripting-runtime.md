@@ -67,7 +67,9 @@ Status: implemented by `Source/Scripting/Script.cpp`.
 - **Bindings.** `Script::registerFunction(name, callable)` binds a C++ callable.
   Arguments and returns may be integral types, `F32`, `D64`, `bool`,
   `vec3<F32>` and, for arguments only, `std::string_view`. Arguments are
-  type-checked without Luau's string and number coercion. A function may return one value or
+  type-checked without Luau's string and number coercion. An integer above
+  2^53 in magnitude has no exact Luau number, so `setGlobal`, `call` and bound
+  function returns reject it instead of rounding it. A function may return one value or
   nothing. The callable is copied into Luau userdata when it is registered;
   calling it allocates nothing.
 - **Threading.** A `Script` is used by one thread at a time. A file-backed
@@ -83,8 +85,9 @@ Status: implemented by `Source/Scripting/Script.cpp`.
   body fails keeps running its previous version. Handles from `findFunction` become stale on reload: owners register
   a reload callback with `Script::onReload` and resolve their handles again
   there. A script directory that does not exist yet is checked again every
-  `Config::Scripting::WATCH_RETRY_INTERVAL_MS`; once watched, its existing
-  scripts are reloaded. A directory that exists but cannot be watched is
+  `Config::Scripting::WATCH_RETRY_INTERVAL_MS`. When any directory's watch
+  starts, its scripts whose file was written since they last read it are
+  reloaded. A directory that exists but cannot be watched is
   logged and not retried, because a failed watch can leak descriptors.
 
 ## Budgets
