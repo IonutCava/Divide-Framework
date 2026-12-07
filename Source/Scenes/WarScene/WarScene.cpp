@@ -586,17 +586,24 @@ void WarScene::postLoadMainThread() {
                   0.0f, 0.0f, 0.0f, 0.0f, 0.0f));
 
 
+    // Seed the full multiline labels before the first present. addText stores a single
+    // line unless multiLine is set, so the first timer split would grow the vector
+    // mid-frame. The timers rewrite these later.
     _GUI->addText("scoreDisplay",
                   pixelPosition(60, 123),  // Position
                   Font::DIVIDE_DEFAULT,  // Font
                   UColour4(50, 192, 50, 255),// Colour
-                  Util::StringFormat("Score: A -  {} B - {}", 0, 0));  // Text and arguments
+                  Util::StringFormat("Score: A -  {} B - {} [Limit: {}]\nElapsed game time [ {}:{}:{} / {}:{}:{}]",
+                                     0, 0, _scoreLimit, 0, 0, 0, _timeLimitMinutes, 0, 0),
+                  true);
 
     _GUI->addText("terrainInfoDisplay",
                   pixelPosition(60, 163),  // Position
                   Font::DIVIDE_DEFAULT,  // Font
                   UColour4(128, 0, 0, 255),// Colour
-                  "Terrain Data");  // Text and arguments
+                  Util::StringFormat("Position [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nNormal [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nTangent [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]",
+                                     0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f),
+                  true);
 
     _GUI->addText("entityState",
                   pixelPosition(60, 223),
@@ -651,14 +658,15 @@ void WarScene::postLoadMainThread() {
                      const Camera& cam = *_scenePlayers.front()->camera();
                      float3 eyePos = cam.snapshot()._eye;
                      const float3& euler = cam.euler();
+                     static Str<512> line;
      
-                     _GUI->modifyText("RenderBinCount",
-                                         Util::StringFormat("Number of items in Render Bin: {}.",
-                                         _context.kernel().renderPassManager()->getLastTotalBinSize(RenderStage::DISPLAY)), false);
+                     Util::StringFormatTo(line, "Number of items in Render Bin: {}.",
+                                         _context.kernel().renderPassManager()->getLastTotalBinSize(RenderStage::DISPLAY));
+                     _GUI->modifyText("RenderBinCount", line.c_str(), false);
      
-                     _GUI->modifyText("camPosition",
-                                         Util::StringFormat("Position [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ] [Pitch: {:5.2f} | Yaw: {:5.2f}]",
-                                                         eyePos.x, eyePos.y, eyePos.z, euler.pitch, euler.yaw), false); 
+                     Util::StringFormatTo(line, "Position [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ] [Pitch: {:5.2f} | Yaw: {:5.2f}]",
+                                                         eyePos.x, eyePos.y, eyePos.z, euler.pitch, euler.yaw);
+                     _GUI->modifyText("camPosition", line.c_str(), false); 
          
                      static SceneGraphNode* terrain = nullptr;
                      if ( terrain == nullptr )
@@ -684,12 +692,11 @@ void WarScene::postLoadMainThread() {
                          const float3 terPos = mat * terVert._position;
                          const float3& terNorm = terVert._normal;
                          const float3& terTan = terVert._tangent;
-                         _GUI->modifyText("terrainInfoDisplay",
-                                             Util::StringFormat("Position [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nNormal [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nTangent [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]",
+                         Util::StringFormatTo(line, "Position [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nNormal [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nTangent [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]",
                                                  terPos.x, terPos.y, terPos.z, 
                                                  terNorm.x, terNorm.y, terNorm.z,
-                                                 terTan.x, terTan.y, terTan.z),
-                                         true);
+                                                 terTan.x, terTan.y, terTan.z);
+                         _GUI->modifyText("terrainInfoDisplay", line.c_str(), true);
                      }
                  });
 
@@ -697,7 +704,7 @@ void WarScene::postLoadMainThread() {
                  Time::SecondsToMicroseconds( 1.0 ),
                  [this]( [[maybe_unused]] const U64 elapsedTimeUS )
                  {
-                    string selectionText;
+                    Str<1024> selectionText;
                     const Selections& selections = _currentSelection[0];
                     for (U8 i = 0u; i < selections._selectionCount; ++i) {
                         SceneGraphNode* node = sceneGraph()->findNode(selections._selections[i]);
@@ -705,12 +712,12 @@ void WarScene::postLoadMainThread() {
                             AI::AIEntity* entity = findAI(node);
                             if (entity) {
                                 selectionText.append("\n");
-                                selectionText.append(entity->toString());
+                                selectionText.append(entity->toString().c_str());
                             }
                         }
                     }
                     if (!selectionText.empty()) {
-                        _GUI->modifyText("entityState", selectionText, true);
+                        _GUI->modifyText("entityState", selectionText.c_str(), true);
                     }
                  });
 
@@ -727,8 +734,8 @@ void WarScene::postLoadMainThread() {
                     U32 limitTimeSeconds = 0;
                     U32 limitTimeMilliseconds = 0;
 
-                    _GUI->modifyText("scoreDisplay",
-                        Util::StringFormat("Score: A -  {} B - {} [Limit: {}]\nElapsed game time [ {}:{}:{} / {}:{}:{}]",
+                    static Str<256> line;
+                    Util::StringFormatTo(line, "Score: A -  {} B - {} [Limit: {}]\nElapsed game time [ {}:{}:{} / {}:{}:{}]",
                                             AI::WarSceneAIProcessor::getScore(0),
                                             AI::WarSceneAIProcessor::getScore(1),
                                             _scoreLimit,
@@ -737,8 +744,8 @@ void WarScene::postLoadMainThread() {
                                             elapsedTimeMilliseconds,
                                             limitTimeMinutes,
                                             limitTimeSeconds,
-                                            limitTimeMilliseconds),
-                                            true);
+                                            limitTimeMilliseconds);
+                    _GUI->modifyText("scoreDisplay", line.c_str(), true);
                  });
 
     Scene::postLoadMainThread();

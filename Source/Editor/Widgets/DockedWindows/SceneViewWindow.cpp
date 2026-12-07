@@ -33,7 +33,8 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
         bool play = !_parent.simulationPaused();
-        _descriptor.name = (play ? ICON_FK_PLAY_CIRCLE : ICON_FK_PAUSE_CIRCLE) + _originalName;
+        // Write the icon into the existing window name. operator+ builds a temporary string every frame.
+        Util::StringFormatTo(_descriptor.name, "{}{}", play ? ICON_FK_PLAY_CIRCLE : ICON_FK_PAUSE_CIRCLE, _originalName.c_str());
         ImGui::Text("Play:");
         ImGui::SameLine();
         if (ImGui::ToggleButton("Play", &play))
@@ -57,9 +58,10 @@ namespace Divide
 
         ImGui::SameLine();
 
+        static const string stepFramesTooltip = Util::StringFormat("When playback is paused, advanced the simulation by {} full frame", Config::TARGET_FRAME_RATE);
         if (button(enableStepButtons,
             ICON_FK_FAST_FORWARD,
-            Util::StringFormat("When playback is paused, advanced the simulation by {} full frame", Config::TARGET_FRAME_RATE).c_str()))
+            stepFramesTooltip.c_str()))
         {
             Attorney::EditorSceneViewWindow::editorStepQueue(_parent, Config::TARGET_FRAME_RATE + 1);
         }

@@ -71,6 +71,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/NonMovable.h
                          Core/Headers/ObjectPool.h
                          Core/Headers/ObjectPool.inl
+                         Core/Headers/ParallelSort.h
                          Core/Headers/PlatformContext.h
                          Core/Headers/PlatformContextComponent.h
                          Core/Headers/PoolHandle.h
@@ -939,6 +940,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/PhysicsTests.cpp
                         UnitTests/Test-Engine/RenderSmokeTests.cpp
                         UnitTests/Test-Engine/RendererTests.cpp
+                        UnitTests/Test-Engine/ResourcePoolTests.cpp
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
@@ -953,6 +955,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/SunTests.cpp
                         UnitTests/Test-Engine/WaterTests.cpp
                         UnitTests/Test-Engine/XMLParserTests.cpp
+                        UnitTests/Test-Engine/XMLGoldenFixtureTests.cpp
 )
 
 set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
