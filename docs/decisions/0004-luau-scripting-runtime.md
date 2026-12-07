@@ -82,8 +82,10 @@ Status: implemented by `Source/Scripting/Script.cpp`.
   sandboxed thread. A script whose new version fails to compile or whose new
   body fails keeps running its previous version. Handles from `findFunction` become stale on reload: owners register
   a reload callback with `Script::onReload` and resolve their handles again
-  there. A directory that cannot be watched yet is retried every
-  `Config::Scripting::WATCH_RETRY_INTERVAL_MS`.
+  there. A script directory that does not exist yet is checked again every
+  `Config::Scripting::WATCH_RETRY_INTERVAL_MS`; once watched, its existing
+  scripts are reloaded. A directory that exists but cannot be watched is
+  logged and not retried, because a failed watch can leak descriptors.
 
 ## Budgets
 

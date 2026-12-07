@@ -57,7 +57,7 @@ public:
 
     using ReloadCallback = DELEGATE<void, Script&>;
 
-    // A string ending in ".luau" is loaded from that file; anything else is Luau source code.
+    // A string ending in ".luau" (any letter case) is loaded from that file; anything else is Luau source code.
     explicit Script( std::string_view scriptPathOrCode );
     ~Script() override;
 

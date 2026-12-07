@@ -104,9 +104,12 @@ When the file changes, the next `Script::idle` recompiles every `Script`
 loaded from that exact file and runs the new body on a new thread. If the new
 version fails to compile or its body fails, the old version keeps running.
 A script is watched from its first `eval`, even if that eval fails, so fixing
-a script that never loaded reloads it and runs its reload callbacks. A
-directory that cannot be watched yet, for example one that does not exist, is
-logged once and retried every `Config::Scripting::WATCH_RETRY_INTERVAL_MS`.
+a script that never loaded reloads it and runs its reload callbacks. A script
+directory that does not exist yet is checked again every
+`Config::Scripting::WATCH_RETRY_INTERVAL_MS`. Once it is watched, every
+registered script in it whose file now exists is reloaded, because files
+written before the watch started raised no change event. A directory that
+exists but cannot be watched is logged and not retried.
 Reload callbacks run on the main thread without the script registry locked,
 so they may create, evaluate or destroy other scripts, but not the script
 being reloaded. A callback may register more callbacks on the same script;
