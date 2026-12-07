@@ -204,6 +204,8 @@ namespace Divide
 
     // The composed binding for each slot (overrides win over the base), without copying the bindings.
     using ComposedBindingSlots = std::array<const DescriptorSetBinding*, MAX_BINDINGS_PER_DESCRIPTOR_SET>;
+    // Instantiates the array before it is used as a return type so every translation unit agrees on its calling convention (MSVC C4686).
+    static_assert( sizeof( ComposedBindingSlots ) == sizeof( const DescriptorSetBinding* ) * MAX_BINDINGS_PER_DESCRIPTOR_SET );
     [[nodiscard]] ComposedBindingSlots ComposeResourceBindingSlots( const ResourceBindingHandle& base, const DescriptorSet& overrides ) noexcept;
     // Same result as comparing ComposeResourceBindings() of both sides slot by slot, independent of binding order.
     [[nodiscard]] bool EqualComposedBindings( const ResourceBindingHandle& lhsBase, const DescriptorSet& lhsOverrides,

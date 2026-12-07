@@ -84,8 +84,10 @@ U16 SceneEnvironmentProbePool::AllocateSlice(const bool lock)
     {
         DIVIDE_UNEXPECTED_CALL();
     }
-
-    return Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+    else
+    {
+        return Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+    }
 }
 
 void SceneEnvironmentProbePool::UnlockSlice(const U16 slice) noexcept
