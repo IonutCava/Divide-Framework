@@ -1,0 +1,195 @@
+# Decals
+
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+
+See the [index](index.md) for debugging routes and note-maintenance guidance.
+
+Status: **planned**. Nothing in this guide is implemented yet. It is the contract that the PRs in [the clustered decals plan](../plans/clustered-decals-plan.md) build against, and the decisions behind it are in [ADR 0007](../decisions/0007-clustered-decals.md). Each section is marked implemented as its PR lands. Paths marked *planned* do not exist yet. Every other path and symbol named here exists today.
+
+## Scope and ownership
+
+| Area | Owner |
+|---|---|
+| Decal storage, definitions, uploads, per-view visibility, view policy, spawning | `DecalPool` (*planned*: `Source/Rendering/Decals/`), owned by the scene, as `LightPool` is |
+| Cluster build and the decal cull dispatch | `Renderer::prepareLighting` (`Source/Rendering/Renderer.cpp`) |
+| Decal cull shader | `lightCull.glsl`, variant `Compute.Decals` (*planned*) |
+| Shader math and the per-fragment loop | `common/decalMath.cmn` and `fragmentatoms/decals.frag` (*planned*) |
+| Authored decals | `DecalComponent` (*planned*), saved in scene XML |
+| Which gameplay event spawns which decal | The game's own scene code or scripts. Engine code owns only the mechanism. |
+
+## Model
+
+- A decal is an oriented box. It projects along its local **-Z** ([ADR 0001](../decisions/0001-world-conventions.md)). Local X maps to texture U and local Y to V. The box size is in metres.
+- Editor, XML and script inputs use yaw, pitch and roll in degrees, or a look-at target. The runtime spawn call takes a hit position, a surface normal, a roll angle and a size.
+- A **definition** is the shared look: texture layers, blend mode and strength per channel, angle fade, fade distance, parallax settings, sort priority and the layers it projects onto. Definitions are data, loaded at scene load.
+- An **instance** is one placed box: transform, tint, opacity, UV sub-rectangle, spawn time, lifetime and a definition index. An instance is either **authored** (from a `DecalComponent`, never evicted) or **transient** (spawned at runtime, lives in a fixed ring).
+
+## GPU record
+
+One record per instance slot, in world space, ordered largest member first. Target size 96 bytes; a layout test pins the size and offsets against the shader struct.
+
+| Bytes | Member | Contents |
+|---:|---|---|
+| 48 | `_worldToDecal` | `mat3x4`: world space to decal space, where the box is the unit cube centred on the origin |
+| 16 | `_uvScaleOffset` | `xy` scale and `zw` offset of the UV sub-rectangle |
+| 16 | `_tintOpacity` | `rgb` linear tint, `a` opacity |
+| 16 | `_packed` | `x` spawn time in game milliseconds (float bits), `y` lifetime in milliseconds (float bits, 0 = forever), `z` 4x8 bits: definition index low byte, definition index high byte, flags, projects-onto mask, `w` 4x8 bits: albedo, normal, surface and emissive strengths |
+
+Per-definition data that does not fit in the record (angle fade, fade distance, parallax scale and steps, blend modes, texture layers) lives in a definitions table in the same buffer, after the instance records, and is read through the definition index.
+
+## Textures
+
+| Array | Default size | Format | Contents |
+|---|---|---|---|
+| Colour | 512 x 512 | BC7, sRGB | RGB albedo, A opacity |
+| Normal | 512 x 512 | BC7, linear | RG normal (tangent space), B roughness, A height |
+| Surface | 512 x 512 | BC7, linear | R occlusion, G metalness, B emissive mask |
+
+- One layer per definition in each array that the definition uses. Layers are allocated for the definitions a scene loads, not for a cap.
+- With full mip chains, each layer is about 0.33 MiB, so a definition that uses all three arrays costs about 1 MiB.
+- All layers of one array share size and format. The size is project data, not a compiled constant.
+- A missing or unreadable texture is replaced by a visible placeholder layer and logged once. Loading never fails on decal content.
+- Sampling uses `textureGrad` with analytic gradients: the fragment's world-position derivatives, transformed by `_worldToDecal` and scaled by the UV sub-rectangle.
+
+## Descriptor slots
+
+| Resource | Set and slot | Stages |
+|---|---|---|
+| Decal record and definition buffer | `PER_FRAME` 10 | Compute, fragment |
+| Colour array | `PER_FRAME` 11 | Fragment |
+| Normal array | `PER_FRAME` 12 | Fragment |
+| Surface array | `PER_FRAME` 13 | Fragment |
+| Per-view visible list | `PER_DRAW` 13 (existing compute SSBO slot) | Compute, bound only for the decal cull dispatch |
+
+## Cluster storage and culling
+
+- `LightGrid.w` (`lightInput.cmn`) holds the cluster's decal count.
+- The light index buffer grows from `numClusters * lightsPerCluster` to `numClusters * (lightsPerCluster + decalsPerCluster)` entries. Cluster `c`'s decal slice starts at `numClusters * lightsPerCluster + c * decalsPerCluster`.
+- The light cull is unchanged. It writes the whole `LightGrid` entry with `w = 0`.
+- The decal cull runs after it, behind a buffer barrier, and writes only `w` and the slice. Views with no visible decals skip it, so their counts stay 0.
+- The decal cull loads the view's visible decals into shared memory in batches of `CULL_BATCH_SIZE` (128) entries. Each entry is 80 bytes: a view-to-decal affine transform (12 floats) and a view-space AABB (6 floats), padded. One batch is 10 KiB. Its shared memory stays within 16 KiB, the Vulkan minimum for `maxComputeSharedMemorySize`. It keeps no per-thread index array.
+- Each thread tests its cluster against each decal in two steps: the decal's view-space AABB against the cluster AABB, then the cluster's corners in decal space against the unit box.
+- The visible list is sorted oldest first. The cull walks it backwards and stops at the cluster cap, so the slice holds the newest and highest-priority decals, newest first.
+
+## Shading
+
+### Receiving shaders
+
+| Shader | Decals |
+|---|---|
+| `material.glsl` | Yes, unless `NO_DECALS` is defined |
+| `terrainTess.glsl` | Yes, unless `NO_DECALS` is defined |
+| Tree materials (the `material.glsl` fragment) | No: `Vegetation.cpp` defines `NO_DECALS` |
+| `grass.glsl`, `water.glsl`, `particles.glsl`, `sky.glsl`, `terrainPlane.glsl` | No hook |
+
+Decals apply in the alpha-tested, opaque main, OIT and sorted translucent passes. They do not apply in depth, pre-pass or shadow passes.
+
+### Receiver mask
+
+There are 8 decal layers. A definition names the layers it projects onto. A material names the layers it accepts in a reserved byte of `NodeMaterialData::_textureOperations.w` (`nodeDataDefinition.cmn`, packed in `Material.cpp`). A decal applies only when the two masks share a bit. Materials accept layer 0 by default. Skinned materials (`skinningMode() != SkinningMode::COUNT`) default to no layers, because a world-space projection would slide across an animated mesh. Vegetation, water, particle and sky materials also default to no layers.
+
+### Channel order
+
+`evaluateDecals` runs once per shading invocation, after `getAlbedo` and `getNormalWV` and before NdotV is computed. It walks the cluster's slice from the oldest decal to the newest and, for each decal that passes the box, mask, angle-fade and lifetime tests:
+
+1. Blends the decal normal over the current normal, in a tangent frame built from the decal's X axis projected onto the receiver normal.
+2. Folds every other channel into an affine pair `(scale, bias)`, so that `result = base * scale + bias`:
+
+| Mode | Fold, for weight `a` and decal value `d` |
+|---|---|
+| Alpha blend | `scale *= 1 - a`, `bias = bias * (1 - a) + d * a` |
+| Multiply | `k = mix(1, d, a)`, `scale *= k`, `bias *= k` |
+| Add | `bias += d * a` |
+
+Then:
+
+- The blended normal replaces `normalWV` before NdotV, the IBL normal and the IBL gradients are derived.
+- The albedo pair is applied to the albedo before `initMaterialProperties`.
+- An `initMaterialProperties` overload applies the roughness, metalness, occlusion and emissive pairs after it has read the pre-pass roughness and the OMR textures, and before it computes `_diffuseColour` and `_F0`. The existing signature stays as a wrapper with identity pairs for shaders without the hook.
+
+The weight `a` is the decal opacity, times the channel strength, times the angle fade, times the distance fade, times the lifetime fade. The lifetime fade is computed from `dvd_GameTimeMS` (`sceneData.cmn`), so fading needs no uploads.
+
+### MSAA
+
+Under screen MSAA the display opaque pass reads normals per sample, so it shades per sample, and the decal loop runs per sample too. If the 4x MSAA budget fails, the fallback is to evaluate decals once per pixel at the pixel centre in that pass.
+
+### Parallax occlusion mapping
+
+Definitions with the height flag march the height channel in decal space with `textureGrad` (a linear search and one secant step, from `fragmentatoms/parallax.frag`, *planned*). The step count scales with the view angle and falls to zero past the definition's parallax distance. A march that leaves the UV rectangle drops the decal for that fragment. Depth is not modified.
+
+## Uploads
+
+- The record buffer is a ring of `MAX_FRAMES_IN_FLIGHT + 1` copies, shared by every view, stage and player.
+- Each slot remembers the frame in which it last changed. Each frame uploads the merged ranges that changed within the last `MAX_FRAMES_IN_FLIGHT + 1` frames, so every copy catches up before it is read.
+- Spawn, move, despawn and definition changes dirty a slot. Fading does not.
+- Each view owns its visible-list buffer, as `LightPool` does for its per-view light data.
+
+## View policy
+
+| View | Decals |
+|---|---|
+| Display | Yes |
+| Planar reflection | Yes |
+| Refraction | Yes |
+| Cube reflection, including environment probes | No |
+| Node preview | No |
+| Shadow | No |
+
+The policy reads the stage and the pass variant. `ProjectManager::prepareLightData` receives the variant for this.
+
+## Spawning and lifetime
+
+- Gameplay requests spawns from fixed-step code. Requests made by worker tasks during a step go into per-worker fixed buffers.
+- At the end of each fixed step's scene update, `DecalPool` merges the requests, ordered by requester key and then by the requester's per-step sequence number, and writes them into slots.
+- The requester key is supplied by the caller and must be the same on every run. Engine GUIDs do not qualify, because they come from a process-wide counter and nodes are created in parallel at load. The default key for a node is a hash of its scene-graph path. This is a write into fixed storage, not a resource load or a graph change.
+- Transient decals use a fixed ring of `MAX_TRANSIENT_DECALS` slots. A full ring evicts the oldest transient decal. Authored decals are never evicted.
+- Expiry is decided in the fixed step on game time. A decal spawned in an earlier step of the same frame ages in the later ones.
+- A transient decal attached to a node stores its transform relative to that node, follows it and is removed with it.
+- Spawning and expiry allocate nothing.
+
+## Configuration
+
+| Setting | Where | Meaning |
+|---|---|---|
+| `Config::Decals::MAX_ACTIVE_DECALS` | `EngineConfig.h` | Slots in the record buffer (4096) |
+| `Config::Decals::MAX_TRANSIENT_DECALS` | `EngineConfig.h` | Slots in the transient ring |
+| `Config::Decals::MAX_VISIBLE_DECALS_PER_VIEW` | `EngineConfig.h` | Visible-list capacity (1024) |
+| `Config::Decals::MAX_DECALS_PER_CLUSTER` | `EngineConfig.h` | Upper bound for the cluster slice (32) |
+| `Config::Decals::CULL_BATCH_SIZE` | `EngineConfig.h` | Shared-memory batch in the decal cull (128) |
+| `rendering.decals.enabled` | `XML/config.xml` | Feature on or off. Off allocates no pool storage and compiles the shaders without the hook. |
+| `rendering.decals.decalsPerCluster` | `XML/config.xml` | Cluster cap, at most `MAX_DECALS_PER_CLUSTER`. Low tier: 16. |
+| `rendering.decals.visibleCap` | `XML/config.xml` | Visible decals per view, at most `MAX_VISIBLE_DECALS_PER_VIEW` |
+| `rendering.decals.parallaxQuality` | `XML/config.xml` | Off, low or high. Low tier: off. |
+| `debug.renderFilter.decals` | `XML/config.xml`, editor debug menu | Skips decal shading at runtime without freeing anything, for A/B comparison |
+
+All `rendering.decals.*` names are *planned*.
+
+## Inspection
+
+- A debug view in `debug.frag` shows decals per cluster as a heat map and marks clusters at the cap.
+- The editor draws the selected decal's box with the OBB debug primitive (`IMPrimitiveDescriptors.h`).
+- Perf mode logs `[DecalMetrics] frame= active= transient= visible= capped= spawned= evicted=`.
+- `TestDecals` (*planned*: `Projects/Rendering Experiments/Scenes/TestDecals`, scene class in `Source/Scenes/TestDecals/`) is the dedicated test scene.
+
+## Budgets
+
+These are targets until measured; measured values replace them as PRs land.
+
+| Item | Target |
+|---|---|
+| Records | 384 KiB per ring copy, 1.5 MiB for 4 copies |
+| Cluster slices | 384 KiB per non-shadow stage buffer at 32 per cluster, 1.5 MiB for 4 stages |
+| Visible lists | 4 KiB per view |
+| Textures | About 1 MiB per definition that uses all three arrays at 512 x 512 |
+| CPU cull and sort, per view | 0.1 ms (high-end CPU), 0.3 ms (low-end CPU) for 4096 decals |
+| CPU lifetime update, per fixed step | 0.05 ms (high-end CPU), 0.15 ms (low-end CPU) for 4096 decals |
+| GPU, 1080p, 256 visible decals | 0.3 ms without MSAA and 0.6 ms at 4x on an RX 9070 XT; 1.0 ms without MSAA on the minimum Vulkan 1.4 GPU at low settings |
+| Allocations | None per frame and none per fixed step in steady state |
+
+## Limits
+
+- SSAO and SSR do not see decal normals or roughness.
+- Decals do not cast shadows and do not change depth.
+- Skinned meshes are not decal receivers.
+- Nodes that share a material share decal acceptance.
+- Game time is stored in a float, so lifetime fades lose millisecond precision after about 4.6 hours of game time. Fades stay smooth; only their timing is coarser.
