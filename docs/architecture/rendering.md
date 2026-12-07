@@ -136,10 +136,12 @@ Pass `-Music` on `Tools/FrameworkSmokeTest.ps1` (or `--smokeMusic` directly on
 Pass `-MSAASamples <0|2|4|8|16>` on `Tools/FrameworkSmokeTest.ps1` (or
 `--smokeMSAASamples=<n>` directly on `Divide-Framework`) to override
 `rendering.MSAASamples` for one run. Like music, the override is in memory
-only and `config.xml` is not written. The renderer still clamps the value to
-what the device supports. The `START` event records it as `msaa=<n>`, or
-`msaa=config` when the run keeps the configured value, and the runner adds
-`msaaSamples` to `environment.json`.
+only and `config.xml` is not written. The `START` event records the requested
+value as `msaa=<n>`, or `msaa=config` when the run keeps the configured value,
+and the runner adds `msaaSamples` to `environment.json`. The renderer still
+clamps the value to what the device supports, so on a device that supports at
+most 8 samples a 16-sample request renders at 8; check the device limit before
+comparing sample counts.
 
 Use the runner's preflight mode before relying on local debugger or process
 supervision. See [GPU resources](gpu-resources.md#vulkan-smoke-readback-and-recovery)

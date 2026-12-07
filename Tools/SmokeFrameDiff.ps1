@@ -63,11 +63,11 @@ function Get-PresentNumber($frame)
     return [int]($frame.Name -replace '^frame-(\d+)\.png$', '$1')
 }
 
-$frames = Get-FrameCaptures $Directory
+$frames = @(Get-FrameCaptures $Directory)
 if ($ReferenceDirectory)
 {
     $referenceByName = @{}
-    foreach ($frame in (Get-FrameCaptures $ReferenceDirectory)) { $referenceByName[$frame.Name] = $frame }
+    foreach ($frame in @(Get-FrameCaptures $ReferenceDirectory)) { $referenceByName[$frame.Name] = $frame }
     $onlyCurrent = @($frames | Where-Object { -not $referenceByName.ContainsKey($_.Name) } | ForEach-Object { $_.Name })
     $currentNames = @{}
     foreach ($frame in $frames) { $currentNames[$frame.Name] = $true }
