@@ -23,8 +23,9 @@ how to use it.
 
 ## Using a script
 
-1. Construct the `Script` from a `.luau` file path or from source code. The
-   source is compiled immediately; a compile error is logged.
+1. Construct the `Script` from a file path ending in `.luau` (in any letter
+   case; a bare file name is relative to the working directory) or from
+   source code. The source is compiled immediately; a compile error is logged.
 2. Add engine values with `setGlobal` and engine functions with
    `registerFunction`. Both must happen before the first `eval`.
 3. Call `eval` (or `eval(result)` to read a returned value) to run the body.
@@ -36,7 +37,8 @@ how to use it.
    lookup and lasts until the body runs again, so a script that later assigns
    a different function to that global is not seen through the handle.
 5. Register an `onReload` callback that resolves the handles again. Handles
-   from an older version fail to call after a reload.
+   from an older version fail to call after a reload, and a handle only calls
+   into the script that issued it.
 
 ```cpp
 Script script( "lightAnimation.luau" );
@@ -53,11 +55,13 @@ script.call( update, deltaSeconds );
 | C++ | Luau |
 |---|---|
 | `bool` | `boolean` |
-| Floating-point types | `number`; a finite value outside the target's range raises a Luau error |
+| `F32`, `D64` | `number`; a finite value outside the target's range raises a Luau error |
 | Integral types | `number`; a fraction or an out-of-range value raises a Luau error. Integers above 2^53 lose precision as script numbers |
 | `vec3<F32>` | `vector` (`vector.create(x, y, z)`) |
 | `std::string_view` | `string`, arguments only; the view is valid only during the call |
 
+Arguments are not coerced: a bound function that takes a number rejects a
+numeric string such as `"7"`, and one that takes a string rejects a number.
 Bound functions return one of these values or nothing. `setGlobal`, `call`
 arguments and `eval` results take the same types except strings.
 
@@ -81,7 +85,10 @@ log. After `Config::Scripting::MAX_LOGGED_ERRORS` distinct messages, new ones
 are counted but not logged. `Script::errorCount()` counts every error and
 `Script::loggedErrorCount()` the distinct messages logged. A bound function
 that detects bad input should raise a Luau error with `luaL_error` before it
-changes engine state.
+changes engine state. A script's body cannot run again while one of its own
+calls or bodies is running, so a bound function that calls `eval` on the
+script calling it gets `false` and an error, and the running call finishes
+normally.
 
 ## Sandbox
 
@@ -97,9 +104,13 @@ When the file changes, the next `Script::idle` recompiles every `Script`
 loaded from that exact file and runs the new body on a new thread. If the new
 version fails to compile or its body fails, the old version keeps running.
 A script is watched from its first `eval`, even if that eval fails, so fixing
-a script that never loaded reloads it and runs its reload callbacks. Reload callbacks run on the main thread without the script registry locked, so
-they may create, evaluate or destroy other scripts, but not the script being
-reloaded. After the first `eval`, use and destroy a file-backed `Script` only
+a script that never loaded reloads it and runs its reload callbacks. A
+directory that cannot be watched yet, for example one that does not exist, is
+logged once and retried every `Config::Scripting::WATCH_RETRY_INTERVAL_MS`.
+Reload callbacks run on the main thread without the script registry locked,
+so they may create, evaluate or destroy other scripts, but not the script
+being reloaded. A callback may register more callbacks on the same script;
+those run from the next reload. After the first `eval`, use and destroy a file-backed `Script` only
 on the main thread, because hot reload runs there.
 
 ## Scene-node calls

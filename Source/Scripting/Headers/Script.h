@@ -47,6 +47,8 @@ class Script : public GUIDWrapper
 public:
     struct FunctionHandle
     {
+        // Registry references and generations repeat across scripts, so a handle also names the script that issued it
+        I64 _scriptGUID{ -1 };
         I32 _ref{ -1 };
         U32 _generation{ 0u };
 
@@ -133,6 +135,8 @@ protected:
     lua_State* _thread{ nullptr };
     I32 _threadRef{ -1 };
     U32 _generation{ 0u };
+    // Calls and bodies currently running; a body may not be replaced while one is on the stack
+    U32 _activeCalls{ 0u };
     bool _sandboxed{ false };
     bool _registered{ false };
 };

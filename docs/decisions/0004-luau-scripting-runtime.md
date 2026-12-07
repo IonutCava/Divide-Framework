@@ -55,15 +55,19 @@ Status: implemented by `Source/Scripting/Script.cpp`.
   error and unwinds back to the `lua_pcall` in `Script`.
 - **Function handles.** `Script::findFunction(name)` resolves a global script
   function, caches the result (found or not) by name until the body runs
-  again, and returns a `Script::FunctionHandle`. Reassigning the global later
-  does not change a cached handle.
+  again, and returns a `Script::FunctionHandle` that carries the issuing
+  script's GUID and body generation, so it calls nothing in another script or
+  in a later body. Reassigning the global later does not change a cached
+  handle. A body cannot run again while a call or body of the same script is
+  on the stack; the attempt is reported as an error.
   `Script::call(handle, args...)` pushes numbers, booleans and `vec3<F32>`
   (as a Luau `vector`) and calls the function. This path allocates nothing; a
   script body that also allocates nothing (no new tables, strings or closures
   per call) runs allocation-free per step.
 - **Bindings.** `Script::registerFunction(name, callable)` binds a C++ callable.
-  Arguments and returns may be arithmetic types, `bool`, `vec3<F32>` and, for
-  arguments only, `std::string_view`. A function may return one value or
+  Arguments and returns may be integral types, `F32`, `D64`, `bool`,
+  `vec3<F32>` and, for arguments only, `std::string_view`. Arguments are
+  type-checked without Luau's string and number coercion. A function may return one value or
   nothing. The callable is copied into Luau userdata when it is registered;
   calling it allocates nothing.
 - **Threading.** A `Script` is used by one thread at a time. A file-backed
@@ -78,7 +82,8 @@ Status: implemented by `Source/Scripting/Script.cpp`.
   sandboxed thread. A script whose new version fails to compile or whose new
   body fails keeps running its previous version. Handles from `findFunction` become stale on reload: owners register
   a reload callback with `Script::onReload` and resolve their handles again
-  there.
+  there. A directory that cannot be watched yet is retried every
+  `Config::Scripting::WATCH_RETRY_INTERVAL_MS`.
 
 ## Budgets
 
