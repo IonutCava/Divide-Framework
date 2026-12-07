@@ -40,6 +40,26 @@ ObjectPool<T, N, allowResize>::ObjectPool()
 {
     _ids.resize(N, PoolHandle{});
     _pool.resize(N, nullptr);
+    appendFreeSlotsUnlocked(0u, N);
+}
+
+template<typename T, size_t N, bool allowResize>
+void ObjectPool<T, N, allowResize>::appendFreeSlotsUnlocked(const size_t first, const size_t last)
+{
+    for (size_t i = first; i < last; ++i)
+    {
+        const U16 idx = to_U16(i);
+        _ids[idx]._id = NO_FREE_SLOT;
+        if (_freeTail == NO_FREE_SLOT)
+        {
+            _freeHead = idx;
+        }
+        else
+        {
+            _ids[_freeTail]._id = idx;
+        }
+        _freeTail = idx;
+    }
 }
 
 template<typename T, size_t N, bool allowResize>
@@ -136,34 +156,33 @@ FORCE_INLINE PoolHandle ObjectPool<T, N, allowResize>::registerExisting( T& obje
 }
 
 template<typename T, size_t N, bool allowResize>
-FORCE_INLINE PoolHandle ObjectPool<T, N, allowResize>::registerExistingUnlocked( T& object )
+PoolHandle ObjectPool<T, N, allowResize>::registerExistingUnlocked( T& object )
 {
-    return registerExistingInternal(object, false);
-}
-
-template<typename T, size_t N, bool allowResize>
-PoolHandle ObjectPool<T, N, allowResize>::registerExistingInternal(T& object, const bool retry)
-{
-    for (size_t i = 0; i < _ids.size(); ++i)
+    if (_freeHead == NO_FREE_SLOT)
     {
-        PoolHandle& handle = _ids[i];
-        if (handle._id == 0)
+        const size_t oldSize = _ids.size();
+        const size_t newSize = std::min(oldSize * 2u, MAX_SLOTS);
+        if (!allowResize || newSize == oldSize)
         {
-            _pool[i] = &object;
-            handle._id = to_U16(i) + 1;
-            return handle;
+            DIVIDE_UNEXPECTED_CALL();
         }
+
+        _ids.resize(newSize, PoolHandle{});
+        _pool.resize(newSize, nullptr);
+        appendFreeSlotsUnlocked(oldSize, newSize);
     }
 
-    if (!allowResize || retry)
+    const U16 idx = _freeHead;
+    PoolHandle& handle = _ids[idx];
+    _freeHead = handle._id;
+    if (_freeHead == NO_FREE_SLOT)
     {
-        DIVIDE_UNEXPECTED_CALL();
+        _freeTail = NO_FREE_SLOT;
     }
 
-    _ids.resize( _ids.size() * 2, PoolHandle{} );
-    _pool.resize( _pool.size() * 2, nullptr );
-
-    return registerExistingInternal( object, true );
+    _pool[idx] = &object;
+    handle._id = to_U16(idx + 1u);
+    return handle;
 }
 
 template<typename T, size_t N, bool allowResize>
@@ -181,21 +200,19 @@ T* ObjectPool<T, N, allowResize>::unregisterExistingUnlocked(const PoolHandle ha
     if (id == 0u || id > _ids.size())
     {
         DIVIDE_UNEXPECTED_CALL();
-        return nullptr;
     }
 
     const U32 idx = id - 1u;
     PoolHandle& it = _ids[idx];
-    if (it._generation != handle._generation)
+    T* obj = _pool[idx];
+    if (it._generation != handle._generation || obj == nullptr)
     {
         DIVIDE_UNEXPECTED_CALL();
-        return nullptr;
     }
 
-    T* obj = _pool[idx];
     _pool[idx] = nullptr;
-    it._id = 0;
     ++it._generation;
+    appendFreeSlotsUnlocked(idx, idx + 1u);
     return obj;
 }
 
