@@ -120,6 +120,9 @@ public:
     void preloadSound( Handle<AudioDescriptor> sound ) override;
     void playMusic( Handle<AudioDescriptor> music ) override;
     void setMusicPlaybackReady( bool ready );
+    [[nodiscard]] bool musicEnabled() const noexcept;
+    // Persists the choice in the configuration; enabling restarts playlist 0, disabling stops the current track.
+    void setMusicEnabled( bool enabled );
     void setSimulationPaused( bool paused );
     [[nodiscard]] bool simulationPaused() const noexcept { return _simulationPaused; }
 

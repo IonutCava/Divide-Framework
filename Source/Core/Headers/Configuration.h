@@ -109,6 +109,11 @@ struct Configuration final : XML::IXMLSerializable {
         U32 maxContactConstraints = Config::Physics::DEFAULT_CAPACITY;
     } physics = {};
 
+    struct Audio
+    {
+        bool enableMusic = true;
+    } audio = {};
+
     struct GUI
     {
         struct CEGUI

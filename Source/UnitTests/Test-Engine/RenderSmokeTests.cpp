@@ -325,6 +325,21 @@ namespace Divide
                                           std::string_view{ "--smokeSerialViewRecording" },
                                           std::string_view{ "--smokeSerialViewRecording" } };
         CHECK( ParseOptions( duplicateSerial, options, error ) == ParseResult::ERROR );
+        CHECK_FALSE( options._music );
+        const std::array music{ std::string_view{ "--vulkanSmokeTest" },
+                                std::string_view{ "--smokeOutput=C:\\smoke" },
+                                std::string_view{ "--smokeRun=attempt-01" },
+                                std::string_view{ "--smokeMusic" } };
+        REQUIRE( ParseOptions( music, options, error ) == ParseResult::ENABLED );
+        CHECK( options._music );
+        REQUIRE( ParseOptions( serialViews, options, error ) == ParseResult::ENABLED );
+        CHECK_FALSE( options._music );
+        const std::array musicWithoutMode{ std::string_view{ "--smokeMusic" } };
+        CHECK( ParseOptions( musicWithoutMode, options, error ) == ParseResult::ERROR );
+        const std::array duplicateMusic{ std::string_view{ "--vulkanSmokeTest" },
+                                         std::string_view{ "--smokeMusic" },
+                                         std::string_view{ "--smokeMusic" } };
+        CHECK( ParseOptions( duplicateMusic, options, error ) == ParseResult::ERROR );
         const std::array perfWithoutMode{ std::string_view{ "--smokePerfMode" } };
         CHECK( ParseOptions( perfWithoutMode, options, error ) == ParseResult::ERROR );
         const std::array duplicatePerf{ std::string_view{ "--vulkanSmokeTest" },
@@ -760,6 +775,7 @@ namespace Divide
         CHECK_FALSE( RenderSmokeTest::GPUScopeTimingsRequested() );
         CHECK_FALSE( RenderSmokeTest::SerialViewRecordingRequested() );
         CHECK_FALSE( RenderSmokeTest::BindingCacheDisabledRequested() );
+        CHECK_FALSE( RenderSmokeTest::MusicRequested() );
         CHECK_FALSE( RenderSmokeTest::MidFrameAllocsActive() );
         CHECK_FALSE( RenderSmokeTest::MidFrameAllocsGateRequested() );
         CHECK_FALSE( RenderSmokeTest::InMidFrameAllocMeasurementWindow( Config::AllocationTracking::SMOKE_WARMUP_PRESENTS ) );
