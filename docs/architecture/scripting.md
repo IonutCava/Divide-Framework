@@ -129,7 +129,7 @@ also moves a box:
 | `setPosition(handle, position)` | `vector`, local position in metres |
 | `setRotation(handle, yaw, pitch, roll)` | Local rotation in degrees |
 | `setScale(handle, scale)` | `vector`, local scale; a scale with unequal components switches the node to non-uniform scaling |
-| `setLightColour(handle, colour)` | `vector` (r, g, b), each channel in [0, 1], colour of the node's point, spot or directional light; a channel outside that range or not finite raises a Luau error |
+| `setLightColour(handle, colour)` | `vector` (r, g, b), each channel in [0, 1], colour of the node's point, spot or directional light; for a live light, a channel outside that range or not finite raises a Luau error |
 | `setLightIntensity(handle, value)` | Intensity of the node's light |
 | `setLightRange(handle, metres)` | Range of the node's light |
 

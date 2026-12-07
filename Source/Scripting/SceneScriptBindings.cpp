@@ -73,14 +73,7 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setPosition", [this]( const I32 handle, const vec3<F32> position ) { setPosition( handle, position ); } ) && ret;
     ret = script.registerFunction( "setRotation", [this]( const I32 handle, const F32 yaw, const F32 pitch, const F32 roll ) { setRotation( handle, yaw, pitch, roll ); } ) && ret;
     ret = script.registerFunction( "setScale", [this]( const I32 handle, const vec3<F32> scale ) { setScale( handle, scale ); } ) && ret;
-    ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const vec3<F32> colour )
-    {
-        if ( !IsUnormColour( colour ) )
-        {
-            throw std::invalid_argument( "setLightColour: each colour channel must be finite and in [0, 1]" );
-        }
-        setLightColour( handle, colour );
-    }) && ret;
+    ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const vec3<F32> colour ) { setLightColour( handle, colour ); } ) && ret;
     ret = script.registerFunction( "setLightIntensity", [this]( const I32 handle, const F32 intensity ) { setLightIntensity( handle, intensity ); } ) && ret;
     ret = script.registerFunction( "setLightRange", [this]( const I32 handle, const F32 range ) { setLightRange( handle, range ); } ) && ret;
     return ret;
@@ -177,10 +170,16 @@ void SceneScriptBindings::setScale( const I32 handle, const vec3<F32> scale )
 void SceneScriptBindings::setLightColour( const I32 handle, const vec3<F32> colour )
 {
     const NodeEntry* node = entry( handle );
-    if ( node != nullptr && node->_light != nullptr )
+    if ( node == nullptr || node->_light == nullptr )
     {
-        node->_light->setDiffuseColour( colour );
+        return;
     }
+
+    if ( !IsUnormColour( colour ) )
+    {
+        throw std::invalid_argument( "setLightColour: each colour channel must be finite and in [0, 1]" );
+    }
+    node->_light->setDiffuseColour( colour );
 }
 
 void SceneScriptBindings::setLightIntensity( const I32 handle, const F32 intensity )

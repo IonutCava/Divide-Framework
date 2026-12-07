@@ -46,7 +46,8 @@ public:
     void setPosition( I32 handle, vec3<F32> position );
     void setRotation( I32 handle, F32 yaw, F32 pitch, F32 roll );
     void setScale( I32 handle, vec3<F32> scale );
-    /// Each channel must be finite and in [0, 1]; scripts get a Luau error otherwise
+    /// Each channel must be finite and in [0, 1]. For a live light anything else throws
+    /// std::invalid_argument, which scripts see as a Luau error; without a live light the call does nothing.
     void setLightColour( I32 handle, vec3<F32> colour );
     void setLightIntensity( I32 handle, F32 intensity );
     void setLightRange( I32 handle, F32 range );

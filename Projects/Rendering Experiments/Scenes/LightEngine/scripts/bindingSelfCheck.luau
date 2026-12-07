@@ -11,6 +11,7 @@ local yaw = findNode("BindingCheck_Yaw")
 local pitch = findNode("BindingCheck_Pitch")
 local roll = findNode("BindingCheck_Roll")
 local destroyed = findNode("BindingCheck_Destroyed")
+local light = findNode("Light_point_0_0")
 
 local TARGET = vector.create(1.5, 2.5, -3.5)
 
@@ -22,7 +23,7 @@ local function expectPosition(handle: number, expected: vector, what: string)
 end
 
 function checkLiveNodes()
-    if yaw < 0 or pitch < 0 or roll < 0 or destroyed < 0 then
+    if yaw < 0 or pitch < 0 or roll < 0 or destroyed < 0 or light < 0 then
         checkFailed("findNode did not resolve every check node")
         return
     end
@@ -35,6 +36,12 @@ function checkLiveNodes()
     setLightIntensity(yaw, 5)
     setLightRange(yaw, 5)
     expectPosition(yaw, TARGET, "getPosition after light calls on a node without a light")
+
+    -- An out-of-range colour is ignored without a light and rejected with one
+    setLightColour(yaw, vector.create(2, 0, 0))
+    if pcall(setLightColour, light, vector.create(2, 0, 0)) then
+        checkFailed("setLightColour accepted an out-of-range colour for a live light")
+    end
 
     setPosition(destroyed, TARGET)
     expectPosition(destroyed, TARGET, "getPosition on the node about to be destroyed")
