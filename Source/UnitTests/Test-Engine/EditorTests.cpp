@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 #include "Editor/Headers/GizmoSelectionRefresh.h"
 #include "Editor/Headers/OutputLogQueue.h"
 
@@ -61,9 +62,9 @@ namespace Divide
         }
 
         vector<string> received;
-        CHECK(queue.drain([&](const Console::OutputEntry& entry)
+        CHECK(queue.drain([&](const OutputLogQueue::Entry& entry)
         {
-            received.push_back(entry._text);
+            received.emplace_back(entry._text.c_str());
         }) == OutputLogQueue::CAPACITY);
         REQUIRE(received.size() == OutputLogQueue::CAPACITY);
         for (size_t i = 0u; i < received.size(); ++i)
@@ -75,10 +76,10 @@ namespace Divide
         queue.clear();
         queue.push({"retained", Console::EntryType::WARNING});
         received.clear();
-        CHECK(queue.drain([&](const Console::OutputEntry& entry)
+        CHECK(queue.drain([&](const OutputLogQueue::Entry& entry)
         {
             CHECK(entry._type == Console::EntryType::WARNING);
-            received.push_back(entry._text);
+            received.emplace_back(entry._text.c_str());
         }) == 1u);
         REQUIRE(received.size() == 1u);
         CHECK(received.front() == "retained");
@@ -106,7 +107,7 @@ namespace Divide
         }
 
         U32 invalid = 0u;
-        const auto record = [&](const Console::OutputEntry& entry)
+        const auto record = [&](const OutputLogQueue::Entry& entry)
         {
             const std::string_view text{entry._text.c_str(), entry._text.length()};
             if (!text.starts_with("id-"))
@@ -166,7 +167,7 @@ namespace Divide
 
         std::array<U32, total> seen{};
         U32 invalid = 0u;
-        const size_t drained = queue.drain([&](const Console::OutputEntry& entry)
+        const size_t drained = queue.drain([&](const OutputLogQueue::Entry& entry)
         {
             const std::string_view text{entry._text.c_str(), entry._text.length()};
             U32 id = 0u;
@@ -186,6 +187,100 @@ namespace Divide
         {
             CHECK(count <= 1u);
         }
-        CHECK(queue.drain([](const Console::OutputEntry&) {}) == 0u);
+        CHECK(queue.drain([](const OutputLogQueue::Entry&) {}) == 0u);
     }
+    TEST_CASE( "Editor output truncates long lines into inline entry storage", "[editor][console]" )
+    {
+        OutputLogQueue queue;
+        const string exact( OutputLogQueue::MAX_TEXT_LENGTH, 'a' );
+        string longLine( 4u * OutputLogQueue::TEXT_CAPACITY, 'b' );
+        longLine.back() = '\n';
+        const string longNoNewline( 2u * OutputLogQueue::TEXT_CAPACITY, 'c' );
+        queue.push( { exact, Console::EntryType::INFO } );
+        queue.push( { longLine, Console::EntryType::ERR } );
+        queue.push( { longNoNewline, Console::EntryType::WARNING } );
+
+        vector<OutputLogQueue::Entry> received;
+        CHECK( queue.drain( [&]( const OutputLogQueue::Entry& entry )
+        {
+            received.push_back( entry );
+        } ) == 3u );
+        REQUIRE( received.size() == 3u );
+
+        const auto view = []( const OutputLogQueue::Entry& entry )
+        {
+            return std::string_view{ entry._text.c_str(), entry._text.length() };
+        };
+        CHECK( view( received[0] ) == std::string_view{ exact.c_str(), exact.length() } );
+        CHECK( received[0]._type == Console::EntryType::INFO );
+
+        const std::string_view truncated = view( received[1] );
+        CHECK( truncated.size() == OutputLogQueue::MAX_TEXT_LENGTH );
+        CHECK( truncated.ends_with( " [...]\n" ) );
+        CHECK( truncated.find_first_not_of( 'b' ) == OutputLogQueue::MAX_TEXT_LENGTH - OutputLogQueue::TRUNCATION_MARKER.size() - 1u );
+        CHECK( received[1]._type == Console::EntryType::ERR );
+
+        const std::string_view noNewline = view( received[2] );
+        CHECK( noNewline.size() == OutputLogQueue::MAX_TEXT_LENGTH );
+        CHECK( noNewline.ends_with( OutputLogQueue::TRUNCATION_MARKER ) );
+        CHECK( received[2]._type == Console::EntryType::WARNING );
+
+        for ( const OutputLogQueue::Entry& entry : received )
+        {
+            CHECK( entry._text.capacity() == OutputLogQueue::MAX_TEXT_LENGTH );
+        }
+    }
+
+#if DVD_ALLOCATION_TRACKING
+    TEST_CASE( "Editor output queues and drains warm entries without heap allocations", "[editor][console][mid_frame_alloc]" )
+    {
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        OutputLogQueue queue;
+        vector<Console::OutputEntry> lines( OutputLogQueue::CAPACITY );
+        for ( size_t i = 0u; i < lines.size(); ++i )
+        {
+            lines[i]._text = Util::StringFormat<string>( "line-{}: {}\n", i, string( i % ( 2u * OutputLogQueue::TEXT_CAPACITY ), 'x' ) );
+        }
+        vector<OutputLogQueue::Entry> ring( OutputLogQueue::CAPACITY );
+        size_t writeIndex = 0u;
+        const auto store = [&]( const OutputLogQueue::Entry& entry )
+        {
+            ring[writeIndex++ % ring.size()] = entry;
+        };
+
+        // Warm-up: the queue keeps its blocks and this thread's producer after the first burst.
+        for ( const Console::OutputEntry& line : lines )
+        {
+            queue.push( line );
+        }
+        CHECK( queue.drain( store ) == OutputLogQueue::CAPACITY );
+
+        REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+        size_t drained = 0u;
+        for ( U32 frame = 0u; frame < 4u; ++frame )
+        {
+            for ( const Console::OutputEntry& line : lines )
+            {
+                queue.push( line );
+            }
+            drained += queue.drain( store );
+        }
+        Attorney::AllocationTrackerTest::SuspendMidFrameTracking();
+        {
+            Attorney::AllocationTrackerTest::ScopedPresentationResume present{};
+        }
+        const Memory::FrameAllocationSnapshot snap = Attorney::AllocationTrackerTest::EndMidFrameTracking( true, 1u );
+
+        CHECK( drained == 4u * OutputLogQueue::CAPACITY );
+        CHECK( snap._valid );
+        CHECK( snap._disallowed._count == 0u );
+        CHECK( snap._disallowed._bytes == 0u );
+        CHECK( snap._originCounts[to_base( Memory::AllocationOrigin::GLOBAL_NEW )] == 0u );
+    }
+#endif
 }

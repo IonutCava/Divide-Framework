@@ -15,7 +15,7 @@ namespace Divide
     static U16 g_logEntries = 256;
 
     static size_t g_writeIndex = 0u;
-    static vector<Console::OutputEntry> g_log;
+    static vector<OutputLogQueue::Entry> g_log;
     static OutputLogQueue g_pendingLog;
 
     namespace 
@@ -56,7 +56,8 @@ namespace Divide
         g_pendingLog.clear();
         for ( auto& entry : g_log)
         {
-            entry = {};
+            entry._text.clear();
+            entry._type = Console::EntryType::INFO;
         }
 
         g_writeIndex = 0u;
@@ -67,7 +68,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
-        if (g_pendingLog.drain([](const Console::OutputEntry& entry)
+        if (g_pendingLog.drain([](const OutputLogQueue::Entry& entry)
         {
             g_log[g_writeIndex++ % g_maxLogEntries] = entry;
         }) > 0u)
@@ -173,7 +174,7 @@ namespace Divide
 
             for ( U16 i = 0u; i < g_logEntries; ++i )
             {
-                const Console::OutputEntry& message = g_log[(readIndex + i) % g_maxLogEntries];
+                const OutputLogQueue::Entry& message = g_log[(readIndex + i) % g_maxLogEntries];
                 const char* msgBegin = message._text.c_str();
                 const char* msgEnd = message._text.c_str() + message._text.length();
 
@@ -221,7 +222,7 @@ namespace Divide
                     previousType = message._type;
                 }
 
-                output.append( message._text );
+                output.append( message._text.c_str(), message._text.length() );
                 output.append( "\n" );
             }
 
