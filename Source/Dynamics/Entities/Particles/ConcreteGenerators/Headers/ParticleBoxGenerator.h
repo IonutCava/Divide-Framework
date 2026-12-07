@@ -37,12 +37,12 @@
 
 namespace Divide {
 struct ParticleBoxGenerator final : ParticleGenerator {
-    void generate(Task& packagedTasksParent,
-                  TaskPool& parentPool,
+    [[nodiscard]] U32 requiredChannels() const noexcept override { return to_U32(ParticleDataProperties::PROPERTIES_POS); }
+    void generate(const ParticleSpawnSampler& sampler,
                   U64 deltaTimeUS,
-                  ParticleData& p,
+                  ParticleData& data,
                   U32 startIndex,
-                  U32 endIndex) override;
+                  U32 endIndex) const override;
 
     void pos(const float3& pos) noexcept {
         _pos.set(pos);
@@ -57,10 +57,10 @@ struct ParticleBoxGenerator final : ParticleGenerator {
     }
 
 private:
-    float3 _pos;
-    float3 _halfExtent;
-    float3 _posMin;
-    float3 _posMax;
+    float3 _pos = VECTOR3_ZERO;
+    float3 _halfExtent = VECTOR3_ZERO;
+    float3 _posMin = VECTOR3_ZERO;
+    float3 _posMax = VECTOR3_ZERO;
 };
 }
 
