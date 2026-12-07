@@ -84,7 +84,9 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
     const uint sliceStart = DecalSliceStart(cluster);
     const float nowMS = float(dvd_GameTimeMS);
     const float cameraDistance = distance(positionW, dvd_CameraPosition);
-    vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
+    // The angle fade tests the receiver's surface; normalW accumulates the decal normals
+    const vec3 receiverNormalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
+    vec3 normalW = receiverNormalW;
     bool normalChanged = false;
 
     // The slice is stored newest first; blending runs oldest first so newer decals land on top
@@ -107,7 +109,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
 
         const DecalDefinition definition = dvd_DecalDefinitions[DecalDefinitionIndex(record)];
         const float fade = record._tintOpacity.a *
-                           DecalAngleFade(normalW, DecalAxis(row2), definition._fades.x, definition._fades.y) *
+                           DecalAngleFade(receiverNormalW, DecalAxis(row2), definition._fades.x, definition._fades.y) *
                            (definition._fades.w > 0.f ? DecalRangeFade(cameraDistance, definition._fades.z, definition._fades.w) : 1.f) *
                            DecalLifetimeFade(nowMS, DecalSpawnTimeMS(record), DecalLifetimeMS(record), DecalFadeOutMS(record));
         if (fade <= 0.f)
@@ -135,8 +137,11 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         }
 
         const vec3 albedo = colour.rgb * record._tintOpacity.rgb;
-        result._albedo = DecalFold3(result._albedo, albedo, opacity * DecalChannelStrength(definition, DECAL_CHANNEL_ALBEDO),
-                                    DecalChannelBlendMode(definition, DECAL_CHANNEL_ALBEDO));
+        if (colourLayer != DECAL_NO_LAYER)
+        {
+            result._albedo = DecalFold3(result._albedo, albedo, opacity * DecalChannelStrength(definition, DECAL_CHANNEL_ALBEDO),
+                                        DecalChannelBlendMode(definition, DECAL_CHANNEL_ALBEDO));
+        }
 
         if (normalLayer != DECAL_NO_LAYER)
         {

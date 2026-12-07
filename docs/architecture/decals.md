@@ -35,6 +35,8 @@ Authored decals are placed with the C++ API (`DecalStore::addDefinition`, `addAu
 
 Until definition assets land in PR-3b, the arrays hold only the procedural layers in `Decals::PlaceholderLayer`: `SPLAT` (layer 0), `BULLET_HOLE` (1) and `CHECKER` (2). They are generated at pool creation, `Config::Decals::PLACEHOLDER_LAYER_SIZE` (128) texels square, uncompressed RGBA8 with full mip chains. Definitions name these layers directly.
 
+A definition without a colour layer leaves albedo unchanged; its other channels apply over the whole box at the decal's opacity. The angle fade always tests the receiver's own normal, not one already bent by older decals.
+
 ## Scope and ownership
 
 | Area | Owner |
@@ -43,7 +45,7 @@ Until definition assets land in PR-3b, the arrays hold only the procedural layer
 | Cluster build and the decal cull dispatch | `Renderer::prepareLighting` (`Source/Rendering/Renderer.cpp`) |
 | Decal cull shader | `lightCull.glsl`, variant `Compute.Decals` |
 | Shader math | `common/decalMath.cmn` (implemented) |
-| Per-fragment loop | `fragmentatoms/decals.frag` (*planned*) |
+| Per-fragment loop | `fragmentatoms/decals.frag` (implemented) |
 | Authored decals | `DecalComponent` (*planned*), saved in scene XML |
 | Which gameplay event spawns which decal | The game's own scene code or scripts. Engine code owns only the mechanism. |
 
@@ -255,6 +257,6 @@ These are targets until measured; measured values replace them as PRs land.
 
 - SSAO and SSR do not see decal normals or roughness.
 - Decals do not cast shadows and do not change depth.
-- Skinned meshes are not decal receivers.
+- Skinned meshes are not decal receivers by default. An explicit mask makes them receivers, and decals then slide as the mesh animates.
 - Nodes that share a material share decal acceptance.
 - Game time is stored in a float, so lifetime fades lose millisecond precision after about 4.6 hours of game time. Fades stay smooth; only their timing is coarser.
