@@ -198,7 +198,7 @@ void SingleShadowMapGenerator::render(const Camera& playerCamera, Light& light, 
     params._maxLoD = -1;
     params._refreshLightData = false;
     params._useMSAA = _context.context().config().rendering.shadowMapping.spot.MSAASamples;
-    params._clearDescriptorMainPass[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_CLEAR_ENTRY;
+    params._clearDescriptorMainPass[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
     params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = DEFAULT_CLEAR_ENTRY;
     params._targetDescriptorMainPass._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
 

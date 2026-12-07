@@ -13,4 +13,10 @@ RTClearEntry DEFAULT_CLEAR_ENTRY =
     ._enabled = true
 };
 
+RTClearEntry DEFAULT_DEPTH_CLEAR_ENTRY =
+{
+    ._colour = { 1.f, 0.f, 0.f, 0.f },
+    ._enabled = true
+};
+
 } //namespace Divide
