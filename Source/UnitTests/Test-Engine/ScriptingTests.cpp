@@ -459,6 +459,50 @@ TEST_CASE( "Script hot reload swaps the body and invalidates handles", "[scripti
     }
 }
 
+TEST_CASE( "Script hot reload recovers a script whose first eval failed", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    const std::filesystem::path directory = MakeFixtureDirectory( "recover" );
+    REQUIRE( std::filesystem::is_directory( directory ) );
+    const std::filesystem::path scriptPath = directory / "recoverTest.luau";
+    SCOPE_EXIT
+    {
+        std::error_code error;
+        std::filesystem::remove_all( directory, error );
+    };
+
+    D64 reported = 0.0;
+    I32 reloads = 0;
+    Script::FunctionHandle value{};
+
+    SECTION( "A compile error at load" )
+    {
+        WriteTextFile( scriptPath, "function value( report(1) end" );
+    }
+    SECTION( "A body that fails at load" )
+    {
+        WriteTextFile( scriptPath, "function value() report(1) end error('broken body')" );
+    }
+
+    Script input( scriptPath.string() );
+    CHECK_TRUE( input.registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+    input.onReload( [&reloads, &value]( Script& script )
+    {
+        ++reloads;
+        value = script.findFunction( "value" );
+    });
+    CHECK_FALSE( input.eval() );
+    CHECK_FALSE( input.call( input.findFunction( "value" ) ) );
+
+    WriteTextFile( scriptPath, "function value() report(2) end" );
+    NotifyModified( scriptPath );
+
+    CHECK_EQUAL( reloads, 1 );
+    CHECK_TRUE( input.call( value ) );
+    CHECK_COMPARE( reported, 2.0 );
+}
+
 TEST_CASE( "Script hot reload only touches the edited file", "[scripting]" )
 {
     const ScriptTestScope scope{};

@@ -294,6 +294,14 @@ bool Script::compile( string& bytecodeOut )
 
 bool Script::runBody( const I32 resultCount )
 {
+    // Registered on the first attempt, so a script that fails to load can still be fixed by hot reload
+    if ( !_registered && !_scriptFile._fileName.empty() )
+    {
+        LockGuard<Mutex> lock( g_registry._lock );
+        g_registry._scripts.push_back( this );
+        _registered = true;
+    }
+
     if ( _bytecode.empty() )
     {
         reportError( "the script has no compiled code" );
@@ -329,13 +337,6 @@ bool Script::runBody( const I32 resultCount )
     _thread = thread;
     ++_generation;
     _loggedErrors.clear();
-
-    if ( !_registered && !_scriptFile._fileName.empty() )
-    {
-        LockGuard<Mutex> lock( g_registry._lock );
-        g_registry._scripts.push_back( this );
-        _registered = true;
-    }
 
     return true;
 }

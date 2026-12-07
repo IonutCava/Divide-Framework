@@ -96,7 +96,8 @@ Non-shipping builds watch the directory of every `Script` loaded from a file.
 When the file changes, the next `Script::idle` recompiles every `Script`
 loaded from that exact file and runs the new body on a new thread. If the new
 version fails to compile or its body fails, the old version keeps running.
-Reload callbacks run on the main thread without the script registry locked, so
+A script is watched from its first `eval`, even if that eval fails, so fixing
+a script that never loaded reloads it and runs its reload callbacks. Reload callbacks run on the main thread without the script registry locked, so
 they may create, evaluate or destroy other scripts, but not the script being
 reloaded. After the first `eval`, use and destroy a file-backed `Script` only
 on the main thread, because hot reload runs there.
