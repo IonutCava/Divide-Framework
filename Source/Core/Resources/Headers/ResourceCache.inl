@@ -35,6 +35,7 @@
 #ifndef DVD_RESOURCE_CACHE_INL_
 #define DVD_RESOURCE_CACHE_INL_
 
+#include "Core/Time/Headers/ApplicationTimer.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/RenderBackend/None/Headers/NonePlaceholderObjects.h"
 #include "Platform/Video/RenderBackend/NRI/Headers/NRIPlaceholderObjects.h"
@@ -90,6 +91,7 @@ namespace Divide
 
         SharedMutex _lock;
         std::atomic<U64> _mutationVersion{ 1u };
+        std::atomic<size_t> _liveCount{ 0u };
         fixed_vector<std::pair<bool, U8>, ResourcePoolSize, true> _freeList;
         fixed_vector<Entry, ResourcePoolSize, true> _resPool;
 
@@ -142,38 +144,70 @@ namespace Divide
     template<typename T>
     void ResourcePool<T>::printResources( const bool error )
     {
-        SharedLock<SharedMutex> r_lock( _lock );
-
-        bool first = true;
-        const size_t poolSize = _freeList.size();
-        for ( size_t i = 0u; i < poolSize; ++i)
+        // Skip the O(capacity) walk when nothing is live. Also keep console I/O
+        // off the pool lock: errorfn flushes, and flushing a large backlog under
+        // the shared lock stalled WarScene shutdown for tens of seconds.
+        if ( _liveCount.load( std::memory_order_acquire ) == 0u )
         {
-            if (!_freeList[i].first)
+            Console::printfn( "Shutdown: leak-scan skipped (live=0, capacity={})",
+                              to_U32( _freeList.size() ) );
+            return;
+        }
+
+        size_t live = 0u;
+        Str<32> typeName = "unknown";
+        D64 lockMs = 0.0;
+        D64 iterMs = 0.0;
+        size_t poolSize = 0u;
+        {
+            const D64 lockStartMs = Time::App::ElapsedMilliseconds();
+            SharedLock<SharedMutex> r_lock( _lock );
+            lockMs = Time::App::ElapsedMilliseconds() - lockStartMs;
+            poolSize = _freeList.size();
+            const D64 iterStartMs = Time::App::ElapsedMilliseconds();
+            for ( size_t i = 0u; i < poolSize; ++i )
             {
-                DIVIDE_ASSERT(_resPool[i]._ptr != nullptr);
-
-                if ( first )
+                if ( !_freeList[i].first )
                 {
-                    if ( error )
+                    DIVIDE_ASSERT( _resPool[i]._ptr != nullptr );
+                    ++live;
+                    if ( live == 1u )
                     {
-                        Console::errorfn( LOCALE_STR( "RESOURCE_CACHE_POOL_TYPE" ), _resPool[i]._ptr->typeName() );
+                        typeName = _resPool[i]._ptr->typeName();
                     }
-                    else
-                    {
-                        Console::printfn( LOCALE_STR( "RESOURCE_CACHE_POOL_TYPE" ), _resPool[i]._ptr->typeName() );
-                    }
-                    first = false;
-                }
-
-                if (error)
-                {
-                    Console::errorfn( LOCALE_STR( "RESOURCE_CACHE_GET_RES_INC" ), _resPool[i]._ptr->resourceName(), _resPool[i]._refCount );
-                }
-                else
-                {
-                    Console::printfn( LOCALE_STR("RESOURCE_CACHE_GET_RES_INC"), _resPool[i]._ptr->resourceName(), _resPool[i]._refCount );
                 }
             }
+            iterMs = Time::App::ElapsedMilliseconds() - iterStartMs;
+        }
+
+        if ( live == 0u )
+        {
+            Console::printfn( "Shutdown: leak-scan skipped (live=0, capacity={})",
+                              to_U32( poolSize ) );
+            return;
+        }
+
+        // INFO only: ERROR/WARN flush the console queue. A single errorfn here
+        // was spending ~15s draining the session backlog during WarScene smoke
+        // shutdown. Engine-owned textures/shaders still alive until platform
+        // terminate are expected at this point; do not treat them as FATAL noise.
+        if ( error )
+        {
+            Console::printfn( "Shutdown: {} live {} resource(s) remain before platform terminate (capacity={} lock={:.1f}ms iter={:.1f}ms)",
+                              to_U32( live ),
+                              typeName.c_str(),
+                              to_U32( poolSize ),
+                              lockMs,
+                              iterMs );
+        }
+        else
+        {
+            Console::printfn( LOCALE_STR( "RESOURCE_CACHE_POOL_TYPE" ), typeName.c_str() );
+            Console::printfn( "Shutdown: leak-scan capacity={} live={} lock={:.1f}ms iter={:.1f}ms",
+                              to_U32( poolSize ),
+                              to_U32( live ),
+                              lockMs,
+                              iterMs );
         }
     }
 
@@ -217,6 +251,7 @@ namespace Divide
                 Entry& entry = _resPool[handleOut._index];
                 entry._descriptorHash = descriptorHash;
                 entry._refCount = 1u;
+                _liveCount.fetch_add( 1u, std::memory_order_relaxed );
                 _mutationVersion.fetch_add( 1u, std::memory_order_release );
 
                 return MOV(handleOut);
@@ -307,10 +342,14 @@ namespace Divide
                 entry = {};
                 ++_freeList[handle._index].second;
                 _freeList[handle._index].first = true;
+                _liveCount.fetch_sub( 1u, std::memory_order_relaxed );
                 _mutationVersion.fetch_add( 1u, std::memory_order_release );
             }
-            else
+            else if constexpr ( Config::Build::IS_DEBUG_BUILD )
             {
+                // Intermediate decrements flood console I/O during mass scene
+                // unload (10k+ lines on WarScene) and were logged under the pool
+                // write lock, stalling Release smoke past the 60s shutdown window.
                 Console::printfn( LOCALE_STR( "RESOURCE_CACHE_REM_RES_DEC" ), entry._ptr->resourceName().c_str(), entry._refCount );
             }
         }
@@ -318,7 +357,10 @@ namespace Divide
 
         if ( ptr != nullptr )
         {
-            Console::printfn( LOCALE_STR( "RESOURCE_CACHE_REM_RES" ), ptr->resourceName().c_str(), descriptorHash );
+            if constexpr ( Config::Build::IS_DEBUG_BUILD )
+            {
+                Console::printfn( LOCALE_STR( "RESOURCE_CACHE_REM_RES" ), ptr->resourceName().c_str(), descriptorHash );
+            }
 
             if ( ptr->getState() == ResourceState::RES_LOADED)
             {
@@ -353,7 +395,10 @@ namespace Divide
                     ret._generation = generation;
                     ++entry._refCount;
 
-                    Console::printfn( LOCALE_STR( "RESOURCE_CACHE_GET_RES_INC" ), entry._ptr->resourceName(), entry._refCount );
+                    if constexpr ( Config::Build::IS_DEBUG_BUILD )
+                    {
+                        Console::printfn( LOCALE_STR( "RESOURCE_CACHE_GET_RES_INC" ), entry._ptr->resourceName(), entry._refCount );
+                    }
                     return MOV(ret);
                 }
             }
@@ -381,7 +426,10 @@ namespace Divide
             {
                 auto& entry = pool._resPool[handle._index];
                 ++entry._refCount;
-                Console::printfn( LOCALE_STR( "RESOURCE_CACHE_GET_RES_INC" ), entry._ptr->resourceName(), entry._refCount );
+                if constexpr ( Config::Build::IS_DEBUG_BUILD )
+                {
+                    Console::printfn( LOCALE_STR( "RESOURCE_CACHE_GET_RES_INC" ), entry._ptr->resourceName(), entry._refCount );
+                }
             }
         }
 
