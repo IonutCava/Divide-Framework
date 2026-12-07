@@ -211,23 +211,23 @@ TEST_CASE( "Decal uploads reach every ring copy and then stop", "[decals]" )
     const size_t recordOffset = slot * sizeof( RecordGPU );
     for ( U32 upload = 0u; upload < ringLength; ++upload )
     {
-        const U32 count = store->collectUploadRanges( ringLength, ranges );
+        const U32 count = store->collectUploadRanges( ringLength, 1u, ranges );
         CAPTURE( upload );
         CHECK( RangesCover( { ranges.data(), count }, recordOffset, sizeof( RecordGPU ) ) );
         CHECK( RangesCover( { ranges.data(), count }, DecalStore::RECORDS_BYTES, sizeof( DefinitionGPU ) ) );
     }
-    CHECK( store->collectUploadRanges( ringLength, ranges ) == 0u );
+    CHECK( store->collectUploadRanges( ringLength, 1u, ranges ) == 0u );
 
     // A change after a quiet period restarts the ring catch-up for that record only
     REQUIRE( store->update( slot, PlacementAt( float3( 1.f, 0.f, 0.f ) ) ) );
     for ( U32 upload = 0u; upload < ringLength; ++upload )
     {
-        const U32 count = store->collectUploadRanges( ringLength, ranges );
+        const U32 count = store->collectUploadRanges( ringLength, 1u, ranges );
         REQUIRE( count == 1u );
         CHECK( ranges[0]._offset == recordOffset );
         CHECK( ranges[0]._size == sizeof( RecordGPU ) );
     }
-    CHECK( store->collectUploadRanges( ringLength, ranges ) == 0u );
+    CHECK( store->collectUploadRanges( ringLength, 1u, ranges ) == 0u );
 }
 
 TEST_CASE( "Decal uploads merge adjacent changes and fall back to the whole buffer on overflow", "[decals]" )
@@ -240,7 +240,7 @@ TEST_CASE( "Decal uploads merge adjacent changes and fall back to the whole buff
     }
 
     std::array<UploadRange, 1u> single{};
-    REQUIRE( store->collectUploadRanges( 1u, single ) == 1u );
+    REQUIRE( store->collectUploadRanges( 1u, 1u, single ) == 1u );
     // The first upload sends every record and definition, as two runs that one range cannot hold, so the whole buffer goes up
     CHECK( single[0]._offset == 0u );
     CHECK( single[0]._size == DecalStore::BUFFER_BYTES );
@@ -249,11 +249,48 @@ TEST_CASE( "Decal uploads merge adjacent changes and fall back to the whole buff
     REQUIRE( store->update( 3u, PlacementAt( VECTOR3_ZERO ) ) );
     REQUIRE( store->update( 6u, PlacementAt( VECTOR3_ZERO ) ) );
     std::array<UploadRange, DecalStore::MAX_UPLOAD_RANGES> ranges{};
-    REQUIRE( store->collectUploadRanges( 1u, ranges ) == 2u );
+    REQUIRE( store->collectUploadRanges( 1u, 1u, ranges ) == 2u );
     CHECK( ranges[0]._offset == 2u * sizeof( RecordGPU ) );
     CHECK( ranges[0]._size == 2u * sizeof( RecordGPU ) );
     CHECK( ranges[1]._offset == 6u * sizeof( RecordGPU ) );
     CHECK( ranges[1]._size == sizeof( RecordGPU ) );
+}
+
+TEST_CASE( "Decal upload ranges start on the buffer offset alignment", "[decals]" )
+{
+    for ( const size_t alignment : { size_t{ 16u }, size_t{ 64u }, size_t{ 256u } } )
+    {
+        CAPTURE( alignment );
+        const auto store = std::make_unique<DecalStore>();
+        std::array<UploadRange, DecalStore::MAX_UPLOAD_RANGES> ranges{};
+        REQUIRE( store->addDefinition( {} ) == 0u );
+        REQUIRE( store->addDefinition( {} ) == 1u );
+        for ( U32 i = 0u; i < 100u; ++i )
+        {
+            REQUIRE( store->addAuthored( PlacementAt( VECTOR3_ZERO ) ) == i );
+        }
+        REQUIRE( store->collectUploadRanges( 1u, alignment, ranges ) > 0u );
+
+        // Odd slots and an odd definition start off any alignment above their element size
+        REQUIRE( store->update( 85u, PlacementAt( VECTOR3_ZERO ) ) );
+        REQUIRE( store->update( 87u, PlacementAt( VECTOR3_ZERO ) ) );
+        REQUIRE( store->updateDefinition( 1u, {} ) );
+        const U32 count = store->collectUploadRanges( 1u, alignment, ranges );
+        REQUIRE( count > 0u );
+
+        size_t previousEnd = 0u;
+        for ( U32 i = 0u; i < count; ++i )
+        {
+            CHECK( ranges[i]._offset % alignment == 0u );
+            CHECK( ranges[i]._offset + ranges[i]._size <= DecalStore::BUFFER_BYTES );
+            CHECK( ( i == 0u || ranges[i]._offset > previousEnd ) );
+            previousEnd = ranges[i]._offset + ranges[i]._size;
+        }
+        const std::span<const UploadRange> written{ ranges.data(), count };
+        CHECK( RangesCover( written, 85u * sizeof( RecordGPU ), sizeof( RecordGPU ) ) );
+        CHECK( RangesCover( written, 87u * sizeof( RecordGPU ), sizeof( RecordGPU ) ) );
+        CHECK( RangesCover( written, DecalStore::RECORDS_BYTES + sizeof( DefinitionGPU ), sizeof( DefinitionGPU ) ) );
+    }
 }
 
 TEST_CASE( "Decal view culling rejects decals outside the frustum and past their fade distance", "[decals]" )

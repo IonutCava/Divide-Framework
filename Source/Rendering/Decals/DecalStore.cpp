@@ -214,7 +214,7 @@ namespace Divide::Decals
         _lastChange = _uploadCount;
     }
 
-    U32 DecalStore::collectUploadRanges( const U32 ringLength, const std::span<UploadRange> rangesOut ) noexcept
+    U32 DecalStore::collectUploadRanges( const U32 ringLength, const size_t offsetAlignment, const std::span<UploadRange> rangesOut ) noexcept
     {
         const U64 upload = _uploadCount++;
         if ( ringLength == 0u || upload - _lastChange >= ringLength || rangesOut.empty() )
@@ -256,7 +256,25 @@ namespace Divide::Decals
             rangesOut[0] = { 0u, BUFFER_BYTES };
             return 1u;
         }
-        return rangeCount;
+
+        // Buffer writes must start on the buffer's offset alignment, so widen each range to it and merge any overlap
+        const size_t alignment = offsetAlignment > 1u ? offsetAlignment : 1u;
+        U32 mergedCount = 0u;
+        for ( U32 i = 0u; i < rangeCount; ++i )
+        {
+            const size_t start = rangesOut[i]._offset / alignment * alignment;
+            const size_t end = std::min( ( rangesOut[i]._offset + rangesOut[i]._size + alignment - 1u ) / alignment * alignment, BUFFER_BYTES );
+            if ( mergedCount > 0u && start <= rangesOut[mergedCount - 1u]._offset + rangesOut[mergedCount - 1u]._size )
+            {
+                UploadRange& previous = rangesOut[mergedCount - 1u];
+                previous._size = std::max( previous._offset + previous._size, end ) - previous._offset;
+            }
+            else
+            {
+                rangesOut[mergedCount++] = { start, end - start };
+            }
+        }
+        return mergedCount;
     }
 
     ViewCullResult DecalStore::cullView( const CameraSnapshot& camera, const U32 visibleCap, const std::span<U64> scratch, const std::span<U32> visibleOut ) const noexcept

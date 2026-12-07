@@ -170,7 +170,7 @@ Status: implemented.
 ## Uploads
 
 - The record buffer is a ring of `MAX_FRAMES_IN_FLIGHT + 1` copies, shared by every view, stage and player. It holds the records and then the definitions table, and is rotated and uploaded once per frame, on the first `DecalPool::prepareFrame` call of that frame, so every player pass of the frame reads the same copy.
-- Each slot and definition remembers the upload in which it last changed. Each upload sends the merged ranges that changed within the last `MAX_FRAMES_IN_FLIGHT + 1` uploads, so every copy catches up before it is read. When the ranges do not fit the fixed range array, the whole buffer goes up instead.
+- Each slot and definition remembers the upload in which it last changed. Each upload sends the merged ranges that changed within the last `MAX_FRAMES_IN_FLIGHT + 1` uploads, so every copy catches up before it is read. Ranges are widened to the storage-buffer offset alignment (`ShaderBuffer::AlignmentRequirement`), because partial writes must start on it. When the ranges do not fit the fixed range array, the whole buffer goes up instead.
 - Spawn, move, despawn and definition changes dirty a slot. Fading does not.
 - Each view owns its visible-list buffer, as `LightPool` does for its per-view light data. Lists are created the first time a view has visible decals, then reused.
 - The CPU cull per view is a bounding-sphere frustum test plus the definition's fade-end distance, then a sort on the 64-bit key. When more than `visibleCap` pass, the head of the sorted list (lowest priority, oldest) is dropped and counted as capped.
@@ -231,7 +231,7 @@ These are targets until measured; measured values replace them as PRs land.
 |---|---|
 | Records and definitions | 384 KiB of records plus 12 KiB of definitions per ring copy, about 1.55 MiB for 4 copies |
 | Cluster slices | 384 KiB per decal-receiving stage buffer at 32 per cluster, 1.125 MiB for display, reflection and refraction |
-| Visible lists | 4 KiB per view |
+| Visible lists | 4 KiB per ring copy; each view's list is a ring of `(MAX_FRAMES_IN_FLIGHT + 1) * MAX_LOCAL_PLAYER_COUNT` copies, 64 KiB per view, created the first time the view has visible decals |
 | Textures | About 1 MiB per definition that uses all three arrays at 512 x 512 |
 | CPU cull and sort, per view | 0.1 ms (high-end CPU), 0.3 ms (low-end CPU) for 4096 decals |
 | CPU lifetime update, per fixed step | 0.05 ms (high-end CPU), 0.15 ms (low-end CPU) for 4096 decals |

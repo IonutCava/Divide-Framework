@@ -93,7 +93,7 @@ namespace Divide
             }
 
             _recordBuffer->incQueue();
-            const U32 rangeCount = _store->collectUploadRanges( RECORD_RING_LENGTH, _uploadRanges );
+            const U32 rangeCount = _store->collectUploadRanges( RECORD_RING_LENGTH, ShaderBuffer::AlignmentRequirement( BufferUsageType::UNBOUND_BUFFER ), _uploadRanges );
             const Byte* const source = static_cast<const Byte*>( _store->gpuData() );
             for ( U32 i = 0u; i < rangeCount; ++i )
             {

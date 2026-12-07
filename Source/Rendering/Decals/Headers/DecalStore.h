@@ -61,8 +61,9 @@ namespace Decals
 
         /// Ranges changed within the last ringLength uploads, merged. Every ring copy is written by one of the
         /// ringLength consecutive uploads that follow a change, so each copy catches up before it is read.
+        /// Each range starts on a multiple of offsetAlignment and is widened to it, so partial buffer writes stay legal.
         /// Advances the upload counter. Returns how many ranges were written to rangesOut.
-        [[nodiscard]] U32 collectUploadRanges( U32 ringLength, std::span<UploadRange> rangesOut ) noexcept;
+        [[nodiscard]] U32 collectUploadRanges( U32 ringLength, size_t offsetAlignment, std::span<UploadRange> rangesOut ) noexcept;
         [[nodiscard]] U64 uploadCount() const noexcept { return _uploadCount; }
 
         /// Frustum and distance cull for one view. Writes slot indices sorted lowest priority and oldest first; when
