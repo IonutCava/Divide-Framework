@@ -116,6 +116,11 @@ namespace Vulkan
 
 namespace Physics
 {
+    constexpr U32 MAX_TERRAIN_HEIGHTFIELD_SIDE = 2048u;
+    constexpr U32 MAX_TERRAIN_WIREFRAME_SIDE = 128u;
+    constexpr U32 TERRAIN_HEIGHTFIELD_BLOCK_SIZE = 4u;
+    constexpr U32 TERRAIN_HEIGHTFIELD_SAMPLE_BITS = 16u;
+    constexpr F32 TERRAIN_HEIGHTFIELD_GRID_TOLERANCE = 0.001f;
     constexpr U32 DEFAULT_CAPACITY = 1024u;
     constexpr U32 MIN_CAPACITY = 1u;
     constexpr U32 MAX_CAPACITY = 1u << 20;
@@ -271,11 +276,17 @@ constexpr U32 MAX_PARALLEL_FOR_STATES = 128u;
 constexpr size_t TASK_BODY_INLINE_BYTES = 64u;
 constexpr size_t TASK_COMPLETION_INLINE_BYTES = 32u;
 
+/// Smallest run a ParallelStableSort partition sorts before its merge passes. Smaller runs cost more in task overhead than they save.
+constexpr U32 PARALLEL_SORT_MIN_PARTITION_SIZE = 128u;
+
 /// Maximum number of bones available per node
 constexpr U16 MAX_BONE_COUNT_PER_NODE = 1 << 7;
 
 /// Estimated maximum number of visible objects per render pass (this includes debug primitives)
 constexpr U16 MAX_VISIBLE_NODES = 1 << 13;
+
+/// Render bins with fewer items sort on the calling thread
+constexpr U32 RENDER_BIN_PARALLEL_SORT_THRESHOLD = 1024u;
 
 /// Estimated maximum number of materials used in a single frame by all passes combined
 constexpr U16 MAX_CONCURRENT_MATERIALS = 1 << 14;
@@ -320,6 +331,13 @@ namespace Lighting {
 
     /// Maximum number of lights we process per frame. We need this upper bound for pre-allocating arrays and setting up shaders. Increasing it shouldn't hurt performance in a linear fashion
     constexpr U16 MAX_ACTIVE_LIGHTS_PER_FRAME = 1 << 12;
+
+    /// Light lists shorter than this sort on the calling thread
+    constexpr U32 PARALLEL_SORT_THRESHOLD = 512u;
+    /// Scenes with fewer lights update their bounding volumes on the calling thread
+    constexpr U32 PARALLEL_BOUNDS_UPDATE_THRESHOLD = 512u;
+    /// Lights per Parallel_For partition when updating bounding volumes
+    constexpr U32 BOUNDS_UPDATE_PARTITION_SIZE = 256u;
 
     /// These settings control the clustered renderer and how we batch lights per tile & cluster
     namespace ClusteredForward {

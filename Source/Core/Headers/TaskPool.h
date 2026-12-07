@@ -82,6 +82,20 @@ namespace TaskPoolDetail
     }
 }
 
+// Invoked through a function pointer so Parallel_For can keep the callable on the caller's stack.
+// ParallelForState is one 64-byte slot and cannot store a std::function, and std::function
+// heap-allocates once the lambda exceeds the MSVC small-object buffer.
+struct ParallelForCallback
+{
+    using InvokeFn = void ( * )( ParallelForCallback&, U32, U32 );
+    InvokeFn _invoke{ nullptr };
+
+    void operator()( const U32 start, const U32 end )
+    {
+        _invoke( *this, start, end );
+    }
+};
+
 class TaskPool final : public GUIDWrapper {
   public:
      constexpr static bool IsBlocking = true;
@@ -150,8 +164,7 @@ class TaskPool final : public GUIDWrapper {
   private:
     //ToDo: replace all friend class declarations with attorneys -Ionut;
     friend struct Task;
-    friend void Parallel_For(TaskPool& pool, const ParallelForDescriptor& descriptor,
-                             const DELEGATE<void, U32, U32>& cbk);
+    friend void RunParallelFor(TaskPool& pool, const ParallelForDescriptor& descriptor, ParallelForCallback& callback);
 
     struct alignas( 64 ) ParallelForState
     {
@@ -160,7 +173,7 @@ class TaskPool final : public GUIDWrapper {
         void runPartitions();
         bool runHelper( bool isIdleCall );
 
-        const DELEGATE<void, U32, U32>* _callback{ nullptr };
+        ParallelForCallback* _callback{ nullptr };
         TaskPool* _pool{ nullptr };
         U32 _count{ 0u };
         U32 _partitionSize{ 0u };
@@ -280,7 +293,39 @@ Task* CreateTask(Predicate&& threadedFunction);
 template<class Predicate>
 Task* CreateTask(Task* parentTask, Predicate&& threadedFunction);
 
-void Parallel_For(TaskPool& pool, const ParallelForDescriptor& descriptor, const DELEGATE<void, U32/*start*/, U32/*end*/>& cbk);
+void RunParallelFor(TaskPool& pool, const ParallelForDescriptor& descriptor, ParallelForCallback& callback);
+
+template<typename Fn>
+struct ParallelForCallable final : ParallelForCallback
+{
+    Fn _fn;
+
+    explicit ParallelForCallable( Fn fn )
+        : ParallelForCallback{ &ParallelForCallable::Call }
+        , _fn( std::forward<Fn>( fn ) )
+    {
+    }
+
+    static void Call( ParallelForCallback& self, const U32 start, const U32 end )
+    {
+        static_cast<ParallelForCallable&>( self )._fn( start, end );
+    }
+};
+
+template<typename Callback>
+void Parallel_For( TaskPool& pool, const ParallelForDescriptor& descriptor, Callback&& callback )
+{
+    if constexpr ( std::is_same_v<std::remove_cvref_t<Callback>, DELEGATE<void, U32, U32>> )
+    {
+        ParallelForCallable<Callback&> callable{ callback };
+        RunParallelFor( pool, descriptor, callable );
+    }
+    else
+    {
+        ParallelForCallable<std::decay_t<Callback>> callable{ std::forward<Callback>( callback ) };
+        RunParallelFor( pool, descriptor, callable );
+    }
+}
 
 namespace Attorney {
     class MainThreadTaskPool

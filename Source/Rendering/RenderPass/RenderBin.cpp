@@ -2,6 +2,8 @@
 
 #include "Headers/RenderBin.h"
 
+#include "Core/Headers/ParallelSort.h"
+
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "Geometry/Material/Headers/Material.h"
@@ -13,10 +15,8 @@
 namespace Divide
 {
 
-    void RenderBin::sort( const RenderBinType type, const RenderingOrder renderOrder )
+    void RenderBin::sort( TaskPool& pool, const RenderBinType type, const RenderingOrder renderOrder )
     {
-        constexpr U16 k_parallelSortThreshold = 16u;
-
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         if ( renderOrder == RenderingOrder::NONE || renderOrder == RenderingOrder::COUNT )
@@ -93,14 +93,15 @@ namespace Divide
             return false;
         };
 
-        if ( binSize > k_parallelSortThreshold )
+        if ( _sortScratch.size() < binSize )
         {
-            UNSEQ_STD_SORT( begin( _renderBinStack ), begin( _renderBinStack ) + binSize, sortFunc );
+            _sortScratch.resize( binSize );
         }
-        else
+        const ParallelSortDescriptor sortDescriptor
         {
-            eastl::sort( begin( _renderBinStack ), begin( _renderBinStack ) + binSize, sortFunc );
-        }
+            ._parallelThreshold = Config::RENDER_BIN_PARALLEL_SORT_THRESHOLD
+        };
+        ParallelStableSort( pool, _renderBinStack.data(), binSize, _sortScratch.data(), sortDescriptor, sortFunc );
     }
 
     void RenderBin::clear() noexcept

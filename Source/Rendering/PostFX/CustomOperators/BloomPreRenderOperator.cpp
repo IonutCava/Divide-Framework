@@ -190,7 +190,8 @@ bool BloomPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, [[m
         for (U16 i = 0u; i < mipCount(); i++)
         {
             GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
-            renderPassCmd->_name = Util::StringFormat("Downsample {}", i);
+            // Format into the fixed scope name. A temporary string allocates on every mip.
+            Util::StringFormatTo(renderPassCmd->_name, "Downsample {}", i);
             renderPassCmd->_descriptor = _screenOnlyDraw;
             renderPassCmd->_target = RenderTargetNames::BLOOM_RESULT;
             renderPassCmd->_clearDescriptor[to_base(RTColourAttachmentSlot::SLOT_0)] = DEFAULT_CLEAR_ENTRY;
@@ -226,7 +227,7 @@ bool BloomPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, [[m
         for (U16 i = mipCount() - 1u; i > 0u; i--)
         {
             GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
-            renderPassCmd->_name = Util::StringFormat("Upsample {}", i);
+            Util::StringFormatTo(renderPassCmd->_name, "Upsample {}", i);
             renderPassCmd->_descriptor = _screenOnlyDraw;
             renderPassCmd->_target = RenderTargetNames::BLOOM_RESULT;
             renderPassCmd->_clearDescriptor[to_base(RTColourAttachmentSlot::SLOT_0)]._enabled = false;
