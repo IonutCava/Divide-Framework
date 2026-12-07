@@ -525,6 +525,13 @@ HDR operators run in `FilterType` order, so an operator that adds radiance must
 precede depth of field, motion blur, and bloom. The luminance histogram is built
 before the HDR operators, so their output does not affect auto-exposure.
 
+`PostFX::setFilterState` is the user-facing toggle used by the editor's PostFX window and menu.
+It also writes the filter's enabled setting under `rendering.postFX` in the configuration, so
+toggles persist: anti-aliasing stores quality level 0 when off. `pushFilter` and `popFilter` are
+for scene- and runtime-driven state, such as the underwater filter, and do not touch the
+configuration. Filters without a configuration setting (LUT correction, underwater, noise,
+vignette) do not persist.
+
 ### Volumetric scattering
 
 `VolumetricScatterPreRenderOperator` (`FILTER_VOLUMETRIC_SCATTERING`) adds
