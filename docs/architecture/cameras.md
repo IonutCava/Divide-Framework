@@ -24,8 +24,12 @@
   switch, `Editor::update` copies the first player camera to the editor camera
   once that player exists, so the editor opens on the scene's own view.
 
-Script bindings, scene startup scripts, the smoke `-CameraScript` hook and
-editor track controls are planned and not implemented yet.
+- `Source/Core/Headers/SmokeCameraScript.h`: the smoke `-CameraScript` hook's
+  `.camtrack` parser, built-in tracks and per-present timing; see
+  [Smoke camera tracks](#smoke-camera-tracks).
+
+Luau script bindings, scene startup scripts and editor track controls are
+planned and not implemented yet.
 
 ## Rotation convention
 
@@ -163,6 +167,54 @@ written, because the editor saves it.
 While a playback drives a player camera, `Scene::saveXML` writes the camera's
 pre-playback pose, so autosave cannot store a mid-flight pose. This matters for
 reference cameras such as WarScene's `Player_Cam_0`.
+
+## Smoke camera tracks
+
+The smoke `--smokeCameraScript` option (runner `-CameraScript`) plays a track
+on the first player's camera. See
+[Rendering smoke diagnosis](rendering.md#scripted-camera-and-frame-sequences)
+for timing, captures and results. Until the Luau camera bindings exist, a script
+is the built-in name `orbit` or a `.camtrack` text file, parsed by
+`RenderSmokeTest::ParseCameraScript`. Both become a `CameraScript` that
+`RenderSmokeTest::BuildCameraTrack` turns into a `CameraTrack` once the start
+pose is known.
+
+```text
+# Rise above the start position and look down at a point ahead of it.
+camtrack 1
+frame start
+path CATMULL_ROM
+key 0 start
+key 2 eye 0 20 0 look 0 0 25 ease IN_OUT_SINE
+key 4 eye 5 20 0 look 0 0 25
+```
+
+- `#` starts a comment. Blank lines are ignored. Tokens are separated by spaces
+  or tabs. Numbers are finite decimals.
+- The first line that is not blank or a comment must be `camtrack 1`.
+- `frame world` (default) takes positions in world metres and absolute angles.
+  `frame start` takes positions as `right up forward` metres from the start
+  eye, along the start camera's heading (its yaw only), and adds the start yaw
+  to `ypr` and `spin` yaw. Pitch and roll stay absolute in both frames.
+- `path LINEAR` (default) or `path CATMULL_ROM` sets `CameraTrack::eyePath`.
+- `frame` and `path` may each appear once, before the first key.
+- `key <seconds> <items>` adds keys at that time. Times are in
+  [0, `CameraTrack::MAX_KEY_TIME`] and must not decrease from one line to the
+  next; equal times form a cut. Items:
+  - `start`: the eye and orientation the camera had when the playback began.
+  - `eye x y z`: eye position.
+  - `ypr yaw pitch roll`: Euler rotation in degrees, shortest arc.
+  - `spin yaw pitch roll`: Euler rotation that interpolates the authored
+    angles.
+  - `look x y z`: look-at point, with an optional `roll r` item.
+  - `fov degrees`: vertical field of view.
+  - `ease NAME`: an `EaseType` name except `CUBIC_BEZIER`, applied to every
+    channel on the line. Default `LINEAR`.
+- A line has at least one channel item, each item at most once, and at most
+  one of `start`, `ypr`, `spin` and `look`. `start` sets the eye, so it cannot
+  be combined with `eye`.
+- Limits: 64 KiB per file and `Config::SmokeCapture::MAX_CAMERA_SCRIPT_KEYS` (1024)
+  key lines. Errors name the line number.
 
 ## Budget
 

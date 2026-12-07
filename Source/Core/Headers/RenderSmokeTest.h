@@ -52,6 +52,36 @@ namespace Divide::RenderSmokeTest
         return smokeEnabled ? pausedEditorRequested : normalPaused;
     }
 
+    /// Presents saved as numbered PNGs: every _every-th counted present from _first to _last, inclusive. _every == 0 disables it.
+    struct FrameCaptureRange
+    {
+        U32 _first{ 1u };
+        U32 _last{ 0u };
+        U32 _every{ 0u };
+    };
+
+    [[nodiscard]] constexpr bool ShouldCaptureFrame( const U32 present, const FrameCaptureRange& range ) noexcept
+    {
+        return range._every != 0u && present >= range._first && present <= range._last && present % range._every == 0u;
+    }
+
+    [[nodiscard]] constexpr U32 FrameCaptureCount( const FrameCaptureRange& range ) noexcept
+    {
+        if ( range._every == 0u || range._first == 0u || range._first > range._last )
+        {
+            return 0u;
+        }
+        return range._last / range._every - ( range._first - 1u ) / range._every;
+    }
+
+    /// Camera track time shown by the frame rendered after presentsBefore counted presents
+    [[nodiscard]] constexpr U64 CameraScriptTimeUS( const U32 presentsBefore, const U64 stepUS ) noexcept
+    {
+        return stepUS != 0u && to_U64( presentsBefore ) > std::numeric_limits<U64>::max() / stepUS
+             ? std::numeric_limits<U64>::max()
+             : to_U64( presentsBefore ) * stepUS;
+    }
+
     struct Options
     {
         std::string _outputDirectory{};
@@ -60,6 +90,10 @@ namespace Divide::RenderSmokeTest
         std::string _project{};
         std::string _scene{};
         std::string _materialView{};
+        /// Built-in camera script name or .camtrack path; empty when no camera script was requested
+        std::string _cameraScript{};
+        U64 _cameraStepUS{ Config::SmokeCapture::DEFAULT_CAMERA_STEP_US };
+        FrameCaptureRange _frameCapture{};
         U32 _targetPresents{ 300u };
         Backend _backend{ Backend::VULKAN };
         bool _debugger{ false };
@@ -74,6 +108,7 @@ namespace Divide::RenderSmokeTest
         bool _gpuScopeTimings{ false };
         bool _serialViewRecording{ false };
         bool _disableBindingCache{ false };
+        bool _freezeSimulation{ false };
         MidFrameAllocMode _midFrameAllocs{ MidFrameAllocMode::OFF };
     };
 
@@ -254,7 +289,10 @@ namespace Divide::RenderSmokeTest
             SERIAL_VIEW_RECORDING = 1u << 7u,
             BINDING_CACHE_DISABLED = 1u << 8u,
             MID_FRAME_ALLOCS_REPORT = 1u << 9u,
-            MID_FRAME_ALLOCS_GATE = 1u << 10u
+            MID_FRAME_ALLOCS_GATE = 1u << 10u,
+            CAMERA_SCRIPT = 1u << 11u,
+            FREEZE_SIMULATION = 1u << 12u,
+            FRAME_CAPTURE = 1u << 13u
         };
 
         // Written once by Configure() before the engine starts any other thread, then only read.
@@ -279,6 +317,9 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] inline bool GPUScopeTimingsRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::GPU_SCOPE_TIMINGS ); }
     [[nodiscard]] inline bool SerialViewRecordingRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::SERIAL_VIEW_RECORDING ); }
     [[nodiscard]] inline bool BindingCacheDisabledRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::BINDING_CACHE_DISABLED ); }
+    [[nodiscard]] inline bool CameraScriptRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::CAMERA_SCRIPT ); }
+    [[nodiscard]] inline bool FreezeSimulationRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::FREEZE_SIMULATION ); }
+    [[nodiscard]] inline bool FrameCaptureRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::FRAME_CAPTURE ); }
     [[nodiscard]] inline bool MidFrameAllocsActive() noexcept
     {
 #if DVD_ALLOCATION_TRACKING
@@ -421,6 +462,16 @@ namespace Divide::RenderSmokeTest
     void FinishWindowCapture( bool successful ) noexcept;
     [[nodiscard]] bool ReadyToStop() noexcept;
     [[nodiscard]] U32 PresentCount() noexcept;
+    [[nodiscard]] bool SceneReady() noexcept;
+    [[nodiscard]] const std::string& CameraScriptSource() noexcept;
+    [[nodiscard]] U64 CameraStepUS() noexcept;
+    void ReportCameraScriptStart( size_t keyCount, U64 durationUS ) noexcept;
+    void ReportCameraScriptEnd( U32 present ) noexcept;
+    /// True if the counted present should be saved to frames/ and the byte limit has not been reached
+    [[nodiscard]] bool FrameCaptureDue( U32 present ) noexcept;
+    /// Writes "frames/frame-KKKKKK.png" (relative to the output directory) into buffer
+    void FrameCaptureRelativePath( U32 present, std::span<char> buffer ) noexcept;
+    void RecordFrameCapture( U32 present, U64 bytes ) noexcept;
     void RecordAppStop( bool normalStop ) noexcept;
     [[nodiscard]] bool Complete( bool engineClean ) noexcept;
 

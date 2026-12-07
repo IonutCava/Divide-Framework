@@ -86,6 +86,30 @@ namespace Divide
             return DVD_ALLOCATION_GLOBAL_OBSERVER != 0;
         }
 
+#if DVD_ALLOCATION_TRACKING
+        // Runtime switch for allocation tracking and its logs. Off by default. Set from debug.enableAllocationTracking
+        // in config.xml, or implicitly by a smoke run that requests mid-frame allocation reports.
+        inline std::atomic<bool> g_runtimeAllocationTrackingEnabled{ false };
+
+        [[nodiscard]] inline bool RuntimeAllocationTrackingEnabled() noexcept
+        {
+            return g_runtimeAllocationTrackingEnabled.load( std::memory_order_relaxed );
+        }
+
+        inline void SetRuntimeAllocationTrackingEnabled( const bool enabled ) noexcept
+        {
+            g_runtimeAllocationTrackingEnabled.store( enabled, std::memory_order_relaxed );
+        }
+#else
+        // Release has no runtime switch: tracking and its logs are compiled out.
+        [[nodiscard]] constexpr bool RuntimeAllocationTrackingEnabled() noexcept
+        {
+            return false;
+        }
+
+        static_assert( !RuntimeAllocationTrackingEnabled(), "Release builds must not enable allocation tracking at runtime" );
+#endif
+
         enum class AllocationOrigin : U8
         {
             GLOBAL_NEW = 0u,
