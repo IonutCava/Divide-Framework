@@ -411,6 +411,16 @@ reuse another view's visibility results. Shadow, reflection, refraction, and
 display passes may use different policies, but those policies belong to the
 vegetation subsystem.
 
+Frustum planes and the Hi-Z view-projection come from the pass camera. Distance
+culling and LoD come from the viewer, as node range culling does
+(`NodeCullParams::_rangeCameraEyePos`): `VegetationRangeEye()` picks the main
+view's eye (`Scene::playerCamera()`, which returns the editor camera while the
+editor renders the scene) in every stage, and the pass eye only in the editor
+node preview. Shadow passes therefore keep trees near the viewer in range, and
+their LoD matches the display pass, even when the light's camera is far away. Reflection, refraction and environment-probe passes also range from
+the main view, so instance culling agrees with node culling, which already
+dropped chunks outside the viewer's range.
+
 Node culling runs first, on one box per grass chunk and one per tree species in
 each chunk. `Vegetation::updateChunkBounds()` sets these boxes through
 `BoundsComponent::setWorldBoundsOverride()` when a chunk is finalized. Each box
