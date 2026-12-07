@@ -67,8 +67,8 @@ None of this exists in source yet. Every file marked "Create" is new. Every othe
 | Channel | Blend |
 |---|---|
 | Albedo | Alpha blend, or multiply for stains |
-| Normal | Builds a decal tangent frame from the decal's X axis projected onto the receiver normal, then blends over the receiver. This stays correct on curved receivers. |
-| Roughness, metalness, occlusion | Lerp by opacity times a per-channel strength |
+| Normal | Builds a decal tangent frame from the decal's X axis projected onto the receiver's tangent plane, then blends over the receiver. This stays correct on curved receivers. |
+| Roughness, metalness, occlusion | Lerp by opacity times that channel's own strength |
 | Emissive | Additive |
 
 **Angle fade.** A decal fades by the angle between the receiver's geometric normal and the decal's forward axis, with a start and an end angle per definition. This removes the stretched smear on faces that are side-on to the projection.
@@ -139,7 +139,7 @@ The contract is:
 - The slice for a cluster starts at `numClusters * lightsPerCluster + clusterIndex * decalsPerCluster`.
 - The light region and its atomic compaction do not change.
 - Decal culling needs no atomic counter and no per-thread index array, and a decal list can never overwrite a light list.
-- `Renderer::Renderer` grows the buffer from `numClusters * numLightsPerCluster` to `numClusters * (numLightsPerCluster + decalsPerCluster)` entries per stage.
+- `Renderer::Renderer` grows the buffer from `numClusters * numLightsPerCluster` to `numClusters * (numLightsPerCluster + decalsPerCluster)` entries for the display, reflection and refraction stages. The node preview stage never receives decals and keeps its current size.
 
 **Decal cull dispatch.** Decals are culled by a separate variant, `--Compute.Decals` in `lightCull.glsl`. It runs after the light cull, with a buffer barrier in between.
 
@@ -151,7 +151,7 @@ The light and decal cull shaders stay separate because one shader holding both w
 
 - `lightCull.glsl` already keeps a 100-entry `visibleLightIndices` array per thread across 512 threads.
 - It also keeps a 512-entry `sharedLights` array in shared memory.
-- Decal entries are larger than light entries, at four `vec4` each.
+- Decal entries are larger than light entries, at 80 bytes each.
 
 **Shared memory in the decal dispatch**
 
@@ -197,9 +197,9 @@ The light and decal cull shaders stay separate because one shader holding both w
 - A UV scale and offset.
 - Tint and opacity.
 - Spawn time and lifetime.
-- Packed definition data: texture layers, flags, receiver mask, strengths, angle fade and parallax.
+- The definition index, flags and the projects-onto mask.
 
-PR-0 fixes the exact layout, and a layout test guards it.
+Shared per-definition data (texture layers, six channel strengths, blend modes, angle fade and parallax) lives in a definitions table after the records. The [Decals guide](../architecture/decals.md#gpu-record) is the authoritative layout for both, and a layout test guards it.
 
 **Descriptor slots.** The per-set limit is the engine constant `MAX_BINDINGS_PER_DESCRIPTOR_SET` (16). `PER_PASS` slots 0 to 15 are all registered in `GFXDevice::initDescriptorSets()`.
 
@@ -310,8 +310,8 @@ Screen-space derivatives of the decal UV are wrong at box edges and inside the l
 
 | Item | Target |
 |---|---|
-| Decal records | 96 bytes x `MAX_ACTIVE_DECALS` (4096) = 384 KiB per ring copy, x 4 copies = 1.5 MiB |
-| Cluster index growth | 3072 clusters x `MAX_DECALS_PER_CLUSTER` (32) x 4 bytes = 384 KiB per stage buffer, for each of the 4 non-shadow stages that `Renderer` allocates (1.5 MiB) |
+| Decal records and definitions | 96 bytes x `MAX_ACTIVE_DECALS` (4096) = 384 KiB, plus 48 bytes x `MAX_DECAL_DEFINITIONS` (256) = 12 KiB, per ring copy; about 1.55 MiB for 4 copies |
+| Cluster index growth | 3072 clusters x `MAX_DECALS_PER_CLUSTER` (32) x 4 bytes = 384 KiB per stage buffer, for the display, reflection and refraction stages (1.125 MiB) |
 | Per-view visible list | `MAX_VISIBLE_DECALS_PER_VIEW` (1024) x 4 bytes = 4 KiB per view |
 | Textures | Three arrays. Layers are allocated for the definitions a scene uses, not for the cap. PR-0 states the size and format of each array and the resulting MiB per layer. |
 
@@ -404,7 +404,7 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
 
 **Engine**
 
-- [ ] Add `Config::Decals` to `Source/EngineConfig.h`, with `MAX_ACTIVE_DECALS`, `MAX_TRANSIENT_DECALS`, `MAX_VISIBLE_DECALS_PER_VIEW`, `MAX_DECALS_PER_CLUSTER` and `CULL_BATCH_SIZE`.
+- [ ] Add `Config::Decals` to `Source/EngineConfig.h`, with `MAX_ACTIVE_DECALS`, `MAX_TRANSIENT_DECALS`, `MAX_VISIBLE_DECALS_PER_VIEW`, `MAX_DECALS_PER_CLUSTER`, `MAX_DECAL_DEFINITIONS` and `CULL_BATCH_SIZE`.
 - [ ] Add the `rendering` decal settings to `Configuration.h` and `Configuration.cpp`, and commit the two config XML files.
 - [ ] Create `Source/Rendering/Decals/Headers/DecalPool.h` and `DecalPool.cpp`. They provide:
   - slot allocation;
