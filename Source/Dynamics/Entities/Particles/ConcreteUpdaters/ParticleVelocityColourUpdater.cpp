@@ -1,25 +1,25 @@
-
+// Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/ParticleVelocityColourUpdater.h"
 
-namespace Divide {
+namespace Divide
+{
 
-void ParticleVelocityColourUpdater::update( [[maybe_unused]] const U64 deltaTimeUS, ParticleData& p) {
-    const U32 endID = p.aliveCount();
-    const F32 diffr = _maxVel.x - _minVel.x;
-    const F32 diffg = _maxVel.y - _minVel.y;
-    const F32 diffb = _maxVel.z - _minVel.z;
+void ParticleVelocityColourUpdater::update([[maybe_unused]] const U64 deltaTimeUS, ParticleData& data)
+{
+    const auto normalize = [](const F32 value, const F32 min, const F32 max)
+    {
+        return min < max ? std::clamp((value - min) / (max - min), 0.f, 1.f) : 0.f;
+    };
 
-    for (U32 i = 0; i < endID; ++i) {
-        p._colour[i].set(
-            (p._velocity[i].x - _minVel.x) /
-                diffr,  // lerp(p._startColour[i].r, p._endColour[i].r, scaler),
-            (p._velocity[i].y - _minVel.y) /
-                diffg,  // lerp(p._startColour[i].g, p._endColour[i].g, scaleg),
-            (p._velocity[i].z - _minVel.z) /
-                diffb,  // lerp(p._startColour[i].b, p._endColour[i].b,
-                         // scaleb),
-            Lerp(p._startColour[i].a, p._endColour[i].a, p._misc[i].y) * 255.0f);
+    for (U32 i = 0; i < data.aliveCount(); ++i)
+    {
+        const float4& velocity = data._velocity[i];
+        data._colour[i].set(
+            normalize(velocity.x, _minVel.x, _maxVel.x),
+            normalize(velocity.y, _minVel.y, _maxVel.y),
+            normalize(velocity.z, _minVel.z, _maxVel.z),
+            Lerp(data._startColour[i].a, data._endColour[i].a, data._misc[i].y));
     }
 }
 
