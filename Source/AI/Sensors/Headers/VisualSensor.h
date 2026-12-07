@@ -35,20 +35,24 @@
 
 #include "Sensor.h"
 
+#include <EASTL/vector_map.h>
+
 namespace Divide {
 
 FWD_DECLARE_MANAGED_CLASS(SceneGraphNode);
 
 namespace AI {
 
-/// SGN GUID, SGN pointer
-using NodeContainer = hashMap<I64, SceneGraphNode*>;
+struct TrackedNode
+{
+    float3 _lastPosition{ VECTOR3_ZERO };
+    SceneGraphNode* _node{ nullptr };
+};
+
+/// SGN GUID, tracked node
+using NodeContainer = eastl::vector_map<I64, TrackedNode>;
 /// Container ID, NodeContainer
-using NodeContainerMap = hashMap<U32, NodeContainer>;
-/// SGN GUID, Last position
-using NodePositions = hashMap<I64, float3 >;
-/// Container ID, NodePositions
-using NodePositionsMap = hashMap<U32, NodePositions>;
+using NodeContainerMap = eastl::vector_map<U32, NodeContainer>;
 
 class VisualSensor final : public Sensor
 {
@@ -80,7 +84,6 @@ class VisualSensor final : public Sensor
 
    protected:
     NodeContainerMap _nodeContainerMap;
-    NodePositionsMap _nodePositionsMap;
 };
 
 }  // namespace AI
