@@ -11,6 +11,7 @@
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
+#include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Editor/Headers/Editor.h"
 
@@ -72,6 +73,11 @@ namespace Divide
     {
         constexpr U16 BYTE_BUFFER_VERSION = 1u;
         constexpr const char* const g_defaultPlayerName = "Player_{}";
+
+        [[nodiscard]] constexpr U64 XMLChildLoadPath( const U64 parentLoadPath, const U32 childIndex ) noexcept
+        {
+            return ((parentLoadPath == 0u ? val_64_const : parentLoadPath) ^ (to_U64( childIndex ) + 1u)) * prime_64_const;
+        }
     }
 
     I64 Scene::DEFAULT_SCENE_GUID = 0;
@@ -135,11 +141,36 @@ namespace Divide
 
     bool Scene::frameStarted()
     {
+        for (SceneGraphNode* node : sceneGraph()->getNodesByType(SceneNodeType::TYPE_PARTICLE_EMITTER))
+        {
+            DIVIDE_UNUSED(static_cast<ParticleEmitter&>(node->getNode()).applyPendingSettings(node));
+        }
         return true;
     }
 
     bool Scene::frameEnded()
     {
+        if (RenderSmokeTest::PerfModeRequested()) [[unlikely]]
+        {
+            const U32 present = RenderSmokeTest::PresentCount();
+            const auto& emitters = sceneGraph()->getNodesByType(SceneNodeType::TYPE_PARTICLE_EMITTER);
+            if (present > 0u && present % Config::Particles::PERF_LOG_INTERVAL_PRESENTS == 0u && !emitters.empty())
+            {
+                U64 alive = 0u, emitted = 0u, retired = 0u, dropped = 0u, uploaded = 0u, overflow = 0u;
+                for (const SceneGraphNode* node : emitters)
+                {
+                    const auto& emitter = static_cast<const ParticleEmitter&>(node->getNode());
+                    alive += emitter.getAliveParticleCount();
+                    emitted += emitter.emittedCount();
+                    retired += emitter.retiredCount();
+                    dropped += emitter.droppedCount();
+                    uploaded += emitter.uploadedBytes();
+                    overflow += emitter.uploadOverflowCount();
+                }
+                Console::printfn("[PerfMetrics] particles present={} alive={} emitted={} retired={} dropped={} uploadBytes={} uploadOverflow={}",
+                                 present, alive, emitted, retired, dropped, uploaded, overflow);
+            }
+        }
         return true;
     }
 
@@ -417,7 +448,7 @@ namespace Divide
         return crtNode;
     }
 
-    void Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent )
+    void Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent, const U64 xmlLoadPath )
     {
         DIVIDE_ASSERT( parent != nullptr );
 
@@ -548,6 +579,19 @@ namespace Divide
                         normalMask |= to_base( ComponentType::RENDERING );
                         DIVIDE_UNUSED( addWater( parent, nodeTree, sceneNode.name ) );
                     } break;
+                    case _ID( "PARTICLE_EMITTER" ):
+                    {
+                        ParticleEmitterSettings settings;
+                        if (!LoadParticleEmitterSettings(nodeTree, settings))
+                        {
+                            Console::errorfn("Invalid particle XML for [{}]; using defaults", sceneNode.name);
+                        }
+                        if (SceneGraphNode* emitter = addParticleEmitter(sceneNode.name, settings, parent, nullptr, xmlLoadPath))
+                        {
+                            crtNode = emitter;
+                            crtNode->loadFromXML(nodeTree);
+                        }
+                    } break;
                     case _ID( "MESH" ):
                     {
                         if ( !modelName.empty() )
@@ -609,9 +653,9 @@ namespace Divide
                  []( const XML::SceneNode& node ) { return node.typeHash == _ID( "SUBMESH" ); } )) )
         {
             // Synchronous material loads can contend on shared textures; do not enqueue sibling waiters.
-            for ( const XML::SceneNode& child : sceneNode.children )
+            for ( U32 i = 0u; i < childCount; ++i )
             {
-                loadAsset( child, crtNode );
+                loadAsset( sceneNode.children[i], crtNode, XMLChildLoadPath( xmlLoadPath, i ) );
             }
         }
         else if ( childCount > 1u )
@@ -620,11 +664,11 @@ namespace Divide
             descriptor._iterCount = childCount;
             descriptor._partitionSize = 3u;
             descriptor._priority = TaskPriority::HIGH;
-            Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &sceneNode, &crtNode]( const U32 start, const U32 end )
+            Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &sceneNode, &crtNode, xmlLoadPath]( const U32 start, const U32 end )
             {
                 for ( U32 i = start; i < end; ++i )
                 {
-                    loadAsset( sceneNode.children[i], crtNode );
+                    loadAsset( sceneNode.children[i], crtNode, XMLChildLoadPath( xmlLoadPath, i ) );
                 }
             });
         }
@@ -632,37 +676,101 @@ namespace Divide
 
     SceneGraphNode* Scene::addParticleEmitter( const std::string_view name,
                                               std::shared_ptr<ParticleData> data,
-                                              SceneGraphNode* parentNode )
+                                              SceneGraphNode* parentNode,
+                                              const ParticleEmitterSettings* settings,
+                                              const SceneGraphNodeDescriptor* nodeDescriptor,
+                                              const U64 xmlLoadPath )
     {
         DIVIDE_ASSERT( !name.empty(),
                       "Scene::addParticleEmitter error: invalid name specified!" );
 
-        const ResourceDescriptor<ParticleEmitter> particleEmitter( name );
-        Handle<ParticleEmitter> emitter = CreateResource( particleEmitter, _loadingTasks );
-
-        DIVIDE_ASSERT( emitter != INVALID_HANDLE<ParticleEmitter>, "Scene::addParticleEmitter error: Could not instantiate emitter!" );
-
-
-        auto initData = [emitter, data]( )
+        fixed_vector<std::string_view, 16, true> ancestorNames;
+        for ( const SceneGraphNode* node = parentNode; node != nullptr; node = node->parent() )
         {
-            DIVIDE_EXPECTED_CALL( Get(emitter)->initData( data ) );
-        };
+            ancestorNames.emplace_back( node->name().c_str() );
+        }
 
-        TaskPool& pool = _context.taskPool( TaskPoolType::ASSET_LOADER );
-        Task* initTask = CreateTask( TASK_NOP );
-        pool.enqueue( *initTask, TaskPriority::DONT_CARE, initData);
-        pool.wait( *initTask );
+        Handle<ParticleEmitter> emitter = INVALID_HANDLE<ParticleEmitter>;
+        const Str<256> resourceName = ReserveParticleEmitterName( name,
+                                                                  ParticleEmitterIdentityHash( name, { ancestorNames.data(), ancestorNames.size() }, xmlLoadPath ),
+                                                                  [this, &emitter]( const std::string_view candidate )
+        {
+            ResourceDescriptor<ParticleEmitter> particleEmitter( candidate );
+            particleEmitter.waitForReady( true );
+            bool wasInCache = false;
+            Handle<ParticleEmitter> handle = CreateResource( particleEmitter, wasInCache, _loadingTasks );
+            if ( wasInCache )
+            {
+                DestroyResource( handle );
+                return false;
+            }
+            emitter = handle;
+            return true;
+        });
+
+        if ( resourceName.empty() || emitter == INVALID_HANDLE<ParticleEmitter> )
+        {
+            Console::errorfn( "Scene::addParticleEmitter: no free resource name for [{}]", name );
+            return nullptr;
+        }
+
+        WAIT_FOR_CONDITION(Get(emitter)->getState() == ResourceState::RES_LOADED);
+        ParticleEmitter* particle = Get(emitter);
+        if (settings != nullptr)
+        {
+            if (!particle->applySettings(*settings) || !particle->applyPendingSettings())
+            {
+                DestroyResource(emitter);
+                return nullptr;
+            }
+        }
+
+        if (data != nullptr)
+        {
+            if (settings != nullptr && settings->_capacity != data->totalCount())
+            {
+                DestroyResource(emitter);
+                return nullptr;
+            }
+            if (!particle->initData(data))
+            {
+                DestroyResource(emitter);
+                return nullptr;
+            }
+        }
 
         SceneGraphNodeDescriptor particleNodeDescriptor;
+        if (nodeDescriptor != nullptr)
+        {
+            particleNodeDescriptor = *nodeDescriptor;
+        }
+        particleNodeDescriptor._name = name;
         particleNodeDescriptor._nodeHandle = FromHandle(emitter);
-        particleNodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
-        particleNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
-                                                to_base( ComponentType::BOUNDS ) |
-                                                to_base( ComponentType::RENDERING ) |
-                                                to_base( ComponentType::NETWORKING ) |
-                                                to_base( ComponentType::SELECTION );
+        if (nodeDescriptor == nullptr)
+        {
+            particleNodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
+        }
+        particleNodeDescriptor._componentMask |= to_base( ComponentType::TRANSFORM ) |
+                                                 to_base( ComponentType::BOUNDS ) |
+                                                 to_base( ComponentType::RENDERING ) |
+                                                 to_base( ComponentType::SELECTION );
+        particleNodeDescriptor._componentMask &= ~to_base( ComponentType::NETWORKING );
 
         return parentNode->addChildNode( particleNodeDescriptor );
+    }
+
+    SceneGraphNode* Scene::addParticleEmitter(const std::string_view name,
+                                             const ParticleEmitterSettings& settings,
+                                             SceneGraphNode* parentNode,
+                                             const SceneGraphNodeDescriptor* nodeDescriptor,
+                                             const U64 xmlLoadPath)
+    {
+        if (!ValidateParticleEmitterSettings(settings))
+        {
+            Console::errorfn("Invalid particle settings for [{}]", name);
+            return nullptr;
+        }
+        return addParticleEmitter(name, std::shared_ptr<ParticleData>{}, parentNode, &settings, nodeDescriptor, xmlLoadPath);
     }
 
     void Scene::addTerrain( SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName )
@@ -728,7 +836,7 @@ namespace Divide
 
             _flashLight[idx] = flashLight;
 
-            _cameraUpdateListeners[idx] = playerCamera( idx )->addUpdateListener( [this, idx]( const Camera& cam )
+            _cameraUpdateListeners[idx] = getPlayerForIndex( idx )->camera()->addUpdateListener( [this, idx]( const Camera& cam )
             {
                 if ( idx < Config::MAX_LOCAL_PLAYER_COUNT && idx < _flashLight.size() && _flashLight[idx] )
                 {
@@ -1277,7 +1385,7 @@ namespace Divide
         {
             for ( U32 i = start; i < end; ++i )
             {
-                loadAsset( rootChildren[i], rootNode );
+                loadAsset( rootChildren[i], rootNode, XMLChildLoadPath( 0u, i ) );
             }
         });
 
@@ -1547,7 +1655,12 @@ namespace Divide
 
         input()->onPlayerRemove( idx );
         state()->onPlayerRemove( idx );
-        _cameraUpdateListeners[idx] = 0u;
+        if ( _cameraUpdateListeners[idx] != 0u )
+        {
+            const bool removed = player->camera()->removeUpdateListener( _cameraUpdateListeners[idx] );
+            DIVIDE_UNUSED( removed );
+            _cameraUpdateListeners[idx] = 0u;
+        }
         if ( _flashLight[idx] != nullptr )
         {
             _sceneGraph->getRoot()->removeChildNode( _flashLight[idx] );
