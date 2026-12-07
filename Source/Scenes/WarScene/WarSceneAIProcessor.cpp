@@ -388,6 +388,10 @@ bool WarSceneAIProcessor::preAction(const ActionType type, const WarSceneAction*
 
                 if (_localWorkingMemory._isFlagRetriever.value() == false) {
                     SceneGraphNode* enemy = _visualSensor->findClosestNode(g_enemyTeamContainer);
+                    if (enemy == nullptr) {
+                        invalidateCurrentPlan();
+                        return false;
+                    }
                     DIVIDE_EXPECTED_CALL( _entity->updateDestination(enemy->get<TransformComponent>()->getWorldPosition(), true));
                     _localWorkingMemory._currentTarget.value(enemy);
                 } else {
