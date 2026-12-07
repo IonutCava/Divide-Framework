@@ -167,7 +167,7 @@ PoolHandle ObjectPool<T, N, allowResize>::registerExistingUnlocked( T& object )
         else
         {
             const size_t oldSize = _ids.size();
-            const size_t newSize = eastl::min(oldSize * 2u, MAX_SLOTS);
+            const size_t newSize = std::min(oldSize * 2u, MAX_SLOTS);
             if (newSize == oldSize)
             {
                 DIVIDE_UNEXPECTED_CALL();

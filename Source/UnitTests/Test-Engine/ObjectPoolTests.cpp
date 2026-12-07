@@ -3,8 +3,6 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Headers/ObjectPool.h"
 
-#include <EASTL/atomic.h>
-
 #include <future>
 
 namespace Divide
@@ -13,7 +11,7 @@ namespace Divide
     {
         struct PoolProbe
         {
-            explicit PoolProbe( const U32 value = 0u, DELEGATE_EASTL<void> onDestroy = {} )
+            explicit PoolProbe( const U32 value = 0u, std::function<void()> onDestroy = {} )
                 : _value( value )
                 , _onDestroy( MOV( onDestroy ) )
             {
@@ -30,8 +28,8 @@ namespace Divide
             }
 
             U32 _value;
-            DELEGATE_EASTL<void> _onDestroy;
-            static inline eastl::atomic<I32> s_alive{ 0 };
+            std::function<void()> _onDestroy;
+            static inline std::atomic_int s_alive{ 0 };
         };
 
         using ProbePool = ObjectPool<PoolProbe, 2u, true>;
@@ -127,7 +125,7 @@ namespace Divide
     {
         // Allocating from a full pool without resize is a fatal programming error and cannot be exercised here.
         ObjectPool<PoolProbe, 4u, false> pool;
-        eastl::array<PoolHandle, 4u> handles{};
+        std::array<PoolHandle, 4u> handles{};
         for ( U32 round = 0u; round < 3u; ++round )
         {
             for ( U32 i = 0u; i < handles.size(); ++i )
@@ -270,7 +268,7 @@ namespace Divide
         CHECK( PoolProbe::s_alive.load() == 0 );
 
         // A held exclusive lock keeps readers out until the scope ends.
-        eastl::atomic<bool> readerFinished{ false };
+        std::atomic_bool readerFinished{ false };
         PoolHandle guarded;
         std::thread reader;
         {
@@ -280,10 +278,10 @@ namespace Divide
             {
                 auto ret = pool.find( guarded );
                 DIVIDE_UNUSED( ret );
-                readerFinished.store( true, eastl::memory_order_release );
+                readerFinished.store( true, std::memory_order_release );
             } );
             std::this_thread::sleep_for( std::chrono::milliseconds( 20 ) );
-            CHECK_FALSE( readerFinished.load( eastl::memory_order_acquire ) );
+            CHECK_FALSE( readerFinished.load( std::memory_order_acquire ) );
         }
         reader.join();
         CHECK( readerFinished.load() );
@@ -297,8 +295,8 @@ namespace Divide
         ObjectPool<PoolProbe, 256u, true> pool;
         constexpr U32 workerCount = 4u;
         constexpr U32 iterations = 500u;
-        eastl::atomic<U32> mismatches{ 0u };
-        eastl::array<std::thread, workerCount> workers;
+        std::atomic_uint mismatches{ 0u };
+        std::array<std::thread, workerCount> workers;
         for ( U32 worker = 0u; worker < workerCount; ++worker )
         {
             workers[worker] = std::thread( [&, worker]
