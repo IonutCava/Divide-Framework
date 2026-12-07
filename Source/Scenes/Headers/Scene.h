@@ -416,6 +416,9 @@ class Scene : public Resource, public PlatformContextComponent {
 
         Mutex _dirtyNodeEventLock;
         fixed_vector<DirtyNodeEvent, 512u, true> _dirtyNodeEvents;
+        // Drain buffer for flushDirtySceneData. swap() on these vectors heap-allocates a
+        // temporary the size of the container, because the inline buffer exceeds EASTL_MAX_STACK_USAGE.
+        fixed_vector<DirtyNodeEvent, 512u, true> _dirtyNodeEventsPending;
 
         fixed_vector<U8, GLOBAL_WATER_BODIES_COUNT, true> _freeWaterBodySlots;
         fixed_vector<std::pair<I64, U8>, GLOBAL_WATER_BODIES_COUNT, true> _waterBodySlots;

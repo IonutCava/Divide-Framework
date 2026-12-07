@@ -265,6 +265,14 @@ TEST_CASE( "Split Test", "[string_tests]" )
 
     const string input2("a,b,c,d");
     CHECK_EQUAL((Util::Split<vector<string>, string>(input2.c_str(), ',')), result);
+
+    vector<string> aliased{ "A,B" };
+    Util::Split<vector<string>, string>( aliased.front().c_str(), ',', aliased );
+    CHECK_EQUAL( aliased, ( vector<string>{ "A", "B" } ) );
+
+    aliased = { "discarded", "prefix: a string longer than the inline buffer" };
+    Util::Split<vector<string>, string>( aliased.back().c_str() + 8u, ',', aliased );
+    CHECK_EQUAL( aliased, ( vector<string>{ "a string longer than the inline buffer" } ) );
 }
 
 TEST_CASE( "Path Split Test", "[string_tests]" )
