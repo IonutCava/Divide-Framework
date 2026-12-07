@@ -52,6 +52,19 @@ inline F32 ReadVegetationTuning( const boost::property_tree::ptree& pt, const ch
     return *value;
 }
 
+/// Broken tuning is logged and replaced rather than rejected, so one bad value never stops a terrain from loading.
+inline F32 ClampVegetationTuning( const char* name, const F32 value, const F32 fallback, const F32 minValue, const F32 maxValue, const std::string_view source )
+{
+    if ( std::isfinite( value ) && value >= minValue && value <= maxValue )
+    {
+        return value;
+    }
+
+    const F32 clamped = std::isfinite( value ) ? std::clamp( value, minValue, maxValue ) : fallback;
+    Console::warnfn( "Vegetation setting [ {} ] = [ {} ] in {} is outside [ {}, {} ]. Using [ {} ].", name, value, source, minValue, maxValue, clamped );
+    return clamped;
+}
+
 inline void GrassCameraPushSettings::saveToXML( boost::property_tree::ptree& pt ) const
 {
     pt.put( "vegetation.cameraPush", _enabled );
@@ -83,17 +96,14 @@ inline void GrassCameraPushSettings::loadFromXML( const boost::property_tree::pt
     _springDamping = std::clamp( readPositive( "vegetation.cameraPushSpringDamping", _springDamping ), MIN_SPRING_DAMPING, MAX_SPRING_DAMPING );
 }
 
-inline void GrassNearDensitySettings::saveToXML( boost::property_tree::ptree& pt ) const
+inline boost::property_tree::ptree VegetationSavedSettings( const boost::property_tree::ptree& nodeXML )
 {
-    pt.put( "vegetation.grassNearDensity", _enabled );
-    pt.put( "vegetation.grassNearDensityRadius", _radius );
-}
-
-inline void GrassNearDensitySettings::loadFromXML( const boost::property_tree::ptree& pt )
-{
-    const F32 radius = ReadVegetationTuning( pt, "vegetation.grassNearDensityRadius", _radius );
-    _enabled = pt.get<bool>( "vegetation.grassNearDensity", _enabled );
-    _radius = std::isfinite( radius ) && radius > 0.f ? radius : _radius;
+    boost::property_tree::ptree settings;
+    if ( const auto vegetation = nodeXML.get_child_optional( "vegetation" ) )
+    {
+        settings.put_child( "vegetation", *vegetation );
+    }
+    return settings;
 }
 
 template<>
@@ -133,8 +143,6 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.grassCameraPush._height,
                         descriptor.grassCameraPush._springFrequency,
                         descriptor.grassCameraPush._springDamping,
-                        descriptor.grassNearDensity._enabled,
-                        descriptor.grassNearDensity._radius,
                         descriptor.billboardTextureArray,
                         descriptor.treeScales.x,
                         descriptor.treeScales.y,

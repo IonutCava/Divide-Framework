@@ -60,6 +60,8 @@ struct GrassCameraPushSettings
     void saveToXML( boost::property_tree::ptree& pt ) const;
     void loadFromXML( const boost::property_tree::ptree& pt );
 
+    static constexpr F32 MIN_RADIUS = 0.05f;
+    static constexpr F32 MIN_HEIGHT = 0.5f;
     static constexpr F32 MAX_BEND_ANGLE = 85.f;
     static constexpr F32 MIN_SPRING_FREQUENCY = 1.f;
     static constexpr F32 MAX_SPRING_FREQUENCY = 3.5f;
@@ -79,14 +81,9 @@ struct GrassCameraPushSettings
     bool _enabled = true;
 };
 
-struct GrassNearDensitySettings
-{
-    void saveToXML( boost::property_tree::ptree& pt ) const;
-    void loadFromXML( const boost::property_tree::ptree& pt );
-
-    bool _enabled = true;
-    F32 _radius = 12.0f;
-};
+/// The vegetation settings in a terrain node's saved XML. The terrain reads its XML before its vegetation exists,
+/// so it keeps these until the vegetation is created.
+[[nodiscard]] boost::property_tree::ptree VegetationSavedSettings( const boost::property_tree::ptree& nodeXML );
 
 template<>
 struct PropertyDescriptor<Vegetation>
@@ -99,7 +96,6 @@ struct PropertyDescriptor<Vegetation>
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
     float4 grassScales = VECTOR4_UNIT;
     GrassCameraPushSettings grassCameraPush{};
-    GrassNearDensitySettings grassNearDensity{};
     float4 treeScales = VECTOR4_UNIT;
     float4 treeDensities = VECTOR4_UNIT;
     Terrain* parentTerrain = nullptr;

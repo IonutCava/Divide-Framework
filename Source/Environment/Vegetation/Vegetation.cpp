@@ -177,7 +177,6 @@ namespace Divide
         }
 
         _cameraPush = _descriptor.grassCameraPush;
-        _nearDensity = _descriptor.grassNearDensity;
         setBounds( _descriptor.parentTerrain->getBounds() );
 
         renderState().addToDrawExclusionMask( RenderStage::SHADOW );
@@ -300,19 +299,6 @@ namespace Divide
                             &_cameraPush._springFrequency, GrassCameraPushSettings::MIN_SPRING_FREQUENCY, GrassCameraPushSettings::MAX_SPRING_FREQUENCY, 0.05f );
         registerPushSlider( "Camera push spring damping", "Damping ratio of released grass. Low values wobble for longer.",
                             &_cameraPush._springDamping, GrassCameraPushSettings::MIN_SPRING_DAMPING, GrassCameraPushSettings::MAX_SPRING_DAMPING, 0.01f );
-
-        EditorComponentField nearDensityField = {};
-        nearDensityField._name = "Near grass density";
-        nearDensityField._tooltip = "Adds extra grass instances close to the active camera, using slots that culling leaves empty.";
-        nearDensityField._data = &_nearDensity._enabled;
-        nearDensityField._type = EditorComponentFieldType::SWITCH_TYPE;
-        nearDensityField._basicType = PushConstantType::BOOL;
-        nearDensityField._readOnly = false;
-        nearDensityField._serialise = false;
-        _editorComponent->registerField( MOV( nearDensityField ) );
-
-        registerPushSlider( "Near density radius", "Horizontal distance from the camera that receives extra grass instances.",
-                            &_nearDensity._radius, 1.0f, 50.0f, 0.5f );
 
         _lodPartitions.fill( 0u );
 
@@ -704,13 +690,11 @@ namespace Divide
     void Vegetation::saveSettingsToXML( boost::property_tree::ptree& pt ) const
     {
         _cameraPush.saveToXML( pt );
-        _nearDensity.saveToXML( pt );
     }
 
     void Vegetation::loadSettingsFromXML( const boost::property_tree::ptree& pt )
     {
         _cameraPush.loadFromXML( pt );
-        _nearDensity.loadFromXML( pt );
     }
 
     void Vegetation::postLoad( SceneGraphNode* sgn )
@@ -849,7 +833,7 @@ namespace Divide
 
     void Vegetation::applyWindAnimation()
     {
-        // Runs during the scene update, before rendering, so no render task reads or rebuilds these defines concurrently.
+        // Runs on the main thread between the scene update and rendering, so no render task reads the defines.
         const bool windAnimation = _windAnimation;
         if ( windAnimation == _appliedWindAnimation.load( std::memory_order_relaxed ) )
         {
@@ -1118,7 +1102,7 @@ namespace Divide
             const CameraTrail& trail = instance->context().gfx().activeCameraTrail();
             const float4 trailBounds = VegetationGrassCameraPushBounds( trail, _cameraPush._radius );
             const float3 nearestRoot = instance->_grassBounds._origins.nearestPoint( trailBounds.xyz );
-            const F32 trailReach = trailBounds.w + VEGETATION_GRASS_NEAR_DENSITY_OFFSET;
+            const F32 trailReach = trailBounds.w;
 
             // A chunk the trail cannot reach gets a zero bend angle, so its vertices skip the trail and its cull adds no padding.
             F32 bendAngle = 0.f;
@@ -1140,8 +1124,6 @@ namespace Divide
                            float4{ _cameraPush._radius, bendAngle, 1.f / releaseStep, _cameraPush._height } );
             uniforms->set( _ID( "dvd_grassCameraTrailBounds" ), PushConstantType::VEC4, trailBounds );
             uniforms->set( _ID( "dvd_grassCameraTrail" ), PushConstantType::VEC4, trailSamples );
-            uniforms->set( _ID( "dvd_grassNearDensityRadius" ), PushConstantType::FLOAT,
-                           _nearDensity._enabled ? _nearDensity._radius : 0.f );
         }
 
         if ( IsZPrePass( renderStagePass ) )
@@ -1323,9 +1305,6 @@ namespace Divide
                                   SceneState& sceneState )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
-
-        // The editor wind toggle must reach the material before rendering this frame.
-        applyWindAnimation();
 
         VegetationInstance* instance = findInstance( sgn->dataFlag() );
         if ( instance != nullptr && instance->_drawState.hasInstances() )

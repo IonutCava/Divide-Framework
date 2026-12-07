@@ -117,11 +117,13 @@ struct VegetationData
     return height;
 }
 
-/// common/vegetationCameraPush.cmn turns a pushed blade about its root, so no vertex moves further than this fraction
-/// of its distance from the root. Keep in sync with grassCameraPushFactor() in that file.
+/// No vertex of a blade bent by common/vegetationCameraPush.cmn moves further than this fraction of its distance from
+/// the root: the centreline and the sideways offset each move at most 2 * sin(turn / 2) of their length, and their
+/// lengths add up to at most sqrt(2) times that distance. Keep in sync with grassCameraPushFactor() in that file.
 [[nodiscard]] inline F32 VegetationGrassCameraPushFactor( const F32 bendAngleDegrees ) noexcept
 {
-    return 0.6f * Angle::to_RADIANS( Angle::DEGREES_F{ std::max( bendAngleDegrees, 0.f ) } ).value;
+    const F32 turn = Angle::to_RADIANS( Angle::DEGREES_F{ std::max( bendAngleDegrees, 0.f ) } ).value;
+    return 2.f * std::numbers::sqrt2_v<F32> * std::sin( 0.5f * turn );
 }
 
 /// Weights that make the camera trail drive each grass blade like a damped spring: the spring's impulse response at
@@ -172,9 +174,6 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
     return float4{ (minEye + maxEye) * 0.5f, (maxEye - minEye).length() * 0.5f + std::max( pushRadius, 0.f ) };
 }
 
-/// Largest offset of a near-density duplicate from its source blade. Keep in sync with vegetationDensity.cmn.
-inline constexpr F32 VEGETATION_GRASS_NEAR_DENSITY_OFFSET = 0.35f;
-
 /// Reach of a grass instance from its origin: the blades with their wind sway, camera push and view displacement
 /// (grass.glsl), and the sphere the cull shader tests half a blade above the origin.
 [[nodiscard]] inline F32 VegetationGrassReach( const float4& grassExtents, const F32 scale, const F32 windX, const F32 windZ, const F32 cameraPushFactor = 0.f ) noexcept
@@ -182,8 +181,7 @@ inline constexpr F32 VEGETATION_GRASS_NEAR_DENSITY_OFFSET = 0.35f;
     const F32 absScale = std::abs( scale );
     const F32 blade = grassExtents.w * absScale + 0.25f * std::max( 1.f, std::abs( absScale - 1.f ) );
     const F32 sway = 0.075f * (3.f * std::abs( windX ) + 1.5f * std::abs( windZ ) + 0.128f);
-    return (blade * (1.f + sway) + 0.5f * grassExtents.y * absScale + 0.5f) * (1.f + std::max( cameraPushFactor, 0.f )) +
-           VEGETATION_GRASS_NEAR_DENSITY_OFFSET;
+    return (blade * (1.f + sway) + 0.5f * grassExtents.y * absScale + 0.5f) * (1.f + std::max( cameraPushFactor, 0.f ));
 }
 
 /// Reach of a tree instance from its origin, as the cull shader tests it: the mesh plus TREE_WIND_PADDING.
@@ -345,9 +343,7 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     bool _windAnimation = true;
     /// Editor-controlled. Disabling it sends a zero bend angle to the grass shader.
     GrassCameraPushSettings _cameraPush{};
-    /// Editor-controlled. Duplicates nearby visible grass into empty cull slots.
-    GrassNearDensitySettings _nearDensity{};
-    /// State currently applied to the vegetation materials. Written by applyWindAnimation during the scene update.
+    /// State currently applied to the vegetation materials. Written on the main thread by applyWindAnimation.
     std::atomic_bool _appliedWindAnimation{ true };
     F32 _windBoundsPadding = 0.f;
     float4 _grassExtents = VECTOR4_UNIT;

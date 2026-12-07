@@ -156,6 +156,11 @@ namespace Camera
     constexpr U8 TRAIL_SAMPLE_COUNT = 16u;
     /// Time between two stored eye positions. Count times interval is the history those effects can see.
     constexpr U64 TRAIL_SAMPLE_INTERVAL_US = 60'000u;
+    /// A camera moving faster than this, in metres per second, between two recorded frames counts as a teleport and
+    /// restarts its trail, so effects do not smear across the jump.
+    constexpr F32 TRAIL_TELEPORT_SPEED = 300.f;
+    /// Movement always allowed between two recorded frames, in metres, so very short frames do not read as teleports.
+    constexpr F32 TRAIL_TELEPORT_MIN_DISTANCE = 2.f;
 } // namespace Camera
 
 namespace AllocationTracking

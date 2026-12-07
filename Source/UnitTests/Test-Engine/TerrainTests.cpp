@@ -129,16 +129,47 @@ namespace Divide
         CHECK( ReadVegetationTuning( tree, "vegetation.cameraPushHeight", 3.f ) == Catch::Approx( 3.f ) );
         CHECK( ReadVegetationTuning( tree, "vegetation.missingKey", 3.f ) == Catch::Approx( 3.f ) );
         CHECK( ReadVegetationTuning( tree, "vegetation.cameraPushSpringDamping", 3.f ) == Catch::Approx( 0.f ) );
+    }
 
-        GrassNearDensitySettings density{};
-        density._enabled = false;
-        density._radius = 20.0f;
-        density.saveToXML( tree );
+    TEST_CASE( "Out-of-range vegetation tuning is clamped instead of failing the load", "[vegetation][serialization]" )
+    {
+        CHECK( ClampVegetationTuning( "frequency", 2.f, 1.f, 1.f, 3.5f, "test" ) == Catch::Approx( 2.f ) );
+        CHECK( ClampVegetationTuning( "frequency", 4.f, 1.f, 1.f, 3.5f, "test" ) == Catch::Approx( 3.5f ) );
+        CHECK( ClampVegetationTuning( "radius", -1.f, 1.75f, GrassCameraPushSettings::MIN_RADIUS, F32_MAX, "test" ) == Catch::Approx( GrassCameraPushSettings::MIN_RADIUS ) );
+        CHECK( ClampVegetationTuning( "radius", std::numeric_limits<F32>::quiet_NaN(), 1.75f, GrassCameraPushSettings::MIN_RADIUS, F32_MAX, "test" ) == Catch::Approx( 1.75f ) );
+    }
 
-        GrassNearDensitySettings loadedDensity{};
-        loadedDensity.loadFromXML( tree );
-        CHECK_FALSE( loadedDensity._enabled );
-        CHECK( loadedDensity._radius == Catch::Approx( density._radius ) );
+    TEST_CASE( "Saved terrain node vegetation settings survive until the vegetation exists", "[vegetation][serialization]" )
+    {
+        // What Terrain::saveToXML writes: descriptor keys plus Vegetation::saveSettingsToXML.
+        GrassCameraPushSettings edited{};
+        edited._radius = 3.f;
+        edited._bendAngle = 40.f;
+        edited._enabled = false;
+        boost::property_tree::ptree nodeXML;
+        nodeXML.put( "descriptor", "main" );
+        nodeXML.put( "waterCaustics", "terrain_water_caustics.jpg" );
+        edited.saveToXML( nodeXML );
+
+        // Terrain::loadFromXML keeps only the vegetation part; Terrain::createVegetation applies it over the
+        // descriptor values before and after the vegetation is created.
+        const boost::property_tree::ptree saved = VegetationSavedSettings( nodeXML );
+        CHECK_FALSE( saved.get_optional<string>( "descriptor" ) );
+
+        GrassCameraPushSettings fromDescriptor{};
+        fromDescriptor.loadFromXML( saved );
+        CHECK_FALSE( fromDescriptor._enabled );
+        CHECK( fromDescriptor._radius == Catch::Approx( 3.f ) );
+        CHECK( fromDescriptor._bendAngle == Catch::Approx( 40.f ) );
+        CHECK( fromDescriptor._springFrequency == Catch::Approx( GrassCameraPushSettings{}._springFrequency ) );
+
+        // A node saved before the vegetation had settings keeps the descriptor values.
+        boost::property_tree::ptree oldNodeXML;
+        oldNodeXML.put( "descriptor", "main" );
+        GrassCameraPushSettings untouched{};
+        untouched._radius = 2.5f;
+        untouched.loadFromXML( VegetationSavedSettings( oldNodeXML ) );
+        CHECK( untouched._radius == Catch::Approx( 2.5f ) );
     }
 
     TEST_CASE("Tree wind invalidates cached shadows once per frame and when wind stops", "[vegetation][wind][shadow]")
@@ -373,8 +404,6 @@ namespace Divide
         CHECK( GetVariableF( descriptor, "grassCameraPushHeight" ) == Catch::Approx( 4.0f ) );
         CHECK( GetVariableF( descriptor, "grassCameraPushSpringFrequency" ) == Catch::Approx( 2.0f ) );
         CHECK( GetVariableF( descriptor, "grassCameraPushSpringDamping" ) == Catch::Approx( 0.35f ) );
-        CHECK( GetVariableF( descriptor, "grassNearDensity" ) == Catch::Approx( 1.0f ) );
-        CHECK( GetVariableF( descriptor, "grassNearDensityRadius" ) == Catch::Approx( 12.0f ) );
     }
 
     TEST_CASE( "Terrain descriptors read boolean vegetation switches", "[terrain][vegetation][render_smoke]" )
@@ -388,7 +417,6 @@ namespace Divide
         Init( descriptor, "TerrainSwitchTest" );
         REQUIRE( LoadFromXML( descriptor, terrainNode, "TerrainSwitchTest" ) );
         CHECK( GetVariableF( descriptor, "grassCameraPush" ) == Catch::Approx( 0.0f ) );
-        CHECK( GetVariableF( descriptor, "grassNearDensity" ) == Catch::Approx( 0.0f ) );
     }
 
     TEST_CASE( "Terrain descriptors round-trip underwater blend tuning", "[terrain][render_smoke]" )
@@ -593,7 +621,7 @@ namespace Divide
         CHECK( bounds._maxScale == 2.f );
 
         const F32 cameraPushFactor = VegetationGrassCameraPushFactor( 70.f );
-        CHECK( cameraPushFactor == Catch::Approx( 0.6f * 70.f * to_F32( M_PI ) / 180.f ) );
+        CHECK( cameraPushFactor == Catch::Approx( 2.f * std::sqrt( 2.f ) * std::sin( 35.f * to_F32( M_PI ) / 180.f ) ) );
         CHECK( VegetationGrassCameraPushFactor( -10.f ) == 0.f );
         const BoundingBox grassBox = bounds.padded( VegetationGrassReach( grassExtents, bounds._maxScale, wind.x, wind.y, cameraPushFactor ) );
         const BoundingBox treeBox = bounds.padded( VegetationTreeReach( cullRadius, bounds._maxScale, wind.x, wind.y ) );

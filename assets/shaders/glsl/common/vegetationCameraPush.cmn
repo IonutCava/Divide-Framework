@@ -8,10 +8,11 @@
 // w = height fade end.
 uniform vec4 dvd_grassCameraPush;
 
-// A bent blade turns about its root, so no vertex moves further than this fraction of its distance from the root.
-// Keep in sync with VegetationGrassCameraPushFactor() in Vegetation.h.
+// No vertex of a bent blade moves further than this fraction of its distance from the root: the centreline and the
+// sideways offset each move at most 2 * sin(turn / 2) of their length, and together they are at most sqrt(2) times
+// that distance. Keep in sync with VegetationGrassCameraPushFactor() in Vegetation.h.
 float grassCameraPushFactor() {
-    return 0.6f * dvd_grassCameraPush.y;
+    return 2.8284271f * sin(0.5f * dvd_grassCameraPush.y);
 }
 
 #if defined(VEGETATION_GRASS_DRAW)
@@ -79,11 +80,17 @@ vec3 grassCameraPushBend(in vec3 rootW, in vec3 vertexW, in float cardFraction, 
     const vec2 direction = push / amount;
     const vec3 axis = vec3(direction.y, 0.f, -direction.x);
     const vec3 fromRoot = vertexW - rootW;
-    const vec3 alongAxis = axis * dot(axis, fromRoot);
-    const vec3 acrossAxis = fromRoot - alongAxis;
+
+    // rootW is the card's centre at its base. Only the centreline above it follows the arc; the vertex's sideways
+    // offset (half the card width, plus wind sway) turns rigidly with the blade's surface, so the card keeps its width.
+    const vec3 bentCentre = fromRoot.y * chord * vec3(direction.x * sin(angle), cos(angle), direction.y * sin(angle));
+    const vec3 sideways = vec3(fromRoot.x, 0.f, fromRoot.z);
+    const float turn = 2.f * angle;
+    const vec3 bentSideways = sideways * cos(turn) + cross(axis, sideways) * sin(turn) + axis * (dot(axis, sideways) * (1.f - cos(turn)));
+
     // The surface turns by twice the chord angle, so the quaternion's half angle is the chord angle itself.
     rotation = vec4(axis * sin(angle), cos(angle));
-    return rootW + alongAxis + chord * (acrossAxis * cos(angle) + cross(axis, acrossAxis) * sin(angle));
+    return rootW + bentCentre + bentSideways;
 }
 
 #endif //VEGETATION_GRASS_DRAW

@@ -24,12 +24,14 @@ namespace Divide
         }
 
         /// Adds the samples that became due since the last call. Eyes between two calls are interpolated,
-        /// so the stored spacing does not depend on the frame rate.
+        /// so the stored spacing does not depend on the frame rate. A new camera, a long gap, time running backwards
+        /// or a jump faster than Config::Camera::TRAIL_TELEPORT_SPEED restarts the trail.
         void record( const float3& eye, const U64 timeUS, const I64 cameraGUID ) noexcept
         {
             if ( cameraGUID != _cameraGUID ||
                  timeUS < _latestTimeUS ||
-                 timeUS - _newestSampleTimeUS >= SAMPLE_INTERVAL_US * SAMPLE_COUNT )
+                 timeUS - _newestSampleTimeUS >= SAMPLE_INTERVAL_US * SAMPLE_COUNT ||
+                 isTeleport( eye, timeUS ) )
             {
                 reset( eye, timeUS, cameraGUID );
                 return;
@@ -52,6 +54,13 @@ namespace Divide
 
             _latestEye = eye;
             _latestTimeUS = timeUS;
+        }
+
+        [[nodiscard]] bool isTeleport( const float3& eye, const U64 timeUS ) const noexcept
+        {
+            const F32 maxDistance = Config::Camera::TRAIL_TELEPORT_MIN_DISTANCE +
+                                    Config::Camera::TRAIL_TELEPORT_SPEED * Time::MicrosecondsToSeconds<F32, U64>( timeUS - _latestTimeUS );
+            return eye.distanceSquared( _latestEye ) > SQUARED( maxDistance );
         }
 
         /// Age of a sample at the time of the last record() call. Sample 0 is the newest.

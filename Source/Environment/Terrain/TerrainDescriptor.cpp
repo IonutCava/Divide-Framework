@@ -74,38 +74,22 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const boost::property_tree::ptr
 
         AddVariable( descriptor, "vegetationTextureLocation", descTree.get<string>( "vegetation.vegetationTextureLocation", "" ) );
         const GrassCameraPushSettings pushDefaults{};
-        const F32 grassCameraPushRadius = ReadVegetationTuning( descTree, "vegetation.<xmlattr>.cameraPushRadius", pushDefaults._radius );
-        const F32 grassCameraPushBendAngle = ReadVegetationTuning( descTree, "vegetation.<xmlattr>.cameraPushBendAngle", pushDefaults._bendAngle );
-        const F32 grassCameraPushHeight = ReadVegetationTuning( descTree, "vegetation.<xmlattr>.cameraPushHeight", pushDefaults._height );
-        const F32 grassCameraPushSpringFrequency = ReadVegetationTuning( descTree, "vegetation.<xmlattr>.cameraPushSpringFrequency", pushDefaults._springFrequency );
-        const F32 grassCameraPushSpringDamping = ReadVegetationTuning( descTree, "vegetation.<xmlattr>.cameraPushSpringDamping", pushDefaults._springDamping );
-        const auto inRange = []( const F32 value, const F32 minValue, const F32 maxValue )
+        const auto readPushSetting = [&]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
         {
-            return std::isfinite( value ) && value >= minValue && value <= maxValue;
+            const F32 value = ReadVegetationTuning( descTree, Util::StringFormat( "vegetation.<xmlattr>.{}", name ).c_str(), fallback );
+            return ClampVegetationTuning( name, value, fallback, minValue, maxValue, terrainDescriptorPath.string() );
         };
-        if ( !std::isfinite( grassCameraPushRadius ) || grassCameraPushRadius <= 0.f ||
-             !std::isfinite( grassCameraPushHeight ) || grassCameraPushHeight <= 0.f ||
-             !inRange( grassCameraPushBendAngle, 0.f, GrassCameraPushSettings::MAX_BEND_ANGLE ) ||
-             !inRange( grassCameraPushSpringFrequency, GrassCameraPushSettings::MIN_SPRING_FREQUENCY, GrassCameraPushSettings::MAX_SPRING_FREQUENCY ) ||
-             !inRange( grassCameraPushSpringDamping, GrassCameraPushSettings::MIN_SPRING_DAMPING, GrassCameraPushSettings::MAX_SPRING_DAMPING ) )
-        {
-            Console::errorfn( "Invalid grass camera push settings in terrain descriptor {}", terrainDescriptorPath.string().c_str() );
-            return false;
-        }
-        const F32 grassNearDensityRadius = ReadVegetationTuning( descTree, "vegetation.<xmlattr>.nearDensityRadius", 12.0f );
-        if ( !std::isfinite( grassNearDensityRadius ) || grassNearDensityRadius <= 0.f )
-        {
-            Console::errorfn( "Invalid grass near-density radius in terrain descriptor {}", terrainDescriptorPath.string().c_str() );
-            return false;
-        }
+        const F32 grassCameraPushRadius = readPushSetting( "cameraPushRadius", pushDefaults._radius, GrassCameraPushSettings::MIN_RADIUS, F32_MAX );
+        const F32 grassCameraPushBendAngle = readPushSetting( "cameraPushBendAngle", pushDefaults._bendAngle, 0.f, GrassCameraPushSettings::MAX_BEND_ANGLE );
+        const F32 grassCameraPushHeight = readPushSetting( "cameraPushHeight", pushDefaults._height, GrassCameraPushSettings::MIN_HEIGHT, F32_MAX );
+        const F32 grassCameraPushSpringFrequency = readPushSetting( "cameraPushSpringFrequency", pushDefaults._springFrequency, GrassCameraPushSettings::MIN_SPRING_FREQUENCY, GrassCameraPushSettings::MAX_SPRING_FREQUENCY );
+        const F32 grassCameraPushSpringDamping = readPushSetting( "cameraPushSpringDamping", pushDefaults._springDamping, GrassCameraPushSettings::MIN_SPRING_DAMPING, GrassCameraPushSettings::MAX_SPRING_DAMPING );
         AddVariableF( descriptor, "grassCameraPush", descTree.get<bool>( "vegetation.<xmlattr>.cameraPush", true ) ? 1.0f : 0.0f );
         AddVariableF( descriptor, "grassCameraPushRadius", grassCameraPushRadius );
         AddVariableF( descriptor, "grassCameraPushBendAngle", grassCameraPushBendAngle );
         AddVariableF( descriptor, "grassCameraPushHeight", grassCameraPushHeight );
         AddVariableF( descriptor, "grassCameraPushSpringFrequency", grassCameraPushSpringFrequency );
         AddVariableF( descriptor, "grassCameraPushSpringDamping", grassCameraPushSpringDamping );
-        AddVariableF( descriptor, "grassNearDensity", descTree.get<bool>( "vegetation.<xmlattr>.nearDensity", true ) ? 1.0f : 0.0f );
-        AddVariableF( descriptor, "grassNearDensityRadius", grassNearDensityRadius );
         if ( !ParseGrassMaps( descTree.get_child( "vegetation" ), descriptor._grassMaps, terrainDescriptorPath.string() ) )
         {
             return false;

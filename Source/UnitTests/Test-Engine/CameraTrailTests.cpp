@@ -101,6 +101,13 @@ namespace Divide
         const float3 earlierEye{ 300.f, 0.f, 0.f };
         trail.record( earlierEye, 500'000u, g_cameraGUID + 1 );
         CHECK( restarted( trail, earlierEye ) );
+
+        // Flying fast keeps the history; jumping to a node 500 m away within one frame does not.
+        trail.record( float3{ 310.f, 0.f, 0.f }, 500'000u + g_intervalUS * 2u, g_cameraGUID + 1 );
+        REQUIRE_FALSE( restarted( trail, float3{ 310.f, 0.f, 0.f } ) );
+        const float3 movedToNodeEye{ 810.f, 0.f, 0.f };
+        trail.record( movedToNodeEye, 500'000u + g_intervalUS * 2u + 16'000u, g_cameraGUID + 1 );
+        CHECK( restarted( trail, movedToNodeEye ) );
     }
 
     TEST_CASE( "Grass camera push weights behave like a damped spring", "[camera][vegetation]" )
@@ -141,6 +148,46 @@ namespace Divide
         // Heavy damping settles without that swing.
         VegetationGrassCameraPushWeights( trail, 2.f, GrassCameraPushSettings::MAX_SPRING_DAMPING, weights );
         CHECK( DeepestSwingBack( trail, weights ) > -0.02f );
+    }
+
+    TEST_CASE( "A bent grass card keeps its width and stays inside the push bounds factor", "[camera][vegetation]" )
+    {
+        // Mirrors grassCameraPushBend() in common/vegetationCameraPush.cmn for a blade pushed along +X.
+        const auto bend = []( const float3& fromRoot, const F32 turn )
+        {
+            const F32 angle = 0.5f * turn;
+            const F32 chord = angle > 1e-3f ? std::sin( angle ) / angle : 1.f;
+            const float3 bentCentre = float3{ std::sin( angle ), std::cos( angle ), 0.f } * (fromRoot.y * chord);
+            // Turning about -Z by the full surface angle.
+            const F32 x = fromRoot.x * std::cos( turn );
+            const F32 y = -fromRoot.x * std::sin( turn );
+            return bentCentre + float3{ x, y, fromRoot.z };
+        };
+
+        for ( const F32 degrees : { 10.f, 45.f, 70.f, GrassCameraPushSettings::MAX_BEND_ANGLE } )
+        {
+            CAPTURE( degrees );
+            const F32 turn = degrees * to_F32( M_PI ) / 180.f;
+            const F32 factor = VegetationGrassCameraPushFactor( degrees );
+
+            // Left and right corners of a card 0.6 m wide, from root to tip, in every orientation around the push.
+            for ( U8 yaw = 0u; yaw < 8u; ++yaw )
+            {
+                const F32 yawAngle = yaw * to_F32( M_PI ) / 4.f;
+                const float3 halfWidth{ 0.3f * std::cos( yawAngle ), 0.f, 0.3f * std::sin( yawAngle ) };
+                for ( const F32 height : { 0.f, 0.4f, 1.2f } )
+                {
+                    const float3 left = float3{ 0.f, height, 0.f } - halfWidth;
+                    const float3 right = float3{ 0.f, height, 0.f } + halfWidth;
+                    const float3 bentLeft = bend( left, turn );
+                    const float3 bentRight = bend( right, turn );
+
+                    CHECK( bentLeft.distance( bentRight ) == Catch::Approx( 0.6f ).epsilon( 1e-4 ) );
+                    CHECK( bentLeft.distance( left ) <= factor * left.length() + 1e-4f );
+                    CHECK( bentRight.distance( right ) <= factor * right.length() + 1e-4f );
+                }
+            }
+        }
     }
 
     TEST_CASE( "Grass camera push bounds hold every root the trail can bend", "[camera][vegetation]" )
