@@ -651,7 +651,10 @@ depth-aware upsample in `volumetricScatter.glsl`. Geometry fog stays in
 
 Samples are spaced quadratically along the ray, so steps near the camera are
 short enough to resolve shafts through nearby occluders such as foliage, while
-distant steps only carry smooth haze.
+distant steps only carry smooth haze. The march stops at
+`rendering.postFX.volumetricScattering.maxDistance`, 60 m by default to match
+Unreal Engine's volumetric fog view distance: a longer march adds brightly lit
+open-air haze that washes out shafts near the camera.
 
 Inspection:
 

@@ -21,7 +21,7 @@ namespace Divide::VolumetricScattering
 
     struct Settings
     {
-        F32  maxDistance = 150.f;
+        F32  maxDistance = 60.f;
         F32  density = 0.02f;
         F32  anisotropy = 0.6f;
         F32  intensity = 1.f;

@@ -204,7 +204,7 @@
 				<enabled>true</enabled>
 				<resolutionScale>2</resolutionScale>
 				<sampleCount>16</sampleCount>
-				<maxDistance>150</maxDistance>
+				<maxDistance>60</maxDistance>
 				<density>0.0199999996</density>
 				<anisotropy>0.600000024</anisotropy>
 				<intensity>1</intensity>
