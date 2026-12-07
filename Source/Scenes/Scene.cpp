@@ -2029,6 +2029,8 @@ namespace Divide
             if (updateSun)
             {
                 // Normalize first so hour/minute reflect carried seconds (and negative factors).
+                // Pin the year so a long-running cycle never reaches a leap year's 29 February.
+                _dayNightData._timeOfDay.tm_year = Config::DayNight::SUN_YEAR - 1900;
                 const time_t now = mktime( &_dayNightData._timeOfDay );
                 _dayNightData._time._hour = to_U8( _dayNightData._timeOfDay.tm_hour );
                 _dayNightData._time._minutes = to_U8( _dayNightData._timeOfDay.tm_min );

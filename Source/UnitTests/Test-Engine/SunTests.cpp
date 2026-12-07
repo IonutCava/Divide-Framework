@@ -45,7 +45,7 @@ namespace Divide
 
         CHECK( declination( defaultDate, noon ) == Catch::Approx( 23.44f ).margin( 0.5f ) );
         CHECK( declination( SimpleDate{ 21u, 12u }, noon ) == Catch::Approx( -23.44f ).margin( 0.5f ) );
-        CHECK( declination( defaultDate, noon ) == declination( defaultDate, noon ) );
+        CHECK( declination( SimpleDate{ 20u, 3u }, noon ) == Catch::Approx( 0.f ).margin( 0.5f ) );
     }
 } // namespace Divide
 
