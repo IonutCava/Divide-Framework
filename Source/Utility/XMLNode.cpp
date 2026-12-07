@@ -42,7 +42,7 @@ namespace Divide::XML
             return character >= 'A' && character <= 'Z' ? static_cast<char>( character - 'A' + 'a' ) : character;
         }
 
-        [[nodiscard]] constexpr bool EqualIgnoreAsciiCase( const eastl::string_view lhs, const eastl::string_view rhs ) noexcept
+        [[nodiscard]] constexpr bool EqualIgnoreAsciiCase( const std::string_view lhs, const std::string_view rhs ) noexcept
         {
             if ( lhs.size() != rhs.size() )
             {
@@ -63,11 +63,6 @@ namespace Divide::XML
             return character == ' ' || character == '\t' || character == '\n' || character == '\r';
         }
 
-        // pugixml and fmt take std::string_view.
-        [[nodiscard]] constexpr std::string_view ToStd( const eastl::string_view view ) noexcept
-        {
-            return std::string_view{ view.data(), view.size() };
-        }
 
 #if !DVD_XML_FLOAT_CHARCONV
         [[nodiscard]] locale_t ClassicLocale() noexcept
@@ -96,9 +91,9 @@ namespace Divide::XML
 #endif //!DVD_XML_FLOAT_CHARCONV
 
         template<typename T>
-        [[nodiscard]] bool ParseFloat( const eastl::string_view input, T& valueOut ) noexcept
+        [[nodiscard]] bool ParseFloat( const std::string_view input, T& valueOut ) noexcept
         {
-            const eastl::string_view text = detail::TrimNumber( input );
+            const std::string_view text = detail::TrimNumber( input );
             if ( text.empty() )
             {
                 return false;
@@ -115,22 +110,22 @@ namespace Divide::XML
 #else
             // strtod accepts more than from_chars: a second sign, inner whitespace, hex floats, inf and nan.
             constexpr size_t MAX_FLOAT_TEXT = 127u;
-            const eastl::string_view magnitude = text.front() == '-' ? text.substr( 1u ) : text;
+            const std::string_view magnitude = text.front() == '-' ? text.substr( 1u ) : text;
             if ( text.size() > MAX_FLOAT_TEXT ||
                  magnitude.empty() ||
                  !( magnitude.front() == '.' || ( magnitude.front() >= '0' && magnitude.front() <= '9' ) ) ||
-                 text.find_first_of( "xXpP" ) != eastl::string_view::npos )
+                 text.find_first_of( "xXpP" ) != std::string_view::npos )
             {
                 return false;
             }
-            eastl::array<char, MAX_FLOAT_TEXT + 1u> buffer{};
+            std::array<char, MAX_FLOAT_TEXT + 1u> buffer{};
             std::memcpy( buffer.data(), text.data(), text.size() );
 
             char* end = nullptr;
             errno = 0;
             {
                 const ScopedClassicLocale classic{};
-                if constexpr ( eastl::is_same_v<T, F32> )
+                if constexpr ( std::is_same_v<T, F32> )
                 {
                     value = std::strtof( buffer.data(), &end );
                 }
@@ -157,8 +152,7 @@ namespace Divide::XML
         template<typename T>
         [[nodiscard]] size_t FormatFloat( const T value, FormattedValue& bufferOut ) noexcept
         {
-            // Shortest digit counts that round-trip (std max_digits10). EASTL's max_digits10 holds the mantissa bit count instead.
-            constexpr I32 SIGNIFICANT_DIGITS = eastl::is_same_v<T, F32> ? 9 : 17;
+            constexpr I32 SIGNIFICANT_DIGITS = std::numeric_limits<T>::max_digits10;
 #if DVD_XML_FLOAT_CHARCONV
             const std::to_chars_result result = std::to_chars( bufferOut.data(), bufferOut.data() + bufferOut.size(), value, std::chars_format::general, SIGNIFICANT_DIGITS );
             return result.ec == std::errc{} ? to_size( result.ptr - bufferOut.data() ) : 0u;
@@ -183,7 +177,7 @@ namespace Divide::XML
 
         void CollapseInnerWhitespace( pugi::xml_node node )
         {
-            const eastl::string_view value = node.value();
+            const std::string_view value = node.value();
             bool needsCollapse = false;
             for ( size_t i = 0u; i < value.size() && !needsCollapse; ++i )
             {
@@ -236,9 +230,9 @@ namespace Divide::XML
             }
         }
 
-        [[nodiscard]] string DescribeParseError( const pugi::xml_parse_result& result, const eastl::string_view text )
+        [[nodiscard]] string DescribeParseError( const pugi::xml_parse_result& result, const std::string_view text )
         {
-            const size_t offset = eastl::min( to_size( eastl::max( result.offset, ptrdiff_t{ 0 } ) ), text.size() );
+            const size_t offset = std::min( to_size( std::max( result.offset, ptrdiff_t{ 0 } ) ), text.size() );
             size_t line = 1u;
             size_t lineStart = 0u;
             for ( size_t i = 0u; i < offset; ++i )
@@ -291,7 +285,7 @@ namespace Divide::XML
 
     namespace detail
     {
-        eastl::string_view TrimNumber( eastl::string_view text ) noexcept
+        std::string_view TrimNumber( std::string_view text ) noexcept
         {
             while ( !text.empty() && IsSpace( text.front() ) )
             {
@@ -309,7 +303,7 @@ namespace Divide::XML
         }
     } // namespace detail
 
-    bool ParseValue( eastl::string_view text, bool& valueOut ) noexcept
+    bool ParseValue( std::string_view text, bool& valueOut ) noexcept
     {
         text = detail::TrimNumber( text );
         if ( text == "1" || text == "true" )
@@ -325,19 +319,19 @@ namespace Divide::XML
         return false;
     }
 
-    bool ParseValue( const eastl::string_view text, F32& valueOut ) noexcept
+    bool ParseValue( const std::string_view text, F32& valueOut ) noexcept
     {
         return ParseFloat( text, valueOut );
     }
 
-    bool ParseValue( const eastl::string_view text, D64& valueOut ) noexcept
+    bool ParseValue( const std::string_view text, D64& valueOut ) noexcept
     {
         return ParseFloat( text, valueOut );
     }
 
     size_t FormatValue( const bool value, FormattedValue& bufferOut ) noexcept
     {
-        const eastl::string_view text = value ? "true" : "false";
+        const std::string_view text = value ? "true" : "false";
         std::memcpy( bufferOut.data(), text.data(), text.size() );
         return text.size();
     }
@@ -352,17 +346,17 @@ namespace Divide::XML
         return FormatFloat( value, bufferOut );
     }
 
-    bool Node::namesMatch( const eastl::string_view lhs, const eastl::string_view rhs ) const noexcept
+    bool Node::namesMatch( const std::string_view lhs, const std::string_view rhs ) const noexcept
     {
         return _keyCase == KeyCase::INSENSITIVE ? EqualIgnoreAsciiCase( lhs, rhs ) : lhs == rhs;
     }
 
-    eastl::string_view Node::name() const noexcept
+    std::string_view Node::name() const noexcept
     {
-        return valid() ? eastl::string_view{ pugi::xml_node( _node ).name() } : eastl::string_view{};
+        return valid() ? std::string_view{ pugi::xml_node( _node ).name() } : std::string_view{};
     }
 
-    eastl::string_view Node::text() const noexcept
+    std::string_view Node::text() const noexcept
     {
         if ( !valid() )
         {
@@ -379,7 +373,7 @@ namespace Divide::XML
         return {};
     }
 
-    Node Node::child( const eastl::string_view name ) const noexcept
+    Node Node::child( const std::string_view name ) const noexcept
     {
         if ( !valid() )
         {
@@ -407,7 +401,7 @@ namespace Divide::XML
         return sibling ? Node{ sibling.internal_object(), _keyCase } : Node{};
     }
 
-    Node Node::nextSibling( const eastl::string_view name ) const noexcept
+    Node Node::nextSibling( const std::string_view name ) const noexcept
     {
         for ( Node sibling = nextSibling(); sibling.valid(); sibling = sibling.nextSibling() )
         {
@@ -430,56 +424,56 @@ namespace Divide::XML
         return ChildRange{ first ? Node{ first.internal_object(), _keyCase } : Node{}, {} };
     }
 
-    Node::ChildRange Node::children( const eastl::string_view name ) const noexcept
+    Node::ChildRange Node::children( const std::string_view name ) const noexcept
     {
         return ChildRange{ child( name ), name };
     }
 
-    eastl::optional<eastl::string_view> Node::attribute( const eastl::string_view name ) const noexcept
+    std::optional<std::string_view> Node::attribute( const std::string_view name ) const noexcept
     {
         if ( !valid() )
         {
-            return eastl::nullopt;
+            return std::nullopt;
         }
 
         for ( pugi::xml_attribute attribute = pugi::xml_node( _node ).first_attribute(); attribute; attribute = attribute.next_attribute() )
         {
             if ( namesMatch( attribute.name(), name ) )
             {
-                return eastl::string_view{ attribute.value() };
+                return std::string_view{ attribute.value() };
             }
         }
-        return eastl::nullopt;
+        return std::nullopt;
     }
 
-    Node Node::appendChild( const eastl::string_view name ) const
+    Node Node::appendChild( const std::string_view name ) const
     {
         if ( !valid() )
         {
             return {};
         }
 
-        const pugi::xml_node child = pugi::xml_node( _node ).append_child( ToStd( name ) );
+        const pugi::xml_node child = pugi::xml_node( _node ).append_child( name );
         return child ? Node{ child.internal_object(), _keyCase } : Node{};
     }
 
-    Node Node::ensureChild( const eastl::string_view name ) const
+    Node Node::ensureChild( const std::string_view name ) const
     {
         const Node existing = child( name );
         return existing.valid() ? existing : appendChild( name );
     }
 
-    bool Node::setText( const eastl::string_view text ) const
+    bool Node::setText( const std::string_view text ) const
     {
         if ( !valid() || pugi::xml_node( _node ).type() != pugi::node_element )
         {
             return false;
         }
 
-        return pugi::xml_node( _node ).text().set( ToStd( text ) );
+        return pugi::xml_node( _node ).text().set( text );
     }
 
-    bool Node::setAttribute( const eastl::string_view name, const eastl::string_view value ) const
+    bool Node::setAttribute( const std::string_view name, const std::string_view value ) const
     {
         if ( !valid() || pugi::xml_node( _node ).type() != pugi::node_element )
         {
@@ -491,15 +485,15 @@ namespace Divide::XML
         {
             if ( namesMatch( attribute.name(), name ) )
             {
-                return attribute.set_value( ToStd( value ) );
+                return attribute.set_value( value );
             }
         }
 
-        pugi::xml_attribute attribute = node.append_attribute( ToStd( name ) );
-        return attribute && attribute.set_value( ToStd( value ) );
+        pugi::xml_attribute attribute = node.append_attribute( name );
+        return attribute && attribute.set_value( value );
     }
 
-    bool Node::appendComment( const eastl::string_view text ) const
+    bool Node::appendComment( const std::string_view text ) const
     {
         if ( !valid() )
         {
@@ -507,7 +501,7 @@ namespace Divide::XML
         }
 
         pugi::xml_node comment = pugi::xml_node( _node ).append_child( pugi::node_comment );
-        return comment && comment.set_value( ToStd( text ) );
+        return comment && comment.set_value( text );
     }
 
     bool Node::removeChild( const Node& child ) const
@@ -518,7 +512,7 @@ namespace Divide::XML
     Document::Document( const KeyCase keyCase )
         : _keyCase( keyCase )
     {
-        _document = eastl::make_unique<pugi::xml_document>();
+        _document = std::make_unique<pugi::xml_document>();
     }
 
     Document::~Document() = default;
@@ -538,7 +532,7 @@ namespace Divide::XML
             return false;
         }
 
-        auto parsed = eastl::make_unique<pugi::xml_document>();
+        auto parsed = std::make_unique<pugi::xml_document>();
         const pugi::xml_parse_result result = parsed->load_file( path.string().c_str(), ParseFlags( whitespace ) );
         if ( result )
         {
@@ -557,24 +551,24 @@ namespace Divide::XML
         {
             contents.clear();
         }
-        Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), path, DescribeParseError( result, eastl::string_view{ contents.c_str(), contents.size() } ) );
+        Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), path, DescribeParseError( result, contents ) );
         return false;
     }
 
-    bool Document::parse( const eastl::string_view text, const Whitespace whitespace, const eastl::string_view sourceName )
+    bool Document::parse( const std::string_view text, const Whitespace whitespace, const std::string_view sourceName )
     {
-        auto parsed = eastl::make_unique<pugi::xml_document>();
+        auto parsed = std::make_unique<pugi::xml_document>();
         const pugi::xml_parse_result result = parsed->load_buffer( text.data(), text.size(), ParseFlags( whitespace ) );
         if ( result )
         {
             return finishParse( parsed, whitespace );
         }
 
-        Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), ToStd( sourceName ), DescribeParseError( result, text ) );
+        Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), sourceName, DescribeParseError( result, text ) );
         return false;
     }
 
-    bool Document::finishParse( eastl::unique_ptr<pugi::xml_document>& parsed, const Whitespace whitespace )
+    bool Document::finishParse( std::unique_ptr<pugi::xml_document>& parsed, const Whitespace whitespace )
     {
         if ( whitespace == Whitespace::TRIM )
         {
@@ -613,7 +607,7 @@ namespace Divide::XML
         }
         else
         {
-            _document = eastl::make_unique<pugi::xml_document>();
+            _document = std::make_unique<pugi::xml_document>();
         }
     }
 

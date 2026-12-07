@@ -54,11 +54,6 @@ namespace Divide
             bool _previousPrintToConsole{ false };
         };
 
-        [[nodiscard]] eastl::string_view View( const string& text ) noexcept
-        {
-            return eastl::string_view{ text.c_str(), text.size() };
-        }
-
         [[nodiscard]] string FixtureFileName( const char* shape )
         {
             return string{ shape } + ".xml";
@@ -75,7 +70,7 @@ namespace Divide
         {
             const string saved = document.toString( XML::Indent::TAB );
             XML::Document reloaded{};
-            REQUIRE( reloaded.parse( View( saved ), whitespace, "reloaded" ) );
+            REQUIRE( reloaded.parse( saved, whitespace, "reloaded" ) );
             return reloaded.toString( XML::Indent::TAB );
         }
     } // namespace
@@ -159,7 +154,7 @@ namespace Divide
         for ( const F32 value : { 0.04f, 1.f / 3.f, 1e-7f, 785.f, 3.4028235e38f, -1234.5678f } )
         {
             F32 parsed = 0.f;
-            REQUIRE( XML::ParseValue( View( format( value ) ), parsed ) );
+            REQUIRE( XML::ParseValue( format( value ), parsed ) );
             CHECK( parsed == value );
         }
     }
@@ -177,7 +172,7 @@ namespace Divide
         const XML::Node scene = document.root().child( "scene" );
         REQUIRE( scene.valid() );
         CHECK( scene.name() == "scene" );
-        CHECK( scene.attribute( "name" ) == eastl::optional<eastl::string_view>{ "War" } );
+        CHECK( scene.attribute( "name" ) == std::optional<std::string_view>{ "War" } );
         CHECK_FALSE( scene.attribute( "missing" ).has_value() );
         CHECK( scene.attribute( "version", 0 ) == 3 );
         CHECK( scene.attribute( "scale", 1.f ) == 0.5f );
@@ -194,7 +189,7 @@ namespace Divide
         vector<string> names;
         for ( const XML::Node node : scene.children( "node" ) )
         {
-            const eastl::string_view name = *node.attribute( "name" );
+            const std::string_view name = *node.attribute( "name" );
             names.emplace_back( name.data(), name.size() );
         }
         CHECK( names == vector<string>{ "a", "b", "c" } );
@@ -210,7 +205,7 @@ namespace Divide
 
     TEST_CASE( "XML whitespace modes match the Boost read modes", "[xml][xml_node]" )
     {
-        constexpr eastl::string_view text = "<root a=\"  p   q  \" b=\"x\ty\nz\"><t>  x   y\n\tz  </t><w>   </w><n>one</n></root>";
+        constexpr std::string_view text = "<root a=\"  p   q  \" b=\"x\ty\nz\"><t>  x   y\n\tz  </t><w>   </w><n>one</n></root>";
 
         XML::Document trimmed{};
         REQUIRE( trimmed.parse( text, XML::Whitespace::TRIM, "trim" ) );
@@ -218,21 +213,21 @@ namespace Divide
         CHECK( trimmedRoot.child( "t" ).text() == "x y z" );
         CHECK( trimmedRoot.child( "w" ).text().empty() );
         CHECK( trimmedRoot.child( "n" ).text() == "one" );
-        CHECK( trimmedRoot.attribute( "a" ) == eastl::optional<eastl::string_view>{ "  p   q  " } );
-        CHECK( trimmedRoot.attribute( "b" ) == eastl::optional<eastl::string_view>{ "x\ty\nz" } );
+        CHECK( trimmedRoot.attribute( "a" ) == std::optional<std::string_view>{ "  p   q  " } );
+        CHECK( trimmedRoot.attribute( "b" ) == std::optional<std::string_view>{ "x\ty\nz" } );
 
         XML::Document kept{};
         REQUIRE( kept.parse( text, XML::Whitespace::KEEP, "keep" ) );
         const XML::Node keptRoot = kept.root().child( "root" );
         CHECK( keptRoot.child( "t" ).text() == "  x   y\n\tz  " );
         CHECK( keptRoot.child( "w" ).text() == "   " );
-        CHECK( keptRoot.attribute( "a" ) == eastl::optional<eastl::string_view>{ "  p   q  " } );
-        CHECK( keptRoot.attribute( "b" ) == eastl::optional<eastl::string_view>{ "x\ty\nz" } );
+        CHECK( keptRoot.attribute( "a" ) == std::optional<std::string_view>{ "  p   q  " } );
+        CHECK( keptRoot.attribute( "b" ) == std::optional<std::string_view>{ "x\ty\nz" } );
     }
 
     TEST_CASE( "XML case-insensitive documents match names in any case", "[xml][xml_node]" )
     {
-        constexpr eastl::string_view text = "<config><runtime assetLoaderThreads=\"4\"><assetLoaderThreads>3</assetLoaderThreads></runtime></config>";
+        constexpr std::string_view text = "<config><runtime assetLoaderThreads=\"4\"><assetLoaderThreads>3</assetLoaderThreads></runtime></config>";
 
         XML::Document insensitive{ XML::KeyCase::INSENSITIVE };
         REQUIRE( insensitive.parse( text, XML::Whitespace::TRIM, "insensitive" ) );
@@ -277,9 +272,9 @@ namespace Divide
         CHECK( saved.find( "\n    <window>" ) != string::npos );
 
         XML::Document reloaded{};
-        REQUIRE( reloaded.parse( View( saved ), XML::Whitespace::TRIM, "saved" ) );
+        REQUIRE( reloaded.parse( saved, XML::Whitespace::TRIM, "saved" ) );
         const XML::Node config = reloaded.root().child( "config" );
-        CHECK( config.attribute( "first" ) == eastl::optional<eastl::string_view>{ "one" } );
+        CHECK( config.attribute( "first" ) == std::optional<std::string_view>{ "one" } );
         CHECK( config.attribute( "second", 0.f ) == 2.5f );
         CHECK( config.child( "window" ).child( "width" ).value( 0u ) == 1920u );
         CHECK( config.child( "window" ).child( "fullscreen" ).value( false ) );
@@ -298,7 +293,7 @@ namespace Divide
         REQUIRE( source.parse( "<a><b>5</b></a>", XML::Whitespace::TRIM, "move" ) );
         const XML::Node b = source.root().child( "a" ).child( "b" );
 
-        XML::Document target{ eastl::move( source ) };
+        XML::Document target{ std::move( source ) };
         CHECK( target.keyCase() == XML::KeyCase::INSENSITIVE );
         CHECK( b.value( 0 ) == 5 );
         CHECK( target.root().child( "A" ).child( "B" ) == b );
@@ -341,7 +336,7 @@ namespace Divide
         {
             INFO( "malformed fixture " << shape );
             XML::Document fixture{};
-            CHECK_FALSE( fixture.parse( View( ReadFixture( shape ) ), XML::Whitespace::TRIM, shape ) );
+            CHECK_FALSE( fixture.parse( ReadFixture( shape ), XML::Whitespace::TRIM, shape ) );
             CHECK( fixture.root().children().begin() == fixture.root().children().end() );
         }
     }
@@ -368,13 +363,13 @@ namespace Divide
         }
 
         XML::Document comments{};
-        REQUIRE( comments.parse( View( ReadFixture( "comment" ) ), XML::Whitespace::TRIM, "comment" ) );
+        REQUIRE( comments.parse( ReadFixture( "comment" ), XML::Whitespace::TRIM, "comment" ) );
         CHECK( comments.toString( XML::Indent::TAB ).find( "<!--" ) != string::npos );
 
         XML::Document entities{};
-        REQUIRE( entities.parse( View( ReadFixture( "entities" ) ), XML::Whitespace::TRIM, "entities" ) );
+        REQUIRE( entities.parse( ReadFixture( "entities" ), XML::Whitespace::TRIM, "entities" ) );
         const XML::Node node = entities.root().child( "entities" ).child( "node" );
-        CHECK( node.attribute( "name" ) == eastl::optional<eastl::string_view>{ "Rock & Moss" } );
+        CHECK( node.attribute( "name" ) == std::optional<std::string_view>{ "Rock & Moss" } );
         CHECK( node.child( "note" ).text() == "a < b > c \"quoted\" 'single' A" );
     }
 
@@ -403,7 +398,7 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
 
-        const eastl::array<eastl::string_view, 7u> skippedDirectories{ ".git", "vcpkg", "out", "build", "Cache", "Logs", "ThirdParty" };
+        const std::array<std::string_view, 7u> skippedDirectories{ ".git", "vcpkg", "out", "build", "Cache", "Logs", "ThirdParty" };
         size_t fileCount = 0u;
         vector<string> failures;
         ConsoleErrorCapture capture{};
@@ -412,7 +407,7 @@ namespace Divide
             const string name{ it->path().filename().string().c_str() };
             if ( it->is_directory() )
             {
-                if ( eastl::find( skippedDirectories.begin(), skippedDirectories.end(), View( name ) ) != skippedDirectories.end() )
+                if ( std::find( skippedDirectories.begin(), skippedDirectories.end(), name ) != skippedDirectories.end() )
                 {
                     it.disable_recursion_pending();
                 }
@@ -456,7 +451,7 @@ namespace Divide
         XML::Document document{};
 
         REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
-        const bool parsed = document.parse( View( text ), XML::Whitespace::TRIM, "tracked" );
+        const bool parsed = document.parse( text, XML::Whitespace::TRIM, "tracked" );
         Attorney::AllocationTrackerTest::SuspendMidFrameTracking();
         {
             Attorney::AllocationTrackerTest::ScopedPresentationResume present{};
@@ -467,7 +462,7 @@ namespace Divide
         const Memory::AllocationBucket& bucket = snapshot._external[to_base( Memory::ExternalAllocationOrigin::PUGIXML )];
         CHECK( bucket._count > 0u );
         CHECK( bucket._bytes >= text.size() );
-        CHECK( eastl::string_view{ Memory::ExternalAllocationOriginName( Memory::ExternalAllocationOrigin::PUGIXML ) } == "pugixml" );
+        CHECK( std::string_view{ Memory::ExternalAllocationOriginName( Memory::ExternalAllocationOrigin::PUGIXML ) } == "pugixml" );
     }
 #endif //DVD_ALLOCATION_TRACKING
 }

@@ -4,9 +4,6 @@
 #ifndef DVD_XML_NODE_H_
 #define DVD_XML_NODE_H_
 
-#include <EASTL/optional.h>
-#include <EASTL/string_view.h>
-#include <EASTL/unique_ptr.h>
 
 namespace pugi
 {
@@ -41,25 +38,25 @@ namespace Divide::XML
     void InstallAllocator();
 
     template<typename T>
-    concept ScalarValue = eastl::is_arithmetic_v<T>;
+    concept ScalarValue = std::is_arithmetic_v<T>;
 
     namespace detail
     {
         // Strips surrounding ASCII whitespace and one leading '+' that is not followed by '-'.
-        [[nodiscard]] eastl::string_view TrimNumber( eastl::string_view text ) noexcept;
+        [[nodiscard]] std::string_view TrimNumber( std::string_view text ) noexcept;
     }
 
     // Reads accept surrounding ASCII whitespace and one leading '+'. Bools accept "1", "0", "true" and "false".
     // Floats must be finite. Nothing depends on the C or C++ locale, and nothing throws.
-    [[nodiscard]] bool ParseValue( eastl::string_view text, bool& valueOut ) noexcept;
-    [[nodiscard]] bool ParseValue( eastl::string_view text, F32& valueOut ) noexcept;
-    [[nodiscard]] bool ParseValue( eastl::string_view text, D64& valueOut ) noexcept;
+    [[nodiscard]] bool ParseValue( std::string_view text, bool& valueOut ) noexcept;
+    [[nodiscard]] bool ParseValue( std::string_view text, F32& valueOut ) noexcept;
+    [[nodiscard]] bool ParseValue( std::string_view text, D64& valueOut ) noexcept;
 
-    template<typename T> requires eastl::is_integral_v<T> && ( !eastl::is_same_v<T, bool> )
-    [[nodiscard]] bool ParseValue( eastl::string_view text, T& valueOut ) noexcept;
+    template<typename T> requires std::is_integral_v<T> && ( !std::is_same_v<T, bool> )
+    [[nodiscard]] bool ParseValue( std::string_view text, T& valueOut ) noexcept;
 
     constexpr size_t MAX_FORMATTED_VALUE_LENGTH = 32u;
-    using FormattedValue = eastl::array<char, MAX_FORMATTED_VALUE_LENGTH>;
+    using FormattedValue = std::array<char, MAX_FORMATTED_VALUE_LENGTH>;
 
     // Writes "true"/"false", integers in decimal, F32 with 9 and D64 with 17 significant digits (printf "%.9g" / "%.17g").
     // Returns the length written into bufferOut.
@@ -67,7 +64,7 @@ namespace Divide::XML
     [[nodiscard]] size_t FormatValue( F32 value, FormattedValue& bufferOut ) noexcept;
     [[nodiscard]] size_t FormatValue( D64 value, FormattedValue& bufferOut ) noexcept;
 
-    template<typename T> requires eastl::is_integral_v<T> && ( !eastl::is_same_v<T, bool> )
+    template<typename T> requires std::is_integral_v<T> && ( !std::is_same_v<T, bool> )
     [[nodiscard]] size_t FormatValue( T value, FormattedValue& bufferOut ) noexcept;
 
     // A non-owning handle to an element, or to the document itself for Document::root().
@@ -83,43 +80,43 @@ namespace Divide::XML
         [[nodiscard]] bool valid() const noexcept { return _node != nullptr; }
         [[nodiscard]] explicit operator bool() const noexcept { return valid(); }
 
-        [[nodiscard]] eastl::string_view name() const noexcept;
+        [[nodiscard]] std::string_view name() const noexcept;
         // The element's first text or CDATA child, or an empty view.
-        [[nodiscard]] eastl::string_view text() const noexcept;
+        [[nodiscard]] std::string_view text() const noexcept;
 
         // The first child element with this name, or an invalid node.
-        [[nodiscard]] Node child( eastl::string_view name ) const noexcept;
+        [[nodiscard]] Node child( std::string_view name ) const noexcept;
         // The next sibling element; with a name, the next sibling element with that name.
         [[nodiscard]] Node nextSibling() const noexcept;
-        [[nodiscard]] Node nextSibling( eastl::string_view name ) const noexcept;
+        [[nodiscard]] Node nextSibling( std::string_view name ) const noexcept;
         // Child elements in document order; with a name, only those with that name. Comments are skipped.
         // The range keeps a view of the name, so the name must outlive the loop.
         [[nodiscard]] ChildRange children() const noexcept;
-        [[nodiscard]] ChildRange children( eastl::string_view name ) const noexcept;
+        [[nodiscard]] ChildRange children( std::string_view name ) const noexcept;
 
-        [[nodiscard]] eastl::optional<eastl::string_view> attribute( eastl::string_view name ) const noexcept;
+        [[nodiscard]] std::optional<std::string_view> attribute( std::string_view name ) const noexcept;
 
         template<ScalarValue T>
-        [[nodiscard]] eastl::optional<T> tryValue() const noexcept;
+        [[nodiscard]] std::optional<T> tryValue() const noexcept;
         template<ScalarValue T>
         [[nodiscard]] T value( T fallback ) const noexcept;
         template<ScalarValue T>
-        [[nodiscard]] eastl::optional<T> tryAttribute( eastl::string_view name ) const noexcept;
+        [[nodiscard]] std::optional<T> tryAttribute( std::string_view name ) const noexcept;
         template<ScalarValue T>
-        [[nodiscard]] T attribute( eastl::string_view name, T fallback ) const noexcept;
+        [[nodiscard]] T attribute( std::string_view name, T fallback ) const noexcept;
 
         // Writes return an invalid node or false when this node is invalid.
-        Node appendChild( eastl::string_view name ) const;
+        Node appendChild( std::string_view name ) const;
         // The first child element with this name, appended if there is none.
-        Node ensureChild( eastl::string_view name ) const;
-        bool setText( eastl::string_view text ) const;
+        Node ensureChild( std::string_view name ) const;
+        bool setText( std::string_view text ) const;
         template<ScalarValue T>
         bool setValue( T value ) const;
         // Sets an existing attribute, or appends it after the others.
-        bool setAttribute( eastl::string_view name, eastl::string_view value ) const;
+        bool setAttribute( std::string_view name, std::string_view value ) const;
         template<ScalarValue T>
-        bool setAttribute( eastl::string_view name, T value ) const;
-        bool appendComment( eastl::string_view text ) const;
+        bool setAttribute( std::string_view name, T value ) const;
+        bool appendComment( std::string_view text ) const;
         bool removeChild( const Node& child ) const;
 
         [[nodiscard]] bool operator==( const Node& other ) const noexcept { return _node == other._node; }
@@ -133,7 +130,7 @@ namespace Divide::XML
         {
         }
 
-        [[nodiscard]] bool namesMatch( eastl::string_view lhs, eastl::string_view rhs ) const noexcept;
+        [[nodiscard]] bool namesMatch( std::string_view lhs, std::string_view rhs ) const noexcept;
 
         pugi::xml_node_struct* _node{ nullptr };
         KeyCase _keyCase{ KeyCase::SENSITIVE };
@@ -146,7 +143,7 @@ namespace Divide::XML
         using difference_type = std::ptrdiff_t;
 
         ChildIterator() noexcept = default;
-        ChildIterator( const Node node, const eastl::string_view name ) noexcept
+        ChildIterator( const Node node, const std::string_view name ) noexcept
             : _name( name )
             , _node( node )
         {
@@ -167,14 +164,14 @@ namespace Divide::XML
         [[nodiscard]] bool operator==( const ChildIterator& other ) const noexcept { return _node == other._node; }
 
     private:
-        eastl::string_view _name;
+        std::string_view _name;
         Node _node;
     };
 
     class Node::ChildRange
     {
     public:
-        ChildRange( const Node first, const eastl::string_view name ) noexcept
+        ChildRange( const Node first, const std::string_view name ) noexcept
             : _name( name )
             , _first( first )
         {
@@ -184,7 +181,7 @@ namespace Divide::XML
         [[nodiscard]] ChildIterator end() const noexcept { return ChildIterator{ Node{}, _name }; }
 
     private:
-        eastl::string_view _name;
+        std::string_view _name;
         Node _first;
     };
 
@@ -207,7 +204,7 @@ namespace Divide::XML
         // Parse into a new document and replace this one only on success. On failure this document is unchanged,
         // and the error is logged once with ERROR_XML_INVALID_FILE, naming the line and column.
         [[nodiscard]] bool load( const ResourcePath& path, Whitespace whitespace );
-        [[nodiscard]] bool parse( eastl::string_view text, Whitespace whitespace, eastl::string_view sourceName );
+        [[nodiscard]] bool parse( std::string_view text, Whitespace whitespace, std::string_view sourceName );
 
         [[nodiscard]] bool save( const ResourcePath& path, Indent indent ) const;
         [[nodiscard]] string toString( Indent indent ) const;
@@ -215,14 +212,14 @@ namespace Divide::XML
         void clear();
 
     private:
-        [[nodiscard]] bool finishParse( eastl::unique_ptr<pugi::xml_document>& parsed, Whitespace whitespace );
+        [[nodiscard]] bool finishParse( std::unique_ptr<pugi::xml_document>& parsed, Whitespace whitespace );
 
-        eastl::unique_ptr<pugi::xml_document> _document;
+        std::unique_ptr<pugi::xml_document> _document;
         KeyCase _keyCase{ KeyCase::SENSITIVE };
     };
 
-    template<typename T> requires eastl::is_integral_v<T> && ( !eastl::is_same_v<T, bool> )
-    bool ParseValue( eastl::string_view text, T& valueOut ) noexcept
+    template<typename T> requires std::is_integral_v<T> && ( !std::is_same_v<T, bool> )
+    bool ParseValue( std::string_view text, T& valueOut ) noexcept
     {
         text = detail::TrimNumber( text );
 
@@ -238,7 +235,7 @@ namespace Divide::XML
         return true;
     }
 
-    template<typename T> requires eastl::is_integral_v<T> && ( !eastl::is_same_v<T, bool> )
+    template<typename T> requires std::is_integral_v<T> && ( !std::is_same_v<T, bool> )
     size_t FormatValue( const T value, FormattedValue& bufferOut ) noexcept
     {
         const std::to_chars_result result = std::to_chars( bufferOut.data(), bufferOut.data() + bufferOut.size(), value );
@@ -246,14 +243,14 @@ namespace Divide::XML
     }
 
     template<ScalarValue T>
-    eastl::optional<T> Node::tryValue() const noexcept
+    std::optional<T> Node::tryValue() const noexcept
     {
         T value{};
         if ( valid() && ParseValue( text(), value ) )
         {
             return value;
         }
-        return eastl::nullopt;
+        return std::nullopt;
     }
 
     template<ScalarValue T>
@@ -263,19 +260,19 @@ namespace Divide::XML
     }
 
     template<ScalarValue T>
-    eastl::optional<T> Node::tryAttribute( const eastl::string_view name ) const noexcept
+    std::optional<T> Node::tryAttribute( const std::string_view name ) const noexcept
     {
-        const eastl::optional<eastl::string_view> raw = attribute( name );
+        const std::optional<std::string_view> raw = attribute( name );
         T value{};
         if ( raw.has_value() && ParseValue( *raw, value ) )
         {
             return value;
         }
-        return eastl::nullopt;
+        return std::nullopt;
     }
 
     template<ScalarValue T>
-    T Node::attribute( const eastl::string_view name, const T fallback ) const noexcept
+    T Node::attribute( const std::string_view name, const T fallback ) const noexcept
     {
         return tryAttribute<T>( name ).value_or( fallback );
     }
@@ -285,15 +282,15 @@ namespace Divide::XML
     {
         FormattedValue buffer{};
         const size_t length = FormatValue( value, buffer );
-        return length > 0u && setText( eastl::string_view{ buffer.data(), length } );
+        return length > 0u && setText( std::string_view{ buffer.data(), length } );
     }
 
     template<ScalarValue T>
-    bool Node::setAttribute( const eastl::string_view name, const T value ) const
+    bool Node::setAttribute( const std::string_view name, const T value ) const
     {
         FormattedValue buffer{};
         const size_t length = FormatValue( value, buffer );
-        return length > 0u && setAttribute( name, eastl::string_view{ buffer.data(), length } );
+        return length > 0u && setAttribute( name, std::string_view{ buffer.data(), length } );
     }
 
 } // namespace Divide::XML
