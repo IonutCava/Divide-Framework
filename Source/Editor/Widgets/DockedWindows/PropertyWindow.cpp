@@ -944,7 +944,7 @@ namespace Divide
             case EditorComponentFieldType::TEXT_TYPE:
             {
                 const Str<256> previous = field.get<Str<256>>();
-                std::array<char, 256> value{};
+                eastl::array<char, 256> value{};
                 eastl::copy(previous.begin(), previous.end(), value.begin());
                 ImGui::BeginDisabled(field._readOnly);
                 if (ImGui::InputText(field._name.c_str(), value.data(), 256, ImGuiInputTextFlags_EnterReturnsTrue))

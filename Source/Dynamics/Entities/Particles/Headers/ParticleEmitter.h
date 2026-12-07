@@ -71,7 +71,7 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
 
     void setDrawImpostor(const bool state) noexcept { _drawImpostor = state; }
 
-    [[nodiscard]] bool initData(const std::shared_ptr<ParticleData>& particleData);
+    [[nodiscard]] bool initData(const eastl::shared_ptr<ParticleData>& particleData);
     [[nodiscard]] bool applySettings(const ParticleEmitterSettings& settings);
     [[nodiscard]] const ParticleEmitterSettings& settings() const noexcept { return _settings; }
     void saveToXML(boost::property_tree::ptree& tree) const override;
@@ -84,8 +84,8 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
     bool load( PlatformContext& context ) override;
     bool unload() override;
 
-    void addUpdater(const std::shared_ptr<ParticleUpdater>& updater);
-    void addSource(const std::shared_ptr<ParticleSource>& source);
+    void addUpdater(const eastl::shared_ptr<ParticleUpdater>& updater);
+    void addSource(const eastl::shared_ptr<ParticleSource>& source);
     void releaseSources();
 
     [[nodiscard]] U32 getAliveParticleCount() const noexcept;
@@ -99,11 +99,11 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
    protected:
     struct ParticleInstance
     {
-        std::array<F32, 4u> _positionSize;
+        eastl::array<F32, 4u> _positionSize;
         UColour4 _colour;
     };
     static_assert(sizeof(ParticleInstance) == 4u * sizeof(F32) + sizeof(UColour4));
-    using ParticleBufferHandles = std::array<GPUBuffer::Handle, 3u>; // geometry, instances, indices
+    using ParticleBufferHandles = eastl::array<GPUBuffer::Handle, 3u>; // geometry, instances, indices
     struct ParticleUpload
     {
         GPUBuffer_ptr _instances;
@@ -118,7 +118,7 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
     {
         ParticleUpload _shared;
         ParticleUpload _forward;
-        std::optional<float3> _forwardAxis;
+        eastl::optional<float3> _forwardAxis;
         U64 _frame = U64_MAX;
     };
 
@@ -135,7 +135,7 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
 
    private:
     friend class Attorney::ParticleEmitterTestAccess;
-    std::shared_ptr<ParticleData> _particles;
+    eastl::shared_ptr<ParticleData> _particles;
     ParticleEmitterSettings _settings{};
     ParticleEmitterSettings _appliedSettings{};
     bool _settingsInitialized = false;
@@ -143,8 +143,8 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
     U32 _geometryIndexCount = 0u;
     F32 _geometryRadius = 0.f;
 
-    vector<std::shared_ptr<ParticleSource>> _sources;
-    vector<std::shared_ptr<ParticleUpdater>> _updaters;
+    vector<eastl::shared_ptr<ParticleSource>> _sources;
+    vector<eastl::shared_ptr<ParticleUpdater>> _updaters;
 
     /// create particles
     bool _enabled = false;
@@ -154,13 +154,13 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
     GPUBuffer_ptr _geometryBuffer;
     GPUBuffer_ptr _indexBuffer;
     GFXDevice* _particleGFX = nullptr;
-    std::array<BufferLock, 2> _geometryLocks{};
+    eastl::array<BufferLock, 2> _geometryLocks{};
     bool _restartIndices = false;
-    vector<std::pair<F32, U32>> _sortKeys;
+    vector<eastl::pair<F32, U32>> _sortKeys;
     vector<ParticleInstance> _packedInstances;
     std::atomic<U64> _uploadedBytes{0u};
     std::atomic<U64> _uploadOverflowCount{0u};
-    std::array<ParticleFrameUploads, Config::MAX_FRAMES_IN_FLIGHT> _frameUploads;
+    eastl::array<ParticleFrameUploads, Config::MAX_FRAMES_IN_FLIGHT> _frameUploads;
     Mutex _particleRenderLock;
 
 };

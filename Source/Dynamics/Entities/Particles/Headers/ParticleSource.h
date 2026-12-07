@@ -45,10 +45,10 @@ class ParticleSource : public NonCopyable
     explicit ParticleSource(GFXDevice& context, F32 emitRate = 0.f) noexcept;
     virtual ~ParticleSource() = default;
 
-    virtual void emit(U64 deltaTimeUS, const std::shared_ptr<ParticleData>& p);
+    virtual void emit(U64 deltaTimeUS, const eastl::shared_ptr<ParticleData>& p);
     virtual void emit(U64 deltaTimeUS, ParticleData& data);
 
-    void addGenerator(const std::shared_ptr<const ParticleGenerator>& generator);
+    void addGenerator(const eastl::shared_ptr<const ParticleGenerator>& generator);
     void updateEmitRate(F32 emitRate) noexcept;
     void setSeed(U32 seed) noexcept { _seed = seed; }
     void setBurst(U32 count, U64 periodUS, U64 delayUS = 0u) noexcept;
@@ -78,7 +78,7 @@ class ParticleSource : public NonCopyable
     quatf _orientation{};
     float3 _scale = VECTOR3_UNIT;
     bool _attached = false;
-    vector<std::shared_ptr<const ParticleGenerator>> _particleGenerators;
+    vector<eastl::shared_ptr<const ParticleGenerator>> _particleGenerators;
 };
 }
 

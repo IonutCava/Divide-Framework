@@ -100,6 +100,8 @@ DISABLE_GCC_WARNING_PUSH(nonnull)
 #include <EASTL/map.h>
 #include <EASTL/fixed_string.h>
 #include <EASTL/unordered_set.h>
+#include <EASTL/optional.h>
+#include <EASTL/span.h>
 DISABLE_GCC_WARNING_POP()
 
 #include <stack>

@@ -58,7 +58,7 @@ namespace Divide
         ParticleData data(32'768u, kAllChannels);
         ParticleSource source(0.f);
         source.setBurst(data.totalCount(), FIXED_UPDATE_RATE_US, 0u);
-        auto lifetime = std::make_shared<ParticleTimeGenerator>();
+        auto lifetime = eastl::make_shared<ParticleTimeGenerator>();
         lifetime->_minTime = lifetime->_maxTime = 0.05f;
         source.addGenerator(lifetime);
         ParticleBasicTimeUpdater age;
@@ -123,9 +123,9 @@ namespace Divide
         ParticleData wholeBatch(12u, kAllChannels);
         ParticleData splitBatch(12u, kAllChannels);
         ParticleData differentSeed(12u, kAllChannels);
-        auto box = std::make_shared<ParticleBoxGenerator>();
+        auto box = eastl::make_shared<ParticleBoxGenerator>();
         box->halfExtent(float3{1.f, 2.f, 3.f});
-        auto radialVelocity = std::make_shared<ParticleSphereVelocityGenerator>();
+        auto radialVelocity = eastl::make_shared<ParticleSphereVelocityGenerator>();
         radialVelocity->_minVel = 2.f;
         radialVelocity->_maxVel = 2.f;
 
@@ -172,9 +172,9 @@ namespace Divide
     {
         ParticleData data(2u, kPosition | kVelocity);
         ParticleSource source;
-        auto box = std::make_shared<ParticleBoxGenerator>();
+        auto box = eastl::make_shared<ParticleBoxGenerator>();
         box->pos(float3{2.f, 1.f, -1.f});
-        auto velocity = std::make_shared<ParticleVelocityFromPositionGenerator>();
+        auto velocity = eastl::make_shared<ParticleVelocityFromPositionGenerator>();
         velocity->_offset = float3{1.f, 1.f, -1.f};
         velocity->_minScale = 2.f;
         velocity->_maxScale = 2.f;
@@ -261,11 +261,11 @@ namespace Divide
         ParticleSource source;
         source.setBurst(4u, 1'000'000u);
         source.setParticleSize(0.25f, 0.25f);
-        auto lifetime = std::make_shared<ParticleTimeGenerator>();
+        auto lifetime = eastl::make_shared<ParticleTimeGenerator>();
         lifetime->_minTime = 0.5f;
         lifetime->_maxTime = 0.5f;
         source.addGenerator(lifetime);
-        auto colour = std::make_shared<ParticleColourGenerator>();
+        auto colour = eastl::make_shared<ParticleColourGenerator>();
         colour->_minStartCol = colour->_maxStartCol = FColour4{0.f, 1.f, 0.5f, 1.f};
         colour->_minEndCol = colour->_maxEndCol = FColour4{1.f, 0.f, 0.5f, 0.f};
         source.addGenerator(colour);
@@ -331,10 +331,10 @@ namespace Divide
     {
         ParticleData data(1u, kPosition | kColour);
         ParticleSource source;
-        source.addGenerator(std::make_shared<ParticleBoxGenerator>());
+        source.addGenerator(eastl::make_shared<ParticleBoxGenerator>());
         CHECK(data.hasChannels(source.requiredChannels()));
 
-        source.addGenerator(std::make_shared<ParticleVelocityFromPositionGenerator>());
+        source.addGenerator(eastl::make_shared<ParticleVelocityFromPositionGenerator>());
         CHECK_FALSE(data.hasChannels(source.requiredChannels()));
         CHECK_FALSE(data.hasChannels(ParticleEulerUpdater{}.requiredChannels()));
         CHECK_FALSE(data.hasChannels(ParticleBasicColourUpdater{}.requiredChannels()));
@@ -350,7 +350,7 @@ namespace Divide
 
     TEST_CASE("Particle source attach is exclusive", "[particles]")
     {
-        auto source = std::make_shared<ParticleSource>(1.f);
+        auto source = eastl::make_shared<ParticleSource>(1.f);
         REQUIRE(source->attach());
         CHECK_FALSE(source->attach());
         source->detach();
@@ -361,7 +361,7 @@ namespace Divide
     {
         ParticleData first(4u, kPosition);
         ParticleData second(4u, kPosition);
-        auto source = std::make_shared<ParticleSource>(1.f);
+        auto source = eastl::make_shared<ParticleSource>(1.f);
         REQUIRE(source->attach());
         source->emit(500'000u, first);
         CHECK(first.aliveCount() == 0u);
@@ -376,7 +376,7 @@ namespace Divide
     TEST_CASE("Particle emitter releaseSources detaches owned sources", "[particles]")
     {
         ParticleEmitter emitter{ ResourceDescriptor<ParticleEmitter>{ "particle_source_release" } };
-        auto source = std::make_shared<ParticleSource>(1.f);
+        auto source = eastl::make_shared<ParticleSource>(1.f);
         emitter.addSource(source);
         CHECK_FALSE(source->attach());
         emitter.releaseSources();

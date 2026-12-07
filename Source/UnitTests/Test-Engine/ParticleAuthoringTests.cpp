@@ -124,7 +124,7 @@ TEST_CASE("Particle XML rejects malformed settings without changing the descript
     checkRejected("particles.capacity", "0");
     {
         ParticleEmitterSettings tooLong;
-        tooLong._texture = std::string(256u, 'x').c_str();
+        tooLong._texture = string(256u, 'x').c_str();
         CHECK_FALSE(ValidateParticleEmitterSettings(tooLong));
     }
     checkRejected("particles.capacity", "32769");
@@ -141,7 +141,7 @@ TEST_CASE("Particle XML rejects malformed settings without changing the descript
     checkRejected("particles.size.<xmlattr>.x", "1");
     checkRejected("particles.colourStart.<xmlattr>.a", "2");
     checkRejected("particles.restitution", "1.1");
-    checkRejected("particles.texture", std::string(256u, 'x').c_str());
+    checkRejected("particles.texture", string(256u, 'x').c_str());
     checkRejected("particles.operations.operation", "velocity");
 
     boost::property_tree::ptree ordered;
@@ -159,12 +159,12 @@ namespace
     {
         struct Entry
         {
-            std::string _name;
+            string _name;
             U32 _refCount{ 0u };
         };
 
         vector<Entry> _live;
-        vector<std::string> _pendingReleases;
+        vector<string> _pendingReleases;
 
         [[nodiscard]] Entry* find(const std::string_view name)
         {
@@ -180,13 +180,13 @@ namespace
                 _pendingReleases.emplace_back(name);
                 return false;
             }
-            _live.push_back({ std::string(name), 1u });
+            _live.push_back({ string(name), 1u });
             return true;
         }
 
         void frameStart()
         {
-            for (const std::string& name : _pendingReleases)
+            for (const string& name : _pendingReleases)
             {
                 Entry* entry = find(name);
                 REQUIRE(entry != nullptr);
@@ -205,7 +205,7 @@ namespace
             return entry == nullptr ? 0u : entry->_refCount;
         }
 
-        [[nodiscard]] std::string add(const std::string_view nodeName, const std::initializer_list<std::string_view> ancestorsNearestFirst, const U64 xmlLoadPath = 0u)
+        [[nodiscard]] string add(const std::string_view nodeName, const std::initializer_list<std::string_view> ancestorsNearestFirst, const U64 xmlLoadPath = 0u)
         {
             const vector<std::string_view> ancestors(ancestorsNearestFirst);
             const U64 identity = ParticleEmitterIdentityHash(nodeName, { ancestors.data(), ancestors.size() }, xmlLoadPath);
@@ -214,7 +214,7 @@ namespace
             return name.c_str();
         }
 
-        void remove(const std::string& name)
+        void remove(const string& name)
         {
             _pendingReleases.emplace_back(name);
         }
@@ -239,12 +239,12 @@ namespace
 TEST_CASE("Particle emitter names stay unique after delete-then-add", "[particles]")
 {
     ParticleNameRegistry registry;
-    const std::string first = registry.add("New_Child_Node_7", {"P", "Root"});
-    const std::string second = registry.add("New_Child_Node_7", {"P", "Root"});
+    const string first = registry.add("New_Child_Node_7", {"P", "Root"});
+    const string second = registry.add("New_Child_Node_7", {"P", "Root"});
     CHECK(first != second);
 
     registry.remove(first);
-    const std::string sameFrame = registry.add("New_Child_Node_7", {"P", "Root"});
+    const string sameFrame = registry.add("New_Child_Node_7", {"P", "Root"});
     CHECK(sameFrame != first);
     CHECK(sameFrame != second);
     CHECK(registry.allUnique());
@@ -254,7 +254,7 @@ TEST_CASE("Particle emitter names stay unique after delete-then-add", "[particle
     CHECK(registry.refCount(second) == 1u);
     CHECK(registry.refCount(sameFrame) == 1u);
 
-    const std::string nextFrame = registry.add("New_Child_Node_7", {"P", "Root"});
+    const string nextFrame = registry.add("New_Child_Node_7", {"P", "Root"});
     CHECK(nextFrame == first);
     registry.frameStart();
     CHECK(registry.refCount(second) == 1u);
@@ -267,8 +267,8 @@ TEST_CASE("Particle emitter names stay unique after reparent-then-add", "[partic
 {
     ParticleNameRegistry registry;
     // The resource keeps its name when its node moves from A to B.
-    const std::string moved = registry.add("Fx", {"A", "Root"});
-    const std::string created = registry.add("Fx", {"A", "Root"});
+    const string moved = registry.add("Fx", {"A", "Root"});
+    const string created = registry.add("Fx", {"A", "Root"});
     CHECK(moved != created);
     CHECK(registry.allUnique());
 }
@@ -278,8 +278,8 @@ TEST_CASE("Particle emitter names stay unique under same-named parents", "[parti
     SECTION("Editor creation probes for a free name")
     {
         ParticleNameRegistry registry;
-        const std::string left = registry.add("Fx", {"Group", "Root"});
-        const std::string right = registry.add("Fx", {"Group", "Root"});
+        const string left = registry.add("Fx", {"Group", "Root"});
+        const string right = registry.add("Fx", {"Group", "Root"});
         CHECK(left != right);
         CHECK(registry.allUnique());
         registry.frameStart();
@@ -291,11 +291,11 @@ TEST_CASE("Particle emitter names stay unique under same-named parents", "[parti
         constexpr U64 leftPath = 0x1111u;
         constexpr U64 rightPath = 0x2222u;
         ParticleNameRegistry forward;
-        const std::string forwardLeft = forward.add("Fx", {"Group", "Root"}, leftPath);
-        const std::string forwardRight = forward.add("Fx", {"Group", "Root"}, rightPath);
+        const string forwardLeft = forward.add("Fx", {"Group", "Root"}, leftPath);
+        const string forwardRight = forward.add("Fx", {"Group", "Root"}, rightPath);
         ParticleNameRegistry reverse;
-        const std::string reverseRight = reverse.add("Fx", {"Group", "Root"}, rightPath);
-        const std::string reverseLeft = reverse.add("Fx", {"Group", "Root"}, leftPath);
+        const string reverseRight = reverse.add("Fx", {"Group", "Root"}, rightPath);
+        const string reverseLeft = reverse.add("Fx", {"Group", "Root"}, leftPath);
         CHECK(forwardLeft != forwardRight);
         CHECK(forwardLeft == reverseLeft);
         CHECK(forwardRight == reverseRight);

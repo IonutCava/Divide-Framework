@@ -226,7 +226,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] SceneGraphNode* addWater(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
                       void            addTerrain(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addParticleEmitter(std::string_view name,
-                                                         std::shared_ptr<ParticleData> data,
+                                                         eastl::shared_ptr<ParticleData> data,
                                                          SceneGraphNode* parentNode,
                                                          const ParticleEmitterSettings* settings = nullptr,
                                                          const SceneGraphNodeDescriptor* nodeDescriptor = nullptr,

@@ -76,7 +76,7 @@ namespace Divide {
         dirtyComponents.clear();
     }
 
-    void TransformSystem::resolveWorldTransforms(const std::span<SceneGraphNode* const> nodes)
+    void TransformSystem::resolveWorldTransforms(const eastl::span<SceneGraphNode* const> nodes)
     {
         if (nodes.empty())
         {

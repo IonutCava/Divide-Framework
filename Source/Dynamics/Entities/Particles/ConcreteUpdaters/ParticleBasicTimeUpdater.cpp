@@ -19,7 +19,7 @@ void ParticleBasicTimeUpdater::update(const U64 deltaTimeUS, ParticleData& data)
         }
         else
         {
-            lifetime.y = std::clamp(1.f - lifetime.x * lifetime.z, 0.f, 1.f);
+            lifetime.y = eastl::clamp(1.f - lifetime.x * lifetime.z, 0.f, 1.f);
             ++i;
         }
     }
