@@ -903,7 +903,9 @@ exit $LASTEXITCODE
         }
     }
 
-    function Read-MidFrameAlloc([string] $Attempt, [string] $ExpectedRunID, [int] $ExpectedTarget, [string] $ExpectedMode)
+    # -AllowLegacyRecord is for resuming an interrupted attempt only: a renderer built before
+    # origin_script_vm existed wrote otherwise complete version-1 records without it.
+    function Read-MidFrameAlloc([string] $Attempt, [string] $ExpectedRunID, [int] $ExpectedTarget, [string] $ExpectedMode, [switch] $AllowLegacyRecord)
     {
         $invalid = {
             param([string] $msg)
@@ -994,6 +996,13 @@ exit $LASTEXITCODE
         $requiredStringKeys = @(
             'run_id', 'mode', 'coverage', 'material_view', 'allowed_reasons', 'failure_reason', 'render_outcome', 'alloc_outcome'
         )
+
+        $legacyOptionalKeys = @('origin_script_vm')
+        $scriptVmAvailable = $fields.ContainsKey('origin_script_vm')
+        if ($AllowLegacyRecord -and -not $scriptVmAvailable)
+        {
+            $requiredU64Keys = @($requiredU64Keys | Where-Object { $_ -notin $legacyOptionalKeys })
+        }
 
         foreach ($k in ($requiredU64Keys + $requiredStringKeys))
         {
@@ -1135,6 +1144,8 @@ exit $LASTEXITCODE
             AllocOutcome = $fields['alloc_outcome']
             FailureReason = $fields['failure_reason']
             ExcessVector = $excess
+            # 'unavailable' for a legacy record, never a measured zero
+            ScriptVmAllocations = if ($scriptVmAvailable) { [string]$parsed['origin_script_vm'] } else { 'unavailable' }
         }
     }
 
@@ -1846,7 +1857,7 @@ exit $LASTEXITCODE
         $envRunID = if ($null -ne $envInfo.PSObject.Properties['runID'] -and $envInfo.runID)
                     { [string]$envInfo.runID }
                     else { '' }
-        $alloc = Read-MidFrameAlloc $Attempt $envRunID $envTarget $envMode
+        $alloc = Read-MidFrameAlloc $Attempt $envRunID $envTarget $envMode -AllowLegacyRecord
         if ($alloc.Valid -and $alloc.RenderOutcome -eq 'success' -and
             $alloc.AllocOutcome -in @('mid_frame_alloc_budget', 'mid_frame_alloc_coverage'))
         {
@@ -1889,7 +1900,7 @@ exit $LASTEXITCODE
             if ($stalledContinuation) { $script:State.stalledNonDeviceAttempt = '' }
             Update-FailurePolicy $signature $progress.Presents $false $attempt $allocFailure.ExcessVector
             Save-State
-            Write-Timeline "Recovered interrupted attempt: kind=$kind signature=$signature presents=$($progress.Presents)."
+            Write-Timeline "Recovered interrupted attempt: kind=$kind signature=$signature presents=$($progress.Presents) origin_script_vm=$($allocFailure.ScriptVmAllocations)."
             return
         }
 

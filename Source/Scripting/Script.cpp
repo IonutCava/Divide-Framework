@@ -16,6 +16,13 @@ namespace
 {
     constexpr std::string_view SCRIPT_EXTENSION = ".luau";
 
+    struct PendingWatch
+    {
+        ResourcePath _directory;
+        std::chrono::steady_clock::time_point _nextAttempt;
+        bool _failureLogged{ false };
+    };
+
     struct ScriptRegistry
     {
         moodycamel::ConcurrentQueue<ResourcePath> _directoriesToWatch;
@@ -23,10 +30,18 @@ namespace
         Mutex _lock;
         vector<Script*> _scripts;
         vector<ResourcePath> _watchedDirectories;
+        // Directories that could not be watched yet, retried every WATCH_RETRY_INTERVAL_MS
+        vector<PendingWatch> _pendingWatches;
         FileWatcher* _watcher{ nullptr };
     };
 
     NO_DESTROY ScriptRegistry g_registry;
+
+    [[nodiscard]] bool HasScriptExtension( const std::string_view path ) noexcept
+    {
+        return path.size() >= SCRIPT_EXTENSION.size() &&
+               Util::CompareIgnoreCase( path.substr( path.size() - SCRIPT_EXTENSION.size() ), SCRIPT_EXTENSION );
+    }
 
     UpdateListener g_fileWatcherListener( []( const std::string_view dir, const std::string_view file, const FileUpdateEvent evt )
     {
@@ -35,24 +50,51 @@ namespace
 
     void WatchPendingDirectories()
     {
+        const auto now = std::chrono::steady_clock::now();
+
         ResourcePath directory;
         while ( g_registry._directoriesToWatch.try_dequeue( directory ) )
         {
-            if ( g_registry._watcher == nullptr ||
-                 eastl::find( g_registry._watchedDirectories.cbegin(), g_registry._watchedDirectories.cend(), directory ) != g_registry._watchedDirectories.cend() )
+            const bool watched = eastl::find( g_registry._watchedDirectories.cbegin(), g_registry._watchedDirectories.cend(), directory ) != g_registry._watchedDirectories.cend();
+            const bool pending = eastl::find_if( g_registry._pendingWatches.cbegin(), g_registry._pendingWatches.cend(),
+                                                 [&directory]( const PendingWatch& entry ) { return entry._directory == directory; } ) != g_registry._pendingWatches.cend();
+            if ( !watched && !pending )
             {
+                g_registry._pendingWatches.push_back( PendingWatch{ directory, now, false } );
+            }
+        }
+
+        if ( g_registry._watcher == nullptr )
+        {
+            return;
+        }
+
+        for ( auto it = g_registry._pendingWatches.begin(); it != g_registry._pendingWatches.end(); )
+        {
+            if ( now < it->_nextAttempt )
+            {
+                ++it;
                 continue;
             }
 
             try
             {
-                (*g_registry._watcher)().addWatch( directory.string().c_str(), &g_fileWatcherListener );
-                g_registry._watchedDirectories.push_back( directory );
+                (*g_registry._watcher)().addWatch( it->_directory.string().c_str(), &g_fileWatcherListener );
+                g_registry._watchedDirectories.push_back( it->_directory );
+                it = g_registry._pendingWatches.erase( it );
+                continue;
             }
             catch ( const std::exception& e )
             {
-                Console::errorfn( LOCALE_STR( "SCRIPT_OTHER_EXCEPTION" ), e.what() );
+                if ( !it->_failureLogged )
+                {
+                    Console::errorfn( LOCALE_STR( "SCRIPT_WATCH_FAILED" ), it->_directory.string(), e.what() );
+                    it->_failureLogged = true;
+                }
             }
+
+            it->_nextAttempt = now + std::chrono::milliseconds( Config::Scripting::WATCH_RETRY_INTERVAL_MS );
+            ++it;
         }
     }
 } //namespace
@@ -60,9 +102,13 @@ namespace
 Script::Script( const std::string_view scriptPathOrCode )
     : GUIDWrapper()
 {
-    if ( scriptPathOrCode.ends_with( SCRIPT_EXTENSION ) )
+    if ( HasScriptExtension( scriptPathOrCode ) )
     {
         _scriptFile = splitPathToNameAndLocation( ResourcePath{ scriptPathOrCode } );
+        if ( _scriptFile._path.empty() )
+        {
+            _scriptFile._path = ResourcePath{ "." };
+        }
         _name = _scriptFile._fileName.c_str();
 
         if constexpr ( !Config::Build::IS_SHIPPING_BUILD )
@@ -181,6 +227,7 @@ bool Script::OnShutdown()
             g_registry._watcher = nullptr;
         }
         g_registry._watchedDirectories.clear();
+        g_registry._pendingWatches.clear();
 
         ResourcePath directory;
         while ( g_registry._directoriesToWatch.try_dequeue( directory ) )
@@ -197,7 +244,7 @@ bool Script::OnShutdown()
 
 void Script::onScriptModify( const std::string_view dir, const std::string_view script, const FileUpdateEvent evt )
 {
-    if ( evt != FileUpdateEvent::DELETED && script.ends_with( SCRIPT_EXTENSION ) )
+    if ( evt != FileUpdateEvent::DELETED && HasScriptExtension( script ) )
     {
         g_registry._modifiedFiles.enqueue( ResourcePath{ dir } / script );
     }
@@ -221,7 +268,7 @@ Script::FunctionHandle Script::findFunction( const char* name )
     {
         if ( cached._nameHash == nameHash )
         {
-            return FunctionHandle{ cached._ref, _generation };
+            return FunctionHandle{ getGUID(), cached._ref, _generation };
         }
     }
 
@@ -237,7 +284,7 @@ Script::FunctionHandle Script::findFunction( const char* name )
     const I32 ref = lua_ref( _thread, -1 );
     lua_pop( _thread, 1 );
     _functionRefs.push_back( FunctionRef{ nameHash, ref } );
-    return FunctionHandle{ ref, _generation };
+    return FunctionHandle{ getGUID(), ref, _generation };
 }
 
 void Script::onReload( ReloadCallback&& callback )
@@ -302,6 +349,12 @@ bool Script::runBody( const I32 resultCount )
         _registered = true;
     }
 
+    if ( _activeCalls > 0u )
+    {
+        reportError( "a script cannot run its body again from inside one of its own calls" );
+        return false;
+    }
+
     if ( _bytecode.empty() )
     {
         reportError( "the script has no compiled code" );
@@ -318,8 +371,14 @@ bool Script::runBody( const I32 resultCount )
     luaL_sandboxthread( thread );
 
     const string chunkName = "=" + _name;
-    if ( luau_load( thread, chunkName.c_str(), _bytecode.data(), _bytecode.size(), 0 ) != 0 ||
-         lua_pcall( thread, 0, resultCount, 0 ) != LUA_OK )
+    bool succeeded = luau_load( thread, chunkName.c_str(), _bytecode.data(), _bytecode.size(), 0 ) == 0;
+    if ( succeeded )
+    {
+        ++_activeCalls;
+        succeeded = lua_pcall( thread, 0, resultCount, 0 ) == LUA_OK;
+        --_activeCalls;
+    }
+    if ( !succeeded )
     {
         reportError( thread );
         lua_pop( _state, 1 );
@@ -354,17 +413,21 @@ bool Script::canModifyGlobals( const char* name )
 
 bool Script::isCallable( const FunctionHandle handle ) const noexcept
 {
-    return _thread != nullptr && handle.valid() && handle._generation == _generation;
+    return _thread != nullptr && handle.valid() && handle._scriptGUID == getGUID() && handle._generation == _generation;
 }
 
 bool Script::finishCall( const I32 argCount )
 {
-    if ( lua_pcall( _thread, argCount, 0, 0 ) == LUA_OK )
+    lua_State* thread = _thread;
+    ++_activeCalls;
+    const I32 status = lua_pcall( thread, argCount, 0, 0 );
+    --_activeCalls;
+    if ( status == LUA_OK )
     {
         return true;
     }
 
-    reportError( _thread );
+    reportError( thread );
     return false;
 }
 
@@ -397,8 +460,12 @@ void Script::reload()
     }
 
     Console::printfn( LOCALE_STR( "SCRIPT_RELOADED" ), _name );
-    for ( const ReloadCallback& callback : _reloadCallbacks )
+    // A callback may register more callbacks; those run from the next reload, and copies keep
+    // the running callback valid if the vector grows
+    const size_t callbackCount = _reloadCallbacks.size();
+    for ( size_t i = 0u; i < callbackCount; ++i )
     {
+        const ReloadCallback callback = _reloadCallbacks[i];
         callback( *this );
     }
 }

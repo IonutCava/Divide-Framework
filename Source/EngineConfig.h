@@ -339,6 +339,8 @@ namespace Scripting {
     constexpr size_t MAX_LOGGED_ERRORS = 32u;
     /// Upper bound for a Luau VM with the standard libraries after a trivial body ran (measured about 330 KB)
     constexpr size_t EMPTY_VM_MEMORY_BUDGET_BYTES = 384u * 1024u;
+    /// How often hot reload retries watching a script directory that could not be watched, such as one not created yet
+    constexpr U32 WATCH_RETRY_INTERVAL_MS = 1000u;
 } // namespace Scripting
 
 /// Error callbacks, validations, buffer checks, etc. are controlled by this flag. Heavy performance impact!

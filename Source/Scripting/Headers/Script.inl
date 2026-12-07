@@ -38,7 +38,7 @@ namespace Divide
 namespace ScriptDetail
 {
     template<typename T>
-    concept ScriptNumber = std::is_arithmetic_v<T> && !std::is_same_v<T, bool>;
+    concept ScriptNumber = (std::is_integral_v<T> && !std::is_same_v<T, bool>) || std::is_same_v<T, F32> || std::is_same_v<T, D64>;
 
     template<typename T>
     concept ScriptValue = ScriptNumber<T> || std::is_same_v<T, bool> || std::is_same_v<T, vec3<F32>>;
@@ -148,14 +148,24 @@ namespace ScriptDetail
         }
         else if constexpr ( std::is_same_v<T, std::string_view> )
         {
+            // luaL_checklstring would accept a number and convert it in place
+            if ( lua_type( state, index ) != LUA_TSTRING )
+            {
+                luaL_typeerror( state, index, "string" );
+            }
             size_t length = 0u;
-            const char* text = luaL_checklstring( state, index, &length );
+            const char* text = lua_tolstring( state, index, &length );
             return std::string_view{ text, length };
         }
         else
         {
+            // luaL_checknumber would accept a numeric string such as "7"
+            if ( lua_type( state, index ) != LUA_TNUMBER )
+            {
+                luaL_typeerror( state, index, "number" );
+            }
             T ret{};
-            if ( !NumberTo( luaL_checknumber( state, index ), ret ) )
+            if ( !NumberTo( lua_tonumber( state, index ), ret ) )
             {
                 luaL_error( state, "argument #%d is out of range for its type", index );
             }

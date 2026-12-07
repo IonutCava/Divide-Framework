@@ -577,6 +577,166 @@ TEST_CASE( "Script reload callbacks may create and destroy other scripts", "[scr
     CHECK_TRUE( second == nullptr );
 }
 
+TEST_CASE( "Script handles only run on the script that issued them", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    D64 reported = 0.0;
+    Script first( "function value() report(1) end" );
+    Script second( "function value() report(2) end" );
+    CHECK_TRUE( first.registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+    CHECK_TRUE( second.registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+    CHECK_TRUE( first.eval() );
+    CHECK_TRUE( second.eval() );
+
+    const Script::FunctionHandle firstValue = first.findFunction( "value" );
+    const Script::FunctionHandle secondValue = second.findFunction( "value" );
+    REQUIRE( firstValue.valid() );
+    REQUIRE( secondValue.valid() );
+    // Same generation and, as the first references in fresh VMs, the same registry reference
+    CHECK_EQUAL( firstValue._generation, secondValue._generation );
+
+    CHECK_FALSE( second.call( firstValue ) );
+    CHECK_COMPARE( reported, 0.0 );
+    CHECK_TRUE( second.call( secondValue ) );
+    CHECK_COMPARE( reported, 2.0 );
+    CHECK_TRUE( first.call( firstValue ) );
+    CHECK_COMPARE( reported, 1.0 );
+}
+
+TEST_CASE( "Script bound functions reject strings for numbers and numbers for strings", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    D64 number = 0.0;
+    string text;
+    Script input( R"(
+        function numberFromString() takeNumber("7") end
+        function textFromNumber() takeText(7) end
+        function numberFromNumber() takeNumber(7) end
+        function textFromText() takeText("seven") end
+    )" );
+    CHECK_TRUE( input.registerFunction( "takeNumber", [&number]( const D64 v ) { number = v; } ) );
+    CHECK_TRUE( input.registerFunction( "takeText", [&text]( const std::string_view v ) { text.assign( v.data(), v.size() ); } ) );
+    CHECK_TRUE( input.eval() );
+
+    CHECK_FALSE( input.call( input.findFunction( "numberFromString" ) ) );
+    CHECK_FALSE( input.call( input.findFunction( "textFromNumber" ) ) );
+    CHECK_EQUAL( input.errorCount(), 2u );
+    CHECK_COMPARE( number, 0.0 );
+    CHECK_TRUE( text.empty() );
+
+    CHECK_TRUE( input.call( input.findFunction( "numberFromNumber" ) ) );
+    CHECK_TRUE( input.call( input.findFunction( "textFromText" ) ) );
+    CHECK_COMPARE( number, 7.0 );
+    CHECK_TRUE( text == "seven" );
+}
+
+TEST_CASE( "Script cannot run its body again from inside one of its own calls", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    bool nestedEval = true;
+    D64 reported = 0.0;
+    Script input( "function value() reenter() report(1) end" );
+    CHECK_TRUE( input.registerFunction( "reenter", [&input, &nestedEval]() { nestedEval = input.eval(); } ) );
+    CHECK_TRUE( input.registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+    CHECK_TRUE( input.eval() );
+
+    const Script::FunctionHandle value = input.findFunction( "value" );
+    const U32 generation = input.generation();
+    CHECK_TRUE( input.call( value ) );
+    CHECK_FALSE( nestedEval );
+    CHECK_COMPARE( reported, 1.0 );
+    CHECK_EQUAL( input.generation(), generation );
+    CHECK_EQUAL( input.errorCount(), 1u );
+
+    // The guard is released after the call, so the body can run again
+    CHECK_TRUE( input.eval() );
+}
+
+TEST_CASE( "Script reload callbacks may register more callbacks", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    const std::filesystem::path directory = MakeFixtureDirectory( "nested-callbacks" );
+    const std::filesystem::path scriptPath = directory / "nested.luau";
+    SCOPE_EXIT
+    {
+        std::error_code error;
+        std::filesystem::remove_all( directory, error );
+    };
+    WriteTextFile( scriptPath, "function f() end" );
+
+    Script input( scriptPath.string() );
+    I32 outerCalls = 0;
+    I32 innerCalls = 0;
+    input.onReload( [&outerCalls, &innerCalls]( Script& script )
+    {
+        ++outerCalls;
+        for ( U8 i = 0u; i < 16u; ++i )
+        {
+            script.onReload( [&innerCalls]( Script& ) { ++innerCalls; } );
+        }
+    });
+    CHECK_TRUE( input.eval() );
+
+    WriteTextFile( scriptPath, "function f() return 1 end" );
+    NotifyModified( scriptPath );
+    CHECK_EQUAL( outerCalls, 1 );
+    CHECK_EQUAL( innerCalls, 0 );
+
+    WriteTextFile( scriptPath, "function f() return 2 end" );
+    NotifyModified( scriptPath );
+    CHECK_EQUAL( outerCalls, 2 );
+    CHECK_EQUAL( innerCalls, 16 );
+}
+
+TEST_CASE( "Script file paths accept any extension case and bare file names", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    SECTION( "An upper-case extension loads the file and hot-reloads" )
+    {
+        const std::filesystem::path directory = MakeFixtureDirectory( "upper" );
+        const std::filesystem::path scriptPath = directory / "Update.LUAU";
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( directory, error );
+        };
+        WriteTextFile( scriptPath, "return 1" );
+
+        Script input( scriptPath.string() );
+        I32 reloads = 0;
+        input.onReload( [&reloads]( Script& ) { ++reloads; } );
+        D64 result = 0.0;
+        CHECK_TRUE( input.eval( result ) );
+        CHECK_COMPARE( result, 1.0 );
+
+        WriteTextFile( scriptPath, "return 2" );
+        NotifyModified( scriptPath );
+        CHECK_EQUAL( reloads, 1 );
+    }
+
+    SECTION( "A bare file name loads from the working directory" )
+    {
+        const std::string fileName = "divide-script-bare-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) + ".luau";
+        const std::filesystem::path scriptPath = std::filesystem::current_path() / fileName;
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove( scriptPath, error );
+        };
+        WriteTextFile( scriptPath, "return 3" );
+
+        Script input( fileName );
+        D64 result = 0.0;
+        CHECK_TRUE( input.eval( result ) );
+        CHECK_COMPARE( result, 3.0 );
+    }
+}
+
 TEST_CASE( "An empty script VM stays within its memory budget", "[scripting]" )
 {
     const ScriptTestScope scope{};
