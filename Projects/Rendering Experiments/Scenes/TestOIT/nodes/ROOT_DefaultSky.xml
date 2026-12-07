@@ -15,7 +15,7 @@
     <Weather__Scale__(__x__1e-5)>7.79298162</Weather__Scale__(__x__1e-5)>
     <Use__Day__Skybox>false</Use__Day__Skybox>
     <Use__Night__Skybox>true</Use__Night__Skybox>
-    <Enable__Procedural__Clouds>true</Enable__Procedural__Clouds>
+    <Enable__Procedural__Clouds>false</Enable__Procedural__Clouds>
     <Night__Colour r="0" g="0" b="0" a="1"/>
     <Moon__Colour r="1.10000002" g="1" b="0.800000012" a="1"/>
     <Moon__Scale>0.00999999978</Moon__Scale>

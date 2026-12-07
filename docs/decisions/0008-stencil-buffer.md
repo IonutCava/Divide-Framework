@@ -100,6 +100,10 @@ against a depth-stencil screen target, so this work lands first.
 - **Frame time:** attaching stencil must not change frame time beyond run-to-run
   noise in a Release smoke A/B. Highlight passes cost a handful of extra draws
   per highlighted object.
+- **OIT mask:** the composite must not cost more than the unmasked composite.
+  Measured on an RX 9070 XT in Release at 1080p with 4x MSAA (`TestOIT`): the
+  `OIT Composition` GPU scope drops from 0.08 ms to 0.03 ms; `OIT Accumulation`
+  stays at 0.04 ms.
 
 ## Consequences
 
