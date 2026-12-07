@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<entities>
+    <node name="Rock &amp; Moss" type="TRANSFORM">
+        <note>a &lt; b &gt; c &quot;quoted&quot; &apos;single&apos; &#65;</note>
+    </node>
+</entities>
