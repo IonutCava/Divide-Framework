@@ -716,6 +716,29 @@ namespace Divide
         bool _writeWarned = false;
     };
 
+    /// Attorney client that terrain body creation uses to record and query pose and geometry rejection.
+    class JoltTerrainColliderGate
+    {
+      public:
+        [[nodiscard]] static bool stillRejected(const RigidBodyComponent& body, const TerrainPoseKey& pose, const U64 heightRevision) noexcept
+        {
+            return RigidBodyComponent::Attorney::terrainTransformStillRejected(body, pose, heightRevision);
+        }
+        /// Returns whether the body was already rejected before this call
+        static bool rejectPose(RigidBodyComponent& body, const TerrainPoseKey& pose, const U64 heightRevision) noexcept
+        {
+            return RigidBodyComponent::Attorney::setTerrainTransformRejected(body, true, pose, heightRevision);
+        }
+        static void acceptPose(RigidBodyComponent& body) noexcept
+        {
+            RigidBodyComponent::Attorney::setTerrainTransformRejected(body, false);
+        }
+        static void rejectGeometry(RigidBodyComponent& body) noexcept
+        {
+            RigidBodyComponent::Attorney::rejectTerrainGeometry(body);
+        }
+    };
+
     namespace 
     {
         constexpr JPH::uint cNumBodyMutexes = 0;
@@ -1202,6 +1225,14 @@ namespace Divide
                    !JPH::ScaleHelpers::IsZeroScale(scaleOut);
         }
 
+        [[nodiscard]] TerrainPoseKey PackTerrainPoseKey(const TransformValues& world) noexcept
+        {
+            const auto& q = world._orientation;
+            const float3& t = world._translation;
+            const float3& s = world._scale;
+            return { q.X(), q.Y(), q.Z(), q.W(), t.x, t.y, t.z, s.x, s.y, s.z };
+        }
+
         [[nodiscard]] bool IsFiniteAABox(const JPH::AABox& bounds)
         {
             return std::isfinite(bounds.mMin.GetX()) && std::isfinite(bounds.mMin.GetY()) && std::isfinite(bounds.mMin.GetZ()) &&
@@ -1248,6 +1279,58 @@ namespace Divide
                 }
             }
             return true;
+        }
+
+        enum class TerrainCreateResult : U8
+        {
+            READY = 0u,
+            SKIPPED,
+            POSE_REJECTED,
+            POSE_STILL_REJECTED,
+            GEOMETRY_REJECTED
+        };
+
+        /// Gates terrain body creation. The cheap pose checks run before acquire() cooks or scans the heightfield, and a pose
+        /// rejected at the same pending transform and height revision is skipped until either changes.
+        template<typename AcquireFn>
+        [[nodiscard]] TerrainCreateResult PrepareTerrainCollider(RigidBodyComponent& parentComp, const TransformValues& world,
+                                                                 const U64 heightRevision, JPH::ShapeRefC& cookedOut, AcquireFn&& acquire)
+        {
+            const TerrainPoseKey poseKey = PackTerrainPoseKey(world);
+            if (JoltTerrainColliderGate::stillRejected(parentComp, poseKey, heightRevision))
+            {
+                return TerrainCreateResult::SKIPPED;
+            }
+
+            const auto rejectPose = [&]()
+            {
+                return JoltTerrainColliderGate::rejectPose(parentComp, poseKey, heightRevision)
+                    ? TerrainCreateResult::POSE_STILL_REJECTED
+                    : TerrainCreateResult::POSE_REJECTED;
+            };
+
+            JPH::Quat rotation;
+            JPH::Vec3 joltScale;
+            if (!TerrainPoseBasicsValid(world, rotation, joltScale))
+            {
+                return rejectPose();
+            }
+
+            cookedOut = acquire();
+            if (cookedOut == nullptr)
+            {
+                JoltTerrainColliderGate::rejectGeometry(parentComp);
+                return TerrainCreateResult::GEOMETRY_REJECTED;
+            }
+
+            if (!IsValidTerrainPose(world, *cookedOut.GetPtr()))
+            {
+                cookedOut = nullptr;
+                return rejectPose();
+            }
+
+            JoltTerrainColliderGate::acceptPose(parentComp);
+            return TerrainCreateResult::READY;
         }
 
         /// Suspended terrain stays out of the world on scene reactivation until frame-start syncShapeFromSceneNode refreshes it.
@@ -2466,23 +2549,24 @@ namespace Divide
             const Terrain& terrain = node->getNode<Terrain>();
             cookedHeightRevision = terrain.collisionHeightRevision();
             const auto start = std::chrono::steady_clock::now();
-            cookedStaticShape = AcquireTerrainHeightfield(_shapeCache.get(), terrain.getVerts(), terrain.getDimensions());
-            if (cookedStaticShape == nullptr)
+            const TerrainCreateResult prepared = PrepareTerrainCollider(parentComp, worldTransform, cookedHeightRevision, cookedStaticShape,
+                                                                        [&]()
+                                                                        {
+                                                                            return AcquireTerrainHeightfield(_shapeCache.get(), terrain.getVerts(), terrain.getDimensions());
+                                                                        });
+            switch (prepared)
             {
-                Console::warnfn("PhysicsJolt: invalid heightfield grid on terrain [ {} ]", node->name().c_str());
-                RigidBodyComponent::Attorney::rejectTerrainGeometry(parentComp);
-                return nullptr;
-            }
-
-            const bool invalidPose = !IsValidTerrainPose(worldTransform, *cookedStaticShape.GetPtr());
-            const bool alreadyRejected = RigidBodyComponent::Attorney::setTerrainTransformRejected(parentComp, invalidPose);
-            if (invalidPose)
-            {
-                if (!alreadyRejected)
-                {
+                case TerrainCreateResult::READY: break;
+                case TerrainCreateResult::GEOMETRY_REJECTED:
+                    Console::warnfn("PhysicsJolt: invalid heightfield grid on terrain [ {} ]", node->name().c_str());
+                    return nullptr;
+                case TerrainCreateResult::POSE_REJECTED:
                     Console::warnfn("PhysicsJolt: terrain collider [ {} ] has an invalid transform", node->name().c_str());
-                }
-                return nullptr;
+                    return nullptr;
+                case TerrainCreateResult::SKIPPED:
+                case TerrainCreateResult::POSE_STILL_REJECTED:
+                default:
+                    return nullptr;
             }
 
             const auto duration = std::chrono::duration<D64, std::milli>(std::chrono::steady_clock::now() - start);
@@ -3119,6 +3203,78 @@ namespace Divide
             }
             return vertices;
         }
+
+        /// Height of the first downward hit on the shape Jolt has installed on the body, or NaN on a miss.
+        [[nodiscard]] F32 InstalledShapeHitHeight(const JPH::BodyInterface& bodies, const JPH::BodyID bodyID, const F32 x, const F32 z)
+        {
+            const JPH::TransformedShape installed = bodies.GetTransformedShape(bodyID);
+            const JPH::RRayCast ray{ JPH::RVec3(x, 100.f, z), JPH::Vec3(0.f, -200.f, 0.f) };
+            JPH::RayCastResult hit;
+            if (!installed.CastRay(ray, hit))
+            {
+                return std::numeric_limits<F32>::quiet_NaN();
+            }
+            return to_F32(ray.GetPointOnRay(hit.mFraction).GetY());
+        }
+
+        /// The heightfield Jolt has installed on the body, looking through a ScaledShape wrapper.
+        [[nodiscard]] const JPH::Shape* InstalledInnerShape(const JPH::BodyInterface& bodies, const JPH::BodyID bodyID)
+        {
+            const JPH::RefConst<JPH::Shape> installed = bodies.GetShape(bodyID);
+            const JPH::Shape* shape = installed.GetPtr();
+            if (shape != nullptr && shape->GetSubType() == JPH::EShapeSubType::Scaled)
+            {
+                shape = static_cast<const JPH::ScaledShape*>(shape)->GetInnerShape();
+            }
+            return shape;
+        }
+
+    }
+
+    std::array<PhysicsJoltRayTestAccess::TerrainCreateGateStep, 6> PhysicsJoltRayTestAccess::probeTerrainCreateGate(PhysicsJolt& backend)
+    {
+        std::array<TerrainCreateGateStep, 6> steps{};
+
+        ECS::ECSEngine engine;
+        const ECS::EntityId entityId = engine.GetEntityManager()->CreateEntity<TickPoseHarnessEntity>();
+        auto* rigidBody = engine.GetComponentManager()->AddComponent<RigidBodyComponent>(entityId, nullptr, backend.context());
+        if (rigidBody == nullptr)
+        {
+            engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+            return steps;
+        }
+
+        const vec2<U16> dimensions{ 64u, 64u };
+        const vector<VertexBuffer::Vertex> vertices = MakeFlatTerrainVerts(dimensions, 0.f);
+        U32 acquireCount = 0u;
+        const auto attempt = [&](const float3& translation, const float3& scale, const U64 revision) -> TerrainCreateGateStep
+        {
+            TransformValues world{};
+            world._translation = translation;
+            world._orientation = quatf{};
+            world._scale = scale;
+            JPH::ShapeRefC cooked;
+            const TerrainCreateResult result = PrepareTerrainCollider(*rigidBody, world, revision, cooked, [&]()
+            {
+                ++acquireCount;
+                return AcquireTerrainHeightfield(backend._shapeCache.get(), vertices, dimensions);
+            });
+            return { acquireCount, to_U8(result) };
+        };
+
+        const float3 zeroScale{ 0.f, 1.f, 1.f };
+        const float3 unitScale{ 1.f, 1.f, 1.f };
+        const float3 overflowScale{ F32_MAX / 64.f, 1.f, 1.f };
+        const float3 overflowTranslation{ 0.75f * F32_MAX, 0.f, 0.f };
+        steps[0] = attempt(float3{}, zeroScale, 1u);
+        steps[1] = attempt(float3{}, zeroScale, 1u);
+        steps[2] = attempt(float3{}, unitScale, 1u);
+        steps[3] = attempt(overflowTranslation, overflowScale, 1u);
+        steps[4] = attempt(overflowTranslation, overflowScale, 1u);
+        steps[5] = attempt(overflowTranslation, overflowScale, 2u);
+
+        engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+        return steps;
     }
 
     bool PhysicsJoltRayTestAccess::suspendsTerrainWhenHeightDataCleared(PhysicsJolt& backend)
@@ -3263,10 +3419,14 @@ namespace Divide
             asset->_testReloadVertices = MakeFlatTerrainVerts(dimensions, 4.f);
             asset->_testReloadHeightData = true;
             asset->syncShapeFromSceneNode();
+            // Same scale and pose: the probe must see the new surface on the shape Jolt installed, not only the cached one.
+            const F32 hitHeight = InstalledShapeHitHeight(bodies, bodyID, 0.5f, 0.5f);
             rebuilt = asset->isInWorld() &&
                       !asset->_shapeSuspended &&
                       asset->_cookedStaticShape != nullptr &&
                       asset->_cookedStaticShape.GetPtr() != previousCooked &&
+                      InstalledInnerShape(bodies, bodyID) == asset->_cookedStaticShape.GetPtr() &&
+                      std::abs(hitHeight - 4.f) < 0.05f &&
                       asset->_cookedHeightRevision == 2u;
         }
 
@@ -3455,6 +3615,8 @@ namespace Divide
                    !asset->_terrainPoseSuspended &&
                    !asset->_shapeSuspended &&
                    asset->_cookedStaticShape != nullptr &&
+                   asset->_cookedStaticShape.GetPtr() != field.GetPtr() &&
+                   InstalledInnerShape(bodies, bodyID) == asset->_cookedStaticShape.GetPtr() &&
                    asset->_cookedHeightRevision == 2u;
         }
 

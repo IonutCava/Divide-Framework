@@ -359,9 +359,30 @@ namespace Divide
             std::stringstream shortFile;
             shortFile.write( "0123456789ABCDE", expectedBytes - 1 );
             const TerrainRawSampleLoad loaded = ReadTerrainRawSamples( shortFile, expectedBytes );
-            CHECK( loaded._bytes.empty() );
+            REQUIRE( loaded._bytes.size() == to_size( expectedBytes ) );
+            CHECK( loaded._bytes[expectedBytes - 2] == static_cast<U8>( 'E' ) );
+            CHECK( loaded._bytes.back() == 0u );
             CHECK_FALSE( loaded._exactSize );
+            CHECK( loaded._truncated );
         }
+    }
+
+    TEST_CASE( "Terrain loader keeps a short RAW prefix for CPU geometry but not for collision", "[terrain]" )
+    {
+        // 64x64 U16 samples missing the last two bytes: 4095 complete samples, the last one zero-filled.
+        constexpr I64 expectedBytes = 64 * 64 * 2;
+        std::string bytes( to_size( expectedBytes - 2 ), static_cast<char>( 0x7F ) );
+        std::stringstream shortFile;
+        shortFile.write( bytes.data(), expectedBytes - 2 );
+
+        const TerrainCollisionRawUpdate loaded = LoadTerrainCollisionRaw( &shortFile, expectedBytes );
+        REQUIRE( loaded._bytes.size() == to_size( expectedBytes ) );
+        CHECK( loaded._bytes[to_size( expectedBytes - 3 )] == 0x7Fu );
+        CHECK( loaded._bytes[to_size( expectedBytes - 2 )] == 0u );
+        CHECK( loaded._bytes[to_size( expectedBytes - 1 )] == 0u );
+        CHECK( loaded._truncated );
+        CHECK_FALSE( loaded._hadTrailingBytes );
+        CHECK_FALSE( loaded._collisionHeightDataValid );
     }
 
     TEST_CASE( "Terrain loader clears collision validity when a later RAW open fails", "[terrain]" )
