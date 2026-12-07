@@ -248,7 +248,8 @@ yet fails a run when they are missed.
   `PhysicsAPIWrapper::presentEnded` logs `[PerfMetrics] physics frames= steps= stepMS
   mean= max= syncMS mean= max= writeBackMS mean= max= bodies= activeBodies= bodyCap=
   pairCap= contactCap= tempAllocatorMiB= syncMatch= syncTeleport= syncRebase=
-  writeBack= writeSkipEdit= writeSkipLocal= writeSkipParent= writeReparentFail=` every
+  writeBack= writeSkipEdit= writeSkipLocal= writeSkipParent= writeReparentFail=
+  waterVolumes= buoyant=` every
   64 presents, the same interval as the renderer's `[PerfMetrics]` lines. Each phase
   (`PhysicsPhaseTimer`) sums its Kernel ticks within a present; `mean` is over presents
   and `max` is the worst single present, so a hitch present that catches up four ticks
@@ -437,9 +438,67 @@ its terrain beneath the dynamic-body field and the quad ramp, with the legacy
 box ground below the heightfield's minimum. The collider overlay draws small
 terrain grids and shows bounds for larger ones.
 
+## Water buoyancy
+
+Water is a buoyancy volume, not a solid collider. Bodies pass through the surface and
+are pushed up and slowed by the fluid.
+
+- **Volume source.** Every `WaterPlane` node (`TYPE_WATER`) that has a
+  `RigidBodyComponent` and has finished loading gets a water volume. `PhysicsJolt::createRigidActor`
+  returns a `PhysicsWaterVolumeJolt` for it instead of creating a body. The volume takes
+  a slot in `JoltWaterVolumes` (`Source/Physics/Jolt/Headers/JoltWaterVolumes.h`). It
+  does not use body capacity, does not collide, and is not hit by ray queries or picking.
+- **Volume shape.** The volume is the node's world bounding box from `BoundsComponent`,
+  the same box `WaterPlane::PointUnderwater` uses. The surface is the top of the box and
+  the box extends `depth` below it. Volumes are axis-aligned: a rotated water node uses
+  its bounding box, and the surface normal is always world `+Y` (decision 0001).
+  `syncShapeFromSceneNode` refreshes the box and settings at frame start, so a moved
+  water node takes effect at the next frame start. A box with a non-finite corner or a
+  zero extent on any axis leaves the volume inactive.
+- **Tuning.** `PhysicsFluidSettings` (`Source/Physics/Headers/PhysicsFluidSettings.h`)
+  lives on the `WaterPlane`. It is edited through the water node's editor fields
+  **Buoyancy**, **Linear drag**, **Angular drag** and **Flow velocity**, and saved in the
+  node XML `<WATER>` block by the editor component. Defaults and ranges are in
+  `Config::Physics` (`Source/EngineConfig.h`):
+  - `buoyancy` is Jolt's buoyancy factor: 1 is neutral, below 1 sinks, above 1 floats.
+    Default 1.1, range 0 to 2.
+  - `linearDrag` default 0.5 and `angularDrag` default 0.01, each in 0 to 10.
+  - `flowVelocity` is the fluid's velocity in m/s, default zero. A non-finite component
+    resets to zero.
+
+  Frame-start sync sanitizes the settings and logs a correction once per water node
+  until the values become valid again. Tuning is per volume: every dynamic body in a
+  volume uses the same buoyancy factor. Per-body density is not supported.
+- **Force.** Once per Kernel tick, `PhysicsJolt::frameStartedInternal` calls
+  `JoltWaterVolumes::applyBuoyancy` after broad-phase optimisation and before
+  `PhysicsSystem::Update`. For each active volume it collects the bodies on the
+  `MOVING` layer whose bounds overlap the box. It then calls
+  `BodyInterface::ApplyBuoyancyImpulse` with a surface point on the top of the box,
+  normal `+Y`, the scene gravity and the tick's simulated time. Jolt applies the impulse
+  only to dynamic bodies, so kinematic and static bodies are unaffected. It wakes a
+  sleeping body that is in the fluid. Jolt measures the submerged volume against the
+  infinite surface plane. A body that overlaps the box only at its side therefore gets
+  buoyancy for its whole volume below the surface. A body inside two overlapping volumes
+  receives both impulses. The impulse is applied once per Kernel tick, not once per
+  collision sub-step.
+- **Lifecycle.** A volume follows its scene: `sceneActive(false)` deactivates it and
+  `sceneActive(true)` restores it. Destroying the node or its component releases the
+  slot. With `simSpeed` 0 or `freezeGameTime` there is no step, so no impulse is applied.
+- **Budget.** Desktop tier, aspirational and not yet measured: at most 0.05 ms per
+  Kernel tick for 8 volumes and 256 submerged bodies, counted inside `stepMS`. Memory is
+  one slot per water node plus a reused body-ID scratch array that grows only to the
+  largest overlap seen, so steady-state frames make no allocations.
+- **Inspection.** The PerfMetrics physics line reports `waterVolumes=` (active volumes)
+  and `buoyant=` (bodies that received an impulse since the previous line). The collider
+  overlay draws each active volume as a blue wire box.
+- **Validation.** `TestPhysics` has an 8 x 8 x 3 m water pool (`WaterPool`) with the
+  dynamic `FloatBox_0`, `FloatBox_1` and `FloatSphere` dropped into it. Unit tests cover floating, sinking, drag, flow, inactive and invalid
+  volumes, bodies outside the box, kinematic bodies and settings sanitizing.
+
 ## Remaining work
 
-- Water: a buoyancy system (currently returns no body).
+- Per-body buoyancy (density relative to the fluid) and non-axis-aligned or wave-driven
+  water surfaces.
 - Instanced vegetation colliders (a dedicated system).
 - Ragdoll, vehicle, and a Jolt character controller.
 
@@ -447,7 +506,6 @@ Planned-work constraints (not implemented; recorded so later phases stay consist
 vegetation frees its CPU instance
 candidates after upload, so tree colliders cannot read them later; the tree proxy strategy
 should avoid one body per instance.
-Water is planned as a buoyancy system rather than a solid collider.
 
 ## Invariants
 
@@ -489,7 +547,8 @@ Water is planned as a buoyancy system rather than a solid collider.
 ## Known limitations / open items
 
 - Bodies exist for primitives, opt-in static triangle meshes, and convex hull
-  submeshes and terrain. Buoyancy is pending. See [Remaining work](#remaining-work).
+  submeshes and terrain. Water nodes get buoyancy volumes, not bodies; see
+  [Water buoyancy](#water-buoyancy) and [Remaining work](#remaining-work).
 - Ragdoll and vehicle bodies simulate as plain dynamic bodies. Kinematic targets come
   from node transforms; there is no built-in movement driver. Jolt's discrete kinematic
   collision detection can miss contacts during fast motion.

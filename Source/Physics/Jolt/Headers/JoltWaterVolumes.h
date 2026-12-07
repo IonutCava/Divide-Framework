@@ -1,0 +1,70 @@
+// Copyright (c) 2026 DIVIDE-Studio
+#pragma once
+#ifndef DVD_PHYSICS_JOLT_WATER_VOLUMES_H_
+#define DVD_PHYSICS_JOLT_WATER_VOLUMES_H_
+
+#include "Physics/Headers/PhysicsFluidSettings.h"
+
+#include <Jolt/Physics/PhysicsSystem.h>
+
+namespace Divide
+{
+
+class BoundingBox;
+
+/// Axis-aligned buoyancy volumes for the Jolt backend. A slot stays valid from acquire() to release().
+/// Each Kernel tick, applyBuoyancy() pushes the dynamic bodies overlapping each active volume with Jolt's buoyancy impulse.
+class JoltWaterVolumes
+{
+public:
+    [[nodiscard]] U32 acquire();
+    void release(U32 slot) noexcept;
+
+    /// Stores the volume's world box and settings. Returns false, leaving the volume inert, when the box has a
+    /// non-finite corner or a zero extent on any axis.
+    bool update(U32 slot, const BoundingBox& worldBounds, const PhysicsFluidSettings& settings) noexcept;
+    void setActive(U32 slot, bool state) noexcept;
+
+    /// One tick of buoyancy and drag for the bodies that pass the filters; returns how many bodies received an impulse
+    U32 applyBuoyancy(JPH::PhysicsSystem& physics,
+                      const JPH::BroadPhaseLayerFilter& broadPhaseFilter,
+                      const JPH::ObjectLayerFilter& objectFilter,
+                      F32 deltaTimeSec);
+
+    /// Volumes that are in use, active and have a valid box
+    [[nodiscard]] U32 activeCount() const noexcept;
+
+    template<typename Fn>
+    void forEachActive(Fn&& fn) const
+    {
+        for (const Volume& volume : _volumes)
+        {
+            if (volume.applies())
+            {
+                fn(volume._min, volume._max);
+            }
+        }
+    }
+
+private:
+    struct Volume
+    {
+        PhysicsFluidSettings _settings;
+        float3 _min = VECTOR3_ZERO;
+        float3 _max = VECTOR3_ZERO;
+        bool _inUse = false;
+        bool _active = false;
+        bool _valid = false;
+
+        [[nodiscard]] bool applies() const noexcept { return _inUse && _active && _valid; }
+    };
+
+    vector<Volume> _volumes;
+    vector<U32> _freeSlots;
+    /// Reused for every broad-phase overlap query, so steady-state ticks do not allocate
+    JPH::BodyIDVector _overlapScratch;
+};
+
+} // namespace Divide
+
+#endif //DVD_PHYSICS_JOLT_WATER_VOLUMES_H_
