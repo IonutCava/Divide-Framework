@@ -9,6 +9,7 @@ Source paths below and in the guides are relative to the repository root.
 | Guide | Scope and starting points |
 |---|---|
 | [Rendering](rendering.md) | `Kernel`, `GFXDevice`, `RenderPassExecutor`, `Renderer`, PostFX; stage dependencies, view pass order and transparency, clustered lighting, the LightEngine test scene, profiling and smoke diagnosis |
+| [Decals](decals.md) | Planned: `DecalPool`, decal cull in `lightCull.glsl`, `decals.frag`; clustered decal storage, channel order, spawning and budgets |
 | [Shaders and descriptors](shader-descriptors.md) | `ShaderProgram`, `ShaderDataUploader`, `GLSLToSPIRV`, backend shader programs; bindings and cache compatibility |
 | [GPU resources](gpu-resources.md) | `vkDevice`, `VKWrapper`, GL/Vulkan buffer and texture implementations; allocation, capabilities, coordinate/colour conventions |
 | [Asset pipeline](asset-pipeline.md) | `MeshImporter`, `DVDConverter`, `VertexBuffer`, `Texture`, `ImageTools`; import, cache, and upload |
