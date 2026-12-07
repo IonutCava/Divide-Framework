@@ -215,7 +215,9 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
 
 
   private:
-    using TransformStack = std::stack<TransformValues>;
+    // Callers nest one level deep; every scene node pays for the inline slot, and deeper pushes overflow to the heap
+    static constexpr size_t TRANSFORM_STACK_INLINE_DEPTH = 1u;
+    using TransformStack = std::stack<TransformValues, fixed_vector<TransformValues, TRANSFORM_STACK_INLINE_DEPTH, true>>;
 
     std::atomic_uint _transformUpdatedMask{};
     TransformStack   _transformStack{};
