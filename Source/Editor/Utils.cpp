@@ -498,7 +498,39 @@ namespace Divide
 
         ImGuiInputTextFlags GetDefaultFlagsForField( const EditorComponentField& field )
         {
-            return GetDefaultFlagsForSettings( field._readOnly, field._hexadecimal, field._type == EditorComponentFieldType::SLIDER_TYPE );
+            ImGuiInputTextFlags flags = GetDefaultFlagsForSettings( field._readOnly, field._hexadecimal, field._type == EditorComponentFieldType::SLIDER_TYPE );
+            if ( !field._hexadecimal && FormatUsesScientificNotation( field._format ) )
+            {
+                flags = (flags & ~ImGuiInputTextFlags_CharsDecimal) | ImGuiInputTextFlags_CharsScientific;
+            }
+            return flags;
+        }
+
+        bool FormatUsesScientificNotation( const char* format ) noexcept
+        {
+            if ( format == nullptr )
+            {
+                return false;
+            }
+
+            for ( const char* it = format; *it != '\0'; ++it )
+            {
+                if ( *it != '%' )
+                {
+                    continue;
+                }
+                ++it;
+                if ( *it == '%' )
+                {
+                    continue;
+                }
+                while ( *it != '\0' && std::strchr( "-+ #0123456789.*hlLqjzt", *it ) != nullptr )
+                {
+                    ++it;
+                }
+                return *it == 'e' || *it == 'E' || *it == 'g' || *it == 'G';
+            }
+            return false;
         }
     } //namespace Util
 } //namespace Divide

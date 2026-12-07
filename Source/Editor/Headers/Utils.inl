@@ -364,7 +364,8 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
 
     if (!field._onUndoRedo)
     {
-        if (IsSlider || ret.wasChanged)
+        const bool valueEdited = ret.wasChanged || ret.wasDeactivated || ret.wasReset;
+        if (IsSlider || (valueEdited && !FieldValueUnchanged(val, previous)))
         {
             RegisterUndo<FieldDataType, IsSlider>(parent, field._basicType, previous, val, label,
                 [data = field._data, setter = field._dataSetter, userData = field._userData](const FieldDataType& value)
@@ -379,7 +380,8 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
                     }
                 });
         }
-        if (ret.wasChanged && !FieldValueUnchanged(val, previous))
+        // Typing writes each intermediate value; the clamp runs when the edit ends, so apply it then too.
+        if (valueEdited && !FieldValueUnchanged(val, previous))
         {
             field.set(val);
         }
@@ -387,7 +389,7 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
     }
 
     NO_DESTROY static PropertyEditState<FieldDataType> editState;
-    if ((ret.wasChanged || ret.wasDeactivated) && !COMPARE(val, previous))
+    if ((ret.wasChanged || ret.wasDeactivated || ret.wasReset) && !FieldValueUnchanged(val, previous))
     {
         field.set(val);
     }

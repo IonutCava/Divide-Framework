@@ -166,6 +166,8 @@ namespace Util {
 
     [[nodiscard]] ImGuiInputTextFlags GetDefaultFlagsForSettings(bool readOnly, bool hex, bool isSlider);
     [[nodiscard]] ImGuiInputTextFlags GetDefaultFlagsForField(const EditorComponentField& field);
+    /// True if the printf-style format's first conversion is %e, %E, %g or %G, so its text needs scientific notation to parse back.
+    [[nodiscard]] bool FormatUsesScientificNotation(const char* format) noexcept;
 
 } //namespace Util
 } //namespace Divide
