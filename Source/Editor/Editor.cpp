@@ -1087,6 +1087,16 @@ namespace Divide
 
         Time::ScopedTimer timer( _editorUpdateTimer );
 
+        if ( _syncEditorCamToPlayerCam )
+        {
+            const Camera* playerCam = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true );
+            if ( playerCam != nullptr )
+            {
+                _editorCamera->fromCamera( *playerCam );
+                _syncEditorCamToPlayerCam = false;
+            }
+        }
+
         for ( ImGuiContext* context : _imguiContexts )
         {
             context->IO.DeltaTime = Time::MicrosecondsToSeconds<F32>( deltaTimeUS );
@@ -2373,6 +2383,8 @@ namespace Divide
     void Editor::onChangeScene( Scene* newScene )
     {
         _lastOpenSceneName = newScene == nullptr ? "" : newScene->resourceName().c_str();
+        // Players can be queued and added after the switch, so the copy waits for one in update()
+        _syncEditorCamToPlayerCam = newScene != nullptr;
     }
 
     U32 Editor::saveItemCount() const noexcept

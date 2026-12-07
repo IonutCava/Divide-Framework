@@ -379,6 +379,15 @@ namespace Networking {
     constexpr U16 NETWORK_SEND_RETRY_COUNT = 3;
 } // namespace Networking
 
+namespace Scripting {
+    /// Distinct error messages one script logs before it stops logging new ones until its body runs again
+    constexpr size_t MAX_LOGGED_ERRORS = 32u;
+    /// Upper bound for a Luau VM with the standard libraries after a trivial body ran (measured about 330 KB)
+    constexpr size_t EMPTY_VM_MEMORY_BUDGET_BYTES = 384u * 1024u;
+    /// How often hot reload checks again for a script directory that does not exist yet
+    constexpr U32 WATCH_RETRY_INTERVAL_MS = 1000u;
+} // namespace Scripting
+
 /// Error callbacks, validations, buffer checks, etc. are controlled by this flag. Heavy performance impact!
 constexpr bool ENABLE_GPU_VALIDATION = !Build::IS_SHIPPING_BUILD;
 
