@@ -1022,6 +1022,7 @@ exit $LASTEXITCODE
             'ext_imgui_count', 'ext_imgui_bytes', 'ext_vulkan_count', 'ext_vulkan_bytes',
             'ext_vma_count', 'ext_vma_bytes', 'ext_fontstash_count', 'ext_fontstash_bytes',
             'ext_jolt_count', 'ext_jolt_bytes', 'ext_detour_count', 'ext_detour_bytes',
+            'ext_pugixml_count', 'ext_pugixml_bytes',
             'unticketed_waits', 'late_admissions', 'first_offending_epoch', 'first_offending_present'
         )
         $requiredStringKeys = @(

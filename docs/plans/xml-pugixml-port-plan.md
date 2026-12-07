@@ -14,8 +14,8 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 
 - [ ] Follow the agent workflow in `AGENTS.md`. Each PR gets a quick smoke on `Projects/Games/Scenes/WarScene` with `Tools/FrameworkSmokeTest.ps1 -DiagnosticPresents` before it opens, and a review by a separate agent with fresh context before it merges.
 - [ ] Each PR stacks on the one before it and targets that branch. After the parent merges, retarget the child to `master`.
-- [ ] Hold the file boundaries. PR-0 touches only docs, the fixture directory, and its test. PR-1 touches the new XML files, their tests, the allocation origin enum, `vcpkg.json`, and `Source/CMakeHelpers/ImportPackages.cmake`. PR-2 touches the engine and test files named in its section, and the repo XML in its re-save commit. PR-3 touches `vcpkg.json`, the migration helper, and docs.
-- [ ] Sequencing. PR-2 edits serializers in terrain, vegetation, particles, and physics, which open PRs #106, #111, and #119 also edit. PR-1 starts only after those three merge.
+- [ ] Hold the file boundaries. PR-0 touches only docs, the fixture directory, and its test. PR-1 touches the new XML files, their tests, the allocation origin enum and its smoke report keys, the PCH, `vcpkg.json`, `Source/CMakeHelpers/ImportPackages.cmake`, and docs. PR-2 touches the engine and test files named in its section, and the repo XML in its re-save commit. PR-3 touches `vcpkg.json`, the migration helper, and docs.
+- [ ] Sequencing. PR-2 edits serializers in terrain, vegetation, particles, and physics, which PRs #106, #111, and #119 also edit. PR-2 starts only after those three merge. PR-1 adds new files only and does not wait for them.
 - [ ] Builds are warning-free and tests pass on every platform CI covers, per `AGENTS.md`.
 
 ## PR-0. Contract and golden fixtures
@@ -43,45 +43,52 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 
 ## PR-1. XML utility on pugixml, with new files only
 
-**Depends on.** PR-0 merged, and PRs #106, #111, and #119 merged.
+**Depends on.** PR-0 merged. Branch `dvd/xml-pr1`, from `origin/master`.
 
 **Files.**
 
-- [ ] Edit `vcpkg.json` to add `pugixml`.
-- [ ] Edit `Source/CMakeHelpers/ImportPackages.cmake` to add `find_package(pugixml CONFIG REQUIRED)` and link the target the port exports, confirmed in this PR.
-- [ ] Create `Source/Utility/Headers/XMLNode.h` with `XML::Document`, `XML::Node`, and the read and write declarations.
-- [ ] Create `Source/Utility/XMLNode.cpp` with the parse, write, lookup, and allocation implementation.
-- [ ] Edit `Source/Core/Memory/Headers/AllocationTracker.h` to add a pugixml value to `ExternalAllocationOrigin`, and update the origin list in `docs/architecture/memory.md`.
-- [ ] Create `Source/UnitTests/Test-Engine/XMLNodeTests.cpp` and register it in `TEST_ENGINE_SOURCE`.
+- [x] Edit `vcpkg.json` to add `pugixml`.
+- [x] Edit `Source/CMakeHelpers/ImportPackages.cmake` to add `find_package(pugixml CONFIG REQUIRED)` and link `pugixml::pugixml`, the target the port exports.
+- [x] Create `Source/Utility/Headers/XMLNode.h` with `XML::Document`, `XML::Node`, `XML::ParseValue`, and `XML::FormatValue`. It forward-declares pugixml's types, so `pugixml.hpp` stays in `XMLNode.cpp`.
+- [x] Create `Source/Utility/XMLNode.cpp` with the parse, write, lookup, and allocation implementation.
+- [x] Edit `Source/Core/Memory/Headers/AllocationTracker.h` to add `ExternalAllocationOrigin::PUGIXML`. Report it as `ext_pugixml_count` and `ext_pugixml_bytes` from `Source/Core/RenderSmokeTest.cpp`, require both keys in `Tools/FrameworkSmokeTest.ps1`, and list it in `docs/architecture/memory.md`.
+- [x] Add `<cstdlib>` and `<cerrno>` to `Source/EngineIncludes_pch.h`.
+- [x] Create `Source/UnitTests/Test-Engine/XMLNodeTests.cpp` and register it in `TEST_ENGINE_SOURCE`.
 
-**Baseline, before any code.**
+**Baseline, before any code.** Measured on trunk with a Release probe outside the repository, built against the vcpkg Boost headers and pugixml 1.16.
 
-- [ ] On trunk, measure parse plus tree build time and heap allocation count for `Projects/Games/Scenes/WarScene/assets.xml` (292 KB), using the allocation tracking in `docs/architecture/memory.md`. Run 20 times and record the median.
-- [ ] On trunk, record which spellings Boost's `get<bool>` accepts and the text Boost writes for `F32` and `D64` values, including `0.04`, `1/3`, `1e-7`, and `785.0`. D4 keeps those digits.
+- [x] Parse plus tree build for `Projects/Games/Scenes/WarScene/assets.xml` (292 KB), 20 runs. Boost `read_xml` into `iptree` with `trim_whitespace`: median 8.84 ms, 109,867 allocations, 11.07 MB requested. pugixml with the PR-1 parse flags: median 0.59 ms, 15 allocations, 0.76 MB requested.
+- [x] Boost `get<bool>` accepts `1`, `0`, `true`, and `false` with surrounding whitespace, and rejects `TRUE`, `True`, `yes`, `2`, `-1`, and empty text. `put<bool>` writes `true` and `false`.
+- [x] Boost writes `F32` with 9 and `D64` with 17 significant digits in `%g` form: `0.04f` is `0.0399999991`, `1.f/3.f` is `0.333333343`, `1e-7f` is `1.00000001e-07`, `785.f` is `785`, and `0.04` is `0.040000000000000001`.
+- [x] Boost reads integers and floats with surrounding whitespace and a leading `+`, and floats as `.5`, `5.`, and `1e3`. It rejects `inf`, `nan`, and `1,5`. MSVC's stream also accepts `0x10` as a float and reads `-1` as `4294967295` for an unsigned type; the wrapper rejects both.
+- [x] Boost's `trim_whitespace` trims text, collapses each inner whitespace run to one space, and empties whitespace-only text. Without it, text is kept as written. Attributes are never changed in either mode. Mixed content is concatenated, which no repo file relies on.
 
 **Build.**
 
-- [ ] `XML::Document` owns a `pugi::xml_document` and a lookup mode, case-sensitive by default or case-insensitive (ADR D5). Callers hold it through `unique_ptr`.
-- [ ] `XML::Node` is a non-owning handle over `pugi::xml_node` with a native API: child by name, iteration over same-named children, attribute by name, typed value reads with a default, and typed reads that return `std::optional`. Lookups use the owning document's mode. No dotted paths, no `<xmlattr>` or `<xmlcomment>` keys, and no throws (ADR D2).
-- [ ] Typed reads parse the text through the helpers in `PlatformDataTypes.h` and do not depend on the global locale. They do not use pugixml's typed getters, whose fallback rules differ from ptree's.
-- [ ] Writes keep the number digits recorded in the baseline (ADR D4). Indentation and empty-element form follow pugixml's writer.
-- [ ] A read parses into a temporary document and swaps it into the target only on success. On failure the target is unchanged, and `Console::errorfn` logs `ERROR_XML_INVALID_FILE` once with pugixml's line and column (ADR D6).
-- [ ] Keep the trimming and non-trimming read modes. `SerializerContext::read` trims today and `loadDefaultKeyBindings` does not.
-- [ ] Install allocation functions with `pugi::set_memory_management_functions` at engine start. They allocate through the engine's allocation path and record each request with `Memory::RecordExternalRequest` (ADR D7).
-- [ ] Threading. A document is owned by one snapshot. No static scratch storage exists, and the empty-node sentinel is a `const` object.
-- [ ] Update `docs/architecture/scene-loading.md` to describe the new types. Mark it planned until PR-2 lands.
+- [x] `XML::Document` owns its `pugi::xml_document` through `unique_ptr`, so moving a document keeps its nodes valid. It holds a lookup mode, case-sensitive by default or case-insensitive (ADR D5).
+- [x] `XML::Node` is a non-owning handle over a pugixml node with a native API: child by name, iteration over same-named children, attribute by name, typed value reads with a fallback, and typed reads that return `eastl::optional`. Names, text, and attributes come back as `eastl::string_view`. Lookups use the owning document's mode. No dotted paths, no `<xmlattr>` or `<xmlcomment>` keys, and no throws (ADR D2). An invalid `Node{}` takes the place of the empty-ptree singletons.
+- [x] Typed reads use `std::from_chars` and writes use `std::to_chars`, so neither depends on the locale. Where the standard library lacks floating-point `<charconv>`, as some libc++ versions do, floats go through `strtof`/`strtod` and `snprintf` under a fixed `"C"` locale set with `uselocale`. pugixml's typed getters are not used, because their fallback rules differ from ptree's.
+- [x] Writes keep the number digits recorded in the baseline (ADR D4). The digit counts are fixed at 9 and 17, because `eastl::numeric_limits<T>::max_digits10` holds the mantissa bit count, not the standard value. Indentation and empty-element form follow pugixml's writer.
+- [x] A read parses into a temporary document and swaps it in only on success. On failure the document is unchanged, and `Console::errorfn` logs `ERROR_XML_INVALID_FILE` once with the line and column computed from pugixml's offset (ADR D6).
+- [x] `XML::Whitespace::TRIM` reproduces `trim_whitespace`: pugixml's `parse_trim_pcdata`, then one pass that collapses inner whitespace runs. `XML::Whitespace::KEEP` uses `parse_ws_pcdata_single`.
+- [x] The first `XML::Document` installs allocation functions with `pugi::set_memory_management_functions`. They use `mi_malloc`/`mi_free` when mimalloc is enabled, `std::malloc`/`std::free` otherwise, and record each request with `Memory::RecordExternalRequest` (ADR D7).
+- [x] Threading. A document is owned by one caller. No static scratch storage exists.
+- [x] Update `docs/architecture/scene-loading.md` to describe the new types.
 
 **Verify, unit.**
 
-- [ ] `XMLNodeTests.cpp` covers attributes in order, comment nodes, the declaration, same-named siblings, text split by entity references, trim on and off, typed reads with a default and with an optional on bad text, and writer escaping.
-- [ ] A case-insensitive document finds `assetLoaderThreads` when asked for `AssetLoaderThreads`, and a case-sensitive document does not.
-- [ ] A malformed fixture read into a populated document leaves it unchanged and logs one error with a line and column.
-- [ ] Each golden fixture round-trips semantically: load, save, load again, and save again gives the same element names, attributes, comments, and text, and the two saved outputs are identical.
-- [ ] Reading a fixture records requests under the pugixml allocation origin.
+- [x] `XMLNodeTests.cpp` covers attributes in order, comment nodes, the declaration, same-named siblings, text split by entity references, trim on and off, typed reads with a default and with an optional on bad text, and writer escaping.
+- [x] A case-insensitive document finds `assetLoaderThreads` when asked for `AssetLoaderThreads`, and a case-sensitive document does not.
+- [x] A malformed fixture read into a populated document leaves it unchanged and logs one error with a line and column.
+- [x] Each golden fixture round-trips semantically: load, save, load again, and save again gives the same element names, attributes, comments, and text, and the two saved outputs are identical.
+- [x] Reading a fixture records requests under the pugixml allocation origin.
 
 **Verify, live.**
 
-- [ ] A local probe, not committed, reads all 639 repo XML files through `XML::Document` with zero errors.
+- [x] The hidden `[xml_corpus]` test in `XMLNodeTests.cpp` reads every repo XML file through `XML::Document`. It reads 650 files: 179 load and 471 fail, because Boost wrote names that are not valid XML and pugixml rejects them. PR-2 owns the fix; see "Legacy names" there. The test stays hidden until PR-2 makes it pass.
+  - 464 files have element names that start with a digit, such as `<RenderStates><0>` in scene node files.
+  - 3 files have attribute names that start with a digit, such as `<WorldMat 00="1" ...>`.
+  - 8 files have parentheses in element names, such as `<Cloud__layer__height__range__(m)>` in sky nodes.
 - [ ] Quick smoke on `WarScene` with `-DiagnosticPresents`.
 
 **Verify, perf.**
@@ -94,7 +101,7 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 
 ## PR-2. Migrate callers from ptree to XML::Node
 
-**Depends on.** PR-1.
+**Depends on.** PR-1, and PRs #106, #111, and #119 merged.
 
 **Files.**
 
@@ -110,6 +117,7 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 - [ ] List every throwing read with `rg 'get<[^>]*>\("[^"]*"\)'` before editing. Convert each to a read with a default or an optional. Exceptions do not carry data errors.
 - [ ] Replace the static `g_emptyPtree` singletons in `XMLParser.cpp`, `SceneGraph.cpp`, `Material.cpp`, and `SceneGraphNode.cpp` with the `const` empty-node sentinel.
 - [ ] Keep the `SaveSnapshot` ordering in `Scene::saveXML` and `SceneGraph::saveToXML` unchanged, because `writeSnapshot` runs on another thread.
+- [ ] Legacy names. Change the writers that produce the names listed under PR-1 "Verify, live" so that every element and attribute name is valid XML, and convert the repo files that hold them. The conversion has to read them with Boost, because pugixml rejects them, so it runs before PR-3 removes Boost. How the new names look, and whether files outside the repo need a converter, is an open decision for the user.
 - [ ] Last commit of the PR, on its own: re-save every repo XML file through the new writer. The commit changes formatting only. A semantic diff of each file against trunk, comparing element names, attributes, comments, and text, is empty.
 
 **You see.**
@@ -118,6 +126,7 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 
 **Verify, unit.**
 
+- [ ] The hidden `[xml_corpus]` test passes, and loses its hidden tag.
 - [ ] The existing `XMLParserTests`, `WaterTests`, `TerrainTests`, `PhysicsTests`, `NodeEditorTests`, `NavigationSetupTests`, and `MaterialReadinessTests` pass on `XML::Node`.
 - [ ] A coverage guard lists every `saveToXML` and `loadFromXML` pair in the engine and fails, naming each pair without a semantic round-trip test.
 - [ ] A config test reads `XML/config.xml` with keys in a different case and gets the same values as trunk.
@@ -186,10 +195,10 @@ What was checked, from the repository and the vcpkg tree.
 - **Allocation seams.** `Memory::RecordExternalRequest` and `ExternalAllocationOrigin` in `Source/Core/Memory/Headers/AllocationTracker.h` already record external libraries such as Jolt and Detour.
 - **Trunk error behaviour.** PR-0 showed that trunk `readXML` can leave a partly filled tree on a mismatched-tag fixture, and that tests reaching its error path need `platformInitRunListener::LocalizationScope`.
 
-Not yet measured, and settled by PR-1:
+PR-1 measured Boost's value rules and parse cost; the results are in its **Baseline** block.
 
-- Which spellings Boost's `get<bool>` accepts, and the digits Boost writes for `F32` and `D64`.
-- Parse time and heap use for pugixml against ptree.
+Not yet measured:
+
 - Whether `vcpkg depend-info` drops `boost-serialization` and `boost-multi-index`. PR-3 runs the check.
 
 ## Appendix B. Alternatives rejected
@@ -211,7 +220,7 @@ Not yet measured, and settled by PR-1:
 - **Throwing reads.** `MeshImporter` relies on `ptree_error` for a missing version. PR-2 converts the call sites by hand, and the coverage guard catches a missed pair.
 - **Thread safety.** `writeSnapshot` runs off-thread. Each snapshot owns its document through `unique_ptr`, and PR-2 keeps the snapshot order. The pugixml allocation functions are global and must be installed once, before any XML is read.
 - **Large migration.** PR-2 touches about 50 files. The re-save commit stays separate so reviewers can read the code changes without formatting noise.
-- **Merge conflicts.** Open PRs #106, #111, and #119 edit the same serializers. PR-1 waits for them.
+- **Merge conflicts.** PRs #106, #111, and #119 edit the same serializers. PR-2 waits for them.
 - **Out of scope.** `PopulatePressRelease` in `Source/Utility/XMLParser.cpp` uses static scratch vectors. It is safe only while key binding loads stay on one thread. The port must not make those loads concurrent.
 
 ## Appendix D. Reading list

@@ -1,0 +1,464 @@
+// Copyright (c) 2026 DIVIDE-Studio
+#include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
+
+#include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/XMLNode.h"
+
+namespace Divide
+{
+    namespace
+    {
+        const std::filesystem::path FixtureDirectory = std::filesystem::path{ __FILE__ }.parent_path() / "XMLGoldenFixtures";
+
+        struct ConsoleErrorCapture
+        {
+            ConsoleErrorCapture()
+                : _out( std::cout.rdbuf() )
+                , _err( std::cerr.rdbuf() )
+                , _previousPrintToConsole( Console::IsFlagSet( Console::Flags::PRINT_TO_STD_CONSOLE ) )
+            {
+#if defined(IS_WINDOWS_BUILD)
+                constexpr const char* nullDevice = "NUL";
+#else
+                constexpr const char* nullDevice = "/dev/null";
+#endif
+                Console::Start( ResourcePath{}, nullDevice, nullDevice, false );
+                std::cout.rdbuf( _out );
+                std::cerr.rdbuf( _err );
+                Console::ToggleFlag( Console::Flags::PRINT_TO_STD_CONSOLE, false );
+                _id = Console::BindConsoleOutput( [this]( const Console::OutputEntry& entry )
+                {
+                    if ( entry._type == Console::EntryType::ERR )
+                    {
+                        _errors.emplace_back( entry._text.c_str() );
+                    }
+                } );
+            }
+
+            ~ConsoleErrorCapture()
+            {
+                auto ret = Console::UnbindConsoleOutput( _id );
+                DIVIDE_UNUSED( ret );
+                Console::Flush();
+                Console::Stop();
+                std::cout.rdbuf( _out );
+                std::cerr.rdbuf( _err );
+                Console::ToggleFlag( Console::Flags::PRINT_TO_STD_CONSOLE, _previousPrintToConsole );
+            }
+
+            vector<string> _errors;
+            size_t _id{ SIZE_MAX };
+            std::streambuf* _out{ nullptr };
+            std::streambuf* _err{ nullptr };
+            bool _previousPrintToConsole{ false };
+        };
+
+        [[nodiscard]] eastl::string_view View( const string& text ) noexcept
+        {
+            return eastl::string_view{ text.c_str(), text.size() };
+        }
+
+        [[nodiscard]] string FixtureFileName( const char* shape )
+        {
+            return string{ shape } + ".xml";
+        }
+
+        [[nodiscard]] string ReadFixture( const char* shape )
+        {
+            string contents;
+            REQUIRE( readFile( ResourcePath{ FixtureDirectory.string() }, FixtureFileName( shape ), FileType::BINARY, contents ) == FileError::NONE );
+            return contents;
+        }
+
+        [[nodiscard]] string SaveAndReload( const XML::Document& document, const XML::Whitespace whitespace )
+        {
+            const string saved = document.toString( XML::Indent::TAB );
+            XML::Document reloaded{};
+            REQUIRE( reloaded.parse( View( saved ), whitespace, "reloaded" ) );
+            return reloaded.toString( XML::Indent::TAB );
+        }
+    } // namespace
+
+    TEST_CASE( "XML value parsing follows the recorded Boost rules without the locale", "[xml][xml_node]" )
+    {
+        bool flag = false;
+        CHECK( ( XML::ParseValue( "1", flag ) && flag ) );
+        CHECK( ( XML::ParseValue( "0", flag ) && !flag ) );
+        CHECK( ( XML::ParseValue( "true", flag ) && flag ) );
+        CHECK( ( XML::ParseValue( " false ", flag ) && !flag ) );
+        for ( const char* rejected : { "TRUE", "True", "yes", "2", "-1", "" } )
+        {
+            INFO( "bool text [" << rejected << "]" );
+            CHECK_FALSE( XML::ParseValue( rejected, flag ) );
+        }
+
+        I32 signedValue = 0;
+        CHECK( ( XML::ParseValue( " 42 ", signedValue ) && signedValue == 42 ) );
+        CHECK( ( XML::ParseValue( "+42", signedValue ) && signedValue == 42 ) );
+        CHECK( ( XML::ParseValue( "-7", signedValue ) && signedValue == -7 ) );
+        for ( const char* rejected : { "42abc", "4.5", "", "+-1", "0x10", "2147483648" } )
+        {
+            INFO( "integer text [" << rejected << "]" );
+            CHECK_FALSE( XML::ParseValue( rejected, signedValue ) );
+        }
+
+        U32 unsignedValue = 9u;
+        CHECK_FALSE( XML::ParseValue( "-1", unsignedValue ) );
+        CHECK( unsignedValue == 9u );
+        U8 smallValue = 0u;
+        CHECK_FALSE( XML::ParseValue( "256", smallValue ) );
+        size_t sizeValue = 0u;
+        CHECK( ( XML::ParseValue( "123", sizeValue ) && sizeValue == 123u ) );
+
+        F32 floatValue = 0.f;
+        CHECK( ( XML::ParseValue( " 0.5 ", floatValue ) && floatValue == 0.5f ) );
+        CHECK( ( XML::ParseValue( "+0.5", floatValue ) && floatValue == 0.5f ) );
+        CHECK( ( XML::ParseValue( ".5", floatValue ) && floatValue == 0.5f ) );
+        CHECK( ( XML::ParseValue( "5.", floatValue ) && floatValue == 5.f ) );
+        CHECK( ( XML::ParseValue( "1e3", floatValue ) && floatValue == 1000.f ) );
+        for ( const char* rejected : { "inf", "nan", "1,5", "0x10", "1e40", "", "-" } )
+        {
+            INFO( "float text [" << rejected << "]" );
+            CHECK_FALSE( XML::ParseValue( rejected, floatValue ) );
+        }
+
+        D64 doubleValue = 0.0;
+        CHECK( ( XML::ParseValue( "0.10000000000000001", doubleValue ) && doubleValue == 0.1 ) );
+    }
+
+    TEST_CASE( "XML value formatting keeps the digits Boost writes", "[xml][xml_node]" )
+    {
+        const auto format = []( const auto value )
+        {
+            XML::FormattedValue buffer{};
+            const size_t length = XML::FormatValue( value, buffer );
+            return string{ buffer.data(), length };
+        };
+
+        CHECK( format( true ) == "true" );
+        CHECK( format( false ) == "false" );
+        CHECK( format( I32{ -42 } ) == "-42" );
+        CHECK( format( U64{ 18446744073709551615ull } ) == "18446744073709551615" );
+
+        CHECK( format( 0.04f ) == "0.0399999991" );
+        CHECK( format( 1.f / 3.f ) == "0.333333343" );
+        CHECK( format( 1e-7f ) == "1.00000001e-07" );
+        CHECK( format( 785.f ) == "785" );
+        CHECK( format( 123456789.f ) == "123456792" );
+        CHECK( format( -2.5f ) == "-2.5" );
+        CHECK( format( 0.f ) == "0" );
+        CHECK( format( 3.4028235e38f ) == "3.40282347e+38" );
+
+        CHECK( format( 0.04 ) == "0.040000000000000001" );
+        CHECK( format( 1.0 / 3.0 ) == "0.33333333333333331" );
+        CHECK( format( 1e-7 ) == "9.9999999999999995e-08" );
+        CHECK( format( 785.0 ) == "785" );
+
+        for ( const F32 value : { 0.04f, 1.f / 3.f, 1e-7f, 785.f, 3.4028235e38f, -1234.5678f } )
+        {
+            F32 parsed = 0.f;
+            REQUIRE( XML::ParseValue( View( format( value ) ), parsed ) );
+            CHECK( parsed == value );
+        }
+    }
+
+    TEST_CASE( "XML nodes read elements, attributes and typed values", "[xml][xml_node]" )
+    {
+        XML::Document document{};
+        REQUIRE( document.parse( "<?xml version=\"1.0\"?>"
+                                 "<scene name=\"War\" version=\"3\" scale=\"0.5\">"
+                                 "<node name=\"a\"/><!-- between --><node name=\"b\"/><other/><node name=\"c\"/>"
+                                 "<count>12</count><bad>twelve</bad><enabled>true</enabled>"
+                                 "</scene>",
+                                 XML::Whitespace::TRIM, "inline" ) );
+
+        const XML::Node scene = document.root().child( "scene" );
+        REQUIRE( scene.valid() );
+        CHECK( scene.name() == "scene" );
+        CHECK( scene.attribute( "name" ) == eastl::optional<eastl::string_view>{ "War" } );
+        CHECK_FALSE( scene.attribute( "missing" ).has_value() );
+        CHECK( scene.attribute( "version", 0 ) == 3 );
+        CHECK( scene.attribute( "scale", 1.f ) == 0.5f );
+        CHECK( scene.attribute( "name", 7 ) == 7 );
+        CHECK_FALSE( scene.tryAttribute<I32>( "name" ).has_value() );
+
+        CHECK( scene.child( "count" ).value( 0 ) == 12 );
+        CHECK( scene.child( "bad" ).value( 5 ) == 5 );
+        CHECK_FALSE( scene.child( "bad" ).tryValue<I32>().has_value() );
+        CHECK( scene.child( "enabled" ).value( false ) );
+        CHECK( scene.child( "missing" ).value( 9 ) == 9 );
+        CHECK_FALSE( scene.child( "missing" ).child( "deeper" ).valid() );
+
+        vector<string> names;
+        for ( const XML::Node node : scene.children( "node" ) )
+        {
+            const eastl::string_view name = *node.attribute( "name" );
+            names.emplace_back( name.data(), name.size() );
+        }
+        CHECK( names == vector<string>{ "a", "b", "c" } );
+
+        size_t elementCount = 0u;
+        for ( const XML::Node node : scene.children() )
+        {
+            CHECK_FALSE( node.name().empty() );
+            ++elementCount;
+        }
+        CHECK( elementCount == 7u );
+    }
+
+    TEST_CASE( "XML whitespace modes match the Boost read modes", "[xml][xml_node]" )
+    {
+        constexpr eastl::string_view text = "<root a=\"  p   q  \"><t>  x   y\n\tz  </t><w>   </w><n>one</n></root>";
+
+        XML::Document trimmed{};
+        REQUIRE( trimmed.parse( text, XML::Whitespace::TRIM, "trim" ) );
+        const XML::Node trimmedRoot = trimmed.root().child( "root" );
+        CHECK( trimmedRoot.child( "t" ).text() == "x y z" );
+        CHECK( trimmedRoot.child( "w" ).text().empty() );
+        CHECK( trimmedRoot.child( "n" ).text() == "one" );
+        CHECK( trimmedRoot.attribute( "a" ) == eastl::optional<eastl::string_view>{ "  p   q  " } );
+
+        XML::Document kept{};
+        REQUIRE( kept.parse( text, XML::Whitespace::KEEP, "keep" ) );
+        const XML::Node keptRoot = kept.root().child( "root" );
+        CHECK( keptRoot.child( "t" ).text() == "  x   y\n\tz  " );
+        CHECK( keptRoot.child( "w" ).text() == "   " );
+        CHECK( keptRoot.attribute( "a" ) == eastl::optional<eastl::string_view>{ "  p   q  " } );
+    }
+
+    TEST_CASE( "XML case-insensitive documents match names in any case", "[xml][xml_node]" )
+    {
+        constexpr eastl::string_view text = "<config><runtime assetLoaderThreads=\"4\"><assetLoaderThreads>3</assetLoaderThreads></runtime></config>";
+
+        XML::Document insensitive{ XML::KeyCase::INSENSITIVE };
+        REQUIRE( insensitive.parse( text, XML::Whitespace::TRIM, "insensitive" ) );
+        const XML::Node runtime = insensitive.root().child( "CONFIG" ).child( "Runtime" );
+        CHECK( runtime.child( "AssetLoaderThreads" ).value( 0 ) == 3 );
+        CHECK( runtime.attribute( "ASSETLOADERTHREADS", 0 ) == 4 );
+        REQUIRE( runtime.setAttribute( "AssetLoaderThreads", 8 ) );
+        CHECK( runtime.attribute( "assetLoaderThreads", 0 ) == 8 );
+        CHECK( runtime.ensureChild( "ASSETLOADERTHREADS" ) == runtime.child( "assetLoaderThreads" ) );
+
+        XML::Document sensitive{};
+        REQUIRE( sensitive.parse( text, XML::Whitespace::TRIM, "sensitive" ) );
+        CHECK_FALSE( sensitive.root().child( "config" ).child( "runtime" ).child( "AssetLoaderThreads" ).valid() );
+        CHECK( sensitive.root().child( "config" ).child( "runtime" ).child( "assetLoaderThreads" ).value( 0 ) == 3 );
+    }
+
+    TEST_CASE( "XML writes build trees that read back with the same data", "[xml][xml_node]" )
+    {
+        XML::Document document{};
+        const XML::Node root = document.root().appendChild( "config" );
+        REQUIRE( root.valid() );
+        REQUIRE( root.setAttribute( "first", "1" ) );
+        REQUIRE( root.setAttribute( "second", 2.5f ) );
+        REQUIRE( root.setAttribute( "first", "one" ) );
+        REQUIRE( root.appendComment( " settings " ) );
+        REQUIRE( root.ensureChild( "window" ).ensureChild( "width" ).setValue( U32{ 1920u } ) );
+        REQUIRE( root.ensureChild( "window" ).ensureChild( "fullscreen" ).setValue( true ) );
+        REQUIRE( root.appendChild( "path" ).setText( "a < b & \"c\" 'd'" ) );
+        const XML::Node removed = root.appendChild( "removed" );
+        REQUIRE( root.removeChild( removed ) );
+
+        const string saved = document.toString( XML::Indent::FOUR_SPACES );
+        CHECK( saved.find( "first=\"one\" second=\"2.5\"" ) != string::npos );
+        CHECK( saved.find( "<!-- settings -->" ) != string::npos );
+        CHECK( saved.find( "a &lt; b &amp; \"c\" 'd'" ) != string::npos );
+        CHECK( saved.find( "removed" ) == string::npos );
+        CHECK( saved.find( "\n    <window>" ) != string::npos );
+
+        XML::Document reloaded{};
+        REQUIRE( reloaded.parse( View( saved ), XML::Whitespace::TRIM, "saved" ) );
+        const XML::Node config = reloaded.root().child( "config" );
+        CHECK( config.attribute( "first" ) == eastl::optional<eastl::string_view>{ "one" } );
+        CHECK( config.attribute( "second", 0.f ) == 2.5f );
+        CHECK( config.child( "window" ).child( "width" ).value( 0u ) == 1920u );
+        CHECK( config.child( "window" ).child( "fullscreen" ).value( false ) );
+        CHECK( config.child( "path" ).text() == "a < b & \"c\" 'd'" );
+        CHECK( reloaded.toString( XML::Indent::FOUR_SPACES ) == saved );
+
+        const XML::Node invalid{};
+        CHECK_FALSE( invalid.appendChild( "x" ).valid() );
+        CHECK_FALSE( invalid.setText( "x" ) );
+        CHECK_FALSE( document.root().setText( "not an element" ) );
+    }
+
+    TEST_CASE( "XML documents keep their nodes valid when moved", "[xml][xml_node]" )
+    {
+        XML::Document source{ XML::KeyCase::INSENSITIVE };
+        REQUIRE( source.parse( "<a><b>5</b></a>", XML::Whitespace::TRIM, "move" ) );
+        const XML::Node b = source.root().child( "a" ).child( "b" );
+
+        XML::Document target{ eastl::move( source ) };
+        CHECK( target.keyCase() == XML::KeyCase::INSENSITIVE );
+        CHECK( b.value( 0 ) == 5 );
+        CHECK( target.root().child( "A" ).child( "B" ) == b );
+
+        source.clear();
+        CHECK( source.root().valid() );
+        CHECK_FALSE( source.root().child( "a" ).valid() );
+    }
+
+    TEST_CASE( "XML parse failures leave the document unchanged and log the position once", "[xml][xml_node]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        XML::Document document{};
+        REQUIRE( document.parse( "<kept><value>1</value></kept>", XML::Whitespace::TRIM, "valid" ) );
+        const string before = document.toString( XML::Indent::TAB );
+
+        vector<string> errors;
+        {
+            ConsoleErrorCapture capture{};
+            CHECK_FALSE( document.parse( "<a>\n  <b></c>\n</a>", XML::Whitespace::TRIM, "inline-malformed" ) );
+            CHECK_FALSE( document.load( ResourcePath{ ( FixtureDirectory / "malformed-truncated.xml" ).string() }, XML::Whitespace::TRIM ) );
+            CHECK_FALSE( document.load( ResourcePath{ ( FixtureDirectory / "missing-file.xml" ).string() }, XML::Whitespace::TRIM ) );
+            Console::Flush();
+            errors = capture._errors;
+        }
+
+        CHECK( document.toString( XML::Indent::TAB ) == before );
+        CHECK( document.root().child( "kept" ).child( "value" ).value( 0 ) == 1 );
+
+        REQUIRE( errors.size() == 3u );
+        CHECK( errors[0].find( "inline-malformed" ) != string::npos );
+        CHECK( errors[0].find( "line 2 column" ) != string::npos );
+        CHECK( errors[1].find( "malformed-truncated.xml" ) != string::npos );
+        CHECK( errors[1].find( "line " ) != string::npos );
+        CHECK( errors[2].find( "not a regular file" ) != string::npos );
+
+        for ( const char* shape : { "malformed-mismatched-tag", "malformed-unterminated-comment", "malformed-unquoted-attribute" } )
+        {
+            INFO( "malformed fixture " << shape );
+            XML::Document fixture{};
+            CHECK_FALSE( fixture.parse( View( ReadFixture( shape ) ), XML::Whitespace::TRIM, shape ) );
+            CHECK( fixture.root().children().begin() == fixture.root().children().end() );
+        }
+    }
+
+    TEST_CASE( "XML golden fixtures round-trip with the same data", "[xml][xml_node][golden]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        for ( const char* shape : { "scene-root", "node-graph", "terrain-descriptor", "material", "key-bindings", "config", "comment", "entities" } )
+        {
+            for ( const XML::Whitespace whitespace : { XML::Whitespace::TRIM, XML::Whitespace::KEEP } )
+            {
+                INFO( "golden fixture " << shape << ( whitespace == XML::Whitespace::TRIM ? " trimmed" : " kept" ) );
+                XML::Document document{};
+                REQUIRE( document.load( ResourcePath{ ( FixtureDirectory / FixtureFileName( shape ).c_str() ).string() }, whitespace ) );
+                CHECK( document.root().children().begin() != document.root().children().end() );
+
+                const string firstSave = document.toString( XML::Indent::TAB );
+                const string secondSave = SaveAndReload( document, whitespace );
+                CHECK( firstSave == secondSave );
+            }
+        }
+
+        XML::Document comments{};
+        REQUIRE( comments.parse( View( ReadFixture( "comment" ) ), XML::Whitespace::TRIM, "comment" ) );
+        CHECK( comments.toString( XML::Indent::TAB ).find( "<!--" ) != string::npos );
+
+        XML::Document entities{};
+        REQUIRE( entities.parse( View( ReadFixture( "entities" ) ), XML::Whitespace::TRIM, "entities" ) );
+        const XML::Node node = entities.root().child( "entities" ).child( "node" );
+        CHECK( node.attribute( "name" ) == eastl::optional<eastl::string_view>{ "Rock & Moss" } );
+        CHECK( node.child( "note" ).text() == "a < b > c \"quoted\" 'single' A" );
+    }
+
+    TEST_CASE( "XML files save and load through the file system", "[xml][xml_node]" )
+    {
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path file = std::filesystem::temp_directory_path() / Util::StringFormat( "divide-xml-node-{}.xml", suffix ).c_str();
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove( file, error );
+        };
+
+        XML::Document document{};
+        REQUIRE( document.root().appendChild( "settings" ).ensureChild( "volume" ).setValue( 0.75f ) );
+        REQUIRE( document.save( ResourcePath{ file.string() }, XML::Indent::TAB ) );
+
+        XML::Document loaded{};
+        REQUIRE( loaded.load( ResourcePath{ file.string() }, XML::Whitespace::TRIM ) );
+        CHECK( loaded.root().child( "settings" ).child( "volume" ).value( 0.f ) == 0.75f );
+        CHECK( loaded.toString( XML::Indent::TAB ) == document.toString( XML::Indent::TAB ) );
+    }
+
+    TEST_CASE( "XML documents read every XML file in the repository", "[.][xml_corpus]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const eastl::array<eastl::string_view, 7u> skippedDirectories{ ".git", "vcpkg", "out", "build", "Cache", "Logs", "ThirdParty" };
+        size_t fileCount = 0u;
+        vector<string> failures;
+        ConsoleErrorCapture capture{};
+        for ( auto it = std::filesystem::recursive_directory_iterator{ std::filesystem::current_path() }; it != std::filesystem::recursive_directory_iterator{}; ++it )
+        {
+            const string name{ it->path().filename().string().c_str() };
+            if ( it->is_directory() )
+            {
+                if ( eastl::find( skippedDirectories.begin(), skippedDirectories.end(), View( name ) ) != skippedDirectories.end() )
+                {
+                    it.disable_recursion_pending();
+                }
+                continue;
+            }
+            if ( it->path().extension() != ".xml" || name.starts_with( "malformed-" ) )
+            {
+                continue;
+            }
+
+            ++fileCount;
+            XML::Document document{};
+            if ( !document.load( ResourcePath{ it->path().string() }, XML::Whitespace::TRIM ) || document.root().children().begin() == document.root().children().end() )
+            {
+                Console::Flush();
+                failures.emplace_back( it->path().string().c_str() );
+                failures.back().append( capture._errors.empty() ? string{ " (no elements)" } : " " + capture._errors.back() );
+            }
+        }
+
+        CHECK( fileCount > 0u );
+        INFO( "XML files read: " << fileCount );
+        for ( const string& failure : failures )
+        {
+            UNSCOPED_INFO( "failed: " << failure );
+        }
+        CHECK( failures.empty() );
+        WARN( "XML corpus files read: " << fileCount << ", failures: " << failures.size() );
+    }
+
+#if DVD_ALLOCATION_TRACKING
+    TEST_CASE( "XML parsing records its allocations under the pugixml origin", "[xml][xml_node][mid_frame_alloc]" )
+    {
+        Attorney::AllocationTrackerTest::ResetSession();
+        SCOPE_EXIT
+        {
+            Attorney::AllocationTrackerTest::ResetSession();
+        };
+
+        const string text = ReadFixture( "scene-root" );
+        XML::Document document{};
+
+        REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
+        const bool parsed = document.parse( View( text ), XML::Whitespace::TRIM, "tracked" );
+        Attorney::AllocationTrackerTest::SuspendMidFrameTracking();
+        {
+            Attorney::AllocationTrackerTest::ScopedPresentationResume present{};
+        }
+        const Memory::FrameAllocationSnapshot snapshot = Attorney::AllocationTrackerTest::EndMidFrameTracking( true, 1u );
+
+        CHECK( parsed );
+        const Memory::AllocationBucket& bucket = snapshot._external[to_base( Memory::ExternalAllocationOrigin::PUGIXML )];
+        CHECK( bucket._count > 0u );
+        CHECK( bucket._bytes >= text.size() );
+        CHECK( eastl::string_view{ Memory::ExternalAllocationOriginName( Memory::ExternalAllocationOrigin::PUGIXML ) } == "pugixml" );
+    }
+#endif //DVD_ALLOCATION_TRACKING
+}

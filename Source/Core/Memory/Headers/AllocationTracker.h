@@ -131,6 +131,7 @@ namespace Divide
             FONTSTASH,
             JOLT,
             DETOUR,
+            PUGIXML,
             COUNT
         };
 
@@ -259,6 +260,7 @@ namespace Divide
                 case ExternalAllocationOrigin::FONTSTASH: return "fontstash";
                 case ExternalAllocationOrigin::JOLT:      return "jolt";
                 case ExternalAllocationOrigin::DETOUR:    return "detour";
+                case ExternalAllocationOrigin::PUGIXML:   return "pugixml";
                 case ExternalAllocationOrigin::COUNT:     break;
             }
             return "unknown";

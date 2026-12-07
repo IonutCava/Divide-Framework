@@ -87,7 +87,11 @@ Allocations are observed at two layers:
      global `operator new`.
    - `Memory::RecordExternalRequest` records explicit external seams
      (`ExternalAllocationOrigin`: `IMGUI`, `VULKAN`, `VMA`, `FONTSTASH`,
-     `JOLT`, `DETOUR`).
+     `JOLT`, `DETOUR`, `PUGIXML`). `PUGIXML` is recorded by the allocation
+     functions `XML::Document` installs with
+     `pugi::set_memory_management_functions` (`Source/Utility/XMLNode.cpp`).
+     XML is read and written outside the mid-frame window, so a non-zero
+     count means a parse or save ran mid-frame.
 2. **Executable-level global `operator new` observer**
    (`Source/Core/Memory/GlobalAllocationObserver.cpp`, compiled as a direct
    object source on `Divide-Framework` and `Divide-Test-Engine`, never in a
@@ -252,7 +256,7 @@ Constants live in `Config::AllocationTracking` (`Source/EngineConfig.h`):
   `eastl_allocator`, `dvd_allocator`, `task_queue`, `frame_arena_slab`,
   `command_memory`, `ecs_pool`), `tag_<phase>_count` and `tag_<phase>_bytes`,
   `ext_*_count` / `ext_*_bytes` (`imgui`,
-  `vulkan`, `vma`, `fontstash`, `jolt`, `detour`), `unticketed_waits`,
+  `vulkan`, `vma`, `fontstash`, `jolt`, `detour`, `pugixml`), `unticketed_waits`,
   `late_admissions`, `first_offending_epoch`, `first_offending_present`,
   `failure_reason`, `render_outcome`, `alloc_outcome`.
 - **Optick capture guard:** `MidFrameAllocReducer` tracks
