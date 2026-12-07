@@ -29,7 +29,7 @@ Status: planned. Implementation lands in PR-1 through PR-5 of [the clustered dec
 ## Consequences
 
 - Decals add no screen-sized render targets and no geometry passes. They cost one extra compute dispatch per view that has visible decals, and a loop in the receiving surface shaders.
-- The fixed slices cost index-buffer memory even for clusters without decals. At the default cap of 32 decals per cluster that is 384 KiB per non-shadow stage.
+- The fixed slices cost index-buffer memory even for clusters without decals. At the default cap of 32 decals per cluster that is 384 KiB for each stage whose views can receive decals (display, reflection and refraction).
 - SSAO and SSR ignore decal normals and roughness until a pre-pass path is decided.
 - Under screen MSAA, the display opaque pass shades per sample, so decal cost scales with the sample count.
 - Because the mask is per material, two nodes that share a material always share decal acceptance. Per-node control would need a byte in the transform record and one more fetch per fragment.
