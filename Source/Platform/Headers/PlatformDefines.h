@@ -348,13 +348,6 @@ namespace detail
         // cast Is to void to remove the warning: unused value
         return { {(static_cast<void>(Is), value)...} };
     }
-
-    template <typename T, std::size_t ... Is>
-    constexpr eastl::array<T, sizeof...(Is)>
-        create_eastl_array(T value, index_sequence<Is...>)     {
-        // cast Is to void to remove the warning: unused value
-        return { {(static_cast<void>(Is), value)...} };
-    }
 }
 
 
@@ -362,11 +355,6 @@ template <std::size_t N, typename T>
 constexpr std::array<T, N> create_array(const T& value)
 {
     return detail::create_array(value, make_index_sequence<N>());
-}
-
-template <std::size_t N, typename T>
-constexpr eastl::array<T, N> create_eastl_array(const T& value) {
-    return detail::create_eastl_array(value, make_index_sequence<N>());
 }
 
 #define NOP() static_assert(true, "")
@@ -932,9 +920,6 @@ namespace Assert
 #define DIVIDE_UNEXPECTED_GPU_CALL( ) DIVIDE_UNEXPECTED_GPU_CALL_MSG( "UNEXPECTED GPU CALL" )
 
 #define DIVIDE_GPU_ASSERT(...) do { if constexpr (Divide::Config::ENABLE_GPU_VALIDATION) { DIVIDE_ASSERT(__VA_ARGS__); } } while(0)
-
-template <typename Ret, typename... Args >
-using DELEGATE_EASTL = eastl::function< Ret(Args...) >;
 
 template <typename Ret, typename... Args >
 using DELEGATE_STD = std::function< Ret(Args...) >;
