@@ -43,8 +43,13 @@ class ParticleVelocityColourUpdater final : public ParticleUpdater {
     float4 _maxVel = VECTOR4_UNIT;
 
    public:
-    ParticleVelocityColourUpdater(PlatformContext& context) noexcept : ParticleUpdater(context)
+    using ParticleUpdater::ParticleUpdater;
+
+    [[nodiscard]] U32 requiredChannels() const noexcept override
     {
+        return to_U32(ParticleDataProperties::PROPERTIES_VEL) |
+               to_U32(ParticleDataProperties::PROPERTIES_COLOR) |
+               to_U32(ParticleDataProperties::PROPERTIES_COLOR_TRANS);
     }
 
     void update(U64 deltaTimeUS, ParticleData& p) override;

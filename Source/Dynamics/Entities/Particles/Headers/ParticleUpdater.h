@@ -34,18 +34,25 @@
 #define DVD_PARTICLE_UPDATER_H_
 
 #include "ParticleData.h"
-#include "Core/Headers/PlatformContextComponent.h"
 
-namespace Divide {
+namespace Divide
+{
 
-class ParticleUpdater : public PlatformContextComponent{
-   public:
-    explicit ParticleUpdater(PlatformContext& context) noexcept
-           : PlatformContextComponent(context)
-    {
-    }
+class PlatformContext;
 
+class ParticleUpdater : public NonCopyable
+{
+  public:
+    ParticleUpdater() noexcept = default;
+    explicit ParticleUpdater(PlatformContext&) noexcept {}
+    virtual ~ParticleUpdater() = default;
+
+    [[nodiscard]] virtual U32 requiredChannels() const noexcept { return 0u; }
     virtual void update(U64 deltaTimeUS, ParticleData& p) = 0;
+    virtual void update(U64 deltaTimeUS, ParticleData& p, const float3&)
+    {
+        update(deltaTimeUS, p);
+    }
 };
 }
 
