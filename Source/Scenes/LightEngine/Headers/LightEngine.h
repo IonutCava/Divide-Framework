@@ -5,10 +5,10 @@
 #define DVD_LIGHT_ENGINE_SCENE_H
 
 #include "Scenes/Headers/Scene.h"
+#include "Scripting/Headers/Script.h"
 
 namespace Divide {
 
-class Script;
 class SceneScriptBindings;
 
 BEGIN_SCENE(LightEngine)
@@ -29,9 +29,8 @@ BEGIN_SCENE(LightEngine)
     /// Declared before the script so it outlives the functions it registers there
     std::unique_ptr<SceneScriptBindings> _scriptBindings;
     std::unique_ptr<Script> _lightAnimationScript;
-    /// ChaiScript provided by the scene's animation script; empty when the
-    /// script is missing or broken
-    std::function<void(D64)> _updateLightAnimation;
+    /// The script's animateLights function; re-resolved when the script reloads
+    Script::FunctionHandle _animateLights{};
 END_SCENE(LightEngine)
 
 }  // namespace Divide

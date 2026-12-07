@@ -37,7 +37,7 @@ namespace
     // Keeps the script's vertical bob above the ground
     constexpr F32 g_lightGridHeight = 8.0f;
     constexpr F32 g_lightRange = 15.0f;
-    constexpr const char* g_animationScriptFile = "scripts/lightEngineAnimation.chai";
+    constexpr const char* g_animationScriptFile = "scripts/lightEngineAnimation.luau";
 }
 
 LightEngine::LightEngine(PlatformContext& context, Project& parent, const SceneEntry& entry)
@@ -104,8 +104,7 @@ bool LightEngine::load()
 
 void LightEngine::loadLightAnimationScript()
 {
-    // The callback calls into the script, and the script calls into the bindings
-    _updateLightAnimation = {};
+    _animateLights = {};
     _lightAnimationScript.reset();
     _scriptBindings.reset();
 
@@ -121,19 +120,20 @@ void LightEngine::loadLightAnimationScript()
     _scriptBindings->registerWith(*_lightAnimationScript);
 
     // The grid layout is owned here; the script resolves the lights by name
-    _lightAnimationScript->addGlobal(to_I32(g_lightRowCount), "lightGridRows", true, false);
-    _lightAnimationScript->addGlobal(to_I32(g_lightColCount), "lightGridCols", true, false);
+    _lightAnimationScript->setGlobal("lightGridRows", to_I32(g_lightRowCount));
+    _lightAnimationScript->setGlobal("lightGridCols", to_I32(g_lightColCount));
 
-    _lightAnimationScript->eval();
-
-    _updateLightAnimation = _lightAnimationScript->evalCode<std::function<void(D64)>>("animateLights");
-    if (!_updateLightAnimation)
+    _lightAnimationScript->onReload([this](Script& script)
     {
-        Console::errorfn("LightEngine: light animation script [ {} ] did not provide animateLights", scriptPath.string());
-        return;
+        _animateLights = script.findFunction("animateLights");
+    });
+
+    if (_lightAnimationScript->eval())
+    {
+        _animateLights = _lightAnimationScript->findFunction("animateLights");
     }
 
-    Console::printfn("LightEngine: animating [ {} ] lights", _lightAnimationScript->evalCode<size_t>("lightCount"));
+    Console::printfn("LightEngine: light animation script VM uses [ {} ] bytes", _lightAnimationScript->memoryBytes());
 }
 
 void LightEngine::postLoadMainThread()
@@ -146,29 +146,10 @@ void LightEngine::postLoadMainThread()
 
 void LightEngine::updateSceneStateInternal(const U64 deltaTimeUS)
 {
-    if (!_updateLightAnimation)
+    if (_lightAnimationScript != nullptr)
     {
-        return;
-    }
-
-    try
-    {
-        _updateLightAnimation(Time::MicrosecondsToSeconds<D64>(deltaTimeUS));
-    }
-    catch (const chaiscript::exception::eval_error& e)
-    {
-        Console::errorfn("LightEngine: light animation script failed, animation stopped [ {} ]", e.pretty_print());
-        _updateLightAnimation = {};
-    }
-    catch (const std::exception& e)
-    {
-        Console::errorfn("LightEngine: light animation script failed, animation stopped [ {} ]", e.what());
-        _updateLightAnimation = {};
-    }
-    catch (const chaiscript::Boxed_Value&)
-    {
-        Console::errorfn("LightEngine: light animation script threw, animation stopped");
-        _updateLightAnimation = {};
+        // Errors are logged once by the script; a broken step leaves the lights where they are
+        _lightAnimationScript->call(_animateLights, Time::MicrosecondsToSeconds<D64>(deltaTimeUS));
     }
 }
 

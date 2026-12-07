@@ -24,7 +24,7 @@
   switch, `Editor::update` copies the first player camera to the editor camera
   once that player exists, so the editor opens on the scene's own view.
 
-ChaiScript bindings, scene startup scripts, the smoke `-CameraScript` hook and
+Script bindings, scene startup scripts, the smoke `-CameraScript` hook and
 editor track controls are planned and not implemented yet.
 
 ## Rotation convention

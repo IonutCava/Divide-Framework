@@ -288,32 +288,52 @@ Its contract:
   camera starts from it and the editor camera copies the player camera on scene
   load (see [Cameras](cameras.md#scope-and-ownership)).
 - **Animation ownership:** C++ owns the static grid layout and passes the
-  grid size to the script as `lightGridRows` and `lightGridCols`. Motion and
-  colour live in the scene-specific ChaiScript file
-  `Projects/Rendering Experiments/Scenes/LightEngine/scripts/lightEngineAnimation.chai`,
-  evaluated by `LightEngine::postLoadMainThread()` once every scene node exists.
-  `LightEngine::postLoadMainThread()` fetches the script's `animateLights`
-  function once with `Script::evalCode()`, and
-  `LightEngine::updateSceneStateInternal()` calls it on every fixed simulation
-  step with that step's game-time delta, so speed does not depend on frame
-  rate. The script resolves each light by name once with the generic
-  [scene-node script calls](scripting.md) and then makes two calls per light
-  per step (`setPosition`, `setLightColour`). Missing or broken script content
-  is logged once and the lights stay static; scene load never fails on script
+  grid size to the script as `lightGridRows` and `lightGridCols`. Motion,
+  colour and their tuning values live in the scene-specific Luau script
+  `Projects/Rendering Experiments/Scenes/LightEngine/scripts/lightEngineAnimation.luau`,
+  run by `LightEngine::postLoadMainThread()` once every scene node exists. The
+  script resolves each light by name once with the generic
+  [scene-node script calls](scripting.md#scene-node-calls).
+  `LightEngine::postLoadMainThread()` resolves the script's `animateLights`
+  function with `Script::findFunction()`, and
+  `LightEngine::updateSceneStateInternal()` calls it with `Script::call()` on
+  every fixed simulation step with that step's game-time delta, so speed does
+  not depend on frame rate. Each step makes two calls per light
+  (`setPosition`, `setLightColour`). Missing or broken script content is logged
+  once and the lights stay where they are; scene load never fails on script
   content.
-- **Allocation budget (not met):** running the animation in ChaiScript
-  allocates on every step, because ChaiScript boxes every temporary value on
-  the heap. A Debug `-MidFrameAllocations Report` run measured about 44,000
-  `simulation`-tag allocations per fixed step with the script, against 178 in
-  total without it, so the scene fails the `Gate` budget.
-- **Shared script surface:** the ChaiScript bindings module
-  (`create_chaiscript_bindings()` in `Source/Scripting/ScriptBindings.cpp`)
-  provides math functions to every script, and `SceneScriptBindings` provides
-  the scene-node calls. ChaiScript's bundled prelude and standard library do
-  not include math functions, so scripts rely on these bindings.
-- **Hot reload:** `Script`'s file watcher only covers `assets/scripts/`, so
-  scene-folder scripts are not hot-reloaded until the watcher learns to watch
-  project scene folders.
+- **Tuning and hot reload:** orbit radius, bob height, spin rate and colour
+  rate are locals at the top of the script. Saving the file in a non-shipping
+  build reloads it at the next `Script::idle` (frame start, outside the scene
+  update); the reload callback resolves `animateLights` again and the
+  animation restarts from its home positions. A broken edit keeps the
+  previous version running (see [Scripting](scripting.md#hot-reload)).
+- **Budgets:**
+  - *Allocations:* zero heap allocations per fixed step from the script and its
+    bindings. A Debug `-MidFrameAllocations Report` run over 86 fixed steps
+    measured `origin_script_vm=0` and 172 `simulation`-tag allocations, the
+    same 172 as a run with the script removed; those come from the engine, not
+    the animation. The scene does not pass `-MidFrameAllocations Gate` yet: the
+    rest of the frame (mostly `render_recording` and `editor_ui`) still
+    allocates about 120 times per frame, with or without the script.
+  - *Frame time:* at most 0.1 ms of CPU per fixed step for the 100-light grid
+    on any supported CPU. The same animation with 100 lights ran at about
+    21 µs per step in Release in the out-of-tree runtime benchmark recorded in
+    [decision 0004](../decisions/0004-luau-scripting-runtime.md).
+  - *Memory:* the script VM, logged at load as `LightEngine: light animation
+    script VM uses [ N ] bytes`, plus about 32 bytes per light for the binding
+    handle entry and two 16-byte script table slots per light (handle and home
+    position).
+- **Tests:** `Source/UnitTests/Test-Engine/ScriptingTests.cpp` covers the
+  runtime and the scene-node calls without a scene graph, including a
+  coverage guard that fails when `SceneScriptBindings::registerWith()` and
+  `SceneScriptBindings::CallNames()` disagree. Calls against real scene nodes
+  are covered by the LightEngine smoke run.
+- **Inspection:** the smoke allocation record (`origin_script_vm`,
+  `tag_simulation_count`), the script VM memory line above, the light count
+  the script prints at load (`LightEngine: animating 100 lights`), and
+  `Script::errorCount()` for script errors. Lights are visible in the scene,
+  so stalled animation shows up in captures.
 - **WarScene** keeps its XML-defined lights and light-type toggle (L key) but
   no longer contains the animated test grid or its timer; that behaviour moved
   here.

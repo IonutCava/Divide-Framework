@@ -871,13 +871,11 @@ set( SCENES_SOURCE Scenes/Scene.cpp
 set ( SCRIPTING_SOURCE_HEADERS Scripting/Headers/GameScript.h
                                Scripting/Headers/Script.h
                                Scripting/Headers/Script.inl
-                               Scripting/Headers/ScriptBindings.h
                                Scripting/Headers/SceneScriptBindings.h
 )
 
 set( SCRIPTING_SOURCE Scripting/GameScript.cpp
                       Scripting/Script.cpp
-                      Scripting/ScriptBindings.cpp
                       Scripting/SceneScriptBindings.cpp
 )
 

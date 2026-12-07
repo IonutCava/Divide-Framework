@@ -53,21 +53,23 @@ std::span<const char* const> SceneScriptBindings::CallNames() noexcept
     return g_callNames;
 }
 
-void SceneScriptBindings::registerWith( Script& script )
+bool SceneScriptBindings::registerWith( Script& script )
 {
-    script.registerFunction( [this]( const std::string& name ) { return findNode( name ); }, "findNode" );
-    script.registerFunction( [this]( const I32 handle ) { return getPosition( handle ); }, "getPosition" );
-    script.registerFunction( [this]( const I32 handle, const D64 x, const D64 y, const D64 z ) { setPosition( handle, x, y, z ); }, "setPosition" );
-    script.registerFunction( [this]( const I32 handle, const D64 yaw, const D64 pitch, const D64 roll ) { setRotation( handle, yaw, pitch, roll ); }, "setRotation" );
-    script.registerFunction( [this]( const I32 handle, const D64 x, const D64 y, const D64 z ) { setScale( handle, x, y, z ); }, "setScale" );
-    script.registerFunction( [this]( const I32 handle, const D64 r, const D64 g, const D64 b ) { setLightColour( handle, r, g, b ); }, "setLightColour" );
-    script.registerFunction( [this]( const I32 handle, const D64 intensity ) { setLightIntensity( handle, intensity ); }, "setLightIntensity" );
-    script.registerFunction( [this]( const I32 handle, const D64 range ) { setLightRange( handle, range ); }, "setLightRange" );
+    bool ret = true;
+    ret = script.registerFunction( "findNode", [this]( const std::string_view name ) { return findNode( name ); } ) && ret;
+    ret = script.registerFunction( "getPosition", [this]( const I32 handle ) { return getPosition( handle ); } ) && ret;
+    ret = script.registerFunction( "setPosition", [this]( const I32 handle, const vec3<F32> position ) { setPosition( handle, position ); } ) && ret;
+    ret = script.registerFunction( "setRotation", [this]( const I32 handle, const F32 yaw, const F32 pitch, const F32 roll ) { setRotation( handle, yaw, pitch, roll ); } ) && ret;
+    ret = script.registerFunction( "setScale", [this]( const I32 handle, const vec3<F32> scale ) { setScale( handle, scale ); } ) && ret;
+    ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const vec3<F32> colour ) { setLightColour( handle, colour ); } ) && ret;
+    ret = script.registerFunction( "setLightIntensity", [this]( const I32 handle, const F32 intensity ) { setLightIntensity( handle, intensity ); } ) && ret;
+    ret = script.registerFunction( "setLightRange", [this]( const I32 handle, const F32 range ) { setLightRange( handle, range ); } ) && ret;
+    return ret;
 }
 
-I32 SceneScriptBindings::findNode( const std::string& name )
+I32 SceneScriptBindings::findNode( const std::string_view name )
 {
-    SceneGraphNode* node = _sceneGraph != nullptr ? _sceneGraph->findNode( Str<128>( name.c_str() ) ) : nullptr;
+    SceneGraphNode* node = _sceneGraph != nullptr ? _sceneGraph->findNode( Str<128>( name.data(), name.size() ) ) : nullptr;
     if ( node == nullptr )
     {
         Console::errorfn( "Script: findNode could not find a scene node named [ {} ]", name );
@@ -126,73 +128,70 @@ const SceneScriptBindings::NodeEntry* SceneScriptBindings::entry( const I32 hand
     return node._node != nullptr ? &node : nullptr;
 }
 
-std::vector<D64> SceneScriptBindings::getPosition( const I32 handle )
+vec3<F32> SceneScriptBindings::getPosition( const I32 handle )
 {
     const NodeEntry* node = entry( handle );
     if ( node == nullptr || node->_transform == nullptr )
     {
-        return { 0.0, 0.0, 0.0 };
+        return VECTOR3_ZERO;
     }
 
     // Pending values include changes not yet applied by the transform system, such as a
     // position set earlier in the same frame
-    const float3 position = Attorney::TransformComponentScript::pendingLocalValues( *node->_transform )._translation;
-    return { to_D64( position.x ), to_D64( position.y ), to_D64( position.z ) };
+    return Attorney::TransformComponentScript::pendingLocalValues( *node->_transform )._translation;
 }
 
-void SceneScriptBindings::setPosition( const I32 handle, const D64 x, const D64 y, const D64 z )
+void SceneScriptBindings::setPosition( const I32 handle, const vec3<F32> position )
 {
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
     {
-        node->_transform->setPosition( to_F32( x ), to_F32( y ), to_F32( z ) );
+        node->_transform->setPosition( position );
     }
 }
 
-void SceneScriptBindings::setRotation( const I32 handle, const D64 yaw, const D64 pitch, const D64 roll )
+void SceneScriptBindings::setRotation( const I32 handle, const F32 yaw, const F32 pitch, const F32 roll )
 {
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
     {
-        node->_transform->setRotation( Angle::DEGREES_F( to_F32( pitch ) ),
-                                       Angle::DEGREES_F( to_F32( yaw ) ),
-                                       Angle::DEGREES_F( to_F32( roll ) ) );
+        node->_transform->setRotation( Angle::DEGREES_F( pitch ), Angle::DEGREES_F( yaw ), Angle::DEGREES_F( roll ) );
     }
 }
 
-void SceneScriptBindings::setScale( const I32 handle, const D64 x, const D64 y, const D64 z )
+void SceneScriptBindings::setScale( const I32 handle, const vec3<F32> scale )
 {
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
     {
-        node->_transform->setScale( to_F32( x ), to_F32( y ), to_F32( z ) );
+        node->_transform->setScale( scale );
     }
 }
 
-void SceneScriptBindings::setLightColour( const I32 handle, const D64 r, const D64 g, const D64 b )
+void SceneScriptBindings::setLightColour( const I32 handle, const vec3<F32> colour )
 {
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_light != nullptr )
     {
-        node->_light->setDiffuseColour( FColour3( to_F32( r ), to_F32( g ), to_F32( b ) ) );
+        node->_light->setDiffuseColour( colour );
     }
 }
 
-void SceneScriptBindings::setLightIntensity( const I32 handle, const D64 intensity )
+void SceneScriptBindings::setLightIntensity( const I32 handle, const F32 intensity )
 {
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_light != nullptr )
     {
-        node->_light->intensity( to_F32( intensity ) );
+        node->_light->intensity( intensity );
     }
 }
 
-void SceneScriptBindings::setLightRange( const I32 handle, const D64 range )
+void SceneScriptBindings::setLightRange( const I32 handle, const F32 range )
 {
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_light != nullptr )
     {
-        node->_light->range( to_F32( range ) );
+        node->_light->range( range );
     }
 }
 

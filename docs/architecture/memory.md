@@ -59,7 +59,7 @@ Allocations are observed at two layers:
      `AllocationOrigin::DVD_ALLOCATOR` / `EASTL_ALLOCATOR` / `EASTL_EXTENDED`.
    - `Memory::ScopedHeapSeam` (`AllocationTracker.h`) records explicit
      engine-owned `malloc`/slab/queue seams (`TASK_QUEUE`, `FRAME_ARENA_SLAB`,
-     `COMMAND_MEMORY`, `ECS_POOL`) and suppresses double-counting through inner
+     `COMMAND_MEMORY`, `ECS_POOL`, `SCRIPT_VM`) and suppresses double-counting through inner
      global `operator new`.
    - `Memory::RecordExternalRequest` records explicit external seams
      (`ExternalAllocationOrigin`: `IMGUI`, `VULKAN`, `VMA`, `FONTSTASH`,
@@ -223,7 +223,7 @@ Constants live in `Config::AllocationTracking` (`Source/EngineConfig.h`):
   `allowed_bytes_total`, `allowed_bytes_max`, `allowed_peak_request_max`,
   `allowed_reasons`, `origin_*` (`global_new`, `eastl_extended`,
   `eastl_allocator`, `dvd_allocator`, `task_queue`, `frame_arena_slab`,
-  `command_memory`, `ecs_pool`), `tag_<phase>_count` and `tag_<phase>_bytes`,
+  `command_memory`, `ecs_pool`, `script_vm`), `tag_<phase>_count` and `tag_<phase>_bytes`,
   `ext_*_count` / `ext_*_bytes` (`imgui`,
   `vulkan`, `vma`, `fontstash`, `jolt`, `detour`), `unticketed_waits`,
   `late_admissions`, `first_offending_epoch`, `first_offending_present`,

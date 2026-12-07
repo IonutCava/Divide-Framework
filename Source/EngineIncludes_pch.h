@@ -76,6 +76,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -110,6 +111,7 @@ DISABLE_GCC_WARNING_POP()
 #include <iostream>
 #include <mutex>
 #include <optional>
+#include <tuple>
 
 #include <fmt/printf.h>
 
@@ -139,11 +141,6 @@ DISABLE_GCC_WARNING_POP()
 #include <concurrentqueue/moodycamel/blockingconcurrentqueue.h>
 
 #include <ctre.hpp>
-
-DISABLE_MSVC_WARNING_PUSH(4702) // unreachable code
-#include <chaiscript/chaiscript.hpp>
-#include <chaiscript/utility/utility.hpp>
-DISABLE_MSVC_WARNING_POP()
 
 #include <Jolt/Jolt.h>
 

@@ -46,6 +46,16 @@ namespace Divide
                 const auto& backend = static_cast<const SDL_API&>(*sfx._api);
                 return MIX_TrackPlaying(backend._activeSong);
             }
+
+            static bool StartAudioFrame( SFXDevice& sfx )
+            {
+                return sfx.frameStarted( FrameEvent{} );
+            }
+
+            static void StopBackendMusic( SFXDevice& sfx )
+            {
+                static_cast<SDL_API&>( *sfx._api ).stopMusic();
+            }
         };
     }
 
@@ -111,6 +121,9 @@ namespace Divide
             Playing,
             Paused,
             SimulationPaused,
+            StartupPlayback,
+            StartupCancelled,
+            StartupMissingFile,
             RemovePlaying,
         };
 
@@ -169,7 +182,10 @@ namespace Divide
                 std::error_code ec;
                 std::filesystem::remove( wav, ec );
             };
-            WriteSilentWav( wav );
+            if ( mode != TeardownMode::StartupMissingFile )
+            {
+                WriteSilentWav( wav );
+            }
 
             ResourceDescriptor<AudioDescriptor> descriptor{ "audio-teardown-music" };
             descriptor.waitForReady( true );
@@ -191,6 +207,47 @@ namespace Divide
             if ( expectInitSuccess )
             {
                 REQUIRE( initResult == ErrorCode::NO_ERR );
+                if ( mode == TeardownMode::StartupPlayback || mode == TeardownMode::StartupCancelled || mode == TeardownMode::StartupMissingFile )
+                {
+                    using Access = Attorney::MusicRemovalTestAccess;
+                    sfx.setMusicPlaybackReady( false );
+                    sfx.addMusic( 0u, music );
+                    REQUIRE( sfx.playMusic( 0u ) );
+                    CHECK( Access::HasCachedMusic( sfx, music ) == ( mode != TeardownMode::StartupMissingFile ) );
+                    REQUIRE( Access::StartAudioFrame( sfx ) );
+                    CHECK_FALSE( Access::IsTrackPlaying( sfx ) );
+
+                    if ( mode == TeardownMode::StartupPlayback )
+                    {
+                        REQUIRE( std::filesystem::remove( wav ) );
+                    }
+                    else if ( mode == TeardownMode::StartupCancelled )
+                    {
+                        sfx.stopMusic();
+                    }
+                    else if ( mode == TeardownMode::StartupMissingFile )
+                    {
+                        WriteSilentWav( wav );
+                    }
+
+                    Attorney::KernelTestAccess::PresentStartupScene( kernel );
+                    CHECK_FALSE( Access::IsTrackPlaying( sfx ) );
+                    REQUIRE( Access::StartAudioFrame( sfx ) );
+                    CHECK( Access::IsTrackPlaying( sfx ) == ( mode == TeardownMode::StartupPlayback ) );
+                    Access::StopBackendMusic( sfx );
+                    REQUIRE( Access::StartAudioFrame( sfx ) );
+                    CHECK_FALSE( Access::IsTrackPlaying( sfx ) );
+
+                    if ( mode == TeardownMode::StartupMissingFile )
+                    {
+                        REQUIRE( sfx.playMusic( 0u ) );
+                        CHECK( Access::IsTrackPlaying( sfx ) );
+                    }
+
+                    terminated = true;
+                    context.terminate();
+                    return;
+                }
                 if ( mode == TeardownMode::SimulationPaused )
                 {
                     sfx.setSimulationPaused( true );
@@ -424,5 +481,20 @@ namespace Divide
         state.onMusicFinished();
         state.onMusicFinished();
         CHECK( state.consumeAdvance() );
+    }
+
+    TEST_CASE( "Startup music preloads and starts once after the scene is presented", "[audio][splash]" )
+    {
+        RunTeardown( "dummy", "startup.wav", true, TeardownMode::StartupPlayback );
+    }
+
+    TEST_CASE( "Stopping startup music before presentation cancels playback", "[audio][splash]" )
+    {
+        RunTeardown( "dummy", "cancelled.wav", true, TeardownMode::StartupCancelled );
+    }
+
+    TEST_CASE( "The startup handoff does not retry a failed music load", "[audio][splash]" )
+    {
+        RunTeardown( "dummy", "missing.wav", true, TeardownMode::StartupMissingFile );
     }
 }

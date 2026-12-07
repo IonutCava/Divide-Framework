@@ -1,196 +1,608 @@
 #include "UnitTests/unitTestCommon.h"
 
-#include "Scripting/Headers/SceneScriptBindings.h"
 #include "Scripting/Headers/Script.h"
+#include "Scripting/Headers/SceneScriptBindings.h"
+#include "Platform/File/Headers/FileUpdateMonitor.h"
 
 namespace Divide
 {
 
-TEST_CASE("Simple Inline Script Test", "[scripting]")
+namespace
 {
-    platformInitRunListener::PlatformInit();
-
-    Script input("5.3 + 2.1");
-    constexpr D64 result = 7.4;
-
-    CHECK_COMPARE(input.eval<double>(), result);
-}
-
-TEST_CASE( "External Function Script Test", "[scripting]" )
-{
-#if defined(DIVIDE_UBSAN_REQUESTED)
-    STUBBED("ToDo: Fix chaiscript function binding issues with UBSAN - Ionut");
-#else
-    platformInitRunListener::PlatformInit();
-
-    Script input
-    (R"(
-        use("utility.chai");
-        var my_fun = fun(x)
+    struct PlatformInitScope
+    {
+        PlatformInitScope()
         {
-            return x + 2;
-        };
-
-        return external_lambda(my_fun);
-    )");
-
-    I32 variable = 0;
-    const auto testFunc = [&variable](const DELEGATE_STD<I32, I32>& t_func) {
-        variable = t_func(variable);
-        return true;
+            platformInitRunListener::PlatformInit();
+        }
     };
 
-    input.registerFunction(testFunc, "external_lambda");
-    CHECK_TRUE(input.eval<bool>());
-    CHECK_EQUAL(variable, 2);
-#endif
-
-}
-
-TEST_CASE("Script bindings expose the math helpers", "[scripting]")
-{
-    platformInitRunListener::PlatformInit();
-
-    // floor(2.7) + abs(-0.5) + fmod(5.5, 2.0) -> 2.0 + 0.5 + 1.5
-    Script input("floor(2.7) + abs(-0.5) + fmod(5.5, 2.0)");
-
-    CHECK_COMPARE(input.eval<D64>(), 4.0);
-}
-
-TEST_CASE("Scripts expose their functions to C++ via evalCode", "[scripting]")
-{
-#if defined(DIVIDE_UBSAN_REQUESTED)
-    STUBBED("ToDo: Fix chaiscript function binding issues with UBSAN - Ionut");
-#else
-    platformInitRunListener::PlatformInit();
-
-    Script input
-    (R"(
-        global doubled = fun(x)
-        {
-            return x * 2.0;
-        };
-    )");
-    input.eval();
-
-    const std::function<D64(D64)> doubled = input.evalCode<std::function<D64(D64)>>("doubled");
-    CHECK_TRUE(doubled);
-    CHECK_COMPARE(doubled(1.5), 3.0);
-#endif
-}
-
-TEST_CASE("Globals added from C++ are visible to script functions called later", "[scripting]")
-{
-#if defined(DIVIDE_UBSAN_REQUESTED)
-    STUBBED("ToDo: Fix chaiscript function binding issues with UBSAN - Ionut");
-#else
-    platformInitRunListener::PlatformInit();
-
-    Script input
-    (R"(
-        global readGlobals = fun(offset)
-        {
-            return offset + constValue + mutableValue;
-        };
-    )");
-    input.addGlobal(1.5, "constValue", true, false);
-    input.addGlobal(2.0, "mutableValue", false, false);
-    input.eval();
-
-    const std::function<D64(D64)> readGlobals = input.evalCode<std::function<D64(D64)>>("readGlobals");
-    CHECK_TRUE(readGlobals);
-    CHECK_COMPARE(readGlobals(0.5), 4.0);
-#endif
-}
-
-TEST_CASE("Scene script bindings register every call and ignore invalid handles", "[scripting]")
-{
-#if defined(DIVIDE_UBSAN_REQUESTED)
-    STUBBED("ToDo: Fix chaiscript function binding issues with UBSAN - Ionut");
-#else
-    platformInitRunListener::PlatformInit();
-
-    SceneScriptBindings bindings(nullptr);
-    Script input
-    (R"(
-        global callInvalidHandles = fun()
-        {
-            var handle = findNode("NodeThatDoesNotExist");
-            var position = getPosition(handle);
-            setPosition(handle, 1.0, 2.0, 3.0);
-            setRotation(handle, 10.0, 20.0, 30.0);
-            setScale(handle, 2.0, 2.0, 2.0);
-            setLightColour(handle, 1.0, 0.5, 0.25);
-            setLightIntensity(handle, 2.0);
-            setLightRange(handle, 10.0);
-            setPosition(7, 1.0, 2.0, 3.0);
-            return to_string(handle) + ":" + to_string(position.size());
-        };
-    )");
-    const size_t functionsBefore = input.evalCode<size_t>("get_functions().size()");
-    bindings.registerWith(input);
-    const size_t functionsAfter = input.evalCode<size_t>("get_functions().size()");
-    // Fails when registerWith gains a call that CallNames() does not list
-    CHECK_EQUAL(functionsAfter - functionsBefore, SceneScriptBindings::CallNames().size());
-    input.eval();
-
-    for (const char* name : SceneScriptBindings::CallNames())
+    struct ScriptTestScope
     {
-        INFO(name);
-        CHECK_TRUE(input.evalCode<bool>(std::string("type_name(") + name + ") == \"Function\""));
+        PlatformInitScope _platform{};
+        platformInitRunListener::LocalizationScope _localization{};
+    };
+
+    void WriteTextFile( const std::filesystem::path& path, const char* text )
+    {
+        std::ofstream file( path, std::ios::binary | std::ios::trunc );
+        file << text;
     }
 
-    const std::function<std::string()> callInvalidHandles = input.evalCode<std::function<std::string()>>("callInvalidHandles");
-    CHECK_TRUE(callInvalidHandles);
-    CHECK_EQUAL(callInvalidHandles(), std::string("-1:3"));
-#endif
+    [[nodiscard]] std::filesystem::path MakeFixtureDirectory( const char* tag )
+    {
+        static U32 s_counter = 0u;
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+                                                ("divide-script-" + std::string( tag ) + "-" + std::to_string( suffix ) + "-" + std::to_string( s_counter++ ));
+        std::filesystem::create_directories( directory );
+        return directory;
+    }
+
+    [[nodiscard]] D64 DoubleValue( const D64 value ) noexcept
+    {
+        return value * 2.0;
+    }
+
+    struct ThrowingCopy
+    {
+        ThrowingCopy() = default;
+        ThrowingCopy( const ThrowingCopy& )
+        {
+            throw std::runtime_error( "copy failed" );
+        }
+        ThrowingCopy( ThrowingCopy&& ) noexcept = default;
+
+        void operator()() const noexcept
+        {
+        }
+    };
+
+    void NotifyModified( const std::filesystem::path& file )
+    {
+        Script::onScriptModify( file.parent_path().string(), file.filename().string(), FileUpdateEvent::MODIFIED );
+        Script::idle();
+    }
 }
 
-TEST_CASE("Script eval logs content errors instead of throwing", "[scripting]")
+TEST_CASE( "Script evaluates an inline expression", "[scripting]" )
 {
-    platformInitRunListener::PlatformInit();
-    const platformInitRunListener::LocalizationScope localization{};
+    const ScriptTestScope scope{};
 
-    Script emptyScript("");
-    CHECK_NOTHROW(emptyScript.eval());
-    CHECK_COMPARE(emptyScript.eval<D64>(), 0.0);
-
-    Script badCast("\"not a number\"");
-    CHECK_COMPARE(badCast.eval<D64>(), 0.0);
-
-    Script badSyntax("var x = ;");
-    CHECK_NOTHROW(badSyntax.eval());
-    CHECK_COMPARE(badSyntax.eval<D64>(), 0.0);
+    Script input( "return 5.3 + 2.1" );
+    D64 result = 0.0;
+    CHECK_TRUE( input.eval( result ) );
+    CHECK_COMPARE( result, 7.4 );
 }
 
-TEST_CASE("Script eval logs values thrown by the script itself", "[scripting]")
+TEST_CASE( "Script calls a bound C++ function", "[scripting]" )
 {
-    platformInitRunListener::PlatformInit();
-    const platformInitRunListener::LocalizationScope localization{};
+    const ScriptTestScope scope{};
 
-    Script throwsString("throw(\"bad tuning\")");
-    CHECK_NOTHROW(throwsString.eval());
-    CHECK_COMPARE(throwsString.eval<D64>(), 0.0);
+    Script input( R"(
+        local function addTwo(x)
+            return x + 2
+        end
+        return applyToVariable(addTwo(0))
+    )" );
 
-    Script throwsNumber("throw(42)");
-    CHECK_NOTHROW(throwsNumber.eval());
-    CHECK_COMPARE(throwsNumber.eval<D64>(), 0.0);
+    I32 variable = 0;
+    CHECK_TRUE( input.registerFunction( "applyToVariable", [&variable]( const I32 value )
+    {
+        variable += value;
+        return true;
+    }) );
+
+    bool result = false;
+    CHECK_TRUE( input.eval( result ) );
+    CHECK_TRUE( result );
+    CHECK_EQUAL( variable, 2 );
 }
 
-TEST_CASE("Script eval logs exceptions thrown by bound functions", "[scripting]")
+TEST_CASE( "Script globals, vectors and function handles", "[scripting]" )
 {
-#if defined(DIVIDE_UBSAN_REQUESTED)
-    STUBBED("ToDo: Fix chaiscript function binding issues with UBSAN - Ionut");
-#else
-    platformInitRunListener::PlatformInit();
-    const platformInitRunListener::LocalizationScope localization{};
+    const ScriptTestScope scope{};
 
-    Script input("throwing_function()");
-    input.registerFunction([]() -> D64 { throw std::runtime_error("bound function failure"); }, "throwing_function");
+    Script input( R"(
+        function scale(v, factor)
+            store(v * factor + offset)
+        end
+    )" );
 
-    CHECK_NOTHROW(input.eval());
-    CHECK_COMPARE(input.eval<D64>(), 0.0);
-#endif
+    vec3<F32> stored{};
+    CHECK_TRUE( input.setGlobal( "offset", vec3<F32>{ 1.f, 2.f, 3.f } ) );
+    CHECK_TRUE( input.registerFunction( "store", [&stored]( const vec3<F32> value ) { stored = value; } ) );
+    CHECK_TRUE( input.eval() );
+
+    const Script::FunctionHandle scale = input.findFunction( "scale" );
+    REQUIRE( scale.valid() );
+    CHECK_TRUE( input.call( scale, vec3<F32>{ 1.f, 1.f, 1.f }, 2.0 ) );
+    CHECK_EQUAL( stored, (vec3<F32>{ 3.f, 4.f, 5.f }) );
+
+    CHECK_FALSE( input.findFunction( "missing" ).valid() );
+}
+
+TEST_CASE( "Script binder converts strings and number edges", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    Script input( R"(
+        function text() receiveText('hello') end
+        function i64Max() receiveI64(9223372036854775808) end
+        function i64Min() receiveI64(-9223372036854775808) end
+        function u64Max() receiveU64(18446744073709551616) end
+        function u64Large() receiveU64(9007199254740992) end
+        function f32Huge() receiveF32(1e300) end
+        function f32Inf() receiveF32(math.huge) end
+    )" );
+
+    std::string text;
+    I64 i64 = 0;
+    U64 u64 = 0u;
+    F32 f32 = 0.f;
+    CHECK_TRUE( input.registerFunction( "receiveText", [&text]( const std::string_view value ) { text = value; } ) );
+    CHECK_TRUE( input.registerFunction( "receiveI64", [&i64]( const I64 value ) { i64 = value; } ) );
+    CHECK_TRUE( input.registerFunction( "receiveU64", [&u64]( const U64 value ) { u64 = value; } ) );
+    CHECK_TRUE( input.registerFunction( "receiveF32", [&f32]( const F32 value ) { f32 = value; } ) );
+    CHECK_TRUE( input.eval() );
+
+    CHECK_TRUE( input.call( input.findFunction( "text" ) ) );
+    CHECK_EQUAL( text, std::string( "hello" ) );
+
+    CHECK_FALSE( input.call( input.findFunction( "i64Max" ) ) );
+    CHECK_EQUAL( i64, 0 );
+    CHECK_TRUE( input.call( input.findFunction( "i64Min" ) ) );
+    CHECK_EQUAL( i64, std::numeric_limits<I64>::lowest() );
+
+    CHECK_FALSE( input.call( input.findFunction( "u64Max" ) ) );
+    CHECK_EQUAL( u64, 0u );
+    CHECK_TRUE( input.call( input.findFunction( "u64Large" ) ) );
+    CHECK_EQUAL( u64, 9007199254740992u );
+
+    CHECK_FALSE( input.call( input.findFunction( "f32Huge" ) ) );
+    CHECK_TRUE( input.call( input.findFunction( "f32Inf" ) ) );
+    CHECK_TRUE( std::isinf( f32 ) );
+}
+
+TEST_CASE( "Script handles follow the body that created them", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    Script input( "function f() end print('script', 1, true)" );
+    CHECK_TRUE( input.eval() );
+
+    const Script::FunctionHandle first = input.findFunction( "f" );
+    REQUIRE( first.valid() );
+
+    const U64 allocationsBefore = input.allocationCount();
+    const Script::FunctionHandle cached = input.findFunction( "f" );
+    CHECK_EQUAL( cached._ref, first._ref );
+    CHECK_EQUAL( input.allocationCount(), allocationsBefore );
+
+    CHECK_TRUE( input.eval() );
+    CHECK_FALSE( input.call( first ) );
+    CHECK_TRUE( input.call( input.findFunction( "f" ) ) );
+
+    CHECK_FALSE( input.findFunction( "missing" ).valid() );
+    const U64 errorsAfterMiss = input.errorCount();
+    const U64 allocationsAfterMiss = input.allocationCount();
+    CHECK_FALSE( input.findFunction( "missing" ).valid() );
+    CHECK_EQUAL( input.errorCount(), errorsAfterMiss );
+    CHECK_EQUAL( input.allocationCount(), allocationsAfterMiss );
+}
+
+TEST_CASE( "Script registration accepts noexcept functions and survives throwing copies", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    Script input( "return doubleValue(2.5)" );
+    CHECK_TRUE( input.registerFunction( "doubleValue", &DoubleValue ) );
+
+    const ThrowingCopy throwingCopy{};
+    CHECK_THROWS( input.registerFunction( "throwingCopy", throwingCopy ) );
+
+    D64 result = 0.0;
+    CHECK_TRUE( input.eval( result ) );
+    CHECK_COMPARE( result, 5.0 );
+}
+
+TEST_CASE( "Script calls through a handle allocate nothing", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    Script input( R"(
+        local total = 0
+        function step(dt, index, flag)
+            local a = math.sin(dt) * index
+            if flag then
+                total += a
+            end
+            accumulate(total, vector.create(a, dt, index))
+        end
+    )" );
+
+    D64 sum = 0.0;
+    CHECK_TRUE( input.registerFunction( "accumulate", [&sum]( const D64 total, const vec3<F32> v ) { sum = total + v.x; } ) );
+    CHECK_TRUE( input.eval() );
+
+    const Script::FunctionHandle step = input.findFunction( "step" );
+    REQUIRE( step.valid() );
+    CHECK_TRUE( input.call( step, 0.016, 1, true ) );
+
+    const U64 allocationsBefore = input.allocationCount();
+    const size_t bytesBefore = input.memoryBytes();
+    for ( I32 i = 0; i < 1000; ++i )
+    {
+        CHECK_TRUE( input.call( step, 0.016, i, (i & 1) == 0 ) );
+    }
+    CHECK_EQUAL( input.allocationCount(), allocationsBefore );
+    CHECK_EQUAL( input.memoryBytes(), bytesBefore );
+    CHECK_NOT_EQUAL( sum, 0.0 );
+}
+
+TEST_CASE( "Script errors are reported, not thrown", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    SECTION( "Compile error" )
+    {
+        Script input( "return 1 +" );
+        CHECK_FALSE( input.eval() );
+    }
+
+    SECTION( "Runtime error in the body" )
+    {
+        Script input( "error('broken')" );
+        CHECK_FALSE( input.eval() );
+    }
+
+    SECTION( "Runtime error in a called function keeps the script usable" )
+    {
+        Script input( R"(
+            function fails() error('broken') end
+            function works() mark() end
+        )" );
+        I32 marks = 0;
+        CHECK_TRUE( input.registerFunction( "mark", [&marks]() { ++marks; } ) );
+        CHECK_TRUE( input.eval() );
+
+        CHECK_FALSE( input.call( input.findFunction( "fails" ) ) );
+        CHECK_TRUE( input.call( input.findFunction( "works" ) ) );
+        CHECK_EQUAL( marks, 1 );
+    }
+
+    SECTION( "Bad argument to a bound function" )
+    {
+        Script input( R"(
+            function wrongType() takesInteger('text') end
+            function fraction() takesInteger(1.5) end
+            function outOfRange() takesInteger(-1) end
+        )" );
+        U32 received = 0u;
+        CHECK_TRUE( input.registerFunction( "takesInteger", [&received]( const U32 value ) { received = value; } ) );
+        CHECK_TRUE( input.eval() );
+
+        CHECK_FALSE( input.call( input.findFunction( "wrongType" ) ) );
+        CHECK_FALSE( input.call( input.findFunction( "fraction" ) ) );
+        CHECK_FALSE( input.call( input.findFunction( "outOfRange" ) ) );
+        CHECK_EQUAL( received, 0u );
+    }
+
+    SECTION( "C++ exception from a bound function" )
+    {
+        Script input( "function throws() fail() end" );
+        CHECK_TRUE( input.registerFunction( "fail", []() { throw std::runtime_error( "bound failure" ); } ) );
+        CHECK_TRUE( input.eval() );
+        CHECK_FALSE( input.call( input.findFunction( "throws" ) ) );
+    }
+
+    SECTION( "Non-standard C++ exception from a bound function" )
+    {
+        Script input( R"(
+            function throws() fail() end
+            function works() end
+        )" );
+        CHECK_TRUE( input.registerFunction( "fail", []() { throw 42; } ) );
+        CHECK_TRUE( input.eval() );
+        CHECK_FALSE( input.call( input.findFunction( "throws" ) ) );
+        CHECK_TRUE( input.call( input.findFunction( "works" ) ) );
+    }
+
+    SECTION( "Each distinct message is logged once" )
+    {
+        Script input( R"(
+            function a() error('a') end
+            function b() error('b') end
+            function numbered(i) error('error ' .. i) end
+        )" );
+        CHECK_TRUE( input.eval() );
+
+        const Script::FunctionHandle a = input.findFunction( "a" );
+        const Script::FunctionHandle b = input.findFunction( "b" );
+        for ( I32 i = 0; i < 10; ++i )
+        {
+            CHECK_FALSE( input.call( a ) );
+            CHECK_FALSE( input.call( b ) );
+        }
+        CHECK_EQUAL( input.errorCount(), 20u );
+        CHECK_EQUAL( input.loggedErrorCount(), 2u );
+
+        const Script::FunctionHandle numbered = input.findFunction( "numbered" );
+        for ( I32 i = 0; i < 100; ++i )
+        {
+            CHECK_FALSE( input.call( numbered, i ) );
+        }
+        CHECK_EQUAL( input.loggedErrorCount(), Config::Scripting::MAX_LOGGED_ERRORS );
+
+        CHECK_TRUE( input.eval() );
+        CHECK_EQUAL( input.loggedErrorCount(), 0u );
+    }
+
+    SECTION( "Wrong result type" )
+    {
+        Script input( "return 'text'" );
+        D64 result = 0.0;
+        CHECK_FALSE( input.eval( result ) );
+    }
+
+    SECTION( "Calling an invalid handle" )
+    {
+        Script input( "function f() end" );
+        CHECK_FALSE( input.call( Script::FunctionHandle{} ) );
+        CHECK_TRUE( input.eval() );
+        CHECK_FALSE( input.call( Script::FunctionHandle{} ) );
+    }
+}
+
+TEST_CASE( "Script sandbox protects built-ins and bindings", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    Script input( R"(
+        function overwriteBuiltin() math.sin = nil end
+        function writeGlobal() scriptValue = 3 end
+        function readGlobal() report(scriptValue) end
+    )" );
+
+    D64 reported = 0.0;
+    CHECK_TRUE( input.setGlobal( "engineValue", 1.0 ) );
+    CHECK_TRUE( input.registerFunction( "report", [&reported]( const D64 value ) { reported = value; } ) );
+    CHECK_TRUE( input.eval() );
+
+    CHECK_FALSE( input.call( input.findFunction( "overwriteBuiltin" ) ) );
+    CHECK_TRUE( input.call( input.findFunction( "writeGlobal" ) ) );
+    CHECK_TRUE( input.call( input.findFunction( "readGlobal" ) ) );
+    CHECK_COMPARE( reported, 3.0 );
+
+    CHECK_FALSE( input.setGlobal( "late", 1.0 ) );
+    CHECK_FALSE( input.registerFunction( "lateFunction", []() {} ) );
+}
+
+TEST_CASE( "Script hot reload swaps the body and invalidates handles", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    const std::filesystem::path directory = MakeFixtureDirectory( "reload" );
+    REQUIRE( std::filesystem::is_directory( directory ) );
+    const std::filesystem::path scriptPath = directory / "reloadTest.luau";
+    SCOPE_EXIT
+    {
+        std::error_code error;
+        std::filesystem::remove_all( directory, error );
+    };
+
+    WriteTextFile( scriptPath, "function value() report(1) end" );
+
+    Script input( scriptPath.string() );
+    D64 reported = 0.0;
+    I32 reloads = 0;
+    Script::FunctionHandle value{};
+    CHECK_TRUE( input.registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+    input.onReload( [&reloads, &value]( Script& script )
+    {
+        ++reloads;
+        value = script.findFunction( "value" );
+    });
+    CHECK_TRUE( input.eval() );
+
+    value = input.findFunction( "value" );
+    const Script::FunctionHandle first = value;
+    CHECK_TRUE( input.call( value ) );
+    CHECK_COMPARE( reported, 1.0 );
+
+    SECTION( "A valid edit reloads and the callback resolves handles again" )
+    {
+        WriteTextFile( scriptPath, "function value() report(2) end" );
+        NotifyModified( scriptPath );
+
+        CHECK_EQUAL( reloads, 1 );
+        CHECK_FALSE( input.call( first ) );
+        CHECK_TRUE( input.call( value ) );
+        CHECK_COMPARE( reported, 2.0 );
+    }
+
+    SECTION( "An edit that fails to compile keeps the previous version" )
+    {
+        WriteTextFile( scriptPath, "function value( report(3) end" );
+        NotifyModified( scriptPath );
+
+        CHECK_EQUAL( reloads, 0 );
+        reported = 0.0;
+        CHECK_TRUE( input.call( first ) );
+        CHECK_COMPARE( reported, 1.0 );
+    }
+
+    SECTION( "A failed reload is logged even after the error cap was reached" )
+    {
+        for ( size_t i = 0u; i < Config::Scripting::MAX_LOGGED_ERRORS; ++i )
+        {
+            CHECK_FALSE( input.call( input.findFunction( Util::StringFormat( "missing{}", i ).c_str() ) ) );
+        }
+        CHECK_EQUAL( input.loggedErrorCount(), Config::Scripting::MAX_LOGGED_ERRORS );
+
+        WriteTextFile( scriptPath, "function value( report(5) end" );
+        NotifyModified( scriptPath );
+
+        CHECK_EQUAL( reloads, 0 );
+        CHECK_EQUAL( input.loggedErrorCount(), 1u );
+    }
+
+    SECTION( "An edit whose body fails keeps the previous version" )
+    {
+        WriteTextFile( scriptPath, "function value() report(4) end error('broken body')" );
+        NotifyModified( scriptPath );
+
+        CHECK_EQUAL( reloads, 0 );
+        reported = 0.0;
+        CHECK_TRUE( input.call( first ) );
+        CHECK_COMPARE( reported, 1.0 );
+    }
+}
+
+TEST_CASE( "Script hot reload only touches the edited file", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    const std::filesystem::path directoryA = MakeFixtureDirectory( "a" );
+    const std::filesystem::path directoryB = MakeFixtureDirectory( "b" );
+    SCOPE_EXIT
+    {
+        std::error_code error;
+        std::filesystem::remove_all( directoryA, error );
+        std::filesystem::remove_all( directoryB, error );
+    };
+
+    const std::filesystem::path pathA = directoryA / "update.luau";
+    const std::filesystem::path pathB = directoryB / "update.luau";
+    WriteTextFile( pathA, "function f() end" );
+    WriteTextFile( pathB, "function f() end" );
+
+    Script scriptA( pathA.string() );
+    Script scriptB( pathB.string() );
+    I32 reloadsA = 0;
+    I32 reloadsB = 0;
+    scriptA.onReload( [&reloadsA]( Script& ) { ++reloadsA; } );
+    scriptB.onReload( [&reloadsB]( Script& ) { ++reloadsB; } );
+    CHECK_TRUE( scriptA.eval() );
+    CHECK_TRUE( scriptB.eval() );
+
+    WriteTextFile( pathA, "function f() return 1 end" );
+    NotifyModified( pathA );
+
+    CHECK_EQUAL( reloadsA, 1 );
+    CHECK_EQUAL( reloadsB, 0 );
+}
+
+TEST_CASE( "Script reload callbacks may create and destroy other scripts", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    const std::filesystem::path directory = MakeFixtureDirectory( "callbacks" );
+    SCOPE_EXIT
+    {
+        std::error_code error;
+        std::filesystem::remove_all( directory, error );
+    };
+
+    const std::filesystem::path sharedPath = directory / "shared.luau";
+    const std::filesystem::path otherPath = directory / "other.luau";
+    WriteTextFile( sharedPath, "function f() end" );
+    WriteTextFile( otherPath, "function g() end" );
+
+    Script first( sharedPath.string() );
+    auto second = std::make_unique<Script>( sharedPath.string() );
+    I32 firstReloads = 0;
+    I32 secondReloads = 0;
+    bool otherEvaluated = false;
+    first.onReload( [&]( Script& )
+    {
+        ++firstReloads;
+        second.reset();
+        Script other( otherPath.string() );
+        otherEvaluated = other.eval();
+    });
+    second->onReload( [&secondReloads]( Script& ) { ++secondReloads; } );
+    CHECK_TRUE( first.eval() );
+    CHECK_TRUE( second->eval() );
+
+    WriteTextFile( sharedPath, "function f() return 1 end" );
+    NotifyModified( sharedPath );
+
+    CHECK_EQUAL( firstReloads, 1 );
+    CHECK_EQUAL( secondReloads, 0 );
+    CHECK_TRUE( otherEvaluated );
+    CHECK_TRUE( second == nullptr );
+}
+
+TEST_CASE( "Scene script bindings register exactly their listed calls", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    constexpr const char* countGlobalFunctions = R"(
+        local count = 0
+        for _, value in getmetatable(getfenv()).__index do
+            if type(value) == "function" then
+                count += 1
+            end
+        end
+        return count
+    )";
+
+    Script withoutBindings( countGlobalFunctions );
+    D64 functionsBefore = 0.0;
+    REQUIRE( withoutBindings.eval( functionsBefore ) );
+
+    SceneScriptBindings bindings( nullptr );
+    Script withBindings( countGlobalFunctions );
+    CHECK_TRUE( bindings.registerWith( withBindings ) );
+    D64 functionsAfter = 0.0;
+    REQUIRE( withBindings.eval( functionsAfter ) );
+
+    CHECK_EQUAL( to_size( functionsAfter - functionsBefore ), SceneScriptBindings::CallNames().size() );
+
+    for ( const char* name : SceneScriptBindings::CallNames() )
+    {
+        INFO( name );
+        CHECK_TRUE( withBindings.findFunction( name ).valid() );
+    }
+}
+
+TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    SceneScriptBindings bindings( nullptr );
+    Script input( R"(
+        missing = findNode("does-not-exist")
+        function touch(handle)
+            local position = getPosition(handle)
+            setPosition(handle, position + vector.create(1, 2, 3))
+            setRotation(handle, 90, 45, 10)
+            setScale(handle, vector.create(2, 2, 2))
+            setLightColour(handle, vector.create(1, 0, 0))
+            setLightIntensity(handle, 3)
+            setLightRange(handle, 25)
+            report(position)
+        end
+    )" );
+
+    vec3<F32> reported{ -1.f };
+    CHECK_TRUE( bindings.registerWith( input ) );
+    CHECK_TRUE( input.registerFunction( "report", [&reported]( const vec3<F32> value ) { reported = value; } ) );
+    CHECK_TRUE( input.eval() );
+
+    const Script::FunctionHandle touch = input.findFunction( "touch" );
+    REQUIRE( touch.valid() );
+    CHECK_TRUE( input.call( touch, -1 ) );
+    CHECK_EQUAL( reported, VECTOR3_ZERO );
+
+    const U64 allocationsBefore = input.allocationCount();
+    for ( I32 handle = -1; handle < 100; ++handle )
+    {
+        CHECK_TRUE( input.call( touch, handle ) );
+    }
+    CHECK_EQUAL( input.allocationCount(), allocationsBefore );
+    CHECK_EQUAL( input.errorCount(), 0u );
 }
 
 } //namespace Divide
