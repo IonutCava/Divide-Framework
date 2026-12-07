@@ -40,10 +40,12 @@ namespace Divide
 {
 class PhysicsAsset;
 class PhysicsAPIWrapper;
+class SceneScriptBindings;
 
 namespace Attorney {
     class TransformComponentSGN;
     class TransformComponentPhysics;
+    class TransformComponentScript;
 }
 
 enum class NodeUsageContext : U8;
@@ -61,6 +63,7 @@ DIVIDE_ENUM_FLAGS(TransformType);
 BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
     friend class Attorney::TransformComponentSGN;
     friend class Attorney::TransformComponentPhysics;
+    friend class Attorney::TransformComponentScript;
 
     public:
         enum class ScalingMode : U8
@@ -212,7 +215,10 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
 
 
   private:
-    using TransformStack = std::stack<TransformValues>;
+    // Callers usually nest one level deep (WarScene can reach two when a dropped flag is recaptured).
+    // Every scene node pays for each inline slot, so deeper pushes overflow to the heap instead.
+    static constexpr size_t TRANSFORM_STACK_INLINE_DEPTH = 1u;
+    using TransformStack = std::stack<TransformValues, fixed_vector<TransformValues, TRANSFORM_STACK_INLINE_DEPTH, true>>;
 
     std::atomic_uint _transformUpdatedMask{};
     TransformStack   _transformStack{};
@@ -259,6 +265,16 @@ namespace Attorney
         }
         friend class Divide::PhysicsAsset;
         friend class Divide::PhysicsAPIWrapper;
+    };
+
+    class TransformComponentScript
+    {
+        /// Scripts read back values they set earlier in the same frame, before TransformSystem applies them
+        [[nodiscard]] static TransformValues pendingLocalValues(const TransformComponent& comp)
+        {
+            return comp.pendingLocalValues();
+        }
+        friend class Divide::SceneScriptBindings;
     };
 
 } //namespace Attorney
