@@ -141,7 +141,7 @@ Vendored library revisions, licenses, and local patches are listed in
 * {fmt}: https://github.com/fmtlib/fmt
 * ECS: https://github.com/tobias-stein/EntityComponentSystem
 * JoltPhysics: https://github.com/jrouwe/JoltPhysics
-* ChaiScript: https://chaiscript.com
+* Luau: https://luau.org
 * Optick: https://github.com/bombomby/optick
 * ReCast: https://github.com/recastnavigation/recastnavigation
 * UI

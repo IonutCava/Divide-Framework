@@ -82,6 +82,7 @@ namespace Divide::RenderSmokeTest
             // Camera script and frame capture state is written on the main thread and read by Complete() after the loop
             U64 _cameraTrackDurationUS{ 0u };
             U64 _frameCaptureBytes{ 0u };
+            std::atomic<U32> _pendingSceneChecks{ 0u };
             U32 _frameCaptures{ 0u };
             U32 _frameFirst{ 0u };
             U32 _frameLast{ 0u };
@@ -215,8 +216,8 @@ namespace Divide::RenderSmokeTest
             {
                 return true;
             }
-            errorOut = value.ends_with( ".chai" )
-                     ? "--smokeCameraScript does not support ChaiScript files yet; use a .camtrack file or a built-in name"
+            errorOut = value.ends_with( ".luau" )
+                     ? "--smokeCameraScript does not support Luau scripts yet; use a .camtrack file or a built-in name"
                      : "--smokeCameraScript expects a built-in name (orbit) or a .camtrack file";
             return false;
         }
@@ -1255,6 +1256,7 @@ namespace Divide::RenderSmokeTest
         appendU64( "origin_frame_arena_slab", summary._originTotals[to_base( Memory::AllocationOrigin::FRAME_ARENA_SLAB )] );
         appendU64( "origin_command_memory", summary._originTotals[to_base( Memory::AllocationOrigin::COMMAND_MEMORY )] );
         appendU64( "origin_ecs_pool", summary._originTotals[to_base( Memory::AllocationOrigin::ECS_POOL )] );
+        appendU64( "origin_script_vm", summary._originTotals[to_base( Memory::AllocationOrigin::SCRIPT_VM )] );
 
         constexpr std::array phaseNames{ "unattributed", "simulation", "render_recording", "render_submission",
                                          "scene_ui", "editor_ui", "presentation", "view_recording", "visibility",
@@ -1506,6 +1508,22 @@ namespace Divide::RenderSmokeTest
         }
     }
 
+    void BeginSceneCheck() noexcept
+    {
+        if ( Enabled() )
+        {
+            State()._pendingSceneChecks.fetch_add( 1u, std::memory_order_relaxed );
+        }
+    }
+
+    void EndSceneCheck() noexcept
+    {
+        if ( Enabled() )
+        {
+            State()._pendingSceneChecks.fetch_sub( 1u, std::memory_order_relaxed );
+        }
+    }
+
     void BeginFrame() noexcept
     {
         if ( Enabled() )
@@ -1625,7 +1643,9 @@ namespace Divide::RenderSmokeTest
 
     bool ReadyToStop() noexcept
     {
-        return Enabled() && State()._progress.readyToStop();
+        // A pending scene check extends the run rather than failing a short one; checks are bounded
+        Runtime& state = State();
+        return Enabled() && state._progress.readyToStop() && state._pendingSceneChecks.load( std::memory_order_relaxed ) == 0u;
     }
 
     U32 PresentCount() noexcept
@@ -1742,6 +1762,10 @@ namespace Divide::RenderSmokeTest
         }
 
         const bool renderSuccess = IsSuccessfulResult( engineClean, state._normalStop, state._progress.readyToStop() );
+        if ( renderSuccess && state._pendingSceneChecks.load( std::memory_order_relaxed ) > 0u )
+        {
+            Fail( "scene_check", "a scene self-check (see the scene's log) was still pending when the run stopped", SCENE_CHECK_FAILURE_EXIT );
+        }
         bool success = renderSuccess;
         std::string extraResultFields;
 

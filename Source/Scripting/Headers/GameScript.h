@@ -36,31 +36,21 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Scripting/Headers/Script.h"
 #include "Core/Headers/FrameListener.h"
 
-namespace Divide {
-class GameScriptInstance {
+namespace Divide
+{
+
+class GameScript final : public Script,
+                         public FrameListener
+{
 public:
-    void frameStarted() {}
-    void framePreRender() {}
-    void frameRenderingQueued() {}
-    void framePostRender() {}
-    void frameEnded() {}
-};
+    explicit GameScript( std::string_view scriptPathOrCode, FrameListenerManager& parent, U32 callOrder );
 
-    class GameScript final : public Script,
-                             public FrameListener {
-    public:
-        explicit GameScript(const string& sourceCode, FrameListenerManager& parent, U32 callOrder);
-        explicit GameScript(const string& scriptPath, FileType fileType, FrameListenerManager& parent, U32 callOrder);
-
-    protected:
-        bool frameStarted(const FrameEvent& evt) override;
-        bool framePreRender(const FrameEvent& evt) override;
-        bool frameRenderingQueued(const FrameEvent& evt) override;
-        bool framePostRender(const FrameEvent& evt) override;
-        bool frameEnded(const FrameEvent& evt) override;
-
-    private:
-        void addGameInstance() const;
+protected:
+    bool frameStarted( const FrameEvent& evt ) override;
+    bool framePreRender( const FrameEvent& evt ) override;
+    bool frameRenderingQueued( const FrameEvent& evt ) override;
+    bool framePostRender( const FrameEvent& evt ) override;
+    bool frameEnded( const FrameEvent& evt ) override;
 };
 
 } //namespace Divide
