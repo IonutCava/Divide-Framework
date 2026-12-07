@@ -6,9 +6,8 @@
 
 Engine code mixes EASTL and the C++ standard library. The earlier guidance was
 "prefer EASTL", which led to swaps made for consistency alone. Some of those
-swaps cost something: `DELEGATE_EASTL` (`eastl::function`,
-`Source/Platform/Headers/PlatformDefines.h`) has a two-pointer inline buffer,
-so it heap-allocates for captures that fit inside MSVC's `std::function`.
+swaps cost something: `eastl::function` has a two-pointer inline buffer, so
+it heap-allocates for captures that fit inside MSVC's `std::function`.
 
 ## Decision
 
