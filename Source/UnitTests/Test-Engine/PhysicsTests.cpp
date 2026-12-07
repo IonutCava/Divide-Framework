@@ -1144,6 +1144,39 @@ namespace Divide
         CHECK( directory.cacheFiles().empty() );
     }
 
+    TEST_CASE( "Terrain creation rejects bad scale before cooking and retries only on a new pose or height revision", "[physics][jolt][terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+
+        WithJolt( directory.path(), false, [&]( PhysicsJolt& jolt )
+        {
+            constexpr U8 ready = 0u;
+            constexpr U8 skipped = 1u;
+            constexpr U8 poseRejected = 2u;
+            constexpr U8 poseStillRejected = 3u;
+            const auto steps = PhysicsJoltRayTestAccess::probeTerrainCreateGate( jolt );
+
+            // Zero scale is rejected without scanning the heightfield, and the same pose is not retried.
+            CHECK( steps[0]._result == poseRejected );
+            CHECK( steps[0]._acquireCount == 0u );
+            CHECK( steps[1]._result == skipped );
+            CHECK( steps[1]._acquireCount == 0u );
+            // A new valid pose retries and cooks.
+            CHECK( steps[2]._result == ready );
+            CHECK( steps[2]._acquireCount == 1u );
+            // Finite scale whose cooked world bounds overflow still needs the cooked shape, then stops retrying.
+            CHECK( steps[3]._result == poseRejected );
+            CHECK( steps[3]._acquireCount == 2u );
+            CHECK( steps[4]._result == skipped );
+            CHECK( steps[4]._acquireCount == 2u );
+            // A new height revision at the same pose is retried, without repeating the warning.
+            CHECK( steps[5]._result == poseStillRejected );
+            CHECK( steps[5]._acquireCount == 3u );
+        } );
+    }
+
     TEST_CASE( "Terrain scale rejects overflowed local bounds and keeps suspended colliders out until frame start", "[physics][jolt][terrain]" )
     {
         platformInitRunListener::PlatformInit();

@@ -91,6 +91,15 @@ namespace Divide
         [[nodiscard]] static bool suspendsTerrainWhenReloadExpandsBoundsDuringPoseChange(PhysicsJolt& backend);
         /// Reloads 32x64 to 32x32 at that same pose; true when the smaller replacement keeps the collider in the world.
         [[nodiscard]] static bool keepsTerrainWhenReloadShrinksBoundsDuringPoseChange(PhysicsJolt& backend);
+        /// One terrain-creation gate attempt: the result (0 ready, 1 skipped, 2 pose rejected, 3 pose still rejected,
+        /// 4 geometry rejected) and how many heightfield acquisitions had run after it.
+        struct TerrainCreateGateStep
+        {
+            U32 _acquireCount = 0u;
+            U8 _result = U8_MAX;
+        };
+        /// Runs the creation gate through zero scale, a repeat, a valid pose, an overflowing pose, a repeat, and a new height revision.
+        [[nodiscard]] static std::array<TerrainCreateGateStep, 6> probeTerrainCreateGate(PhysicsJolt& backend);
         /// Mirrors the scene-reactivation rejoin guard for suspended terrain colliders.
         [[nodiscard]] static bool terrainMayRejoinBeforeFrameStart(bool terrainPoseSuspended, bool poseValid) noexcept;
         [[nodiscard]] static RampProbe dropSphereFromRamp(PhysicsJolt& backend);

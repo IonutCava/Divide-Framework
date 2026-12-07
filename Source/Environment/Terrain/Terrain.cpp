@@ -93,21 +93,23 @@ TerrainRawSampleLoad ReadTerrainRawSamples( std::istream& stream, const I64 expe
         return result;
     }
 
-    const auto fileSize = stream.tellg();
-    if ( fileSize < expectedBytes )
+    const I64 fileSize = to_I64( stream.tellg() );
+    if ( fileSize <= 0 )
     {
         return result;
     }
 
-    result._bytes.resize( to_size( expectedBytes ) );
-    if ( !stream.seekg( 0, std::ios::beg ).read( reinterpret_cast<char*>( result._bytes.data() ), expectedBytes ) ||
-         stream.gcount() != expectedBytes )
+    const I64 readBytes = std::min( fileSize, expectedBytes );
+    result._bytes.resize( to_size( expectedBytes ), 0u );
+    if ( !stream.seekg( 0, std::ios::beg ).read( reinterpret_cast<char*>( result._bytes.data() ), readBytes ) ||
+         stream.gcount() != readBytes )
     {
         result._bytes.clear();
         return result;
     }
 
     result._exactSize = fileSize == expectedBytes;
+    result._truncated = fileSize < expectedBytes;
     return result;
 }
 
@@ -123,7 +125,8 @@ TerrainCollisionRawUpdate LoadTerrainCollisionRaw( std::istream* const openedStr
     TerrainRawSampleLoad loaded = ReadTerrainRawSamples( *openedStream, expectedBytes );
     result._bytes = MOV( loaded._bytes );
     result._collisionHeightDataValid = loaded._exactSize && !result._bytes.empty();
-    result._hadTrailingBytes = !result._bytes.empty() && !loaded._exactSize;
+    result._hadTrailingBytes = !result._bytes.empty() && !loaded._exactSize && !loaded._truncated;
+    result._truncated = !result._bytes.empty() && loaded._truncated;
     return result;
 }
 
@@ -725,6 +728,11 @@ bool Terrain::loadResources( PlatformContext& context )
         if ( loaded._hadTrailingBytes )
         {
             Console::warnfn( "Terrain [ {} ] RAW [ {} ] has trailing bytes; CPU samples kept, Jolt collider disabled",
+                             resourceName().c_str(), terrainRawFile.string().c_str() );
+        }
+        else if ( loaded._truncated )
+        {
+            Console::warnfn( "Terrain [ {} ] RAW [ {} ] is shorter than expected; missing samples zero-filled, Jolt collider disabled",
                              resourceName().c_str(), terrainRawFile.string().c_str() );
         }
         for ( const U8 value : raw )

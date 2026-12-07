@@ -48,6 +48,9 @@ namespace Divide {
         GROUP_COUNT
     };
 
+    /// Packed pending world pose (orientation, translation, scale) a terrain collider was last rejected at
+    using TerrainPoseKey = std::array<F32, 10>;
+
     enum class StaticSubmeshCollider : U32
     {
         NONE = 0,
@@ -79,12 +82,21 @@ namespace Divide {
         class Attorney
         {
             friend class PhysicsJolt;
+            friend class JoltTerrainColliderGate;
             friend class Terrain;
             static bool terrainGeometryRejected(const RigidBodyComponent& body) noexcept { return body._terrainGeometryRejected; }
             static void rejectTerrainGeometry(RigidBodyComponent& body, const bool rejected = true) noexcept { body._terrainGeometryRejected = rejected; }
-            static bool setTerrainTransformRejected(RigidBodyComponent& body, const bool rejected) noexcept
+            static bool setTerrainTransformRejected(RigidBodyComponent& body, const bool rejected, const TerrainPoseKey& pose = {}, const U64 heightRevision = 0u) noexcept
             {
+                body._rejectedTerrainPose = pose;
+                body._rejectedTerrainHeightRevision = heightRevision;
                 return std::exchange(body._terrainTransformRejected, rejected);
+            }
+            /// True while the terrain stays rejected at the same pose and height revision, so creation is not retried
+            [[nodiscard]] static bool terrainTransformStillRejected(const RigidBodyComponent& body, const TerrainPoseKey& pose, const U64 heightRevision) noexcept
+            {
+                return body._terrainTransformRejected && body._rejectedTerrainHeightRevision == heightRevision &&
+                       std::memcmp(body._rejectedTerrainPose.data(), pose.data(), sizeof(F32) * pose.size()) == 0;
             }
             static bool submeshColliderGeometryRejected(const RigidBodyComponent& body, const StaticSubmeshCollider mode) noexcept
             {
@@ -107,6 +119,8 @@ namespace Divide {
         bool filterCollision(const RigidBodyComponent& collider);
 
       private:
+        TerrainPoseKey _rejectedTerrainPose{};
+        U64 _rejectedTerrainHeightRevision = 0u;
         U8 _rejectedSubmeshColliderModes = 0u;
         bool _terrainGeometryRejected = false;
         bool _terrainTransformRejected = false;
