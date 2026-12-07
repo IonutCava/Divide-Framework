@@ -450,7 +450,7 @@ Its contract:
   - *Frame time:* at most 0.1 ms of CPU per fixed step for the 100-light grid
     on any supported CPU. The same animation with 100 lights ran at about
     21 µs per step in Release in the out-of-tree runtime benchmark recorded in
-    [decision 0005](../decisions/0005-luau-scripting-runtime.md).
+    [decision 0006](../decisions/0006-luau-scripting-runtime.md).
   - *Memory:* the script VM, logged at load as `LightEngine: light animation
     script VM uses [ N ] bytes` (about 410 KB in the smoke run: about 330 KB
     for the VM and its libraries, the rest for the script and its 100-light
