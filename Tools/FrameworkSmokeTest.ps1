@@ -936,7 +936,9 @@ exit $LASTEXITCODE
         }
     }
 
-    function Read-MidFrameAlloc([string] $Attempt, [string] $ExpectedRunID, [int] $ExpectedTarget, [string] $ExpectedMode)
+    # -AllowLegacyRecord is for resuming an interrupted attempt only: a renderer built before
+    # origin_script_vm existed wrote otherwise complete version-1 records without it.
+    function Read-MidFrameAlloc([string] $Attempt, [string] $ExpectedRunID, [int] $ExpectedTarget, [string] $ExpectedMode, [switch] $AllowLegacyRecord)
     {
         $invalid = {
             param([string] $msg)
@@ -1018,7 +1020,7 @@ exit $LASTEXITCODE
             'disallowed_count_total', 'disallowed_count_max', 'disallowed_bytes_total', 'disallowed_bytes_max', 'disallowed_peak_request_max',
             'allowed_count_total', 'allowed_count_max', 'allowed_bytes_total', 'allowed_bytes_max', 'allowed_peak_request_max',
             'origin_global_new', 'origin_eastl_extended', 'origin_eastl_allocator', 'origin_dvd_allocator',
-            'origin_task_queue', 'origin_frame_arena_slab', 'origin_command_memory', 'origin_ecs_pool',
+            'origin_task_queue', 'origin_frame_arena_slab', 'origin_command_memory', 'origin_ecs_pool', 'origin_script_vm',
             'ext_imgui_count', 'ext_imgui_bytes', 'ext_vulkan_count', 'ext_vulkan_bytes',
             'ext_vma_count', 'ext_vma_bytes', 'ext_fontstash_count', 'ext_fontstash_bytes',
             'ext_jolt_count', 'ext_jolt_bytes', 'ext_detour_count', 'ext_detour_bytes',
@@ -1027,6 +1029,13 @@ exit $LASTEXITCODE
         $requiredStringKeys = @(
             'run_id', 'mode', 'coverage', 'material_view', 'allowed_reasons', 'failure_reason', 'render_outcome', 'alloc_outcome'
         )
+
+        $legacyOptionalKeys = @('origin_script_vm')
+        $scriptVmAvailable = $fields.ContainsKey('origin_script_vm')
+        if ($AllowLegacyRecord -and -not $scriptVmAvailable)
+        {
+            $requiredU64Keys = @($requiredU64Keys | Where-Object { $_ -notin $legacyOptionalKeys })
+        }
 
         foreach ($k in ($requiredU64Keys + $requiredStringKeys))
         {
@@ -1168,6 +1177,8 @@ exit $LASTEXITCODE
             AllocOutcome = $fields['alloc_outcome']
             FailureReason = $fields['failure_reason']
             ExcessVector = $excess
+            # 'unavailable' for a legacy record, never a measured zero
+            ScriptVmAllocations = if ($scriptVmAvailable) { [string]$parsed['origin_script_vm'] } else { 'unavailable' }
         }
     }
 
@@ -1890,7 +1901,7 @@ exit $LASTEXITCODE
         $envRunID = if ($null -ne $envInfo.PSObject.Properties['runID'] -and $envInfo.runID)
                     { [string]$envInfo.runID }
                     else { '' }
-        $alloc = Read-MidFrameAlloc $Attempt $envRunID $envTarget $envMode
+        $alloc = Read-MidFrameAlloc $Attempt $envRunID $envTarget $envMode -AllowLegacyRecord
         if ($alloc.Valid -and $alloc.RenderOutcome -eq 'success' -and
             $alloc.AllocOutcome -in @('mid_frame_alloc_budget', 'mid_frame_alloc_coverage'))
         {
@@ -1933,7 +1944,7 @@ exit $LASTEXITCODE
             if ($stalledContinuation) { $script:State.stalledNonDeviceAttempt = '' }
             Update-FailurePolicy $signature $progress.Presents $false $attempt $allocFailure.ExcessVector
             Save-State
-            Write-Timeline "Recovered interrupted attempt: kind=$kind signature=$signature presents=$($progress.Presents)."
+            Write-Timeline "Recovered interrupted attempt: kind=$kind signature=$signature presents=$($progress.Presents) origin_script_vm=$($allocFailure.ScriptVmAllocations)."
             return
         }
 

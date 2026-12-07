@@ -21,7 +21,7 @@ namespace Divide {
         constexpr const char* g_extensions[] = {
             "glsl", "cmn", "frag", "vert", "cmp", "geom", "tesc", "tese",  //Shaders
             "ogg", "wav", //Sounds
-            "chai", //Scripts
+            "luau", //Scripts
             "layout", "looknfeel", "scheme", "xsd", "imageset", "xcf", "txt", "anims",  //CEGUI
             "ttf", "font", //Fonts
             "mtl", "md5anim", "bvh",  //Geometry support
