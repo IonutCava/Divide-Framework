@@ -38,6 +38,9 @@
 
 #include "Core/Resources/Headers/Resource.h"
 
+#include <EASTL/fixed_function.h>
+#include <EASTL/vector_map.h>
+
 namespace Divide
 {
     enum class FStops : U8
@@ -77,7 +80,9 @@ namespace Divide
     };
 
     using CameraListener = DELEGATE<void, const Camera&>;
-    using CameraListenerMap = hashMap<U32, CameraListener>;
+    using CameraListenerMap = eastl::vector_map<U32, CameraListener>;
+    /// Called once per pooled camera; inline storage only, so capture at most two pointers
+    using CameraVisitor = eastl::fixed_function<2u * sizeof( void* ), void( Camera& )>;
 
     class GFXDevice;
     class TransformComponent;
@@ -308,7 +313,7 @@ namespace Divide
         static Camera* CreateCamera( const Str<256>& cameraName, Mode cameraMode );
         static Camera* FindCamera( const U64 nameHash );
         /// Calls the visitor for every pooled camera while holding the pool's read lock. The visitor must not create or destroy cameras.
-        static void ForEachCamera( const DELEGATE<void, Camera&>& visitor );
+        static void ForEachCamera( const CameraVisitor& visitor );
 
         static bool RemoveChangeListener( U32 id );
         static U32  AddChangeListener( const CameraListener& f );

@@ -255,7 +255,7 @@ namespace Divide
         return nullptr;
     }
 
-    void Camera::ForEachCamera( const DELEGATE<void, Camera&>& visitor )
+    void Camera::ForEachCamera( const CameraVisitor& visitor )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
@@ -284,7 +284,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
-        insert( s_changeCameraListeners, ++s_changeCameraId, f );
+        s_changeCameraListeners.emplace( ++s_changeCameraId, f );
         return s_changeCameraId;
     }
 
@@ -470,7 +470,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
-        insert( _updateCameraListeners, ++_updateCameraId, f );
+        _updateCameraListeners.emplace( ++_updateCameraId, f );
         return _updateCameraId;
     }
 
