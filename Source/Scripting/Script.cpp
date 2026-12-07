@@ -14,7 +14,7 @@ namespace Divide
 
 namespace
 {
-    constexpr eastl::string_view SCRIPT_EXTENSION = ".luau";
+    constexpr std::string_view SCRIPT_EXTENSION = ".luau";
 
     struct PendingWatch
     {
@@ -37,16 +37,10 @@ namespace
 
     NO_DESTROY ScriptRegistry g_registry;
 
-    [[nodiscard]] bool HasScriptExtension( const eastl::string_view path ) noexcept
+    [[nodiscard]] bool HasScriptExtension( const std::string_view path ) noexcept
     {
-        if ( path.size() < SCRIPT_EXTENSION.size() )
-        {
-            return false;
-        }
-
-        const eastl::string_view extension = path.substr( path.size() - SCRIPT_EXTENSION.size() );
-        return Util::CompareIgnoreCase( std::string_view{ extension.data(), extension.size() },
-                                        std::string_view{ SCRIPT_EXTENSION.data(), SCRIPT_EXTENSION.size() } );
+        return path.size() >= SCRIPT_EXTENSION.size() &&
+               Util::CompareIgnoreCase( path.substr( path.size() - SCRIPT_EXTENSION.size() ), SCRIPT_EXTENSION );
     }
 
     UpdateListener g_fileWatcherListener( []( const std::string_view dir, const std::string_view file, const FileUpdateEvent evt )
@@ -121,12 +115,12 @@ namespace
     }
 } //namespace
 
-Script::Script( const eastl::string_view scriptPathOrCode )
+Script::Script( const std::string_view scriptPathOrCode )
     : GUIDWrapper()
 {
     if ( HasScriptExtension( scriptPathOrCode ) )
     {
-        _scriptFile = splitPathToNameAndLocation( ResourcePath{ std::string_view{ scriptPathOrCode.data(), scriptPathOrCode.size() } } );
+        _scriptFile = splitPathToNameAndLocation( ResourcePath{ scriptPathOrCode } );
         if ( _scriptFile._path.empty() )
         {
             _scriptFile._path = ResourcePath{ "." };
@@ -140,7 +134,7 @@ Script::Script( const eastl::string_view scriptPathOrCode )
     }
     else
     {
-        _source.assign( scriptPathOrCode.data(), scriptPathOrCode.size() );
+        _source = scriptPathOrCode;
         _name = "inline";
     }
 
@@ -283,7 +277,7 @@ bool Script::OnShutdown()
 
 void Script::onScriptModify( const std::string_view dir, const std::string_view script, const FileUpdateEvent evt )
 {
-    if ( evt != FileUpdateEvent::DELETED && HasScriptExtension( eastl::string_view{ script.data(), script.size() } ) )
+    if ( evt != FileUpdateEvent::DELETED && HasScriptExtension( script ) )
     {
         g_registry._modifiedFiles.enqueue( ResourcePath{ dir } / script );
     }
@@ -298,7 +292,7 @@ Script::FunctionHandle Script::findFunction( const char* name )
 {
     if ( _thread == nullptr )
     {
-        reportError( Util::StringFormat( "function [ {} ] requested before eval()", name ).c_str() );
+        reportError( Util::StringFormat( "function [ {} ] requested before eval()", name ) );
         return {};
     }
 
@@ -316,7 +310,7 @@ Script::FunctionHandle Script::findFunction( const char* name )
     {
         lua_pop( _thread, 1 );
         _functionRefs.push_back( FunctionRef{ nameHash, -1 } );
-        reportError( Util::StringFormat( "function [ {} ] not found", name ).c_str() );
+        reportError( Util::StringFormat( "function [ {} ] not found", name ) );
         return {};
     }
 
@@ -371,7 +365,7 @@ bool Script::compile( string& bytecodeOut )
     }
     else
     {
-        reportError( bytecodeSize > 1u ? eastl::string_view{ bytecode + 1, bytecodeSize - 1u } : eastl::string_view{ "compilation failed" } );
+        reportError( bytecodeSize > 1u ? std::string_view{ bytecode + 1, bytecodeSize - 1u } : std::string_view{ "compilation failed" } );
     }
 
     std::free( bytecode );
@@ -443,7 +437,7 @@ bool Script::canModifyGlobals( const char* name )
 {
     if ( _sandboxed )
     {
-        reportError( Util::StringFormat( "global [ {} ] must be added before the first eval()", name ).c_str() );
+        reportError( Util::StringFormat( "global [ {} ] must be added before the first eval()", name ) );
         return false;
     }
 
@@ -524,16 +518,15 @@ void Script::releaseFunctionRefs()
 void Script::reportError( lua_State* thread )
 {
     const char* message = lua_tostring( thread, -1 );
-    reportError( message != nullptr ? eastl::string_view{ message } : eastl::string_view{ "unknown error" } );
+    reportError( message != nullptr ? std::string_view{ message } : std::string_view{ "unknown error" } );
     lua_pop( thread, 1 );
 }
 
-void Script::reportError( const eastl::string_view message )
+void Script::reportError( const std::string_view message )
 {
     ++_errorCount;
 
-    const std::string_view text{ message.data(), message.size() };
-    const U64 hash = _ID( text );
+    const U64 hash = _ID( message );
     if ( _loggedErrors.size() >= Config::Scripting::MAX_LOGGED_ERRORS ||
          eastl::find( _loggedErrors.cbegin(), _loggedErrors.cend(), hash ) != _loggedErrors.cend() )
     {
@@ -541,7 +534,7 @@ void Script::reportError( const eastl::string_view message )
     }
 
     _loggedErrors.push_back( hash );
-    Console::errorfn( LOCALE_STR( "SCRIPT_ERROR" ), _name, text );
+    Console::errorfn( LOCALE_STR( "SCRIPT_ERROR" ), _name, message );
     if ( _loggedErrors.size() == Config::Scripting::MAX_LOGGED_ERRORS )
     {
         Console::errorfn( LOCALE_STR( "SCRIPT_ERRORS_SUPPRESSED" ), _name );

@@ -41,7 +41,7 @@ namespace Divide
 
 enum class FileUpdateEvent : U8;
 
-// One sandboxed Luau VM. See docs/decisions/0004-luau-scripting-runtime.md.
+// One sandboxed Luau VM. See docs/decisions/0005-luau-scripting-runtime.md.
 class Script : public GUIDWrapper
 {
 public:
@@ -58,7 +58,7 @@ public:
     using ReloadCallback = DELEGATE<void, Script&>;
 
     // A string ending in ".luau" (any letter case) is loaded from that file; anything else is Luau source code.
-    explicit Script( eastl::string_view scriptPathOrCode );
+    explicit Script( std::string_view scriptPathOrCode );
     ~Script() override;
 
     Script( const Script& ) = delete;
@@ -109,7 +109,7 @@ protected:
     void reload();
     void releaseFunctionRefs();
     void reportError( lua_State* thread );
-    void reportError( eastl::string_view message );
+    void reportError( std::string_view message );
 
     static void* Allocate( void* userData, void* ptr, size_t oldSize, size_t newSize );
     static int PrintToConsole( lua_State* state );

@@ -3,7 +3,7 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
 The runtime contract, its budgets and the reasons for choosing Luau are in
-[decision 0004](../decisions/0004-luau-scripting-runtime.md). This guide covers
+[decision 0005](../decisions/0005-luau-scripting-runtime.md). This guide covers
 how to use it.
 
 ## Scope and ownership
@@ -58,7 +58,7 @@ script.call( update, deltaSeconds );
 | `F32`, `D64` | `number`; a finite value outside the target's range raises a Luau error |
 | Integral types | `number`; a fraction or an out-of-range value raises a Luau error. Integers above 2^53 lose precision as script numbers |
 | `vec3<F32>` | `vector` (`vector.create(x, y, z)`) |
-| `eastl::string_view` | `string`, arguments only; the view is valid only during the call |
+| `std::string_view` | `string`, arguments only; the view is valid only during the call |
 
 Arguments are not coerced: a bound function that takes a number rejects a
 numeric string such as `"7"`, and one that takes a string rejects a number.

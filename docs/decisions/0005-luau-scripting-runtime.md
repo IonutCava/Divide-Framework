@@ -1,4 +1,4 @@
-# 0004: Luau scripting runtime
+# 0005: Luau scripting runtime
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
@@ -66,7 +66,7 @@ Status: implemented by `Source/Scripting/Script.cpp`.
   per call) runs allocation-free per step.
 - **Bindings.** `Script::registerFunction(name, callable)` binds a C++ callable.
   Arguments and returns may be integral types, `F32`, `D64`, `bool`,
-  `vec3<F32>` and, for arguments only, `eastl::string_view`. Arguments are
+  `vec3<F32>` and, for arguments only, `std::string_view`. Arguments are
   type-checked without Luau's string and number coercion. A function may return one value or
   nothing. The callable is copied into Luau userdata when it is registered;
   calling it allocates nothing.
