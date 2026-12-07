@@ -308,4 +308,13 @@ namespace Divide
         field._format = "%.2e";
         CHECK( (Util::GetDefaultFlagsForField( field ) & ImGuiInputTextFlags_CharsScientific) == 0 );
     }
+
+    TEST_CASE( "Field edits on tiny floats count as changes for the setter and undo history", "[editor]" )
+    {
+        CHECK_FALSE( Util::FieldValueUnchanged( 1e-7f, 5e-8f ) );
+        CHECK_FALSE( Util::FieldValueUnchanged( 1e-7f, 0.f ) );
+        CHECK( Util::FieldValueUnchanged( 1e-7f, 1e-7f ) );
+        CHECK( Util::FieldValueUnchanged( 3, 3 ) );
+        CHECK_FALSE( Util::FieldValueUnchanged( 3, 4 ) );
+    }
 }
