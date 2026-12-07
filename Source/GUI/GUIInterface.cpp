@@ -200,7 +200,7 @@ GUIFlash* GUIInterface::addFlash(const char* name,
     return flash;
 }
 
-GUIText* GUIInterface::modifyText(const char* name, const string& text, const bool multiLine) {
+GUIText* GUIInterface::modifyText(const char* name, const char* text, const bool multiLine) {
     const U64 guiID = _ID(name);
 
     const GUIMap::iterator it = _guiElements[to_base(GUIType::GUI_TEXT)].find(guiID);
@@ -212,9 +212,13 @@ GUIText* GUIInterface::modifyText(const char* name, const string& text, const bo
     GUIText* textElement = static_cast<GUIText*>(it->second.first);
     DIVIDE_ASSERT(textElement != nullptr);
 
-    textElement->text(text.c_str(), multiLine);
+    textElement->text(text != nullptr ? text : "", multiLine);
 
     return textElement;
+}
+
+GUIText* GUIInterface::modifyText(const char* name, const string& text, const bool multiLine) {
+    return modifyText(name, text.c_str(), multiLine);
 }
 
 CEGUI::Window* GUIInterface::createWindow(const CEGUI::String& type, const CEGUI::String& name) {

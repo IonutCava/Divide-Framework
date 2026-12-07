@@ -41,6 +41,8 @@
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 
+#include <iosfwd>
+
 namespace Divide {
 
 template <typename T>
@@ -99,7 +101,33 @@ struct TessellationParams
 [[nodiscard]] std::string TerrainHeightCacheName( std::string_view descriptorPath,
                                                   std::string_view heightfieldFile,
                                                   vec2<U16> dimensions,
-                                                  float2 altitudeRange );
+                                                  float2 altitudeRange, U64 rawHash, bool flipHeight );
+
+/// Source RAW sample for decoded-grid vertex (width, height). Reads the true edge; flipHeight maps rows without clamping.
+[[nodiscard]] U32 TerrainDecodedRawSampleIndex( U32 width, U32 height, U32 terrainWidth, U32 terrainHeight, bool flipHeight ) noexcept;
+
+/// Bytes read from a heightfield RAW and whether the file matched the expected size exactly.
+/// Oversized files keep the leading expectedBytes and short files are zero-filled to expectedBytes for CPU consumers;
+/// only exact-size files feed Jolt.
+struct TerrainRawSampleLoad
+{
+    vector<U8> _bytes;
+    bool _exactSize = false;
+    bool _truncated = false;
+};
+[[nodiscard]] TerrainRawSampleLoad ReadTerrainRawSamples( std::istream& stream, I64 expectedBytes );
+
+/// Result of one loader attempt to refresh collision height samples from a RAW file.
+/// Always replaces the previous validity: a missing or failed open clears collision data.
+struct TerrainCollisionRawUpdate
+{
+    vector<U8> _bytes;
+    bool _collisionHeightDataValid = false;
+    bool _hadTrailingBytes = false;
+    bool _truncated = false;
+};
+/// Pass a successfully opened stream, or nullptr when the RAW file could not be opened.
+[[nodiscard]] TerrainCollisionRawUpdate LoadTerrainCollisionRaw( std::istream* openedStream, I64 expectedBytes );
 
 /// Regular-grid heightfield triangles (two per cell, row-major). Fewer than 2 vertices on either axis yields an empty list.
 /// Grids above Config::Terrain::PARALLEL_TRIANGLE_VERTEX_THRESHOLD are generated in row partitions on 'pool' when it has at least
@@ -150,6 +178,10 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     void toggleBoundingBoxes();
 
     [[nodiscard]] const vector<VertexBuffer::Vertex>& getVerts() const noexcept;
+    [[nodiscard]] bool hasCollisionHeightData() const noexcept { return _collisionHeightDataValid; }
+    /// Advances whenever loadResources finishes. Physics checks it to recook on an in-place height reload, which
+    /// nothing triggers yet: loadResources only runs from load(), before any terrain body exists.
+    [[nodiscard]] U64 collisionHeightRevision() const noexcept { return _collisionHeightRevision; }
     [[nodiscard]] Vert      getVert(F32 x_clampf, F32 z_clampf, bool smooth) const;
     [[nodiscard]] Vert      getVertFromGlobal(F32 x, F32 z, bool smooth) const;
     [[nodiscard]] vec2<U16> getDimensions() const noexcept;
@@ -188,6 +220,9 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
      void createVegetation( PlatformContext& context );
 
+     void clearGeometryRejection(SceneGraphNode& node);
+     void clearLoadedGeometryRejection();
+
      [[nodiscard]] bool loadResources( PlatformContext& context );
 
      PROPERTY_R(TessellationParams, tessParams);
@@ -197,9 +232,13 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
      bool postLoad() override;
 
    public:
-     vector<VertexBuffer::Vertex> _physicsVerts;
+    bool _collisionHeightDataValid = false;
+    U64 _collisionHeightRevision = 0u;
+    vector<VertexBuffer::Vertex> _physicsVerts;
 
    protected:
+    // Non-owning. Set by load so the main-thread postLoad can reach nodes that already use this terrain.
+    PlatformContext* _loadContext = nullptr;
     Quadtree _terrainQuadtree;
     vector<TerrainChunk*> _terrainChunks;
     GPUBuffer_uptr _terrainVBBuffer = nullptr;

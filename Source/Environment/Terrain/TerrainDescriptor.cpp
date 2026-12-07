@@ -17,6 +17,49 @@ string BuildTerrainTileFactorArrayHeader( const U8 layerCount )
     return Util::StringFormat( "const vec2 CURRENT_TILE_FACTORS[{}] = {{\n", layerCount * 4 );
 }
 
+bool TerrainAltitudeRangeIsValid( const float2 altitudeRange ) noexcept
+{
+    const F32 minAltitude = altitudeRange.x;
+    const F32 maxAltitude = altitudeRange.y;
+    return std::isfinite( minAltitude ) && std::isfinite( maxAltitude ) &&
+           minAltitude <= maxAltitude && std::isfinite( maxAltitude - minAltitude );
+}
+
+bool ReadTerrainAltitudeRange( const boost::property_tree::ptree& descTree, float2& rangeOut, const std::string_view descriptorPath )
+{
+    const auto readEndpoint = [&]( const char* path, const F32 defaultValue, F32& valueOut ) -> bool
+    {
+        const auto attribute = descTree.get_child_optional( path );
+        if ( !attribute )
+        {
+            valueOut = defaultValue;
+            return true;
+        }
+
+        try
+        {
+            valueOut = attribute->get_value<F32>();
+            return true;
+        }
+        catch ( const boost::property_tree::ptree_bad_data& )
+        {
+            Console::errorfn( "Terrain descriptor {} has a non-numeric altitude attribute at {}", descriptorPath, path );
+            return false;
+        }
+    };
+
+    F32 minAltitude = 0.f;
+    F32 maxAltitude = 255.f;
+    if ( !readEndpoint( "altitudeRange.<xmlattr>.min", 0.0f, minAltitude ) ||
+         !readEndpoint( "altitudeRange.<xmlattr>.max", 255.0f, maxAltitude ) )
+    {
+        return false;
+    }
+
+    rangeOut.set( minAltitude, maxAltitude );
+    return true;
+}
+
 void Init( TerrainDescriptor& descriptor, const std::string_view name)
 {
     descriptor._name = name;
@@ -69,8 +112,11 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const boost::property_tree::ptr
         {
             return false;
         }
-        descriptor._altitudeRange.set( descTree.get<F32>( "altitudeRange.<xmlattr>.min", 0.0f ),
-                                       descTree.get<F32>( "altitudeRange.<xmlattr>.max", 255.0f ) );
+        if ( !ReadTerrainAltitudeRange( descTree, descriptor._altitudeRange, terrainDescriptorPath.string() ) ||
+             !TerrainAltitudeRangeIsValid( descriptor._altitudeRange ) )
+        {
+            return false;
+        }
 
         AddVariable( descriptor, "vegetationTextureLocation", descTree.get<string>( "vegetation.vegetationTextureLocation", "" ) );
         const GrassCameraPushSettings pushDefaults{};

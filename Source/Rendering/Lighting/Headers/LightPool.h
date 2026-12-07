@@ -255,6 +255,7 @@ class LightPool final : public FrameListener,
 
     std::array<LightCountPerType, to_base(RenderStage::COUNT)> _activeLightCount{};
     std::array<LightList,         to_base(RenderStage::COUNT)> _sortedLights{};
+    std::array<LightList,         to_base(RenderStage::COUNT)> _sortScratch{};
     std::array<ViewLightDataList, to_base(RenderStage::COUNT)> _viewLightData{};
     std::array<size_t,            to_base(RenderStage::COUNT)> _usedViewLightData{};
 
@@ -272,6 +273,7 @@ class LightPool final : public FrameListener,
     ShadowMovementBatch _shadowMovementBatch;
 
     mutable SharedMutex _lightLock{};
+    vector<Light*> _boundsUpdateLights;
     Light* _debugLight = nullptr;
     Time::ProfileTimer& _shadowPassTimer;
     U32                 _totalLightCount = 0u;

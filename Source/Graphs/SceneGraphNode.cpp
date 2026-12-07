@@ -201,17 +201,20 @@ SceneGraphNode::~SceneGraphNode()
 {
     Console::printfn( LOCALE_STR( "REMOVE_SCENEGRAPH_NODE" ), name().c_str(), _node->resourceName().c_str() );
 
-    Attorney::SceneGraphSGN::onNodeDestroy( _sceneGraph, this );
-    // Bottom up
+    if ( _sceneGraph != nullptr )
     {
-        LockGuard<SharedMutex> w_lock( _children._lock );
-        const U32 childCount = _children._count;
-        for ( U32 i = 0u; i < childCount; ++i )
+        Attorney::SceneGraphSGN::onNodeDestroy( _sceneGraph, this );
+        // Bottom up
         {
-            _sceneGraph->destroySceneGraphNode( _children._data[i] );
+            LockGuard<SharedMutex> w_lock( _children._lock );
+            const U32 childCount = _children._count;
+            for ( U32 i = 0u; i < childCount; ++i )
+            {
+                _sceneGraph->destroySceneGraphNode( _children._data[i] );
+            }
+            _children._data.clear();
+            //_children._count.store(0u);
         }
-        _children._data.clear();
-        //_children._count.store(0u);
     }
 
     if( _descriptor._nodeHandle._deleter )
