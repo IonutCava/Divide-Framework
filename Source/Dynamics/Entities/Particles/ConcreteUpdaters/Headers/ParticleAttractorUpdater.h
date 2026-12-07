@@ -43,9 +43,9 @@ class ParticleAttractorUpdater final : public ParticleUpdater {
     vector<float4> _attractors;
 
    public:
-    ParticleAttractorUpdater(PlatformContext& context) noexcept : ParticleUpdater(context)
-    {
-    }
+    using ParticleUpdater::ParticleUpdater;
+
+    [[nodiscard]] U32 requiredChannels() const noexcept override { return to_U32(ParticleDataProperties::PROPERTIES_POS) | to_U32(ParticleDataProperties::PROPERTIES_ACC); }
 
     void update(U64 deltaTimeUS, ParticleData& p) override;
 

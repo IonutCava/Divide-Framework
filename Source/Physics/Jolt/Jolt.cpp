@@ -725,13 +725,14 @@ namespace Divide
             return RigidBodyComponent::Attorney::terrainTransformStillRejected(body, pose, heightRevision);
         }
         /// Returns whether the body was already rejected before this call
-        static bool rejectPose(RigidBodyComponent& body, const TerrainPoseKey& pose, const U64 heightRevision) noexcept
+        static bool rejectPose(RigidBodyComponent& body, const TerrainPoseKey& pose, const U64 heightRevision)
         {
             return RigidBodyComponent::Attorney::setTerrainTransformRejected(body, true, pose, heightRevision);
         }
-        static void acceptPose(RigidBodyComponent& body) noexcept
+        static void acceptPose(RigidBodyComponent& body)
         {
-            RigidBodyComponent::Attorney::setTerrainTransformRejected(body, false);
+            auto wasRejected = RigidBodyComponent::Attorney::setTerrainTransformRejected(body, false);
+            DIVIDE_UNUSED(wasRejected);
         }
         static void rejectGeometry(RigidBodyComponent& body) noexcept
         {
