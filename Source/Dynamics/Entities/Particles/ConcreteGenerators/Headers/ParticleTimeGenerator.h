@@ -40,12 +40,11 @@ struct ParticleTimeGenerator final : ParticleGenerator {
     F32 _minTime = 0.0f;
     F32 _maxTime = 0.0f;
 
-    void generate(Task& packagedTasksParent,
-                  TaskPool& parentPool,
+    void generate(const ParticleSpawnSampler& sampler,
                   U64 deltaTimeUS,
-                  ParticleData& p,
+                  ParticleData& data,
                   U32 startIndex,
-                  U32 endIndex) override;
+                  U32 endIndex) const override;
 };
 }
 
