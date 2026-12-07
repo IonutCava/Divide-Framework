@@ -1200,6 +1200,43 @@ namespace
         }
     }
 
+    /// A BC1 block is transparent where its first endpoint is not above its second and a texel uses index 3.
+    /// Headers do not reliably flag this, so the first level of every layer and face is scanned.
+    [[nodiscard]] bool HasPunchThroughAlpha( const basist::dds_transcoder& dds ) noexcept
+    {
+        for ( U32 layer = 0u; layer < std::max( 1u, dds.get_layers() ); ++layer )
+        {
+            for ( U32 face = 0u; face < dds.get_faces(); ++face )
+            {
+                basist::dds_transcoder::slice_desc slice{};
+                if ( !dds.get_slice_desc( slice, 0u, layer, face ) )
+                {
+                    continue;
+                }
+                const U8* blocks = dds.get_data() + slice.m_ofs;
+                for ( size_t offset = 0u; offset + 8u <= slice.m_size; offset += 8u )
+                {
+                    const U8* block = blocks + offset;
+                    const U16 colour0 = to_U16( block[0] | (block[1] << 8u) );
+                    const U16 colour1 = to_U16( block[2] | (block[3] << 8u) );
+                    if ( colour0 > colour1 )
+                    {
+                        continue;
+                    }
+                    for ( U32 i = 4u; i < 8u; ++i )
+                    {
+                        const U8 indices = block[i];
+                        if ( (indices & 0x03u) == 0x03u || (indices & 0x0Cu) == 0x0Cu || (indices & 0x30u) == 0x30u || (indices & 0xC0u) == 0xC0u )
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     [[nodiscard]] GFXImageFormat CompressedImageFormat( const DDSSourceKind kind, const bool alphaPixels ) noexcept
     {
         switch ( kind )
@@ -1243,11 +1280,6 @@ bool ImageData::loadDDS( const bool srgb, const U16 refWidth, const U16 refHeigh
         return fail( "unsupported or malformed DDS" );
     }
 
-    constexpr size_t DDS_PIXEL_FORMAT_FLAGS_OFFSET = 80u;
-    constexpr U32 DDPF_ALPHAPIXELS = 0x1u;
-    U32 pixelFormatFlags = 0u;
-    std::memcpy( &pixelFormatFlags, fileData.data() + DDS_PIXEL_FORMAT_FLAGS_OFFSET, sizeof( U32 ) );
-
     const DDSSourceKind kind = dds.get_source_kind();
     const bool flip = !UseUpperLeftOrigin();
     const bool resize = refWidth != 0u && refHeight != 0u && (refWidth != dds.get_width() || refHeight != dds.get_height());
@@ -1280,7 +1312,7 @@ bool ImageData::loadDDS( const bool srgb, const U16 refWidth, const U16 refHeigh
         }
     }
 
-    const bool alphaPixels = kind == DDSSourceKind::cBC1 ? (pixelFormatFlags & DDPF_ALPHAPIXELS) != 0u : dds.get_has_alpha() != 0u;
+    const bool alphaPixels = kind == DDSSourceKind::cBC1 ? HasPunchThroughAlpha( dds ) : dds.get_has_alpha() != 0u;
     const GFXImageFormat format = route == Route::DECODE_RGBA8 ? GFXImageFormat::RGBA : CompressedImageFormat( kind, alphaPixels );
     if ( !_layers.empty() && _format != format )
     {

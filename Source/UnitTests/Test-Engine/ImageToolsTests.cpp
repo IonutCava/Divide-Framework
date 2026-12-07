@@ -902,6 +902,23 @@ namespace Divide
             CHECK( red( texelsOut, width, 0u ) == Catch::Approx( 16 ).margin( 12 ) );
         }
 
+        SECTION( "BC1 blocks with punch-through texels keep their alpha" )
+        {
+            // First endpoint not above the second and every texel on index 3: a fully transparent block
+            vector<vector<Byte>> mips( 1u );
+            mips[0].resize( 8u );
+            const std::array<U8, 8u> block{ 0x00u, 0x00u, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu };
+            std::memcpy( mips[0].data(), block.data(), block.size() );
+            REQUIRE( ImageTools::WriteDDS( path / "authored_cutout.dds", ImageTools::BlockFormat::BC1, false, 4u, 4u, mips ) );
+
+            ImageTools::ImportOptions options{};
+            ImageTools::ImageData data;
+            REQUIRE( data.loadFromFile( context, false, 0u, 0u, path, "authored_cutout.dds", options ) );
+            CHECK( data.format() == GFXImageFormat::DXT1_RGBA );
+            CHECK_FALSE( data.hasDummyAlphaChannel() );
+            CHECK( data.imageLayers()[0].decompressedData()[3] == 0u );
+        }
+
         SECTION( "A reference size resizes the first level" )
         {
             ImageTools::ImportOptions options{};
@@ -911,6 +928,35 @@ namespace Divide
             CHECK( data.mipCount() == 1u );
             CHECK( data.dimensions( 0u, 0u ).width == 8u );
         }
+    }
+
+    TEST_CASE( "Alpha-weighted mips keep the colour of the opaque texels", "[image_data][texture_compression]" )
+    {
+        // Opaque mid-grey red columns next to transparent black ones: only the opaque colour may reach the next level
+        constexpr U16 size = 8u;
+        std::vector<U8> texels( to_size( size ) * size * 4u, 0u );
+        for ( size_t i = 0u; i < texels.size(); i += 4u )
+        {
+            if ( (i / 4u) % 2u == 0u )
+            {
+                texels[i + 0u] = 128u;
+                texels[i + 3u] = 255u;
+            }
+        }
+
+        ImageTools::CompressionSettings settings{};
+        settings._srgb = true;
+        settings._alphaIsOpacity = true;
+        settings._mipFilter = ImageTools::MipMapFilter::BOX;
+        vector<vector<Byte>> mips;
+        REQUIRE( ImageTools::CompressMipChain( texels, size, size, settings, mips ) );
+        std::vector<U8> decoded( 4u * 4u * 4u );
+        REQUIRE( ImageTools::DecompressBlocks( settings._format, mips[1], 4u, 4u, decoded ) );
+        CHECK( to_I32( decoded[0] ) == Catch::Approx( 128 ).margin( 6 ) );
+        CHECK( to_I32( decoded[3] ) == Catch::Approx( 128 ).margin( 6 ) );
+        decoded.resize( texels.size() );
+        REQUIRE( ImageTools::DecompressBlocks( settings._format, mips[0], size, size, decoded ) );
+        CHECK( to_I32( decoded[0] ) == Catch::Approx( 128 ).margin( 6 ) );
     }
 
     TEST_CASE( "Compression time for one 512 x 512 BC7 layer", "[.][image_data][texture_compression][perf]" )

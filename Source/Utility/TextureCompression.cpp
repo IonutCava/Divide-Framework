@@ -106,25 +106,43 @@ namespace Divide::ImageTools
             }
         }
 
-        void Premultiply( basisu::image& image ) noexcept
+        /// Linear colour multiplied by alpha, so filtering weights each texel by its opacity
+        [[nodiscard]] basisu::imagef PremultipliedLinear( const basisu::image& image, const bool srgb )
         {
-            for ( basisu::color_rgba& texel : image.get_pixels() )
+            basisu::imagef result( image.get_width(), image.get_height() );
+            for ( U32 y = 0u; y < image.get_height(); ++y )
             {
-                texel.r = to_U8( (texel.r * texel.a + 127u) / 255u );
-                texel.g = to_U8( (texel.g * texel.a + 127u) / 255u );
-                texel.b = to_U8( (texel.b * texel.a + 127u) / 255u );
+                for ( U32 x = 0u; x < image.get_width(); ++x )
+                {
+                    const basisu::color_rgba& texel = image( x, y );
+                    const F32 alpha = texel.a / 255.f;
+                    basisu::vec4F& out = result( x, y );
+                    for ( U32 c = 0u; c < 3u; ++c )
+                    {
+                        out[c] = (srgb ? basisu::g_srgb_to_linear_table[texel[c]] : texel[c] / 255.f) * alpha;
+                    }
+                    out[3] = alpha;
+                }
             }
+            return result;
         }
 
-        void Unpremultiply( basisu::image& image ) noexcept
+        void Unpremultiply( const basisu::imagef& filtered, const bool srgb, basisu::image& levelOut )
         {
-            for ( basisu::color_rgba& texel : image.get_pixels() )
+            levelOut.resize( filtered.get_width(), filtered.get_height() );
+            for ( U32 y = 0u; y < filtered.get_height(); ++y )
             {
-                if ( texel.a > 0u )
+                for ( U32 x = 0u; x < filtered.get_width(); ++x )
                 {
-                    texel.r = to_U8( std::min( (texel.r * 255u + texel.a / 2u) / texel.a, 255u ) );
-                    texel.g = to_U8( std::min( (texel.g * 255u + texel.a / 2u) / texel.a, 255u ) );
-                    texel.b = to_U8( std::min( (texel.b * 255u + texel.a / 2u) / texel.a, 255u ) );
+                    const basisu::vec4F& texel = filtered( x, y );
+                    const F32 alpha = CLAMPED( texel[3], 0.f, 1.f );
+                    basisu::color_rgba& out = levelOut( x, y );
+                    for ( U32 c = 0u; c < 3u; ++c )
+                    {
+                        const F32 linear = alpha > 0.f ? CLAMPED( texel[c] / alpha, 0.f, 1.f ) : 0.f;
+                        out[c] = to_U8( (srgb ? basisu::linear_to_srgb( linear ) : linear) * 255.f + 0.5f );
+                    }
+                    out.a = to_U8( alpha * 255.f + 0.5f );
                 }
             }
         }
@@ -249,41 +267,48 @@ namespace Divide::ImageTools
 
         InitEncoders();
 
-        // The source level stays unprocessed so every level filters the original signal, not a renormalised or rescaled one
-        basisu::image source( rgba8.data(), width, height, 4u );
+        // Every level filters the original texels, not a renormalised or rescaled level
+        const basisu::image source( rgba8.data(), width, height, 4u );
+        const bool filterSrgb = settings._srgb && !settings._normalMap;
+        basisu::imagef premultiplied;
         if ( settings._alphaIsOpacity )
         {
-            Premultiply( source );
+            premultiplied = PremultipliedLinear( source, filterSrgb );
         }
 
-        const F32 targetCoverage = settings._preserveAlphaCoverage ? AlphaCoverage( basisu::image( rgba8.data(), width, height, 4u ), 1.f ) : 0.f;
+        const F32 targetCoverage = settings._preserveAlphaCoverage ? AlphaCoverage( source, 1.f ) : 0.f;
         const U8 levelCount = settings._generateMips ? FullMipCount( width, height ) : 1u;
         mipsOut.resize( levelCount );
 
         vector<basisu::color_rgba> scratch;
         basisu::image level;
+        basisu::imagef filtered;
         for ( U8 mip = 0u; mip < levelCount; ++mip )
         {
             const U32 levelWidth = std::max<U32>( 1u, width >> mip );
             const U32 levelHeight = std::max<U32>( 1u, height >> mip );
+            bool resampled = true;
             if ( mip == 0u )
             {
                 level = source;
             }
+            else if ( settings._alphaIsOpacity )
+            {
+                filtered.resize( levelWidth, levelHeight );
+                resampled = basisu::image_resample( premultiplied, filtered, FilterName( settings._mipFilter ) );
+                Unpremultiply( filtered, filterSrgb, level );
+            }
             else
             {
                 level.resize( levelWidth, levelHeight );
-                if ( !basisu::image_resample( source, level, settings._srgb && !settings._normalMap, FilterName( settings._mipFilter ) ) )
-                {
-                    mipsOut.clear();
-                    return false;
-                }
+                resampled = basisu::image_resample( source, level, filterSrgb, FilterName( settings._mipFilter ) );
+            }
+            if ( !resampled )
+            {
+                mipsOut.clear();
+                return false;
             }
 
-            if ( settings._alphaIsOpacity )
-            {
-                Unpremultiply( level );
-            }
             if ( settings._normalMap )
             {
                 Renormalise( level );

@@ -177,7 +177,7 @@ namespace Decals
 namespace Textures
 {
     /// Part of every DDS cache key (ImageTools::DDSCacheFileName). Bump it when the encoder output changes, so stale caches are not reused.
-    constexpr U32 DDS_CACHE_VERSION = 1u;
+    constexpr U32 DDS_CACHE_VERSION = 2u;
 } // namespace Textures
 
 namespace Navigation
