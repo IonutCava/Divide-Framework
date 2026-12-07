@@ -290,7 +290,9 @@ namespace Divide
 
     TEST_CASE( "Object pool survives concurrent allocation and deallocation", "[object_pool][threading]" )
     {
-        ProbePool pool;
+        // Each worker checks its freed handle after other workers may have reused the slot. Enough free slots keep
+        // that slot's 8-bit generation from wrapping within the test's total allocation count.
+        ObjectPool<PoolProbe, 256u, true> pool;
         constexpr U32 workerCount = 4u;
         constexpr U32 iterations = 500u;
         std::atomic_uint mismatches{ 0u };

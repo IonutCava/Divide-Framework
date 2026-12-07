@@ -160,16 +160,23 @@ PoolHandle ObjectPool<T, N, allowResize>::registerExistingUnlocked( T& object )
 {
     if (_freeHead == NO_FREE_SLOT)
     {
-        const size_t oldSize = _ids.size();
-        const size_t newSize = std::min(oldSize * 2u, MAX_SLOTS);
-        if (!allowResize || newSize == oldSize)
+        if constexpr (!allowResize)
         {
             DIVIDE_UNEXPECTED_CALL();
         }
+        else
+        {
+            const size_t oldSize = _ids.size();
+            const size_t newSize = std::min(oldSize * 2u, MAX_SLOTS);
+            if (newSize == oldSize)
+            {
+                DIVIDE_UNEXPECTED_CALL();
+            }
 
-        _ids.resize(newSize, PoolHandle{});
-        _pool.resize(newSize, nullptr);
-        appendFreeSlotsUnlocked(oldSize, newSize);
+            _ids.resize(newSize, PoolHandle{});
+            _pool.resize(newSize, nullptr);
+            appendFreeSlotsUnlocked(oldSize, newSize);
+        }
     }
 
     const U16 idx = _freeHead;
