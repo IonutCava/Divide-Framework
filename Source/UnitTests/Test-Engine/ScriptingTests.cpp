@@ -603,6 +603,13 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
     }
     CHECK_EQUAL( input.allocationCount(), allocationsBefore );
     CHECK_EQUAL( input.errorCount(), 0u );
+TEST_CASE( "An empty script VM stays within its memory budget", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    Script empty( "return 1" );
+    CHECK_TRUE( empty.eval() );
+    CHECK_TRUE( empty.memoryBytes() <= Config::Scripting::EMPTY_VM_MEMORY_BUDGET_BYTES );
 }
 
 } //namespace Divide

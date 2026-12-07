@@ -337,6 +337,8 @@ namespace Networking {
 namespace Scripting {
     /// Distinct error messages one script logs before it stops logging new ones until its body runs again
     constexpr size_t MAX_LOGGED_ERRORS = 32u;
+    /// Upper bound for a Luau VM with the standard libraries after a trivial body ran (measured about 330 KB)
+    constexpr size_t EMPTY_VM_MEMORY_BUDGET_BYTES = 384u * 1024u;
 } // namespace Scripting
 
 /// Error callbacks, validations, buffer checks, etc. are controlled by this flag. Heavy performance impact!

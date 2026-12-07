@@ -321,9 +321,10 @@ Its contract:
     21 µs per step in Release in the out-of-tree runtime benchmark recorded in
     [decision 0004](../decisions/0004-luau-scripting-runtime.md).
   - *Memory:* the script VM, logged at load as `LightEngine: light animation
-    script VM uses [ N ] bytes`, plus about 32 bytes per light for the binding
-    handle entry and two 16-byte script table slots per light (handle and home
-    position).
+    script VM uses [ N ] bytes` (about 410 KB in the smoke run: about 330 KB
+    for the VM and its libraries, the rest for the script and its 100-light
+    tables), plus 32 bytes per light for the binding handle entry. Budget:
+    512 KB for the VM and 64 bytes per light on the C++ side.
 - **Tests:** `Source/UnitTests/Test-Engine/ScriptingTests.cpp` covers the
   runtime and the scene-node calls without a scene graph, including a
   coverage guard that fails when `SceneScriptBindings::registerWith()` and

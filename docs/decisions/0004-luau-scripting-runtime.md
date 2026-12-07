@@ -86,9 +86,12 @@ Status: implemented by `Source/Scripting/Script.cpp`.
   nothing. A script that allocates per call is a script bug the allocation gate
   reports. Reference cost: 100 lights animated by one call per fixed step took
   about 21 µs in Release on the benchmark machine.
-- **Memory.** An empty VM with the standard libraries is tens of kilobytes.
-  `Script::memoryBytes()` reports the exact figure; owners with many scripts
-  should share one `Script` per system rather than create one per entity.
+- **Memory.** A VM with the standard libraries takes about 270 KB once
+  created and about 330 KB after a trivial body runs (Debug, x64);
+  `Config::Scripting::EMPTY_VM_MEMORY_BUDGET_BYTES` caps it and a unit test
+  enforces the cap. `Script::memoryBytes()` reports the exact figure. Owners
+  with many scripts should share one `Script` per system rather than create one
+  per entity.
 
 ## Rejected alternatives
 
