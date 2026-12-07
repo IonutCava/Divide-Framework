@@ -1,9 +1,13 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Environment/Terrain/Headers/Terrain.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "../../../assets/shaders/glsl/common/vegetationWind.cmn"
 #include "../../../assets/shaders/glsl/common/terrainTessellation.cmn"
+
+#include <sstream>
 
 namespace Divide
 {
@@ -131,6 +135,20 @@ namespace Divide
 
         CHECK( TREE_WIND_ENABLED( 1.f ) );
         CHECK_FALSE( TREE_WIND_ENABLED( 0.f ) );
+    }
+
+    TEST_CASE( "Vegetation ranges instances from the main view except in the node preview", "[vegetation][shadow]" )
+    {
+        const float3 passEye{ 500.f, 300.f, -400.f };
+        const float3 mainViewEye{ 10.f, 2.f, 20.f };
+
+        for ( U8 stage = 0u; stage < to_base( RenderStage::COUNT ); ++stage )
+        {
+            CAPTURE( stage );
+            const RenderStage renderStage = static_cast<RenderStage>(stage);
+            const float3& expected = renderStage == RenderStage::NODE_PREVIEW ? passEye : mainViewEye;
+            CHECK( &VegetationRangeEye( renderStage, passEye, mainViewEye ) == &expected );
+        }
     }
 
     TEST_CASE( "Terrain tessellation stops at two vertices per heightmap texel without cracking ring borders", "[terrain][shadow]" )
@@ -291,6 +309,133 @@ namespace Divide
         CHECK( BuildTerrainTileFactorArrayHeader( 8u ) == "const vec2 CURRENT_TILE_FACTORS[32] = {\n" );
     }
 
+    TEST_CASE( "Terrain altitude ranges keep equal endpoints and reject inverted values", "[terrain]" )
+    {
+        CHECK( TerrainAltitudeRangeIsValid( float2{ 0.f, 10.f } ) );
+        CHECK( TerrainAltitudeRangeIsValid( float2{ 5.f, 5.f } ) );
+        CHECK_FALSE( TerrainAltitudeRangeIsValid( float2{ 10.f, 0.f } ) );
+        CHECK_FALSE( TerrainAltitudeRangeIsValid( float2{ std::numeric_limits<F32>::quiet_NaN(), 1.f } ) );
+        CHECK_FALSE( TerrainAltitudeRangeIsValid( float2{ 0.f, std::numeric_limits<F32>::infinity() } ) );
+    }
+
+    TEST_CASE( "Terrain altitude attributes reject malformed present values and default only when absent", "[terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        {
+            boost::property_tree::ptree tree;
+            float2 range{};
+            REQUIRE( ReadTerrainAltitudeRange( tree, range, "missing-attrs" ) );
+            CHECK( range.x == Catch::Approx( 0.f ) );
+            CHECK( range.y == Catch::Approx( 255.f ) );
+        }
+        {
+            boost::property_tree::ptree tree;
+            tree.put( "altitudeRange.<xmlattr>.min", "bogus" );
+            tree.put( "altitudeRange.<xmlattr>.max", "100" );
+            float2 range{ -1.f, -1.f };
+            CHECK_FALSE( ReadTerrainAltitudeRange( tree, range, "bogus-min" ) );
+        }
+        {
+            boost::property_tree::ptree tree;
+            tree.put( "altitudeRange.<xmlattr>.min", "12.5" );
+            tree.put( "altitudeRange.<xmlattr>.max", "12.5" );
+            float2 range{};
+            REQUIRE( ReadTerrainAltitudeRange( tree, range, "flat" ) );
+            CHECK( range.x == Catch::Approx( 12.5f ) );
+            CHECK( range.y == Catch::Approx( 12.5f ) );
+            CHECK( TerrainAltitudeRangeIsValid( range ) );
+        }
+    }
+
+    TEST_CASE( "Terrain RAW load keeps a complete sample prefix when trailing bytes are present", "[terrain]" )
+    {
+        constexpr I64 expectedBytes = 16;
+        {
+            std::stringstream exact;
+            exact.write( "0123456789ABCDEF", expectedBytes );
+            const TerrainRawSampleLoad loaded = ReadTerrainRawSamples( exact, expectedBytes );
+            REQUIRE( loaded._bytes.size() == to_size( expectedBytes ) );
+            CHECK( loaded._exactSize );
+            CHECK( loaded._bytes.front() == static_cast<U8>( '0' ) );
+            CHECK( loaded._bytes.back() == static_cast<U8>( 'F' ) );
+        }
+        {
+            std::stringstream trailing;
+            trailing.write( "0123456789ABCDEFX", expectedBytes + 1 );
+            const TerrainRawSampleLoad loaded = ReadTerrainRawSamples( trailing, expectedBytes );
+            REQUIRE( loaded._bytes.size() == to_size( expectedBytes ) );
+            CHECK_FALSE( loaded._exactSize );
+            CHECK( loaded._bytes.back() == static_cast<U8>( 'F' ) );
+        }
+        {
+            std::stringstream shortFile;
+            shortFile.write( "0123456789ABCDE", expectedBytes - 1 );
+            const TerrainRawSampleLoad loaded = ReadTerrainRawSamples( shortFile, expectedBytes );
+            REQUIRE( loaded._bytes.size() == to_size( expectedBytes ) );
+            CHECK( loaded._bytes[expectedBytes - 2] == static_cast<U8>( 'E' ) );
+            CHECK( loaded._bytes.back() == 0u );
+            CHECK_FALSE( loaded._exactSize );
+            CHECK( loaded._truncated );
+        }
+    }
+
+    TEST_CASE( "Terrain loader keeps a short RAW prefix for CPU geometry but not for collision", "[terrain]" )
+    {
+        // 64x64 U16 samples missing the last two bytes: 4095 complete samples, the last one zero-filled.
+        constexpr I64 expectedBytes = 64 * 64 * 2;
+        std::string bytes( to_size( expectedBytes - 2 ), static_cast<char>( 0x7F ) );
+        std::stringstream shortFile;
+        shortFile.write( bytes.data(), expectedBytes - 2 );
+
+        const TerrainCollisionRawUpdate loaded = LoadTerrainCollisionRaw( &shortFile, expectedBytes );
+        REQUIRE( loaded._bytes.size() == to_size( expectedBytes ) );
+        CHECK( loaded._bytes[to_size( expectedBytes - 3 )] == 0x7Fu );
+        CHECK( loaded._bytes[to_size( expectedBytes - 2 )] == 0u );
+        CHECK( loaded._bytes[to_size( expectedBytes - 1 )] == 0u );
+        CHECK( loaded._truncated );
+        CHECK_FALSE( loaded._hadTrailingBytes );
+        CHECK_FALSE( loaded._collisionHeightDataValid );
+    }
+
+    TEST_CASE( "Terrain loader clears collision validity when a later RAW open fails", "[terrain]" )
+    {
+        constexpr I64 expectedBytes = 16;
+        bool collisionHeightDataValid = false;
+        vector<U8> raw;
+
+        {
+            std::stringstream exact;
+            exact.write( "0123456789ABCDEF", expectedBytes );
+            const TerrainCollisionRawUpdate loaded = LoadTerrainCollisionRaw( &exact, expectedBytes );
+            raw = loaded._bytes;
+            collisionHeightDataValid = loaded._collisionHeightDataValid;
+            REQUIRE( collisionHeightDataValid );
+            REQUIRE( raw.size() == to_size( expectedBytes ) );
+        }
+
+        // A reload whose RAW file is gone must not keep the previous true; loadResources assigns from this helper.
+        {
+            const TerrainCollisionRawUpdate loaded = LoadTerrainCollisionRaw( nullptr, expectedBytes );
+            raw = loaded._bytes;
+            collisionHeightDataValid = loaded._collisionHeightDataValid;
+            CHECK_FALSE( collisionHeightDataValid );
+            CHECK( raw.empty() );
+            CHECK_FALSE( loaded._hadTrailingBytes );
+        }
+    }
+
+    TEST_CASE( "Decoded terrain RAW samples keep the true edges under flipHeight", "[terrain]" )
+    {
+        constexpr U32 side = 64u;
+        CHECK( TerrainDecodedRawSampleIndex( 63u, 0u, side, side, false ) == TER_COORD( 63u, 0u, side ) );
+        CHECK( TerrainDecodedRawSampleIndex( 63u, 63u, side, side, false ) == TER_COORD( 63u, 63u, side ) );
+        CHECK( TerrainDecodedRawSampleIndex( 0u, 63u, side, side, true ) == TER_COORD( 0u, 0u, side ) );
+        CHECK( TerrainDecodedRawSampleIndex( 63u, 0u, side, side, true ) == TER_COORD( 63u, 63u, side ) );
+        CHECK( TerrainDecodedRawSampleIndex( 62u, 1u, side, side, false ) == TER_COORD( 62u, 1u, side ) );
+    }
+
     TEST_CASE( "Terrain descriptors load the vegetation billboard directory", "[terrain][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
@@ -303,6 +448,74 @@ namespace Divide
         REQUIRE( LoadFromXML( descriptor, terrainNode, "TerrainTest" ) );
         CHECK( GetVariable( descriptor, "vegetationTextureLocation" ) == "assets/miscimages" );
         CHECK( GetVariable( descriptor, "grassBillboard1" ) == "billboardgrass0001.png" );
+    }
+
+    // Paths::initPaths builds lowercase terrain paths; a capitalised folder only loads on case-insensitive file systems.
+    TEST_CASE( "Shipped terrain folders and vegetation locations use the engine's lowercase asset paths", "[terrain][render_smoke]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const std::filesystem::path terrainRoot = Paths::g_heightmapLocation.fileSystemPath();
+        REQUIRE( std::filesystem::is_directory( terrainRoot ) );
+
+        // A wrong-case folder only fails to load on case-sensitive file systems (Linux, CI). On case-insensitive ones
+        // (Windows, default macOS) the on-disk name can also lag a case-only rename in git, so it proves nothing there.
+        std::string upperRootName = terrainRoot.filename().string();
+        std::transform( upperRootName.begin(), upperRootName.end(), upperRootName.begin(), []( const char c )
+        {
+            constexpr const char* upperAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+            return c >= 'a' && c <= 'z' ? upperAlphabet[c - 'a'] : c;
+        } );
+        const bool caseSensitiveFileSystem = !std::filesystem::exists( terrainRoot.parent_path() / upperRootName );
+
+        for ( const std::filesystem::directory_entry& entry : std::filesystem::recursive_directory_iterator( terrainRoot ) )
+        {
+            if ( !caseSensitiveFileSystem )
+            {
+                break;
+            }
+            if ( !entry.is_directory() )
+            {
+                continue;
+            }
+
+            const std::string folderName = entry.path().filename().string();
+            const bool lowercase = std::none_of( folderName.cbegin(), folderName.cend(), []( const char c )
+            {
+                return c >= 'A' && c <= 'Z';
+            } );
+            INFO( entry.path().string() );
+            CHECK( lowercase );
+        }
+
+        size_t descriptorCount = 0u;
+        for ( const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator( terrainRoot ) )
+        {
+            if ( !entry.is_directory() || !std::filesystem::exists( entry.path() / "descriptor.xml" ) )
+            {
+                continue;
+            }
+
+            const std::string folderName = entry.path().filename().string();
+            INFO( entry.path().string() );
+
+            boost::property_tree::ptree terrainNode;
+            terrainNode.put( "descriptor", folderName.c_str() );
+            terrainNode.put( "waterCaustics", "terrain_water_caustics.jpg" );
+
+            TerrainDescriptor descriptor{};
+            Init( descriptor, "TerrainCasingTest" );
+            REQUIRE( LoadFromXML( descriptor, terrainNode, "TerrainCasingTest" ) );
+            const string vegetationLocation = GetVariable( descriptor, "vegetationTextureLocation" );
+            const bool vegetationLocationLowercase = std::none_of( vegetationLocation.cbegin(), vegetationLocation.cend(), []( const char c )
+            {
+                return c >= 'A' && c <= 'Z';
+            } );
+            INFO( vegetationLocation.c_str() );
+            CHECK( vegetationLocationLowercase );
+            ++descriptorCount;
+        }
+
+        CHECK( descriptorCount > 0u );
     }
 
     TEST_CASE( "Terrain descriptors round-trip underwater blend tuning", "[terrain][render_smoke]" )

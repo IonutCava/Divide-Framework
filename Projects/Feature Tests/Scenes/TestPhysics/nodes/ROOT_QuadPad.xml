@@ -4,9 +4,9 @@
 <QUAD_3D/>
 <TRANSFORM>
     <Transform>
-        <position x="-6" y="-5" z="3"/>
-        <orientation x="-90" y="0" z="0"/>
-        <scale x="6" y="6" z="6"/>
+        <position x="-29" y="-4.5" z="8"/>
+        <orientation x="-75" y="0" z="0"/>
+        <scale x="46" y="14.5" z="6"/>
     </Transform>
 </TRANSFORM>
 <NAVIGATION/>
@@ -15,7 +15,7 @@
     <Material>
         <version>1</version>
         <shadingMode>PBR_MR</shadingMode>
-        <colour r="0.95" g="0.9" b="0.2" a="1"/>
+        <colour r="0.12" g="0.45" b="0.9" a="1"/>
         <emissive r="0" g="0" b="0"/>
         <ambient r="0" g="0" b="0"/>
         <specular r="0" g="0" b="0" a="1"/>
@@ -23,7 +23,7 @@
         <glossiness_factor>0</glossiness_factor>
         <metallic>0</metallic>
         <roughness>1</roughness>
-        <doubleSided>false</doubleSided>
+        <doubleSided>true</doubleSided>
         <receivesShadows>true</receivesShadows>
         <ignoreTexDiffuseAlpha>false</ignoreTexDiffuseAlpha>
         <bumpMethod>NONE</bumpMethod>
