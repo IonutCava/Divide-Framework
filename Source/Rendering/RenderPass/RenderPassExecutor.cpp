@@ -445,6 +445,8 @@ namespace Divide
             pipelineDescriptor._shaderProgramHandle = ResolveGBufferShaderMS;
             s_ResolveGBufferPipeline = context.newPipeline( pipelineDescriptor );
 
+            ConfigureOITCompositeStencilTest( pipelineDescriptor._stateBlock );
+
             BlendingSettings& state0 = pipelineDescriptor._blendStates._settings[to_U8( GFXDevice::ScreenTargets::ALBEDO )];
             state0.enabled( true );
             state0.blendOp( BlendOperation::ADD );

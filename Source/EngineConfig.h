@@ -317,6 +317,21 @@ constexpr U8 MAX_LOCAL_PLAYER_COUNT = 4u;
 /// Maximum number of nested debug scopes we support in the renderer
 constexpr U8 MAX_DEBUG_SCOPE_DEPTH = 32u;
 
+/// Stencil bit ownership. See docs/decisions/0008-stencil-buffer.md.
+namespace Stencil {
+    /// Bits 0-3 belong to game projects. Engine passes never read or write them.
+    constexpr U8 GAME_BITS_MASK = 0x0Fu;
+    /// Bits 4-6 hold the highlight channel: 0 = none, 1-7 = channel.
+    constexpr U8 HIGHLIGHT_CHANNEL_SHIFT = 4u;
+    constexpr U8 HIGHLIGHT_CHANNEL_MASK = 0x70u;
+    /// Bit 7 marks samples covered by the OIT pass.
+    constexpr U8 OIT_COVERAGE_BIT = 0x80u;
+
+    static_assert((GAME_BITS_MASK & HIGHLIGHT_CHANNEL_MASK) == 0u && (GAME_BITS_MASK & OIT_COVERAGE_BIT) == 0u && (HIGHLIGHT_CHANNEL_MASK & OIT_COVERAGE_BIT) == 0u);
+    static_assert((GAME_BITS_MASK | HIGHLIGHT_CHANNEL_MASK | OIT_COVERAGE_BIT) == 0xFFu);
+    static_assert((HIGHLIGHT_CHANNEL_MASK >> HIGHLIGHT_CHANNEL_SHIFT) == 0x07u);
+} // namespace Stencil
+
 namespace Lighting {
     /// How many lights (in order as passed to the shader for the node) should cast shadows
     constexpr U8 MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS = 2u;

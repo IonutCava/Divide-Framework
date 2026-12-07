@@ -46,7 +46,7 @@ against a depth-stencil screen target, so this work lands first.
 - **Scope:** the screen target attaches it as `RTAttachmentType::DEPTH_STENCIL`,
   and so does the `OIT` target that shares it. Planar reflection and
   refraction (and their OIT targets), cube, probe and shadow targets stay
-  depth-only. Nothing reads or writes stencil yet.
+  depth-only.
 - **Vulkan attachment:** a depth-stencil render-target attachment sets both
   `pDepthAttachment` and `pStencilAttachment` with the same view, load/store
   ops, clear and resolve, plus `stencilAttachmentFormat` for pipelines.
@@ -55,19 +55,29 @@ against a depth-stencil screen target, so this work lands first.
 - **MSAA:** Vulkan resolves depth and stencil with `SAMPLE_ZERO`. OpenGL
   resolves depth only. Post-processing does not sample stencil until a
   feature needs it.
+- **Bit allocation (8 bits):** `Config::Stencil` in `Source/EngineConfig.h`.
 
-### Planned
-
-- **Bit allocation (8 bits):**
-
-  | Bits | Owner | Use |
-  |---|---|---|
-  | 0-3 | Game | Free for game projects |
-  | 4-6 | Engine | Highlight channel: 0 = none, 1-7 = channel |
-  | 7 | Engine | OIT coverage mask |
+  | Bits | Owner | Constant | Use |
+  |---|---|---|---|
+  | 0-3 | Game | `GAME_BITS_MASK` | Free for game projects |
+  | 4-6 | Engine | `HIGHLIGHT_CHANNEL_MASK` | Highlight channel: 0 = none, 1-7 = channel |
+  | 7 | Engine | `OIT_COVERAGE_BIT` | OIT coverage mask |
 
   Engine passes mask their reads and writes to their own bits and never touch
   bits 0-3. Game passes never touch bits 4-7.
+- **OIT mask:** every OIT accumulation pipeline built by `RenderingComponent`
+  writes `OIT_COVERAGE_BIT` with `ALWAYS`/`REPLACE` on samples that pass the
+  depth test (`RenderPassExecutor::ConfigureOITCoverageMark`). The composite
+  tests `EQUAL` against that bit with stencil writes off
+  (`RenderPassExecutor::ConfigureOITCompositeStencilTest`). An unmarked sample
+  received no accumulation, so its revealage is 1 and the composite shader
+  would discard it anyway: masked and unmasked output match. The composite
+  keeps that discard for targets without stencil, where the stencil test
+  always passes. The OIT pass owns its stencil state; material stencil
+  settings apply to the other passes only.
+
+### Planned
+
 - **Highlight channels:** one engine mechanism draws outlines and x-ray views.
   One channel value is reserved for selection and overrides any other channel
   on the same object; game projects map their own groups, such as teams, onto
@@ -78,9 +88,6 @@ against a depth-stencil screen target, so this work lands first.
 - **Selection outlines:** drawn through the highlight channel, including the
   parts hidden behind other geometry. They replace the view-angle rim tint
   applied for selected nodes in `BRDF.frag` and `water.glsl`.
-- **OIT mask:** the OIT pass marks covered pixels in bit 7 and the composite
-  runs only on marked pixels. The composite keeps its own revealage discard for
-  targets without stencil, so masked and unmasked output must match exactly.
 - **Reversed depth:** stencil operations need no translation. Only depth
   compare functions, depth clear values and depth-bounds ranges change, and
   the depth clear value stays separate from the stencil clear value.
