@@ -109,6 +109,8 @@ namespace Divide::RenderSmokeTest
         bool _serialViewRecording{ false };
         bool _disableBindingCache{ false };
         bool _freezeSimulation{ false };
+        // Scene music stays off in smoke runs unless explicitly requested.
+        bool _music{ false };
         MidFrameAllocMode _midFrameAllocs{ MidFrameAllocMode::OFF };
     };
 
@@ -292,7 +294,8 @@ namespace Divide::RenderSmokeTest
             MID_FRAME_ALLOCS_GATE = 1u << 10u,
             CAMERA_SCRIPT = 1u << 11u,
             FREEZE_SIMULATION = 1u << 12u,
-            FRAME_CAPTURE = 1u << 13u
+            FRAME_CAPTURE = 1u << 13u,
+            MUSIC = 1u << 14u
         };
 
         // Written once by Configure() before the engine starts any other thread, then only read.
@@ -320,6 +323,7 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] inline bool CameraScriptRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::CAMERA_SCRIPT ); }
     [[nodiscard]] inline bool FreezeSimulationRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::FREEZE_SIMULATION ); }
     [[nodiscard]] inline bool FrameCaptureRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::FRAME_CAPTURE ); }
+    [[nodiscard]] inline bool MusicRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::MUSIC ); }
     [[nodiscard]] inline bool MidFrameAllocsActive() noexcept
     {
 #if DVD_ALLOCATION_TRACKING
