@@ -218,6 +218,11 @@ void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTim
         _platformContext.app().mainLoopPaused(freezeLoopTime);
 
     }
+
+    if ( RenderSmokeTest::FreezeSimulationRequested() ) [[unlikely]]
+    {
+        _timingData.freezeGameTime( true );
+    }
 }
 
 void Kernel::onLoop()
@@ -348,7 +353,7 @@ void Kernel::onLoop()
                     keepAlive(false);
                 }
 
-                if ( !RenderSmokeTest::Enabled() )
+                if ( !RenderSmokeTest::Enabled() && Memory::RuntimeAllocationTrackingEnabled() )
                 {
                     const Scene* activeScene =
                         ( _projectManager != nullptr && _projectManager->loadComplete() && _projectManager->activeProject() != nullptr )
@@ -933,7 +938,7 @@ void Kernel::warmup()
     restoreMainWindowGeometry();
     warmupSplashUntilSceneReady();
 
-    _timingData.freezeGameTime(false);
+    _timingData.freezeGameTime( RenderSmokeTest::FreezeSimulationRequested() );
 
     _timingData.update(Time::App::ElapsedMicroseconds(), FIXED_UPDATE_RATE_US );
 
@@ -1104,6 +1109,10 @@ ErrorCode Kernel::initialize(const string& entryPoint)
             config.debug.renderer.enableRenderAPIBestPractices = false;
         }
     }
+
+#if DVD_ALLOCATION_TRACKING
+    Memory::SetRuntimeAllocationTrackingEnabled( config.debug.enableAllocationTracking || RenderSmokeTest::MidFrameAllocsActive() );
+#endif
 
     if (config.runtime.targetRenderingAPI >= to_U8(RenderAPI::COUNT))
     {
