@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<descriptor>physicsbasin</descriptor>
+<waterCaustics>terrain_water_caustics.jpg</waterCaustics>
+<underwaterAlbedoTexture>sandfloor009a.jpg</underwaterAlbedoTexture>
+<underwaterDetailTexture>terrain_detail_NM.png</underwaterDetailTexture>
+<tileNoiseTexture>bruit_gaussien_2.jpg</tileNoiseTexture>
+<model>PhysicsBasin</model>
+<TERRAIN>
+    <Tessellated__Triangle__Width>12</Tessellated__Triangle__Width>
+</TERRAIN>
+<TRANSFORM>
+    <Transform>
+        <position x="-8" y="-12" z="0"/>
+        <orientation x="0" y="0" z="0"/>
+        <scale x="1" y="1" z="1"/>
+    </Transform>
+</TRANSFORM>
+<RIGID_BODY/>
