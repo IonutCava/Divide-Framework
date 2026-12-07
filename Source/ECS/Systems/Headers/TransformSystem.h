@@ -49,7 +49,7 @@ namespace Divide {
 
         void Update(F32 dt) override;
         void PostUpdate(F32 dt) override;
-        void resolveWorldTransforms(eastl::span<SceneGraphNode* const> nodes);
+        void resolveWorldTransforms(std::span<SceneGraphNode* const> nodes);
 
         bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) override;
         bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) override;

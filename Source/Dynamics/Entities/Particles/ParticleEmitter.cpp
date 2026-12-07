@@ -95,7 +95,7 @@ ParticleEmitter::ParticleUpload& ParticleEmitter::getUpload(const U64 frame, con
     return uploads._shared;
 }
 
-bool ParticleEmitter::initData(const eastl::shared_ptr<ParticleData>& particleData)
+bool ParticleEmitter::initData(const std::shared_ptr<ParticleData>& particleData)
 {
     if (!particleData || !_particleGFX)
     {
@@ -121,7 +121,7 @@ bool ParticleEmitter::initData(const eastl::shared_ptr<ParticleData>& particleDa
         particleData->_colour.size() < particleCount || particleData->_misc.size() < particleCount ||
         geometry.empty() || (!strip && topology != PrimitiveTopology::TRIANGLES) || indices.size() < 3u ||
         (!strip && indices.size() % 3u != 0u) ||
-        !eastl::all_of(indices.begin(), indices.end(), [&](const U32 i) { return i < geometry.size() || (strip && i == U32_MAX); }))
+        !std::all_of(indices.begin(), indices.end(), [&](const U32 i) { return i < geometry.size() || (strip && i == U32_MAX); }))
     {
         return false;
     }
@@ -238,10 +238,10 @@ bool ParticleEmitter::initData(const eastl::shared_ptr<ParticleData>& particleDa
     F32 radiusSquared = 0.f;
     for (const float3& vertex : geometry)
     {
-        radiusSquared = eastl::max(radiusSquared, vertex.x * vertex.x + vertex.y * vertex.y);
+        radiusSquared = std::max(radiusSquared, vertex.x * vertex.x + vertex.y * vertex.y);
     }
     _geometryRadius = std::sqrt(radiusSquared);
-    _restartIndices = eastl::find(indices.begin(), indices.end(), U32_MAX) != indices.end();
+    _restartIndices = std::find(indices.begin(), indices.end(), U32_MAX) != indices.end();
     _settings._capacity = particleCount;
     _appliedSettings._capacity = particleCount;
 
@@ -250,7 +250,7 @@ bool ParticleEmitter::initData(const eastl::shared_ptr<ParticleData>& particleDa
 
 void ParticleEmitter::releaseSources()
 {
-    for (const eastl::shared_ptr<ParticleSource>& source : _sources)
+    for (const std::shared_ptr<ParticleSource>& source : _sources)
     {
         if (source)
         {
@@ -324,7 +324,7 @@ void ParticleEmitter::packInstances(const ParticleData& data, const float3* forw
         {
             _sortKeys[i] = { -data._position[i].xyz.dot(*forwardAxis), i };
         }
-        eastl::sort(_sortKeys.begin(), _sortKeys.begin() + count);
+        std::sort(_sortKeys.begin(), _sortKeys.begin() + count);
         for (U32 i = 0u; i < count; ++i)
         {
             pack(i, _sortKeys[i].second);
@@ -408,7 +408,7 @@ void ParticleEmitter::sceneUpdate(const U64 deltaTimeUS,
         ParticleData& data = *_particles;
         const U32 beforeEmission = data.aliveCount();
 
-        for (const eastl::shared_ptr<ParticleSource>& source : _sources)
+        for (const std::shared_ptr<ParticleSource>& source : _sources)
         {
             source->updateTransform(transform->getWorldPosition(),
                                     transform->getWorldOrientation(),
@@ -422,7 +422,7 @@ void ParticleEmitter::sceneUpdate(const U64 deltaTimeUS,
         }
 
         const float3& gravity = sceneState.physicsSettings()._gravity;
-        for (const eastl::shared_ptr<ParticleUpdater>& up : _updaters)
+        for (const std::shared_ptr<ParticleUpdater>& up : _updaters)
         {
             up->update(deltaTimeUS, data, gravity);
         }
@@ -471,7 +471,7 @@ void ParticleEmitter::enableEmitter(const bool state) noexcept
     renderState().drawState(state && getAliveParticleCount() > 0u);
 }
 
-void ParticleEmitter::addSource(const eastl::shared_ptr<ParticleSource>& source)
+void ParticleEmitter::addSource(const std::shared_ptr<ParticleSource>& source)
 {
     if (source &&
         (!_particles || _particles->hasChannels(source->requiredChannels())) &&
@@ -481,7 +481,7 @@ void ParticleEmitter::addSource(const eastl::shared_ptr<ParticleSource>& source)
     }
 }
 
-void ParticleEmitter::addUpdater(const eastl::shared_ptr<ParticleUpdater>& updater)
+void ParticleEmitter::addUpdater(const std::shared_ptr<ParticleUpdater>& updater)
 {
     if (updater && (!_particles || _particles->hasChannels(updater->requiredChannels())))
     {

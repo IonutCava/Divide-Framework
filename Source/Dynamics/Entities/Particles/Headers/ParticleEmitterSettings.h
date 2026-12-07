@@ -38,7 +38,7 @@ struct ParticleEmitterSettings
 
 /// Deterministic identity of an emitter node: its name, its ancestors' names (nearest first) and,
 /// for nodes loaded from scene XML, the hash of the node's child-index path in that XML (0 otherwise).
-[[nodiscard]] U64 ParticleEmitterIdentityHash(std::string_view nodeName, eastl::span<const std::string_view> ancestorNames, U64 xmlLoadPath) noexcept;
+[[nodiscard]] U64 ParticleEmitterIdentityHash(std::string_view nodeName, std::span<const std::string_view> ancestorNames, U64 xmlLoadPath) noexcept;
 /// Resource names are cache keys, so two live emitters must never share one. Tries "<node>_particle_<identity>",
 /// then "_1", "_2", ... until tryReserve atomically claims a name nobody holds. Returns an empty name if none is free.
 [[nodiscard]] Str<256> ReserveParticleEmitterName(std::string_view nodeName, U64 identityHash, const DELEGATE<bool, std::string_view>& tryReserve);

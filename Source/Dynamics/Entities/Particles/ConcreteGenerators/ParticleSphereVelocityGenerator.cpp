@@ -17,7 +17,7 @@ void ParticleSphereVelocityGenerator::generate(const ParticleSpawnSampler& sampl
         const F32 y = random.range(-1.f, 1.f);
         const F32 angle = random.range(0.f, M_PI_MUL_2_f);
         const F32 speed = random.range(_minVel, _maxVel);
-        const F32 xz = std::sqrt(eastl::max(0.f, 1.f - y * y));
+        const F32 xz = std::sqrt(std::max(0.f, 1.f - y * y));
         data._velocity[i].xyz = speed * float3{xz * std::cos(angle), y, xz * std::sin(angle)};
     }
 }

@@ -1481,11 +1481,11 @@ namespace Divide
         const auto checkParticle = [&particles](const auto& instance, const U32 index)
         {
             const float4& position = particles._position[index];
-            CHECK(instance._positionSize == eastl::array<F32, 4u>{position.x, position.y, position.z, position.w});
+            CHECK(instance._positionSize == std::array{position.x, position.y, position.z, position.w});
             CHECK(instance._colour == Util::ToByteColour(particles._colour[index]));
         };
         const auto* northInstances = Access::Pack(emitter, particles, &north, 3u);
-        const eastl::array<U32, 3> expected{1u, 2u, 0u};
+        const std::array<U32, 3> expected{1u, 2u, 0u};
         for (U32 i = 0u; i < expected.size(); ++i)
         {
             checkParticle(northInstances[i], expected[i]);

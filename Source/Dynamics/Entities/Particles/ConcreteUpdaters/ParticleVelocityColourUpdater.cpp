@@ -9,7 +9,7 @@ void ParticleVelocityColourUpdater::update([[maybe_unused]] const U64 deltaTimeU
 {
     const auto normalize = [](const F32 value, const F32 min, const F32 max)
     {
-        return min < max ? eastl::clamp((value - min) / (max - min), 0.f, 1.f) : 0.f;
+        return min < max ? std::clamp((value - min) / (max - min), 0.f, 1.f) : 0.f;
     };
 
     for (U32 i = 0; i < data.aliveCount(); ++i)

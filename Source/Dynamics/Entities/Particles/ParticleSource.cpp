@@ -8,7 +8,7 @@ namespace
 {
     [[nodiscard]] constexpr U64 SaturatingAdd(const U64 lhs, const U64 rhs) noexcept
     {
-        return lhs + eastl::min(rhs, U64_MAX - lhs);
+        return lhs + std::min(rhs, U64_MAX - lhs);
     }
 }
 
@@ -22,7 +22,7 @@ ParticleSource::ParticleSource(GFXDevice&, const F32 emitRate) noexcept
 {
 }
 
-void ParticleSource::addGenerator(const eastl::shared_ptr<const ParticleGenerator>& generator)
+void ParticleSource::addGenerator(const std::shared_ptr<const ParticleGenerator>& generator)
 {
     if (DIVIDE_ASSERT(generator != nullptr, "Particle generator is null"))
     {
@@ -79,7 +79,7 @@ void ParticleSource::detach() noexcept
     _emissionRemainder = 0.0;
 }
 
-void ParticleSource::emit(const U64 deltaTimeUS, const eastl::shared_ptr<ParticleData>& p)
+void ParticleSource::emit(const U64 deltaTimeUS, const std::shared_ptr<ParticleData>& p)
 {
     if (DIVIDE_ASSERT(p != nullptr, "Particle data is null"))
     {
@@ -126,7 +126,7 @@ void ParticleSource::emit(const U64 deltaTimeUS, ParticleData& data)
     }
 
     const U32 startIndex = data.aliveCount();
-    const U32 count = to_U32(eastl::min(requested, to_U64(data.totalCount() - startIndex)));
+    const U32 count = to_U32(std::min(requested, to_U64(data.totalCount() - startIndex)));
     _droppedCount = SaturatingAdd(_droppedCount, requested - count);
     if (count == 0u)
     {

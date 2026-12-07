@@ -79,7 +79,7 @@ namespace
     }
 }
 
-U64 ParticleEmitterIdentityHash(const std::string_view nodeName, const eastl::span<const std::string_view> ancestorNames, const U64 xmlLoadPath) noexcept
+U64 ParticleEmitterIdentityHash(const std::string_view nodeName, const std::span<const std::string_view> ancestorNames, const U64 xmlLoadPath) noexcept
 {
     U64 hash = _ID(nodeName);
     for (const std::string_view ancestor : ancestorNames)
@@ -366,71 +366,71 @@ bool ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
     constexpr U32 channels = to_U32(ParticleDataProperties::PROPERTIES_POS) | to_U32(ParticleDataProperties::PROPERTIES_VEL) |
                              to_U32(ParticleDataProperties::PROPERTIES_ACC) | to_U32(ParticleDataProperties::PROPERTIES_COLOR) |
                              to_U32(ParticleDataProperties::PROPERTIES_COLOR_TRANS);
-    auto data = eastl::make_shared<ParticleData>(candidate._capacity, channels);
+    auto data = std::make_shared<ParticleData>(candidate._capacity, channels);
     data->_textureFileName = candidate._texture.c_str();
-    auto source = eastl::make_shared<ParticleSource>(candidate._rate);
+    auto source = std::make_shared<ParticleSource>(candidate._rate);
     source->setSeed(candidate._seed);
     source->setBurst(candidate._burstCount, candidate._burstPeriodUS, candidate._burstDelayUS);
     source->setParticleSize(candidate._size.x, candidate._size.y);
     if (candidate._shape == 0u)
     {
-        auto shape = eastl::make_shared<ParticleBoxGenerator>();
+        auto shape = std::make_shared<ParticleBoxGenerator>();
         shape->pos(candidate._position);
         shape->halfExtent(candidate._halfExtent);
         source->addGenerator(shape);
     }
     else
     {
-        auto shape = eastl::make_shared<ParticleRoundGenerator>();
+        auto shape = std::make_shared<ParticleRoundGenerator>();
         shape->_center = candidate._position;
         shape->_radX = candidate._radius.x;
         shape->_radY = candidate._radius.y;
         source->addGenerator(shape);
     }
-    auto colour = eastl::make_shared<ParticleColourGenerator>();
+    auto colour = std::make_shared<ParticleColourGenerator>();
     colour->_minStartCol = colour->_maxStartCol = candidate._colourStart;
     colour->_minEndCol = colour->_maxEndCol = candidate._colourEnd;
     source->addGenerator(colour);
     if (candidate._velocityMode == 0u)
     {
-        auto velocity = eastl::make_shared<ParticleVelocityGenerator>();
+        auto velocity = std::make_shared<ParticleVelocityGenerator>();
         velocity->_minStartVel = candidate._velocityMin;
         velocity->_maxStartVel = candidate._velocityMax;
         source->addGenerator(velocity);
     }
     else if (candidate._velocityMode == 1u)
     {
-        auto velocity = eastl::make_shared<ParticleSphereVelocityGenerator>();
+        auto velocity = std::make_shared<ParticleSphereVelocityGenerator>();
         velocity->_minVel = candidate._speed.x;
         velocity->_maxVel = candidate._speed.y;
         source->addGenerator(velocity);
     }
     else
     {
-        auto velocity = eastl::make_shared<ParticleVelocityFromPositionGenerator>();
+        auto velocity = std::make_shared<ParticleVelocityFromPositionGenerator>();
         velocity->_offset = candidate._position;
         velocity->_minScale = candidate._speed.x;
         velocity->_maxScale = candidate._speed.y;
         source->addGenerator(velocity);
     }
-    auto time = eastl::make_shared<ParticleTimeGenerator>();
+    auto time = std::make_shared<ParticleTimeGenerator>();
     time->_minTime = candidate._lifetime.x;
     time->_maxTime = candidate._lifetime.y;
     source->addGenerator(time);
-    vector<eastl::shared_ptr<ParticleUpdater>> updaters;
-    updaters.push_back(eastl::make_shared<ParticleBasicTimeUpdater>());
-    auto euler = eastl::make_shared<ParticleEulerUpdater>();
+    vector<std::shared_ptr<ParticleUpdater>> updaters;
+    updaters.push_back(std::make_shared<ParticleBasicTimeUpdater>());
+    auto euler = std::make_shared<ParticleEulerUpdater>();
     euler->_gravityMultiplier = candidate._gravityScale;
     euler->_globalAcceleration = candidate._acceleration;
     updaters.push_back(euler);
     if (candidate._collision != 0u)
     {
-        auto floor = eastl::make_shared<ParticleFloorUpdater>();
+        auto floor = std::make_shared<ParticleFloorUpdater>();
         floor->_floorY = candidate._floorHeight;
         floor->_bounceFactor = candidate._restitution;
         updaters.push_back(floor);
     }
-    updaters.push_back(eastl::make_shared<ParticleBasicColourUpdater>());
+    updaters.push_back(std::make_shared<ParticleBasicColourUpdater>());
     if (!source->attach())
     {
         _settings = _appliedSettings;

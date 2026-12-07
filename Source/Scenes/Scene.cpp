@@ -675,7 +675,7 @@ namespace Divide
     }
 
     SceneGraphNode* Scene::addParticleEmitter( const std::string_view name,
-                                              eastl::shared_ptr<ParticleData> data,
+                                              std::shared_ptr<ParticleData> data,
                                               SceneGraphNode* parentNode,
                                               const ParticleEmitterSettings* settings,
                                               const SceneGraphNodeDescriptor* nodeDescriptor,
@@ -770,7 +770,7 @@ namespace Divide
             Console::errorfn("Invalid particle settings for [{}]", name);
             return nullptr;
         }
-        return addParticleEmitter(name, eastl::shared_ptr<ParticleData>{}, parentNode, &settings, nodeDescriptor, xmlLoadPath);
+        return addParticleEmitter(name, std::shared_ptr<ParticleData>{}, parentNode, &settings, nodeDescriptor, xmlLoadPath);
     }
 
     void Scene::addTerrain( SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName )

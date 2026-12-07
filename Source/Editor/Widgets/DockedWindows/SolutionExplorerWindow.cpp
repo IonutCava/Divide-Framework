@@ -939,7 +939,7 @@ namespace Divide {
             ImGui::InputScalar("Seed", ImGuiDataType_U32, &g_particleSettings._seed);
             ImGui::InputFloat2("Lifetime (s)", &g_particleSettings._lifetime.x);
             ImGui::InputFloat2("Size", &g_particleSettings._size.x);
-            eastl::array<char, 256> texture{};
+            std::array<char, 256> texture{};
             eastl::copy(g_particleSettings._texture.begin(), g_particleSettings._texture.end(), texture.begin());
             if (ImGui::InputText("Texture", texture.data(), texture.size()))
             {
