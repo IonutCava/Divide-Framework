@@ -534,6 +534,7 @@ layout(location = ATTRIB_FREE_START + 4) in vec3 tes_debugColour;
 #include "terrainUtils.cmn" 
 #include "output.frag"
 #include "BRDF.frag"
+#include "decals.frag"
 #include "terrainSplatting.frag"
 
 #if defined (TOGGLE_LODS)
@@ -568,11 +569,15 @@ void main(void) {
     }
 #else //TOGGLE_BLEND_MAP
     const NodeMaterialData materialData = dvd_Materials[MATERIAL_IDX];
+    const DecalResult decals = evaluateDecals(materialData, VAR._vertexW.xyz, normalWV, positionDx.xyz, positionDy.xyz);
+    const vec3 decalAlbedo = DecalApply3(decals._albedo, albedo.rgb);
+    normalWV = decals._normalWV;
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
-    const PBRMaterial material = initMaterialProperties(materialData, albedo.rgb, VAR._texCoord, normalWV, NdotV);
+    const PBRMaterial material = initMaterialProperties(materialData, decalAlbedo, VAR._texCoord, normalWV, NdotV,
+                                                        decals._roughness, decals._metalness, decals._occlusion, decals._emissive);
     const IBLGradients gradients = IBL_GRADIENTS(vec3(0.f), vec2(0.f));
-    colourOut = getPixelColour(vec4(albedo.rgb, 1.f), materialData, normalWV, material, viewVec, gradients, positionDx, positionDy);
+    colourOut = getPixelColour(vec4(decalAlbedo, 1.f), materialData, normalWV, material, viewVec, gradients, positionDx, positionDy);
 #endif //TOGGLE_BLEND_MAP
 #endif //TOGGLE_TESS_LEVEL
 

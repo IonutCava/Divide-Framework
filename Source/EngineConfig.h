@@ -165,6 +165,10 @@ namespace Decals
     /// Entries in the definitions table that follows the records
     constexpr U32 MAX_DECAL_DEFINITIONS = 256u;
     constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
+    /// Decal layers a definition projects onto and a material accepts unless set otherwise. There are 8 layers.
+    constexpr U8 DEFAULT_LAYER_MASK = 1u;
+    /// Width and height of the built-in placeholder layers in the decal texture arrays
+    constexpr U16 PLACEHOLDER_LAYER_SIZE = 128u;
 
     static_assert(MAX_TRANSIENT_DECALS < MAX_ACTIVE_DECALS);
     static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");

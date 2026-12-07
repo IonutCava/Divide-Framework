@@ -33,7 +33,9 @@ BEGIN_SCENE(TestDecals)
     D64 _movingBoxTimeS{ 0.0 };
     F32 _movingBoxOffset{ 0.0f };
     U32 _movingBoxDecal{ U32_MAX };
-    U16 _greyboxDefinition{ U16_MAX };
+    U16 _splatDefinition{ U16_MAX };
+    U16 _bulletHoleDefinition{ U16_MAX };
+    U16 _checkerDefinition{ U16_MAX };
     U8 _fixedStepsBeforePlacement{ 2u };
 END_SCENE(TestDecals)
 

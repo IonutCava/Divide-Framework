@@ -190,6 +190,8 @@ class Material final : public CachedResource {
         PROPERTY_R(BumpMethod, bumpMethod, BumpMethod::NONE);
 
         PROPERTY_R(bool, receivesShadows, true);
+        /// Decal layers this material accepts (docs/architecture/decals.md, "Receiver mask"). Skinned materials default to none.
+        PROPERTY_R(U8, decalLayerMask, Config::Decals::DEFAULT_LAYER_MASK);
         PROPERTY_R(bool, isStatic, false);
         PROPERTY_R(bool, isInstanced, false);
         PROPERTY_R(bool, texturesInFragmentStageOnly, true);
@@ -224,6 +226,7 @@ class Material final : public CachedResource {
         void skinningMode(SkinningMode mode) noexcept;
         void doubleSided(bool state) noexcept;
         void receivesShadows(bool state) noexcept;
+        void decalLayerMask(U8 mask) noexcept;
         void reflectorType(ReflectorType state) noexcept;
         void refractorType(RefractorType state) noexcept;
         void isStatic(bool state) noexcept;
@@ -238,6 +241,10 @@ class Material final : public CachedResource {
     protected:
         void saveToXML(const std::string& entryName, boost::property_tree::ptree& pt) const;
         void loadFromXML(const std::string& entryName, const boost::property_tree::ptree& pt);
+
+    private:
+        /// Once set explicitly, the decal mask no longer follows the skinning mode
+        bool _decalLayerMaskSet{ false };
     };
 
     struct TextureInfo 

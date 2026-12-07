@@ -42,7 +42,7 @@ namespace Decals
     constexpr U32 INVALID_SLOT = U32_MAX;
     constexpr U16 INVALID_DEFINITION = U16_MAX;
     /// Decal layers a receiver material accepts by default
-    constexpr U8 DEFAULT_LAYER_MASK = 1u;
+    constexpr U8 DEFAULT_LAYER_MASK = Config::Decals::DEFAULT_LAYER_MASK;
 
     namespace DefinitionFlags
     {
