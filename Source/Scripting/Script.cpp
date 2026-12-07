@@ -1,220 +1,446 @@
-
-
 #include "Headers/Script.h"
-#include "Headers/ScriptBindings.h"
 
+#include "Core/Headers/StringHelper.h"
+#include "Core/Memory/Headers/AllocationTracker.h"
 #include "Utility/Headers/Localization.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/File/Headers/FileUpdateMonitor.h"
 #include "Platform/File/Headers/FileWatcherManager.h"
 
-namespace Divide {
+#include <luau/luacode.h>
 
-namespace {
-    UpdateListener s_fileWatcherListener([](const std::string_view dir, const std::string_view atomName, FileUpdateEvent evt) {
-        Script::onScriptModify(dir, atomName, evt);
-    });
-}
-
-I64 Script::s_scriptFileWatcher = -1;
-
-Script::ScriptMap Script::s_scripts;
-bool Script::s_scriptsReady = false;
-
-Script::Script(const string& scriptPathOrCode, const FileType fileType)
-    : GUIDWrapper()
-    , _script(nullptr)
-    , _scriptFileType(fileType)
+namespace Divide
 {
-    if (!scriptPathOrCode.empty())
+
+namespace
+{
+    constexpr std::string_view SCRIPT_EXTENSION = ".luau";
+
+    struct ScriptRegistry
     {
-        if (scriptPathOrCode.ends_with(".chai"))
+        moodycamel::ConcurrentQueue<ResourcePath> _directoriesToWatch;
+        moodycamel::ConcurrentQueue<string> _modifiedFiles;
+        vector<Script*> _scripts;
+        vector<ResourcePath> _watchedDirectories;
+        Mutex _lock;
+        FileWatcher* _watcher{ nullptr };
+    };
+
+    NO_DESTROY ScriptRegistry g_registry;
+
+    UpdateListener g_fileWatcherListener( []( const std::string_view dir, const std::string_view file, const FileUpdateEvent evt )
+    {
+        Script::onScriptModify( dir, file, evt );
+    });
+
+    void WatchPendingDirectories()
+    {
+        ResourcePath directory;
+        while ( g_registry._directoriesToWatch.try_dequeue( directory ) )
         {
-            _scriptFile = splitPathToNameAndLocation( ResourcePath{ scriptPathOrCode });
-        }
-        else
-        {
-            _scriptSource = scriptPathOrCode;
+            if ( g_registry._watcher == nullptr ||
+                 eastl::find( g_registry._watchedDirectories.cbegin(), g_registry._watchedDirectories.cend(), directory ) != g_registry._watchedDirectories.cend() )
+            {
+                continue;
+            }
+
+            try
+            {
+                (*g_registry._watcher)().addWatch( directory.string().c_str(), &g_fileWatcherListener );
+                g_registry._watchedDirectories.push_back( directory );
+            }
+            catch ( const std::exception& e )
+            {
+                Console::errorfn( LOCALE_STR( "SCRIPT_OTHER_EXCEPTION" ), e.what() );
+            }
         }
     }
+} //namespace
 
-    compile();
-    bootstrap();
-    extractAtoms();
-
-    if (s_scriptsReady)
+Script::Script( const std::string_view scriptPathOrCode )
+    : GUIDWrapper()
+{
+    if ( scriptPathOrCode.ends_with( SCRIPT_EXTENSION ) )
     {
-        insert(s_scripts, hashAlg::make_pair(getGUID(), this));
+        _scriptFile = splitPathToNameAndLocation( ResourcePath{ scriptPathOrCode } );
+        _name = _scriptFile._fileName.c_str();
+
+        if constexpr ( !Config::Build::IS_SHIPPING_BUILD )
+        {
+            g_registry._directoriesToWatch.enqueue( _scriptFile._path );
+        }
+    }
+    else
+    {
+        _source = scriptPathOrCode;
+        _name = "inline";
+    }
+
+    _state = lua_newstate( &Script::Allocate, this );
+    luaL_openlibs( _state );
+    lua_pushcfunction( _state, &Script::PrintToConsole, "print" );
+    lua_setglobal( _state, "print" );
+
+    if ( !compile( _bytecode ) )
+    {
+        _bytecode.clear();
     }
 }
 
 Script::~Script()
 {
-    if (s_scriptsReady) {
-      const ScriptMap::iterator it = s_scripts.find(getGUID());
-        if (it != std::cend(s_scripts)) {
-            s_scripts.erase(it);
-        }
-    }
-}
-
-void Script::idle() {
-}
-
-bool Script::OnStartup() {
-    s_scripts.reserve(100);
-    s_scriptsReady = true;
-
-    if constexpr (!Config::Build::IS_SHIPPING_BUILD)
+    if ( _registered )
     {
-        try
-        {
-            FileWatcher& scriptFileWatcher = FileWatcherManager::allocateWatcher();
-            s_scriptFileWatcher = scriptFileWatcher.getGUID();
-
-            s_fileWatcherListener.addIgnoredEndCharacter('~');
-            s_fileWatcherListener.addIgnoredExtension("tmp");
-            scriptFileWatcher().addWatch(Paths::Scripts::g_scriptsLocation.string().c_str(), &s_fileWatcherListener);
-            scriptFileWatcher().addWatch(Paths::Scripts::g_scriptsAtomsLocation.string().c_str(), &s_fileWatcherListener);
-        }
-        catch(const std::exception& e)
-        {
-            Console::errorfn( LOCALE_STR( "SCRIPT_OTHER_EXCEPTION" ), e.what() );
-            return false;
-        }
-
+        LockGuard<Mutex> lock( g_registry._lock );
+        g_registry._scripts.erase( eastl::remove( g_registry._scripts.begin(), g_registry._scripts.end(), this ), g_registry._scripts.end() );
     }
 
-    return true;
+    lua_close( _state );
 }
 
-bool Script::OnShutdown() {
-    s_scriptsReady = false;
-
-    if constexpr (!Config::Build::IS_SHIPPING_BUILD) {
-        FileWatcherManager::deallocateWatcher(s_scriptFileWatcher);
-        s_scriptFileWatcher = -1;
-    }
-
-    s_scripts.clear();
-
-    return true;
-}
-
-void Script::compile()
+void Script::idle()
 {
-    if (!_scriptFile._fileName.empty())
+    if constexpr ( !Config::Build::IS_SHIPPING_BUILD )
     {
-        if (readFile(_scriptFile._path, _scriptFile._fileName, _scriptFileType, _scriptSource) != FileError::NONE)
+        WatchPendingDirectories();
+
+        vector<string> modifiedFiles;
+        string file;
+        while ( g_registry._modifiedFiles.try_dequeue( file ) )
         {
-            NOP();
-        }
-    }
-}
-
-void Script::bootstrap()
-{
-    std::vector<std::string> scriptPath{std::string{Paths::Scripts::g_scriptsAtomsLocation.string() + Paths::g_pathSeparator}.c_str(),
-                                        std::string{Paths::Scripts::g_scriptsLocation.string() + Paths::g_pathSeparator}.c_str() };
-
-    _script =  std::make_unique<chaiscript::ChaiScript>(scriptPath,
-                                                        scriptPath,
-                                                        std::vector<chaiscript::Options> 
-                                                        {
-                                                           chaiscript::Options::Load_Modules,
-                                                           chaiscript::Options::External_Scripts
-                                                        });
-
-    _script->add(create_chaiscript_stl_extra());
-
-    _script->add(chaiscript::fun(&Script::handleOutput), "handle_output");
-}
-
-void Script::preprocessIncludes(const std::string& source, const I32 level /*= 0 */) {
-    if (level > 32) {
-        Console::errorfn(LOCALE_STR("ERROR_SCRIPT_INCLUD_LIMIT"));
-    }
-
-    std::string line, include_string;
-
-    istringstream input(source);
-
-    while ( Util::GetLine(input, line) )
-    {
-        if (auto m = ctre::match<Paths::g_usePattern>(line))
-        {
-            ResourcePath include_file = ResourcePath{ Util::Trim(m.get<1>().str()).c_str() };
-            _usedAtoms.push_back(include_file);
-
-            // Open the atom file and add the code to the atom cache for future reference
-            if (readFile(Paths::Scripts::g_scriptsLocation, include_file.string(), FileType::TEXT, include_string) != FileError::NONE)
+            if ( eastl::find( modifiedFiles.cbegin(), modifiedFiles.cend(), file ) == modifiedFiles.cend() )
             {
-                NOP();
+                modifiedFiles.push_back( file );
             }
-            if (include_string.empty())
+        }
+
+        if ( modifiedFiles.empty() )
+        {
+            return;
+        }
+
+        LockGuard<Mutex> lock( g_registry._lock );
+        for ( Script* script : g_registry._scripts )
+        {
+            for ( const string& modified : modifiedFiles )
             {
-                if (readFile(Paths::Scripts::g_scriptsAtomsLocation, include_file.string(), FileType::TEXT, include_string) != FileError::NONE)
+                if ( script->matchesFile( modified ) )
                 {
-                    NOP();
+                    script->reload();
+                    break;
                 }
             }
-
-            if (!include_string.empty())
-            {
-                preprocessIncludes(include_string, level + 1);
-            }
         }
     }
 }
 
-void Script::extractAtoms()
+bool Script::OnStartup()
 {
-    _usedAtoms.clear();
-
-    if (!_scriptFile._fileName.empty())
+    if constexpr ( !Config::Build::IS_SHIPPING_BUILD )
     {
-        _usedAtoms.emplace_back(_scriptFile._fileName );
+        g_registry._watcher = &FileWatcherManager::allocateWatcher();
+        g_fileWatcherListener.addIgnoredEndCharacter( '~' );
+        g_fileWatcherListener.addIgnoredExtension( "tmp" );
     }
 
-    if (!_scriptSource.empty())
-    {
-        preprocessIncludes(_scriptSource, 0);
-    }
+    return true;
 }
 
-void Script::handleOutput(const std::string_view msg)
+bool Script::OnShutdown()
 {
-    Console::printfn(LOCALE_STR("SCRIPT_CONSOLE_OUTPUT"), msg);
-}
-
-void Script::onScriptModify([[maybe_unused]] const std::string_view dir, const std::string_view script, FileUpdateEvent& /*evt*/)
-{
-    vector<Script*> scriptsToReload;
-
-    for (ScriptMap::value_type it : s_scripts) 
+    if constexpr ( !Config::Build::IS_SHIPPING_BUILD )
     {
-        for (const ResourcePath& atom : it.second->_usedAtoms)
+        if ( g_registry._watcher != nullptr )
         {
-            if (Util::CompareIgnoreCase(atom.string(), script))
-            {
-                scriptsToReload.push_back(it.second);
-                break;
-            }
+            FileWatcherManager::deallocateWatcher( *g_registry._watcher );
+            g_registry._watcher = nullptr;
+        }
+        g_registry._watchedDirectories.clear();
+
+        ResourcePath directory;
+        while ( g_registry._directoriesToWatch.try_dequeue( directory ) )
+        {
+        }
+        string file;
+        while ( g_registry._modifiedFiles.try_dequeue( file ) )
+        {
         }
     }
 
-    for (Script* it : scriptsToReload)
+    return true;
+}
+
+void Script::onScriptModify( [[maybe_unused]] const std::string_view dir, const std::string_view script, const FileUpdateEvent evt )
+{
+    if ( evt != FileUpdateEvent::DELETED && script.ends_with( SCRIPT_EXTENSION ) )
     {
-        it->compile();
-        it->extractAtoms();
+        g_registry._modifiedFiles.enqueue( string{ script } );
     }
 }
 
-void Script::caughtException(const std::string_view message, const bool isEvalException) const
+bool Script::eval()
 {
-    Console::printfn(Locale::Get(isEvalException ? _ID("SCRIPT_EVAL_EXCEPTION")
-                                                 : _ID("SCRIPT_OTHER_EXCEPTION")),
-                     message);
+    return runBody( 0 );
+}
+
+Script::FunctionHandle Script::findFunction( const char* name )
+{
+    if ( _thread == nullptr )
+    {
+        reportError( Util::StringFormat( "function [ {} ] requested before eval()", name ) );
+        return {};
+    }
+
+    lua_getglobal( _thread, name );
+    if ( !lua_isfunction( _thread, -1 ) )
+    {
+        lua_pop( _thread, 1 );
+        reportError( Util::StringFormat( "function [ {} ] not found", name ) );
+        return {};
+    }
+
+    const I32 ref = lua_ref( _thread, -1 );
+    lua_pop( _thread, 1 );
+    _functionRefs.push_back( ref );
+    return FunctionHandle{ ref, _generation };
+}
+
+void Script::onReload( ReloadCallback&& callback )
+{
+    _reloadCallbacks.push_back( MOV( callback ) );
+}
+
+bool Script::compile( string& bytecodeOut )
+{
+    string fileSource;
+    const string* source = &_source;
+    if ( !_scriptFile._fileName.empty() )
+    {
+        if ( readFile( _scriptFile._path, _scriptFile._fileName.c_str(), FileType::TEXT, fileSource ) != FileError::NONE )
+        {
+            reportError( "unable to read the script file" );
+            return false;
+        }
+        source = &fileSource;
+    }
+
+    if ( source->empty() )
+    {
+        reportError( "the script is empty" );
+        return false;
+    }
+
+    lua_CompileOptions options{};
+    options.optimizationLevel = 1;
+    options.debugLevel = 1;
+
+    size_t bytecodeSize = 0u;
+    char* bytecode = luau_compile( source->data(), source->size(), &options, &bytecodeSize );
+    if ( bytecode == nullptr )
+    {
+        reportError( "the compiler returned no bytecode" );
+        return false;
+    }
+
+    // A failed compilation returns a zero version byte followed by the error message.
+    const bool compiled = bytecodeSize > 0u && bytecode[0] != 0;
+    if ( compiled )
+    {
+        bytecodeOut.assign( bytecode, bytecodeSize );
+    }
+    else
+    {
+        reportError( bytecodeSize > 1u ? std::string_view{ bytecode + 1, bytecodeSize - 1u } : std::string_view{ "compilation failed" } );
+    }
+
+    std::free( bytecode );
+    return compiled;
+}
+
+bool Script::runBody( const I32 resultCount )
+{
+    if ( _bytecode.empty() )
+    {
+        reportError( "the script has no compiled code" );
+        return false;
+    }
+
+    if ( !_sandboxed )
+    {
+        luaL_sandbox( _state );
+        _sandboxed = true;
+    }
+
+    lua_State* thread = lua_newthread( _state );
+    luaL_sandboxthread( thread );
+
+    const string chunkName = "=" + _name;
+    if ( luau_load( thread, chunkName.c_str(), _bytecode.data(), _bytecode.size(), 0 ) != 0 ||
+         lua_pcall( thread, 0, resultCount, 0 ) != LUA_OK )
+    {
+        reportError( thread );
+        lua_pop( _state, 1 );
+        return false;
+    }
+
+    releaseFunctionRefs();
+    if ( _threadRef >= 0 )
+    {
+        lua_unref( _state, _threadRef );
+    }
+    _threadRef = lua_ref( _state, -1 );
+    lua_pop( _state, 1 );
+
+    _thread = thread;
+    ++_generation;
+    _lastErrorHash = 0u;
+
+    if ( !_registered && !_scriptFile._fileName.empty() )
+    {
+        LockGuard<Mutex> lock( g_registry._lock );
+        g_registry._scripts.push_back( this );
+        _registered = true;
+    }
+
+    return true;
+}
+
+bool Script::canModifyGlobals( const char* name )
+{
+    if ( _sandboxed )
+    {
+        reportError( Util::StringFormat( "global [ {} ] must be added before the first eval()", name ) );
+        return false;
+    }
+
+    return true;
+}
+
+bool Script::isCallable( const FunctionHandle handle ) const noexcept
+{
+    return _thread != nullptr && handle.valid() && handle._generation == _generation;
+}
+
+bool Script::finishCall( const I32 argCount )
+{
+    if ( lua_pcall( _thread, argCount, 0, 0 ) == LUA_OK )
+    {
+        return true;
+    }
+
+    reportError( _thread );
+    return false;
+}
+
+bool Script::matchesFile( const std::string_view fileName ) const
+{
+    return !_scriptFile._fileName.empty() && Util::CompareIgnoreCase( _scriptFile._fileName.c_str(), fileName );
+}
+
+void Script::reload()
+{
+    string bytecode;
+    if ( !compile( bytecode ) )
+    {
+        return;
+    }
+
+    _bytecode.swap( bytecode );
+    if ( !runBody( 0 ) )
+    {
+        _bytecode.swap( bytecode );
+        return;
+    }
+
+    Console::printfn( LOCALE_STR( "SCRIPT_RELOADED" ), _name );
+    for ( const ReloadCallback& callback : _reloadCallbacks )
+    {
+        callback( *this );
+    }
+}
+
+void Script::releaseFunctionRefs()
+{
+    for ( const I32 ref : _functionRefs )
+    {
+        lua_unref( _state, ref );
+    }
+    _functionRefs.clear();
+}
+
+void Script::reportError( lua_State* thread )
+{
+    const char* message = lua_tostring( thread, -1 );
+    reportError( message != nullptr ? std::string_view{ message } : std::string_view{ "unknown error" } );
+    lua_pop( thread, 1 );
+}
+
+void Script::reportError( const std::string_view message )
+{
+    const U64 hash = _ID( message );
+    if ( hash == _lastErrorHash )
+    {
+        return;
+    }
+
+    _lastErrorHash = hash;
+    Console::errorfn( LOCALE_STR( "SCRIPT_ERROR" ), _name, message );
+}
+
+void* Script::Allocate( void* userData, void* ptr, const size_t oldSize, const size_t newSize )
+{
+    Script* script = static_cast<Script*>(userData);
+    // Luau passes the object type in oldSize when ptr is null.
+    const size_t previousSize = ptr != nullptr ? oldSize : 0u;
+
+    if ( newSize == 0u )
+    {
+#if defined(ENABLE_MIMALLOC)
+        mi_free( ptr );
+#else
+        std::free( ptr );
+#endif
+        script->_memoryBytes -= previousSize;
+        return nullptr;
+    }
+
+    void* ret = nullptr;
+    {
+        Memory::ScopedHeapSeam seam( Memory::AllocationOrigin::SCRIPT_VM, newSize );
+#if defined(ENABLE_MIMALLOC)
+        ret = mi_realloc( ptr, newSize );
+#else
+        ret = std::realloc( ptr, newSize );
+#endif
+    }
+
+    if ( ret != nullptr )
+    {
+        script->_memoryBytes = script->_memoryBytes - previousSize + newSize;
+        ++script->_allocationCount;
+    }
+    return ret;
+}
+
+int Script::PrintToConsole( lua_State* state )
+{
+    const I32 argCount = lua_gettop( state );
+
+    luaL_Strbuf buffer;
+    luaL_buffinit( state, &buffer );
+    for ( I32 i = 1; i <= argCount; ++i )
+    {
+        if ( i > 1 )
+        {
+            luaL_addchar( &buffer, '\t' );
+        }
+        luaL_tolstring( state, i, nullptr );
+        luaL_addvalue( &buffer );
+    }
+    luaL_pushresult( &buffer );
+
+    Console::printfn( LOCALE_STR( "SCRIPT_CONSOLE_OUTPUT" ), lua_tostring( state, -1 ) );
+    return 0;
 }
 
 } //namespace Divide

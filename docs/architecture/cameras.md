@@ -19,7 +19,7 @@
 - `Source/UnitTests/Test-Engine/CameraTrackTests.cpp`: easing, track and
   animator tests.
 
-ChaiScript bindings, scene startup scripts, the smoke `-CameraScript` hook and
+Script bindings, scene startup scripts, the smoke `-CameraScript` hook and
 editor track controls are planned and not implemented yet.
 
 ## Rotation convention

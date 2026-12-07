@@ -985,7 +985,7 @@ exit $LASTEXITCODE
             'disallowed_count_total', 'disallowed_count_max', 'disallowed_bytes_total', 'disallowed_bytes_max', 'disallowed_peak_request_max',
             'allowed_count_total', 'allowed_count_max', 'allowed_bytes_total', 'allowed_bytes_max', 'allowed_peak_request_max',
             'origin_global_new', 'origin_eastl_extended', 'origin_eastl_allocator', 'origin_dvd_allocator',
-            'origin_task_queue', 'origin_frame_arena_slab', 'origin_command_memory', 'origin_ecs_pool',
+            'origin_task_queue', 'origin_frame_arena_slab', 'origin_command_memory', 'origin_ecs_pool', 'origin_script_vm',
             'ext_imgui_count', 'ext_imgui_bytes', 'ext_vulkan_count', 'ext_vulkan_bytes',
             'ext_vma_count', 'ext_vma_bytes', 'ext_fontstash_count', 'ext_fontstash_bytes',
             'ext_jolt_count', 'ext_jolt_bytes', 'ext_detour_count', 'ext_detour_bytes',

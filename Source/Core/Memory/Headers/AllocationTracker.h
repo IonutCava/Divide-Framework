@@ -96,6 +96,7 @@ namespace Divide
             FRAME_ARENA_SLAB,
             COMMAND_MEMORY,
             ECS_POOL,
+            SCRIPT_VM,
             COUNT
         };
 
@@ -220,6 +221,7 @@ namespace Divide
                 case AllocationOrigin::FRAME_ARENA_SLAB: return "frame_arena_slab";
                 case AllocationOrigin::COMMAND_MEMORY:   return "command_memory";
                 case AllocationOrigin::ECS_POOL:         return "ecs_pool";
+                case AllocationOrigin::SCRIPT_VM:        return "script_vm";
                 case AllocationOrigin::COUNT:            break;
             }
             return "unknown";

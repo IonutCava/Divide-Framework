@@ -1093,6 +1093,7 @@ namespace Divide::RenderSmokeTest
         appendU64( "origin_frame_arena_slab", summary._originTotals[to_base( Memory::AllocationOrigin::FRAME_ARENA_SLAB )] );
         appendU64( "origin_command_memory", summary._originTotals[to_base( Memory::AllocationOrigin::COMMAND_MEMORY )] );
         appendU64( "origin_ecs_pool", summary._originTotals[to_base( Memory::AllocationOrigin::ECS_POOL )] );
+        appendU64( "origin_script_vm", summary._originTotals[to_base( Memory::AllocationOrigin::SCRIPT_VM )] );
 
         constexpr std::array phaseNames{ "unattributed", "simulation", "render_recording", "render_submission",
                                          "scene_ui", "editor_ui", "presentation", "view_recording", "visibility",
