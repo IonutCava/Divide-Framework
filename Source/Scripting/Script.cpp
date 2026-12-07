@@ -348,6 +348,7 @@ bool Script::compile( string& bytecodeOut )
         _readWriteTime = WriteTimeOf( _scriptFile._path / _scriptFile._fileName );
         if ( readFile( _scriptFile._path, _scriptFile._fileName.c_str(), FileType::TEXT, fileSource ) != FileError::NONE )
         {
+            _readWriteTime = std::filesystem::file_time_type::min();
             reportError( "unable to read the script file" );
             return false;
         }

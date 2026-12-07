@@ -856,14 +856,6 @@ TEST_CASE( "Script hot reload picks up writes made before its directory was watc
 {
     const ScriptTestScope scope{};
 
-    // Clears directories queued by earlier tests, which ran without a watcher
-    Script::OnShutdown();
-    REQUIRE( Script::OnStartup() );
-    SCOPE_EXIT
-    {
-        Script::OnShutdown();
-    };
-
     const std::filesystem::path directory = MakeFixtureDirectory( "watchstart" );
     REQUIRE( std::filesystem::is_directory( directory ) );
     const std::filesystem::path changedPath = directory / "changed.luau";
