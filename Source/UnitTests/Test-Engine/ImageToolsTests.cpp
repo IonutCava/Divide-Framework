@@ -176,7 +176,11 @@ namespace Divide
         {
             for ( U32 i = 0u; i < iterations; ++i )
             {
-                const ImageTools::DDSCache::NVTTContextScope contextScope;
+                // Each thread creates its own context, so every fresh thread rebuilds the shared tables.
+                std::thread( []()
+                {
+                    const ImageTools::DDSCache::NVTTContextScope contextScope;
+                } ).join();
             }
         } );
 

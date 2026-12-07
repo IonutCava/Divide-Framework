@@ -258,13 +258,15 @@ DDSCache::PathGuard::~PathGuard()
 namespace
 {
     SharedMutex s_nvttLookupTablesMutex;
+    thread_local std::unique_ptr<nvtt::Context> t_nvttContext;
 }
 
 DDSCache::NVTTContextScope::NVTTContextScope()
 {
+    if ( t_nvttContext == nullptr )
     {
         LockGuard<SharedMutex> tableRebuild( s_nvttLookupTablesMutex );
-        _context = std::make_unique<nvtt::Context>();
+        t_nvttContext = std::make_unique<nvtt::Context>();
     }
     _compressionLock = SharedLock<SharedMutex>( s_nvttLookupTablesMutex );
 }
@@ -273,7 +275,7 @@ DDSCache::NVTTContextScope::~NVTTContextScope() = default;
 
 nvtt::Compressor& DDSCache::NVTTContextScope::context() const noexcept
 {
-    return *_context;
+    return *t_nvttContext;
 }
 #endif //!IS_MACOS_BUILD
 

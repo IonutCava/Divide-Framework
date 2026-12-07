@@ -45,8 +45,9 @@ namespace Divide
         };
 
 #if !defined(IS_MACOS_BUILD)
-        // NVTT 2.1 rebuilds its process-wide BC1 lookup tables in place in every context constructor, so a
-        // context is only created while no other thread compresses. Compress only while the scope is alive.
+        // NVTT 2.1 rebuilds its process-wide BC1 lookup tables in place in every context constructor, so each
+        // thread creates one context, only while no other thread compresses, and reuses it. Compress only while
+        // the scope is alive, and hold at most one scope per thread.
         class NVTTContextScope
         {
         public:
@@ -60,7 +61,6 @@ namespace Divide
 
         private:
             SharedLock<SharedMutex> _compressionLock;
-            std::unique_ptr<nvtt::Compressor> _context;
         };
 #endif //!IS_MACOS_BUILD
 
