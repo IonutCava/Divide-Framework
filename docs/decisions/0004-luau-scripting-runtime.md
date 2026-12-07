@@ -46,15 +46,17 @@ Status: implemented by `Source/Scripting/Script.cpp`.
 - **Errors never escape.** Script code runs only through `lua_pcall`. A compile
   error, a load error or a runtime error is logged through `Console::errorfn`
   with the script name and message, and the call reports failure to its caller.
-  Each distinct message is logged once until the script body runs again, up to
+  Each distinct message is logged once until the script body runs again or a
+  reload is attempted, up to
   `Config::Scripting::MAX_LOGGED_ERRORS` messages. C++ exceptions never cross
   the `Script` API: the binder turns exceptions that are not `std::exception`
   into Luau errors, and Luau's protected call catches the rest. A registered
   C++ function reports a bad argument through `luaL_error`, which raises a Luau
   error and unwinds back to the `lua_pcall` in `Script`.
 - **Function handles.** `Script::findFunction(name)` resolves a global script
-  function, caches it by name until the body runs again, and returns a
-  `Script::FunctionHandle`.
+  function, caches the result (found or not) by name until the body runs
+  again, and returns a `Script::FunctionHandle`. Reassigning the global later
+  does not change a cached handle.
   `Script::call(handle, args...)` pushes numbers, booleans and `vec3<F32>`
   (as a Luau `vector`) and calls the function. This path allocates nothing; a
   script body that also allocates nothing (no new tables, strings or closures

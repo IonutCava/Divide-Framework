@@ -119,7 +119,13 @@ void Script::idle()
             return;
         }
 
-        vector<Script*> toReload;
+        struct ReloadTarget
+        {
+            Script* _script{ nullptr };
+            I64 _guid{ -1 };
+        };
+
+        vector<ReloadTarget> toReload;
         {
             LockGuard<Mutex> lock( g_registry._lock );
             for ( Script* script : g_registry._scripts )
@@ -128,7 +134,7 @@ void Script::idle()
                 {
                     if ( script->matchesFile( modified ) )
                     {
-                        toReload.push_back( script );
+                        toReload.push_back( ReloadTarget{ script, script->getGUID() } );
                         break;
                     }
                 }
@@ -136,16 +142,18 @@ void Script::idle()
         }
 
         // Reload callbacks may create or destroy scripts, so the lock is not held while they run.
-        for ( Script* script : toReload )
+        // The GUID check rejects a new script that reused a destroyed one's address.
+        for ( const ReloadTarget& target : toReload )
         {
             bool stillRegistered = false;
             {
                 LockGuard<Mutex> lock( g_registry._lock );
-                stillRegistered = eastl::find( g_registry._scripts.cbegin(), g_registry._scripts.cend(), script ) != g_registry._scripts.cend();
+                stillRegistered = eastl::find( g_registry._scripts.cbegin(), g_registry._scripts.cend(), target._script ) != g_registry._scripts.cend() &&
+                                  target._script->getGUID() == target._guid;
             }
             if ( stillRegistered )
             {
-                script->reload();
+                target._script->reload();
             }
         }
     }
@@ -221,6 +229,7 @@ Script::FunctionHandle Script::findFunction( const char* name )
     if ( !lua_isfunction( _thread, -1 ) )
     {
         lua_pop( _thread, 1 );
+        _functionRefs.push_back( FunctionRef{ nameHash, -1 } );
         reportError( Util::StringFormat( "function [ {} ] not found", name ) );
         return {};
     }
@@ -371,6 +380,8 @@ bool Script::matchesFile( const ResourcePath& filePath ) const
 
 void Script::reload()
 {
+    _loggedErrors.clear();
+
     string bytecode;
     if ( !compile( bytecode ) )
     {
@@ -395,7 +406,10 @@ void Script::releaseFunctionRefs()
 {
     for ( const FunctionRef& cached : _functionRefs )
     {
-        lua_unref( _state, cached._ref );
+        if ( cached._ref >= 0 )
+        {
+            lua_unref( _state, cached._ref );
+        }
     }
     _functionRefs.clear();
 }

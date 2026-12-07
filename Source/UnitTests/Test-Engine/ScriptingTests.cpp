@@ -38,6 +38,25 @@ namespace
         return directory;
     }
 
+    [[nodiscard]] D64 DoubleValue( const D64 value ) noexcept
+    {
+        return value * 2.0;
+    }
+
+    struct ThrowingCopy
+    {
+        ThrowingCopy() = default;
+        ThrowingCopy( const ThrowingCopy& )
+        {
+            throw std::runtime_error( "copy failed" );
+        }
+        ThrowingCopy( ThrowingCopy&& ) noexcept = default;
+
+        void operator()() const noexcept
+        {
+        }
+    };
+
     void NotifyModified( const std::filesystem::path& file )
     {
         Script::onScriptModify( file.parent_path().string(), file.filename().string(), FileUpdateEvent::MODIFIED );
@@ -162,6 +181,28 @@ TEST_CASE( "Script handles follow the body that created them", "[scripting]" )
     CHECK_TRUE( input.eval() );
     CHECK_FALSE( input.call( first ) );
     CHECK_TRUE( input.call( input.findFunction( "f" ) ) );
+
+    CHECK_FALSE( input.findFunction( "missing" ).valid() );
+    const U64 errorsAfterMiss = input.errorCount();
+    const U64 allocationsAfterMiss = input.allocationCount();
+    CHECK_FALSE( input.findFunction( "missing" ).valid() );
+    CHECK_EQUAL( input.errorCount(), errorsAfterMiss );
+    CHECK_EQUAL( input.allocationCount(), allocationsAfterMiss );
+}
+
+TEST_CASE( "Script registration accepts noexcept functions and survives throwing copies", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    Script input( "return doubleValue(2.5)" );
+    CHECK_TRUE( input.registerFunction( "doubleValue", &DoubleValue ) );
+
+    const ThrowingCopy throwingCopy{};
+    CHECK_THROWS( input.registerFunction( "throwingCopy", throwingCopy ) );
+
+    D64 result = 0.0;
+    CHECK_TRUE( input.eval( result ) );
+    CHECK_COMPARE( result, 5.0 );
 }
 
 TEST_CASE( "Script calls through a handle allocate nothing", "[scripting]" )
@@ -390,6 +431,21 @@ TEST_CASE( "Script hot reload swaps the body and invalidates handles", "[scripti
         CHECK_COMPARE( reported, 1.0 );
     }
 
+    SECTION( "A failed reload is logged even after the error cap was reached" )
+    {
+        for ( size_t i = 0u; i < Config::Scripting::MAX_LOGGED_ERRORS; ++i )
+        {
+            CHECK_FALSE( input.call( input.findFunction( Util::StringFormat( "missing{}", i ).c_str() ) ) );
+        }
+        CHECK_EQUAL( input.loggedErrorCount(), Config::Scripting::MAX_LOGGED_ERRORS );
+
+        WriteTextFile( scriptPath, "function value( report(5) end" );
+        NotifyModified( scriptPath );
+
+        CHECK_EQUAL( reloads, 0 );
+        CHECK_EQUAL( input.loggedErrorCount(), 1u );
+    }
+
     SECTION( "An edit whose body fails keeps the previous version" )
     {
         WriteTextFile( scriptPath, "function value() report(4) end error('broken body')" );
@@ -434,6 +490,47 @@ TEST_CASE( "Script hot reload only touches the edited file", "[scripting]" )
 
     CHECK_EQUAL( reloadsA, 1 );
     CHECK_EQUAL( reloadsB, 0 );
+}
+
+TEST_CASE( "Script reload callbacks may create and destroy other scripts", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    const std::filesystem::path directory = MakeFixtureDirectory( "callbacks" );
+    SCOPE_EXIT
+    {
+        std::error_code error;
+        std::filesystem::remove_all( directory, error );
+    };
+
+    const std::filesystem::path sharedPath = directory / "shared.luau";
+    const std::filesystem::path otherPath = directory / "other.luau";
+    WriteTextFile( sharedPath, "function f() end" );
+    WriteTextFile( otherPath, "function g() end" );
+
+    Script first( sharedPath.string() );
+    auto second = std::make_unique<Script>( sharedPath.string() );
+    I32 firstReloads = 0;
+    I32 secondReloads = 0;
+    bool otherEvaluated = false;
+    first.onReload( [&]( Script& )
+    {
+        ++firstReloads;
+        second.reset();
+        Script other( otherPath.string() );
+        otherEvaluated = other.eval();
+    });
+    second->onReload( [&secondReloads]( Script& ) { ++secondReloads; } );
+    CHECK_TRUE( first.eval() );
+    CHECK_TRUE( second->eval() );
+
+    WriteTextFile( sharedPath, "function f() return 1 end" );
+    NotifyModified( sharedPath );
+
+    CHECK_EQUAL( firstReloads, 1 );
+    CHECK_EQUAL( secondReloads, 0 );
+    CHECK_TRUE( otherEvaluated );
+    CHECK_TRUE( second == nullptr );
 }
 
 } //namespace Divide

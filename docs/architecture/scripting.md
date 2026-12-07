@@ -28,7 +28,10 @@ how to use it.
    The body defines the script's functions and may call bound functions.
 4. Resolve the functions you call often with `findFunction` and call them
    with `call(handle, args...)`. The first lookup of a name allocates; later
-   lookups of the same name return the cached handle without allocating.
+   lookups of the same name, found or not, return the cached result without
+   allocating. The cache holds the function the name referred to at the first
+   lookup and lasts until the body runs again, so a script that later assigns
+   a different function to that global is not seen through the handle.
 5. Register an `onReload` callback that resolves the handles again. Handles
    from an older version fail to call after a reload.
 
@@ -70,7 +73,7 @@ Nothing a script does can throw into the engine. Compile errors, runtime
 errors, bad arguments to bound functions and exceptions of any type thrown by
 bound functions are logged with the script name, and the failing call returns
 `false`. Each distinct message is logged once until the script body runs again
-(`eval` or a reload), so a script that fails every step does not flood the
+or a reload is attempted, so a script that fails every step does not flood the
 log. After `Config::Scripting::MAX_LOGGED_ERRORS` distinct messages, new ones
 are counted but not logged. `Script::errorCount()` counts every error and
 `Script::loggedErrorCount()` the distinct messages logged. A bound function
