@@ -98,6 +98,7 @@ namespace Divide
     private:
         std::array<VkRenderingAttachmentInfo, to_base(RTColourAttachmentSlot::COUNT)> _colourAttachmentInfo{};
         VkRenderingAttachmentInfo _depthAttachmentInfo{};
+        VkRenderingAttachmentInfo _stencilAttachmentInfo{};
         
         std::array<VkFormat, to_base( RTColourAttachmentSlot::COUNT )> _colourAttachmentFormats{};
 

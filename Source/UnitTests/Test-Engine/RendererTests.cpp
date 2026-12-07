@@ -2345,6 +2345,23 @@ namespace Divide
         CHECK( loaded == saved );
     }
 
+    TEST_CASE( "Vulkan depth-stencil views attach both aspects and sample depth only", "[renderer][render_target][stencil]" )
+    {
+        TextureDescriptor depthStencil{};
+        depthStencil._packing = GFXImagePacking::DEPTH_STENCIL;
+        CHECK( vkTexture::GetViewAspectFlags( depthStencil, ImageUsage::RT_DEPTH_STENCIL_ATTACHMENT ) == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT) );
+        CHECK( vkTexture::GetViewAspectFlags( depthStencil, ImageUsage::SHADER_READ ) == VK_IMAGE_ASPECT_DEPTH_BIT );
+        CHECK( vkTexture::GetViewAspectFlags( depthStencil, ImageUsage::RT_DEPTH_ATTACHMENT ) == VK_IMAGE_ASPECT_DEPTH_BIT );
+
+        TextureDescriptor depth{};
+        depth._packing = GFXImagePacking::DEPTH;
+        CHECK( vkTexture::GetViewAspectFlags( depth, ImageUsage::RT_DEPTH_ATTACHMENT ) == VK_IMAGE_ASPECT_DEPTH_BIT );
+        CHECK( vkTexture::GetViewAspectFlags( depth, ImageUsage::SHADER_READ ) == VK_IMAGE_ASPECT_DEPTH_BIT );
+
+        TextureDescriptor colour{};
+        CHECK( vkTexture::GetViewAspectFlags( colour, ImageUsage::SHADER_READ ) == VK_IMAGE_ASPECT_COLOR_BIT );
+    }
+
     TEST_CASE( "Default depth clear entry clears depth to far and stencil to zero", "[renderer][render_target][stencil]" )
     {
         CHECK( DEFAULT_DEPTH_CLEAR_ENTRY._enabled );

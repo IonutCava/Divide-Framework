@@ -751,7 +751,7 @@ namespace Divide
         TextureDescriptor depthDescriptor{};
         depthDescriptor._dataType = GFXDataFormat::FLOAT_32;
         depthDescriptor._baseFormat = GFXImageFormat::RED;
-        depthDescriptor._packing = GFXImagePacking::DEPTH;
+        depthDescriptor._packing = GFXImagePacking::DEPTH_STENCIL;
         depthDescriptor._mipMappingState = MipMappingState::OFF;
 
         TextureDescriptor velocityDescriptor{};
@@ -780,7 +780,7 @@ namespace Divide
                 InternalRTAttachmentDescriptor{ screenDescriptor,   defaultSampler, RTAttachmentType::COLOUR, ScreenTargets::ALBEDO },
                 InternalRTAttachmentDescriptor{ velocityDescriptor, defaultSampler, RTAttachmentType::COLOUR, ScreenTargets::VELOCITY },
                 InternalRTAttachmentDescriptor{ normalsDescriptor,  defaultSampler, RTAttachmentType::COLOUR, ScreenTargets::NORMALS, false },
-                InternalRTAttachmentDescriptor{ depthDescriptor,    defaultSampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 }
+                InternalRTAttachmentDescriptor{ depthDescriptor,    defaultSampler, RTAttachmentType::DEPTH_STENCIL, RTColourAttachmentSlot::SLOT_0 }
             };
 
             RenderTargetDescriptor screenDesc = {};
@@ -1119,7 +1119,7 @@ namespace Divide
                 ExternalRTAttachmentDescriptors externalAttachments
                 {
                     ExternalRTAttachmentDescriptor{ screenAttachment,  screenAttachment->_descriptor._sampler, RTAttachmentType::COLOUR, ScreenTargets::MODULATE },
-                    ExternalRTAttachmentDescriptor{ screenDepthAttachment, screenDepthAttachment->_descriptor._sampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0, false }
+                    ExternalRTAttachmentDescriptor{ screenDepthAttachment, screenDepthAttachment->_descriptor._sampler, RTAttachmentType::DEPTH_STENCIL, RTColourAttachmentSlot::SLOT_0, false }
                 };
 
                 oitDesc._name = "OIT";
