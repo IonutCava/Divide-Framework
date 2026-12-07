@@ -77,6 +77,8 @@ namespace Divide {
 
         ResourcePath _path;
         ResourcePath _name;
+        // Narrow label built when the tree is scanned. path::string() allocates on every call.
+        string _label;
         vector<File> _files;
         vector<Directory_uptr> _children;
     };

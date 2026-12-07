@@ -24,7 +24,10 @@ const TextElementBatch& SceneGUIElements::updateAndGetText() {
     for (const GUIMap::value_type& guiStackIterator : map) {
         GUIText& textElement = static_cast<GUIText&>(*guiStackIterator.second.first);
         if (textElement.visible() && !textElement.text().empty()) {
-            _textBatch.data()[idx++] = static_cast<TextElement>(textElement);
+            // Assign into the slot kept from the previous frame. operator= copy-constructs
+            // each line at its current size, so a later longer value allocates again.
+            _textBatch.data()[idx].assignRetaining(textElement);
+            ++idx;
         }
     }
 

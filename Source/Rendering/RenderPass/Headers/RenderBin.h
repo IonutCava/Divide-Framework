@@ -47,6 +47,7 @@ using RenderBinGeometrySortKey = std::array<PoolHandle, 2u>;
 
 struct Task;
 class GFXDevice;
+class TaskPool;
 class SceneGraphNode;
 class RenderingComponent;
 struct RenderStagePass;
@@ -155,7 +156,7 @@ class RenderBin {
 
     RenderBin() = default;
 
-    void sort(RenderBinType type, RenderingOrder renderOrder);
+    void sort(TaskPool& pool, RenderBinType type, RenderingOrder renderOrder);
     void populateRenderQueue(RenderStagePass stagePass, RenderQueuePackages& queueInOut) const;
     void postRender(const SceneRenderState& renderState, RenderStagePass stagePass, GFX::CommandBuffer& bufferInOut);
 
@@ -171,6 +172,7 @@ class RenderBin {
    private:
     std::atomic_ushort _renderBinIndex;
     RenderBinStack _renderBinStack;
+    vector<RenderBinItem> _sortScratch;
 };
 
 FWD_DECLARE_MANAGED_CLASS(RenderBin);

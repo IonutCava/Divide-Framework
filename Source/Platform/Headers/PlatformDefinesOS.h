@@ -51,8 +51,6 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #define DIVIDE_USE_FALLBACK_ASSUME_MACRO 1
 
-#include <execution>
-
 // Everyone agreed on this one. Yay!
 #ifndef RESTRICT
 #define RESTRICT __restrict
@@ -227,14 +225,6 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #endif //DISABLE_NON_MSVC_WARNING_PUSH
 
-
-#if defined(IS_MACOS_BUILD)
-#define UNSEQ_STD_SORT(BEGIN, END, CBK) std::sort(BEGIN, END, CBK)
-#define UNSEQ_STD_FOR_EACH(BEGIN, END, CBK) std::for_each(BEGIN, END, CBK)
-#else// IS_MACOS_BUILD
-#define UNSEQ_STD_SORT(BEGIN, END, CBK) std::sort(std::execution::par_unseq, BEGIN, END, CBK)
-#define UNSEQ_STD_FOR_EACH(BEGIN, END, CBK) std::for_each(std::execution::par_unseq, BEGIN, END, CBK)
-#endif // IS_MACOS_BUILD
 
 #ifndef SDL_WINDOW_SURFACE_VSYNC_ENABLED
 #define SDL_WINDOW_SURFACE_VSYNC_ENABLED 1

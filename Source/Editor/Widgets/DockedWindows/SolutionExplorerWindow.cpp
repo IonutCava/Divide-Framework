@@ -47,8 +47,6 @@ namespace Divide {
     namespace {
         bool s_onlyVisibleNodes = false;
         constexpr U8 g_maxEntryCount = 32;
-        eastl::deque<F32> g_framerateBuffer;
-        vector<F32> g_framerateBufferCont;
         SceneNodeType g_currentNodeType = SceneNodeType::TYPE_TRANSFORM;
         SceneGraphNodeDescriptor g_nodeDescriptor;
         std::shared_ptr<ParticleData> g_particleEmitterData = nullptr;
@@ -63,7 +61,6 @@ namespace Divide {
         : DockedWindow(parent, descriptor),
           PlatformContextComponent(context)
     {
-        g_framerateBufferCont.reserve(g_maxEntryCount);
     }
 
     void SolutionExplorerWindow::printCameraNode(ProjectManager* projectManager, Camera* const camera) const {
@@ -368,34 +365,33 @@ namespace Divide {
         static F32 max_ms_per_frame = 0;
 
         static F32 ms_per_frame[g_maxEntryCount] = { 0 };
+        static F32 frameTimeAverages[g_maxEntryCount]{};
+        static I32 frameTimeAverageCount = 0;
         static I32 ms_per_frame_idx = 0;
         static F32 ms_per_frame_accum = 0.0f;
         ms_per_frame_accum -= ms_per_frame[ms_per_frame_idx];
         ms_per_frame[ms_per_frame_idx] = ImGui::GetIO().DeltaTime * 1000.0f;
         ms_per_frame_accum += ms_per_frame[ms_per_frame_idx];
-        ms_per_frame_idx = (ms_per_frame_idx + 1) % g_maxEntryCount;
         const F32 ms_per_frame_avg = ms_per_frame_accum / g_maxEntryCount;
+        frameTimeAverages[ms_per_frame_idx] = ms_per_frame_avg;
+        ms_per_frame_idx = (ms_per_frame_idx + 1) % g_maxEntryCount;
+        if (frameTimeAverageCount < g_maxEntryCount)
+        {
+            ++frameTimeAverageCount;
+        }
         if (ms_per_frame_avg + Config::TARGET_FRAME_RATE / 1000.0f > max_ms_per_frame) {
             max_ms_per_frame = ms_per_frame_avg + Config::TARGET_FRAME_RATE / 1000.0f;
         }
 
-        // We need this bit to get a nice "flowing" feel
-        g_framerateBuffer.push_back(ms_per_frame_avg);
-        if (g_framerateBuffer.size() > g_maxEntryCount)
-        {
-            g_framerateBuffer.pop_front();
-        }
-        g_framerateBufferCont.clear();
-        g_framerateBufferCont.insert(cbegin(g_framerateBufferCont),
-                                     cbegin(g_framerateBuffer),
-                                     cend(g_framerateBuffer));
         ImGui::PushItemWidth(-1);
         {
+            Str<64> overlay;
+            Util::StringFormatTo(overlay, "{:.3f} ms/frame ({:.1f} FPS)", ms_per_frame_avg, ms_per_frame_avg > 0.01f ? 1000.0f / ms_per_frame_avg : 0.0f);
             ImGui::PlotHistogram("##FPSHistogram",
-                                 g_framerateBufferCont.data(),
-                                 to_I32(g_framerateBufferCont.size()),
-                                 0,
-                                 Util::StringFormat("{:.3f} ms/frame ({:.1f} FPS)", ms_per_frame_avg, ms_per_frame_avg > 0.01f ? 1000.0f / ms_per_frame_avg : 0.0f).c_str(),
+                                 frameTimeAverages,
+                                 frameTimeAverageCount,
+                                 frameTimeAverageCount == g_maxEntryCount ? ms_per_frame_idx : 0,
+                                 overlay.c_str(),
                                  0.0f,
                                  max_ms_per_frame,
                                  ImVec2(0, 50));
