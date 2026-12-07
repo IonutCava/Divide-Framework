@@ -661,16 +661,24 @@ namespace Divide
         {
             PROFILE_SCOPE( "Clear Depth", Profiler::Category::Graphics );
 
-            GL_API::GetStateTracker().setDepthWrite(true);
+            GLStateTracker& stateTracker = GL_API::GetStateTracker();
+            // Clears honour the depth and stencil write masks; Vulkan load-op clears do not, so match Vulkan.
+            // Restore the masks afterwards: rebinding the active pipeline is skipped, so it would not reapply them.
+            const bool previousDepthWrite = stateTracker.getActiveState()._depthWriteEnabled;
+            stateTracker.setDepthWrite( true );
             const FColour4& clearColour = descriptor[RT_DEPTH_ATTACHMENT_IDX]._colour;
             if ( _attachments[RT_DEPTH_ATTACHMENT_IDX]->_descriptor._type == RTAttachmentType::DEPTH_STENCIL )
             {
+                const U32 previousStencilWriteMask = stateTracker.getActiveState()._stencilWriteMask;
+                stateTracker.setStencilWriteMask( 0xFFFFFFFFu );
                 gl46core::glClearNamedFramebufferfi( _framebufferHandle, gl46core::GL_DEPTH_STENCIL, 0, clearColour.r, to_I32( clearColour.g) );
+                stateTracker.setStencilWriteMask( previousStencilWriteMask );
             }
             else
             {
                 gl46core::glClearNamedFramebufferfv( _framebufferHandle, gl46core::GL_DEPTH, 0, &clearColour.r );
             }
+            stateTracker.setDepthWrite( previousDepthWrite );
             _context.registerDrawCall();
         }
     }

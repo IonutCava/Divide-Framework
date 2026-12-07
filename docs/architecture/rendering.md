@@ -694,6 +694,10 @@ with their consumers. MSAA resolve and retained attachment contents are
 separate choices. Synchronize writes before later passes sample or copy the
 resource.
 
+Depth slots clear with `DEFAULT_DEPTH_CLEAR_ENTRY` (depth 1, stencil 0). The
+stencil bit allocation, highlight channels and the planned depth-stencil
+screen target follow [0008: Stencil buffer](../decisions/0008-stencil-buffer.md).
+
 MSAA depth resolves use sample zero on Vulkan (`VK_RESOLVE_MODE_SAMPLE_ZERO_BIT`
 in `vkRenderTarget::begin`), so a resolved depth texel is always a depth one of
 its samples had, never a blend of foreground and background at a silhouette.
