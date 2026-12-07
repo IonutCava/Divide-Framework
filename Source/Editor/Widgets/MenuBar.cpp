@@ -18,6 +18,7 @@
 #include "Geometry/Shapes/Predefined/Headers/Sphere3D.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
+#include "Platform/Audio/Headers/SFXDevice.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
@@ -637,6 +638,12 @@ namespace Divide
             {
                 GFXDevice& gfx = _context.gfx();
                 const Configuration& config = _context.config();
+
+                bool musicEnabled = config.audio.enableMusic;
+                if ( ImGui::MenuItem( "Music", "", &musicEnabled ) )
+                {
+                    _context.sfx().setMusicEnabled( musicEnabled );
+                }
 
                 if ( ImGui::BeginMenu( "MSAA" ) )
                 {
