@@ -26,8 +26,9 @@ how to use it.
    `registerFunction`. Both must happen before the first `eval`.
 3. Call `eval` (or `eval(result)` to read a returned value) to run the body.
    The body defines the script's functions and may call bound functions.
-4. Resolve the functions you call often with `findFunction`, once, and call
-   them with `call(handle, args...)`.
+4. Resolve the functions you call often with `findFunction` and call them
+   with `call(handle, args...)`. The first lookup of a name allocates; later
+   lookups of the same name return the cached handle without allocating.
 5. Register an `onReload` callback that resolves the handles again. Handles
    from an older version fail to call after a reload.
 
@@ -46,8 +47,8 @@ script.call( update, deltaSeconds );
 | C++ | Luau |
 |---|---|
 | `bool` | `boolean` |
-| Floating-point types | `number` |
-| Integral types | `number`; a fraction or an out-of-range value raises a Luau error |
+| Floating-point types | `number`; a finite value outside the target's range raises a Luau error |
+| Integral types | `number`; a fraction or an out-of-range value raises a Luau error. Integers above 2^53 lose precision as script numbers |
 | `vec3<F32>` | `vector` (`vector.create(x, y, z)`) |
 | `std::string_view` | `string`, arguments only; the view is valid only during the call |
 
@@ -66,11 +67,15 @@ up as `origin_script_vm` in the smoke allocation record and fails a `Gate` run.
 ## Errors
 
 Nothing a script does can throw into the engine. Compile errors, runtime
-errors and bad arguments to bound functions are logged with the script name
-and the failing call returns `false`. Each distinct message is logged once
-until the script reloads, so a script that fails every step does not flood the
-log. A bound function that detects bad input should raise a Luau error with
-`luaL_error` before it changes engine state.
+errors, bad arguments to bound functions and exceptions of any type thrown by
+bound functions are logged with the script name, and the failing call returns
+`false`. Each distinct message is logged once until the script body runs again
+(`eval` or a reload), so a script that fails every step does not flood the
+log. After `Config::Scripting::MAX_LOGGED_ERRORS` distinct messages, new ones
+are counted but not logged. `Script::errorCount()` counts every error and
+`Script::loggedErrorCount()` the distinct messages logged. A bound function
+that detects bad input should raise a Luau error with `luaL_error` before it
+changes engine state.
 
 ## Sandbox
 
@@ -82,12 +87,13 @@ built-in libraries and everything added with `setGlobal` or
 ## Hot reload
 
 Non-shipping builds watch the directory of every `Script` loaded from a file.
-When the file changes, the next `Script::idle` recompiles it and runs the new
-body on a new thread. If the new version fails to compile or its body fails,
-the old version keeps running. Reload callbacks run on the main thread while
-the script registry is locked; they must not create or destroy a `Script`.
-After the first `eval`, use a file-backed `Script` only from the main thread,
-because hot reload runs there.
+When the file changes, the next `Script::idle` recompiles every `Script`
+loaded from that exact file and runs the new body on a new thread. If the new
+version fails to compile or its body fails, the old version keeps running.
+Reload callbacks run on the main thread without the script registry locked, so
+they may create, evaluate or destroy other scripts, but not the script being
+reloaded. After the first `eval`, use and destroy a file-backed `Script` only
+on the main thread, because hot reload runs there.
 
 ## Known limitations
 

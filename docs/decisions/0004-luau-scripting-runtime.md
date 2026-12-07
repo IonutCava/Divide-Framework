@@ -46,12 +46,15 @@ Status: implemented by `Source/Scripting/Script.cpp`.
 - **Errors never escape.** Script code runs only through `lua_pcall`. A compile
   error, a load error or a runtime error is logged through `Console::errorfn`
   with the script name and message, and the call reports failure to its caller.
-  Each distinct message is logged once until the script reloads.
-  C++ exceptions never cross the `Script` API. A registered C++ function reports
-  a bad argument through `luaL_error`, which raises a Luau error and unwinds
-  back to the `lua_pcall` in `Script`.
+  Each distinct message is logged once until the script body runs again, up to
+  `Config::Scripting::MAX_LOGGED_ERRORS` messages. C++ exceptions never cross
+  the `Script` API: the binder turns exceptions that are not `std::exception`
+  into Luau errors, and Luau's protected call catches the rest. A registered
+  C++ function reports a bad argument through `luaL_error`, which raises a Luau
+  error and unwinds back to the `lua_pcall` in `Script`.
 - **Function handles.** `Script::findFunction(name)` resolves a global script
-  function once and returns a `Script::FunctionHandle`.
+  function, caches it by name until the body runs again, and returns a
+  `Script::FunctionHandle`.
   `Script::call(handle, args...)` pushes numbers, booleans and `vec3<F32>`
   (as a Luau `vector`) and calls the function. This path allocates nothing; a
   script body that also allocates nothing (no new tables, strings or closures
@@ -64,14 +67,14 @@ Status: implemented by `Source/Scripting/Script.cpp`.
 - **Threading.** A `Script` is used by one thread at a time. A file-backed
   `Script` joins the hot-reload registry after its first successful `eval`;
   from then on it is used only on the main thread. The registry is guarded by a
-  mutex taken on that first `eval`, on destruction and on hot reload, never on
-  the call path.
+  mutex taken briefly on that first `eval`, on destruction and while hot reload
+  picks the scripts to reload, never on the call path or while a script runs.
 - **Hot reload.** Non-shipping builds watch the directory of every file-backed
-  `Script`. The watcher callback only queues the changed file name. `Script::idle()`, which
+  `Script`. The watcher callback only queues the changed file's full path. `Script::idle()`, which
   `Kernel::idle` calls outside the scene update, drains the queue, recompiles
   every `Script` loaded from that file and runs the new body on a fresh
-  sandboxed thread. A script that fails to compile keeps running its previous
-  version. Handles from `findFunction` become stale on reload: owners register
+  sandboxed thread. A script whose new version fails to compile or whose new
+  body fails keeps running its previous version. Handles from `findFunction` become stale on reload: owners register
   a reload callback with `Script::onReload` and resolve their handles again
   there.
 

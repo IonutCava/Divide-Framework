@@ -60,6 +60,11 @@ namespace ScriptDetail
         using Arg = std::decay_t<std::tuple_element_t<I, std::tuple<A...>>>;
     };
 
+    template<typename R, typename... A>
+    struct CallableTraits<R( * )(A...) noexcept> : CallableTraits<R( * )(A...)>
+    {
+    };
+
     template<typename C, typename R, typename... A>
     struct CallableTraits<R( C::* )(A...)> : CallableTraits<R( * )(A...)>
     {
@@ -101,20 +106,25 @@ namespace ScriptDetail
         }
     }
 
-    // Script numbers are doubles; integral targets reject fractions and out-of-range values instead of truncating.
+    // Script numbers are doubles. Out-of-range values and, for integral targets, fractions are rejected instead of converted.
+    // The integral upper bound is exclusive: max() of a 64-bit type rounds up to 2^digits as a double.
     template<typename T> requires ScriptNumber<T>
     [[nodiscard]] bool NumberTo( const D64 value, T& out ) noexcept
     {
         if constexpr ( std::is_floating_point_v<T> )
         {
+            if ( std::isfinite( value ) && std::abs( value ) > static_cast<D64>(std::numeric_limits<T>::max()) )
+            {
+                return false;
+            }
             out = static_cast<T>(value);
             return true;
         }
         else
         {
-            if ( !(value >= static_cast<D64>(std::numeric_limits<T>::lowest()) &&
-                   value <= static_cast<D64>(std::numeric_limits<T>::max())) ||
-                 std::trunc( value ) != value )
+            constexpr D64 lowest = static_cast<D64>(std::numeric_limits<T>::lowest());
+            const D64 upperExclusive = std::ldexp( 1.0, std::numeric_limits<T>::digits );
+            if ( !(value >= lowest && value < upperExclusive) || std::trunc( value ) != value )
             {
                 return false;
             }
@@ -147,7 +157,7 @@ namespace ScriptDetail
             T ret{};
             if ( !NumberTo( luaL_checknumber( state, index ), ret ) )
             {
-                luaL_error( state, "argument #%d is not an integer in range", index );
+                luaL_error( state, "argument #%d is out of range for its type", index );
             }
             return ret;
         }
@@ -205,11 +215,23 @@ namespace ScriptDetail
         }
     }
 
+    // Luau's protected calls catch only std::exception; anything else would unwind through the VM and corrupt the thread.
     template<typename Callable>
     int Trampoline( lua_State* state )
     {
         Callable& callable = *static_cast<Callable*>(lua_touserdata( state, lua_upvalueindex( 1 ) ));
-        return Invoke( state, callable, std::make_index_sequence<CallableTraits<Callable>::ARG_COUNT>{} );
+        try
+        {
+            return Invoke( state, callable, std::make_index_sequence<CallableTraits<Callable>::ARG_COUNT>{} );
+        }
+        catch ( const std::exception& )
+        {
+            throw;
+        }
+        catch ( ... )
+        {
+            luaL_error( state, "a bound function threw a non-standard exception" );
+        }
     }
 
     template<typename Callable>
@@ -239,14 +261,16 @@ bool Script::registerFunction( const char* name, Func&& function )
 {
     using Callable = std::decay_t<Func>;
     static_assert(alignof(Callable) <= 8u, "Luau userdata is only 8-byte aligned");
+    static_assert(std::is_nothrow_move_constructible_v<Callable>, "Bound callables must be nothrow move constructible");
 
     if ( !canModifyGlobals( name ) )
     {
         return false;
     }
 
+    Callable callable( FWD( function ) );
     void* storage = lua_newuserdatadtor( _state, sizeof( Callable ), &ScriptDetail::Destroy<Callable> );
-    new (storage) Callable( FWD( function ) );
+    new (storage) Callable( MOV( callable ) );
     lua_pushcclosure( _state, &ScriptDetail::Trampoline<Callable>, name, 1 );
     lua_setglobal( _state, name );
     return true;

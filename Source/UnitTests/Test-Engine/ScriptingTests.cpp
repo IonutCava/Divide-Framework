@@ -27,6 +27,22 @@ namespace
         std::ofstream file( path, std::ios::binary | std::ios::trunc );
         file << text;
     }
+
+    [[nodiscard]] std::filesystem::path MakeFixtureDirectory( const char* tag )
+    {
+        static U32 s_counter = 0u;
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+                                                ("divide-script-" + std::string( tag ) + "-" + std::to_string( suffix ) + "-" + std::to_string( s_counter++ ));
+        std::filesystem::create_directories( directory );
+        return directory;
+    }
+
+    void NotifyModified( const std::filesystem::path& file )
+    {
+        Script::onScriptModify( file.parent_path().string(), file.filename().string(), FileUpdateEvent::MODIFIED );
+        Script::idle();
+    }
 }
 
 TEST_CASE( "Script evaluates an inline expression", "[scripting]" )
@@ -84,6 +100,68 @@ TEST_CASE( "Script globals, vectors and function handles", "[scripting]" )
     CHECK_EQUAL( stored, (vec3<F32>{ 3.f, 4.f, 5.f }) );
 
     CHECK_FALSE( input.findFunction( "missing" ).valid() );
+}
+
+TEST_CASE( "Script binder converts strings and number edges", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    Script input( R"(
+        function text() receiveText('hello') end
+        function i64Max() receiveI64(9223372036854775808) end
+        function i64Min() receiveI64(-9223372036854775808) end
+        function u64Max() receiveU64(18446744073709551616) end
+        function u64Large() receiveU64(9007199254740992) end
+        function f32Huge() receiveF32(1e300) end
+        function f32Inf() receiveF32(math.huge) end
+    )" );
+
+    std::string text;
+    I64 i64 = 0;
+    U64 u64 = 0u;
+    F32 f32 = 0.f;
+    CHECK_TRUE( input.registerFunction( "receiveText", [&text]( const std::string_view value ) { text = value; } ) );
+    CHECK_TRUE( input.registerFunction( "receiveI64", [&i64]( const I64 value ) { i64 = value; } ) );
+    CHECK_TRUE( input.registerFunction( "receiveU64", [&u64]( const U64 value ) { u64 = value; } ) );
+    CHECK_TRUE( input.registerFunction( "receiveF32", [&f32]( const F32 value ) { f32 = value; } ) );
+    CHECK_TRUE( input.eval() );
+
+    CHECK_TRUE( input.call( input.findFunction( "text" ) ) );
+    CHECK_EQUAL( text, std::string( "hello" ) );
+
+    CHECK_FALSE( input.call( input.findFunction( "i64Max" ) ) );
+    CHECK_EQUAL( i64, 0 );
+    CHECK_TRUE( input.call( input.findFunction( "i64Min" ) ) );
+    CHECK_EQUAL( i64, std::numeric_limits<I64>::lowest() );
+
+    CHECK_FALSE( input.call( input.findFunction( "u64Max" ) ) );
+    CHECK_EQUAL( u64, 0u );
+    CHECK_TRUE( input.call( input.findFunction( "u64Large" ) ) );
+    CHECK_EQUAL( u64, 9007199254740992u );
+
+    CHECK_FALSE( input.call( input.findFunction( "f32Huge" ) ) );
+    CHECK_TRUE( input.call( input.findFunction( "f32Inf" ) ) );
+    CHECK_TRUE( std::isinf( f32 ) );
+}
+
+TEST_CASE( "Script handles follow the body that created them", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    Script input( "function f() end print('script', 1, true)" );
+    CHECK_TRUE( input.eval() );
+
+    const Script::FunctionHandle first = input.findFunction( "f" );
+    REQUIRE( first.valid() );
+
+    const U64 allocationsBefore = input.allocationCount();
+    const Script::FunctionHandle cached = input.findFunction( "f" );
+    CHECK_EQUAL( cached._ref, first._ref );
+    CHECK_EQUAL( input.allocationCount(), allocationsBefore );
+
+    CHECK_TRUE( input.eval() );
+    CHECK_FALSE( input.call( first ) );
+    CHECK_TRUE( input.call( input.findFunction( "f" ) ) );
 }
 
 TEST_CASE( "Script calls through a handle allocate nothing", "[scripting]" )
@@ -176,6 +254,48 @@ TEST_CASE( "Script errors are reported, not thrown", "[scripting]" )
         CHECK_FALSE( input.call( input.findFunction( "throws" ) ) );
     }
 
+    SECTION( "Non-standard C++ exception from a bound function" )
+    {
+        Script input( R"(
+            function throws() fail() end
+            function works() end
+        )" );
+        CHECK_TRUE( input.registerFunction( "fail", []() { throw 42; } ) );
+        CHECK_TRUE( input.eval() );
+        CHECK_FALSE( input.call( input.findFunction( "throws" ) ) );
+        CHECK_TRUE( input.call( input.findFunction( "works" ) ) );
+    }
+
+    SECTION( "Each distinct message is logged once" )
+    {
+        Script input( R"(
+            function a() error('a') end
+            function b() error('b') end
+            function numbered(i) error('error ' .. i) end
+        )" );
+        CHECK_TRUE( input.eval() );
+
+        const Script::FunctionHandle a = input.findFunction( "a" );
+        const Script::FunctionHandle b = input.findFunction( "b" );
+        for ( I32 i = 0; i < 10; ++i )
+        {
+            CHECK_FALSE( input.call( a ) );
+            CHECK_FALSE( input.call( b ) );
+        }
+        CHECK_EQUAL( input.errorCount(), 20u );
+        CHECK_EQUAL( input.loggedErrorCount(), 2u );
+
+        const Script::FunctionHandle numbered = input.findFunction( "numbered" );
+        for ( I32 i = 0; i < 100; ++i )
+        {
+            CHECK_FALSE( input.call( numbered, i ) );
+        }
+        CHECK_EQUAL( input.loggedErrorCount(), Config::Scripting::MAX_LOGGED_ERRORS );
+
+        CHECK_TRUE( input.eval() );
+        CHECK_EQUAL( input.loggedErrorCount(), 0u );
+    }
+
     SECTION( "Wrong result type" )
     {
         Script input( "return 'text'" );
@@ -220,11 +340,9 @@ TEST_CASE( "Script hot reload swaps the body and invalidates handles", "[scripti
 {
     const ScriptTestScope scope{};
 
-    const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-    const std::filesystem::path directory = std::filesystem::temp_directory_path() / ("divide-script-fixture-" + std::to_string( suffix ));
-    REQUIRE( std::filesystem::create_directories( directory ) );
-    const std::string fileName = "reloadTest-" + std::to_string( suffix ) + ".luau";
-    const std::filesystem::path scriptPath = directory / fileName;
+    const std::filesystem::path directory = MakeFixtureDirectory( "reload" );
+    REQUIRE( std::filesystem::is_directory( directory ) );
+    const std::filesystem::path scriptPath = directory / "reloadTest.luau";
     SCOPE_EXIT
     {
         std::error_code error;
@@ -236,37 +354,86 @@ TEST_CASE( "Script hot reload swaps the body and invalidates handles", "[scripti
     Script input( scriptPath.string() );
     D64 reported = 0.0;
     I32 reloads = 0;
-    CHECK_TRUE( input.registerFunction( "report", [&reported]( const D64 value ) { reported = value; } ) );
-    input.onReload( [&reloads]( Script& ) { ++reloads; } );
+    Script::FunctionHandle value{};
+    CHECK_TRUE( input.registerFunction( "report", [&reported]( const D64 v ) { reported = v; } ) );
+    input.onReload( [&reloads, &value]( Script& script )
+    {
+        ++reloads;
+        value = script.findFunction( "value" );
+    });
     CHECK_TRUE( input.eval() );
 
-    const Script::FunctionHandle first = input.findFunction( "value" );
-    CHECK_TRUE( input.call( first ) );
+    value = input.findFunction( "value" );
+    const Script::FunctionHandle first = value;
+    CHECK_TRUE( input.call( value ) );
     CHECK_COMPARE( reported, 1.0 );
 
-    SECTION( "A valid edit reloads" )
+    SECTION( "A valid edit reloads and the callback resolves handles again" )
     {
         WriteTextFile( scriptPath, "function value() report(2) end" );
-        Script::onScriptModify( directory.string(), fileName, FileUpdateEvent::MODIFIED );
-        Script::idle();
+        NotifyModified( scriptPath );
 
         CHECK_EQUAL( reloads, 1 );
         CHECK_FALSE( input.call( first ) );
-        CHECK_TRUE( input.call( input.findFunction( "value" ) ) );
+        CHECK_TRUE( input.call( value ) );
         CHECK_COMPARE( reported, 2.0 );
     }
 
-    SECTION( "A broken edit keeps the previous version" )
+    SECTION( "An edit that fails to compile keeps the previous version" )
     {
         WriteTextFile( scriptPath, "function value( report(3) end" );
-        Script::onScriptModify( directory.string(), fileName, FileUpdateEvent::MODIFIED );
-        Script::idle();
+        NotifyModified( scriptPath );
 
         CHECK_EQUAL( reloads, 0 );
         reported = 0.0;
         CHECK_TRUE( input.call( first ) );
         CHECK_COMPARE( reported, 1.0 );
     }
+
+    SECTION( "An edit whose body fails keeps the previous version" )
+    {
+        WriteTextFile( scriptPath, "function value() report(4) end error('broken body')" );
+        NotifyModified( scriptPath );
+
+        CHECK_EQUAL( reloads, 0 );
+        reported = 0.0;
+        CHECK_TRUE( input.call( first ) );
+        CHECK_COMPARE( reported, 1.0 );
+    }
+}
+
+TEST_CASE( "Script hot reload only touches the edited file", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    const std::filesystem::path directoryA = MakeFixtureDirectory( "a" );
+    const std::filesystem::path directoryB = MakeFixtureDirectory( "b" );
+    SCOPE_EXIT
+    {
+        std::error_code error;
+        std::filesystem::remove_all( directoryA, error );
+        std::filesystem::remove_all( directoryB, error );
+    };
+
+    const std::filesystem::path pathA = directoryA / "update.luau";
+    const std::filesystem::path pathB = directoryB / "update.luau";
+    WriteTextFile( pathA, "function f() end" );
+    WriteTextFile( pathB, "function f() end" );
+
+    Script scriptA( pathA.string() );
+    Script scriptB( pathB.string() );
+    I32 reloadsA = 0;
+    I32 reloadsB = 0;
+    scriptA.onReload( [&reloadsA]( Script& ) { ++reloadsA; } );
+    scriptB.onReload( [&reloadsB]( Script& ) { ++reloadsB; } );
+    CHECK_TRUE( scriptA.eval() );
+    CHECK_TRUE( scriptB.eval() );
+
+    WriteTextFile( pathA, "function f() return 1 end" );
+    NotifyModified( pathA );
+
+    CHECK_EQUAL( reloadsA, 1 );
+    CHECK_EQUAL( reloadsB, 0 );
 }
 
 } //namespace Divide

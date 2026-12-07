@@ -334,6 +334,11 @@ namespace Networking {
     constexpr U16 NETWORK_SEND_RETRY_COUNT = 3;
 } // namespace Networking
 
+namespace Scripting {
+    /// Distinct error messages one script logs before it stops logging new ones until its body runs again
+    constexpr size_t MAX_LOGGED_ERRORS = 32u;
+} // namespace Scripting
+
 /// Error callbacks, validations, buffer checks, etc. are controlled by this flag. Heavy performance impact!
 constexpr bool ENABLE_GPU_VALIDATION = !Build::IS_SHIPPING_BUILD;
 

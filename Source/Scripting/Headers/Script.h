@@ -81,6 +81,7 @@ public:
     template<typename T>
     bool eval( T& resultOut );
 
+    // Resolving the same name again returns the cached handle without allocating.
     [[nodiscard]] FunctionHandle findFunction( const char* name );
 
     // Allocation-free when the arguments are numbers, booleans or vec3<F32> and the script function allocates nothing.
@@ -91,6 +92,8 @@ public:
 
     [[nodiscard]] size_t memoryBytes() const noexcept { return _memoryBytes; }
     [[nodiscard]] U64 allocationCount() const noexcept { return _allocationCount; }
+    [[nodiscard]] U64 errorCount() const noexcept { return _errorCount; }
+    [[nodiscard]] size_t loggedErrorCount() const noexcept { return _loggedErrors.size(); }
     [[nodiscard]] U32 generation() const noexcept { return _generation; }
     [[nodiscard]] const string& name() const noexcept { return _name; }
 
@@ -99,7 +102,7 @@ protected:
     [[nodiscard]] bool runBody( I32 resultCount );
     [[nodiscard]] bool canModifyGlobals( const char* name );
     [[nodiscard]] bool isCallable( FunctionHandle handle ) const noexcept;
-    [[nodiscard]] bool matchesFile( std::string_view fileName ) const;
+    [[nodiscard]] bool matchesFile( const ResourcePath& filePath ) const;
     bool finishCall( I32 argCount );
     void reload();
     void releaseFunctionRefs();
@@ -110,15 +113,22 @@ protected:
     static int PrintToConsole( lua_State* state );
 
 protected:
+    struct FunctionRef
+    {
+        U64 _nameHash{ 0u };
+        I32 _ref{ -1 };
+    };
+
     vector<ReloadCallback> _reloadCallbacks;
-    vector<I32> _functionRefs;
+    vector<FunctionRef> _functionRefs;
+    vector<U64> _loggedErrors;
     FileNameAndPath _scriptFile;
     string _source;
     string _bytecode;
     string _name;
     size_t _memoryBytes{ 0u };
     U64 _allocationCount{ 0u };
-    U64 _lastErrorHash{ 0u };
+    U64 _errorCount{ 0u };
     lua_State* _state{ nullptr };
     lua_State* _thread{ nullptr };
     I32 _threadRef{ -1 };

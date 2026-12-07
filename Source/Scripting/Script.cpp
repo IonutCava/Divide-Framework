@@ -19,10 +19,10 @@ namespace
     struct ScriptRegistry
     {
         moodycamel::ConcurrentQueue<ResourcePath> _directoriesToWatch;
-        moodycamel::ConcurrentQueue<string> _modifiedFiles;
+        moodycamel::ConcurrentQueue<ResourcePath> _modifiedFiles;
+        Mutex _lock;
         vector<Script*> _scripts;
         vector<ResourcePath> _watchedDirectories;
-        Mutex _lock;
         FileWatcher* _watcher{ nullptr };
     };
 
@@ -104,8 +104,8 @@ void Script::idle()
     {
         WatchPendingDirectories();
 
-        vector<string> modifiedFiles;
-        string file;
+        vector<ResourcePath> modifiedFiles;
+        ResourcePath file;
         while ( g_registry._modifiedFiles.try_dequeue( file ) )
         {
             if ( eastl::find( modifiedFiles.cbegin(), modifiedFiles.cend(), file ) == modifiedFiles.cend() )
@@ -119,16 +119,33 @@ void Script::idle()
             return;
         }
 
-        LockGuard<Mutex> lock( g_registry._lock );
-        for ( Script* script : g_registry._scripts )
+        vector<Script*> toReload;
         {
-            for ( const string& modified : modifiedFiles )
+            LockGuard<Mutex> lock( g_registry._lock );
+            for ( Script* script : g_registry._scripts )
             {
-                if ( script->matchesFile( modified ) )
+                for ( const ResourcePath& modified : modifiedFiles )
                 {
-                    script->reload();
-                    break;
+                    if ( script->matchesFile( modified ) )
+                    {
+                        toReload.push_back( script );
+                        break;
+                    }
                 }
+            }
+        }
+
+        // Reload callbacks may create or destroy scripts, so the lock is not held while they run.
+        for ( Script* script : toReload )
+        {
+            bool stillRegistered = false;
+            {
+                LockGuard<Mutex> lock( g_registry._lock );
+                stillRegistered = eastl::find( g_registry._scripts.cbegin(), g_registry._scripts.cend(), script ) != g_registry._scripts.cend();
+            }
+            if ( stillRegistered )
+            {
+                script->reload();
             }
         }
     }
@@ -161,7 +178,7 @@ bool Script::OnShutdown()
         while ( g_registry._directoriesToWatch.try_dequeue( directory ) )
         {
         }
-        string file;
+        ResourcePath file;
         while ( g_registry._modifiedFiles.try_dequeue( file ) )
         {
         }
@@ -170,11 +187,11 @@ bool Script::OnShutdown()
     return true;
 }
 
-void Script::onScriptModify( [[maybe_unused]] const std::string_view dir, const std::string_view script, const FileUpdateEvent evt )
+void Script::onScriptModify( const std::string_view dir, const std::string_view script, const FileUpdateEvent evt )
 {
     if ( evt != FileUpdateEvent::DELETED && script.ends_with( SCRIPT_EXTENSION ) )
     {
-        g_registry._modifiedFiles.enqueue( string{ script } );
+        g_registry._modifiedFiles.enqueue( ResourcePath{ dir } / script );
     }
 }
 
@@ -191,6 +208,15 @@ Script::FunctionHandle Script::findFunction( const char* name )
         return {};
     }
 
+    const U64 nameHash = _ID( name );
+    for ( const FunctionRef& cached : _functionRefs )
+    {
+        if ( cached._nameHash == nameHash )
+        {
+            return FunctionHandle{ cached._ref, _generation };
+        }
+    }
+
     lua_getglobal( _thread, name );
     if ( !lua_isfunction( _thread, -1 ) )
     {
@@ -201,7 +227,7 @@ Script::FunctionHandle Script::findFunction( const char* name )
 
     const I32 ref = lua_ref( _thread, -1 );
     lua_pop( _thread, 1 );
-    _functionRefs.push_back( ref );
+    _functionRefs.push_back( FunctionRef{ nameHash, ref } );
     return FunctionHandle{ ref, _generation };
 }
 
@@ -293,7 +319,7 @@ bool Script::runBody( const I32 resultCount )
 
     _thread = thread;
     ++_generation;
-    _lastErrorHash = 0u;
+    _loggedErrors.clear();
 
     if ( !_registered && !_scriptFile._fileName.empty() )
     {
@@ -332,9 +358,15 @@ bool Script::finishCall( const I32 argCount )
     return false;
 }
 
-bool Script::matchesFile( const std::string_view fileName ) const
+bool Script::matchesFile( const ResourcePath& filePath ) const
 {
-    return !_scriptFile._fileName.empty() && Util::CompareIgnoreCase( _scriptFile._fileName.c_str(), fileName );
+    if ( _scriptFile._fileName.empty() )
+    {
+        return false;
+    }
+
+    std::error_code error;
+    return std::filesystem::equivalent( (_scriptFile._path / _scriptFile._fileName).fileSystemPath(), filePath.fileSystemPath(), error );
 }
 
 void Script::reload()
@@ -361,9 +393,9 @@ void Script::reload()
 
 void Script::releaseFunctionRefs()
 {
-    for ( const I32 ref : _functionRefs )
+    for ( const FunctionRef& cached : _functionRefs )
     {
-        lua_unref( _state, ref );
+        lua_unref( _state, cached._ref );
     }
     _functionRefs.clear();
 }
@@ -377,14 +409,21 @@ void Script::reportError( lua_State* thread )
 
 void Script::reportError( const std::string_view message )
 {
+    ++_errorCount;
+
     const U64 hash = _ID( message );
-    if ( hash == _lastErrorHash )
+    if ( _loggedErrors.size() >= Config::Scripting::MAX_LOGGED_ERRORS ||
+         eastl::find( _loggedErrors.cbegin(), _loggedErrors.cend(), hash ) != _loggedErrors.cend() )
     {
         return;
     }
 
-    _lastErrorHash = hash;
+    _loggedErrors.push_back( hash );
     Console::errorfn( LOCALE_STR( "SCRIPT_ERROR" ), _name, message );
+    if ( _loggedErrors.size() == Config::Scripting::MAX_LOGGED_ERRORS )
+    {
+        Console::errorfn( LOCALE_STR( "SCRIPT_ERRORS_SUPPRESSED" ), _name );
+    }
 }
 
 void* Script::Allocate( void* userData, void* ptr, const size_t oldSize, const size_t newSize )
