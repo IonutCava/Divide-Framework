@@ -44,19 +44,19 @@ namespace Attorney
         }
         static ResourcePath& CommonAtomLocation() { return ShaderProgram::shaderAtomLocationPrefix[to_base( ShaderType::COUNT )]; }
 
-        static void ExpandIncludes( string& source, eastl::set<U64>& atoms )
+        static void ExpandIncludes( string& source, eastl::vector_set<U64>& atoms )
         {
             ShaderProgram::PreprocessIncludes( "shader test", source, atoms );
         }
 
         static void Parse( const RenderAPI api, const ModuleDefines& defines, ShaderProgram::LoadData& data,
-                           eastl::set<U64>& atoms, ShaderProgram::UniformBlockLayouts& uniformBlocks )
+                           eastl::vector_set<U64>& atoms, ShaderProgram::UniformBlockLayouts& uniformBlocks )
         {
             ShaderProgram::loadAndParseGLSL( "shader test", api, defines, data, uniformBlocks, atoms );
         }
 
         static void Parse( const RenderAPI api, const ModuleDefines& defines, ShaderProgram::LoadData& data,
-                           eastl::set<U64>& atoms )
+                           eastl::vector_set<U64>& atoms )
         {
             ShaderProgram::UniformBlockLayouts uniformBlocks{};
             Parse( api, defines, data, atoms, uniformBlocks );
@@ -536,7 +536,7 @@ TEST_CASE( "Shader thread preprocessing survives repeated initialization", "[sha
         data._sourceFile = "baseVertexShaders.glsl";
         data._sourceName = "baseVertexShaders.Vertex.FullScreenQuad";
         data._shaderName = data._sourceName;
-        eastl::set<U64> atoms;
+        eastl::vector_set<U64> atoms;
         Attorney::ShaderProgramTestAccess::Parse( RenderAPI::Vulkan, {}, data, atoms );
         REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
         CHECK( data._sourceCodeGLSL.find( "gl_Position" ) != string::npos );
@@ -623,7 +623,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
     {
         INFO( include );
         string source = include;
-        eastl::set<U64> atoms;
+        eastl::vector_set<U64> atoms;
         Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
         CHECK( source.find( "#define USE_CUSTOM_TEXTURE_OMR" ) != string::npos );
         CHECK( atoms.contains( _ID( "terrainUtils.cmn" ) ) );
@@ -642,7 +642,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
     {
         INFO( include );
         string source = include;
-        eastl::set<U64> atoms;
+        eastl::vector_set<U64> atoms;
         Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
         CHECK( source.empty() );
     }
@@ -688,7 +688,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         REQUIRE( writeAtom( parentFile, "#include \"child.cmn\"\n" ) );
 
         string source = "#include \"parent.cmn\"";
-        eastl::set<U64> atoms;
+        eastl::vector_set<U64> atoms;
         diagnostics.clear();
         Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
         CHECK( source.empty() );
@@ -800,7 +800,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         REQUIRE( input.good() );
         const std::string contents{ std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{} };
         string source{ contents.c_str(), contents.size() };
-        eastl::set<U64> atoms;
+        eastl::vector_set<U64> atoms;
         Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
         CHECK_FALSE( source.empty() );
         ++shaderSourceCount;
@@ -874,7 +874,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 data._sourceName = variant == 0u ? "terrainTess.Fragment.PrePass" :
                                    variant == 1u ? "terrainTess.Fragment" : "terrainTess.Fragment.LQPass";
                 data._shaderName = data._sourceName;
-                eastl::set<U64> atoms;
+                eastl::vector_set<U64> atoms;
                 Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
                 REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
                 CHECK( atoms.contains( _ID( "terrainUtils.cmn" ) ) );
@@ -940,7 +940,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 data._sourceFile = "terrainTess.glsl";
                 data._sourceName = sourceName;
                 data._shaderName = data._sourceName;
-                eastl::set<U64> atoms;
+                eastl::vector_set<U64> atoms;
                 Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
                 REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
                 CHECK( atoms.contains( _ID( "terrainUtils.cmn" ) ) );
@@ -985,7 +985,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
             std::array<const char*, linkedStages.size()> sourcePointers{};
             std::array<std::unique_ptr<glslang::TShader>, linkedStages.size()> shaders{};
             glslang::TProgram program;
-            eastl::set<U64> atoms;
+            eastl::vector_set<U64> atoms;
             ShaderProgram::UniformBlockLayouts uniformBlocks{};
             for ( size_t i = 0u; i < linkedStages.size(); ++i )
             {
@@ -1111,7 +1111,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 data._sourceFile = "SSAOPass.glsl";
                 data._sourceName = variant._name;
                 data._shaderName = data._sourceName;
-                eastl::set<U64> atoms{};
+                eastl::vector_set<U64> atoms{};
                 diagnostics.clear();
                 ModuleDefines defines{ { "SSAO_SAMPLE_COUNT 8" } };
                 if ( variant._halfGeneration )
@@ -1264,7 +1264,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 data._sourceFile = "water.glsl";
                 data._sourceName = "water.Fragment";
                 data._shaderName = data._sourceName;
-                eastl::set<U64> atoms;
+                eastl::vector_set<U64> atoms;
                 Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
                 REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
                 CHECK( atoms.contains( _ID( "waterComposite.cmn" ) ) );
@@ -1424,7 +1424,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 data._sourceFile = variant._sourceFile;
                 data._sourceName = variant._sourceName;
                 data._shaderName = data._sourceName;
-                eastl::set<U64> atoms;
+                eastl::vector_set<U64> atoms;
                 Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
                 REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
                 const string& source = data._sourceCodeGLSL;
@@ -1546,7 +1546,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
             data._sourceFile = "HiZOcclusionCull.glsl";
             data._sourceName = "HiZOcclusionCull.Compute";
             data._shaderName = data._sourceName;
-            eastl::set<U64> atoms{};
+            eastl::vector_set<U64> atoms{};
             diagnostics.clear();
             Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
             INFO( diagnostics.c_str() );
@@ -1641,7 +1641,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                     data._sourceFile = "OITComposition.glsl";
                     data._sourceName = "OITComposition.Fragment";
                     data._shaderName = data._sourceName;
-                    eastl::set<U64> atoms{};
+                    eastl::vector_set<U64> atoms{};
                     diagnostics.clear();
                     Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
                     INFO( diagnostics.c_str() );
@@ -1725,12 +1725,12 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         ShaderProgram::LoadData original{};
         original._uniforms = vertexUniforms;
         original._reflectionData._uniformBlockBindingIndex = 14u;
-        const eastl::set<U64> originalAtoms{ _ID( "vegetationData.cmn" ) };
+        const eastl::vector_set<U64> originalAtoms{ _ID( "vegetationData.cmn" ) };
         REQUIRE( Reflection::SaveReflectionData( ResourcePath{ tempDir.string() }, ResourcePath{ "vertex.refl" },
                                                  original._reflectionData, original._uniforms, originalAtoms ) );
 
         ShaderProgram::LoadData restored{};
-        eastl::set<U64> restoredAtoms{};
+        eastl::vector_set<U64> restoredAtoms{};
         REQUIRE( Reflection::LoadReflectionData( ResourcePath{ tempDir.string() }, ResourcePath{ "vertex.refl" },
                                                  restored._reflectionData, restored._uniforms, restoredAtoms ) );
         CHECK( restored._uniforms == vertexUniforms );

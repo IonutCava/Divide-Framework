@@ -55,7 +55,7 @@ namespace Divide
             const size_t _loadingHash;
 
             static SharedMutex s_hashLock;
-            static eastl::set<size_t> s_loadingHashes;
+            static fixed_vector<size_t, 64, true> s_loadingHashes;
     };
 
     struct ResourcePoolBase;
