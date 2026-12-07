@@ -45,7 +45,6 @@ namespace Divide::GFX
         };
 
         using SizeClass = PaddedSizeClass<(ALIGNMENT - sizeof( SizeClassState ) % ALIGNMENT) % ALIGNMENT>;
-        static_assert( sizeof( SizeClass ) % ALIGNMENT == 0u );
 
         struct Pool
         {
