@@ -1178,7 +1178,35 @@ namespace Divide
         FlushPipelineBarrier(cmdBuffer, TransitionType::BLIT_WRITE_TO_SHADER_READ, range, namedImage );
     }
 
+    VKSmokeReadback::~VKSmokeReadback() = default;
+
+    void VKSmokeReadback::destroy( const VkDevice device ) noexcept
+    {
+        if ( _fence != VK_NULL_HANDLE )
+        {
+            vkDestroyFence( device, _fence, nullptr );
+            _fence = VK_NULL_HANDLE;
+        }
+        if ( _pool != VK_NULL_HANDLE )
+        {
+            vkDestroyCommandPool( device, _pool, nullptr );
+            _pool = VK_NULL_HANDLE;
+            _commandBuffer = VK_NULL_HANDLE;
+        }
+        _staging.reset();
+        _byteCount = 0u;
+    }
+
     ImageReadbackData vkTexture::readDataForSmoke() const noexcept
+    {
+        VKSmokeReadback readback{};
+        ImageReadbackData data{};
+        readDataForSmoke( readback, data );
+        readback.destroy( VK_API::GetStateTracker()._device->getVKDevice() );
+        return data;
+    }
+
+    void vkTexture::readDataForSmoke( VKSmokeReadback& readback, ImageReadbackData& dataInOut ) const noexcept
     {
         if ( _image == nullptr || _image->_image == VK_NULL_HANDLE || _width == 0u || _height == 0u ||
              !SupportsSmokeReadback( vkFormat(), sampleFlagBits(), _descriptor._layerCount, _depth ) )
@@ -1214,26 +1242,38 @@ namespace Divide
 
         const VkDevice vkDevice = device->getVKDevice();
         const size_t byteCount = to_size( _width ) * to_size( _height ) * 4u;
-        VMABuffer_uptr staging = VKUtil::createStagingBuffer( byteCount, "SMOKE_SCENE_READBACK", true );
-        if ( staging == nullptr || staging->_buffer == VK_NULL_HANDLE || staging->_allocation == VK_NULL_HANDLE ||
-             staging->_allocInfo.pMappedData == nullptr )
+        if ( readback._staging == nullptr || readback._byteCount != byteCount )
         {
-            RenderSmokeTest::Fail( "capture", "Unable to allocate mapped scene readback buffer", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+            readback._staging.reset();
+            readback._staging = VKUtil::createStagingBuffer( byteCount, "SMOKE_SCENE_READBACK", true );
+            if ( readback._staging == nullptr || readback._staging->_buffer == VK_NULL_HANDLE || readback._staging->_allocation == VK_NULL_HANDLE ||
+                 readback._staging->_allocInfo.pMappedData == nullptr )
+            {
+                RenderSmokeTest::Fail( "capture", "Unable to allocate mapped scene readback buffer", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
+            }
+            readback._byteCount = byteCount;
         }
 
-        VkCommandPoolCreateInfo poolInfo = vk::commandPoolCreateInfo();
-        poolInfo.queueFamilyIndex = device->getQueue( QueueType::GRAPHICS )._index;
-        VkCommandPool pool = VK_NULL_HANDLE;
-        checkResult( "vkCreateCommandPool", vkCreateCommandPool( vkDevice, &poolInfo, nullptr, &pool ) );
+        if ( readback._pool == VK_NULL_HANDLE )
+        {
+            VkCommandPoolCreateInfo poolInfo = vk::commandPoolCreateInfo();
+            poolInfo.queueFamilyIndex = device->getQueue( QueueType::GRAPHICS )._index;
+            checkResult( "vkCreateCommandPool", vkCreateCommandPool( vkDevice, &poolInfo, nullptr, &readback._pool ) );
 
-        const VkCommandBufferAllocateInfo allocationInfo = vk::commandBufferAllocateInfo( pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1u );
-        VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
-        checkResult( "vkAllocateCommandBuffers", vkAllocateCommandBuffers( vkDevice, &allocationInfo, &commandBuffer ) );
+            const VkCommandBufferAllocateInfo allocationInfo = vk::commandBufferAllocateInfo( readback._pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1u );
+            checkResult( "vkAllocateCommandBuffers", vkAllocateCommandBuffers( vkDevice, &allocationInfo, &readback._commandBuffer ) );
 
-        const VkFenceCreateInfo fenceInfo = vk::fenceCreateInfo();
-        VkFence fence = VK_NULL_HANDLE;
-        checkResult( "vkCreateFence", vkCreateFence( vkDevice, &fenceInfo, nullptr, &fence ) );
+            const VkFenceCreateInfo fenceInfo = vk::fenceCreateInfo();
+            checkResult( "vkCreateFence", vkCreateFence( vkDevice, &fenceInfo, nullptr, &readback._fence ) );
+        }
+        else
+        {
+            checkResult( "vkResetCommandPool", vkResetCommandPool( vkDevice, readback._pool, 0u ) );
+            checkResult( "vkResetFences", vkResetFences( vkDevice, 1u, &readback._fence ) );
+        }
 
+        const VkCommandBuffer commandBuffer = readback._commandBuffer;
+        const VMABuffer& staging = *readback._staging;
         const VkCommandBufferBeginInfo beginInfo = vk::commandBufferBeginInfo( VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT );
         checkResult( "vkBeginCommandBuffer", vkBeginCommandBuffer( commandBuffer, &beginInfo ) );
 
@@ -1256,7 +1296,7 @@ namespace Divide
         copy.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u };
         copy.imageExtent = { _width, _height, 1u };
         VK_PROFILE( vkCmdCopyImageToBuffer, commandBuffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                    staging->_buffer, 1u, &copy );
+                    staging._buffer, 1u, &copy );
 
         imageBarrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
         imageBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
@@ -1270,7 +1310,7 @@ namespace Divide
         bufferBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
         bufferBarrier.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
         bufferBarrier.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
-        bufferBarrier.buffer = staging->_buffer;
+        bufferBarrier.buffer = staging._buffer;
         bufferBarrier.offset = 0u;
         bufferBarrier.size = byteCount;
         dependency.bufferMemoryBarrierCount = 1u;
@@ -1281,28 +1321,24 @@ namespace Divide
         VkSubmitInfo submit = vk::submitInfo();
         submit.commandBufferCount = 1u;
         submit.pCommandBuffers = &commandBuffer;
-        checkResult( "vkQueueSubmit", device->submitToQueue( QueueType::GRAPHICS, submit, fence ) );
-        checkResult( "vkWaitForFences", vkWaitForFences( vkDevice, 1u, &fence, VK_TRUE, 10'000'000'000ull ) );
+        checkResult( "vkQueueSubmit", device->submitToQueue( QueueType::GRAPHICS, submit, readback._fence ) );
+        checkResult( "vkWaitForFences", vkWaitForFences( vkDevice, 1u, &readback._fence, VK_TRUE, 10'000'000'000ull ) );
 
-        ImageReadbackData data{};
-        data._width = _width;
-        data._height = _height;
-        data._depth = 1u;
-        data._bpp = 4u;
-        data._numComponents = 4u;
-        data._sourceIsBGR = vkFormat() == VK_FORMAT_B8G8R8A8_UNORM || vkFormat() == VK_FORMAT_B8G8R8A8_SRGB;
-        data._data.resize( byteCount );
+        dataInOut._width = _width;
+        dataInOut._height = _height;
+        dataInOut._depth = 1u;
+        dataInOut._bpp = 4u;
+        dataInOut._numComponents = 4u;
+        dataInOut._sourceIsBGR = vkFormat() == VK_FORMAT_B8G8R8A8_UNORM || vkFormat() == VK_FORMAT_B8G8R8A8_SRGB;
+        dataInOut._sourceIsCompressed = false;
+        dataInOut._data.resize( byteCount );
         {
             LockGuard<Mutex> lock( VK_API::GetStateTracker()._allocatorInstance._allocatorLock );
             checkResult( "vmaInvalidateAllocation",
                          vmaInvalidateAllocation( *VK_API::GetStateTracker()._allocatorInstance._allocator,
-                                                  staging->_allocation, 0u, byteCount ) );
-            std::memcpy( data._data.data(), staging->_allocInfo.pMappedData, byteCount );
+                                                  staging._allocation, 0u, byteCount ) );
+            std::memcpy( dataInOut._data.data(), staging._allocInfo.pMappedData, byteCount );
         }
-
-        vkDestroyFence( vkDevice, fence, nullptr );
-        vkDestroyCommandPool( vkDevice, pool, nullptr );
-        return data;
     }
 
     ImageReadbackData vkTexture::readData( const U16 mipLevel, const PixelAlignment& pixelPackAlignment ) const noexcept
