@@ -107,11 +107,13 @@ struct TessellationParams
 [[nodiscard]] U32 TerrainDecodedRawSampleIndex( U32 width, U32 height, U32 terrainWidth, U32 terrainHeight, bool flipHeight ) noexcept;
 
 /// Bytes read from a heightfield RAW and whether the file matched the expected size exactly.
-/// Oversized files keep the leading expectedBytes for CPU consumers; only exact-size files feed Jolt.
+/// Oversized files keep the leading expectedBytes and short files are zero-filled to expectedBytes for CPU consumers;
+/// only exact-size files feed Jolt.
 struct TerrainRawSampleLoad
 {
     vector<U8> _bytes;
     bool _exactSize = false;
+    bool _truncated = false;
 };
 [[nodiscard]] TerrainRawSampleLoad ReadTerrainRawSamples( std::istream& stream, I64 expectedBytes );
 
@@ -122,6 +124,7 @@ struct TerrainCollisionRawUpdate
     vector<U8> _bytes;
     bool _collisionHeightDataValid = false;
     bool _hadTrailingBytes = false;
+    bool _truncated = false;
 };
 /// Pass a successfully opened stream, or nullptr when the RAW file could not be opened.
 [[nodiscard]] TerrainCollisionRawUpdate LoadTerrainCollisionRaw( std::istream* openedStream, I64 expectedBytes );

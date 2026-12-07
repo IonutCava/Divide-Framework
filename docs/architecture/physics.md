@@ -393,12 +393,18 @@ scale. Texture filtering and render tessellation are checked separately.
 
 Terrain bodies are static, use positive finite node scale, and consume one body
 slot per node. A rectangular grid fits into a square heightfield with no-collision
-padding. The padded side is capped at 2048 samples. Missing or undersized RAW data
-keeps the terrain's fallback rendering and navigation geometry and disables
-collision. Oversized RAW files keep the leading sample prefix for CPU consumers
-(navigation and height queries) but still disable the Jolt collider until the
-file matches the expected size exactly. Pose admission uses the cooked
-heightfield's padded world bounds, not only the scene box.
+padding. The padded side is capped at 2048 samples. Missing RAW data keeps the
+terrain's fallback rendering and navigation geometry and disables collision.
+Short RAW files keep every complete sample for CPU consumers (navigation and
+height queries) and zero-fill the missing tail. Oversized RAW files keep the
+leading sample prefix. Both still disable the Jolt collider until the file
+matches the expected size exactly. Pose admission uses the cooked heightfield's
+padded world bounds, not only the scene box.
+
+Body creation checks the cheap pose rules (finite translation and orientation,
+positive finite scale) before it acquires or scans the heightfield. A rejected
+pose logs once and is not retried at frame start until the pending world
+transform or `Terrain::collisionHeightRevision()` changes.
 
 Implemented today, terrain height data loads once: `Terrain::loadResources()`
 runs only from `Terrain::load()`, the resource cache calls `load()` only on newly
