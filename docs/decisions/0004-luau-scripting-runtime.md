@@ -67,7 +67,7 @@ Status: implemented by `Source/Scripting/Script.cpp`.
   nothing. The callable is copied into Luau userdata when it is registered;
   calling it allocates nothing.
 - **Threading.** A `Script` is used by one thread at a time. A file-backed
-  `Script` joins the hot-reload registry after its first successful `eval`;
+  `Script` joins the hot-reload registry on its first `eval`, even a failed one;
   from then on it is used only on the main thread. The registry is guarded by a
   mutex taken briefly on that first `eval`, on destruction and while hot reload
   picks the scripts to reload, never on the call path or while a script runs.
