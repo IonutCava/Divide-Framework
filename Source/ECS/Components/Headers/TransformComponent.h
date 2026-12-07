@@ -215,7 +215,8 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
 
 
   private:
-    // Callers nest one level deep; every scene node pays for the inline slot, and deeper pushes overflow to the heap
+    // Callers usually nest one level deep (WarScene can reach two when a dropped flag is recaptured).
+    // Every scene node pays for each inline slot, so deeper pushes overflow to the heap instead.
     static constexpr size_t TRANSFORM_STACK_INLINE_DEPTH = 1u;
     using TransformStack = std::stack<TransformValues, fixed_vector<TransformValues, TRANSFORM_STACK_INLINE_DEPTH, true>>;
 
