@@ -242,7 +242,7 @@ namespace ScriptDetail
 } //namespace ScriptDetail
 
 template<typename T>
-bool Script::setGlobal( const char* name, const T value )
+bool Script::setGlobal( const char* name, T value )
 {
     static_assert(ScriptDetail::ScriptValue<T>, "Script globals may only be numbers, bool or vec3<F32>");
 
@@ -296,7 +296,7 @@ bool Script::eval( T& resultOut )
 }
 
 template<typename... Args>
-bool Script::call( const FunctionHandle handle, const Args... args )
+bool Script::call( FunctionHandle handle, Args... args )
 {
     static_assert((ScriptDetail::ScriptValue<Args> && ...), "Script calls take numbers, bool or vec3<F32>");
     static_assert(sizeof...(Args) < LUA_MINSTACK, "Too many script call arguments");
