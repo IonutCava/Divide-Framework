@@ -19,10 +19,20 @@ vec3 ApplyFog(in vec3 rgb) // original color of the pixel
     const float b = dvd_fogDetails._colourAndDensity.a;
     if (b > M_EPSILON) {
         const float c = dvd_fogDetails._colourSunScatter.a;
-        const float rayDir = normalize(VAR._vertexW.xyz - dvd_CameraPosition).y;  // camera to point vector
-        const float cameraDistance = distance(VAR._vertexW.xyz, dvd_CameraPosition);    // camera to point distance
-        const float fogAmount = c * exp(-dvd_CameraPosition.y * b) * (1.f - exp(-cameraDistance * rayDir * b)) / (rayDir + M_EPSILON);
-        return mix(rgb, dvd_fogDetails._colourAndDensity.rgb, fogAmount);
+        const vec3 cameraToPoint = VAR._vertexW.xyz - dvd_CameraPosition;
+        const float cameraDistance = length(cameraToPoint);
+        const float rayDir = cameraToPoint.y / max(cameraDistance, M_EPSILON);
+        const float cameraExponent = -dvd_CameraPosition.y * b;
+        const float pointExponent = -VAR._vertexW.y * b;
+        const float opticalHeight = b * cameraToPoint.y;
+        // Fog must stay finite: SSR feeds the lit colour back, so one NaN/Inf here persists as black pixels.
+        // Factor out the larger exponent so each term stays finite; capping the scale only matters once fog saturates.
+        // Small optical heights use the series of (1 - exp(-x)) / x instead of dividing by a near-zero rayDir.
+        const float peakExponent = max(cameraExponent, pointExponent);
+        const float fogAmount = abs(opticalHeight) > 1e-3f
+                              ? c * exp(min(peakExponent, 80.f)) * (exp(cameraExponent - peakExponent) - exp(pointExponent - peakExponent)) / rayDir
+                              : c * exp(min(cameraExponent, 80.f)) * cameraDistance * b * (1.f - 0.5f * opticalHeight);
+        return mix(rgb, dvd_fogDetails._colourAndDensity.rgb, Saturate(fogAmount));
     }
 
     return rgb;
