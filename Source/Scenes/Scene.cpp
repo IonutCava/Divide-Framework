@@ -836,7 +836,7 @@ namespace Divide
 
             _flashLight[idx] = flashLight;
 
-            _cameraUpdateListeners[idx] = playerCamera( idx )->addUpdateListener( [this, idx]( const Camera& cam )
+            _cameraUpdateListeners[idx] = getPlayerForIndex( idx )->camera()->addUpdateListener( [this, idx]( const Camera& cam )
             {
                 if ( idx < Config::MAX_LOCAL_PLAYER_COUNT && idx < _flashLight.size() && _flashLight[idx] )
                 {
@@ -1655,7 +1655,12 @@ namespace Divide
 
         input()->onPlayerRemove( idx );
         state()->onPlayerRemove( idx );
-        _cameraUpdateListeners[idx] = 0u;
+        if ( _cameraUpdateListeners[idx] != 0u )
+        {
+            const bool removed = player->camera()->removeUpdateListener( _cameraUpdateListeners[idx] );
+            DIVIDE_UNUSED( removed );
+            _cameraUpdateListeners[idx] = 0u;
+        }
         if ( _flashLight[idx] != nullptr )
         {
             _sceneGraph->getRoot()->removeChildNode( _flashLight[idx] );
