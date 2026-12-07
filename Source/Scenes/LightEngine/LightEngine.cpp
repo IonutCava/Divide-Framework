@@ -299,7 +299,7 @@ void LightEngine::runBindingCheckStep()
 
     if (!_bindingCheck._failure.empty())
     {
-        failBindingCheck(_bindingCheck._failure.c_str());
+        failBindingCheck(eastl::string_view{ _bindingCheck._failure.data(), _bindingCheck._failure.size() });
     }
     if (script.errorCount() != 0u)
     {
