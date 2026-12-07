@@ -72,6 +72,23 @@ A scene switch still starts the new playlist. Tracks started while paused
 inherit the paused state under `MIX_LockMixer`. An explicit
 `SFXDevice::pauseMusic` also holds music paused until `SFXDevice::resumeMusic`.
 
+## Music configuration
+
+`Configuration::audio.enableMusic` (`<audio><enableMusic>` in `XML/config.xml`,
+default `true`) controls all music playback. `SFXDevice::musicEnabled` reads it,
+and while it is `false`, `SFXDevice::playMusic` neither plays nor preloads a
+track. A playlist request then returns `false` and does not become the current
+playlist. Stop requests and sound effects are unaffected.
+
+The editor toggles it from **File > Options > Music** through
+`SFXDevice::setMusicEnabled`, which marks the configuration changed so the
+choice is saved. Disabling stops the current track; enabling restarts
+playlist 0 of the active scene.
+
+Smoke runs set `audio.enableMusic` from `RenderSmokeTest::MusicRequested()`, so
+music is off unless `--smokeMusic` (`-Music` on `Tools/FrameworkSmokeTest.ps1`)
+is passed. The override stays in memory; `config.xml` is not rewritten.
+
 ## Sound effects and loading
 
 `SFXDevice::playSound` plays a one-shot clip. `SFXDevice::preloadSound` decodes it

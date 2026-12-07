@@ -72,6 +72,10 @@
 		<cameraViewDistance>1000</cameraViewDistance>
 		<horizontalFOV>90</horizontalFOV>
 	</runtime>
+	<audio>
+		<!-- play scene music playlists. Smoke runs keep music off unless --smokeMusic is passed -->
+		<enableMusic>true</enableMusic>
+	</audio>
 	<GUI>
 		<CEGUI>
 			<Enabled>true</Enabled>

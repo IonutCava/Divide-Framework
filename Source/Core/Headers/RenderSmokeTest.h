@@ -74,6 +74,8 @@ namespace Divide::RenderSmokeTest
         bool _gpuScopeTimings{ false };
         bool _serialViewRecording{ false };
         bool _disableBindingCache{ false };
+        // Scene music stays off in smoke runs unless explicitly requested.
+        bool _music{ false };
         MidFrameAllocMode _midFrameAllocs{ MidFrameAllocMode::OFF };
     };
 
@@ -254,7 +256,8 @@ namespace Divide::RenderSmokeTest
             SERIAL_VIEW_RECORDING = 1u << 7u,
             BINDING_CACHE_DISABLED = 1u << 8u,
             MID_FRAME_ALLOCS_REPORT = 1u << 9u,
-            MID_FRAME_ALLOCS_GATE = 1u << 10u
+            MID_FRAME_ALLOCS_GATE = 1u << 10u,
+            MUSIC = 1u << 11u
         };
 
         // Written once by Configure() before the engine starts any other thread, then only read.
@@ -279,6 +282,7 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] inline bool GPUScopeTimingsRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::GPU_SCOPE_TIMINGS ); }
     [[nodiscard]] inline bool SerialViewRecordingRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::SERIAL_VIEW_RECORDING ); }
     [[nodiscard]] inline bool BindingCacheDisabledRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::BINDING_CACHE_DISABLED ); }
+    [[nodiscard]] inline bool MusicRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::MUSIC ); }
     [[nodiscard]] inline bool MidFrameAllocsActive() noexcept
     {
 #if DVD_ALLOCATION_TRACKING

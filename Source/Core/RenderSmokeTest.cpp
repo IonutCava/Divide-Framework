@@ -402,6 +402,16 @@ namespace Divide::RenderSmokeTest
                 }
                 options._disableBindingCache = true;
             }
+            else if ( argument == "--smokeMusic" )
+            {
+                sawOption = true;
+                if ( options._music )
+                {
+                    errorOut = "Duplicate --smokeMusic option";
+                    return ParseResult::ERROR;
+                }
+                options._music = true;
+            }
             else if ( argument == "--smokeMidFrameAllocs" || argument.starts_with( "--smokeMidFrameAllocs=" ) )
             {
                 sawOption = true;
@@ -1203,6 +1213,7 @@ namespace Divide::RenderSmokeTest
                                      bit( options._perfMode && options._gpuScopeTimings, OptionBit::GPU_SCOPE_TIMINGS ) |
                                      bit( options._serialViewRecording, OptionBit::SERIAL_VIEW_RECORDING ) |
                                      bit( options._perfMode && options._disableBindingCache, OptionBit::BINDING_CACHE_DISABLED ) |
+                                     bit( options._music, OptionBit::MUSIC ) |
                                      bit( options._midFrameAllocs == MidFrameAllocMode::REPORT, OptionBit::MID_FRAME_ALLOCS_REPORT ) |
                                      bit( options._midFrameAllocs == MidFrameAllocMode::GATE, OptionBit::MID_FRAME_ALLOCS_GATE ),
                                      std::memory_order_relaxed );

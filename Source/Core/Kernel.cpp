@@ -1103,6 +1103,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         {
             config.debug.renderer.enableRenderAPIBestPractices = false;
         }
+        config.audio.enableMusic = RenderSmokeTest::MusicRequested();
     }
 
     if (config.runtime.targetRenderingAPI >= to_U8(RenderAPI::COUNT))

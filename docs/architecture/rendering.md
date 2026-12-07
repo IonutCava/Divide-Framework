@@ -116,6 +116,11 @@ a fresh device on the same GPU can submit work and complete a fence before
 starting another renderer attempt. A present count or a completed capture does
 not prove that the rendered image is correct; inspect the captured output.
 
+Smoke runs keep scene music off by overriding `audio.enableMusic` in memory.
+Pass `-Music` on `Tools/FrameworkSmokeTest.ps1` (or `--smokeMusic` directly on
+`Divide-Framework`) to play music during the run. See
+[Audio](audio.md#music-configuration).
+
 Use the runner's preflight mode before relying on local debugger or process
 supervision. See [GPU resources](gpu-resources.md#vulkan-smoke-readback-and-recovery)
 for readback and recovery behavior.

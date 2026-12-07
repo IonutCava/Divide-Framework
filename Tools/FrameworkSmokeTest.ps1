@@ -35,6 +35,7 @@ param(
     [switch] $GpuScopeTimings,
     [switch] $SerialViewRecording,
     [switch] $DisableBindingCache,
+    [switch] $Music,
     [ValidateSet('Off', 'Report', 'Gate')]
     [string] $MidFrameAllocations = 'Off',
     [ValidateSet('Debug', 'Release')]
@@ -2491,6 +2492,7 @@ int main(int argc, char** argv)
         editorPaused = [bool]$EditorPaused
         serialViewRecording = [bool]$SerialViewRecording
         disableBindingCache = [bool]$DisableBindingCache
+        music = [bool]$Music
         approvedStalledNonDeviceLoss = $approvedStalledNonDevice
         renderTimeoutSeconds = $RenderTimeoutSeconds
         maxAttempts = $MaxAttempts
@@ -2538,6 +2540,7 @@ int main(int argc, char** argv)
     if ($GpuScopeTimings) { $arguments += '--smokeGpuScopeTimings' }
     if ($SerialViewRecording) { $arguments += '--smokeSerialViewRecording' }
     if ($DisableBindingCache) { $arguments += '--smokeDisableBindingCache' }
+    if ($Music) { $arguments += '--smokeMusic' }
     if ($MidFrameAllocations -ne 'Off') { $arguments += "--smokeMidFrameAllocs=$script:MidFrameAllocationsLower" }
     $program = $engine.Executable
     if ($debugger)
