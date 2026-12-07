@@ -76,6 +76,31 @@ namespace Divide {
         dirtyComponents.clear();
     }
 
+    void TransformSystem::resolveWorldTransforms(const std::span<SceneGraphNode* const> nodes)
+    {
+        if (nodes.empty())
+        {
+            return;
+        }
+
+        if (++_worldUpdateEpoch == 0u)
+        {
+            for (TransformComponent* comp : _componentCache)
+            {
+                comp->_worldResolutionEpoch = 0u;
+            }
+            ++_worldUpdateEpoch;
+        }
+
+        for (SceneGraphNode* node : nodes)
+        {
+            if (TransformComponent* transform = node != nullptr ? node->get<TransformComponent>() : nullptr)
+            {
+                computeWorldMatrix(transform);
+            }
+        }
+    }
+
     void TransformSystem::PostUpdate(const F32 dt)
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
