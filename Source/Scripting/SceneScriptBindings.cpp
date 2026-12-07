@@ -29,6 +29,19 @@ namespace
         return node->get<DirectionalLightComponent>();
     }
 
+    [[nodiscard]] bool IsUnormColour( const vec3<F32> colour ) noexcept
+    {
+        for ( const F32 channel : { colour.x, colour.y, colour.z } )
+        {
+            // Written so NaN fails the check
+            if ( !(channel >= 0.f && channel <= 1.f) )
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     constexpr const char* g_callNames[] =
     {
         "findNode",
@@ -43,8 +56,7 @@ namespace
 }
 
 SceneScriptBindings::SceneScriptBindings( SceneGraph* sceneGraph )
-    : _structureRevision( sceneGraph != nullptr ? sceneGraph->structureRevision() : 0u )
-    , _sceneGraph( sceneGraph )
+    : _sceneGraph( sceneGraph )
 {
 }
 
@@ -61,7 +73,14 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setPosition", [this]( const I32 handle, const vec3<F32> position ) { setPosition( handle, position ); } ) && ret;
     ret = script.registerFunction( "setRotation", [this]( const I32 handle, const F32 yaw, const F32 pitch, const F32 roll ) { setRotation( handle, yaw, pitch, roll ); } ) && ret;
     ret = script.registerFunction( "setScale", [this]( const I32 handle, const vec3<F32> scale ) { setScale( handle, scale ); } ) && ret;
-    ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const vec3<F32> colour ) { setLightColour( handle, colour ); } ) && ret;
+    ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const vec3<F32> colour )
+    {
+        if ( !IsUnormColour( colour ) )
+        {
+            throw std::invalid_argument( "setLightColour: each colour channel must be finite and in [0, 1]" );
+        }
+        setLightColour( handle, colour );
+    }) && ret;
     ret = script.registerFunction( "setLightIntensity", [this]( const I32 handle, const F32 intensity ) { setLightIntensity( handle, intensity ); } ) && ret;
     ret = script.registerFunction( "setLightRange", [this]( const I32 handle, const F32 range ) { setLightRange( handle, range ); } ) && ret;
     return ret;
@@ -76,8 +95,6 @@ I32 SceneScriptBindings::findNode( const std::string_view name )
         return -1;
     }
 
-    refreshNodes();
-
     const I64 guid = node->getGUID();
     for ( size_t i = 0u; i < _nodes.size(); ++i )
     {
@@ -87,32 +104,8 @@ I32 SceneScriptBindings::findNode( const std::string_view name )
         }
     }
 
-    _nodes.push_back( NodeEntry{ guid, node, node->get<TransformComponent>(), FindLight( node ) } );
+    _nodes.push_back( NodeEntry{ guid, _sceneGraph->structureRevision(), node, node->get<TransformComponent>(), FindLight( node ) } );
     return to_I32( _nodes.size() - 1u );
-}
-
-void SceneScriptBindings::refreshNodes()
-{
-    const U64 structureRevision = _sceneGraph->structureRevision();
-    if ( structureRevision == _structureRevision )
-    {
-        return;
-    }
-    _structureRevision = structureRevision;
-
-    // Handles are indices, so dead entries are cleared in place rather than erased
-    for ( NodeEntry& node : _nodes )
-    {
-        if ( node._guid == -1 )
-        {
-            continue;
-        }
-
-        SceneGraphNode* liveNode = _sceneGraph->findNodeByGUID( node._guid );
-        node = liveNode != nullptr
-             ? NodeEntry{ node._guid, liveNode, liveNode->get<TransformComponent>(), FindLight( liveNode ) }
-             : NodeEntry{};
-    }
 }
 
 const SceneScriptBindings::NodeEntry* SceneScriptBindings::entry( const I32 handle )
@@ -122,9 +115,17 @@ const SceneScriptBindings::NodeEntry* SceneScriptBindings::entry( const I32 hand
         return nullptr;
     }
 
-    refreshNodes();
+    // Handles are indices, so a dead entry is cleared in place rather than erased
+    NodeEntry& node = _nodes[to_size( handle )];
+    const U64 structureRevision = _sceneGraph->structureRevision();
+    if ( node._guid != -1 && node._revision != structureRevision )
+    {
+        SceneGraphNode* liveNode = _sceneGraph->findNodeByGUID( node._guid );
+        node = liveNode != nullptr
+             ? NodeEntry{ node._guid, structureRevision, liveNode, liveNode->get<TransformComponent>(), FindLight( liveNode ) }
+             : NodeEntry{};
+    }
 
-    const NodeEntry& node = _nodes[to_size( handle )];
     return node._node != nullptr ? &node : nullptr;
 }
 
@@ -164,6 +165,11 @@ void SceneScriptBindings::setScale( const I32 handle, const vec3<F32> scale )
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
     {
+        // A uniform-scaling node keeps only X, so a script that asks for distinct axes switches the node to non-uniform scaling
+        if ( !IsUniform( scale, EPSILON_F32 ) )
+        {
+            node->_transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
+        }
         node->_transform->setScale( scale );
     }
 }

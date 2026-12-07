@@ -20,8 +20,10 @@ class TransformComponent;
 ///                                              position set earlier in the same frame
 ///   setPosition(handle, position)           vector, local space, metres
 ///   setRotation(handle, yaw, pitch, roll)   degrees
-///   setScale(handle, scale)                 vector
-///   setLightColour(handle, colour)          vector (r, g, b); point, spot or directional light
+///   setScale(handle, scale)                 vector; unequal components make the node
+///                                              scale non-uniformly
+///   setLightColour(handle, colour)          vector (r, g, b), each channel in [0, 1];
+///                                              point, spot or directional light
 ///   setLightIntensity(handle, value)
 ///   setLightRange(handle, metres)
 ///
@@ -44,6 +46,7 @@ public:
     void setPosition( I32 handle, vec3<F32> position );
     void setRotation( I32 handle, F32 yaw, F32 pitch, F32 roll );
     void setScale( I32 handle, vec3<F32> scale );
+    /// Each channel must be finite and in [0, 1]; scripts get a Luau error otherwise
     void setLightColour( I32 handle, vec3<F32> colour );
     void setLightIntensity( I32 handle, F32 intensity );
     void setLightRange( I32 handle, F32 range );
@@ -55,18 +58,19 @@ private:
     struct NodeEntry
     {
         I64 _guid{ -1 };
+        /// SceneGraph::structureRevision() when this entry's pointers were last resolved
+        U64 _revision{ 0u };
         SceneGraphNode* _node{ nullptr };
         TransformComponent* _transform{ nullptr };
         Light* _light{ nullptr };
     };
 
+    /// Re-resolves the handle's cached node and component pointers if a node was destroyed or
+    /// gained or lost a component since they were resolved
     [[nodiscard]] const NodeEntry* entry( I32 handle );
-    /// Re-resolves cached node and component pointers after a node is destroyed or loses a component
-    void refreshNodes();
 
 private:
     vector<NodeEntry> _nodes;
-    U64 _structureRevision{ 0u };
     SceneGraph* _sceneGraph{ nullptr };
 };
 

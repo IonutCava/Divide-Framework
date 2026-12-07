@@ -649,6 +649,26 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
     CHECK_EQUAL( input.errorCount(), 0u );
 }
 
+TEST_CASE( "Scene script light colours must be finite and in the unit range", "[scripting]" )
+{
+    const ScriptTestScope scope{};
+
+    SceneScriptBindings bindings( nullptr );
+    Script input( R"(
+        function colour(r, g, b) setLightColour(-1, vector.create(r, g, b)) end
+        function notANumber() setLightColour(-1, vector.create(0/0, 0, 0)) end
+    )" );
+    CHECK_TRUE( bindings.registerWith( input ) );
+    CHECK_TRUE( input.eval() );
+
+    const Script::FunctionHandle colour = input.findFunction( "colour" );
+    CHECK_TRUE( input.call( colour, 0.0, 0.5, 1.0 ) );
+    CHECK_FALSE( input.call( colour, 2.0, 0.0, 0.0 ) );
+    CHECK_FALSE( input.call( colour, 0.0, -0.1, 0.0 ) );
+    CHECK_FALSE( input.call( input.findFunction( "notANumber" ) ) );
+    CHECK_EQUAL( input.errorCount(), 3u );
+}
+
 TEST_CASE( "Script handles only run on the script that issued them", "[scripting]" )
 {
     const ScriptTestScope scope{};

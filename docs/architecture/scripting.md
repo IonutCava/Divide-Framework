@@ -128,8 +128,8 @@ also moves a box:
 | `getPosition(handle)` | `vector`, local space, including a position set earlier in the same frame |
 | `setPosition(handle, position)` | `vector`, local position in metres |
 | `setRotation(handle, yaw, pitch, roll)` | Local rotation in degrees |
-| `setScale(handle, scale)` | `vector`, local scale |
-| `setLightColour(handle, colour)` | `vector` (r, g, b), colour of the node's point, spot or directional light |
+| `setScale(handle, scale)` | `vector`, local scale; a scale with unequal components switches the node to non-uniform scaling |
+| `setLightColour(handle, colour)` | `vector` (r, g, b), each channel in [0, 1], colour of the node's point, spot or directional light; a channel outside that range or not finite raises a Luau error |
 | `setLightIntensity(handle, value)` | Intensity of the node's light |
 | `setLightRange(handle, metres)` | Range of the node's light |
 
@@ -142,9 +142,10 @@ Rules:
   `Scene::postLoadMainThread()`, so nodes loaded from XML exist.
 - A handle becomes invalid when its node is destroyed, and light calls stop
   once the node loses its light. `SceneGraph::structureRevision()` changes
-  whenever a node is destroyed or gains or loses a component; the bindings
-  compare it once per call and, only when it changed, re-resolve each handle
-  with the constant-time `SceneGraph::findNodeByGUID()`.
+  whenever a node is destroyed or gains or loses a component. Each handle
+  remembers the revision it was resolved at; a call compares it and, only when
+  it changed, re-resolves that one handle with the constant-time
+  `SceneGraph::findNodeByGUID()`.
 - An invalid handle, or a light call on a node without a light, does nothing.
 - `SceneScriptBindings` must outlive every script it is registered with.
 - Bindings created without a scene graph find nothing; every call is inert.

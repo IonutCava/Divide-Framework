@@ -454,7 +454,7 @@ Its contract:
   - *Memory:* the script VM, logged at load as `LightEngine: light animation
     script VM uses [ N ] bytes` (about 410 KB in the smoke run: about 330 KB
     for the VM and its libraries, the rest for the script and its 100-light
-    tables), plus 32 bytes per light for the binding handle entry. Budget:
+    tables), plus 40 bytes per light for the binding handle entry. Budget:
     512 KB for the VM and 64 bytes per light on the C++ side.
 - **Tests:** `Source/UnitTests/Test-Engine/ScriptingTests.cpp` covers the
   runtime and the scene-node calls without a scene graph, including a
