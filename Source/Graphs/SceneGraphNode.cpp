@@ -829,7 +829,7 @@ void SceneGraphNode::processEvents()
             {
                 PROFILE_SCOPE("TransformUpdated", Profiler::Category::Scene );
                 Attorney::SceneGraphSGN::onNodeMoved(sceneGraph(), *this);
-                Attorney::SceneGraphSGN::onNodeSpatialChange(sceneGraph(), *this);
+                Attorney::SceneGraphSGN::onNodeSpatialChange(sceneGraph(), *this, true);
             } break;
             case ECS::CustomEvent::Type::AnimationUpdated:
             case ECS::CustomEvent::Type::BoundsUpdated:

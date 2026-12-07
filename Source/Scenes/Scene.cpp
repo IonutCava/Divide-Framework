@@ -1935,6 +1935,7 @@ namespace Divide
 
         sceneRuntimeUS( sceneRuntimeUS() + deltaTimeUS );
 
+        _lightPool->onSimulationTick();
         updateSceneStateInternal( deltaTimeUS );
         // After game logic so this tick's node edits reach the bodies, and before the ECS update so
         // write-back transforms, child transforms and bounds all resolve within this tick

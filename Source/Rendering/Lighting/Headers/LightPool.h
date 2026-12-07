@@ -174,7 +174,10 @@ class LightPool final : public FrameListener,
 
     void preRenderAllPasses(const Camera* playerCamera);
 
-    void onVolumeMoved(const BoundingSphere& volume, bool staticSource);
+    /// poseInterpolates: the caster's rendered pose changes on every frame until the next simulation tick
+    void onVolumeMoved(const BoundingSphere& volume, bool staticSource, bool poseInterpolates = false);
+    /// Start of every simulation tick, before nodes report this tick's movement.
+    void onSimulationTick();
     void invalidateShadowLayers(const BoundingSphere& volume, U32 layerMask, LightType lightType,
                                 const std::optional<BoundingSphere>& influenceBounds = std::nullopt);
     void onVolumeChanged(const BoundingSphere& previous, bool previousStatic,
@@ -271,6 +274,7 @@ class LightPool final : public FrameListener,
     mutable SharedMutex _movedSceneVolumesLock;
     fixed_vector<MovingVolume, Config::MAX_VISIBLE_NODES, true> _movedSceneVolumes;
     ShadowMovementBatch _shadowMovementBatch;
+    InterpolatingShadowCasters<fixed_vector<MovingVolume, Config::Lighting::INTERPOLATING_SHADOW_CASTERS_INLINE, true>> _interpolatingCasters;
 
     mutable SharedMutex _lightLock{};
     vector<Light*> _boundsUpdateLights;

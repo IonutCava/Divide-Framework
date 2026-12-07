@@ -172,7 +172,8 @@ class SceneGraph final : NonCopyable,
     void onNodeDestroy(SceneGraphNode* oldNode);
     void onNodeAdd(SceneGraphNode* newNode, bool reparented = false);
     void onNodeUpdated(const SceneGraphNode& node);
-    void onNodeSpatialChange(const SceneGraphNode& node);
+    /// poseInterpolates: the change moves the rendered pose on every frame until the next simulation tick
+    void onNodeSpatialChange(const SceneGraphNode& node, bool poseInterpolates = false);
 
     bool frameStarted(const FrameEvent& evt) override;
     bool frameEnded(const FrameEvent& evt) override;
@@ -241,9 +242,9 @@ class SceneGraphSGN
         sceneGraph->onNodeUpdated(node);
     }
 
-    static void onNodeSpatialChange(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node)
+    static void onNodeSpatialChange(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node, const bool poseInterpolates = false)
     {
-        sceneGraph->onNodeSpatialChange(node);
+        sceneGraph->onNodeSpatialChange(node, poseInterpolates);
     }
 
     static void onNodeEvent(Divide::SceneGraph* sceneGraph, SceneGraphNode* node)
