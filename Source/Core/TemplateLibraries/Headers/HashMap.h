@@ -36,7 +36,6 @@
 #include "Platform/Headers/PlatformDataTypes.h"
 
 #include <EASTL/unordered_map.h>
-#include <EASTL/intrusive_hash_map.h>
 
 namespace Divide {
 
@@ -55,9 +54,6 @@ namespace Divide {
     using hashMap = hashAlg::unordered_map<K, V, HashFun, Predicate>;
     template <typename K, typename V, typename HashFun = Divide::HashType<K>, typename Predicate = eastl::equal_to<K>>
     using hashPairReturn = hashAlg::pair<typename hashMap<K, V, HashFun, Predicate>::iterator, bool>;
-
-    template <typename K, typename V>
-    using hashMapIntrusive = hashAlg::intrusive_hash_map<K, V, 37>;
 
     template<class T, bool>
     struct hasher
