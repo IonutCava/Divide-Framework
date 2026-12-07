@@ -450,6 +450,16 @@ namespace Divide::RenderSmokeTest
                 }
                 options._disableBindingCache = true;
             }
+            else if ( argument == "--smokeMusic" )
+            {
+                sawOption = true;
+                if ( options._music )
+                {
+                    errorOut = "Duplicate --smokeMusic option";
+                    return ParseResult::ERROR;
+                }
+                options._music = true;
+            }
             else if ( argument == "--smokeMidFrameAllocs" || argument.starts_with( "--smokeMidFrameAllocs=" ) )
             {
                 sawOption = true;
@@ -1369,6 +1379,7 @@ namespace Divide::RenderSmokeTest
                                      bit( options._perfMode && options._gpuScopeTimings, OptionBit::GPU_SCOPE_TIMINGS ) |
                                      bit( options._serialViewRecording, OptionBit::SERIAL_VIEW_RECORDING ) |
                                      bit( options._perfMode && options._disableBindingCache, OptionBit::BINDING_CACHE_DISABLED ) |
+                                     bit( options._music, OptionBit::MUSIC ) |
                                      bit( options._midFrameAllocs == MidFrameAllocMode::REPORT, OptionBit::MID_FRAME_ALLOCS_REPORT ) |
                                      bit( options._midFrameAllocs == MidFrameAllocMode::GATE, OptionBit::MID_FRAME_ALLOCS_GATE ) |
                                      bit( !options._cameraScript.empty(), OptionBit::CAMERA_SCRIPT ) |
@@ -1376,10 +1387,11 @@ namespace Divide::RenderSmokeTest
                                      bit( options._frameCapture._every != 0u, OptionBit::FRAME_CAPTURE ),
                                      std::memory_order_relaxed );
         }
-        Emit( "START run=%s target=%u backend=%s project=%s scene=%s", state._options._runID.c_str(), state._options._targetPresents,
+        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u", state._options._runID.c_str(), state._options._targetPresents,
               state._options._backend == Backend::VULKAN ? "Vulkan" : "OpenGL",
               state._options._project.empty() ? "<default>" : state._options._project.c_str(),
-              state._options._scene.empty() ? "<first>" : state._options._scene.c_str() );
+              state._options._scene.empty() ? "<first>" : state._options._scene.c_str(),
+              state._options._music ? 1u : 0u );
         if ( state._options._supervisorGate )
         {
 #if defined(IS_WINDOWS_BUILD)
