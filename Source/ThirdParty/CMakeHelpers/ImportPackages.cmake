@@ -50,7 +50,6 @@ set(fcpp_SOURCE_DIR                  "${DIVIDE_VENDORED_DIR}/fcpp")
 set(imgui_club_SOURCE_DIR            "${DIVIDE_VENDORED_DIR}/imgui_club")
 set(icon_font_cpp_headers_SOURCE_DIR "${DIVIDE_VENDORED_DIR}/IconFontCppHeaders")
 set(imguizmo_SOURCE_DIR              "${DIVIDE_VENDORED_DIR}/ImGuizmo")
-set(chaiscript_SOURCE_DIR            "${DIVIDE_VENDORED_DIR}/ChaiScript")
 set(imgui_node_editor_SOURCE_DIR     "${DIVIDE_VENDORED_DIR}/imgui-node-editor")
 
 add_library(divide_imgui_node_editor STATIC
@@ -85,7 +84,6 @@ include_directories(
     ${imgui_club_SOURCE_DIR}
     ${icon_font_cpp_headers_SOURCE_DIR}
     ${imguizmo_SOURCE_DIR}
-    ${chaiscript_SOURCE_DIR}/include
     #${SDL3_mixer_SOURCE_DIR}/include
     ${nri_SOURCE_DIR}/include
 )
