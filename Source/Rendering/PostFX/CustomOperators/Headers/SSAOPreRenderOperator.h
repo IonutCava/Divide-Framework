@@ -80,10 +80,6 @@ class SSAOPreRenderOperator final : public PreRenderOperator {
 
     [[nodiscard]] bool ready() const noexcept override;
 
-   protected:
-       void onToggle(const bool state) override { PreRenderOperator::onToggle(state); _stateChanged = true; }
-       void prepare(PlayerIndex idx, GFX::CommandBuffer& bufferInOut) override;
-
    private:
     [[nodiscard]] UniformData& generationConstants() noexcept { return _ssaoGenerateConstants[_genHalfRes ? 1u : 0u]; }
 
@@ -120,7 +116,6 @@ class SSAOPreRenderOperator final : public PreRenderOperator {
     std::array<I32, 2> _kernelSize = { { 3, 3 } };
     U8  _kernelSampleCount[2] = { 0u, 0u };
     bool _blur[2] = { false, false };
-    bool _stateChanged = false;
     bool _genHalfRes = false;
 };
 
