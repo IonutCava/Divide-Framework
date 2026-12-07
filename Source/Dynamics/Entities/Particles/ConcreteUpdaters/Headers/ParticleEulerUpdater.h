@@ -40,13 +40,15 @@ namespace Divide {
 class ParticleEulerUpdater final : public ParticleUpdater {
    public:
     float3 _globalAcceleration = VECTOR3_ZERO;
+    F32 _gravityMultiplier = 1.f;
 
    public:
-    ParticleEulerUpdater(PlatformContext& context) noexcept : ParticleUpdater(context)
-    {
-    }
+    using ParticleUpdater::ParticleUpdater;
+
+    [[nodiscard]] U32 requiredChannels() const noexcept override { return to_U32(ParticleDataProperties::PROPERTIES_POS) | to_U32(ParticleDataProperties::PROPERTIES_VEL) | to_U32(ParticleDataProperties::PROPERTIES_ACC); }
 
     void update(U64 deltaTimeUS, ParticleData& p) override;
+    void update(U64 deltaTimeUS, ParticleData& p, const float3& sceneGravity) override;
 };
 }
 #endif //DVD_PARTICLE_EULER_UPDATER_H_
