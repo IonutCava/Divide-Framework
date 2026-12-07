@@ -39,7 +39,7 @@ public:
     /// The bindings must outlive the script they are registered with.
     bool registerWith( Script& script );
 
-    [[nodiscard]] I32 findNode( std::string_view name );
+    [[nodiscard]] I32 findNode( eastl::string_view name );
     [[nodiscard]] vec3<F32> getPosition( I32 handle );
     void setPosition( I32 handle, vec3<F32> position );
     void setRotation( I32 handle, F32 yaw, F32 pitch, F32 roll );
@@ -49,7 +49,7 @@ public:
     void setLightRange( I32 handle, F32 range );
 
     /// Names of every call registerWith exposes to scripts
-    [[nodiscard]] static std::span<const char* const> CallNames() noexcept;
+    [[nodiscard]] static eastl::span<const char* const> CallNames() noexcept;
 
 private:
     struct NodeEntry
