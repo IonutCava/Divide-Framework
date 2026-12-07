@@ -2,139 +2,149 @@
 
 #include "Headers/ParticleData.h"
 
-#include "Core/Headers/Kernel.h"
-#include "Core/Headers/PlatformContext.h"
-#include "Platform/Video/Headers/GFXDevice.h"
-
-namespace Divide {
-
-ParticleData::ParticleData(GFXDevice& context, const U32 particleCount, const U32 optionsMask)
-    : _context(context)
+namespace Divide
 {
-    _isBillboarded = true;
-    // Default particles are quad sprites.
-    // To optimise fillrate we could provide geometry that tightly fits the particle's texture
-    _particleGeometryVertices.resize(4);
-    _particleGeometryVertices[0].set(-0.5f,  0.5f, 0.0f);
-    _particleGeometryVertices[1].set(-0.5f, -0.5f, 0.0f);
-    _particleGeometryVertices[2].set(0.5f,  0.5f, 0.0f);
-    _particleGeometryVertices[3].set(0.5f, -0.5f, 0.0f);
-    _particleGeometryType = PrimitiveTopology::TRIANGLE_STRIP;
+
+ParticleData::ParticleData(const U32 particleCount, const U32 optionsMask)
+    : _particleGeometryVertices{
+        {-0.5f,  0.5f, 0.0f},
+        {-0.5f, -0.5f, 0.0f},
+        { 0.5f,  0.5f, 0.0f},
+        { 0.5f, -0.5f, 0.0f}
+    },
+      _particleGeometryType(PrimitiveTopology::TRIANGLE_STRIP)
+{
     generateParticles(particleCount, optionsMask);
 }
 
-ParticleData::~ParticleData()
+ParticleData::ParticleData(GFXDevice&, const U32 particleCount, const U32 optionsMask)
+    : ParticleData(particleCount, optionsMask)
 {
 }
 
-void ParticleData::generateParticles(const U32 particleCount, const U32 optionsMask) {
+void ParticleData::generateParticles(const U32 particleCount, const U32 optionsMask)
+{
     _totalCount = particleCount;
-    _aliveCount = 0;
+    _aliveCount = 0u;
+    _retiredCount = 0u;
     _optionsMask = optionsMask;
 
-    _indices.clear();
-    _position.clear();
-    _velocity.clear();
-    _acceleration.clear();
-    _misc.clear();
-    _colour.clear();
-    _startColour.clear();
-    _endColour.clear();
+    const auto channelSize = [this](const ParticleDataProperties channel)
+    {
+        return (_optionsMask & to_U32(channel)) != 0u ? _totalCount : 0u;
+    };
+    _position.resize(channelSize(ParticleDataProperties::PROPERTIES_POS));
+    _previousY.resize(_position.size());
+    _velocity.resize(channelSize(ParticleDataProperties::PROPERTIES_VEL));
+    _acceleration.resize(channelSize(ParticleDataProperties::PROPERTIES_ACC));
+    _colour.resize(channelSize(ParticleDataProperties::PROPERTIES_COLOR));
+    _startColour.resize(channelSize(ParticleDataProperties::PROPERTIES_COLOR_TRANS));
+    _endColour.resize(_startColour.size());
+    _misc.resize(_totalCount);
+    initializeRange(0u, _totalCount);
+}
 
-    if (_totalCount > 0) {
-        if (_optionsMask & to_U32(ParticleDataProperties::PROPERTIES_POS))
+bool ParticleData::hasChannels(const U32 required) const noexcept
+{
+    const auto channelIsReady = [this, required](const ParticleDataProperties channel, const size_t count)
+    {
+        return (required & to_U32(channel)) == 0u || count == _totalCount;
+    };
+    return (_optionsMask & required) == required &&
+           _misc.size() == _totalCount &&
+           channelIsReady(ParticleDataProperties::PROPERTIES_POS, _position.size()) &&
+           channelIsReady(ParticleDataProperties::PROPERTIES_POS, _previousY.size()) &&
+           channelIsReady(ParticleDataProperties::PROPERTIES_VEL, _velocity.size()) &&
+           channelIsReady(ParticleDataProperties::PROPERTIES_ACC, _acceleration.size()) &&
+           channelIsReady(ParticleDataProperties::PROPERTIES_COLOR, _colour.size()) &&
+           channelIsReady(ParticleDataProperties::PROPERTIES_COLOR_TRANS, _startColour.size()) &&
+           channelIsReady(ParticleDataProperties::PROPERTIES_COLOR_TRANS, _endColour.size());
+}
+
+void ParticleData::initializeRange(const U32 startIndex, const U32 endIndex) noexcept
+{
+    const auto reset = [startIndex, endIndex](auto& channel, const auto& value)
+    {
+        if (!channel.empty())
         {
-            _position.resize(_totalCount, float4(0.0f));
+            eastl::fill(channel.begin() + startIndex, channel.begin() + endIndex, value);
         }
-        if (_optionsMask & to_U32(ParticleDataProperties::PROPERTIES_VEL))
+    };
+    reset(_position, float4{0.f, 0.f, 0.f, 1.f});
+    reset(_previousY, 0.f);
+    reset(_velocity, VECTOR4_ZERO);
+    reset(_acceleration, VECTOR4_ZERO);
+    reset(_misc, float4{1.f, 0.f, 1.f, 0.f});
+    reset(_colour, DefaultColours::WHITE);
+    reset(_startColour, DefaultColours::WHITE);
+    reset(_endColour, DefaultColours::WHITE);
+}
+
+void ParticleData::kill(const U32 index) noexcept
+{
+    if (DIVIDE_ASSERT(index < _aliveCount, "Particle kill requires a live slot"))
+    {
+        --_aliveCount;
+        ++_retiredCount;
+        if (index != _aliveCount)
         {
-            _velocity.resize(_totalCount, float4(0.0f));
+            swapData(index, _aliveCount);
         }
-        if (_optionsMask & to_U32(ParticleDataProperties::PROPERTIES_ACC))
-        {
-            _acceleration.resize(_totalCount, float4(0.0f));
-        }
-        if (_optionsMask & to_U32(ParticleDataProperties::PROPERTIES_COLOR))
-        {
-            _colour.resize(_totalCount, FColour4(0.0f));
-        }
-        if (_optionsMask & to_U32(ParticleDataProperties::PROPERTIES_COLOR_TRANS))
-        {
-            _startColour.resize(_totalCount, FColour4(0.0f));
-            _endColour.resize(_totalCount, FColour4(0.0f));
-        }
-        _misc.resize(_totalCount, float4(0.0f));
     }
 }
 
-void ParticleData::kill(const U32 index) {
-    swapData(index, _aliveCount - 1);
-    _aliveCount--;
+void ParticleData::wake(const U32 index) noexcept
+{
+    wakeRange(index, index + 1u);
 }
 
-void ParticleData::wake(U32 /*index*/) {
-    //swapData(index, _aliveCount);
-    _aliveCount++;
-}
-
-void ParticleData::sort() {
-    const U32 count = aliveCount();
-
-    _indices.resize(count);
-    _renderingPositions.resize(count);
-    _renderingColours.resize(count);
-
-    for (U32 i = 0; i < count; ++i) {
-        _indices[i] = { i, _misc[i].w };
-    }
-
-    eastl::sort(eastl::begin(_indices),
-                eastl::end(_indices),
-                [](const std::pair<U32, F32>& indexA, const std::pair<U32, F32>& indexB) {
-                    return indexA.second > indexB.second;
-                });
-
-    for (U32 i = 0; i < count; ++i) {
-        const U32 index = _indices[i].first;
-        _renderingPositions[i].set(_position[index]);
-        Util::ToByteColour(_colour[index], _renderingColours[i]);
+void ParticleData::wakeRange(const U32 startIndex, const U32 endIndex) noexcept
+{
+    if (DIVIDE_ASSERT(startIndex == _aliveCount && endIndex >= startIndex && endIndex <= _totalCount,
+                      "Particle wake requires a range starting at the first free slot"))
+    {
+        _aliveCount = endIndex;
     }
 }
 
-void ParticleData::swapData(const U32 indexA, const U32 indexB) {
-    if (_optionsMask & to_U32(ParticleDataProperties::PROPERTIES_POS))
+void ParticleData::swapData(const U32 indexA, const U32 indexB) noexcept
+{
+    if (!_position.empty())
     {
-        _position[indexA].set(_position[indexB]);
+        _position[indexA] = _position[indexB];
+        _previousY[indexA] = _previousY[indexB];
     }
-    if (_optionsMask & to_U32(ParticleDataProperties::PROPERTIES_VEL))
+    if (!_velocity.empty())
     {
-        _velocity[indexA].set(_velocity[indexB]);
+        _velocity[indexA] = _velocity[indexB];
     }
-    if (_optionsMask & to_U32(ParticleDataProperties::PROPERTIES_ACC))
+    if (!_acceleration.empty())
     {
-        _acceleration[indexA].set(_acceleration[indexB]);
+        _acceleration[indexA] = _acceleration[indexB];
     }
-    if (_optionsMask & to_U32(ParticleDataProperties::PROPERTIES_COLOR))
+    if (!_colour.empty())
     {
-        _colour[indexA].set(_colour[indexB]);
+        _colour[indexA] = _colour[indexB];
     }
-    if (_optionsMask & to_U32(ParticleDataProperties::PROPERTIES_COLOR_TRANS))
+    if (!_startColour.empty())
     {
-        _startColour[indexA].set(_startColour[indexB]);
-        _endColour[indexA].set(_endColour[indexB]);
+        _startColour[indexA] = _startColour[indexB];
+        _endColour[indexA] = _endColour[indexB];
     }
-    _misc[indexA].set(_misc[indexB]);
+    _misc[indexA] = _misc[indexB];
 }
 
 void ParticleData::setParticleGeometry(const vector<float3>& particleGeometryVertices,
                                        const vector<U32>& particleGeometryIndices,
-                                       const PrimitiveTopology particleGeometryType) {
+                                       const PrimitiveTopology particleGeometryType)
+{
     _particleGeometryVertices = particleGeometryVertices;
     _particleGeometryIndices = particleGeometryIndices;
     _particleGeometryType = particleGeometryType;
 }
 
-void ParticleData::setBillboarded(const bool state) noexcept {
+void ParticleData::setBillboarded(const bool state) noexcept
+{
     _isBillboarded = state;
 }
 
