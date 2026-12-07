@@ -191,8 +191,10 @@ bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::Me
             {
                 DIVIDE_UNEXPECTED_CALL();
             }
-
-            return false;
+            else
+            {
+                return false;
+            }
         }
     }
 
@@ -295,9 +297,11 @@ void EnvironmentProbeComponent::updateType(const UpdateType type) {
             {
                 DIVIDE_UNEXPECTED_CALL();
             }
-
-            // Failed to allocate a slice. Fallback to manual updates
-            updateType(UpdateType::ON_DIRTY);
+            else
+            {
+                // Failed to allocate a slice. Fallback to manual updates
+                updateType(UpdateType::ON_DIRTY);
+            }
         }
     }
 }
