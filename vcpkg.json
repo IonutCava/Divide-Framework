@@ -30,6 +30,7 @@
     "mimalloc",
     "meshoptimizer",
     "spirv-reflect",
+    "luau",
     {
       "name": "sdl3-mixer",
       "default-features": false,

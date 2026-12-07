@@ -118,6 +118,30 @@ DISABLE_GCC_WARNING_POP()
 #include <iostream>
 #include <mutex>
 #include <optional>
+#include <tuple>
+// Previously reached through the ChaiScript headers; libstdc++ does not pull these in transitively
+#include <cassert>
+#include <cctype>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <future>
+#include <initializer_list>
+#include <list>
+#include <locale>
+#include <map>
+#include <memory>
+#include <ostream>
+#include <set>
+#include <shared_mutex>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <typeinfo>
+#include <unordered_map>
+#include <unordered_set>
+#include <variant>
 
 #include <fmt/printf.h>
 
@@ -147,11 +171,6 @@ DISABLE_GCC_WARNING_POP()
 #include <concurrentqueue/moodycamel/blockingconcurrentqueue.h>
 
 #include <ctre.hpp>
-
-DISABLE_MSVC_WARNING_PUSH(4702) // unreachable code
-#include <chaiscript/chaiscript.hpp>
-#include <chaiscript/utility/utility.hpp>
-DISABLE_MSVC_WARNING_POP()
 
 #include <Jolt/Jolt.h>
 
