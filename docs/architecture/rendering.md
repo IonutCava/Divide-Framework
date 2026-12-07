@@ -649,6 +649,24 @@ result with reprojected history, and adds it to the HDR target with a
 depth-aware upsample in `volumetricScatter.glsl`. Geometry fog stays in
 `ApplyFog`; the operator adds light and does not attenuate the scene.
 
+Samples are spaced quadratically along the ray, so steps near the camera are
+short enough to resolve shafts through nearby occluders such as foliage, while
+distant steps only carry smooth haze.
+
+Inspection:
+
+- Material debug view `VOLUMETRIC_SCATTERING` (editor debug menu, or smoke
+  `-MaterialDebugView VOLUMETRIC_SCATTERING`) shows only the resolved scattered
+  light, compressed with `1 - exp(-4x)` because debug views skip tonemapping.
+- The GFXDevice debug view grid lists "Volumetric Scatter (raw march)": the
+  reduced-resolution march before temporal filtering, scaled by 4.
+- `VolumetricScattering::GetCounters()` keeps marched and skipped frames,
+  history resets, the march resolution and the scattering light count. Smoke
+  runs write them to `events.log` before `RESULT` as `VOLUMETRIC_SCATTERING
+  marched=<n> skipped=<n> history_resets=<n> march=<w>x<h> lights=<n>`.
+  GPU time appears under the `VOLUMETRIC_SCATTERING` debug scope with
+  `-PerfMode -GpuScopeTimings`.
+
 The shadow pass records in parallel with PostFX, so the operator cannot know
 this frame's shadow slots when it records. `LightPool::generateShadowMaps`
 therefore writes each directional slot's scattering colour and direction into

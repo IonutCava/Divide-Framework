@@ -105,10 +105,16 @@ VolumetricScatterPreRenderOperator::VolumetricScatterPreRenderOperator(GFXDevice
     _compositePipeline = _context.newPipeline(pipelineDescriptor);
 
     parametersChanged();
+    refreshDebugView();
 }
 
 VolumetricScatterPreRenderOperator::~VolumetricScatterPreRenderOperator()
 {
+    if (_marchDebugView != nullptr)
+    {
+        _context.removeDebugView(_marchDebugView.get());
+    }
+
     if (!_context.renderTargetPool().deallocateRT(_march) ||
         !_context.renderTargetPool().deallocateRT(_history[0]) ||
         !_context.renderTargetPool().deallocateRT(_history[1]))
@@ -160,6 +166,30 @@ void VolumetricScatterPreRenderOperator::resizeTargets()
     _history[0]._rt->resize(resolution.width, resolution.height);
     _history[1]._rt->resize(resolution.width, resolution.height);
     _historyValid = false;
+    refreshDebugView();
+}
+
+void VolumetricScatterPreRenderOperator::refreshDebugView()
+{
+    // Resizing recreates the attachment textures, so swap in a new view rather than editing one the grid may be drawing.
+    bool wasEnabled = false;
+    if (_marchDebugView != nullptr)
+    {
+        wasEnabled = _marchDebugView->_enabled.load(std::memory_order_relaxed);
+        _context.removeDebugView(_marchDebugView.get());
+    }
+
+    const RTAttachment* marchAtt = _march._rt->getAttachment(RTAttachmentType::COLOUR);
+    _marchDebugView = std::make_shared<DebugView>();
+    _marchDebugView->_shader = _context.getRTPreviewShader(false);
+    _marchDebugView->_texture = marchAtt->texture();
+    _marchDebugView->_sampler = _nearestSampler;
+    _marchDebugView->_name = "Volumetric Scatter (raw march)";
+    _marchDebugView->_shaderData.set(_ID("channelCount"), PushConstantType::UINT, 3u);
+    _marchDebugView->_shaderData.set(_ID("multiplier"), PushConstantType::FLOAT, 4.f);
+    _marchDebugView->_shaderData.set(_ID("skipLinearisation"), PushConstantType::UINT, 1u);
+    _marchDebugView->_enabled = wasEnabled;
+    _context.addDebugView(_marchDebugView);
 }
 
 float2 VolumetricScatterPreRenderOperator::sceneFogParameters() const
@@ -190,9 +220,13 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
 {
     const auto& shadowConfig = _context.context().config().rendering.shadowMapping;
     // Without a shadow pass this frame the shadow block is stale, and there is nothing to march through.
-    if (!shadowConfig.enabled || !shadowConfig.csm.enabled || LightPool::VolumetricScatterLightCount() == 0u)
+    VolumetricScattering::Counters& counters = VolumetricScattering::GetCounters();
+    const U8 lightCount = LightPool::VolumetricScatterLightCount();
+    counters.lightCount.store(lightCount, std::memory_order_relaxed);
+    if (!shadowConfig.enabled || !shadowConfig.csm.enabled || lightCount == 0u)
     {
         _historyValid = false;
+        counters.skippedFrames.fetch_add(1u, std::memory_order_relaxed);
         return false;
     }
 
@@ -216,6 +250,15 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
     const U8 writeIndex = _historyIndex;
     const U8 readIndex = (_historyIndex + 1u) % 2u;
     const RenderTargetHandle& resolved = _settings.temporal ? _history[writeIndex] : _march;
+
+    const vec2<U16> marchResolution = _march._rt->getResolution();
+    counters.marchedFrames.fetch_add(1u, std::memory_order_relaxed);
+    counters.marchWidth.store(marchResolution.width, std::memory_order_relaxed);
+    counters.marchHeight.store(marchResolution.height, std::memory_order_relaxed);
+    if (_settings.temporal && !_historyValid)
+    {
+        counters.historyResets.fetch_add(1u, std::memory_order_relaxed);
+    }
 
     { // March
         ShadowMap::bindShadowMaps(bufferInOut);

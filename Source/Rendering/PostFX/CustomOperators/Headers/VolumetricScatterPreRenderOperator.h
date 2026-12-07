@@ -17,6 +17,7 @@
 namespace Divide {
 
 class ShaderProgram;
+struct DebugView;
 
 /// Shadowed in-scattering from directional lights. Marches the view ray through the cascaded shadow maps at reduced
 /// resolution, optionally accumulates the result over time, then adds it to the HDR target with a depth-aware upsample.
@@ -36,10 +37,13 @@ class VolumetricScatterPreRenderOperator final : public PreRenderOperator {
 
    private:
     void resizeTargets();
+    /// Registers (or re-registers after a resize) the raw march target in the GFXDevice debug view grid.
+    void refreshDebugView();
     [[nodiscard]] float2 sceneFogParameters() const;
 
    private:
     std::array<RenderTargetHandle, 2> _history{};
+    std::shared_ptr<DebugView> _marchDebugView;
     RenderTargetHandle _march{};
     SamplerDescriptor _linearSampler{};
     SamplerDescriptor _nearestSampler{};

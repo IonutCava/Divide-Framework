@@ -2,6 +2,7 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Core/Headers/Configuration.h"
+#include "Geometry/Material/Headers/Material.h"
 #include "Core/Headers/WindowManager.h"
 #include "Core/Headers/RingBuffer.h"
 #include "GUI/Headers/FontVertexFormat.h"
@@ -968,6 +969,13 @@ namespace Divide
         CHECK( VolumetricScattering::ScatterResolution( { 1921u, 1081u }, 4u ) == vec2<U16>( 481u, 271u ) );
         CHECK( VolumetricScattering::ScatterResolution( { 1u, 1u }, 4u ) == vec2<U16>( 1u, 1u ) );
         CHECK( VolumetricScattering::ScatterResolution( { 640u, 480u }, 1u ) == vec2<U16>( 640u, 480u ) );
+    }
+
+    TEST_CASE( "Volumetric scattering debug view is selectable by name", "[renderer][volumetric]" )
+    {
+        // The smoke runner and editor select material debug views by name.
+        CHECK( TypeUtil::StringToMaterialDebugFlag( "VOLUMETRIC_SCATTERING" ) == MaterialDebugFlag::VOLUMETRIC_SCATTERING );
+        CHECK( std::string_view( TypeUtil::MaterialDebugFlagToString( MaterialDebugFlag::VOLUMETRIC_SCATTERING ) ) == "VOLUMETRIC_SCATTERING" );
     }
 
     TEST_CASE( "Draw command record sizes match their expected layout", "[renderer][gpu_data]" )

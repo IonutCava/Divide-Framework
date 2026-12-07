@@ -71,14 +71,21 @@ void main()
     }
 
     const int sampleCount = int(marchParams.x);
-    const float stepLength = min(sceneDistance, mediumParams.z) / float(sampleCount);
+    const float marchLength = min(sceneDistance, mediumParams.z);
+    const float invSampleCount = 1.f / float(sampleCount);
     const float jitter = InterleavedGradientNoise(gl_FragCoord.xy + marchParams.y * vec2(5.588238f));
 
     vec3 inScatter = vec3(0.f);
     float transmittance = 1.f;
     for (int i = 0; i < sampleCount; ++i)
     {
-        const vec3 positionW = cameraW + rayDirW * ((float(i) + jitter) * stepLength);
+        // Quadratic step spacing: short steps near the camera resolve shafts through nearby occluders (foliage, windows),
+        // long steps further out only carry the smooth haze.
+        const float segmentStart = float(i) * invSampleCount;
+        const float segmentEnd = segmentStart + invSampleCount;
+        const float startDistance = marchLength * segmentStart * segmentStart;
+        const float stepLength = marchLength * segmentEnd * segmentEnd - startDistance;
+        const vec3 positionW = cameraW + rayDirW * (startDistance + jitter * stepLength);
         const float stepTransmittance = exp(-MediumDensity(positionW) * stepLength);
 
         vec3 lit = vec3(0.f);
@@ -165,6 +172,7 @@ void main()
 -- Fragment.Composite
 
 #include "utility.frag"
+#include "sceneData.cmn"
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texScatter;
@@ -203,5 +211,12 @@ void main()
 
     // No tap at this pixel's depth (thin foreground at reduced resolution): add nothing rather than background in-scatter.
     scatter = totalWeight > 1e-4f ? scatter / totalWeight : vec3(0.f);
+
+    if (dvd_MaterialDebugFlag == DEBUG_VOLUMETRIC_SCATTERING)
+    {
+        // Debug views skip tonemapping: compress so faint shafts and bright glow both stay readable.
+        _colourOut = vec4(vec3(1.f) - exp(-scatter * 4.f), 1.f);
+        return;
+    }
     _colourOut = vec4(screenColour.rgb + scatter, screenColour.a);
 }
