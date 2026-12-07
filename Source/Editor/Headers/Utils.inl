@@ -279,6 +279,20 @@ inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const 
     return readOnly ? false : (ret ? dataSetter(col) : false);
 }
 
+// Scalar floats compare by representation, so small edits to tiny values (e.g. a shadow variance floor) are not lost.
+template<typename FieldDataType>
+[[nodiscard]] constexpr bool FieldValueUnchanged(const FieldDataType& lhs, const FieldDataType& rhs) noexcept
+{
+    if constexpr (std::is_floating_point_v<FieldDataType>)
+    {
+        return COMPARE_TOLERANCE_ACCURATE(lhs, rhs, FieldDataType{0});
+    }
+    else
+    {
+        return COMPARE(lhs, rhs);
+    }
+}
+
 template<typename FieldDataType, typename ComponentType, size_t num_comp>
 inline bool inputOrSlider(Editor& parent, const bool isSlider, const char* label, const F32 stepIn, ImGuiDataType data_type, EditorComponentField& field, ImGuiInputTextFlags flags, const char* format)
 {
@@ -365,7 +379,7 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
                     }
                 });
         }
-        if (ret.wasChanged && !COMPARE(val, previous))
+        if (ret.wasChanged && !FieldValueUnchanged(val, previous))
         {
             field.set(val);
         }

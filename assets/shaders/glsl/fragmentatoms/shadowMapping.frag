@@ -32,9 +32,11 @@ float getWorldAO(in vec4 positionDx, in vec4 positionDy)
 {
     const vec4 aoCoords = dvd_WorldAOVPMatrix * VAR._vertexW;
     const vec3 lookupCoords = Homogenize( aoCoords );
-    // Geometric normal from the position derivatives, flipped to face the viewer.
+    // Geometric normal from the position derivatives, flipped to face the viewer. An orthographic projection
+    // (w row of 0, 0, 0, 1) views along the camera's back axis instead of from its position.
     const vec3 faceCross = cross(positionDx.xyz, positionDy.xyz);
-    const vec3 faceNormal = dot(faceCross, dvd_CameraPosition - VAR._vertexW.xyz) < 0.f ? -faceCross : faceCross;
+    const vec3 toViewer = dvd_ProjectionMatrix[2][3] == 0.f ? dvd_InverseViewMatrix[2].xyz : dvd_CameraPosition - VAR._vertexW.xyz;
+    const vec3 faceNormal = dot(faceCross, toViewer) < 0.f ? -faceCross : faceCross;
     const float upFacing = faceNormal.y / max(length(faceNormal), 1e-20f);
     const float depthPerMetre = length(vec3(dvd_WorldAOVPMatrix[0].z, dvd_WorldAOVPMatrix[1].z, dvd_WorldAOVPMatrix[2].z));
     const float currentDepth = lookupCoords.z - WORLD_AO_DEPTH_BIAS_FOR_FACING(upFacing) * depthPerMetre;

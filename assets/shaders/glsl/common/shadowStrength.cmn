@@ -12,8 +12,8 @@
 #define SHADOW_MIN_VARIANCE_HALF_FLOAT(MIN_VARIANCE) max((MIN_VARIANCE), SHADOW_HALF_FLOAT_MIN_VARIANCE)
 
 // World-AO depth bias in metres below the coverage height, by how far the surface faces up (the Y of its unit world normal).
-// Up-facing surfaces may be the coverage surface itself and need the margin. Walls and undersides never are, so they
-// get none; undersides are pushed slightly further so a zero-thickness sheet does not light its own underside.
+// Up-facing surfaces may be the coverage surface itself and need the margin. Walls and undersides never are: they get a
+// small negative bias, so a zero-thickness sheet does not light its own underside and walls lose sky light at the occluder.
 #define WORLD_AO_DEPTH_BIAS 1.f
 #define WORLD_AO_UNDERSIDE_DEPTH_BIAS -0.05f
 #define WORLD_AO_UP_FACING_FULL_BIAS 0.2f

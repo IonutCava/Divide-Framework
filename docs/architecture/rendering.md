@@ -521,8 +521,9 @@ at the occluder instead of metres below it:
   normal (`WORLD_AO_DEPTH_BIAS_FOR_FACING` in `common/shadowStrength.cmn`).
   Up-facing surfaces may be the coverage surface itself and get
   `WORLD_AO_DEPTH_BIAS` metres, which covers map error on slopes and in
-  creases. Walls and undersides are never the coverage surface and get none,
-  so they lose sky lighting right up to the occluder. A bias in normalised
+  creases. Walls and undersides are never the coverage surface and get
+  `WORLD_AO_UNDERSIDE_DEPTH_BIAS`, a few centimetres the other way, so they
+  lose sky lighting right up to the occluder. A bias in normalised
   depth would grow with the scene's height range.
 
 Directional, spot and point shadows are variance shadow maps. The per-scene
