@@ -25,9 +25,10 @@ against a depth-stencil screen target, so this work lands first.
   `1`, stencil `0`. For depth attachments `RTClearEntry::_colour.r` is the depth
   value and `_colour.g` the stencil value. Depth slots never use
   `DEFAULT_CLEAR_ENTRY`.
-- Depth-stencil clears write every stencil bit on both backends. OpenGL resets
-  the stencil write mask before `glClearNamedFramebufferfi`, matching Vulkan
-  load-op clears, which ignore the mask.
+- Render-target depth-stencil clears write every depth and stencil bit on both
+  backends. OpenGL enables depth writes and the full stencil write mask around
+  `glClearNamedFramebufferfi` and restores the previous masks afterwards,
+  matching Vulkan load-op clears, which ignore the masks.
 - After creating its context, the OpenGL backend pushes every
   `RenderStateBlock` field to the driver
   (`GLStateTracker::applyDefaultRenderState`), so the tracker's cached state
@@ -89,7 +90,11 @@ against a depth-stencil screen target, so this work lands first.
 
 - Stencil state saved in scene or material XML now loads as saved. No asset in
   the repository used stencil, so no data changes.
-- Every depth clear also clears stencil to 0, so passes can rely on a zeroed
-  stencil buffer at the start of each render pass that clears depth.
-- The reversed-depth port changes `DEFAULT_DEPTH_CLEAR_ENTRY` and the OpenGL
-  default depth function in one place each.
+- Every render-target depth clear also clears stencil to 0, so passes can rely
+  on a zeroed stencil buffer at the start of each render pass that clears
+  depth. The OpenGL window back buffer (`SCREEN_TARGET_ID`) clears depth only;
+  no engine pass uses its stencil.
+- `DEFAULT_DEPTH_CLEAR_ENTRY` is the shared depth clear value for render-target
+  passes. The reversed-depth port still has to change the other depth defaults
+  and explicit depth functions, such as `RenderStateBlock::_zFunc` and the
+  `_zFunc` overrides set by individual passes.
