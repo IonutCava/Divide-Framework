@@ -151,13 +151,6 @@ void VolumetricScatterPreRenderOperator::onToggle(const bool state)
 {
     PreRenderOperator::onToggle(state);
     _historyValid = false;
-
-    auto& config = _context.context().config();
-    if (config.rendering.postFX.volumetricScattering.enabled != state)
-    {
-        config.rendering.postFX.volumetricScattering.enabled = state;
-        config.changed(true);
-    }
 }
 
 void VolumetricScatterPreRenderOperator::resizeTargets()
@@ -208,6 +201,14 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
         _historyPlayer = idx;
         _historyValid = false;
     }
+
+    // Frames where the batch skipped this operator (e.g. the WORLD_AO debug view) leave the history stale.
+    const U64 frame = GFXDevice::FrameCount();
+    if (frame != _lastExecutedFrame + 1u)
+    {
+        _historyValid = false;
+    }
+    _lastExecutedFrame = frame;
 
     RTAttachment* screenAtt = input._rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO);
     RTAttachment* depthAtt = _parent.screenRT()._rt->getAttachment(RTAttachmentType::DEPTH);

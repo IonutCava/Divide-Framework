@@ -55,6 +55,7 @@ class VolumetricScatterPreRenderOperator final : public PreRenderOperator {
     Pipeline* _marchPipeline{ nullptr };
     Pipeline* _temporalPipeline{ nullptr };
     Pipeline* _compositePipeline{ nullptr };
+    U64 _lastExecutedFrame{ 0u };
 
     VolumetricScattering::Settings _settings{};
     vec2<U16> _fullResolution{ 1u, 1u };

@@ -350,6 +350,7 @@ namespace
 
             auto& params = context().config().rendering.postFX.volumetricScattering;
 
+            ImGui::PushID("VolumetricScattering");
             bool dirty = false;
             dirty = ImGui::SliderFloat("Density", &params.density, 0.f, 0.2f, "%.4f") || dirty;
             dirty = ImGui::SliderFloat("Anisotropy (g)", &params.anisotropy, -VolumetricScattering::MAX_ANISOTROPY, VolumetricScattering::MAX_ANISOTROPY) || dirty;
@@ -367,6 +368,7 @@ namespace
 
             dirty = ImGui::Checkbox("Temporal accumulation", &params.temporal) || dirty;
             dirty = ImGui::Checkbox("Use scene fog density", &params.useSceneFog) || dirty;
+            ImGui::PopID();
 
             if (dirty)
             {

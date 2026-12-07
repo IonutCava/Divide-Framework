@@ -33,8 +33,8 @@ float MediumDensity(in vec3 positionW)
     const float fogFalloff = marchParams.z;
     if (fogFalloff > M_EPSILON)
     {
-        // Same exponential height fog as ApplyFog, clamped so samples far below the ground stay finite.
-        return marchParams.w * exp(min(-positionW.y * fogFalloff, 8.f));
+        // Same extinction as ApplyFog (b * c * exp(-b * y)), clamped so samples far below the ground stay finite.
+        return fogFalloff * marchParams.w * exp(min(-positionW.y * fogFalloff, 8.f));
     }
     return mediumParams.x;
 }
@@ -188,19 +188,30 @@ void main()
 
     vec3 scatter = vec3(0.f);
     float totalWeight = 0.f;
+    vec4 nearestTap = vec4(0.f);
+    float nearestDelta = 1e30f;
     for (int y = -1; y <= 1; ++y)
     {
         for (int x = -1; x <= 1; ++x)
         {
             const vec4 tap = texelFetch(texScatter, clamp(centre + ivec2(x, y), ivec2(0), scatterSize - 1), 0);
+            const float depthDelta = abs(tap.a - sceneDistance);
             const float spatialWeight = (x == 0 ? 2.f : 1.f) * (y == 0 ? 2.f : 1.f);
-            const float depthWeight = exp(-abs(tap.a - sceneDistance) * invDistance * 20.f);
-            const float weight = spatialWeight * depthWeight;
+            const float weight = spatialWeight * exp(-depthDelta * invDistance * 20.f);
             scatter += tap.rgb * weight;
             totalWeight += weight;
+            if (depthDelta < nearestDelta)
+            {
+                nearestDelta = depthDelta;
+                nearestTap = tap;
+            }
         }
     }
 
-    scatter = totalWeight > 1e-4f ? scatter / totalWeight : texelFetch(texScatter, centre, 0).rgb;
+    // Thin foreground with no matching low-res tap: take the closest-depth tap, shortened to this pixel's ray length,
+    // rather than adding the background's longer in-scatter.
+    scatter = totalWeight > 1e-4f
+            ? scatter / totalWeight
+            : nearestTap.rgb * clamp(sceneDistance / max(nearestTap.a, 0.01f), 0.f, 1.f);
     _colourOut = vec4(screenColour.rgb + scatter, screenColour.a);
 }
