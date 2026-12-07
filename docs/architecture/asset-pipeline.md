@@ -65,7 +65,8 @@ tables are rebuilt at most once per thread; compression holds a shared lock.
 
 Texture caches live in `Cache/TextureData_v<N>`, where `N` is
 `Config::TextureCache::VERSION` in `Source/EngineConfig.h`. Bump it when cached
-data changes encoding or existing caches must be regenerated.
+data changes encoding or existing caches must be regenerated. The engine never
+reads older `Cache/TextureData*` folders, so they can be deleted by hand.
 
 All layers in a file-backed texture must have compatible formats, dimensions,
 and mip chains. Read-only manual chains allocate only supplied levels.
