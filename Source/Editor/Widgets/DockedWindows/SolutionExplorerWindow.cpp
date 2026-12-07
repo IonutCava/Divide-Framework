@@ -21,16 +21,7 @@
 
 #include "Graphs/Headers/SceneGraph.h"
 
-#include "Dynamics/Entities/Particles/Headers/ParticleSource.h"
 #include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
-#include "Dynamics/Entities/Particles/ConcreteGenerators/Headers/ParticleBoxGenerator.h"
-#include "Dynamics/Entities/Particles/ConcreteGenerators/Headers/ParticleColourGenerator.h"
-#include "Dynamics/Entities/Particles/ConcreteGenerators/Headers/ParticleTimeGenerator.h"
-#include "Dynamics/Entities/Particles/ConcreteGenerators/Headers/ParticleVelocityGenerator.h"
-#include "Dynamics/Entities/Particles/ConcreteUpdaters/Headers/ParticleBasicColourUpdater.h"
-#include "Dynamics/Entities/Particles/ConcreteUpdaters/Headers/ParticleBasicTimeUpdater.h"
-#include "Dynamics/Entities/Particles/ConcreteUpdaters/Headers/ParticleEulerUpdater.h"
-#include "Dynamics/Entities/Particles/ConcreteUpdaters/Headers/ParticleFloorUpdater.h"
 
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
@@ -49,12 +40,7 @@ namespace Divide {
         constexpr U8 g_maxEntryCount = 32;
         SceneNodeType g_currentNodeType = SceneNodeType::TYPE_TRANSFORM;
         SceneGraphNodeDescriptor g_nodeDescriptor;
-        std::shared_ptr<ParticleData> g_particleEmitterData = nullptr;
-        std::shared_ptr<ParticleSource> g_particleSource = nullptr;
-        F32 g_particleBounceFactor = 0.65f;
-        float3 g_particleAcceleration = {0.f, -20.f, 0.f};
-        FColour4 g_particleStartColour = DefaultColours::BLACK;
-        FColour4 g_particleEndColour = DefaultColours::WHITE;
+        ParticleEmitterSettings g_particleSettings{};
     }
 
     SolutionExplorerWindow::SolutionExplorerWindow(Editor& parent, PlatformContext& context, const Descriptor& descriptor)
@@ -108,8 +94,7 @@ namespace Divide {
                 }
             }
             if (ImGui::Selectable(ICON_FK_CHILD"  Add Child")) {
-                g_particleEmitterData.reset();
-                g_particleSource.reset();
+                g_particleSettings = {};
 
                 g_nodeDescriptor = {};
                 Util::StringFormatTo( g_nodeDescriptor._name, "New_Child_Node_{}", sgn->getGUID());
@@ -919,14 +904,24 @@ namespace Divide {
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
 
+            const bool particleSettingsValid = g_currentNodeType != SceneNodeType::TYPE_PARTICLE_EMITTER ||
+                                               ValidateParticleEmitterSettings(g_particleSettings);
+            if (!particleSettingsValid)
+            {
+                ImGui::BeginDisabled();
+            }
             if (ImGui::Button("Yes", ImVec2(120, 0)))
             {
-                createNode(); 
-                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
-
-                ImGui::CloseCurrentPopup();
-              
-                _parentNode = nullptr;
+                if (createNode())
+                {
+                    Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+                    ImGui::CloseCurrentPopup();
+                    _parentNode = nullptr;
+                }
+            }
+            if (!particleSettingsValid)
+            {
+                ImGui::EndDisabled();
             }
             ImGui::EndPopup();
         }
@@ -936,88 +931,28 @@ namespace Divide {
     {
         if (g_currentNodeType == SceneNodeType::TYPE_PARTICLE_EMITTER)
         {
-            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.f);
             ImGui::BeginChild("Type Specific Properties", ImVec2(0, 200), true, 0);
-            if (g_particleEmitterData == nullptr)
+            ImGui::Checkbox("Enabled", &g_particleSettings._enabled);
+            ImGui::InputScalar("Capacity", ImGuiDataType_U32, &g_particleSettings._capacity);
+            ImGui::InputFloat("Emission rate", &g_particleSettings._rate);
+            ImGui::InputScalar("Seed", ImGuiDataType_U32, &g_particleSettings._seed);
+            ImGui::InputFloat2("Lifetime (s)", &g_particleSettings._lifetime.x);
+            ImGui::InputFloat2("Size", &g_particleSettings._size.x);
+            std::array<char, 256> texture{};
+            eastl::copy(g_particleSettings._texture.begin(), g_particleSettings._texture.end(), texture.begin());
+            if (ImGui::InputText("Texture", texture.data(), texture.size()))
             {
-                constexpr U32 options =
-                    to_U32(ParticleDataProperties::PROPERTIES_POS) |
-                    to_U32(ParticleDataProperties::PROPERTIES_VEL) |
-                    to_U32(ParticleDataProperties::PROPERTIES_ACC) |
-                    to_U32(ParticleDataProperties::PROPERTIES_COLOR) |
-                    to_U32(ParticleDataProperties::PROPERTIES_COLOR_TRANS);
-                g_particleEmitterData = std::make_shared<ParticleData>(context().gfx(), 1000, options);
-                g_particleSource = std::make_shared<ParticleSource>(context().gfx(), 250.f);
-
-                g_particleEmitterData->_textureFileName = "particle.dds";
-
-                std::shared_ptr<ParticleBoxGenerator> boxGenerator = std::make_shared<ParticleBoxGenerator>();
-                boxGenerator->halfExtent({ 0.3f, 0.0f, 0.3f });
-                g_particleSource->addGenerator(boxGenerator);
-
-                std::shared_ptr<ParticleColourGenerator> colGenerator = std::make_shared<ParticleColourGenerator>();
-                colGenerator->_minStartCol.set(g_particleStartColour);
-                colGenerator->_maxStartCol.set(g_particleStartColour);
-                colGenerator->_minEndCol.set(g_particleEndColour);
-                colGenerator->_maxEndCol.set(g_particleEndColour);
-                g_particleSource->addGenerator(colGenerator);
-
-                std::shared_ptr<ParticleVelocityGenerator> velGenerator = std::make_shared<ParticleVelocityGenerator>();
-                velGenerator->_minStartVel = { -1.0f, 0.22f, -1.0f };
-                velGenerator->_maxStartVel = { 1.0f, 3.45f, 1.0f };
-                g_particleSource->addGenerator(velGenerator);
-
-                const std::shared_ptr<ParticleTimeGenerator> timeGenerator = std::make_shared<ParticleTimeGenerator>();
-                timeGenerator->_minTime = 8.5f;
-                timeGenerator->_maxTime = 20.5f;
-                g_particleSource->addGenerator(timeGenerator);
+                g_particleSettings._texture = texture.data();
             }
-
-            ImGui::BeginDisabled();
-            ImGui::Text( "Texture File Name:" ); ImGui::SameLine();
-            ImGui::InputText("##Texture File Name:", g_particleEmitterData->_textureFileName.data(), 128);
-            ImGui::EndDisabled();
-
-            U32 componentMask = g_particleEmitterData->optionsMask();
-            U32 particleCount = g_particleEmitterData->totalCount();
-            ImGui::Text( "Particle Count:" ); ImGui::SameLine();
-            if (ImGui::InputScalar("##Particle Count:", ImGuiDataType_U32, &particleCount))
+            if (!ValidateParticleEmitterSettings(g_particleSettings))
             {
-                if (particleCount == 0)
-                {
-                    particleCount = 1;
-                }
-                g_particleEmitterData->generateParticles(particleCount, componentMask);
+                ImGui::TextUnformatted("Settings are invalid. Capacity must be 1..32768 and ranges must be positive and ordered.");
             }
-            
-            F32 emitRate = g_particleSource->emitRate();
-            ImGui::Text( "Emit rate:" ); ImGui::SameLine();
-            if (ImGui::InputFloat("##Emit rate:", &emitRate))
-            {
-                if (emitRate <= EPSILON_F32 )
-                {
-                    emitRate = 1.0f;
-                }
-                g_particleSource->updateEmitRate(emitRate);
-            }
-
-            for (U8 i = 1; i < to_U8(ParticleDataProperties::COUNT) + 1; ++i)
-            {
-                const U32 componentBit = 1 << i;
-                bool componentEnabled = componentMask & componentBit;
-                const char* compLabel = Names::particleDataProperties[i - 1];
-                if (ImGui::Checkbox(compLabel, &componentEnabled))
-                {
-                    componentMask |= componentBit;
-                    g_particleEmitterData->generateParticles(particleCount, componentMask);
-                }
-            }
-
             ImGui::EndChild();
             ImGui::PopStyleVar();
         }
     }
-
     void SolutionExplorerWindow::goToNode(const SceneGraphNode* sgn) const
     {
         Attorney::EditorSolutionExplorerWindow::teleportToNode(_parent, _parent.editorCamera(), sgn);
@@ -1033,44 +968,26 @@ namespace Divide {
         Attorney::EditorSolutionExplorerWindow::loadNode(_parent, sgn);
     }
 
-    void SolutionExplorerWindow::createNode()
+    bool SolutionExplorerWindow::createNode()
     {
         switch ( g_currentNodeType )
         {
             case SceneNodeType::TYPE_PARTICLE_EMITTER:
             {
-                const ResourceDescriptor<ParticleEmitter> descriptor( g_nodeDescriptor._name + "_node" );
-                Handle<ParticleEmitter> handle = CreateResource(descriptor);
-                if ( handle == INVALID_HANDLE<ParticleEmitter>)
+                if (!ValidateParticleEmitterSettings(g_particleSettings))
                 {
-                    return;
+                    return false;
                 }
-
-                ResourcePtr<ParticleEmitter> emitter = Get(handle);
-                DIVIDE_ASSERT( emitter != nullptr );
-                
-                if ( emitter->initData( g_particleEmitterData ) )
+                ProjectManager* manager = context().kernel().projectManager().get();
+                Scene* scene = manager->activeProject()->getActiveScene();
+                if (scene->addParticleEmitter(g_nodeDescriptor._name.c_str(), g_particleSettings, _parentNode, &g_nodeDescriptor) == nullptr)
                 {
-                    emitter->addSource( g_particleSource );
-
-                    std::shared_ptr<ParticleEulerUpdater> eulerUpdater = std::make_shared<ParticleEulerUpdater>( context() );
-                    eulerUpdater->_globalAcceleration.set( g_particleAcceleration );
-                    emitter->addUpdater( eulerUpdater );
-                    const std::shared_ptr<ParticleFloorUpdater> floorUpdater = std::make_shared<ParticleFloorUpdater>( context() );
-                    floorUpdater->_bounceFactor = g_particleBounceFactor;
-                    emitter->addUpdater( floorUpdater );
-                    emitter->addUpdater( std::make_shared<ParticleBasicTimeUpdater>( context() ) );
-                    emitter->addUpdater( std::make_shared<ParticleBasicColourUpdater>( context() ) );
+                    return false;
                 }
-                
-                g_nodeDescriptor._nodeHandle = FromHandle(handle);
-                _parentNode->addChildNode( g_nodeDescriptor );
-
-                g_particleEmitterData.reset();
-                g_particleSource.reset();
-                
+                g_particleSettings = {};
+                return true;
             }
-            case SceneNodeType::TYPE_WATER:   
+            case SceneNodeType::TYPE_WATER:
             case SceneNodeType::TYPE_INFINITEPLANE:
             case SceneNodeType::TYPE_SPHERE_3D:
             case SceneNodeType::TYPE_BOX_3D:
@@ -1080,12 +997,10 @@ namespace Divide {
             case SceneNodeType::TYPE_TERRAIN:
             case SceneNodeType::TYPE_TRANSFORM:
             case SceneNodeType::TYPE_SKY:
-            case SceneNodeType::TYPE_VEGETATION: break;
+            case SceneNodeType::TYPE_VEGETATION: return true;
             case SceneNodeType::COUNT:
-            default: DIVIDE_UNEXPECTED_CALL();
+            default: DIVIDE_UNEXPECTED_CALL(); return false;
         }
-
-        return;
     }
 
     void SolutionExplorerWindow::drawChangeParentWindow()
