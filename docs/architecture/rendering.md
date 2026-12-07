@@ -133,6 +133,14 @@ Pass `-Music` on `Tools/FrameworkSmokeTest.ps1` (or `--smokeMusic` directly on
 `events.log` records the choice as `music=0|1`. See
 [Audio](audio.md#music-configuration).
 
+Pass `-MSAASamples <0|2|4|8|16>` on `Tools/FrameworkSmokeTest.ps1` (or
+`--smokeMSAASamples=<n>` directly on `Divide-Framework`) to override
+`rendering.MSAASamples` for one run. Like music, the override is in memory
+only and `config.xml` is not written. The renderer still clamps the value to
+what the device supports. The `START` event records it as `msaa=<n>`, or
+`msaa=config` when the run keeps the configured value, and the runner adds
+`msaaSamples` to `environment.json`.
+
 Use the runner's preflight mode before relying on local debugger or process
 supervision. See [GPU resources](gpu-resources.md#vulkan-smoke-readback-and-recovery)
 for readback and recovery behavior.
@@ -258,6 +266,16 @@ screen rectangle and can be repeated, for example to hide the editor overlay
 or a known dynamic region. `-HeatmapDirectory <dir>` also writes one
 grey-scale difference image per pair. The tool is Windows-only like the runner
 and is not a unit test.
+
+`-ReferenceDirectory <dir>` compares across two runs instead: each capture in
+`-Directory` against the same-named capture in the reference directory, for
+example a run before and after a change with the same camera script,
+`-FreezeSimulation` and capture settings. It writes `reference-diff.csv` with
+one row per present. Captures that exist in only one directory are listed as
+warnings and skipped; no matching names is an error. `-MaxChangedFraction <f>`
+makes either mode exit with code 1 when any comparison changes more than that
+fraction of its compared pixels, so a stated tolerance becomes a pass or fail.
+Mask the scene's known dynamic regions first.
 
 ## Command memory
 

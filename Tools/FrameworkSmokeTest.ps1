@@ -36,6 +36,9 @@ param(
     [switch] $SerialViewRecording,
     [switch] $DisableBindingCache,
     [switch] $Music,
+    # Overrides rendering.MSAASamples for this run only; -1 keeps the value from config.xml.
+    [ValidateSet(-1, 0, 2, 4, 8, 16)]
+    [int] $MSAASamples = -1,
     [ValidateSet('Off', 'Report', 'Gate')]
     [string] $MidFrameAllocations = 'Off',
     [string] $CameraScript = '',
@@ -2552,6 +2555,7 @@ int main(int argc, char** argv)
         captureEvery = if ($CaptureEvery -gt 0) { $CaptureEvery } else { $null }
         captureRange = if ($CaptureRange) { $CaptureRange } else { $null }
         music = [bool]$Music
+        msaaSamples = if ($MSAASamples -ge 0) { $MSAASamples } else { $null }
         approvedStalledNonDeviceLoss = $approvedStalledNonDevice
         renderTimeoutSeconds = $RenderTimeoutSeconds
         maxAttempts = $MaxAttempts
@@ -2600,6 +2604,7 @@ int main(int argc, char** argv)
     if ($SerialViewRecording) { $arguments += '--smokeSerialViewRecording' }
     if ($DisableBindingCache) { $arguments += '--smokeDisableBindingCache' }
     if ($Music) { $arguments += '--smokeMusic' }
+    if ($MSAASamples -ge 0) { $arguments += "--smokeMSAASamples=$MSAASamples" }
     if ($MidFrameAllocations -ne 'Off') { $arguments += "--smokeMidFrameAllocs=$script:MidFrameAllocationsLower" }
     if ($CameraScript) { $arguments += "--smokeCameraScript=$CameraScript" }
     if ($CameraStepUS -gt 0) { $arguments += "--smokeCameraStepUS=$CameraStepUS" }

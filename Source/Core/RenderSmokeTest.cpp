@@ -20,6 +20,7 @@
 namespace Divide::RenderSmokeTest
 {
     std::atomic<U32> RuntimeOptions::g_options{ 0u };
+    std::atomic<U8> RuntimeOptions::g_msaaSamples{ MSAA_SAMPLES_FROM_CONFIG };
 
     std::FILE* OpenSharedOutput( const std::filesystem::path& path ) noexcept
     {
@@ -450,6 +451,20 @@ namespace Divide::RenderSmokeTest
                     return ParseResult::ERROR;
                 }
                 options._disableBindingCache = true;
+            }
+            else if ( argument.starts_with( "--smokeMSAASamples=" ) )
+            {
+                sawOption = true;
+                const std::string_view samplesText = argument.substr( std::string_view{ "--smokeMSAASamples=" }.size() );
+                U32 samples = 0u;
+                if ( options._msaaSamples != MSAA_SAMPLES_FROM_CONFIG ||
+                     ( samplesText != "0" && !ParseCount( samplesText, samples ) ) ||
+                     !IsValidMSAASampleCount( samples ) )
+                {
+                    errorOut = "Invalid or duplicate --smokeMSAASamples option (expected 0, 2, 4, 8 or 16)";
+                    return ParseResult::ERROR;
+                }
+                options._msaaSamples = to_U8( samples );
             }
             else if ( argument == "--smokeMusic" )
             {
@@ -1387,12 +1402,19 @@ namespace Divide::RenderSmokeTest
                                      bit( options._freezeSimulation, OptionBit::FREEZE_SIMULATION ) |
                                      bit( options._frameCapture._every != 0u, OptionBit::FRAME_CAPTURE ),
                                      std::memory_order_relaxed );
+            RuntimeOptions::g_msaaSamples.store( options._msaaSamples, std::memory_order_relaxed );
         }
-        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u", state._options._runID.c_str(), state._options._targetPresents,
+        char msaaText[8]{ "config" };
+        if ( state._options._msaaSamples != MSAA_SAMPLES_FROM_CONFIG )
+        {
+            std::snprintf( msaaText, sizeof( msaaText ), "%u", to_U32( state._options._msaaSamples ) );
+        }
+        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u msaa=%s", state._options._runID.c_str(), state._options._targetPresents,
               state._options._backend == Backend::VULKAN ? "Vulkan" : "OpenGL",
               state._options._project.empty() ? "<default>" : state._options._project.c_str(),
               state._options._scene.empty() ? "<first>" : state._options._scene.c_str(),
-              state._options._music ? 1u : 0u );
+              state._options._music ? 1u : 0u,
+              msaaText );
         if ( state._options._supervisorGate )
         {
 #if defined(IS_WINDOWS_BUILD)
