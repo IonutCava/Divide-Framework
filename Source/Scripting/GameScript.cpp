@@ -7,7 +7,7 @@
 namespace Divide
 {
 
-GameScript::GameScript( const std::string_view scriptPathOrCode, FrameListenerManager& parent, const U32 callOrder )
+GameScript::GameScript( const eastl::string_view scriptPathOrCode, FrameListenerManager& parent, const U32 callOrder )
     : Script( scriptPathOrCode )
     , FrameListener( "Script", parent, callOrder )
 {

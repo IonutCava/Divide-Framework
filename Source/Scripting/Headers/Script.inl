@@ -44,7 +44,7 @@ namespace ScriptDetail
     concept ScriptValue = ScriptNumber<T> || std::is_same_v<T, bool> || std::is_same_v<T, vec3<F32>>;
 
     template<typename T>
-    concept ScriptArgument = ScriptValue<T> || std::is_same_v<T, std::string_view>;
+    concept ScriptArgument = ScriptValue<T> || std::is_same_v<T, eastl::string_view>;
 
     template<typename T>
     struct CallableTraits : CallableTraits<decltype(&T::operator())>
@@ -146,7 +146,7 @@ namespace ScriptDetail
             const F32* v = luaL_checkvector( state, index );
             return vec3<F32>{ v[0], v[1], v[2] };
         }
-        else if constexpr ( std::is_same_v<T, std::string_view> )
+        else if constexpr ( std::is_same_v<T, eastl::string_view> )
         {
             // luaL_checklstring would accept a number and convert it in place
             if ( lua_type( state, index ) != LUA_TSTRING )
@@ -155,7 +155,7 @@ namespace ScriptDetail
             }
             size_t length = 0u;
             const char* text = lua_tolstring( state, index, &length );
-            return std::string_view{ text, length };
+            return eastl::string_view{ text, length };
         }
         else
         {

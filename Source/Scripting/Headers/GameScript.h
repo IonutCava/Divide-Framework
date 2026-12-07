@@ -43,7 +43,7 @@ class GameScript final : public Script,
                          public FrameListener
 {
 public:
-    explicit GameScript( std::string_view scriptPathOrCode, FrameListenerManager& parent, U32 callOrder );
+    explicit GameScript( eastl::string_view scriptPathOrCode, FrameListenerManager& parent, U32 callOrder );
 
 protected:
     bool frameStarted( const FrameEvent& evt ) override;
