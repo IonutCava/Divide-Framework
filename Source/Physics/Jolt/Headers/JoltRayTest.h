@@ -154,7 +154,10 @@ namespace Divide
             float3 _bodyStart{ 0.f, -2.f, 0.f };
             float3 _bodyVelocity{};
             U64 _tickUS = 16'666u;
+            /// After _ticks, the surface rises by this much and _ticksAfterRaise more ticks run; 0 skips the phase
+            F32 _raiseSurfaceBy = 0.f;
             U32 _ticks = 600u;
+            U32 _ticksAfterRaise = 0u;
             bool _kinematic = false;
             bool _volumeActive = true;
         };
@@ -166,10 +169,14 @@ namespace Divide
             /// Sum of the per-tick buoyant body counts the backend reported to the perf counters
             U32 _buoyantImpulses = 0u;
             U32 _activeVolumes = 0u;
+            /// Whether the body slept at the end of _ticks, before any surface raise
+            bool _asleepBeforeRaise = false;
+            bool _asleep = false;
             bool _valid = false;
         };
 
-        /// Adds one water volume and one 1 m dynamic (or kinematic) box at _bodyStart, runs _ticks backend steps, then removes both
+        /// Adds one water volume and one 1 m dynamic (or kinematic) box at _bodyStart, runs _ticks backend steps (and the optional
+        /// surface-raise phase), then removes both
         [[nodiscard]] static WaterProbe probeWaterVolume(PhysicsJolt& backend, const WaterProbeSetup& setup);
 
     private:

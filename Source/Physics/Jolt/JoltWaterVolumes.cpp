@@ -3,6 +3,7 @@
 
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 
+#include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseQuery.h>
 #include <Jolt/Physics/Collision/CollisionCollector.h>
 
@@ -38,6 +39,25 @@ namespace Divide
         }
     }
 
+    void JoltWaterVolumes::Volume::queueWake() noexcept
+    {
+        if (!_valid)
+        {
+            return;
+        }
+        if (_wakePending)
+        {
+            _wakeMin = Min(_wakeMin, _min);
+            _wakeMax = Max(_wakeMax, _max);
+        }
+        else
+        {
+            _wakeMin = _min;
+            _wakeMax = _max;
+            _wakePending = true;
+        }
+    }
+
     U32 JoltWaterVolumes::acquire()
     {
         U32 slot = 0u;
@@ -52,7 +72,8 @@ namespace Divide
             _volumes.emplace_back();
         }
 
-        _volumes[slot] = Volume{ ._inUse = true, ._active = true };
+        const Volume previous = _volumes[slot];
+        _volumes[slot] = Volume{ ._wakeMin = previous._wakeMin, ._wakeMax = previous._wakeMax, ._inUse = true, ._active = true, ._wakePending = previous._wakePending };
         return slot;
     }
 
@@ -63,7 +84,12 @@ namespace Divide
             return;
         }
 
-        _volumes[slot] = Volume{};
+        Volume& volume = _volumes[slot];
+        if (volume._active)
+        {
+            volume.queueWake();
+        }
+        _volumes[slot] = Volume{ ._wakeMin = volume._wakeMin, ._wakeMax = volume._wakeMax, ._wakePending = volume._wakePending };
         _freeSlots.push_back(slot);
     }
 
@@ -75,18 +101,33 @@ namespace Divide
         }
 
         Volume& volume = _volumes[slot];
+        const bool changed = !volume._valid || volume._settings != settings || volume._min != worldBounds._min || volume._max != worldBounds._max;
+        if (!changed)
+        {
+            return true;
+        }
+
+        if (volume._active)
+        {
+            volume.queueWake();
+        }
         volume._settings = settings;
         volume._min = worldBounds._min;
         volume._max = worldBounds._max;
         volume._valid = UsableBox(volume._min, volume._max);
+        if (volume._active)
+        {
+            volume.queueWake();
+        }
         return volume._valid;
     }
 
     void JoltWaterVolumes::setActive(const U32 slot, const bool state) noexcept
     {
-        if (slot < _volumes.size() && _volumes[slot]._inUse)
+        if (slot < _volumes.size() && _volumes[slot]._inUse && _volumes[slot]._active != state)
         {
             _volumes[slot]._active = state;
+            _volumes[slot].queueWake();
         }
     }
 
@@ -95,12 +136,24 @@ namespace Divide
                                         const JPH::ObjectLayerFilter& objectFilter,
                                         const F32 deltaTimeSec)
     {
+        JPH::BodyInterface& bodyInterface = physics.GetBodyInterface();
+        for (Volume& volume : _volumes)
+        {
+            if (volume._wakePending)
+            {
+                bodyInterface.ActivateBodiesInAABox(JPH::AABox(JPH::Vec3(volume._wakeMin.x, volume._wakeMin.y, volume._wakeMin.z),
+                                                               JPH::Vec3(volume._wakeMax.x, volume._wakeMax.y, volume._wakeMax.z)),
+                                                    broadPhaseFilter, objectFilter);
+                volume._wakePending = false;
+            }
+        }
+
         if (deltaTimeSec <= 0.f)
         {
             return 0u;
         }
 
-        JPH::BodyInterface& bodyInterface = physics.GetBodyInterface();
+        const JPH::BodyLockInterface& locks = physics.GetBodyLockInterface();
         const JPH::Vec3 gravity = physics.GetGravity();
         const JPH::Vec3 surfaceNormal = JPH::Vec3::sAxisY();
 
@@ -128,8 +181,17 @@ namespace Divide
             const JPH::Vec3 flow(fluid._flowVelocity.x, fluid._flowVelocity.y, fluid._flowVelocity.z);
             for (const JPH::BodyID& bodyID : _overlapScratch)
             {
-                if (bodyInterface.ApplyBuoyancyImpulse(bodyID, surfacePoint, surfaceNormal, fluid._buoyancy, fluid._linearDrag,
-                                                       fluid._angularDrag, flow, gravity, deltaTimeSec))
+                // Body::ApplyBuoyancyImpulse leaves the sleep timer alone, unlike the BodyInterface variant, so a body settled
+                // in the fluid can fall asleep
+                JPH::BodyLockWrite lock(locks, bodyID);
+                if (!lock.Succeeded())
+                {
+                    continue;
+                }
+                JPH::Body& body = lock.GetBody();
+                if (body.IsDynamic() && body.IsActive() &&
+                    body.ApplyBuoyancyImpulse(surfacePoint, surfaceNormal, fluid._buoyancy, fluid._linearDrag,
+                                              fluid._angularDrag, flow, gravity, deltaTimeSec))
                 {
                     ++buoyantBodies;
                 }

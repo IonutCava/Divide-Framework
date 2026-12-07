@@ -13,7 +13,8 @@ namespace Divide
 class BoundingBox;
 
 /// Axis-aligned buoyancy volumes for the Jolt backend. A slot stays valid from acquire() to release().
-/// Each Kernel tick, applyBuoyancy() pushes the dynamic bodies overlapping each active volume with Jolt's buoyancy impulse.
+/// Each Kernel tick, applyBuoyancy() pushes the awake dynamic bodies overlapping each active volume with Jolt's buoyancy
+/// impulse. Sleeping bodies are left asleep; they are woken only when a volume's box, settings or active state changes.
 class JoltWaterVolumes
 {
 public:
@@ -52,11 +53,17 @@ private:
         PhysicsFluidSettings _settings;
         float3 _min = VECTOR3_ZERO;
         float3 _max = VECTOR3_ZERO;
+        /// Region whose bodies wake at the next applyBuoyancy(), covering the old and new box of a changed volume
+        float3 _wakeMin = VECTOR3_ZERO;
+        float3 _wakeMax = VECTOR3_ZERO;
         bool _inUse = false;
         bool _active = false;
         bool _valid = false;
+        bool _wakePending = false;
 
         [[nodiscard]] bool applies() const noexcept { return _inUse && _active && _valid; }
+        /// Adds this volume's current box to the pending wake region if the box is usable
+        void queueWake() noexcept;
     };
 
     vector<Volume> _volumes;

@@ -1297,6 +1297,19 @@ namespace Divide
                 // A 1 m box at buoyancy 1.1 keeps 1 / 1.1 of its height under the surface at y = 0
                 CHECK(result._finalPosition.y == Catch::Approx(0.5f - 1.f / 1.1f).margin(0.05f));
                 CHECK(std::abs(result._finalVelocity.y) < 0.05f);
+                CHECK(result._asleep);
+            }
+            SECTION("A body asleep in the fluid wakes and rises when the surface moves")
+            {
+                Setup setup{};
+                setup._fluid._linearDrag = Config::Physics::MAX_FLUID_DRAG;
+                setup._ticks = 1200u;
+                setup._raiseSurfaceBy = 1.f;
+                setup._ticksAfterRaise = 1200u;
+                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                REQUIRE(result._valid);
+                REQUIRE(result._asleepBeforeRaise);
+                CHECK(result._finalPosition.y == Catch::Approx(1.5f - 1.f / 1.1f).margin(0.05f));
             }
             SECTION("A body heavier than the fluid sinks, slower than in free fall")
             {
@@ -1331,6 +1344,8 @@ namespace Divide
                 Setup setup{};
                 setup._fluid._buoyancy = 1.f;
                 setup._fluid._flowVelocity = { 2.f, 0.f, 0.f };
+                // Jolt clamps drag to the body's own speed, so a body exactly at rest gets no push from the flow
+                setup._bodyVelocity = { 0.1f, 0.f, 0.f };
                 setup._volumeMin.x = -100.f;
                 setup._volumeMax.x = 100.f;
                 setup._ticks = 300u;
@@ -1356,9 +1371,13 @@ namespace Divide
                 Setup setup{};
                 setup._ticks = 10u;
                 setup._volumeMax.y = setup._volumeMin.y;
-                CHECK(PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup)._buoyantImpulses == 0u);
+                const auto flat = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                REQUIRE(flat._valid);
+                CHECK(flat._activeVolumes == 0u);
+                CHECK(flat._buoyantImpulses == 0u);
                 setup._volumeMax = { 5.f, std::numeric_limits<F32>::quiet_NaN(), 5.f };
                 const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                REQUIRE(result._valid);
                 CHECK(result._activeVolumes == 0u);
                 CHECK(result._buoyantImpulses == 0u);
             }

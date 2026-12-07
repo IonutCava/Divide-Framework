@@ -2271,7 +2271,9 @@ namespace Divide
             : PhysicsAsset(parent, parent.parentSGN() != nullptr ? parent.parentSGN()->context().pfx() : backend.context().pfx())
             , _volumes(volumes)
             , _slot(volumes.acquire())
+            , _ignored(parent.physicsCollisionGroup() == PhysicsGroup::GROUP_IGNORE)
         {
+            _volumes.setActive(_slot, !_ignored);
             syncShapeFromSceneNode();
         }
 
@@ -2303,12 +2305,21 @@ namespace Divide
 
         void sceneActive(const bool state) override
         {
-            _volumes.setActive(_slot, state);
+            _sceneActive = state;
+            _volumes.setActive(_slot, _sceneActive && !_ignored);
+        }
+
+        void physicsCollisionGroup(const PhysicsGroup group) override
+        {
+            _ignored = group == PhysicsGroup::GROUP_IGNORE;
+            _volumes.setActive(_slot, _sceneActive && !_ignored);
         }
 
     private:
         JoltWaterVolumes& _volumes;
         U32 _slot = 0u;
+        bool _ignored = false;
+        bool _sceneActive = true;
         bool _settingsWarned = false;
     };
 
@@ -3991,6 +4002,18 @@ namespace Divide
         {
             backend.frameStartedInternal(setup._tickUS);
         }
+        result._asleepBeforeRaise = !bodies.IsActive(bodyID);
+        if (setup._raiseSurfaceBy != 0.f)
+        {
+            const float3 raisedMax{ setup._volumeMax.x, setup._volumeMax.y + setup._raiseSurfaceBy, setup._volumeMax.z };
+            valid = backend._waterVolumes.update(slot, BoundingBox(setup._volumeMin, raisedMax), setup._fluid);
+            DIVIDE_UNUSED(valid);
+            for (U32 tick = 0u; tick < setup._ticksAfterRaise; ++tick)
+            {
+                backend.frameStartedInternal(setup._tickUS);
+            }
+        }
+        result._asleep = !bodies.IsActive(bodyID);
         result._buoyantImpulses = backend._perfBuoyantBodies - buoyantBefore;
 
         const JPH::RVec3 position = bodies.GetPosition(bodyID);

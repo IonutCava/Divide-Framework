@@ -464,7 +464,9 @@ are pushed up and slowed by the fluid.
     Default 1.1, range 0 to 2.
   - `linearDrag` default 0.5 and `angularDrag` default 0.01, each in 0 to 10.
   - `flowVelocity` is the fluid's velocity in m/s, default zero. A non-finite component
-    resets to zero.
+    resets to zero. Jolt clamps each tick's drag change to the body's current speed, so
+    flow carries a body that is already moving but does not start one that is exactly at
+    rest.
 
   Frame-start sync sanitizes the settings and logs a correction once per water node
   until the values become valid again. Tuning is per volume: every dynamic body in a
@@ -472,17 +474,22 @@ are pushed up and slowed by the fluid.
 - **Force.** Once per Kernel tick, `PhysicsJolt::frameStartedInternal` calls
   `JoltWaterVolumes::applyBuoyancy` after broad-phase optimisation and before
   `PhysicsSystem::Update`. For each active volume it collects the bodies on the
-  `MOVING` layer whose bounds overlap the box. It then calls
-  `BodyInterface::ApplyBuoyancyImpulse` with a surface point on the top of the box,
-  normal `+Y`, the scene gravity and the tick's simulated time. Jolt applies the impulse
-  only to dynamic bodies, so kinematic and static bodies are unaffected. It wakes a
-  sleeping body that is in the fluid. Jolt measures the submerged volume against the
+  `MOVING` layer whose bounds overlap the box. For each awake dynamic body it calls
+  `Body::ApplyBuoyancyImpulse` under a body write lock, with a surface point on the top
+  of the box, normal `+Y`, the scene gravity and the tick's simulated time. Kinematic and
+  static bodies are unaffected. This variant leaves the sleep timer alone, so a body that
+  settles in the fluid can sleep, and sleeping bodies receive no impulse. When a volume's
+  box, settings or active state changes, or its slot is released, the next tick first
+  wakes every body in the old and new boxes (`BodyInterface::ActivateBodiesInAABox`) so
+  they react to the change. Jolt measures the submerged volume against the
   infinite surface plane. A body that overlaps the box only at its side therefore gets
   buoyancy for its whole volume below the surface. A body inside two overlapping volumes
   receives both impulses. The impulse is applied once per Kernel tick, not once per
   collision sub-step.
 - **Lifecycle.** A volume follows its scene: `sceneActive(false)` deactivates it and
-  `sceneActive(true)` restores it. Destroying the node or its component releases the
+  `sceneActive(true)` restores it. Like bodies, a water node whose collision group is
+  `GROUP_IGNORE` is out of physics: its volume stays inactive until the group changes,
+  whatever the scene state. Destroying the node or its component releases the
   slot. With `simSpeed` 0 or `freezeGameTime` there is no step, so no impulse is applied.
 - **Budget.** Desktop tier, aspirational and not yet measured: at most 0.05 ms per
   Kernel tick for 8 volumes and 256 submerged bodies, counted inside `stepMS`. Memory is
@@ -493,7 +500,8 @@ are pushed up and slowed by the fluid.
   overlay draws each active volume as a blue wire box.
 - **Validation.** `TestPhysics` has an 8 x 8 x 3 m water pool (`WaterPool`) with the
   dynamic `FloatBox_0`, `FloatBox_1` and `FloatSphere` dropped into it. Unit tests cover floating, sinking, drag, flow, inactive and invalid
-  volumes, bodies outside the box, kinematic bodies and settings sanitizing.
+  volumes, bodies outside the box, kinematic bodies, a floating body falling asleep and
+  waking when the surface rises, and settings sanitizing.
 
 ## Remaining work
 
