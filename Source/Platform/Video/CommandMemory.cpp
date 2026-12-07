@@ -25,18 +25,18 @@ namespace Divide::GFX
         struct SizeClassState
         {
             moodycamel::ConcurrentQueue<void*> _free{
-                QUEUE_CAPACITY, 0u, std::max( MIN_QUEUE_PRODUCERS, to_size( std::thread::hardware_concurrency() ) + 1u )
+                QUEUE_CAPACITY, 0u, eastl::max( MIN_QUEUE_PRODUCERS, to_size( std::thread::hardware_concurrency() ) + 1u )
             };
             std::atomic_size_t _live{ 0u };
             std::atomic_size_t _peak{ 0u };
-            std::array<size_t, TRIM_WINDOW_FRAMES> _recentPeaks{};
+            eastl::array<size_t, TRIM_WINDOW_FRAMES> _recentPeaks{};
         };
 
         // Explicit tail padding keeps each class on its own cache lines without implicit alignment padding (MSVC C4324).
         template<size_t PaddingBytes, bool HasPadding = (PaddingBytes > 0u)>
         struct alignas( ALIGNMENT ) PaddedSizeClass : SizeClassState
         {
-            std::byte _padding[PaddingBytes];
+            U8 _padding[PaddingBytes];
         };
 
         template<size_t PaddingBytes>
