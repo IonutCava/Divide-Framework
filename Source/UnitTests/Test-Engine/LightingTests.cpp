@@ -933,6 +933,100 @@ namespace Divide
         CHECK(QuantiseUpToStep(0.f, step) == 0.f);
     }
 
+    TEST_CASE("Cascade slice spheres keep one radius for every view", "[lighting][shadows]")
+    {
+        // A 90 degree vertical field of view puts the frustum's top edge one unit up per unit of depth.
+        constexpr F32 halfHeight = 1.f;
+        constexpr F32 aspect = 16.f / 9.f;
+        constexpr F32 nearPlane = 0.1f;
+        constexpr F32 farPlane = 1000.f;
+        constexpr F32 nearFraction = 0.03f;
+        constexpr F32 farFraction = 0.11f;
+
+        CameraSnapshot camera{};
+        camera._projectionMatrix = Camera::Perspective( 90.f, aspect, nearPlane, farPlane );
+        camera._invProjectionMatrix = GetInverse( camera._projectionMatrix );
+        camera._zPlanes.set( nearPlane, farPlane );
+
+        constexpr F32 halfWidth = halfHeight * aspect;
+        const F32 sliceNear = nearPlane + (farPlane - nearPlane) * nearFraction;
+        const F32 sliceFar = nearPlane + (farPlane - nearPlane) * farFraction;
+        const F32 halfDepth = (sliceFar - sliceNear) * 0.5f;
+
+        F32 referenceRadius = 0.f;
+        for ( U32 sample = 0u; sample < 512u; ++sample )
+        {
+            // Tiny steps between views are what exposes a radius that depends on the view matrix.
+            const F32 yaw = 0.5f + to_F32( sample ) * 0.002f;
+            const F32 pitch = -0.9f + to_F32( sample ) * 0.0005f;
+            const float3 eye{ 1200.f + to_F32( sample ) * 0.05f, 60.f, -3400.f + to_F32( sample ) * 0.03f };
+            const float3 forward{ std::sin( yaw ) * std::cos( pitch ), std::sin( pitch ), -std::cos( yaw ) * std::cos( pitch ) };
+            const float3 right = Normalized( Cross( forward, WORLD_Y_AXIS ) );
+            const float3 up = Cross( right, forward );
+
+            camera._viewMatrix = Camera::LookAt( eye, eye + forward, WORLD_Y_AXIS );
+            camera._invViewMatrix = GetInverse( camera._viewMatrix );
+
+            const float4 sphere = ShadowMap::CascadeSliceSphere( camera, nearFraction, farFraction );
+            if ( sample == 0u )
+            {
+                referenceRadius = sphere.w;
+            }
+            REQUIRE( sphere.w == referenceRadius );
+
+            for ( const F32 distance : { sliceNear, sliceFar } )
+            {
+                for ( const F32 x : { -1.f, 1.f } )
+                {
+                    for ( const F32 y : { -1.f, 1.f } )
+                    {
+                        const float3 corner = eye + forward * distance + right * (x * halfWidth * distance) + up * (y * halfHeight * distance);
+                        CHECK( (corner - sphere.xyz).length() <= sphere.w + 0.05f );
+                    }
+                }
+            }
+        }
+
+        // The far corners are the furthest from the centroid, and the result is rounded up to 1/16 m.
+        const F32 expectedRadius = Sqrt<F32>( (SQUARED( halfWidth ) + SQUARED( halfHeight )) * SQUARED( sliceFar ) + SQUARED( halfDepth ) );
+        CHECK( referenceRadius >= expectedRadius - 0.01f );
+        CHECK( referenceRadius <= expectedRadius + 0.0625f + 0.01f );
+
+        camera._projectionMatrix = Camera::Ortho( -50.f, 50.f, -30.f, 30.f, nearPlane, farPlane );
+        camera._invProjectionMatrix = GetInverse( camera._projectionMatrix );
+        camera._isOrthoCamera = true;
+        const F32 orthoRadius = ShadowMap::CascadeSliceSphere( camera, nearFraction, farFraction ).w;
+        const F32 expectedOrthoRadius = Sqrt<F32>( SQUARED( 50.f ) + SQUARED( 30.f ) + SQUARED( halfDepth ) );
+        CHECK( orthoRadius >= expectedOrthoRadius - 0.01f );
+        CHECK( orthoRadius <= expectedOrthoRadius + 0.0625f + 0.01f );
+    }
+
+    TEST_CASE("Cascade caster fitting only extends depth towards the light", "[lighting][shadows]")
+    {
+        const float3 lightDirection{0.f, -1.f, 0.f};
+        const float3 center{10.f, 5.f, -20.f};
+        constexpr F32 halfDepth = 50.f;
+        constexpr F32 step = 10.f;
+
+        const BoundingBox inside{float3{0.f, -40.f, -30.f}, float3{20.f, 40.f, -10.f}};
+        CHECK(ShadowMap::CascadeCasterDepthExtension(inside, center, lightDirection, halfDepth, step) == 0.f);
+
+        const BoundingBox wideButShallow{float3{-5000.f, -10.f, -5000.f}, float3{5000.f, 10.f, 5000.f}};
+        CHECK(ShadowMap::CascadeCasterDepthExtension(wideButShallow, center, lightDirection, halfDepth, step) == 0.f);
+
+        const BoundingBox belowSlice{float3{0.f, -500.f, -30.f}, float3{20.f, 0.f, -10.f}};
+        CHECK(ShadowMap::CascadeCasterDepthExtension(belowSlice, center, lightDirection, halfDepth, step) == 0.f);
+
+        const BoundingBox tall{float3{0.f, 0.f, -30.f}, float3{20.f, 72.f, -10.f}};
+        CHECK(ShadowMap::CascadeCasterDepthExtension(tall, center, lightDirection, halfDepth, step) == Catch::Approx(20.f));
+
+        const float3 slanted = Normalized(float3{1.f, -1.f, 0.f});
+        const BoundingBox corner{float3{0.f, 150.f, -20.f}, float3{0.f, 150.f, -20.f}};
+        const F32 reach = -Dot(corner.getCenter() - center, slanted);
+        CHECK(ShadowMap::CascadeCasterDepthExtension(corner, center, slanted, halfDepth, step) == Catch::Approx(QuantiseUpToStep(reach - halfDepth, step)));
+        CHECK(ShadowMap::CascadeCasterDepthExtension(tall, center, VECTOR3_ZERO, halfDepth, step) == 0.f);
+    }
+
     TEST_CASE("Shadow range changes invalidate cached maps", "[lighting][shadows]")
     {
         ShadowRangeState state;

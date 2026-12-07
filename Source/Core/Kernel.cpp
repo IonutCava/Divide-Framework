@@ -218,6 +218,11 @@ void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTim
         _platformContext.app().mainLoopPaused(freezeLoopTime);
 
     }
+
+    if ( RenderSmokeTest::FreezeSimulationRequested() ) [[unlikely]]
+    {
+        _timingData.freezeGameTime( true );
+    }
 }
 
 void Kernel::onLoop()
@@ -933,7 +938,7 @@ void Kernel::warmup()
     restoreMainWindowGeometry();
     warmupSplashUntilSceneReady();
 
-    _timingData.freezeGameTime(false);
+    _timingData.freezeGameTime( RenderSmokeTest::FreezeSimulationRequested() );
 
     _timingData.update(Time::App::ElapsedMicroseconds(), FIXED_UPDATE_RATE_US );
 
