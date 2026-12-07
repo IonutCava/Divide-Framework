@@ -8,6 +8,7 @@
 namespace Divide
 {
     class PhysicsJolt;
+    class BoundingBox;
     struct Ray;
     struct RayResult;
     struct SGNRayResult;
@@ -38,6 +39,70 @@ namespace Divide
 
         [[nodiscard]] static bool queryPartitionedConvexHull(PhysicsJolt& backend, const Ray& gapRay, const Ray& otherPartitionRay,
                                                              RayResult& hullGap, RayResult& hullOtherPartition, RayResult& meshGap);
+
+        struct TerrainProbe
+        {
+            bool _valid = false;
+            bool _outsideHit = false;
+            float2 _hitHeights{};
+            size_t _cookedBytes = 0u;
+        };
+
+        struct RampProbe
+        {
+            U32 _rampContactTick = 0u;
+            U32 _rampExitTick = 0u;
+            U32 _terrainContactTick = 0u;
+            F32 _restingHeight = 0.f;
+            F32 _restingSpeed = 0.f;
+        };
+
+        [[nodiscard]] static TerrainProbe probeTerrain(PhysicsJolt& backend, vec2<U16> dimensions, F32 heightOffset,
+                                                       bool invalidGrid = false);
+        /// Cooks a heightfield and wraps it at the given scale. False when ScaleStaticShape rejects the scale.
+        [[nodiscard]] static bool scalesTerrainHeightfield(PhysicsJolt& backend, vec2<U16> dimensions, const float3& scale);
+        /// True when the pose keeps every local-bounds corner finite in world space for a terrain collider.
+        [[nodiscard]] static bool acceptsTerrainPose(const float3& translation, const float3& scale, const BoundingBox& localBounds);
+        /// True when the pose keeps the cooked heightfield's padded world bounds finite.
+        [[nodiscard]] static bool acceptsCookedTerrainPose(PhysicsJolt& backend, vec2<U16> dimensions,
+                                                           const float3& translation, const float3& scale);
+        /// 0 = shape then pose, 1 = pose then shape, 2 = detach then update. Mirrors ChooseTerrainSyncOrder.
+        [[nodiscard]] static U8 terrainSyncOrder(const float3& currentTranslation, const float3& currentScale,
+                                                 const float3& targetTranslation, const float3& targetScale,
+                                                 const BoundingBox& localBounds);
+        /// Builds a terrain PhysicsAssetJolt at appliedScale, moves the node toward pendingTranslation with pendingScale,
+        /// then runs syncPoseFromSceneNode. True when the tick suspends the collider.
+        [[nodiscard]] static bool tickPoseSuspendsTerrainOverflow(PhysicsJolt& backend,
+                                                                  const float3& appliedScale,
+                                                                  const float3& pendingTranslation,
+                                                                  const float3& pendingScale,
+                                                                  const BoundingBox& localBounds);
+        /// Same harness with a nearby valid pending pose; true when the collider stays in the world.
+        [[nodiscard]] static bool tickPoseKeepsTerrainInWorld(PhysicsJolt& backend,
+                                                              const float3& appliedScale,
+                                                              const float3& pendingTranslation,
+                                                              const float3& pendingScale,
+                                                              const BoundingBox& localBounds);
+        /// Clears cooked height data on a live terrain asset and runs frame-start sync; true when the body suspends.
+        [[nodiscard]] static bool suspendsTerrainWhenHeightDataCleared(PhysicsJolt& backend);
+        /// Reloads height data at a new revision on a live terrain asset; true when the cooked shape is replaced and the body stays in the world.
+        [[nodiscard]] static bool rebuildsTerrainShapeWhenHeightDataReloaded(PhysicsJolt& backend);
+        /// Reloads 32x32 to 32x64 while translating to a pose that only the smaller field accepts; true when frame-start sync suspends.
+        [[nodiscard]] static bool suspendsTerrainWhenReloadExpandsBoundsDuringPoseChange(PhysicsJolt& backend);
+        /// Reloads 32x64 to 32x32 at that same pose; true when the smaller replacement keeps the collider in the world.
+        [[nodiscard]] static bool keepsTerrainWhenReloadShrinksBoundsDuringPoseChange(PhysicsJolt& backend);
+        /// One terrain-creation gate attempt: the result (0 ready, 1 skipped, 2 pose rejected, 3 pose still rejected,
+        /// 4 geometry rejected) and how many heightfield acquisitions had run after it.
+        struct TerrainCreateGateStep
+        {
+            U32 _acquireCount = 0u;
+            U8 _result = U8_MAX;
+        };
+        /// Runs the creation gate through zero scale, a repeat, a valid pose, an overflowing pose, a repeat, and a new height revision.
+        [[nodiscard]] static std::array<TerrainCreateGateStep, 6> probeTerrainCreateGate(PhysicsJolt& backend);
+        /// Mirrors the scene-reactivation rejoin guard for suspended terrain colliders.
+        [[nodiscard]] static bool terrainMayRejoinBeforeFrameStart(bool terrainPoseSuspended, bool poseValid) noexcept;
+        [[nodiscard]] static RampProbe dropSphereFromRamp(PhysicsJolt& backend);
 
         static constexpr size_t SHAPE_CACHE_HEADER_SIZE = 48u;
         static constexpr size_t SHAPE_CACHE_VERSION_OFFSET = 4u;
@@ -79,6 +144,14 @@ namespace Divide
 
         /// Drops a temporary dynamic sphere through one simulated step and returns its vertical velocity
         [[nodiscard]] static F32 stepFallingSphereVelocityY(PhysicsJolt& backend, U64 simulatedStepUS);
+
+    private:
+        [[nodiscard]] static bool driveTerrainTickPose(PhysicsJolt& backend,
+                                                       const float3& appliedScale,
+                                                       const float3& pendingTranslation,
+                                                       const float3& pendingScale,
+                                                       const BoundingBox& localBounds,
+                                                       bool expectSuspended);
     };
 }
 #endif

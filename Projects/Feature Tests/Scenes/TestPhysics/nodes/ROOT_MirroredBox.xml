@@ -5,7 +5,7 @@
 <BOX_3D/>
 <TRANSFORM>
     <Transform>
-        <position x="12" y="-2" z="-4"/>
+        <position x="12" y="0" z="-4"/>
         <orientation x="0" y="0" z="0"/>
         <scale x="-1" y="1" z="1"/>
     </Transform>
