@@ -1218,10 +1218,11 @@ namespace Divide::RenderSmokeTest
                                      bit( options._midFrameAllocs == MidFrameAllocMode::GATE, OptionBit::MID_FRAME_ALLOCS_GATE ),
                                      std::memory_order_relaxed );
         }
-        Emit( "START run=%s target=%u backend=%s project=%s scene=%s", state._options._runID.c_str(), state._options._targetPresents,
+        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u", state._options._runID.c_str(), state._options._targetPresents,
               state._options._backend == Backend::VULKAN ? "Vulkan" : "OpenGL",
               state._options._project.empty() ? "<default>" : state._options._project.c_str(),
-              state._options._scene.empty() ? "<first>" : state._options._scene.c_str() );
+              state._options._scene.empty() ? "<first>" : state._options._scene.c_str(),
+              state._options._music ? 1u : 0u );
         if ( state._options._supervisorGate )
         {
 #if defined(IS_WINDOWS_BUILD)
