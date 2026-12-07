@@ -409,7 +409,8 @@ namespace Divide::RenderSmokeTest
                               std::span<const PipelineTraceStage> stages ) noexcept;
     [[nodiscard]] bool WriteDeviceFaultBinary( std::span<const U8> bytes ) noexcept;
     void MarkSceneReady() noexcept;
-    /// A scene self-check that must finish before the run ends; Complete() fails the run otherwise
+    /// A scene self-check that must finish before the run ends: ReadyToStop() waits for it, and
+    /// Complete() fails a run that stopped with one still pending
     void BeginSceneCheck() noexcept;
     void EndSceneCheck() noexcept;
     void BeginFrame() noexcept;

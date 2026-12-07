@@ -1463,7 +1463,9 @@ namespace Divide::RenderSmokeTest
 
     bool ReadyToStop() noexcept
     {
-        return Enabled() && State()._progress.readyToStop();
+        // A pending scene check extends the run rather than failing a short one; checks are bounded
+        Runtime& state = State();
+        return Enabled() && state._progress.readyToStop() && state._pendingSceneChecks.load( std::memory_order_relaxed ) == 0u;
     }
 
     U32 PresentCount() noexcept
@@ -1492,7 +1494,7 @@ namespace Divide::RenderSmokeTest
         const bool renderSuccess = IsSuccessfulResult( engineClean, state._normalStop, state._progress.readyToStop() );
         if ( renderSuccess && state._pendingSceneChecks.load( std::memory_order_relaxed ) > 0u )
         {
-            Fail( "scene_check", "a scene self-check did not finish before the run ended", SCENE_CHECK_FAILURE_EXIT );
+            Fail( "scene_check", "a scene self-check (see the scene's log) was still pending when the run stopped", SCENE_CHECK_FAILURE_EXIT );
         }
         bool success = renderSuccess;
         std::string extraResultFields;

@@ -347,8 +347,10 @@ Its contract:
   - that a destroyed node's handle reads as the origin and ignores calls
     while other handles keep working.
 
-  The check registers with `RenderSmokeTest::BeginSceneCheck()`. A mismatch,
-  or a check still unfinished when the run ends, fails the run with
+  The check registers with `RenderSmokeTest::BeginSceneCheck()`, and the run
+  does not stop while it is pending, so even a few-present diagnostic run
+  finishes it (it needs about three fixed steps). A mismatch, or a run that
+  stopped some other way with the check still pending, fails the run with
   `kind=scene_check` in `failure.txt` (exit code
   `RenderSmokeTest::SCENE_CHECK_FAILURE_EXIT`). A pass logs
   `LightEngine: binding self-check passed`. `-EditorPaused` runs take no

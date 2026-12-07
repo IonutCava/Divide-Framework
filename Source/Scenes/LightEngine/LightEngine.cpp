@@ -53,8 +53,9 @@ namespace
         g_bindingCheckRollNode,
         g_bindingCheckDestroyedNode
     };
-    // A queued deletion is applied at the next frame end, and a frame runs at most a few fixed
-    // steps (Kernel's MAX_FRAME_SKIP), so waiting longer than this means removal is broken
+    // A queued deletion is marked at the next frame end and leaves the graph in the following fixed
+    // step's scene update; a frame runs at most a few fixed steps (Kernel's MAX_FRAME_SKIP), so
+    // waiting longer than this means removal is broken
     constexpr U16 g_bindingCheckMaxWaitSteps = 16u;
 
     // Paused-editor smoke runs take no fixed steps, so the check could never finish there
