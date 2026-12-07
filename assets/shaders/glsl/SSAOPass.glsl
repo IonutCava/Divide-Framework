@@ -40,6 +40,14 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, 2) uniform sampler2D texFullDepthMap;
 #define CAP_MIN_DISTANCE 0.0001f
 // This constant avoids the influence of fragments, which are too far away.
 #define CAP_MAX_DISTANCE 0.005f
+// Depth-buffer precision falls with distance, so a fixed bias turns depth rounding steps
+// into occlusion bands on distant, grazing surfaces. The bias also covers the view-space
+// span of this many depth ulps; rasterising large triangles adds error beyond one ulp.
+#define SSAO_DEPTH_ULP_MARGIN 16u
+// Once the kernel radius projects to only a pixel or two, samples land on neighbouring
+// pixels and measure depth rounding rather than occlusion, so the effect fades out.
+#define SSAO_MIN_RADIUS_PX 1.f
+#define SSAO_FULL_RADIUS_PX 3.f
 
 layout(location = 0) out float _ssaoOut;
 
@@ -63,15 +71,25 @@ void main(void) {
     const vec2 sceneUV = SSAO_SOURCE_UV(vec2(sourcePixel), vec2(fullSize));
     const float sceneDepth = depthAndNormal.r;
     const vec2 encodedNormal = depthAndNormal.gb;
+    // Kernel samples read the half-res depth, so the radius is measured in half-res texels
+    const float screenHeight = float(halfSize.y);
 #else
     const vec2 sceneUV = VAR._texCoord;
     const float sceneDepth = texture(texDepthMap, VAR._texCoord).r;
     const vec2 encodedNormal = texture(texNormals, VAR._texCoord).rg;
+    const float screenHeight = float(textureSize(texDepthMap, 0).y);
 #endif
     const float sceneRange = _zPlanes.y - _zPlanes.x;
     const float linDepth01 = ToLinearDepth( sceneDepth, _zPlanes ) / sceneRange;
-    if ( linDepth01 <= maxRange )
+    const vec3 fragPos = ViewSpacePos(sceneUV, sceneDepth, invProjectionMatrix);
+    const float clipW = (projectionMatrix * vec4(fragPos, 1.f)).w;
+    const float radiusPx = SSAO_RADIUS * abs(projectionMatrix[1][1]) * 0.5f * screenHeight / max(clipW, 1e-5f);
+    const float radiusWeight = smoothstep(SSAO_MIN_RADIUS_PX, SSAO_FULL_RADIUS_PX, radiusPx);
+    if ( linDepth01 <= maxRange && radiusWeight > 0.f )
     {
+        const float depthStep = uintBitsToFloat(floatBitsToUint(sceneDepth) + SSAO_DEPTH_ULP_MARGIN);
+        const float bias = SSAO_BIAS + abs(ViewSpaceZ(depthStep, invProjectionMatrix) - ViewSpaceZ(sceneDepth, invProjectionMatrix));
+
         // Normal gathering.
         const vec3 normalView = normalize(unpackNormal(encodedNormal));
         // Calculate the rotation  for the kernel.
@@ -85,7 +103,6 @@ void main(void) {
         // Final matrix to reorient the kernel depending on the normal and the random vector.
         const mat3 kernelMatrix = mat3(tangentView, bitangentView, normalView);
 
-        const vec3 fragPos = ViewSpacePos(sceneUV, sceneDepth, invProjectionMatrix);
         float occlusion = 0.f;
         // Go through the kernel samples and create occlusion factor.
         for (int i = 0; i < SSAO_SAMPLE_COUNT; ++i)
@@ -111,10 +128,10 @@ void main(void) {
             // the sample's, then the sample is occluded by scene's geometry and
             // contributes to the occlussion factor.
             const float rangeCheck = smoothstep(0.f, 1.f, SSAO_RADIUS / abs(fragPos.z - sampleDepth));
-            occlusion += (sampleDepth >= samplePos.z + SSAO_BIAS ? 1.f : 0.f) * rangeCheck;
+            occlusion += (sampleDepth >= samplePos.z + bias ? 1.f : 0.f) * rangeCheck;
         }
         // We output ambient intensity in the range [0,1]
-        _ssaoOut = Saturate(pow(1.f - (occlusion / SSAO_SAMPLE_COUNT), SSAO_INTENSITY) + smoothstep(fadeStart * maxRange, maxRange, linDepth01));
+        _ssaoOut = Saturate(pow(1.f - radiusWeight * (occlusion / SSAO_SAMPLE_COUNT), SSAO_INTENSITY) + smoothstep(fadeStart * maxRange, maxRange, linDepth01));
     }else {
         _ssaoOut = 1.f;
     }
