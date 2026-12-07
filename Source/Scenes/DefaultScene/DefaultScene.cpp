@@ -39,18 +39,18 @@ bool DefaultScene::load() {
                  Time::SecondsToMicroseconds( 0.25),
                  [this]( [[maybe_unused]] const U64 elapsedTimeUS )
                  {
-                     _GUI->modifyText( "RenderBinCount",
-                                       Util::StringFormat( "Number of items in Render Bin: {}.", _context.kernel().renderPassManager()->getLastTotalBinSize( RenderStage::DISPLAY ) ),
-                                       false );
+                     static Str<128> line;
+                     Util::StringFormatTo( line, "Number of items in Render Bin: {}.", _context.kernel().renderPassManager()->getLastTotalBinSize( RenderStage::DISPLAY ) );
+                     _GUI->modifyText( "RenderBinCount", line.c_str(), false );
                  });
 
     addGuiTimer( TimerClass::APP_TIME,
                  Time::SecondsToMicroseconds( 1.0 ),
                  [this]( const U64 elapsedTimeUS )
                  {
-                     _GUI->modifyText( "timeDisplay",
-                                      Util::StringFormat( "Elapsed time: {:5.0f}", Time::MicrosecondsToSeconds(elapsedTimeUS)),
-                                      false);
+                     static Str<64> line;
+                     Util::StringFormatTo( line, "Elapsed time: {:5.0f}", Time::MicrosecondsToSeconds(elapsedTimeUS) );
+                     _GUI->modifyText( "timeDisplay", line.c_str(), false );
                  });
 
     return loadState;

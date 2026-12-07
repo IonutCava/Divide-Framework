@@ -86,6 +86,9 @@ struct TextElement {
     explicit TextElement(const size_t textLabelStyleHash, const RelativePosition2D& position);
 
     void text(const char* text, const bool multiLine);
+    // Copy into the lines this element already owns. A plain assign copy-constructs
+    // each string at its current size and drops the buffer reserved for later HUD text.
+    void assignRetaining(const TextElement& source);
 
     PROPERTY_R(size_t, textLabelStyleHash, 0);
     PROPERTY_R(TextType, text);

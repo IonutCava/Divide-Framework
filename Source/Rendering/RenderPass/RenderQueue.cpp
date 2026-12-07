@@ -166,14 +166,14 @@ namespace Divide
         // How many elements should a render bin contain before we decide that sorting should happen on a separate thread
         constexpr U16 k_threadBias = 64u;
 
+        TaskPool& pool = parent().platformContext().taskPool( TaskPoolType::RENDERER );
         if ( targetBinType != RenderBinType::COUNT )
         {
             const RenderingOrder sortOrder = renderOrder == RenderingOrder::COUNT ? getSortOrder( stagePass, targetBinType ) : renderOrder;
-            _renderBins[to_base( targetBinType )].sort( targetBinType, sortOrder );
+            _renderBins[to_base( targetBinType )].sort( pool, targetBinType, sortOrder );
         }
         else
         {
-            TaskPool& pool = parent().platformContext().taskPool( TaskPoolType::RENDERER );
             TaskGroup sortTasks( pool );
             for (U8 i = 0u; i < to_base( RenderBinType::COUNT ); ++i)
             {
@@ -183,9 +183,9 @@ namespace Divide
                 if ( renderBin.getBinSize() > k_threadBias )
                 {
                     const RenderingOrder sortOrder = renderOrder == RenderingOrder::COUNT ? getSortOrder( stagePass, rbType ) : renderOrder;
-                    sortTasks.enqueue( [&renderBin, rbType, sortOrder]( const Task& )
+                    sortTasks.enqueue( [&pool, &renderBin, rbType, sortOrder]( const Task& )
                     {
-                        renderBin.sort( rbType, sortOrder );
+                        renderBin.sort( pool, rbType, sortOrder );
                     } );
                 }
             }
@@ -197,7 +197,7 @@ namespace Divide
                 {
                     const RenderBinType rbType = static_cast<RenderBinType>(i);
                     const RenderingOrder sortOrder = renderOrder == RenderingOrder::COUNT ? getSortOrder( stagePass, rbType ) : renderOrder;
-                    renderBin.sort( rbType, sortOrder );
+                    renderBin.sort( pool, rbType, sortOrder );
                 }
             }
 

@@ -56,6 +56,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <mimalloc.h>
 #endif //ENABLE_MIMALLOC
 
+#include <cstdint>
 #include <utility>
 
 #include "Platform/Headers/PlatformDefinesOS.h"

@@ -80,6 +80,7 @@ public:
                              bool multiLine = false,
                              U8 fontSize = 16u);
 
+    virtual GUIText* modifyText(const char* name, const char* text, bool multiLine);
     virtual GUIText* modifyText(const char* name, const string& text, bool multiLine);
 
     virtual GUIMessageBox* addMsgBox(const char* name,

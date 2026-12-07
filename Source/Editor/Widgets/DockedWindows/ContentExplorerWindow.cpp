@@ -102,9 +102,11 @@ namespace Divide {
 
         getDirectoryStructureForPath(Paths::g_assetsLocation, _currentDirectories[0]);
         _currentDirectories[0]._name = Paths::g_assetsLocation;
+        _currentDirectories[0]._label = _currentDirectories[0]._name.string();
 
         getDirectoryStructureForPath(Paths::g_xmlDataLocation, _currentDirectories[1]);
         _currentDirectories[1]._name = Paths::g_xmlDataLocation;
+        _currentDirectories[1]._label = _currentDirectories[1]._name.string();
 
         _fileIcon   = getTextureForPath(Paths::g_iconsPath, "file_icon.png");
         _soundIcon  = getTextureForPath( Paths::g_iconsPath, "sound_icon.png");
@@ -148,6 +150,7 @@ namespace Divide {
         if ( std::filesystem::is_directory(p))
         {
             directoryOut._name = getTopLevelFolderName(directoryPath);
+            directoryOut._label = directoryOut._name.string();
             directoryOut._path = directoryPath;
 
             for (auto&& x : std::filesystem::directory_iterator(p))
@@ -178,7 +181,7 @@ namespace Divide {
             nodeFlags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
         }
 
-        if (ImGui::TreeNodeEx(dir._name.string().c_str(), nodeFlags))
+        if (ImGui::TreeNodeEx(dir._label.c_str(), nodeFlags))
         {
             if (ImGui::IsItemClicked() || ImGui::IsItemToggledOpen()) {
                 _selectedDir = &dir;
