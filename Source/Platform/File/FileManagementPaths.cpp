@@ -139,7 +139,7 @@ ErrorCode Paths::initPaths()
 
     Editor::g_saveLocation        = ResourcePath("Editor");
 
-    Textures::g_metadataLocation = g_cacheLocation / "TextureData";
+    Textures::g_metadataLocation = g_cacheLocation / Util::StringFormat( "TextureData_v{}", Config::TextureCache::VERSION );
     Textures::g_ddsExtension = "dds";
 
     Shaders::g_cacheLocation     = g_cacheLocation / "Shaders";
