@@ -60,6 +60,10 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         Parent::Update(dt);
+        if (_beforeBoundsUpdate != nullptr)
+        {
+            _beforeBoundsUpdate(_beforeBoundsContext);
+        }
         // This is fast and does not need to run in parallel
         for (BoundsComponent* bComp : _componentCache)
         {

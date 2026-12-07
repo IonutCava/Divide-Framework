@@ -114,6 +114,7 @@ namespace Divide
         ORIENTED_BOUNDING_BOX,
         TRANSFORM,
         MATERIAL,
+        TEXT_TYPE,
         COUNT
     };
 
