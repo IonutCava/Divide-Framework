@@ -1,4 +1,4 @@
-# 0007: Stencil buffer
+# 0008: Stencil buffer
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
