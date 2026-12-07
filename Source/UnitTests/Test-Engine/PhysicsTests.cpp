@@ -6,6 +6,7 @@
 #include "Physics/Jolt/Headers/JoltRayTest.h"
 #include "Physics/None/Headers/None.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
+#include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 #include "Core/Math/Headers/Ray.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
@@ -878,6 +879,91 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Terrain heightfields preserve local triangles and miss rectangular padding", "[physics][jolt][terrain][cache]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), true, [&](PhysicsJolt& jolt)
+        {
+            auto terrain = PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 0.f);
+            REQUIRE(terrain._valid);
+            CHECK_FALSE(terrain._outsideHit);
+            CHECK(terrain._hitHeights.x == Catch::Approx(6.105f).margin(0.02f));
+            CHECK(terrain._hitHeights.y == Catch::Approx(6.275f).margin(0.02f));
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 1u);
+            CHECK(PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 0.f)._valid);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._memoryHits == 1u);
+            CHECK_FALSE(PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 0.f, true)._valid);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 1u);
+            CHECK_FALSE(PhysicsJoltRayTestAccess::probeTerrain(jolt, { 1u, 1u }, 0.f, true)._valid);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 1u);
+
+            terrain = PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 1.f);
+            CHECK(terrain._valid);
+            CHECK(terrain._hitHeights.x == Catch::Approx(8.105f).margin(0.02f));
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 2u);
+        });
+        WithJolt(directory.path(), true, [&](PhysicsJolt& jolt)
+        {
+            const auto restored = PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 0.f);
+            CHECK(restored._valid);
+            CHECK_FALSE(restored._outsideHit);
+            CHECK(restored._hitHeights.x == Catch::Approx(6.105f).margin(0.02f));
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._diskHits == 1u);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 0u);
+        });
+        for (const auto& file : directory.cacheFiles())
+        {
+            auto bytes = ReadAll(file);
+            REQUIRE(bytes.size() > PhysicsJoltRayTestAccess::SHAPE_CACHE_HEADER_SIZE);
+            bytes.back() ^= 1;
+            WriteAll(file, bytes);
+        }
+        WithJolt(directory.path(), true, [&](PhysicsJolt& jolt)
+        {
+            CHECK(PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 0.f)._valid);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._diskRejects == 1u);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 1u);
+        });
+    }
+
+    TEST_CASE( "A body slides off the quad ramp and settles on terrain", "[physics][jolt][terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            const auto result = PhysicsJoltRayTestAccess::dropSphereFromRamp(jolt);
+            REQUIRE(result._rampContactTick > 0u);
+            REQUIRE(result._rampExitTick > result._rampContactTick);
+            REQUIRE(result._terrainContactTick > result._rampExitTick);
+            CHECK(result._restingHeight == Catch::Approx(0.5f).margin(0.03f));
+            CHECK(result._restingSpeed < 0.03f);
+        });
+    }
+
+    TEST_CASE( "A main-size Jolt heightfield fits the retained shape budget", "[.terrain-budget]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), true, [&](PhysicsJolt& jolt)
+        {
+            const auto field = PhysicsJoltRayTestAccess::probeTerrain(jolt, { 2048u, 2048u }, 0.f);
+            REQUIRE(field._valid);
+            CAPTURE(field._cookedBytes);
+            CHECK(field._cookedBytes <= 16u * 1024u * 1024u);
+        });
+        WithJolt(directory.path(), true, [&](PhysicsJolt& jolt)
+        {
+            const auto field = PhysicsJoltRayTestAccess::probeTerrain(jolt, { 2048u, 2048u }, 0.f);
+            REQUIRE(field._valid);
+            CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._diskHits == 1u);
+        });
+    }
+
     TEST_CASE( "Cooked Jolt shapes are shared in memory and survive scale changes", "[physics][jolt][mesh][cache]" )
     {
         platformInitRunListener::PlatformInit();
@@ -1056,5 +1142,89 @@ namespace Divide
             CHECK( counters._diskWrites == 0u );
         } );
         CHECK( directory.cacheFiles().empty() );
+    }
+
+    TEST_CASE( "Terrain creation rejects bad scale before cooking and retries only on a new pose or height revision", "[physics][jolt][terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+
+        WithJolt( directory.path(), false, [&]( PhysicsJolt& jolt )
+        {
+            constexpr U8 ready = 0u;
+            constexpr U8 skipped = 1u;
+            constexpr U8 poseRejected = 2u;
+            constexpr U8 poseStillRejected = 3u;
+            const auto steps = PhysicsJoltRayTestAccess::probeTerrainCreateGate( jolt );
+
+            // Zero scale is rejected without scanning the heightfield, and the same pose is not retried.
+            CHECK( steps[0]._result == poseRejected );
+            CHECK( steps[0]._acquireCount == 0u );
+            CHECK( steps[1]._result == skipped );
+            CHECK( steps[1]._acquireCount == 0u );
+            // A new valid pose retries and cooks.
+            CHECK( steps[2]._result == ready );
+            CHECK( steps[2]._acquireCount == 1u );
+            // Finite scale whose cooked world bounds overflow still needs the cooked shape, then stops retrying.
+            CHECK( steps[3]._result == poseRejected );
+            CHECK( steps[3]._acquireCount == 2u );
+            CHECK( steps[4]._result == skipped );
+            CHECK( steps[4]._acquireCount == 2u );
+            // A new height revision at the same pose is retried, without repeating the warning.
+            CHECK( steps[5]._result == poseStillRejected );
+            CHECK( steps[5]._acquireCount == 3u );
+        } );
+    }
+
+    TEST_CASE( "Terrain scale rejects overflowed local bounds and keeps suspended colliders out until frame start", "[physics][jolt][terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        const BoundingBox localBounds{ float3{ -32.f, 0.f, -32.f }, float3{ 32.f, 1.f, 32.f } };
+        const float3 unitScale{ 1.f, 1.f, 1.f };
+        const float3 overflowScale{ F32_MAX / 64.f, 1.f, 1.f };
+        const float3 overflowTranslation{ 0.75f * F32_MAX, 0.f, 0.f };
+
+        CHECK( PhysicsJoltRayTestAccess::acceptsTerrainPose( float3{}, unitScale, localBounds ) );
+        CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsTerrainPose( float3{}, float3{ F32_MAX, 1.f, 1.f }, localBounds ) );
+        CHECK( PhysicsJoltRayTestAccess::acceptsTerrainPose( float3{}, overflowScale, localBounds ) );
+        CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsTerrainPose( overflowTranslation, overflowScale, localBounds ) );
+        // One-frame move from a far unit-scale pose to origin with overflowScale: both endpoints are valid,
+        // but shape-then-pose would publish the new scale at the old translation.
+        CHECK( PhysicsJoltRayTestAccess::acceptsTerrainPose( overflowTranslation, unitScale, localBounds ) );
+        CHECK( PhysicsJoltRayTestAccess::terrainSyncOrder( overflowTranslation, unitScale, float3{}, overflowScale, localBounds ) == 1u );
+        // Tick move the other way: pending unit scale at the far translation is valid, but the body still
+        // carries overflowScale until the next frame start, so the tick must reject that intermediate.
+        CHECK( PhysicsJoltRayTestAccess::acceptsTerrainPose( float3{}, overflowScale, localBounds ) );
+        CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsTerrainPose( overflowTranslation, overflowScale, localBounds ) );
+        CHECK( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( false, true ) );
+        CHECK_FALSE( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( true, true ) );
+        CHECK_FALSE( PhysicsJoltRayTestAccess::terrainMayRejoinBeforeFrameStart( false, false ) );
+
+        WithJolt( directory.path(), false, [&]( PhysicsJolt& jolt )
+        {
+            CHECK( PhysicsJoltRayTestAccess::scalesTerrainHeightfield( jolt, { 64u, 64u }, unitScale ) );
+            CHECK_FALSE( PhysicsJoltRayTestAccess::scalesTerrainHeightfield( jolt, { 64u, 64u }, float3{ F32_MAX, 1.f, 1.f } ) );
+            // syncPoseFromSceneNode must validate against the applied scale, not the pending unit scale.
+            CHECK( PhysicsJoltRayTestAccess::tickPoseSuspendsTerrainOverflow( jolt, overflowScale, overflowTranslation, unitScale, localBounds ) );
+            CHECK( PhysicsJoltRayTestAccess::tickPoseKeepsTerrainInWorld( jolt, unitScale, float3{ 8.f, 0.f, 0.f }, unitScale, localBounds ) );
+            CHECK( PhysicsJoltRayTestAccess::suspendsTerrainWhenHeightDataCleared( jolt ) );
+            CHECK( PhysicsJoltRayTestAccess::rebuildsTerrainShapeWhenHeightDataReloaded( jolt ) );
+            // Recook must re-validate the target pose; ShapeThenPose would otherwise publish the padded field far away.
+            CHECK( PhysicsJoltRayTestAccess::suspendsTerrainWhenReloadExpandsBoundsDuringPoseChange( jolt ) );
+            // Height revision must run before pose rejection so a shrinking reload is not stuck on the old padded field.
+            CHECK( PhysicsJoltRayTestAccess::keepsTerrainWhenReloadShrinksBoundsDuringPoseChange( jolt ) );
+
+            // Scene box can accept a pose whose cooked padded heightfield world bounds overflow.
+            const float3 paddedScale{ F32_MAX / 80.f, 1.f, 1.f };
+            const float3 paddedTranslation{ 0.55f * F32_MAX, 0.f, 0.f };
+            const BoundingBox narrowBounds{ float3{ -16.f, 0.f, -32.f }, float3{ 16.f, 1.f, 32.f } };
+            CHECK( PhysicsJoltRayTestAccess::acceptsTerrainPose( paddedTranslation, paddedScale, narrowBounds ) );
+            CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsCookedTerrainPose( jolt, { 32u, 64u }, paddedTranslation, paddedScale ) );
+            CHECK( PhysicsJoltRayTestAccess::acceptsCookedTerrainPose( jolt, { 32u, 64u }, float3{}, unitScale ) );
+            CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsCookedTerrainPose( jolt, { 9u, 64u }, paddedTranslation, paddedScale ) );
+        } );
     }
 } //namespace Divide
