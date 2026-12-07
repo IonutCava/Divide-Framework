@@ -100,6 +100,23 @@ namespace {
     }
 }
 
+std::tm MakeSunDateTime( const SimpleDate date, const SimpleTime time ) noexcept
+{
+    static_assert(Config::DayNight::SUN_YEAR % 4 != 0, "SUN_YEAR must not be a leap year");
+    constexpr std::array<U8, 12> daysInMonth{ 31u, 28u, 31u, 30u, 31u, 30u, 31u, 31u, 30u, 31u, 30u, 31u };
+
+    const U8 month = CLAMPED<U8>( date._month, 1u, 12u );
+
+    std::tm ret{};
+    ret.tm_year = Config::DayNight::SUN_YEAR - 1900;
+    ret.tm_mon = month - 1;
+    ret.tm_mday = CLAMPED<U8>( date._day, 1u, daysInMonth[month - 1u] );
+    ret.tm_hour = std::min<U8>( time._hour, 23u );
+    ret.tm_min = std::min<U8>( time._minutes, 59u );
+    ret.tm_isdst = -1;
+    return ret;
+}
+
 SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle::DEGREES_F latitude, const Angle::DEGREES_F longitude)
 {
     const Angle::DEGREES_D longit = to_D64(longitude);

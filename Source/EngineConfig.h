@@ -375,6 +375,14 @@ namespace Scripting {
     constexpr U32 WATCH_RETRY_INTERVAL_MS = 1000u;
 } // namespace Scripting
 
+namespace DayNight {
+    /// Sun calendar date used when a scene's <dayNight><timeOfDay> omits day or month: 21 June, the northern summer solstice
+    constexpr U8 DEFAULT_SUN_DAY = 21u;
+    constexpr U8 DEFAULT_SUN_MONTH = 6u;
+    /// Year for every scene sun date. It is not authored; a non-leap year keeps 29 February out of scene data
+    constexpr I32 SUN_YEAR = 2025;
+} // namespace DayNight
+
 /// Error callbacks, validations, buffer checks, etc. are controlled by this flag. Heavy performance impact!
 constexpr bool ENABLE_GPU_VALIDATION = !Build::IS_SHIPPING_BUILD;
 

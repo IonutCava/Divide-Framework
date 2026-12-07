@@ -194,6 +194,25 @@ Implemented today: scene, config, key binding, and editor XML go through `boost:
 
 Planned, per [ADR 0004](../decisions/0004-xml-backend.md): pugixml replaces the ptree, behind `XML::Document` and `XML::Node`. `XML::Node` has a typed API for children, attributes, and values, with no dotted paths and no throwing reads. Config and project manager lookups stay case-insensitive. A failed parse leaves the target unchanged. Saved files keep their data, not their formatting. Until PR-2 lands, every serializer keeps its ptree signature.
 
+## Sun date and time
+
+The scene sun's position comes only from scene data, never from the wall clock. Scene XML authors it in `<dayNight>`:
+
+```xml
+<dayNight enabled="false">
+    <timeOfDay hour="14" minute="30" day="21" month="6" timeFactor="1"/>
+    <location latitude="51.4544983" longitude="-2.58789992"/>
+</dayNight>
+```
+
+- `Scene::loadXML` and `Scene::saveXML` read and write `day` and `month` next to `hour` and `minute`. A scene without them uses `Config::DayNight::DEFAULT_SUN_DAY` and `DEFAULT_SUN_MONTH` (21 June, the northern summer solstice) from `Source/EngineConfig.h`.
+- The year is not authored. Every scene sun uses `Config::DayNight::SUN_YEAR`, a non-leap year.
+- `MakeSunDateTime` (`Source/Environment/Sky/Headers/Sun.h`) builds the `std::tm` that `Scene::processTasks` hands to `Sky::setDateTimeAndLocation`. It clamps out-of-range fields (month to 1-12, day to the month's length, hour to 23, minute to 59).
+- This applies whether or not the day/night cycle is enabled. `enabled="false"` only stops time from advancing; the sun still overrides the directional light's authored `<Direction>`.
+- When the cycle runs past midnight, the stored date advances with it, so a save keeps the date the scene reached.
+- The editor's Day/Night Settings panel edits the date with `Scene::setSunDate`.
+- Remaining host dependence: `SunPosition::CalculateSunPosition` converts the authored local time to UT with the machine's current time zone, so the same scene data can place the sun differently on machines in different time zones.
+
 ## Invariants and safe changes
 
 - Keep scene selection, scene XML, graph XML, and per-node component data in sync. Update readers and writers together when serialized data changes.

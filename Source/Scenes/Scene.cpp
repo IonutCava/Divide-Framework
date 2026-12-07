@@ -292,6 +292,8 @@ namespace Divide
             pt.put( "dayNight.<xmlattr>.enabled", dayNightCycleEnabled() );
             pt.put( "dayNight.timeOfDay.<xmlattr>.hour", _dayNightData._time._hour );
             pt.put( "dayNight.timeOfDay.<xmlattr>.minute", _dayNightData._time._minutes );
+            pt.put( "dayNight.timeOfDay.<xmlattr>.day", _dayNightData._date._day );
+            pt.put( "dayNight.timeOfDay.<xmlattr>.month", _dayNightData._date._month );
             pt.put( "dayNight.location.<xmlattr>.latitude", _dayNightData._location._latitude );
             pt.put( "dayNight.location.<xmlattr>.longitude", _dayNightData._location._longitude );
             pt.put( "dayNight.timeOfDay.<xmlattr>.timeFactor", _dayNightData._speedFactor );
@@ -351,6 +353,8 @@ namespace Divide
         dayNightCycleEnabled( pt.get( "dayNight.<xmlattr>.enabled", false ) );
         _dayNightData._time._hour = pt.get<U8>( "dayNight.timeOfDay.<xmlattr>.hour", _dayNightData._time._hour );
         _dayNightData._time._minutes = pt.get<U8>( "dayNight.timeOfDay.<xmlattr>.minute", _dayNightData._time._minutes );
+        _dayNightData._date._day = pt.get<U8>( "dayNight.timeOfDay.<xmlattr>.day", _dayNightData._date._day );
+        _dayNightData._date._month = pt.get<U8>( "dayNight.timeOfDay.<xmlattr>.month", _dayNightData._date._month );
         _dayNightData._location._latitude = pt.get<F32>( "dayNight.location.<xmlattr>.latitude", _dayNightData._location._latitude );
         _dayNightData._location._longitude = pt.get<F32>( "dayNight.location.<xmlattr>.longitude", _dayNightData._location._longitude );
         _dayNightData._speedFactor = pt.get( "dayNight.timeOfDay.<xmlattr>.timeFactor", _dayNightData._speedFactor );
@@ -1971,10 +1975,7 @@ namespace Divide
                 _dayNightData._timeAccumulatorSec = 0.f;
                 _dayNightData._timeAccumulatorHour = 0.f;
 
-                const time_t t = time( nullptr );
-                _dayNightData._timeOfDay = *localtime( &t );
-                _dayNightData._timeOfDay.tm_hour = _dayNightData._time._hour;
-                _dayNightData._timeOfDay.tm_min = _dayNightData._time._minutes;
+                _dayNightData._timeOfDay = MakeSunDateTime( _dayNightData._date, _dayNightData._time );
             }
 
             if (!updateSun && !updateProbes)
@@ -2031,6 +2032,8 @@ namespace Divide
                 const time_t now = mktime( &_dayNightData._timeOfDay );
                 _dayNightData._time._hour = to_U8( _dayNightData._timeOfDay.tm_hour );
                 _dayNightData._time._minutes = to_U8( _dayNightData._timeOfDay.tm_min );
+                _dayNightData._date._day = to_U8( _dayNightData._timeOfDay.tm_mday );
+                _dayNightData._date._month = to_U8( _dayNightData._timeOfDay.tm_mon + 1 );
 
                 const SunInfo details = _dayNightData._skyInstance->setDateTimeAndLocation( localtime( &now ), _dayNightData._location );
 
@@ -2557,6 +2560,17 @@ namespace Divide
     const SimpleTime& Scene::getTimeOfDay() const noexcept
     {
         return _dayNightData._time;
+    }
+
+    void Scene::setSunDate( const SimpleDate& date ) noexcept
+    {
+        _dayNightData._date = date;
+        _dayNightData._resetTime = true;
+    }
+
+    const SimpleDate& Scene::getSunDate() const noexcept
+    {
+        return _dayNightData._date;
     }
 
     void Scene::setGeographicLocation( const SimpleLocation& location ) noexcept

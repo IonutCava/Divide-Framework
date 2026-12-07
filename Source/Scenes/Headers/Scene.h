@@ -157,6 +157,7 @@ class Scene : public Resource, public PlatformContextComponent {
             F32 _timeAccumulatorSec = 0.0f;
             F32 _timeAccumulatorHour = 0.0f;
             SimpleTime _time = { 14u, 30u };
+            SimpleDate _date = { Config::DayNight::DEFAULT_SUN_DAY, Config::DayNight::DEFAULT_SUN_MONTH };
             bool _resetTime = true;
             bool _increaseWeatherScale = true;
         };
@@ -235,6 +236,9 @@ class Scene : public Resource, public PlatformContextComponent {
 
                       void              setTimeOfDay(const SimpleTime& time) noexcept;
         [[nodiscard]] const SimpleTime& getTimeOfDay() const noexcept;
+
+                      void              setSunDate(const SimpleDate& date) noexcept;
+        [[nodiscard]] const SimpleDate& getSunDate() const noexcept;
 
                       void                  setGeographicLocation(const SimpleLocation& location) noexcept;
         [[nodiscard]] const SimpleLocation& getGeographicLocation() const noexcept;

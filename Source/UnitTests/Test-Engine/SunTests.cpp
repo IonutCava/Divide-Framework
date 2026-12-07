@@ -1,8 +1,55 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Environment/Sky/Headers/Sun.h"
+
+namespace Divide
+{
+    TEST_CASE( "Sun date and time come only from scene data", "[sun][determinism]" )
+    {
+        const std::tm dateTime = MakeSunDateTime( SimpleDate{ 7u, 12u }, SimpleTime{ 14u, 30u } );
+        CHECK( dateTime.tm_year == Config::DayNight::SUN_YEAR - 1900 );
+        CHECK( dateTime.tm_mon == 11 );
+        CHECK( dateTime.tm_mday == 7 );
+        CHECK( dateTime.tm_hour == 14 );
+        CHECK( dateTime.tm_min == 30 );
+        CHECK( dateTime.tm_sec == 0 );
+        CHECK( dateTime.tm_isdst == -1 );
+    }
+
+    TEST_CASE( "Sun date and time clamp out-of-range scene data", "[sun][determinism]" )
+    {
+        const std::tm low = MakeSunDateTime( SimpleDate{ 0u, 0u }, SimpleTime{ 0u, 0u } );
+        CHECK( low.tm_mon == 0 );
+        CHECK( low.tm_mday == 1 );
+
+        const std::tm high = MakeSunDateTime( SimpleDate{ 99u, 13u }, SimpleTime{ 24u, 60u } );
+        CHECK( high.tm_mon == 11 );
+        CHECK( high.tm_mday == 31 );
+        CHECK( high.tm_hour == 23 );
+        CHECK( high.tm_min == 59 );
+
+        CHECK( MakeSunDateTime( SimpleDate{ 29u, 2u }, SimpleTime{} ).tm_mday == 28 );
+        CHECK( MakeSunDateTime( SimpleDate{ 31u, 4u }, SimpleTime{} ).tm_mday == 30 );
+    }
+
+    TEST_CASE( "Default sun date is the northern summer solstice", "[sun][determinism]" )
+    {
+        const SimpleDate defaultDate{ Config::DayNight::DEFAULT_SUN_DAY, Config::DayNight::DEFAULT_SUN_MONTH };
+        const SimpleTime noon{ 12u, 0u };
+
+        // Declination depends only on the date, not on the machine's time zone.
+        const auto declination = []( const SimpleDate date, const SimpleTime time )
+        {
+            return SunPosition::CalculateSunPosition( MakeSunDateTime( date, time ), 51.4545f, -2.5879f ).declination;
+        };
+
+        CHECK( declination( defaultDate, noon ) == Catch::Approx( 23.44f ).margin( 0.5f ) );
+        CHECK( declination( SimpleDate{ 21u, 12u }, noon ) == Catch::Approx( -23.44f ).margin( 0.5f ) );
+        CHECK( declination( defaultDate, noon ) == declination( defaultDate, noon ) );
+    }
+} // namespace Divide
 
 #if defined(IS_MACOS_BUILD)
-#include "Environment/Sky/Headers/Sun.h"
 
 #include <cstdlib>
 #include <ctime>

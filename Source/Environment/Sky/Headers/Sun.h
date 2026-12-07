@@ -47,6 +47,10 @@ namespace Divide {
         Angle::DEGREES_F declination = 0.f;
     };
 
+    /// Builds the local date and time the sun is computed for: Config::DayNight::SUN_YEAR, the given day and month,
+    /// hour and minute. Out-of-range fields clamp to the nearest valid value. Never depends on the wall clock.
+    [[nodiscard]] std::tm MakeSunDateTime( SimpleDate date, SimpleTime time ) noexcept;
+
     struct SunPosition
     {
         [[nodiscard]] static SunInfo CalculateSunPosition(const struct tm &dateTime, Angle::DEGREES_F latitude, Angle::DEGREES_F longitude);
