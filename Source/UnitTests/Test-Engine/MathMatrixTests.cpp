@@ -1,5 +1,7 @@
 #include "UnitTests/unitTestCommon.h"
 
+#include "Core/Math/Headers/Transform.h"
+
 // make sure mat4 test include separe floating point and integer calls
 // floating point mat4 uses SSE for performance reasons and results might differ
 namespace Divide
@@ -670,6 +672,25 @@ TEST_CASE("Mat Vec Multiply Tests", "[math_matrix_test]")
     CHECK_EQUAL(input2, result2);
     CHECK_EQUAL(input1, result3);
     CHECK_EQUAL(input2, result4);
+}
+
+TEST_CASE( "Euler rotations follow the right-hand rule about Y, X and Z", "[math_matrix_test]" )
+{
+    // setRotation takes (pitch, yaw, roll); a positive quarter turn keeps its axis and carries the
+    // next axis in X -> Y -> Z -> X order onto the one after it
+    const auto turnsQuarterAbout = []( const Angle::DEGREES_F pitch, const Angle::DEGREES_F yaw, const Angle::DEGREES_F roll,
+                                       const float3& axis, const float3& from, const float3& to )
+    {
+        Transform transform;
+        transform.setRotation( pitch, yaw, roll );
+        quatf orientation;
+        transform.getOrientation( orientation );
+        return Dot( orientation * axis, axis ) > 0.999f && Dot( orientation * from, to ) > 0.999f;
+    };
+
+    CHECK_TRUE( turnsQuarterAbout( Angle::DEGREES_F{ 0.f }, Angle::DEGREES_F{ 90.f }, Angle::DEGREES_F{ 0.f }, WORLD_Y_AXIS, WORLD_Z_AXIS, WORLD_X_AXIS ) );
+    CHECK_TRUE( turnsQuarterAbout( Angle::DEGREES_F{ 90.f }, Angle::DEGREES_F{ 0.f }, Angle::DEGREES_F{ 0.f }, WORLD_X_AXIS, WORLD_Y_AXIS, WORLD_Z_AXIS ) );
+    CHECK_TRUE( turnsQuarterAbout( Angle::DEGREES_F{ 0.f }, Angle::DEGREES_F{ 0.f }, Angle::DEGREES_F{ 90.f }, WORLD_Z_AXIS, WORLD_X_AXIS, WORLD_Y_AXIS ) );
 }
 
 } //namespace Divide

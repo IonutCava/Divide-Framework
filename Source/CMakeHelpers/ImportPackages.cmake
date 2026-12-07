@@ -55,6 +55,7 @@ find_package(assimp CONFIG REQUIRED)
 find_package(ZLIB REQUIRED)
 find_package(unofficial-spirv-reflect CONFIG REQUIRED)
 find_package(Jolt CONFIG REQUIRED)
+find_package(unofficial-luau CONFIG REQUIRED)
 
 if(LINUX_OS_BUILD)
     include(CMakeHelpers/PlatformHelpers/FindWayland.cmake)
@@ -171,6 +172,8 @@ set(EXTERNAL_LIBS
     glslang::SPIRV
     #glslang::SPVRemapper
     Jolt::Jolt
+    unofficial::luau::Luau.VM
+    unofficial::luau::Luau.Compiler
 )
 
 if(ENABLE_OPTICK_PROFILER)
