@@ -1,47 +1,28 @@
-
+// Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/ParticleEulerUpdater.h"
-#include "Core/Headers/Kernel.h"
-#include "Platform/Video/Headers/GFXDevice.h"
 
-namespace Divide {
+namespace Divide
+{
 
-namespace {
-    constexpr U32 g_partitionSize = 256;
+void ParticleEulerUpdater::update(const U64 deltaTimeUS, ParticleData& data)
+{
+    update(deltaTimeUS, data, VECTOR3_ZERO);
 }
 
-void ParticleEulerUpdater::update(const U64 deltaTimeUS, ParticleData& p) {
-    F32 const dt = Time::MicrosecondsToSeconds<F32>(deltaTimeUS);
-    const float4 globalA(dt * _globalAcceleration, 0.0f);
+void ParticleEulerUpdater::update(const U64 deltaTimeUS, ParticleData& data, const float3& sceneGravity)
+{
+    const F32 dt = Time::MicrosecondsToSeconds<F32>(deltaTimeUS);
+    const float3 ambientAcceleration = _globalAcceleration + sceneGravity * _gravityMultiplier;
 
-    const U32 endID = p.aliveCount();
-
-
-    ParallelForDescriptor descriptor = {};
-    descriptor._iterCount = endID;
-    descriptor._partitionSize = g_partitionSize;
-    Parallel_For( context().taskPool( TaskPoolType::HIGH_PRIORITY ), descriptor, [&p, dt, globalA](const U32 start, const U32 end)
+    for (U32 i = 0; i < data.aliveCount(); ++i)
     {
-        vector<float4>& acceleration = p._acceleration;
-        for (U32 i = start; i < end; ++i)
-        {
-            float4& acc = acceleration[i];
-            acc.xyz = (acc + globalA).xyz;
-        }
-        vector<float4>& velocity = p._velocity;
-        for (U32 i = start; i < end; ++i)
-        {
-            float4& vel = velocity[i];
-            vel.xyz = (vel + dt * acceleration[i]).xyz;
-        }
-
-        vector<float4>& position = p._position;
-        for (U32 i = start; i < end; ++i)
-        {
-            float4& pos = position[i];
-            pos.xyz = (pos + dt * velocity[i]).xyz;
-        }
-    });
+        float4& position = data._position[i];
+        float4& velocity = data._velocity[i];
+        data._previousY[i] = position.y;
+        velocity.xyz += (data._acceleration[i].xyz + ambientAcceleration) * dt;
+        position.xyz += velocity.xyz * dt;
+    }
 }
 
 } //namespace Divide

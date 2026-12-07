@@ -40,12 +40,12 @@ struct ParticleVelocityGenerator final : ParticleGenerator {
     float3 _minStartVel = VECTOR3_ZERO;
     float3 _maxStartVel = VECTOR3_ZERO;
 
-    void generate(Task& packagedTasksParent,
-                  TaskPool& parentPool,
+    [[nodiscard]] U32 requiredChannels() const noexcept override { return to_U32(ParticleDataProperties::PROPERTIES_VEL); }
+    void generate(const ParticleSpawnSampler& sampler,
                   U64 deltaTimeUS,
-                  ParticleData& p,
+                  ParticleData& data,
                   U32 startIndex,
-                  U32 endIndex) override;
+                  U32 endIndex) const override;
 };
 }
 

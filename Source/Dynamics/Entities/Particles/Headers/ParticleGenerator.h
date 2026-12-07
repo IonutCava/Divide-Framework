@@ -35,24 +35,44 @@
 
 #include "ParticleData.h"
 
-namespace Divide {
+namespace Divide
+{
+
+class ParticleRandom
+{
+  public:
+    explicit ParticleRandom(U64 state) noexcept : _state(state) {}
+
+    [[nodiscard]] F32 range(F32 min, F32 max) noexcept;
+    [[nodiscard]] float3 range(const float3& min, const float3& max) noexcept;
+    [[nodiscard]] FColour4 range(const FColour4& min, const FColour4& max) noexcept;
+
+  private:
+    U64 _state;
+};
+
+struct ParticleSpawnSampler
+{
+    U64 _firstSequence;
+    U32 _startIndex;
+    U32 _seed;
+    U32 _stream;
+
+    [[nodiscard]] ParticleRandom random(U32 index) const noexcept;
+};
 
 NOINITVTABLE_CLASS(ParticleGenerator)
 {
-   public:
+  public:
     virtual ~ParticleGenerator() = default;
 
-    virtual void generate(Task& packagedTasksParent,
-                          TaskPool& parentPool,
+    [[nodiscard]] virtual U32 requiredChannels() const noexcept { return 0u; }
+    virtual void generate(const ParticleSpawnSampler& sampler,
                           U64 deltaTimeUS,
-                          ParticleData& p,
+                          ParticleData& data,
                           U32 startIndex,
-                          U32 endIndex) = 0;
-        void updateTransform(const float3& position, const quatf& orientation) noexcept;
-
-    protected:
-     float3 _sourcePosition;
-     quatf _sourceOrientation;
+                          U32 endIndex) const = 0;
 };
+
 }
 #endif //DVD_PARTICLE_GENERATOR_H_

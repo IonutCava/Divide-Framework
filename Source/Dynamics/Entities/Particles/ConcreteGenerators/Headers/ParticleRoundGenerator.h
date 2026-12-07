@@ -41,12 +41,12 @@ struct ParticleRoundGenerator final : ParticleGenerator {
     F32 _radX = 0.f;
     F32 _radY = 0.f;
 
-    void generate(Task& packagedTasksParent,
-                  TaskPool& parentPool,
+    [[nodiscard]] U32 requiredChannels() const noexcept override { return to_U32(ParticleDataProperties::PROPERTIES_POS); }
+    void generate(const ParticleSpawnSampler& sampler,
                   U64 deltaTimeUS,
-                  ParticleData& p,
+                  ParticleData& data,
                   U32 startIndex,
-                  U32 endIndex) override;
+                  U32 endIndex) const override;
 };
 }
 

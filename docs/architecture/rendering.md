@@ -315,6 +315,65 @@ recording, submission, and any deferred translation that retains pointers.
 
 ## Per-node GPU preparation
 
+### CPU particle revival contract
+
+The particle revival uses the existing `ParticleEmitter` scene node, fixed game
+tick, packed live prefix in `ParticleData`, and indexed instanced translucent
+draw. Each emitter owns its mutable simulation state. Game simulation finishes
+before render preparation reads positions, sizes, and colours. World-space
+particle positions and bounds use the same coordinates. On spawn, apply the
+emitter's scale, rotation, and translation to local positions. Rotate
+velocities and preserve world-space particle size. Within each tick, emit,
+retire expired particles, apply forces, integrate, resolve plane contacts
+when enabled, and update colour. Particle gravity comes from the active scene
+physics settings.
+
+Reserve particle simulation and draw storage during emitter setup. Weighted OIT
+can share a camera-independent instance upload for a frame. Each instance
+interleaves position, size, and colour in one vertex binding. Forward
+transparency reserves one sorted view direction per frame. Additional forward
+directions use the shared upload and increment the overflow counter. Draw
+commands retain the selected buffers through the last consumer on both GL and
+Vulkan. A full particle pool drops excess whole emissions and retains
+fractional carry.
+
+Particles fade where they meet opaque geometry (soft particles). Each emitter
+authors `softDistance` in world units (default 0.25, 0 turns it off, at most
+`Config::Particles::MAX_SOFT_DISTANCE`); `ParticleEmitter::prepareRender`
+passes it in `PushData0[0].x`. In `MAIN_DISPLAY_PASS` variants the fragment
+shader reads the scene depth bound at `PER_PASS` binding 1, converts it and
+the fragment depth to view distance with `ViewDistanceFromDepth`, and scales
+alpha by their gap over `softDistance`. On the display stage that binding is
+the Hi-Z base level, so depth includes only pre-pass geometry. Its 3x3 max
+dilation reads the farther neighbour at silhouettes, so edges fade up to one
+texel late and objects two or fewer pixels wide, such as wires, do not fade.
+Other stages, such as reflections, draw particles without the fade. The cost
+is one texel fetch per particle fragment.
+
+The Rendering Experiments project has `test-particles` and
+`test-particles-stress`, with simultaneous peaks of 8,192 and 32,768 live
+particles. Both scenes use the same four emitters. The fountain uses a floor
+plane, the transformed parent holds a periodic burst, and the two overlapping
+emitters exercise solid occlusion and textured and untextured transparency.
+Smoke performance mode logs particle counts, uploaded bytes, and forward-view
+overflow. Particle-owned per-frame heap allocations and render-time GPU
+resource creation are failures. World collision is a separate follow-up.
+
+Provisional budgets at 1080p, to be confirmed against the first measured
+baseline: at 8,192 live particles, at most 0.75 ms p95 particle CPU work,
+0.75 ms p95 added transparency GPU time, 1.5 MiB CPU and 1 MiB GPU of
+particle-owned data and upload buffers; at 32,768, 2.0 ms CPU, 2.0 ms GPU,
+6 MiB CPU and 4 MiB GPU. Shared textures are accounted separately.
+
+A settings rebuild in `ParticleEmitter::initData` replaces the geometry,
+index, and instance `GPUBuffer`s at frame start and drops the old ones. That
+is safe while earlier frames are in flight: Vulkan's `VMABuffer` destructor
+queues the allocation on the transient deletion queue, which releases it
+`Config::MAX_FRAMES_IN_FLIGHT + 1` frames later, and OpenGL's `glBufferImpl`
+destructor waits for the buffer's locked ranges first. The rebuild keeps the
+material template and only updates its texture and that of the node's material
+instance.
+
 `RenderPassExecutor` prepares transform, material, indirection, and indirect
 draw data in shared GPU buffers. Dirty-range updates allow partial uploads.
 Keep CPU records aligned with their shader-visible layouts and test those
