@@ -139,6 +139,17 @@ namespace Physics
     constexpr U32 MAX_POSITION_STEPS = 64u;
 } // namespace Physics
 
+namespace Particles
+{
+    constexpr U32 MAX_AUTHORED_CAPACITY = 32768u;
+    constexpr F32 MAX_AUTHORED_RATE = 1000000.f;
+    constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
+    /// Suffixes tried before giving up on finding a free emitter resource name
+    constexpr U32 MAX_EMITTER_NAME_PROBES = 4096u;
+    /// Largest authored soft-particle fade distance, in world units
+    constexpr F32 MAX_SOFT_DISTANCE = 100.f;
+} // namespace Particles
+
 namespace Navigation
 {
     /// Geometry capture with more vertices than this is spread over the high-priority task pool

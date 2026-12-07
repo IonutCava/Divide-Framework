@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<static>false</static>
+<TRANSFORM>
+    <Transform>
+        <position x="-5" y="0.1" z="0"/>
+        <orientation x="0" y="0" z="0"/>
+        <scale x="1" y="1" z="1"/>
+    </Transform>
+</TRANSFORM>
+<particles version="1">
+    <capacity>8192</capacity>
+    <enabled>true</enabled>
+    <seed>41</seed>
+    <rate>16384</rate>
+    <burstCount>0</burstCount>
+    <burstPeriodUS>0</burstPeriodUS>
+    <burstDelayUS>0</burstDelayUS>
+    <shape>0</shape>
+    <halfExtent x="0.22" y="0" z="0.22"/>
+    <radius x="0.3" y="0.3"/>
+    <velocityMode>0</velocityMode>
+    <velocityMin x="-0.85" y="4" z="-0.65"/>
+    <velocityMax x="0.85" y="7" z="0.65"/>
+    <speed x="1.8" y="3.8"/>
+    <lifetime x="2.4" y="3.2"/>
+    <size x="0.05" y="0.1"/>
+    <colourStart r="0.18" g="0.75" b="1" a="0.65"/>
+    <colourEnd r="0.12" g="0.32" b="1" a="0.1"/>
+    <gravityScale>1</gravityScale>
+    <collision>1</collision>
+    <floorHeight>0</floorHeight>
+    <restitution>0.6</restitution>
+    <texture>particle.dds</texture>
+</particles>

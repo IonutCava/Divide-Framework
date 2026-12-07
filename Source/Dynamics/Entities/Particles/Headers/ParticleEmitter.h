@@ -34,6 +34,7 @@
 #define DVD_PARTICLE_EMITTER_H_
 
 #include "ParticleSource.h"
+#include "ParticleEmitterSettings.h"
 #include "ParticleUpdater.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/GPUBuffer.h"
@@ -66,46 +67,59 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
                        bool refreshData) override;
 
 
-    /// toggle the particle emitter on or off
-    void enableEmitter(const bool state) noexcept { _enabled = state; }
+    void enableEmitter(bool state) noexcept;
 
     void setDrawImpostor(const bool state) noexcept { _drawImpostor = state; }
 
     [[nodiscard]] bool initData(const std::shared_ptr<ParticleData>& particleData);
+    [[nodiscard]] bool applySettings(const ParticleEmitterSettings& settings);
+    [[nodiscard]] const ParticleEmitterSettings& settings() const noexcept { return _settings; }
+    void saveToXML(boost::property_tree::ptree& tree) const override;
+    void loadFromXML(const boost::property_tree::ptree& tree) override;
+    void registerParticleEditorFields(PlatformContext& context);
+    [[nodiscard]] bool applyPendingSettings(SceneGraphNode* node = nullptr);
+    void onParticleEditorChange(std::string_view fieldName);
 
     /// SceneNode concrete implementations
     bool load( PlatformContext& context ) override;
     bool unload() override;
 
-    void addUpdater(const std::shared_ptr<ParticleUpdater>& updater) {
-        _updaters.push_back(updater);
-    }
-
-    void addSource(const std::shared_ptr<ParticleSource>& source) {
-        _sources.push_back(source);
-    }
+    void addUpdater(const std::shared_ptr<ParticleUpdater>& updater);
+    void addSource(const std::shared_ptr<ParticleSource>& source);
+    void releaseSources();
 
     [[nodiscard]] U32 getAliveParticleCount() const noexcept;
+    [[nodiscard]] U64 emittedCount() const noexcept;
+    [[nodiscard]] U64 droppedCount() const noexcept;
+    [[nodiscard]] U64 retiredCount() const noexcept { return _particles ? _particles->retiredCount() : 0u; }
+    [[nodiscard]] U64 uploadedBytes() const noexcept { return _uploadedBytes.load(std::memory_order_relaxed); }
+    [[nodiscard]] U64 uploadOverflowCount() const noexcept { return _uploadOverflowCount.load(std::memory_order_relaxed); }
     [[nodiscard]] bool boundsInWorldSpace() const noexcept override { return true; }
 
    protected:
-    using ParticleBufferHandles = std::array<GPUBuffer::Handle, 4u>; // geometry, position, colour, index
+    struct ParticleInstance
+    {
+        std::array<F32, 4u> _positionSize;
+        UColour4 _colour;
+    };
+    static_assert(sizeof(ParticleInstance) == 4u * sizeof(F32) + sizeof(UColour4));
+    using ParticleBufferHandles = std::array<GPUBuffer::Handle, 3u>; // geometry, instances, indices
     struct ParticleUpload
     {
-        GPUBuffer_ptr _positions;
-        GPUBuffer_ptr _colours;
+        GPUBuffer_ptr _instances;
         ParticleBufferHandles _handles{};
         GenericDrawCommandContainer _commands;
-        std::array<BufferLock, 2> _locks{};
-        float3 _eye{};
+        BufferLock _lock{};
         bool _uploaded = false;
+        bool _commandsPrepared = false;
     };
 
     struct ParticleFrameUploads
     {
-        vector<std::unique_ptr<ParticleUpload>> _slots;
+        ParticleUpload _shared;
+        ParticleUpload _forward;
+        std::optional<float3> _forwardAxis;
         U64 _frame = U64_MAX;
-        size_t _used = 0u;
     };
 
     /// preprocess particles here
@@ -115,12 +129,19 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
 
     void buildDrawCommands(SceneGraphNode* sgn, GenericDrawCommandContainer& cmdsOut) override;
 
-    [[nodiscard]] ParticleUpload& getUpload(U64 frame, const float3& eye);
+    [[nodiscard]] ParticleUpload& getUpload(U64 frame, const float3* forwardAxis);
+    void packInstances(const ParticleData& data, const float3* forwardAxis, U32 count);
+    static void ApplyParticleTexture(Material& material, const string& textureName);
 
    private:
     friend class Attorney::ParticleEmitterTestAccess;
     std::shared_ptr<ParticleData> _particles;
+    ParticleEmitterSettings _settings{};
+    ParticleEmitterSettings _appliedSettings{};
+    bool _settingsInitialized = false;
+    bool _settingsDirty = false;
     U32 _geometryIndexCount = 0u;
+    F32 _geometryRadius = 0.f;
 
     vector<std::shared_ptr<ParticleSource>> _sources;
     vector<std::shared_ptr<ParticleUpdater>> _updaters;
@@ -132,6 +153,13 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
 
     GPUBuffer_ptr _geometryBuffer;
     GPUBuffer_ptr _indexBuffer;
+    GFXDevice* _particleGFX = nullptr;
+    std::array<BufferLock, 2> _geometryLocks{};
+    bool _restartIndices = false;
+    vector<std::pair<F32, U32>> _sortKeys;
+    vector<ParticleInstance> _packedInstances;
+    std::atomic<U64> _uploadedBytes{0u};
+    std::atomic<U64> _uploadOverflowCount{0u};
     std::array<ParticleFrameUploads, Config::MAX_FRAMES_IN_FLIGHT> _frameUploads;
     Mutex _particleRenderLock;
 

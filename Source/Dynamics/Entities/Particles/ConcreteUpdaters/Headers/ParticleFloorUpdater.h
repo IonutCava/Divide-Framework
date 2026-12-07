@@ -43,9 +43,9 @@ class ParticleFloorUpdater final : public ParticleUpdater {
     F32 _bounceFactor = 0.5f;
 
    public:
-    ParticleFloorUpdater(PlatformContext& context) noexcept : ParticleUpdater(context)
-    {
-    }
+    using ParticleUpdater::ParticleUpdater;
+
+    [[nodiscard]] U32 requiredChannels() const noexcept override { return to_U32(ParticleDataProperties::PROPERTIES_POS) | to_U32(ParticleDataProperties::PROPERTIES_VEL); }
 
     void update(U64 deltaTimeUS, ParticleData& p) override;
 };

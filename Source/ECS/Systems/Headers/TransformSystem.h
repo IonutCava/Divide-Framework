@@ -39,6 +39,8 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 namespace Divide {
 
+    class SceneGraphNode;
+
     class TransformSystem final : public PlatformContextComponent,
                                   public ECSSystem<TransformSystem, TransformComponent> {
         using Parent = ECSSystem<TransformSystem, TransformComponent>;
@@ -47,6 +49,7 @@ namespace Divide {
 
         void Update(F32 dt) override;
         void PostUpdate(F32 dt) override;
+        void resolveWorldTransforms(std::span<SceneGraphNode* const> nodes);
 
         bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) override;
         bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) override;

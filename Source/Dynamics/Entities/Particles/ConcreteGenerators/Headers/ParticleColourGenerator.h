@@ -43,12 +43,12 @@ struct ParticleColourGenerator final : ParticleGenerator {
     FColour4 _minEndCol = DefaultColours::WHITE;
     FColour4 _maxEndCol = DefaultColours::WHITE;
 
-    void generate(Task& packagedTasksParent,
-                  TaskPool& parentPool,
+    [[nodiscard]] U32 requiredChannels() const noexcept override { return to_U32(ParticleDataProperties::PROPERTIES_COLOR_TRANS); }
+    void generate(const ParticleSpawnSampler& sampler,
                   U64 deltaTimeUS,
-                  ParticleData& p,
+                  ParticleData& data,
                   U32 startIndex,
-                  U32 endIndex) override;
+                  U32 endIndex) const override;
 };
 }
 

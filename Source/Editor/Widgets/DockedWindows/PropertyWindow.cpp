@@ -941,6 +941,24 @@ namespace Divide
                     ImGui::EndDisabled();
                 }
             }break;
+            case EditorComponentFieldType::TEXT_TYPE:
+            {
+                const Str<256> previous = field.get<Str<256>>();
+                std::array<char, 256> value{};
+                eastl::copy(previous.begin(), previous.end(), value.begin());
+                ImGui::BeginDisabled(field._readOnly);
+                if (ImGui::InputText(field._name.c_str(), value.data(), 256, ImGuiInputTextFlags_EnterReturnsTrue))
+                {
+                    field.set(Str<256>{value.data()});
+                    const Str<256> current = field.get<Str<256>>();
+                    ret = previous != current;
+                    if (ret)
+                    {
+                        Util::RegisterFieldUndo(_parent, field, field._name.c_str(), previous, current);
+                    }
+                }
+                ImGui::EndDisabled();
+            } break;
             case EditorComponentFieldType::SLIDER_TYPE:
             case EditorComponentFieldType::PUSH_TYPE:
             case EditorComponentFieldType::SWITCH_TYPE:

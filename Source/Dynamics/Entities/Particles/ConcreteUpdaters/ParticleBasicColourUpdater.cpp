@@ -1,30 +1,16 @@
-
+// Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/ParticleBasicColourUpdater.h"
 
-#include "Core/Headers/PlatformContext.h"
-#include "Platform/Video/Headers/GFXDevice.h"
+namespace Divide
+{
 
-namespace Divide {
-
-namespace {
-    constexpr U32 g_partitionSize = 128;
-}
-
-void ParticleBasicColourUpdater::update( [[maybe_unused]] const U64 deltaTimeUS, ParticleData& p ) {
-    ParallelForDescriptor descriptor 
+void ParticleBasicColourUpdater::update([[maybe_unused]] const U64 deltaTimeUS, ParticleData& data)
+{
+    for (U32 i = 0; i < data.aliveCount(); ++i)
     {
-        ._iterCount = p.aliveCount(),
-        ._partitionSize = g_partitionSize
-    };
-
-    Parallel_For( context().taskPool( TaskPoolType::HIGH_PRIORITY ), descriptor, [&p](const U32 start, const U32 end)
-    {
-        for (U32 i = start; i < end; ++i)
-        {
-            p._colour[i].set(Lerp(p._startColour[i], p._endColour[i], p._misc[i].y));
-        }
-    });
+        data._colour[i] = Lerp(data._startColour[i], data._endColour[i], data._misc[i].y);
+    }
 }
 
 } //namespace Divide

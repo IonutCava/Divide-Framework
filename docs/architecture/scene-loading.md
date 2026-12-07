@@ -87,6 +87,36 @@ Project logos fall back to the default icon or a drawn placeholder if image load
 
 ## Loading flow
 
+### CPU particle authoring contract
+
+An ordinary scene can save and load a `PARTICLE_EMITTER` node. Save authored
+settings in the node XML alongside the existing transform and editor data.
+Loading and editor creation share the emitter configuration path. The visual
+node uses transform, bounds, rendering, and selection components. Each instance
+has its own mutable runtime state and starts from the saved seed.
+
+Particle collisions default to Off. An emitter can enable a plane at its own
+authored world-space height. Both modes use the active scene gravity. Apply
+resource-changing edits at an existing frame boundary and retain the current
+configuration if replacement setup fails. Keep runtime particles, emission
+carry, and GPU buffers out of the saved node data.
+
+The resource cache shares a resource between every request with the same
+name, so no two live emitters may share a resource name.
+`Scene::addParticleEmitter` builds a base name `<node>_particle_<identity>`
+with `ParticleEmitterIdentityHash`. The identity hashes the node name, its
+ancestors' names and, for nodes loaded from scene XML, the node's child-index
+path in that XML. `ReserveParticleEmitterName` then tries the base name, then
+`_1`, `_2`, and so on, up to `Config::Particles::MAX_EMITTER_NAME_PROBES`.
+Each try creates the resource and treats a cache hit as taken. The cache's
+lookup-or-allocate runs under its pool lock, so a claim is atomic even while
+sibling XML nodes load in parallel. XML-loaded emitters get distinct identities
+from their XML positions, so their names do not depend on load order. Editor
+creation runs on one thread, so the same sequence of edits always produces the
+same names. A destroyed emitter's name becomes reusable once the cache's
+deferred deletion queue releases it. The emitter's material and GPU buffer
+names derive from its resource name.
+
 1. `Project` discovers scenes under `Projects/<project>/Scenes/`.
    `ProjectManager` selects the startup project and scene.
 2. `ScenePool::getOrCreateScene()` creates the registered scene type or a generic `Scene`.

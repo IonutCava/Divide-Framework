@@ -39,9 +39,8 @@ namespace Divide {
 
 class ParticleBasicTimeUpdater final : public ParticleUpdater {
    public:
-    ParticleBasicTimeUpdater(PlatformContext& context) noexcept : ParticleUpdater(context)
-    {
-    }
+    using ParticleUpdater::ParticleUpdater;
+
 
     void update(U64 deltaTimeUS, ParticleData& p) override;
 };
