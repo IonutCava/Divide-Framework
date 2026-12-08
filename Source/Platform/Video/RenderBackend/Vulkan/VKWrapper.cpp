@@ -12,6 +12,7 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Core/Time/Headers/ApplicationTimer.h"
 
 #include "Utility/Headers/Localization.h"
 #include "Utility/Headers/ImageToolsFwd.h"
@@ -234,7 +235,28 @@ namespace Divide
 
     namespace
     {
-        const ResourcePath PipelineCacheFileName{ "pipeline_cache.dvd" };
+        /// Bump when the pipeline cache file's payload stops being raw vkGetPipelineCacheData output
+        constexpr U32 PipelineCachePayloadFormat = 1u;
+
+        /// Counts the pipeline in the shader cache statistics. Returns true when the driver had to compile it.
+        [[nodiscard]] bool RecordPipelineCreation( const VkPipelineCreationFeedback& feedback, const D64 startUS ) noexcept
+        {
+            constexpr VkPipelineCreationFeedbackFlags servedByCache = VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT |
+                                                                      VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
+
+            const U64 elapsedUS = to_U64( std::max( Time::App::ElapsedMicroseconds() - startUS, 0. ) );
+            ShaderCache::Stats& stats = ShaderCache::GetStats();
+            if ( ( feedback.flags & servedByCache ) == servedByCache )
+            {
+                stats._binaryHits.fetch_add( 1u, std::memory_order_relaxed );
+                stats._binaryHitUS.fetch_add( elapsedUS, std::memory_order_relaxed );
+                return false;
+            }
+
+            stats._binaryMisses.fetch_add( 1u, std::memory_order_relaxed );
+            stats._binaryMissUS.fetch_add( elapsedUS, std::memory_order_relaxed );
+            return true;
+        }
 
         // Reused by every smoke frame capture; released in closeRenderingAPI
         VKSmokeReadback g_smokeFrameReadback{};
@@ -427,12 +449,30 @@ namespace Divide
         pipelineInfo.stage = _shaderStages.front();
         pipelineInfo.layout = _pipelineLayout;
 
+        VkPipelineCreationFeedback pipelineFeedback{};
+        VkPipelineCreationFeedback stageFeedback{};
+        const VkPipelineCreationFeedbackCreateInfo feedbackInfo
+        {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO,
+            .pPipelineCreationFeedback = &pipelineFeedback,
+            .pipelineStageCreationFeedbackCount = 1u,
+            .pPipelineStageCreationFeedbacks = &stageFeedback
+        };
+        pipelineInfo.pNext = &feedbackInfo;
+
+        const D64 startUS = Time::App::ElapsedMicroseconds();
+
         //it's easy to error out on create graphics pipeline, so we handle it a bit better than the common VK_CHECK case
         VkPipeline newPipeline;
         if ( vkCreateComputePipelines( device, pipelineCache, 1, &pipelineInfo, nullptr, &newPipeline ) != VK_SUCCESS )
         {
             Console::errorfn( LOCALE_STR( "ERROR_VK_PIPELINE_COMPUTE_FAILED" ) );
             return VK_NULL_HANDLE; // failed to create graphics pipeline
+        }
+
+        if ( RecordPipelineCreation( pipelineFeedback, startUS ) )
+        {
+            ++_pipelineCacheMisses;
         }
 
         return newPipeline;
@@ -508,7 +548,20 @@ namespace Divide
         pipelineInfo.pDepthStencilState = &_depthStencil;
         pipelineInfo.pTessellationState = &tessellationState;
         pipelineInfo.subpass = 0;
-        pipelineInfo.pNext = &VK_API::GetStateTracker()._pipelineRenderInfo;
+
+        VkPipelineCreationFeedback pipelineFeedback{};
+        std::array<VkPipelineCreationFeedback, to_base( ShaderType::COUNT )> stageFeedback{};
+        const VkPipelineCreationFeedbackCreateInfo feedbackInfo
+        {
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO,
+            .pNext = &VK_API::GetStateTracker()._pipelineRenderInfo,
+            .pPipelineCreationFeedback = &pipelineFeedback,
+            .pipelineStageCreationFeedbackCount = to_U32( _shaderStages.size() ),
+            .pPipelineStageCreationFeedbacks = stageFeedback.data()
+        };
+        pipelineInfo.pNext = &feedbackInfo;
+
+        const D64 startUS = Time::App::ElapsedMicroseconds();
 
         //it's easy to error out on create graphics pipeline, so we handle it a bit better than the common VK_CHECK case
         VkPipeline newPipeline;
@@ -516,6 +569,11 @@ namespace Divide
         {
             Console::errorfn( LOCALE_STR( "ERROR_VK_PIPELINE_GRAPHICS_FAILED" ) );
             return VK_NULL_HANDLE; // failed to create graphics pipeline
+        }
+
+        if ( RecordPipelineCreation( pipelineFeedback, startUS ) )
+        {
+            ++_pipelineCacheMisses;
         }
 
         return newPipeline;
@@ -1369,6 +1427,8 @@ namespace Divide
             s_reloadedShaders.swap( _shaderReloadsToProcess );
         }
 
+        savePipelineCacheWhenSettled();
+
         if ( !_shaderReloadsToProcess.empty() )
         {
             std::sort( _shaderReloadsToProcess.begin(), _shaderReloadsToProcess.end() );
@@ -1905,40 +1965,9 @@ namespace Divide
         vmaCreateAllocator( &allocatorInfo, &_allocator );
         GetStateTracker()._allocatorInstance._allocator = &_allocator;
 
-        VkPipelineCacheCreateInfo pipelineCacheCreateInfo{};
-        pipelineCacheCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
-
-        vector<Byte> pipeline_data;
-        std::ifstream data;
-        const FileError errCache = readFile( PipelineCacheLocation(), PipelineCacheFileName.string(), FileType::BINARY, data );
-        if ( errCache == FileError::NONE )
-        {
-            data.seekg(0, std::ios::end);
-            const size_t fileSize = to_size(data.tellg());
-            data.seekg(0);
-            pipeline_data.resize(fileSize);
-            data.read(reinterpret_cast<char*>(pipeline_data.data()), fileSize);
-
-            pipelineCacheCreateInfo.initialDataSize = fileSize;
-            pipelineCacheCreateInfo.pInitialData = pipeline_data.data();
-        }
-        else if ( errCache == FileError::FILE_NOT_FOUND )
-        {
-            Console::warnfn(LOCALE_STR("WARN_VK_PIPELINE_CACHE_LOAD"), Names::fileError[to_base(errCache)]);
-        }
-        else
-        {
-            Console::errorfn( LOCALE_STR( "ERROR_VK_PIPELINE_CACHE_LOAD" ), Names::fileError[to_base( errCache )] );
-        }
-
-        if (data.is_open())
-        {
-            data.close();
-        }
-        
         if ( _context.context().config().runtime.usePipelineCache )
         {
-            VK_CHECK( vkCreatePipelineCache( vkDevice, &pipelineCacheCreateInfo, nullptr, &_pipelineCache ) );
+            loadPipelineCache( physicalDevice, vkDevice );
         }
 
         initStatePerWindow( perWindowContext );
@@ -2001,6 +2030,96 @@ namespace Divide
         _compiledPipelines.clear();
     }
 
+    void VK_API::loadPipelineCache( const VkPhysicalDevice physicalDevice, const VkDevice device )
+    {
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties( physicalDevice, &properties );
+
+        // One file per device: machines with several GPUs would otherwise overwrite each other's cache
+        _pipelineCacheFileName = Util::StringFormat( "pipeline_cache_{:04x}_{:04x}.dvd", properties.vendorID, properties.deviceID );
+        _pipelineCacheDriverHash = ShaderCache::CombineFingerprint( properties.vendorID, properties.deviceID );
+        _pipelineCacheDriverHash = ShaderCache::CombineFingerprint( _pipelineCacheDriverHash, properties.driverVersion );
+        _pipelineCacheDriverHash = ShaderCache::CombineFingerprint( _pipelineCacheDriverHash,
+                                                                    ShaderCache::HashBytes( std::as_bytes( std::span{ properties.pipelineCacheUUID } ) ) );
+
+        VkPipelineCacheCreateInfo pipelineCacheCreateInfo{};
+        pipelineCacheCreateInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
+
+        vector<Byte> file;
+        if ( ShaderCache::ReadBinary( PipelineCacheLocation(), _pipelineCacheFileName, file ) )
+        {
+            U32 format = 0u;
+            const std::span<const Byte> initialData = file.size() <= Config::Vulkan::MAX_PIPELINE_CACHE_FILE_BYTES
+                                                          ? ShaderCache::ValidateBinary( file, _pipelineCacheDriverHash, 0u, format )
+                                                          : std::span<const Byte>{};
+            if ( !initialData.empty() && format == PipelineCachePayloadFormat )
+            {
+                pipelineCacheCreateInfo.initialDataSize = initialData.size();
+                pipelineCacheCreateInfo.pInitialData = initialData.data();
+            }
+            else
+            {
+                ShaderCache::GetStats()._binaryRejected.fetch_add( 1u, std::memory_order_relaxed );
+                Console::printfn( "[ShaderCache] Discarding pipeline cache [ {} ]: it is damaged, too large, or was written by another device or driver",
+                                  _pipelineCacheFileName.c_str() );
+            }
+        }
+        else
+        {
+            Console::warnfn( LOCALE_STR( "WARN_VK_PIPELINE_CACHE_LOAD" ), Names::fileError[to_base( FileError::FILE_NOT_FOUND )] );
+        }
+
+        VK_CHECK( vkCreatePipelineCache( device, &pipelineCacheCreateInfo, nullptr, &_pipelineCache ) );
+    }
+
+    void VK_API::savePipelineCache( const bool async )
+    {
+        _pipelineCacheDirty = false;
+
+        const VkDevice device = _device->getVKDevice();
+
+        size_t size = 0u;
+        VkResult result = vkGetPipelineCacheData( device, _pipelineCache, &size, nullptr );
+        vector<Byte> data( size );
+        if ( result == VK_SUCCESS && size > 0u )
+        {
+            // VK_INCOMPLETE still returns a consistent, loadable prefix
+            result = vkGetPipelineCacheData( device, _pipelineCache, &size, data.data() );
+            data.resize( size );
+        }
+
+        if ( ( result != VK_SUCCESS && result != VK_INCOMPLETE ) || data.empty() )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_VK_PIPELINE_CACHE_SAVE" ), Names::fileError[to_base( FileError::FILE_EMPTY )] );
+            return;
+        }
+
+        if ( async )
+        {
+            ShaderCache::WriteBinaryAsync( _context.context(), PipelineCacheLocation(), _pipelineCacheFileName,
+                                           _pipelineCacheDriverHash, 0u, PipelineCachePayloadFormat, MOV( data ) );
+        }
+        else if ( !ShaderCache::WriteBinary( PipelineCacheLocation(), _pipelineCacheFileName,
+                                             ShaderCache::MakeBinaryHeader( _pipelineCacheDriverHash, 0u, PipelineCachePayloadFormat, data ), data ) )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_VK_PIPELINE_CACHE_SAVE" ), Names::fileError[to_base( FileError::FILE_WRITE_ERROR )] );
+        }
+    }
+
+    void VK_API::savePipelineCacheWhenSettled()
+    {
+        if ( !_pipelineCacheDirty )
+        {
+            return;
+        }
+
+        // A run that is killed or crashes never reaches closeRenderingAPI, so compiled pipelines are flushed while it is still alive
+        if ( PipelineCacheSaveDue( to_U64( Time::App::ElapsedMicroseconds() ), _pipelineCacheFirstMissUS, _pipelineCacheLastMissUS ) )
+        {
+            savePipelineCache( true );
+        }
+    }
+
     void VK_API::closeRenderingAPI()
     {
         vkShaderProgram::DestroyStaticData();
@@ -2055,20 +2174,14 @@ namespace Divide
                 destroyPipelineCache();
             }
 
-            if ( _pipelineCache != nullptr )
+            if ( _pipelineCache != VK_NULL_HANDLE )
             {
-                size_t size{};
-                VK_CHECK( vkGetPipelineCacheData( _device->getVKDevice(), _pipelineCache, &size, nullptr ) );
-                /* Get data of pipeline cache */
-                vector<Byte> data( size );
-                VK_CHECK( vkGetPipelineCacheData( _device->getVKDevice(), _pipelineCache, &size, data.data() ) );
-                /* Write pipeline cache data to a file in binary format */
-                const FileError err = writeFile( PipelineCacheLocation(), PipelineCacheFileName.string(), data.data(), size, FileType::BINARY );
-                if ( err != FileError::NONE )
+                if ( _pipelineCacheGrew )
                 {
-                    Console::errorfn( LOCALE_STR( "ERROR_VK_PIPELINE_CACHE_SAVE" ), Names::fileError[to_base( err )] );
+                    savePipelineCache( false );
                 }
                 vkDestroyPipelineCache( _device->getVKDevice(), _pipelineCache, nullptr );
+                _pipelineCache = VK_NULL_HANDLE;
             }
             if ( _allocator != VK_NULL_HANDLE )
             {
@@ -3146,6 +3259,17 @@ namespace Divide
                 compiledPipeline._vkPipelineWireframe = pipelineBuilder.build_pipeline( _device->getVKDevice(), _pipelineCache, true );
 
                 Debug::SetObjectName( _device->getVKDevice(), (uint64_t)compiledPipeline._vkPipelineWireframe, VK_OBJECT_TYPE_PIPELINE, Util::StringFormat("{}_wireframe", program->resourceName().c_str()).c_str());
+            }
+
+            if ( pipelineBuilder._pipelineCacheMisses > 0u && _pipelineCache != VK_NULL_HANDLE )
+            {
+                _pipelineCacheGrew = true;
+                _pipelineCacheLastMissUS = to_U64( Time::App::ElapsedMicroseconds() );
+                if ( !_pipelineCacheDirty )
+                {
+                    _pipelineCacheDirty = true;
+                    _pipelineCacheFirstMissUS = _pipelineCacheLastMissUS;
+                }
             }
 
             Debug::SetObjectName( _device->getVKDevice(), (uint64_t)compiledPipeline._vkPipelineLayout, VK_OBJECT_TYPE_PIPELINE_LAYOUT, program->resourceName().c_str() );
