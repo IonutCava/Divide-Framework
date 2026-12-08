@@ -39,6 +39,30 @@ sync. Vulkan queue types also do not prove that a resource is transferred or
 synchronized on that queue. Check queue ownership, barriers, and completion
 before adding asynchronous work.
 
+### Vulkan physical device selection
+
+`VKDevice` asks vk-bootstrap for every device that meets the engine's required
+version, extensions, features, and surface support
+(`vkb::PhysicalDeviceSelector::select_devices`). It then picks one with
+`VKUtil::PickPhysicalDevice` in
+`Source/Platform/Video/RenderBackend/Vulkan/Headers/vkDeviceSelection.h`:
+
+1. Device type: discrete, then integrated, virtual, CPU, and other.
+2. The most device-local memory (the sum of `VK_MEMORY_HEAP_DEVICE_LOCAL_BIT`
+   heaps).
+3. The newest Vulkan API version. Two installed driver packages can expose
+   the same GPU (same device UUID), for example when an integrated GPU keeps
+   an older driver package that also enumerates the discrete card.
+4. Enumeration order.
+
+The rule names no vendor or device, so a desktop with an enabled integrated
+GPU runs on its discrete card, and a laptop or handheld with only an
+integrated GPU still starts. The console logs every suitable device with
+`VK_DEVICE_CANDIDATE` and marks the selected one. In smoke mode each device is
+also written to `events.log` as a `GPU_CANDIDATE` record, followed by the
+`GPU uuid=... name=...` record for the device in use; the runner prints both
+in its timeline. There is no device override option yet.
+
 ## OpenGL resources
 
 `glMemoryManager` allocates persistently mapped chunks and suballocates buffer
@@ -104,6 +128,36 @@ The two entries cover the D3D and OpenGL emulation advisories for
 `VK_EXT_custom_border_color` during `vkCreateDevice`. If a validation layer
 changes the wording, review the new message before adding an exact pair.
 The callback uses a fixed table and allocates no memory for matching.
+
+### Vulkan loader warnings
+
+The Vulkan loader reports its own diagnostics through the same debug
+messenger, with the message ID `Loader Message` and only the general message
+type. These describe the installed drivers and layers, not the engine's API
+usage. One example: after a driver update, two AMD driver packages can both
+register `VK_LAYER_AMD_switchable_graphics`, and the loader warns that it
+removed the duplicate.
+
+`VKUtil::IsVulkanLoaderWarning` in `vkValidationAdvisory.h` matches a warning
+with that ID and exactly the general type. The callback logs it to the console
+as a warning and, in smoke mode, writes a `VULKAN_LOADER_WARNING` record to
+`events.log`; the attempt continues. Loader errors, loader messages with the
+validation or performance type, and every validation layer message keep the
+normal path and still fail a smoke attempt. `Tools/VulkanRecoveryProbe.cpp`
+applies the same rule through `vkLoaderMessages.h` and prints
+`PROBE_LOADER_WARNING` instead of failing. When several devices report the
+requested UUID, the probe breaks the tie in the same order as
+`VKUtil::PickPhysicalDevice`: most device-local memory, then newest API
+version, then enumeration order. The probe does not apply the engine's
+feature and version requirements, so if a requirement filters out the copy the
+probe prefers, it checks a different copy than the renderer used.
+
+The filter is by source rather than by exact text because the loader's wording
+includes machine-specific driver store paths. The trade-off is that a new
+loader warning about a broken driver or layer installation no longer stops a
+smoke run. It stays visible in the console, `events.log`, and the runner
+timeline, and the device actually used is recorded separately, so a wrong-GPU
+outcome is still caught.
 
 ### Vulkan smoke readback and recovery
 

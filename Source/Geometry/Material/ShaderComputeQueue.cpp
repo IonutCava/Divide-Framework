@@ -107,7 +107,7 @@ namespace Divide
 
     void ShaderComputeQueue::cancelLocked( ShaderProgramInfo& shaderInfo )
     {
-        std::erase_if( _shaderComputeQueue,
+        eastl::erase_if( _shaderComputeQueue,
                        [&shaderInfo]( const ShaderQueueElement& element ) noexcept
                        {
                            return element._shaderInfo == &shaderInfo;

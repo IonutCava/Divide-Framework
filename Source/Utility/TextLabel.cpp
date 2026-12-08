@@ -87,7 +87,10 @@ const TextLabelStyle& TextLabelStyle::get(const size_t textLabelStyleHash, bool&
 }
 
 const Str<64>& TextLabelStyle::fontName(const size_t fontNameHash) {
-    return s_fontName[fontNameHash];
+    NO_DESTROY static const Str<64> s_unknownFontName;
+
+    const FontNameHashMap::const_iterator it = s_fontName.find(fontNameHash);
+    return it != s_fontName.cend() ? it->second : s_unknownFontName;
 }
 
 TextElement::TextElement(const TextLabelStyle& textLabelStyle, const RelativePosition2D& position)

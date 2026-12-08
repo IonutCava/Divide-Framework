@@ -502,12 +502,14 @@ set( PHYSICS_SOURCE_HEADERS Physics/Headers/PhysicsAPIWrapper.h
                             Physics/Headers/PhysicsAsset.h
                             Physics/Headers/PhysicsSceneInterface.h
                             Physics/Headers/PhysicsSceneSettings.h
+                            Physics/Headers/PhysicsFluidSettings.h
                             Physics/Headers/PXDevice.h
 )
 
 set( PHYSICS_SOURCE Physics/PhysicsAPIWrapper.cpp
                     Physics/PhysicsAsset.cpp
                     Physics/PhysicsSceneSettings.cpp
+                    Physics/PhysicsFluidSettings.cpp
                     Physics/PXDevice.cpp
                     
 )
@@ -519,9 +521,11 @@ set ( PHYSICS_NONE_SOURCE_HEADERS Physics/None/Headers/None.h
 )
 
 set ( JOLT_SOURCE Physics/Jolt/Jolt.cpp
+                  Physics/Jolt/JoltWaterVolumes.cpp
 )
 
 set ( JOLT_SOURCE_HEADERS Physics/Jolt/Headers/Jolt.h
+                          Physics/Jolt/Headers/JoltWaterVolumes.h
 )
 
 set( PHYSICS_SOURCE ${PHYSICS_SOURCE}
@@ -903,6 +907,7 @@ set ( UTILITY_SOURCE_HEADERS Utility/Headers/Colours.h
                              Utility/Headers/Localization.h
                              Utility/Headers/StateTracker.h
                              Utility/Headers/TextLabel.h
+                             Utility/Headers/XMLNode.h
                              Utility/Headers/XMLParser.h
 )
 
@@ -913,6 +918,7 @@ set( UTILITY_SOURCE Utility/Colours.cpp
                     Utility/ImageTools.cpp
                     Utility/Localization.cpp
                     Utility/TextLabel.cpp
+                    Utility/XMLNode.cpp
                     Utility/XMLParser.cpp
 )
 
@@ -940,6 +946,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/FrameArenaTests.cpp
                         UnitTests/Test-Engine/FrameListenerTests.cpp
                         UnitTests/Test-Engine/FullscreenToggleTests.cpp
+                        UnitTests/Test-Engine/GOAPPlannerTests.cpp
                         UnitTests/Test-Engine/GeometryShapeTests.cpp
                         UnitTests/Test-Engine/GUIButtonTests.cpp
                         UnitTests/Test-Engine/ImageToolsTests.cpp
@@ -976,6 +983,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/WaterTests.cpp
                         UnitTests/Test-Engine/XMLParserTests.cpp
                         UnitTests/Test-Engine/XMLGoldenFixtureTests.cpp
+                        UnitTests/Test-Engine/XMLNodeTests.cpp
 )
 
 set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
