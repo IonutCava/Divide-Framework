@@ -1,0 +1,123 @@
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+
+# Cooked assets plan
+
+The runtime stops using source assets directly. Every texture, mesh and shader is cooked first, and cache switches mean "recook" rather than "bypass". Textures gain declared profiles and channel mappings, with glTF 2.0 as the reference convention. Source changes recook in the background.
+
+The contract is [Asset pipeline: Cooking](../architecture/asset-pipeline.md#cooking-planned). The decisions are [ADR 0010](../decisions/0010-cooked-assets.md) and [ADR 0011](../decisions/0011-gltf-asset-conventions.md).
+
+This is a utility track, per `AGENTS.md`. The [parallax occlusion mapping plan](parallax-occlusion-mapping-plan.md) builds on PR-2's texture profiles. That plan lives on branch `dvd/pom-plan`.
+
+| PR | Content |
+|---|---|
+| PR-0 | Contract (this commit) |
+| PR-1 | Cache identity and "cache off means recook" |
+| PR-2 | Texture profiles, channel mappings and glTF packing |
+| PR-3 | Background recooks on source change |
+
+Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) at `cbd18cd70c`, except files marked "Create".
+
+## Confirmed decisions (2026-12-08)
+
+- The runtime never works directly from source assets.
+- Source changes, seen by file watchers, trigger background recooks.
+- A cache switch that is off means: always rebuild and use the result, still writing the cache. This applies to shaders and geometry too, not just textures.
+- glTF is the reference for asset decisions from now on: texture packing, animation and so on.
+- This work is its own utility PR track, separate from the POM plan.
+
+## Assumptions
+
+- The cooker owns channel layout, and sources may be separate or pre-packed. This is the user-delegated recommendation: an AAA-style cook step plus Unreal-style composite textures.
+- An authored `.dds` that already matches its profile is copied through. Anything else is recooked.
+- The interim texture during a first-load cook is processed but uncompressed. It is cooked data, not the source.
+- Watching is on in editor builds and behind a config switch elsewhere, as in Unreal and Godot, which watch sources in the editor.
+
+## How to read this
+
+- One box is one unit of work, and every box names the evidence that checks it.
+- Check a box only when its evidence exists: a file, a log line, a test run or a SHA.
+
+## Program rules
+
+- [ ] Follow the agent workflow in `AGENTS.md`. Each PR gets a quick smoke with `Tools/FrameworkSmokeTest.ps1 -DiagnosticPresents` on `WarScene` and `TestPBR` before it opens, and a review by a separate agent with fresh context.
+- [ ] Each PR stacks on the one before it. After the parent merges, retarget the child to `master`.
+- [ ] Builds are warning-free on every platform.
+- [ ] Every cache format change bumps its version: `Config::TextureCache::VERSION`, `BYTE_BUFFER_VERSION` in `MeshImporter.cpp`, the vegetation cache versions in `Vegetation.cpp`, and the shader cache version described in [Shaders and descriptors](../architecture/shader-descriptors.md#safe-changes).
+
+## PR-0. Contract
+
+- [x] Create `docs/decisions/0010-cooked-assets.md` and `docs/decisions/0011-gltf-asset-conventions.md`, marked planned. 0009 is taken by the POM decision on `dvd/pom-plan`.
+- [x] Add the "Cooking (planned)" section to `docs/architecture/asset-pipeline.md`.
+- [x] Create this plan.
+- [ ] Review by a separate agent.
+
+## PR-1. Cache identity and "cache off means recook"
+
+**Depends on.** PR-0 and #158.
+
+- [ ] `DDSCacheFileName` hashes the source contents and the profile version alongside the encoding settings. Hash with the engine's existing hashing helpers; read the file once and reuse the bytes for decoding.
+- [ ] The geometry and animation caches (`MeshImporter.cpp`) and the vegetation cache (`Vegetation.cpp`) store a source hash in their headers and recook when it differs.
+- [ ] Each `debug.cache` switch keeps its name but changes meaning: off skips the cache read, then cooks, writes and uses the result.
+  - Textures today upload the source when `UseTextureDDSCache()` is false; they cook instead.
+  - Geometry already writes after a forced cook; check it uses the written result.
+  - Shaders: confirm `ShaderProgram::SaveToCache` still writes when `s_useShaderCache` is false, and make it write if not.
+  - Vegetation: write after a forced cook.
+- [ ] Textures with `_useDDSCache = false` (the terrain normal and heightfield arrays in `Terrain::load`) cook like every other texture. Find out first why they opt out, and record the reason in the PR.
+- [ ] 16-bit and HDR sources cook to their profile's format instead of skipping the cache.
+- [ ] Update the `debug.cache` comments in `XML/config.xml` only if their wording changes. No fields are added or removed.
+- [ ] Tests:
+  - in `ImageToolsTests.cpp`, a changed source produces a new cache name, and an unchanged one reuses the entry;
+  - with the cache switch off, a texture loads cooked data and the cache file is written;
+  - in `MeshImportTests.cpp`, a changed mesh source invalidates the geometry cache.
+- [ ] Mark the rules section of the guide implemented.
+
+## PR-2. Texture profiles, channel mappings and glTF packing
+
+**Depends on.** PR-1.
+
+- [ ] Add the profile and channel-mapping types to `ImageTools::ImportOptions` (`ImageToolsFwd.h`), with one profile per row of the contract's table and a version per profile.
+- [ ] Assemble channels in `ImageData::loadFromFile` before the code splits into the cache, interim-upload and DDS paths. Every path then sees the profile layout.
+- [ ] Support inversion in mappings, and decode a source file once when several channels read from it.
+- [ ] Copy through a source, including an authored `.dds`, when it already matches the profile. Recook it otherwise.
+- [ ] `DVDConverter.cpp` sets a profile and default mapping for each Assimp role, following the contract's table.
+- [ ] Material XML and `PropertyWindow.cpp` expose the mapping per texture slot, for custom packs.
+- [ ] Switch the packed layout to glTF order, in `getTextureOMR` (`materialData.frag`) and in the packed profile in the same commit. Replace the channel-count guess for `_usePackedOMR` in `Material.cpp` with the declared profile.
+- [ ] Missing sources and mappings that do not fit cook to a placeholder and log once.
+- [ ] Tests:
+  - a glTF metallic-roughness texture lands roughness in G and metalness in B. Write this test first, against today's code, to confirm or rule out the suspected swap, and record the result in the PR;
+  - a DirectX-convention normal map with an inverted G mapping matches the +Y up reference;
+  - a gloss map with an inverted mapping matches the equivalent roughness;
+  - a matching authored DDS is copied through byte for byte;
+  - three separate occlusion, roughness and metalness files cook into the packed profile.
+- [ ] Coverage guard: every Assimp texture role that `DVDConverter.cpp` reads has a default profile and mapping, and every `TextureSlot` has a profile. Adding either without one fails and names it.
+- [ ] Smoke `TestPBR` and `WarScene` and compare captures with a pre-change run. glTF assets whose roughness and metalness were swapped are expected to change; record which assets changed and why.
+- [ ] Mark the profile and mapping sections of the guide implemented.
+
+## PR-3. Background recooks on source change
+
+**Depends on.** PR-2.
+
+- [ ] Register the source directories of loaded textures and meshes with `FileWatcherManager`, as `ShaderProgram.cpp` and `Script.cpp` do for their sources.
+- [ ] A change event queues a cook on the task pool through a lock-free queue. The finished resource is swapped in at frame start or frame end, never in the scene update.
+- [ ] Add a `debug.cache.watchSources` switch to `Configuration.h`, on by default in editor builds. Commit `XML/config.xml` and its golden fixture in this PR.
+- [ ] Repeated changes to one source while a cook is running collapse into one follow-up cook.
+- [ ] Inspection: log a `[CookMetrics] queued= cooked= swapped= failed=` line in perf mode, and list pending cooks in the editor's output window.
+- [ ] Tests: inject a change event without a real file watcher, step frames, and check the swap happens at a frame boundary and only once for a burst of events. Run `-MidFrameAllocations Report` to check that an idle watcher adds no allocations per frame.
+- [ ] Mark the recook section of the guide implemented.
+
+## Out of scope
+
+- Moving normal maps to two-channel BC5. It needs the normal-variation term in `getNormalMap` reworked, because it relies on vector length. That is a separate measured change.
+- Changing animation import. [ADR 0011](../decisions/0011-gltf-asset-conventions.md) D4 applies when animation import next changes.
+- Offline cooking for shipped builds. Cooking stays load-time and background for now.
+
+## Risks
+
+- **First-load time.** Cooking everything, including 16-bit sources and mismatched DDS files, lengthens the first load of a large project. Background cooking with a processed interim keeps it non-blocking. Measure on WarScene with an empty cache.
+- **Content changes from the glTF swap.** If the suspected swap is real, glTF assets have rendered with roughness and metalness exchanged. Fixing it changes how they look. That is a correction, but tuned materials may need review.
+- **Hash cost.** Hashing every source on load costs I/O. Hash the bytes that are already read for decoding, and skip hashing when the cache entry's stored size and modification time still match.
+
+## Open questions
+
+1. Should file watching also run in non-editor development builds by default?
+2. Should a later plan add offline cooking for shipped builds, so they carry no sources at all?
