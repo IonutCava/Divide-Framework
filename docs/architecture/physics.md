@@ -574,6 +574,9 @@ components are ignored. Each tick the controller then:
 1. On ground, or on steep ground with Slide on steep off, and not moving up faster than
    0.1 m/s (`Config::Physics::CHARACTER_LEAVE_GROUND_SPEED`), zeroes the vertical part.
 2. Adds the ground's velocity while supported, so a moving platform carries the character.
+   It skips this in a tick where the node teleported the character (see Edits and lifecycle).
+   A node parented under the moving platform it stands on has already moved with it, and
+   adding the platform's velocity as well would move the character twice.
 3. On steep ground, removes the part that would climb it.
 4. Adds `gravity × gravityScale × tick`, except on steep ground with Slide on steep off,
    where the character holds still.
@@ -612,6 +615,7 @@ feet (`JoltWaterVolumes`), from 0 to 1. Swimming, wading speed and drowning are 
 - Before each tick, a node whose pending world position differs from the position the
   controller last wrote (by more than `PositionTolerance`) was moved by an edit or by game
   code: the character teleports there, keeping its velocity, and refreshes its contacts.
+  Moving a parent node counts too, so a character parented under a moving node follows it.
 - When a scene becomes inactive its characters are destroyed, which removes their inner
   bodies from the shared world. They are created again from their nodes, which kept the last
   written position, when the scene is active again; the component keeps its velocity.
@@ -645,8 +649,10 @@ walking is covered by the unit tests. Unit tests
 (`[character]` in `PhysicsTests.cpp`) cover each tuning field's effect and its sanitizing,
 walking on flat ground, walking up a step at and above Step height, the slope limit,
 sliding and holding on steep ground, floor sticking, gravity scale, pushing a dynamic box,
-ray hits on the inner body, the submerged fraction, teleporting on an edit, and rejected
-shape changes.
+ray hits on the inner body, the submerged fraction, teleporting on an edit, rejected
+shape changes, the node write-back round trip (no teleport from the controller's own
+write-back), and a moving kinematic platform carrying the character once, whether or not the
+character's node is parented to it.
 
 ## Remaining work
 

@@ -92,8 +92,17 @@ namespace Divide
 
     void CharacterControllerComponent::velocity(const float3& value) noexcept
     {
-        if (std::isfinite(value.x)) { _velocity.x = value.x; }
-        if (std::isfinite(value.y)) { _velocity.y = value.y; }
-        if (std::isfinite(value.z)) { _velocity.z = value.z; }
+        if (std::isfinite(value.x))
+        {
+            _velocity.x = value.x;
+        }
+        if (std::isfinite(value.y))
+        {
+            _velocity.y = value.y;
+        }
+        if (std::isfinite(value.z))
+        {
+            _velocity.z = value.z;
+        }
     }
 }

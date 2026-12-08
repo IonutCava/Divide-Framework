@@ -184,6 +184,8 @@ namespace Divide
         {
             float3 _center{};
             float3 _halfExtents{ 0.5f, 0.5f, 0.5f };
+            /// A non-dynamic box with a velocity is kinematic and moved by it every tick
+            float3 _velocity{};
             /// Slope rising towards +Z, in degrees (a rotation about the world X axis)
             F32 _pitchDegrees = 0.f;
             bool _dynamic = false;
@@ -212,6 +214,10 @@ namespace Divide
             bool _changeSettings = false;
             bool _teleport = false;
             bool _water = false;
+            /// The character gets a stand-in scene node: pose sync before and write-back after every tick
+            bool _sceneNode = false;
+            /// With _sceneNode, the node is a child of the first kinematic box and moves with it
+            bool _parentedToKinematicBox = false;
         };
 
         struct CharacterProbe
@@ -223,6 +229,8 @@ namespace Divide
             /// The first dynamic box
             float3 _dynamicBoxStart{};
             float3 _dynamicBoxEnd{};
+            /// The first kinematic box
+            float3 _kinematicBoxEnd{};
             F32 _maxHeight = 0.f;
             F32 _submergedFraction = 0.f;
             /// Height of the first hit of a ray cast straight down onto the character from 20 m above it
@@ -233,11 +241,11 @@ namespace Divide
             I32 _bodiesAdded = 0;
             I32 _bodiesLeftBehind = 0;
             U32 _charactersCounted = 0u;
+            /// Teleports caused by the stand-in scene node's pose
+            U32 _nodeTeleports = 0u;
             CharacterGroundState _groundState = CharacterGroundState::COUNT;
             /// The downward ray's first hit resolved to the character
             bool _rayHitsCharacter = false;
-            /// A pose sync at the character's own position teleported it
-            bool _resyncTeleported = false;
             bool _teleported = false;
             bool _shapeChangeRejected = false;
             bool _valid = false;

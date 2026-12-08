@@ -1450,13 +1450,14 @@ namespace Divide
         }
     }
 
-    // Coverage guard: a new PhysicsCharacterSettings member changes the size; give it an editor field, a sanitize rule,
-    // an effect test below, and a row in the physics.md tuning table, then update this size.
-    static_assert(sizeof(PhysicsCharacterSettings) == 8u * sizeof(F32) + 4u, "PhysicsCharacterSettings changed: cover the new setting");
-
     TEST_CASE( "Character settings clamp into range and replace non-finite values", "[physics][character]" )
     {
         PhysicsCharacterSettings settings{};
+
+        // Coverage guard: a new PhysicsCharacterSettings member breaks this binding; give it an editor field, a sanitize rule,
+        // an effect test in the [character] cases, and a row in the physics.md tuning table, then add it here.
+        [[maybe_unused]] const auto& [radius, height, maxSlope, stepHeight, floorStick, gravityScale, mass, pushStrength, shape, slideOnSteep] = settings;
+
         CHECK_FALSE(SanitizePhysicsCharacterSettings(settings));
         CHECK(settings == PhysicsCharacterSettings{});
 
@@ -1786,11 +1787,45 @@ namespace Divide
                 setup._ticksAfterChange = 20u;
                 const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
                 REQUIRE(result._valid);
-                CHECK_FALSE(result._resyncTeleported);
                 CHECK(result._teleported);
                 CHECK(result._finalPosition.x == Catch::Approx(3.f).margin(0.01f));
                 CHECK(result._finalPosition.z == Catch::Approx(-2.f).margin(0.01f));
                 CHECK(result._finalPosition.y == Catch::Approx(0.f).margin(0.05f));
+            }
+            SECTION("Writing the position back into the node does not read back as a teleport")
+            {
+                CharacterSetup setup{};
+                setup._boxes = { CharacterGround() };
+                setup._sceneNode = true;
+                setup._walkVelocity = { 2.f, 0.f, 0.f };
+                setup._ticks = 30u;
+                const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._nodeTeleports == 0u);
+                CHECK(result._finalPosition.x == Catch::Approx(2.f).margin(0.1f));
+            }
+            SECTION("A moving kinematic platform carries the character once, parented to it or not")
+            {
+                const auto ride = [&](const bool parented)
+                {
+                    CharacterSetup setup{};
+                    setup._boxes = { CharacterBox{ ._center = { 0.f, -0.25f, 0.f }, ._halfExtents = { 3.f, 0.25f, 3.f }, ._velocity = { 1.f, 0.f, 0.f } } };
+                    setup._sceneNode = parented;
+                    setup._parentedToKinematicBox = parented;
+                    setup._ticks = 30u;
+                    return PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                };
+                for (const bool parented : { false, true })
+                {
+                    const auto result = ride(parented);
+                    REQUIRE(result._valid);
+                    CHECK(result._kinematicBoxEnd.x == Catch::Approx(1.f).margin(0.01f));
+                    CHECK(result._finalPosition.x == Catch::Approx(result._kinematicBoxEnd.x).margin(0.05f));
+                    CHECK(result._finalPosition.y == Catch::Approx(0.f).margin(0.05f));
+                    CHECK(result._groundState == CharacterGroundState::ON_GROUND);
+                    CHECK(result._finalVelocity.x == Catch::Approx(0.f).margin(0.05f));
+                    CHECK((result._nodeTeleports > 0u) == parented);
+                }
             }
             SECTION("A taller shape that would overlap the ceiling is rejected and the old one kept")
             {

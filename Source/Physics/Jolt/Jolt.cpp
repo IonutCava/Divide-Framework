@@ -2476,6 +2476,17 @@ namespace Divide
 
         void syncPoseFromSceneNode() override
         {
+#if defined(ENABLE_UNIT_TESTING)
+            if (_testNode._active)
+            {
+                const TransformValues world = ComposeWorldTransform(_testNode._local, &_testNode._parentWorld, false);
+                if (syncPose(world._translation, world._orientation))
+                {
+                    ++_testNode._teleports;
+                }
+                return;
+            }
+#endif
             const SceneGraphNode* node = getParent().parentSGN();
             const TransformComponent* tComp = node != nullptr ? node->get<TransformComponent>() : nullptr;
             if (tComp == nullptr)
@@ -2553,6 +2564,7 @@ namespace Divide
 
             _character->SetPosition(toJoltVec3(feet));
             _lastPosition = feet;
+            _movedByNode = true;
             refreshContacts();
             return true;
         }
@@ -2566,7 +2578,9 @@ namespace Divide
             const bool onGround = ground == EGroundState::OnGround;
             const bool steep = ground == EGroundState::OnSteepGround;
             const bool holdsPosition = onGround || (steep && !_settings._slideOnSteep);
-            const JPH::Vec3 groundVelocity = onGround || steep ? _character->GetGroundVelocity() : JPH::Vec3::sZero();
+            // A node moved this tick (with a moving parent, for example) has already been carried; adding the ground's
+            // velocity as well would move the character twice
+            const JPH::Vec3 groundVelocity = (onGround || steep) && !_movedByNode ? _character->GetGroundVelocity() : JPH::Vec3::sZero();
             const JPH::Vec3 gravity = sceneGravity * _settings._gravityScale;
 
             const float3& requested = requestedVelocity();
@@ -2596,6 +2610,7 @@ namespace Divide
 
             _lastPosition = fromJoltVec3(_character->GetPosition());
             publishCurrentState();
+            _movedByNode = false;
         }
 
         /// Writes the character's position into its node; rotation and scale stay the node's
@@ -2606,6 +2621,20 @@ namespace Divide
                 return;
             }
 
+#if defined(ENABLE_UNIT_TESTING)
+            if (_testNode._active)
+            {
+                TransformValues world = ComposeWorldTransform(_testNode._local, &_testNode._parentWorld, false);
+                world._translation = _lastPosition;
+                TransformValues local;
+                if (TryReparentTransform(world, nullptr, &_testNode._parentWorld, false, local))
+                {
+                    _testNode._local._translation = local._translation;
+                    _writtenPosition = _lastPosition;
+                }
+                return;
+            }
+#endif
             SceneGraphNode* node = getParent().parentSGN();
             TransformComponent* tComp = node != nullptr ? node->get<TransformComponent>() : nullptr;
             if (tComp == nullptr)
@@ -2629,6 +2658,18 @@ namespace Divide
             }
         }
 
+#if defined(ENABLE_UNIT_TESTING)
+        /// Stands in for the scene node in tests: a parent world pose and the node's local pose under it
+        struct TestNode
+        {
+            TransformValues _parentWorld{};
+            TransformValues _local{};
+            U32 _teleports = 0u;
+            bool _active = false;
+        };
+        TestNode _testNode;
+#endif
+
         [[nodiscard]] bool isSupported() const noexcept { return _character->IsSupported(); }
         [[nodiscard]] JPH::BodyID innerBodyID() const noexcept { return _character->GetInnerBodyID(); }
         [[nodiscard]] const float3& position() const noexcept { return _lastPosition; }
@@ -2645,7 +2686,7 @@ namespace Divide
         {
             const bool supported = _character->IsSupported();
             const JPH::Vec3 groundVelocity = supported ? _character->GetGroundVelocity() : JPH::Vec3::sZero();
-            JPH::Vec3 relative = _character->GetLinearVelocity() - groundVelocity;
+            JPH::Vec3 relative = _character->GetLinearVelocity() - (_movedByNode ? JPH::Vec3::sZero() : groundVelocity);
             // Gravity added this tick stays in Jolt's velocity while the ground holds the character; it is not motion
             if (_character->GetGroundState() == JPH::CharacterBase::EGroundState::OnGround && relative.GetY() < 0.f)
             {
@@ -2670,6 +2711,8 @@ namespace Divide
         /// The position last written into the node
         float3 _writtenPosition{ F32_MAX, F32_MAX, F32_MAX };
         bool _settingsWarned = false;
+        /// The node teleported the character since the last update
+        bool _movedByNode = false;
     };
 
     PhysicsJolt::PhysicsJolt( PlatformContext& context )
@@ -4467,15 +4510,17 @@ namespace Divide
         };
 
         JPH::BodyID firstDynamicBox;
+        JPH::BodyID firstKinematicBox;
         for (const CharacterProbeBox& box : setup._boxes)
         {
+            const bool kinematic = !box._dynamic && box._velocity != float3{};
             const JPH::ShapeRefC shape = new JPH::BoxShape(JPH::Vec3(box._halfExtents.x, box._halfExtents.y, box._halfExtents.z),
                                                            std::min(JPH::cDefaultConvexRadius, 0.5f * std::min({ box._halfExtents.x, box._halfExtents.y, box._halfExtents.z })));
             const JPH::BodyCreationSettings settings(shape.GetPtr(), JPH::RVec3(box._center.x, box._center.y, box._center.z),
                                                      JPH::Quat::sRotation(JPH::Vec3::sAxisX(), -JPH::DegreesToRadians(box._pitchDegrees)),
-                                                     box._dynamic ? JPH::EMotionType::Dynamic : JPH::EMotionType::Static,
-                                                     box._dynamic ? Layers::MOVING : Layers::NON_MOVING);
-            const JPH::BodyID bodyID = bodies.CreateAndAddBody(settings, box._dynamic ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+                                                     box._dynamic ? JPH::EMotionType::Dynamic : kinematic ? JPH::EMotionType::Kinematic : JPH::EMotionType::Static,
+                                                     box._dynamic || kinematic ? Layers::MOVING : Layers::NON_MOVING);
+            const JPH::BodyID bodyID = bodies.CreateAndAddBody(settings, box._dynamic || kinematic ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
             if (bodyID.IsInvalid())
             {
                 return {};
@@ -4484,6 +4529,10 @@ namespace Divide
             if (box._dynamic && firstDynamicBox.IsInvalid())
             {
                 firstDynamicBox = bodyID;
+            }
+            if (kinematic && firstKinematicBox.IsInvalid())
+            {
+                firstKinematicBox = bodyID;
             }
         }
         backend._physicsSystem->OptimizeBroadPhase();
@@ -4524,6 +4573,19 @@ namespace Divide
             result._dynamicBoxStart = toFloat3(bodies.GetPosition(firstDynamicBox));
         }
 
+        if (setup._sceneNode)
+        {
+            character->_testNode._active = true;
+            character->_testNode._local._translation = setup._start;
+            if (setup._parentedToKinematicBox && !firstKinematicBox.IsInvalid())
+            {
+                const float3 boxCenter = toFloat3(bodies.GetPosition(firstKinematicBox));
+                character->_testNode._parentWorld._translation = boxCenter;
+                character->_testNode._local._translation = setup._start - boxCenter;
+            }
+        }
+
+        const F32 tickSeconds = Time::MicrosecondsToSeconds<F32>(setup._tickUS);
         result._maxHeight = setup._start.y;
         const auto runTicks = [&](const U32 ticks)
         {
@@ -4533,7 +4595,30 @@ namespace Divide
                 velocity.x = setup._walkVelocity.x;
                 velocity.z = setup._walkVelocity.z;
                 controller->velocity(velocity);
+                for (size_t i = 0u; i < setup._boxes.size(); ++i)
+                {
+                    const CharacterProbeBox& box = setup._boxes[i];
+                    if (box._dynamic || box._velocity == float3{})
+                    {
+                        continue;
+                    }
+                    const float3 step = box._velocity * tickSeconds;
+                    const JPH::RVec3 next = bodies.GetPosition(boxIDs[i]) + JPH::Vec3(step.x, step.y, step.z);
+                    bodies.MoveKinematic(boxIDs[i], next, bodies.GetRotation(boxIDs[i]), tickSeconds);
+                    if (boxIDs[i] == firstKinematicBox && setup._parentedToKinematicBox)
+                    {
+                        character->_testNode._parentWorld._translation = toFloat3(next);
+                    }
+                }
+                if (setup._sceneNode)
+                {
+                    character->syncPoseFromSceneNode();
+                }
                 backend.frameStartedInternal(setup._tickUS);
+                if (setup._sceneNode)
+                {
+                    backend.frameEndedInternal(setup._tickUS);
+                }
                 result._maxHeight = std::max(result._maxHeight, character->position().y);
                 if (!controller->isSupported())
                 {
@@ -4548,7 +4633,6 @@ namespace Divide
         }
         runTicks(setup._ticks);
 
-        result._resyncTeleported = character->syncPose(character->position(), quatf{});
         if (setup._teleport)
         {
             result._teleported = character->syncPose(setup._teleportTo, quatf{});
@@ -4571,6 +4655,11 @@ namespace Divide
 
         result._finalPosition = feet;
         result._finalVelocity = controller->velocity();
+        result._nodeTeleports = character->_testNode._teleports;
+        if (!firstKinematicBox.IsInvalid())
+        {
+            result._kinematicBoxEnd = toFloat3(bodies.GetPosition(firstKinematicBox));
+        }
         result._groundState = controller->groundState();
         result._submergedFraction = controller->submergedFraction();
         result._shapeChangeRejected = controller->shapeChangeRejected();
