@@ -13,7 +13,9 @@
 
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/TaskPool.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Core/Time/Headers/ApplicationTimer.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
@@ -61,7 +63,7 @@ namespace Divide
     constexpr size_t s_maxHeaderRecursionLevel = 64u;
     
     NO_DESTROY Mutex ShaderProgram::s_atomLock;
-    NO_DESTROY Mutex ShaderProgram::g_cacheLock;
+    NO_DESTROY SharedMutex ShaderProgram::g_cacheLock;
     NO_DESTROY ShaderProgram::AtomMap ShaderProgram::s_atoms;
 
     I64 ShaderProgram::s_shaderFileWatcherID = -1;
@@ -274,15 +276,26 @@ namespace Divide
 
     namespace
     {
-        U64 s_newestShaderAtomWriteTime = 0u; ///< Used to detect modified shader atoms to validate/invalidate shader cache
         bool s_useShaderCache = true;
+        bool s_loadCachedSpirV = true; ///< OpenGL consumes cached GLSL and needs SPIR-V only for its SPIR-V ingestion path
         RenderAPI s_renderAPI = RenderAPI::COUNT;
         std::atomic<U64> s_generatedHeaderHash{ 0u }; ///< Fingerprint of InitGLSW's generated header; keys the shader cache
 
+        std::atomic<U32> s_sourceGeneration{ 0u }; ///< Bumped whenever a shader source or atom changes on disk
+        SharedMutex s_sourceHashLock;
+        NO_DESTROY hashMap<U64 /*file name hash*/, U64 /*content hash*/> s_sourceHashes;
+        NO_DESTROY ShaderCache::Stats s_cacheStats;
+
         constexpr U8 s_uniformsStartOffset = 14u;
+        constexpr std::string_view s_headerVariantPrefix = "header-";
+        constexpr std::string_view s_preprocessVariantPrefix = "preprocess-";
+        constexpr std::string_view s_compiledVariantPrefix = "target-env-";
         constexpr std::string_view s_shaderPreprocessCacheVersion = "preprocess-v3";
         constexpr std::string_view s_compiledShaderCacheVersion = "target-env-v2";
 
+        static_assert( s_shaderPreprocessCacheVersion.starts_with( s_preprocessVariantPrefix ) &&
+                       s_compiledShaderCacheVersion.starts_with( s_compiledVariantPrefix ),
+                       "Cache pruning finds superseded versions by these prefixes" );
     }
 
     ResourcePath ShaderCache::BackendDirectory( const RenderAPI api )
@@ -307,11 +320,19 @@ namespace Divide
             return Paths::Shaders::g_cacheLocation / Paths::g_buildTypeLocation;
         }
 
+        [[nodiscard]] ResourcePath ShaderBackendCacheLocation()
+        {
+            return ShaderBuildCacheLocation() / ShaderCache::BackendDirectory( s_renderAPI );
+        }
+
+        [[nodiscard]] string HeaderVariantName()
+        {
+            return Util::StringFormat( "{}{:016x}", s_headerVariantPrefix, s_generatedHeaderHash.load() );
+        }
+
         [[nodiscard]] ResourcePath ShaderParentCacheLocation()
         {
-            return ShaderBuildCacheLocation() / ShaderCache::BackendDirectory( s_renderAPI ) /
-                   ResourcePath{ Util::StringFormat( "header-{:016x}", s_generatedHeaderHash.load() ) } /
-                   s_shaderPreprocessCacheVersion;
+            return ShaderBackendCacheLocation() / ResourcePath{ HeaderVariantName() } / s_shaderPreprocessCacheVersion;
         }
 
         [[nodiscard]] ResourcePath SpvCacheLocation()
@@ -329,6 +350,11 @@ namespace Divide
             return ShaderParentCacheLocation() / Paths::Shaders::g_cacheLocationText;
         }
 
+        [[nodiscard]] U64 ElapsedUS( const D64 startUS ) noexcept
+        {
+            return to_U64( std::max( Time::App::ElapsedMicroseconds() - startUS, 0. ) );
+        }
+
         [[nodiscard]] ResourcePath TxtTargetName( const Str<256>& fileName )
         {
             return ResourcePath{ fileName.c_str() };
@@ -342,45 +368,6 @@ namespace Divide
         [[nodiscard]] ResourcePath ReflTargetName( const Str<256>& fileName )
         {
             return ResourcePath{ fileName + "." + Paths::Shaders::g_ReflectionExt.c_str() };
-        }
-
-        [[nodiscard]] bool ValidateCacheLocked( const ShaderProgram::LoadData::ShaderCacheType type, const Str<256>& sourceFileName, const Str<256>& fileName )
-        {
-            if ( !s_useShaderCache )
-            {
-                return false;
-            }
-
-            //"There are only two hard things in Computer Science: cache invalidation and naming things" - Phil Karlton
-            //"There are two hard things in computer science: cache invalidation, naming things, and off-by-one errors." - Leon Bambrick
-
-            // Get our source file's "last written" timestamp. Every cache file that's older than this is automatically out-of-date
-            U64 lastWriteTime = 0u, lastWriteTimeCache = 0u;
-            const ResourcePath sourceShaderFullPath = Paths::Shaders::GLSL::g_GLSLShaderLoc / sourceFileName;
-            if ( fileLastWriteTime( sourceShaderFullPath, lastWriteTime ) != FileError::NONE )
-            {
-                return false;
-            }
-
-            ResourcePath filePath;
-            switch ( type )
-            {
-                case ShaderProgram::LoadData::ShaderCacheType::REFLECTION: filePath = ReflCacheLocation() / ReflTargetName( fileName ); break;
-                case ShaderProgram::LoadData::ShaderCacheType::GLSL: filePath = TxtCacheLocation() / TxtTargetName( fileName ); break;
-                case ShaderProgram::LoadData::ShaderCacheType::SPIRV: filePath = SpvCacheLocation() / SpvTargetName( fileName ); break;
-
-                default:
-                case ShaderProgram::LoadData::ShaderCacheType::COUNT: return false;
-            }
-
-            if ( fileLastWriteTime( filePath, lastWriteTimeCache ) != FileError::NONE ||
-                 lastWriteTimeCache < lastWriteTime ||
-                 lastWriteTimeCache < s_newestShaderAtomWriteTime )
-            {
-                return false;
-            }
-
-            return true;
         }
 
         [[nodiscard]] bool DeleteCacheLocked( const ShaderProgram::LoadData::ShaderCacheType type, const Str<256>& fileName )
@@ -401,7 +388,7 @@ namespace Divide
 
         [[nodiscard]] bool DeleteCache( const ShaderProgram::LoadData::ShaderCacheType type, const Str<256>& fileName )
         {
-            LockGuard<Mutex> rw_lock( ShaderProgram::g_cacheLock );
+            LockGuard<SharedMutex> w_lock( ShaderProgram::g_cacheLock );
             if ( type == ShaderProgram::LoadData::ShaderCacheType::COUNT )
             {
                 bool ret = false;
@@ -415,6 +402,394 @@ namespace Divide
             return DeleteCacheLocked( type, fileName );
         }
     };
+
+    ResourcePath ShaderCache::BinaryDirectory()
+    {
+        return ShaderParentCacheLocation() / Paths::Shaders::g_cacheLocationBin;
+    }
+
+    ShaderCache::Stats& ShaderCache::GetStats() noexcept
+    {
+        return s_cacheStats;
+    }
+
+    U64 ShaderCache::HashBytes( const std::span<const Byte> bytes ) noexcept
+    {
+        U64 hash = val_64_const;
+
+        // Eight bytes per step keeps multi-megabyte pipeline caches cheap to verify
+        const size_t wordCount = bytes.size() / sizeof( U64 );
+        for ( size_t i = 0u; i < wordCount; ++i )
+        {
+            U64 word = 0u;
+            std::memcpy( &word, bytes.data() + i * sizeof( U64 ), sizeof( U64 ) );
+            hash = ( hash ^ word ) * prime_64_const;
+        }
+
+        for ( const Byte byte : bytes.subspan( wordCount * sizeof( U64 ) ) )
+        {
+            hash = ( hash ^ std::to_integer<U64>( byte ) ) * prime_64_const;
+        }
+
+        return CombineFingerprint( hash, bytes.size() );
+    }
+
+    ShaderCache::BinaryHeader ShaderCache::MakeBinaryHeader( const U64 driverHash, const U64 contentKey, const U32 format, const std::span<const Byte> payload ) noexcept
+    {
+        BinaryHeader header{};
+        header._driverHash = driverHash;
+        header._contentKey = contentKey;
+        header._payloadHash = HashBytes( payload );
+        header._format = format;
+        header._payloadSize = to_U32( payload.size() );
+        return header;
+    }
+
+    std::span<const Byte> ShaderCache::ValidateBinary( const std::span<const Byte> file, const U64 driverHash, const U64 contentKey, U32& formatOut ) noexcept
+    {
+        if ( file.size() <= sizeof( BinaryHeader ) )
+        {
+            return {};
+        }
+
+        BinaryHeader header{};
+        std::memcpy( &header, file.data(), sizeof( BinaryHeader ) );
+
+        const std::span<const Byte> payload = file.subspan( sizeof( BinaryHeader ) );
+        if ( header._magic != BinaryHeader::MAGIC ||
+             header._version != BinaryHeader::VERSION ||
+             header._driverHash != driverHash ||
+             header._contentKey != contentKey ||
+             header._payloadSize != payload.size() ||
+             header._payloadHash != HashBytes( payload ) )
+        {
+            return {};
+        }
+
+        formatOut = header._format;
+        return payload;
+    }
+
+    bool ShaderCache::ReadBinary( const ResourcePath& directory, const std::string_view fileName, vector<Byte>& fileOut )
+    {
+        fileOut.clear();
+
+        std::ifstream stream;
+        if ( readFile( directory, fileName, FileType::BINARY, stream ) != FileError::NONE )
+        {
+            return false;
+        }
+
+        stream.seekg( 0, std::ios::end );
+        const std::streamoff fileSize = stream.tellg();
+        if ( fileSize <= 0 )
+        {
+            return false;
+        }
+
+        stream.seekg( 0 );
+        fileOut.resize( to_size( fileSize ) );
+        stream.read( reinterpret_cast<char*>( fileOut.data() ), fileSize );
+        if ( !stream )
+        {
+            fileOut.clear();
+            return false;
+        }
+
+        return true;
+    }
+
+    bool ShaderCache::WriteBinary( const ResourcePath& directory, const std::string_view fileName, const BinaryHeader& header, const std::span<const Byte> payload )
+    {
+        if ( payload.empty() )
+        {
+            return false;
+        }
+
+        const std::array<std::span<const Byte>, 2u> parts{ { std::as_bytes( std::span{ &header, 1u } ), payload } };
+        if ( writeFileReplacing( directory, fileName, parts ) != FileError::NONE )
+        {
+            return false;
+        }
+
+        s_cacheStats._binarySaves.fetch_add( 1u, std::memory_order_relaxed );
+        return true;
+    }
+
+    void ShaderCache::WriteBinaryAsync( PlatformContext& context, const ResourcePath& directory, const std::string_view fileName, const U64 driverHash, const U64 contentKey, const U32 format, vector<Byte>&& payload )
+    {
+        struct PendingWrite
+        {
+            ResourcePath _directory;
+            string _fileName;
+            vector<Byte> _payload;
+            U64 _driverHash{ 0u };
+            U64 _contentKey{ 0u };
+            U32 _format{ 0u };
+        };
+
+        auto pending = std::make_shared<PendingWrite>();
+        pending->_directory = directory;
+        pending->_fileName = fileName;
+        pending->_payload = MOV( payload );
+        pending->_driverHash = driverHash;
+        pending->_contentKey = contentKey;
+        pending->_format = format;
+
+        Task* task = CreateTask( nullptr, [pending]( const Task& )
+        {
+            const BinaryHeader header = MakeBinaryHeader( pending->_driverHash, pending->_contentKey, pending->_format, pending->_payload );
+            if ( !WriteBinary( pending->_directory, pending->_fileName, header, pending->_payload ) )
+            {
+                Console::warnfn( "[ShaderCache] Unable to save driver binary [ {} ]", pending->_fileName.c_str() );
+            }
+        } );
+        context.taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *task );
+    }
+
+    vector<string> ShaderCache::SelectStaleVariants( const std::span<const Variant> variants, const std::string_view current, const size_t keepCount, const I64 protectedSince )
+    {
+        vector<const Variant*> others;
+        others.reserve( variants.size() );
+        for ( const Variant& variant : variants )
+        {
+            if ( variant._name != current )
+            {
+                others.push_back( &variant );
+            }
+        }
+
+        eastl::sort( others.begin(), others.end(), []( const Variant* lhs, const Variant* rhs )
+        {
+            return lhs->_lastUsed != rhs->_lastUsed ? lhs->_lastUsed > rhs->_lastUsed : lhs->_name < rhs->_name;
+        } );
+
+        vector<string> stale;
+        for ( size_t i = keepCount > 0u ? keepCount - 1u : 0u; i < others.size(); ++i )
+        {
+            if ( others[i]->_lastUsed < protectedSince )
+            {
+                stale.push_back( others[i]->_name );
+            }
+        }
+        return stale;
+    }
+
+    U32 ShaderCache::PruneVariants( const ResourcePath& parent, const std::string_view prefix, const std::string_view current, const size_t keepCount, const std::chrono::hours gracePeriod )
+    {
+        const I64 now = fileSystemTimeNow();
+        const I64 protectedSince = now - to_I64( std::chrono::duration_cast<std::chrono::seconds>( gracePeriod ).count() );
+
+        // A folder's own write time only follows its direct children, so a cache hit deeper down would not count as a use.
+        // The folder in use does not exist yet on a cold run.
+        const FileError stampError = setPathLastWriteTime( parent / current, now );
+        DIVIDE_UNUSED( stampError );
+
+        vector<ResourcePath> directories;
+        if ( !getAllDirectoriesInDirectory( parent, directories ) )
+        {
+            return 0u;
+        }
+
+        vector<Variant> variants;
+        for ( const ResourcePath& directory : directories )
+        {
+            const string name = directory.string();
+            if ( !name.starts_with( prefix ) )
+            {
+                continue;
+            }
+
+            I64 lastUsed = 0;
+            if ( pathLastWriteTime( parent / directory, lastUsed ) != FileError::NONE )
+            {
+                lastUsed = 0;
+            }
+            variants.push_back( Variant{ ._name = name, ._lastUsed = lastUsed } );
+        }
+
+        U32 removed = 0u;
+        for ( const string& stale : SelectStaleVariants( variants, current, keepCount, protectedSince ) )
+        {
+            if ( removeDirectory( parent / stale ) == FileError::NONE )
+            {
+                ++removed;
+            }
+        }
+
+        s_cacheStats._variantsPruned.fetch_add( removed, std::memory_order_relaxed );
+        return removed;
+    }
+
+    void ShaderCache::PruneStaleVariantsAsync( PlatformContext& context )
+    {
+        if ( !s_useShaderCache )
+        {
+            return;
+        }
+
+        struct Level
+        {
+            ResourcePath _parent;
+            string _current;
+            std::string_view _prefix;
+        };
+
+        const ResourcePath variantLocation = ShaderParentCacheLocation();
+        auto levels = std::make_shared<std::array<Level, 4u>>( std::array<Level, 4u>
+        {
+            Level{ ShaderBackendCacheLocation(), HeaderVariantName(), s_headerVariantPrefix },
+            Level{ ShaderBackendCacheLocation() / ResourcePath{ HeaderVariantName() }, string{ s_shaderPreprocessCacheVersion }, s_preprocessVariantPrefix },
+            Level{ variantLocation / Paths::Shaders::g_cacheLocationSpv, string{ s_compiledShaderCacheVersion }, s_compiledVariantPrefix },
+            Level{ variantLocation / Paths::Shaders::g_cacheLocationRefl, string{ s_compiledShaderCacheVersion }, s_compiledVariantPrefix }
+        } );
+
+        Task* task = CreateTask( nullptr, [levels]( const Task& )
+        {
+            for ( const Level& level : *levels )
+            {
+                const U32 removed = PruneVariants( level._parent, level._prefix, level._current, Config::Shaders::MAX_CACHE_VARIANTS,
+                                                   std::chrono::hours{ Config::Shaders::CACHE_VARIANT_GRACE_HOURS } );
+                if ( removed > 0u )
+                {
+                    Console::printfn( "[ShaderCache] Removed {} unused [ {}* ] folder(s) from [ {} ]", removed, level._prefix, level._parent.string() );
+                }
+            }
+        } );
+        context.taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *task );
+    }
+
+    void ShaderCache::LogStats()
+    {
+        const auto toMS = []( const std::atomic<U64>& microseconds )
+        {
+            return Time::MicrosecondsToMilliseconds<D64>( microseconds.load( std::memory_order_relaxed ) );
+        };
+
+        const Stats& stats = s_cacheStats;
+        Console::printfn( "[ShaderCache] backend={} enabled={} stages: hit={} miss={} stale={} hitMS={:.1f} missMS={:.1f} "
+                          "binaries: hit={} miss={} rejected={} saved={} hitMS={:.1f} missMS={:.1f} prunedVariants={}",
+                          s_renderAPI != RenderAPI::COUNT ? Names::renderAPI[to_base( s_renderAPI )] : "None",
+                          s_useShaderCache,
+                          stats._stageHits.load( std::memory_order_relaxed ),
+                          stats._stageMisses.load( std::memory_order_relaxed ),
+                          stats._stageStale.load( std::memory_order_relaxed ),
+                          toMS( stats._stageHitUS ),
+                          toMS( stats._stageMissUS ),
+                          stats._binaryHits.load( std::memory_order_relaxed ),
+                          stats._binaryMisses.load( std::memory_order_relaxed ),
+                          stats._binaryRejected.load( std::memory_order_relaxed ),
+                          stats._binarySaves.load( std::memory_order_relaxed ),
+                          toMS( stats._binaryHitUS ),
+                          toMS( stats._binaryMissUS ),
+                          stats._variantsPruned.load( std::memory_order_relaxed ) );
+    }
+
+    bool ShaderProgram::RefreshSourceHash( const ResourcePath& directory, const std::string_view fileName )
+    {
+        string source;
+        const bool readable = readFile( directory, fileName, FileType::TEXT, source ) == FileError::NONE;
+
+        LockGuard<SharedMutex> w_lock( s_sourceHashLock );
+        if ( readable )
+        {
+            s_sourceHashes[_ID( fileName )] = ShaderCache::HashSourceText( source );
+        }
+        else
+        {
+            s_sourceHashes.erase( _ID( fileName ) );
+        }
+        return readable;
+    }
+
+    void ShaderProgram::SetSourceHash( const U64 nameHash, const U64 contentHash )
+    {
+        LockGuard<SharedMutex> w_lock( s_sourceHashLock );
+        s_sourceHashes[nameHash] = contentHash;
+    }
+
+    void ShaderProgram::ClearSourceHashes()
+    {
+        LockGuard<SharedMutex> w_lock( s_sourceHashLock );
+        s_sourceHashes.clear();
+    }
+
+    bool ShaderProgram::SourceFingerprint( const std::string_view sourceFile, const eastl::vector_set<U64>& atomIDs, U64& fingerprintOut )
+    {
+        fingerprintOut = 0u;
+
+        SharedLock<SharedMutex> r_lock( s_sourceHashLock );
+        const auto source = s_sourceHashes.find( _ID( sourceFile ) );
+        if ( source == s_sourceHashes.cend() )
+        {
+            return false;
+        }
+
+        U64 fingerprint = source->second;
+        for ( const U64 atomID : atomIDs )
+        {
+            const auto atom = s_sourceHashes.find( atomID );
+            if ( atom == s_sourceHashes.cend() )
+            {
+                return false;
+            }
+            fingerprint = ShaderCache::CombineFingerprint( fingerprint, atom->second );
+        }
+
+        fingerprintOut = fingerprint != 0u ? fingerprint : 1u;
+        return true;
+    }
+
+    U64 ShaderProgram::DriverInputKey( const ShaderLoadData& stages, const bool spirvInput ) noexcept
+    {
+        U64 key = ShaderCache::CombineFingerprint( val_64_const, spirvInput ? 1u : 0u );
+        for ( const LoadData& stage : stages )
+        {
+            if ( stage._type == ShaderType::COUNT )
+            {
+                continue;
+            }
+            if ( stage._sourceFingerprint == 0u )
+            {
+                return 0u;
+            }
+
+            // Hash what the driver compiles, not what it was generated from: the same sources produce different
+            // text when an earlier stage moves this stage's loose uniform block
+            const std::span<const Byte> driverInput = spirvInput && !stage._sourceCodeSpirV.empty()
+                                                          ? std::as_bytes( std::span{ stage._sourceCodeSpirV } )
+                                                          : std::as_bytes( std::span{ stage._sourceCodeGLSL.data(), stage._sourceCodeGLSL.size() } );
+            key = ShaderCache::CombineFingerprint( key, to_base( stage._type ) );
+            key = ShaderCache::CombineFingerprint( key, ShaderCache::HashBytes( driverInput ) );
+        }
+
+        return std::max<U64>( key, 1u );
+    }
+
+    void ShaderProgram::HashShaderSources()
+    {
+        FileList list{};
+        const auto hashDirectory = [&list]( const ResourcePath& directory, const char* extensionNoDot )
+        {
+            list.resize( 0 );
+            if ( getAllFilesInDirectory( directory, list, extensionNoDot ) )
+            {
+                for ( const FileEntry& it : list )
+                {
+                    if ( !RefreshSourceHash( directory, it._name.string() ) )
+                    {
+                        Console::errorfn( "Shader cache: unable to hash shader source [ {} ]. Shaders using it are rebuilt on every run.", it._name.string() );
+                    }
+                }
+            }
+        };
+
+        hashDirectory( Paths::Shaders::GLSL::g_GLSLShaderLoc, "glsl" );
+        for ( U8 i = 0u; i < to_base( ShaderType::COUNT ) + 1; ++i )
+        {
+            hashDirectory( shaderAtomLocationPrefix[i], nullptr );
+        }
+    }
 
     bool ShaderProgram::InitGLSW( const RenderAPI renderingAPI, const Configuration& config )
     {
@@ -1121,22 +1496,12 @@ namespace Divide
         const Configuration& config = context.config();
         s_useShaderCache = config.debug.cache.enabled && config.debug.cache.shaders;
         s_renderAPI = context.gfx().renderAPI();
+        s_loadCachedSpirV = s_renderAPI != RenderAPI::OpenGL || config.debug.renderer.useSPIRVForOpenGL;
 
-        FileList list{};
+        ClearSourceHashes();
         if ( s_useShaderCache )
         {
-            for ( U8 i = 0u; i < to_base( ShaderType::COUNT ) + 1; ++i )
-            {
-                const ResourcePath& atomLocation = shaderAtomLocationPrefix[i];
-                if ( getAllFilesInDirectory( atomLocation, list, shaderAtomExtensionName[i].c_str() ) )
-                {
-                    for ( const FileEntry& it : list )
-                    {
-                        s_newestShaderAtomWriteTime = std::max( s_newestShaderAtomWriteTime, it._lastWriteTime );
-                    }
-                }
-                list.resize( 0 );
-            }
+            HashShaderSources();
         }
 
         return ErrorCode::NO_ERR;
@@ -1183,6 +1548,8 @@ namespace Divide
 
     bool ShaderProgram::OnShutdown()
     {
+        ClearSourceHashes();
+
         SpirvHelper::Finalize();
 
         while ( !s_recompileQueue.empty() )
@@ -1588,6 +1955,7 @@ namespace Divide
                 sourceInOut.clear();
                 return;
             }
+            SetSourceHash( atomID, ShaderCache::HashSourceText( source ) );
             frames.emplace_back( std::make_unique<Frame>( includeFile, source, atomID ) );
         }
     }
@@ -1598,10 +1966,10 @@ namespace Divide
 
         bool ret = false;
 
-        UniqueLock<Mutex> rw_lock( g_cacheLock, std::defer_lock );
+        UniqueLock<SharedMutex> w_lock( g_cacheLock, std::defer_lock );
         {
             PROFILE_SCOPE( "Shader cache write lock wait", Profiler::Category::Streaming );
-            rw_lock.lock();
+            w_lock.lock();
         }
         FileError err = FileError::FILE_EMPTY;
         switch ( cache )
@@ -1651,7 +2019,7 @@ namespace Divide
             case LoadData::ShaderCacheType::REFLECTION:
             {
                 ret = Reflection::SaveReflectionData( ReflCacheLocation(), ReflTargetName( dataIn._shaderName ),
-                                                      dataIn._reflectionData, dataIn._uniforms, atomIDsIn );
+                                                      dataIn._reflectionData, dataIn._uniforms, atomIDsIn, dataIn._sourceFingerprint );
                 if ( !ret )
                 {
                     Console::errorfn( LOCALE_STR( "ERROR_SHADER_SAVE_REFL_FAILED" ), dataIn._shaderName.c_str() );
@@ -1701,19 +2069,10 @@ namespace Divide
             return false;
         }
 
-        UniqueLock<Mutex> rw_lock( g_cacheLock, std::defer_lock );
+        SharedLock<SharedMutex> r_lock( g_cacheLock, std::defer_lock );
         {
             PROFILE_SCOPE( "Shader cache lookup lock wait", Profiler::Category::Streaming );
-            rw_lock.lock();
-        }
-        if ( !ValidateCacheLocked( cache, dataInOut._sourceFile, dataInOut._shaderName ) )
-        {
-            if ( !DeleteCacheLocked( cache, dataInOut._shaderName ) )
-            {
-                NOP();
-            }
-
-            return false;
+            r_lock.lock();
         }
 
         FileError err = FileError::FILE_EMPTY;
@@ -1746,8 +2105,28 @@ namespace Divide
             }
             case LoadData::ShaderCacheType::REFLECTION:
             {
-                return Reflection::LoadReflectionData( ReflCacheLocation(), ReflTargetName( dataInOut._shaderName ),
-                                                       dataInOut._reflectionData, dataInOut._uniforms, atomIDsOut );
+                // The reflection file is written last, so it commits the entry and carries the fingerprint of the sources it was built from.
+                U64 cachedFingerprint = 0u;
+                if ( !Reflection::LoadReflectionData( ReflCacheLocation(), ReflTargetName( dataInOut._shaderName ),
+                                                      dataInOut._reflectionData, dataInOut._uniforms, atomIDsOut, cachedFingerprint ) )
+                {
+                    return false;
+                }
+
+                U64 fingerprint = 0u;
+                if ( SourceFingerprint( dataInOut._sourceFile.c_str(), atomIDsOut, fingerprint ) && fingerprint == cachedFingerprint )
+                {
+                    dataInOut._sourceFingerprint = fingerprint;
+                    return true;
+                }
+
+                r_lock.unlock();
+                s_cacheStats._stageStale.fetch_add( 1u, std::memory_order_relaxed );
+                if ( !DeleteCache( cache, dataInOut._shaderName ) )
+                {
+                    NOP();
+                }
+                return false;
             }
             default:
             case LoadData::ShaderCacheType::COUNT: break;
@@ -1758,10 +2137,14 @@ namespace Divide
 
     bool ShaderProgram::loadInternal( hashMap<U64, PerFileShaderData>& fileData, const bool overwrite )
     {
-        // The context is thread_local so each call to this should be thread safe
-        if ( overwrite )
+        // The context is thread_local so each call to this should be thread safe.
+        // It also keeps the effect files it parsed, so a thread that has not loaded anything since a source changed still holds the old text.
+        thread_local U32 t_sourceGeneration = 0u;
+        const U32 sourceGeneration = s_sourceGeneration.load( std::memory_order_acquire );
+        if ( overwrite || t_sourceGeneration != sourceGeneration )
         {
             glswClearCurrentContext();
+            t_sourceGeneration = sourceGeneration;
         }
         glswSetPath(( Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator).c_str(), ".glsl" );
 
@@ -2156,17 +2539,27 @@ namespace Divide
         loadDataInOut._uniforms.clear();
         loadDataInOut._reflectionData = {};
 
+        loadDataInOut._sourceFingerprint = 0u;
+
+        const bool cacheEnabled = s_useShaderCache && useShaderCache();
+        const D64 startUS = Time::App::ElapsedMicroseconds();
+
         eastl::vector_set<U64> atomIDs;
         if ( reloadExisting )
         {
             DIVIDE_EXPECTED_CALL( DeleteCache( LoadData::ShaderCacheType::COUNT, loadDataInOut._shaderName ) );
+            if ( s_useShaderCache )
+            {
+                RefreshSourceHash( Paths::Shaders::GLSL::g_GLSLShaderLoc, loadDataInOut._sourceFile.c_str() );
+            }
         }
-        else if ( useShaderCache() && LoadFromCache( LoadData::ShaderCacheType::REFLECTION, loadDataInOut, atomIDs ) )
+        else if ( cacheEnabled && LoadFromCache( LoadData::ShaderCacheType::REFLECTION, loadDataInOut, atomIDs ) )
         {
             U8 blockIndex = Reflection::INVALID_BINDING_INDEX;
             if ( CachedUniformBlockMatches( uniformBlocksInOut, loadDataInOut, blockIndex ) &&
-                 LoadFromCache( LoadData::ShaderCacheType::SPIRV, loadDataInOut, atomIDs ) &&
-                 !loadDataInOut._sourceCodeSpirV.empty() &&
+                 ( !s_loadCachedSpirV ||
+                   ( LoadFromCache( LoadData::ShaderCacheType::SPIRV, loadDataInOut, atomIDs ) &&
+                     !loadDataInOut._sourceCodeSpirV.empty() ) ) &&
                  ( s_renderAPI != RenderAPI::OpenGL ||
                    LoadFromCache( LoadData::ShaderCacheType::GLSL, loadDataInOut, atomIDs ) ) )
             {
@@ -2174,11 +2567,9 @@ namespace Divide
                 {
                     uniformBlocksInOut[blockIndex] = loadDataInOut._uniforms;
                 }
-                if ( !loadDataInOut._sourceCodeGLSL.empty() )
-                {
-                    loadDataInOut._reflectionData._pushConstantsState = DetectPushConstantsUsage( loadDataInOut._sourceCodeGLSL, s_renderAPI );
-                }
                 _usedAtomIDs.insert( begin( atomIDs ), end( atomIDs ) );
+                s_cacheStats._stageHits.fetch_add( 1u, std::memory_order_relaxed );
+                s_cacheStats._stageHitUS.fetch_add( ElapsedUS( startUS ), std::memory_order_relaxed );
                 return true;
             }
         }
@@ -2188,11 +2579,16 @@ namespace Divide
         loadDataInOut._sourceCodeSpirV.clear();
         loadDataInOut._uniforms.clear();
         loadDataInOut._reflectionData = {};
+        loadDataInOut._sourceFingerprint = 0u;
         atomIDs.clear();
         loadAndParseGLSL( resourceName(), s_renderAPI, defines, loadDataInOut, uniformBlocksInOut, atomIDs );
         if ( loadDataInOut._sourceCodeGLSL.empty() )
         {
             return false;
+        }
+        if ( s_useShaderCache && !SourceFingerprint( loadDataInOut._sourceFile.c_str(), atomIDs, loadDataInOut._sourceFingerprint ) )
+        {
+            Console::errorfn( "Shader cache: no source hash for shader [ {} ] or one of its atoms. It is rebuilt on every run.", loadDataInOut._shaderName.c_str() );
         }
         SaveToCache( LoadData::ShaderCacheType::GLSL, loadDataInOut, atomIDs );
 
@@ -2216,6 +2612,8 @@ namespace Divide
         SaveToCache( LoadData::ShaderCacheType::REFLECTION, loadDataInOut, atomIDs );
 
         _usedAtomIDs.insert( begin( atomIDs ), end( atomIDs ) );
+        s_cacheStats._stageMisses.fetch_add( 1u, std::memory_order_relaxed );
+        s_cacheStats._stageMissUS.fetch_add( ElapsedUS( startUS ), std::memory_order_relaxed );
         return true;
     }
 
@@ -2391,12 +2789,12 @@ namespace Divide
         const U64 atomNameHash = _ID( string{ atomName }.c_str() );
         EraseAtom(atomNameHash);
 
-        U64 writeTime = 0u;
-        if (fileLastWriteTime(ResourcePath{dir}, atomName, writeTime) == FileError::NONE)
+        if ( s_useShaderCache )
         {
-            LockGuard<Mutex> cacheLock( g_cacheLock );
-            s_newestShaderAtomWriteTime = std::max(s_newestShaderAtomWriteTime, writeTime);
+            // A file that can no longer be read loses its hash, so the stages built from it are not cached until it returns
+            RefreshSourceHash( ResourcePath{ dir }, atomName );
         }
+        s_sourceGeneration.fetch_add( 1u, std::memory_order_release );
 
         //Get list of shader programs that use the atom and rebuild all shaders in list;
         SharedLock<SharedMutex> lock( s_programLock );

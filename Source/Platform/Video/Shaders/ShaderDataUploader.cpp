@@ -11,7 +11,7 @@ namespace Divide
 
     namespace Reflection
     {
-        constexpr U16 BYTE_BUFFER_VERSION = 7u; // v7: generated loose-uniform declarations
+        constexpr U16 BYTE_BUFFER_VERSION = 8u; // v8: source fingerprint
 
         bool UniformCompare::operator()( const UniformDeclaration& lhs, const UniformDeclaration& rhs ) const
         {
@@ -67,7 +67,7 @@ namespace Divide
         };
 
         bool SaveReflectionData( const ResourcePath& path, const ResourcePath& file, const Reflection::Data& reflectionDataIn,
-                                 const UniformsSet& uniformsIn, const eastl::vector_set<U64>& atomIDsIn )
+                                 const UniformsSet& uniformsIn, const eastl::vector_set<U64>& atomIDsIn, const U64 sourceFingerprint )
         {
             const auto saveDataEntry = []( ByteBuffer& buffer, const DataEntry& entry )
             {
@@ -129,6 +129,7 @@ namespace Divide
 
             ByteBuffer buffer;
             buffer << BYTE_BUFFER_VERSION;
+            buffer << sourceFingerprint;
             buffer << uniformsIn.size();
             for ( const UniformDeclaration& uniform : uniformsIn )
             {
@@ -155,11 +156,18 @@ namespace Divide
                 buffer << id;
             }
 
-            return buffer.dumpToFile( path, file.string() );
+            // This file commits the cache entry, so it must never be visible half-written
+            const ResourcePath temporary{ file.string() + ".tmp" };
+            if ( !buffer.dumpToFile( path, temporary.string() ) )
+            {
+                return false;
+            }
+
+            return moveFile( path, temporary.string(), path, file.string() ) == FileError::NONE;
         }
 
         bool LoadReflectionData( const ResourcePath& path, const ResourcePath& file, Reflection::Data& reflectionDataOut,
-                                 UniformsSet& uniformsOut, eastl::vector_set<U64>& atomIDsOut )
+                                 UniformsSet& uniformsOut, eastl::vector_set<U64>& atomIDsOut, U64& sourceFingerprintOut )
         {
             size_t sizeTemp;
 
@@ -236,6 +244,7 @@ namespace Divide
                 buffer >> tempVer;
                 if ( tempVer == BYTE_BUFFER_VERSION )
                 {
+                    buffer >> sourceFingerprintOut;
                     buffer >> sizeTemp;
                     uniformsOut.clear();
                     for ( size_t i = 0u; i < sizeTemp; ++i )
