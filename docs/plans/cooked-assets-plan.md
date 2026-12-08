@@ -13,7 +13,8 @@ This is a utility track, per `AGENTS.md`. The [parallax occlusion mapping plan](
 | PR-0 | Contract (this commit) |
 | PR-1 | Cache identity and "cache off means recook" |
 | PR-2 | Texture profiles, channel mappings and glTF packing |
-| PR-3 | Background recooks on source change |
+| PR-3 | Background recooks on source change, editor builds only |
+| PR-4 | Offline cooking for shipped builds |
 
 Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) at `cbd18cd70c`, except files marked "Create".
 
@@ -24,13 +25,14 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 - A cache switch that is off means: always rebuild and use the result, still writing the cache. This applies to shaders and geometry too, not just textures.
 - glTF is the reference for asset decisions from now on: texture packing, animation and so on.
 - This work is its own utility PR track, separate from the POM plan.
+- File watching runs only in editor builds (`Config::Build::IS_EDITOR_BUILD`). That includes the existing shader, script and locale watchers, which today run in every non-shipping build.
+- Offline cooking was always planned and is supported (PR-4).
 
 ## Assumptions
 
 - The cooker owns channel layout, and sources may be separate or pre-packed. This is the user-delegated recommendation: an AAA-style cook step plus Unreal-style composite textures.
 - An authored `.dds` that already matches its profile is copied through. Anything else is recooked.
 - The interim texture during a first-load cook is processed but uncompressed. It is cooked data, not the source.
-- Watching is on in editor builds and behind a config switch in other non-shipping builds, as in Unreal and Godot, which watch sources in the editor. Shipping builds compile `FileWatcherManager::update` out and never watch.
 
 ## How to read this
 
@@ -102,17 +104,28 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 
 - [ ] Register the source directories of loaded textures and meshes with `FileWatcherManager`, as `ShaderProgram.cpp` and `Script.cpp` do for their sources.
 - [ ] A change event queues a cook on the task pool through a lock-free queue. The finished resource is swapped in at frame start or frame end, never in the scene update.
-- [ ] Add a `debug.cache.watchSources` switch to `Configuration.h`, on by default in editor builds. Commit `XML/config.xml` and its golden fixture in this PR.
+- [ ] Add `Config::Build::ENABLE_FILE_WATCHERS` to `Source/EngineConfig.h`, equal to `IS_EDITOR_BUILD`. Gate every watcher on it: the new asset watchers, the shader watcher (`ShaderProgram::OnStartup`), the script watcher (`Script::OnStartup`), the locale watcher (`Config::ENABLE_LOCALE_FILE_WATCHER`) and `FileWatcherManager::update` in `Kernel.cpp`. All four existing sites check `IS_SHIPPING_BUILD` today, so non-editor development builds lose hot reload. No config field is added.
+- [ ] Update [Scripting](../architecture/scripting.md) and [Shaders and descriptors](../architecture/shader-descriptors.md) where they describe hot reload, to say it runs in editor builds only.
 - [ ] Repeated changes to one source while a cook is running collapse into one follow-up cook.
 - [ ] Inspection: log a `[CookMetrics] queued= cooked= swapped= failed=` line in perf mode, and list pending cooks in the editor's output window.
 - [ ] Tests: inject a change event without a real file watcher, step frames, and check the swap happens at a frame boundary and only once for a burst of events. Run `-MidFrameAllocations Report` to check that an idle watcher adds no allocations per frame.
 - [ ] Mark the recook section of the guide implemented.
 
+## PR-4. Offline cooking
+
+**Depends on.** PR-2. PR-3 is not required.
+
+- [ ] A headless cook mode, started from the command line through `StartupLaunch`, walks a project's scenes and cooks every texture, mesh, animation, vegetation and shader entry they reference into the cache, without opening a window. Anything that cannot cook without a GPU is listed in the PR and cooked on first load instead.
+- [ ] Cache entries and the PR-1 cache index use project-relative paths, so a cooked cache can be copied into a build.
+- [ ] Shipping builds load cooked entries only and never cook. A missing or stale entry is missing content: an obvious placeholder and one log line ([ADR 0010](../decisions/0010-cooked-assets.md) D7).
+- [ ] The cook mode prints a summary (entries cooked, reused, failed) and exits non-zero when any entry fails, so a build script can stop on it.
+- [ ] Tests: cooking a small fixture project twice reuses every entry the second time; a shipping-mode load of the fixture reads no source file.
+- [ ] Document the cook mode in [Asset pipeline](../architecture/asset-pipeline.md) and `README.md`.
+
 ## Out of scope
 
 - Moving normal maps to two-channel BC5. It needs the normal-variation term in `getNormalMap` reworked, because it relies on vector length. That is a separate measured change.
 - Changing animation import. [ADR 0011](../decisions/0011-gltf-asset-conventions.md) D4 applies when animation import next changes.
-- Offline cooking for shipped builds. Cooking stays load-time and background for now.
 
 ## Risks
 
@@ -122,5 +135,4 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 
 ## Open questions
 
-1. Should file watching also run in non-editor development builds by default?
-2. Should a later plan add offline cooking for shipped builds, so they carry no sources at all?
+None. Both earlier questions were answered on 2026-12-08: watching is editor-only, and offline cooking is PR-4.

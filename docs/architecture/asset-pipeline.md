@@ -187,7 +187,8 @@ The packed layout swaps G and B relative to today's `getTextureOMR`, which reads
 
 - A first load that needs a cook starts it on the task pool. Until the compressed result is ready, the texture uses the **processed** but uncompressed data, with the profile's layout already applied. It never uses the raw source.
 - Loaded textures and meshes register their source files with `FileWatcherManager`, as shaders and scripts already do. A change queues a background recook. The cooked result replaces the live resource at frame start or frame end, never during the scene update ([Scene loading](scene-loading.md#frame-phases)).
-- Watching is on in editor builds and controlled by a config switch in other non-shipping builds. Shipping builds compile `FileWatcherManager::update` out (`Kernel.cpp`) and never watch.
+- Watching runs only in editor builds (`Config::Build::IS_EDITOR_BUILD`), for assets and for the existing shader, script and locale watchers.
+- Shipping builds load cooked entries only and never cook. A headless cook mode builds those entries offline ([plan PR-4](../plans/cooked-assets-plan.md#pr-4-offline-cooking)).
 
 ### Budgets
 
