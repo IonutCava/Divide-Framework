@@ -185,6 +185,18 @@ bool AIManager::registerEntity(const U32 teamID, AIEntity* entity) {
     return true;
 }
 
+AIEntity* AIManager::findEntity(const I64 entityGUID) const
+{
+    for (const AITeamMap::value_type& team : _aiTeams)
+    {
+        if (AIEntity* entity = team.second->findTeamMember(entityGUID))
+        {
+            return entity;
+        }
+    }
+    return nullptr;
+}
+
 void AIManager::unregisterEntity(AIEntity* entity) {
     for (AITeamMap::value_type& team : _aiTeams) {
         unregisterEntity(team.second->teamID(), entity);

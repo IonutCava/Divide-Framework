@@ -4,6 +4,7 @@
 
 #include "AI/PathFinding/Headers/DivideCrowd.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMesh.h"
+#include "AI/Headers/AIManager.h"
 #include "AI/ActionInterface/Headers/AITeam.h"
 #include "AI/ActionInterface/Headers/AIProcessor.h"
 
@@ -38,6 +39,11 @@ AIEntity::AIEntity( NPC* parent, const float3& currentPosition, std::string_view
 
 AIEntity::~AIEntity()
 {
+    if (_teamPtr != nullptr)
+    {
+        _teamPtr->removeTeamMember(this);
+    }
+
     unload();
 
     if (!setAndSurrenderAIProcessor( nullptr ))
@@ -91,15 +97,21 @@ void AIEntity::sendMessage(AIEntity& receiver,
 void AIEntity::receiveMessage(AIEntity& sender,
                               const AIMsg msg,
                               const std::any& msg_content) {
-    _inbox.push(AIMessage{ ._content = msg_content, ._sender = &sender, ._type = msg });
+    _inbox.push(AIMessage{ ._content = msg_content, ._senderGUID = sender.getGUID(), ._type = msg });
 }
 
 void AIEntity::processMessages() {
     _inbox.drain([this](const AIMessage& message)
     {
-        if (_processor)
+        if (_processor == nullptr || _teamPtr == nullptr)
         {
-            _processor->processMessage(*message._sender, message._type, message._content);
+            return;
+        }
+
+        AIEntity* sender = _teamPtr->parentManager().findEntity(message._senderGUID);
+        if (sender != nullptr)
+        {
+            _processor->processMessage(*sender, message._type, message._content);
         }
     });
 }

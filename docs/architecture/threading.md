@@ -205,9 +205,13 @@ receiver's `AIMessageInbox` (`Source/AI/Headers/AIMessageInbox.h`). The
 receiver handles it at the start of its own next `processInput`, on its own
 task. So a message sent during a tick reaches its receiver one AI tick later.
 
-- A queued message keeps a raw pointer to its sender, so senders must outlive
-  their queued messages. Scenes remove units together while the AI is not
-  updating, as `WarScene::removeUnits` does.
+- A queued message stores its sender's GUID, not a pointer. The receiver looks
+  the sender up with `AIManager::findEntity` when it handles the message and
+  skips messages whose sender is no longer in any team. A destroyed
+  `AIEntity` removes itself from its team, so deleting a unit's node, for
+  example with the editor's delete action, cannot leave a dangling sender.
+  Entities are destroyed outside `AIManager::update`, through the scene graph's
+  deferred node deletion.
 - An entity removed from its team stops running `processInput`, so messages
   queued to it after that are never handled. They are freed with the entity.
 - The inbox covers messages only. `WarSceneAIProcessor` still shares state

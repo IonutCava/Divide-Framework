@@ -210,11 +210,24 @@ bool AITeam::removeTeamMember(AIEntity* entity) {
         return false;
     }
 
-    LockGuard<SharedMutex> w_lock(_updateMutex);
-    if (_team.find(entity->getGUID()) != std::end(_team)) {
-        _team.erase(entity->getGUID());
+    bool removed = false;
+    {
+        LockGuard<SharedMutex> w_lock(_updateMutex);
+        removed = _team.erase(entity->getGUID()) > 0u;
+    }
+
+    if (removed && entity->getTeam() == this)
+    {
+        Attorney::AIEntityAITeam::setTeamPtr(*entity, nullptr);
     }
     return true;
+}
+
+AIEntity* AITeam::findTeamMember(const I64 entityGUID) const
+{
+    SharedLock<SharedMutex> r_lock(_updateMutex);
+    const TeamMap::const_iterator it = _team.find(entityGUID);
+    return it != std::cend(_team) ? it->second : nullptr;
 }
 
 bool AITeam::addEnemyTeam(const U32 enemyTeamID) {

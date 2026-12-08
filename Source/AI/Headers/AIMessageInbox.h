@@ -34,13 +34,13 @@
 
 namespace Divide::AI
 {
-    class AIEntity;
     enum class AIMsg : U8; ///< scene dependent message list
 
     struct AIMessage
     {
         std::any _content;
-        AIEntity* _sender{ nullptr };
+        /// The receiver looks the sender up by GUID when it handles the message, so a sender deleted in between is skipped
+        I64 _senderGUID{ -1 };
         AIMsg _type{};
     };
 
