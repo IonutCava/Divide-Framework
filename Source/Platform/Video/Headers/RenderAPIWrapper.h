@@ -35,6 +35,8 @@
 
 #include "Platform/Video/Headers/DescriptorSetsFwd.h"
 
+#include <EASTL/fixed_function.h>
+
 namespace CEGUI {
     class Texture;
 };
@@ -76,7 +78,8 @@ struct BufferReadbackRequest
     std::pair<bufferPtr, size_t> _target{ nullptr, 0u };
     U16 _queueIndex{ U16_MAX };
     I64 _windowGUID{ I64_LOWEST };
-    std::function<void( bool )> _completion;
+    /// Fixed inline storage: invoked per frame for cull-counter readbacks and must never heap-allocate
+    eastl::fixed_function<32, void( bool )> _completion;
 };
 
 struct VideoModes {

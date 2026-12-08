@@ -143,7 +143,7 @@ public:
 
     static void EnqueueImageBarriers( std::span<VkImageMemoryBarrier2> barriers );
     static void RecordOrEnqueueImageBarriers( std::span<VkImageMemoryBarrier2> barriers );
-    static void RegisterCustomAPIDelete(DELEGATE<void, VkDevice>&& cbk, bool isResourceTransient);
+    static void RegisterCustomAPIDelete(VKDeletionQueue::QueuedItem&& cbk, bool isResourceTransient);
     static void RegisterTransferRequest(const VKTransferQueue::TransferRequest& request);
     static void FlushBufferTransferRequests( VkCommandBuffer cmdBuffer );
     static void SubmitTransferRequest(const VKTransferQueue::TransferRequest& request, VkCommandBuffer cmd);
