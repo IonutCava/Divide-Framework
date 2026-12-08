@@ -126,6 +126,76 @@ buffers, copies, and explicit layout transitions. See [GPU resources](gpu-resour
 for backend memory and lifetime rules, and [Threading](threading.md) for
 background cache work.
 
+## Cooking (planned)
+
+Status: **planned**. This section is the contract for [the cooked assets plan](../plans/cooked-assets-plan.md). The decisions are [ADR 0010](../decisions/0010-cooked-assets.md) (cooked assets) and [ADR 0011](../decisions/0011-gltf-asset-conventions.md) (glTF conventions). Each part is marked implemented as its PR lands.
+
+### Rules
+
+- The runtime uses only cooked data. A source image, mesh or shader file is only ever an input to a cook.
+- A `debug.cache` switch that is off (`enabled`, `geometry`, `vegetation`, `shaders`, `textureDDS`) means **recook on every load**: cook, write the cache, use the result. It never means "use the source".
+- A cache key covers the cook settings, the profile version and the identity of every source the entry was built from (path and content hash). `DDSCacheFileName` gains the source hash and the profile; the geometry, animation and vegetation caches gain a source hash in their headers.
+- Missing or broken sources, and mappings that do not fit, cook to an obvious placeholder and log once.
+
+### Texture profiles
+
+A profile names the engine's internal layout for one texture role. Shaders read that layout without checking it. The profile carries a version that is part of the cache key.
+
+The profile belongs to the texture descriptor, not to the `TextureSlot`, because slots are reused with other layouts: terrain keeps its splat map in `OPACITY`, albedo with roughness in alpha in `UNIT0` and height in `METALNESS`, and Sky reads `.r` and `.b` of the weather texture in `HEIGHTMAP`. `ImageTools::ImportOptions` has no default profile, so every place that creates a texture must name one.
+
+| Profile | Channels | Colour space | Format |
+|---|---|---|---|
+| Base colour | RGB colour, A opacity | sRGB | BC7 |
+| Normal | RGB tangent-space normal, +Y up; A unused | Linear | BC7 |
+| Occlusion, roughness, metalness (packed) | R occlusion, G roughness, B metalness (glTF order) | Linear | BC7 |
+| Single channel (occlusion, roughness, metalness, opacity, height) | R | Linear | BC4 |
+| Emissive | RGB | sRGB | BC7 |
+| Data | As authored | Linear | BC7 |
+| Uncompressed data (heightfields, weather and noise volumes, HDR) | As authored, at the source's precision, for example R16 or R16F | Linear | Uncompressed; mips as the descriptor declares |
+
+The packed layout swaps G and B relative to today's `getTextureOMR`, which reads G as metalness and B as roughness. The shader and the profile change in the same PR.
+
+### Channel mappings
+
+- A mapping fills each output channel of a profile from a source file, a source channel and an optional inversion (`1 - x`). Inversion turns gloss into roughness and DirectX-convention normal maps (-Y up) into the profile's +Y up.
+- Several output channels may come from one source file; it is decoded once per cook.
+- A source that already has the profile's layout and format is copied through without re-encoding. This covers authored `.dds` files that match.
+- Default mappings come from the Assimp texture role in `DVDConverter.cpp`, using glTF's definitions:
+
+| Assimp source | Default mapping |
+|---|---|
+| `AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_METALLICROUGHNESS_TEXTURE` | Packed profile: G roughness from G, B metalness from B. glTF leaves R of this texture undefined, so R occlusion comes from R of the glTF `occlusionTexture` when present, otherwise 1. |
+| `aiTextureType_LIGHTMAP` (Assimp's role for the glTF `occlusionTexture`) | Feeds R of the packed profile for glTF sources; single-channel occlusion otherwise |
+| `aiTextureType_METALNESS`, `DIFFUSE_ROUGHNESS`, `AMBIENT_OCCLUSION` as separate files | Single-channel profiles from R. When all three exist, they can be cooked into the packed profile instead. |
+| `aiTextureType_NORMALS`, `NORMAL_CAMERA` | Normal profile, +Y up |
+| `aiTextureType_BASE_COLOR`, `DIFFUSE` | Base colour profile |
+| `aiTextureType_EMISSIVE` | Emissive profile |
+| `aiTextureType_OPACITY` | Single channel from R |
+| `aiTextureType_SPECULAR` | Data profile, as today |
+| `aiTextureType_DISPLACEMENT` | Single channel (height) from R |
+| `aiTextureType_HEIGHT` | Single channel (height) from R when a `NORMALS` or `NORMAL_CAMERA` texture also exists. Otherwise it is the normal map and uses the normal profile, because OBJ `map_bump` arrives as `HEIGHT` (`assets/models/sponza.mtl`, `cylinder.mtl`). |
+
+- Material XML and the editor can override any mapping, for custom packs from other tools.
+
+### Source bit depth and DDS
+
+- 16-bit and HDR sources are converted to the profile's format. Sources that need their precision, such as the terrain heightfield, use the uncompressed data profile.
+- Single-channel 16-bit sources such as height cook to BC4 from their 16-bit values. Today the cook decodes to 8-bit RGBA (`stbi_load` with `STBI_rgb_alpha`) and `CompressMipChain` takes RGBA8 only, so the cooker gains a 16-bit single-channel input path.
+- Authored `.dds` files go through the same rules: copied through when they match the profile, decoded and recooked otherwise.
+
+### Background cooking and recooks
+
+- A first load that needs a cook starts it on the task pool. Until the compressed result is ready, the texture uses the **processed** but uncompressed data, with the profile's layout already applied. It never uses the raw source.
+- Loaded textures and meshes register their source files with `FileWatcherManager`, as shaders and scripts already do. A change queues a background recook. The cooked result replaces the live resource at frame start or frame end, never during the scene update ([Scene loading](scene-loading.md#frame-phases)).
+- Watching runs only in editor builds (`Config::Build::IS_EDITOR_BUILD`), for assets and for the existing shader, script and locale watchers.
+- Shipping builds load cooked entries only and never cook. A headless cook mode builds those entries offline ([plan PR-4](../plans/cooked-assets-plan.md#pr-4-offline-cooking)).
+
+### Budgets
+
+- No per-frame CPU or GPU cost. Cooking runs on the task pool.
+- Memory: a texture uses the uncompressed processed data only until its cook finishes, then the BC7 or BC4 result. The interim is freed after the swap.
+- A watcher costs one `FileWatcherManager` registration per source directory, not per file.
+
 ## Terrain material data
 
 `TerrainDescriptor` supplies terrain texture layers, tile factors, and
