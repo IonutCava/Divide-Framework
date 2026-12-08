@@ -163,9 +163,7 @@ namespace Divide
                 return false;
             }
 
-            std::error_code error;
-            std::filesystem::rename( ( path / temporary ).fileSystemPath(), ( path / file ).fileSystemPath(), error );
-            return !error;
+            return moveFile( path, temporary.string(), path, file.string() ) == FileError::NONE;
         }
 
         bool LoadReflectionData( const ResourcePath& path, const ResourcePath& file, Reflection::Data& reflectionDataOut,

@@ -108,6 +108,26 @@ namespace Attorney
 
 namespace
 {
+    /// A uniquely named folder under the system temp directory, removed with everything in it
+    struct ScopedTempDirectory
+    {
+        explicit ScopedTempDirectory( const std::string_view prefix )
+            : _path( getTemporaryDirectory() / Util::StringFormat( "{}{}", prefix, std::chrono::steady_clock::now().time_since_epoch().count() ) )
+        {
+            REQUIRE( createDirectory( _path ) == FileError::NONE );
+        }
+
+        ~ScopedTempDirectory()
+        {
+            CHECK( removeDirectory( _path ) == FileError::NONE );
+        }
+
+        ScopedTempDirectory( const ScopedTempDirectory& ) = delete;
+        ScopedTempDirectory& operator=( const ScopedTempDirectory& ) = delete;
+
+        ResourcePath _path;
+    };
+
     struct NonInteractiveAssertions
     {
 #if defined(IS_WINDOWS_BUILD) && defined(_MSC_VER) && defined(_DEBUG)
@@ -1933,28 +1953,19 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
     {
         using Access = Attorney::ShaderProgramTestAccess;
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path tempDir = std::filesystem::temp_directory_path() /
-                                              ( "divide-shader-hashes-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( tempDir ) );
-        const std::filesystem::path atomFile = tempDir / "probe.cmn";
+        const ScopedTempDirectory tempDir{ "divide-shader-hashes-" };
+        const ResourcePath& directory = tempDir._path;
         Access::ClearSourceHashes();
         SCOPE_EXIT
         {
             Access::ClearSourceHashes();
-            std::error_code error;
-            std::filesystem::remove( atomFile, error );
-            std::filesystem::remove( tempDir, error );
-            CHECK( !error );
         };
 
-        const auto writeAtom = [&atomFile]( const std::string_view text )
+        const auto writeAtom = [&directory]( const std::string_view text )
         {
-            std::ofstream stream( atomFile, std::ios::out | std::ios::binary | std::ios::trunc );
-            stream.write( text.data(), to_I64( text.size() ) );
+            REQUIRE( writeFile( directory, "probe.cmn", text.data(), text.size(), FileType::BINARY ) == FileError::NONE );
         };
 
-        const ResourcePath directory{ tempDir.string() };
         const eastl::vector_set<U64> atoms{ _ID( "probe.cmn" ) };
         Access::SetSourceHash( _ID( "stage.glsl" ), 1u );
 
@@ -1976,7 +1987,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         REQUIRE( Access::SourceFingerprint( "stage.glsl", atoms, edited ) );
         CHECK( edited != original );
 
-        REQUIRE( std::filesystem::remove( atomFile ) );
+        REQUIRE( deleteFile( directory, "probe.cmn" ) == FileError::NONE );
         CHECK_FALSE( Access::RefreshSourceHash( directory, "probe.cmn" ) );
         U64 missing = U64_MAX;
         CHECK_FALSE( Access::SourceFingerprint( "stage.glsl", atoms, missing ) );
@@ -2000,28 +2011,22 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         // A cached stage is only as valid as its atom list, so an include the startup scan cannot key would be rebuilt on every run
         size_t sourceCount = 0u;
         size_t includeCount = 0u;
-        std::error_code error;
-        for ( std::filesystem::recursive_directory_iterator it( Paths::Shaders::GLSL::g_GLSLShaderLoc.fileSystemPath(), error );
-              !error && it != std::filesystem::recursive_directory_iterator{};
-              it.increment( error ) )
+        const auto checkFile = [&]( const ResourcePath& directory, const ResourcePath& file )
         {
-            const std::filesystem::directory_entry& entry = *it;
-            if ( !entry.is_regular_file() )
-            {
-                continue;
-            }
-
-            const std::string fileName = entry.path().filename().string();
-            INFO( "Shader file: " << fileName );
+            const string fileName = file.string();
+            INFO( "Shader file: " << fileName.c_str() );
 
             U64 fingerprint = 0u;
-            if ( entry.path().extension() == ".glsl" )
+            if ( hasExtension( file, "glsl" ) )
             {
                 ++sourceCount;
                 CHECK( Access::SourceFingerprint( fileName, {}, fingerprint ) );
             }
 
-            std::ifstream stream( entry.path() );
+            std::string text;
+            const FileError readError = readFile( directory, fileName, FileType::TEXT, text );
+            REQUIRE( ( readError == FileError::NONE || readError == FileError::FILE_EMPTY ) );
+            std::istringstream stream( text );
             std::string line;
             while ( std::getline( stream, line ) )
             {
@@ -2036,9 +2041,33 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 ++includeCount;
                 CHECK( Access::SourceFingerprint( "include-coverage-probe", { _ID( include.c_str() ) }, fingerprint ) );
             }
+        };
+
+        vector<ResourcePath> pending{ Paths::Shaders::GLSL::g_GLSLShaderLoc };
+        while ( !pending.empty() )
+        {
+            const ResourcePath directory = pending.back();
+            pending.pop_back();
+
+            vector<ResourcePath> names;
+            if ( getFilesInDirectory( directory, names ) )
+            {
+                for ( const ResourcePath& name : names )
+                {
+                    checkFile( directory, name );
+                }
+            }
+
+            names.clear();
+            if ( getAllDirectoriesInDirectory( directory, names ) )
+            {
+                for ( const ResourcePath& name : names )
+                {
+                    pending.push_back( directory / name );
+                }
+            }
         }
-        INFO( "Walking [" << Paths::Shaders::GLSL::g_GLSLShaderLoc.string() << "]: " << error.message() );
-        REQUIRE( !error );
+
         CHECK( sourceCount > 0u );
         CHECK( includeCount > 0u );
     }
@@ -2114,16 +2143,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         constexpr U64 content = 0x5555666677778888ull;
         constexpr U32 payloadFormat = 0x8740u;
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path tempDir = std::filesystem::temp_directory_path() /
-                                              ( "divide-shader-binaries-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( tempDir ) );
-        SCOPE_EXIT
-        {
-            std::error_code error;
-            std::filesystem::remove_all( tempDir, error );
-            CHECK( !error );
-        };
+        const ScopedTempDirectory tempDir{ "divide-shader-binaries-" };
 
         vector<Byte> payload( 1027u );
         for ( size_t i = 0u; i < payload.size(); ++i )
@@ -2131,16 +2151,16 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
             payload[i] = Byte{ to_U8( ( i * 31u + 7u ) % 251u ) };
         }
 
-        const ResourcePath directory{ tempDir.string() };
+        const ResourcePath& directory = tempDir._path;
         vector<Byte> file{};
         CHECK_FALSE( ShaderCache::ReadBinary( directory, "program.bin", file ) );
         CHECK( file.empty() );
 
         REQUIRE( ShaderCache::WriteBinary( directory, "program.bin", ShaderCache::MakeBinaryHeader( driver, content, payloadFormat, payload ), payload ) );
         REQUIRE( ShaderCache::ReadBinary( directory, "program.bin", file ) );
-        CHECK_FALSE( std::filesystem::exists( tempDir / "program.bin.tmp" ) );
+        CHECK_FALSE( fileExists( directory, "program.bin.tmp" ) );
         CHECK_FALSE( ShaderCache::WriteBinary( directory, "empty.bin", ShaderCache::MakeBinaryHeader( driver, content, payloadFormat, {} ), {} ) );
-        CHECK_FALSE( std::filesystem::exists( tempDir / "empty.bin" ) );
+        CHECK_FALSE( fileExists( directory, "empty.bin" ) );
 
         U32 format = 0u;
         const std::span<const Byte> restored = ShaderCache::ValidateBinary( file, driver, content, format );
@@ -2242,68 +2262,75 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
 
     TEST_CASE( "Cache pruning deletes only stale variant folders", "[shader][cache]" )
     {
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path tempDir = std::filesystem::temp_directory_path() /
-                                              ( "divide-shader-variants-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( tempDir ) );
-        SCOPE_EXIT
-        {
-            std::error_code error;
-            std::filesystem::remove_all( tempDir, error );
-            CHECK( !error );
-        };
+        const ScopedTempDirectory tempDir{ "divide-shader-variants-" };
+        const ResourcePath& directory = tempDir._path;
 
-        const auto now = std::filesystem::file_time_type::clock::now();
-        const auto makeVariant = [&]( const char* name, const std::chrono::hours age )
+        constexpr I64 hour = 60 * 60;
+        const I64 now = fileSystemTimeNow();
+        const auto age = [&directory, now]( const std::string_view name, const I64 hours )
         {
-            REQUIRE( std::filesystem::create_directories( tempDir / name / "preprocess-v3" / "Text" ) );
-            std::ofstream{ tempDir / name / "preprocess-v3" / "Text" / "stage.vert" } << "void main() {}";
-            std::filesystem::last_write_time( tempDir / name, now - age );
+            REQUIRE( setPathLastWriteTime( directory / name, now - hours * hour ) == FileError::NONE );
+        };
+        const auto makeVariant = [&]( const std::string_view name, const I64 hours )
+        {
+            constexpr std::string_view stage = "void main() {}";
+            REQUIRE( writeFile( directory / name / "preprocess-v3" / "Text", "stage.vert", stage.data(), stage.size(), FileType::TEXT ) == FileError::NONE );
+            age( name, hours );
+        };
+        const auto makeFile = [&]( const std::string_view name )
+        {
+            constexpr std::string_view kept = "kept";
+            REQUIRE( writeFile( directory, name, kept.data(), kept.size(), FileType::TEXT ) == FileError::NONE );
+        };
+        const auto exists = [&directory]( const std::string_view name )
+        {
+            return pathExists( directory / name ) || fileExists( directory, name );
         };
 
         // The variant in use carries the oldest stamp: only pruning itself marks it as used
-        makeVariant( "header-current", std::chrono::hours{ 500 } );
-        makeVariant( "header-yesterday", std::chrono::hours{ 24 } );
-        makeVariant( "header-last-week", std::chrono::hours{ 168 } );
-        makeVariant( "header-last-month", std::chrono::hours{ 720 } );
-        makeVariant( "unrelated", std::chrono::hours{ 9000 } );
-        std::ofstream{ tempDir / "header-is-a-file" } << "kept";
-        std::ofstream{ tempDir / "pipeline_cache_1002_7550.dvd" } << "kept";
-        std::filesystem::last_write_time( tempDir / "header-is-a-file", now - std::chrono::hours{ 9000 } );
+        makeVariant( "header-current", 500 );
+        makeVariant( "header-yesterday", 24 );
+        makeVariant( "header-last-week", 168 );
+        makeVariant( "header-last-month", 720 );
+        makeVariant( "unrelated", 9000 );
+        makeFile( "header-is-a-file" );
+        makeFile( "pipeline_cache_1002_7550.dvd" );
+        age( "header-is-a-file", 9000 );
 
-        const ResourcePath directory{ tempDir.string() };
         const U32 prunedBefore = ShaderCache::GetStats()._variantsPruned.load();
 
         CHECK( ShaderCache::PruneVariants( directory, "header-", "header-current", 4u, std::chrono::hours{ 1 } ) == 0u );
-        CHECK( std::filesystem::last_write_time( tempDir / "header-current" ) >= now );
+        I64 stamped = 0;
+        REQUIRE( pathLastWriteTime( directory / "header-current", stamped ) == FileError::NONE );
+        CHECK( stamped >= now );
 
         CHECK( ShaderCache::PruneVariants( directory, "header-", "header-current", 2u, std::chrono::hours{ 1 } ) == 2u );
-        CHECK( std::filesystem::exists( tempDir / "header-current" / "preprocess-v3" / "Text" / "stage.vert" ) );
-        CHECK( std::filesystem::exists( tempDir / "header-yesterday" ) );
-        CHECK_FALSE( std::filesystem::exists( tempDir / "header-last-week" ) );
-        CHECK_FALSE( std::filesystem::exists( tempDir / "header-last-month" ) );
-        CHECK( std::filesystem::exists( tempDir / "unrelated" ) );
-        CHECK( std::filesystem::exists( tempDir / "header-is-a-file" ) );
-        CHECK( std::filesystem::exists( tempDir / "pipeline_cache_1002_7550.dvd" ) );
+        CHECK( fileExists( directory / "header-current" / "preprocess-v3" / "Text", "stage.vert" ) );
+        CHECK( exists( "header-yesterday" ) );
+        CHECK_FALSE( exists( "header-last-week" ) );
+        CHECK_FALSE( exists( "header-last-month" ) );
+        CHECK( exists( "unrelated" ) );
+        CHECK( exists( "header-is-a-file" ) );
+        CHECK( exists( "pipeline_cache_1002_7550.dvd" ) );
         CHECK( ShaderCache::GetStats()._variantsPruned.load() == prunedBefore + 2u );
 
         // A later run on another variant keeps the one this run stamped ahead of the older folder
-        makeVariant( "header-next", std::chrono::hours{ 0 } );
+        makeVariant( "header-next", 0 );
         CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 2u, std::chrono::hours{ 1 } ) == 1u );
-        CHECK( std::filesystem::exists( tempDir / "header-current" ) );
-        CHECK_FALSE( std::filesystem::exists( tempDir / "header-yesterday" ) );
+        CHECK( exists( "header-current" ) );
+        CHECK_FALSE( exists( "header-yesterday" ) );
 
         // Another instance that started within the grace period keeps its folder even past the kept count
-        makeVariant( "header-other-instance", std::chrono::hours{ 2 } );
+        makeVariant( "header-other-instance", 2 );
         CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 1u, std::chrono::hours{ 3 } ) == 0u );
-        CHECK( std::filesystem::exists( tempDir / "header-other-instance" ) );
-        CHECK( std::filesystem::exists( tempDir / "header-current" ) );
+        CHECK( exists( "header-other-instance" ) );
+        CHECK( exists( "header-current" ) );
         // header-current was stamped by its own prune above, so it is still inside a one hour grace period
         CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 1u, std::chrono::hours{ 1 } ) == 1u );
-        CHECK_FALSE( std::filesystem::exists( tempDir / "header-other-instance" ) );
-        CHECK( std::filesystem::exists( tempDir / "header-current" ) );
+        CHECK_FALSE( exists( "header-other-instance" ) );
+        CHECK( exists( "header-current" ) );
 
-        CHECK( ShaderCache::PruneVariants( ResourcePath{ ( tempDir / "missing" ).string() }, "header-", "header-current", 2u, std::chrono::hours{ 1 } ) == 0u );
+        CHECK( ShaderCache::PruneVariants( directory / "missing", "header-", "header-current", 2u, std::chrono::hours{ 1 } ) == 0u );
     }
 
     TEST_CASE( "Push constant detection preserves declarations and identifier boundaries", "[shader][push_constants][render_smoke]" )

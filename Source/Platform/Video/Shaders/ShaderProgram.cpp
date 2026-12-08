@@ -501,34 +501,14 @@ namespace Divide
 
     bool ShaderCache::WriteBinary( const ResourcePath& directory, const std::string_view fileName, const BinaryHeader& header, const std::span<const Byte> payload )
     {
-        if ( payload.empty() || ( !pathExists( directory ) && createDirectory( directory ) != FileError::NONE ) )
+        if ( payload.empty() )
         {
             return false;
         }
 
-        const std::filesystem::path target = ( directory / fileName ).fileSystemPath();
-        std::filesystem::path temporary = target;
-        temporary += ".tmp";
-
+        const std::array<std::span<const Byte>, 2u> parts{ { std::as_bytes( std::span{ &header, 1u } ), payload } };
+        if ( writeFileReplacing( directory, fileName, parts ) != FileError::NONE )
         {
-            std::ofstream stream( temporary, std::ios::out | std::ios::binary | std::ios::trunc );
-            stream.write( reinterpret_cast<const char*>( &header ), sizeof( BinaryHeader ) );
-            stream.write( reinterpret_cast<const char*>( payload.data() ), to_I64( payload.size() ) );
-            stream.close();
-            if ( !stream )
-            {
-                std::error_code removeError;
-                std::filesystem::remove( temporary, removeError );
-                return false;
-            }
-        }
-
-        std::error_code renameError;
-        std::filesystem::rename( temporary, target, renameError );
-        if ( renameError )
-        {
-            std::error_code removeError;
-            std::filesystem::remove( temporary, removeError );
             return false;
         }
 
@@ -597,36 +577,41 @@ namespace Divide
 
     U32 ShaderCache::PruneVariants( const ResourcePath& parent, const std::string_view prefix, const std::string_view current, const size_t keepCount, const std::chrono::hours gracePeriod )
     {
-        const std::filesystem::path& parentPath = parent.fileSystemPath();
-        const std::filesystem::file_time_type now = std::filesystem::file_time_type::clock::now();
-        const I64 protectedSince = to_I64( ( now - gracePeriod ).time_since_epoch().count() );
+        const I64 now = fileSystemTimeNow();
+        const I64 protectedSince = now - to_I64( std::chrono::duration_cast<std::chrono::seconds>( gracePeriod ).count() );
 
-        std::error_code error;
-        // A folder's own write time only follows its direct children, so a cache hit deeper down would not count as a use
-        std::filesystem::last_write_time( parentPath / current, now, error );
+        // A folder's own write time only follows its direct children, so a cache hit deeper down would not count as a use.
+        // The folder in use does not exist yet on a cold run.
+        const FileError stampError = setPathLastWriteTime( parent / current, now );
+        DIVIDE_UNUSED( stampError );
+
+        vector<ResourcePath> directories;
+        if ( !getAllDirectoriesInDirectory( parent, directories ) )
+        {
+            return 0u;
+        }
 
         vector<Variant> variants;
-        for ( std::filesystem::directory_iterator it( parentPath, error ); !error && it != std::filesystem::directory_iterator{}; it.increment( error ) )
+        for ( const ResourcePath& directory : directories )
         {
-            std::error_code entryError;
-            const std::string name = it->path().filename().string();
-            if ( !name.starts_with( prefix ) || it->is_symlink( entryError ) || !it->is_directory( entryError ) )
+            const string name = directory.string();
+            if ( !name.starts_with( prefix ) )
             {
                 continue;
             }
 
-            // Enumeration reports the time cached in the parent's index, which can lag a stamp another run just wrote
-            const std::filesystem::file_time_type lastUsed = std::filesystem::last_write_time( it->path(), entryError );
-            variants.push_back( Variant{ ._name = string{ name.c_str(), name.size() },
-                                         ._lastUsed = entryError ? 0 : to_I64( lastUsed.time_since_epoch().count() ) } );
+            I64 lastUsed = 0;
+            if ( pathLastWriteTime( parent / directory, lastUsed ) != FileError::NONE )
+            {
+                lastUsed = 0;
+            }
+            variants.push_back( Variant{ ._name = name, ._lastUsed = lastUsed } );
         }
 
         U32 removed = 0u;
         for ( const string& stale : SelectStaleVariants( variants, current, keepCount, protectedSince ) )
         {
-            std::error_code removeError;
-            std::filesystem::remove_all( parentPath / stale.c_str(), removeError );
-            if ( !removeError )
+            if ( removeDirectory( parent / stale ) == FileError::NONE )
             {
                 ++removed;
             }
