@@ -38,6 +38,7 @@
 #endif
 
 #include "Physics/Headers/PhysicsAPIWrapper.h"
+#include "Physics/Jolt/Headers/JoltWaterVolumes.h"
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -95,6 +96,7 @@ private:
     JPH::BodyIDVector _writeBackBodies;
     /// Reused by bodies waking their neighbours, so wake queries do not allocate
     JPH::BodyIDVector _wakeScratch;
+    JoltWaterVolumes _waterVolumes;
     /// Advances once per write-back pass; bodies record when the simulation last moved them against it
     U64 _writeBackGeneration = 0u;
     std::unique_ptr<JPH::Factory> _factory;
