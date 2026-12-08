@@ -91,6 +91,18 @@ vector<AIEntity*> AITeam::getEntityList() const {
     return entities;
 }
 
+frame_vector<AIEntity*> AITeam::getFrameEntityList() const {
+    SharedLock<SharedMutex> r2_lock(_updateMutex);
+
+    frame_vector<AIEntity*> entities;
+    entities.reserve(_team.size());
+    for (const TeamMap::value_type& entity : _team) {
+        entities.push_back(entity.second);
+    }
+
+    return entities;
+}
+
 bool AITeam::update(TaskPool& parentPool, const U64 deltaTimeUS) {
     // Crowds
     {
@@ -100,7 +112,7 @@ bool AITeam::update(TaskPool& parentPool, const U64 deltaTimeUS) {
         }
     }
 
-    vector<AIEntity*> entities = getEntityList();
+    const frame_vector<AIEntity*> entities = getFrameEntityList();
     for (AIEntity* entity : entities) {
         if (!Attorney::AIEntityAITeam::update(*entity, deltaTimeUS)) {
             return false;
@@ -126,7 +138,7 @@ bool AITeam::update(TaskPool& parentPool, const U64 deltaTimeUS) {
 }
 
 bool AITeam::processInput(TaskPool& parentPool, const U64 deltaTimeUS) {
-    vector<AIEntity*> entities = getEntityList();
+    const frame_vector<AIEntity*> entities = getFrameEntityList();
 
     const U16 entityCount = to_U16(entities.size());
 
@@ -149,7 +161,7 @@ bool AITeam::processInput(TaskPool& parentPool, const U64 deltaTimeUS) {
 }
 
 bool AITeam::processData(TaskPool& parentPool, const U64 deltaTimeUS) {
-    vector<AIEntity*> entities = getEntityList();
+    const frame_vector<AIEntity*> entities = getFrameEntityList();
 
     const U16 entityCount = to_U16(entities.size());
     ParallelForDescriptor descriptor = {};

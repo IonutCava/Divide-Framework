@@ -340,6 +340,34 @@ namespace Divide
                                          std::string_view{ "--smokeMusic" },
                                          std::string_view{ "--smokeMusic" } };
         CHECK( ParseOptions( duplicateMusic, options, error ) == ParseResult::ERROR );
+        REQUIRE( ParseOptions( serialViews, options, error ) == ParseResult::ENABLED );
+        CHECK( options._msaaSamples == RenderSmokeTest::MSAA_SAMPLES_FROM_CONFIG );
+        for ( const std::string_view samples : { std::string_view{ "--smokeMSAASamples=0" }, std::string_view{ "--smokeMSAASamples=2" },
+                                                 std::string_view{ "--smokeMSAASamples=4" }, std::string_view{ "--smokeMSAASamples=8" },
+                                                 std::string_view{ "--smokeMSAASamples=16" } } )
+        {
+            CAPTURE( samples );
+            const std::array msaa{ std::string_view{ "--vulkanSmokeTest" },
+                                   std::string_view{ "--smokeOutput=C:\\smoke" },
+                                   std::string_view{ "--smokeRun=attempt-01" },
+                                   samples };
+            REQUIRE( ParseOptions( msaa, options, error ) == ParseResult::ENABLED );
+            CHECK( to_U32( options._msaaSamples ) == std::stoul( std::string{ samples.substr( samples.find( '=' ) + 1u ) } ) );
+        }
+        for ( const std::string_view samples : { std::string_view{ "--smokeMSAASamples=1" }, std::string_view{ "--smokeMSAASamples=3" },
+                                                 std::string_view{ "--smokeMSAASamples=32" }, std::string_view{ "--smokeMSAASamples=" },
+                                                 std::string_view{ "--smokeMSAASamples=x" } } )
+        {
+            CAPTURE( samples );
+            const std::array badMsaa{ std::string_view{ "--vulkanSmokeTest" }, samples };
+            CHECK( ParseOptions( badMsaa, options, error ) == ParseResult::ERROR );
+        }
+        const std::array msaaWithoutMode{ std::string_view{ "--smokeMSAASamples=4" } };
+        CHECK( ParseOptions( msaaWithoutMode, options, error ) == ParseResult::ERROR );
+        const std::array duplicateMsaa{ std::string_view{ "--vulkanSmokeTest" },
+                                        std::string_view{ "--smokeMSAASamples=4" },
+                                        std::string_view{ "--smokeMSAASamples=4" } };
+        CHECK( ParseOptions( duplicateMsaa, options, error ) == ParseResult::ERROR );
         const std::array perfWithoutMode{ std::string_view{ "--smokePerfMode" } };
         CHECK( ParseOptions( perfWithoutMode, options, error ) == ParseResult::ERROR );
         const std::array duplicatePerf{ std::string_view{ "--vulkanSmokeTest" },
@@ -799,6 +827,7 @@ namespace Divide
         CHECK_FALSE( RenderSmokeTest::SerialViewRecordingRequested() );
         CHECK_FALSE( RenderSmokeTest::BindingCacheDisabledRequested() );
         CHECK_FALSE( RenderSmokeTest::MusicRequested() );
+        CHECK( RenderSmokeTest::RequestedMSAASamples() == RenderSmokeTest::MSAA_SAMPLES_FROM_CONFIG );
         CHECK_FALSE( RenderSmokeTest::MidFrameAllocsActive() );
         CHECK_FALSE( RenderSmokeTest::MidFrameAllocsGateRequested() );
         CHECK_FALSE( RenderSmokeTest::InMidFrameAllocMeasurementWindow( Config::AllocationTracking::SMOKE_WARMUP_PRESENTS ) );
