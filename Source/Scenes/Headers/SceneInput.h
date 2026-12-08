@@ -36,6 +36,8 @@
 #include "SceneInputActions.h"
 #include "Platform/Input/Headers/InputAggregatorInterface.h"
 
+#include <EASTL/bonus/fixed_ring_buffer.h>
+
 namespace Divide
 {
     struct JoystickMapKey
@@ -62,7 +64,7 @@ namespace Divide
     {
         struct Entry
         {
-            eastl::set<Input::KeyCode> _modifiers;
+            fixed_vector<Input::KeyCode, to_base( PressReleaseActions::Modifier::COUNT ), true> _modifiers;
             std::array<vector<DELEGATE<void, InputParams>>, to_base( PressReleaseActions::Action::COUNT )> _actions;
         };
 
@@ -77,8 +79,9 @@ namespace Divide
 
         using KeyMapCache = hashMap<Input::KeyCode, PressReleaseActionCbks>;
         using MouseMapCache = hashMap<Input::MouseButton, PressReleaseActionCbks>;
-        using JoystickMapCacheEntry = ska::bytell_hash_map<JoystickMapKey, PressReleaseActionCbks, JoystickMapKeyHash>;
-        using JoystickMapCache = ska::bytell_hash_map<BaseType<Input::Joystick>, JoystickMapCacheEntry>;
+        // Node-based on purpose: a dispatch holds a pointer to its entry while callbacks run
+        using JoystickMapCacheEntry = hashMap<JoystickMapKey, PressReleaseActionCbks, JoystickMapKeyHash>;
+        using JoystickMapCache = hashMap<BaseType<Input::Joystick>, JoystickMapCacheEntry>;
 
         using KeyMap = hashMap<Input::KeyCode, PressReleaseActions>;
         using MouseMap = hashMap<Input::MouseButton, PressReleaseActions>;
@@ -98,8 +101,17 @@ namespace Divide
             Input::InputState _state{ Input::InputState::COUNT };
         };
 
-        using KeyLog = vector<KeyLogState>;
-        using MouseBtnLog = vector<MouseLogState>;
+        static constexpr size_t INPUT_LOG_CAPACITY = 128u;
+
+        /// Keeps the newest INPUT_LOG_CAPACITY events; older ones are overwritten
+        template<typename T>
+        struct InputLog
+        {
+            eastl::fixed_ring_buffer<T, INPUT_LOG_CAPACITY> _entries = eastl::fixed_ring_buffer<T, INPUT_LOG_CAPACITY>( INPUT_LOG_CAPACITY );
+        };
+
+        using KeyLog = InputLog<KeyLogState>;
+        using MouseBtnLog = InputLog<MouseLogState>;
 
         explicit SceneInput( Scene& parentScene );
 
@@ -120,33 +132,34 @@ namespace Divide
         bool addKeyMapping( Input::KeyCode key, const PressReleaseActions::Entry& keyCbks );
         /// Returns false if the key wasn't previously assigned
         bool removeKeyMapping( Input::KeyCode key );
-        /// Returns true if the key has a valid mapping and sets the callback output
-        /// to the mapping's function
-        bool getKeyMapping( Input::KeyCode key, PressReleaseActionCbks& keyCbksOut );
+        /// Returns the key's resolved callbacks, or nullptr if the key has no mapping.
+        /// The result stays valid until the next flushCache()
+        [[nodiscard]] const PressReleaseActionCbks* getKeyMapping( Input::KeyCode key );
 
         /// Returns false if the button is already assigned.
         /// Call removeButtonMapping for the specified key first
         bool addMouseMapping( Input::MouseButton button, const PressReleaseActions::Entry& btnCbks );
         /// Returns false if the button wasn't previously assigned
         bool removeMouseMapping( Input::MouseButton button );
-        /// Returns true if the button has a valid mapping and sets the callback
-        /// output to the mapping's function
-        bool getMouseMapping( Input::MouseButton button, PressReleaseActionCbks& btnCbksOut );
+        /// Returns the button's resolved callbacks, or nullptr if the button has no mapping.
+        /// The result stays valid until the next flushCache()
+        [[nodiscard]] const PressReleaseActionCbks* getMouseMapping( Input::MouseButton button );
 
         /// Returns false if the button is already assigned.
         /// Call removeJoystickMapping for the specified key first
         bool addJoystickMapping( Input::Joystick device, Input::JoystickElementType elementType, U32 id, const PressReleaseActions::Entry& btnCbks );
         /// Returns false if the button wasn't previously assigned
         bool removeJoystickMapping( Input::Joystick device, Input::JoystickElementType elementType, U32 id );
-        /// Returns true if the button has a valid mapping and sets the callback
-        /// output to the mapping's function
-        bool getJoystickMapping( Input::Joystick device, Input::JoystickElementType elementType, U32 id, PressReleaseActionCbks& btnCbksOut );
+        /// Returns the element's resolved callbacks, or nullptr if the element has no mapping.
+        /// The result stays valid until the next flushCache()
+        [[nodiscard]] const PressReleaseActionCbks* getJoystickMapping( Input::Joystick device, Input::JoystickElementType elementType, U32 id );
 
 
         InputActionList& actionList() noexcept;
 
         U8 getPlayerIndexForDevice( Input::InputDeviceType deviceType, U32 deviceIndex ) const;
 
+        /// Deferred until the running dispatch returns if called from an input callback
         void flushCache();
 
         void onPlayerAdd( U8 index );
@@ -156,7 +169,7 @@ namespace Divide
         void onRemoveActive();
 
         protected:
-        bool handleCallbacks( const PressReleaseActionCbks& cbks,
+        bool handleCallbacks( const PressReleaseActionCbks* cbks,
                               const InputParams& params,
                               bool onPress );
 
@@ -176,12 +189,15 @@ namespace Divide
 
         InputActionList _actionList;
 
-        hashMap<U8, KeyLog> _keyLog;
-        hashMap<U8, MouseBtnLog> _mouseBtnLog;
+        std::array<KeyLog, Config::MAX_LOCAL_PLAYER_COUNT> _keyLog;
+        std::array<MouseBtnLog, Config::MAX_LOCAL_PLAYER_COUNT> _mouseBtnLog;
 
         using PlayerIdMap = std::array<U32, Config::MAX_LOCAL_PLAYER_COUNT>;
         using DeviceIdMap = std::array<PlayerIdMap, to_base(Input::InputDeviceType::COUNT)>;
         DeviceIdMap _playerDeviceMap;
+
+        U8 _dispatchDepth{ 0u };
+        bool _flushPending{ false };
 
     };  // SceneInput
 

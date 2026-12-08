@@ -28,6 +28,13 @@ Two SDL mouse states have separate owners. Neither owner saves or restores the o
 - `Scene::onPlayerRemove` unlocks the player before it releases the player's state.
 - Releasing the look button (`Scene::CameraUnlockCursor::RESTORE_LOOK_START`) warps the cursor back to where look started. Focus-loss and player-removal unlocks pass `LEAVE_IN_PLACE`, because the cursor may already be over another application.
 
+## Action dispatch
+
+- `SceneInput::getKeyMapping`, `getMouseMapping` and `getJoystickMapping` resolve a binding to its callbacks once and cache the result. They return a pointer into the cache, or `nullptr` for an unmapped element. An input event allocates nothing once its binding is cached.
+- The pointer stays valid until `SceneInput::flushCache()`. The caches are node-based so that resolving another binding never moves an entry that is being dispatched.
+- `flushCache()` called from inside an input callback (for example `Scene::registerInputActions`) is deferred until the outermost dispatch returns.
+- Callers that add or remove mappings must call `flushCache()` afterwards; the cache is not invalidated per key.
+
 ## Determinism
 
 Lock state changes only in response to input actions, focus events, and player removal, all on the main thread. Replaying the same input and focus event stream gives the same `CameraLookLock` transitions. Simulation state never reads the recorded window ID or the cursor restore position. Those values only drive SDL calls.
@@ -40,4 +47,4 @@ Locking and unlocking cost nothing per frame. They run only when an input or foc
 
 - `Source/UnitTests/Test-Engine/CameraLookLockTests.cpp` covers the transitions for every local player index and every release order.
 - The SDL side effects (relative mode, cursor warp) need a live window, so no unit test covers them. Verify them by hand: start camera look, alt-tab, return, and confirm that the cursor did not jump and that the title-bar close button responds.
-- `SceneInput` logs key and mouse-button events (`g_recordInput`), but the engine has no replay path yet.
+- `SceneInput` logs key and mouse-button events (`g_recordInput`) per local player in a fixed ring (`SceneInput::InputLog`, the newest `INPUT_LOG_CAPACITY` events, no heap use). It is a recent-history buffer, not a recording: the engine has no replay path yet.
