@@ -228,6 +228,53 @@ namespace Divide
         CHECK_FALSE( watchdogExpired.load() );
     }
 
+    namespace
+    {
+        thread_local U32 g_partitionDepth = 0u;
+    }
+
+    TEST_CASE( "Blocked waits leave Parallel_For partitions to their caller and helpers", "[threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "Helper block" };
+        REQUIRE( pool.init( 2u ) );
+
+        std::atomic_uint nestedPartitions{ 0u };
+        std::array<std::atomic_uint, 64u> visits{};
+        ParallelForDescriptor descriptor{};
+        descriptor._iterCount = to_U32( visits.size() );
+        descriptor._partitionSize = 1u;
+        descriptor._priority = TaskPriority::HIGH;
+        Parallel_For( pool, descriptor, [&]( const U32 start, const U32 end )
+        {
+            if ( ++g_partitionDepth > 1u )
+            {
+                nestedPartitions.fetch_add( 1u );
+            }
+
+            // Mirrors a resource load that holds its ResourceLoadLock while waiting on other work
+            TaskPool::PushParallelForHelperBlock();
+            for ( U32 i = 0u; i < 8u; ++i )
+            {
+                pool.threadWaiting();
+            }
+            TaskPool::PopParallelForHelperBlock();
+
+            for ( U32 i = start; i < end; ++i )
+            {
+                visits[i].fetch_add( 1u );
+            }
+            --g_partitionDepth;
+        } );
+        pool.shutdown();
+
+        CHECK( nestedPartitions.load() == 0u );
+        for ( const auto& visit : visits )
+        {
+            CHECK( visit.load() == 1u );
+        }
+    }
+
     TEST_CASE( "DONT_CARE_NO_IDLE tasks stay on workers during main-thread waits", "[threading]" )
     {
         platformInitRunListener::PlatformInit();

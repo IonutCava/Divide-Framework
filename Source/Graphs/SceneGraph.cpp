@@ -451,12 +451,11 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         // Gather all nodes at the start of the frame only if we added/removed any of them
-        if ( _nodeListChanged )
+        if ( _nodeListChanged.exchange( false ) )
         {
             // Very rarely called
             _nodeList.clear();
             Attorney::SceneGraphNodeSceneGraph::getAllNodes( _root, _nodeList );
-            _nodeListChanged = false;
         }
 
         {

@@ -94,6 +94,13 @@ one after the other on a single worker. The slowest root child sets the load
 time, so split very large assets into separate root children rather than
 nesting them under one.
 
+Root children may share a resource, such as one mesh model used by several
+nodes, and load it concurrently. While a loader holds a resource's
+`ResourceLoadLock`, its waits do not run other root children (see
+[Threading](threading.md#tasks-and-callbacks)). `Mesh::postLoad(SceneGraphNode*)`
+builds a shared animated mesh's bone buffers and editor fields once, whichever
+attachment arrives first.
+
 Asynchronous resource loads finish in completion callbacks that run on the main
 thread (see [Threading](threading.md#tasks-and-callbacks)). The main thread runs
 root children itself and flushes callbacks only when it reaches a wait, so a
