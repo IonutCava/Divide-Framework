@@ -186,6 +186,8 @@ namespace TextureCache
 {
     /// Bump when cached texture data changes encoding or must be regenerated; it names the cache folder
     constexpr U32 VERSION = 3u;
+    /// Blocks encoded between two checks of CompressionSettings::_stop, so a cancelled conversion stops within a fraction of a second
+    constexpr U32 ENCODE_BATCH_BLOCKS = 4096u;
 } // namespace TextureCache
 
 namespace Terrain

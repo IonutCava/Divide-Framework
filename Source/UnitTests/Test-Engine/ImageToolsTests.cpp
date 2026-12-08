@@ -897,6 +897,63 @@ namespace Divide
         CHECK( to_F32( covered ) / 64.f == Catch::Approx( 0.25f ).margin( 0.1f ) );
     }
 
+    namespace
+    {
+        std::atomic_uint g_stopPolls{ 0u };
+        std::atomic_uint g_stopAfterPolls{ 0u };
+
+        [[nodiscard]] bool StopAfterPolls() noexcept
+        {
+            return ++g_stopPolls > g_stopAfterPolls.load();
+        }
+    }
+
+    TEST_CASE( "Compression stops when asked and encodes levels larger than one batch", "[image_data][texture_compression]" )
+    {
+        // Two batches on the first level, so the stop callback is polled inside a level as well as between levels
+        constexpr U16 width = 512u;
+        constexpr U16 height = 256u;
+        STATIC_REQUIRE( (width / 4u) * (height / 4u) == 2u * Config::TextureCache::ENCODE_BATCH_BLOCKS );
+        std::vector<U8> texels( to_size( width ) * height * 4u );
+        for ( size_t i = 0u; i < texels.size(); i += 4u )
+        {
+            const bool top = (i / 4u) / width < height / 2u;
+            texels[i + 0u] = top ? 220u : 30u;
+            texels[i + 1u] = 100u;
+            texels[i + 2u] = top ? 40u : 200u;
+            texels[i + 3u] = 255u;
+        }
+
+        ImageTools::CompressionSettings settings{};
+        settings._format = ImageTools::BlockFormat::BC1;
+        settings._stop = &StopAfterPolls;
+        vector<vector<Byte>> mips;
+
+        g_stopPolls = 0u;
+        g_stopAfterPolls = U32_MAX;
+        REQUIRE( ImageTools::CompressMipChain( texels, width, height, settings, mips ) );
+        REQUIRE( mips.size() == ImageTools::FullMipCount( width, height ) );
+        // Every level is polled once, plus once per batch
+        CHECK( g_stopPolls.load() == 2u * mips.size() + 1u );
+        std::vector<U8> decoded( texels.size() );
+        REQUIRE( ImageTools::DecompressBlocks( settings._format, mips[0], width, height, decoded ) );
+        for ( const size_t row : { size_t{ 10u }, size_t{ height - 10u } } )
+        {
+            const size_t texel = (row * width + width / 2u) * 4u;
+            CHECK( to_I32( decoded[texel] ) == Catch::Approx( to_I32( texels[texel] ) ).margin( 8 ) );
+            CHECK( to_I32( decoded[texel + 2u] ) == Catch::Approx( to_I32( texels[texel + 2u] ) ).margin( 8 ) );
+        }
+
+        for ( const U32 pollsBeforeStop : { 0u, 1u, 2u, 3u } )
+        {
+            INFO( "polls before stop " << pollsBeforeStop );
+            g_stopPolls = 0u;
+            g_stopAfterPolls = pollsBeforeStop;
+            CHECK_FALSE( ImageTools::CompressMipChain( texels, width, height, settings, mips ) );
+            CHECK( mips.empty() );
+        }
+    }
+
     TEST_CASE( "Authored DDS files keep their blocks and flip to the upload origin", "[image_data][texture_compression][dds_authored]" )
     {
         platformInitRunListener::PlatformInit();
@@ -1328,6 +1385,32 @@ namespace Divide
             CHECK( overlapped.load() );
             CHECK( results[0]._status == WriteStatus::CREATED );
             CHECK( results[1]._status == WriteStatus::CREATED );
+        }
+
+        SECTION( "Cancelled writes never generate or publish, and writing resumes afterwards" )
+        {
+            CancelWrites();
+            SCOPE_EXIT
+            {
+                ResumeWrites();
+            };
+            CHECK( Write( cachePath, cacheName, writeData )._status == WriteStatus::CANCELLED );
+            CHECK( conversionCount.load() == 0u );
+
+            ResumeWrites();
+            const WriteResult cancelledDuringGeneration = Write( cachePath, cacheName, [&]( const ResourcePath& path )
+            {
+                const bool written = writeData( path );
+                CancelWrites();
+                return written;
+            } );
+            CHECK( cancelledDuringGeneration._status == WriteStatus::CANCELLED );
+            CHECK_FALSE( std::filesystem::exists( target ) );
+            CHECK_FALSE( std::filesystem::exists( temp ) );
+
+            ResumeWrites();
+            CHECK( Write( cachePath, cacheName, writeData )._status == WriteStatus::CREATED );
+            CHECK( conversionCount.load() == 2u );
         }
 
         SECTION( "Failed conversions remove their partial file and allow a retry" )

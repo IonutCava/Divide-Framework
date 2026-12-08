@@ -14,7 +14,8 @@ namespace Divide
             ALREADY_EXISTS,
             DIRECTORY_ERROR,
             CONVERSION_ERROR,
-            MOVE_ERROR
+            MOVE_ERROR,
+            CANCELLED
         };
 
         struct WriteResult
@@ -43,5 +44,12 @@ namespace Divide
 
         [[nodiscard]] WriteResult Write( const ResourcePath& cachePath, std::string_view cacheFileName,
                                          const std::function<bool( const ResourcePath& )>& generate );
+
+        // Shutdown cancels cache writes before it drains the task pools. Writes that have not started return
+        // CANCELLED at once; running conversions stop between block batches (CompressionSettings::_stop), delete
+        // their temporary file and return CANCELLED, so no partial entry is published. ImageTools::OnStartup resumes writing.
+        void CancelWrites() noexcept;
+        void ResumeWrites() noexcept;
+        [[nodiscard]] bool WritesCancelled() noexcept;
     }
 }

@@ -173,36 +173,60 @@ namespace Divide::ImageTools
             }
         }
 
-        void EncodeLevel( const basisu::image& image, const CompressionSettings& settings, vector<basisu::color_rgba>& scratch, vector<Byte>& blocksOut )
+        [[nodiscard]] bool StopRequested( const CompressionSettings& settings ) noexcept
+        {
+            return settings._stop != nullptr && settings._stop();
+        }
+
+        /// Encodes in batches of Config::TextureCache::ENCODE_BATCH_BLOCKS and returns false once settings._stop asks to stop
+        [[nodiscard]] bool EncodeLevel( const basisu::image& image, const CompressionSettings& settings, vector<basisu::color_rgba>& scratch, vector<Byte>& blocksOut )
         {
             GatherBlocks( image, scratch );
             const U32 blockCount = to_U32( scratch.size() / 16u );
-            blocksOut.resize( to_size( blockCount ) * BlockBytes( settings._format ) );
+            const U8 blockBytes = BlockBytes( settings._format );
+            blocksOut.resize( to_size( blockCount ) * blockBytes );
 
-            switch ( settings._format )
+            bc7e_scalar::bc7e_compress_block_params params{};
+            if ( settings._format == BlockFormat::BC7 )
             {
-                case BlockFormat::BC1: basisu::bc_spmd::encode_bc1( blocksOut.data(), scratch.data(), blockCount ); break;
-                case BlockFormat::BC3: basisu::bc_spmd::encode_bc3( blocksOut.data(), scratch.data(), blockCount ); break;
-                case BlockFormat::BC4: basisu::bc_spmd::encode_bc4( blocksOut.data(), scratch.data(), blockCount ); break;
-                case BlockFormat::BC5: basisu::bc_spmd::encode_bc5( blocksOut.data(), scratch.data(), blockCount ); break;
-                case BlockFormat::BC7:
+                const bool perceptual = settings._srgb && !settings._normalMap;
+                if ( settings._fast )
                 {
-                    const bool perceptual = settings._srgb && !settings._normalMap;
-                    bc7e_scalar::bc7e_compress_block_params params{};
-                    if ( settings._fast )
-                    {
-                        bc7e_scalar::bc7e_compress_block_params_init_ultrafast( &params, perceptual );
-                    }
-                    else
-                    {
-                        bc7e_scalar::bc7e_compress_block_params_init_veryfast( &params, perceptual );
-                    }
-                    vector<U64> blocks( blockCount * 2u );
-                    bc7e_scalar::bc7e_compress_blocks( blockCount, blocks.data(), reinterpret_cast<const uint32_t*>(scratch.data()), &params );
-                    std::memcpy( blocksOut.data(), blocks.data(), blocksOut.size() );
-                } break;
-                case BlockFormat::COUNT: DIVIDE_UNEXPECTED_CALL(); break;
+                    bc7e_scalar::bc7e_compress_block_params_init_ultrafast( &params, perceptual );
+                }
+                else
+                {
+                    bc7e_scalar::bc7e_compress_block_params_init_veryfast( &params, perceptual );
+                }
             }
+
+            vector<U64> bc7Blocks;
+            for ( U32 first = 0u; first < blockCount; first += Config::TextureCache::ENCODE_BATCH_BLOCKS )
+            {
+                if ( StopRequested( settings ) )
+                {
+                    return false;
+                }
+
+                const U32 count = std::min( Config::TextureCache::ENCODE_BATCH_BLOCKS, blockCount - first );
+                Byte* destination = blocksOut.data() + to_size( first ) * blockBytes;
+                const basisu::color_rgba* texels = scratch.data() + to_size( first ) * 16u;
+                switch ( settings._format )
+                {
+                    case BlockFormat::BC1: basisu::bc_spmd::encode_bc1( destination, texels, count ); break;
+                    case BlockFormat::BC3: basisu::bc_spmd::encode_bc3( destination, texels, count ); break;
+                    case BlockFormat::BC4: basisu::bc_spmd::encode_bc4( destination, texels, count ); break;
+                    case BlockFormat::BC5: basisu::bc_spmd::encode_bc5( destination, texels, count ); break;
+                    case BlockFormat::BC7:
+                    {
+                        bc7Blocks.resize( to_size( count ) * 2u );
+                        bc7e_scalar::bc7e_compress_blocks( count, bc7Blocks.data(), reinterpret_cast<const uint32_t*>(texels), &params );
+                        std::memcpy( destination, bc7Blocks.data(), to_size( count ) * blockBytes );
+                    } break;
+                    case BlockFormat::COUNT: DIVIDE_UNEXPECTED_CALL(); break;
+                }
+            }
+            return true;
         }
     }
 
@@ -296,6 +320,12 @@ namespace Divide::ImageTools
         basisu::imagef filtered;
         for ( U8 mip = 0u; mip < levelCount; ++mip )
         {
+            if ( StopRequested( settings ) )
+            {
+                mipsOut.clear();
+                return false;
+            }
+
             const U32 levelWidth = std::max<U32>( 1u, width >> mip );
             const U32 levelHeight = std::max<U32>( 1u, height >> mip );
             bool resampled = true;
@@ -329,7 +359,11 @@ namespace Divide::ImageTools
                 ScaleAlphaToCoverage( level, targetCoverage );
             }
 
-            EncodeLevel( level, settings, scratch, mipsOut[mip] );
+            if ( !EncodeLevel( level, settings, scratch, mipsOut[mip] ) )
+            {
+                mipsOut.clear();
+                return false;
+            }
         }
 
         return true;

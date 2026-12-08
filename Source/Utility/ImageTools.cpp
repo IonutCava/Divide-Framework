@@ -115,9 +115,34 @@ ResourcePath DDSCache::CacheDirectory( const ResourcePath& sourceDirectory )
     return Paths::Textures::g_metadataLocation / ResourcePath{ key.generic_string() };
 }
 
+namespace
+{
+    std::atomic_bool s_cacheWritesCancelled{ false };
+}
+
+void DDSCache::CancelWrites() noexcept
+{
+    s_cacheWritesCancelled.store( true, std::memory_order_release );
+}
+
+void DDSCache::ResumeWrites() noexcept
+{
+    s_cacheWritesCancelled.store( false, std::memory_order_release );
+}
+
+bool DDSCache::WritesCancelled() noexcept
+{
+    return s_cacheWritesCancelled.load( std::memory_order_acquire );
+}
+
 DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std::string_view cacheFileName,
                                       const std::function<bool( const ResourcePath& )>& generate )
 {
+    if ( WritesCancelled() )
+    {
+        return { WriteStatus::CANCELLED, FileError::NONE };
+    }
+
     const ResourcePath cacheFilePath = cachePath / cacheFileName;
     const PathGuard guard( cacheFilePath );
 
@@ -148,7 +173,13 @@ DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std:
     }
 
     removeTempFile = true;
-    if ( !generate( cachePath / tempFileName ) )
+    const bool generated = generate( cachePath / tempFileName );
+    // A generator stopped by cancellation may have written an incomplete file, whatever it returned
+    if ( WritesCancelled() )
+    {
+        return { WriteStatus::CANCELLED, FileError::NONE };
+    }
+    if ( !generated )
     {
         return { WriteStatus::CONVERSION_ERROR, FileError::NONE };
     }
@@ -166,6 +197,7 @@ DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std:
 void OnStartup(const bool upperLeftOrigin)
 {
     s_useUpperLeftOrigin = upperLeftOrigin;
+    DDSCache::ResumeWrites();
 }
 
 bool UseUpperLeftOrigin() noexcept
@@ -794,6 +826,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                     settings._preserveAlphaCoverage = settings._alphaIsOpacity;
                     settings._generateMips = !options._skipMipMaps;
                     settings._fast = options._fastCompression;
+                    settings._stop = &DDSCache::WritesCancelled;
 
                     const U16 levelWidth = to_U16( width );
                     const U16 levelHeight = to_U16( height );
@@ -806,6 +839,9 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                 {
                     case DDSCache::WriteStatus::CREATED:
                     case DDSCache::WriteStatus::ALREADY_EXISTS:
+                        break;
+                    case DDSCache::WriteStatus::CANCELLED:
+                        Console::printfn( "Abandoned DDS cache conversion of [ {} ] at shutdown.", fullPath );
                         break;
                     case DDSCache::WriteStatus::DIRECTORY_ERROR:
                     case DDSCache::WriteStatus::MOVE_ERROR:
@@ -873,7 +909,10 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
 
             if ( ddsConversionTask == nullptr && _loadingData._loadedDDSData )
             {
-                Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LAYER_REQUIRED" ), cacheFilePath );
+                if ( !DDSCache::WritesCancelled() )
+                {
+                    Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LAYER_REQUIRED" ), cacheFilePath );
+                }
                 return false;
             }
         }

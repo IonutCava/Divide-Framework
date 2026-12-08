@@ -114,6 +114,17 @@ Authored `.dds` files bypass the cache. `ImageData::loadDDS` reads them with
 The encoder keeps no per-context state: `TextureCompression` initialises
 basisu's tables once per process, so conversions run in parallel without locks.
 
+Background DDS conversions run on the high-priority pool and can take minutes
+for large textures in Debug builds. `Kernel::shutdown` calls
+`ImageTools::DDSCache::CancelWrites()` before it drains the task pools.
+`DDSCache::Write` then returns `WriteStatus::CANCELLED` without generating, or
+discards the temporary file of a running conversion, so a cancelled entry is
+never published and is converted again on a later run. Conversions set
+`CompressionSettings::_stop` to `DDSCache::WritesCancelled`, and
+`CompressMipChain` polls it before each level and between batches of
+`Config::TextureCache::ENCODE_BATCH_BLOCKS` blocks, so a running encode stops
+within one batch. `ImageTools::OnStartup` re-enables writes.
+
 Texture caches live in `Cache/TextureData_v<N>`, where `N` is
 `Config::TextureCache::VERSION` in `Source/EngineConfig.h`. Bump it when cached
 data changes encoding or existing caches must be regenerated. The engine never
