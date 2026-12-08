@@ -11,7 +11,7 @@
 namespace Divide {
 
 SharedMutex ResourceLoadLock::s_hashLock;
-eastl::set<size_t> ResourceLoadLock::s_loadingHashes;
+fixed_vector<size_t, 64, true> ResourceLoadLock::s_loadingHashes;
 
 Mutex ResourceCache::s_poolLock;
 vector<ResourcePoolBase*> ResourceCache::s_resourcePools;
@@ -41,20 +41,33 @@ bool ResourceLoadLock::SetLoading(const size_t hash)
 {
     {
         SharedLock<SharedMutex> r_lock( s_hashLock );
-        if (s_loadingHashes.find( hash ) != std::cend( s_loadingHashes ))
+        if ( eastl::find( s_loadingHashes.cbegin(), s_loadingHashes.cend(), hash ) != s_loadingHashes.cend() )
         {
             return false;
         }
     }
 
     LockGuard<SharedMutex> w_lock(s_hashLock);
-    return s_loadingHashes.insert(hash).second;
+    if ( eastl::find( s_loadingHashes.cbegin(), s_loadingHashes.cend(), hash ) != s_loadingHashes.cend() )
+    {
+        return false;
+    }
+
+    s_loadingHashes.push_back( hash );
+    return true;
 }
 
 bool ResourceLoadLock::SetLoadingFinished(const size_t hash)
 {
     LockGuard<SharedMutex> w_lock(s_hashLock);
-    return s_loadingHashes.erase(hash) == 1u;
+    const auto it = eastl::find( s_loadingHashes.begin(), s_loadingHashes.end(), hash );
+    if ( it == s_loadingHashes.end() )
+    {
+        return false;
+    }
+
+    s_loadingHashes.erase_unsorted( it );
+    return true;
 }
 
 PlatformContext* ResourceCache::s_context = nullptr;

@@ -178,7 +178,7 @@ namespace Divide
         struct ShaderAtom
         {
             string _source;
-            eastl::set<U64> _includes;
+            eastl::vector_set<U64> _includes;
             size_t _maxIncludeDepth{ 0u };
         };
         using AtomMap = hashMap<U64 /*name hash*/, ShaderAtom>;
@@ -271,8 +271,8 @@ namespace Divide
     protected:
 
         vector<Reflection::ImageEntry> _sampledImages;
-        static bool SaveToCache( LoadData::ShaderCacheType cache, const LoadData& dataIn, const eastl::set<U64>& atomIDsIn );
-        static bool LoadFromCache( LoadData::ShaderCacheType cache, LoadData& dataInOut, eastl::set<U64>& atomIDsOut );
+        static bool SaveToCache( LoadData::ShaderCacheType cache, const LoadData& dataIn, const eastl::vector_set<U64>& atomIDsIn );
+        static bool LoadFromCache( LoadData::ShaderCacheType cache, LoadData& dataInOut, eastl::vector_set<U64>& atomIDsOut );
         static bool ReadCachedSPIRV( std::istream& stream, std::vector<SpvWord>& spirvOut );
 
     protected:
@@ -307,7 +307,7 @@ namespace Divide
                                       const ModuleDefines& defines,
                                       LoadData& loadDataInOut,
                                       UniformBlockLayouts& uniformBlocksInOut,
-                                      eastl::set<U64>& atomIDsInOut );
+                                      eastl::vector_set<U64>& atomIDsInOut );
 
         void initDrawDescriptorSetLayout( const PerFileShaderData& loadData );
         void initUniformUploader( const PerFileShaderData& loadData );
@@ -340,7 +340,7 @@ namespace Divide
 
         static void PreprocessIncludes( std::string_view name,
                                         string& sourceInOut,
-                                        eastl::set<U64>& foundAtomIDsInOut );
+                                        eastl::vector_set<U64>& foundAtomIDsInOut );
     protected:
         template <typename T>
         friend class ImplResourceLoader;
@@ -353,7 +353,7 @@ namespace Divide
 
     protected:
         vector<UniformBlockUploader> _uniformBlockBuffers;
-        eastl::set<U64> _usedAtomIDs;
+        eastl::vector_set<U64> _usedAtomIDs;
 
     protected:
         static std::atomic_int s_shaderCount;
