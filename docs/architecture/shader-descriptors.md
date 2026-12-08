@@ -15,18 +15,9 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Shader flow and caches
 
-`ShaderCache::BackendDirectory` gives each render backend a separate cache
-directory. `Tools/CheckAssetPaths.mjs` reports malformed shader atom include
-directives with the source path and line number.
-
 `ShaderProgram` loads GLSL, preprocesses it, creates SPIR-V where needed,
 builds reflection data, and passes the results to the backend. OpenGL consumes
 GLSL; Vulkan consumes SPIR-V. Reflection is shared by both.
-
-Generated shader headers can contain configuration and feature limits. Send
-each generated line through `AppendToShaderHeader` so its stage and content
-contribute to the cache fingerprint. Bump the relevant cache version when
-preprocessing, reflection, or compiled-binary semantics change.
 
 OpenGL's SPIR-V ingestion path is not supported by the current configuration;
 keep OpenGL on GLSL unless that path has been validated. Check
@@ -48,6 +39,168 @@ shader source or pass incomplete binary data to a backend.
 Keep shader declarations, generated headers, reflection serialization, cache
 compatibility, and both backend consumers consistent. A source change that
 alters any of these contracts may require a cache-version update.
+
+### Cache layout
+
+Everything lives under the git-ignored `Cache/Shaders/<BuildType>/<Backend>/`,
+so every checkout and worktree starts cold. `ShaderCache::BackendDirectory`
+gives each render backend its own directory.
+
+| Path below the backend directory | Contents | Written by |
+|---|---|---|
+| `header-<hash>/preprocess-v3/Text/<stage>` | Preprocessed GLSL | `ShaderProgram::SaveToCache` |
+| `header-<hash>/preprocess-v3/SPV/target-env-v2/<stage>` | SPIR-V | `ShaderProgram::SaveToCache` |
+| `header-<hash>/preprocess-v3/Refl/target-env-v2/<stage>` | Reflection, atom list, source fingerprint | `Reflection::SaveReflectionData` |
+| `header-<hash>/preprocess-v3/Bin/<name hash>.glbin` | OpenGL program binary | `glShader::saveProgramBinary` |
+| `pipeline_cache_<vendor>_<device>.dvd` | Vulkan pipeline cache | `VK_API::savePipelineCache` |
+
+`header-<hash>` is the fingerprint of the generated shader header. Send each
+generated line through `AppendToShaderHeader` so its stage and content
+contribute to it. Bump `s_shaderPreprocessCacheVersion`,
+`s_compiledShaderCacheVersion`, `Reflection`'s `BYTE_BUFFER_VERSION`, or
+`ShaderCache::BinaryHeader::VERSION` when preprocessing, compilation,
+reflection serialization, or the binary file layout change meaning.
+`Tools/CheckAssetPaths.mjs` reports malformed shader atom include directives
+with the source path and line number.
+
+A different GPU, a configuration change, or an engine change that alters the
+generated header starts a new `header-<hash>` folder, and a version bump starts
+a new `preprocess-*` or `target-env-*` folder. `GFXDevice::postInitRenderingAPI`
+queues `ShaderCache::PruneStaleVariantsAsync`, which runs on the low priority
+task pool and, at each of those three levels of the active build type and
+backend, keeps the folder in use plus the most recently used others, up to
+`Config::Shaders::MAX_CACHE_VARIANTS`, and deletes the rest.
+`ShaderCache::PruneVariants` stamps the folder in use with the current time
+first, so recency means "last run that used it". The folder in use is never
+deleted, nor is any folder used within `Config::Shaders::CACHE_VARIANT_GRACE_HOURS`,
+so a second instance running another variant (another GPU, or an editor left
+open) keeps its folder. Only folders with those three prefixes are considered.
+Switching between a few GPUs or branches therefore keeps every one of them
+warm. The
+pipeline cache files are not pruned: there is one per device and each is
+capped.
+
+### Stage cache
+
+A stage is parsed and compiled once, then served from the cache until one of
+its sources changes content.
+
+- `ShaderProgram::OnStartup` hashes every `.glsl` file and every atom with
+  `ShaderCache::HashSourceText`. Line endings do not contribute. File write
+  times are never consulted, so a branch switch, a reset, or a fresh checkout
+  that leaves the text unchanged keeps the cache valid.
+- A stage's fingerprint is `ShaderProgram::SourceFingerprint`: the hash of its
+  source file folded with the hash of every atom it includes, directly or
+  transitively. Editing an atom invalidates only the stages that include it.
+- The reflection file stores the fingerprint and is written last, through a
+  temporary file and a rename, so it commits the entry. A hit needs a matching
+  fingerprint, a compatible loose-uniform block layout, and every other file
+  the backend consumes: SPIR-V for Vulkan, preprocessed GLSL for OpenGL.
+  Anything else is a miss that rebuilds the whole entry. A fingerprint mismatch
+  deletes the reflection file first.
+- A source or atom without a hash makes its stages uncacheable
+  (`LoadData::_sourceFingerprint == 0`) and logs an error; they are rebuilt on
+  every run.
+- Hot reload refreshes the changed file's hash in `ShaderProgram::OnAtomChange`
+  or `loadSourceCode` before the affected programs are rebuilt.
+  `OnAtomChange` also advances a source generation that makes every loading
+  thread drop its glsw context in `ShaderProgram::loadInternal`, so no thread
+  compiles, and caches, the text it parsed before the change.
+- `ShaderProgram::HashShaderSources` must key every file an include can name.
+  The `Every shader source and include resolves to a hashed file` test fails
+  and names the include when one cannot be resolved.
+
+### Driver binaries
+
+Driver binaries skip the driver's own compile on later runs. Each file is a
+`ShaderCache::BinaryHeader` followed by opaque driver data.
+`ShaderCache::ValidateBinary` rejects a file unless the magic, version, payload
+size, payload hash, driver hash, and content key all match, and
+`ShaderCache::WriteBinary` writes through `writeFileReplacing`, a temporary
+sibling renamed over the target, so a killed run cannot leave a partial file
+behind.
+`ShaderCache::WriteBinaryAsync` hashes and writes on the low priority task
+pool; the render thread only copies the bytes out of the driver. A rejected or
+missing binary is never an error: the backend compiles from the stage cache and
+saves a new one.
+
+- **OpenGL.** Opt-in through `runtime.useOpenGLProgramBinaries`, off by
+  default. One program binary per `glShader` (one separable program per shader
+  source file). The content key is `ShaderProgram::DriverInputKey`: every
+  linked stage's type folded with a hash of the exact GLSL, or SPIR-V on that
+  path, handed to the driver; the driver hash folds `GL_VENDOR`,
+  `GL_RENDERER`, and `GL_VERSION`. `glShader::LoadShader` reads the file on the
+  loading thread before it takes the module lock; `glShader::uploadToGPU`
+  validates it and calls `glProgramBinary` on the render thread, falling back
+  to source compilation when the driver refuses it. A program with an
+  uncacheable stage, or a driver that reports no program binary formats, never
+  uses binaries.
+
+  The default is off because desktop drivers keep their own shader cache, and
+  restoring a binary can bypass it. On an RX 9070 XT (WarScene, Debug, 159
+  programs) the driver compiles all programs from source in about 0.7 s once
+  its own cache is warm, and needs 8 to 12 s to restore them from binaries on
+  every run, the same as a cold compile. Measure before enabling it for a
+  driver.
+- **Vulkan.** One `VkPipelineCache` per device, keyed by vendor ID, device ID,
+  driver version, and `pipelineCacheUUID`. `VK_API::loadPipelineCache` only
+  reads the file when `runtime.usePipelineCache` is set and discards files
+  above `Config::Vulkan::MAX_PIPELINE_CACHE_FILE_BYTES`. Pipelines the cache
+  could not serve mark it dirty; `VK_API::savePipelineCacheWhenSettled` saves
+  it once `PipelineCacheSaveDue` holds: no pipeline has been compiled for
+  `PIPELINE_CACHE_SAVE_QUIET_US`, or `PIPELINE_CACHE_SAVE_MAX_DELAY_US` has
+  passed while they keep arriving. A killed or crashed run therefore keeps its
+  work. Background saves are best effort, so shutdown writes the file again
+  whenever the run compiled a pipeline, and leaves it untouched otherwise.
+
+### Counters and budgets
+
+`ShaderCache::LogStats` writes one console line at shutdown, which the smoke
+harness keeps in `console.log`:
+
+```text
+[ShaderCache] backend=Vulkan enabled=true stages: hit=.. miss=.. stale=.. hitMS=.. missMS=.. binaries: hit=.. miss=.. rejected=.. saved=.. hitMS=.. missMS=.. prunedVariants=..
+```
+
+`stages` counts shader stages loaded by `ShaderProgram::loadSourceCode`;
+`stale` counts entries dropped for a fingerprint mismatch. `binaries` counts
+OpenGL programs restored from (`hit`) or compiled and saved as (`miss`)
+program binaries when those are enabled, and Vulkan pipelines the pipeline
+cache did (`hit`) or did not (`miss`) serve, as reported by
+`VkPipelineCreationFeedback`. Times are summed across threads.
+`prunedVariants` counts the cache folders this run deleted.
+
+A second run of an unchanged scene on the same driver must report `miss=0` and
+`stale=0` for stages and `miss=0` and `rejected=0` for binaries. Editing one
+atom must report misses only for the stages that include it.
+
+Budgets, verified with `Tools/FrameworkSmokeTest.ps1` runs of
+`Projects/Games/Scenes/WarScene` (315 stages, 163 programs) in a Debug build:
+
+- **Loading threads.** A stage cache hit costs at most 2 ms averaged over the
+  scene, and a warm run spends under 1 s summed across loading threads on all
+  of its stages. A miss is bounded only by glslang.
+- **Render thread.** A warm Vulkan run compiles nothing: every pipeline is
+  served by the pipeline cache at under 0.2 ms each on average. A warm OpenGL
+  run still hands GLSL to the driver at first bind and relies on the driver's
+  own cache, about 5 ms per program on average. Saving the
+  pipeline cache copies it out of the driver on the render thread, at most once
+  per `PIPELINE_CACHE_SAVE_QUIET_US` and only after a pipeline was compiled;
+  hashing and file writes never run there.
+- **Memory.** One `U64` pair per shader source and atom for the lifetime of
+  `ShaderProgram`; with OpenGL program binaries enabled, one binary per
+  `glShader` between `load` and the first upload. Shader modules do not keep
+  their sources: `vkShader::load` hands the SPIR-V to `vkCreateShaderModule`
+  and stores none of the stage data, and `glShader` holds its stages only
+  until `glShader::uploadToGPU` links the program (a program that fails to
+  link keeps them). For WarScene that is about 3.6 MiB of preprocessed GLSL
+  and 6 MiB of SPIR-V that no longer stay resident. Reloading a shader reads
+  the stage cache again.
+- **Disk.** At most `Config::Shaders::MAX_CACHE_VARIANTS` folders per cache
+  level for each build type and backend, about 13 MiB per `header-<hash>`
+  folder for WarScene (21 MiB with OpenGL program binaries). The pipeline
+  cache file is capped at `MAX_PIPELINE_CACHE_FILE_BYTES` and measured about
+  3 MiB for WarScene.
 
 ## Descriptor ownership and layout
 
