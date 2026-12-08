@@ -2,20 +2,12 @@
 
 #include "Headers/PhysicsAsset.h"
 
-#include "Core/Headers/PlatformContext.h"
-#include "Graphs/Headers/SceneGraphNode.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 
 namespace Divide {
 PhysicsAsset::PhysicsAsset(RigidBodyComponent& parent) noexcept
-    : PhysicsAsset(parent, parent.parentSGN()->context().pfx())
-{
-}
-
-PhysicsAsset::PhysicsAsset(RigidBodyComponent& parent, PXDevice& pfx) noexcept
     : _parentComponent(parent)
-    , _context(pfx)
 {
 }
 

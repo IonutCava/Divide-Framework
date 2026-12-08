@@ -165,6 +165,12 @@ namespace Navigation
     constexpr U32 GEOMETRY_PARTITION_SIZE = 8u * 1024u;
 } // namespace Navigation
 
+namespace TextureCache
+{
+    /// Bump when cached texture data changes encoding or must be regenerated; it names the cache folder
+    constexpr U32 VERSION = 2u;
+} // namespace TextureCache
+
 namespace Terrain
 {
     /// Heightfields with more vertices than this generate their triangles on the high-priority task pool
@@ -356,6 +362,8 @@ namespace Lighting {
     constexpr U32 PARALLEL_BOUNDS_UPDATE_THRESHOLD = 512u;
     /// Lights per Parallel_For partition when updating bounding volumes
     constexpr U32 BOUNDS_UPDATE_PARTITION_SIZE = 256u;
+    /// Inline capacity for shadow casters whose transform changed on the latest simulation tick; larger lists grow on the heap and keep that capacity
+    constexpr U16 INTERPOLATING_SHADOW_CASTERS_INLINE = 512u;
 
     /// These settings control the clustered renderer and how we batch lights per tile & cluster
     namespace ClusteredForward {
@@ -392,6 +400,14 @@ namespace Scripting {
     /// How often hot reload checks again for a script directory that does not exist yet
     constexpr U32 WATCH_RETRY_INTERVAL_MS = 1000u;
 } // namespace Scripting
+
+namespace DayNight {
+    /// Sun calendar date used when a scene's <dayNight><timeOfDay> omits day or month: 21 June, the northern summer solstice
+    constexpr U8 DEFAULT_SUN_DAY = 21u;
+    constexpr U8 DEFAULT_SUN_MONTH = 6u;
+    /// Year for every scene sun date. It is not authored; a non-leap year keeps 29 February out of scene data
+    constexpr I32 SUN_YEAR = 2025;
+} // namespace DayNight
 
 /// Error callbacks, validations, buffer checks, etc. are controlled by this flag. Heavy performance impact!
 constexpr bool ENABLE_GPU_VALIDATION = !Build::IS_SHIPPING_BUILD;

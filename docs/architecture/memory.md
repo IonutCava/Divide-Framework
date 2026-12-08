@@ -352,3 +352,32 @@ smoke `MID_FRAME_ALLOC` record is deferred. Debug/Profile builds check owner
 thread, LIFO markers and generations; Debug fills with `0xCD`/`0xDD`;
 ASan builds poison unused arena ranges. Slab release during shrink runs inside
 `ScopedAllowHeapAllocation(AllowReason::FRAME_ARENA_SHRINK)`.
+
+## Object pools
+
+`ObjectPool<T, N, allowResize>` (`Source/Core/Headers/ObjectPool.h`) maps
+`PoolHandle`s (`Source/Core/Headers/PoolHandle.h`) to objects. The engine user
+is `GPUBuffer::GPUBufferPool`. Contract:
+
+- `PoolHandle` stays 32 bits: a 16-bit slot id (`0` is invalid), an 8-bit
+  generation and an 8-bit tag. A `static_assert` guards the size.
+- `find` and `findUnlocked` cost a bounds check, a generation compare and an
+  array read. They read the slot id only from the caller's handle.
+- A slot is free when its object pointer is `nullptr`. Free slots form an
+  intrusive FIFO list: a free slot's stored `_id` holds the next free index, so
+  the list needs no extra memory. Allocation pops the head and freeing appends
+  to the tail, both O(1). Freeing bumps the slot's generation.
+- Reuse is oldest-first. A freed slot comes back only after every other free
+  slot, so a stale handle matches a new object only after about
+  256 × (free slot count) allocations instead of 256. This lowers ABA risk but
+  does not remove it: in a nearly full pool a busy slot's generation can still
+  wrap. Callers must not keep stale handles and rely on `find` failing forever.
+- Handle ids carry no ordering or compactness guarantee. Code that sorts by
+  `PoolHandle` (for example `RenderBinGeometrySortKeyLess`) only groups equal
+  handles.
+- A full pool grows by doubling when `allowResize` is set, up to 65535 slots,
+  and the new slots join the tail of the free list. A full pool without
+  `allowResize`, or one at the slot limit, calls `DIVIDE_UNEXPECTED_CALL`.
+- `allocate` constructs and `deallocate` destroys outside the pool lock. The
+  `*Unlocked` variants expect the caller to hold the lock through
+  `ScopedLocker` or `ScopedSharedLocker`.

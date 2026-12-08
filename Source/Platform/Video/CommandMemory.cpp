@@ -22,7 +22,7 @@ namespace Divide::GFX
         static_assert( sizeof( DebugHeader ) <= ALIGNMENT );
         constexpr size_t headerBytes = Config::Build::IS_DEBUG_BUILD ? ALIGNMENT : 0u;
 
-        struct alignas( ALIGNMENT ) SizeClass
+        struct SizeClassState
         {
             moodycamel::ConcurrentQueue<void*> _free{
                 QUEUE_CAPACITY, 0u, std::max( MIN_QUEUE_PRODUCERS, to_size( std::thread::hardware_concurrency() ) + 1u )
@@ -31,6 +31,20 @@ namespace Divide::GFX
             std::atomic_size_t _peak{ 0u };
             std::array<size_t, TRIM_WINDOW_FRAMES> _recentPeaks{};
         };
+
+        // Explicit tail padding keeps each class on its own cache lines without implicit alignment padding (MSVC C4324).
+        template<size_t PaddingBytes, bool HasPadding = (PaddingBytes > 0u)>
+        struct alignas( ALIGNMENT ) PaddedSizeClass : SizeClassState
+        {
+            std::byte _padding[PaddingBytes];
+        };
+
+        template<size_t PaddingBytes>
+        struct alignas( ALIGNMENT ) PaddedSizeClass<PaddingBytes, false> : SizeClassState
+        {
+        };
+
+        using SizeClass = PaddedSizeClass<(ALIGNMENT - sizeof( SizeClassState ) % ALIGNMENT) % ALIGNMENT>;
 
         struct Pool
         {
