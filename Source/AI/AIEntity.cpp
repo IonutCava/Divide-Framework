@@ -95,9 +95,12 @@ void AIEntity::receiveMessage(AIEntity& sender,
 }
 
 void AIEntity::processMessages() {
-    DIVIDE_ASSERT(_processor);
-    _inbox.drain([this](const AIMessage& message) {
-        _processor->processMessage(*message._sender, message._type, message._content);
+    _inbox.drain([this](const AIMessage& message)
+    {
+        if (_processor)
+        {
+            _processor->processMessage(*message._sender, message._type, message._content);
+        }
     });
 }
 
@@ -150,7 +153,11 @@ bool AIEntity::setAndSurrenderAIProcessor( AIProcessor* processor )
 bool AIEntity::processInput(const U64 deltaTimeUS) {
     if (_processor) {
         _processor->init();
-        processMessages();
+    }
+
+    processMessages();
+
+    if (_processor) {
         if (!_processor->processInput(deltaTimeUS)) {
             return false;
         }

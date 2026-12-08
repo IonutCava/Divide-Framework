@@ -919,6 +919,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/unitTestCommon.cpp
                         UnitTests/Test-Engine/AllocationTrackerTestAccess.h
                         UnitTests/Test-Engine/KernelTestAccess.h
+                        UnitTests/Test-Engine/AIMessageInboxTests.cpp
                         UnitTests/Test-Engine/AllocationTrackerTests.cpp
                         UnitTests/Test-Engine/AnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
@@ -938,7 +939,6 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/FrameListenerTests.cpp
                         UnitTests/Test-Engine/FullscreenToggleTests.cpp
                         UnitTests/Test-Engine/GOAPPlannerTests.cpp
-                        UnitTests/Test-Engine/AIMessageInboxTests.cpp
                         UnitTests/Test-Engine/GeometryShapeTests.cpp
                         UnitTests/Test-Engine/GUIButtonTests.cpp
                         UnitTests/Test-Engine/ImageToolsTests.cpp

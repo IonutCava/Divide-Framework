@@ -44,7 +44,15 @@ namespace Divide::AI
         AIMsg _type{};
     };
 
+    struct AIMessageInboxTraits : moodycamel::ConcurrentQueueDefaultTraits
+    {
+        static constexpr size_t BLOCK_SIZE = 8u;
+        static constexpr size_t IMPLICIT_INITIAL_INDEX_SIZE = 4u;
+        static constexpr size_t INITIAL_IMPLICIT_PRODUCER_HASH_SIZE = 4u;
+    };
+
     /// Messages arrive from other entities' worker tasks. The owning entity drains them on its own task.
+    /// Every AI entity owns one, so the queue starts empty and grows in small blocks.
     class AIMessageInbox final
     {
       public:
@@ -53,11 +61,13 @@ namespace Divide::AI
             DIVIDE_EXPECTED_CALL( _queue.enqueue( MOV( message ) ) );
         }
 
+        /// Messages pushed from inside the handler wait for the next drain.
         template<typename Handler>
         void drain( Handler&& handler )
         {
+            size_t remaining = _queue.size_approx();
             AIMessage message{};
-            while ( _queue.try_dequeue( message ) )
+            while ( remaining-- > 0u && _queue.try_dequeue( message ) )
             {
                 handler( message );
             }
@@ -69,7 +79,7 @@ namespace Divide::AI
         }
 
       private:
-        moodycamel::ConcurrentQueue<AIMessage> _queue;
+        moodycamel::ConcurrentQueue<AIMessage, AIMessageInboxTraits> _queue{ 0u };
     };
 
 } // namespace Divide::AI
