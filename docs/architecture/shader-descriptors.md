@@ -155,8 +155,9 @@ Driver binaries skip the driver's own compile on later runs. Each file is a
 `ShaderCache::BinaryHeader` followed by opaque driver data.
 `ShaderCache::ValidateBinary` rejects a file unless the magic, version, payload
 size, payload hash, driver hash, and content key all match, and
-`ShaderCache::WriteBinary` writes a temporary sibling and renames it over the
-target, so a killed run cannot leave a partial file behind.
+`ShaderCache::WriteBinary` writes through `writeFileReplacing`, a temporary
+sibling renamed over the target, so a killed run cannot leave a partial file
+behind.
 `ShaderCache::WriteBinaryAsync` hashes and writes on the low priority task
 pool; the render thread only copies the bytes out of the driver. A rejected or
 missing binary is never an error: the backend compiles from the stage cache and
