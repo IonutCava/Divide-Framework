@@ -36,6 +36,8 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "ShaderProgramInfo.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 
+#include <EASTL/deque.h>
+
 namespace Divide {
 
 namespace Time {
@@ -80,7 +82,7 @@ private:
     Time::ProfileTimer& _queueComputeTimer;
 
     SharedMutex _queueLock;
-    std::deque<ShaderQueueElement> _shaderComputeQueue;
+    eastl::deque<ShaderQueueElement> _shaderComputeQueue;
     std::atomic_uint _maxShaderLoadsInFlight{0u};
 };
 
