@@ -2,81 +2,22 @@
 
 #pragma once
 
+#include "Platform/Video/Headers/GPUAdapter.h"
+
 #include <vulkan/vulkan_core.h>
 
 namespace Divide::VKUtil
 {
-    struct PhysicalDeviceCandidate
-    {
-        U64 _deviceLocalBytes{ 0u };
-        VkPhysicalDeviceType _type{ VK_PHYSICAL_DEVICE_TYPE_OTHER };
-        U32 _apiVersion{ 0u };
-    };
-
-    inline constexpr size_t INVALID_PHYSICAL_DEVICE_INDEX = SIZE_MAX;
-
-    [[nodiscard]] constexpr U8 PhysicalDeviceTypeRank( const VkPhysicalDeviceType type ) noexcept
+    [[nodiscard]] constexpr GPUAdapterType ToGPUAdapterType( const VkPhysicalDeviceType type ) noexcept
     {
         switch ( type )
         {
-            case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:   return 4u;
-            case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return 3u;
-            case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:    return 2u;
-            case VK_PHYSICAL_DEVICE_TYPE_CPU:            return 1u;
-            default:                                     return 0u;
+            case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:   return GPUAdapterType::DISCRETE;
+            case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return GPUAdapterType::INTEGRATED;
+            case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:    return GPUAdapterType::VIRTUAL;
+            case VK_PHYSICAL_DEVICE_TYPE_CPU:            return GPUAdapterType::CPU;
+            default:                                     return GPUAdapterType::OTHER;
         }
-    }
-
-    [[nodiscard]] constexpr const char* PhysicalDeviceTypeName( const VkPhysicalDeviceType type ) noexcept
-    {
-        switch ( type )
-        {
-            case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:   return "discrete";
-            case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return "integrated";
-            case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:    return "virtual";
-            case VK_PHYSICAL_DEVICE_TYPE_CPU:            return "cpu";
-            default:                                     return "other";
-        }
-    }
-
-    /// Picks among devices that already meet every engine requirement: the best device type wins
-    /// (discrete, integrated, virtual, CPU, other), then the most device-local memory, then the newest
-    /// Vulkan API version (two installed drivers can expose the same GPU), then enumeration order.
-    [[nodiscard]] constexpr size_t PickPhysicalDevice( const std::span<const PhysicalDeviceCandidate> candidates ) noexcept
-    {
-        size_t best = INVALID_PHYSICAL_DEVICE_INDEX;
-        for ( size_t i = 0u; i < candidates.size(); ++i )
-        {
-            if ( best == INVALID_PHYSICAL_DEVICE_INDEX )
-            {
-                best = i;
-                continue;
-            }
-
-            const PhysicalDeviceCandidate& candidate = candidates[i];
-            const PhysicalDeviceCandidate& current = candidates[best];
-            const U8 candidateRank = PhysicalDeviceTypeRank( candidate._type );
-            const U8 currentRank = PhysicalDeviceTypeRank( current._type );
-            if ( candidateRank != currentRank )
-            {
-                if ( candidateRank > currentRank )
-                {
-                    best = i;
-                }
-            }
-            else if ( candidate._deviceLocalBytes != current._deviceLocalBytes )
-            {
-                if ( candidate._deviceLocalBytes > current._deviceLocalBytes )
-                {
-                    best = i;
-                }
-            }
-            else if ( candidate._apiVersion > current._apiVersion )
-            {
-                best = i;
-            }
-        }
-        return best;
     }
 
     [[nodiscard]] constexpr U64 DeviceLocalMemoryBytes( const VkPhysicalDeviceMemoryProperties& memory ) noexcept
@@ -90,5 +31,42 @@ namespace Divide::VKUtil
             }
         }
         return bytes;
+    }
+
+    /// Compares every VkBool32 member of a Vulkan feature struct. Extensible structs (VkPhysicalDeviceVulkan1xFeatures)
+    /// start their feature bits after the sType/pNext header; VkPhysicalDeviceFeatures has no header.
+    template<typename Features>
+    [[nodiscard]] constexpr size_t FirstFeatureOffset() noexcept
+    {
+        if constexpr ( std::is_same_v<Features, VkPhysicalDeviceFeatures> )
+        {
+            return 0u;
+        }
+        else
+        {
+            return offsetof( Features, pNext ) + sizeof( void* );
+        }
+    }
+
+    template<typename Features>
+    [[nodiscard]] bool HasRequiredFeatures( const Features& required, const Features& available ) noexcept
+    {
+        constexpr size_t firstFeature = FirstFeatureOffset<Features>();
+        constexpr size_t featureCount = ( sizeof( Features ) - firstFeature ) / sizeof( VkBool32 );
+
+        const U8* requiredBytes = reinterpret_cast<const U8*>( &required ) + firstFeature;
+        const U8* availableBytes = reinterpret_cast<const U8*>( &available ) + firstFeature;
+        for ( size_t i = 0u; i < featureCount; ++i )
+        {
+            VkBool32 requiredBit = VK_FALSE;
+            VkBool32 availableBit = VK_FALSE;
+            std::memcpy( &requiredBit, requiredBytes + i * sizeof( VkBool32 ), sizeof( VkBool32 ) );
+            std::memcpy( &availableBit, availableBytes + i * sizeof( VkBool32 ), sizeof( VkBool32 ) );
+            if ( requiredBit == VK_TRUE && availableBit != VK_TRUE )
+            {
+                return false;
+            }
+        }
+        return true;
     }
 }

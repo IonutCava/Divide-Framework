@@ -15,7 +15,22 @@ namespace Divide
 
     namespace
     {
-        [[nodiscard]] std::array<char, VK_UUID_SIZE * 2u + 1u> PhysicalDeviceUUID( const VkPhysicalDevice device ) noexcept
+        constexpr const char* REQUIRED_DEVICE_EXTENSIONS[] = {
+            VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME,
+            VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME,
+            VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME //< Core in VK 1.4 but throws validation errors if missing
+        };
+
+        struct RequiredFeatures
+        {
+            VkPhysicalDeviceVulkan14Features _vk14{};
+            VkPhysicalDeviceVulkan13Features _vk13{};
+            VkPhysicalDeviceVulkan12Features _vk12{};
+            VkPhysicalDeviceVulkan11Features _vk11{};
+            VkPhysicalDeviceFeatures _vk10{};
+        };
+
+        [[nodiscard]] GPUAdapterInfo DescribePhysicalDevice( const VkPhysicalDevice device )
         {
             VkPhysicalDeviceIDProperties identity{};
             identity.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES;
@@ -24,12 +39,94 @@ namespace Divide
             properties.pNext = &identity;
             vkGetPhysicalDeviceProperties2( device, &properties );
 
-            std::array<char, VK_UUID_SIZE * 2u + 1u> uuid{};
+            VkPhysicalDeviceMemoryProperties memory{};
+            vkGetPhysicalDeviceMemoryProperties( device, &memory );
+
+            GPUAdapterInfo info{};
+            info._name = properties.properties.deviceName;
+            info._deviceLocalBytes = VKUtil::DeviceLocalMemoryBytes( memory );
+            info._apiVersion = properties.properties.apiVersion;
+            info._type = VKUtil::ToGPUAdapterType( properties.properties.deviceType );
             for ( size_t i = 0u; i < VK_UUID_SIZE; ++i )
             {
-                std::snprintf( uuid.data() + i * 2u, 3u, "%02x", to_U32( identity.deviceUUID[i] ) );
+                std::snprintf( info._uuid.data() + i * 2u, 3u, "%02x", to_U32( identity.deviceUUID[i] ) );
             }
-            return uuid;
+            return info;
+        }
+
+        /// Names the first requirement an adapter rejected by vk-bootstrap fails. Display only: support itself comes from vk-bootstrap.
+        void DescribeUnsupportedAdapter( const VkPhysicalDevice device, const VkSurfaceKHR surface, const RequiredFeatures& required, GPUAdapterInfo& info )
+        {
+            if ( VK_API_VERSION_MAJOR( info._apiVersion ) == 1u && VK_API_VERSION_MINOR( info._apiVersion ) < Config::MINIMUM_VULKAN_MINOR_VERSION )
+            {
+                info._support = GPUAdapterSupport::API_VERSION;
+                info._supportDetail = Util::StringFormat( "{}.{}.{} < 1.{}",
+                                                          VK_API_VERSION_MAJOR( info._apiVersion ),
+                                                          VK_API_VERSION_MINOR( info._apiVersion ),
+                                                          VK_API_VERSION_PATCH( info._apiVersion ),
+                                                          Config::MINIMUM_VULKAN_MINOR_VERSION );
+                return;
+            }
+
+            U32 extensionCount = 0u;
+            vkEnumerateDeviceExtensionProperties( device, nullptr, &extensionCount, nullptr );
+            vector<VkExtensionProperties> extensions( extensionCount );
+            vkEnumerateDeviceExtensionProperties( device, nullptr, &extensionCount, extensions.data() );
+            for ( const char* requiredExtension : REQUIRED_DEVICE_EXTENSIONS )
+            {
+                const bool present = eastl::any_of( extensions.cbegin(), extensions.cend(), [requiredExtension]( const VkExtensionProperties& extension )
+                {
+                    return std::strcmp( extension.extensionName, requiredExtension ) == 0;
+                } );
+                if ( !present )
+                {
+                    info._support = GPUAdapterSupport::MISSING_EXTENSION;
+                    info._supportDetail = requiredExtension;
+                    return;
+                }
+            }
+
+            RequiredFeatures available{};
+            available._vk14.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES;
+            available._vk13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+            available._vk13.pNext = &available._vk14;
+            available._vk12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+            available._vk12.pNext = &available._vk13;
+            available._vk11.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
+            available._vk11.pNext = &available._vk12;
+            VkPhysicalDeviceFeatures2 features{};
+            features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+            features.pNext = &available._vk11;
+            vkGetPhysicalDeviceFeatures2( device, &features );
+            available._vk10 = features.features;
+
+            const char* missingFeatures = !VKUtil::HasRequiredFeatures( required._vk10, available._vk10 ) ? "Vulkan 1.0"
+                                        : !VKUtil::HasRequiredFeatures( required._vk11, available._vk11 ) ? "Vulkan 1.1"
+                                        : !VKUtil::HasRequiredFeatures( required._vk12, available._vk12 ) ? "Vulkan 1.2"
+                                        : !VKUtil::HasRequiredFeatures( required._vk13, available._vk13 ) ? "Vulkan 1.3"
+                                        : !VKUtil::HasRequiredFeatures( required._vk14, available._vk14 ) ? "Vulkan 1.4"
+                                        : nullptr;
+            if ( missingFeatures != nullptr )
+            {
+                info._support = GPUAdapterSupport::MISSING_FEATURES;
+                info._supportDetail = missingFeatures;
+                return;
+            }
+
+            U32 familyCount = 0u;
+            vkGetPhysicalDeviceQueueFamilyProperties( device, &familyCount, nullptr );
+            bool canPresent = false;
+            for ( U32 family = 0u; family < familyCount && !canPresent; ++family )
+            {
+                VkBool32 supported = VK_FALSE;
+                canPresent = vkGetPhysicalDeviceSurfaceSupportKHR( device, family, surface, &supported ) == VK_SUCCESS && supported == VK_TRUE;
+            }
+            info._support = canPresent ? GPUAdapterSupport::OTHER_REQUIREMENT : GPUAdapterSupport::NO_PRESENTATION;
+        }
+
+        [[nodiscard]] string DescribeAPIVersion( const U32 apiVersion )
+        {
+            return Util::StringFormat( "{}.{}.{}", VK_API_VERSION_MAJOR( apiVersion ), VK_API_VERSION_MINOR( apiVersion ), VK_API_VERSION_PATCH( apiVersion ) );
         }
 
         [[noreturn]] void FinishVulkanDeviceLost( std::FILE* output, const char* operation, const VKDevice* device ) noexcept
@@ -77,7 +174,7 @@ namespace Divide
         s_smokeFailureState._deviceLossFailure = output;
     }
 
-    VKDevice::VKDevice( vkb::Instance& instance, VkSurfaceKHR targetSurface )
+    VKDevice::VKDevice( vkb::Instance& instance, VkSurfaceKHR targetSurface, const std::string_view preferredGPUUUID, const std::string_view preferredGPUName )
     {
         supportsDescriptorBuffers(true);
 
@@ -149,68 +246,121 @@ namespace Divide
                         .set_minimum_version( 1, Config::MINIMUM_VULKAN_MINOR_VERSION )
                         .set_surface( targetSurface )
                         .prefer_gpu_device_type( vkb::PreferredDeviceType::discrete )
-                        .add_required_extension( VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME )
-                        .add_required_extension( VK_EXT_DESCRIPTOR_BUFFER_EXTENSION_NAME )
-                        .add_required_extension( VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME ) //< Core in VK 1.4 but throws validation errors if missing
                         .set_required_features( vk10features )
                         .set_required_features_11( vk11features )
                         .set_required_features_12( vk12features )
                         .set_required_features_13( vk13features )
                         .set_required_features_14( vk14features );
 
+        for ( const char* extension : REQUIRED_DEVICE_EXTENSIONS )
+        {
+            selector.add_required_extension( extension );
+        }
+
         vulkanMinorVersion( Config::MINIMUM_VULKAN_MINOR_VERSION );
-        vkb::Result<std::vector<vkb::PhysicalDevice>> physicalDeviceSelection = selector.select_devices();
-        if ( !physicalDeviceSelection )
+        const vkb::Result<std::vector<vkb::PhysicalDevice>> physicalDeviceSelection = selector.select_devices();
+        const std::vector<vkb::PhysicalDevice> noSuitableDevices{};
+        const std::vector<vkb::PhysicalDevice>& suitableDevices = physicalDeviceSelection ? physicalDeviceSelection.value() : noSuitableDevices;
+
+        RequiredFeatures requiredFeatures{};
+        requiredFeatures._vk10 = vk10features;
+        requiredFeatures._vk11 = vk11features;
+        requiredFeatures._vk12 = vk12features;
+        requiredFeatures._vk13 = vk13features;
+        requiredFeatures._vk14 = vk14features;
+
+        U32 physicalDeviceCount = 0u;
+        vkEnumeratePhysicalDevices( instance.instance, &physicalDeviceCount, nullptr );
+        vector<VkPhysicalDevice> physicalDevices( physicalDeviceCount );
+        vkEnumeratePhysicalDevices( instance.instance, &physicalDeviceCount, physicalDevices.data() );
+        physicalDevices.resize( physicalDeviceCount );
+
+        vector<size_t> suitableIndex( physicalDevices.size(), INVALID_GPU_ADAPTER_INDEX );
+        _gpuSelection._adapters.resize( physicalDevices.size() );
+        for ( size_t i = 0u; i < physicalDevices.size(); ++i )
         {
-            Console::errorfn( LOCALE_STR( "ERROR_VK_INIT" ), physicalDeviceSelection.error().message().c_str() );
-            return;
+            GPUAdapterInfo& adapter = _gpuSelection._adapters[i];
+            adapter = DescribePhysicalDevice( physicalDevices[i] );
+            for ( size_t j = 0u; j < suitableDevices.size(); ++j )
+            {
+                if ( suitableDevices[j].physical_device == physicalDevices[i] )
+                {
+                    suitableIndex[i] = j;
+                    adapter._support = GPUAdapterSupport::SUPPORTED;
+                    break;
+                }
+            }
+            if ( !adapter.supported() )
+            {
+                DescribeUnsupportedAdapter( physicalDevices[i], targetSurface, requiredFeatures, adapter );
+            }
         }
 
-        const std::vector<vkb::PhysicalDevice>& suitableDevices = physicalDeviceSelection.value();
-        vector<VKUtil::PhysicalDeviceCandidate> candidates( suitableDevices.size() );
-        for ( size_t i = 0u; i < suitableDevices.size(); ++i )
-        {
-            candidates[i]._type = suitableDevices[i].properties.deviceType;
-            candidates[i]._deviceLocalBytes = VKUtil::DeviceLocalMemoryBytes( suitableDevices[i].memory_properties );
-            candidates[i]._apiVersion = suitableDevices[i].properties.apiVersion;
-        }
+        const std::span<const GPUAdapterInfo> adapters{ _gpuSelection._adapters.data(), _gpuSelection._adapters.size() };
+        const GPUAdapterChoice choice = PickGPUAdapter( adapters, preferredGPUUUID, preferredGPUName );
+        _gpuSelection._preferredUUID = string{ preferredGPUUUID.data(), preferredGPUUUID.size() };
+        _gpuSelection._preferredName = string{ preferredGPUName.data(), preferredGPUName.size() };
+        _gpuSelection._automaticIndex = PickGPUAdapter( adapters, {}, {} )._index;
+        _gpuSelection._activeIndex = choice._index;
+        _gpuSelection._outcome = choice._outcome;
 
-        const size_t selectedDevice = VKUtil::PickPhysicalDevice( std::span<const VKUtil::PhysicalDeviceCandidate>{ candidates.data(), candidates.size() } );
-        if ( selectedDevice == VKUtil::INVALID_PHYSICAL_DEVICE_INDEX )
+        for ( size_t i = 0u; i < adapters.size(); ++i )
         {
-            Console::errorfn( LOCALE_STR( "ERROR_VK_INIT" ), "no suitable physical device" );
-            return;
-        }
-
-        std::array<char, VK_UUID_SIZE * 2u + 1u> selectedUUID{};
-        for ( size_t i = 0u; i < suitableDevices.size(); ++i )
-        {
-            const vkb::PhysicalDevice& device = suitableDevices[i];
-            const char* typeName = VKUtil::PhysicalDeviceTypeName( candidates[i]._type );
-            const U64 deviceLocalMiB = candidates[i]._deviceLocalBytes / ( 1024u * 1024u );
+            const GPUAdapterInfo& adapter = adapters[i];
+            const U64 deviceLocalMiB = adapter._deviceLocalBytes / ( 1024u * 1024u );
+            const string apiVersion = DescribeAPIVersion( adapter._apiVersion );
+            const char* typeName = Names::gpuAdapterType[to_base( adapter._type )];
+            const char* supportName = Names::gpuAdapterSupport[to_base( adapter._support )];
             Console::printfn( LOCALE_STR( "VK_DEVICE_CANDIDATE" ),
                               i,
-                              device.properties.deviceName,
+                              adapter._name.c_str(),
                               typeName,
                               deviceLocalMiB,
-                              i == selectedDevice ? " (selected)" : "" );
+                              apiVersion.c_str(),
+                              adapter.supported() ? supportName : Util::StringFormat( "{} ({})", supportName, adapter._supportDetail.c_str() ).c_str(),
+                              i == choice._index ? " (selected)" : "" );
 
             if ( RenderSmokeTest::Enabled() )
             {
-                const std::array<char, VK_UUID_SIZE * 2u + 1u> uuid = PhysicalDeviceUUID( device.physical_device );
-                RenderSmokeTest::ReportGPUCandidate( i, i == selectedDevice, typeName, deviceLocalMiB, uuid.data(), device.properties.deviceName );
-                if ( i == selectedDevice )
-                {
-                    selectedUUID = uuid;
-                }
+                RenderSmokeTest::ReportGPUCandidate( i, i == choice._index, adapter.supported(), typeName, deviceLocalMiB, apiVersion.c_str(),
+                                                     adapter.supported() ? "none" : supportName, adapter._uuid.data(), adapter._name.c_str() );
             }
         }
-        if ( RenderSmokeTest::Enabled() )
+
+        if ( !GPUPreferenceHonoured( choice._outcome ) )
         {
-            RenderSmokeTest::ReportGPU( selectedUUID.data(), suitableDevices[selectedDevice].properties.deviceName );
+            Console::warnfn( LOCALE_STR( "VK_GPU_PREFERENCE_FALLBACK" ),
+                             preferredGPUName.empty() ? "<unnamed>" : string{ preferredGPUName.data(), preferredGPUName.size() }.c_str(),
+                             preferredGPUUUID.empty() ? "<none>" : string{ preferredGPUUUID.data(), preferredGPUUUID.size() }.c_str(),
+                             Names::gpuPreferenceOutcome[to_base( choice._outcome )] );
         }
 
-        _physicalDevice = suitableDevices[selectedDevice];
+        if ( RenderSmokeTest::Enabled() )
+        {
+            const string preferredUUID{ preferredGPUUUID.data(), preferredGPUUUID.size() };
+            const string preferredName{ preferredGPUName.data(), preferredGPUName.size() };
+            RenderSmokeTest::ReportGPUPreference( Names::gpuPreferenceOutcome[to_base( choice._outcome )],
+                                                  preferredUUID.empty() ? "none" : preferredUUID.c_str(),
+                                                  preferredName.empty() ? "none" : preferredName.c_str() );
+            if ( !GPUPreferenceHonoured( choice._outcome ) )
+            {
+                RenderSmokeTest::Fail( "gpu_preference", Names::gpuPreferenceOutcome[to_base( choice._outcome )], RenderSmokeTest::GPU_PREFERENCE_FAILURE_EXIT );
+            }
+        }
+
+        if ( choice._index == INVALID_GPU_ADAPTER_INDEX )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_VK_INIT" ),
+                              physicalDeviceSelection ? "no suitable physical device" : physicalDeviceSelection.error().message().c_str() );
+            return;
+        }
+
+        if ( RenderSmokeTest::Enabled() )
+        {
+            RenderSmokeTest::ReportGPU( adapters[choice._index]._uuid.data(), adapters[choice._index]._name.c_str() );
+        }
+
+        _physicalDevice = suitableDevices[suitableIndex[choice._index]];
 
         {
             // VK_EXT_descriptor_heap is not enabled/used yet (planned future descriptor model). Only log availability.

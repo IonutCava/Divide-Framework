@@ -1451,12 +1451,21 @@ namespace Divide::RenderSmokeTest
         }
     }
 
-    void ReportGPUCandidate( const size_t index, const bool selected, const char* type, const U64 deviceLocalMiB, const char* uuid, const char* name ) noexcept
+    void ReportGPUCandidate( const size_t index, const bool selected, const bool supported, const char* type, const U64 deviceLocalMiB,
+                             const char* apiVersion, const char* reason, const char* uuid, const char* name ) noexcept
     {
         if ( Enabled() )
         {
-            Emit( "GPU_CANDIDATE index=%zu selected=%u type=%s device_local_mib=%" PRIu64 " uuid=%s name=%s",
-                  index, selected ? 1u : 0u, type, deviceLocalMiB, uuid, name );
+            Emit( "GPU_CANDIDATE index=%zu selected=%u supported=%u type=%s device_local_mib=%" PRIu64 " api=%s reason=%s uuid=%s name=%s",
+                  index, selected ? 1u : 0u, supported ? 1u : 0u, type, deviceLocalMiB, apiVersion, reason, uuid, name );
+        }
+    }
+
+    void ReportGPUPreference( const char* outcome, const char* uuid, const char* name ) noexcept
+    {
+        if ( Enabled() )
+        {
+            Emit( "GPU_PREFERENCE outcome=%s uuid=%s name=%s", outcome, uuid, name );
         }
     }
 
