@@ -67,8 +67,6 @@ namespace Divide {
 
     bool vkShader::load(const ShaderProgram::LoadData& data)
     {
-        _loadData = data;
-
         _valid = false;
         _multiDrawCompatible = false;
 
