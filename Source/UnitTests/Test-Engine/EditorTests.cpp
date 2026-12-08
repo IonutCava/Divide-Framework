@@ -286,27 +286,36 @@ namespace Divide
     }
 #endif
 
-    TEST_CASE( "Scientific display formats accept scientific input so displayed values parse back", "[editor]" )
+    TEST_CASE( "Floating-point fields accept scientific input whatever their display format", "[editor]" )
     {
-        CHECK( Util::FormatUsesScientificNotation( "%.2e" ) );
-        CHECK( Util::FormatUsesScientificNotation( "%E" ) );
-        CHECK( Util::FormatUsesScientificNotation( "%10.3g" ) );
-        CHECK( Util::FormatUsesScientificNotation( "Variance: %.2e" ) );
-        CHECK_FALSE( Util::FormatUsesScientificNotation( "%.6f" ) );
-        CHECK_FALSE( Util::FormatUsesScientificNotation( "%d degrees" ) );
-        CHECK_FALSE( Util::FormatUsesScientificNotation( "100%% %.1f" ) );
-        CHECK_FALSE( Util::FormatUsesScientificNotation( "" ) );
-        CHECK_FALSE( Util::FormatUsesScientificNotation( nullptr ) );
+        constexpr std::array floatingPointTypes
+        {
+            PushConstantType::FLOAT, PushConstantType::DOUBLE,
+            PushConstantType::VEC2, PushConstantType::VEC3, PushConstantType::VEC4,
+            PushConstantType::DVEC2, PushConstantType::DVEC3, PushConstantType::DVEC4,
+            PushConstantType::MAT2, PushConstantType::MAT3, PushConstantType::MAT4,
+            PushConstantType::DMAT2, PushConstantType::DMAT3, PushConstantType::DMAT4,
+            PushConstantType::FCOLOUR3, PushConstantType::FCOLOUR4
+        };
 
-        EditorComponentField field = {};
-        field._format = "%.2e";
-        CHECK( (Util::GetDefaultFlagsForField( field ) & ImGuiInputTextFlags_CharsScientific) != 0 );
-        CHECK( (Util::GetDefaultFlagsForField( field ) & ImGuiInputTextFlags_CharsDecimal) == 0 );
-        field._format = "%.3f";
-        CHECK( (Util::GetDefaultFlagsForField( field ) & ImGuiInputTextFlags_CharsDecimal) != 0 );
-        field._hexadecimal = true;
-        field._format = "%.2e";
-        CHECK( (Util::GetDefaultFlagsForField( field ) & ImGuiInputTextFlags_CharsScientific) == 0 );
+        for ( U8 i = 0u; i < to_U8( PushConstantType::COUNT ); ++i )
+        {
+            const PushConstantType type = static_cast<PushConstantType>(i);
+            const bool isFloatingPoint = std::find( floatingPointTypes.begin(), floatingPointTypes.end(), type ) != floatingPointTypes.end();
+            CAPTURE( i );
+
+            EditorComponentField field = {};
+            field._basicType = type;
+            field._format = "%.3f";
+            const ImGuiInputTextFlags flags = Util::GetDefaultFlagsForField( field );
+            CHECK( ((flags & ImGuiInputTextFlags_CharsScientific) != 0) == isFloatingPoint );
+            CHECK( ((flags & ImGuiInputTextFlags_CharsDecimal) != 0) == !isFloatingPoint );
+
+            field._hexadecimal = true;
+            const ImGuiInputTextFlags hexFlags = Util::GetDefaultFlagsForField( field );
+            CHECK( (hexFlags & ImGuiInputTextFlags_CharsHexadecimal) != 0 );
+            CHECK( (hexFlags & (ImGuiInputTextFlags_CharsScientific | ImGuiInputTextFlags_CharsDecimal)) == 0 );
+        }
     }
 
     TEST_CASE( "Field edits on tiny floats count as changes for the setter and undo history", "[editor]" )
