@@ -60,6 +60,123 @@ namespace Divide
         CHECK( PoolProbe::s_alive.load() == 0 );
     }
 
+    TEST_CASE( "Object pool stale handles survive more reuses than the generation can count", "[object_pool]" )
+    {
+        // With lowest-slot-first reuse, 256 allocate/free cycles hand the stale slot its old generation again.
+        ObjectPool<PoolProbe, 64u, false> pool;
+        const PoolHandle stale = pool.allocate( 0u );
+        pool.deallocate( stale );
+
+        constexpr U32 cycles = 1024u;
+        U32 staleMatches = 0u;
+        for ( U32 i = 1u; i <= cycles; ++i )
+        {
+            const PoolHandle current = pool.allocate( i );
+            if ( pool.find( stale ) != nullptr )
+            {
+                ++staleMatches;
+            }
+            pool.deallocate( current );
+        }
+
+        CHECK( staleMatches == 0u );
+        CHECK( PoolProbe::s_alive.load() == 0 );
+    }
+
+    TEST_CASE( "Object pool reuses freed slots oldest-first", "[object_pool]" )
+    {
+        ObjectPool<PoolProbe, 4u, false> pool;
+        const PoolHandle a = pool.allocate( 1u );
+        pool.deallocate( a );
+
+        // The freed slot queues behind the slots that were never used.
+        const PoolHandle b = pool.allocate( 2u );
+        const PoolHandle c = pool.allocate( 3u );
+        const PoolHandle d = pool.allocate( 4u );
+        CHECK( b._id == 2u );
+        CHECK( c._id == 3u );
+        CHECK( d._id == 4u );
+
+        const PoolHandle e = pool.allocate( 5u );
+        CHECK( e._id == a._id );
+
+        pool.deallocate( c );
+        pool.deallocate( e );
+        pool.deallocate( b );
+        const PoolHandle first = pool.allocate( 6u );
+        const PoolHandle second = pool.allocate( 7u );
+        const PoolHandle third = pool.allocate( 8u );
+        CHECK( first._id == c._id );
+        CHECK( second._id == e._id );
+        CHECK( third._id == b._id );
+        CHECK( pool.find( first )->_value == 6u );
+        CHECK( pool.find( second )->_value == 7u );
+        CHECK( pool.find( third )->_value == 8u );
+        CHECK( pool.find( d )->_value == 4u );
+
+        for ( const PoolHandle handle : { first, second, third, d } )
+        {
+            pool.deallocate( handle );
+        }
+        CHECK( PoolProbe::s_alive.load() == 0 );
+    }
+
+    TEST_CASE( "Full fixed-size object pool keeps serving freed slots", "[object_pool]" )
+    {
+        // Allocating from a full pool without resize is a fatal programming error and cannot be exercised here.
+        ObjectPool<PoolProbe, 4u, false> pool;
+        std::array<PoolHandle, 4u> handles{};
+        for ( U32 round = 0u; round < 3u; ++round )
+        {
+            for ( U32 i = 0u; i < handles.size(); ++i )
+            {
+                handles[i] = pool.allocate( round * 10u + i );
+            }
+            for ( U32 i = 0u; i < handles.size(); ++i )
+            {
+                REQUIRE( pool.find( handles[i] ) != nullptr );
+                CHECK( pool.find( handles[i] )->_value == round * 10u + i );
+            }
+            for ( const PoolHandle handle : handles )
+            {
+                pool.deallocate( handle );
+                CHECK( pool.find( handle ) == nullptr );
+            }
+        }
+        CHECK( PoolProbe::s_alive.load() == 0 );
+    }
+
+    TEST_CASE( "Object pool grows only once its free slots run out", "[object_pool]" )
+    {
+        ProbePool pool;
+        const PoolHandle a = pool.allocate( 1u );
+        const PoolHandle b = pool.allocate( 2u );
+        pool.deallocate( a );
+
+        const PoolHandle reused = pool.allocate( 3u );
+        CHECK( reused._id == a._id );
+
+        const PoolHandle grown = pool.allocate( 4u );
+        CHECK( grown._id == 3u );
+        const PoolHandle next = pool.allocate( 5u );
+        CHECK( next._id == 4u );
+
+        pool.deallocate( grown );
+        const PoolHandle afterGrowth = pool.allocate( 6u );
+        CHECK( afterGrowth._id == grown._id );
+        CHECK( pool.find( grown ) == nullptr );
+        CHECK( pool.find( b )->_value == 2u );
+        CHECK( pool.find( reused )->_value == 3u );
+        CHECK( pool.find( next )->_value == 5u );
+        CHECK( pool.find( afterGrowth )->_value == 6u );
+
+        for ( const PoolHandle handle : { b, reused, next, afterGrowth } )
+        {
+            pool.deallocate( handle );
+        }
+        CHECK( PoolProbe::s_alive.load() == 0 );
+    }
+
     TEST_CASE( "Object pool grows past its initial capacity", "[object_pool]" )
     {
         ProbePool pool;
@@ -173,7 +290,9 @@ namespace Divide
 
     TEST_CASE( "Object pool survives concurrent allocation and deallocation", "[object_pool][threading]" )
     {
-        ProbePool pool;
+        // Each worker checks its freed handle after other workers may have reused the slot. Enough free slots keep
+        // that slot's 8-bit generation from wrapping within the test's total allocation count.
+        ObjectPool<PoolProbe, 256u, true> pool;
         constexpr U32 workerCount = 4u;
         constexpr U32 iterations = 500u;
         std::atomic_uint mismatches{ 0u };
