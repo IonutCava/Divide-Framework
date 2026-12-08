@@ -439,7 +439,9 @@ created after the frame's `PrepareGPUBuffers` is not backed by `_gpuData` yet:
 indirection-to-transform link waits in `_pendingTransformLinks`, and the next
 `PrepareGPUBuffers` grows `_gpuData`, applies the links and recreates the GPU
 buffers. `prepareNodeData` and `prepareRenderQueues` keep such a node out of the render
-bins, so it is first drawn on that frame.
+bins until both of its slots are backed, so it is first drawn on that frame.
+The tables are backed one after the other, so a component created in between can own a
+backed slot in one table and an unbacked one in the other; the guard checks both.
 
 `Source/UnitTests/Test-Engine/RendererTests.cpp` covers the sizing policy, the
 tracker, the render bin reservation and concurrent `VisibleNodeList` fills,

@@ -572,6 +572,14 @@ namespace Divide
         return Attorney::RenderingCompRenderPassExecutor::claimNodePreparation( rComp, dataType, g_nodePreparationEpoch );
     }
 
+    bool RenderPassExecutor::HasBackedPerNodeSlots( RenderingComponent* rComp )
+    {
+        // The two tables are backed one after the other in PrepareGPUBuffers, so a component created in between can own a backed
+        // slot in one table and an unbacked one in the other. Both must be backed before it may be drawn.
+        return Attorney::RenderingCompRenderPassExecutor::getIndirectionBufferEntry( rComp ) < s_indirectionBuffer._data._gpuData.size() &&
+               Attorney::RenderingCompRenderPassExecutor::getIndirectionNodeData( rComp )._transformIDX < s_transformBuffer._data._gpuData.size();
+    }
+
     RenderPassExecutor::ParseResult RenderPassExecutor::processVisibleNodeTransform(RenderingComponent* rComp, const D64 interpolationFactor, U32& transformIDXOut)
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
@@ -1205,14 +1213,13 @@ namespace Divide
             const auto cbk = [&]( const U32 start, const U32 end )
             {
                 GFX::MemoryBarrierCommand postDrawMemCmd{};
-                const size_t backedSlots = s_indirectionBuffer._data._gpuData.size();
                 for ( U32 i = start; i < end; ++i )
                 {
                     VisibleNode& node = _visibleNodesCache.node( i );
                     RenderingComponent* rComp = node._node->get<RenderingComponent>();
-                    if ( Attorney::RenderingCompRenderPassExecutor::getIndirectionBufferEntry( rComp ) >= backedSlots )
+                    if ( !HasBackedPerNodeSlots( rComp ) )
                     {
-                        // Created after this frame's PrepareGPUBuffers: it has no GPU slot yet, so it joins no queue until the next frame
+                        // Created after this frame's PrepareGPUBuffers: it joins no queue until the next frame
                         continue;
                     }
                     if ( node.prepareDraw( [&]
@@ -1341,13 +1348,12 @@ namespace Divide
         const auto cbk = [&]( const U32 start, const U32 end )
         {
             GFX::MemoryBarrierCommand postDrawMemCmd{};
-            const size_t backedSlots = s_indirectionBuffer._data._gpuData.size();
             for ( U32 i = start; i < end; ++i )
             {
                 const VisibleNode& node = _visibleNodesCache.node( i );
                 SceneGraphNode* sgn = node._node;
                 RenderingComponent* rComp = sgn->get<RenderingComponent>();
-                if ( Attorney::RenderingCompRenderPassExecutor::getIndirectionBufferEntry( rComp ) >= backedSlots )
+                if ( !HasBackedPerNodeSlots( rComp ) )
                 {
                     continue;
                 }

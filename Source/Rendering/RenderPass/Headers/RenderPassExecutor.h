@@ -398,6 +398,7 @@ private:
 
     ParseResult processVisibleNodeTransform(RenderingComponent* rComp, D64 interpolationFactor, U32& transformIDXOut);
     [[nodiscard]] static bool NodeNeedsUpdate( RenderingComponent* rComp, U8 dataType );
+    [[nodiscard]] static bool HasBackedPerNodeSlots( RenderingComponent* rComp );
 
     // Returns true on a cache hit
     ParseResult processVisibleNodeMaterial( RenderingComponent* rComp, U32& materialIDXOut, U32& indirectionIDXOut );
