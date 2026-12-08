@@ -33,10 +33,13 @@ keep OpenGL on GLSL unless that path has been validated. Check
 `XML/config.xml` and the shader cache settings before changing backend inputs.
 
 Editing a shader atom recompiles every program that includes it.
-`ShaderProgram::OnAtomChange` runs on the file-watcher thread and scans each
-program's `_usedAtomIDs` under a shared `s_programLock`. A load builds the new
-atom set locally and swaps it in under an exclusive `s_programLock`, so the
-watcher never sees a set that is being rebuilt.
+`ShaderProgram::OnAtomChange` runs on the main thread, called from
+`FileWatcherManager::update()` in the kernel loop, and scans each program's
+`_usedAtomIDs` under a shared `s_programLock`. Loads run on loader tasks, so a
+load builds the new atom set locally and publishes it under an exclusive
+`s_programLock`; the scan never sees a set that is being rebuilt. A successful
+load replaces the set. A failed load adds its atoms to the existing set, so
+fixing the atom that broke the load still triggers a recompile.
 
 Preprocessing must fail explicitly on missing shader sections, unresolved
 includes, invalid reflection, or incompatible cache data. Do not silently drop

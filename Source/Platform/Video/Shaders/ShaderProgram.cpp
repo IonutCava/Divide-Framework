@@ -1766,10 +1766,19 @@ namespace Divide
         glswSetPath(( Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator).c_str(), ".glsl" );
 
         eastl::vector_set<U64> usedAtomIDs;
+        bool loaded = false;
         SCOPE_EXIT
         {
             LockGuard<SharedMutex> lock( s_programLock );
-            _usedAtomIDs = MOV( usedAtomIDs );
+            if ( loaded )
+            {
+                _usedAtomIDs = MOV( usedAtomIDs );
+            }
+            else
+            {
+                // A failed load keeps the atoms it already tracked, so fixing the broken atom still triggers a recompile.
+                _usedAtomIDs.insert( usedAtomIDs.begin(), usedAtomIDs.end() );
+            }
         };
 
         std::array<U64, to_base( ShaderType::COUNT )> orderedFiles{};
@@ -1843,6 +1852,7 @@ namespace Divide
             initDrawDescriptorSetLayout( loadDataPerFile );
         }
 
+        loaded = true;
         return true;
     }
 
