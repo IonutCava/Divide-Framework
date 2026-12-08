@@ -295,9 +295,9 @@ Sky::Sky( const ResourceDescriptor<Sky>& descriptor )
     nightSkyColour( { 0.05f, 0.06f, 0.1f, 1.f } );
     moonColour( { 1.0f, 1.f, 0.8f } );
 
-    const time_t t = time( nullptr );
+    std::tm sunDate = MakeSunDateTime( SimpleDate{ Config::DayNight::DEFAULT_SUN_DAY, Config::DayNight::DEFAULT_SUN_MONTH }, SimpleTime{ 12u, 0u } );
     _sun.SetLocation( -2.589910f, 51.45414f ); // Bristol :D
-    _sun.SetDate( *localtime( &t ) );
+    _sun.SetDate( sunDate );
 
     _renderState.addToDrawExclusionMask( RenderStage::SHADOW );
 }

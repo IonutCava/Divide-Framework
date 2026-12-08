@@ -82,6 +82,14 @@ namespace Divide::RenderSmokeTest
              : to_U64( presentsBefore ) * stepUS;
     }
 
+    /// Options::_msaaSamples value when the run keeps rendering.MSAASamples from config.xml
+    inline constexpr U8 MSAA_SAMPLES_FROM_CONFIG = U8_MAX;
+
+    [[nodiscard]] constexpr bool IsValidMSAASampleCount( const U32 samples ) noexcept
+    {
+        return samples == 0u || samples == 2u || samples == 4u || samples == 8u || samples == 16u;
+    }
+
     struct Options
     {
         std::string _outputDirectory{};
@@ -96,6 +104,7 @@ namespace Divide::RenderSmokeTest
         FrameCaptureRange _frameCapture{};
         U32 _targetPresents{ 300u };
         Backend _backend{ Backend::VULKAN };
+        U8 _msaaSamples{ MSAA_SAMPLES_FROM_CONFIG };
         bool _debugger{ false };
         bool _windowCapture{ false };
         bool _supervisorGate{ false };
@@ -301,6 +310,8 @@ namespace Divide::RenderSmokeTest
         // Written once by Configure() before the engine starts any other thread, then only read.
         // Only bits of an enabled run are ever set, so every accessor below already implies Enabled().
         extern std::atomic<U32> g_options;
+        // Written once by Configure() with g_options; MSAA_SAMPLES_FROM_CONFIG unless the run overrides it.
+        extern std::atomic<U8> g_msaaSamples;
 
         [[nodiscard]] inline bool HasOption( const OptionBit option ) noexcept
         {
@@ -324,6 +335,7 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] inline bool FreezeSimulationRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::FREEZE_SIMULATION ); }
     [[nodiscard]] inline bool FrameCaptureRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::FRAME_CAPTURE ); }
     [[nodiscard]] inline bool MusicRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::MUSIC ); }
+    [[nodiscard]] inline U8 RequestedMSAASamples() noexcept { return RuntimeOptions::g_msaaSamples.load( std::memory_order_relaxed ); }
     [[nodiscard]] inline bool MidFrameAllocsActive() noexcept
     {
 #if DVD_ALLOCATION_TRACKING
@@ -448,6 +460,8 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] const std::string& Scene() noexcept;
     [[nodiscard]] MaterialDebugFlag MaterialView() noexcept;
     void ReportGPU( const char* uuid, const char* name ) noexcept;
+    void ReportGPUCandidate( size_t index, bool selected, const char* type, U64 deviceLocalMiB, const char* uuid, const char* name ) noexcept;
+    void ReportVulkanLoaderWarning( std::string_view message ) noexcept;
     void ReportDeviceFaultSupport( bool enabled, bool vendorBinary ) noexcept;
     void ReportVulkanToolEnumerationSkipped() noexcept;
     void ReportPipelineTrace( const char* program, I64 guid, bool graphics, bool wireframe,

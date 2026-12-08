@@ -2372,6 +2372,36 @@ namespace Divide
         CHECK( state.needsStencilValuesReset() );
     }
 
+    TEST_CASE( "Render state block stencil state round-trips through XML", "[renderer][pipeline][stencil]" )
+    {
+        RenderStateBlock saved{};
+        saved._stencilEnabled = true;
+        saved._stencilFunc = ComparisonFunction::EQUAL;
+        saved._stencilFailOp = StencilOperation::ZERO;
+        saved._stencilZFailOp = StencilOperation::INCR;
+        saved._stencilPassOp = StencilOperation::REPLACE;
+        saved._stencilRef = 5u;
+        saved._stencilMask = 0xF0u;
+        saved._stencilWriteMask = 0x0Fu;
+
+        boost::property_tree::ptree tree;
+        SaveToXML( saved, "state", tree );
+
+        RenderStateBlock loaded{};
+        LoadFromXML( "state", tree, loaded );
+        CHECK( loaded._stencilFailOp == StencilOperation::ZERO );
+        CHECK( loaded._stencilZFailOp == StencilOperation::INCR );
+        CHECK( loaded._stencilPassOp == StencilOperation::REPLACE );
+        CHECK( loaded == saved );
+    }
+
+    TEST_CASE( "Default depth clear entry clears depth to far and stencil to zero", "[renderer][render_target][stencil]" )
+    {
+        CHECK( DEFAULT_DEPTH_CLEAR_ENTRY._enabled );
+        CHECK( DEFAULT_DEPTH_CLEAR_ENTRY._colour.r == 1.f );
+        CHECK( DEFAULT_DEPTH_CLEAR_ENTRY._colour.g == 0.f );
+    }
+
     TEST_CASE( "Vulkan rebinds retained graphics pipelines when pass compatibility changes", "[render_smoke][pipeline]" )
     {
         PipelineDescriptor descriptor{};

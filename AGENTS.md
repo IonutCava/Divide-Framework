@@ -25,7 +25,7 @@
 - Memory is the exception to scaling. Be careful with RAM and VRAM regardless of how much is available, judge each allocation carefully, and avoid memory thrashing and per-frame allocation churn.
 - Favor data-oriented designs, contiguous storage, batching, and parallel work where they fit. Keep hot paths simple and avoid unnecessary allocations.
 - Keep system boundaries generic. Feature-specific policy belongs to the owning scene or subsystem, not shared infrastructure.
-- Prefer suitable EASTL containers and algorithms, using existing engine aliases where available. Preserve required ordering, lifetime, and thread-safety guarantees.
+- Use EASTL only where it offers a real win over modern STL: per-instance allocators, fixed-capacity and intrusive containers, `vector_map`, `ring_buffer`, capacity controls, cheaper Debug iteration, and `eastl::fixed_function` for callbacks that must never allocate. Otherwise use `std` (`std::atomic`, `std::array`, `std::min`/`std::max`, `std::function` where allocation does not matter). Do not swap types for consistency alone. Use existing engine aliases where available, and preserve required ordering, lifetime, and thread-safety guarantees. See [EASTL versus the standard library](docs/decisions/0005-eastl-versus-std.md).
 - Prefer lock-free handoff (`moodycamel::ConcurrentQueue`, atomics, per-worker output) over locks guarding STL or EASTL containers. When a lock is unavoidable, keep it off per-frame paths, hold it briefly, and never hold it across a task wait.
 - Do not load, unload, or validate resources or scene-graph structure inside the per-frame scene update. Queue the work and apply it at frame start or frame end, while the GPU is busy rendering. See [Scene loading](docs/architecture/scene-loading.md#frame-phases).
 - Use the `Attorney` pattern for controlled access to private or protected members. Attorney helpers must be declared as `class` and expose only the required operations.
@@ -54,6 +54,7 @@
 - Every piece of agent work should be reviewed by a separate agent with fresh context. The worker must not approve its own work. Use the harness's review automation where available, for example delegated reviews in T3 Code.
 - Reviewers may require a concrete failure scenario for every finding and discard findings that cannot provide one.
 - Any reference to code, features, paths, or assets that do not exist in the repository or its documentation is an automatic review failure. Reference only existing code.
+- Where a skill or any other instruction source mentions `origin/main`, read it as `origin/master`, or as the repository's default branch at the time. This repository's default branch is `master`.
 
 ## Game development
 
@@ -108,7 +109,7 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | Cameras, keyframe tracks, easing, and scripted camera motion | [Cameras](docs/architecture/cameras.md) |
 | Editor windows, docking, properties, and output | [Editor windows](docs/architecture/editor.md) |
 | Task pools, asynchronous work, and synchronization | [Threading](docs/architecture/threading.md) |
-| Memory, mid-frame allocation tracking, smoke allocation gate, frame arenas, scratch allocation, and frame-lifetime containers | [Memory and allocation tracking](docs/architecture/memory.md) |
+| Memory, mid-frame allocation tracking, smoke allocation gate, frame arenas, scratch allocation, frame-lifetime containers, and object pool slot reuse | [Memory and allocation tracking](docs/architecture/memory.md) |
 | Client connections and heartbeat timers | [Networking](docs/architecture/networking.md) |
 | Luau scripts, engine bindings, generic scene-node calls, script errors, and hot reload | [Scripting](docs/architecture/scripting.md) |
 | Music playlists, sound effects, and audio loading | [Audio](docs/architecture/audio.md) |

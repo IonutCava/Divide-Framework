@@ -849,26 +849,8 @@ namespace Divide
             if ( resolveMSAA )
             {
                 imageViewDescriptor._resolveTarget = true;
-                VkResolveModeFlagBits chosenDepthResolve = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
-                const VkResolveModeFlags supported = VK_API::s_supportedDepthResolveModes;
-                if ( supported & VK_RESOLVE_MODE_AVERAGE_BIT )
-                {
-                    chosenDepthResolve = VK_RESOLVE_MODE_AVERAGE_BIT;
-                }
-                else if ( supported & VK_RESOLVE_MODE_MIN_BIT )
-                {
-                    chosenDepthResolve = VK_RESOLVE_MODE_MIN_BIT;
-                }
-                else if ( supported & VK_RESOLVE_MODE_MAX_BIT )
-                {
-                    chosenDepthResolve = VK_RESOLVE_MODE_MAX_BIT;
-                }
-                else if ( supported & VK_RESOLVE_MODE_SAMPLE_ZERO_BIT )
-                {
-                    chosenDepthResolve = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
-                }
-
-                _depthAttachmentInfo.resolveMode = chosenDepthResolve;
+                // Every device supports SAMPLE_ZERO. AVERAGE would blend foreground and background depths at silhouettes.
+                _depthAttachmentInfo.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
                 _depthAttachmentInfo.resolveImageLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL;
                 _depthAttachmentInfo.resolveImageView = static_cast<vkTexture*>(Get(att->resolvedTexture()))->getImageView( imageViewDescriptor );
             }
