@@ -26,7 +26,7 @@ namespace Divide::Decals
 
         [[nodiscard]] U8 ToByte( const F32 value ) noexcept
         {
-            return to_U8( CLAMPED( value, 0.f, 1.f ) * 255.f + 0.5f );
+            return to_U8( std::min( CLAMPED( value, 0.f, 1.f ) * 255.f + 0.5f, 255.f ) );
         }
 
         struct Texel
@@ -100,7 +100,8 @@ namespace Divide::Decals
 
         [[nodiscard]] Texel Checker( const F32 u, const F32 v ) noexcept
         {
-            const bool magenta = ((to_U32( u * 8.f ) + to_U32( v * 8.f )) & 1u) == 0u;
+            // Neighbour samples for the normals reach just outside [0, 1]
+            const bool magenta = ((to_I32( std::floor( u * 8.f ) ) + to_I32( std::floor( v * 8.f ) )) & 1) == 0;
             Texel texel{};
             texel._colour = magenta ? float4( 1.f, 0.f, 1.f, 1.f ) : float4( 0.02f, 0.02f, 0.02f, 1.f );
             texel._height = 0.5f;
