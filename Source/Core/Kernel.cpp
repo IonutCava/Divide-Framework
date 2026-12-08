@@ -1110,6 +1110,10 @@ ErrorCode Kernel::initialize(const string& entryPoint)
             config.debug.renderer.enableRenderAPIBestPractices = false;
         }
         config.audio.enableMusic = RenderSmokeTest::MusicRequested();
+        if ( const U8 msaaSamples = RenderSmokeTest::RequestedMSAASamples(); msaaSamples != RenderSmokeTest::MSAA_SAMPLES_FROM_CONFIG )
+        {
+            config.rendering.MSAASamples = msaaSamples;
+        }
     }
 
 #if DVD_ALLOCATION_TRACKING

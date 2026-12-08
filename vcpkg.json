@@ -17,6 +17,7 @@
     "glm",
     "openal-soft",
     "expat",
+    "pugixml",
     "recastnavigation",
     "vulkan",
     "vulkan-memory-allocator",

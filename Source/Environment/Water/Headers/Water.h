@@ -36,6 +36,7 @@
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 
 #include "ECS/Components/Headers/RenderingComponent.h"
+#include "Physics/Headers/PhysicsFluidSettings.h"
 
 namespace Divide {
 
@@ -86,6 +87,10 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     PROPERTY_RW(bool, blurReflections, true);
     PROPERTY_RW(bool, blurRefractions, true);
 
+    /// Buoyancy volume tuning read by the physics backend at frame start
+    [[nodiscard]] const PhysicsFluidSettings& fluidSettings() const noexcept { return _fluidSettings; }
+    void fluidSettings(const PhysicsFluidSettings& settings) noexcept { _fluidSettings = settings; }
+
    protected:
     friend class ResourceCache;
     template <typename T> friend struct ResourcePool;
@@ -120,6 +125,7 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     bool updateRefraction(RenderCbkParams& renderParams, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) const;
 
    private:
+    PhysicsFluidSettings _fluidSettings;
     vec3<U32> _dimensions{1u};
     Handle<Quad3D> _plane{ INVALID_HANDLE<Quad3D> };
     Camera* _reflectionCam{ nullptr };

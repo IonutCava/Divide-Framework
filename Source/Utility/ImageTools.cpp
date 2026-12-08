@@ -37,7 +37,7 @@ namespace
     std::condition_variable s_fileLoadingCV;
     bool s_useUpperLeftOrigin = false;
 
-    static eastl::set<U64> s_fileLoadingHashes;
+    static fixed_vector<U64, 16, true> s_fileLoadingHashes;
 
     [[nodiscard]] bool ReadWholeFile( const ResourcePath& filePath, vector<U8>& dataOut )
     {
@@ -76,16 +76,18 @@ DDSCache::PathGuard::PathGuard( const ResourcePath& cacheFilePath )
     UniqueLock<Mutex> lock( s_imageCompressionMutex );
     s_fileLoadingCV.wait( lock, [this]()
     {
-        return s_fileLoadingHashes.count( _pathHash ) == 0u;
+        return eastl::find( s_fileLoadingHashes.cbegin(), s_fileLoadingHashes.cend(), _pathHash ) == s_fileLoadingHashes.cend();
     });
-    s_fileLoadingHashes.insert( _pathHash );
+    s_fileLoadingHashes.push_back( _pathHash );
 }
 
 DDSCache::PathGuard::~PathGuard()
 {
     {
         UniqueLock<Mutex> lock( s_imageCompressionMutex );
-        DIVIDE_EXPECTED_CALL( s_fileLoadingHashes.erase( _pathHash ) > 0u );
+        const auto it = eastl::find( s_fileLoadingHashes.begin(), s_fileLoadingHashes.end(), _pathHash );
+        DIVIDE_EXPECTED_CALL( it != s_fileLoadingHashes.end() );
+        s_fileLoadingHashes.erase_unsorted( it );
     }
     s_fileLoadingCV.notify_all();
 }

@@ -37,6 +37,7 @@ find_package(glm CONFIG REQUIRED)
 find_package(meshoptimizer CONFIG REQUIRED)
 find_package(OpenAL CONFIG REQUIRED)
 find_package(expat CONFIG REQUIRED)
+find_package(pugixml CONFIG REQUIRED)
 find_package(recastnavigation CONFIG REQUIRED)
 find_package(Vulkan)
 find_package(VulkanMemoryAllocator CONFIG REQUIRED)
@@ -94,6 +95,7 @@ set(EXTERNAL_LIBS
     glbinding::glbinding glbinding::glbinding-aux
     vk-bootstrap::vk-bootstrap
     expat::expat
+    pugixml::pugixml
     Vulkan::Vulkan
     GPUOpen::VulkanMemoryAllocator
     RecastNavigation::Detour
