@@ -12,6 +12,7 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
+#include "Platform/Video/RenderBackend/Vulkan/Headers/vkResources.h"
 #include "Platform/Video/Shaders/Headers/GLSLToSPIRV.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Shaders/glsw/Headers/glsw.h"
@@ -77,6 +78,18 @@ namespace Attorney
         static Reflection::PushConstantsState DetectPushConstantsUsage( const string& source, const RenderAPI api )
         {
             return ShaderProgram::DetectPushConstantsUsage( source, api );
+        }
+
+        static bool RefreshSourceHash( const ResourcePath& directory, const std::string_view fileName )
+        {
+            return ShaderProgram::RefreshSourceHash( directory, fileName );
+        }
+        static void SetSourceHash( const U64 nameHash, const U64 contentHash ) { ShaderProgram::SetSourceHash( nameHash, contentHash ); }
+        static void ClearSourceHashes() { ShaderProgram::ClearSourceHashes(); }
+        static void HashShaderSources() { ShaderProgram::HashShaderSources(); }
+        static bool SourceFingerprint( const std::string_view sourceFile, const eastl::set<U64>& atomIDs, U64& fingerprintOut )
+        {
+            return ShaderProgram::SourceFingerprint( sourceFile, atomIDs, fingerprintOut );
         }
 
         static bool ReadCachedSPIRV( std::istream& stream, std::vector<SpvWord>& spirv )
@@ -1726,15 +1739,19 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         original._uniforms = vertexUniforms;
         original._reflectionData._uniformBlockBindingIndex = 14u;
         const eastl::set<U64> originalAtoms{ _ID( "vegetationData.cmn" ) };
+        original._sourceFingerprint = 0x0123456789ABCDEFull;
         REQUIRE( Reflection::SaveReflectionData( ResourcePath{ tempDir.string() }, ResourcePath{ "vertex.refl" },
-                                                 original._reflectionData, original._uniforms, originalAtoms ) );
+                                                 original._reflectionData, original._uniforms, originalAtoms,
+                                                 original._sourceFingerprint ) );
 
         ShaderProgram::LoadData restored{};
         eastl::set<U64> restoredAtoms{};
         REQUIRE( Reflection::LoadReflectionData( ResourcePath{ tempDir.string() }, ResourcePath{ "vertex.refl" },
-                                                 restored._reflectionData, restored._uniforms, restoredAtoms ) );
+                                                 restored._reflectionData, restored._uniforms, restoredAtoms,
+                                                 restored._sourceFingerprint ) );
         CHECK( restored._uniforms == vertexUniforms );
         CHECK( restoredAtoms == originalAtoms );
+        CHECK( restored._sourceFingerprint == original._sourceFingerprint );
 
         U8 blockIndex = Reflection::INVALID_BINDING_INDEX;
         blocks = {};
@@ -1751,6 +1768,320 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         const ShaderProgram::LoadData noUniforms{};
         CHECK( Attorney::ShaderProgramTestAccess::CachedUniformBlockMatches( blocks, noUniforms, blockIndex ) );
         CHECK( blockIndex == Reflection::INVALID_BINDING_INDEX );
+    }
+
+    TEST_CASE( "Shader stage fingerprints follow the source file and every included atom", "[shader][cache]" )
+    {
+        static_assert( ShaderCache::HashSourceText( "void main()\r\n{\r\n}\r\n" ) == ShaderCache::HashSourceText( "void main()\n{\n}\n" ) );
+        static_assert( ShaderCache::HashSourceText( "void main()\n{\n}\n" ) != ShaderCache::HashSourceText( "void main()\n{ }\n" ) );
+        static_assert( ShaderCache::CombineFingerprint( 1u, 2u ) != ShaderCache::CombineFingerprint( 2u, 1u ) );
+
+        using Access = Attorney::ShaderProgramTestAccess;
+
+        Access::ClearSourceHashes();
+        SCOPE_EXIT
+        {
+            Access::ClearSourceHashes();
+        };
+
+        constexpr U64 lighting = _ID( "lighting.cmn" );
+        constexpr U64 shadows = _ID( "shadows.frag" );
+        constexpr U64 unrelated = _ID( "unrelated.cmn" );
+        const eastl::set<U64> atoms{ lighting, shadows };
+
+        U64 fingerprint = U64_MAX;
+        CHECK_FALSE( Access::SourceFingerprint( "stage.glsl", atoms, fingerprint ) );
+        CHECK( fingerprint == 0u );
+
+        Access::SetSourceHash( _ID( "stage.glsl" ), 11u );
+        Access::SetSourceHash( lighting, 22u );
+        CHECK_FALSE( Access::SourceFingerprint( "stage.glsl", atoms, fingerprint ) );
+        CHECK( fingerprint == 0u );
+
+        Access::SetSourceHash( shadows, 33u );
+        REQUIRE( Access::SourceFingerprint( "stage.glsl", atoms, fingerprint ) );
+        CHECK( fingerprint != 0u );
+
+        U64 unchanged = 0u;
+        Access::SetSourceHash( unrelated, 44u );
+        REQUIRE( Access::SourceFingerprint( "stage.glsl", atoms, unchanged ) );
+        CHECK( unchanged == fingerprint );
+
+        U64 atomEdited = 0u;
+        Access::SetSourceHash( shadows, 34u );
+        REQUIRE( Access::SourceFingerprint( "stage.glsl", atoms, atomEdited ) );
+        CHECK( atomEdited != fingerprint );
+
+        U64 sourceEdited = 0u;
+        Access::SetSourceHash( shadows, 33u );
+        Access::SetSourceHash( _ID( "stage.glsl" ), 12u );
+        REQUIRE( Access::SourceFingerprint( "stage.glsl", atoms, sourceEdited ) );
+        CHECK( sourceEdited != fingerprint );
+
+        U64 noAtoms = 0u;
+        REQUIRE( Access::SourceFingerprint( "stage.glsl", {}, noAtoms ) );
+        CHECK( noAtoms != sourceEdited );
+    }
+
+    TEST_CASE( "Shader source hashes are refreshed from disk and dropped with the file", "[shader][cache]" )
+    {
+        using Access = Attorney::ShaderProgramTestAccess;
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path tempDir = std::filesystem::temp_directory_path() /
+                                              ( "divide-shader-hashes-" + std::to_string( suffix ) );
+        REQUIRE( std::filesystem::create_directory( tempDir ) );
+        const std::filesystem::path atomFile = tempDir / "probe.cmn";
+        Access::ClearSourceHashes();
+        SCOPE_EXIT
+        {
+            Access::ClearSourceHashes();
+            std::error_code error;
+            std::filesystem::remove( atomFile, error );
+            std::filesystem::remove( tempDir, error );
+            CHECK( !error );
+        };
+
+        const auto writeAtom = [&atomFile]( const std::string_view text )
+        {
+            std::ofstream stream( atomFile, std::ios::out | std::ios::binary | std::ios::trunc );
+            stream.write( text.data(), to_I64( text.size() ) );
+        };
+
+        const ResourcePath directory{ tempDir.string() };
+        const eastl::set<U64> atoms{ _ID( "probe.cmn" ) };
+        Access::SetSourceHash( _ID( "stage.glsl" ), 1u );
+
+        writeAtom( "float probe;\n" );
+        REQUIRE( Access::RefreshSourceHash( directory, "probe.cmn" ) );
+        U64 original = 0u;
+        REQUIRE( Access::SourceFingerprint( "stage.glsl", atoms, original ) );
+
+        // Rewriting the same text only moves the file's write time, which must not invalidate anything
+        writeAtom( "float probe;\r\n" );
+        REQUIRE( Access::RefreshSourceHash( directory, "probe.cmn" ) );
+        U64 rewritten = 0u;
+        REQUIRE( Access::SourceFingerprint( "stage.glsl", atoms, rewritten ) );
+        CHECK( rewritten == original );
+
+        writeAtom( "vec2 probe;\n" );
+        REQUIRE( Access::RefreshSourceHash( directory, "probe.cmn" ) );
+        U64 edited = 0u;
+        REQUIRE( Access::SourceFingerprint( "stage.glsl", atoms, edited ) );
+        CHECK( edited != original );
+
+        REQUIRE( std::filesystem::remove( atomFile ) );
+        CHECK_FALSE( Access::RefreshSourceHash( directory, "probe.cmn" ) );
+        U64 missing = U64_MAX;
+        CHECK_FALSE( Access::SourceFingerprint( "stage.glsl", atoms, missing ) );
+        CHECK( missing == 0u );
+    }
+
+    TEST_CASE( "Every shader source and include resolves to a hashed file", "[shader][cache]" )
+    {
+        using Access = Attorney::ShaderProgramTestAccess;
+
+        Access::InitAtomLocations();
+        Access::ClearSourceHashes();
+        SCOPE_EXIT
+        {
+            Access::ClearSourceHashes();
+        };
+        Access::HashShaderSources();
+        Access::SetSourceHash( _ID( "include-coverage-probe" ), 1u );
+
+        // A cached stage is only as valid as its atom list, so an include the startup scan cannot key would be rebuilt on every run
+        size_t sourceCount = 0u;
+        size_t includeCount = 0u;
+        std::error_code error;
+        for ( const std::filesystem::directory_entry& entry :
+              std::filesystem::recursive_directory_iterator( Paths::Shaders::GLSL::g_GLSLShaderLoc.fileSystemPath(), error ) )
+        {
+            if ( !entry.is_regular_file() )
+            {
+                continue;
+            }
+
+            const std::string fileName = entry.path().filename().string();
+            INFO( "Shader file: " << fileName );
+
+            U64 fingerprint = 0u;
+            if ( entry.path().extension() == ".glsl" )
+            {
+                ++sourceCount;
+                CHECK( Access::SourceFingerprint( fileName, {}, fingerprint ) );
+            }
+
+            std::ifstream stream( entry.path() );
+            std::string line;
+            while ( std::getline( stream, line ) )
+            {
+                const auto match = ctre::match<Paths::g_includePattern>( line );
+                if ( !match )
+                {
+                    continue;
+                }
+
+                const std::string include = match.get<1>().str();
+                INFO( "Include: " << include );
+                ++includeCount;
+                CHECK( Access::SourceFingerprint( "include-coverage-probe", { _ID( include.c_str() ) }, fingerprint ) );
+            }
+        }
+        REQUIRE( !error );
+        CHECK( sourceCount > 0u );
+        CHECK( includeCount > 0u );
+    }
+
+    TEST_CASE( "Driver input keys follow the exact text or SPIR-V handed to the driver", "[shader][cache]" )
+    {
+        ShaderProgram::ShaderLoadData stages{};
+        ShaderProgram::LoadData& vertex = stages[to_base( ShaderType::VERTEX )];
+        vertex._type = ShaderType::VERTEX;
+        vertex._sourceFingerprint = 7u;
+        vertex._sourceCodeGLSL = "void main() { gl_Position = vec4( 0.0 ); }";
+        vertex._sourceCodeSpirV = { 0x07230203u, 1u, 2u };
+        ShaderProgram::LoadData& fragment = stages[to_base( ShaderType::FRAGMENT )];
+        fragment._type = ShaderType::FRAGMENT;
+        fragment._sourceFingerprint = 9u;
+        fragment._sourceCodeGLSL = "layout(binding = 14) uniform dvd_UniformBlock_0 { vec4 colour; };";
+        fragment._sourceCodeSpirV = { 0x07230203u, 3u, 4u };
+
+        const U64 glslKey = ShaderProgram::DriverInputKey( stages, false );
+        const U64 spirvKey = ShaderProgram::DriverInputKey( stages, true );
+        CHECK( glslKey != 0u );
+        CHECK( spirvKey != 0u );
+        CHECK( glslKey != spirvKey );
+        CHECK( ShaderProgram::DriverInputKey( stages, false ) == glslKey );
+
+        // Same sources, different generated text: an earlier stage moved this stage's loose uniform block
+        ShaderProgram::ShaderLoadData movedBlock = stages;
+        movedBlock[to_base( ShaderType::FRAGMENT )]._sourceCodeGLSL = "layout(binding = 15) uniform dvd_UniformBlock_1 { vec4 colour; };";
+        CHECK( ShaderProgram::DriverInputKey( movedBlock, false ) != glslKey );
+        CHECK( ShaderProgram::DriverInputKey( movedBlock, true ) == spirvKey );
+
+        ShaderProgram::ShaderLoadData recompiled = stages;
+        recompiled[to_base( ShaderType::VERTEX )]._sourceCodeSpirV.back() = 5u;
+        CHECK( ShaderProgram::DriverInputKey( recompiled, true ) != spirvKey );
+        CHECK( ShaderProgram::DriverInputKey( recompiled, false ) == glslKey );
+
+        // A stage that only kept its GLSL still keys the SPIR-V path by what it would hand over
+        ShaderProgram::ShaderLoadData textOnly = stages;
+        textOnly[to_base( ShaderType::FRAGMENT )]._sourceCodeSpirV.clear();
+        CHECK( ShaderProgram::DriverInputKey( textOnly, true ) != spirvKey );
+        CHECK( ShaderProgram::DriverInputKey( textOnly, true ) != 0u );
+
+        ShaderProgram::ShaderLoadData swappedStage = stages;
+        std::swap( swappedStage[to_base( ShaderType::VERTEX )]._sourceCodeGLSL, swappedStage[to_base( ShaderType::FRAGMENT )]._sourceCodeGLSL );
+        CHECK( ShaderProgram::DriverInputKey( swappedStage, false ) != glslKey );
+
+        ShaderProgram::ShaderLoadData uncacheable = stages;
+        uncacheable[to_base( ShaderType::FRAGMENT )]._sourceFingerprint = 0u;
+        CHECK( ShaderProgram::DriverInputKey( uncacheable, false ) == 0u );
+        CHECK( ShaderProgram::DriverInputKey( uncacheable, true ) == 0u );
+    }
+
+    TEST_CASE( "Pipeline cache saves wait for compilation to settle but never indefinitely", "[shader][cache]" )
+    {
+        constexpr U64 quiet = Config::Vulkan::PIPELINE_CACHE_SAVE_QUIET_US;
+        constexpr U64 maxDelay = Config::Vulkan::PIPELINE_CACHE_SAVE_MAX_DELAY_US;
+        constexpr U64 first = 1'000'000u;
+        static_assert( quiet < maxDelay );
+
+        static_assert( !PipelineCacheSaveDue( first, first, first ) );
+        static_assert( !PipelineCacheSaveDue( first + quiet - 1u, first, first ) );
+        static_assert( PipelineCacheSaveDue( first + quiet, first, first ) );
+
+        // Pipelines that keep arriving postpone the save, up to the maximum delay
+        static_assert( !PipelineCacheSaveDue( first + maxDelay - 1u, first, first + maxDelay - 2u ) );
+        static_assert( PipelineCacheSaveDue( first + maxDelay, first, first + maxDelay - 1u ) );
+        SUCCEED();
+    }
+
+    TEST_CASE( "Driver binaries load only when intact and written for the same driver and content", "[shader][cache]" )
+    {
+        constexpr U64 driver = 0x1111222233334444ull;
+        constexpr U64 content = 0x5555666677778888ull;
+        constexpr U32 payloadFormat = 0x8740u;
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path tempDir = std::filesystem::temp_directory_path() /
+                                              ( "divide-shader-binaries-" + std::to_string( suffix ) );
+        REQUIRE( std::filesystem::create_directory( tempDir ) );
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( tempDir, error );
+            CHECK( !error );
+        };
+
+        vector<Byte> payload( 1027u );
+        for ( size_t i = 0u; i < payload.size(); ++i )
+        {
+            payload[i] = Byte{ to_U8( ( i * 31u + 7u ) % 251u ) };
+        }
+
+        const ResourcePath directory{ tempDir.string() };
+        vector<Byte> file{};
+        CHECK_FALSE( ShaderCache::ReadBinary( directory, "program.bin", file ) );
+        CHECK( file.empty() );
+
+        REQUIRE( ShaderCache::WriteBinary( directory, "program.bin", ShaderCache::MakeBinaryHeader( driver, content, payloadFormat, payload ), payload ) );
+        REQUIRE( ShaderCache::ReadBinary( directory, "program.bin", file ) );
+        CHECK_FALSE( std::filesystem::exists( tempDir / "program.bin.tmp" ) );
+        CHECK_FALSE( ShaderCache::WriteBinary( directory, "empty.bin", ShaderCache::MakeBinaryHeader( driver, content, payloadFormat, {} ), {} ) );
+        CHECK_FALSE( std::filesystem::exists( tempDir / "empty.bin" ) );
+
+        U32 format = 0u;
+        const std::span<const Byte> restored = ShaderCache::ValidateBinary( file, driver, content, format );
+        REQUIRE( restored.size() == payload.size() );
+        CHECK( std::equal( restored.begin(), restored.end(), payload.begin() ) );
+        CHECK( format == payloadFormat );
+
+        const auto rejected = [&]( const std::span<const Byte> candidate, const U64 driverHash, const U64 contentKey )
+        {
+            U32 ignoredFormat = 0u;
+            return ShaderCache::ValidateBinary( candidate, driverHash, contentKey, ignoredFormat ).empty();
+        };
+
+        CHECK( rejected( file, driver + 1u, content ) );
+        CHECK( rejected( file, driver, content + 1u ) );
+        CHECK( rejected( {}, driver, content ) );
+        CHECK( rejected( std::span<const Byte>{ file }.first( sizeof( ShaderCache::BinaryHeader ) ), driver, content ) );
+        CHECK( rejected( std::span<const Byte>{ file }.first( file.size() - 1u ), driver, content ) );
+
+        vector<Byte> damagedPayload = file;
+        damagedPayload.back() ^= Byte{ 1u };
+        CHECK( rejected( damagedPayload, driver, content ) );
+
+        vector<Byte> grown = file;
+        grown.push_back( Byte{ 0u } );
+        CHECK( rejected( grown, driver, content ) );
+
+        ShaderCache::BinaryHeader header{};
+        std::memcpy( &header, file.data(), sizeof( header ) );
+        const auto withHeader = [&file]( const ShaderCache::BinaryHeader& replacement )
+        {
+            vector<Byte> copy = file;
+            std::memcpy( copy.data(), &replacement, sizeof( replacement ) );
+            return copy;
+        };
+
+        ShaderCache::BinaryHeader wrongMagic = header;
+        wrongMagic._magic ^= 1u;
+        CHECK( rejected( withHeader( wrongMagic ), driver, content ) );
+
+        ShaderCache::BinaryHeader wrongVersion = header;
+        ++wrongVersion._version;
+        CHECK( rejected( withHeader( wrongVersion ), driver, content ) );
+        CHECK_FALSE( rejected( withHeader( header ), driver, content ) );
+
+        // A newer binary replaces the previous one in place
+        payload.resize( 64u );
+        REQUIRE( ShaderCache::WriteBinary( directory, "program.bin", ShaderCache::MakeBinaryHeader( driver, content + 1u, payloadFormat, payload ), payload ) );
+        REQUIRE( ShaderCache::ReadBinary( directory, "program.bin", file ) );
+        CHECK( rejected( file, driver, content ) );
+        CHECK( ShaderCache::ValidateBinary( file, driver, content + 1u, format ).size() == payload.size() );
     }
 
     TEST_CASE( "Push constant detection preserves declarations and identifier boundaries", "[shader][push_constants][render_smoke]" )

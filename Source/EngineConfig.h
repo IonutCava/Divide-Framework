@@ -112,6 +112,13 @@ namespace Vulkan
             "and it is strongly recommended that it be otherwise avoided."
         }
     };
+
+    /// A larger pipeline cache file is discarded at startup, so entries for shaders that no longer exist cannot accumulate without bound
+    constexpr size_t MAX_PIPELINE_CACHE_FILE_BYTES = 128u * 1024u * 1024u;
+    /// Newly compiled pipelines reach the cache file once no other pipeline has been compiled for this long...
+    constexpr U64 PIPELINE_CACHE_SAVE_QUIET_US = 2'000'000u;
+    /// ...or, while pipelines keep arriving, once the oldest unsaved one has waited this long
+    constexpr U64 PIPELINE_CACHE_SAVE_MAX_DELAY_US = 20'000'000u;
 } // namespace Vulkan
 
 namespace Physics

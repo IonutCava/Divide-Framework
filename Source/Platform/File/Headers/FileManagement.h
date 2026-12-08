@@ -120,6 +120,7 @@ struct Paths {
         static ResourcePath g_cacheLocationText;
         static ResourcePath g_cacheLocationSpv;
         static ResourcePath g_cacheLocationRefl;
+        static ResourcePath g_cacheLocationBin;
 
         static Str<8> g_ReflectionExt;
         static Str<8> g_SPIRVExt;
