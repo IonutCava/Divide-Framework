@@ -183,11 +183,7 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
-        const size_t consumed = _shadowMovementBatch.finish( _movedSceneVolumes.size() );
-        if ( consumed > 0u )
-        {
-            _movedSceneVolumes.erase( _movedSceneVolumes.begin(), _movedSceneVolumes.begin() + consumed );
-        }
+        FinishShadowMovementFrame( _shadowMovementBatch, _movedSceneVolumes, _interpolatingCasters );
         return true;
     }
 
@@ -233,12 +229,22 @@ namespace Divide
         return true;
     }
 
-    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource )
+    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource, const bool poseInterpolates )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
         _movedSceneVolumes.push_back( { volume , staticSource } );
+        if ( poseInterpolates )
+        {
+            _interpolatingCasters.casterMoved( { volume, staticSource } );
+        }
+    }
+
+    void LightPool::onSimulationTick()
+    {
+        LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
+        _interpolatingCasters.simulationTick();
     }
 
     void LightPool::onVolumeChanged( const BoundingSphere& previous, const bool previousStatic,
