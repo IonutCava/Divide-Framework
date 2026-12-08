@@ -511,6 +511,61 @@ namespace Divide
         CHECK(pending.empty());
     }
 
+    TEST_CASE("Casters moved on the latest tick are redrawn every frame until one frame after the next tick", "[lighting][shadows]")
+    {
+        ShadowMovementBatch batch;
+        InterpolatingShadowCasters<std::vector<int>> interpolating;
+        std::vector<int> pending;
+        const auto report = [&](const int volume, const bool poseInterpolates)
+        {
+            pending.push_back(volume);
+            if (poseInterpolates)
+            {
+                interpolating.casterMoved(volume);
+            }
+        };
+        const auto renderFrame = [&]()
+        {
+            const auto snapshot = batch.begin(pending.size());
+            const std::vector<int> drawn(pending.begin(), pending.begin() + snapshot._count);
+            FinishShadowMovementFrame(batch, pending, interpolating);
+            return drawn;
+        };
+
+        interpolating.simulationTick();
+        report(7, true);
+        CHECK(renderFrame() == std::vector<int>{ 7 });
+        CHECK(renderFrame() == std::vector<int>{ 7 });
+        CHECK(renderFrame() == std::vector<int>{ 7 });
+
+        interpolating.simulationTick();
+        CHECK(interpolating.size() == 0u);
+        CHECK(renderFrame() == std::vector<int>{ 7 });
+        CHECK(renderFrame().empty());
+
+        interpolating.simulationTick();
+        report(8, true);
+        interpolating.simulationTick();
+        report(9, true);
+        CHECK(renderFrame() == std::vector<int>{ 8, 9 });
+        CHECK(renderFrame() == std::vector<int>{ 9 });
+
+        interpolating.simulationTick();
+        CHECK(renderFrame() == std::vector<int>{ 9 });
+        report(10, false);
+        CHECK(renderFrame() == std::vector<int>{ 10 });
+        CHECK(renderFrame().empty());
+
+        interpolating.simulationTick();
+        report(11, true);
+        FinishShadowMovementFrame(batch, pending, interpolating);
+        CHECK(pending == std::vector<int>{ 11 });
+        const auto afterSkippedPass = batch.begin(pending.size());
+        CHECK(afterSkippedPass._invalidateAll);
+        FinishShadowMovementFrame(batch, pending, interpolating);
+        CHECK(pending == std::vector<int>{ 11 });
+    }
+
     TEST_CASE("Directional shadow invalidation is not limited by a local-light sphere", "[lighting][shadows]")
     {
         const BoundingSphere light{ float3{ 0.f, 0.f, 0.f }, 10.f };

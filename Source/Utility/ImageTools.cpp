@@ -171,7 +171,7 @@ namespace
     SharedMutex s_imageLoadingMutex;
     bool s_useUpperLeftOrigin = false;
 
-    static eastl::set<U64> s_fileLoadingHashes;
+    static fixed_vector<U64, 16, true> s_fileLoadingHashes;
 
     //ref: https://github.com/nvpro-pipeline/pipeline/blob/master/dp/sg/io/IL/Loader/ILTexLoader.cpp
     FORCE_INLINE I32 determineFace(const I32 i, const bool isDDS, const bool isCube) noexcept
@@ -240,19 +240,71 @@ DDSCache::PathGuard::PathGuard( const ResourcePath& cacheFilePath )
     UniqueLock<Mutex> lock( s_imageCompressionMutex );
     s_fileLoadingCV.wait( lock, [this]()
     {
-        return s_fileLoadingHashes.count( _pathHash ) == 0u;
+        return eastl::find( s_fileLoadingHashes.cbegin(), s_fileLoadingHashes.cend(), _pathHash ) == s_fileLoadingHashes.cend();
     });
-    s_fileLoadingHashes.insert( _pathHash );
+    s_fileLoadingHashes.push_back( _pathHash );
 }
 
 DDSCache::PathGuard::~PathGuard()
 {
     {
         UniqueLock<Mutex> lock( s_imageCompressionMutex );
-        DIVIDE_EXPECTED_CALL( s_fileLoadingHashes.erase( _pathHash ) > 0u );
+        const auto it = eastl::find( s_fileLoadingHashes.begin(), s_fileLoadingHashes.end(), _pathHash );
+        DIVIDE_EXPECTED_CALL( it != s_fileLoadingHashes.end() );
+        s_fileLoadingHashes.erase_unsorted( it );
     }
     s_fileLoadingCV.notify_all();
 }
+
+ResourcePath DDSCache::CacheDirectory( const ResourcePath& sourceDirectory )
+{
+    const std::filesystem::path source = sourceDirectory.fileSystemPath().lexically_normal();
+
+    std::string rootKey;
+    for ( const char c : source.root_name().generic_string() )
+    {
+        if ( c != ':' && c != '/' && c != '\\' )
+        {
+            rootKey.push_back( c );
+        }
+    }
+
+    std::filesystem::path key{ rootKey };
+    for ( const std::filesystem::path& part : source.relative_path() )
+    {
+        if ( part != ".." && part != "." && !part.empty() )
+        {
+            key /= part;
+        }
+    }
+
+    return Paths::Textures::g_metadataLocation / ResourcePath{ key.generic_string() };
+}
+
+#if !defined(IS_MACOS_BUILD)
+namespace
+{
+    SharedMutex s_nvttLookupTablesMutex;
+    thread_local std::unique_ptr<nvtt::Context> t_nvttContext;
+}
+
+DDSCache::NVTTContextScope::NVTTContextScope()
+{
+    if ( t_nvttContext == nullptr )
+    {
+        LockGuard<SharedMutex> tableRebuild( s_nvttLookupTablesMutex );
+        t_nvttContext = std::make_unique<nvtt::Context>();
+    }
+    _compressionLock = SharedLock<SharedMutex>( s_nvttLookupTablesMutex );
+}
+
+DDSCache::NVTTContextScope::~NVTTContextScope() = default;
+
+nvtt::Compressor& DDSCache::NVTTContextScope::context() const noexcept
+{
+    return *t_nvttContext;
+}
+#endif //!IS_MACOS_BUILD
 
 DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std::string_view cacheFileName,
                                       const std::function<bool( const ResourcePath& )>& generate )
@@ -761,7 +813,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
 #else //IS_MACOS_BUILD
         _loadingData._createdDDSData = true;
 
-        const ResourcePath cachePath = Paths::Textures::g_metadataLocation / _path;
+        const ResourcePath cachePath = DDSCache::CacheDirectory( _path );
 
         const string cacheFileName = Util::StringFormat("{}.{}", _name, Paths::Textures::g_ddsExtension);
 
@@ -774,15 +826,16 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             {
                 const DDSCache::WriteResult result = DDSCache::Write( cachePath, cacheFileName, [&]( const ResourcePath& cacheFilePathTemp )
                 {
-                    nvtt::Context context;
-                    context.enableCudaAcceleration(true);
-
                     nvtt::Surface image;
                     bool hasAlpha = false;
                     if ( !image.load(fullPath.c_str(), &hasAlpha) )
                     {
                         return false;
                     }
+
+                    const DDSCache::NVTTContextScope contextScope;
+                    nvtt::Context& context = contextScope.context();
+                    context.enableCudaAcceleration(true);
 
                     image.setNormalMap(options._isNormalMap);
 

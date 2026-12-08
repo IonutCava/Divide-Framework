@@ -71,6 +71,13 @@ namespace
             return VK_FALSE;
         }
 
+        if ( VKUtil::IsVulkanLoaderWarning( warning, error, messageType, messageID ) )
+        {
+            RenderSmokeTest::ReportVulkanLoaderWarning( message );
+            Console::warnfn( "[ Vulkan loader ] {}", message );
+            return VK_FALSE;
+        }
+
         if ( RenderSmokeTest::Enabled() && ( warning || error ) )
         {
             if ( std::FILE* pendingFailure = VKDevice::PendingSmokeDeviceLossFailure(); pendingFailure != nullptr )
@@ -390,7 +397,6 @@ namespace Divide
     U32 VK_API::s_maxDescriptorSetStorageBuffersDynamic{0u};
     U32 VK_API::s_maxPushDescriptors{0u};
     U32 VK_API::s_maxDescriptorSetUniformBuffersDynamic{0u};
-    VkResolveModeFlags VK_API::s_supportedDepthResolveModes = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
 
     VKDeletionQueue VK_API::s_transientDeleteQueue;
     VKDeletionQueue VK_API::s_deviceDeleteQueue;
@@ -515,21 +521,25 @@ namespace Divide
         return newPipeline;
     }
 
-    void VKDeletionQueue::push( DELEGATE<void, VkDevice>&& function )
+    void VKDeletionQueue::push( QueuedItem&& function )
     {
         LockGuard<Mutex> w_lock( _deletionLock );
-        _deletionQueue.emplace_back( MOV( function ), (flags() & to_base(Flags::TREAT_AS_TRANSIENT)) ? Config::MAX_FRAMES_IN_FLIGHT + 1u : 0 );
+        _deletionQueue.push_back( Entry
+        {
+            ._callback = MOV( function ),
+            ._framesLeft = to_U8( (flags() & to_base( Flags::TREAT_AS_TRANSIENT )) ? Config::MAX_FRAMES_IN_FLIGHT + 1u : 0u )
+        } );
     }
 
     void VKDeletionQueue::flush( VkDevice device, const bool force )
     {
         LockGuard<Mutex> w_lock( _deletionLock );
         bool needsClean = false;
-        for ( const auto& it : _deletionQueue )
+        for ( const Entry& it : _deletionQueue )
         {
-            if (it.second == 0u || force)
+            if ( it._framesLeft == 0u || force )
             {
-                (it.first)(device);
+                it._callback( device );
                 needsClean = true;
             }
         }
@@ -542,9 +552,9 @@ namespace Divide
             }
             else
             {
-                std::erase_if( _deletionQueue, []( const auto it )
+                erase_if( _deletionQueue, []( const Entry& it ) noexcept
                                 {
-                                    return it.second == 0u;
+                                    return it._framesLeft == 0u;
                                 });
             }
         }
@@ -553,11 +563,11 @@ namespace Divide
     void VKDeletionQueue::onFrameEnd()
     {
         LockGuard<Mutex> w_lock( _deletionLock );
-        for ( auto& it : _deletionQueue )
+        for ( Entry& it : _deletionQueue )
         {
-            if ( it.second > 0u )
+            if ( it._framesLeft > 0u )
             {
-                it.second -= 1u;
+                it._framesLeft -= 1u;
             }
         }
     }
@@ -819,7 +829,7 @@ namespace Divide
         EnqueueImageBarriers( barriers );
     }
 
-    void VK_API::RegisterCustomAPIDelete( DELEGATE<void, VkDevice>&& cbk, const bool isResourceTransient )
+    void VK_API::RegisterCustomAPIDelete( VKDeletionQueue::QueuedItem&& cbk, const bool isResourceTransient )
     {
         if ( isResourceTransient )
         {
@@ -1625,37 +1635,22 @@ namespace Divide
         // Maintenance7 exposes updated descriptor set dynamic limits:
         VkPhysicalDeviceMaintenance7PropertiesKHR maintenance7Properties{ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_7_PROPERTIES_KHR };
 
-        // Depth/stencil resolve support struct — query and store supported depth resolve modes
-        VkPhysicalDeviceDepthStencilResolveProperties depthResolve{ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES, .pNext = nullptr };
-
         if ( _device->supportsMaintenance7() )
         {
             maintenance7Properties.pNext = properties2.pNext;
             properties2.pNext = &maintenance7Properties;
         }
 
-        // Chain extras into properties2.pNext preserving order. If mesh shaders are supported include them in the chain.
         if ( _device->supportsMeshShaders() )
         {
-            // chain: depthResolve -> meshProperties -> maintenance4
             meshProperties.pNext = properties2.pNext;
-            depthResolve.pNext = &meshProperties;
-            properties2.pNext = &depthResolve;
-        }
-        else
-        {
-            // chain: depthResolve -> maintenance4
-            depthResolve.pNext = properties2.pNext;
-            properties2.pNext = &depthResolve;
+            properties2.pNext = &meshProperties;
         }
 
         vkGetPhysicalDeviceProperties2(physicalDevice, &properties2);
 
         VK_API::s_maxPushDescriptors = pushDescriptorProperties.maxPushDescriptors;
         DIVIDE_GPU_ASSERT( VK_API::s_maxPushDescriptors >= MAX_BINDINGS_PER_DESCRIPTOR_SET, "Device does not support enough push descriptors for a full PER_DRAW set!" );
-
-        // Store supported depth resolve modes for runtime decisions
-        VK_API::s_supportedDepthResolveModes = depthResolve.supportedDepthResolveModes;
 
         vkGetPhysicalDeviceFormatProperties2( physicalDevice, VK_FORMAT_D24_UNORM_S8_UINT, &properties );
         s_depthFormatInformation._d24s8Supported = properties.formatProperties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;

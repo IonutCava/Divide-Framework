@@ -36,6 +36,9 @@ param(
     [switch] $SerialViewRecording,
     [switch] $DisableBindingCache,
     [switch] $Music,
+    # Overrides rendering.MSAASamples for this run only; -1 keeps the value from config.xml.
+    [ValidateSet(-1, 0, 2, 4, 8, 16)]
+    [int] $MSAASamples = -1,
     [ValidateSet('Off', 'Report', 'Gate')]
     [string] $MidFrameAllocations = 'Off',
     [string] $CameraScript = '',
@@ -158,6 +161,10 @@ if ($script:Root.Contains('"') -or $script:Root.Contains('%') -or $script:Repo.C
 [IO.Directory]::CreateDirectory($script:Root) | Out-Null
 $script:StatePath = Join-Path $script:Root 'state.json'
 $script:Timeline = Join-Path $script:Root 'timeline.log'
+$script:ReportedDiagnosticsAttempt = ''
+$script:ReportedGPU = $false
+$script:ReportedGPUCandidates = 0
+$script:ReportedLoaderWarnings = 0
 $script:ConfigurePreset = 'windows-msvc-editor-instrumentation'
 $script:BuildPreset = if ($Configuration -eq 'Release') { 'windows-msvc-release-editor-instrumentation' } else { 'windows-msvc-debug-editor-instrumentation' }
 
@@ -1024,6 +1031,7 @@ exit $LASTEXITCODE
             'ext_imgui_count', 'ext_imgui_bytes', 'ext_vulkan_count', 'ext_vulkan_bytes',
             'ext_vma_count', 'ext_vma_bytes', 'ext_fontstash_count', 'ext_fontstash_bytes',
             'ext_jolt_count', 'ext_jolt_bytes', 'ext_detour_count', 'ext_detour_bytes',
+            'ext_pugixml_count', 'ext_pugixml_bytes',
             'unticketed_waits', 'late_admissions', 'first_offending_epoch', 'first_offending_present'
         )
         $requiredStringKeys = @(
@@ -1203,20 +1211,55 @@ exit $LASTEXITCODE
     function Get-Progress([string] $Attempt)
     {
         $events = Join-Path $Attempt 'events.log'
-        $progress = [PSCustomObject]@{ Ready = $false; Presents = 0; Capture = $false; WindowCapture = $false; GPU = ''; SupervisorPid = 0 }
+        $progress = [PSCustomObject]@{
+            Ready = $false; Presents = 0; Capture = $false; WindowCapture = $false; GPU = ''; GPUName = ''; SupervisorPid = 0
+            GPUCandidates = [Collections.Generic.List[string]]::new(); LoaderWarnings = [Collections.Generic.List[string]]::new()
+        }
         if ([IO.File]::Exists($events))
         {
-            foreach ($line in (Get-Content -LiteralPath $events))
+            foreach ($line in (Get-Content -LiteralPath $events -Encoding UTF8))
             {
                 if ($line -eq 'SCENE_READY') { $progress.Ready = $true }
                 elseif ($line -match '^PRESENT count=(\d+)') { $progress.Presents = [int]$matches[1] }
                 elseif ($line -eq 'CAPTURE_COMPLETE') { $progress.Capture = $true }
                 elseif ($line -match '^WINDOW_CAPTURE_COMPLETE ') { $progress.WindowCapture = $true }
-                elseif ($line -match '^GPU uuid=([0-9a-fA-F]{32}) ') { $progress.GPU = $matches[1].ToLowerInvariant() }
+                elseif ($line -match '^GPU uuid=([0-9a-fA-F]{32}) name=(.*)$')
+                {
+                    $progress.GPU = $matches[1].ToLowerInvariant()
+                    $progress.GPUName = $matches[2]
+                }
+                elseif ($line -match '^GPU_CANDIDATE (.*)$') { $progress.GPUCandidates.Add($matches[1]) }
+                elseif ($line -match '^VULKAN_LOADER_WARNING (.*)$') { $progress.LoaderWarnings.Add($matches[1]) }
                 elseif ($line -match '^SUPERVISOR_WAIT pid=(\d+)$') { $progress.SupervisorPid = [int]$matches[1] }
             }
         }
         return $progress
+    }
+
+    function Write-RendererDiagnostics([string] $Attempt, $Progress)
+    {
+        if ($script:ReportedDiagnosticsAttempt -ne $Attempt)
+        {
+            $script:ReportedDiagnosticsAttempt = $Attempt
+            $script:ReportedGPU = $false
+            $script:ReportedGPUCandidates = 0
+            $script:ReportedLoaderWarnings = 0
+        }
+        for ($i = $script:ReportedGPUCandidates; $i -lt $Progress.GPUCandidates.Count; $i++)
+        {
+            Write-Timeline ('GPU candidate: ' + $Progress.GPUCandidates[$i])
+        }
+        $script:ReportedGPUCandidates = $Progress.GPUCandidates.Count
+        if ($Progress.GPU -and -not $script:ReportedGPU)
+        {
+            $script:ReportedGPU = $true
+            Write-Timeline "Renderer GPU: $($Progress.GPUName) (uuid=$($Progress.GPU))."
+        }
+        for ($i = $script:ReportedLoaderWarnings; $i -lt $Progress.LoaderWarnings.Count; $i++)
+        {
+            Write-Timeline ('Vulkan loader warning (reported, not a validation failure): ' + $Progress.LoaderWarnings[$i])
+        }
+        $script:ReportedLoaderWarnings = $Progress.LoaderWarnings.Count
     }
 
     function Get-FailureSignature([string] $Attempt, [string] $Kind)
@@ -1607,6 +1650,7 @@ exit $LASTEXITCODE
                     $terminate = $true
                     break
                 }
+                Write-RendererDiagnostics $Attempt $progress
                 if ($progress.GPU -and $script:State.gpu -ne $progress.GPU)
                 {
                     $script:State.gpu = $progress.GPU
@@ -2552,6 +2596,7 @@ int main(int argc, char** argv)
         captureEvery = if ($CaptureEvery -gt 0) { $CaptureEvery } else { $null }
         captureRange = if ($CaptureRange) { $CaptureRange } else { $null }
         music = [bool]$Music
+        msaaSamples = if ($MSAASamples -ge 0) { $MSAASamples } else { $null }
         approvedStalledNonDeviceLoss = $approvedStalledNonDevice
         renderTimeoutSeconds = $RenderTimeoutSeconds
         maxAttempts = $MaxAttempts
@@ -2600,6 +2645,7 @@ int main(int argc, char** argv)
     if ($SerialViewRecording) { $arguments += '--smokeSerialViewRecording' }
     if ($DisableBindingCache) { $arguments += '--smokeDisableBindingCache' }
     if ($Music) { $arguments += '--smokeMusic' }
+    if ($MSAASamples -ge 0) { $arguments += "--smokeMSAASamples=$MSAASamples" }
     if ($MidFrameAllocations -ne 'Off') { $arguments += "--smokeMidFrameAllocs=$script:MidFrameAllocationsLower" }
     if ($CameraScript) { $arguments += "--smokeCameraScript=$CameraScript" }
     if ($CameraStepUS -gt 0) { $arguments += "--smokeCameraStepUS=$CameraStepUS" }
@@ -2647,6 +2693,7 @@ int main(int argc, char** argv)
     }
     Copy-Logs (Join-Path $attempt 'logs-after')
     $progress = Get-Progress $attempt
+    Write-RendererDiagnostics $attempt $progress
     $failure = Read-KeyValues (Join-Path $attempt 'failure.txt')
     if (Confirm-Result $attempt $runID $processResult)
     {

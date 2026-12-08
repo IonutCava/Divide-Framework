@@ -87,7 +87,13 @@ Allocations are observed at two layers:
      global `operator new`.
    - `Memory::RecordExternalRequest` records explicit external seams
      (`ExternalAllocationOrigin`: `IMGUI`, `VULKAN`, `VMA`, `FONTSTASH`,
-     `JOLT`, `DETOUR`).
+     `JOLT`, `DETOUR`, `PUGIXML`). `PUGIXML` is recorded by the allocation
+     functions `XML::InstallAllocator` installs with
+     `pugi::set_memory_management_functions` (`Source/Utility/XMLNode.cpp`),
+     called from `PlatformInit` and the unit test `main`. The vcpkg assimp
+     port links the same pugixml, so assimp's XML importers count here too.
+     Neither XML documents nor asset imports belong in the mid-frame window,
+     so a non-zero count means one of them ran mid-frame.
 2. **Executable-level global `operator new` observer**
    (`Source/Core/Memory/GlobalAllocationObserver.cpp`, compiled as a direct
    object source on `Divide-Framework` and `Divide-Test-Engine`, never in a
@@ -252,7 +258,7 @@ Constants live in `Config::AllocationTracking` (`Source/EngineConfig.h`):
   `eastl_allocator`, `dvd_allocator`, `task_queue`, `frame_arena_slab`,
   `command_memory`, `ecs_pool`, `script_vm`), `tag_<phase>_count` and `tag_<phase>_bytes`,
   `ext_*_count` / `ext_*_bytes` (`imgui`,
-  `vulkan`, `vma`, `fontstash`, `jolt`, `detour`), `unticketed_waits`,
+  `vulkan`, `vma`, `fontstash`, `jolt`, `detour`, `pugixml`), `unticketed_waits`,
   `late_admissions`, `first_offending_epoch`, `first_offending_present`,
   `failure_reason`, `render_outcome`, `alloc_outcome`.
 - **Optick capture guard:** `MidFrameAllocReducer` tracks
@@ -268,8 +274,11 @@ Constants live in `Config::AllocationTracking` (`Source/EngineConfig.h`):
 ## Frame arenas
 
 Frame-lifetime scratch memory comes from bump allocators in
-`Source/Core/Memory/` instead of the heap. Nothing in the engine is migrated to
-them yet; consumers adopt them per subsystem. The design rationale is recorded in
+`Source/Core/Memory/` instead of the heap. Consumers adopt them per subsystem.
+The first is the AI tick: `AITeam::getFrameEntityList`
+(`Source/AI/ActionInterface/AITeam.cpp`) snapshots team members into a
+`frame_vector` for `AITeam::update`, `processInput` and `processData`.
+The design rationale is recorded in
 [0003: Frame arena lifetime](../decisions/0003-frame-arena-lifetime.md).
 
 ### Types
@@ -352,3 +361,32 @@ smoke `MID_FRAME_ALLOC` record is deferred. Debug/Profile builds check owner
 thread, LIFO markers and generations; Debug fills with `0xCD`/`0xDD`;
 ASan builds poison unused arena ranges. Slab release during shrink runs inside
 `ScopedAllowHeapAllocation(AllowReason::FRAME_ARENA_SHRINK)`.
+
+## Object pools
+
+`ObjectPool<T, N, allowResize>` (`Source/Core/Headers/ObjectPool.h`) maps
+`PoolHandle`s (`Source/Core/Headers/PoolHandle.h`) to objects. The engine user
+is `GPUBuffer::GPUBufferPool`. Contract:
+
+- `PoolHandle` stays 32 bits: a 16-bit slot id (`0` is invalid), an 8-bit
+  generation and an 8-bit tag. A `static_assert` guards the size.
+- `find` and `findUnlocked` cost a bounds check, a generation compare and an
+  array read. They read the slot id only from the caller's handle.
+- A slot is free when its object pointer is `nullptr`. Free slots form an
+  intrusive FIFO list: a free slot's stored `_id` holds the next free index, so
+  the list needs no extra memory. Allocation pops the head and freeing appends
+  to the tail, both O(1). Freeing bumps the slot's generation.
+- Reuse is oldest-first. A freed slot comes back only after every other free
+  slot, so a stale handle matches a new object only after about
+  256 × (free slot count) allocations instead of 256. This lowers ABA risk but
+  does not remove it: in a nearly full pool a busy slot's generation can still
+  wrap. Callers must not keep stale handles and rely on `find` failing forever.
+- Handle ids carry no ordering or compactness guarantee. Code that sorts by
+  `PoolHandle` (for example `RenderBinGeometrySortKeyLess`) only groups equal
+  handles.
+- A full pool grows by doubling when `allowResize` is set, up to 65535 slots,
+  and the new slots join the tail of the free list. A full pool without
+  `allowResize`, or one at the slot limit, calls `DIVIDE_UNEXPECTED_CALL`.
+- `allocate` constructs and `deallocate` destroys outside the pool lock. The
+  `*Unlocked` variants expect the caller to hold the lock through
+  `ScopedLocker` or `ScopedSharedLocker`.

@@ -1,6 +1,8 @@
 #include "Headers/Jolt.h"
 #include "Headers/JoltRayTest.h"
 #include "Environment/Terrain/Headers/Terrain.h"
+#include "Environment/Water/Headers/Water.h"
+#include "ECS/Components/Headers/BoundsComponent.h"
 
 #include "Physics/Headers/PXDevice.h"
 #include "Core/Headers/Configuration.h"
@@ -148,7 +150,7 @@ namespace Divide
             JoltDebugRenderer& _renderer;
         };
 
-        void draw(JPH::PhysicsSystem& physics, const float3& cameraPosition,
+        void draw(JPH::PhysicsSystem& physics, const JoltWaterVolumes& waterVolumes, const float3& cameraPosition,
                   GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
         {
             SetCameraPos(JPH::RVec3(cameraPosition.x, cameraPosition.y, cameraPosition.z));
@@ -163,6 +165,10 @@ namespace Divide
             settings.mDrawVelocity = true;
             const TerrainDrawFilter filter(*this);
             physics.DrawBodies(settings, this, &filter);
+            waterVolumes.forEachActive([this](const float3& min, const float3& max)
+            {
+                DrawWireBox(JPH::AABox(JPH::Vec3(min.x, min.y, min.z), JPH::Vec3(max.x, max.y, max.z)), JPH::Color::sBlue);
+            });
             _primitive->end();
             if (_hasLines)
             {
@@ -1532,7 +1538,7 @@ namespace Divide
 #endif
     public:
         PhysicsAssetJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& metrics, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const U64& writeBackGeneration, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds, JPH::ShapeRefC cookedStaticShape, JoltShapeCache* shapeCache = nullptr, const U64 cookedHeightRevision = 0u) noexcept
-            : PhysicsAsset(parent, parent.parentSGN() != nullptr ? parent.parentSGN()->context().pfx() : metrics.context().pfx())
+            : PhysicsAsset(parent)
             , _localAtSync()
             , _parentWorldAtSync()
             , _cookedStaticShape(MOV(cookedStaticShape))
@@ -2257,6 +2263,66 @@ namespace Divide
 #endif
     };
 
+    /// Water nodes own a buoyancy volume instead of a body, so they use no body capacity and are invisible to queries
+    class PhysicsWaterVolumeJolt final : public PhysicsAsset
+    {
+    public:
+        PhysicsWaterVolumeJolt(RigidBodyComponent& parent, JoltWaterVolumes& volumes)
+            : PhysicsAsset(parent)
+            , _volumes(volumes)
+            , _slot(volumes.acquire())
+            , _ignored(parent.physicsCollisionGroup() == PhysicsGroup::GROUP_IGNORE)
+        {
+            _volumes.setActive(_slot, !_ignored);
+            syncShapeFromSceneNode();
+        }
+
+        ~PhysicsWaterVolumeJolt() override
+        {
+            _volumes.release(_slot);
+        }
+
+        void syncShapeFromSceneNode() override
+        {
+            const SceneGraphNode* node = getParent().parentSGN();
+            if (node == nullptr)
+            {
+                return;
+            }
+
+            PhysicsFluidSettings settings = node->getNode<WaterPlane>().fluidSettings();
+            const bool corrected = SanitizePhysicsFluidSettings(settings);
+            if (corrected && !_settingsWarned)
+            {
+                Console::warnfn("PhysicsJolt: water [ {} ] has out-of-range buoyancy settings; using corrected values", node->name().c_str());
+            }
+            _settingsWarned = corrected;
+
+            const BoundsComponent* bounds = node->get<BoundsComponent>();
+            auto valid = _volumes.update(_slot, bounds != nullptr ? bounds->getBoundingBox() : BoundingBox(VECTOR3_ZERO, VECTOR3_ZERO), settings);
+            DIVIDE_UNUSED(valid);
+        }
+
+        void sceneActive(const bool state) override
+        {
+            _sceneActive = state;
+            _volumes.setActive(_slot, _sceneActive && !_ignored);
+        }
+
+        void physicsCollisionGroup(const PhysicsGroup group) override
+        {
+            _ignored = group == PhysicsGroup::GROUP_IGNORE;
+            _volumes.setActive(_slot, _sceneActive && !_ignored);
+        }
+
+    private:
+        JoltWaterVolumes& _volumes;
+        U32 _slot = 0u;
+        bool _ignored = false;
+        bool _sceneActive = true;
+        bool _settingsWarned = false;
+    };
+
     PhysicsJolt::PhysicsJolt( PlatformContext& context )
         : PhysicsAPIWrapper(context)
     {
@@ -2363,6 +2429,11 @@ namespace Divide
             _broadPhaseDirty = false;
         }
 
+        noteBuoyantBodies(_waterVolumes.applyBuoyancy(*_physicsSystem,
+                                                      _physicsSystem->GetDefaultBroadPhaseLayerFilter(Layers::NON_MOVING),
+                                                      _physicsSystem->GetDefaultLayerFilter(Layers::NON_MOVING),
+                                                      deltaTimeSec));
+
         _physicsSystem->Update(deltaTimeSec, collisionSteps, _allocator.get(), _threadPool.get());
     }
 
@@ -2447,7 +2518,8 @@ namespace Divide
             ._bodyCap = _maxBodies,
             ._pairCap = _maxBodyPairs,
             ._contactCap = _maxContactConstraints,
-            ._tempAllocatorMiB = _tempAllocatorMiB
+            ._tempAllocatorMiB = _tempAllocatorMiB,
+            ._waterVolumes = _waterVolumes.activeCount()
         };
     }
 
@@ -2461,7 +2533,7 @@ namespace Divide
         {
             _debugRenderer = std::make_unique<JoltDebugRenderer>(context().gfx());
         }
-        _debugRenderer->draw(*_physicsSystem, cameraPosition, bufferInOut, memCmdInOut);
+        _debugRenderer->draw(*_physicsSystem, _waterVolumes, cameraPosition, bufferInOut, memCmdInOut);
     }
 
     bool PhysicsJolt::supportsRigidActor(const SceneGraphNode* node) const
@@ -2484,6 +2556,11 @@ namespace Divide
                 return body != nullptr && body->physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC &&
                        terrain.getState() == ResourceState::RES_LOADED && terrain.hasCollisionHeightData() &&
                        !RigidBodyComponent::Attorney::terrainGeometryRejected(*body);
+            }
+            case SceneNodeType::TYPE_WATER:
+            {
+                return node->get<RigidBodyComponent>() != nullptr &&
+                       node->getNode<WaterPlane>().getState() == ResourceState::RES_LOADED;
             }
             case SceneNodeType::TYPE_SUBMESH:
             {
@@ -2509,6 +2586,11 @@ namespace Divide
         if (!supportsRigidActor(node) || _physicsSystem == nullptr)
         {
             return nullptr;
+        }
+
+        if (node->handle()._type == SceneNodeType::TYPE_WATER)
+        {
+            return new PhysicsWaterVolumeJolt(parentComp, _waterVolumes);
         }
 
         // Checked before any shape is built, so nodes past the capacity cost no allocations while they wait
@@ -3878,6 +3960,68 @@ namespace Divide
 
         backend.frameStartedInternal(simulatedStepUS);
         return bodies.GetLinearVelocity(bodyID).GetY();
+    }
+
+    PhysicsJoltRayTestAccess::WaterProbe PhysicsJoltRayTestAccess::probeWaterVolume(PhysicsJolt& backend, const WaterProbeSetup& setup)
+    {
+        if (backend._physicsSystem == nullptr)
+        {
+            return {};
+        }
+
+        JPH::BodyInterface& bodies = backend._physicsSystem->GetBodyInterface();
+        const JPH::ShapeRefC shape = new JPH::BoxShape(JPH::Vec3::sReplicate(0.5f));
+        JPH::BodyCreationSettings settings(shape.GetPtr(), JPH::RVec3(setup._bodyStart.x, setup._bodyStart.y, setup._bodyStart.z),
+                                           JPH::Quat::sIdentity(),
+                                           setup._kinematic ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic,
+                                           Layers::MOVING);
+        settings.mLinearVelocity = JPH::Vec3(setup._bodyVelocity.x, setup._bodyVelocity.y, setup._bodyVelocity.z);
+        settings.mLinearDamping = 0.f;
+        settings.mAngularDamping = 0.f;
+        const JPH::BodyID bodyID = bodies.CreateAndAddBody(settings, JPH::EActivation::Activate);
+        if (bodyID.IsInvalid())
+        {
+            return {};
+        }
+
+        const U32 slot = backend._waterVolumes.acquire();
+        SCOPE_EXIT
+        {
+            backend._waterVolumes.release(slot);
+            bodies.RemoveBody(bodyID);
+            bodies.DestroyBody(bodyID);
+        };
+        auto valid = backend._waterVolumes.update(slot, BoundingBox(setup._volumeMin, setup._volumeMax), setup._fluid);
+        DIVIDE_UNUSED(valid);
+        backend._waterVolumes.setActive(slot, setup._volumeActive);
+
+        WaterProbe result;
+        result._activeVolumes = backend.bodyCounts()._waterVolumes;
+        const U32 buoyantBefore = backend._perfBuoyantBodies;
+        for (U32 tick = 0u; tick < setup._ticks; ++tick)
+        {
+            backend.frameStartedInternal(setup._tickUS);
+        }
+        result._asleepBeforeRaise = !bodies.IsActive(bodyID);
+        if (setup._raiseSurfaceBy != 0.f)
+        {
+            const float3 raisedMax{ setup._volumeMax.x, setup._volumeMax.y + setup._raiseSurfaceBy, setup._volumeMax.z };
+            valid = backend._waterVolumes.update(slot, BoundingBox(setup._volumeMin, raisedMax), setup._fluid);
+            DIVIDE_UNUSED(valid);
+            for (U32 tick = 0u; tick < setup._ticksAfterRaise; ++tick)
+            {
+                backend.frameStartedInternal(setup._tickUS);
+            }
+        }
+        result._asleep = !bodies.IsActive(bodyID);
+        result._buoyantImpulses = backend._perfBuoyantBodies - buoyantBefore;
+
+        const JPH::RVec3 position = bodies.GetPosition(bodyID);
+        const JPH::Vec3 velocity = bodies.GetLinearVelocity(bodyID);
+        result._finalPosition = { to_F32(position.GetX()), to_F32(position.GetY()), to_F32(position.GetZ()) };
+        result._finalVelocity = { velocity.GetX(), velocity.GetY(), velocity.GetZ() };
+        result._valid = true;
+        return result;
     }
 #endif
 
