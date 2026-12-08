@@ -248,7 +248,7 @@ class SceneState : public SceneComponent {
     PROPERTY_RW(F32, windDirX, 0.1f);
     PROPERTY_RW(F32, windDirZ, 0.7f);
     PROPERTY_RW(F32, lightBleedBias, 0.2f);
-    PROPERTY_RW(F32, minShadowVariance, 0.00001f);
+    PROPERTY_RW(F32, minShadowVariance, 0.0000001f);
     PROPERTY_RW(bool, screenshotRequestQueued, false);
     PROPERTY_RW(PhysicsSceneSettings, physicsSettings);
 

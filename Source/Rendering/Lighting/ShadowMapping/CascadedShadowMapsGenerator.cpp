@@ -520,9 +520,6 @@ namespace Divide
 
         GFX::EnqueueCommand( bufferInOut, blitRenderTargetCommand );
 
-        // Blur the top-down coverage map.
-        blurTarget( ShadowMap::WORLD_AO_LAYER_INDEX, 1u, bufferInOut );
-
         GFX::ComputeMipMapsCommand computeMipMapsCommand = {};
         computeMipMapsCommand._texture = handle._rt->getAttachment( RTAttachmentType::COLOUR )->texture();
         computeMipMapsCommand._usage = ImageUsage::SHADER_READ;

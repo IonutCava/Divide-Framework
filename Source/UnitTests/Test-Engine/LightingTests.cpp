@@ -365,6 +365,39 @@ namespace Divide
         }
     }
 
+    TEST_CASE("World AO depth bias depends on how far the surface faces up", "[lighting][shadows][worldAO]")
+    {
+        const auto bias = [](const F32 upFacing)
+        {
+            using std::clamp;
+            return WORLD_AO_DEPTH_BIAS_FOR_FACING(upFacing);
+        };
+        CHECK(bias(1.f) == Catch::Approx(WORLD_AO_DEPTH_BIAS));
+        CHECK(bias(WORLD_AO_UP_FACING_FULL_BIAS) == Catch::Approx(WORLD_AO_DEPTH_BIAS));
+        CHECK(bias(0.f) == Catch::Approx(WORLD_AO_UNDERSIDE_DEPTH_BIAS));
+        CHECK(bias(-1.f) == Catch::Approx(WORLD_AO_UNDERSIDE_DEPTH_BIAS));
+        CHECK(bias(0.f) < 0.f);
+
+        F32 previous = bias(-1.f);
+        for (F32 upFacing = -1.f; upFacing <= 1.f; upFacing += 0.05f)
+        {
+            CHECK(bias(upFacing) >= previous);
+            previous = bias(upFacing);
+        }
+    }
+
+    TEST_CASE("Half-float shadow maps keep their variance floor when the scene lowers it", "[lighting][shadows]")
+    {
+        const auto floor = [](const F32 sceneMinVariance)
+        {
+            using std::max;
+            return SHADOW_MIN_VARIANCE_HALF_FLOAT(sceneMinVariance);
+        };
+        CHECK(floor(1e-7f) == SHADOW_HALF_FLOAT_MIN_VARIANCE);
+        CHECK(floor(SHADOW_HALF_FLOAT_MIN_VARIANCE) == SHADOW_HALF_FLOAT_MIN_VARIANCE);
+        CHECK(floor(1e-3f) == 1e-3f);
+    }
+
     TEST_CASE("Spot shadow projection rejects fragments outside the biased clip volume", "[lighting][shadows]")
     {
         const auto inside = [](const F32 x, const F32 y, const F32 z, const F32 w)

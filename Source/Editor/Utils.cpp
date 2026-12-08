@@ -13,6 +13,50 @@ namespace Divide
         static bool g_isBoldButtonPushed = false;
         static bool g_isNarrowLabelWidthPushed = false;
         static const char* g_pushedTooltip = "";
+
+        [[nodiscard]] constexpr bool HoldsFloatingPointValues( const PushConstantType type ) noexcept
+        {
+            switch ( type )
+            {
+                case PushConstantType::FLOAT:
+                case PushConstantType::DOUBLE:
+                case PushConstantType::VEC2:
+                case PushConstantType::VEC3:
+                case PushConstantType::VEC4:
+                case PushConstantType::DVEC2:
+                case PushConstantType::DVEC3:
+                case PushConstantType::DVEC4:
+                case PushConstantType::MAT2:
+                case PushConstantType::MAT3:
+                case PushConstantType::MAT4:
+                case PushConstantType::DMAT2:
+                case PushConstantType::DMAT3:
+                case PushConstantType::DMAT4:
+                case PushConstantType::FCOLOUR3:
+                case PushConstantType::FCOLOUR4:
+                    return true;
+
+                case PushConstantType::BOOL:
+                case PushConstantType::INT:
+                case PushConstantType::UINT:
+                case PushConstantType::IVEC2:
+                case PushConstantType::IVEC3:
+                case PushConstantType::IVEC4:
+                case PushConstantType::UVEC2:
+                case PushConstantType::UVEC3:
+                case PushConstantType::UVEC4:
+                case PushConstantType::IMAT2:
+                case PushConstantType::IMAT3:
+                case PushConstantType::IMAT4:
+                case PushConstantType::UMAT2:
+                case PushConstantType::UMAT3:
+                case PushConstantType::UMAT4:
+                case PushConstantType::COUNT:
+                    break;
+            }
+
+            return false;
+        }
     }
 } //namespace Divide
 
@@ -498,7 +542,12 @@ namespace Divide
 
         ImGuiInputTextFlags GetDefaultFlagsForField( const EditorComponentField& field )
         {
-            return GetDefaultFlagsForSettings( field._readOnly, field._hexadecimal, field._type == EditorComponentFieldType::SLIDER_TYPE );
+            ImGuiInputTextFlags flags = GetDefaultFlagsForSettings( field._readOnly, field._hexadecimal, field._type == EditorComponentFieldType::SLIDER_TYPE );
+            if ( !field._hexadecimal && HoldsFloatingPointValues( field._basicType ) )
+            {
+                flags = (flags & ~ImGuiInputTextFlags_CharsDecimal) | ImGuiInputTextFlags_CharsScientific;
+            }
+            return flags;
         }
     } //namespace Util
 } //namespace Divide
