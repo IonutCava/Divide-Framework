@@ -502,12 +502,14 @@ set( PHYSICS_SOURCE_HEADERS Physics/Headers/PhysicsAPIWrapper.h
                             Physics/Headers/PhysicsAsset.h
                             Physics/Headers/PhysicsSceneInterface.h
                             Physics/Headers/PhysicsSceneSettings.h
+                            Physics/Headers/PhysicsFluidSettings.h
                             Physics/Headers/PXDevice.h
 )
 
 set( PHYSICS_SOURCE Physics/PhysicsAPIWrapper.cpp
                     Physics/PhysicsAsset.cpp
                     Physics/PhysicsSceneSettings.cpp
+                    Physics/PhysicsFluidSettings.cpp
                     Physics/PXDevice.cpp
                     
 )
@@ -519,9 +521,11 @@ set ( PHYSICS_NONE_SOURCE_HEADERS Physics/None/Headers/None.h
 )
 
 set ( JOLT_SOURCE Physics/Jolt/Jolt.cpp
+                  Physics/Jolt/JoltWaterVolumes.cpp
 )
 
 set ( JOLT_SOURCE_HEADERS Physics/Jolt/Headers/Jolt.h
+                          Physics/Jolt/Headers/JoltWaterVolumes.h
 )
 
 set( PHYSICS_SOURCE ${PHYSICS_SOURCE}
@@ -923,6 +927,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ConsoleTests.cpp
                         UnitTests/Test-Engine/CommandLineOptionsTests.cpp
                         UnitTests/Test-Engine/CullCounterReadbackTests.cpp
+                        UnitTests/Test-Engine/DecalMathTests.cpp
                         UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
                         UnitTests/Test-Engine/EasingTests.cpp
