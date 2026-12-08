@@ -1532,7 +1532,7 @@ namespace Divide
 #endif
     public:
         PhysicsAssetJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& metrics, JPH::PhysicsSystem& physicsSystem, JPH::BodyIDVector& wakeScratch, const U64& writeBackGeneration, const JPH::BodyID bodyID, const TransformValues& worldTransform, const BoundingBox& localBounds, JPH::ShapeRefC cookedStaticShape, JoltShapeCache* shapeCache = nullptr, const U64 cookedHeightRevision = 0u) noexcept
-            : PhysicsAsset(parent, parent.parentSGN() != nullptr ? parent.parentSGN()->context().pfx() : metrics.context().pfx())
+            : PhysicsAsset(parent)
             , _localAtSync()
             , _parentWorldAtSync()
             , _cookedStaticShape(MOV(cookedStaticShape))
