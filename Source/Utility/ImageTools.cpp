@@ -38,7 +38,7 @@ namespace
     std::condition_variable s_fileLoadingCV;
     bool s_useUpperLeftOrigin = false;
 
-    static eastl::set<U64> s_fileLoadingHashes;
+    static fixed_vector<U64, 16, true> s_fileLoadingHashes;
 
     [[nodiscard]] bool ReadWholeFile( const ResourcePath& filePath, vector<U8>& dataOut )
     {
@@ -82,16 +82,18 @@ DDSCache::PathGuard::PathGuard( const ResourcePath& cacheFilePath )
     UniqueLock<Mutex> lock( s_imageCompressionMutex );
     s_fileLoadingCV.wait( lock, [this]()
     {
-        return s_fileLoadingHashes.count( _pathHash ) == 0u;
+        return eastl::find( s_fileLoadingHashes.cbegin(), s_fileLoadingHashes.cend(), _pathHash ) == s_fileLoadingHashes.cend();
     });
-    s_fileLoadingHashes.insert( _pathHash );
+    s_fileLoadingHashes.push_back( _pathHash );
 }
 
 DDSCache::PathGuard::~PathGuard()
 {
     {
         UniqueLock<Mutex> lock( s_imageCompressionMutex );
-        DIVIDE_EXPECTED_CALL( s_fileLoadingHashes.erase( _pathHash ) > 0u );
+        const auto it = eastl::find( s_fileLoadingHashes.begin(), s_fileLoadingHashes.end(), _pathHash );
+        DIVIDE_EXPECTED_CALL( it != s_fileLoadingHashes.end() );
+        s_fileLoadingHashes.erase_unsorted( it );
     }
     s_fileLoadingCV.notify_all();
 }
@@ -121,9 +123,34 @@ ResourcePath DDSCache::CacheDirectory( const ResourcePath& sourceDirectory )
     return Paths::Textures::g_metadataLocation / ResourcePath{ key.generic_string() };
 }
 
+namespace
+{
+    std::atomic_bool s_cacheWritesCancelled{ false };
+}
+
+void DDSCache::CancelWrites() noexcept
+{
+    s_cacheWritesCancelled.store( true, std::memory_order_release );
+}
+
+void DDSCache::ResumeWrites() noexcept
+{
+    s_cacheWritesCancelled.store( false, std::memory_order_release );
+}
+
+bool DDSCache::WritesCancelled() noexcept
+{
+    return s_cacheWritesCancelled.load( std::memory_order_acquire );
+}
+
 DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std::string_view cacheFileName,
                                       const std::function<bool( const ResourcePath& )>& generate, const bool overwrite )
 {
+    if ( WritesCancelled() )
+    {
+        return { WriteStatus::CANCELLED, FileError::NONE };
+    }
+
     const ResourcePath cacheFilePath = cachePath / cacheFileName;
     const PathGuard guard( cacheFilePath );
 
@@ -154,7 +181,13 @@ DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std:
     }
 
     removeTempFile = true;
-    if ( !generate( cachePath / tempFileName ) )
+    const bool generated = generate( cachePath / tempFileName );
+    // A generator stopped by cancellation may have written an incomplete file, whatever it returned
+    if ( WritesCancelled() )
+    {
+        return { WriteStatus::CANCELLED, FileError::NONE };
+    }
+    if ( !generated )
     {
         return { WriteStatus::CONVERSION_ERROR, FileError::NONE };
     }
@@ -172,6 +205,7 @@ DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std:
 void OnStartup(const bool upperLeftOrigin)
 {
     s_useUpperLeftOrigin = upperLeftOrigin;
+    DDSCache::ResumeWrites();
 }
 
 bool UseUpperLeftOrigin() noexcept
@@ -330,18 +364,18 @@ string DDSCacheFileName( const std::string_view sourceName, const ImportOptions&
     return Util::StringFormat( "{}.{:016x}.{}", sourceName, _ID( encoding.c_str() ), Paths::Textures::g_ddsExtension );
 }
 
-bool ImageData::loadDDSCache( const ResourcePath& path, const std::string_view name, const U32 sourceWidth, const U32 sourceHeight )
+ImageData::CacheLoadResult ImageData::loadDDSCache( const ResourcePath& path, const std::string_view name, const U32 sourceWidth, const U32 sourceHeight )
 {
     vector<U8> fileData;
     if ( !ReadWholeFile( path / name, fileData ) )
     {
-        return false;
+        return CacheLoadResult::INVALID;
     }
 
     basist::dds_transcoder dds;
     if ( !dds.init( fileData.data(), to_U32( fileData.size() ) ) )
     {
-        return false;
+        return CacheLoadResult::INVALID;
     }
 
     BlockFormat format = BlockFormat::COUNT;
@@ -352,20 +386,19 @@ bool ImageData::loadDDSCache( const ResourcePath& path, const std::string_view n
         case basist::dds_transcoder::source_kind::cBC4: format = BlockFormat::BC4; break;
         case basist::dds_transcoder::source_kind::cBC5: format = BlockFormat::BC5; break;
         case basist::dds_transcoder::source_kind::cBC7: format = BlockFormat::BC7; break;
-        default: return false;
+        default: return CacheLoadResult::INVALID;
     }
 
     const GFXImageFormat imageFormat = ToImageFormat( format );
-    if ( !_layers.empty() && _format != imageFormat )
-    {
-        return false;
-    }
-
     // A cache entry written for another source size is stale
-    if ( (sourceWidth != 0u && sourceHeight != 0u && (dds.get_width() != sourceWidth || dds.get_height() != sourceHeight)) ||
-         (!_layers.empty() && _layers.front().getMip( 0u )->_dimensions != vec3<U16>( to_U16( dds.get_width() ), to_U16( dds.get_height() ), 1u )) )
+    if ( sourceWidth != 0u && sourceHeight != 0u && (dds.get_width() != sourceWidth || dds.get_height() != sourceHeight) )
     {
-        return false;
+        return CacheLoadResult::INVALID;
+    }
+    if ( !_layers.empty() && (_format != imageFormat ||
+         _layers.front().getMip( 0u )->_dimensions != vec3<U16>( to_U16( dds.get_width() ), to_U16( dds.get_height() ), 1u )) )
+    {
+        return CacheLoadResult::LAYER_MISMATCH;
     }
 
     const U32 layerCount = std::max( 1u, dds.get_layers() ) * dds.get_faces();
@@ -382,7 +415,7 @@ bool ImageData::loadDDSCache( const ResourcePath& path, const std::string_view n
                  layer.allocateMip( fileData.data() + slice.m_ofs, slice.m_size, to_U16( slice.m_width ), to_U16( slice.m_height ), 1u, 0u ) == nullptr )
             {
                 _layers.resize( firstNewLayer );
-                return false;
+                return CacheLoadResult::INVALID;
             }
         }
 
@@ -393,7 +426,7 @@ bool ImageData::loadDDSCache( const ResourcePath& path, const std::string_view n
         if ( !DecompressBlocks( format, { static_cast<const Byte*>(top->data()), top->_size }, top->_dimensions.width, top->_dimensions.height, decoded ) )
         {
             _layers.resize( firstNewLayer );
-            return false;
+            return CacheLoadResult::INVALID;
         }
     }
 
@@ -401,7 +434,7 @@ bool ImageData::loadDDSCache( const ResourcePath& path, const std::string_view n
     _dataType = GFXDataFormat::UNSIGNED_BYTE;
     _bpp = 8u;
     _decodedPath = path / name;
-    return true;
+    return CacheLoadResult::LOADED;
 }
 
 bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name)
@@ -710,6 +743,9 @@ namespace
             case DDSCache::WriteStatus::CREATED:
             case DDSCache::WriteStatus::ALREADY_EXISTS:
                 break;
+            case DDSCache::WriteStatus::CANCELLED:
+                Console::printfn( "Abandoned DDS cache conversion of [ {} ] at shutdown.", fullPath );
+                break;
             case DDSCache::WriteStatus::DIRECTORY_ERROR:
             case DDSCache::WriteStatus::MOVE_ERROR:
                 Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_WRITE_ERROR" ),
@@ -862,7 +898,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     // Authored DDS files are uploaded as authored, not re-encoded through the cache
     if (hasExtension(_name, Paths::Textures::g_ddsExtension))
     {
-        _loadingData._loadedDDSData = loadDDS(srgb, refWidth, refHeight, _path, _name);
+        _loadingData._loadedDDSData = loadDDS(srgb, options._alphaChannelTransparency, refWidth, refHeight, _path, _name);
         if ( _loadingData._loadedDDSData ) [[likely]]
         {
             // The array is opaque only when every layer is
@@ -1034,6 +1070,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                     settings._preserveAlphaCoverage = settings._alphaIsOpacity;
                     settings._generateMips = !options._skipMipMaps;
                     settings._fast = options._fastCompression;
+                    settings._stop = &DDSCache::WritesCancelled;
 
                     const U16 levelWidth = to_U16( width );
                     const U16 levelHeight = to_U16( height );
@@ -1071,14 +1108,22 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             {
                 const bool sizeMatches = refWidth == 0u || refHeight == 0u || (refWidth == sourceWidth && refHeight == sourceHeight);
                 // Try and load it normally...
-                if ( sizeMatches && loadDDSCache( cachePath, cacheFileName, to_U32( std::max( sourceWidth, 0 ) ), to_U32( std::max( sourceHeight, 0 ) ) ) )
+                const CacheLoadResult cacheLoad = sizeMatches ? loadDDSCache( cachePath, cacheFileName, to_U32( std::max( sourceWidth, 0 ) ), to_U32( std::max( sourceHeight, 0 ) ) )
+                                                              : CacheLoadResult::INVALID;
+                if ( cacheLoad == CacheLoadResult::LOADED )
                 {
                     _loadingData._loadedDDSData = true;
                     ++_loadingData._fileIndex;
                     return true;
                 }
+                // A valid entry that does not fit the array is kept; converting it again would produce the same file
+                if ( cacheLoad == CacheLoadResult::LAYER_MISMATCH )
+                {
+                    Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LAYER_MISMATCH" ), cachePath / cacheFileName );
+                    return false;
+                }
                 // But if we fail, maybe the file is corrupt since it passed the existence check?
-                else if ( sizeMatches )
+                if ( sizeMatches )
                 {
                     // Warn about it and retry only once
                     Console::errorfn(LOCALE_STR("ERROR_IMAGE_TOOLS_DDS_LOAD_ERROR"), cachePath / cacheFileName );
@@ -1098,7 +1143,10 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
 
             if ( ddsConversionTask == nullptr && _loadingData._loadedDDSData )
             {
-                Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LAYER_REQUIRED" ), cacheFilePath );
+                if ( !DDSCache::WritesCancelled() )
+                {
+                    Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LAYER_REQUIRED" ), cacheFilePath );
+                }
                 return false;
             }
         }
@@ -1561,7 +1609,7 @@ namespace
     }
 }
 
-bool ImageData::loadDDS( const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name )
+bool ImageData::loadDDS( const bool srgb, const bool alphaIsOpacity, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name )
 {
     const ResourcePath filePath = path / name;
     const auto fail = [&filePath]( const char* reason )
@@ -1673,8 +1721,10 @@ bool ImageData::loadDDS( const bool srgb, const U16 refWidth, const U16 refHeigh
             if ( resize )
             {
                 vector<U8> resized( to_size( refWidth ) * refHeight * 4u );
-                const bool resizedOk = srgb ? stbir_resize_uint8_srgb( decoded.data(), width, height, 0, resized.data(), refWidth, refHeight, 0, STBIR_RGBA ) != nullptr
-                                            : stbir_resize_uint8_linear( decoded.data(), width, height, 0, resized.data(), refWidth, refHeight, 0, STBIR_RGBA ) != nullptr;
+                // STBIR_RGBA weights colour by alpha; alpha that holds data must not erase the colour under it
+                const stbir_pixel_layout layout = alphaIsOpacity ? STBIR_RGBA : STBIR_4CHANNEL;
+                const bool resizedOk = srgb ? stbir_resize_uint8_srgb( decoded.data(), width, height, 0, resized.data(), refWidth, refHeight, 0, layout ) != nullptr
+                                            : stbir_resize_uint8_linear( decoded.data(), width, height, 0, resized.data(), refWidth, refHeight, 0, layout ) != nullptr;
                 if ( !resizedOk )
                 {
                     return failLayers( "resize failed" );

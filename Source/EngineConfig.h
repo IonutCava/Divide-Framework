@@ -137,6 +137,13 @@ namespace Physics
     constexpr U32 DEFAULT_POSITION_STEPS = 2u;
     constexpr U32 MIN_POSITION_STEPS = 1u;
     constexpr U32 MAX_POSITION_STEPS = 64u;
+
+    /// Water buoyancy volumes (per WaterPlane). Buoyancy is Jolt's factor: 1 = neutral, < 1 sinks, > 1 floats
+    constexpr F32 DEFAULT_FLUID_BUOYANCY = 1.1f;
+    constexpr F32 MAX_FLUID_BUOYANCY = 2.f;
+    constexpr F32 DEFAULT_FLUID_LINEAR_DRAG = 0.5f;
+    constexpr F32 DEFAULT_FLUID_ANGULAR_DRAG = 0.01f;
+    constexpr F32 MAX_FLUID_DRAG = 10.f;
 } // namespace Physics
 
 namespace Particles
@@ -188,6 +195,8 @@ namespace TextureCache
     constexpr U32 VERSION = 4u;
     /// Part of every texture cache key. Bump when the cook of every texture changes, for example its channel layout
     constexpr U32 PROFILE_VERSION = 1u;
+    /// Blocks encoded between two checks of CompressionSettings::_stop, so a cancelled conversion stops within a fraction of a second
+    constexpr U32 ENCODE_BATCH_BLOCKS = 4096u;
 } // namespace TextureCache
 
 namespace SourceIndex

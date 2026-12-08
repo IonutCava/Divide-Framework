@@ -41,6 +41,8 @@ namespace Divide::ImageTools
 
     struct CompressionSettings
     {
+        /// Polled between levels and block batches; returning true abandons the chain and CompressMipChain returns false
+        bool (*_stop)() noexcept { nullptr };
         BlockFormat _format{ BlockFormat::BC7 };
         MipMapFilter _mipFilter{ MipMapFilter::KAISER };
         /// Filter in linear space and weight the BC7 error perceptually
@@ -67,7 +69,7 @@ namespace Divide::ImageTools
     [[nodiscard]] U8 FullMipCount( U16 width, U16 height ) noexcept;
 
     /// Compresses tightly packed RGBA8 texels (width * height * 4 bytes, upload row order) into one block buffer per level.
-    /// Returns false on bad input. Thread-safe.
+    /// Returns false on bad input or when settings._stop asks to stop. Thread-safe.
     [[nodiscard]] bool CompressMipChain( std::span<const U8> rgba8, U16 width, U16 height, const CompressionSettings& settings, vector<vector<Byte>>& mipsOut );
 
     /// Decodes one level of blocks to tightly packed RGBA8. BC4 decodes to (r, 0, 0, 255) and BC5 to (r, g, 0, 255).

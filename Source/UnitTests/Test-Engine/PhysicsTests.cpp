@@ -1227,4 +1227,191 @@ namespace Divide
             CHECK_FALSE( PhysicsJoltRayTestAccess::acceptsCookedTerrainPose( jolt, { 9u, 64u }, paddedTranslation, paddedScale ) );
         } );
     }
+
+    TEST_CASE( "Fluid settings clamp into range and replace non-finite values", "[physics][water]" )
+    {
+        PhysicsFluidSettings settings{};
+        CHECK_FALSE(SanitizePhysicsFluidSettings(settings));
+        CHECK(settings == PhysicsFluidSettings{});
+
+        settings._buoyancy = std::numeric_limits<F32>::quiet_NaN();
+        settings._linearDrag = 20.f;
+        settings._angularDrag = -1.f;
+        settings._flowVelocity = { std::numeric_limits<F32>::infinity(), 2.f, -3.f };
+        CHECK(SanitizePhysicsFluidSettings(settings));
+        CHECK(settings._buoyancy == Config::Physics::DEFAULT_FLUID_BUOYANCY);
+        CHECK(settings._linearDrag == Config::Physics::MAX_FLUID_DRAG);
+        CHECK(settings._angularDrag == 0.f);
+        CHECK(settings._flowVelocity == float3{ 0.f, 2.f, -3.f });
+
+        settings._buoyancy = 5.f;
+        CHECK(SanitizePhysicsFluidSettings(settings));
+        CHECK(settings._buoyancy == Config::Physics::MAX_FLUID_BUOYANCY);
+        CHECK_FALSE(SanitizePhysicsFluidSettings(settings));
+    }
+
+    TEST_CASE( "Water volume slots are reused and only usable boxes count as active", "[physics][jolt][water]" )
+    {
+        JoltWaterVolumes volumes;
+        const U32 first = volumes.acquire();
+        const U32 second = volumes.acquire();
+        CHECK(first != second);
+        CHECK(volumes.activeCount() == 0u);
+
+        CHECK(volumes.update(first, BoundingBox(float3{ -1.f, -1.f, -1.f }, float3{ 1.f, 0.f, 1.f }), {}));
+        CHECK(volumes.activeCount() == 1u);
+        CHECK_FALSE(volumes.update(second, BoundingBox(float3{ -1.f, 0.f, -1.f }, float3{ 1.f, 0.f, 1.f }), {}));
+        CHECK_FALSE(volumes.update(second, BoundingBox(float3{ -1.f, -1.f, -1.f }, float3{ std::numeric_limits<F32>::infinity(), 0.f, 1.f }), {}));
+        CHECK(volumes.activeCount() == 1u);
+
+        volumes.setActive(first, false);
+        CHECK(volumes.activeCount() == 0u);
+        volumes.setActive(first, true);
+        CHECK(volumes.activeCount() == 1u);
+
+        volumes.release(first);
+        volumes.release(first);
+        CHECK(volumes.activeCount() == 0u);
+        CHECK_FALSE(volumes.update(first, BoundingBox(float3{ -1.f, -1.f, -1.f }, float3{ 1.f, 0.f, 1.f }), {}));
+        CHECK(volumes.acquire() == first);
+    }
+
+    TEST_CASE( "Water volumes float, sink, drag and push bodies inside them only", "[physics][jolt][water]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            using Setup = PhysicsJoltRayTestAccess::WaterProbeSetup;
+
+            SECTION("A body lighter than the fluid rises and settles at its floating depth")
+            {
+                Setup setup{};
+                setup._fluid._linearDrag = Config::Physics::MAX_FLUID_DRAG;
+                setup._ticks = 1200u;
+                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._activeVolumes == 1u);
+                CHECK(result._buoyantImpulses > 0u);
+                // A 1 m box at buoyancy 1.1 keeps 1 / 1.1 of its height under the surface at y = 0
+                CHECK(result._finalPosition.y == Catch::Approx(0.5f - 1.f / 1.1f).margin(0.05f));
+                CHECK(std::abs(result._finalVelocity.y) < 0.05f);
+                CHECK(result._asleep);
+            }
+            SECTION("A body asleep in the fluid wakes and rises when the surface moves")
+            {
+                Setup setup{};
+                setup._fluid._linearDrag = Config::Physics::MAX_FLUID_DRAG;
+                setup._ticks = 1200u;
+                setup._raiseSurfaceBy = 1.f;
+                setup._ticksAfterRaise = 1200u;
+                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                REQUIRE(result._valid);
+                REQUIRE(result._asleepBeforeRaise);
+                CHECK(result._finalPosition.y == Catch::Approx(1.5f - 1.f / 1.1f).margin(0.05f));
+            }
+            SECTION("A body heavier than the fluid sinks, slower than in free fall")
+            {
+                Setup setup{};
+                setup._fluid._buoyancy = 0.5f;
+                setup._ticks = 60u;
+                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._finalPosition.y < setup._bodyStart.y - 0.5f);
+                CHECK(result._finalVelocity.y < 0.f);
+                CHECK(result._finalVelocity.y > -0.5f * 9.81f);
+            }
+            SECTION("Linear drag slows a body moving through the fluid")
+            {
+                Setup setup{};
+                setup._fluid._buoyancy = 1.f;
+                setup._bodyVelocity = { 4.f, 0.f, 0.f };
+                setup._volumeMin.x = -100.f;
+                setup._volumeMax.x = 100.f;
+                setup._ticks = 60u;
+                setup._fluid._linearDrag = 0.f;
+                const auto free = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                setup._fluid._linearDrag = 2.f;
+                const auto dragged = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                REQUIRE(free._valid);
+                REQUIRE(dragged._valid);
+                CHECK(free._finalVelocity.x == Catch::Approx(4.f).margin(0.05f));
+                CHECK(dragged._finalVelocity.x < free._finalVelocity.x - 1.f);
+            }
+            SECTION("Flow velocity carries a resting body along")
+            {
+                Setup setup{};
+                setup._fluid._buoyancy = 1.f;
+                setup._fluid._flowVelocity = { 2.f, 0.f, 0.f };
+                // Jolt clamps drag to the body's own speed, so a body exactly at rest gets no push from the flow
+                setup._bodyVelocity = { 0.1f, 0.f, 0.f };
+                setup._volumeMin.x = -100.f;
+                setup._volumeMax.x = 100.f;
+                setup._ticks = 300u;
+                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._finalVelocity.x > 1.f);
+                CHECK(result._finalVelocity.x < 2.05f);
+                CHECK(result._finalPosition.x > 1.f);
+            }
+            SECTION("An inactive volume applies nothing and does not count")
+            {
+                Setup setup{};
+                setup._volumeActive = false;
+                setup._ticks = 60u;
+                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._activeVolumes == 0u);
+                CHECK(result._buoyantImpulses == 0u);
+                CHECK(result._finalVelocity.y == Catch::Approx(-9.81f).margin(0.2f));
+            }
+            SECTION("A flat or non-finite box applies nothing")
+            {
+                Setup setup{};
+                setup._ticks = 10u;
+                setup._volumeMax.y = setup._volumeMin.y;
+                const auto flat = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                REQUIRE(flat._valid);
+                CHECK(flat._activeVolumes == 0u);
+                CHECK(flat._buoyantImpulses == 0u);
+                setup._volumeMax = { 5.f, std::numeric_limits<F32>::quiet_NaN(), 5.f };
+                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._activeVolumes == 0u);
+                CHECK(result._buoyantImpulses == 0u);
+            }
+            SECTION("A body outside the box is unaffected")
+            {
+                Setup setup{};
+                setup._bodyStart = { 20.f, -2.f, 0.f };
+                setup._ticks = 60u;
+                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._buoyantImpulses == 0u);
+                CHECK(result._finalVelocity.y == Catch::Approx(-9.81f).margin(0.2f));
+            }
+            SECTION("Kinematic bodies are not pushed")
+            {
+                Setup setup{};
+                setup._kinematic = true;
+                setup._bodyVelocity = { 1.f, 0.f, 0.f };
+                setup._ticks = 30u;
+                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._buoyantImpulses == 0u);
+                CHECK(result._finalVelocity == float3{ 1.f, 0.f, 0.f });
+            }
+            SECTION("A zero-length tick applies nothing")
+            {
+                Setup setup{};
+                setup._tickUS = 0u;
+                setup._ticks = 10u;
+                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._buoyantImpulses == 0u);
+                CHECK(result._finalPosition == setup._bodyStart);
+            }
+        });
+    }
 } //namespace Divide

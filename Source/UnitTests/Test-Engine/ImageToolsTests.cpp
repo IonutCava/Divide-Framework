@@ -390,6 +390,25 @@ namespace Divide
             CHECK( data.mipCount() == 4u );
         }
 
+        SECTION( "A cache entry that does not fit the other layers is kept and reported" )
+        {
+            options._waitForDDSConversion = true;
+            ImageTools::ImageData data;
+            REQUIRE( load( data, options, "first.bmp" ) );
+            REQUIRE( data.format() == GFXImageFormat::BC7 );
+
+            ImageTools::ImportOptions bc1Options = options;
+            bc1Options._outputFormat = ImageTools::ImageOutputFormat::BC1;
+            const std::filesystem::path bc1Cache = cacheDirectory / ImageTools::DDSCacheFileName( "second.bmp", bc1Options, false, true ).c_str();
+            for ( U8 attempt = 0u; attempt < 2u; ++attempt )
+            {
+                INFO( "attempt " << to_U32( attempt ) );
+                CHECK_FALSE( load( data, bc1Options, "second.bmp" ) );
+                CHECK( std::filesystem::is_regular_file( bc1Cache ) );
+                CHECK( data.layerCount() == 1u );
+            }
+        }
+
         SECTION( "Skipped mipmaps produce a single-level DDS" )
         {
             options._waitForDDSConversion = true;
@@ -1089,6 +1108,104 @@ namespace Divide
             covered += decoded[i] >= threshold ? 1u : 0u;
         }
         CHECK( to_F32( covered ) / 64.f == Catch::Approx( 0.25f ).margin( 0.1f ) );
+
+        // Uniform half-transparent alpha has no coverage at the cutoff on any level, so its opacity must not change
+        for ( size_t i = 3u; i < texels.size(); i += 4u )
+        {
+            texels[i] = 128u;
+        }
+        settings = {};
+        settings._alphaIsOpacity = true;
+        settings._preserveAlphaCoverage = true;
+        REQUIRE( ImageTools::CompressMipChain( texels, size, size, settings, mips ) );
+        for ( const U8 mip : { U8{ 1u }, U8{ 2u } } )
+        {
+            const U16 levelSize = size >> mip;
+            std::vector<U8> level( to_size( levelSize ) * levelSize * 4u );
+            REQUIRE( ImageTools::DecompressBlocks( settings._format, mips[mip], levelSize, levelSize, level ) );
+            CHECK( to_I32( level[3] ) == Catch::Approx( 128 ).margin( 4 ) );
+        }
+    }
+
+    TEST_CASE( "DDS writes reject chains longer than the full mip chain", "[image_data][texture_compression]" )
+    {
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+                                                ( "divide-dds-write-" + std::to_string( suffix ) );
+        REQUIRE( std::filesystem::create_directory( directory ) );
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( directory, error );
+        };
+        const ResourcePath path{ directory.string() };
+
+        const vector<vector<Byte>> overlong( 33u, vector<Byte>( 8u, Byte{ 0u } ) );
+        CHECK_FALSE( ImageTools::WriteDDS( path / "overlong.dds", ImageTools::BlockFormat::BC1, false, 1u, 1u, overlong ) );
+        const vector<vector<Byte>> twoLevels( 2u, vector<Byte>( 8u, Byte{ 0u } ) );
+        CHECK_FALSE( ImageTools::WriteDDS( path / "two_levels.dds", ImageTools::BlockFormat::BC1, false, 1u, 1u, twoLevels ) );
+        CHECK_FALSE( ImageTools::WriteDDS( path / "empty.dds", ImageTools::BlockFormat::BC1, false, 0u, 4u, twoLevels ) );
+        const vector<vector<Byte>> single( 1u, vector<Byte>( 8u, Byte{ 0u } ) );
+        CHECK( ImageTools::WriteDDS( path / "single.dds", ImageTools::BlockFormat::BC1, false, 1u, 1u, single ) );
+        const vector<vector<Byte>> partialChain{ vector<Byte>( 32u, Byte{ 0u } ), vector<Byte>( 8u, Byte{ 0u } ) };
+        CHECK( ImageTools::WriteDDS( path / "partial.dds", ImageTools::BlockFormat::BC1, false, 8u, 8u, partialChain ) );
+    }
+
+    namespace
+    {
+        std::atomic_uint g_stopPolls{ 0u };
+        std::atomic_uint g_stopAfterPolls{ 0u };
+
+        [[nodiscard]] bool StopAfterPolls() noexcept
+        {
+            return ++g_stopPolls > g_stopAfterPolls.load();
+        }
+    }
+
+    TEST_CASE( "Compression stops when asked and encodes levels larger than one batch", "[image_data][texture_compression]" )
+    {
+        // Two batches on the first level, so the stop callback is polled inside a level as well as between levels
+        constexpr U16 width = 512u;
+        constexpr U16 height = 256u;
+        STATIC_REQUIRE( (width / 4u) * (height / 4u) == 2u * Config::TextureCache::ENCODE_BATCH_BLOCKS );
+        std::vector<U8> texels( to_size( width ) * height * 4u );
+        for ( size_t i = 0u; i < texels.size(); i += 4u )
+        {
+            const bool top = (i / 4u) / width < height / 2u;
+            texels[i + 0u] = top ? 220u : 30u;
+            texels[i + 1u] = 100u;
+            texels[i + 2u] = top ? 40u : 200u;
+            texels[i + 3u] = 255u;
+        }
+
+        ImageTools::CompressionSettings settings{};
+        settings._format = ImageTools::BlockFormat::BC1;
+        settings._stop = &StopAfterPolls;
+        vector<vector<Byte>> mips;
+
+        g_stopPolls = 0u;
+        g_stopAfterPolls = U32_MAX;
+        REQUIRE( ImageTools::CompressMipChain( texels, width, height, settings, mips ) );
+        REQUIRE( mips.size() == ImageTools::FullMipCount( width, height ) );
+        // Every level is polled once, plus once per batch
+        CHECK( g_stopPolls.load() == 2u * mips.size() + 1u );
+        std::vector<U8> decoded( texels.size() );
+        REQUIRE( ImageTools::DecompressBlocks( settings._format, mips[0], width, height, decoded ) );
+        for ( const size_t row : { size_t{ 10u }, size_t{ height - 10u } } )
+        {
+            const size_t texel = (row * width + width / 2u) * 4u;
+            CHECK( to_I32( decoded[texel] ) == Catch::Approx( to_I32( texels[texel] ) ).margin( 8 ) );
+            CHECK( to_I32( decoded[texel + 2u] ) == Catch::Approx( to_I32( texels[texel + 2u] ) ).margin( 8 ) );
+        }
+
+        for ( const U32 pollsBeforeStop : { 0u, 1u, 2u, 3u } )
+        {
+            INFO( "polls before stop " << pollsBeforeStop );
+            g_stopPolls = 0u;
+            g_stopAfterPolls = pollsBeforeStop;
+            CHECK_FALSE( ImageTools::CompressMipChain( texels, width, height, settings, mips ) );
+            CHECK( mips.empty() );
+        }
     }
 
     TEST_CASE( "Authored DDS files keep their blocks and flip to the upload origin", "[image_data][texture_compression][dds_authored]" )
@@ -1251,6 +1368,34 @@ namespace Divide
                 CHECK( data.getColour( 0, 0, cutoutLayer ).a == 0u );
                 CHECK( data.getColour( 0, 0, 1u - cutoutLayer ).a == 255u );
             }
+        }
+
+        SECTION( "Resizing keeps colour under alpha that holds data" )
+        {
+            std::vector<U8> dataTexels( to_size( size ) * size * 4u );
+            for ( size_t i = 0u; i < dataTexels.size(); i += 4u )
+            {
+                dataTexels[i + 0u] = 200u;
+                dataTexels[i + 1u] = 100u;
+                dataTexels[i + 2u] = 50u;
+                dataTexels[i + 3u] = 0u;
+            }
+            ImageTools::CompressionSettings settings{};
+            settings._format = ImageTools::BlockFormat::BC3;
+            vector<vector<Byte>> mips;
+            REQUIRE( ImageTools::CompressMipChain( dataTexels, size, size, settings, mips ) );
+            REQUIRE( ImageTools::WriteDDS( path / "authored_alpha_data.dds", settings._format, false, size, size, mips ) );
+
+            ImageTools::ImportOptions options{};
+            options._alphaChannelTransparency = false;
+            ImageTools::ImageData data;
+            REQUIRE( data.loadFromFile( context, false, 8u, 8u, path, "authored_alpha_data.dds", options ) );
+            REQUIRE( data.format() == GFXImageFormat::RGBA );
+            const UColour4 colour = data.getColour( 4, 4 );
+            CHECK( to_I32( colour.r ) == Catch::Approx( 200 ).margin( 8 ) );
+            CHECK( to_I32( colour.g ) == Catch::Approx( 100 ).margin( 8 ) );
+            CHECK( to_I32( colour.b ) == Catch::Approx( 50 ).margin( 8 ) );
+            CHECK( to_I32( colour.a ) == 0 );
         }
 
         SECTION( "A reference size resizes the first level" )
@@ -1522,6 +1667,32 @@ namespace Divide
             CHECK( overlapped.load() );
             CHECK( results[0]._status == WriteStatus::CREATED );
             CHECK( results[1]._status == WriteStatus::CREATED );
+        }
+
+        SECTION( "Cancelled writes never generate or publish, and writing resumes afterwards" )
+        {
+            CancelWrites();
+            SCOPE_EXIT
+            {
+                ResumeWrites();
+            };
+            CHECK( Write( cachePath, cacheName, writeData )._status == WriteStatus::CANCELLED );
+            CHECK( conversionCount.load() == 0u );
+
+            ResumeWrites();
+            const WriteResult cancelledDuringGeneration = Write( cachePath, cacheName, [&]( const ResourcePath& path )
+            {
+                const bool written = writeData( path );
+                CancelWrites();
+                return written;
+            } );
+            CHECK( cancelledDuringGeneration._status == WriteStatus::CANCELLED );
+            CHECK_FALSE( std::filesystem::exists( target ) );
+            CHECK_FALSE( std::filesystem::exists( temp ) );
+
+            ResumeWrites();
+            CHECK( Write( cachePath, cacheName, writeData )._status == WriteStatus::CREATED );
+            CHECK( conversionCount.load() == 2u );
         }
 
         SECTION( "Failed conversions remove their partial file and allow a retry" )

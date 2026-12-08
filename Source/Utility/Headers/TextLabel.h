@@ -37,6 +37,8 @@
 #include "Core/Math/Headers/Dimension.h"
 #include "Core/Headers/Hashable.h"
 
+#include <EASTL/vector_map.h>
+
 namespace Divide {
 
 namespace Font {
@@ -55,7 +57,7 @@ class TextLabelStyle final : public Hashable {
     static SharedMutex s_textLableStyleMutex;
     static size_t s_defaultHashValue;
 
-    using FontNameHashMap = hashMap<size_t, Str<64>>;
+    using FontNameHashMap = eastl::vector_map<size_t, Str<64>>;
     static FontNameHashMap s_fontName;
 
   public:

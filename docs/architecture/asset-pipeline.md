@@ -69,7 +69,9 @@ every platform. `Utility/Headers/TextureCompression.h` wraps it:
   colour is weighted by alpha while filtering, and alpha-tested images keep
   their coverage on every level. Coverage counts the texels the alpha test
   keeps: alpha bytes at or above `ImageTools::AlphaTestThreshold`, the smallest
-  byte whose value reaches `Config::ALPHA_DISCARD_THRESHOLD`.
+  byte whose value reaches `Config::ALPHA_DISCARD_THRESHOLD`. A level whose
+  coverage already matches keeps its alpha; otherwise alpha is scaled only as
+  far as the match needs.
 - `ImageOutputFormat::AUTO` selects BC7 for colour, data and normal maps,
   including single-channel sources. Request BC4 explicitly to halve their size.
   Normal maps stay three-channel because `getNormalMap` reads `.rgb` and uses
@@ -95,9 +97,11 @@ cook, tools and tests use it.
 - The reader parses cache files with `basist::dds_transcoder` and uploads the
   stored blocks without flipping. It also keeps a decoded RGBA8 copy of the
   first level for CPU inspection (`ImageData::getColour`).
-- The reader rejects a cache file whose size differs from the source image or
-  from the layers already loaded. The loader then deletes the file and
-  converts the source again.
+- The reader rejects a cache file whose size differs from the source image.
+  The loader then deletes the file and converts the source again. A valid file
+  whose format or size differs from the layers already loaded is kept, and the
+  layer load fails with an error, because converting again would produce the
+  same file.
 - Sources that are not 8 bits per channel, textures that request a non-byte
   `GFXDataFormat`, and textures that set `ImageOutputFormat::UNCOMPRESSED` cook
   to `<source name>.<key>.dvdtex` instead. It holds the decoded, converted and
@@ -159,6 +163,9 @@ Authored `.dds` files bypass the cache until profiles land (plan PR-2). `ImageDa
   re-encoded to BC7 with the fast preset.
 - Uncompressed files, BC1 to BC5 levels that end in a partial block row, and
   files resized to a reference size (the first level only) decode to RGBA8.
+  The resize weights colour by alpha only when alpha is transparency
+  (`ImportOptions::_alphaChannelTransparency`); alpha that holds data is
+  resized as an independent channel.
 - BC1 always uploads as BC1 with alpha, so opaque and punch-through files can
   share an array. A file is treated as opaque when no block of its first level
   uses punch-through transparency; headers do not flag it reliably.
@@ -166,6 +173,17 @@ Authored `.dds` files bypass the cache until profiles land (plan PR-2). `ImageDa
 
 The encoder keeps no per-context state: `TextureCompression` initialises
 basisu's tables once per process, so conversions run in parallel without locks.
+
+Background DDS conversions run on the high-priority pool and can take minutes
+for large textures in Debug builds. `Kernel::shutdown` calls
+`ImageTools::DDSCache::CancelWrites()` before it drains the task pools.
+`DDSCache::Write` then returns `WriteStatus::CANCELLED` without generating, or
+discards the temporary file of a running conversion, so a cancelled entry is
+never published and is converted again on a later run. Conversions set
+`CompressionSettings::_stop` to `DDSCache::WritesCancelled`, and
+`CompressMipChain` polls it before each level and between batches of
+`Config::TextureCache::ENCODE_BATCH_BLOCKS` blocks, so a running encode stops
+within one batch. `ImageTools::OnStartup` re-enables writes.
 
 Texture caches live in `Cache/TextureData_v<N>`, where `N` is
 `Config::TextureCache::VERSION` in `Source/EngineConfig.h`. Bump it when cached

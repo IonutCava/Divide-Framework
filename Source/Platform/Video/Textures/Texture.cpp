@@ -835,7 +835,8 @@ namespace Divide
                     }
                 );
                 if ( result._status != ImageTools::DDSCache::WriteStatus::CREATED &&
-                     result._status != ImageTools::DDSCache::WriteStatus::ALREADY_EXISTS )
+                     result._status != ImageTools::DDSCache::WriteStatus::ALREADY_EXISTS &&
+                     result._status != ImageTools::DDSCache::WriteStatus::CANCELLED )
                 {
                     Console::warnfn( "Could not write transparency metadata '{}' (status {}, error {}).",
                                      cachePath / cacheName, to_base( result._status ), to_base( result._error ) );

@@ -4,6 +4,7 @@
 #include "Core/Headers/SmokeRuntimeDialogs.h"
 #include "Utility/Headers/ImageTools.h"
 #include "Utility/Headers/Localization.h"
+#include "Utility/Headers/XMLNode.h"
 
 #include <csignal>
 #include <cstdlib>
@@ -109,5 +110,6 @@ int main( int argc, char* argv[] )
     {
         return RunAssertionChild( argv[2] );
     }
+    Divide::XML::InstallAllocator();
     return Catch::Session().run( argc, argv );
 }
