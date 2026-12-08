@@ -339,6 +339,28 @@ namespace Divide
             CHECK( out.size() == 2u );
         }
 
+        SECTION( "An empty first count returns an empty list without a fetch, even if an adapter appears right after" )
+        {
+            U32 available = 0u;
+            U32 fetches = 0u;
+            vector<U32> out;
+            const VkResult result = VKUtil::EnumerateComplete( [&available, &fetches]( U32* count, U32* items )
+            {
+                if ( items == nullptr )
+                {
+                    *count = available;
+                    available = 1u;
+                    return VK_SUCCESS;
+                }
+                ++fetches;
+                return VK_SUCCESS;
+            }, out, MAX_ATTEMPTS );
+
+            CHECK( result == VK_SUCCESS );
+            CHECK( fetches == 0u );
+            CHECK( out.empty() );
+        }
+
         SECTION( "Endless VK_INCOMPLETE gives up after the attempt limit with an empty list" )
         {
             U32 fetches = 0u;

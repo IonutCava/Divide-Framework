@@ -84,6 +84,12 @@ namespace Divide::VKUtil
             {
                 break;
             }
+            if ( count == 0u )
+            {
+                // A null data pointer would turn the fetch into another count query that writes no handles
+                out.clear();
+                return VK_SUCCESS;
+            }
             out.resize( count );
             result = enumerate( &count, out.data() );
             out.resize( count );
