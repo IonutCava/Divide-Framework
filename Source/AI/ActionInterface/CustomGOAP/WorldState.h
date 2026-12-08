@@ -8,12 +8,14 @@
 
 #pragma once
 
+#include <EASTL/vector_map.h>
+
 namespace Divide {
 namespace goap {
     struct WorldState {
         F32 priority_; // useful if this is a goal state, to distinguish from other possible goals
         string name_; // the human-readable name of the state
-        hashMap<I32, bool> vars_; // the variables that in aggregate describe a worldstate
+        eastl::vector_map<I32, bool> vars_; // the variables that in aggregate describe a worldstate
 
         explicit WorldState(const Divide::string& name="") noexcept;
 

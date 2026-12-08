@@ -18,7 +18,11 @@ void WorldState::setVariable(const I32 var_id, const bool value)
 }
 
 bool WorldState::getVariable(const I32 var_id) const {
-    return vars_.at(var_id);
+    const auto it = vars_.find(var_id);
+    if (it == vars_.end()) {
+        DIVIDE_UNEXPECTED_CALL_MSG("WorldState::getVariable: unknown variable");
+    }
+    return it->second;
 }
 
 
@@ -29,12 +33,8 @@ bool WorldState::operator==(const WorldState& other) const {
 bool WorldState::meetsGoal(const WorldState& goal_state) const
 {
     for (const auto& kv : goal_state.vars_) {
-        try {
-            if (vars_.at(kv.first) != kv.second) {
-                return false;
-            }
-        }
-        catch (const std::out_of_range&) {
+        const auto it = vars_.find(kv.first);
+        if (it == vars_.end() || it->second != kv.second) {
             return false;
         }
     }
