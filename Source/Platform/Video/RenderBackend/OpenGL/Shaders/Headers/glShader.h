@@ -63,7 +63,8 @@ class glShader final : public ShaderModule
     explicit glShader(GFXDevice& context, const std::string_view name, const U32 generation);
     ~glShader() override;
 
-    [[nodiscard]] bool load(const ShaderProgram::ShaderLoadData& data);
+    /// programBinary is the cached program binary file for binaryKey, when one could be read
+    [[nodiscard]] bool load(const ShaderProgram::ShaderLoadData& data, U64 binaryKey, vector<Byte>&& programBinary);
 
     /// Add or refresh a shader from the cache
     [[nodiscard]] static glShaderEntry LoadShader(GFXDevice& context,
@@ -83,11 +84,19 @@ class glShader final : public ShaderModule
 
     void uploadPushConstants(const PushConstantsStruct& pushConstants);
 
+    [[nodiscard]] bool restoreProgramBinary();
+    void saveProgramBinary() const;
+
   private:
 
 
+    /// The stages to compile, released once the program has linked
     ShaderProgram::ShaderLoadData _loadData;
     vector<gl46core::GLuint> _shaderIDs;
+    /// The cached program binary file, released by the first upload
+    vector<Byte> _programBinary;
+    /// ShaderProgram::DriverInputKey of the linked stages. Zero: the program is not cacheable.
+    U64 _binaryKey{ 0u };
     bool _linked = false;
     bool _usingSPIRV = false;
     Reflection::PushConstantsState _pushConstantsState{ Reflection::PushConstantsState::NOT_CHECKED };

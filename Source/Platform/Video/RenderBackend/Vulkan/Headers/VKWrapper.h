@@ -126,6 +126,10 @@ private:
     bool setScissorInternal( const Rect<I32>& newScissor, VkCommandBuffer cmdBuffer ) noexcept;
     void destroyPipelineCache();
     void destroyPipeline( CompiledPipeline& pipeline, bool defer );
+    void loadPipelineCache( VkPhysicalDevice physicalDevice, VkDevice device );
+    /// Asynchronous saves need a running low priority task pool
+    void savePipelineCache( bool async );
+    void savePipelineCacheWhenSettled();
     VkDescriptorSetLayout createLayoutFromBindings( const DescriptorSetUsage usage, const ShaderProgram::BindingsPerSetArray& bindings, DynamicBindings& dynamicBindings );
 
     ShaderResult bindPipeline(const Pipeline& pipeline, VkCommandBuffer cmdBuffer);
@@ -160,6 +164,14 @@ private:
     VKDevice_uptr _device{ nullptr };
     VmaAllocator _allocator{VK_NULL_HANDLE};
     VkPipelineCache _pipelineCache{ VK_NULL_HANDLE };
+    string _pipelineCacheFileName;
+    U64 _pipelineCacheDriverHash{ 0u };
+    /// When the oldest and the newest pipelines missing from the cache file were compiled
+    U64 _pipelineCacheFirstMissUS{ 0u };
+    U64 _pipelineCacheLastMissUS{ 0u };
+    bool _pipelineCacheDirty{ false };
+    /// Background saves are best effort, so shutdown rewrites the file whenever this run compiled a pipeline
+    bool _pipelineCacheGrew{ false };
 
     struct PendingBufferReadback
     {
