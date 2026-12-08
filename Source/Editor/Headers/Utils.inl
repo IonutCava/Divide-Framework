@@ -67,10 +67,24 @@ inline void RegisterUndo(Editor& editor, PushConstantType type, const T& oldVal,
     }
 }
 
+// Scalar floats compare by representation, so small edits to tiny values (e.g. a shadow variance floor) are not lost.
+template<typename FieldDataType>
+[[nodiscard]] constexpr bool FieldValueUnchanged(const FieldDataType& lhs, const FieldDataType& rhs) noexcept
+{
+    if constexpr (std::is_floating_point_v<FieldDataType>)
+    {
+        return COMPARE_TOLERANCE_ACCURATE(lhs, rhs, FieldDataType{0});
+    }
+    else
+    {
+        return COMPARE(lhs, rhs);
+    }
+}
+
 template<typename T>
 inline void RegisterFieldUndo(Editor& editor, const EditorComponentField& field, const char* name, const T& oldValue, const T& newValue)
 {
-    if (COMPARE(oldValue, newValue))
+    if (FieldValueUnchanged(oldValue, newValue))
     {
         return;
     }
@@ -350,7 +364,8 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
 
     if (!field._onUndoRedo)
     {
-        if (IsSlider || ret.wasChanged)
+        const bool valueEdited = ret.wasChanged || ret.wasDeactivated || ret.wasReset;
+        if (IsSlider || (valueEdited && !FieldValueUnchanged(val, previous)))
         {
             RegisterUndo<FieldDataType, IsSlider>(parent, field._basicType, previous, val, label,
                 [data = field._data, setter = field._dataSetter, userData = field._userData](const FieldDataType& value)
@@ -365,7 +380,8 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
                     }
                 });
         }
-        if (ret.wasChanged && !COMPARE(val, previous))
+        // Typing writes each intermediate value; the clamp runs when the edit ends, so apply it then too.
+        if (valueEdited && !FieldValueUnchanged(val, previous))
         {
             field.set(val);
         }
@@ -373,7 +389,7 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
     }
 
     NO_DESTROY static PropertyEditState<FieldDataType> editState;
-    if ((ret.wasChanged || ret.wasDeactivated) && !COMPARE(val, previous))
+    if ((ret.wasChanged || ret.wasDeactivated || ret.wasReset) && !FieldValueUnchanged(val, previous))
     {
         field.set(val);
     }
@@ -387,7 +403,7 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
     RecordPropertyEdits(editState, ret.activatedItem, ret.deactivatedItem, ret.wasDeactivatedAfterEdit,
                         ret.wasReset, previous, current, registerChange);
 
-    return ret.wasChanged || !COMPARE(current, previous);
+    return ret.wasChanged || !FieldValueUnchanged(current, previous);
 }
 
 template<typename T, size_t num_rows>
