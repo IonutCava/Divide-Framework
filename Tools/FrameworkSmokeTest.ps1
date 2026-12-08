@@ -8,6 +8,8 @@ param(
     [ValidateSet('Vulkan', 'OpenGL')]
     [string] $Backend = 'Vulkan',
     [string] $ExpectedGPU = '',
+    [ValidateSet('', 'GLSL', 'SPIRV')]
+    [string] $OpenGLShaderInput = '',
     [ValidatePattern('^$|^[A-Za-z0-9_-][A-Za-z0-9 _-]{0,62}[A-Za-z0-9_-]?$')]
     [string] $Project = '',
     [ValidatePattern('^$|^[A-Za-z0-9_-][A-Za-z0-9 _-]{0,62}[A-Za-z0-9_-]?$')]
@@ -65,6 +67,10 @@ if (($Backend -eq 'OpenGL' -and $ExpectedGPU -notmatch '^[0-9a-fA-F]{32}$') -or
     throw 'OpenGL requires the expected Vulkan GPU UUID; Vulkan selects and records its own GPU.'
 }
 $ExpectedGPU = $ExpectedGPU.ToLowerInvariant()
+if ($OpenGLShaderInput -and $Backend -ne 'OpenGL')
+{
+    throw '-OpenGLShaderInput requires -Backend OpenGL.'
+}
 if ($Scene -and -not $Project)
 {
     throw '-Scene requires -Project.'
@@ -160,6 +166,7 @@ $script:StatePath = Join-Path $script:Root 'state.json'
 $script:Timeline = Join-Path $script:Root 'timeline.log'
 $script:ReportedDiagnosticsAttempt = ''
 $script:ReportedGPU = $false
+$script:ReportedSPIRVSupport = $false
 $script:ReportedGPUCandidates = 0
 $script:ReportedLoaderWarnings = 0
 $script:ConfigurePreset = 'windows-msvc-editor-instrumentation'
@@ -1209,6 +1216,7 @@ exit $LASTEXITCODE
         $events = Join-Path $Attempt 'events.log'
         $progress = [PSCustomObject]@{
             Ready = $false; Presents = 0; Capture = $false; WindowCapture = $false; GPU = ''; GPUName = ''; SupervisorPid = 0
+            SPIRVSupport = ''
             GPUCandidates = [Collections.Generic.List[string]]::new(); LoaderWarnings = [Collections.Generic.List[string]]::new()
         }
         if ([IO.File]::Exists($events))
@@ -1224,6 +1232,7 @@ exit $LASTEXITCODE
                     $progress.GPU = $matches[1].ToLowerInvariant()
                     $progress.GPUName = $matches[2]
                 }
+                elseif ($line -match '^GL_SPIRV_SUPPORT level=(\w+)$') { $progress.SPIRVSupport = $matches[1] }
                 elseif ($line -match '^GPU_CANDIDATE (.*)$') { $progress.GPUCandidates.Add($matches[1]) }
                 elseif ($line -match '^VULKAN_LOADER_WARNING (.*)$') { $progress.LoaderWarnings.Add($matches[1]) }
                 elseif ($line -match '^SUPERVISOR_WAIT pid=(\d+)$') { $progress.SupervisorPid = [int]$matches[1] }
@@ -1238,6 +1247,7 @@ exit $LASTEXITCODE
         {
             $script:ReportedDiagnosticsAttempt = $Attempt
             $script:ReportedGPU = $false
+            $script:ReportedSPIRVSupport = $false
             $script:ReportedGPUCandidates = 0
             $script:ReportedLoaderWarnings = 0
         }
@@ -1250,6 +1260,11 @@ exit $LASTEXITCODE
         {
             $script:ReportedGPU = $true
             Write-Timeline "Renderer GPU: $($Progress.GPUName) (uuid=$($Progress.GPU))."
+        }
+        if ($Progress.SPIRVSupport -and -not $script:ReportedSPIRVSupport)
+        {
+            $script:ReportedSPIRVSupport = $true
+            Write-Timeline "OpenGL SPIR-V shader input support: $($Progress.SPIRVSupport)."
         }
         for ($i = $script:ReportedLoaderWarnings; $i -lt $Progress.LoaderWarnings.Count; $i++)
         {
@@ -1777,6 +1792,7 @@ exit $LASTEXITCODE
             $result['run_id'] -ne $RunID -or $result['status'] -ne 'success' -or
             $result['backend'] -ne $Backend -or -not $progress.GPU -or
             ($Backend -eq 'OpenGL' -and $progress.GPU -ne $ExpectedGPU) -or
+            ($OpenGLShaderInput -eq 'SPIRV' -and $progress.SPIRVSupport -notin @('SAMPLER_2D_ONLY', 'FULL')) -or
             $result['target'] -ne [string]$script:TargetPresents -or
             [int]$result['presents'] -lt $script:TargetPresents -or -not $progress.Ready -or
             $progress.Presents -lt $script:TargetPresents -or -not $progress.Capture -or -not $progress.WindowCapture)
@@ -2020,6 +2036,7 @@ exit $LASTEXITCODE
             expectedGPU = $ExpectedGPU
             project = $Project
             scene = $Scene
+            openGLShaderInput = $OpenGLShaderInput
             midFrameAllocations = $script:MidFrameAllocationsLower
             minimumPresents = 0
             attempts = 0
@@ -2051,6 +2068,7 @@ exit $LASTEXITCODE
         @{ Name = 'expectedGPU'; Value = '' },
         @{ Name = 'project'; Value = '' },
         @{ Name = 'scene'; Value = '' },
+        @{ Name = 'openGLShaderInput'; Value = '' },
         @{ Name = 'midFrameAllocations'; Value = 'off' },
         @{ Name = 'minimumPresents'; Value = 0 },
         @{ Name = 'bestAllocExcess'; Value = $null },
@@ -2074,11 +2092,12 @@ exit $LASTEXITCODE
     if ($script:State.backend -ne $Backend -or
         ($Backend -eq 'OpenGL' -and $script:State.expectedGPU -ne $ExpectedGPU) -or
         $script:State.project -ne $Project -or $script:State.scene -ne $Scene -or
+        $script:State.openGLShaderInput -ne $OpenGLShaderInput -or
         $script:State.midFrameAllocations -ne $script:MidFrameAllocationsLower -or
         (-not $PreflightOnly -and $DiagnosticPresents -eq 0 -and
          $script:State.minimumPresents -gt 0 -and $script:State.minimumPresents -ne $MinimumPresents))
     {
-        throw 'The output directory belongs to a different backend, GPU, project, scene, allocation mode, or acceptance present target; use its original settings or a new directory.'
+        throw 'The output directory belongs to a different backend, GPU, project, scene, OpenGL shader input, allocation mode, or acceptance present target; use its original settings or a new directory.'
     }
     if ($script:State.phase -eq 'needs_fix' -and $script:State.attempt -and
         $script:State.lastSignature -like 'unexpected_exit:unexpected_exit:*' -and
@@ -2577,6 +2596,7 @@ int main(int argc, char** argv)
         runID = $runID
         backend = $Backend
         expectedGPU = if ($Backend -eq 'OpenGL') { $ExpectedGPU } else { $null }
+        openGLShaderInput = if ($OpenGLShaderInput) { $OpenGLShaderInput } else { $null }
         project = $Project
         scene = $Scene
         midFrameAllocations = $script:MidFrameAllocationsLower
@@ -2629,6 +2649,8 @@ int main(int argc, char** argv)
     $arguments = @($smokeMode, '--smokeWindowCapture', '--smokeSupervisorGate',
                    "--smokeOutput=$attempt", "--smokeRun=$runID", "--smokeFrames=$script:TargetPresents")
     if ($Backend -eq 'OpenGL') { $arguments += "--smokeExpectedGPU=$ExpectedGPU" }
+    if ($OpenGLShaderInput -eq 'SPIRV') { $arguments += '--enableSPIRVForOpenGL' }
+    if ($OpenGLShaderInput -eq 'GLSL') { $arguments += '--disableSPIRVForOpenGL' }
     if ($RenderDocInjectExe) { $arguments += '--smokeRenderDocCapture' }
     if ($Project) { $arguments += "--smokeProject=$Project" }
     if ($Scene) { $arguments += "--smokeScene=$Scene" }

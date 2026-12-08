@@ -16,12 +16,9 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 ## Shader flow and caches
 
 `ShaderProgram` loads GLSL, preprocesses it, creates SPIR-V where needed,
-builds reflection data, and passes the results to the backend. OpenGL consumes
-GLSL; Vulkan consumes SPIR-V. Reflection is shared by both.
-
-OpenGL's SPIR-V ingestion path is not supported by the current configuration;
-keep OpenGL on GLSL unless that path has been validated. Check
-`XML/config.xml` and the shader cache settings before changing backend inputs.
+builds reflection data, and passes the results to the backend. Vulkan consumes
+SPIR-V. OpenGL consumes GLSL unless [SPIR-V input](#opengl-spir-v-input) is
+requested. Reflection is shared by both.
 
 Preprocessing must fail explicitly on missing shader sections, unresolved
 includes, invalid reflection, or incompatible cache data. Do not silently drop
@@ -69,7 +66,8 @@ its sources changes content.
 - The reflection file stores the fingerprint and is written last, through a
   temporary file and a rename, so it commits the entry. A hit needs a matching
   fingerprint, a compatible loose-uniform block layout, and every other file
-  the backend consumes: SPIR-V for Vulkan, preprocessed GLSL for OpenGL.
+  the backend consumes: SPIR-V for Vulkan, preprocessed GLSL for OpenGL, plus
+  SPIR-V when [SPIR-V input](#opengl-spir-v-input) is requested.
   Anything else is a miss that rebuilds the whole entry. A fingerprint mismatch
   deletes the reflection file first.
 - A source or atom without a hash makes its stages uncacheable
@@ -83,6 +81,56 @@ its sources changes content.
 - `ShaderProgram::HashShaderSources` must key every file an include can name.
   The `Every shader source and include resolves to a hashed file` test fails
   and names the include when one cannot be resolved.
+
+### OpenGL SPIR-V input
+
+`debug.renderer.useSPIRVForOpenGL` in `XML/config.xml` asks the OpenGL backend
+to hand stages to the driver as SPIR-V (`glShaderBinary` and
+`glSpecializeShader`) instead of GLSL text. `--enableSPIRVForOpenGL` and
+`--disableSPIRVForOpenGL` override the loaded setting through
+`ResolveSPIRVForOpenGL`; disable wins when both are given. The override
+replaces the value in the loaded configuration, so a run that saves its
+configuration writes it back to `XML/config.xml`. Smoke runs never save.
+
+A request is not a guarantee. `GL_API::initRenderingAPI` calls
+`glShader::ProbeSPIRVSupport` when SPIR-V is requested. The probe runs an
+embedded SPIR-V compute program that copies one texel from a `sampler2D` and
+one from a `sampler2DArray`, and records a `GLSPIRVSupport` level. It runs
+once, so the request has to be in place before the backend starts; without it
+the level stays `NONE`.
+
+| Level | Probe result | Programs that use SPIR-V |
+|---|---|---|
+| `NONE` | Not requested, format not advertised, link failed, or the `sampler2D` texel was wrong | None |
+| `SAMPLER_2D_ONLY` | Only the `sampler2D` texel was right | Those whose stages sample nothing but single-sampled `TEXTURE_2D` |
+| `FULL` | Both texels were right | All |
+
+`glShader::UsesSPIRVInput` applies the level to one `glShader`, which is one
+separable program. All of its stages share the answer, because GL cannot link
+SPIR-V and GLSL shaders together; a stage without SPIR-V, or on a
+`SAMPLER_2D_ONLY` driver a stage for which `Reflection::SamplesNon2DTexture`
+is true, moves the whole program to GLSL. Programs of both kinds are combined
+freely in one program pipeline. `glShader::LoadShader` passes the same answer
+to `ShaderProgram::DriverInputKey`, so a cached program binary always matches
+the input it was built from.
+
+Known driver defects:
+
+- AMD Radeon, driver `26.11.2.261114` (`SAMPLER_2D_ONLY`): a SPIR-V sampler of
+  any other dimensionality (`sampler2DArray`, `sampler3D`, `samplerCube`,
+  `samplerCubeArray`, `sampler2DMS`, 1D and their shadow forms) reads the
+  `GL_TEXTURE_2D` target of its texture unit, in every stage, with no GL error
+  or debug message. Storage images and `sampler2D`, including arrays of them,
+  are unaffected.
+- The same driver crashes in `glGetProgramResourceiv` when asked for
+  `GL_UNIFORM` properties of a SPIR-V program, and reports no names for its
+  resources. Do not introspect SPIR-V programs; use the shared reflection data.
+
+`Tools/FrameworkSmokeTest.ps1 -Backend OpenGL -OpenGLShaderInput GLSL|SPIRV`
+forces either input for one run, so the two can be captured back to back. A
+smoke run that probes writes `GL_SPIRV_SUPPORT level=<level>` to `events.log`,
+and the runner rejects a `SPIRV` run whose level is not `SAMPLER_2D_ONLY` or
+`FULL`.
 
 ### Driver binaries
 
@@ -100,14 +148,14 @@ saves a new one.
 - **OpenGL.** Opt-in through `runtime.useOpenGLProgramBinaries`, off by
   default. One program binary per `glShader` (one separable program per shader
   source file). The content key is `ShaderProgram::DriverInputKey`: every
-  linked stage's type folded with a hash of the exact GLSL, or SPIR-V on that
-  path, handed to the driver; the driver hash folds `GL_VENDOR`,
-  `GL_RENDERER`, and `GL_VERSION`. `glShader::LoadShader` reads the file on the
-  loading thread before it takes the module lock; `glShader::uploadToGPU`
-  validates it and calls `glProgramBinary` on the render thread, falling back
-  to source compilation when the driver refuses it. A program with an
-  uncacheable stage, or a driver that reports no program binary formats, never
-  uses binaries.
+  linked stage's type folded with a hash of the exact GLSL, or SPIR-V when
+  `glShader::UsesSPIRVInput` selects it, handed to the driver; the driver hash
+  folds `GL_VENDOR`, `GL_RENDERER`, and `GL_VERSION`. `glShader::LoadShader`
+  reads the file on the loading thread before it takes the module lock;
+  `glShader::uploadToGPU` validates it and calls `glProgramBinary` on the
+  render thread, falling back to source compilation when the driver refuses
+  it. A program with an uncacheable stage, or a driver that reports no program
+  binary formats, never uses binaries.
 
   The default is off because desktop drivers keep their own shader cache, and
   restoring a binary can bypass it. On an RX 9070 XT (WarScene, Debug, 159

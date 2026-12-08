@@ -288,6 +288,19 @@ namespace Divide
             return false;
         }
 
+        bool SamplesNon2DTexture( const Data& data ) noexcept
+        {
+            for ( const ImageEntry& image : data._images )
+            {
+                if ( image._combinedImageSampler && (image._textureType != TextureType::TEXTURE_2D || image._isMultiSampled) )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         void PreProcessUniforms( string& sourceInOut, Reflection::UniformsSet& foundUniforms )
         {
             string ret;

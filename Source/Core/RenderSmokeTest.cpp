@@ -1451,6 +1451,14 @@ namespace Divide::RenderSmokeTest
         }
     }
 
+    void ReportOpenGLSPIRVSupport( const char* level ) noexcept
+    {
+        if ( Enabled() )
+        {
+            Emit( "GL_SPIRV_SUPPORT level=%s", level );
+        }
+    }
+
     void ReportGPUCandidate( const size_t index, const bool selected, const char* type, const U64 deviceLocalMiB, const char* uuid, const char* name ) noexcept
     {
         if ( Enabled() )

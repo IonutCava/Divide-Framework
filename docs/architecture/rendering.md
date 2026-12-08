@@ -144,6 +144,15 @@ Pass `-Music` on `Tools/FrameworkSmokeTest.ps1` (or `--smokeMusic` directly on
 `events.log` records the choice as `music=0|1`. See
 [Audio](audio.md#music-configuration).
 
+`-OpenGLShaderInput GLSL|SPIRV` (with `-Backend OpenGL`) passes
+`--disableSPIRVForOpenGL` or `--enableSPIRVForOpenGL` to the renderer and
+records the choice as `openGLShaderInput` in the attempt's `environment.json`.
+Without it the run uses `debug.renderer.useSPIRVForOpenGL` from
+`XML/config.xml`. An output directory keeps the input it was created with. A
+`SPIRV` run is rejected unless `events.log` records a `GL_SPIRV_SUPPORT` level
+that lets at least some programs use SPIR-V. See
+[OpenGL SPIR-V input](shader-descriptors.md#opengl-spir-v-input).
+
 Use the runner's preflight mode before relying on local debugger or process
 supervision. See [GPU resources](gpu-resources.md#vulkan-smoke-readback-and-recovery)
 for readback and recovery behavior.

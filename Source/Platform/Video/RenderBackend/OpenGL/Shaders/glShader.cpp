@@ -88,6 +88,196 @@ namespace
     {
         return to_U64( std::max( Time::App::ElapsedMicroseconds() - startUS, 0. ) );
     }
+
+    GLSPIRVSupport s_spirvSupport = GLSPIRVSupport::NONE;
+
+    constexpr std::array<U8, 4> g_spirvProbePlanarTexel{ 64u, 128u, 192u, 255u };
+    constexpr std::array<U8, 4> g_spirvProbeLayeredTexel{ 255u, 192u, 128u, 64u };
+
+    // Embedded so the probe does not depend on glslang being initialised. Regenerate with
+    // "glslangValidator -G --target-env opengl" followed by "spirv-opt --strip-debug" from:
+    //
+    //   #version 460
+    //   layout(local_size_x = 1) in;
+    //   layout(binding = 0) uniform sampler2D texPlanar;
+    //   layout(binding = 1) uniform sampler2DArray texLayered;
+    //   layout(binding = 0, rgba8) uniform writeonly image2D result;
+    //   void main()
+    //   {
+    //       imageStore(result, ivec2(0, 0), texelFetch(texPlanar, ivec2(0), 0));
+    //       imageStore(result, ivec2(1, 0), texelFetch(texLayered, ivec3(0), 0));
+    //   }
+    constexpr SpvWord g_spirvProbeCompute[] =
+    {
+        0x07230203u, 0x00010000u, 0x0008000Bu, 0x00000027u, 0x00000000u, 0x00020011u, 0x00000001u, 0x0006000Bu,
+        0x00000001u, 0x4C534C47u, 0x6474732Eu, 0x3035342Eu, 0x00000000u, 0x0003000Eu, 0x00000000u, 0x00000001u,
+        0x0005000Fu, 0x00000005u, 0x00000004u, 0x6E69616Du, 0x00000000u, 0x00060010u, 0x00000004u, 0x00000011u,
+        0x00000001u, 0x00000001u, 0x00000001u, 0x00030047u, 0x00000009u, 0x00000019u, 0x00040047u, 0x00000009u,
+        0x00000021u, 0x00000000u, 0x00040047u, 0x00000009u, 0x00000022u, 0x00000000u, 0x00040047u, 0x00000012u,
+        0x00000021u, 0x00000000u, 0x00040047u, 0x00000012u, 0x00000022u, 0x00000000u, 0x00040047u, 0x0000001Du,
+        0x00000021u, 0x00000001u, 0x00040047u, 0x0000001Du, 0x00000022u, 0x00000000u, 0x00040047u, 0x00000026u,
+        0x0000000Bu, 0x00000019u, 0x00020013u, 0x00000002u, 0x00030021u, 0x00000003u, 0x00000002u, 0x00030016u,
+        0x00000006u, 0x00000020u, 0x00090019u, 0x00000007u, 0x00000006u, 0x00000001u, 0x00000000u, 0x00000000u,
+        0x00000000u, 0x00000002u, 0x00000004u, 0x00040020u, 0x00000008u, 0x00000000u, 0x00000007u, 0x0004003Bu,
+        0x00000008u, 0x00000009u, 0x00000000u, 0x00040015u, 0x0000000Bu, 0x00000020u, 0x00000001u, 0x00040017u,
+        0x0000000Cu, 0x0000000Bu, 0x00000002u, 0x0004002Bu, 0x0000000Bu, 0x0000000Du, 0x00000000u, 0x0005002Cu,
+        0x0000000Cu, 0x0000000Eu, 0x0000000Du, 0x0000000Du, 0x00090019u, 0x0000000Fu, 0x00000006u, 0x00000001u,
+        0x00000000u, 0x00000000u, 0x00000000u, 0x00000001u, 0x00000000u, 0x0003001Bu, 0x00000010u, 0x0000000Fu,
+        0x00040020u, 0x00000011u, 0x00000000u, 0x00000010u, 0x0004003Bu, 0x00000011u, 0x00000012u, 0x00000000u,
+        0x00040017u, 0x00000015u, 0x00000006u, 0x00000004u, 0x0004002Bu, 0x0000000Bu, 0x00000018u, 0x00000001u,
+        0x0005002Cu, 0x0000000Cu, 0x00000019u, 0x00000018u, 0x0000000Du, 0x00090019u, 0x0000001Au, 0x00000006u,
+        0x00000001u, 0x00000000u, 0x00000001u, 0x00000000u, 0x00000001u, 0x00000000u, 0x0003001Bu, 0x0000001Bu,
+        0x0000001Au, 0x00040020u, 0x0000001Cu, 0x00000000u, 0x0000001Bu, 0x0004003Bu, 0x0000001Cu, 0x0000001Du,
+        0x00000000u, 0x00040017u, 0x0000001Fu, 0x0000000Bu, 0x00000003u, 0x0006002Cu, 0x0000001Fu, 0x00000020u,
+        0x0000000Du, 0x0000000Du, 0x0000000Du, 0x00040015u, 0x00000023u, 0x00000020u, 0x00000000u, 0x00040017u,
+        0x00000024u, 0x00000023u, 0x00000003u, 0x0004002Bu, 0x00000023u, 0x00000025u, 0x00000001u, 0x0006002Cu,
+        0x00000024u, 0x00000026u, 0x00000025u, 0x00000025u, 0x00000025u, 0x00050036u, 0x00000002u, 0x00000004u,
+        0x00000000u, 0x00000003u, 0x000200F8u, 0x00000005u, 0x0004003Du, 0x00000007u, 0x0000000Au, 0x00000009u,
+        0x0004003Du, 0x00000010u, 0x00000013u, 0x00000012u, 0x00040064u, 0x0000000Fu, 0x00000014u, 0x00000013u,
+        0x0007005Fu, 0x00000015u, 0x00000016u, 0x00000014u, 0x0000000Eu, 0x00000002u, 0x0000000Du, 0x00040063u,
+        0x0000000Au, 0x0000000Eu, 0x00000016u, 0x0004003Du, 0x00000007u, 0x00000017u, 0x00000009u, 0x0004003Du,
+        0x0000001Bu, 0x0000001Eu, 0x0000001Du, 0x00040064u, 0x0000001Au, 0x00000021u, 0x0000001Eu, 0x0007005Fu,
+        0x00000015u, 0x00000022u, 0x00000021u, 0x00000020u, 0x00000002u, 0x0000000Du, 0x00040063u, 0x00000017u,
+        0x00000019u, 0x00000022u, 0x000100FDu, 0x00010038u,
+    };
+
+    [[nodiscard]] bool DriverAdvertisesSPIRV()
+    {
+        gl46core::GLint formatCount = 0;
+        gl46core::glGetIntegerv( gl46core::GL_NUM_SHADER_BINARY_FORMATS, &formatCount );
+        if ( formatCount <= 0 )
+        {
+            return false;
+        }
+
+        vector<gl46core::GLint> formats( to_size( formatCount ), 0 );
+        gl46core::glGetIntegerv( gl46core::GL_SHADER_BINARY_FORMATS, formats.data() );
+        for ( const gl46core::GLint format : formats )
+        {
+            if ( format == to_I32( gl46core::GL_SHADER_BINARY_FORMAT_SPIR_V ) )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
+void glShader::ProbeSPIRVSupport()
+{
+    s_spirvSupport = GLSPIRVSupport::NONE;
+
+    if ( !DriverAdvertisesSPIRV() )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_GL_SPIRV_NOT_ADVERTISED" ) );
+        return;
+    }
+
+    const gl46core::GLuint shader = gl46core::glCreateShader( gl46core::GL_COMPUTE_SHADER );
+    gl46core::glShaderBinary( 1, &shader, gl46core::GL_SHADER_BINARY_FORMAT_SPIR_V, g_spirvProbeCompute, to_I32( sizeof( g_spirvProbeCompute ) ) );
+    gl46core::glSpecializeShader( shader, "main", 0, nullptr, nullptr );
+
+    const gl46core::GLuint program = gl46core::glCreateProgram();
+    gl46core::glAttachShader( program, shader );
+    gl46core::glLinkProgram( program );
+    gl46core::glDetachShader( program, shader );
+    gl46core::glDeleteShader( shader );
+
+    gl46core::GLboolean linkStatus = gl46core::GL_FALSE;
+    gl46core::glGetProgramiv( program, gl46core::GL_LINK_STATUS, &linkStatus );
+    if ( linkStatus == gl46core::GL_FALSE )
+    {
+        gl46core::glDeleteProgram( program );
+        Console::warnfn( LOCALE_STR( "WARN_GL_SPIRV_PROBE_FAILED" ) );
+        return;
+    }
+
+    enum ProbeTexture : U8
+    {
+        PLANAR = 0,
+        LAYERED,
+        RESULT,
+        COUNT
+    };
+    std::array<gl46core::GLuint, ProbeTexture::COUNT> textures{};
+    gl46core::glCreateTextures( gl46core::GL_TEXTURE_2D, 1, &textures[PLANAR] );
+    gl46core::glTextureStorage2D( textures[PLANAR], 1, gl46core::GL_RGBA8, 1, 1 );
+    gl46core::glTextureSubImage2D( textures[PLANAR], 0, 0, 0, 1, 1, gl46core::GL_RGBA, gl46core::GL_UNSIGNED_BYTE, g_spirvProbePlanarTexel.data() );
+
+    gl46core::glCreateTextures( gl46core::GL_TEXTURE_2D_ARRAY, 1, &textures[LAYERED] );
+    gl46core::glTextureStorage3D( textures[LAYERED], 1, gl46core::GL_RGBA8, 1, 1, 1 );
+    gl46core::glTextureSubImage3D( textures[LAYERED], 0, 0, 0, 0, 1, 1, 1, gl46core::GL_RGBA, gl46core::GL_UNSIGNED_BYTE, g_spirvProbeLayeredTexel.data() );
+
+    gl46core::glCreateTextures( gl46core::GL_TEXTURE_2D, 1, &textures[RESULT] );
+    gl46core::glTextureStorage2D( textures[RESULT], 1, gl46core::GL_RGBA8, 2, 1 );
+    gl46core::glClearTexImage( textures[RESULT], 0, gl46core::GL_RGBA, gl46core::GL_UNSIGNED_BYTE, nullptr );
+
+    gl46core::glBindTextureUnit( 0u, textures[PLANAR] );
+    gl46core::glBindTextureUnit( 1u, textures[LAYERED] );
+    gl46core::glBindImageTexture( 0u, textures[RESULT], 0, gl46core::GL_FALSE, 0, gl46core::GL_WRITE_ONLY, gl46core::GL_RGBA8 );
+    gl46core::glUseProgram( program );
+    gl46core::glDispatchCompute( 1u, 1u, 1u );
+    gl46core::glMemoryBarrier( gl46core::GL_TEXTURE_UPDATE_BARRIER_BIT );
+
+    std::array<U8, 8> result{};
+    gl46core::glGetTextureImage( textures[RESULT], 0, gl46core::GL_RGBA, gl46core::GL_UNSIGNED_BYTE, to_I32( result.size() ), result.data() );
+
+    gl46core::glUseProgram( 0u );
+    gl46core::glBindImageTexture( 0u, 0u, 0, gl46core::GL_FALSE, 0, gl46core::GL_READ_ONLY, gl46core::GL_R8 );
+    gl46core::glBindTextureUnit( 0u, 0u );
+    gl46core::glBindTextureUnit( 1u, 0u );
+    gl46core::glDeleteTextures( to_I32( textures.size() ), textures.data() );
+    gl46core::glDeleteProgram( program );
+
+    const bool planarRead  = std::equal( g_spirvProbePlanarTexel.begin(),  g_spirvProbePlanarTexel.end(),  result.begin() );
+    const bool layeredRead = std::equal( g_spirvProbeLayeredTexel.begin(), g_spirvProbeLayeredTexel.end(), result.begin() + g_spirvProbePlanarTexel.size() );
+    if ( !planarRead )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_GL_SPIRV_PROBE_FAILED" ) );
+    }
+    else if ( !layeredRead )
+    {
+        s_spirvSupport = GLSPIRVSupport::SAMPLER_2D_ONLY;
+        Console::warnfn( LOCALE_STR( "WARN_GL_SPIRV_SAMPLER_2D_ONLY" ) );
+    }
+    else
+    {
+        s_spirvSupport = GLSPIRVSupport::FULL;
+        Console::printfn( LOCALE_STR( "GL_SPIRV_SUPPORT_FULL" ) );
+    }
+}
+
+GLSPIRVSupport glShader::SPIRVSupport() noexcept
+{
+    return s_spirvSupport;
+}
+
+bool glShader::UsesSPIRVInput( const GLSPIRVSupport support, const bool requested, const ShaderProgram::ShaderLoadData& stages ) noexcept
+{
+    if ( !requested || support == GLSPIRVSupport::NONE || support == GLSPIRVSupport::COUNT )
+    {
+        return false;
+    }
+
+    bool hasStage = false;
+    for ( const ShaderProgram::LoadData& stage : stages )
+    {
+        if ( stage._type == ShaderType::COUNT )
+        {
+            continue;
+        }
+
+        if ( stage._sourceCodeSpirV.empty() ||
+             (support == GLSPIRVSupport::SAMPLER_2D_ONLY && Reflection::SamplesNon2DTexture( stage._reflectionData )) )
+        {
+            return false;
+        }
+
+        hasStage = true;
+    }
+
+    return hasStage;
 }
 
 glShader::glShader(GFXDevice& context, const std::string_view name, const U32 generation)
@@ -212,6 +402,8 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
 
         bool shouldLink = false;
 
+        const bool usingSPIRV = UsesSPIRVInput( s_spirvSupport, config.debug.renderer.useSPIRVForOpenGL, _loadData );
+
         std::array<bool, to_base(ShaderType::COUNT)> stageUsed = {};
         for (ShaderProgram::LoadData& data : _loadData)
         {
@@ -241,51 +433,7 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
             shader = gl46core::glCreateShader(GLUtil::glShaderStageTable[to_base(data._type)]);
             DIVIDE_GPU_ASSERT( shader != 0u && shader != GL_NULL_HANDLE );
 
-            static I8 s_spirvSupportState = -1;
-            const auto SupportsSPIRVForGL = [&]()
-            {
-                if ( s_spirvSupportState >= 0 )
-                {
-                    return s_spirvSupportState == 1;
-                }
-
-                gl46core::GLint formatCount = 0;
-                gl46core::glGetIntegerv( gl46core::GL_NUM_SHADER_BINARY_FORMATS, &formatCount );
-                bool supported = false;
-                if ( formatCount > 0 )
-                {
-                    vector<gl46core::GLint> formats( formatCount, 0 );
-                    gl46core::glGetIntegerv( gl46core::GL_SHADER_BINARY_FORMATS, formats.data() );
-                    for ( const gl46core::GLint format : formats )
-                    {
-                        if ( format == to_I32( gl46core::GL_SHADER_BINARY_FORMAT_SPIR_V ) )
-                        {
-                            supported = true;
-                            break;
-                        }
-                    }
-                }
-
-                s_spirvSupportState = supported ? 1 : 0;
-                return supported;
-            };
-
-            _usingSPIRV = config.debug.renderer.useSPIRVForOpenGL &&
-                                            !data._sourceCodeSpirV.empty() &&
-                                            SupportsSPIRVForGL();
-            if ( config.debug.renderer.useSPIRVForOpenGL &&
-                 !data._sourceCodeSpirV.empty() &&
-                 !_usingSPIRV)
-            {
-                static bool s_reportedSPIRVFallback = false;
-                if ( !s_reportedSPIRVFallback )
-                {
-                    s_reportedSPIRVFallback = true;
-                    Console::warnfn( "OpenGL SPIR-V path requested for shader [{}] but GL_ARB_gl_spirv is not available. Falling back to GLSL source compilation.", _name.c_str() );
-                }
-            }
-
-            if (_usingSPIRV)
+            if (usingSPIRV)
             {
                 gl46core::glShaderBinary(
                     1,
@@ -567,7 +715,7 @@ glShaderEntry glShader::LoadShader(GFXDevice& context,
     const Configuration& config = context.context().config();
     if (isNewShader && config.runtime.useOpenGLProgramBinaries)
     {
-        binaryKey = ShaderProgram::DriverInputKey(data, config.debug.renderer.useSPIRVForOpenGL);
+        binaryKey = ShaderProgram::DriverInputKey(data, UsesSPIRVInput(s_spirvSupport, config.debug.renderer.useSPIRVForOpenGL, data));
         if (binaryKey != 0u)
         {
             // A missing file is the cold path: the first upload compiles from source and saves the binary
