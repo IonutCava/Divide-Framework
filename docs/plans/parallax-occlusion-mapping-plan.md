@@ -221,7 +221,7 @@ These follow established practice and stand unless the user overrides them.
 
 - [ ] `Terrain::load`: cook the "Terrain Extra Maps" array with the single-channel profile, keep it on `METALNESS`, bind it in the geometry passes (it uses `useInGeometryPasses` false today, and the pre-pass binds `METALNESS` only for packed OMR), and check its layer order matches the albedo and normal arrays. Add `HAS_PARALLAX` to the terrain defines from the quality setting, because terrain ignores material XML.
 - [ ] Remove `Terrain::ParallaxMode` and its config path. Add the relief depth in metres to `TerrainDescriptor` as data, saved with the descriptor and editable in the terrain editor. The shader converts it to each layer's UV with that layer's tile factor.
-- [ ] Add a per-layer relief multiplier, default 1, stored and edited next to each layer's tile factors. It scales that layer's height before blending.
+- [ ] Add a per-layer relief multiplier `k`, default 1, saved in the descriptor beside each layer's tile factors and edited through a new field in the terrain editor. It scales the layer's relief depth, keeping the surface at 1: `h' = 1 - k * (1 - h)`. It reaches the shader through the terrain's uniform data rather than a define (the tile factors are baked into a define today), so editing it does not recompile.
 - [ ] Planar reflection and refraction stages march terrain with the Low range; cube reflections do not.
 - [ ] `terrainSplatting.frag`: instantiate the terrain march with a hook that blends the strongest one (Low) or two (High) splat layers. Read splat weights and anti-tiling transforms once at the start UV, and march only the strongest anti-tiling tap.
 - [ ] Pre-pass (`GetTerrainNormalWVAndRoughness`) marches and stores `t`; `BuildTerrainData` rebuilds the UV. Fade POM out with the underwater blend.
@@ -288,11 +288,17 @@ Lives in the [decals plan](clustered-decals-plan.md#pr-5-parallax-occlusion-mapp
 
 **Depends on.** PR-4.
 
-- [ ] Create `assets/shaders/glsl/common/heightBlend.cmn` in the C++ subset `decalMath.cmn` uses. It turns splat weights `w` and layer heights `h` (each scaled by its relief multiplier) into blend weights: `m = max(h + w) - depth`, `b = max(h + w - m, 0)`, normalised. `depth` is the transition depth.
-- [ ] `terrainSplatting.frag` uses those weights for albedo, normal and roughness, with heights sampled at the shifted UV.
+- [ ] Create `assets/shaders/glsl/common/heightBlend.cmn` in the C++ subset `decalMath.cmn` uses. It turns splat weights `w` and layer heights `h'` (after the relief multiplier) into blend weights: `m = max(h' + w) - depth`, `b = max(h' + w - m, 0)`, divided by `max(sum(b), 1e-4)`. `depth` is the transition depth, clamped to [0.01, 1].
+- [ ] Both the shading and the march hook blend the same layer subset: the `K` layers with the largest splat weights at the start UV, renormalised. `K` is 2 at Low and 4 at High or with POM Off. With `heightBlend` off, the hook keeps its one or two layers and shading blends all layers, as in PR-4.
+- [ ] `terrainSplatting.frag` uses those weights for albedo, normal and roughness, over the same subset, with heights sampled at the shifted UV.
 - [ ] The terrain march's height hook returns the height of the blended surface, the blend weights applied to the layer heights, from the same helper. The relief and the layer borders then agree: a stone layer pokes through sand where its height is greater.
 - [ ] `TerrainDescriptor` gains `heightBlend` (off by default, so existing terrains render as today) and the transition depth, saved with the descriptor and editable in the terrain editor. With POM Off, height blending still works: it costs one BC4 fetch per sampled layer.
-- [ ] Tests in `ParallaxMathTests.cpp`: weights sum to 1; equal heights reduce to the splat weights; a transition depth of 0 picks the highest layer; the march over the blended height matches an analytic step between two layers.
+- [ ] Tests in `ParallaxMathTests.cpp`:
+  - weights sum to 1 and are never NaN, including when every `b` would be 0;
+  - with equal heights and depth 1, each weight is `max(w - max(w) + 1, 0)`, normalised, and the order of the splat weights is kept;
+  - the minimum depth picks the layer with the largest `h' + w`;
+  - `k = 0` gives a flat layer at height 1, and `k = 1` leaves the height unchanged;
+  - the march over the blended height matches an analytic step between two layers.
 - [ ] `TestParallax`'s terrain patch turns `heightBlend` on. Captures across the splat boundary with POM Off and High show the same borders.
 - [ ] Measure the cost at Low and High, with and without POM, and add it to the budget table.
 - [ ] Document the blend in the terrain section of `parallax.md` and in [Asset pipeline](../architecture/asset-pipeline.md#terrain-material-data).

@@ -25,8 +25,8 @@ Status: planned. Implementation lands in the PRs of [the parallax occlusion mapp
 - **D7. Self-shadowing** applies to directional lights only. Decals may opt in per definition.
 - **D8. Zero cost when absent.** A material without height compiles no POM code. Missing or broken height sources show a procedural checker height and log once; they never fail a load.
 - **D9. Excluded renderers.** Grass, water, sky, particles, the infinite plane and impostors do not get POM. Tree bark may opt in like any mesh material.
-- **D11. Terrain layers blend by height** when the terrain descriptor enables it, and the POM height hook uses the same blend weights as shading.
 - **D10. Height is cooked, not trusted.** Height textures follow [ADR 0010](0010-cooked-assets.md) and [ADR 0011](0011-gltf-asset-conventions.md): the single-channel profile fixes the layout, and channel mappings take height from separate or pre-packed sources. The march reads red without checking.
+- **D11. Terrain layers blend by height** when the terrain descriptor enables it, and the POM height hook uses the same blend weights as shading.
 
 ## Consequences
 

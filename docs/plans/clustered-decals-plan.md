@@ -273,7 +273,7 @@ Screen-space derivatives of the decal UV are wrong at box edges and inside the l
 - The view ray is taken into decal space and marched through the height channel with `textureGrad`: a linear search plus one secant refinement.
 - The step count scales with view angle and falls to zero past a per-definition distance. Only definitions with the height flag pay for it.
 - A march that leaves the decal's UV rectangle drops the decal for that fragment. This gives bullet holes a clean silhouette.
-- Depth is not modified, so parallax decals do not self-shadow or intersect other geometry. This is the usual limit for decal POM.
+- Depth is not modified, so parallax decals do not intersect other geometry. This is the usual limit for decal POM. Self-shadowing is a later per-definition opt-in ([POM plan PR-9](parallax-occlusion-mapping-plan.md#pr-9-decal-self-shadowing)).
 
 ### Runtime spawning
 

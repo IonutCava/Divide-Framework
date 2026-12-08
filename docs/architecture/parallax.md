@@ -145,8 +145,8 @@ These are per-material opt-ins, each behind its own global switch. Both also req
 
 - Each climate layer's `Displacement.jpg` stays in the "Terrain Extra Maps" array on `TextureSlot::METALNESS`, cooked as single-channel BC4. The terrain height hook samples it; nothing samples it today. Its layer order matches the albedo and normal arrays. It is bound with `useInGeometryPasses` false today (`Terrain::load`), and the pre-pass binds `METALNESS` only for packed OMR, so terrain POM binds it in the geometry passes explicitly.
 - The march runs in base terrain UV space (`VAR._texCoord`). Each layer's UV is derived from the shifted base UV, so one hit fraction `t` serves every layer.
-- The height hook blends the heights of the strongest splat layers: one layer at Low and two at High. Splat weights are read once at the start UV, not on every step. Each layer's height is scaled by its relief multiplier (default 1).
-- With the descriptor's `heightBlend` on, layers blend by height (Mishkinis 2013) through `common/heightBlend.cmn`: `m = max(h + w) - depth`, `b = max(h + w - m, 0)`, normalised. The march hook and the shading use the same weights, so a higher layer pokes through a lower one in both the relief and the colour.
+- The height hook blends the heights of the strongest splat layers: one layer at Low and two at High. Splat weights are read once at the start UV, not on every step. Each layer's relief depth is scaled by its multiplier `k` (default 1), keeping the surface at 1: `h' = 1 - k * (1 - h)`.
+- With the descriptor's `heightBlend` on, layers blend by height (Mishkinis 2013) through `common/heightBlend.cmn`: `m = max(h' + w) - depth`, `b = max(h' + w - m, 0)`, divided by `max(sum(b), 1e-4)`, with `depth` in [0.01, 1]. The march hook and the shading blend the same subset, the `K` strongest splat layers at the start UV (2 at Low, 4 at High or with POM Off), with the same weights, so a higher layer pokes through a lower one in both the relief and the colour.
 - Anti-tiling (`textureNoTile`) is evaluated once at the start UV. The march samples only the tap with the largest blend weight. The final albedo and normal samples use all taps at the shifted UV.
 - The pre-pass marches and stores `t` (with the blended roughness at the shifted UV), and the main pass rebuilds the UV, as for meshes. Terrain keeps its forced early fragment tests and never uses depth offset or silhouettes.
 - Planar reflection and refraction stages, such as water reflecting terrain, march with the Low range. Cube reflections and shadow passes do not march.
@@ -264,7 +264,7 @@ Shadow marches use half the view step range, with a minimum of 4. The editor exp
 | Self-shadow, one directional light | 0.3 ms; 1.2 ms at 4x MSAA, because the main pass shades per sample | Off |
 | Silhouettes and depth offset, 25% of the screen | 0.4 ms | Off |
 | Terrain, High, two layers | 0.7 ms | Not used |
-| Terrain height blending, four layers, POM Off | 0.15 ms | 0.4 ms |
+| Terrain height blending, four layers, POM Off, measured against `heightBlend` off | 0.15 ms | 0.4 ms |
 | Display march at 4x MSAA | Within 10% of no MSAA | MSAA off |
 
 Decal POM budgets stay in [Decals](decals.md#budgets).
