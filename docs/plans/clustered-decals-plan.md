@@ -433,13 +433,13 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
 
   Use greybox geometry only: a floor quad, walls at several angles, a sphere and a cylinder for curved receivers, a moving box, a translucent pane, a vegetation patch, and a skinned mesh that walks through a floor decal. Placeholder decal layers are generated procedurally and are visibly placeholders.
 
-  Landed in PR-2: the floor quad, two walls at different angles, the spheres, the moving box and the LightEngine lights, reusing that scene's greybox nodes. Decals are not shaded yet, so the heat map is the only output. The cylinder, translucent pane, vegetation patch, skinned mesh and placeholder texture layers move to PR-3, where receivers and textures first change what is drawn. The smoke tooling items are in their own PR, #152, and stay unchecked until it merges.
+  Landed in PR-2: the floor quad, two walls at different angles, the spheres, the moving box and the LightEngine lights, reusing that scene's greybox nodes. Decals are not shaded yet, so the heat map is the only output. The cylinder, translucent pane, vegetation patch, skinned mesh and placeholder texture layers move to PR-3, where receivers and textures first change what is drawn. The smoke tooling items landed separately in #152.
 
 **Smoke tooling**
 
-- [ ] (pending #152) Extend `Tools/SmokeFrameDiff.ps1` with a `-ReferenceDirectory <dir>` mode that compares same-named frames across two runs. Today it compares only consecutive frames in one directory.
-- [ ] (pending #152) Extend `Tools/FrameworkSmokeTest.ps1` with `-MSAASamples <n>`, forwarded as `--smokeMSAASamples=<n>`. It overrides `rendering.MSAASamples` in memory, the same way music is overridden, and records it in the `START` event.
-- [ ] (pending #152) Update [Rendering smoke diagnosis](../architecture/rendering.md#framework-smoke-diagnosis) for both changes.
+- [x] Extend `Tools/SmokeFrameDiff.ps1` with a `-ReferenceDirectory <dir>` mode that compares same-named frames across two runs. Today it compares only consecutive frames in one directory.
+- [x] Extend `Tools/FrameworkSmokeTest.ps1` with `-MSAASamples <n>`, forwarded as `--smokeMSAASamples=<n>`. It overrides `rendering.MSAASamples` in memory, the same way music is overridden, and records it in the `START` event.
+- [x] Update [Rendering smoke diagnosis](../architecture/rendering.md#framework-smoke-diagnosis) for both changes.
 
 **Tests**
 
