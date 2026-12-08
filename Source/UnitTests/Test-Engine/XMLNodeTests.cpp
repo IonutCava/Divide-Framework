@@ -402,39 +402,31 @@ namespace Divide
         size_t fileCount = 0u;
         vector<string> failures;
         ConsoleErrorCapture capture{};
-        vector<ResourcePath> pendingDirectories{ getWorkingDirectory() };
-        while ( !pendingDirectories.empty() )
+        // A recursive listing does not descend into directory symlinks
+        const ResourcePath root = getWorkingDirectory();
+        vector<DirectoryEntry> entries;
+        REQUIRE( listDirectory( root, true, entries ) == FileError::NONE );
+        for ( const DirectoryEntry& entry : entries )
         {
-            const ResourcePath directory = pendingDirectories.back();
-            pendingDirectories.pop_back();
-
-            vector<DirectoryEntry> entries;
-            REQUIRE( listDirectory( directory, false, entries ) == FileError::NONE );
-            for ( const DirectoryEntry& entry : entries )
+            const std::filesystem::path& relativePath = entry._path.fileSystemPath();
+            const bool skipped = std::any_of( relativePath.begin(), relativePath.end(), [&skippedDirectories]( const std::filesystem::path& part )
             {
-                const ResourcePath entryPath = directory / entry._path;
-                const string name = entry._path.string();
-                if ( entry._type == FileSystemEntryType::DIRECTORY )
-                {
-                    if ( std::find( skippedDirectories.begin(), skippedDirectories.end(), name ) == skippedDirectories.end() )
-                    {
-                        pendingDirectories.push_back( entryPath );
-                    }
-                    continue;
-                }
-                if ( entry._path.fileSystemPath().extension() != ".xml" || name.starts_with( "malformed-" ) )
-                {
-                    continue;
-                }
+                return std::find( skippedDirectories.begin(), skippedDirectories.end(), part.string() ) != skippedDirectories.end();
+            } );
+            const string name{ relativePath.filename().string().c_str() };
+            if ( skipped || entry._type != FileSystemEntryType::FILE || relativePath.extension() != ".xml" || name.starts_with( "malformed-" ) )
+            {
+                continue;
+            }
 
-                ++fileCount;
-                XML::Document document{};
-                if ( !document.load( entryPath, XML::Whitespace::TRIM ) || document.root().children().begin() == document.root().children().end() )
-                {
-                    Console::Flush();
-                    failures.emplace_back( entryPath.string() );
-                    failures.back().append( capture._errors.empty() ? string{ " (no elements)" } : " " + capture._errors.back() );
-                }
+            const ResourcePath entryPath = root / entry._path;
+            ++fileCount;
+            XML::Document document{};
+            if ( !document.load( entryPath, XML::Whitespace::TRIM ) || document.root().children().begin() == document.root().children().end() )
+            {
+                Console::Flush();
+                failures.emplace_back( entryPath.string() );
+                failures.back().append( capture._errors.empty() ? string{ " (no elements)" } : " " + capture._errors.back() );
             }
         }
 

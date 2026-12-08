@@ -203,11 +203,11 @@ struct DirectoryEntry
 
 [[nodiscard]] bool fileExists(const ResourcePath& filePathAndName);
 [[nodiscard]] bool fileExists(const ResourcePath& filePath, std::string_view fileName);
-/// A regular file the current user may run. Every regular file qualifies on Windows; elsewhere an execute permission bit must be set
+/// A regular file with an execute permission bit set for its owner, group or others. Every regular file qualifies on Windows
 [[nodiscard]] bool fileIsExecutable(const ResourcePath& filePathAndName);
 [[nodiscard]] FileError fileSize(const ResourcePath& filePathAndName, U64& sizeOut);
 
-/// The path made absolute against the working directory, without resolving symlinks or normalising
+/// The path made absolute against the working directory, without resolving symlinks. Windows also collapses "." and ".." segments; other platforms keep them
 [[nodiscard]] FileError getAbsolutePath(const ResourcePath& path, ResourcePath& absoluteOut);
 /// True if both paths name the same existing file or directory
 [[nodiscard]] bool pathsAreEquivalent(const ResourcePath& lhs, const ResourcePath& rhs);

@@ -62,7 +62,7 @@ namespace
     [[nodiscard]] bool UsesFileSystemDirectly( const std::string_view text, const bool mayIncludeHeader )
     {
         constexpr std::string_view fileSystemNamespace = "std::" "filesystem";
-        constexpr std::string_view fileSystemInclude = "#include <" "filesystem>";
+        constexpr std::string_view fileSystemInclude = "<" "filesystem>";
         constexpr std::string_view allowedName = "path";
 
         if ( !mayIncludeHeader && text.find( fileSystemInclude ) != std::string_view::npos )
@@ -355,6 +355,7 @@ TEST_CASE( "The file system coverage guard tells path values from operations", "
     CHECK( UsesFileSystemDirectly( "std::" "filesystem::file_time_type t;", false ) );
     CHECK( UsesFileSystemDirectly( "namespace fs = std::" "filesystem;", false ) );
     CHECK( UsesFileSystemDirectly( "#include <" "filesystem>", false ) );
+    CHECK( UsesFileSystemDirectly( "# include<" "filesystem>", false ) );
     CHECK_FALSE( UsesFileSystemDirectly( "#include <" "filesystem>", true ) );
     CHECK( UsesFileSystemDirectly( "using namespace std::" "filesystem ;", false ) );
     CHECK_FALSE( UsesFileSystemDirectly( "// std::" "filesystem operations belong in FileManagement", false ) );

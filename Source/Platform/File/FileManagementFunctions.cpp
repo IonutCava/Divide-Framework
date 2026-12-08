@@ -472,7 +472,7 @@ ResourcePath getTemporaryDirectory()
 {
     std::error_code ec;
     const std::filesystem::path path = std::filesystem::temp_directory_path(ec);
-    return ec ? ResourcePath{} : ResourcePath{ path.string() };
+    return ec ? ResourcePath{} : ResourcePath{ path };
 }
 
 FileError listDirectory(const ResourcePath& path, const bool recursive, vector<DirectoryEntry>& entriesInOut)
