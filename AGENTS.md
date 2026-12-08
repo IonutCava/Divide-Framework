@@ -109,7 +109,7 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | Cameras, keyframe tracks, easing, and scripted camera motion | [Cameras](docs/architecture/cameras.md) |
 | Editor windows, docking, properties, and output | [Editor windows](docs/architecture/editor.md) |
 | Task pools, asynchronous work, and synchronization | [Threading](docs/architecture/threading.md) |
-| Memory, mid-frame allocation tracking, smoke allocation gate, frame arenas, scratch allocation, and frame-lifetime containers | [Memory and allocation tracking](docs/architecture/memory.md) |
+| Memory, mid-frame allocation tracking, smoke allocation gate, frame arenas, scratch allocation, frame-lifetime containers, and object pool slot reuse | [Memory and allocation tracking](docs/architecture/memory.md) |
 | Client connections and heartbeat timers | [Networking](docs/architecture/networking.md) |
 | Luau scripts, engine bindings, generic scene-node calls, script errors, and hot reload | [Scripting](docs/architecture/scripting.md) |
 | Music playlists, sound effects, and audio loading | [Audio](docs/architecture/audio.md) |
