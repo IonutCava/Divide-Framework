@@ -36,7 +36,7 @@ struct ParallaxHit
     bool _clipped;
 };
 
-// How far the quadric z = cu * du^2 + cv * dv^2 lies below the tangent plane where the ray is at the given depth.
+// How far the quadric z = cu * du^2 + cv * dv^2 lies below the tangent plane at a UV offset from the ray start.
 float ParallaxSurfaceDropAtOffset(const ParallaxRay ray, const vec2 uvOffset)
 {
     return ray._curvature.x * uvOffset.x * uvOffset.x + ray._curvature.y * uvOffset.y * uvOffset.y;
