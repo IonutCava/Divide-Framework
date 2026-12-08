@@ -274,8 +274,11 @@ Constants live in `Config::AllocationTracking` (`Source/EngineConfig.h`):
 ## Frame arenas
 
 Frame-lifetime scratch memory comes from bump allocators in
-`Source/Core/Memory/` instead of the heap. Nothing in the engine is migrated to
-them yet; consumers adopt them per subsystem. The design rationale is recorded in
+`Source/Core/Memory/` instead of the heap. Consumers adopt them per subsystem.
+The first is the AI tick: `AITeam::getFrameEntityList`
+(`Source/AI/ActionInterface/AITeam.cpp`) snapshots team members into a
+`frame_vector` for `AITeam::update`, `processInput` and `processData`.
+The design rationale is recorded in
 [0003: Frame arena lifetime](../decisions/0003-frame-arena-lifetime.md).
 
 ### Types
