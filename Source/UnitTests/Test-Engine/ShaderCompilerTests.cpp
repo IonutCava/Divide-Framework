@@ -1653,7 +1653,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
             {
                 CAPTURE( to_base( stage ) );
                 string source = host;
-                eastl::set<U64> atoms;
+                eastl::vector_set<U64> atoms;
                 diagnostics.clear();
                 Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
                 INFO( diagnostics.c_str() );
