@@ -263,7 +263,8 @@ bool ImageData::appendCompressedLayer( const std::span<const U8> rgba8, const U1
     }
 
     vector<vector<Byte>> mips;
-    if ( !CompressMipChain( rgba8, width, height, settings, mips ) )
+    if ( !CompressMipChain( rgba8, width, height, settings, mips ) ||
+         (!_layers.empty() && mips.size() != _layers.front().mipCount()) )
     {
         return false;
     }
@@ -278,6 +279,15 @@ bool ImageData::appendCompressedLayer( const std::span<const U8> rgba8, const U1
             _layers.pop_back();
             return false;
         }
+    }
+
+    // The first level is decoded once for CPU inspection (getColour)
+    vector<U8>& decoded = layer.decompressedData();
+    decoded.resize( to_size( width ) * height * 4u );
+    if ( !DecompressBlocks( settings._format, mips.front(), width, height, decoded ) )
+    {
+        _layers.pop_back();
+        return false;
     }
 
     _format = format;
@@ -304,7 +314,7 @@ string DDSCacheFileName( const std::string_view sourceName, const ImportOptions&
     return Util::StringFormat( "{}.{:016x}.{}", sourceName, _ID( encoding.c_str() ), Paths::Textures::g_ddsExtension );
 }
 
-bool ImageData::loadDDSCache( const ResourcePath& path, const std::string_view name )
+bool ImageData::loadDDSCache( const ResourcePath& path, const std::string_view name, const U32 sourceWidth, const U32 sourceHeight )
 {
     vector<U8> fileData;
     if ( !ReadWholeFile( path / name, fileData ) )
@@ -331,6 +341,13 @@ bool ImageData::loadDDSCache( const ResourcePath& path, const std::string_view n
 
     const GFXImageFormat imageFormat = ToImageFormat( format );
     if ( !_layers.empty() && _format != imageFormat )
+    {
+        return false;
+    }
+
+    // A cache entry written for another source size is stale
+    if ( (sourceWidth != 0u && sourceHeight != 0u && (dds.get_width() != sourceWidth || dds.get_height() != sourceHeight)) ||
+         (!_layers.empty() && _layers.front().getMip( 0u )->_dimensions != vec3<U16>( to_U16( dds.get_width() ), to_U16( dds.get_height() ), 1u )) )
     {
         return false;
     }
@@ -367,6 +384,7 @@ bool ImageData::loadDDSCache( const ResourcePath& path, const std::string_view n
     _format = imageFormat;
     _dataType = GFXDataFormat::UNSIGNED_BYTE;
     _bpp = 8u;
+    _decodedPath = path / name;
     return true;
 }
 
@@ -653,6 +671,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     _path = path;
     _name = name;
 
+    const bool earlierLayersHaveAlpha = !_layers.empty() && !_hasDummyAlphaChannel;
     _hasDummyAlphaChannel = false;
     ignoreAlphaChannelTransparency(!options._alphaChannelTransparency);
 
@@ -662,6 +681,12 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         _loadingData._loadedDDSData = loadDDS(srgb, refWidth, refHeight, _path, _name);
         if ( _loadingData._loadedDDSData ) [[likely]]
         {
+            // The array is opaque only when every layer is
+            if ( earlierLayersHaveAlpha && _hasDummyAlphaChannel )
+            {
+                _hasDummyAlphaChannel = false;
+                ignoreAlphaChannelTransparency(!options._alphaChannelTransparency);
+            }
             ++_loadingData._fileIndex;
 
             return true;
@@ -821,7 +846,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             {
                 const bool sizeMatches = refWidth == 0u || refHeight == 0u || (refWidth == sourceWidth && refHeight == sourceHeight);
                 // Try and load it normally...
-                if ( sizeMatches && loadDDSCache( cachePath, cacheFileName ) )
+                if ( sizeMatches && loadDDSCache( cachePath, cacheFileName, to_U32( std::max( sourceWidth, 0 ) ), to_U32( std::max( sourceHeight, 0 ) ) ) )
                 {
                     _loadingData._loadedDDSData = true;
                     ++_loadingData._fileIndex;
@@ -1261,11 +1286,11 @@ namespace
         return false;
     }
 
-    [[nodiscard]] GFXImageFormat CompressedImageFormat( const DDSSourceKind kind, const bool alphaPixels ) noexcept
+    [[nodiscard]] GFXImageFormat CompressedImageFormat( const DDSSourceKind kind ) noexcept
     {
         switch ( kind )
         {
-            case DDSSourceKind::cBC1: return alphaPixels ? GFXImageFormat::DXT1_RGBA : GFXImageFormat::DXT1_RGB;
+            case DDSSourceKind::cBC1: return GFXImageFormat::DXT1_RGBA;
             case DDSSourceKind::cBC2: return GFXImageFormat::DXT3_RGBA;
             case DDSSourceKind::cBC3: return GFXImageFormat::DXT5_RGBA;
             case DDSSourceKind::cBC4: return GFXImageFormat::BC4u;
@@ -1337,7 +1362,7 @@ bool ImageData::loadDDS( const bool srgb, const U16 refWidth, const U16 refHeigh
     }
 
     const bool alphaPixels = kind == DDSSourceKind::cBC1 ? HasPunchThroughAlpha( dds ) : dds.get_has_alpha() != 0u;
-    const GFXImageFormat format = route == Route::DECODE_RGBA8 ? GFXImageFormat::RGBA : CompressedImageFormat( kind, alphaPixels );
+    const GFXImageFormat format = route == Route::DECODE_RGBA8 ? GFXImageFormat::RGBA : CompressedImageFormat( kind );
     if ( !_layers.empty() && _format != format )
     {
         return fail( "every layer must share one format" );

@@ -67,14 +67,18 @@ every platform. `Utility/Headers/TextureCompression.h` wraps it:
   resampled with the requested `MipMapFilter`, in linear space for sRGB
   images. Normal maps are renormalised per level. When alpha is opacity, linear
   colour is weighted by alpha while filtering, and alpha-tested images keep
-  their coverage at `Config::ALPHA_DISCARD_THRESHOLD` on every level.
+  their coverage on every level. Coverage counts the texels the alpha test
+  keeps: alpha bytes at or above `ImageTools::AlphaTestThreshold`, the smallest
+  byte whose value reaches `Config::ALPHA_DISCARD_THRESHOLD`.
 - `ImageOutputFormat::AUTO` selects BC7 for colour, data and normal maps,
   including single-channel sources. Request BC4 explicitly to halve their size.
   Normal maps stay three-channel because `getNormalMap` reads `.rgb` and uses
   the vector length. BC2, BC6 and BC3_RGBM have no encoder and fall back to
   BC7 with a warning; BC1a falls back to BC3.
 - `ImageData::appendCompressedLayer` appends a compressed layer built from
-  memory, for textures generated at load such as the decal arrays.
+  memory, for textures generated at load such as the decal arrays. Every layer
+  must match the first one's format, size and mip count. The first level is
+  decoded for CPU inspection, as for cached files.
 
 `ImageData::loadFromFile` converts source images through the cache when
 `ImportOptions::_useDDSCache` is set:
@@ -87,6 +91,9 @@ every platform. `Utility/Headers/TextureCompression.h` wraps it:
 - The reader parses cache files with `basist::dds_transcoder` and uploads the
   stored blocks without flipping. It also keeps a decoded RGBA8 copy of the
   first level for CPU inspection (`ImageData::getColour`).
+- The reader rejects a cache file whose size differs from the source image or
+  from the layers already loaded. The loader then deletes the file and
+  converts the source again.
 - Sources that are not 8 bits per channel skip the cache, as before.
 
 Authored `.dds` files bypass the cache. `ImageData::loadDDS` reads them with
@@ -99,8 +106,9 @@ Authored `.dds` files bypass the cache. `ImageData::loadDDS` reads them with
   re-encoded to BC7 with the fast preset.
 - Uncompressed files, BC1 to BC5 levels that end in a partial block row, and
   files resized to a reference size (the first level only) decode to RGBA8.
-- BC1 uploads with alpha when a block of the first level uses punch-through
-  transparency; headers do not flag it reliably.
+- BC1 always uploads as BC1 with alpha, so opaque and punch-through files can
+  share an array. A file is treated as opaque when no block of its first level
+  uses punch-through transparency; headers do not flag it reliably.
 - Cubemap faces and array layers keep their file order.
 
 The encoder keeps no per-context state: `TextureCompression` initialises

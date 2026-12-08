@@ -61,6 +61,8 @@ namespace Divide::ImageTools
     [[nodiscard]] GFXImageFormat ToImageFormat( BlockFormat format ) noexcept;
     /// The encoder used for an ImageOutputFormat, and whether it had to fall back to another format
     [[nodiscard]] BlockFormat ResolveBlockFormat( ImageOutputFormat format, bool& fellBackOut ) noexcept;
+    /// The smallest alpha byte the alpha test keeps (alpha / 255 >= Config::ALPHA_DISCARD_THRESHOLD)
+    [[nodiscard]] U8 AlphaTestThreshold() noexcept;
     /// Mip levels down to 1 x 1
     [[nodiscard]] U8 FullMipCount( U16 width, U16 height ) noexcept;
 

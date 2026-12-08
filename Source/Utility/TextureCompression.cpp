@@ -53,7 +53,7 @@ namespace Divide::ImageTools
 
         [[nodiscard]] F32 AlphaCoverage( const basisu::image& image, const F32 alphaScale ) noexcept
         {
-            const U32 threshold = to_U32( Config::ALPHA_DISCARD_THRESHOLD * 255.f + 0.5f );
+            const U32 threshold = AlphaTestThreshold();
             size_t covered = 0u;
             for ( const basisu::color_rgba& texel : image.get_pixels() )
             {
@@ -79,7 +79,8 @@ namespace Divide::ImageTools
                     high = middle;
                 }
             }
-            const F32 scale = 0.5f * (low + high);
+            // high is the smallest scale tried that still reaches the target coverage
+            const F32 scale = high;
             for ( basisu::color_rgba& texel : image.get_pixels() )
             {
                 texel.a = to_U8( std::min( to_U32( texel.a * scale + 0.5f ), 255u ) );
@@ -140,9 +141,9 @@ namespace Divide::ImageTools
                     for ( U32 c = 0u; c < 3u; ++c )
                     {
                         const F32 linear = alpha > 0.f ? CLAMPED( texel[c] / alpha, 0.f, 1.f ) : 0.f;
-                        out[c] = to_U8( (srgb ? basisu::linear_to_srgb( linear ) : linear) * 255.f + 0.5f );
+                        out[c] = to_U8( std::min( (srgb ? basisu::linear_to_srgb( linear ) : linear) * 255.f + 0.5f, 255.f ) );
                     }
-                    out.a = to_U8( alpha * 255.f + 0.5f );
+                    out.a = to_U8( std::min( alpha * 255.f + 0.5f, 255.f ) );
                 }
             }
         }
@@ -203,6 +204,16 @@ namespace Divide::ImageTools
                 case BlockFormat::COUNT: DIVIDE_UNEXPECTED_CALL(); break;
             }
         }
+    }
+
+    U8 AlphaTestThreshold() noexcept
+    {
+        U32 alpha = 0u;
+        while ( alpha < 255u && to_F32( alpha ) / 255.f < Config::ALPHA_DISCARD_THRESHOLD )
+        {
+            ++alpha;
+        }
+        return to_U8( alpha );
     }
 
     U8 BlockBytes( const BlockFormat format ) noexcept
