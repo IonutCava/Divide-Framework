@@ -66,6 +66,9 @@ namespace Divide {
 
         void onFrameEnd();
         void setDefaultState();
+        /// Requires a current context. Pushes every RenderStateBlock field to the driver so the cached state matches it,
+        /// because the driver defaults differ from RenderStateBlock defaults (e.g. GL_LESS vs LEQUAL, depth test off).
+        void applyDefaultRenderState();
 
         void setBlending(const BlendingSettings& blendingProperties);
         void resetBlending() { setBlending(_blendPropertiesGlobal); setBlendColour({ 0u, 0u, 0u, 0u }); }
@@ -135,6 +138,7 @@ namespace Divide {
 
         bool setAlphaToCoverage(bool state);
         bool setDepthWrite(bool state);
+        bool setStencilWriteMask(U32 mask);
 
         [[nodiscard]] gl46core::GLuint getBoundTextureHandle(U8 slot) const noexcept;
         [[nodiscard]] gl46core::GLuint getBoundSamplerHandle(U8 slot) const noexcept;
