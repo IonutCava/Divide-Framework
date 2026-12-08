@@ -1213,7 +1213,7 @@ exit $LASTEXITCODE
         }
         if ([IO.File]::Exists($events))
         {
-            foreach ($line in (Get-Content -LiteralPath $events))
+            foreach ($line in (Get-Content -LiteralPath $events -Encoding UTF8))
             {
                 if ($line -eq 'SCENE_READY') { $progress.Ready = $true }
                 elseif ($line -match '^PRESENT count=(\d+)') { $progress.Presents = [int]$matches[1] }
