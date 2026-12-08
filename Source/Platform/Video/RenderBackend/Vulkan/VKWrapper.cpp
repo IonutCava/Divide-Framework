@@ -521,21 +521,25 @@ namespace Divide
         return newPipeline;
     }
 
-    void VKDeletionQueue::push( DELEGATE<void, VkDevice>&& function )
+    void VKDeletionQueue::push( QueuedItem&& function )
     {
         LockGuard<Mutex> w_lock( _deletionLock );
-        _deletionQueue.emplace_back( MOV( function ), (flags() & to_base(Flags::TREAT_AS_TRANSIENT)) ? Config::MAX_FRAMES_IN_FLIGHT + 1u : 0 );
+        _deletionQueue.push_back( Entry
+        {
+            ._callback = MOV( function ),
+            ._framesLeft = to_U8( (flags() & to_base( Flags::TREAT_AS_TRANSIENT )) ? Config::MAX_FRAMES_IN_FLIGHT + 1u : 0u )
+        } );
     }
 
     void VKDeletionQueue::flush( VkDevice device, const bool force )
     {
         LockGuard<Mutex> w_lock( _deletionLock );
         bool needsClean = false;
-        for ( const auto& it : _deletionQueue )
+        for ( const Entry& it : _deletionQueue )
         {
-            if (it.second == 0u || force)
+            if ( it._framesLeft == 0u || force )
             {
-                (it.first)(device);
+                it._callback( device );
                 needsClean = true;
             }
         }
@@ -548,9 +552,9 @@ namespace Divide
             }
             else
             {
-                std::erase_if( _deletionQueue, []( const auto it )
+                erase_if( _deletionQueue, []( const Entry& it ) noexcept
                                 {
-                                    return it.second == 0u;
+                                    return it._framesLeft == 0u;
                                 });
             }
         }
@@ -559,11 +563,11 @@ namespace Divide
     void VKDeletionQueue::onFrameEnd()
     {
         LockGuard<Mutex> w_lock( _deletionLock );
-        for ( auto& it : _deletionQueue )
+        for ( Entry& it : _deletionQueue )
         {
-            if ( it.second > 0u )
+            if ( it._framesLeft > 0u )
             {
-                it.second -= 1u;
+                it._framesLeft -= 1u;
             }
         }
     }
@@ -825,7 +829,7 @@ namespace Divide
         EnqueueImageBarriers( barriers );
     }
 
-    void VK_API::RegisterCustomAPIDelete( DELEGATE<void, VkDevice>&& cbk, const bool isResourceTransient )
+    void VK_API::RegisterCustomAPIDelete( VKDeletionQueue::QueuedItem&& cbk, const bool isResourceTransient )
     {
         if ( isResourceTransient )
         {
