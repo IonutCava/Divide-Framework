@@ -52,6 +52,12 @@ device-local memory, API version, and support status. The list stays empty for
 backends that cannot enumerate GPUs (OpenGL, None). The state is filled once,
 while the Vulkan device is created, and is read-only afterwards. It is shared
 by the editor and, later, the in-game options, so it has no UI types.
+`VKUtil::EnumerateComplete` builds the list and retries while
+`vkEnumeratePhysicalDevices` returns `VK_INCOMPLETE` (an adapter appeared
+between the count and fetch), up to
+`Config::Vulkan::PHYSICAL_DEVICE_ENUMERATION_ATTEMPTS`. If the attempts run out
+or the call returns an error, device creation fails with `ERROR_VK_INIT` naming
+the `VkResult`, before the saved choice is resolved.
 
 **Support.** A GPU is supported when vk-bootstrap
 (`vkb::PhysicalDeviceSelector::select_devices`) accepts it against the

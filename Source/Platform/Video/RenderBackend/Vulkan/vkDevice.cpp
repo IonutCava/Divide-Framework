@@ -270,19 +270,17 @@ namespace Divide
         requiredFeatures._vk14 = vk14features;
 
         vector<VkPhysicalDevice> physicalDevices;
-        VkResult enumerateResult = VK_INCOMPLETE;
-        while ( enumerateResult == VK_INCOMPLETE )
+        const VkResult enumerateResult = VKUtil::EnumerateComplete( [&instance]( U32* count, VkPhysicalDevice* devices )
+                                                                    {
+                                                                        return vkEnumeratePhysicalDevices( instance.instance, count, devices );
+                                                                    },
+                                                                    physicalDevices,
+                                                                    Config::Vulkan::PHYSICAL_DEVICE_ENUMERATION_ATTEMPTS );
+        if ( enumerateResult != VK_SUCCESS )
         {
-            U32 physicalDeviceCount = 0u;
-            enumerateResult = vkEnumeratePhysicalDevices( instance.instance, &physicalDeviceCount, nullptr );
-            if ( enumerateResult != VK_SUCCESS )
-            {
-                physicalDevices.clear();
-                break;
-            }
-            physicalDevices.resize( physicalDeviceCount );
-            enumerateResult = vkEnumeratePhysicalDevices( instance.instance, &physicalDeviceCount, physicalDevices.data() );
-            physicalDevices.resize( enumerateResult == VK_SUCCESS || enumerateResult == VK_INCOMPLETE ? physicalDeviceCount : 0u );
+            Console::errorfn( LOCALE_STR( "ERROR_VK_INIT" ),
+                              Util::StringFormat( "vkEnumeratePhysicalDevices failed: {}", VKErrorString( enumerateResult ).c_str() ).c_str() );
+            return;
         }
 
         vector<size_t> suitableIndex( physicalDevices.size(), INVALID_GPU_ADAPTER_INDEX );

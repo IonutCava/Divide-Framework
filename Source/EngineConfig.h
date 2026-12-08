@@ -112,6 +112,10 @@ namespace Vulkan
             "and it is strongly recommended that it be otherwise avoided."
         }
     };
+
+    /// vkEnumeratePhysicalDevices returns VK_INCOMPLETE when an adapter appears between its count and data queries.
+    /// Device creation fails after this many incomplete attempts in a row.
+    inline constexpr unsigned char PHYSICAL_DEVICE_ENUMERATION_ATTEMPTS = 4u;
 } // namespace Vulkan
 
 namespace Physics

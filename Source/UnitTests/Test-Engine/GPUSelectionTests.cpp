@@ -282,4 +282,101 @@ namespace Divide
         required12.vulkanMemoryModelAvailabilityVisibilityChains = VK_TRUE;
         CHECK_FALSE( VKUtil::HasRequiredFeatures( required12, available12 ) );
     }
+    TEST_CASE( "Vulkan enumeration retries incomplete results a bounded number of times and reports failures", "[gpu_selection][vulkan]" )
+    {
+        constexpr U8 MAX_ATTEMPTS = 4u;
+
+        SECTION( "A stable list is fetched in one attempt" )
+        {
+            U32 calls = 0u;
+            vector<U32> out;
+            const VkResult result = VKUtil::EnumerateComplete( [&calls]( U32* count, U32* items )
+            {
+                ++calls;
+                if ( items == nullptr )
+                {
+                    *count = 2u;
+                    return VK_SUCCESS;
+                }
+                items[0] = 10u;
+                items[1] = 20u;
+                *count = 2u;
+                return VK_SUCCESS;
+            }, out, MAX_ATTEMPTS );
+
+            CHECK( result == VK_SUCCESS );
+            CHECK( calls == 2u );
+            REQUIRE( out.size() == 2u );
+            CHECK( out[0] == 10u );
+            CHECK( out[1] == 20u );
+        }
+
+        SECTION( "An adapter that appears between the count and fetch is picked up on the next attempt" )
+        {
+            U32 available = 1u;
+            U32 fetches = 0u;
+            vector<U32> out;
+            const VkResult result = VKUtil::EnumerateComplete( [&available, &fetches]( U32* count, U32* items )
+            {
+                if ( items == nullptr )
+                {
+                    *count = available;
+                    return VK_SUCCESS;
+                }
+                ++fetches;
+                available = 2u;
+                const bool truncated = *count < available;
+                *count = std::min( *count, available );
+                for ( U32 i = 0u; i < *count; ++i )
+                {
+                    items[i] = i;
+                }
+                return truncated ? VK_INCOMPLETE : VK_SUCCESS;
+            }, out, MAX_ATTEMPTS );
+
+            CHECK( fetches == 2u );
+            CHECK( result == VK_SUCCESS );
+            CHECK( out.size() == 2u );
+        }
+
+        SECTION( "Endless VK_INCOMPLETE gives up after the attempt limit with an empty list" )
+        {
+            U32 fetches = 0u;
+            vector<U32> out;
+            const VkResult result = VKUtil::EnumerateComplete( [&fetches]( U32* count, U32* items )
+            {
+                if ( items == nullptr )
+                {
+                    *count = 1u;
+                    return VK_SUCCESS;
+                }
+                ++fetches;
+                items[0] = 1u;
+                return VK_INCOMPLETE;
+            }, out, MAX_ATTEMPTS );
+
+            CHECK( result == VK_INCOMPLETE );
+            CHECK( fetches == MAX_ATTEMPTS );
+            CHECK( out.empty() );
+        }
+
+        SECTION( "An error from either query is returned with an empty list" )
+        {
+            const bool failCount = GENERATE( true, false );
+            CAPTURE( failCount );
+            vector<U32> out{ 7u };
+            const VkResult result = VKUtil::EnumerateComplete( [failCount]( U32* count, U32* items )
+            {
+                if ( items == nullptr )
+                {
+                    *count = 1u;
+                    return failCount ? VK_ERROR_INITIALIZATION_FAILED : VK_SUCCESS;
+                }
+                return VK_ERROR_OUT_OF_HOST_MEMORY;
+            }, out, MAX_ATTEMPTS );
+
+            CHECK( result == ( failCount ? VK_ERROR_INITIALIZATION_FAILED : VK_ERROR_OUT_OF_HOST_MEMORY ) );
+            CHECK( out.empty() );
+        }
+    }
 }

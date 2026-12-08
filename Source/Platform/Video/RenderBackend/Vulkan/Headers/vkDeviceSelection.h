@@ -69,4 +69,29 @@ namespace Divide::VKUtil
         }
         return true;
     }
+
+    /// Runs a Vulkan count-then-fetch enumeration, retrying while it returns VK_INCOMPLETE.
+    /// Returns VK_SUCCESS with the complete list, or the failing result (VK_INCOMPLETE once maxAttempts run out) with 'out' cleared.
+    template<typename Element, typename Enumerate>
+    [[nodiscard]] VkResult EnumerateComplete( Enumerate&& enumerate, vector<Element>& out, const U8 maxAttempts )
+    {
+        VkResult result = VK_INCOMPLETE;
+        for ( U8 attempt = 0u; attempt < maxAttempts && result == VK_INCOMPLETE; ++attempt )
+        {
+            U32 count = 0u;
+            result = enumerate( &count, nullptr );
+            if ( result != VK_SUCCESS )
+            {
+                break;
+            }
+            out.resize( count );
+            result = enumerate( &count, out.data() );
+            out.resize( count );
+        }
+        if ( result != VK_SUCCESS )
+        {
+            out.clear();
+        }
+        return result;
+    }
 }
