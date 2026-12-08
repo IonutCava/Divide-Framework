@@ -222,7 +222,36 @@ Known exceptions to this rule:
 
 Implemented today: scene, config, key binding, and editor XML go through `boost::property_tree`. `XML::loadFromXML`, `XML::saveToXML`, `XML::readXML`, and `XML::writeSnapshot` in `Source/Utility/XMLParser.cpp` take and return ptrees, and `SerializerContext` in `Source/Utility/Headers/XMLParser.h` holds the tree per serializable object.
 
-Planned, per [ADR 0004](../decisions/0004-xml-backend.md): pugixml replaces the ptree, behind `XML::Document` and `XML::Node`. `XML::Node` has a typed API for children, attributes, and values, with no dotted paths and no throwing reads. Config and project manager lookups stay case-insensitive. A failed parse leaves the target unchanged. Saved files keep their data, not their formatting. Until PR-2 lands, every serializer keeps its ptree signature.
+Implemented, not yet used by serializers: `XML::Document` and `XML::Node` in `Source/Utility/Headers/XMLNode.h`, backed by pugixml, per [ADR 0004](../decisions/0004-xml-backend.md).
+
+- `XML::Document` owns one parsed document. `load` and `parse` read into a new document and replace the old one only on success; a failure leaves the document unchanged and logs `ERROR_XML_INVALID_FILE` once with the line and column. `save` and `toString` write with a tab or four-space indent.
+- `XML::Whitespace::TRIM` trims text and collapses inner whitespace runs to one space, as Boost's `trim_whitespace` does. `XML::Whitespace::KEEP` keeps text as written. Attribute values are never changed in either mode, including tabs and line breaks.
+- `XML::KeyCase::INSENSITIVE`, chosen when the document is constructed, makes every element and attribute lookup through its nodes ignore ASCII case, as `iptree` does today.
+- `XML::Node` is a non-owning handle with typed reads: `child`, `children`, `attribute`, `value(fallback)`, and `tryValue`/`tryAttribute` returning `std::optional`. Reads never throw. Writes are `appendChild`, `ensureChild`, `setText`, `setValue`, `setAttribute`, `appendComment`, and `removeChild`.
+- `XML::InstallAllocator` routes pugixml's allocations through the engine allocator. `PlatformInit` calls it before any thread starts, because the allocation functions are global and assimp shares the library.
+- `XML::ParseValue` and `XML::FormatValue` convert values without the locale. Bools read `1`, `0`, `true`, and `false` and write `true`/`false`. `F32` writes 9 and `D64` 17 significant digits, matching Boost.
+
+Planned: PR-2 moves every serializer from ptree to `XML::Node`. Until then, every serializer keeps its ptree signature.
+
+## Sun date and time
+
+The scene sun's position comes only from scene data, never from the wall clock. Scene XML authors it in `<dayNight>`:
+
+```xml
+<dayNight enabled="false">
+    <timeOfDay hour="14" minute="30" day="21" month="6" timeFactor="1"/>
+    <location latitude="51.4544983" longitude="-2.58789992"/>
+</dayNight>
+```
+
+- `Scene::loadXML` and `Scene::saveXML` read and write `day` and `month` next to `hour` and `minute`. A scene without them uses `Config::DayNight::DEFAULT_SUN_DAY` and `DEFAULT_SUN_MONTH` (21 June, the northern summer solstice) from `Source/EngineConfig.h`.
+- The year is not authored. Every scene sun uses `Config::DayNight::SUN_YEAR`, a non-leap year, and `Scene::processTasks` normalizes every sun update with `NormalizeSunDateTime`, which wraps a cycle that crosses 31 December (or 1 January, with a negative time factor) back into that year before the sun is computed.
+- Until the scene applies its date, the `Sky` constructor seeds the sun with the default date at noon, not the wall clock.
+- `MakeSunDateTime` (`Source/Environment/Sky/Headers/Sun.h`) builds the `std::tm` that `Scene::processTasks` hands to `Sky::setDateTimeAndLocation`. It clamps out-of-range fields (month to 1-12, day to the month's length, hour to 23, minute to 59).
+- This applies whether or not the day/night cycle is enabled. `enabled="false"` only stops time from advancing; the sun still overrides the directional light's authored `<Direction>`.
+- When the cycle runs past midnight, the stored date advances with it, so a save keeps the date the scene reached.
+- The editor's Day/Night Settings panel edits the date with `Scene::setSunDate`.
+- Remaining host dependence: `SunPosition::CalculateSunPosition` converts the authored local time to UT with the machine's current time zone, so the same scene data can place the sun differently on machines in different time zones. The `mktime` normalisation in `Scene::processTasks` also uses the host zone: an authored time inside that zone's daylight-saving gap (for example 01:30 on the last Sunday of March in Europe/London) shifts forward an hour and is written back to the scene's time.
 
 ## Invariants and safe changes
 

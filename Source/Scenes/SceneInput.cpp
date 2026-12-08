@@ -22,7 +22,7 @@ namespace Divide
             Entry& newEntry = _entries.emplace_back();
             newEntry._actions[to_base( PressReleaseActions::Action::PRESS )].reserve( entry.pressIDs().size() );
             newEntry._actions[to_base( PressReleaseActions::Action::RELEASE )].reserve( entry.releaseIDs().size() );
-            newEntry._modifiers = entry.modifiers();
+            newEntry._modifiers.assign( entry.modifiers().begin(), entry.modifiers().end() );
 
             for ( const U16 id : entry.pressIDs() )
             {
@@ -93,14 +93,14 @@ namespace Divide
 
     void SceneInput::onPlayerAdd( const U8 index )
     {
-        insert( _keyLog, index, KeyLog() );
-        insert( _mouseBtnLog, index, MouseBtnLog() );
+        _keyLog[index]._entries.clear();
+        _mouseBtnLog[index]._entries.clear();
     }
 
     void SceneInput::onPlayerRemove( const U8 index )
     {
-        _keyLog.find( index )->second.clear();
-        _mouseBtnLog.find( index )->second.clear();
+        _keyLog[index]._entries.clear();
+        _mouseBtnLog[index]._entries.clear();
     }
 
     PlayerIndex SceneInput::getPlayerIndexForDevice( const Input::InputDeviceType deviceType, const U32 deviceIndex ) const
@@ -122,11 +122,26 @@ namespace Divide
         return static_cast<PlayerIndex>(0);
     }
 
-    bool SceneInput::handleCallbacks( const PressReleaseActionCbks& cbks,
+    bool SceneInput::handleCallbacks( const PressReleaseActionCbks* cbks,
                                       const InputParams& params,
                                       const bool onPress )
     {
-        for ( const PressReleaseActionCbks::Entry& entry : cbks._entries )
+        if ( cbks == nullptr )
+        {
+            return false;
+        }
+
+        // A callback may flush the cache; the flush waits until the entry is no longer in use
+        ++_dispatchDepth;
+        SCOPE_EXIT
+        {
+            if ( --_dispatchDepth == 0u && _flushPending )
+            {
+                flushCache();
+            }
+        };
+
+        for ( const PressReleaseActionCbks::Entry& entry : cbks->_entries )
         {
             //Check modifiers
             for ( const Input::KeyCode modifier : entry._modifiers )
@@ -165,7 +180,7 @@ namespace Divide
 
         if ( g_recordInput )
         {
-            _keyLog[argInOut._deviceIndex].emplace_back(
+            _keyLog[getPlayerIndexForDevice( argInOut._deviceType, argInOut._deviceIndex )]._entries.push_back(
                 KeyLogState{
                     argInOut._key,
                     argInOut._state
@@ -173,18 +188,12 @@ namespace Divide
             );
         }
 
-        PressReleaseActionCbks cbks;
-        if ( getKeyMapping(argInOut._key, cbks ) )
-        {
-            InputParams params(argInOut._deviceType,
-                               argInOut._deviceIndex,
-                               to_base(argInOut._key));
-            params._modMask = argInOut._modMask;
+        InputParams params(argInOut._deviceType,
+                           argInOut._deviceIndex,
+                           to_base(argInOut._key));
+        params._modMask = argInOut._modMask;
 
-            return handleCallbacks( cbks, params, argInOut._state == Input::InputState::PRESSED );
-        }
-
-        return false;
+        return handleCallbacks( getKeyMapping( argInOut._key ), params, argInOut._state == Input::InputState::PRESSED );
     }
 
     bool SceneInput::onMouseMovedInternal( Input::MouseMoveEvent& argInOut)
@@ -242,7 +251,7 @@ namespace Divide
 
         if ( g_recordInput )
         {
-            _mouseBtnLog[argInOut._deviceIndex].emplace_back(
+            _mouseBtnLog[getPlayerIndexForDevice( argInOut._deviceType, argInOut._deviceIndex )]._entries.push_back(
                 MouseLogState{
                     ._position = {argInOut.state().X.abs, argInOut.state().Y.abs},
                     ._button = argInOut.button(),
@@ -251,23 +260,17 @@ namespace Divide
             );
         }
 
-        PressReleaseActionCbks cbks = {};
-        if ( getMouseMapping(argInOut.button(), cbks ) )
+        InputParams params(argInOut._deviceType,
+                           argInOut._deviceIndex,
+                           to_base(argInOut.button()));
+
+        params._coords =
         {
-            InputParams params(argInOut._deviceType,
-                               argInOut._deviceIndex,
-                               to_base(argInOut.button()));
+            argInOut.state().X.abs,
+            argInOut.state().Y.abs
+        };
 
-            params._coords =
-            {
-                argInOut.state().X.abs,
-                argInOut.state().Y.abs
-            };
-
-            return handleCallbacks( cbks, params, argInOut.pressedState() == Input::InputState::PRESSED );
-        }
-
-        return false;
+        return handleCallbacks( getMouseMapping( argInOut.button() ), params, argInOut.pressedState() == Input::InputState::PRESSED );
     }
 
     bool SceneInput::onJoystickButtonInternal(Input::JoystickEvent& argInOut)
@@ -275,14 +278,10 @@ namespace Divide
         onInputEvent(argInOut);
 
         const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
-        PressReleaseActionCbks cbks;
 
-        if (getJoystickMapping(joy, argInOut._type, argInOut._elementIndex, cbks))
-        {
-            return handleCallbacks(cbks, InputParams(argInOut._deviceType, argInOut._deviceIndex, argInOut._elementIndex), argInOut._state == Input::InputState::PRESSED);
-        }
-
-        return false;
+        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ),
+                                InputParams( argInOut._deviceType, argInOut._deviceIndex, argInOut._elementIndex ),
+                                argInOut._state == Input::InputState::PRESSED );
     }
 
     bool SceneInput::onJoystickAxisMovedInternal(Input::JoystickEvent& argInOut)
@@ -291,20 +290,14 @@ namespace Divide
 
         const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
 
-        PressReleaseActionCbks cbks;
-        if (getJoystickMapping(joy, argInOut._type, argInOut._elementIndex, cbks))
-        {
-            InputParams params(argInOut._deviceType,
-                               argInOut._deviceIndex,
-                               argInOut._elementIndex);
+        InputParams params(argInOut._deviceType,
+                           argInOut._deviceIndex,
+                           argInOut._elementIndex);
 
-            params._signedData[0] = argInOut._axisMovement[0]; // value
-            params._signedData[1] = argInOut._axisMovement[1]; // deadzone
+        params._signedData[0] = argInOut._axisMovement[0]; // value
+        params._signedData[1] = argInOut._axisMovement[1]; // deadzone
 
-            return handleCallbacks(cbks, params, true);
-        }
-
-        return false;
+        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, true );
     }
 
     bool SceneInput::onJoystickPovMovedInternal(Input::JoystickEvent& argInOut)
@@ -313,17 +306,12 @@ namespace Divide
 
         const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
 
-        PressReleaseActionCbks cbks;
-        if (getJoystickMapping(joy, argInOut._type, argInOut._elementIndex, cbks))
-        {
-            InputParams params(argInOut._deviceType,
-                               argInOut._deviceIndex,
-                               argInOut._elementIndex);
-            params._povMask = argInOut._povMask;
-            return handleCallbacks(cbks, params, true);
-        }
+        InputParams params(argInOut._deviceType,
+                           argInOut._deviceIndex,
+                           argInOut._elementIndex);
+        params._povMask = argInOut._povMask;
 
-        return false;
+        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, true );
     }
 
     bool SceneInput::onJoystickBallMovedInternal( Input::JoystickEvent& argInOut )
@@ -332,19 +320,13 @@ namespace Divide
 
         const Input::Joystick joy = static_cast<Input::Joystick>(argInOut._deviceIndex);
 
-        PressReleaseActionCbks cbks;
-        if (getJoystickMapping(joy, argInOut._type, argInOut._elementIndex, cbks))
-        {
-            InputParams params(argInOut._deviceType,
-                               argInOut._deviceIndex,
-                               argInOut._elementIndex);
-            params._signedData[0] = argInOut._ballRelMovement[0]; //xRel
-            params._signedData[1] = argInOut._ballRelMovement[1]; //yRel
+        InputParams params(argInOut._deviceType,
+                           argInOut._deviceIndex,
+                           argInOut._elementIndex);
+        params._signedData[0] = argInOut._ballRelMovement[0]; //xRel
+        params._signedData[1] = argInOut._ballRelMovement[1]; //yRel
 
-            return handleCallbacks(cbks, params, true);
-        }
-
-        return false;
+        return handleCallbacks( getJoystickMapping( joy, argInOut._type, argInOut._elementIndex ), params, true );
     }
 
     bool SceneInput::onJoystickRemapInternal( Input::JoystickEvent& argInOut )
@@ -437,26 +419,23 @@ namespace Divide
         return false;
     }
 
-    bool SceneInput::getKeyMapping( const Input::KeyCode key, PressReleaseActionCbks& keyCbksOut )
+    const PressReleaseActionCbks* SceneInput::getKeyMapping( const Input::KeyCode key )
     {
         const KeyMapCache::const_iterator itCache = _keyMapCache.find( key );
         if ( itCache != std::cend(_keyMapCache) )
         {
-            keyCbksOut = itCache->second;
-            return true;
+            return &itCache->second;
         }
 
         const KeyMap::const_iterator it = _keyMap.find( key );
         if ( it != std::cend( _keyMap ) )
         {
-            const PressReleaseActions& actions = it->second;
-            keyCbksOut.from( actions, _actionList );
-            insert( _keyMapCache, key, keyCbksOut );
-
-            return true;
+            PressReleaseActionCbks& cbks = _keyMapCache[key];
+            cbks.from( it->second, _actionList );
+            return &cbks;
         }
 
-        return false;
+        return nullptr;
     }
 
     bool SceneInput::addMouseMapping( const Input::MouseButton button, const PressReleaseActions::Entry& btnCbks )
@@ -476,26 +455,23 @@ namespace Divide
         return false;
     }
 
-    bool SceneInput::getMouseMapping( const Input::MouseButton button, PressReleaseActionCbks& btnCbksOut )
+    const PressReleaseActionCbks* SceneInput::getMouseMapping( const Input::MouseButton button )
     {
         const MouseMapCache::const_iterator itCache = _mouseMapCache.find( button );
         if ( itCache != std::cend( _mouseMapCache ) )
         {
-            btnCbksOut = itCache->second;
-            return true;
+            return &itCache->second;
         }
-
 
         const MouseMap::const_iterator it = _mouseMap.find( button );
         if ( it != std::cend( _mouseMap ) )
         {
-            const PressReleaseActions& actions = it->second;
-            btnCbksOut.from( actions, _actionList );
-            insert( _mouseMapCache, button, btnCbksOut );
-            return true;
+            PressReleaseActionCbks& cbks = _mouseMapCache[button];
+            cbks.from( it->second, _actionList );
+            return &cbks;
         }
 
-        return false;
+        return nullptr;
     }
 
     bool SceneInput::addJoystickMapping( const Input::Joystick device, const Input::JoystickElementType elementType, const U32 id, const PressReleaseActions::Entry& btnCbks )
@@ -527,36 +503,28 @@ namespace Divide
         return false;
     }
 
-    bool SceneInput::getJoystickMapping( const Input::Joystick device, const Input::JoystickElementType elementType, U32 id, PressReleaseActionCbks& btnCbksOut )
+    const PressReleaseActionCbks* SceneInput::getJoystickMapping( const Input::Joystick device, const Input::JoystickElementType elementType, U32 id )
     {
+        const JoystickMapKey key{ ._id = id, ._element = elementType };
+
         JoystickMapCacheEntry& entry = _joystickMapCache[to_base( device )];
 
-        const JoystickMapCacheEntry::const_iterator itCache = entry.find(
-            {
-                ._id = id,
-                ._element = elementType
-            } );
+        const JoystickMapCacheEntry::const_iterator itCache = entry.find( key );
         if ( itCache != std::cend( entry ) )
         {
-            btnCbksOut = itCache->second;
-            return true;
+            return &itCache->second;
         }
 
         JoystickMapEntry& entry2 = _joystickMap[to_base( device )];
-        const JoystickMapEntry::const_iterator it = entry2.find(
-            {
-                ._id = id,
-                ._element = elementType
-            } );
+        const JoystickMapEntry::const_iterator it = entry2.find( key );
         if ( it != std::cend( entry2 ) )
         {
-            const PressReleaseActions& actions = it->second;
-            btnCbksOut.from( actions, _actionList );
-            entry[JoystickMapKey{ ._id = id, ._element = elementType }] = btnCbksOut;
-            return true;
+            PressReleaseActionCbks& cbks = entry[key];
+            cbks.from( it->second, _actionList );
+            return &cbks;
         }
 
-        return false;
+        return nullptr;
     }
 
     InputActionList& SceneInput::actionList() noexcept
@@ -566,6 +534,13 @@ namespace Divide
 
     void SceneInput::flushCache()
     {
+        if ( _dispatchDepth > 0u )
+        {
+            _flushPending = true;
+            return;
+        }
+
+        _flushPending = false;
         _keyMapCache.clear();
         _mouseMapCache.clear();
         _joystickMapCache.clear();

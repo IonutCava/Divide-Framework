@@ -137,6 +137,13 @@ namespace Physics
     constexpr U32 DEFAULT_POSITION_STEPS = 2u;
     constexpr U32 MIN_POSITION_STEPS = 1u;
     constexpr U32 MAX_POSITION_STEPS = 64u;
+
+    /// Water buoyancy volumes (per WaterPlane). Buoyancy is Jolt's factor: 1 = neutral, < 1 sinks, > 1 floats
+    constexpr F32 DEFAULT_FLUID_BUOYANCY = 1.1f;
+    constexpr F32 MAX_FLUID_BUOYANCY = 2.f;
+    constexpr F32 DEFAULT_FLUID_LINEAR_DRAG = 0.5f;
+    constexpr F32 DEFAULT_FLUID_ANGULAR_DRAG = 0.01f;
+    constexpr F32 MAX_FLUID_DRAG = 10.f;
 } // namespace Physics
 
 namespace Particles
@@ -408,6 +415,14 @@ namespace Scripting {
     /// How often hot reload checks again for a script directory that does not exist yet
     constexpr U32 WATCH_RETRY_INTERVAL_MS = 1000u;
 } // namespace Scripting
+
+namespace DayNight {
+    /// Sun calendar date used when a scene's <dayNight><timeOfDay> omits day or month: 21 June, the northern summer solstice
+    constexpr U8 DEFAULT_SUN_DAY = 21u;
+    constexpr U8 DEFAULT_SUN_MONTH = 6u;
+    /// Year for every scene sun date. It is not authored; a non-leap year keeps 29 February out of scene data
+    constexpr I32 SUN_YEAR = 2025;
+} // namespace DayNight
 
 /// Error callbacks, validations, buffer checks, etc. are controlled by this flag. Heavy performance impact!
 constexpr bool ENABLE_GPU_VALIDATION = !Build::IS_SHIPPING_BUILD;
