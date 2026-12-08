@@ -3,13 +3,20 @@
 
 <#
 .SYNOPSIS
-Compares consecutive smoke frame captures (frames/frame-KKKKKK.png) and reports how much each pair changed.
+Compares smoke frame captures (frames/frame-KKKKKK.png): consecutive frames of one run, or the same frames of two runs.
 
 .DESCRIPTION
-Writes frame-diff.csv into -Directory with one row per consecutive pair: the present numbers, the compared pixel count,
-the pixels whose largest channel difference exceeds -Threshold, that count as a fraction, and the mean and maximum
-absolute channel difference. -Mask x,y,w,h excludes a screen rectangle (repeatable). -HeatmapDirectory writes one
-grey-scale difference image per pair. See docs/architecture/rendering.md#scripted-camera-and-frame-sequences.
+Without -ReferenceDirectory, writes frame-diff.csv into -Directory with one row per consecutive pair: the present
+numbers, the compared pixel count, the pixels whose largest channel difference exceeds -Threshold, that count as a
+fraction, and the mean and maximum absolute channel difference.
+
+With -ReferenceDirectory, compares each frame in -Directory with the same-named frame in -ReferenceDirectory instead
+and writes reference-diff.csv into -Directory with one row per present. Frames that exist in only one directory are
+listed and skipped; the run fails when no frame names match.
+
+-Mask x,y,w,h excludes a screen rectangle (repeatable). -HeatmapDirectory writes one grey-scale difference image per
+comparison. -MaxChangedFraction fails the run (exit code 1) when any comparison changes a larger fraction of pixels.
+See docs/architecture/rendering.md#scripted-camera-and-frame-sequences.
 #>
 [CmdletBinding()]
 param(
@@ -19,7 +26,11 @@ param(
     [int] $Threshold = 8,
     [ValidatePattern('^\d+,\d+,\d+,\d+$')]
     [string[]] $Mask = @(),
-    [string] $HeatmapDirectory = ''
+    [string] $HeatmapDirectory = '',
+    [string] $ReferenceDirectory = '',
+    # Fraction of compared pixels, 0 to 1; negative disables the check.
+    [ValidateRange(-1.0, 1.0)]
+    [double] $MaxChangedFraction = -1.0
 )
 
 Set-StrictMode -Version Latest
@@ -31,15 +42,45 @@ if ($env:OS -ne 'Windows_NT')
 }
 
 $Directory = (Resolve-Path -LiteralPath $Directory).ProviderPath
+if ($ReferenceDirectory)
+{
+    $ReferenceDirectory = (Resolve-Path -LiteralPath $ReferenceDirectory).ProviderPath
+}
 if ($HeatmapDirectory)
 {
     $HeatmapDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($HeatmapDirectory)
 }
 
-$frames = @(Get-ChildItem -LiteralPath $Directory -Filter 'frame-*.png' |
-            Where-Object { $_.Name -match '^frame-(\d+)\.png$' } |
-            Sort-Object { [int]($_.Name -replace '^frame-(\d+)\.png$', '$1') })
-if ($frames.Count -lt 2)
+function Get-FrameCaptures([string] $path)
+{
+    return @(Get-ChildItem -LiteralPath $path -Filter 'frame-*.png' |
+             Where-Object { $_.Name -match '^frame-(\d+)\.png$' } |
+             Sort-Object { [int]($_.Name -replace '^frame-(\d+)\.png$', '$1') })
+}
+
+function Get-PresentNumber($frame)
+{
+    return [int]($frame.Name -replace '^frame-(\d+)\.png$', '$1')
+}
+
+$frames = @(Get-FrameCaptures $Directory)
+if ($ReferenceDirectory)
+{
+    $referenceByName = @{}
+    foreach ($frame in @(Get-FrameCaptures $ReferenceDirectory)) { $referenceByName[$frame.Name] = $frame }
+    $onlyCurrent = @($frames | Where-Object { -not $referenceByName.ContainsKey($_.Name) } | ForEach-Object { $_.Name })
+    $currentNames = @{}
+    foreach ($frame in $frames) { $currentNames[$frame.Name] = $true }
+    $onlyReference = @($referenceByName.Keys | Where-Object { -not $currentNames.ContainsKey($_) } | Sort-Object)
+    if ($onlyCurrent.Count -gt 0) { Write-Warning "Only in ${Directory}: $($onlyCurrent -join ', ')" }
+    if ($onlyReference.Count -gt 0) { Write-Warning "Only in ${ReferenceDirectory}: $($onlyReference -join ', ')" }
+    $frames = @($frames | Where-Object { $referenceByName.ContainsKey($_.Name) })
+    if ($frames.Count -lt 1)
+    {
+        throw "No frame-*.png capture in $Directory has a same-named capture in $ReferenceDirectory."
+    }
+}
+elseif ($frames.Count -lt 2)
 {
     throw "Need at least two frame-*.png captures in $Directory."
 }
@@ -182,41 +223,85 @@ if ($HeatmapDirectory)
 }
 
 $rows = New-Object 'System.Collections.Generic.List[string]'
-$rows.Add('previous,current,pixels,changed_pixels,changed_fraction,mean_abs,max_abs')
 $summaries = New-Object 'System.Collections.Generic.List[object]'
+$culture = [Globalization.CultureInfo]::InvariantCulture
 
-$width = 0
-$height = 0
-$previousPixels = [SmokeFrameDiffer]::Load($frames[0].FullName, [ref]$width, [ref]$height, $null)
-$spare = $null
-$previousPresent = [int]($frames[0].Name -replace '^frame-(\d+)\.png$', '$1')
-for ($index = 1; $index -lt $frames.Count; ++$index)
+function Add-Comparison([string] $label, [string] $rowPrefix, $result)
 {
-    $currentWidth = 0
-    $currentHeight = 0
-    $currentPixels = [SmokeFrameDiffer]::Load($frames[$index].FullName, [ref]$currentWidth, [ref]$currentHeight, $spare)
-    $present = [int]($frames[$index].Name -replace '^frame-(\d+)\.png$', '$1')
-    if ($currentWidth -ne $width -or $currentHeight -ne $height)
-    {
-        throw "Frame $present is ${currentWidth}x${currentHeight}; frame $previousPresent is ${width}x${height}."
-    }
-
-    $heatmap = if ($HeatmapDirectory) { Join-Path $HeatmapDirectory ('diff-{0:D6}-{1:D6}.png' -f $previousPresent, $present) } else { $null }
-    $result = [SmokeFrameDiffer]::Compare($previousPixels, $currentPixels, $width, $height, $Threshold, $masks, $heatmap)
     $fraction = if ($result.Pixels -gt 0) { $result.Changed / $result.Pixels } else { 0.0 }
-    $rows.Add(('{0},{1},{2},{3},{4},{5},{6}' -f $previousPresent, $present, $result.Pixels, $result.Changed,
-               $fraction.ToString('0.000000', [Globalization.CultureInfo]::InvariantCulture),
-               $result.MeanAbs.ToString('0.0000', [Globalization.CultureInfo]::InvariantCulture), $result.MaxAbs))
-    $summaries.Add([PSCustomObject]@{ Pair = "$previousPresent->$present"; ChangedFraction = $fraction; MeanAbs = $result.MeanAbs; MaxAbs = $result.MaxAbs })
-
-    $spare = $previousPixels
-    $previousPixels = $currentPixels
-    $previousPresent = $present
+    $rows.Add(('{0},{1},{2},{3},{4},{5}' -f $rowPrefix, $result.Pixels, $result.Changed,
+               $fraction.ToString('0.000000', $culture), $result.MeanAbs.ToString('0.0000', $culture), $result.MaxAbs))
+    $summaries.Add([PSCustomObject]@{ Pair = $label; ChangedFraction = $fraction; MeanAbs = $result.MeanAbs; MaxAbs = $result.MaxAbs })
 }
 
-$csv = Join-Path $Directory 'frame-diff.csv'
+if ($ReferenceDirectory)
+{
+    $rows.Add('present,pixels,changed_pixels,changed_fraction,mean_abs,max_abs')
+    $currentPixels = $null
+    $referencePixels = $null
+    foreach ($frame in $frames)
+    {
+        $present = Get-PresentNumber $frame
+        $width = 0
+        $height = 0
+        $referenceWidth = 0
+        $referenceHeight = 0
+        $currentPixels = [SmokeFrameDiffer]::Load($frame.FullName, [ref]$width, [ref]$height, $currentPixels)
+        $referencePixels = [SmokeFrameDiffer]::Load($referenceByName[$frame.Name].FullName, [ref]$referenceWidth, [ref]$referenceHeight, $referencePixels)
+        if ($referenceWidth -ne $width -or $referenceHeight -ne $height)
+        {
+            throw "Frame $present is ${width}x${height}; its reference is ${referenceWidth}x${referenceHeight}."
+        }
+
+        $heatmap = if ($HeatmapDirectory) { Join-Path $HeatmapDirectory ('diff-ref-{0:D6}.png' -f $present) } else { $null }
+        $result = [SmokeFrameDiffer]::Compare($referencePixels, $currentPixels, $width, $height, $Threshold, $masks, $heatmap)
+        Add-Comparison "ref->$present" "$present" $result
+    }
+    $csv = Join-Path $Directory 'reference-diff.csv'
+}
+else
+{
+    $rows.Add('previous,current,pixels,changed_pixels,changed_fraction,mean_abs,max_abs')
+    $width = 0
+    $height = 0
+    $previousPixels = [SmokeFrameDiffer]::Load($frames[0].FullName, [ref]$width, [ref]$height, $null)
+    $spare = $null
+    $previousPresent = Get-PresentNumber $frames[0]
+    for ($index = 1; $index -lt $frames.Count; ++$index)
+    {
+        $currentWidth = 0
+        $currentHeight = 0
+        $currentPixels = [SmokeFrameDiffer]::Load($frames[$index].FullName, [ref]$currentWidth, [ref]$currentHeight, $spare)
+        $present = Get-PresentNumber $frames[$index]
+        if ($currentWidth -ne $width -or $currentHeight -ne $height)
+        {
+            throw "Frame $present is ${currentWidth}x${currentHeight}; frame $previousPresent is ${width}x${height}."
+        }
+
+        $heatmap = if ($HeatmapDirectory) { Join-Path $HeatmapDirectory ('diff-{0:D6}-{1:D6}.png' -f $previousPresent, $present) } else { $null }
+        $result = [SmokeFrameDiffer]::Compare($previousPixels, $currentPixels, $width, $height, $Threshold, $masks, $heatmap)
+        Add-Comparison "$previousPresent->$present" "$previousPresent,$present" $result
+
+        $spare = $previousPixels
+        $previousPixels = $currentPixels
+        $previousPresent = $present
+    }
+    $csv = Join-Path $Directory 'frame-diff.csv'
+}
+
 [IO.File]::WriteAllLines($csv, $rows, [Text.UTF8Encoding]::new($false))
-Write-Output "Compared $($frames.Count) frames ($($summaries.Count) pairs); wrote $csv"
+Write-Output "Compared $($frames.Count) frames ($($summaries.Count) comparisons); wrote $csv"
 $summaries | Sort-Object ChangedFraction -Descending | Select-Object -First 5 |
     Format-Table Pair, @{ Label = 'Changed'; Expression = { $_.ChangedFraction.ToString('P2') } }, @{ Label = 'MeanAbs'; Expression = { $_.MeanAbs.ToString('0.00') } }, MaxAbs -AutoSize |
     Out-String | Write-Output
+
+if ($MaxChangedFraction -ge 0.0)
+{
+    $failures = @($summaries | Where-Object { $_.ChangedFraction -gt $MaxChangedFraction })
+    if ($failures.Count -gt 0)
+    {
+        Write-Output ("{0} of {1} comparisons changed more than {2} of their pixels: {3}" -f $failures.Count, $summaries.Count,
+                      $MaxChangedFraction.ToString('P2', $culture), (($failures | ForEach-Object { $_.Pair }) -join ', '))
+        exit 1
+    }
+}
