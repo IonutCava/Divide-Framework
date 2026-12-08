@@ -898,6 +898,7 @@ set ( UTILITY_SOURCE_HEADERS Utility/Headers/Colours.h
                              Utility/Headers/Localization.h
                              Utility/Headers/StateTracker.h
                              Utility/Headers/TextLabel.h
+                             Utility/Headers/XMLNode.h
                              Utility/Headers/XMLParser.h
 )
 
@@ -908,6 +909,7 @@ set( UTILITY_SOURCE Utility/Colours.cpp
                     Utility/ImageTools.cpp
                     Utility/Localization.cpp
                     Utility/TextLabel.cpp
+                    Utility/XMLNode.cpp
                     Utility/XMLParser.cpp
 )
 
@@ -970,6 +972,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/WaterTests.cpp
                         UnitTests/Test-Engine/XMLParserTests.cpp
                         UnitTests/Test-Engine/XMLGoldenFixtureTests.cpp
+                        UnitTests/Test-Engine/XMLNodeTests.cpp
 )
 
 set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h

@@ -4,6 +4,7 @@
 #include "GUI/Headers/GUI.h"
 
 #include "Utility/Headers/Localization.h"
+#include "Utility/Headers/XMLNode.h"
 #include "Platform/File/Headers/FileManagement.h"
 
 #include <cstdio>
@@ -88,6 +89,7 @@ namespace Divide
     ErrorCode PlatformInit( const int argc, char** argv )
     {
         Runtime::mainThreadID( std::this_thread::get_id() );
+        XML::InstallAllocator();
         SeedRandom();
 
         InitSysInfo( sysInfo(), argc, argv );
