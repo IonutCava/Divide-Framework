@@ -1451,6 +1451,32 @@ namespace Divide::RenderSmokeTest
         }
     }
 
+    void ReportGPUCandidate( const size_t index, const bool selected, const char* type, const U64 deviceLocalMiB, const char* uuid, const char* name ) noexcept
+    {
+        if ( Enabled() )
+        {
+            Emit( "GPU_CANDIDATE index=%zu selected=%u type=%s device_local_mib=%" PRIu64 " uuid=%s name=%s",
+                  index, selected ? 1u : 0u, type, deviceLocalMiB, uuid, name );
+        }
+    }
+
+    void ReportVulkanLoaderWarning( const std::string_view message ) noexcept
+    {
+        if ( !Enabled() )
+        {
+            return;
+        }
+
+        std::array<char, 2048> line{};
+        const size_t length = std::min( message.size(), line.size() - 1u );
+        for ( size_t i = 0u; i < length; ++i )
+        {
+            const char c = message[i];
+            line[i] = c == '\r' || c == '\n' || c == '\t' ? ' ' : c;
+        }
+        Emit( "VULKAN_LOADER_WARNING truncated=%u message=%s", length < message.size() ? 1u : 0u, line.data() );
+    }
+
     void ReportDeviceFaultSupport( const bool enabled, const bool vendorBinary ) noexcept
     {
         if ( Enabled() )

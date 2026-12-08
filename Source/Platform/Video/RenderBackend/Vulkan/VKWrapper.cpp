@@ -71,6 +71,13 @@ namespace
             return VK_FALSE;
         }
 
+        if ( VKUtil::IsVulkanLoaderWarning( warning, error, messageType, messageID ) )
+        {
+            RenderSmokeTest::ReportVulkanLoaderWarning( message );
+            Console::warnfn( "[ Vulkan loader ] {}", message );
+            return VK_FALSE;
+        }
+
         if ( RenderSmokeTest::Enabled() && ( warning || error ) )
         {
             if ( std::FILE* pendingFailure = VKDevice::PendingSmokeDeviceLossFailure(); pendingFailure != nullptr )
