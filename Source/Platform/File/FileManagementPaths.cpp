@@ -52,6 +52,7 @@ ResourcePath Paths::Shaders::g_cacheLocationVK;
 ResourcePath Paths::Shaders::g_cacheLocationText;
 ResourcePath Paths::Shaders::g_cacheLocationSpv;
 ResourcePath Paths::Shaders::g_cacheLocationRefl;
+ResourcePath Paths::Shaders::g_cacheLocationBin;
 
 Str<8> Paths::Shaders::g_ReflectionExt;
 Str<8> Paths::Shaders::g_SPIRVExt;
@@ -149,6 +150,7 @@ ErrorCode Paths::initPaths()
     Shaders::g_cacheLocationText = ResourcePath("Text");
     Shaders::g_cacheLocationSpv  = ResourcePath("SPV");
     Shaders::g_cacheLocationRefl = ResourcePath("Refl");
+    Shaders::g_cacheLocationBin  = ResourcePath("Bin");
 
     Shaders::g_ReflectionExt = "refl";
     Shaders::g_SPIRVExt = "spv";

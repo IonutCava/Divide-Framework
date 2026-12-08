@@ -120,6 +120,7 @@ struct Paths {
         static ResourcePath g_cacheLocationText;
         static ResourcePath g_cacheLocationSpv;
         static ResourcePath g_cacheLocationRefl;
+        static ResourcePath g_cacheLocationBin;
 
         static Str<8> g_ReflectionExt;
         static Str<8> g_SPIRVExt;
@@ -193,6 +194,17 @@ using FileList = fixed_vector<FileEntry, 64, true>;
 
 [[nodiscard]] FileError fileLastWriteTime(const ResourcePath& filePathAndName, U64& timeOutSec);
 [[nodiscard]] FileError fileLastWriteTime(const ResourcePath& filePath, std::string_view fileName, U64& timeOutSec);
+/// Seconds on the file system clock, comparable with pathLastWriteTime. Signed: the clock's epoch is implementation defined and may lie in the future.
+[[nodiscard]] I64 fileSystemTimeNow() noexcept;
+/// Last write time of a file or a directory, read from the path itself (a directory listing's copy can lag a recent change)
+[[nodiscard]] FileError pathLastWriteTime(const ResourcePath& path, I64& timeOutSec);
+[[nodiscard]] FileError setPathLastWriteTime(const ResourcePath& path, I64 timeSec);
+/// Names of the direct child directories, symlinks excluded
+[[nodiscard]] bool getAllDirectoriesInDirectory(const ResourcePath& path, vector<ResourcePath>& namesInOut);
+/// Names of the regular files directly inside the path; see getAllFilesInDirectory for a recursive search with timestamps
+[[nodiscard]] bool getFilesInDirectory(const ResourcePath& path, vector<ResourcePath>& namesInOut);
+/// The operating system's directory for temporary files
+[[nodiscard]] ResourcePath getTemporaryDirectory();
 
 [[nodiscard]] size_t numberOfFilesInDirectory(const ResourcePath& path);
 
@@ -207,6 +219,8 @@ using FileList = fixed_vector<FileEntry, 64, true>;
 
 [[nodiscard]] FileError writeFile(const ResourcePath& filePath, std::string_view fileName, bufferPtr content, size_t length, FileType fileType);
 [[nodiscard]] FileError writeFile(const ResourcePath& filePath, std::string_view fileName, const char* content, size_t length, FileType fileType);
+/// Writes the parts, in order, to a temporary sibling and renames it over the target, so a reader never sees a partial file
+[[nodiscard]] FileError writeFileReplacing(const ResourcePath& filePath, std::string_view fileName, std::span<const std::span<const Byte>> parts);
 
 [[nodiscard]] FileError deleteFile(const ResourcePath& filePath, std::string_view fileName);
 

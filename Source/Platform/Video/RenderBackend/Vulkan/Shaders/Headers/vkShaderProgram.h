@@ -70,7 +70,6 @@ namespace Divide {
 
     private:
         VkPipelineShaderStageCreateInfo _createInfo{};
-        ShaderProgram::LoadData _loadData;
     };
 
     class vkShaderProgram final : public ShaderProgram {

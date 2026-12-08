@@ -76,6 +76,75 @@ TEST_CASE( "Creating files preserves existing contents unless overwrite is reque
     CHECK_FALSE( createFile( ResourcePath{ ( blocker / "file.txt" ).string() }, false ) );
 }
 
+TEST_CASE( "Replacing writes, write times and directory listings go through the wrappers", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+
+    const ResourcePath tempRoot = getTemporaryDirectory();
+    REQUIRE_FALSE( tempRoot.empty() );
+    const ResourcePath directory = tempRoot / Util::StringFormat( "divide-file-wrappers-{}", std::chrono::steady_clock::now().time_since_epoch().count() );
+    REQUIRE( createDirectory( directory / "child-a" ) == FileError::NONE );
+    REQUIRE( createDirectory( directory / "child-b" ) == FileError::NONE );
+    SCOPE_EXIT
+    {
+        CHECK( removeDirectory( directory ) == FileError::NONE );
+        CHECK_FALSE( pathExists( directory ) );
+    };
+
+    const std::array<Byte, 3> header{ { Byte{ 1u }, Byte{ 2u }, Byte{ 3u } } };
+    const std::array<Byte, 2> payload{ { Byte{ 4u }, Byte{ 5u } } };
+    const std::array<std::span<const Byte>, 2> parts{ { std::span<const Byte>{ header }, std::span<const Byte>{ payload } } };
+    REQUIRE( writeFileReplacing( directory, "data.bin", parts ) == FileError::NONE );
+    CHECK_FALSE( fileExists( directory, "data.bin.tmp" ) );
+
+    std::array<Byte, 8> readBack{};
+    size_t readSize = readBack.size();
+    REQUIRE( readFile( directory, "data.bin", FileType::BINARY, readBack.data(), readSize ) == FileError::NONE );
+    REQUIRE( readSize == 5u );
+    CHECK( std::equal( header.begin(), header.end(), readBack.begin() ) );
+    CHECK( std::equal( payload.begin(), payload.end(), readBack.begin() + 3 ) );
+
+    // A second write replaces the file in place
+    const std::array<std::span<const Byte>, 1> shorter{ { std::span<const Byte>{ payload } } };
+    REQUIRE( writeFileReplacing( directory, "data.bin", shorter ) == FileError::NONE );
+    readSize = readBack.size();
+    REQUIRE( readFile( directory, "data.bin", FileType::BINARY, readBack.data(), readSize ) == FileError::NONE );
+    CHECK( readSize == 2u );
+    CHECK( writeFileReplacing( directory, "empty.bin", {} ) != FileError::NONE );
+    CHECK_FALSE( fileExists( directory, "empty.bin" ) );
+
+    vector<ResourcePath> directories;
+    REQUIRE( getAllDirectoriesInDirectory( directory, directories ) );
+    eastl::sort( directories.begin(), directories.end(), []( const ResourcePath& lhs, const ResourcePath& rhs ) { return lhs.string() < rhs.string(); } );
+    REQUIRE( directories.size() == 2u );
+    CHECK( directories[0].string() == "child-a" );
+    CHECK( directories[1].string() == "child-b" );
+
+    vector<ResourcePath> files;
+    REQUIRE( getFilesInDirectory( directory, files ) );
+    REQUIRE( files.size() == 1u );
+    CHECK( files[0].string() == "data.bin" );
+
+    // Directories and files both carry a write time that can be set back and read again
+    const I64 now = fileSystemTimeNow();
+    const I64 lastWeek = now - 7 * 24 * 60 * 60;
+    for ( const ResourcePath& target : { directory / "child-a", directory / "data.bin" } )
+    {
+        REQUIRE( setPathLastWriteTime( target, lastWeek ) == FileError::NONE );
+        I64 readTime = 0;
+        REQUIRE( pathLastWriteTime( target, readTime ) == FileError::NONE );
+        CHECK( readTime == lastWeek );
+    }
+
+    I64 missingTime = 0;
+    CHECK( pathLastWriteTime( directory / "missing", missingTime ) == FileError::FILE_NOT_FOUND );
+    CHECK( setPathLastWriteTime( directory / "missing", now ) == FileError::FILE_NOT_FOUND );
+    vector<ResourcePath> none;
+    CHECK_FALSE( getAllDirectoriesInDirectory( directory / "missing", none ) );
+    CHECK_FALSE( getFilesInDirectory( directory / "missing", none ) );
+    CHECK( none.empty() );
+}
+
 TEST_CASE( "Extension Check" "[file_management]" )
 {
     const ResourcePath file1{"temp.xyz"};

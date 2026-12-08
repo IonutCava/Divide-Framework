@@ -152,6 +152,14 @@ struct VKPipelineCacheKeyHash
     [[nodiscard]] size_t operator()( const VKPipelineCacheKey& key ) const noexcept;
 };
 
+/// Newly compiled pipelines are written to the pipeline cache file once compilation has gone quiet,
+/// or after a bounded wait while pipelines keep arriving
+[[nodiscard]] constexpr bool PipelineCacheSaveDue( const U64 nowUS, const U64 firstMissUS, const U64 lastMissUS ) noexcept
+{
+    return nowUS - lastMissUS >= Config::Vulkan::PIPELINE_CACHE_SAVE_QUIET_US ||
+           nowUS - firstMissUS >= Config::Vulkan::PIPELINE_CACHE_SAVE_MAX_DELAY_US;
+}
+
 struct PipelineBuilder
 {
     fixed_vector<VkPipelineShaderStageCreateInfo, to_base(ShaderType::COUNT)> _shaderStages;
@@ -165,6 +173,8 @@ struct PipelineBuilder
     VkPipelineLayout _pipelineLayout;
     VkPipelineDepthStencilStateCreateInfo _depthStencil;
     VkPipelineTessellationStateCreateInfo _tessellation;
+    /// Pipelines this builder created that the pipeline cache could not serve
+    U32 _pipelineCacheMisses{ 0u };
 
     VkPipeline build_pipeline( VkDevice device, VkPipelineCache pipelineCache, bool graphics );
 
