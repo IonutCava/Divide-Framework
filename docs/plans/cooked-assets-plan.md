@@ -51,7 +51,7 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 - [x] Create `docs/decisions/0010-cooked-assets.md` and `docs/decisions/0011-gltf-asset-conventions.md`, marked planned. 0009 is taken by the POM decision on `dvd/pom-plan`.
 - [x] Add the "Cooking (planned)" section to `docs/architecture/asset-pipeline.md`.
 - [x] Create this plan.
-- [x] Review by a separate agent. Its findings are folded in: an uncompressed data profile for heightfields, glTF occlusion from `occlusionTexture`, profiles per descriptor rather than per slot, the Sky and content-explorer bypasses, the full Assimp role table, a 16-bit input path, the animation-cache miss, shipping-build watching, and the cache index.
+- [x] Review by a separate agent. Its findings are folded in: an uncompressed data profile for heightfields, glTF occlusion from `occlusionTexture`, profiles per descriptor rather than per slot, the Sky and content-explorer bypasses, the full Assimp role table, a 16-bit input path, the animation-cache miss, and the cache index.
 
 ## PR-1. Cache identity and "cache off means recook"
 
@@ -104,8 +104,9 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 
 - [ ] Register the source directories of loaded textures and meshes with `FileWatcherManager`, as `ShaderProgram.cpp` and `Script.cpp` do for their sources.
 - [ ] A change event queues a cook on the task pool through a lock-free queue. The finished resource is swapped in at frame start or frame end, never in the scene update.
-- [ ] Add `Config::Build::ENABLE_FILE_WATCHERS` to `Source/EngineConfig.h`, equal to `IS_EDITOR_BUILD`. Gate every watcher on it: the new asset watchers, the shader watcher (`ShaderProgram::OnStartup`), the script watcher (`Script::OnStartup`), the locale watcher (`Config::ENABLE_LOCALE_FILE_WATCHER`) and `FileWatcherManager::update` in `Kernel.cpp`. All four existing sites check `IS_SHIPPING_BUILD` today, so non-editor development builds lose hot reload. No config field is added.
-- [ ] Update [Scripting](../architecture/scripting.md) and [Shaders and descriptors](../architecture/shader-descriptors.md) where they describe hot reload, to say it runs in editor builds only.
+- [ ] Add `Config::Build::ENABLE_FILE_WATCHERS` to `Source/EngineConfig.h`, equal to `IS_EDITOR_BUILD`. Gate every watcher on it: the new asset watchers, the shader watcher (`ShaderProgram::OnStartup`), every script watcher site in `Script.cpp` (the constructor's directory enqueue, the `WatchPendingDirectories` path in `Script::idle`, `Script::OnStartup` and `Script::OnShutdown`), the locale watcher (`Config::ENABLE_LOCALE_FILE_WATCHER`) and `FileWatcherManager::update` in `Kernel.cpp`. These sites check `IS_SHIPPING_BUILD` today, so non-editor development builds lose hot reload. No config field is added.
+- [ ] Guard the script hot-reload test in `ScriptingTests.cpp` on `ENABLE_FILE_WATCHERS`, because the non-editor test preset (`test-windows-msvc-debug`) no longer watches.
+- [ ] Update [Scripting](../architecture/scripting.md) and the shader hot-reload note in [Rendering](../architecture/rendering.md) to say hot reload runs in editor builds only.
 - [ ] Repeated changes to one source while a cook is running collapse into one follow-up cook.
 - [ ] Inspection: log a `[CookMetrics] queued= cooked= swapped= failed=` line in perf mode, and list pending cooks in the editor's output window.
 - [ ] Tests: inject a change event without a real file watcher, step frames, and check the swap happens at a frame boundary and only once for a burst of events. Run `-MidFrameAllocations Report` to check that an idle watcher adds no allocations per frame.
@@ -115,9 +116,11 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 
 **Depends on.** PR-2. PR-3 is not required.
 
-- [ ] A headless cook mode, started from the command line through `StartupLaunch`, walks a project's scenes and cooks every texture, mesh, animation, vegetation and shader entry they reference into the cache, without opening a window. Anything that cannot cook without a GPU is listed in the PR and cooked on first load instead.
+- [ ] A headless cook mode, started from the command line through `StartupLaunch`, walks a project's scenes and cooks every texture, mesh, animation, vegetation and shader entry they reference into the cache, without opening a window. Entries that need a GPU device to cook are cooked with the device created but nothing presented.
 - [ ] Cache entries and the PR-1 cache index use project-relative paths, so a cooked cache can be copied into a build.
-- [ ] Shipping builds load cooked entries only and never cook. A missing or stale entry is missing content: an obvious placeholder and one log line ([ADR 0010](../decisions/0010-cooked-assets.md) D7).
+- [ ] Shipping builds find entries through the cache index (project-relative source path to cache key) and never read or hash a source. Staleness is the cook mode's job, not the shipping build's.
+- [ ] Shipping builds ignore the `debug.cache` switches.
+- [ ] Shipping builds load cooked entries only and never cook. A missing entry is missing content: an obvious placeholder and one log line ([ADR 0010](../decisions/0010-cooked-assets.md) D7).
 - [ ] The cook mode prints a summary (entries cooked, reused, failed) and exits non-zero when any entry fails, so a build script can stop on it.
 - [ ] Tests: cooking a small fixture project twice reuses every entry the second time; a shipping-mode load of the fixture reads no source file.
 - [ ] Document the cook mode in [Asset pipeline](../architecture/asset-pipeline.md) and `README.md`.

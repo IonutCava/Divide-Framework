@@ -27,7 +27,7 @@ Status: planned. Implementation lands in the PRs of [the cooked assets plan](../
 - **D5. The cooker owns channel layout.** Each texture descriptor declares a **profile** (per descriptor, not per slot, because slots are reused with other layouts): the engine's internal layout, format and colour space for that role. The layout is versioned and only the cooker writes it. Shaders trust it and never check channels at runtime.
 - **D6. Sources may be separate or pre-packed.** A profile is fed by a **channel mapping**: each output channel names a source file, a source channel and an optional inversion. Default mappings come from the Assimp texture role and the source format, following [ADR 0011](0011-gltf-asset-conventions.md). Material XML and the editor can override them. A source that already matches the profile passes through without re-encoding.
 - **D7. Bad sources are visible, not fatal.** A missing or unreadable source, or a mapping that does not fit, cooks to an obvious placeholder and logs once.
-- **D8. Offline cooking.** A headless cook mode builds a project's cooked entries ahead of time. Shipping builds load only cooked entries and never cook; a missing entry is missing content under D7.
+- **D8. Offline cooking.** A headless cook mode builds a project's cooked entries ahead of time. Shipping builds load only cooked entries, find them through the cache index without reading sources, ignore the `debug.cache` switches (D2 applies to non-shipping builds) and never cook; a missing entry is missing content under D7.
 
 ## Consequences
 
