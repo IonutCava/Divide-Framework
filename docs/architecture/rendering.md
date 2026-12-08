@@ -107,7 +107,12 @@ configuration changes.
 
 Vulkan validation warnings and errors stop the attempt and preserve the first
 failure. The [Vulkan advisory exclusions](gpu-resources.md#vulkan-validation-advisory-exclusions)
-apply before smoke records validation output.
+apply before smoke records validation output. Vulkan
+[loader warnings](gpu-resources.md#vulkan-loader-warnings) about the installed
+drivers and layers are recorded as `VULKAN_LOADER_WARNING` and printed in the
+timeline without failing the attempt; loader errors still fail it.
+The timeline also lists every suitable GPU and the one the renderer selected
+(see [device selection](gpu-resources.md#vulkan-physical-device-selection)).
 The runner owns and bounds the renderer process; it must not terminate
 unrelated applications. Captures and crash evidence remain local.
 

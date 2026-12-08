@@ -4,6 +4,8 @@
 
 #include "EngineConfig.h"
 
+#include "vkLoaderMessages.h"
+
 namespace Divide::VKUtil
 {
     [[nodiscard]] constexpr bool IsExcludedValidationAdvisory( const bool warning,

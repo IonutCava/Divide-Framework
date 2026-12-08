@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include "../Source/Platform/Video/RenderBackend/Vulkan/Headers/vkLoaderMessages.h"
+
 namespace
 {
     [[noreturn]] void Fail( const char* stage, const VkResult result )
@@ -23,14 +25,24 @@ namespace
     }
 
     VKAPI_ATTR VkBool32 VKAPI_CALL ValidationCallback( VkDebugUtilsMessageSeverityFlagBitsEXT severity,
-                                                       VkDebugUtilsMessageTypeFlagsEXT,
+                                                       const VkDebugUtilsMessageTypeFlagsEXT type,
                                                        const VkDebugUtilsMessengerCallbackDataEXT* data,
                                                        void* )
     {
+        const bool warning = ( severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT ) != 0u;
+        const bool error = ( severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ) != 0u;
+        const char* messageID = data != nullptr && data->pMessageIdName != nullptr ? data->pMessageIdName : "UNKNOWN";
+        if ( Divide::VKUtil::IsVulkanLoaderWarning( warning, error, type, messageID ) )
+        {
+            std::fprintf( stderr, "PROBE_LOADER_WARNING message=%s\n",
+                          data != nullptr && data->pMessage != nullptr ? data->pMessage : "<no message>" );
+            std::fflush( stderr );
+            return VK_FALSE;
+        }
         if ( ( severity & ( VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ) ) != 0u )
         {
             std::fprintf( stderr, "PROBE_VALIDATION id=%s message=%s\n",
-                          data != nullptr && data->pMessageIdName != nullptr ? data->pMessageIdName : "UNKNOWN",
+                          messageID,
                           data != nullptr && data->pMessage != nullptr ? data->pMessage : "<no message>" );
             std::fflush( stderr );
             std::_Exit( 2 );
@@ -178,6 +190,8 @@ int main( const int argc, char** argv )
     }
 
     VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+    std::uint64_t physicalDeviceLocalBytes = 0u;
+    std::uint32_t physicalDeviceAPIVersion = 0u;
     for ( const VkPhysicalDevice candidate : devices )
     {
         VkPhysicalDeviceIDProperties identity{};
@@ -186,13 +200,32 @@ int main( const int argc, char** argv )
         properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
         properties.pNext = &identity;
         vkGetPhysicalDeviceProperties2( candidate, &properties );
-        if ( std::memcmp( identity.deviceUUID, requestedUUID.data(), requestedUUID.size() ) == 0 )
+        if ( std::memcmp( identity.deviceUUID, requestedUUID.data(), requestedUUID.size() ) != 0 )
         {
-            if ( physicalDevice != VK_NULL_HANDLE )
+            continue;
+        }
+
+        // Two installed drivers can expose the same GPU. Break the tie like VKUtil::PickPhysicalDevice:
+        // most device-local memory, then newest API version, then enumeration order.
+        VkPhysicalDeviceMemoryProperties memory{};
+        vkGetPhysicalDeviceMemoryProperties( candidate, &memory );
+        std::uint64_t deviceLocalBytes = 0u;
+        for ( std::uint32_t heap = 0u; heap < memory.memoryHeapCount && heap < VK_MAX_MEMORY_HEAPS; ++heap )
+        {
+            if ( ( memory.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT ) != 0u )
             {
-                Fail( "duplicate_device_uuid", VK_ERROR_INITIALIZATION_FAILED );
+                deviceLocalBytes += memory.memoryHeaps[heap].size;
             }
+        }
+
+        const std::uint32_t apiVersion = properties.properties.apiVersion;
+        if ( physicalDevice == VK_NULL_HANDLE ||
+             deviceLocalBytes > physicalDeviceLocalBytes ||
+             ( deviceLocalBytes == physicalDeviceLocalBytes && apiVersion > physicalDeviceAPIVersion ) )
+        {
             physicalDevice = candidate;
+            physicalDeviceLocalBytes = deviceLocalBytes;
+            physicalDeviceAPIVersion = apiVersion;
         }
     }
     if ( !progress.matchDevice( physicalDevice != VK_NULL_HANDLE ) )
