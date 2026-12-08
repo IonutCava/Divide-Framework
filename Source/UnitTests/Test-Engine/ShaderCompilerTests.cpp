@@ -1566,6 +1566,112 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         }
     }
 
+    TEST_CASE( "Decal math and parallax atoms compile in fragment and compute shaders for both rendering backends", "[shader][decals][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+
+        string diagnostics;
+        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::ERR )
+            {
+                diagnostics.append( entry._text );
+            }
+        } );
+        SCOPE_EXIT
+        {
+            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
+            CHECK( unbound );
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+        };
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+
+        // Host shaders that call every function in both atoms, so none of them can be compiled away unchecked.
+        constexpr char fragmentHost[] = R"(
+            #include "decalMath.cmn"
+            #include "parallax.frag"
+            layout(binding = 0) uniform sampler2DArray decalTextures;
+            layout(location = 0) in vec4 row0;
+            layout(location = 1) in vec4 row1;
+            layout(location = 2) in vec4 row2;
+            layout(location = 3) in vec4 positionAndLayer;
+            layout(location = 4) in vec4 normalAndTime;
+            layout(location = 0) out vec4 colourOut;
+            void main()
+            {
+                const vec3 positionW = positionAndLayer.xyz;
+                const vec3 local = DecalTransformPoint(row0, row1, row2, positionW);
+                if (!DecalInsideBox(local))
+                {
+                    discard;
+                }
+                const vec4 sheetCell = vec4(0.25f, 0.25f, 0.f, 0.f);
+                const vec2 dUVdx = DecalUVGradient(row0, row1, row2, dFdx(positionW), sheetCell);
+                const vec2 dUVdy = DecalUVGradient(row0, row1, row2, dFdy(positionW), sheetCell);
+                const vec3 normal = normalize(normalAndTime.xyz);
+                const DecalTangentFrame frame = DecalBuildTangentFrame(normal, DecalAxis(row0), DecalAxis(row1));
+                const vec3 viewTS = normalize(vec3(dot(frame._tangent, -positionW), dot(frame._bitangent, -positionW), dot(normal, -positionW)));
+                const vec2 uv = ParallaxOcclusionUV(decalTextures, positionAndLayer.w, vec4(0.f, 0.f, 0.f, 1.f),
+                                                    DecalSubRectUV(DecalBoxUV(local), sheetCell), dUVdx, dUVdy, viewTS, 0.05f, 4, 16);
+                const vec4 texel = textureGrad(decalTextures, vec3(uv, positionAndLayer.w), dUVdx, dUVdy);
+                const float weight = texel.a * DecalAngleFade(normal, DecalAxis(row2), 0.8f, 0.2f) *
+                                     DecalRangeFade(length(positionW), 20.f, 40.f) *
+                                     DecalLifetimeFade(normalAndTime.w, 0.f, 4000.f, 1000.f);
+                const vec3 blendedNormal = DecalBlendNormal(frame, normalize(texel.xyz * 2.f - 1.f), weight);
+                const DecalChannel3 albedo = DecalFold3(DecalChannel3Identity(), texel.rgb, weight, DECAL_BLEND_MULTIPLY);
+                const DecalChannel1 roughness = DecalFold1(DecalChannel1Identity(), texel.b, weight, DECAL_BLEND_ALPHA);
+                colourOut = vec4(DecalApply3(albedo, blendedNormal), DecalApply1(roughness, 0.5f));
+            }
+        )";
+        constexpr char computeHost[] = R"(
+            #include "decalMath.cmn"
+            layout(local_size_x = 64) in;
+            layout(std430, binding = 0) readonly buffer DecalRowsBlock { vec4 decalRows[]; };
+            layout(std430, binding = 1) writeonly buffer OverlapBlock { uint overlaps[]; };
+            void main()
+            {
+                const uint index = gl_GlobalInvocationID.x;
+                const vec4 row0 = decalRows[index * 3u + 0u];
+                const vec4 row1 = decalRows[index * 3u + 1u];
+                const vec4 row2 = decalRows[index * 3u + 2u];
+                const DecalBounds bounds = DecalBoxBounds(row0, row1, row2);
+                const vec3 cellMin = vec3(float(index));
+                overlaps[index] = DecalOverlapsAABB(cellMin, cellMin + vec3(1.f), bounds, row0, row1, row2) ? 1u : 0u;
+            }
+        )";
+
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            CAPTURE( api );
+            for ( const auto& [stage, host] : { std::pair{ ShaderType::FRAGMENT, fragmentHost }, std::pair{ ShaderType::COMPUTE, computeHost } } )
+            {
+                CAPTURE( to_base( stage ) );
+                string source = host;
+                eastl::set<U64> atoms;
+                diagnostics.clear();
+                Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
+                INFO( diagnostics.c_str() );
+                REQUIRE_FALSE( source.empty() );
+                CHECK( atoms.contains( _ID( "decalMath.cmn" ) ) );
+                CHECK( atoms.contains( _ID( "parallax.frag" ) ) == ( stage == ShaderType::FRAGMENT ) );
+
+                source.insert( 0, "#version 460 core\n" );
+                std::vector<unsigned int> spirv;
+                diagnostics.clear();
+                const bool compiled = SpirvHelper::GLSLtoSPV( stage, source.c_str(), spirv, api );
+                INFO( diagnostics.c_str() );
+                REQUIRE( compiled );
+                CHECK_FALSE( spirv.empty() );
+            }
+        }
+    }
+
     TEST_CASE( "OIT composition shader variants match their output and sampler contracts", "[shader][render_smoke][oit]" )
     {
         const NonInteractiveAssertions nonInteractive{};
