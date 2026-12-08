@@ -2,7 +2,8 @@
 
 #pragma once
 
-// Self-contained so Tools/VulkanRecoveryProbe.cpp can share it without the engine PCH.
+// Shared with Tools/VulkanRecoveryProbe.cpp, which builds without the engine PCH:
+// includers must provide <string_view> before this header.
 #include <vulkan/vulkan_core.h>
 
 namespace Divide::VKUtil

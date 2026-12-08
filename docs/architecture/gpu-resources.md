@@ -144,10 +144,13 @@ as a warning and, in smoke mode, writes a `VULKAN_LOADER_WARNING` record to
 `events.log`; the attempt continues. Loader errors, loader messages with the
 validation or performance type, and every validation layer message keep the
 normal path and still fail a smoke attempt. `Tools/VulkanRecoveryProbe.cpp`
-applies the same rule through the self-contained `vkLoaderMessages.h` and
-prints `PROBE_LOADER_WARNING` instead of failing. When several devices report
-the requested UUID, the probe uses the one with the newest API version and
-fails with `duplicate_device_uuid` only when they tie.
+applies the same rule through `vkLoaderMessages.h` and prints
+`PROBE_LOADER_WARNING` instead of failing. When several devices report the
+requested UUID, the probe breaks the tie in the same order as
+`VKUtil::PickPhysicalDevice`: most device-local memory, then newest API
+version, then enumeration order. The probe does not apply the engine's
+feature and version requirements, so if a requirement filters out the copy the
+probe prefers, it checks a different copy than the renderer used.
 
 The filter is by source rather than by exact text because the loader's wording
 includes machine-specific driver store paths. The trade-off is that a new

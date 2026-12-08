@@ -190,8 +190,8 @@ int main( const int argc, char** argv )
     }
 
     VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+    std::uint64_t physicalDeviceLocalBytes = 0u;
     std::uint32_t physicalDeviceAPIVersion = 0u;
-    bool ambiguousDevice = false;
     for ( const VkPhysicalDevice candidate : devices )
     {
         VkPhysicalDeviceIDProperties identity{};
@@ -205,22 +205,28 @@ int main( const int argc, char** argv )
             continue;
         }
 
-        // Two installed drivers can expose the same GPU; the renderer can only have used the newest one.
+        // Two installed drivers can expose the same GPU. Break the tie like VKUtil::PickPhysicalDevice:
+        // most device-local memory, then newest API version, then enumeration order.
+        VkPhysicalDeviceMemoryProperties memory{};
+        vkGetPhysicalDeviceMemoryProperties( candidate, &memory );
+        std::uint64_t deviceLocalBytes = 0u;
+        for ( std::uint32_t heap = 0u; heap < memory.memoryHeapCount && heap < VK_MAX_MEMORY_HEAPS; ++heap )
+        {
+            if ( ( memory.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT ) != 0u )
+            {
+                deviceLocalBytes += memory.memoryHeaps[heap].size;
+            }
+        }
+
         const std::uint32_t apiVersion = properties.properties.apiVersion;
-        if ( physicalDevice == VK_NULL_HANDLE || apiVersion > physicalDeviceAPIVersion )
+        if ( physicalDevice == VK_NULL_HANDLE ||
+             deviceLocalBytes > physicalDeviceLocalBytes ||
+             ( deviceLocalBytes == physicalDeviceLocalBytes && apiVersion > physicalDeviceAPIVersion ) )
         {
             physicalDevice = candidate;
+            physicalDeviceLocalBytes = deviceLocalBytes;
             physicalDeviceAPIVersion = apiVersion;
-            ambiguousDevice = false;
         }
-        else if ( apiVersion == physicalDeviceAPIVersion )
-        {
-            ambiguousDevice = true;
-        }
-    }
-    if ( ambiguousDevice )
-    {
-        Fail( "duplicate_device_uuid", VK_ERROR_INITIALIZATION_FAILED );
     }
     if ( !progress.matchDevice( physicalDevice != VK_NULL_HANDLE ) )
     {
