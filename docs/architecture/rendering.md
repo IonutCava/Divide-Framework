@@ -599,6 +599,33 @@ screen-space occlusion. World-AO eligibility uses the generic per-instance draw
 mask; keep category policy in the owning feature and invalidate old coverage
 when policy changes.
 
+The sky-probe test is binary: `ApplyIBL` in `fragmentatoms/IBL.frag` drops sky
+lighting wherever `getWorldAO()` is below 1, which is wherever the fragment is
+lower than the coverage height stored in the map. Two rules keep that boundary
+at the occluder instead of metres below it:
+
+- The coverage map is not blurred. A blurred height near a roof edge is an
+  average of the roof and the ground beside it, so walls under a shallow
+  overhang kept sky lighting far below the eaves.
+- The depth bias is a world distance that depends on the surface's geometric
+  normal (`WORLD_AO_DEPTH_BIAS_FOR_FACING` in `common/shadowStrength.cmn`).
+  Up-facing surfaces may be the coverage surface itself and get
+  `WORLD_AO_DEPTH_BIAS` metres, which covers map error on slopes and in
+  creases. Walls and undersides are never the coverage surface and get
+  `WORLD_AO_UNDERSIDE_DEPTH_BIAS`, a few centimetres the other way, so they
+  lose sky lighting right up to the occluder. A bias in normalised
+  depth would grow with the scene's height range.
+
+Directional, spot and point shadows are variance shadow maps. The per-scene
+`minShadowVariance` (scene XML `shadowing` element, editor "Scene Shadow
+Settings") is the variance floor in normalised depth, referenced to cascade 0;
+`CSM_MIN_VARIANCE_FOR_SCALE` keeps the same world-space floor in the other
+cascades. Its square root times the cascade 0 depth range is the distance behind
+an occluder over which the shadow fades in, so a large floor detaches shadows
+from their casters. Cascades store 32-bit float moments and accept a small
+floor. Spot and point maps store half floats and never go below
+`SHADOW_HALF_FLOAT_MIN_VARIANCE` (`common/shadowStrength.cmn`).
+
 Camera, frustum, and light data are captured per view. Do not share mutable
 utility cameras across concurrently recorded passes. Defer cache finalization
 until all recording work that can update it has joined.
