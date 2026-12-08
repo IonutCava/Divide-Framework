@@ -63,7 +63,7 @@ struct DrawLayerEntry
 
 struct RTClearEntry
 {
-    FColour4 _colour{0.f}; //For depth, only R channel is used
+    FColour4 _colour{0.f}; //For depth attachments: r = depth, g = stencil
     bool _enabled{false};
 };
 
@@ -93,6 +93,7 @@ struct RTDrawDescriptor
 
 extern BlitEntry INVALID_BLIT_ENTRY;
 extern RTClearEntry DEFAULT_CLEAR_ENTRY;
+extern RTClearEntry DEFAULT_DEPTH_CLEAR_ENTRY;
 
 bool IsValid( const RTBlitParams& params) noexcept;
 
