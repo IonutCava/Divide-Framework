@@ -37,8 +37,14 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 namespace Divide {
 
+/// Free slots are reused oldest-first (FIFO), so a freed slot waits behind every other free slot before it is
+/// handed out again. A stale handle only matches a new object after its slot's 8-bit generation wraps, which
+/// now takes about 256 x (free slot count) allocations instead of 256. A nearly full pool can still wrap a busy
+/// slot quickly: handles are not guaranteed to stay stale forever.
 template<typename T, size_t N, bool allowResize>
 class ObjectPool {
+    static_assert(N > 0u && N < U16_MAX, "PoolHandle ids are 16-bit and U16_MAX marks an empty free list");
+
 public:
     /// Holds the pool's exclusive lock so a batch of *Unlocked calls is atomic.
     class ScopedLocker
@@ -86,7 +92,7 @@ public:
                         void deallocateUnlocked(PoolHandle handle);
 
     [[nodiscard]] PoolHandle registerExistingUnlocked(T& object);
-    /// Detaches the object from its slot and returns it (nullptr for an invalid handle); the caller owns it from here.
+    /// Detaches the object from its slot and returns it; the caller owns it from here. A stale or invalid handle is fatal.
     [[nodiscard]] T* unregisterExistingUnlocked(PoolHandle handle);
 
     [[nodiscard]] T* findUnlocked(PoolHandle handle) const;
@@ -97,13 +103,21 @@ public:
     void unlockShared() const;
 
 protected:
-    [[nodiscard]] PoolHandle registerExistingInternal( T& object, bool retry );
+    static constexpr U16 NO_FREE_SLOT = U16_MAX;
+    static constexpr size_t MAX_SLOTS = U16_MAX;
+
+    /// Links slots [first, last) onto the tail of the free list. The slots must be empty.
+    void appendFreeSlotsUnlocked( size_t first, size_t last );
 
 protected:
     mutable SharedMutex _poolLock;
 
+    /// A slot is free when its _pool entry is nullptr. A free slot's _ids[idx]._id holds the index of the next
+    /// free slot (NO_FREE_SLOT at the tail), not its own handle id.
     fixed_vector<PoolHandle, N, allowResize> _ids{};
     fixed_vector<T*, N, allowResize> _pool{};
+    U16 _freeHead{ NO_FREE_SLOT };
+    U16 _freeTail{ NO_FREE_SLOT };
 };
 
 } //namespace Divide
