@@ -32,7 +32,14 @@ float getWorldAO(in vec4 positionDx, in vec4 positionDy)
 {
     const vec4 aoCoords = dvd_WorldAOVPMatrix * VAR._vertexW;
     const vec3 lookupCoords = Homogenize( aoCoords );
-    const float currentDepth = lookupCoords.z - 0.01f;
+    // Geometric normal from the position derivatives, flipped to face the viewer. An orthographic projection
+    // (w row of 0, 0, 0, 1) views along the camera's back axis instead of from its position.
+    const vec3 faceCross = cross(positionDx.xyz, positionDy.xyz);
+    const vec3 toViewer = dvd_ProjectionMatrix[2][3] == 0.f ? dvd_InverseViewMatrix[2].xyz : dvd_CameraPosition - VAR._vertexW.xyz;
+    const vec3 faceNormal = dot(faceCross, toViewer) < 0.f ? -faceCross : faceCross;
+    const float upFacing = faceNormal.y / max(length(faceNormal), 1e-20f);
+    const float depthPerMetre = length(vec3(dvd_WorldAOVPMatrix[0].z, dvd_WorldAOVPMatrix[1].z, dvd_WorldAOVPMatrix[2].z));
+    const float currentDepth = lookupCoords.z - WORLD_AO_DEPTH_BIAS_FOR_FACING(upFacing) * depthPerMetre;
     const vec4 aoDx = dvd_WorldAOVPMatrix * positionDx;
     const vec4 aoDy = dvd_WorldAOVPMatrix * positionDy;
     const vec2 uvDx = (aoDx.xy - lookupCoords.xy * aoDx.w) / aoCoords.w;
@@ -185,7 +192,7 @@ float getShadowMultiplierSpot(in int shadowIndex, in float TanAcosNdotL, in vec4
     const float bias = clamp(crtDetails.z * TanAcosNdotL, 0.f, 0.01f);
     const float farPlane = properties.dvd_shadowLightPosition.w;
     const float currentDepth = (fragToLight / farPlane) - bias;
-    const float ret = chebyshevUpperBound(moments, currentDepth, dvd_MinVariance);
+    const float ret = chebyshevUpperBound(moments, currentDepth, SHADOW_MIN_VARIANCE_HALF_FLOAT(dvd_MinVariance));
     return Saturate(SHADOW_VISIBILITY_WITH_STRENGTH(ret, crtDetails.w));
 #else // !DISABLE_SHADOW_MAPPING_SPOT
     return 1.f;
@@ -206,7 +213,7 @@ float getShadowMultiplierPoint(in int shadowIndex, in float TanAcosNdotL, in vec
     const float bias = clamp(crtDetails.z * TanAcosNdotL, 0.f, 0.01f);
     const float farPlane = properties.dvd_shadowLightPosition.w;
     const float currentDepth = (length(fragToLight) / farPlane) - bias;
-    const float ret = chebyshevUpperBound(moments, currentDepth, dvd_MinVariance);
+    const float ret = chebyshevUpperBound(moments, currentDepth, SHADOW_MIN_VARIANCE_HALF_FLOAT(dvd_MinVariance));
     return Saturate(SHADOW_VISIBILITY_WITH_STRENGTH(ret, crtDetails.w));
 #else // !DISABLE_SHADOW_MAPPING_POINT
     return 1.f;
