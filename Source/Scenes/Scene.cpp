@@ -1383,7 +1383,8 @@ namespace Divide
 
         ParallelForDescriptor descriptor = {};
         descriptor._iterCount = to_U32( childCount );
-        descriptor._partitionSize = 3u;
+        // One root child per task, so heavy assets such as terrain and large meshes never share a task and load in sequence
+        descriptor._partitionSize = 1u;
         descriptor._priority = TaskPriority::HIGH;
         Parallel_For( _context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [this, &rootNode, &rootChildren]( const U32 start, const U32 end )
         {

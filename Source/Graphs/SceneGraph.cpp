@@ -322,7 +322,8 @@ namespace Divide
                 pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC, poseInterpolates );
             }
 
-            if ( bComp->collisionsEnabled() )
+            // Intersection records only matter for pairs of rigid bodies (see HandleIntersection), and each test walks the whole graph
+            if ( bComp->collisionsEnabled() && node.get<RigidBodyComponent>() != nullptr )
             {
                 Attorney::SceneGraphNodeSceneGraph::updateCollisions( node, *getRoot(), _intersectionsCache, _intersectionsLock );
             }
