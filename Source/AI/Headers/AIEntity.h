@@ -32,8 +32,8 @@
 #ifndef DVD_AI_ENTITY_H_
 #define DVD_AI_ENTITY_H_
 
+#include "AI/Headers/AIMessageInbox.h"
 #include "AI/Sensors/Headers/VisualSensor.h"
-#include <any>
 
 struct dtCrowdAgent;
 
@@ -46,8 +46,6 @@ namespace AI {
 class AITeam;
 class AIProcessor;
 class Order;
-enum class AIMsg : U8; ///< scene dependent message list
-
 namespace Navigation {
     class DivideRecast;
     class DivideDtCrowd;
@@ -78,9 +76,8 @@ class AIEntity final : public GUIDWrapper {
     [[nodiscard]] bool addSensor(SensorType type);
     [[nodiscard]] bool setAndSurrenderAIProcessor(AIProcessor* processor);
 
+    /// Queues the message in the receiver's inbox. The receiver handles it at the start of its next processInput.
     void sendMessage(AIEntity& receiver,  AIMsg msg, const std::any& msg_content);
-    void receiveMessage(AIEntity& sender, AIMsg msg, const std::any& msg_content);
-    void processMessage(AIEntity& sender, AIMsg msg, const std::any& msg_content);
 
     [[nodiscard]] Sensor* getSensor(SensorType type);
 
@@ -169,6 +166,8 @@ class AIEntity final : public GUIDWrapper {
     void setDestination(const float3& destination) noexcept;
 
     void setTeamPtr(AITeam* teamPtr);
+    void receiveMessage(AIEntity& sender, AIMsg msg, const std::any& msg_content);
+    void processMessages();
     [[nodiscard]] bool processInput(U64 deltaTimeUS);
     [[nodiscard]] bool processData(U64 deltaTimeUS);
     [[nodiscard]] bool update(U64 deltaTimeUS);
@@ -177,6 +176,7 @@ class AIEntity final : public GUIDWrapper {
     string _name;
     AITeam* _teamPtr;
     std::unique_ptr<AIProcessor> _processor;
+    AIMessageInbox _inbox;
 
     mutable SharedMutex _updateMutex;
     mutable SharedMutex _managerQueryMutex;

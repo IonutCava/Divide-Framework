@@ -91,15 +91,14 @@ void AIEntity::sendMessage(AIEntity& receiver,
 void AIEntity::receiveMessage(AIEntity& sender,
                               const AIMsg msg,
                               const std::any& msg_content) {
-    processMessage(sender, msg, msg_content);
+    _inbox.push(AIMessage{ ._content = msg_content, ._sender = &sender, ._type = msg });
 }
 
-void AIEntity::processMessage(AIEntity& sender,
-                              const AIMsg msg,
-                              const std::any& msg_content) {
+void AIEntity::processMessages() {
     DIVIDE_ASSERT(_processor);
-    SharedLock<SharedMutex> r_lock(_updateMutex);
-    _processor->processMessage(sender, msg, msg_content);
+    _inbox.drain([this](const AIMessage& message) {
+        _processor->processMessage(*message._sender, message._type, message._content);
+    });
 }
 
 Sensor* AIEntity::getSensor(const SensorType type) {
@@ -151,6 +150,7 @@ bool AIEntity::setAndSurrenderAIProcessor( AIProcessor* processor )
 bool AIEntity::processInput(const U64 deltaTimeUS) {
     if (_processor) {
         _processor->init();
+        processMessages();
         if (!_processor->processInput(deltaTimeUS)) {
             return false;
         }

@@ -1,0 +1,85 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#include "UnitTests/unitTestCommon.h"
+#include "AI/Headers/AIMessageInbox.h"
+
+namespace Divide
+{
+    namespace
+    {
+        constexpr U32 PRODUCER_COUNT = 4u;
+        constexpr U32 MESSAGES_PER_PRODUCER = 1000u;
+
+        AI::AIMessage MakeMessage( const U32 producer, const U32 sequence )
+        {
+            return AI::AIMessage{ ._content = (producer << 16u) | sequence, ._type = static_cast<AI::AIMsg>(producer) };
+        }
+    }
+
+    TEST_CASE( "AI message inbox holds messages until the owner drains it", "[ai]" )
+    {
+        AI::AIMessageInbox inbox;
+        inbox.push( MakeMessage( 1u, 0u ) );
+        inbox.push( MakeMessage( 1u, 1u ) );
+        CHECK( inbox.sizeApprox() == 2u );
+
+        vector<U32> handled;
+        inbox.drain( [&handled]( const AI::AIMessage& message )
+        {
+            handled.push_back( std::any_cast<U32>( message._content ) );
+        } );
+
+        REQUIRE( handled.size() == 2u );
+        CHECK( handled[0] == ((1u << 16u) | 0u) );
+        CHECK( handled[1] == ((1u << 16u) | 1u) );
+        CHECK( inbox.sizeApprox() == 0u );
+
+        U32 laterCalls = 0u;
+        inbox.drain( [&laterCalls]( const AI::AIMessage& ) { ++laterCalls; } );
+        CHECK( laterCalls == 0u );
+    }
+
+    TEST_CASE( "AI message inbox delivers every concurrent message once in per-sender order", "[ai]" )
+    {
+        AI::AIMessageInbox inbox;
+
+        vector<std::thread> producers;
+        producers.reserve( PRODUCER_COUNT );
+        for ( U32 producer = 0u; producer < PRODUCER_COUNT; ++producer )
+        {
+            producers.emplace_back( [&inbox, producer]()
+            {
+                for ( U32 sequence = 0u; sequence < MESSAGES_PER_PRODUCER; ++sequence )
+                {
+                    inbox.push( MakeMessage( producer, sequence ) );
+                }
+            } );
+        }
+        for ( std::thread& producer : producers )
+        {
+            producer.join();
+        }
+
+        std::array<U32, PRODUCER_COUNT> nextSequence{};
+        U32 total = 0u;
+        bool inOrder = true;
+        inbox.drain( [&]( const AI::AIMessage& message )
+        {
+            const U32 payload = std::any_cast<U32>( message._content );
+            const U32 producer = payload >> 16u;
+            const U32 sequence = payload & 0xFFFFu;
+            REQUIRE( producer < PRODUCER_COUNT );
+            CHECK( static_cast<U32>(message._type) == producer );
+            inOrder = inOrder && sequence == nextSequence[producer];
+            nextSequence[producer] = sequence + 1u;
+            ++total;
+        } );
+
+        CHECK( inOrder );
+        CHECK( total == PRODUCER_COUNT * MESSAGES_PER_PRODUCER );
+        for ( const U32 next : nextSequence )
+        {
+            CHECK( next == MESSAGES_PER_PRODUCER );
+        }
+    }
+} // namespace Divide

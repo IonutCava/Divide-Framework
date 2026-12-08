@@ -23,6 +23,7 @@ set( AI_SOURCE_HEADERS AI/ActionInterface/CustomGOAP/Action.h
                        AI/Sensors/Headers/AudioSensor.h
                        AI/Sensors/Headers/VisualSensor.h
                        AI/Headers/AIEntity.h
+                       AI/Headers/AIMessageInbox.h
                        AI/Headers/AIManager.h
 )
 
@@ -937,6 +938,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/FrameListenerTests.cpp
                         UnitTests/Test-Engine/FullscreenToggleTests.cpp
                         UnitTests/Test-Engine/GOAPPlannerTests.cpp
+                        UnitTests/Test-Engine/AIMessageInboxTests.cpp
                         UnitTests/Test-Engine/GeometryShapeTests.cpp
                         UnitTests/Test-Engine/GUIButtonTests.cpp
                         UnitTests/Test-Engine/ImageToolsTests.cpp

@@ -198,6 +198,17 @@ without mutating the graph during traversal. Resolve queued removals against
 live nodes before destruction. Bounds and transforms must be updated before
 concurrent readers use their published snapshots.
 
+AI entities in a team run `processInput`, `processData` and `update` in
+parallel (`AITeam`, through `Parallel_For`). An entity must not touch another
+entity's processor, sensors or working memory directly.
+`AIEntity::sendMessage` only queues the message in the receiver's
+`AIMessageInbox` (`Source/AI/Headers/AIMessageInbox.h`). The receiver handles
+it at the start of its own next `processInput`, on its own task. So a message
+sent during a tick reaches its receiver one AI tick later. A queued message
+keeps a raw pointer to its sender, so senders must outlive their queued
+messages. Scenes remove units together while the AI is not updating, as
+`WarScene::removeUnits` does.
+
 For mapped buffers, uploads, resource retirement, or backend queue changes,
 also read [GPU resources](gpu-resources.md).
 
