@@ -41,6 +41,8 @@
 #include "Platform/Video/Headers/BlendingProperties.h"
 #include "Platform/Video/RenderBackend/Vulkan/Vulkan-Descriptor-Allocator/descriptor_allocator.h"
 
+#include <EASTL/fixed_function.h>
+
 namespace vke
 {
     FWD_DECLARE_MANAGED_CLASS( DescriptorAllocatorPool );
@@ -384,7 +386,8 @@ FWD_DECLARE_MANAGED_STRUCT( VKStateTracker );
 
 struct VKDeletionQueue
 {
-    using QueuedItem = DELEGATE<void, VkDevice>;
+    /// Fixed inline storage so queuing a deletion never heap-allocates; capture handles by value
+    using QueuedItem = eastl::fixed_function<32, void( VkDevice )>;
 
     enum class Flags : U8
     {
@@ -398,8 +401,14 @@ struct VKDeletionQueue
 
     [[nodiscard]] bool empty() const;
 
+    struct Entry
+    {
+        QueuedItem _callback;
+        U8 _framesLeft{ 0u };
+    };
+
     mutable Mutex _deletionLock;
-    std::deque<std::pair<QueuedItem, U8>> _deletionQueue;
+    vector<Entry> _deletionQueue;
     PROPERTY_RW( U32, flags, 0u );
 };
 
