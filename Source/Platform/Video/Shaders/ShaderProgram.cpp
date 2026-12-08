@@ -2598,6 +2598,7 @@ namespace Divide
         loadDataInOut._sourceFingerprint = 0u;
         atomIDs.clear();
         loadAndParseGLSL( resourceName(), s_renderAPI, defines, loadDataInOut, uniformBlocksInOut, atomIDs );
+        usedAtomIDsInOut.insert( begin( atomIDs ), end( atomIDs ) );
         if ( loadDataInOut._sourceCodeGLSL.empty() )
         {
             return false;
@@ -2627,7 +2628,6 @@ namespace Divide
         loadDataInOut._reflectionData._pushConstantsState = DetectPushConstantsUsage( loadDataInOut._sourceCodeGLSL, s_renderAPI );
         SaveToCache( LoadData::ShaderCacheType::REFLECTION, loadDataInOut, atomIDs );
 
-        usedAtomIDsInOut.insert( begin( atomIDs ), end( atomIDs ) );
         s_cacheStats._stageMisses.fetch_add( 1u, std::memory_order_relaxed );
         s_cacheStats._stageMissUS.fetch_add( ElapsedUS( startUS ), std::memory_order_relaxed );
         return true;
