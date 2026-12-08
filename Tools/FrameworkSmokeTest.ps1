@@ -38,6 +38,9 @@ param(
     [switch] $SerialViewRecording,
     [switch] $DisableBindingCache,
     [switch] $Music,
+    # Overrides rendering.MSAASamples for this run only; -1 keeps the value from config.xml.
+    [ValidateSet(-1, 0, 2, 4, 8, 16)]
+    [int] $MSAASamples = -1,
     [ValidateSet('Off', 'Report', 'Gate')]
     [string] $MidFrameAllocations = 'Off',
     [string] $CameraScript = '',
@@ -1035,6 +1038,7 @@ exit $LASTEXITCODE
             'ext_imgui_count', 'ext_imgui_bytes', 'ext_vulkan_count', 'ext_vulkan_bytes',
             'ext_vma_count', 'ext_vma_bytes', 'ext_fontstash_count', 'ext_fontstash_bytes',
             'ext_jolt_count', 'ext_jolt_bytes', 'ext_detour_count', 'ext_detour_bytes',
+            'ext_pugixml_count', 'ext_pugixml_bytes',
             'unticketed_waits', 'late_admissions', 'first_offending_epoch', 'first_offending_present'
         )
         $requiredStringKeys = @(
@@ -2612,6 +2616,7 @@ int main(int argc, char** argv)
         captureEvery = if ($CaptureEvery -gt 0) { $CaptureEvery } else { $null }
         captureRange = if ($CaptureRange) { $CaptureRange } else { $null }
         music = [bool]$Music
+        msaaSamples = if ($MSAASamples -ge 0) { $MSAASamples } else { $null }
         approvedStalledNonDeviceLoss = $approvedStalledNonDevice
         renderTimeoutSeconds = $RenderTimeoutSeconds
         maxAttempts = $MaxAttempts
@@ -2662,6 +2667,7 @@ int main(int argc, char** argv)
     if ($SerialViewRecording) { $arguments += '--smokeSerialViewRecording' }
     if ($DisableBindingCache) { $arguments += '--smokeDisableBindingCache' }
     if ($Music) { $arguments += '--smokeMusic' }
+    if ($MSAASamples -ge 0) { $arguments += "--smokeMSAASamples=$MSAASamples" }
     if ($MidFrameAllocations -ne 'Off') { $arguments += "--smokeMidFrameAllocs=$script:MidFrameAllocationsLower" }
     if ($CameraScript) { $arguments += "--smokeCameraScript=$CameraScript" }
     if ($CameraStepUS -gt 0) { $arguments += "--smokeCameraStepUS=$CameraStepUS" }

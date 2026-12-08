@@ -79,6 +79,14 @@ namespace Divide
             std::atomic<U32> _binaryMisses{ 0u };
             std::atomic<U32> _binaryRejected{ 0u };
             std::atomic<U32> _binarySaves{ 0u };
+            std::atomic<U32> _variantsPruned{ 0u };
+        };
+
+        /// One generation of a cache level: a "header-*", "preprocess-*" or "target-env-*" folder
+        struct Variant
+        {
+            string _name;
+            I64 _lastUsed{ 0 }; ///< Larger is more recent
         };
 
         [[nodiscard]] ResourcePath BackendDirectory( RenderAPI api );
@@ -130,6 +138,13 @@ namespace Divide
         [[nodiscard]] bool WriteBinary( const ResourcePath& directory, std::string_view fileName, const BinaryHeader& header, std::span<const Byte> payload );
         /// Hashes and writes the payload on the low priority task pool, which must still be accepting work
         void WriteBinaryAsync( PlatformContext& context, const ResourcePath& directory, std::string_view fileName, U64 driverHash, U64 contentKey, U32 format, vector<Byte>&& payload );
+
+        /// Names every variant except `current`, the keepCount - 1 most recently used others, and any used at or after `protectedSince`
+        [[nodiscard]] vector<string> SelectStaleVariants( std::span<const Variant> variants, std::string_view current, size_t keepCount, I64 protectedSince );
+        /// Marks `current` as used now and deletes the stale folders in `parent` whose names start with `prefix`. Returns how many were deleted.
+        U32 PruneVariants( const ResourcePath& parent, std::string_view prefix, std::string_view current, size_t keepCount, std::chrono::hours gracePeriod );
+        /// Prunes every level of the active backend's cache on the low priority task pool, which must be accepting work
+        void PruneStaleVariantsAsync( PlatformContext& context );
     }
 
     namespace Attorney
@@ -246,7 +261,7 @@ namespace Divide
         struct ShaderAtom
         {
             string _source;
-            eastl::set<U64> _includes;
+            eastl::vector_set<U64> _includes;
             size_t _maxIncludeDepth{ 0u };
         };
         using AtomMap = hashMap<U64 /*name hash*/, ShaderAtom>;
@@ -343,8 +358,8 @@ namespace Divide
     protected:
 
         vector<Reflection::ImageEntry> _sampledImages;
-        static bool SaveToCache( LoadData::ShaderCacheType cache, const LoadData& dataIn, const eastl::set<U64>& atomIDsIn );
-        static bool LoadFromCache( LoadData::ShaderCacheType cache, LoadData& dataInOut, eastl::set<U64>& atomIDsOut );
+        static bool SaveToCache( LoadData::ShaderCacheType cache, const LoadData& dataIn, const eastl::vector_set<U64>& atomIDsIn );
+        static bool LoadFromCache( LoadData::ShaderCacheType cache, LoadData& dataInOut, eastl::vector_set<U64>& atomIDsOut );
         static bool ReadCachedSPIRV( std::istream& stream, std::vector<SpvWord>& spirvOut );
 
         /// Records the content hash of a shader source or atom file. Returns false if the file cannot be read.
@@ -352,7 +367,7 @@ namespace Divide
         static void SetSourceHash( U64 nameHash, U64 contentHash );
         static void ClearSourceHashes();
         /// Fails if the source file or any atom has no recorded content hash
-        [[nodiscard]] static bool SourceFingerprint( std::string_view sourceFile, const eastl::set<U64>& atomIDs, U64& fingerprintOut );
+        [[nodiscard]] static bool SourceFingerprint( std::string_view sourceFile, const eastl::vector_set<U64>& atomIDs, U64& fingerprintOut );
 
     protected:
         static ShaderQueue s_recompileQueue;
@@ -386,7 +401,7 @@ namespace Divide
                                       const ModuleDefines& defines,
                                       LoadData& loadDataInOut,
                                       UniformBlockLayouts& uniformBlocksInOut,
-                                      eastl::set<U64>& atomIDsInOut );
+                                      eastl::vector_set<U64>& atomIDsInOut );
 
         void initDrawDescriptorSetLayout( const PerFileShaderData& loadData );
         void initUniformUploader( const PerFileShaderData& loadData );
@@ -420,7 +435,7 @@ namespace Divide
 
         static void PreprocessIncludes( std::string_view name,
                                         string& sourceInOut,
-                                        eastl::set<U64>& foundAtomIDsInOut );
+                                        eastl::vector_set<U64>& foundAtomIDsInOut );
     protected:
         template <typename T>
         friend class ImplResourceLoader;
@@ -433,7 +448,7 @@ namespace Divide
 
     protected:
         vector<UniformBlockUploader> _uniformBlockBuffers;
-        eastl::set<U64> _usedAtomIDs;
+        eastl::vector_set<U64> _usedAtomIDs;
 
     protected:
         static std::atomic_int s_shaderCount;

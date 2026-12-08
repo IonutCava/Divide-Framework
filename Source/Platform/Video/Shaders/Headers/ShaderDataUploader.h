@@ -38,6 +38,8 @@
 #include "UniformUploadPageCursor.h"
 #include "UniformUploadFailurePolicy.h"
 
+#include <EASTL/vector_set.h>
+
 namespace Divide
 {
     namespace Attorney
@@ -154,9 +156,9 @@ namespace Divide
 
         /// sourceFingerprint identifies the shader sources the reflection data was built from
         bool SaveReflectionData( const ResourcePath& path, const ResourcePath& file, const Data& reflectionDataIn,
-                                 const UniformsSet& uniformsIn, const eastl::set<U64>& atomIDsIn, U64 sourceFingerprint );
+                                 const UniformsSet& uniformsIn, const eastl::vector_set<U64>& atomIDsIn, U64 sourceFingerprint );
         bool LoadReflectionData( const ResourcePath& path, const ResourcePath& file, Data& reflectionDataOut,
-                                 UniformsSet& uniformsOut, eastl::set<U64>& atomIDsOut, U64& sourceFingerprintOut );
+                                 UniformsSet& uniformsOut, eastl::vector_set<U64>& atomIDsOut, U64& sourceFingerprintOut );
         void PreProcessUniforms( string& sourceInOut, UniformsSet& foundUniforms );
 
         /// True when the stage samples anything other than a single-sampled TEXTURE_2D. Storage images do not count.

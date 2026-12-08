@@ -712,6 +712,7 @@ namespace Divide
 
         IMPrimitive::InitStaticData();
         ShaderProgram::InitStaticData();
+        ShaderCache::PruneStaleVariantsAsync( context() );
         Texture::OnStartup();
         RenderPassExecutor::OnStartup( *this );
 

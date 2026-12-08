@@ -46,19 +46,19 @@ namespace Attorney
         }
         static ResourcePath& CommonAtomLocation() { return ShaderProgram::shaderAtomLocationPrefix[to_base( ShaderType::COUNT )]; }
 
-        static void ExpandIncludes( string& source, eastl::set<U64>& atoms )
+        static void ExpandIncludes( string& source, eastl::vector_set<U64>& atoms )
         {
             ShaderProgram::PreprocessIncludes( "shader test", source, atoms );
         }
 
         static void Parse( const RenderAPI api, const ModuleDefines& defines, ShaderProgram::LoadData& data,
-                           eastl::set<U64>& atoms, ShaderProgram::UniformBlockLayouts& uniformBlocks )
+                           eastl::vector_set<U64>& atoms, ShaderProgram::UniformBlockLayouts& uniformBlocks )
         {
             ShaderProgram::loadAndParseGLSL( "shader test", api, defines, data, uniformBlocks, atoms );
         }
 
         static void Parse( const RenderAPI api, const ModuleDefines& defines, ShaderProgram::LoadData& data,
-                           eastl::set<U64>& atoms )
+                           eastl::vector_set<U64>& atoms )
         {
             ShaderProgram::UniformBlockLayouts uniformBlocks{};
             Parse( api, defines, data, atoms, uniformBlocks );
@@ -88,7 +88,7 @@ namespace Attorney
         static void SetSourceHash( const U64 nameHash, const U64 contentHash ) { ShaderProgram::SetSourceHash( nameHash, contentHash ); }
         static void ClearSourceHashes() { ShaderProgram::ClearSourceHashes(); }
         static void HashShaderSources() { ShaderProgram::HashShaderSources(); }
-        static bool SourceFingerprint( const std::string_view sourceFile, const eastl::set<U64>& atomIDs, U64& fingerprintOut )
+        static bool SourceFingerprint( const std::string_view sourceFile, const eastl::vector_set<U64>& atomIDs, U64& fingerprintOut )
         {
             return ShaderProgram::SourceFingerprint( sourceFile, atomIDs, fingerprintOut );
         }
@@ -550,7 +550,7 @@ TEST_CASE( "Shader thread preprocessing survives repeated initialization", "[sha
         data._sourceFile = "baseVertexShaders.glsl";
         data._sourceName = "baseVertexShaders.Vertex.FullScreenQuad";
         data._shaderName = data._sourceName;
-        eastl::set<U64> atoms;
+        eastl::vector_set<U64> atoms;
         Attorney::ShaderProgramTestAccess::Parse( RenderAPI::Vulkan, {}, data, atoms );
         REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
         CHECK( data._sourceCodeGLSL.find( "gl_Position" ) != string::npos );
@@ -637,7 +637,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
     {
         INFO( include );
         string source = include;
-        eastl::set<U64> atoms;
+        eastl::vector_set<U64> atoms;
         Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
         CHECK( source.find( "#define USE_CUSTOM_TEXTURE_OMR" ) != string::npos );
         CHECK( atoms.contains( _ID( "terrainUtils.cmn" ) ) );
@@ -656,7 +656,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
     {
         INFO( include );
         string source = include;
-        eastl::set<U64> atoms;
+        eastl::vector_set<U64> atoms;
         Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
         CHECK( source.empty() );
     }
@@ -702,7 +702,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         REQUIRE( writeAtom( parentFile, "#include \"child.cmn\"\n" ) );
 
         string source = "#include \"parent.cmn\"";
-        eastl::set<U64> atoms;
+        eastl::vector_set<U64> atoms;
         diagnostics.clear();
         Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
         CHECK( source.empty() );
@@ -814,7 +814,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         REQUIRE( input.good() );
         const std::string contents{ std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{} };
         string source{ contents.c_str(), contents.size() };
-        eastl::set<U64> atoms;
+        eastl::vector_set<U64> atoms;
         Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
         CHECK_FALSE( source.empty() );
         ++shaderSourceCount;
@@ -888,7 +888,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 data._sourceName = variant == 0u ? "terrainTess.Fragment.PrePass" :
                                    variant == 1u ? "terrainTess.Fragment" : "terrainTess.Fragment.LQPass";
                 data._shaderName = data._sourceName;
-                eastl::set<U64> atoms;
+                eastl::vector_set<U64> atoms;
                 Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
                 REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
                 CHECK( atoms.contains( _ID( "terrainUtils.cmn" ) ) );
@@ -954,7 +954,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 data._sourceFile = "terrainTess.glsl";
                 data._sourceName = sourceName;
                 data._shaderName = data._sourceName;
-                eastl::set<U64> atoms;
+                eastl::vector_set<U64> atoms;
                 Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
                 REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
                 CHECK( atoms.contains( _ID( "terrainUtils.cmn" ) ) );
@@ -999,7 +999,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
             std::array<const char*, linkedStages.size()> sourcePointers{};
             std::array<std::unique_ptr<glslang::TShader>, linkedStages.size()> shaders{};
             glslang::TProgram program;
-            eastl::set<U64> atoms;
+            eastl::vector_set<U64> atoms;
             ShaderProgram::UniformBlockLayouts uniformBlocks{};
             for ( size_t i = 0u; i < linkedStages.size(); ++i )
             {
@@ -1125,7 +1125,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 data._sourceFile = "SSAOPass.glsl";
                 data._sourceName = variant._name;
                 data._shaderName = data._sourceName;
-                eastl::set<U64> atoms{};
+                eastl::vector_set<U64> atoms{};
                 diagnostics.clear();
                 ModuleDefines defines{ { "SSAO_SAMPLE_COUNT 8" } };
                 if ( variant._halfGeneration )
@@ -1278,7 +1278,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 data._sourceFile = "water.glsl";
                 data._sourceName = "water.Fragment";
                 data._shaderName = data._sourceName;
-                eastl::set<U64> atoms;
+                eastl::vector_set<U64> atoms;
                 Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
                 REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
                 CHECK( atoms.contains( _ID( "waterComposite.cmn" ) ) );
@@ -1438,7 +1438,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 data._sourceFile = variant._sourceFile;
                 data._sourceName = variant._sourceName;
                 data._shaderName = data._sourceName;
-                eastl::set<U64> atoms;
+                eastl::vector_set<U64> atoms;
                 Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
                 REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
                 const string& source = data._sourceCodeGLSL;
@@ -1560,7 +1560,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
             data._sourceFile = "HiZOcclusionCull.glsl";
             data._sourceName = "HiZOcclusionCull.Compute";
             data._shaderName = data._sourceName;
-            eastl::set<U64> atoms{};
+            eastl::vector_set<U64> atoms{};
             diagnostics.clear();
             Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
             INFO( diagnostics.c_str() );
@@ -1577,6 +1577,112 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
             INFO( diagnostics.c_str() );
             REQUIRE( compiled );
             CHECK_FALSE( spirv.empty() );
+        }
+    }
+
+    TEST_CASE( "Decal math and parallax atoms compile in fragment and compute shaders for both rendering backends", "[shader][decals][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+
+        string diagnostics;
+        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::ERR )
+            {
+                diagnostics.append( entry._text );
+            }
+        } );
+        SCOPE_EXIT
+        {
+            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
+            CHECK( unbound );
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+        };
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+
+        // Host shaders that call every function in both atoms, so none of them can be compiled away unchecked.
+        constexpr char fragmentHost[] = R"(
+            #include "decalMath.cmn"
+            #include "parallax.frag"
+            layout(binding = 0) uniform sampler2DArray decalTextures;
+            layout(location = 0) in vec4 row0;
+            layout(location = 1) in vec4 row1;
+            layout(location = 2) in vec4 row2;
+            layout(location = 3) in vec4 positionAndLayer;
+            layout(location = 4) in vec4 normalAndTime;
+            layout(location = 0) out vec4 colourOut;
+            void main()
+            {
+                const vec3 positionW = positionAndLayer.xyz;
+                const vec3 local = DecalTransformPoint(row0, row1, row2, positionW);
+                if (!DecalInsideBox(local))
+                {
+                    discard;
+                }
+                const vec4 sheetCell = vec4(0.25f, 0.25f, 0.f, 0.f);
+                const vec2 dUVdx = DecalUVGradient(row0, row1, row2, dFdx(positionW), sheetCell);
+                const vec2 dUVdy = DecalUVGradient(row0, row1, row2, dFdy(positionW), sheetCell);
+                const vec3 normal = normalize(normalAndTime.xyz);
+                const DecalTangentFrame frame = DecalBuildTangentFrame(normal, DecalAxis(row0), DecalAxis(row1));
+                const vec3 viewTS = normalize(vec3(dot(frame._tangent, -positionW), dot(frame._bitangent, -positionW), dot(normal, -positionW)));
+                const vec2 uv = ParallaxOcclusionUV(decalTextures, positionAndLayer.w, vec4(0.f, 0.f, 0.f, 1.f),
+                                                    DecalSubRectUV(DecalBoxUV(local), sheetCell), dUVdx, dUVdy, viewTS, 0.05f, 4, 16);
+                const vec4 texel = textureGrad(decalTextures, vec3(uv, positionAndLayer.w), dUVdx, dUVdy);
+                const float weight = texel.a * DecalAngleFade(normal, DecalAxis(row2), 0.8f, 0.2f) *
+                                     DecalRangeFade(length(positionW), 20.f, 40.f) *
+                                     DecalLifetimeFade(normalAndTime.w, 0.f, 4000.f, 1000.f);
+                const vec3 blendedNormal = DecalBlendNormal(frame, normalize(texel.xyz * 2.f - 1.f), weight);
+                const DecalChannel3 albedo = DecalFold3(DecalChannel3Identity(), texel.rgb, weight, DECAL_BLEND_MULTIPLY);
+                const DecalChannel1 roughness = DecalFold1(DecalChannel1Identity(), texel.b, weight, DECAL_BLEND_ALPHA);
+                colourOut = vec4(DecalApply3(albedo, blendedNormal), DecalApply1(roughness, 0.5f));
+            }
+        )";
+        constexpr char computeHost[] = R"(
+            #include "decalMath.cmn"
+            layout(local_size_x = 64) in;
+            layout(std430, binding = 0) readonly buffer DecalRowsBlock { vec4 decalRows[]; };
+            layout(std430, binding = 1) writeonly buffer OverlapBlock { uint overlaps[]; };
+            void main()
+            {
+                const uint index = gl_GlobalInvocationID.x;
+                const vec4 row0 = decalRows[index * 3u + 0u];
+                const vec4 row1 = decalRows[index * 3u + 1u];
+                const vec4 row2 = decalRows[index * 3u + 2u];
+                const DecalBounds bounds = DecalBoxBounds(row0, row1, row2);
+                const vec3 cellMin = vec3(float(index));
+                overlaps[index] = DecalOverlapsAABB(cellMin, cellMin + vec3(1.f), bounds, row0, row1, row2) ? 1u : 0u;
+            }
+        )";
+
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            CAPTURE( api );
+            for ( const auto& [stage, host] : { std::pair{ ShaderType::FRAGMENT, fragmentHost }, std::pair{ ShaderType::COMPUTE, computeHost } } )
+            {
+                CAPTURE( to_base( stage ) );
+                string source = host;
+                eastl::vector_set<U64> atoms;
+                diagnostics.clear();
+                Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
+                INFO( diagnostics.c_str() );
+                REQUIRE_FALSE( source.empty() );
+                CHECK( atoms.contains( _ID( "decalMath.cmn" ) ) );
+                CHECK( atoms.contains( _ID( "parallax.frag" ) ) == ( stage == ShaderType::FRAGMENT ) );
+
+                source.insert( 0, "#version 460 core\n" );
+                std::vector<unsigned int> spirv;
+                diagnostics.clear();
+                const bool compiled = SpirvHelper::GLSLtoSPV( stage, source.c_str(), spirv, api );
+                INFO( diagnostics.c_str() );
+                REQUIRE( compiled );
+                CHECK_FALSE( spirv.empty() );
+            }
         }
     }
 
@@ -1655,7 +1761,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                     data._sourceFile = "OITComposition.glsl";
                     data._sourceName = "OITComposition.Fragment";
                     data._shaderName = data._sourceName;
-                    eastl::set<U64> atoms{};
+                    eastl::vector_set<U64> atoms{};
                     diagnostics.clear();
                     Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
                     INFO( diagnostics.c_str() );
@@ -1739,14 +1845,14 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         ShaderProgram::LoadData original{};
         original._uniforms = vertexUniforms;
         original._reflectionData._uniformBlockBindingIndex = 14u;
-        const eastl::set<U64> originalAtoms{ _ID( "vegetationData.cmn" ) };
+        const eastl::vector_set<U64> originalAtoms{ _ID( "vegetationData.cmn" ) };
         original._sourceFingerprint = 0x0123456789ABCDEFull;
         REQUIRE( Reflection::SaveReflectionData( ResourcePath{ tempDir.string() }, ResourcePath{ "vertex.refl" },
                                                  original._reflectionData, original._uniforms, originalAtoms,
                                                  original._sourceFingerprint ) );
 
         ShaderProgram::LoadData restored{};
-        eastl::set<U64> restoredAtoms{};
+        eastl::vector_set<U64> restoredAtoms{};
         REQUIRE( Reflection::LoadReflectionData( ResourcePath{ tempDir.string() }, ResourcePath{ "vertex.refl" },
                                                  restored._reflectionData, restored._uniforms, restoredAtoms,
                                                  restored._sourceFingerprint ) );
@@ -1788,7 +1894,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         constexpr U64 lighting = _ID( "lighting.cmn" );
         constexpr U64 shadows = _ID( "shadows.frag" );
         constexpr U64 unrelated = _ID( "unrelated.cmn" );
-        const eastl::set<U64> atoms{ lighting, shadows };
+        const eastl::vector_set<U64> atoms{ lighting, shadows };
 
         U64 fingerprint = U64_MAX;
         CHECK_FALSE( Access::SourceFingerprint( "stage.glsl", atoms, fingerprint ) );
@@ -1850,7 +1956,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         };
 
         const ResourcePath directory{ tempDir.string() };
-        const eastl::set<U64> atoms{ _ID( "probe.cmn" ) };
+        const eastl::vector_set<U64> atoms{ _ID( "probe.cmn" ) };
         Access::SetSourceHash( _ID( "stage.glsl" ), 1u );
 
         writeAtom( "float probe;\n" );
@@ -1882,6 +1988,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
     {
         using Access = Attorney::ShaderProgramTestAccess;
 
+        platformInitRunListener::PlatformInit();
         Access::InitAtomLocations();
         Access::ClearSourceHashes();
         SCOPE_EXIT
@@ -1895,9 +2002,11 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         size_t sourceCount = 0u;
         size_t includeCount = 0u;
         std::error_code error;
-        for ( const std::filesystem::directory_entry& entry :
-              std::filesystem::recursive_directory_iterator( Paths::Shaders::GLSL::g_GLSLShaderLoc.fileSystemPath(), error ) )
+        for ( std::filesystem::recursive_directory_iterator it( Paths::Shaders::GLSL::g_GLSLShaderLoc.fileSystemPath(), error );
+              !error && it != std::filesystem::recursive_directory_iterator{};
+              it.increment( error ) )
         {
+            const std::filesystem::directory_entry& entry = *it;
             if ( !entry.is_regular_file() )
             {
                 continue;
@@ -1929,6 +2038,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 CHECK( Access::SourceFingerprint( "include-coverage-probe", { _ID( include.c_str() ) }, fingerprint ) );
             }
         }
+        INFO( "Walking [" << Paths::Shaders::GLSL::g_GLSLShaderLoc.string() << "]: " << error.message() );
         REQUIRE( !error );
         CHECK( sourceCount > 0u );
         CHECK( includeCount > 0u );
@@ -2170,6 +2280,118 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         REQUIRE( ShaderCache::ReadBinary( directory, "program.bin", file ) );
         CHECK( rejected( file, driver, content ) );
         CHECK( ShaderCache::ValidateBinary( file, driver, content + 1u, format ).size() == payload.size() );
+    }
+
+    TEST_CASE( "Cache pruning keeps the variant in use and the most recently used others", "[shader][cache]" )
+    {
+        const auto stale = []( const std::initializer_list<ShaderCache::Variant> variants, const std::string_view current, const size_t keepCount, const I64 protectedSince = I64_MAX )
+        {
+            return ShaderCache::SelectStaleVariants( std::span{ variants.begin(), variants.size() }, current, keepCount, protectedSince );
+        };
+        const auto names = []( const std::initializer_list<const char*> expected )
+        {
+            vector<string> ret;
+            for ( const char* name : expected )
+            {
+                ret.emplace_back( name );
+            }
+            return ret;
+        };
+
+        const std::initializer_list<ShaderCache::Variant> variants =
+        {
+            { "header-oldest", 10 },
+            { "header-current", 5 },
+            { "header-newest", 40 },
+            { "header-middle", 20 },
+            { "header-recent", 30 }
+        };
+
+        CHECK( stale( variants, "header-current", 5u ).empty() );
+        CHECK( stale( variants, "header-current", 8u ).empty() );
+        CHECK( stale( variants, "header-current", 4u ) == names( { "header-oldest" } ) );
+        CHECK( stale( variants, "header-current", 2u ) == names( { "header-recent", "header-middle", "header-oldest" } ) );
+
+        // The variant in use is kept even when it is the least recently stamped one and nothing else may stay
+        CHECK( stale( variants, "header-current", 1u ) == names( { "header-newest", "header-recent", "header-middle", "header-oldest" } ) );
+        CHECK( stale( variants, "header-current", 0u ) == names( { "header-newest", "header-recent", "header-middle", "header-oldest" } ) );
+
+        // A variant in use that has no folder yet still takes one of the kept slots
+        CHECK( stale( variants, "header-new", 4u ) == names( { "header-oldest", "header-current" } ) );
+
+        // Equal stamps resolve by name, so the choice does not depend on directory order
+        CHECK( stale( { { "header-b", 7 }, { "header-current", 7 }, { "header-a", 7 }, { "header-c", 7 } }, "header-current", 2u ) == names( { "header-b", "header-c" } ) );
+        CHECK( stale( {}, "header-current", 4u ).empty() );
+
+        // Variants used within the grace period stay, whatever their rank
+        CHECK( stale( variants, "header-current", 1u, 30 ) == names( { "header-middle", "header-oldest" } ) );
+        CHECK( stale( variants, "header-current", 1u, 0 ).empty() );
+    }
+
+    TEST_CASE( "Cache pruning deletes only stale variant folders", "[shader][cache]" )
+    {
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path tempDir = std::filesystem::temp_directory_path() /
+                                              ( "divide-shader-variants-" + std::to_string( suffix ) );
+        REQUIRE( std::filesystem::create_directory( tempDir ) );
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( tempDir, error );
+            CHECK( !error );
+        };
+
+        const auto now = std::filesystem::file_time_type::clock::now();
+        const auto makeVariant = [&]( const char* name, const std::chrono::hours age )
+        {
+            REQUIRE( std::filesystem::create_directories( tempDir / name / "preprocess-v3" / "Text" ) );
+            std::ofstream{ tempDir / name / "preprocess-v3" / "Text" / "stage.vert" } << "void main() {}";
+            std::filesystem::last_write_time( tempDir / name, now - age );
+        };
+
+        // The variant in use carries the oldest stamp: only pruning itself marks it as used
+        makeVariant( "header-current", std::chrono::hours{ 500 } );
+        makeVariant( "header-yesterday", std::chrono::hours{ 24 } );
+        makeVariant( "header-last-week", std::chrono::hours{ 168 } );
+        makeVariant( "header-last-month", std::chrono::hours{ 720 } );
+        makeVariant( "unrelated", std::chrono::hours{ 9000 } );
+        std::ofstream{ tempDir / "header-is-a-file" } << "kept";
+        std::ofstream{ tempDir / "pipeline_cache_1002_7550.dvd" } << "kept";
+        std::filesystem::last_write_time( tempDir / "header-is-a-file", now - std::chrono::hours{ 9000 } );
+
+        const ResourcePath directory{ tempDir.string() };
+        const U32 prunedBefore = ShaderCache::GetStats()._variantsPruned.load();
+
+        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-current", 4u, std::chrono::hours{ 1 } ) == 0u );
+        CHECK( std::filesystem::last_write_time( tempDir / "header-current" ) >= now );
+
+        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-current", 2u, std::chrono::hours{ 1 } ) == 2u );
+        CHECK( std::filesystem::exists( tempDir / "header-current" / "preprocess-v3" / "Text" / "stage.vert" ) );
+        CHECK( std::filesystem::exists( tempDir / "header-yesterday" ) );
+        CHECK_FALSE( std::filesystem::exists( tempDir / "header-last-week" ) );
+        CHECK_FALSE( std::filesystem::exists( tempDir / "header-last-month" ) );
+        CHECK( std::filesystem::exists( tempDir / "unrelated" ) );
+        CHECK( std::filesystem::exists( tempDir / "header-is-a-file" ) );
+        CHECK( std::filesystem::exists( tempDir / "pipeline_cache_1002_7550.dvd" ) );
+        CHECK( ShaderCache::GetStats()._variantsPruned.load() == prunedBefore + 2u );
+
+        // A later run on another variant keeps the one this run stamped ahead of the older folder
+        makeVariant( "header-next", std::chrono::hours{ 0 } );
+        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 2u, std::chrono::hours{ 1 } ) == 1u );
+        CHECK( std::filesystem::exists( tempDir / "header-current" ) );
+        CHECK_FALSE( std::filesystem::exists( tempDir / "header-yesterday" ) );
+
+        // Another instance that started within the grace period keeps its folder even past the kept count
+        makeVariant( "header-other-instance", std::chrono::hours{ 2 } );
+        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 1u, std::chrono::hours{ 3 } ) == 0u );
+        CHECK( std::filesystem::exists( tempDir / "header-other-instance" ) );
+        CHECK( std::filesystem::exists( tempDir / "header-current" ) );
+        // header-current was stamped by its own prune above, so it is still inside a one hour grace period
+        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 1u, std::chrono::hours{ 1 } ) == 1u );
+        CHECK_FALSE( std::filesystem::exists( tempDir / "header-other-instance" ) );
+        CHECK( std::filesystem::exists( tempDir / "header-current" ) );
+
+        CHECK( ShaderCache::PruneVariants( ResourcePath{ ( tempDir / "missing" ).string() }, "header-", "header-current", 2u, std::chrono::hours{ 1 } ) == 0u );
     }
 
     TEST_CASE( "Push constant detection preserves declarations and identifier boundaries", "[shader][push_constants][render_smoke]" )

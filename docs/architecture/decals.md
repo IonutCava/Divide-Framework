@@ -4,9 +4,9 @@
 
 See the [index](index.md) for debugging routes and note-maintenance guidance.
 
-Status: **planned**. Nothing in this guide is implemented yet. It is the contract that the PRs in [the clustered decals plan](../plans/clustered-decals-plan.md) build against, and the decisions behind it are in [ADR 0007](../decisions/0007-clustered-decals.md). Each section is marked implemented as its PR lands.
+Status: **in progress**. Only the shader math is implemented: `common/decalMath.cmn` and `fragmentatoms/parallax.frag` (see [Shader math](#shader-math)). The rest of this guide is the contract that the PRs in [the clustered decals plan](../plans/clustered-decals-plan.md) build against, and the decisions behind it are in [ADR 0007](../decisions/0007-clustered-decals.md). Each section is marked implemented as its PR lands.
 
-Every name this contract introduces does not exist yet: files, types, functions, shader defines, `Config::Decals` constants, `rendering.decals.*` settings and log lines. New files are also marked *planned*. Every other path and symbol named here exists today.
+Apart from the two implemented files and their functions, no name this contract introduces exists yet. That covers files, types, functions, shader defines, `Config::Decals` constants, `rendering.decals.*` settings and log lines. New files that are still planned are marked *planned*. Every other path and symbol named here exists today.
 
 ## Scope and ownership
 
@@ -15,7 +15,8 @@ Every name this contract introduces does not exist yet: files, types, functions,
 | Decal storage, definitions, uploads, per-view visibility, view policy, spawning | `DecalPool` (*planned*: `Source/Rendering/Decals/`), owned by the scene, as `LightPool` is |
 | Cluster build and the decal cull dispatch | `Renderer::prepareLighting` (`Source/Rendering/Renderer.cpp`) |
 | Decal cull shader | `lightCull.glsl`, variant `Compute.Decals` (*planned*) |
-| Shader math and the per-fragment loop | `common/decalMath.cmn` and `fragmentatoms/decals.frag` (*planned*) |
+| Shader math | `common/decalMath.cmn` (implemented) |
+| Per-fragment loop | `fragmentatoms/decals.frag` (*planned*) |
 | Authored decals | `DecalComponent` (*planned*), saved in scene XML |
 | Which gameplay event spawns which decal | The game's own scene code or scripts. Engine code owns only the mechanism. |
 
@@ -35,7 +36,7 @@ One record per instance slot, in world space, ordered largest member first. Targ
 | 48 | `_worldToDecal` | `mat3x4`: world space to decal space, where the box is the unit cube centred on the origin |
 | 16 | `_uvScaleOffset` | `xy` scale and `zw` offset of the UV sub-rectangle |
 | 16 | `_tintOpacity` | `rgb` linear tint, `a` opacity |
-| 16 | `_packed` | `x` spawn time in game milliseconds (float bits), `y` lifetime in milliseconds (float bits, 0 = forever), `z` 4x8 bits: definition index low byte, definition index high byte, flags, projects-onto mask, `w` reserved |
+| 16 | `_packed` | `x` spawn time in game milliseconds (float bits), `y` lifetime in milliseconds (float bits, 0 = forever), `z` 4x8 bits: definition index low byte, definition index high byte, flags, projects-onto mask, `w` fade-out duration in milliseconds (float bits) |
 
 ### Definitions table
 
@@ -82,7 +83,7 @@ Each channel has its own strength, wherever its texels live. For example, roughn
 - The light cull is unchanged. It writes the whole `LightGrid` entry with `w = 0`.
 - The decal cull runs after it, behind a buffer barrier, and writes only `w` and the slice. Views with no visible decals skip it, so their counts stay 0.
 - The decal cull loads the view's visible decals into shared memory in batches of `CULL_BATCH_SIZE` (128) entries. Each entry is 80 bytes: a view-to-decal affine transform (12 floats) and a view-space AABB (6 floats), padded. One batch is 10 KiB. Its shared memory stays within 16 KiB, the Vulkan minimum for `maxComputeSharedMemorySize`. It keeps no per-thread index array.
-- Each thread tests its cluster against each decal in two steps: the decal's view-space AABB against the cluster AABB, then the cluster's corners in decal space against the unit box.
+- Each thread tests its cluster against each decal in two steps (`DecalOverlapsAABB`): the decal's view-space AABB against the cluster AABB, then the cluster AABB, moved into decal space as a centre and an extent, against the unit box. The test is conservative: it never rejects a real overlap.
 - The visible list is sorted oldest first. The cull walks it backwards and stops at the cluster cap, so the slice holds the newest and highest-priority decals, newest first.
 
 ## Shading
@@ -121,7 +122,7 @@ Then:
 - The albedo pair is applied to the albedo before `initMaterialProperties`.
 - An `initMaterialProperties` overload applies the roughness, metalness, occlusion and emissive pairs after it has read the pre-pass roughness and the OMR textures, and before it computes `_diffuseColour` and `_F0`. The existing signature stays as a wrapper with identity pairs for shaders without the hook.
 
-The weight `a` is the decal opacity, times that channel's strength from the definitions table, times the angle fade, times the distance fade, times the lifetime fade. The lifetime fade is computed from `dvd_GameTimeMS` (`sceneData.cmn`), so fading needs no uploads.
+The weight `a` is the decal opacity, times that channel's strength from the definitions table, times the angle fade, times the distance fade, times the lifetime fade. The lifetime fade is computed from `dvd_GameTimeMS` (`sceneData.cmn`), so fading needs no uploads. It is 1 until the last `min(fadeOut, lifetime)` milliseconds of the lifetime, then falls linearly to 0. A lifetime of 0 never fades.
 
 ### MSAA
 
@@ -129,7 +130,28 @@ Under screen MSAA the display opaque pass reads normals per sample, so it shades
 
 ### Parallax occlusion mapping
 
-Definitions with the height flag march the height channel in decal space with `textureGrad` (a linear search and one secant step, from `fragmentatoms/parallax.frag`, *planned*). The step count scales with the view angle and falls to zero past the definition's parallax distance. A march that leaves the UV rectangle drops the decal for that fragment. Depth is not modified.
+Definitions with the height flag march the height channel in decal space with `textureGrad` (a linear search and one secant step, `ParallaxOcclusionUV` in `fragmentatoms/parallax.frag`). The step count scales with the view angle and falls to zero past the definition's parallax distance. A march that leaves the UV rectangle drops the decal for that fragment. Depth is not modified.
+
+### Shader math
+
+Status: implemented.
+
+`common/decalMath.cmn` holds the math that the cull and the fragment loop share. It is written in the subset of GLSL that is also valid C++: no swizzles, no `in` or `out` qualifiers, and no struct constructors. `Source/UnitTests/Test-Engine/DecalMathTests.cpp` includes it unchanged, after a small namespace that maps the GLSL built-ins onto the engine vector types.
+
+| Function | Purpose |
+|---|---|
+| `DecalTransformPoint`, `DecalTransformVector` | World space to decal space through the three `_worldToDecal` rows |
+| `DecalAxis` | A box axis in world space, from one row |
+| `DecalInsideBox`, `DecalBoxUV`, `DecalSubRectUV` | Box test and projection to UV, then into the sub-rectangle |
+| `DecalUVGradient` | Analytic UV gradient for one world-position derivative |
+| `DecalBoxBounds`, `DecalOverlapsAABB` | World AABB of the box, and the two-way box against AABB test |
+| `DecalAngleFade`, `DecalRangeFade`, `DecalLifetimeFade` | The three fades. Angle fade is a hard step when its start and end are equal |
+| `DecalBuildTangentFrame`, `DecalBlendNormal` | Tangent frame from the projected X axis, and normal blending |
+| `DecalFold1`, `DecalFold3`, `DecalApply1`, `DecalApply3` and their identities | The affine channel fold, per blend mode (`DECAL_BLEND_ALPHA`, `DECAL_BLEND_MULTIPLY`, `DECAL_BLEND_ADD`) |
+
+`fragmentatoms/parallax.frag` holds `ParallaxOcclusionUV`. It takes a `sampler2DArray` and a layer, a channel mask that selects the height texel component, the UV, the caller's UV gradients, the tangent-space view vector, a height scale and a minimum and maximum step count. Its interface has no decal types, so materials can adopt it later. Height 1 is the surface.
+
+`ShaderCompilerTests.cpp` compiles a host fragment shader that includes both files and a host compute shader that includes `decalMath.cmn`, for the Vulkan and OpenGL backends.
 
 ## Uploads
 

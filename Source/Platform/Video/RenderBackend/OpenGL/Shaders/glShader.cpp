@@ -561,6 +561,7 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
                                         std::string_view{ _name.c_str(), _name.size() } );
             }
             _valid = true;
+            _loadData = {};
 
             if (useProgramBinary)
             {
