@@ -67,7 +67,7 @@ namespace Divide
         };
 
         bool SaveReflectionData( const ResourcePath& path, const ResourcePath& file, const Reflection::Data& reflectionDataIn,
-                                 const UniformsSet& uniformsIn, const eastl::set<U64>& atomIDsIn, const U64 sourceFingerprint )
+                                 const UniformsSet& uniformsIn, const eastl::vector_set<U64>& atomIDsIn, const U64 sourceFingerprint )
         {
             const auto saveDataEntry = []( ByteBuffer& buffer, const DataEntry& entry )
             {
@@ -169,7 +169,7 @@ namespace Divide
         }
 
         bool LoadReflectionData( const ResourcePath& path, const ResourcePath& file, Reflection::Data& reflectionDataOut,
-                                 UniformsSet& uniformsOut, eastl::set<U64>& atomIDsOut, U64& sourceFingerprintOut )
+                                 UniformsSet& uniformsOut, eastl::vector_set<U64>& atomIDsOut, U64& sourceFingerprintOut )
         {
             size_t sizeTemp;
 
