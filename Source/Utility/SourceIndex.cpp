@@ -20,8 +20,6 @@ namespace
     };
 
     Mutex s_indexLock;
-    // Concurrent callers asking for the same unknown file hash it once: the later ones find the entry after waiting
-    Mutex s_hashLock;
     hashMap<U64, Entry> s_entries;
     bool s_loaded = false;
     U32 s_unsavedEntries = 0u;
@@ -29,6 +27,19 @@ namespace
     [[nodiscard]] ResourcePath IndexFilePath()
     {
         return Paths::g_cacheLocation / Util::StringFormat( "SourceIndex_v{}.bin", Config::SourceIndex::VERSION );
+    }
+
+    // Editors, project managers and tests can write the index at the same time; each writes its own temporary file
+    [[nodiscard]] U64 ProcessToken()
+    {
+        static const U64 token = []()
+        {
+            const U64 time = to_U64( std::chrono::steady_clock::now().time_since_epoch().count() );
+            const int local = 0;
+            const U64 address = to_U64( reinterpret_cast<std::uintptr_t>( &local ) );
+            return _ID( Util::StringFormat( "{}|{}|{}", time, address, std::hash<std::thread::id>{}( std::this_thread::get_id() ) ).c_str() );
+        }();
+        return token;
     }
 
     [[nodiscard]] string IndexKey( const ResourcePath& file )
@@ -135,7 +146,7 @@ namespace
         }
 
         const ResourcePath indexPath = IndexFilePath();
-        const std::string tempName = indexPath.fileSystemPath().filename().string() + ".tmp";
+        const std::string tempName = std::string{ Util::StringFormat( "{}.{:016x}.tmp", indexPath.fileSystemPath().filename().string(), ProcessToken() ).c_str() };
         const ResourcePath directory{ indexPath.fileSystemPath().parent_path().generic_string() };
         if ( createDirectory( directory ) != FileError::NONE )
         {
@@ -160,21 +171,33 @@ namespace
 
 U64 HashBytes( const U8* data, const size_t size, const U64 seed ) noexcept
 {
-    U64 hash = seed;
+    // splitmix64 finaliser: every input bit flips about half of the output bits
+    constexpr auto mix = []( U64 x ) constexpr noexcept
+    {
+        x ^= x >> 30u;
+        x *= 0xBF58476D1CE4E5B9ull;
+        x ^= x >> 27u;
+        x *= 0x94D049BB133111EBull;
+        x ^= x >> 31u;
+        return x;
+    };
+
+    U64 hash = mix( seed );
     size_t offset = 0u;
     for ( ; offset + sizeof( U64 ) <= size; offset += sizeof( U64 ) )
     {
         U64 word = 0u;
         std::memcpy( &word, data + offset, sizeof( U64 ) );
-        hash = (hash ^ word) * prime_64_const;
+        hash = (std::rotl( hash, 27 ) ^ mix( word )) * 0x9E3779B97F4A7C15ull + 0x52DCE729ull;
     }
-    for ( ; offset < size; ++offset )
+
+    U64 tail = 0u;
+    for ( U32 shift = 0u; offset < size; ++offset, shift += 8u )
     {
-        hash = (hash ^ data[offset]) * prime_64_const;
+        tail |= to_U64( data[offset] ) << shift;
     }
-    hash = (hash ^ size) * prime_64_const;
-    hash ^= hash >> 32u;
-    return hash;
+    hash = (std::rotl( hash, 27 ) ^ mix( tail ^ (to_U64( size ) << 56u) )) * 0x9E3779B97F4A7C15ull + 0x52DCE729ull;
+    return mix( hash ^ size );
 }
 
 bool ContentHash( const ResourcePath& file, U64& hashOut, vector<U8>* bytesOut )
@@ -199,7 +222,7 @@ bool ContentHash( const ResourcePath& file, U64& hashOut, vector<U8>* bytesOut )
         LockGuard<Mutex> lock( s_indexLock );
         LoadLocked();
         const auto it = s_entries.find( key );
-        if ( it != s_entries.end() && it->second._size == size && it->second._modificationTime == modificationTime )
+        if ( it != s_entries.end() && it->second._path == indexPath && it->second._size == size && it->second._modificationTime == modificationTime )
         {
             hashOut = it->second._hash;
             return true;
@@ -207,12 +230,6 @@ bool ContentHash( const ResourcePath& file, U64& hashOut, vector<U8>* bytesOut )
         return false;
     };
 
-    if ( findEntry() )
-    {
-        return true;
-    }
-
-    LockGuard<Mutex> hashLock( s_hashLock );
     if ( findEntry() )
     {
         return true;

@@ -282,7 +282,7 @@ namespace Divide
         CHECK( scene.mRootNode->mTransformation == original );
     }
 
-    TEST_CASE( "Model source hashes follow the model file and its companions", "[mesh_import][cooked_assets]" )
+    TEST_CASE( "Model source hashes follow every recorded file", "[mesh_import][cooked_assets]" )
     {
         platformInitRunListener::PlatformInit();
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -298,26 +298,42 @@ namespace Divide
             std::ofstream output{ directory / name, std::ios::binary };
             output.write( text.data(), to_I64( text.size() ) );
         };
-        const ResourcePath path{ directory.string() };
+
+        Import::ImportData data( ResourcePath{ directory.string() }, "model.obj" );
+        data._sourceFiles = { "model.obj" };
 
         write( "model.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n" );
-        const U64 original = MeshImporter::SourceHash( path, "model.obj" );
+        U64 original = 0u;
+        REQUIRE( data.hashSourceFiles( original ) );
         CHECK( original != 0u );
-        CHECK( MeshImporter::SourceHash( path, "model.obj" ) == original );
+        U64 repeated = 0u;
+        REQUIRE( data.hashSourceFiles( repeated ) );
+        CHECK( repeated == original );
 
         write( "model.obj", "v 0 0 0\nv 2 0 0\nv 0 1 0\nf 1 2 3\n" );
-        const U64 editedGeometry = MeshImporter::SourceHash( path, "model.obj" );
+        U64 editedGeometry = 0u;
+        REQUIRE( data.hashSourceFiles( editedGeometry ) );
         CHECK( editedGeometry != original );
 
         write( "model.mtl", "newmtl red\nKd 1 0 0\n" );
-        const U64 withMaterials = MeshImporter::SourceHash( path, "model.obj" );
+        data._sourceFiles = { "model.obj", "model.mtl" };
+        U64 withMaterials = 0u;
+        REQUIRE( data.hashSourceFiles( withMaterials ) );
         CHECK( withMaterials != editedGeometry );
         write( "model.mtl", "newmtl red\nKd 0 1 0\n" );
-        CHECK( MeshImporter::SourceHash( path, "model.obj" ) != withMaterials );
-        CHECK( MeshImporter::SourceHash( path, "missing.obj" ) == 0u );
+        U64 editedMaterials = 0u;
+        REQUIRE( data.hashSourceFiles( editedMaterials ) );
+        CHECK( editedMaterials != withMaterials );
+
+        data._sourceFiles = { "model.obj", "missing.bin" };
+        U64 unreadable = 1u;
+        CHECK_FALSE( data.hashSourceFiles( unreadable ) );
+        CHECK( unreadable == 0u );
+        data._sourceFiles.clear();
+        CHECK_FALSE( data.hashSourceFiles( unreadable ) );
     }
 
-    TEST_CASE( "A geometry cache is rejected when its source changed or its animation cache is missing", "[mesh_import][cooked_assets]" )
+    TEST_CASE( "A geometry cache is rejected when its sources changed or its animation cache is missing", "[mesh_import][cooked_assets]" )
     {
         platformInitRunListener::PlatformInit();
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -328,17 +344,36 @@ namespace Divide
             std::error_code error;
             std::filesystem::remove_all( directory, error );
         };
+        const auto write = [&]( const char* name, const std::string_view text )
+        {
+            std::ofstream output{ directory / name, std::ios::binary };
+            output.write( text.data(), to_I64( text.size() ) );
+        };
 
         Application app;
         PlatformContext context{ app };
         const ResourcePath path{ directory.string() };
-        constexpr U64 cachedHash = 0x1234u;
+        write( "model.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n" );
+        write( "model.mtl", "newmtl red\nKd 1 0 0\n" );
+
+        const vector<string> sourceFiles{ "model.obj", "model.mtl" };
+        U64 cachedHash = 0u;
+        {
+            Import::ImportData hashing( path, "model.obj" );
+            hashing._sourceFiles = sourceFiles;
+            REQUIRE( hashing.hashSourceFiles( cachedHash ) );
+        }
 
         const auto writeCache = [&]( const size_t animationCount )
         {
             ByteBuffer buffer;
             buffer << Import::GEOMETRY_CACHE_VERSION;
             buffer << _ID( "BufferEntryPoint" );
+            buffer << to_U32( sourceFiles.size() );
+            for ( const string& file : sourceFiles )
+            {
+                buffer << file;
+            }
             buffer << cachedHash;
             buffer << Str<256>{ "model.obj" };
             buffer << path;
@@ -347,11 +382,20 @@ namespace Divide
             REQUIRE( buffer.dumpToFile( path, "model.obj.DVDGeom" ) );
         };
 
-        SECTION( "A changed source hash is a cache miss" )
+        SECTION( "A changed companion file is a cache miss" )
         {
             writeCache( 0u );
+            write( "model.mtl", "newmtl red\nKd 0 0 1\n" );
             Import::ImportData data( path, "model.obj" );
-            data._sourceHash = cachedHash + 1u;
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+        }
+
+        SECTION( "A recorded file that cannot be read is a cache miss" )
+        {
+            writeCache( 0u );
+            std::error_code error;
+            std::filesystem::remove( directory / "model.mtl", error );
+            Import::ImportData data( path, "model.obj" );
             CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
         }
 
@@ -359,7 +403,6 @@ namespace Divide
         {
             writeCache( 2u );
             Import::ImportData data( path, "model.obj" );
-            data._sourceHash = cachedHash;
             CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
 
             ByteBuffer animations;

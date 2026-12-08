@@ -750,26 +750,45 @@ bool ImageData::writeUncompressedCache( const ResourcePath& filePath, const size
 
 bool ImageData::loadUncompressedCache( const ResourcePath& path, const std::string_view name )
 {
-    vector<U8> fileData;
-    if ( !ReadWholeFile( path / name, fileData ) || fileData.size() < sizeof( UncompressedHeader ) )
+    std::ifstream stream( (path / name).fileSystemPath(), std::ios::binary | std::ios::ate );
+    if ( !stream )
+    {
+        return false;
+    }
+    const size_t fileSize = to_size( stream.tellg() );
+    stream.seekg( 0 );
+
+    UncompressedHeader header;
+    if ( fileSize < sizeof( header ) || !stream.read( reinterpret_cast<char*>( &header ), sizeof( header ) ) )
     {
         return false;
     }
 
-    UncompressedHeader header;
-    std::memcpy( &header, fileData.data(), sizeof( header ) );
+    U8 bytesPerComponent = 0u;
+    switch ( static_cast<GFXDataFormat>(header._dataType) )
+    {
+        case GFXDataFormat::UNSIGNED_BYTE: bytesPerComponent = 1u; break;
+        case GFXDataFormat::UNSIGNED_SHORT:
+        case GFXDataFormat::FLOAT_16: bytesPerComponent = 2u; break;
+        case GFXDataFormat::UNSIGNED_INT:
+        case GFXDataFormat::FLOAT_32: bytesPerComponent = 4u; break;
+        default: return false;
+    }
+
     const size_t expectedBytes = to_size( header._width ) * header._height * header._bitsPerPixel / 8u;
     if ( header._magic != UNCOMPRESSED_MAGIC || header._version != UNCOMPRESSED_VERSION ||
-         header._width == 0u || header._height == 0u || header._payloadSize != expectedBytes ||
-         fileData.size() != sizeof( header ) + expectedBytes ||
+         header._width == 0u || header._height == 0u ||
          header._components == 0u || header._components == 3u || header._components > 4u ||
-         header._dataType >= to_base( GFXDataFormat::COUNT ) || header._sourceDataType > to_base( SourceDataType::UINT ) )
+         header._bitsPerPixel != to_U32( header._components ) * bytesPerComponent * 8u ||
+         header._sourceDataType > to_base( SourceDataType::UINT ) ||
+         header._payloadSize != expectedBytes || fileSize != sizeof( header ) + expectedBytes )
     {
         return false;
     }
 
     ImageLayer& layer = _layers.emplace_back();
-    if ( layer.allocateMip( fileData.data() + sizeof( header ), expectedBytes, header._width, header._height, 1u, header._components ) == nullptr )
+    U8* texels = layer.allocateMip<U8>( expectedBytes, header._width, header._height, 1u, header._components );
+    if ( texels == nullptr || !stream.read( reinterpret_cast<char*>( texels ), to_I64( expectedBytes ) ) )
     {
         _layers.pop_back();
         return false;
@@ -890,10 +909,17 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     {
         const bool flipRows = FlipRows( options );
         const string cacheFileName = UncompressedCacheFileName( _name, srgb, flipRows, _requestedDataFormat, refWidth, refHeight, sourceHash );
-        if ( !forceCook && fileExists( cachePath / cacheFileName ) && loadUncompressedCache( cachePath, cacheFileName ) )
+        bool replaceEntry = forceCook;
+        if ( !forceCook && fileExists( cachePath / cacheFileName ) )
         {
-            ++_loadingData._fileIndex;
-            return true;
+            if ( loadUncompressedCache( cachePath, cacheFileName ) )
+            {
+                ++_loadingData._fileIndex;
+                return true;
+            }
+
+            Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LOAD_ERROR" ), cachePath / cacheFileName );
+            replaceEntry = true;
         }
 
         const std::span<const U8> bytes = readSourceBytes();
@@ -910,7 +936,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         const DDSCache::WriteResult result = DDSCache::Write( cachePath, cacheFileName, [this, layerCount]( const ResourcePath& cacheFilePathTemp )
         {
             return writeUncompressedCache( cacheFilePathTemp, layerCount );
-        }, forceCook );
+        }, replaceEntry );
         ReportCacheWrite( result, fullPath, cachePath / cacheFileName );
         return true;
     }

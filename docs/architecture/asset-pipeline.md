@@ -115,18 +115,29 @@ hash of a source file. `Cache/SourceIndex_v<N>.bin` maps each source path
 (relative to the working directory when it lies under it) to its size,
 modification time and hash. When the size and time still match, the stored hash
 is used without reading the file; otherwise the file is read once, hashed
-and recorded, and the texture cook decodes from those same bytes. The index is
-written every `Config::SourceIndex::FLUSH_INTERVAL` new entries and at
-shutdown, and `Config::SourceIndex::VERSION` names its layout.
+and recorded, and the texture cook decodes from those same bytes. Each entry
+stores its path and a lookup whose path differs is a miss. The index is written
+every `Config::SourceIndex::FLUSH_INTERVAL` new entries and at shutdown
+(`Texture::OnShutdown` calls `SourceIndex::Flush`, which does nothing when
+nothing is unsaved), through a per-process temporary file and a rename.
+`Config::SourceIndex::VERSION` names its layout. `SourceIndex::HashBytes` is a
+local splitmix64-style 64-bit hash. A file replaced by one of the same size with
+its modification time preserved keeps its old hash until the index entry is
+dropped; this is a known blind spot of the size and time check.
 
 - Geometry (`Import::ImportData`, `.DVDGeom`) and animation (`.DVDAnim`) caches
-  store the hash of the model file, plus the same-name `.mtl` and `.bin` files
-  when they exist (`MeshImporter::SourceHash`), in their headers. A different
-  hash is a cache miss. Geometry that has animations loads from its cache only
-  when the animation cache exists with the same hash; otherwise the model is
-  imported again, geometry included.
+  store a combined hash of every file Assimp opened during the import
+  (`RecordingIOSystem` in `DVDConverter.cpp`: the model, an OBJ's `.mtl`, a
+  glTF's buffers). The geometry header lists those files relative to the model
+  directory, and `ImportData::hashSourceFiles` hashes exactly that list on load.
+  A different hash, or a file that cannot be read, is a cache miss. Geometry
+  that has animations loads from its cache only when the animation cache exists
+  with the same hash; that validated buffer is handed to the animator, so the
+  file is read once. Otherwise the model is imported again, geometry included.
 - Vegetation placement caches store the hash of the terrain heightfield and the
   grass and tree density maps.
+- Content explorer previews cook through the same cache, so browsing a large
+  folder adds an entry per image to `Cache/TextureData_v<N>`.
 - `debug.cache.geometry` and `debug.cache.vegetation` off: the model or the
   placement is built again and its cache entry replaced. Shaders already work
   this way: `ShaderProgram::SaveToCache` writes whether or not the switch is on.

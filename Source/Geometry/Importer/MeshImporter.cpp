@@ -30,40 +30,9 @@ namespace {
     const char* g_parsedAssetGeometryExt = "DVDGeom";
     const char* g_parsedAssetAnimationExt = "DVDAnim";
 
-    [[nodiscard]] U64 ModelSourceHash( const ResourcePath& modelPath, const std::string_view modelName )
+    [[nodiscard]] ResourcePath SourceFilePath( const ResourcePath& modelPath, const string& relativeFile )
     {
-        const ResourcePath modelFile = modelPath / modelName;
-        U64 hash = 0u;
-        if ( !SourceIndex::ContentHash( modelFile, hash ) )
-        {
-            return 0u;
-        }
-
-        for ( const char* extension : { ".mtl", ".bin" } )
-        {
-            const ResourcePath companion{ (modelFile.fileSystemPath().parent_path() / (modelFile.fileSystemPath().stem().string() + extension)).generic_string() };
-            U64 companionHash = 0u;
-            if ( fileExists( companion ) && SourceIndex::ContentHash( companion, companionHash ) )
-            {
-                hash = (hash ^ companionHash) * prime_64_const;
-            }
-        }
-        return hash;
-    }
-
-    [[nodiscard]] bool AnimationCacheMatches( const ResourcePath& path, const std::string_view fileName, const U64 sourceHash )
-    {
-        ByteBuffer buffer;
-        if ( !buffer.loadFromFile( path, Util::StringFormat( "{}.{}", fileName, g_parsedAssetAnimationExt ) ) )
-        {
-            return false;
-        }
-
-        U16 version = 0u;
-        U64 storedHash = 0u;
-        buffer >> version;
-        buffer >> storedHash;
-        return version == ANIMATION_CACHE_VERSION && storedHash == sourceHash;
+        return ResourcePath{ (std::filesystem::path{ modelPath.string() } / relativeFile.c_str()).generic_string() };
     }
 };
 
@@ -136,6 +105,11 @@ namespace Import
         DIVIDE_ASSERT(_vertexBuffer != nullptr);
         tempBuffer << BYTE_BUFFER_VERSION;
         tempBuffer << _ID("BufferEntryPoint");
+        tempBuffer << to_U32( _sourceFiles.size() );
+        for ( const string& file : _sourceFiles )
+        {
+            tempBuffer << file;
+        }
         tempBuffer << _sourceHash;
         tempBuffer << _modelName;
         tempBuffer << _modelPath;
@@ -180,9 +154,17 @@ namespace Import
                     return false;
                 }
 
+                U32 sourceFileCount = 0u;
+                tempBuffer >> sourceFileCount;
+                _sourceFiles.resize( sourceFileCount );
+                for ( string& file : _sourceFiles )
+                {
+                    tempBuffer >> file;
+                }
+
                 U64 storedHash = 0u;
                 tempBuffer >> storedHash;
-                if (storedHash != _sourceHash)
+                if (!hashSourceFiles( _sourceHash ) || storedHash != _sourceHash)
                 {
                     return false;
                 }
@@ -193,9 +175,20 @@ namespace Import
                 tempBuffer >> _animationCount;
 
                 // Animations live in their own cache file. Without a matching one the model is imported again, geometry included
-                if (_animationCount > 0u && !AnimationCacheMatches(path, fileName, _sourceHash))
+                if (_animationCount > 0u)
                 {
-                    return false;
+                    U16 animationVersion = 0u;
+                    U64 animationHash = 0u;
+                    if (!_animationCache.loadFromFile(path, Util::StringFormat( "{}.{}", fileName, g_parsedAssetAnimationExt )))
+                    {
+                        return false;
+                    }
+                    _animationCache >> animationVersion;
+                    _animationCache >> animationHash;
+                    if (animationVersion != ANIMATION_CACHE_VERSION || animationHash != _sourceHash)
+                    {
+                        return false;
+                    }
                 }
 
                 _animations.reserve(_animationCount);
@@ -354,9 +347,27 @@ namespace Import
         return true;
     }
 };
-    U64 MeshImporter::SourceHash( const ResourcePath& modelPath, const std::string_view modelName )
+    bool Import::ImportData::hashSourceFiles( U64& hashOut ) const
     {
-        return ModelSourceHash( modelPath, modelName );
+        hashOut = 0u;
+        if ( _sourceFiles.empty() )
+        {
+            return false;
+        }
+
+        U64 combined = 0u;
+        for ( const string& file : _sourceFiles )
+        {
+            U64 fileHash = 0u;
+            if ( !SourceIndex::ContentHash( SourceFilePath( _modelPath, file ), fileHash ) || fileHash == 0u )
+            {
+                return false;
+            }
+            combined = combined == 0u ? fileHash : (combined ^ fileHash) * prime_64_const;
+        }
+
+        hashOut = combined;
+        return combined != 0u;
     }
 
     bool MeshImporter::loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut )
@@ -398,7 +409,6 @@ namespace Import
         }
         const std::string_view cacheName = dataOut._cacheName.empty() ? std::string_view{dataOut.modelName().c_str()}
                                                                     : std::string_view{dataOut._cacheName.c_str()};
-        dataOut._sourceHash = MeshImporter::SourceHash( dataOut.modelPath(), dataOut.modelName().c_str() );
         Time::ProfileTimer importTimer = {};
         importTimer.start();
 
@@ -411,7 +421,12 @@ namespace Import
 
             if (DVDConverter::Load(context, dataOut))
             {
-                if (dataOut.saveToFile(context, Paths::g_geometryCacheLocation, cacheName))
+                if (!dataOut.hashSourceFiles( dataOut._sourceHash ))
+                {
+                    Console::errorfn( "Source files of mesh '{}' cannot be hashed. The geometry cache will not be written", dataOut.modelName() );
+                    dataOut._sourceHash = 0u;
+                }
+                else if (dataOut.saveToFile(context, Paths::g_geometryCacheLocation, cacheName))
                 {
                     Console::printfn(LOCALE_STR("MESH_SAVED_TO_FILE"), dataOut.modelName());
                 }
@@ -516,22 +531,7 @@ namespace Import
                 ? tempMeshData.modelName().c_str() : tempMeshData._cacheName.c_str(), g_parsedAssetAnimationExt );
             if (tempMeshData.loadedFromFile())
             {
-                // The geometry cache only loads together with a matching animation cache, so a miss here means the file changed under us
-                U16 animationVersion = 0u;
-                U64 animationHash = 0u;
-                if (!tempBuffer.loadFromFile(Paths::g_geometryCacheLocation, saveFileName ))
-                {
-                    Console::errorfn("Animation cache missing for mesh '{}'", tempMeshData.modelName());
-                    return false;
-                }
-                tempBuffer >> animationVersion;
-                tempBuffer >> animationHash;
-                if (animationVersion != ANIMATION_CACHE_VERSION || animationHash != tempMeshData._sourceHash)
-                {
-                    Console::errorfn("Animation cache is stale for mesh '{}'", tempMeshData.modelName());
-                    return false;
-                }
-                animator->load(context, tempBuffer);
+                animator->load(context, tempMeshData._animationCache);
             }
             else
             {

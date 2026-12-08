@@ -44,7 +44,7 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 - [ ] Follow the agent workflow in `AGENTS.md`. Each PR gets a quick smoke with `Tools/FrameworkSmokeTest.ps1 -DiagnosticPresents` on `WarScene` and `TestPBR` before it opens, and a review by a separate agent with fresh context.
 - [ ] Each PR stacks on the one before it. After the parent merges, retarget the child to `master`.
 - [x] Builds are warning-free on every platform. Evidence: the Debug MSVC build of `Divide-Test-Engine` and `Divide-Framework` shows only the existing `STUBBED`/`ToDo` notices.
-- [x] Every cache format change bumps its version: `Config::TextureCache::VERSION`, `BYTE_BUFFER_VERSION` in `MeshImporter.cpp`, the vegetation cache versions in `Vegetation.cpp`, and the shader cache version described in [Shaders and descriptors](../architecture/shader-descriptors.md#safe-changes). Evidence for PR-1: `Config::TextureCache::VERSION` 3 to 4 and `PROFILE_VERSION` 1, `BYTE_BUFFER_VERSION` 6, `ANIMATION_CACHE_VERSION` 1, vegetation 5 and 7, `Config::SourceIndex::VERSION` 1. The shader cache is unchanged.
+- [x] Every cache format change bumps its version: `Config::TextureCache::VERSION`, `BYTE_BUFFER_VERSION` in `MeshImporter.cpp`, the vegetation cache versions in `Vegetation.cpp`, and the shader cache version described in [Shaders and descriptors](../architecture/shader-descriptors.md#safe-changes). Evidence for PR-1: `Config::TextureCache::VERSION` 3 to 4 and `PROFILE_VERSION` 1, `BYTE_BUFFER_VERSION` 7, `ANIMATION_CACHE_VERSION` 1, vegetation 5 and 7, `Config::SourceIndex::VERSION` 1. The shader cache is unchanged.
 
 ## PR-0. Contract
 
@@ -60,7 +60,7 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 - [x] `DDSCacheFileName` hashes the source contents and the profile version alongside the encoding settings. Hash with the engine's existing hashing helpers; read the file once and reuse the bytes for decoding.
  Evidence: `DDSCacheFileName` takes the `SourceIndex::ContentHash` value and `Config::TextureCache::PROFILE_VERSION`; the source bytes are read once and shared by the hash, the cook task and the first-load decode (`ImageData::loadFromFile`). The hash is `SourceIndex::HashBytes`, not `_ID_VIEW`, which recurses per byte at run time.
 - [x] The geometry and animation caches (`MeshImporter.cpp`) and the vegetation cache (`Vegetation.cpp`) store a source hash in their headers and recook when it differs. An animation cache miss forces a geometry re-import too: today `MeshImporter.cpp` calls `DIVIDE_UNEXPECTED_CALL` when animations are rejected but the geometry came from the cache.
- Evidence: `BYTE_BUFFER_VERSION` is now 6 and `ANIMATION_CACHE_VERSION` 1, both with the hash; the vegetation versions are 5 (grass) and 7 (trees). An animated model loads from its cache only when the animation cache matches, so a miss re-imports the geometry and the `DIVIDE_UNEXPECTED_CALL` is gone. Companion files hashed: same-name `.mtl` and `.bin`.
+ Evidence: `BYTE_BUFFER_VERSION` is now 7 and `ANIMATION_CACHE_VERSION` 1, both with the hash; the vegetation versions are 5 (grass) and 7 (trees). An animated model loads from its cache only when the animation cache matches, so a miss re-imports the geometry and the `DIVIDE_UNEXPECTED_CALL` is gone. Files hashed: every file Assimp opened (`RecordingIOSystem`), listed in the geometry header; an unreadable file is a miss.
 - [x] Each `debug.cache` switch keeps its name but changes meaning: off skips the cache read, then cooks, writes and uses the result.
  Evidence: textures (`ImageData::loadFromFile`, test "With the cache switched off every load cooks again"); geometry (already cooked, wrote and used the in-memory result; unchanged); shaders (`ShaderProgram::SaveToCache` has no switch check; unchanged, verified by reading); vegetation (the write is no longer gated on the switch).
   - Textures today upload the source when `UseTextureDDSCache()` is false; they cook instead.
@@ -76,7 +76,7 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 - [x] Update the `debug.cache` comments in `XML/config.xml` only if their wording changes. No fields are added or removed.
  `XML/config.xml` has no comments on these switches, so it is unchanged.
 - [x] Tests:
- Evidence: `ImageToolsTests.cpp` "Texture cache entries follow the source contents and the cache switch"; `MeshImportTests.cpp` "Model source hashes follow the model file and its companions" and "A geometry cache is rejected when its source changed or its animation cache is missing" (the cache-hit path needs a GPU device and is covered by the smoke runs).
+ Evidence: `ImageToolsTests.cpp` "Texture cache entries follow the source contents and the cache switch"; `MeshImportTests.cpp` "Model source hashes follow every recorded file" and "A geometry cache is rejected when its sources changed or its animation cache is missing" (the cache-hit path needs a GPU device and is covered by the smoke runs).
   - in `ImageToolsTests.cpp`, a changed source produces a new cache name, and an unchanged one reuses the entry;
   - with the cache switch off, a texture loads cooked data and the cache file is written;
   - in `MeshImportTests.cpp`, a changed mesh source invalidates the geometry cache.

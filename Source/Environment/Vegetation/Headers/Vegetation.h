@@ -276,6 +276,10 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
   private:
     const VegetationDescriptor _descriptor;
 
+    /// Hash of the placement source files, computed by the first chunk that needs it
+    std::once_flag _placementSourceHashOnce;
+    U64 _placementSourceHash = 0u;
+
     VegetationWindState _windShadowState;
     /// Editor-controlled. Disabling it compiles wind out of the vegetation shaders and keeps every shadow static.
     bool _windAnimation = true;

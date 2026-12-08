@@ -590,6 +590,27 @@ namespace Divide
             REQUIRE( load( warm, "height.png" ) );
             check( warm );
 
+            std::filesystem::path uncompressedEntry;
+            for ( const auto& entry : std::filesystem::directory_iterator( cacheDirectory ) )
+            {
+                if ( entry.path().extension() == ".dvdtex" )
+                {
+                    uncompressedEntry = entry.path();
+                }
+            }
+            REQUIRE( !uncompressedEntry.empty() );
+            const U64 validEntrySize = std::filesystem::file_size( uncompressedEntry );
+            {
+                std::ofstream corrupt{ uncompressedEntry, std::ios::binary | std::ios::trunc };
+                corrupt.write( "corrupt", 7 );
+                REQUIRE( corrupt.good() );
+            }
+            ImageTools::ImageData repaired;
+            repaired.requestedFormat( GFXDataFormat::UNSIGNED_SHORT );
+            REQUIRE( load( repaired, "height.png" ) );
+            check( repaired );
+            CHECK( std::filesystem::file_size( uncompressedEntry ) == validEntrySize );
+
             Attorney::TextureCacheTestAccess::UseTextureDDSCache( false );
             ImageTools::ImageData recooked;
             recooked.requestedFormat( GFXDataFormat::UNSIGNED_SHORT );
@@ -1551,5 +1572,32 @@ namespace Divide
         CHECK( cacheFolder( absolute ) != cacheFolder( "textures" ) );
 
         CHECK( isInsideRoot( cacheFolder( "../../outside/textures" ) ) );
+    }
+    TEST_CASE( "Source hashes change with any single bit of the input", "[image_data][cooked_assets]" )
+    {
+        std::array<U8, 33> bytes{};
+        for ( size_t i = 0u; i < bytes.size(); ++i )
+        {
+            bytes[i] = to_U8( i * 7u + 3u );
+        }
+        const U64 original = SourceIndex::HashBytes( bytes.data(), bytes.size() );
+
+        eastl::set<U64> seen;
+        seen.insert( original );
+        for ( size_t bit = 0u; bit < bytes.size() * 8u; ++bit )
+        {
+            bytes[bit / 8u] ^= to_U8( 1u << (bit % 8u) );
+            const U64 flipped = SourceIndex::HashBytes( bytes.data(), bytes.size() );
+            CHECK( flipped != original );
+            CHECK( seen.insert( flipped ).second );
+            bytes[bit / 8u] ^= to_U8( 1u << (bit % 8u) );
+        }
+
+        std::array<U64, 2> words{ 0x0123456789ABCDEFull, 0xFEDCBA9876543210ull };
+        const U64 wordsHash = SourceIndex::HashBytes( reinterpret_cast<const U8*>( words.data() ), sizeof( words ) );
+        words[0] ^= 1ull << 63u;
+        words[1] ^= 1ull << 63u;
+        CHECK( SourceIndex::HashBytes( reinterpret_cast<const U8*>( words.data() ), sizeof( words ) ) != wordsHash );
+        CHECK( SourceIndex::HashBytes( bytes.data(), 8u ) != SourceIndex::HashBytes( bytes.data(), 9u ) );
     }
 }

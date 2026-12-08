@@ -1438,7 +1438,11 @@ namespace Divide
 
         ByteBuffer chunkCache;
         bool cacheValid = false;
-        const U64 sourceHash = PlacementSourceHash( descriptor, _chunk->parent().descriptor() );
+        std::call_once( parent->_placementSourceHashOnce, [&]()
+        {
+            parent->_placementSourceHash = PlacementSourceHash( descriptor, _chunk->parent().descriptor() );
+        } );
+        const U64 sourceHash = parent->_placementSourceHash;
         constexpr size_t headerSize = sizeof( U16 ) + sizeof( U64 ) + sizeof( size_t );
         if ( cacheEnabled && fileExists( Paths::g_terrainCacheLocation, cacheFileName ) )
         {
