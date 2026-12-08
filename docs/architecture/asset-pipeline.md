@@ -69,7 +69,9 @@ every platform. `Utility/Headers/TextureCompression.h` wraps it:
   colour is weighted by alpha while filtering, and alpha-tested images keep
   their coverage on every level. Coverage counts the texels the alpha test
   keeps: alpha bytes at or above `ImageTools::AlphaTestThreshold`, the smallest
-  byte whose value reaches `Config::ALPHA_DISCARD_THRESHOLD`.
+  byte whose value reaches `Config::ALPHA_DISCARD_THRESHOLD`. A level whose
+  coverage already matches keeps its alpha; otherwise alpha is scaled only as
+  far as the match needs.
 - `ImageOutputFormat::AUTO` selects BC7 for colour, data and normal maps,
   including single-channel sources. Request BC4 explicitly to halve their size.
   Normal maps stay three-channel because `getNormalMap` reads `.rgb` and uses
@@ -91,9 +93,11 @@ every platform. `Utility/Headers/TextureCompression.h` wraps it:
 - The reader parses cache files with `basist::dds_transcoder` and uploads the
   stored blocks without flipping. It also keeps a decoded RGBA8 copy of the
   first level for CPU inspection (`ImageData::getColour`).
-- The reader rejects a cache file whose size differs from the source image or
-  from the layers already loaded. The loader then deletes the file and
-  converts the source again.
+- The reader rejects a cache file whose size differs from the source image.
+  The loader then deletes the file and converts the source again. A valid file
+  whose format or size differs from the layers already loaded is kept, and the
+  layer load fails with an error, because converting again would produce the
+  same file.
 - Sources that are not 8 bits per channel skip the cache, as before.
 
 Authored `.dds` files bypass the cache. `ImageData::loadDDS` reads them with
@@ -106,6 +110,9 @@ Authored `.dds` files bypass the cache. `ImageData::loadDDS` reads them with
   re-encoded to BC7 with the fast preset.
 - Uncompressed files, BC1 to BC5 levels that end in a partial block row, and
   files resized to a reference size (the first level only) decode to RGBA8.
+  The resize weights colour by alpha only when alpha is transparency
+  (`ImportOptions::_alphaChannelTransparency`); alpha that holds data is
+  resized as an independent channel.
 - BC1 always uploads as BC1 with alpha, so opaque and punch-through files can
   share an array. A file is treated as opaque when no block of its first level
   uses punch-through transparency; headers do not flag it reliably.

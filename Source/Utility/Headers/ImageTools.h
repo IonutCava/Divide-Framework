@@ -200,10 +200,22 @@ struct ImageData final : NonCopyable
 
   protected:
     friend class ImageDataInterface;
+    enum class CacheLoadResult : U8
+    {
+        LOADED,
+        /// Unreadable, or written for another source size: delete it and convert again
+        INVALID,
+        /// A valid entry whose format or size differs from the layers already loaded; converting again cannot fix it
+        LAYER_MISMATCH
+    };
+
     /// Reads a DDS cache file written by WriteDDS. The blocks are already in upload row order.
-    [[nodiscard]] bool loadDDSCache(const ResourcePath& path, std::string_view name, U32 sourceWidth, U32 sourceHeight);
-    /// Reads an authored DDS file. BC1 to BC5 blocks keep their compression and levels; see docs/architecture/asset-pipeline.md.
-    [[nodiscard]] bool loadDDS(bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
+    [[nodiscard]] CacheLoadResult loadDDSCache(const ResourcePath& path, std::string_view name, U32 sourceWidth, U32 sourceHeight);
+    /// Reads an authored DDS file. BC1 to BC5 blocks keep their compression and levels unless the file must be resized, or
+    /// flipped with a level that ends in a partial block row; those decode to RGBA8, and a resize keeps only the first level.
+    /// BC7 files that must be flipped are re-encoded. See docs/architecture/asset-pipeline.md.
+    /// alphaIsOpacity selects alpha-weighted resizing; data in alpha is resized as an independent channel.
+    [[nodiscard]] bool loadDDS(bool srgb, bool alphaIsOpacity, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
 
    private:
     struct LoadingData

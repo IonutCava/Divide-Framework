@@ -62,15 +62,24 @@ namespace Divide::ImageTools
             return to_F32( covered ) / to_F32( std::max<size_t>( 1u, image.get_total_pixels() ) );
         }
 
-        /// Scales alpha so the level keeps the coverage of the top level (Castaño, "Computing alpha mipmaps")
+        /// Scales alpha so the level keeps the coverage of the top level (Castaño, "Computing alpha mipmaps").
+        /// Coverage only grows with the scale, so the search moves alpha no further from 1 than the target needs.
         void ScaleAlphaToCoverage( basisu::image& image, const F32 targetCoverage )
         {
-            F32 low = 0.f;
-            F32 high = 4.f;
+            const F32 unscaledCoverage = AlphaCoverage( image, 1.f );
+            if ( unscaledCoverage == targetCoverage )
+            {
+                return;
+            }
+
+            const bool raise = unscaledCoverage < targetCoverage;
+            F32 low = raise ? 1.f : 0.f;
+            F32 high = raise ? 4.f : 1.f;
             for ( U8 step = 0u; step < 12u; ++step )
             {
                 const F32 middle = 0.5f * (low + high);
-                if ( AlphaCoverage( image, middle ) < targetCoverage )
+                const F32 coverage = AlphaCoverage( image, middle );
+                if ( raise ? coverage < targetCoverage : coverage <= targetCoverage )
                 {
                     low = middle;
                 }
@@ -79,8 +88,8 @@ namespace Divide::ImageTools
                     high = middle;
                 }
             }
-            // high is the smallest scale tried that still reaches the target coverage
-            const F32 scale = high;
+            // Raising keeps the smallest scale that reaches the target; lowering keeps the largest that does not exceed it
+            const F32 scale = raise ? high : low;
             for ( basisu::color_rgba& texel : image.get_pixels() )
             {
                 texel.a = to_U8( std::min( to_U32( texel.a * scale + 0.5f ), 255u ) );
@@ -408,7 +417,7 @@ namespace Divide::ImageTools
 
     bool WriteDDS( const ResourcePath& filePath, const BlockFormat format, const bool srgb, const U16 width, const U16 height, const vector<vector<Byte>>& mips )
     {
-        if ( format >= BlockFormat::COUNT || mips.empty() )
+        if ( format >= BlockFormat::COUNT || width == 0u || height == 0u || mips.empty() || mips.size() > FullMipCount( width, height ) )
         {
             return false;
         }
