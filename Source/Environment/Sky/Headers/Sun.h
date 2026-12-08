@@ -47,6 +47,14 @@ namespace Divide {
         Angle::DEGREES_F declination = 0.f;
     };
 
+    /// Builds the local date and time the sun is computed for: Config::DayNight::SUN_YEAR, the given day and month,
+    /// hour and minute. Out-of-range fields clamp to the nearest valid value. Never depends on the wall clock.
+    [[nodiscard]] std::tm MakeSunDateTime( SimpleDate date, SimpleTime time ) noexcept;
+
+    /// Normalizes carried fields (e.g. seconds added by the day/night cycle) in local time, then wraps the result back
+    /// into Config::DayNight::SUN_YEAR, so a cycle that crosses the year boundary never leaves the sun year.
+    time_t NormalizeSunDateTime( std::tm& dateTime ) noexcept;
+
     struct SunPosition
     {
         [[nodiscard]] static SunInfo CalculateSunPosition(const struct tm &dateTime, Angle::DEGREES_F latitude, Angle::DEGREES_F longitude);
