@@ -1,0 +1,73 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _PARALLAX_MATH_CMN_
+#define _PARALLAX_MATH_CMN_
+
+// Shared by the parallax shaders and the C++ unit tests, so it is written in the subset both languages accept:
+// no swizzles, no in/out qualifiers and no brace or constructor initialisation of structs.
+//
+// Height 1 is the surface and 0 the deepest point. Depth is normalised: 0 at the surface, 1 at the deepest point.
+// viewTS is the unit direction from the surface to the eye in tangent space, with z along the normal.
+
+// The facing clamp that bounds the UV shift at grazing angles.
+#define PARALLAX_MIN_FACING 0.05f
+
+// Scales the shadow march's weighted penetration depth into a visibility loss. A full-depth wall shadows completely.
+#define PARALLAX_SHADOW_SHARPNESS 4.f
+
+// The UV shift of the ray at depth 1. uvScale is the per-axis UV-per-tangent-unit rate, and heightScale the UV
+// distance the deepest point appears to shift by when seen at 45 degrees.
+vec2 ParallaxShiftUV(const vec3 viewTS, const vec2 uvScale, const float heightScale)
+{
+    const float scale = heightScale / max(viewTS.z, PARALLAX_MIN_FACING);
+    return vec2(-viewTS.x * uvScale.x * scale, -viewTS.y * uvScale.y * scale);
+}
+
+// 1 up to fadeStart, 0 from fadeEnd on.
+float ParallaxDistanceFade(const float viewDistance, const float fadeStart, const float fadeEnd)
+{
+    if (fadeEnd <= fadeStart)
+    {
+        return viewDistance < fadeEnd ? 1.f : 0.f;
+    }
+    return 1.f - clamp((viewDistance - fadeStart) / (fadeEnd - fadeStart), 0.f, 1.f);
+}
+
+// maxSteps at grazing angles down to minSteps head-on, scaled by the distance fade. 0 once the fade reaches 0.
+int ParallaxStepCount(const float facing, const float fade, const int minSteps, const int maxSteps)
+{
+    if (fade <= 0.f)
+    {
+        return 0;
+    }
+    const float steps = mix(float(maxSteps), float(minSteps), clamp(facing, 0.f, 1.f)) * min(fade, 1.f);
+    return int(steps + 0.5f);
+}
+
+vec2 ParallaxReconstructUV(const vec2 uv, const vec2 shift, const float t)
+{
+    return vec2(uv.x + shift.x * t, uv.y + shift.y * t);
+}
+
+// View-space distance along the view ray from the geometric surface to the hit.
+float ParallaxDepthOffsetView(const float t, const float depthW, const vec3 viewTS)
+{
+    return t * depthW / max(viewTS.z, PARALLAX_MIN_FACING);
+}
+
+// Principal curvatures in 1/m to depth-per-UV^2 units: the world drop of a quadric surface, curvature * d^2 / 2 for a
+// world distance d = worldPerUV * dUV, divided by the world relief depth.
+vec2 ParallaxCurvatureToRay(const vec2 curvatureW, const vec2 worldPerUV, const float depthW)
+{
+    const float inverseDepth = 0.5f / max(depthW, 1e-6f);
+    return vec2(curvatureW.x * worldPerUV.x * worldPerUV.x * inverseDepth,
+                curvatureW.y * worldPerUV.y * worldPerUV.y * inverseDepth);
+}
+
+// uvBounds: min.xy and max.xy.
+bool ParallaxInsideUVBounds(const vec2 uv, const vec4 uvBounds)
+{
+    return uv.x >= uvBounds.x && uv.y >= uvBounds.y && uv.x <= uvBounds.z && uv.y <= uvBounds.w;
+}
+
+#endif //_PARALLAX_MATH_CMN_

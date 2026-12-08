@@ -2,7 +2,7 @@
 
 # Parallax occlusion mapping
 
-Status: **planned**. Only `ParallaxOcclusionUV` in `assets/shaders/glsl/fragmentatoms/parallax.frag` exists today; no shader calls it yet. This guide is the contract that the PRs in [the parallax occlusion mapping plan](../plans/parallax-occlusion-mapping-plan.md) build against. The decisions behind it are in [ADR 0009](../decisions/0009-parallax-occlusion-mapping.md). Height cooking depends on [cooked assets](../plans/cooked-assets-plan.md) (branch `dvd/cooked-assets-plan`); those links resolve once it merges. Each section is marked implemented as its PR lands.
+Status: **partly implemented**. The shared shader core (`common/parallaxMath.cmn`, `common/parallaxMarch.cmn` and `fragmentatoms/parallax.frag`) exists; no shader calls it yet. Everything else is planned. This guide is the contract that the PRs in [the parallax occlusion mapping plan](../plans/parallax-occlusion-mapping-plan.md) build against. The decisions behind it are in [ADR 0009](../decisions/0009-parallax-occlusion-mapping.md). Height cooking depends on [cooked assets](../plans/cooked-assets-plan.md) (branch `dvd/cooked-assets-plan`); those links resolve once it merges. Each section is marked implemented as its PR lands.
 
 Parallax occlusion mapping (POM) marches the view ray through a height field in texture space and shades the surface at the point where the ray hits it. Every surface that renders height data uses the same march: meshes and procedural shapes, terrain, and decals.
 
@@ -10,7 +10,7 @@ Parallax occlusion mapping (POM) marches the view ray through a height field in 
 
 | Item | State |
 |---|---|
-| `ParallaxOcclusionUV` (`fragmentatoms/parallax.frag`) | Linear search plus one secant step with `textureGrad`. Takes a `sampler2DArray`, a layer and a channel mask. Compiled by `ShaderCompilerTests.cpp`; no shader calls it. |
+| Shared core (`common/parallaxMath.cmn`, `common/parallaxMarch.cmn`, `fragmentatoms/parallax.frag`) | Implemented in plan PR-1, see [Shared core](#shared-core). Unit-tested by `ParallaxMathTests.cpp` and compiled by `ShaderCompilerTests.cpp`; no shader calls it yet. It replaced `ParallaxOcclusionUV`. |
 | `BumpMethod` (`MaterialEnums.h`) | `NONE`, `NORMAL`, `PARALLAX`, `PARALLAX_OCCLUSION`. Packed into `NodeMaterialData::_data.z` byte 0 (`Material::getData`). Shaders only test it against `BUMP_NONE` in `getNormalWV` (`materialData.frag`). |
 | `Material::Properties::parallaxFactor` | Packed into `_emissiveAndParallax.a`, read by `dvd_ParallaxFactor`. No shader uses it. Editor slider in `PropertyWindow.cpp`. |
 | `TextureSlot::HEIGHTMAP` (`PER_DRAW` 3, `texHeight`) | Mesh import loads Assimp `HEIGHT` and `DISPLACEMENT` textures here (`DVDConverter.cpp`). Terrain binds its heightfield here and Sky binds its weather texture here. No mesh shader reads it. |
@@ -29,13 +29,15 @@ Parallax occlusion mapping (POM) marches the view ray through a height field in 
 
 ## Shared core
 
+Status: implemented.
+
 Three files hold every line of POM math. No other shader may march height.
 
 | File | Contents | Testable from C++ |
 |---|---|---|
 | `common/parallaxMath.cmn` | Step count from facing and distance fade, distance fade, the UV shift vector, UV reconstruction from a hit fraction, depth offset, curvature conversion, the UV bounds test | Yes, like `decalMath.cmn` |
 | `common/parallaxMarch.cmn` | The march and the shadow march, written once against a height-sampling hook | Yes, with a procedural height hook |
-| `fragmentatoms/parallax.frag` | Instantiates the standard march over one `sampler2DArray` layer, with a channel mask as `ParallaxOcclusionUV` has today: red for mesh height, alpha for decals. Replaces `ParallaxOcclusionUV`. | Compiled by `ShaderCompilerTests.cpp` |
+| `fragmentatoms/parallax.frag` | Instantiates the standard march over one `sampler2DArray` layer, with a channel mask: red for mesh height, alpha for decals. Replaces `ParallaxOcclusionUV`. | Compiled by `ShaderCompilerTests.cpp` |
 
 Both `.cmn` files follow the subset `decalMath.cmn` uses so C++ can include them: no swizzles, no `in` or `out` qualifiers, and no brace or constructor initialisation of structs. The signatures and formulas below are written in that subset. Single-component access such as `v.x` is allowed.
 
@@ -49,7 +51,9 @@ GLSL has no function pointers, and one shader can need two marches (a mesh mater
 | `PARALLAX_SHADOW_NAME` | Name of the generated shadow function |
 | `PARALLAX_SAMPLE_HEIGHT(UV, DX, DY)` | Returns the height at `UV` with `textureGrad`-style gradients. It may read file-scope state the consumer sets before calling, such as a layer index or splat weights. |
 
-The include `#undef`s all three at its end.
+The include `#undef`s all three at its end. The types and `PARALLAX_FLAG_*` values sit behind their own guard, so a second instantiation does not redefine them, and the include pulls in `parallaxMath.cmn` itself.
+
+`parallax.frag` has an include guard and is the standard instantiation, named `ParallaxMarch` and `ParallaxShadow`. The including shader declares its `sampler2DArray` first and names it with `#define PARALLAX_HEIGHT_ARRAY <sampler>` before the include, because the hook expands where the include sits. The caller sets the file-scope `parallaxLayer` and `parallaxChannel` (a `vec4` mask, `vec4(1, 0, 0, 0)` for mesh height and `vec4(0, 0, 0, 1)` for decals) before calling. Surfaces whose hook is not one array layer, such as terrain blending several layers, include `parallaxMarch.cmn` directly with their own hook.
 
 ### Inputs and outputs
 
@@ -80,22 +84,23 @@ float PARALLAX_SHADOW_NAME(const ParallaxRay ray, const ParallaxHit hit, const v
 `parallaxMath.cmn` provides the helpers that build a ray:
 
 - `ParallaxShiftUV(viewTS, uvScale, heightScale)`: `vec2(-viewTS.x * uvScale.x, -viewTS.y * uvScale.y) * (heightScale / max(viewTS.z, 0.05))`. `uvScale` is the per-axis UV-per-tangent-unit rate. Meshes pass `vec2(1)`. Decals pass the box's per-axis UV rates, so non-square decals march correctly. Terrain passes its base-UV scale. Atlases and UV transforms are absorbed here.
-- `ParallaxStepCount(facing, fade, minSteps, maxSteps)`: from `maxSteps` at grazing angles to `minSteps` head-on, scaled by the distance fade. 0 when the fade reaches 0.
-- `ParallaxDistanceFade(viewDistance, fadeStart, fadeEnd)`: 1 before `fadeStart`, 0 after `fadeEnd`. The fade scales both the step count and the height scale, so relief flattens smoothly instead of popping.
+- `ParallaxStepCount(facing, fade, minSteps, maxSteps)`: from `maxSteps` at grazing angles to `minSteps` head-on, scaled by the distance fade and rounded to the nearest step. 0 when the fade reaches 0.
+- `ParallaxDistanceFade(viewDistance, fadeStart, fadeEnd)`: 1 before `fadeStart`, 0 after `fadeEnd`; an empty or inverted range is a hard step at `fadeEnd`. The fade scales both the step count and the height scale, so relief flattens smoothly instead of popping.
 - `ParallaxReconstructUV(uv, shift, t)`: `uv + shift * t`. Used by passes that read a stored hit fraction instead of marching.
 - `ParallaxDepthOffsetView(t, depthW, viewTS)`: view-space distance along the view ray from the geometric surface to the hit, `t * depthW / max(viewTS.z, 0.05)`.
-- `ParallaxCurvatureToRay(curvatureW, worldPerUV, depthW)`: converts principal curvatures in 1/m into depth-per-UV² units, `curvatureW * worldPerUV² / (2 * depthW)`.
+- `ParallaxCurvatureToRay(curvatureW, worldPerUV, depthW)`: converts principal curvatures in 1/m into depth-per-UV² units, `curvatureW * worldPerUV² / (2 * depthW)`, per axis. `curvatureW` and `worldPerUV` are `vec2`, and the result is the ray's `_curvature`.
+- `ParallaxInsideUVBounds(uv, uvBounds)`: the inclusive UV-bounds test the march applies under `PARALLAX_FLAG_CLIP_UV`.
 
 ### March
 
-- A linear search of `ray._steps` samples, then one secant step between the last two samples. This is the current `ParallaxOcclusionUV` algorithm, so decal behaviour does not change.
-- `PARALLAX_FLAG_CLIP_UV`: a ray that leaves `_uvBounds` before hitting returns `_clipped`. Decals use it for their UV rectangle. Silhouette materials use it for their UV tile.
-- `PARALLAX_FLAG_CURVED` (silhouettes, after Oliveira and Policarpo 2005, *An Efficient Representation for Surface Details*): the surface is approximated locally by the quadric `z = cu * du² + cv * dv²`. The ray's depth is measured against that curved surface, not the tangent plane. A ray that rises above the curved surface before hitting the height field returns `_clipped`.
+- A linear search of `ray._steps` samples, then one secant step between the last two samples. This is the former `ParallaxOcclusionUV` algorithm, so decal behaviour does not change: `ParallaxMathTests.cpp` keeps a C++ copy of it and compares hits. The ray's UV is always `ParallaxReconstructUV(_uv, _shift, t)`, so a stored `t` rebuilds the marched UV exactly.
+- `PARALLAX_FLAG_CLIP_UV`: a ray that leaves `_uvBounds` before hitting returns `_clipped`. The test runs on each step's UV, so the exit is found to within one step, and `_uv` and `_t` then hold the first sample outside. Decals use it for their UV rectangle. Silhouette materials use it for their UV tile.
+- `PARALLAX_FLAG_CURVED` (silhouettes, after Oliveira and Policarpo 2005, *An Efficient Representation for Surface Details*): the surface is approximated locally by the quadric `z = cu * du² + cv * dv²`. The ray's depth is measured against that curved surface, not the tangent plane. A ray that rises above the curved surface before hitting the height field returns `_clipped`. With the drop `cu * (shift.x * L)² + cv * (shift.y * L)²` at ray depth `L`, the ray is back above the surface when `L` is less than the drop, and the relief is hit where `L` reaches the carved depth plus the drop. A negative curvature (concave) never clips.
 - The caller decides what `_clipped` means: silhouette materials `discard`, decals drop the decal for that fragment.
 
 ### Shadow march
 
-`PARALLAX_SHADOW_NAME` marches from the hit towards the light through the same height field and returns a soft visibility factor in [0, 1] (Tatarchuk 2006, *Dynamic Parallax Occlusion Mapping with Approximate Soft Shadows*). It is applied to **directional lights only**: it multiplies `shadowMultiplier` in the directional loop of `getLightContribution` (`lightingCalc.frag`). Point and spot lights are excluded, because their count per cluster is unbounded.
+`PARALLAX_SHADOW_NAME` marches from the hit towards the light through the same height field and returns a soft visibility factor in [0, 1] (Tatarchuk 2006, *Dynamic Parallax Occlusion Mapping with Approximate Soft Shadows*). `lightShift` is `ParallaxShiftUV` for the tangent-space direction to the light, and the march rises from the hit by `hit._t` in `steps` equal steps, moving the UV by `-lightShift` per unit of depth. At each step the penetration of the height field above the ray, weighted by `1 - i / (steps + 1)`, is the occlusion; visibility is `1 - clamp(max occlusion * PARALLAX_SHADOW_SHARPNESS, 0, 1)`, with the sharpness 4, so a wall deeper than a quarter of the relief shadows fully. A hit at the surface (`_t` of 0) or `steps` of 0 returns 1. The shadow march ignores curvature. It is applied to **directional lights only**: it multiplies `shadowMultiplier` in the directional loop of `getLightContribution` (`lightingCalc.frag`). Point and spot lights are excluded, because their count per cluster is unbounded.
 
 ## Per-pass behaviour
 

@@ -63,7 +63,7 @@ These follow established practice and stand unless the user overrides them.
 
 | Area | Finding | Source |
 |---|---|---|
-| Core | `ParallaxOcclusionUV` exists, called by nothing | `fragmentatoms/parallax.frag`, `ShaderCompilerTests.cpp` |
+| Core | `ParallaxOcclusionUV` existed, called by nothing; PR-1 replaced it with the shared core | `fragmentatoms/parallax.frag`, `ShaderCompilerTests.cpp` |
 | Material | `BumpMethod` packed into `_data.z` byte 0, `parallaxFactor` into `_emissiveAndParallax.a`. `_data.z` bytes 2 and 3 are written as 0. Shaders only test `BUMP_NONE`. | `Material::getData`, `nodeDataDefinition.cmn`, `getNormalWV` in `materialData.frag` |
 | Material | `COMPUTE_TBN` needs a normal texture and a `bumpMethod` other than `NONE` | `Material::computeAndAppendShaderDefines` |
 | Import | Assimp `DISPLACEMENT`, and `HEIGHT` when a normal map exists, load into `HEIGHTMAP` and set `PARALLAX`. `HEIGHT` without a normal map is loaded **as a normal map**. `AI_MATKEY_BUMPSCALING` is copied into `parallaxFactor`. | `DVDConverter.cpp` |
@@ -116,13 +116,14 @@ These follow established practice and stand unless the user overrides them.
 
 **Depends on.** PR-0. No consumer changes.
 
-- [ ] Create `assets/shaders/glsl/common/parallaxMath.cmn` with `ParallaxShiftUV`, `ParallaxStepCount`, `ParallaxDistanceFade`, `ParallaxReconstructUV`, `ParallaxDepthOffsetView`, `ParallaxCurvatureToRay` and the UV-bounds test. Both `.cmn` files follow `decalMath.cmn`'s C++ subset: no swizzles, no `in` or `out` qualifiers and no struct constructors.
-- [ ] Create `assets/shaders/glsl/common/parallaxMarch.cmn`, the guard-less template include. It defines `ParallaxRay`, `ParallaxHit` and the `PARALLAX_FLAG_*` values once (behind their own guard), then generates `PARALLAX_MARCH_NAME` and `PARALLAX_SHADOW_NAME` against `PARALLAX_SAMPLE_HEIGHT`, and `#undef`s all three.
-- [ ] Rewrite `fragmentatoms/parallax.frag` to instantiate the standard pair over a `sampler2DArray` layer with a channel mask (red for mesh height, alpha for decals), and remove `ParallaxOcclusionUV`. No shader calls it, but three other places name it, and all three are updated in this PR:
+- [x] Create `assets/shaders/glsl/common/parallaxMath.cmn` with `ParallaxShiftUV`, `ParallaxStepCount`, `ParallaxDistanceFade`, `ParallaxReconstructUV`, `ParallaxDepthOffsetView`, `ParallaxCurvatureToRay` and the UV-bounds test. Both `.cmn` files follow `decalMath.cmn`'s C++ subset: no swizzles, no `in` or `out` qualifiers and no struct constructors. Done, plus `ParallaxInsideUVBounds`; `ParallaxMathTests.cpp` includes both files unchanged.
+- [x] Create `assets/shaders/glsl/common/parallaxMarch.cmn`, the guard-less template include. It defines `ParallaxRay`, `ParallaxHit` and the `PARALLAX_FLAG_*` values once (behind their own guard), then generates `PARALLAX_MARCH_NAME` and `PARALLAX_SHADOW_NAME` against `PARALLAX_SAMPLE_HEIGHT`, and `#undef`s all three. Done: the file includes `parallaxMath.cmn` itself, and `ParallaxMathTests.cpp` and the shader compile test each include it twice.
+- [x] Rewrite `fragmentatoms/parallax.frag` to instantiate the standard pair over a `sampler2DArray` layer with a channel mask (red for mesh height, alpha for decals), and remove `ParallaxOcclusionUV`. No shader calls it, but three other places name it, and all three are updated in this PR:
   - the parallax case in `ShaderCompilerTests.cpp`;
   - the "Parallax occlusion mapping" and "Shader math" sections of `docs/architecture/decals.md`;
   - the PR-5 bullet of the decals plan.
-- [ ] Create `Source/UnitTests/Test-Engine/ParallaxMathTests.cpp` (add it to `TEST_ENGINE_SOURCE` in `GlobSources.cmake`). It instantiates the march over procedural height fields and covers:
+  - Done. The sampler is named by `#define PARALLAX_HEIGHT_ARRAY` before the include, because GLSL cannot pass a sampler through the generated function's fixed signature. ADR 0009's context line is updated too.
+- [x] Create `Source/UnitTests/Test-Engine/ParallaxMathTests.cpp` (add it to `TEST_ENGINE_SOURCE` in `GlobSources.cmake`). It instantiates the march over procedural height fields and covers (16 test cases, `Divide-Test-Engine "[parallax]"`, all pass):
   - a flat field at height 1 returns the start UV with `t = 0`;
   - a step, a slope and a hemisphere bump hit within one step of the analytic intersection;
   - the hit matches a C++ reference copy of the old `ParallaxOcclusionUV` algorithm, kept in the test, so decal behaviour is unchanged;
@@ -132,7 +133,7 @@ These follow established practice and stand unless the user overrides them.
   - UV-bounds clipping, and curvature clipping against a sphere whose analytic silhouette is known;
   - the shadow march returns 1 for a flat field and 0 behind a wall;
   - determinism: identical results for identical input across repeated runs.
-- [ ] `ShaderCompilerTests.cpp`: compile a fragment shader that instantiates two marches with different hooks, on both backends. This proves the template include works under the real include expansion.
+- [x] `ShaderCompilerTests.cpp`: compile a fragment shader that instantiates two marches with different hooks, on both backends. This proves the template include works under the real include expansion. Done: "The parallax march template include instantiates twice with different hooks for both rendering backends", and the decal host in the existing parallax case now calls the new API.
 
 ## PR-2. Settings, material data, mesh POM and the test scene
 

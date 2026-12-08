@@ -535,7 +535,7 @@ Landed in PR-3a: the shader and material items, the coverage guard, placeholder 
 
 **Depends on.** PR-4, and PR-1 and PR-2 of the [parallax occlusion mapping plan](parallax-occlusion-mapping-plan.md#dependencies), which change this PR's core, settings and UV clip.
 
-- [ ] Use `parallax.frag` in `decals.frag` for definitions with the height flag. Apply the POM quality setting and the distance cut-off. `ParallaxOcclusionUV` expects the view vector's x and y in UV units, but the decal tangent frame is orthonormal, so scale them per axis by the box's UV-per-metre rates (the row lengths) for non-square decals.
+- [ ] Use `parallax.frag` in `decals.frag` for definitions with the height flag: set `parallaxLayer` and `parallaxChannel` (alpha), build a `ParallaxRay` and call `ParallaxMarch`. Apply the POM quality setting and the distance cut-off. The decal tangent frame is orthonormal, so pass the box's UV-per-metre rates (the row lengths) as the per-axis `uvScale` of `ParallaxShiftUV` for non-square decals, and the instance's UV sub-rectangle as `_uvBounds` with `PARALLAX_FLAG_CLIP_UV`.
 - [ ] Add a bullet-hole definition with height to `TestDecals`, and view it at grazing angles with the camera track.
 - [ ] Check the captures:
   - the depth illusion holds at grazing angles;
