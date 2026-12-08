@@ -71,7 +71,7 @@ namespace Divide
         }
 
         const PhysicsBodyCounts counts = bodyCounts();
-        Console::printfn("[PerfMetrics] physics frames={} steps={} stepMS mean={:.3f} max={:.3f} syncMS mean={:.3f} max={:.3f} writeBackMS mean={:.3f} max={:.3f} bodies={} activeBodies={} bodyCap={} pairCap={} contactCap={} tempAllocatorMiB={} syncMatch={} syncTeleport={} syncRebase={} writeBack={} writeSkipEdit={} writeSkipLocal={} writeSkipParent={} writeReparentFail={}",
+        Console::printfn("[PerfMetrics] physics frames={} steps={} stepMS mean={:.3f} max={:.3f} syncMS mean={:.3f} max={:.3f} writeBackMS mean={:.3f} max={:.3f} bodies={} activeBodies={} bodyCap={} pairCap={} contactCap={} tempAllocatorMiB={} syncMatch={} syncTeleport={} syncRebase={} writeBack={} writeSkipEdit={} writeSkipLocal={} writeSkipParent={} writeReparentFail={} waterVolumes={} buoyant={}",
                          _perfFrames,
                          _perfSteps,
                          Time::MicrosecondsToMilliseconds<D64>(_perfStep._totalUS) / to_D64(_perfFrames),
@@ -93,7 +93,9 @@ namespace Divide
                          _perfWriteBackSkippedEdit,
                          _perfWriteBackSkippedLocal,
                          _perfWriteBackSkippedParent,
-                         _perfWriteBackReparentFail);
+                         _perfWriteBackReparentFail,
+                         counts._waterVolumes,
+                         _perfBuoyantBodies);
 
         _perfStep.resetWindow();
         _perfSync.resetWindow();
@@ -108,6 +110,7 @@ namespace Divide
         _perfWriteBackSkippedLocal = 0u;
         _perfWriteBackSkippedParent = 0u;
         _perfWriteBackReparentFail = 0u;
+        _perfBuoyantBodies = 0u;
     }
 
     TransformValues PhysicsAPIWrapper::PendingLocalTransform(const TransformComponent& transform)
