@@ -44,7 +44,7 @@
 <lod>
     <lodThresholds x="15" y="45" z="85" w="165"/>
 </lod>
-<shadowing lightBleedBias="0.0199999996" minShadowVariance="9.99999975e-06"/>
+<shadowing lightBleedBias="0.0199999996" minShadowVariance="1.00000001e-07"/>
 <dayNight enabled="false">
     <timeOfDay hour="12" minute="35" timeFactor="24"/>
     <location latitude="-12.1804504" longitude="8.12028503"/>
