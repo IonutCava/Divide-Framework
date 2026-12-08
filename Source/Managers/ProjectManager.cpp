@@ -68,13 +68,8 @@ namespace Divide
             nodesOut.append( temp );
         }
 
-        void AppendPreviewSubtree( SceneGraphNode* sgn, const float3& cameraEye, const size_t maxNodes, VisibleNodeList<>& nodesOut )
+        void AppendPreviewSubtree( SceneGraphNode* sgn, const float3& cameraEye, VisibleNodeList<>& nodesOut )
         {
-            if ( nodesOut.size() >= maxNodes )
-            {
-                return;
-            }
-
             AppendPreviewNode( sgn, cameraEye, nodesOut );
 
             const auto& children = sgn->getChildren();
@@ -82,7 +77,7 @@ namespace Divide
             const U32 childCount = children._count;
             for ( U32 i = 0u; i < childCount; ++i )
             {
-                AppendPreviewSubtree( children._data[i], cameraEye, maxNodes, nodesOut );
+                AppendPreviewSubtree( children._data[i], cameraEye, nodesOut );
             }
         }
     }
@@ -652,12 +647,14 @@ namespace Divide
             SceneNodeType::TYPE_VEGETATION
         };
 
-        static VisibleNodeList<VisibleNode, 1024> inRectList;
-        static VisibleNodeList<VisibleNode, 1024> LoSList;
+        constexpr size_t maxBoxSelectionNodes = 1024u;
+        static VisibleNodeList<VisibleNode> inRectList;
+        static VisibleNodeList<VisibleNode> LoSList;
 
         nodesOut.clear();
         inRectList.reset();
         LoSList.reset();
+        inRectList.reserveForAppend( maxBoxSelectionNodes );
         rayResults.clear();
 
         const auto& sceneGraph = activeProject()->getActiveScene()->sceneGraph();
@@ -750,7 +747,7 @@ namespace Divide
             if ( IsNodeInRect( node._node ) )
             {
                 inRectList.append( node );
-                if ( inRectList.size() == 1024 )
+                if ( inRectList.size() == maxBoxSelectionNodes )
                 {
                     break;
                 }
@@ -758,6 +755,7 @@ namespace Divide
         }
 
         //Step 2: Check Straight LoS to camera
+        LoSList.reserveForAppend( inRectList.size() );
         for ( size_t i = 0u; i < inRectList.size(); ++i )
         {
             const VisibleNode& node = inRectList.node( i );
@@ -1192,8 +1190,9 @@ namespace Divide
             SceneGraphNode* sgn = sceneGraph->findNode( nodeGUID );
             if ( sgn != nullptr )
             {
-                const size_t skySlots = includeSky ? 1u : 0u;
-                AppendPreviewSubtree( sgn, cameraEye, VisibleNodeList<>::capacity() - skySlots, nodesOut );
+                // A preview adds a subtree and optionally the sky, all of them scene graph nodes
+                nodesOut.reserveForAppend( sceneGraph->getTotalNodeCount() );
+                AppendPreviewSubtree( sgn, cameraEye, nodesOut );
 
                 if ( includeSky )
                 {
@@ -1203,6 +1202,7 @@ namespace Divide
                         AppendPreviewNode( skies.front(), cameraEye, nodesOut );
                     }
                 }
+                nodesOut.settle();
             }
         }
     }

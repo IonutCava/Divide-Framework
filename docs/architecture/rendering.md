@@ -390,6 +390,71 @@ commands. Each consumer captures the selected frame/player slot; upload and
 retirement follow that same selection. Join preparation workers before
 uploading their writes.
 
+### Node-count sizing
+
+No constant limits how many nodes a frame can draw (`Config::MAX_VISIBLE_NODES`
+no longer exists). Every container sized by a node count starts at
+`Config::NodeCapacity::INITIAL_NODE_CAPACITY` and follows the high-water mark of
+the demand it has seen. `HighWaterCapacity` (`Source/Core/Headers/HighWaterCapacity.h`)
+returns the current capacity while it holds the demand, and otherwise the demand
+plus `GROWTH_HEADROOM_PERCENT`, rounded up to `GROWTH_GRANULARITY`. Capacities
+never shrink: a steady scene performs no allocation from these containers after
+warm-up, and a camera turning back and forth reallocates nothing. Memory is
+proportional to the peak demand seen since startup: the scene graph's node count
+for culling lists, and the visible node count for each render bin. Each growth is a single
+reallocation, so the frame-time cost sits in the frame that raises the demand.
+
+Growth is legal only where no worker writes into the storage:
+
+| Container | Owner | Sizing point |
+|---|---|---|
+| Culling output | `VisibleNodeList` (`RenderPassExecutor::_visibleNodesCache`, `ProjectManager` lists) | `reserveForAppend` before the parallel cull with the scene graph's node count (or the candidate list size) |
+| Render bin items | `RenderBin::_renderBinStack` | `RenderQueue::reserveForAppend` before the parallel fill in `prepareNodeData` and `prepareRenderQueues` |
+| Indirect command pages | `IndirectCommandBufferTracker::passCapacity()` | `beginFrame()`, from the demand of earlier frames |
+| Transform and indirection tables | `s_transformBuffer`, `s_indirectionBuffer` | `RenderPassExecutor::PrepareGPUBuffers`, at the start of the render phase |
+| Sorted queues, packages, sort scratch, draw commands, moved shadow volumes | `RenderBin`, `RenderPassExecutor`, `LightPool` | Serial code, where `vector` growth keeps its capacity across frames |
+
+`VisibleNodeList::append` is lock-free. A node appended beyond the reserved
+bound (for example one added to the scene while it was being culled) goes to a
+locked spill list. `settle()` merges the spill after the join and grows the list
+to the demand, so nothing is dropped and the next frame does not spill.
+
+Which bin a node belongs to is decided during the parallel fill, so every bin
+selected for the fill reserves the full visible node count. `RenderBin::addNodeToBin`
+asserts that bound. A bin therefore costs `capacity * sizeof(RenderBinItem)`
+even when nearly empty, and the visible node count is the bound that matters.
+
+The indirect command buffer gives each pass a slice of `passCapacity()` entries
+per page. A pass that needs more (commands plus instance-count patch records)
+uses an exact-size overflow page and raises the demand; the next `beginFrame()`
+grows the capacity, and `RenderPassExecutor::prepareCommandBuffers` drops the
+regular pages so they are recreated with the new stride. The device's storage
+buffer limit caps the growth; demand beyond it keeps using overflow pages.
+
+A slot in the transform and indirection tables belongs to one `RenderingComponent`
+for its lifetime. Creating a component takes the first free slot, or extends the
+free list by the high-water policy; it never reallocates `_gpuData`. A slot
+created after the frame's `PrepareGPUBuffers` is not backed by `_gpuData` yet:
+`processVisibleNodeTransform` and `processVisibleNodeMaterial` skip it, its
+indirection-to-transform link waits in `_pendingTransformLinks`, and the next
+`PrepareGPUBuffers` grows `_gpuData`, applies the links and recreates the GPU
+buffers. `prepareNodeData` and `prepareRenderQueues` keep such a node out of the render
+bins, so it is first drawn on that frame.
+
+`Source/UnitTests/Test-Engine/RendererTests.cpp` covers the sizing policy, the
+tracker, the render bin reservation and concurrent `VisibleNodeList` fills,
+including demand past the old 8,192 node limit. Three fixed limits stay outside this
+contract:
+
+- `MAX_CONCURRENT_MATERIALS` is a separate fixed table.
+- The ECS component arena (`ECS_GLOBAL_MEMORY_CAPACITY` in
+  `Source/ThirdParty/EntityComponentSystem/include/ECS/Memory/ECSMM.h`) is 128 MB
+  and a `RenderingComponent` chunk of 512 takes about 8 MB, so a scene cannot hold
+  much more than 8,000 renderable nodes. Raising it is a memory-budget decision
+  that has not been made; with it raised locally to 512 MB, a 10,648 box scene
+  rendered 9,923 display bin items without error.
+- Box selection in `ProjectManager::getNodesInScreenRect` stops at 1,024 nodes.
+
 ## View pass order and transparency
 
 `RenderPassExecutor::doCustomPass` draws a non-shadow view in this order:
@@ -679,8 +744,10 @@ and tip rows, because grass that far away does not sway. Keep the sway inside
 
 Some backends reject zero-instance indirect draws before GPU execution. When
 GPU culling determines the visible count, preserve a valid CPU-side draw record
-and apply the count before submission. If optional patch storage is exhausted,
-fall back to the full count rather than corrupting or dropping the draw.
+and apply the count before submission. The patch records follow the draw
+commands in the same indirect command page, so they count towards the pass's
+indirect command demand ([Node-count sizing](#node-count-sizing)) and no frame
+skips patching because a page is full.
 
 ### Custom-pass Hi-Z
 

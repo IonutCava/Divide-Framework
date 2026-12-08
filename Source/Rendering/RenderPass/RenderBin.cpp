@@ -2,6 +2,7 @@
 
 #include "Headers/RenderBin.h"
 
+#include "Core/Headers/HighWaterCapacity.h"
 #include "Core/Headers/ParallelSort.h"
 
 #include "ECS/Components/Headers/BoundsComponent.h"
@@ -29,10 +30,10 @@ namespace Divide
             return;
         }
    
-        const U16 binSize = _renderBinIndex.load();
+        const U32 binSize = _renderBinIndex.load();
         if (renderOrder == RenderingOrder::BY_STATE)
         {
-            for (U16 i = 0u; i < binSize; ++i)
+            for (U32 i = 0u; i < binSize; ++i)
             {
                 RenderBinItem& item = _renderBinStack[i];
                 item._geometrySortKey = Attorney::RenderingCompRenderBin::getGeometrySortKey(item._renderable);
@@ -95,7 +96,7 @@ namespace Divide
 
         if ( _sortScratch.size() < binSize )
         {
-            _sortScratch.resize( binSize );
+            _sortScratch.resize( HighWaterCapacity( _sortScratch.size(), binSize ) );
         }
         const ParallelSortDescriptor sortDescriptor
         {
@@ -109,25 +110,34 @@ namespace Divide
         _renderBinIndex.store(0u);
     }
 
-    const RenderBinItem& RenderBin::getItem( const U16 index ) const
+    const RenderBinItem& RenderBin::getItem( const U32 index ) const
     {
         DIVIDE_ASSERT( index < _renderBinIndex.load() );
         return _renderBinStack[index];
     }
 
-    U16 RenderBin::getBinSize() const noexcept
+    U32 RenderBin::getBinSize() const noexcept
     {
         return _renderBinIndex.load();
     }
 
-    U16 RenderBin::getSortedNodes( SortedQueue& nodes ) const
+    void RenderBin::reserveForAppend( const U32 maxItems )
+    {
+        const size_t needed = to_size( _renderBinIndex.load() ) + maxItems;
+        if ( needed > _renderBinStack.size() )
+        {
+            _renderBinStack.resize( HighWaterCapacity( _renderBinStack.size(), needed ) );
+        }
+    }
+
+    U32 RenderBin::getSortedNodes( SortedQueue& nodes ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        const U16 binSize = getBinSize();
+        const U32 binSize = getBinSize();
 
         nodes.resize( binSize );
-        for ( U16 i = 0u; i < binSize; ++i )
+        for ( U32 i = 0u; i < binSize; ++i )
         {
             nodes[i] = _renderBinStack[i]._renderable;
         }
@@ -137,7 +147,9 @@ namespace Divide
 
     void RenderBin::addNodeToBin( const SceneGraphNode* sgn, const RenderStagePass renderStagePass, const F32 minDistToCameraSq )
     {
-        RenderBinItem& item = _renderBinStack[_renderBinIndex.fetch_add(1u)];
+        const U32 itemIndex = _renderBinIndex.fetch_add( 1u );
+        DIVIDE_ASSERT( itemIndex < _renderBinStack.size(), "Render bin filled past its reserved capacity" );
+        RenderBinItem& item = _renderBinStack[itemIndex];
         item._distanceToCameraSq = minDistToCameraSq;
         item._renderable = sgn->get<RenderingComponent>();
 
@@ -156,8 +168,8 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        const U16 binSize = getBinSize();
-        for ( U16 i = 0u; i < binSize; ++i )
+        const U32 binSize = getBinSize();
+        for ( U32 i = 0u; i < binSize; ++i )
         {
             RenderingComponent* rComp = _renderBinStack[i]._renderable;
             queueInOut.push_back( {
@@ -171,8 +183,8 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        const U16 binSize = getBinSize();
-        for ( U16 i = 0u; i < binSize; ++i )
+        const U32 binSize = getBinSize();
+        for ( U32 i = 0u; i < binSize; ++i )
         {
             Attorney::RenderingCompRenderBin::postRender( _renderBinStack[i]._renderable,
                                                           renderState,

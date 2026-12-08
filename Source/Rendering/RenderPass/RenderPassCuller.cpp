@@ -70,6 +70,8 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         nodesOut.reset();
+        // Visibility can only select nodes the scene graph holds, so its node count bounds the parallel appends below
+        nodesOut.reserveForAppend( sceneGraph.getTotalNodeCount() );
 
         if ( sceneState.renderState().isEnabledOption( SceneRenderState::RenderOptions::RENDER_GEOMETRY ) ||
              sceneState.renderState().isEnabledOption( SceneRenderState::RenderOptions::RENDER_WIREFRAME ) )
@@ -103,6 +105,7 @@ namespace Divide
                     }
                 }
             );
+            nodesOut.settle();
         }
 
         PostCullNodes( params, cullFlags, FilterMask( context ), nodesOut );
@@ -174,6 +177,7 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         nodesOut.reset();
+        nodesOut.reserveForAppend( nodes.size() );
 
         for ( SceneGraphNode* node : nodes )
         {
@@ -192,6 +196,7 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         nodesOut.reset();
+        nodesOut.reserveForAppend( nodes.size() );
 
         const float3& cameraEye = camera->snapshot()._eye;
         for ( SceneGraphNode* node : nodes )
