@@ -116,6 +116,87 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Creating an NVTT context does not corrupt concurrent BC1 compression", "[image_data][dds_cache]" )
+    {
+        struct MemoryOutput final : nvtt::OutputHandler
+        {
+            void beginImage( int, int, int, int, int, int ) override {}
+            void endImage() override {}
+            bool writeData( const void* data, const int size ) override
+            {
+                const U8* bytes = static_cast<const U8*>( data );
+                _bytes.insert( _bytes.end(), bytes, bytes + size );
+                return true;
+            }
+
+            std::vector<U8> _bytes;
+        };
+
+        // One flat 4x4 block per 8-bit value, so every entry of NVTT's single-colour tables is read.
+        constexpr I32 blocksPerSide = 16;
+        constexpr I32 size = blocksPerSide * 4;
+        std::vector<U8> bgra( to_size( size ) * size * 4u );
+        for ( I32 y = 0; y < size; ++y )
+        {
+            for ( I32 x = 0; x < size; ++x )
+            {
+                const U8 value = to_U8( ( y / 4 ) * blocksPerSide + x / 4 );
+                U8* pixel = &bgra[( to_size( y ) * size + x ) * 4u];
+                pixel[0] = value;
+                pixel[1] = value;
+                pixel[2] = to_U8( 255u - value );
+                pixel[3] = 255u;
+            }
+        }
+
+        nvtt::Surface image;
+        REQUIRE( image.setImage( nvtt::InputFormat_BGRA_8UB, size, size, 1, bgra.data() ) );
+
+        const auto compress = [&image]()
+        {
+            const ImageTools::DDSCache::NVTTContextScope contextScope;
+            nvtt::Context& context = contextScope.context();
+            context.enableCudaAcceleration( false );
+            nvtt::CompressionOptions compression;
+            compression.setFormat( nvtt::Format_BC1 );
+            compression.setQuality( nvtt::Quality_Normal );
+            MemoryOutput handler;
+            nvtt::OutputOptions output;
+            output.setOutputHandler( &handler );
+            output.setOutputHeader( false );
+            const bool compressed = context.compress( image, 0, 0, compression, output );
+            return compressed ? handler._bytes : std::vector<U8>{};
+        };
+
+        const std::vector<U8> reference = compress();
+        REQUIRE( reference.size() == to_size( blocksPerSide ) * blocksPerSide * 8u );
+
+        constexpr U32 iterations = 12u;
+        std::thread contextCreator( []()
+        {
+            for ( U32 i = 0u; i < iterations; ++i )
+            {
+                // Each thread creates its own context, so every fresh thread rebuilds the shared tables.
+                std::thread( []()
+                {
+                    const ImageTools::DDSCache::NVTTContextScope contextScope;
+                } ).join();
+            }
+        } );
+
+        U32 mismatches = 0u;
+        for ( U32 i = 0u; i < iterations; ++i )
+        {
+            if ( compress() != reference )
+            {
+                ++mismatches;
+            }
+        }
+        contextCreator.join();
+
+        CHECK( mismatches == 0u );
+    }
+
     TEST_CASE( "DDS conversion preserves BMP colour, alpha, and orientation", "[image_data][render_smoke][dds_cache]" )
     {
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -160,7 +241,8 @@ namespace Divide
             CheckBitmapPixels( image, true, 0.001f );
 
             {
-                nvtt::Context context;
+                const ImageTools::DDSCache::NVTTContextScope contextScope;
+                nvtt::Context& context = contextScope.context();
                 context.enableCudaAcceleration( false );
                 nvtt::CompressionOptions compression;
                 compression.setFormat( nvtt::Format_BC3 );
@@ -249,6 +331,12 @@ namespace Divide
         };
 
         const ResourcePath path{ directory.string() };
+        const std::filesystem::path cacheDirectory = ImageTools::DDSCache::CacheDirectory( path ).fileSystemPath();
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( cacheDirectory, error );
+        };
         const auto load = [&]( ImageTools::ImageData& data, ImageTools::ImportOptions& options, const char* name )
         {
             return data.loadFromFile( context, false, 0u, 0u, path, name, options );
@@ -261,7 +349,7 @@ namespace Divide
             options._waitForDDSConversion = true;
             ImageTools::ImageData data;
             REQUIRE( load( data, options, "first.bmp" ) );
-            CHECK( std::filesystem::is_regular_file( directory / "first.bmp.dds" ) );
+            CHECK( std::filesystem::is_regular_file( cacheDirectory / "first.bmp.dds" ) );
             CHECK( data.format() == GFXImageFormat::DXT5_RGBA );
             CHECK( data.mipCount() == 4u );
             REQUIRE( load( data, options, "second.bmp" ) );
@@ -279,7 +367,7 @@ namespace Divide
             REQUIRE( load( data, options, "first.bmp" ) );
             REQUIRE( data.mipCount() == 4u );
             REQUIRE( load( data, options, "second.bmp" ) );
-            CHECK( std::filesystem::is_regular_file( directory / "second.bmp.dds" ) );
+            CHECK( std::filesystem::is_regular_file( cacheDirectory / "second.bmp.dds" ) );
             CHECK( data.format() == GFXImageFormat::DXT5_RGBA );
             CHECK( data.layerCount() == 2u );
             CHECK( ImageTools::HaveCompatibleMipChains( data.imageLayers() ) );
@@ -295,13 +383,13 @@ namespace Divide
             CHECK( data.layerCount() == 2u );
             CHECK( ImageTools::HaveCompatibleMipChains( data.imageLayers() ) );
             for ( U32 i = 0u; i < 500u &&
-                  !(std::filesystem::is_regular_file( directory / "first.bmp.dds" ) &&
-                    std::filesystem::is_regular_file( directory / "second.bmp.dds" )); ++i )
+                  !(std::filesystem::is_regular_file( cacheDirectory / "first.bmp.dds" ) &&
+                    std::filesystem::is_regular_file( cacheDirectory / "second.bmp.dds" )); ++i )
             {
                 std::this_thread::sleep_for( std::chrono::milliseconds{ 10 } );
             }
-            REQUIRE( std::filesystem::is_regular_file( directory / "first.bmp.dds" ) );
-            REQUIRE( std::filesystem::is_regular_file( directory / "second.bmp.dds" ) );
+            REQUIRE( std::filesystem::is_regular_file( cacheDirectory / "first.bmp.dds" ) );
+            REQUIRE( std::filesystem::is_regular_file( cacheDirectory / "second.bmp.dds" ) );
         }
 
         SECTION( "A failed later DDS conversion cannot fall back to source data" )
@@ -309,7 +397,7 @@ namespace Divide
             options._waitForDDSConversion = true;
             ImageTools::ImageData data;
             REQUIRE( load( data, options, "first.bmp" ) );
-            REQUIRE( std::filesystem::create_directory( directory / "second.bmp.dds" ) );
+            REQUIRE( std::filesystem::create_directories( cacheDirectory / "second.bmp.dds" ) );
             CHECK_FALSE( load( data, options, "second.bmp" ) );
             CHECK( data.layerCount() == 1u );
             CHECK( data.mipCount() == 4u );
@@ -374,7 +462,7 @@ namespace Divide
             {
                 ImageTools::ImageData cached;
                 REQUIRE( load( cached, options, "normal.bmp" ) );
-                CHECK( std::filesystem::is_regular_file( directory / "normal.bmp.dds" ) );
+                CHECK( std::filesystem::is_regular_file( cacheDirectory / "normal.bmp.dds" ) );
                 CHECK( cached.format() == GFXImageFormat::DXT5_RGBA );
                 CHECK( cached.mipCount() == 4u );
                 for ( const I32 y : { 0, 7 } )
@@ -409,6 +497,12 @@ namespace Divide
             std::filesystem::remove_all( directory, error );
         };
         const ResourcePath path{ directory.string() };
+        const std::filesystem::path cacheDirectory = ImageTools::DDSCache::CacheDirectory( path ).fileSystemPath();
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( cacheDirectory, error );
+        };
 
         constexpr U16 width = 80u;
         constexpr U16 height = 2u;
@@ -474,7 +568,8 @@ namespace Divide
         const auto findCache = [&]( const std::string_view name )
         {
             const std::string prefix = std::string{ name } + ".alpha-2-";
-            for ( const auto& entry : std::filesystem::directory_iterator{ directory } )
+            std::error_code error;
+            for ( const auto& entry : std::filesystem::directory_iterator{ cacheDirectory, error } )
             {
                 if ( entry.path().filename().string().starts_with( prefix ) )
                 {
@@ -1020,5 +1115,28 @@ namespace Divide
             CHECK( std::filesystem::is_directory( target ) );
             CHECK_FALSE( std::filesystem::exists( temp ) );
         }
+    }
+
+    TEST_CASE( "Texture cache folders stay inside the versioned cache root", "[image_data][dds_cache]" )
+    {
+        const std::filesystem::path root = Paths::Textures::g_metadataLocation.fileSystemPath().lexically_normal();
+        const auto cacheFolder = []( const std::filesystem::path& source )
+        {
+            return ImageTools::DDSCache::CacheDirectory( ResourcePath{ source.string() } ).fileSystemPath().lexically_normal();
+        };
+        const auto isInsideRoot = [&root]( const std::filesystem::path& folder )
+        {
+            const std::filesystem::path relative = folder.lexically_relative( root );
+            return !relative.empty() && *relative.begin() != "..";
+        };
+
+        CHECK( cacheFolder( "assets/miscimages/skyboxes" ) == ( root / "assets/miscimages/skyboxes" ).lexically_normal() );
+
+        const std::filesystem::path absolute = std::filesystem::temp_directory_path() / "textures";
+        REQUIRE( absolute.is_absolute() );
+        CHECK( isInsideRoot( cacheFolder( absolute ) ) );
+        CHECK( cacheFolder( absolute ) != cacheFolder( "textures" ) );
+
+        CHECK( isInsideRoot( cacheFolder( "../../outside/textures" ) ) );
     }
 }
