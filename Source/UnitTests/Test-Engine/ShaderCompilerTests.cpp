@@ -681,6 +681,16 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
     }
 
     {
+        string source = "#include \"terrainUtils.cmn\"\n#include \"missing-shader-test-atom.cmn\"";
+        eastl::vector_set<U64> atoms;
+        Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
+        CHECK( source.empty() );
+        CHECK( atoms.contains( _ID( "terrainUtils.cmn" ) ) );
+        CHECK( atoms.contains( _ID( "nodeBufferedInput.cmn" ) ) );
+        CHECK( atoms.contains( _ID( "missing-shader-test-atom.cmn" ) ) );
+    }
+
+    {
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
         const std::filesystem::path tempDir = std::filesystem::temp_directory_path() /
                                               ( "divide-shader-includes-" + std::to_string( suffix ) );

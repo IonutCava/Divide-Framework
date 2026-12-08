@@ -1790,6 +1790,16 @@ namespace Divide
         frames.emplace_back( std::make_unique<Frame>( name, sourceInOut, 0u ) );
         UniqueLock<Mutex> atomLock( s_atomLock, std::defer_lock );
 
+        // A failed include still reports every atom seen so far, including a missing one, so creating or fixing it recompiles the program
+        const auto abandon = [&frames, &sourceInOut, &foundAtomIDsInOut]()
+        {
+            for ( const std::unique_ptr<Frame>& pending : frames )
+            {
+                foundAtomIDsInOut.insert( std::begin( pending->_includes ), std::end( pending->_includes ) );
+            }
+            sourceInOut.clear();
+        };
+
         while ( !frames.empty() )
         {
             Frame& frame = *frames.back();
@@ -1806,7 +1816,7 @@ namespace Divide
                 if ( frame._output.empty() )
                 {
                     Console::errorfn( "Empty shader include: {}", frame._name );
-                    sourceInOut.clear();
+                    abandon();
                     return;
                 }
 
@@ -1866,7 +1876,7 @@ namespace Divide
             if ( !match )
             {
                 Console::errorfn( "Invalid shader include in [{}] at line {}: {}", frame._name, lineNumber, line );
-                sourceInOut.clear();
+                abandon();
                 return;
             }
 
@@ -1882,7 +1892,7 @@ namespace Divide
                                      line.find_first_not_of( " \t", blockEnd + 2u ) != string::npos ) ) )
             {
                 Console::errorfn( "Invalid shader include in [{}] at line {}: {}", frame._name, lineNumber, line );
-                sourceInOut.clear();
+                abandon();
                 return;
             }
 
@@ -1901,7 +1911,7 @@ namespace Divide
             if ( !found )
             {
                 Console::errorfn( "Invalid shader include type in [{}] at line {}: {}", frame._name, lineNumber, includeFile );
-                sourceInOut.clear();
+                abandon();
                 return;
             }
 
@@ -1911,7 +1921,7 @@ namespace Divide
                 if ( frames[i]->_atomID == atomID )
                 {
                     Console::errorfn( "Cyclic shader include in [{}] at line {}: {}", frame._name, lineNumber, includeFile );
-                    sourceInOut.clear();
+                    abandon();
                     return;
                 }
             }
@@ -1927,7 +1937,7 @@ namespace Divide
                    frames.size() + cached->second._maxIncludeDepth > s_maxHeaderRecursionLevel ) )
             {
                 Console::errorfn( LOCALE_STR( "ERROR_GLSL_INCLUD_LIMIT" ) );
-                sourceInOut.clear();
+                abandon();
                 return;
             }
 
@@ -1952,7 +1962,7 @@ namespace Divide
             if ( readFile( filePath, includeFile, FileType::TEXT, source ) != FileError::NONE )
             {
                 Console::errorfn( LOCALE_STR( "ERROR_GLSL_NO_INCLUDE_FILE" ), frame._name, lineNumber, includeFile );
-                sourceInOut.clear();
+                abandon();
                 return;
             }
             SetSourceHash( atomID, ShaderCache::HashSourceText( source ) );
