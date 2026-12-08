@@ -22,9 +22,10 @@ Status: planned. Implementation lands in the PRs of [the parallax occlusion mapp
 - **D4. Quality.** `rendering.parallax.quality` is Off, Low or High and sets the step range and fade distance. Self-shadowing, silhouettes and pixel depth offset are separate switches, and each applies only to materials that opt in. The setting replaces `terrain.parallaxMode` and `rendering.decals.parallaxQuality`.
 - **D5. Pixel depth offset is a per-material opt-in.** It is off by default and takes effect only while POM is compiled in. Materials that use it, or silhouettes, draw in the `ALPHA_TESTED` bin with depth writes, the shader-computed normal path and their own cull mode. They leave the pre-pass, so Hi-Z, SSAO and SSR do not see them.
 - **D6. Silhouettes** discard rays that leave the material's UV bounds or rise above a locally quadric surface built from per-vertex curvature (Oliveira and Policarpo 2005). Import always computes curvature on the CPU. The GPU stream, a second vertex stream, exists only while a material using the mesh opts in. Without it, silhouettes use the UV bounds only.
-- **D7. Self-shadowing** applies to directional lights only.
+- **D7. Self-shadowing** applies to directional lights only. Decals may opt in per definition.
 - **D8. Zero cost when absent.** A material without height compiles no POM code. Missing or broken height sources show a procedural checker height and log once; they never fail a load.
-- **D9. Excluded renderers.** Vegetation, water, sky, particles, the infinite plane and impostors do not get POM.
+- **D9. Excluded renderers.** Grass, water, sky, particles, the infinite plane and impostors do not get POM. Tree bark may opt in like any mesh material.
+- **D11. Terrain layers blend by height** when the terrain descriptor enables it, and the POM height hook uses the same blend weights as shading.
 - **D10. Height is cooked, not trusted.** Height textures follow [ADR 0010](0010-cooked-assets.md) and [ADR 0011](0011-gltf-asset-conventions.md): the single-channel profile fixes the layout, and channel mappings take height from separate or pre-packed sources. The march reads red without checking.
 
 ## Consequences

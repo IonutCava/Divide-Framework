@@ -145,7 +145,8 @@ These are per-material opt-ins, each behind its own global switch. Both also req
 
 - Each climate layer's `Displacement.jpg` stays in the "Terrain Extra Maps" array on `TextureSlot::METALNESS`, cooked as single-channel BC4. The terrain height hook samples it; nothing samples it today. Its layer order matches the albedo and normal arrays. It is bound with `useInGeometryPasses` false today (`Terrain::load`), and the pre-pass binds `METALNESS` only for packed OMR, so terrain POM binds it in the geometry passes explicitly.
 - The march runs in base terrain UV space (`VAR._texCoord`). Each layer's UV is derived from the shifted base UV, so one hit fraction `t` serves every layer.
-- The height hook blends the heights of the strongest splat layers: one layer at Low and two at High. Splat weights are read once at the start UV, not on every step.
+- The height hook blends the heights of the strongest splat layers: one layer at Low and two at High. Splat weights are read once at the start UV, not on every step. Each layer's height is scaled by its relief multiplier (default 1).
+- With the descriptor's `heightBlend` on, layers blend by height (Mishkinis 2013) through `common/heightBlend.cmn`: `m = max(h + w) - depth`, `b = max(h + w - m, 0)`, normalised. The march hook and the shading use the same weights, so a higher layer pokes through a lower one in both the relief and the colour.
 - Anti-tiling (`textureNoTile`) is evaluated once at the start UV. The march samples only the tap with the largest blend weight. The final albedo and normal samples use all taps at the shifted UV.
 - The pre-pass marches and stores `t` (with the blended roughness at the shifted UV), and the main pass rebuilds the UV, as for meshes. Terrain keeps its forced early fragment tests and never uses depth offset or silhouettes.
 - Planar reflection and refraction stages, such as water reflecting terrain, march with the Low range. Cube reflections and shadow passes do not march.
@@ -161,15 +162,19 @@ These are per-material opt-ins, each behind its own global switch. Both also req
 - `_shift` uses the box's per-axis UV rates for non-square decals.
 - `PARALLAX_FLAG_CLIP_UV` uses the instance's UV sub-rectangle. A clipped ray drops the decal for that fragment.
 - The definition's `_parallax` range and distance are clamped by the global quality tier.
-- Decals never write depth. They have no silhouettes beyond the rectangle clip and no self-shadow.
+- Decals never write depth. They have no silhouettes beyond the rectangle clip. Self-shadowing is a per-definition opt-in, off by default (plan PR-9).
 - Decals are evaluated in colour passes only ([ADR 0007](../decisions/0007-clustered-decals.md) D3), so decal POM runs per sample under MSAA.
 - Decals project from the geometric world position. On a POM receiver a decal lies on the top of the relief, not in its hollows.
+
+### Trees
+
+Trees draw through `material.glsl` and follow the mesh rule. Bark materials may opt in. Leaf materials have no height and compile no march. The distance fade bounds the cost across many instances, and bark and leaves must be separate materials for bark to opt in alone.
 
 ### Surfaces without POM
 
 | Renderer | Reason |
 |---|---|
-| Vegetation (`grass.glsl`, and trees through `material.glsl`) | Thin cutouts drawn in large instance counts, with wind animation. The relief would not read and the cost multiplies with instances. `Vegetation.cpp` adds `NO_PARALLAX` to the tree material, as it adds `NO_DECALS`. |
+| Grass (`grass.glsl`) | Thin cutouts drawn in large instance counts, with wind animation. The relief would not read and the cost multiplies with instances. |
 | Water (`water.glsl`) | Animated normals and refraction; there is no static height field |
 | Sky (`sky.glsl`) | Not a surface. Its `HEIGHTMAP` slot holds a weather texture, and its `bumpMethod` is never a parallax mode, so the mesh rule never fires for it. |
 | Particles (`particles.glsl`) | Camera-facing billboards |
@@ -259,6 +264,7 @@ Shadow marches use half the view step range, with a minimum of 4. The editor exp
 | Self-shadow, one directional light | 0.3 ms; 1.2 ms at 4x MSAA, because the main pass shades per sample | Off |
 | Silhouettes and depth offset, 25% of the screen | 0.4 ms | Off |
 | Terrain, High, two layers | 0.7 ms | Not used |
+| Terrain height blending, four layers, POM Off | 0.15 ms | 0.4 ms |
 | Display march at 4x MSAA | Within 10% of no MSAA | MSAA off |
 
 Decal POM budgets stay in [Decals](decals.md#budgets).

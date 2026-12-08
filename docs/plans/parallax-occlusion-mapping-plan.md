@@ -10,7 +10,7 @@ This plan adds parallax occlusion mapping (POM) to every surface that renders he
 
 The contract is [Parallax occlusion mapping](../architecture/parallax.md), and the decisions are in [ADR 0009](../decisions/0009-parallax-occlusion-mapping.md). This plan holds the order of work, the checklists and the evidence.
 
-Eight PRs, in order, after the cooked-assets PR-2 they depend on:
+Ten PRs, in order, after the cooked-assets PR-2 they depend on:
 
 | PR | Content |
 |---|---|
@@ -23,6 +23,8 @@ Eight PRs, in order, after the cooked-assets PR-2 they depend on:
 | PR-5 | Self-shadowing |
 | PR-6 | Pixel depth offset and UV-bounds silhouettes |
 | PR-7 | Curvature silhouettes for curved meshes |
+| PR-8 | Height-based terrain layer blending |
+| PR-9 | Decal self-shadowing |
 
 Every path and symbol named here exists on `origin/dvd/decals-pr3` at `7d99e0b3e7`, except files marked "Create" and the BC7 code from #158 (`origin/dvd/image-bc7-layers`). Links to the cooked assets plan, ADRs 0010 and 0011 and the asset pipeline's Cooking section point at branch `dvd/cooked-assets-plan` and resolve once it merges.
 
@@ -36,6 +38,10 @@ The user answered these before the plan was written:
 - **Height storage.** The user wants good normal precision and left the height location to the plan. Height is a separate single-channel texture, cooked to BC4 (ADR 0009 D2). This follows glTF's one-texture-per-purpose style.
 - **Cooked assets.** The user wants the runtime to use only cooked assets, with profiles enforcing layouts and shaders trusting them, in its own utility PR track. That track is the [cooked assets plan](cooked-assets-plan.md) ([ADR 0010](../decisions/0010-cooked-assets.md)).
 - **glTF reference.** glTF is the reference for asset decisions ([ADR 0011](../decisions/0011-gltf-asset-conventions.md)).
+- **Defaults.** `XML/config.xml` defaults to quality High with self-shadow, silhouettes and depth offset on. They take effect only for materials that opt in.
+- **Decal self-shadowing.** Wanted as a later option (PR-9).
+- **Tree bark.** Bark materials may opt into POM. Trees do not get `NO_PARALLAX`.
+- **Terrain layers.** A per-layer relief multiplier is possible, and height-based blending between layer types must be considered together with POM. The plan adds both: the multiplier in PR-4 and height-based blending in PR-8.
 
 ## Assumptions
 
@@ -45,7 +51,7 @@ These follow established practice and stand unless the user overrides them.
 - Self-shadowing covers directional lights only, as in Tatarchuk 2006 and Unreal's POM shadow input.
 - Shadow passes never march. Unreal and Frostbite also leave POM out of shadow depth by default.
 - `parallaxFactor` keeps Unreal's "height ratio" meaning: UV units, not metres.
-- Default settings in `XML/config.xml`: quality High, with all three switches on. They take effect only for materials that opt in. The defaults are the user's call (see open questions).
+- Height-based layer blending follows Mishkinis 2013, *Advanced Terrain Texture Splatting*, the same approach as the height blend in Unreal's landscape layers and Unity HDRP terrain.
 
 ## How to read this
 
@@ -145,7 +151,7 @@ These follow established practice and stand unless the user overrides them.
 
 - [ ] Pack the parallax flags into `NodeMaterialData::_data.z` byte 2 in `Material::getData`, with accessors in `nodeDataDefinition.cmn`. Extend the layout checks in `RendererTests.cpp`.
 - [ ] Add `parallaxSelfShadow`, `parallaxSilhouette` and `parallaxDepthOffset` to `Material::Properties`, with XML save and load in `MaterialProperties.cpp`.
-- [ ] In `Material::computeAndAppendShaderDefines`, add `HAS_PARALLAX` under the contract's rules (parallax `bumpMethod` plus a bound `HEIGHTMAP` texture), and make it imply `COMPUTE_TBN` even without a normal texture. Honour `NO_PARALLAX`. Add `NO_PARALLAX` to the tree material in `Vegetation.cpp`.
+- [ ] In `Material::computeAndAppendShaderDefines`, add `HAS_PARALLAX` under the contract's rules (parallax `bumpMethod` plus a bound `HEIGHTMAP` texture), and make it imply `COMPUTE_TBN` even without a normal texture. Honour `NO_PARALLAX`. Trees get no `NO_PARALLAX`: bark materials opt in through the normal rule, and leaf materials without height compile no march.
 - [ ] Generate tangents for `Box3D` and `Sphere3D`, as `Quad3D` does with `computeTangents()`. Without them, `COMPUTE_TBN` has no tangent input.
 - [ ] Change the `parallaxFactor` default to 0.05 and the editor slider range to [0, 0.2].
 
@@ -176,7 +182,7 @@ These follow established practice and stand unless the user overrides them.
 - [ ] Coverage guard in `Source/UnitTests/Test-Engine/ParallaxTests.cpp`. Every `SceneNodeType` maps to a POM consumer (mesh, terrain) or to an explicit "no POM" entry with its reason. Adding a node type without an entry fails and names it.
 - [ ] Consumer guard: for each consumer and each pass that marches, compile the program with `HAS_PARALLAX` and check that the march survives preprocessing. An atom check alone is not enough, because include expansion records atoms even inside a false `#if`. Check the preprocessed source for the instantiated march name, or the SPIR-V for it.
 - [ ] Single-implementation guard: no GLSL file under `assets/shaders/glsl` other than the three core files declares a function whose name starts with `Parallax`.
-- [ ] Define tests: `HAS_PARALLAX` appears only with height and a parallax `bumpMethod`; quality Off removes it; `NO_PARALLAX` wins.
+- [ ] Define tests: `HAS_PARALLAX` appears only with height and a parallax `bumpMethod`; quality Off removes it; `NO_PARALLAX` wins; a tree bark material with height gets it, and a leaf material without height does not.
 - [ ] XML round trip of the new material fields.
 
 **Smoke**
@@ -215,6 +221,7 @@ These follow established practice and stand unless the user overrides them.
 
 - [ ] `Terrain::load`: cook the "Terrain Extra Maps" array with the single-channel profile, keep it on `METALNESS`, bind it in the geometry passes (it uses `useInGeometryPasses` false today, and the pre-pass binds `METALNESS` only for packed OMR), and check its layer order matches the albedo and normal arrays. Add `HAS_PARALLAX` to the terrain defines from the quality setting, because terrain ignores material XML.
 - [ ] Remove `Terrain::ParallaxMode` and its config path. Add the relief depth in metres to `TerrainDescriptor` as data, saved with the descriptor and editable in the terrain editor. The shader converts it to each layer's UV with that layer's tile factor.
+- [ ] Add a per-layer relief multiplier, default 1, stored and edited next to each layer's tile factors. It scales that layer's height before blending.
 - [ ] Planar reflection and refraction stages march terrain with the Low range; cube reflections do not.
 - [ ] `terrainSplatting.frag`: instantiate the terrain march with a hook that blends the strongest one (Low) or two (High) splat layers. Read splat weights and anti-tiling transforms once at the start UV, and march only the strongest anti-tiling tap.
 - [ ] Pre-pass (`GetTerrainNormalWVAndRoughness`) marches and stores `t`; `BuildTerrainData` rebuilds the UV. Fade POM out with the underwater blend.
@@ -277,6 +284,29 @@ Lives in the [decals plan](clustered-decals-plan.md#pr-5-parallax-occlusion-mapp
 - [ ] Smoke `TestParallax`: the sphere and cylinder show carved silhouettes. Measure the cost against the silhouette budget.
 - [ ] Mark the parts of `docs/architecture/parallax.md` that landed as implemented.
 
+## PR-8. Height-based terrain layer blending
+
+**Depends on.** PR-4.
+
+- [ ] Create `assets/shaders/glsl/common/heightBlend.cmn` in the C++ subset `decalMath.cmn` uses. It turns splat weights `w` and layer heights `h` (each scaled by its relief multiplier) into blend weights: `m = max(h + w) - depth`, `b = max(h + w - m, 0)`, normalised. `depth` is the transition depth.
+- [ ] `terrainSplatting.frag` uses those weights for albedo, normal and roughness, with heights sampled at the shifted UV.
+- [ ] The terrain march's height hook returns the height of the blended surface, the blend weights applied to the layer heights, from the same helper. The relief and the layer borders then agree: a stone layer pokes through sand where its height is greater.
+- [ ] `TerrainDescriptor` gains `heightBlend` (off by default, so existing terrains render as today) and the transition depth, saved with the descriptor and editable in the terrain editor. With POM Off, height blending still works: it costs one BC4 fetch per sampled layer.
+- [ ] Tests in `ParallaxMathTests.cpp`: weights sum to 1; equal heights reduce to the splat weights; a transition depth of 0 picks the highest layer; the march over the blended height matches an analytic step between two layers.
+- [ ] `TestParallax`'s terrain patch turns `heightBlend` on. Captures across the splat boundary with POM Off and High show the same borders.
+- [ ] Measure the cost at Low and High, with and without POM, and add it to the budget table.
+- [ ] Document the blend in the terrain section of `parallax.md` and in [Asset pipeline](../architecture/asset-pipeline.md#terrain-material-data).
+
+## PR-9. Decal self-shadowing
+
+**Depends on.** PR-5 and decal PR-5.
+
+- [ ] Decal definitions gain a self-shadow flag, off by default. Decals that set it run the shadow march for directional lights, under `rendering.parallax.selfShadow`, using the same file-scope state as PR-5.
+- [ ] Decals run per sample under MSAA, so measure at 0x and 4x MSAA and add a decal self-shadow row to the [decal budgets](../architecture/decals.md#budgets).
+- [ ] Tests: the flag round-trips through the definition; a flat decal height is unshadowed.
+- [ ] Smoke `TestParallax` with a self-shadowing decal on the low-sun wall.
+- [ ] Update the decal section of `parallax.md`.
+
 ## Validation
 
 **Test scene.** `TestParallax` (PR-2 onwards) is static apart from its camera script. Its known per-run variation is none, so any capture difference outside tolerance is a regression.
@@ -298,7 +328,6 @@ The baseline comparison needs `-ReferenceDirectory` from #152. Until it merges, 
 ## Out of scope
 
 - POM in shadow maps, including shadow-pass silhouettes and depth offset.
-- Height-based blending of terrain splat layers. Height is available after PR-4, so this is a natural follow-up.
 - Triplanar terrain mapping. The engine has none today.
 - Tessellated displacement of mesh materials.
 - Shell or prism extrusion for raised relief.
@@ -316,7 +345,4 @@ The baseline comparison needs `-ReferenceDirectory` from #152. Until it merges, 
 
 ## Open questions
 
-1. **Default settings.** Should `XML/config.xml` default to quality High with all three switches on? Low-end machines would then rely on the user lowering it.
-2. **Decal self-shadowing.** It is left out to keep decal cost predictable under MSAA. Should it become an option later?
-3. **Trees.** Bark is the one vegetation surface where POM could read up close. Keep `NO_PARALLAX` on trees, or let bark materials opt in?
-4. **Terrain scale.** Terrain relief depth is one terrain-wide value in metres. Should each layer also get its own multiplier, next to its tile factors?
+None. The four earlier questions were answered on 2026-12-08 and are recorded under Confirmed decisions.
