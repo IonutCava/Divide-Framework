@@ -24,12 +24,8 @@ bool Action::eligibleFor(const WorldState& ws) const {
     }
 
     for (const auto& precond : preconditions_) {
-        try {
-            if (ws.vars_.at(precond.first) != precond.second) {
-                return false;
-            }
-        }
-        catch (const std::out_of_range&) {
+        const auto it = ws.vars_.find(precond.first);
+        if (it == ws.vars_.end() || it->second != precond.second) {
             return false;
         }
     }

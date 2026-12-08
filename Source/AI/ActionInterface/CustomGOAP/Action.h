@@ -8,14 +8,16 @@
 
 #pragma once
 
+#include <EASTL/vector_map.h>
+
 namespace Divide {
 namespace goap {
     struct WorldState;
 
     class Action {
     public: 
-        using operations = hashMap<I32, bool>;
-        using operationsIterator = hashMap<I32, bool>::const_iterator;
+        using operations = eastl::vector_map<I32, bool>;
+        using operationsIterator = operations::const_iterator;
 
         virtual ~Action() = default;
         Action(const Action&) = default;
