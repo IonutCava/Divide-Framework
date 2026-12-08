@@ -934,6 +934,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/FrameArenaTests.cpp
                         UnitTests/Test-Engine/FrameListenerTests.cpp
                         UnitTests/Test-Engine/FullscreenToggleTests.cpp
+                        UnitTests/Test-Engine/GOAPPlannerTests.cpp
                         UnitTests/Test-Engine/GeometryShapeTests.cpp
                         UnitTests/Test-Engine/GUIButtonTests.cpp
                         UnitTests/Test-Engine/ImageToolsTests.cpp
