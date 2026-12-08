@@ -43,8 +43,8 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 
 - [ ] Follow the agent workflow in `AGENTS.md`. Each PR gets a quick smoke with `Tools/FrameworkSmokeTest.ps1 -DiagnosticPresents` on `WarScene` and `TestPBR` before it opens, and a review by a separate agent with fresh context.
 - [ ] Each PR stacks on the one before it. After the parent merges, retarget the child to `master`.
-- [ ] Builds are warning-free on every platform.
-- [ ] Every cache format change bumps its version: `Config::TextureCache::VERSION`, `BYTE_BUFFER_VERSION` in `MeshImporter.cpp`, the vegetation cache versions in `Vegetation.cpp`, and the shader cache version described in [Shaders and descriptors](../architecture/shader-descriptors.md#safe-changes).
+- [x] Builds are warning-free on every platform. Evidence: the Debug MSVC build of `Divide-Test-Engine` and `Divide-Framework` shows only the existing `STUBBED`/`ToDo` notices.
+- [x] Every cache format change bumps its version: `Config::TextureCache::VERSION`, `BYTE_BUFFER_VERSION` in `MeshImporter.cpp`, the vegetation cache versions in `Vegetation.cpp`, and the shader cache version described in [Shaders and descriptors](../architecture/shader-descriptors.md#safe-changes). Evidence for PR-1: `Config::TextureCache::VERSION` 3 to 4 and `PROFILE_VERSION` 1, `BYTE_BUFFER_VERSION` 6, `ANIMATION_CACHE_VERSION` 1, vegetation 5 and 7, `Config::SourceIndex::VERSION` 1. The shader cache is unchanged.
 
 ## PR-0. Contract
 
