@@ -1765,7 +1765,12 @@ namespace Divide
         }
         glswSetPath(( Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator).c_str(), ".glsl" );
 
-        _usedAtomIDs.clear();
+        eastl::vector_set<U64> usedAtomIDs;
+        SCOPE_EXIT
+        {
+            LockGuard<SharedMutex> lock( s_programLock );
+            _usedAtomIDs = MOV( usedAtomIDs );
+        };
 
         std::array<U64, to_base( ShaderType::COUNT )> orderedFiles{};
         size_t orderedFileCount = 0u;
@@ -1779,7 +1784,7 @@ namespace Divide
             fileData[fileHash]._modules.push_back( shaderDescriptor );
             ShaderModuleDescriptor& newDescriptor = fileData[fileHash]._modules.back();
             newDescriptor._defines.insert( end( newDescriptor._defines ), begin( _descriptor._globalDefines ), end( _descriptor._globalDefines ) );
-            _usedAtomIDs.insert( _ID( shaderDescriptor._sourceFile.c_str() ) );
+            usedAtomIDs.insert( _ID( shaderDescriptor._sourceFile.c_str() ) );
         }
 
         UniformBlockLayouts uniformBlocks{};
@@ -1820,7 +1825,7 @@ namespace Divide
                 stageData._shaderName.append( ("." + shaderAtomExtensionName[to_U8(type)]).c_str() );
                 stageData._shaderName.append( Util::StringFormat( ".p{:016x}", precedingStagesHash ).c_str() );
 
-                if ( !loadSourceCode( data._defines, overwrite, stageData, uniformBlocks ) )
+                if ( !loadSourceCode( data._defines, overwrite, stageData, uniformBlocks, usedAtomIDs ) )
                 {
                     Console::errorfn(LOCALE_STR("ERROR_SHADER_LOAD_SOURCE_CODE_FAILED"), stageData._shaderName.c_str(), overwrite ? "TRUE" : "FALSE");
                     return false;
@@ -2147,7 +2152,8 @@ namespace Divide
     }
 
     bool ShaderProgram::loadSourceCode( const ModuleDefines& defines, const bool reloadExisting,
-                                        LoadData& loadDataInOut, UniformBlockLayouts& uniformBlocksInOut )
+                                        LoadData& loadDataInOut, UniformBlockLayouts& uniformBlocksInOut,
+                                        eastl::vector_set<U64>& usedAtomIDsInOut )
     {
         PROFILE_SCOPE( "Shader source loading", Profiler::Category::Streaming );
 
@@ -2178,7 +2184,7 @@ namespace Divide
                 {
                     loadDataInOut._reflectionData._pushConstantsState = DetectPushConstantsUsage( loadDataInOut._sourceCodeGLSL, s_renderAPI );
                 }
-                _usedAtomIDs.insert( begin( atomIDs ), end( atomIDs ) );
+                usedAtomIDsInOut.insert( begin( atomIDs ), end( atomIDs ) );
                 return true;
             }
         }
@@ -2215,7 +2221,7 @@ namespace Divide
         loadDataInOut._reflectionData._pushConstantsState = DetectPushConstantsUsage( loadDataInOut._sourceCodeGLSL, s_renderAPI );
         SaveToCache( LoadData::ShaderCacheType::REFLECTION, loadDataInOut, atomIDs );
 
-        _usedAtomIDs.insert( begin( atomIDs ), end( atomIDs ) );
+        usedAtomIDsInOut.insert( begin( atomIDs ), end( atomIDs ) );
         return true;
     }
 

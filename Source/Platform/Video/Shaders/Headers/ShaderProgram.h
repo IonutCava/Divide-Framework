@@ -295,7 +295,8 @@ namespace Divide
         bool loadSourceCode( const ModuleDefines& defines,
                              bool reloadExisting,
                              LoadData& loadDataInOut,
-                             UniformBlockLayouts& uniformBlocksInOut );
+                             UniformBlockLayouts& uniformBlocksInOut,
+                             eastl::vector_set<U64>& usedAtomIDsInOut );
 
         static U8 FindUniformBlockIndex( const UniformBlockLayouts& uniformBlocks,
                                          const Reflection::UniformsSet& uniforms ) noexcept;
@@ -353,6 +354,7 @@ namespace Divide
 
     protected:
         vector<UniformBlockUploader> _uniformBlockBuffers;
+        /// Written only while holding s_programLock exclusively; OnAtomChange reads it under the shared lock.
         eastl::vector_set<U64> _usedAtomIDs;
 
     protected:

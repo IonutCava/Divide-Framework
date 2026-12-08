@@ -32,6 +32,12 @@ OpenGL's SPIR-V ingestion path is not supported by the current configuration;
 keep OpenGL on GLSL unless that path has been validated. Check
 `XML/config.xml` and the shader cache settings before changing backend inputs.
 
+Editing a shader atom recompiles every program that includes it.
+`ShaderProgram::OnAtomChange` runs on the file-watcher thread and scans each
+program's `_usedAtomIDs` under a shared `s_programLock`. A load builds the new
+atom set locally and swaps it in under an exclusive `s_programLock`, so the
+watcher never sees a set that is being rebuilt.
+
 Preprocessing must fail explicitly on missing shader sections, unresolved
 includes, invalid reflection, or incompatible cache data. Do not silently drop
 shader source or pass incomplete binary data to a backend.
