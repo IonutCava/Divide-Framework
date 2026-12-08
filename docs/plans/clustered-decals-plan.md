@@ -435,9 +435,9 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
 
 **Smoke tooling**
 
-- [ ] Extend `Tools/SmokeFrameDiff.ps1` with a `-ReferenceDirectory <dir>` mode that compares same-named frames across two runs. Today it compares only consecutive frames in one directory.
-- [ ] Extend `Tools/FrameworkSmokeTest.ps1` with `-MSAASamples <n>`, forwarded as `--smokeMSAASamples=<n>`. It overrides `rendering.MSAASamples` in memory, the same way music is overridden, and records it in the `START` event.
-- [ ] Update [Rendering smoke diagnosis](../architecture/rendering.md#framework-smoke-diagnosis) for both changes.
+- [x] Extend `Tools/SmokeFrameDiff.ps1` with a `-ReferenceDirectory <dir>` mode that compares same-named frames across two runs. Today it compares only consecutive frames in one directory.
+- [x] Extend `Tools/FrameworkSmokeTest.ps1` with `-MSAASamples <n>`, forwarded as `--smokeMSAASamples=<n>`. It overrides `rendering.MSAASamples` in memory, the same way music is overridden, and records it in the `START` event.
+- [x] Update [Rendering smoke diagnosis](../architecture/rendering.md#framework-smoke-diagnosis) for both changes.
 
 **Tests**
 
