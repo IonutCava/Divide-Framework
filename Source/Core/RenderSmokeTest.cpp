@@ -1297,6 +1297,8 @@ namespace Divide::RenderSmokeTest
         appendU64( "ext_jolt_bytes", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::JOLT )]._bytes );
         appendU64( "ext_detour_count", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::DETOUR )]._count );
         appendU64( "ext_detour_bytes", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::DETOUR )]._bytes );
+        appendU64( "ext_pugixml_count", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::PUGIXML )]._count );
+        appendU64( "ext_pugixml_bytes", summary._externalTotals[to_base( Memory::ExternalAllocationOrigin::PUGIXML )]._bytes );
 
         appendU64( "unticketed_waits", summary._unticketedWaits );
         appendU64( "late_admissions", summary._lateAdmissions );
