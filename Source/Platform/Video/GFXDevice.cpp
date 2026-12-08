@@ -713,6 +713,7 @@ namespace Divide
 
         IMPrimitive::InitStaticData();
         ShaderProgram::InitStaticData();
+        ShaderCache::PruneStaleVariantsAsync( context() );
         Texture::OnStartup();
         RenderPassExecutor::OnStartup( *this );
 
@@ -1544,6 +1545,7 @@ namespace Divide
         // Close the rendering API
         _api->closeRenderingAPI();
         _api.reset();
+        ShaderCache::LogStats();
         ClearDebugMessages();
         LockGuard<Mutex> lock( _graphicsResourceMutex );
         if ( !_graphicResources.empty() )
