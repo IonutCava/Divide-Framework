@@ -120,6 +120,49 @@ FileError writeFile(const ResourcePath& filePath, const std::string_view fileNam
     return FileError::FILE_NOT_FOUND;
 }
 
+FileError writeFileReplacing(const ResourcePath& filePath, const std::string_view fileName, const std::span<const std::span<const Byte>> parts)
+{
+    size_t totalSize = 0u;
+    for (const std::span<const Byte> part : parts)
+    {
+        totalSize += part.size();
+    }
+
+    if (filePath.empty() || fileName.empty() || totalSize == 0u)
+    {
+        return FileError::FILE_NOT_FOUND;
+    }
+
+    if (!pathExists(filePath) && createDirectory(filePath) != FileError::NONE)
+    {
+        return FileError::FILE_CREATE_ERROR;
+    }
+
+    const string temporaryName = string{ fileName.data(), fileName.size() } + ".tmp";
+    {
+        std::ofstream outputFile((filePath / temporaryName).fileSystemPath(), std::ios::out | std::ios::binary | std::ios::trunc);
+        for (const std::span<const Byte> part : parts)
+        {
+            outputFile.write(reinterpret_cast<const char*>(part.data()), to_I64(part.size()));
+        }
+        outputFile.close();
+        if (!outputFile)
+        {
+            const FileError removeError = deleteFile(filePath, temporaryName);
+            DIVIDE_UNUSED(removeError);
+            return FileError::FILE_WRITE_ERROR;
+        }
+    }
+
+    const FileError moveError = moveFile(filePath, temporaryName, filePath, fileName);
+    if (moveError != FileError::NONE)
+    {
+        const FileError removeError = deleteFile(filePath, temporaryName);
+        DIVIDE_UNUSED(removeError);
+    }
+    return moveError;
+}
+
 string stripQuotes( const std::string_view input)
 {
 
@@ -252,6 +295,86 @@ FileError fileLastWriteTime(const ResourcePath& filePathAndName, U64& timeOutSec
     timeOutSec = to_U64(std::chrono::duration_cast<std::chrono::seconds>(timeStamp).count());
 
     return FileError::NONE;
+}
+
+I64 fileSystemTimeNow() noexcept
+{
+    return to_I64(std::chrono::duration_cast<std::chrono::seconds>(std::filesystem::file_time_type::clock::now().time_since_epoch()).count());
+}
+
+FileError pathLastWriteTime(const ResourcePath& path, I64& timeOutSec)
+{
+    std::error_code ec;
+    const auto timeStamp = std::filesystem::last_write_time(path.fileSystemPath(), ec).time_since_epoch();
+    if (ec)
+    {
+        return ec == std::errc::no_such_file_or_directory ? FileError::FILE_NOT_FOUND : FileError::FILE_READ_ERROR;
+    }
+
+    timeOutSec = to_I64(std::chrono::duration_cast<std::chrono::seconds>(timeStamp).count());
+    return FileError::NONE;
+}
+
+FileError setPathLastWriteTime(const ResourcePath& path, const I64 timeSec)
+{
+    using FileClockDuration = std::filesystem::file_time_type::duration;
+
+    std::error_code ec;
+    const std::filesystem::file_time_type timeStamp{ std::chrono::duration_cast<FileClockDuration>(std::chrono::seconds{ timeSec }) };
+    std::filesystem::last_write_time(path.fileSystemPath(), timeStamp, ec);
+    if (ec)
+    {
+        return ec == std::errc::no_such_file_or_directory ? FileError::FILE_NOT_FOUND : FileError::FILE_WRITE_ERROR;
+    }
+
+    return FileError::NONE;
+}
+
+bool getAllDirectoriesInDirectory(const ResourcePath& path, vector<ResourcePath>& namesInOut)
+{
+    bool ret = false;
+
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(path.fileSystemPath(), ec); !ec && it != std::filesystem::directory_iterator{}; it.increment(ec))
+    {
+        std::error_code entryError;
+        if (it->is_symlink(entryError) || !it->is_directory(entryError))
+        {
+            continue;
+        }
+
+        namesInOut.emplace_back(it->path().filename().string());
+        ret = true;
+    }
+
+    return ret;
+}
+
+bool getFilesInDirectory(const ResourcePath& path, vector<ResourcePath>& namesInOut)
+{
+    bool ret = false;
+
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(path.fileSystemPath(), ec); !ec && it != std::filesystem::directory_iterator{}; it.increment(ec))
+    {
+        std::error_code entryError;
+        if (!it->is_regular_file(entryError))
+        {
+            continue;
+        }
+
+        namesInOut.emplace_back(it->path().filename().string());
+        ret = true;
+    }
+
+    return ret;
+}
+
+ResourcePath getTemporaryDirectory()
+{
+    std::error_code ec;
+    const std::filesystem::path path = std::filesystem::temp_directory_path(ec);
+    return ec ? ResourcePath{} : ResourcePath{ path.string() };
 }
 
 size_t numberOfFilesInDirectory( const ResourcePath& path )
