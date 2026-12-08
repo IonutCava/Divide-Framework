@@ -169,16 +169,48 @@ struct Paths {
 struct FileEntry
 {
     ResourcePath _name{};
-    U64 _lastWriteTime{0u};
+    /// Seconds on the file system clock; see fileSystemTimeNow
+    I64 _lastWriteTime{0};
 };
 using FileList = fixed_vector<FileEntry, 64, true>;
 
+enum class FileSystemEntryType : U8
+{
+    NONE = 0,
+    FILE,
+    DIRECTORY,
+    OTHER,
+    UNKNOWN,
+    COUNT
+};
+
+struct DirectoryEntry
+{
+    /// Relative to the listed directory
+    ResourcePath _path{};
+    FileSystemEntryType _type{ FileSystemEntryType::NONE };
+};
+
+/// Empty if the current directory cannot be read
 [[nodiscard]] ResourcePath getWorkingDirectory();
 
+/// True if the path is a directory
 [[nodiscard]] bool pathExists(const ResourcePath& filePath);
+/// True if anything exists at the path: a file, a directory or another kind of entry
+[[nodiscard]] bool entryExists(const ResourcePath& path);
+/// Follows symlinks. Sets NONE and returns FileError::NONE when nothing exists at the path; returns FILE_READ_ERROR and sets UNKNOWN when the status cannot be read
+[[nodiscard]] FileError getEntryType(const ResourcePath& path, FileSystemEntryType& typeOut);
 
 [[nodiscard]] bool fileExists(const ResourcePath& filePathAndName);
 [[nodiscard]] bool fileExists(const ResourcePath& filePath, std::string_view fileName);
+/// A regular file the current user may run. Every regular file qualifies on Windows; elsewhere an execute permission bit must be set
+[[nodiscard]] bool fileIsExecutable(const ResourcePath& filePathAndName);
+[[nodiscard]] FileError fileSize(const ResourcePath& filePathAndName, U64& sizeOut);
+
+/// The path made absolute against the working directory, without resolving symlinks or normalising
+[[nodiscard]] FileError getAbsolutePath(const ResourcePath& path, ResourcePath& absoluteOut);
+/// True if both paths name the same existing file or directory
+[[nodiscard]] bool pathsAreEquivalent(const ResourcePath& lhs, const ResourcePath& rhs);
 
 [[nodiscard]] bool fileIsEmpty(const ResourcePath& filePathAndName);
 [[nodiscard]] bool fileIsEmpty(const ResourcePath& filePath, std::string_view fileName);
@@ -192,17 +224,24 @@ using FileList = fixed_vector<FileEntry, 64, true>;
 
 [[nodiscard]] bool getAllFilesInDirectory(const ResourcePath& filePath, FileList& listInOut, const char* extensionNoDot = nullptr);
 
-[[nodiscard]] FileError fileLastWriteTime(const ResourcePath& filePathAndName, U64& timeOutSec);
-[[nodiscard]] FileError fileLastWriteTime(const ResourcePath& filePath, std::string_view fileName, U64& timeOutSec);
+/// Seconds on the file system clock, like pathLastWriteTime, but only for regular files
+[[nodiscard]] FileError fileLastWriteTime(const ResourcePath& filePathAndName, I64& timeOutSec);
+[[nodiscard]] FileError fileLastWriteTime(const ResourcePath& filePath, std::string_view fileName, I64& timeOutSec);
 /// Seconds on the file system clock, comparable with pathLastWriteTime. Signed: the clock's epoch is implementation defined and may lie in the future.
 [[nodiscard]] I64 fileSystemTimeNow() noexcept;
 /// Last write time of a file or a directory, read from the path itself (a directory listing's copy can lag a recent change)
 [[nodiscard]] FileError pathLastWriteTime(const ResourcePath& path, I64& timeOutSec);
+/// pathLastWriteTime in microseconds, for change detection that must see two writes within one second
+[[nodiscard]] FileError pathLastWriteTimeMicroseconds(const ResourcePath& path, I64& timeOutUs);
 [[nodiscard]] FileError setPathLastWriteTime(const ResourcePath& path, I64 timeSec);
 /// Names of the direct child directories, symlinks excluded
 [[nodiscard]] bool getAllDirectoriesInDirectory(const ResourcePath& path, vector<ResourcePath>& namesInOut);
 /// Names of the regular files directly inside the path; see getAllFilesInDirectory for a recursive search with timestamps
 [[nodiscard]] bool getFilesInDirectory(const ResourcePath& path, vector<ResourcePath>& namesInOut);
+/// Appends every entry inside the path, with paths relative to it, in file system order. A recursive listing does not descend into directory symlinks.
+/// Entry types follow symlinks; an entry whose status cannot be read is listed as UNKNOWN.
+/// Returns FILE_NOT_FOUND if the path is not a directory and FILE_READ_ERROR if the listing stopped early, keeping the entries read so far.
+[[nodiscard]] FileError listDirectory(const ResourcePath& path, bool recursive, vector<DirectoryEntry>& entriesInOut);
 /// The operating system's directory for temporary files
 [[nodiscard]] ResourcePath getTemporaryDirectory();
 
@@ -222,11 +261,14 @@ using FileList = fixed_vector<FileEntry, 64, true>;
 /// Writes the parts, in order, to a temporary sibling and renames it over the target, so a reader never sees a partial file
 [[nodiscard]] FileError writeFileReplacing(const ResourcePath& filePath, std::string_view fileName, std::span<const std::span<const Byte>> parts);
 
+[[nodiscard]] FileError deleteFile(const ResourcePath& filePathAndName);
 [[nodiscard]] FileError deleteFile(const ResourcePath& filePath, std::string_view fileName);
 
 [[nodiscard]] FileError copyFile(const ResourcePath& sourcePath, std::string_view sourceName, const ResourcePath& targetPath, std::string_view targetName, bool overwrite);
 
 [[nodiscard]] FileError moveFile(const ResourcePath& sourcePath, std::string_view sourceName, const ResourcePath& targetPath, std::string_view targetName);
+/// Renames a file or a directory. An existing target file is replaced; an existing target directory must be empty, on some platforms it must not exist.
+[[nodiscard]] FileError movePath(const ResourcePath& source, const ResourcePath& target);
 
 [[nodiscard]] FileError copyDirectory(const ResourcePath& sourcePath, const ResourcePath& targetPath, bool recursively, bool overwrite);
 

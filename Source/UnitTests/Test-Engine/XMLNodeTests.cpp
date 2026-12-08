@@ -376,11 +376,11 @@ namespace Divide
     TEST_CASE( "XML files save and load through the file system", "[xml][xml_node]" )
     {
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path file = std::filesystem::temp_directory_path() / Util::StringFormat( "divide-xml-node-{}.xml", suffix ).c_str();
+        const std::filesystem::path file = getTemporaryDirectory().fileSystemPath() / Util::StringFormat( "divide-xml-node-{}.xml", suffix ).c_str();
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove( file, error );
+            const FileError removeError = deleteFile( ResourcePath{ file } );
+            DIVIDE_UNUSED( removeError );
         };
 
         XML::Document document{};
@@ -402,29 +402,39 @@ namespace Divide
         size_t fileCount = 0u;
         vector<string> failures;
         ConsoleErrorCapture capture{};
-        for ( auto it = std::filesystem::recursive_directory_iterator{ std::filesystem::current_path() }; it != std::filesystem::recursive_directory_iterator{}; ++it )
+        vector<ResourcePath> pendingDirectories{ getWorkingDirectory() };
+        while ( !pendingDirectories.empty() )
         {
-            const string name{ it->path().filename().string().c_str() };
-            if ( it->is_directory() )
-            {
-                if ( std::find( skippedDirectories.begin(), skippedDirectories.end(), name ) != skippedDirectories.end() )
-                {
-                    it.disable_recursion_pending();
-                }
-                continue;
-            }
-            if ( it->path().extension() != ".xml" || name.starts_with( "malformed-" ) )
-            {
-                continue;
-            }
+            const ResourcePath directory = pendingDirectories.back();
+            pendingDirectories.pop_back();
 
-            ++fileCount;
-            XML::Document document{};
-            if ( !document.load( ResourcePath{ it->path().string() }, XML::Whitespace::TRIM ) || document.root().children().begin() == document.root().children().end() )
+            vector<DirectoryEntry> entries;
+            REQUIRE( listDirectory( directory, false, entries ) == FileError::NONE );
+            for ( const DirectoryEntry& entry : entries )
             {
-                Console::Flush();
-                failures.emplace_back( it->path().string().c_str() );
-                failures.back().append( capture._errors.empty() ? string{ " (no elements)" } : " " + capture._errors.back() );
+                const ResourcePath entryPath = directory / entry._path;
+                const string name = entry._path.string();
+                if ( entry._type == FileSystemEntryType::DIRECTORY )
+                {
+                    if ( std::find( skippedDirectories.begin(), skippedDirectories.end(), name ) == skippedDirectories.end() )
+                    {
+                        pendingDirectories.push_back( entryPath );
+                    }
+                    continue;
+                }
+                if ( entry._path.fileSystemPath().extension() != ".xml" || name.starts_with( "malformed-" ) )
+                {
+                    continue;
+                }
+
+                ++fileCount;
+                XML::Document document{};
+                if ( !document.load( entryPath, XML::Whitespace::TRIM ) || document.root().children().begin() == document.root().children().end() )
+                {
+                    Console::Flush();
+                    failures.emplace_back( entryPath.string() );
+                    failures.back().append( capture._errors.empty() ? string{ " (no elements)" } : " " + capture._errors.back() );
+                }
             }
         }
 

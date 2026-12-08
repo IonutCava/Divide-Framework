@@ -43,8 +43,44 @@ evaluated in every build and tested inline, so `Assert::Callback` runs only on
 failure and the check stays usable in `constexpr` functions. Raw `assert`
 remains only in the numeric conversion checks in `PlatformDefines.h` and
 `PlatformDataTypes.h`, the VMA heavy-assert hook, and the standalone project
-manager executable, which does not link the engine library. Unit tests use
-Catch2 checks.
+manager executable, which never installs the engine's assertion callback.
+Unit tests use Catch2 checks.
+
+## File system access
+
+`Source/Platform/File/Headers/FileManagement.h` is the only route to the file
+system for engine code, tools built from `Source/` and tests:
+
+- Wrappers report failures through `FileError` codes, a `bool`, or an empty
+  `ResourcePath`, and never throw. They call the `std::error_code` overloads of
+  `std::filesystem` internally.
+- Outside `Source/Platform/File/`, `std::filesystem::path` is allowed as a value
+  type for joining and inspecting paths (`extension()`, `lexically_normal()`).
+  Every other `std::filesystem` name, a namespace alias of it, and including
+  `<filesystem>` outside `Source/EngineIncludes_pch.h` is not.
+- `ResourcePath{ std::filesystem::path }` keeps the native path, and `/` and
+  `append` no longer round-trip through the narrow encoding, so names the
+  Windows ANSI code page cannot represent survive.
+- `listDirectory` returns entries relative to the listed directory with their
+  `FileSystemEntryType`. Types follow symlinks, a recursive listing does not
+  descend into directory symlinks, and a listing that stops early keeps what it
+  read and returns `FILE_READ_ERROR`. `getEntryType` distinguishes "nothing
+  there" (`NONE`, no error) from "cannot tell" (`FILE_READ_ERROR`).
+- Write times are signed `I64` counts on the file system clock: seconds from
+  `pathLastWriteTime`, `fileLastWriteTime` and `fileSystemTimeNow`, and
+  microseconds from `pathLastWriteTimeMicroseconds` for change detection that
+  must see two writes in one second. The clock's epoch differs between standard
+  libraries (libstdc++ places it in 2174), so compare these values only with
+  each other and never persist them as wall-clock times.
+- `movePath` renames a file or directory and replaces an existing target file,
+  for writes that go to a temporary sibling first.
+
+The `Engine and test code reach the file system only through FileManagement`
+test in `Source/UnitTests/Test-Platform/FileManagement.cpp` scans `Source/`,
+except `Source/ThirdParty/` and `Source/Platform/File/`, and fails naming each
+file that breaks the rules above. It reads source text, so it does not see
+unqualified calls found through argument-dependent lookup. File streams and
+`fopen` on a path are outside its scope.
 
 ## Command-line arguments
 

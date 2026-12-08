@@ -4,14 +4,50 @@
 
 namespace Divide {
 
-namespace 
+namespace
 {
     constexpr U8 s_maxIORetries = 3u;
+
+    [[nodiscard]] FileSystemEntryType ToEntryType(const std::filesystem::file_status status) noexcept
+    {
+        switch (status.type())
+        {
+            case std::filesystem::file_type::not_found:
+            case std::filesystem::file_type::none: return FileSystemEntryType::NONE;
+            case std::filesystem::file_type::regular: return FileSystemEntryType::FILE;
+            case std::filesystem::file_type::directory: return FileSystemEntryType::DIRECTORY;
+            case std::filesystem::file_type::unknown: return FileSystemEntryType::UNKNOWN;
+            default: return FileSystemEntryType::OTHER;
+        }
+    }
+
+    template<typename Duration>
+    [[nodiscard]] FileError LastWriteTime(const ResourcePath& path, I64& timeOut)
+    {
+        std::error_code ec;
+        const auto timeStamp = std::filesystem::last_write_time(path.fileSystemPath(), ec).time_since_epoch();
+        if (ec)
+        {
+            return ec == std::errc::no_such_file_or_directory ? FileError::FILE_NOT_FOUND : FileError::FILE_READ_ERROR;
+        }
+
+        timeOut = to_I64(std::chrono::duration_cast<Duration>(timeStamp).count());
+        return FileError::NONE;
+    }
+
+    [[nodiscard]] bool HasExtensionNoDot(const std::filesystem::path& path, const char* extensionNoDot)
+    {
+        const std::u8string extension = path.extension().u8string();
+        const std::string_view extensionText{ reinterpret_cast<const char*>(extension.data()), extension.size() };
+        return Util::CompareIgnoreCase(extensionText.empty() ? extensionText : extensionText.substr(1), std::string_view{ extensionNoDot });
+    }
 }
 
 ResourcePath getWorkingDirectory()
 {
-    return ResourcePath { std::filesystem::current_path().lexically_normal().string() };
+    std::error_code ec;
+    const std::filesystem::path path = std::filesystem::current_path(ec);
+    return ec ? ResourcePath{} : ResourcePath{ path.lexically_normal() };
 }
 
 FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::ifstream& sreamOut)
@@ -277,24 +313,89 @@ bool fileIsEmpty(const ResourcePath& filePathAndName)
     return ec ? false : result;
 }
 
-FileError fileLastWriteTime(const ResourcePath& filePathAndName, U64& timeOutSec)
+bool entryExists(const ResourcePath& path)
+{
+    FileSystemEntryType type = FileSystemEntryType::NONE;
+    return getEntryType(path, type) == FileError::NONE && type != FileSystemEntryType::NONE;
+}
+
+FileError getEntryType(const ResourcePath& path, FileSystemEntryType& typeOut)
+{
+    std::error_code ec;
+    const std::filesystem::file_status status = std::filesystem::status(path.fileSystemPath(), ec);
+    if (ec && status.type() != std::filesystem::file_type::not_found)
+    {
+        typeOut = FileSystemEntryType::UNKNOWN;
+        return FileError::FILE_READ_ERROR;
+    }
+
+    typeOut = ToEntryType(status);
+    return FileError::NONE;
+}
+
+bool fileIsExecutable(const ResourcePath& filePathAndName)
+{
+    std::error_code ec;
+    const std::filesystem::file_status status = std::filesystem::status(filePathAndName.fileSystemPath(), ec);
+    if (ec || !std::filesystem::is_regular_file(status))
+    {
+        return false;
+    }
+
+#if defined(IS_WINDOWS_BUILD)
+    return true;
+#else
+    constexpr std::filesystem::perms executablePermissions = std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec | std::filesystem::perms::others_exec;
+    return (status.permissions() & executablePermissions) != std::filesystem::perms::none;
+#endif
+}
+
+FileError fileSize(const ResourcePath& filePathAndName, U64& sizeOut)
+{
+    if (!fileExists(filePathAndName))
+    {
+        return FileError::FILE_NOT_FOUND;
+    }
+
+    std::error_code ec;
+    const std::uintmax_t size = std::filesystem::file_size(filePathAndName.fileSystemPath(), ec);
+    if (ec)
+    {
+        return FileError::FILE_READ_ERROR;
+    }
+
+    sizeOut = to_U64(size);
+    return FileError::NONE;
+}
+
+FileError getAbsolutePath(const ResourcePath& path, ResourcePath& absoluteOut)
+{
+    std::error_code ec;
+    std::filesystem::path absolutePath = std::filesystem::absolute(path.fileSystemPath(), ec);
+    if (ec)
+    {
+        return FileError::FILE_READ_ERROR;
+    }
+
+    absoluteOut = ResourcePath{ MOV(absolutePath) };
+    return FileError::NONE;
+}
+
+bool pathsAreEquivalent(const ResourcePath& lhs, const ResourcePath& rhs)
+{
+    std::error_code ec;
+    const bool ret = std::filesystem::equivalent(lhs.fileSystemPath(), rhs.fileSystemPath(), ec);
+    return !ec && ret;
+}
+
+FileError fileLastWriteTime(const ResourcePath& filePathAndName, I64& timeOutSec)
 {
     if (filePathAndName.empty() || !fileExists(filePathAndName))
     {
         return FileError::FILE_NOT_FOUND;
     }
 
-    std::error_code ec;
-    const auto path = filePathAndName.fileSystemPath();
-    const auto timeStamp = std::filesystem::last_write_time(path, ec).time_since_epoch();
-    if (ec)
-    {
-        return FileError::FILE_READ_ERROR;
-    }
-
-    timeOutSec = to_U64(std::chrono::duration_cast<std::chrono::seconds>(timeStamp).count());
-
-    return FileError::NONE;
+    return LastWriteTime<std::chrono::seconds>(filePathAndName, timeOutSec);
 }
 
 I64 fileSystemTimeNow() noexcept
@@ -304,15 +405,12 @@ I64 fileSystemTimeNow() noexcept
 
 FileError pathLastWriteTime(const ResourcePath& path, I64& timeOutSec)
 {
-    std::error_code ec;
-    const auto timeStamp = std::filesystem::last_write_time(path.fileSystemPath(), ec).time_since_epoch();
-    if (ec)
-    {
-        return ec == std::errc::no_such_file_or_directory ? FileError::FILE_NOT_FOUND : FileError::FILE_READ_ERROR;
-    }
+    return LastWriteTime<std::chrono::seconds>(path, timeOutSec);
+}
 
-    timeOutSec = to_I64(std::chrono::duration_cast<std::chrono::seconds>(timeStamp).count());
-    return FileError::NONE;
+FileError pathLastWriteTimeMicroseconds(const ResourcePath& path, I64& timeOutUs)
+{
+    return LastWriteTime<std::chrono::microseconds>(path, timeOutUs);
 }
 
 FileError setPathLastWriteTime(const ResourcePath& path, const I64 timeSec)
@@ -377,11 +475,58 @@ ResourcePath getTemporaryDirectory()
     return ec ? ResourcePath{} : ResourcePath{ path.string() };
 }
 
+FileError listDirectory(const ResourcePath& path, const bool recursive, vector<DirectoryEntry>& entriesInOut)
+{
+    if (!pathExists(path))
+    {
+        return FileError::FILE_NOT_FOUND;
+    }
+
+    const std::filesystem::path& root = path.fileSystemPath();
+    const auto appendEntry = [&entriesInOut, &root](const std::filesystem::directory_entry& entry)
+    {
+        std::error_code statusError;
+        const std::filesystem::file_status status = entry.status(statusError);
+        entriesInOut.emplace_back(DirectoryEntry
+        {
+            ._path = ResourcePath{ entry.path().lexically_relative(root) },
+            ._type = statusError && status.type() != std::filesystem::file_type::not_found ? FileSystemEntryType::UNKNOWN : ToEntryType(status)
+        });
+    };
+
+    std::error_code ec;
+    if (recursive)
+    {
+        for (std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::none, ec); !ec && it != std::filesystem::recursive_directory_iterator{}; it.increment(ec))
+        {
+            appendEntry(*it);
+        }
+    }
+    else
+    {
+        for (std::filesystem::directory_iterator it(root, ec); !ec && it != std::filesystem::directory_iterator{}; it.increment(ec))
+        {
+            appendEntry(*it);
+        }
+    }
+
+    return ec ? FileError::FILE_READ_ERROR : FileError::NONE;
+}
+
 size_t numberOfFilesInDirectory( const ResourcePath& path )
 {
-     return std::count_if( std::filesystem::directory_iterator( path.fileSystemPath() ),
-                           std::filesystem::directory_iterator{},
-                           [](const std::filesystem::path& p){ return std::filesystem::is_regular_file( p ); });
+    size_t count = 0u;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(path.fileSystemPath(), ec); !ec && it != std::filesystem::directory_iterator{}; it.increment(ec))
+    {
+        std::error_code entryError;
+        if (it->is_regular_file(entryError))
+        {
+            ++count;
+        }
+    }
+
+    return count;
 }
 
 bool createFileInternal(const ResourcePath& filePathAndName, const bool overwriteExisting)
@@ -442,21 +587,15 @@ FileError openFile(const std::string_view cmd, const ResourcePath& filePath, con
     return ret ? FileError::NONE : FileError::FILE_OPEN_ERROR;
 }
 
-FileError deleteFileInternal(const ResourcePath& filePath, const std::string_view fileName)
+FileError deleteFileInternal(const ResourcePath& filePathAndName)
 {
-    if ( fileName.empty() )
-    {
-        return FileError::FILE_NOT_FOUND;
-    }
-
-    const ResourcePath fullPath{ filePath / fileName };
-    if (!fileExists(fullPath))
+    if (!fileExists(filePathAndName))
     {
         return FileError::FILE_NOT_FOUND;
     }
 
     std::error_code ec;
-    if (std::filesystem::remove(fullPath.fileSystemPath(), ec))
+    if (std::filesystem::remove(filePathAndName.fileSystemPath(), ec))
     {
         return FileError::NONE;
     }
@@ -464,14 +603,53 @@ FileError deleteFileInternal(const ResourcePath& filePath, const std::string_vie
     return FileError::FILE_DELETE_ERROR;
 }
 
-FileError deleteFile(const ResourcePath& filePath, const std::string_view fileName)
+FileError deleteFile(const ResourcePath& filePathAndName)
 {
     U8 retryCount = 0u;
     FileError ret = FileError::NONE;
     do
     {
-        ret = deleteFileInternal(filePath, fileName);
+        ret = deleteFileInternal(filePathAndName);
     } while (ret == FileError::FILE_DELETE_ERROR && ++retryCount < s_maxIORetries);
+
+    return ret;
+}
+
+FileError deleteFile(const ResourcePath& filePath, const std::string_view fileName)
+{
+    if ( fileName.empty() )
+    {
+        return FileError::FILE_NOT_FOUND;
+    }
+
+    return deleteFile(filePath / fileName);
+}
+
+FileError movePathInternal(const ResourcePath& source, const ResourcePath& target)
+{
+    if (!entryExists(source))
+    {
+        return FileError::FILE_NOT_FOUND;
+    }
+
+    std::error_code ec;
+    std::filesystem::rename(source.fileSystemPath(), target.fileSystemPath(), ec);
+    return ec ? FileError::FILE_MOVE_ERROR : FileError::NONE;
+}
+
+FileError movePath(const ResourcePath& source, const ResourcePath& target)
+{
+    if (source.empty() || target.empty())
+    {
+        return FileError::FILE_NOT_FOUND;
+    }
+
+    U8 retryCount = 0u;
+    FileError ret = FileError::NONE;
+    do
+    {
+        ret = movePathInternal(source, target);
+    } while (ret == FileError::FILE_MOVE_ERROR && ++retryCount < s_maxIORetries);
 
     return ret;
 }
@@ -605,21 +783,17 @@ FileError findFile(const ResourcePath& filePath, const std::string_view fileName
 {
     const std::filesystem::path file_name(fileName);
 
-    const std::filesystem::recursive_directory_iterator end;
-    const auto it = std::find_if(std::filesystem::recursive_directory_iterator( filePath.fileSystemPath()),
-                                 end,
-                                 [&file_name](const std::filesystem::directory_entry& e)
-                                 {
-                                    const bool ret = e.path().filename() == file_name;
-                                    return ret;
-                                 });
-    if (it == end)
+    std::error_code ec;
+    for (std::filesystem::recursive_directory_iterator it(filePath.fileSystemPath(), std::filesystem::directory_options::none, ec); !ec && it != std::filesystem::recursive_directory_iterator{}; it.increment(ec))
     {
-        return FileError::FILE_NOT_FOUND;
+        if (it->path().filename() == file_name)
+        {
+            foundPath = it->path().string();
+            return FileError::NONE;
+        }
     }
 
-    foundPath = it->path().string();
-    return FileError::NONE;
+    return FileError::FILE_NOT_FOUND;
 }
 
 string getExtension(const std::string_view fileName)
@@ -672,41 +846,26 @@ bool deleteAllFiles(const ResourcePath& filePath, const char* extension, const c
 {
     bool ret = false;
 
-    if (pathExists(filePath))
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(filePath.fileSystemPath(), ec); !ec && it != std::filesystem::directory_iterator{}; it.increment(ec))
     {
-        for (const auto& p : std::filesystem::directory_iterator(filePath.fileSystemPath()))
+        std::error_code entryError;
+        const std::filesystem::file_status status = it->status(entryError);
+        if (std::filesystem::is_regular_file(status))
         {
-            try
+            if (extensionToSkip && HasExtensionNoDot(it->path(), extensionToSkip))
             {
-                if (is_regular_file(p.status()))
-                {
-                    const auto extensionString = p.path().extension().string().substr( 1 );
-                    if (extensionToSkip && Util::CompareIgnoreCase( extensionString.c_str(), extensionToSkip) )
-                    {
-                        continue;
-                    }
+                continue;
+            }
 
-                    if (!extension || Util::CompareIgnoreCase( extensionString.c_str(), extension ))
-                    {
-                        if (std::filesystem::remove(p.path()))
-                        {
-                            ret = true;
-                        }
-                    }
-                }
-                else
-                {
-                    //ToDo: check if this recurse in subfolders actually works
-                    if (!deleteAllFiles(ResourcePath{ p.path().string() }, extension , extensionToSkip))
-                    {
-                        NOP();
-                    }
-                }
-            }
-            catch ([[maybe_unused]] const std::exception &ex)
+            if ((!extension || HasExtensionNoDot(it->path(), extension)) && std::filesystem::remove(it->path(), entryError))
             {
-                NOP();
+                ret = true;
             }
+        }
+        else if (std::filesystem::is_directory(status) && deleteAllFiles(ResourcePath{ it->path() }, extension, extensionToSkip))
+        {
+            ret = true;
         }
     }
 
@@ -716,40 +875,34 @@ bool deleteAllFiles(const ResourcePath& filePath, const char* extension, const c
 bool getAllFilesInDirectory( const ResourcePath& filePath, FileList& listInOut, const char* extensionNoDot )
 {
     bool ret = false;
-    if (pathExists(filePath))
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(filePath.fileSystemPath(), ec); !ec && it != std::filesystem::directory_iterator{}; it.increment(ec))
     {
-        for (const auto& p : std::filesystem::directory_iterator( filePath.fileSystemPath() ))
+        std::error_code entryError;
+        const std::filesystem::file_status status = it->status(entryError);
+        if (std::filesystem::is_regular_file(status))
         {
-            try
+            if (extensionNoDot && !HasExtensionNoDot(it->path(), extensionNoDot))
             {
-                if (is_regular_file(p.status()))
-                {
-                    const auto extensionString = p.path().extension().string().substr( 1 );
-
-                    if (!extensionNoDot || Util::CompareIgnoreCase(extensionString.c_str(), extensionNoDot))
-                    {
-                        const U64 timeOutSec = to_U64(std::chrono::duration_cast<std::chrono::seconds>(p.last_write_time().time_since_epoch()).count());
-
-                        listInOut.emplace_back(FileEntry
-                        {
-                            ._name = ResourcePath{ p.path().filename().string() },
-                            ._lastWriteTime = timeOutSec
-                        });
-                        ret = true;
-                    }
-                }
-                else
-                {
-                    if (!getAllFilesInDirectory(ResourcePath{ p.path().string() }, listInOut, extensionNoDot))
-                    {
-                        NOP();
-                    }
-                }
+                continue;
             }
-            catch ([[maybe_unused]] const std::exception& ex)
+
+            const auto writeTime = it->last_write_time(entryError);
+            if (entryError)
             {
-                NOP();
+                continue;
             }
+
+            listInOut.emplace_back(FileEntry
+            {
+                ._name = ResourcePath{ it->path().filename() },
+                ._lastWriteTime = to_I64(std::chrono::duration_cast<std::chrono::seconds>(writeTime.time_since_epoch()).count())
+            });
+            ret = true;
+        }
+        else if (std::filesystem::is_directory(status) && getAllFilesInDirectory(ResourcePath{ it->path() }, listInOut, extensionNoDot))
+        {
+            ret = true;
         }
     }
 
@@ -758,11 +911,11 @@ bool getAllFilesInDirectory( const ResourcePath& filePath, FileList& listInOut, 
 
 string extractFilePathAndName(char* argv0)
 {
-    auto currentPath = std::filesystem::current_path();
+    std::error_code ec;
+    std::filesystem::path currentPath = std::filesystem::current_path(ec);
     currentPath.append(argv0);
 
-    std::error_code ec;
-    std::filesystem::path p(canonical(currentPath, ec));
+    std::filesystem::path p(std::filesystem::canonical(currentPath, ec));
 
     return p.make_preferred().string().c_str();
 }
