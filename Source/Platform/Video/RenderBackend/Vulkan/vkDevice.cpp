@@ -172,6 +172,7 @@ namespace Divide
         {
             candidates[i]._type = suitableDevices[i].properties.deviceType;
             candidates[i]._deviceLocalBytes = VKUtil::DeviceLocalMemoryBytes( suitableDevices[i].memory_properties );
+            candidates[i]._apiVersion = suitableDevices[i].properties.apiVersion;
         }
 
         const size_t selectedDevice = VKUtil::PickPhysicalDevice( std::span<const VKUtil::PhysicalDeviceCandidate>{ candidates.data(), candidates.size() } );
@@ -181,6 +182,7 @@ namespace Divide
             return;
         }
 
+        std::array<char, VK_UUID_SIZE * 2u + 1u> selectedUUID{};
         for ( size_t i = 0u; i < suitableDevices.size(); ++i )
         {
             const vkb::PhysicalDevice& device = suitableDevices[i];
@@ -199,9 +201,13 @@ namespace Divide
                 RenderSmokeTest::ReportGPUCandidate( i, i == selectedDevice, typeName, deviceLocalMiB, uuid.data(), device.properties.deviceName );
                 if ( i == selectedDevice )
                 {
-                    RenderSmokeTest::ReportGPU( uuid.data(), device.properties.deviceName );
+                    selectedUUID = uuid;
                 }
             }
+        }
+        if ( RenderSmokeTest::Enabled() )
+        {
+            RenderSmokeTest::ReportGPU( selectedUUID.data(), suitableDevices[selectedDevice].properties.deviceName );
         }
 
         _physicalDevice = suitableDevices[selectedDevice];

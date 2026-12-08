@@ -648,17 +648,17 @@ namespace Divide
 
         SECTION( "A lone device is selected whatever its type" )
         {
-            constexpr PhysicalDeviceCandidate integrated[] = { { 2u * GiB, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU } };
+            constexpr PhysicalDeviceCandidate integrated[] = { { 2u * GiB, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, 0u } };
             CHECK( PickPhysicalDevice( integrated ) == 0u );
-            constexpr PhysicalDeviceCandidate cpu[] = { { 0u, VK_PHYSICAL_DEVICE_TYPE_CPU } };
+            constexpr PhysicalDeviceCandidate cpu[] = { { 0u, VK_PHYSICAL_DEVICE_TYPE_CPU, 0u } };
             CHECK( PickPhysicalDevice( cpu ) == 0u );
         }
 
         SECTION( "A discrete GPU wins over an integrated GPU enumerated first, even with less device-local memory" )
         {
             constexpr PhysicalDeviceCandidate devices[] = {
-                { 32u * GiB, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU },
-                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU },
+                { 32u * GiB, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, 0u },
+                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, 0u },
             };
             CHECK( PickPhysicalDevice( devices ) == 1u );
         }
@@ -666,10 +666,10 @@ namespace Divide
         SECTION( "Device type order is discrete, integrated, virtual, CPU, other" )
         {
             constexpr PhysicalDeviceCandidate devices[] = {
-                { 64u * GiB, VK_PHYSICAL_DEVICE_TYPE_OTHER },
-                { 64u * GiB, VK_PHYSICAL_DEVICE_TYPE_CPU },
-                { 64u * GiB, VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU },
-                { 1u * GiB, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU },
+                { 64u * GiB, VK_PHYSICAL_DEVICE_TYPE_OTHER, 0u },
+                { 64u * GiB, VK_PHYSICAL_DEVICE_TYPE_CPU, 0u },
+                { 64u * GiB, VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU, 0u },
+                { 1u * GiB, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, 0u },
             };
             CHECK( PickPhysicalDevice( devices ) == 3u );
             CHECK( PickPhysicalDevice( Candidates{ devices, 3u } ) == 2u );
@@ -679,9 +679,28 @@ namespace Divide
         SECTION( "Among GPUs of the same type, the most device-local memory wins" )
         {
             constexpr PhysicalDeviceCandidate devices[] = {
-                { 8u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU },
-                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU },
-                { 12u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU },
+                { 8u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, 0u },
+                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, 0u },
+                { 12u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, 0u },
+            };
+            CHECK( PickPhysicalDevice( devices ) == 1u );
+        }
+
+        SECTION( "Two drivers exposing the same GPU resolve to the newer Vulkan API version" )
+        {
+            constexpr PhysicalDeviceCandidate devices[] = {
+                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, VK_MAKE_API_VERSION( 0, 1, 3, 302 ) },
+                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, VK_MAKE_API_VERSION( 0, 1, 4, 359 ) },
+                { 4u * GiB, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, VK_MAKE_API_VERSION( 0, 1, 4, 400 ) },
+            };
+            CHECK( PickPhysicalDevice( devices ) == 1u );
+        }
+
+        SECTION( "Device-local memory outranks the Vulkan API version" )
+        {
+            constexpr PhysicalDeviceCandidate devices[] = {
+                { 8u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, VK_MAKE_API_VERSION( 0, 1, 4, 400 ) },
+                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, VK_MAKE_API_VERSION( 0, 1, 4, 0 ) },
             };
             CHECK( PickPhysicalDevice( devices ) == 1u );
         }
@@ -689,8 +708,8 @@ namespace Divide
         SECTION( "Identical candidates keep enumeration order" )
         {
             constexpr PhysicalDeviceCandidate devices[] = {
-                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU },
-                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU },
+                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, 0u },
+                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, 0u },
             };
             CHECK( PickPhysicalDevice( devices ) == 0u );
         }

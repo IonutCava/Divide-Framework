@@ -160,6 +160,7 @@ $script:StatePath = Join-Path $script:Root 'state.json'
 $script:Timeline = Join-Path $script:Root 'timeline.log'
 $script:ReportedDiagnosticsAttempt = ''
 $script:ReportedGPU = $false
+$script:ReportedGPUCandidates = 0
 $script:ReportedLoaderWarnings = 0
 $script:ConfigurePreset = 'windows-msvc-editor-instrumentation'
 $script:BuildPreset = if ($Configuration -eq 'Release') { 'windows-msvc-release-editor-instrumentation' } else { 'windows-msvc-debug-editor-instrumentation' }
@@ -1237,12 +1238,17 @@ exit $LASTEXITCODE
         {
             $script:ReportedDiagnosticsAttempt = $Attempt
             $script:ReportedGPU = $false
+            $script:ReportedGPUCandidates = 0
             $script:ReportedLoaderWarnings = 0
         }
+        for ($i = $script:ReportedGPUCandidates; $i -lt $Progress.GPUCandidates.Count; $i++)
+        {
+            Write-Timeline ('GPU candidate: ' + $Progress.GPUCandidates[$i])
+        }
+        $script:ReportedGPUCandidates = $Progress.GPUCandidates.Count
         if ($Progress.GPU -and -not $script:ReportedGPU)
         {
             $script:ReportedGPU = $true
-            foreach ($candidate in $Progress.GPUCandidates) { Write-Timeline "GPU candidate: $candidate" }
             Write-Timeline "Renderer GPU: $($Progress.GPUName) (uuid=$($Progress.GPU))."
         }
         for ($i = $script:ReportedLoaderWarnings; $i -lt $Progress.LoaderWarnings.Count; $i++)

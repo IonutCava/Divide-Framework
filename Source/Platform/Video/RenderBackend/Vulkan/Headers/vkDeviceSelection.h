@@ -10,6 +10,7 @@ namespace Divide::VKUtil
     {
         U64 _deviceLocalBytes{ 0u };
         VkPhysicalDeviceType _type{ VK_PHYSICAL_DEVICE_TYPE_OTHER };
+        U32 _apiVersion{ 0u };
     };
 
     inline constexpr size_t INVALID_PHYSICAL_DEVICE_INDEX = SIZE_MAX;
@@ -39,7 +40,8 @@ namespace Divide::VKUtil
     }
 
     /// Picks among devices that already meet every engine requirement: the best device type wins
-    /// (discrete, integrated, virtual, CPU, other), then the most device-local memory, then enumeration order.
+    /// (discrete, integrated, virtual, CPU, other), then the most device-local memory, then the newest
+    /// Vulkan API version (two installed drivers can expose the same GPU), then enumeration order.
     [[nodiscard]] constexpr size_t PickPhysicalDevice( const std::span<const PhysicalDeviceCandidate> candidates ) noexcept
     {
         size_t best = INVALID_PHYSICAL_DEVICE_INDEX;
@@ -55,8 +57,21 @@ namespace Divide::VKUtil
             const PhysicalDeviceCandidate& current = candidates[best];
             const U8 candidateRank = PhysicalDeviceTypeRank( candidate._type );
             const U8 currentRank = PhysicalDeviceTypeRank( current._type );
-            if ( candidateRank > currentRank ||
-                 ( candidateRank == currentRank && candidate._deviceLocalBytes > current._deviceLocalBytes ) )
+            if ( candidateRank != currentRank )
+            {
+                if ( candidateRank > currentRank )
+                {
+                    best = i;
+                }
+            }
+            else if ( candidate._deviceLocalBytes != current._deviceLocalBytes )
+            {
+                if ( candidate._deviceLocalBytes > current._deviceLocalBytes )
+                {
+                    best = i;
+                }
+            }
+            else if ( candidate._apiVersion > current._apiVersion )
             {
                 best = i;
             }

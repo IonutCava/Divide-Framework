@@ -50,7 +50,10 @@ version, extensions, features, and surface support
 1. Device type: discrete, then integrated, virtual, CPU, and other.
 2. The most device-local memory (the sum of `VK_MEMORY_HEAP_DEVICE_LOCAL_BIT`
    heaps).
-3. Enumeration order.
+3. The newest Vulkan API version. Two installed driver packages can expose
+   the same GPU (same device UUID), for example when an integrated GPU keeps
+   an older driver package that also enumerates the discrete card.
+4. Enumeration order.
 
 The rule names no vendor or device, so a desktop with an enabled integrated
 GPU runs on its discrete card, and a laptop or handheld with only an
@@ -140,7 +143,11 @@ with that ID and exactly the general type. The callback logs it to the console
 as a warning and, in smoke mode, writes a `VULKAN_LOADER_WARNING` record to
 `events.log`; the attempt continues. Loader errors, loader messages with the
 validation or performance type, and every validation layer message keep the
-normal path and still fail a smoke attempt.
+normal path and still fail a smoke attempt. `Tools/VulkanRecoveryProbe.cpp`
+applies the same rule through the self-contained `vkLoaderMessages.h` and
+prints `PROBE_LOADER_WARNING` instead of failing. When several devices report
+the requested UUID, the probe uses the one with the newest API version and
+fails with `duplicate_device_uuid` only when they tie.
 
 The filter is by source rather than by exact text because the loader's wording
 includes machine-specific driver store paths. The trade-off is that a new

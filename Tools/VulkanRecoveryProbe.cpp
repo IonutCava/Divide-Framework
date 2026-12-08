@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include "../Source/Platform/Video/RenderBackend/Vulkan/Headers/vkLoaderMessages.h"
+
 namespace
 {
     [[noreturn]] void Fail( const char* stage, const VkResult result )
@@ -23,14 +25,24 @@ namespace
     }
 
     VKAPI_ATTR VkBool32 VKAPI_CALL ValidationCallback( VkDebugUtilsMessageSeverityFlagBitsEXT severity,
-                                                       VkDebugUtilsMessageTypeFlagsEXT,
+                                                       const VkDebugUtilsMessageTypeFlagsEXT type,
                                                        const VkDebugUtilsMessengerCallbackDataEXT* data,
                                                        void* )
     {
+        const bool warning = ( severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT ) != 0u;
+        const bool error = ( severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ) != 0u;
+        const char* messageID = data != nullptr && data->pMessageIdName != nullptr ? data->pMessageIdName : "UNKNOWN";
+        if ( Divide::VKUtil::IsVulkanLoaderWarning( warning, error, type, messageID ) )
+        {
+            std::fprintf( stderr, "PROBE_LOADER_WARNING message=%s\n",
+                          data != nullptr && data->pMessage != nullptr ? data->pMessage : "<no message>" );
+            std::fflush( stderr );
+            return VK_FALSE;
+        }
         if ( ( severity & ( VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT ) ) != 0u )
         {
             std::fprintf( stderr, "PROBE_VALIDATION id=%s message=%s\n",
-                          data != nullptr && data->pMessageIdName != nullptr ? data->pMessageIdName : "UNKNOWN",
+                          messageID,
                           data != nullptr && data->pMessage != nullptr ? data->pMessage : "<no message>" );
             std::fflush( stderr );
             std::_Exit( 2 );
@@ -178,6 +190,8 @@ int main( const int argc, char** argv )
     }
 
     VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+    std::uint32_t physicalDeviceAPIVersion = 0u;
+    bool ambiguousDevice = false;
     for ( const VkPhysicalDevice candidate : devices )
     {
         VkPhysicalDeviceIDProperties identity{};
@@ -186,14 +200,27 @@ int main( const int argc, char** argv )
         properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
         properties.pNext = &identity;
         vkGetPhysicalDeviceProperties2( candidate, &properties );
-        if ( std::memcmp( identity.deviceUUID, requestedUUID.data(), requestedUUID.size() ) == 0 )
+        if ( std::memcmp( identity.deviceUUID, requestedUUID.data(), requestedUUID.size() ) != 0 )
         {
-            if ( physicalDevice != VK_NULL_HANDLE )
-            {
-                Fail( "duplicate_device_uuid", VK_ERROR_INITIALIZATION_FAILED );
-            }
-            physicalDevice = candidate;
+            continue;
         }
+
+        // Two installed drivers can expose the same GPU; the renderer can only have used the newest one.
+        const std::uint32_t apiVersion = properties.properties.apiVersion;
+        if ( physicalDevice == VK_NULL_HANDLE || apiVersion > physicalDeviceAPIVersion )
+        {
+            physicalDevice = candidate;
+            physicalDeviceAPIVersion = apiVersion;
+            ambiguousDevice = false;
+        }
+        else if ( apiVersion == physicalDeviceAPIVersion )
+        {
+            ambiguousDevice = true;
+        }
+    }
+    if ( ambiguousDevice )
+    {
+        Fail( "duplicate_device_uuid", VK_ERROR_INITIALIZATION_FAILED );
     }
     if ( !progress.matchDevice( physicalDevice != VK_NULL_HANDLE ) )
     {
