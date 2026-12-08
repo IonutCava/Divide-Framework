@@ -138,6 +138,8 @@ class AITeam final : public GUIDWrapper {
 
    protected:
     [[nodiscard]] vector<AIEntity*> getEntityList() const;
+    /// Per-tick snapshot of the members in the calling thread's frame arena. Valid until that thread's next frame reset
+    [[nodiscard]] frame_vector<AIEntity*> getFrameEntityList() const;
 
     [[nodiscard]] OrderList::iterator findOrder(const Order& order) {
         return findOrder(order.getID());
