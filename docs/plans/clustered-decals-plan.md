@@ -352,7 +352,7 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
 
 **Depends on.** None. Docs only.
 
-- [ ] Create `docs/decisions/0007-clustered-decals.md`, marked planned. 0005 is taken on an open branch and 0006 exists. It records:
+- [x] Create `docs/decisions/0007-clustered-decals.md`, marked planned. 0005 is taken on an open branch and 0006 exists. It records:
   - clustered forward over DBuffer;
   - the -Z projection axis;
   - texture arrays over an atlas or bindless;
@@ -360,7 +360,7 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
   - per-cluster fixed decal slices in the light index buffer;
   - per-material receiver masks;
   - deterministic spawning in the fixed step.
-- [ ] Create `docs/architecture/decals.md`, marked planned. It holds:
+- [x] Create `docs/architecture/decals.md`, marked planned. It holds:
   - the GPU record layout;
   - the three texture packings, with size and format;
   - the channel order and affine blend contract;
@@ -372,14 +372,14 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
   - the spawn, lifetime and eviction rules;
   - the receiving shaders;
   - the budgets above.
-- [ ] Link the new guide from `docs/architecture/index.md` and the routing table in `AGENTS.md`.
-- [ ] Review by a separate agent.
+- [x] Link the new guide from `docs/architecture/index.md` and the routing table in `AGENTS.md`.
+- [x] Review by a separate agent.
 
 ## PR-1. Utilities
 
 **Depends on.** PR-0.
 
-- [ ] Create `assets/shaders/glsl/common/decalMath.cmn`. It contains:
+- [x] Create `assets/shaders/glsl/common/decalMath.cmn`. It contains:
   - box projection;
   - the two-way oriented-box against AABB test;
   - angle fade;
@@ -388,15 +388,15 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
   - affine channel composition.
 
   Write it so C++ tests can include it, as `common/vegetationWind.cmn` is.
-- [ ] Create `assets/shaders/glsl/fragmentatoms/parallax.frag`: the parallax occlusion march. It takes a height-sampling function, gradients and a step count, and its interface has no decal types.
-- [ ] Add any missing helpers to `Source/Core/Math/BoundingVolumes/Headers/OBB.h` for the CPU-side tests.
-- [ ] Create `Source/UnitTests/Test-Engine/DecalMathTests.cpp`. It covers:
+- [x] Create `assets/shaders/glsl/fragmentatoms/parallax.frag`: the parallax occlusion march. GLSL has no function pointers, so it takes a height array, a layer and a channel mask instead of a height-sampling function, plus gradients and a step range. Its interface has no decal types.
+- [x] Add any missing helpers to `Source/Core/Math/BoundingVolumes/Headers/OBB.h` for the CPU-side tests. None were needed: the tests run `decalMath.cmn` itself.
+- [x] Create `Source/UnitTests/Test-Engine/DecalMathTests.cpp`. It covers:
   - the oriented-box test against hand-built cases: a thin box grazing a cluster, a box containing a cluster, and boxes separated on one axis only;
   - projection round trips;
   - angle fade end points;
   - gradient scale under a non-uniform box size;
   - affine composition matching the sequential blend for alpha, multiply and add stacks.
-- [ ] Include files are not programs, so `ShaderCompilerTests.cpp` compiles a small host compute shader and a host fragment shader that include both new files.
+- [x] Include files are not programs, so `ShaderCompilerTests.cpp` compiles a small host compute shader and a host fragment shader that include both new files.
 
 ## PR-2. Decal pool, cluster culling and the test scene
 
@@ -522,7 +522,7 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
 
 **Depends on.** PR-4.
 
-- [ ] Use `parallax.frag` in `decals.frag` for definitions with the height flag. Apply the POM quality setting and the distance cut-off.
+- [ ] Use `parallax.frag` in `decals.frag` for definitions with the height flag. Apply the POM quality setting and the distance cut-off. `ParallaxOcclusionUV` expects the view vector's x and y in UV units, but the decal tangent frame is orthonormal, so scale them per axis by the box's UV-per-metre rates (the row lengths) for non-square decals.
 - [ ] Add a bullet-hole definition with height to `TestDecals`, and view it at grazing angles with the camera track.
 - [ ] Check the captures:
   - the depth illusion holds at grazing angles;
