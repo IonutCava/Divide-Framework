@@ -2450,7 +2450,7 @@ namespace Divide
         GFXShaderData::CamData& data = _gpuBlock._camData;
 
         if ( !COMPARE( data.dvd_lightingTweakValues.z, lightBleedBias ) ||
-             !COMPARE( data.dvd_lightingTweakValues.w, minShadowVariance ) )
+             !COMPARE_TOLERANCE_ACCURATE( data.dvd_lightingTweakValues.w, minShadowVariance, 0.f ) )
         {
             data.dvd_lightingTweakValues.zw = { lightBleedBias, minShadowVariance };
             _gpuBlock._camNeedsUpload = true;

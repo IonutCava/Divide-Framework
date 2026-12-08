@@ -4,6 +4,8 @@
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 #include "Editor/Headers/GizmoSelectionRefresh.h"
 #include "Editor/Headers/OutputLogQueue.h"
+#include "Editor/Headers/Utils.h"
+#include "ECS/Components/Headers/EditorComponent.h"
 
 #include <charconv>
 
@@ -283,4 +285,45 @@ namespace Divide
         CHECK( snap._originCounts[to_base( Memory::AllocationOrigin::GLOBAL_NEW )] == 0u );
     }
 #endif
+
+    TEST_CASE( "Floating-point fields accept scientific input whatever their display format", "[editor]" )
+    {
+        constexpr std::array floatingPointTypes
+        {
+            PushConstantType::FLOAT, PushConstantType::DOUBLE,
+            PushConstantType::VEC2, PushConstantType::VEC3, PushConstantType::VEC4,
+            PushConstantType::DVEC2, PushConstantType::DVEC3, PushConstantType::DVEC4,
+            PushConstantType::MAT2, PushConstantType::MAT3, PushConstantType::MAT4,
+            PushConstantType::DMAT2, PushConstantType::DMAT3, PushConstantType::DMAT4,
+            PushConstantType::FCOLOUR3, PushConstantType::FCOLOUR4
+        };
+
+        for ( U8 i = 0u; i < to_U8( PushConstantType::COUNT ); ++i )
+        {
+            const PushConstantType type = static_cast<PushConstantType>(i);
+            const bool isFloatingPoint = std::find( floatingPointTypes.begin(), floatingPointTypes.end(), type ) != floatingPointTypes.end();
+            CAPTURE( to_U32( i ) );
+
+            EditorComponentField field = {};
+            field._basicType = type;
+            field._format = "%.3f";
+            const ImGuiInputTextFlags flags = Util::GetDefaultFlagsForField( field );
+            CHECK( ((flags & ImGuiInputTextFlags_CharsScientific) != 0) == isFloatingPoint );
+            CHECK( ((flags & ImGuiInputTextFlags_CharsDecimal) != 0) == !isFloatingPoint );
+
+            field._hexadecimal = true;
+            const ImGuiInputTextFlags hexFlags = Util::GetDefaultFlagsForField( field );
+            CHECK( (hexFlags & ImGuiInputTextFlags_CharsHexadecimal) != 0 );
+            CHECK( (hexFlags & (ImGuiInputTextFlags_CharsScientific | ImGuiInputTextFlags_CharsDecimal)) == 0 );
+        }
+    }
+
+    TEST_CASE( "Field edits on tiny floats count as changes for the setter and undo history", "[editor]" )
+    {
+        CHECK_FALSE( Util::FieldValueUnchanged( 1e-7f, 5e-8f ) );
+        CHECK_FALSE( Util::FieldValueUnchanged( 1e-7f, 0.f ) );
+        CHECK( Util::FieldValueUnchanged( 1e-7f, 1e-7f ) );
+        CHECK( Util::FieldValueUnchanged( 3, 3 ) );
+        CHECK_FALSE( Util::FieldValueUnchanged( 3, 4 ) );
+    }
 }
