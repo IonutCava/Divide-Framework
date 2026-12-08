@@ -708,7 +708,7 @@ namespace Divide
             return true;
         }
 
-        const ResourcePath cachePath = Paths::Textures::g_metadataLocation / path;
+        const ResourcePath cachePath = ImageTools::DDSCache::CacheDirectory( path );
         ByteBuffer metadataCache;
         std::error_code fileError;
         const auto sourceTime = std::filesystem::last_write_time( fileData.decodedPath().fileSystemPath(), fileError );

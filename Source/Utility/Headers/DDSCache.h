@@ -37,6 +37,10 @@ namespace Divide
             U64 _pathHash{ 0u };
         };
 
+        // Cache folder for textures loaded from sourceDirectory. Absolute and ".." paths map to keys inside the
+        // versioned cache root, so every cache file is invalidated by Config::TextureCache::VERSION.
+        [[nodiscard]] ResourcePath CacheDirectory( const ResourcePath& sourceDirectory );
+
         [[nodiscard]] WriteResult Write( const ResourcePath& cachePath, std::string_view cacheFileName,
                                          const std::function<bool( const ResourcePath& )>& generate );
     }

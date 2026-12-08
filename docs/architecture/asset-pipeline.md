@@ -79,9 +79,8 @@ every platform. `Utility/Headers/TextureCompression.h` wraps it:
 `ImageData::loadFromFile` converts source images through the cache when
 `ImportOptions::_useDDSCache` is set:
 
-- The cache file is `<source name>.<key>.dds` under
-  `Paths::Textures::g_metadataLocation`. The key hashes the encoder version,
-  the output format, colour space, normal-map flag, alpha mode, mip settings
+- The cache file is `<source name>.<key>.dds` in the folder that
+  `DDSCache::CacheDirectory` returns. The key hashes the output format, colour space, normal-map flag, alpha mode, mip settings
   and image origin, so a change to any of them writes a new file.
 - The writer decodes the source with STB in upload row order, compresses it and
   writes a DX10 DDS with `basisu::write_dds_file`, through `DDSCache::Write`.
@@ -102,7 +101,18 @@ Authored `.dds` files bypass the cache. `ImageData::loadDDS` reads them with
   files resized to a reference size (the first level only) decode to RGBA8.
 - BC1 uploads with alpha when a block of the first level uses punch-through
   transparency; headers do not flag it reliably.
-  Cubemap faces and array layers keep their file order.
+- Cubemap faces and array layers keep their file order.
+
+The encoder keeps no per-context state: `TextureCompression` initialises
+basisu's tables once per process, so conversions run in parallel without locks.
+
+Texture caches live in `Cache/TextureData_v<N>`, where `N` is
+`Config::TextureCache::VERSION` in `Source/EngineConfig.h`. Bump it when cached
+data changes encoding or existing caches must be regenerated. The engine never
+reads older `Cache/TextureData*` folders, so they can be deleted by hand.
+Build cache folders with `ImageTools::DDSCache::CacheDirectory`: it maps
+absolute and `..` source directories to keys inside the versioned root, so no
+cache file is written beside its source.
 
 All layers in a file-backed texture must have compatible formats, dimensions,
 and mip chains. Read-only manual chains allocate only supplied levels.

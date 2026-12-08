@@ -753,6 +753,7 @@ namespace Divide
 
         gl46core::glBindVertexArray( _dummyVAO );
         s_stateTracker.setDefaultState();
+        s_stateTracker.applyDefaultRenderState();
 
         constexpr U16 ringLength = 6u;
 
@@ -1494,12 +1495,15 @@ namespace Divide
                         gl46core::ClearBufferMask mask = gl46core::ClearBufferMask::GL_COLOR_BUFFER_BIT;
 
                         s_stateTracker.setClearColour( crtCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )]._colour );
+                        const bool previousDepthWrite = s_stateTracker.getActiveState()._depthWriteEnabled;
                         if ( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._enabled )
                         {
                             s_stateTracker.setClearDepth( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._colour.r );
+                            s_stateTracker.setDepthWrite( true );
                             mask |= gl46core::ClearBufferMask::GL_DEPTH_BUFFER_BIT;
                         }
                         gl46core::glClear( mask );
+                        s_stateTracker.setDepthWrite( previousDepthWrite );
                     }
                     PushDebugMessage( _context.context().config(), crtCmd->_name.c_str(), SCREEN_TARGET_ID );
                 }

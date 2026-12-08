@@ -90,6 +90,31 @@ DDSCache::PathGuard::~PathGuard()
     s_fileLoadingCV.notify_all();
 }
 
+ResourcePath DDSCache::CacheDirectory( const ResourcePath& sourceDirectory )
+{
+    const std::filesystem::path source = sourceDirectory.fileSystemPath().lexically_normal();
+
+    std::string rootKey;
+    for ( const char c : source.root_name().generic_string() )
+    {
+        if ( c != ':' && c != '/' && c != '\\' )
+        {
+            rootKey.push_back( c );
+        }
+    }
+
+    std::filesystem::path key{ rootKey };
+    for ( const std::filesystem::path& part : source.relative_path() )
+    {
+        if ( part != ".." && part != "." && !part.empty() )
+        {
+            key /= part;
+        }
+    }
+
+    return Paths::Textures::g_metadataLocation / ResourcePath{ key.generic_string() };
+}
+
 DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std::string_view cacheFileName,
                                       const std::function<bool( const ResourcePath& )>& generate )
 {
@@ -267,8 +292,7 @@ string DDSCacheFileName( const std::string_view sourceName, const ImportOptions&
 {
     bool fellBack = false;
     const BlockFormat format = ResolveBlockFormat( options._outputFormat, fellBack );
-    const string encoding = Util::StringFormat( "{}|{}|{}|{}|{}|{}|{}|{}|{}",
-                                                Config::Textures::DDS_CACHE_VERSION,
+    const string encoding = Util::StringFormat( "{}|{}|{}|{}|{}|{}|{}|{}",
                                                 Names::blockFormat[to_base( format )],
                                                 srgb,
                                                 options._isNormalMap,
@@ -702,7 +726,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         I32 sourceWidth = 0, sourceHeight = 0, sourceComponents = 0;
         const bool sourceHasAlpha = stbi_info_from_file( f, &sourceWidth, &sourceHeight, &sourceComponents ) == 1 && (sourceComponents == 2 || sourceComponents == 4);
 
-        const ResourcePath cachePath = Paths::Textures::g_metadataLocation / _path;
+        const ResourcePath cachePath = DDSCache::CacheDirectory( _path );
         const string cacheFileName = DDSCacheFileName( _name, options, srgb, sourceHasAlpha );
         const ResourcePath cacheFilePath = cachePath / cacheFileName;
 

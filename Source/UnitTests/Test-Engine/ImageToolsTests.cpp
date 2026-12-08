@@ -115,6 +115,66 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Concurrent compression produces the same flat-colour blocks", "[image_data][texture_compression][dds_cache]" )
+    {
+        // One flat 4x4 block per 8-bit value, so every entry of the encoders' single-colour tables is read
+        constexpr U16 blocksPerSide = 16u;
+        constexpr U16 size = blocksPerSide * 4u;
+        std::vector<U8> rgba( to_size( size ) * size * 4u );
+        for ( U16 y = 0u; y < size; ++y )
+        {
+            for ( U16 x = 0u; x < size; ++x )
+            {
+                const U8 value = to_U8( (y / 4u) * blocksPerSide + x / 4u );
+                U8* texel = &rgba[(to_size( y ) * size + x) * 4u];
+                texel[0] = to_U8( 255u - value );
+                texel[1] = value;
+                texel[2] = value;
+                texel[3] = 255u;
+            }
+        }
+
+        for ( const ImageTools::BlockFormat format : { ImageTools::BlockFormat::BC1, ImageTools::BlockFormat::BC7 } )
+        {
+            INFO( ImageTools::Names::blockFormat[to_base( format )] );
+            ImageTools::CompressionSettings settings{};
+            settings._format = format;
+            settings._generateMips = false;
+            settings._fast = true;
+            const auto compress = [&]()
+            {
+                vector<vector<Byte>> mips;
+                return ImageTools::CompressMipChain( rgba, size, size, settings, mips ) ? mips.front() : vector<Byte>{};
+            };
+
+            const vector<Byte> reference = compress();
+            REQUIRE( reference.size() == to_size( blocksPerSide ) * blocksPerSide * ImageTools::BlockBytes( format ) );
+
+            constexpr U32 threadCount = 4u;
+            constexpr U32 iterations = 6u;
+            std::atomic<U32> mismatches{ 0u };
+            std::vector<std::thread> threads;
+            for ( U32 t = 0u; t < threadCount; ++t )
+            {
+                threads.emplace_back( [&]()
+                {
+                    for ( U32 i = 0u; i < iterations; ++i )
+                    {
+                        if ( compress() != reference )
+                        {
+                            mismatches.fetch_add( 1u );
+                        }
+                    }
+                } );
+            }
+            for ( std::thread& thread : threads )
+            {
+                thread.join();
+            }
+            CHECK( mismatches.load() == 0u );
+        }
+    }
+
     TEST_CASE( "DDS conversion preserves BMP colour, alpha, and orientation", "[image_data][render_smoke][dds_cache]" )
     {
         platformInitRunListener::PlatformInit();
@@ -218,6 +278,12 @@ namespace Divide
         };
 
         const ResourcePath path{ directory.string() };
+        const std::filesystem::path cacheDirectory = ImageTools::DDSCache::CacheDirectory( path ).fileSystemPath();
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( cacheDirectory, error );
+        };
         const auto load = [&]( ImageTools::ImageData& data, ImageTools::ImportOptions& options, const char* name )
         {
             return data.loadFromFile( context, false, 0u, 0u, path, name, options );
@@ -226,7 +292,7 @@ namespace Divide
         options._fastCompression = true;
         const auto cacheFile = [&]( const char* name )
         {
-            return directory / ImageTools::DDSCacheFileName( name, options, false, true ).c_str();
+            return cacheDirectory / ImageTools::DDSCacheFileName( name, options, false, true ).c_str();
         };
 
         SECTION( "A requested synchronous conversion loads the newly created DDS" )
@@ -282,7 +348,7 @@ namespace Divide
             options._waitForDDSConversion = true;
             ImageTools::ImageData data;
             REQUIRE( load( data, options, "first.bmp" ) );
-            REQUIRE( std::filesystem::create_directory( cacheFile( "second.bmp" ) ) );
+            REQUIRE( std::filesystem::create_directories( cacheFile( "second.bmp" ) ) );
             CHECK_FALSE( load( data, options, "second.bmp" ) );
             CHECK( data.layerCount() == 1u );
             CHECK( data.mipCount() == 4u );
@@ -380,6 +446,12 @@ namespace Divide
             std::filesystem::remove_all( directory, error );
         };
         const ResourcePath path{ directory.string() };
+        const std::filesystem::path cacheDirectory = ImageTools::DDSCache::CacheDirectory( path ).fileSystemPath();
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( cacheDirectory, error );
+        };
 
         constexpr U16 width = 80u;
         constexpr U16 height = 2u;
@@ -445,7 +517,8 @@ namespace Divide
         const auto findCache = [&]( const std::string_view name )
         {
             const std::string prefix = std::string{ name } + ".alpha-2-";
-            for ( const auto& entry : std::filesystem::directory_iterator{ directory } )
+            std::error_code error;
+            for ( const auto& entry : std::filesystem::directory_iterator{ cacheDirectory, error } )
             {
                 if ( entry.path().filename().string().starts_with( prefix ) )
                 {
@@ -1282,5 +1355,28 @@ namespace Divide
             CHECK( std::filesystem::is_directory( target ) );
             CHECK_FALSE( std::filesystem::exists( temp ) );
         }
+    }
+
+    TEST_CASE( "Texture cache folders stay inside the versioned cache root", "[image_data][dds_cache]" )
+    {
+        const std::filesystem::path root = Paths::Textures::g_metadataLocation.fileSystemPath().lexically_normal();
+        const auto cacheFolder = []( const std::filesystem::path& source )
+        {
+            return ImageTools::DDSCache::CacheDirectory( ResourcePath{ source.string() } ).fileSystemPath().lexically_normal();
+        };
+        const auto isInsideRoot = [&root]( const std::filesystem::path& folder )
+        {
+            const std::filesystem::path relative = folder.lexically_relative( root );
+            return !relative.empty() && *relative.begin() != "..";
+        };
+
+        CHECK( cacheFolder( "assets/miscimages/skyboxes" ) == ( root / "assets/miscimages/skyboxes" ).lexically_normal() );
+
+        const std::filesystem::path absolute = std::filesystem::temp_directory_path() / "textures";
+        REQUIRE( absolute.is_absolute() );
+        CHECK( isInsideRoot( cacheFolder( absolute ) ) );
+        CHECK( cacheFolder( absolute ) != cacheFolder( "textures" ) );
+
+        CHECK( isInsideRoot( cacheFolder( "../../outside/textures" ) ) );
     }
 }
