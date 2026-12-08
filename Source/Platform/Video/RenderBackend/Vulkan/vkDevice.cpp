@@ -269,11 +269,21 @@ namespace Divide
         requiredFeatures._vk13 = vk13features;
         requiredFeatures._vk14 = vk14features;
 
-        U32 physicalDeviceCount = 0u;
-        vkEnumeratePhysicalDevices( instance.instance, &physicalDeviceCount, nullptr );
-        vector<VkPhysicalDevice> physicalDevices( physicalDeviceCount );
-        vkEnumeratePhysicalDevices( instance.instance, &physicalDeviceCount, physicalDevices.data() );
-        physicalDevices.resize( physicalDeviceCount );
+        vector<VkPhysicalDevice> physicalDevices;
+        VkResult enumerateResult = VK_INCOMPLETE;
+        while ( enumerateResult == VK_INCOMPLETE )
+        {
+            U32 physicalDeviceCount = 0u;
+            enumerateResult = vkEnumeratePhysicalDevices( instance.instance, &physicalDeviceCount, nullptr );
+            if ( enumerateResult != VK_SUCCESS )
+            {
+                physicalDevices.clear();
+                break;
+            }
+            physicalDevices.resize( physicalDeviceCount );
+            enumerateResult = vkEnumeratePhysicalDevices( instance.instance, &physicalDeviceCount, physicalDevices.data() );
+            physicalDevices.resize( enumerateResult == VK_SUCCESS || enumerateResult == VK_INCOMPLETE ? physicalDeviceCount : 0u );
+        }
 
         vector<size_t> suitableIndex( physicalDevices.size(), INVALID_GPU_ADAPTER_INDEX );
         _gpuSelection._adapters.resize( physicalDevices.size() );
