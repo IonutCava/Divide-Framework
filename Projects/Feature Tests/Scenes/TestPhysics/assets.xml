@@ -45,5 +45,9 @@
         <node name="Cluster_2" type="BOX_3D"/>
         <node name="ClusterBall_0" type="SPHERE_3D"/>
         <node name="ClusterBall_1" type="SPHERE_3D"/>
+        <node name="WaterPool" type="WATER"/>
+        <node name="FloatBox_0" type="BOX_3D"/>
+        <node name="FloatBox_1" type="BOX_3D"/>
+        <node name="FloatSphere" type="SPHERE_3D"/>
     </node>
 </entities>
