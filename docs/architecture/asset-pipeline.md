@@ -141,6 +141,8 @@ Status: **planned**. This section is the contract for [the cooked assets plan](.
 
 A profile names the engine's internal layout for one texture role. Shaders read that layout without checking it. The profile carries a version that is part of the cache key.
 
+The profile belongs to the texture descriptor, not to the `TextureSlot`, because slots are reused with other layouts: terrain keeps its splat map in `OPACITY`, albedo with roughness in alpha in `UNIT0` and height in `METALNESS`, and Sky reads `.r` and `.b` of the weather texture in `HEIGHTMAP`. `ImageTools::ImportOptions` has no default profile, so every place that creates a texture must name one.
+
 | Profile | Channels | Colour space | Format |
 |---|---|---|---|
 | Base colour | RGB colour, A opacity | sRGB | BC7 |
@@ -149,6 +151,7 @@ A profile names the engine's internal layout for one texture role. Shaders read 
 | Single channel (occlusion, roughness, metalness, opacity, height) | R | Linear | BC4 |
 | Emissive | RGB | sRGB | BC7 |
 | Data | As authored | Linear | BC7 |
+| Uncompressed data (heightfields, weather and noise volumes, HDR) | As authored, at the source's precision, for example R16 or R16F | Linear | Uncompressed; mips as the descriptor declares |
 
 The packed layout swaps G and B relative to today's `getTextureOMR`, which reads G as metalness and B as roughness. The shader and the profile change in the same PR.
 
@@ -161,23 +164,30 @@ The packed layout swaps G and B relative to today's `getTextureOMR`, which reads
 
 | Assimp source | Default mapping |
 |---|---|
-| `AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_METALLICROUGHNESS_TEXTURE` | Packed profile: R occlusion from R, G roughness from G, B metalness from B. If the file has no occlusion data, R becomes 1. |
+| `AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_METALLICROUGHNESS_TEXTURE` | Packed profile: G roughness from G, B metalness from B. glTF leaves R of this texture undefined, so R occlusion comes from R of the glTF `occlusionTexture` when present, otherwise 1. |
+| `aiTextureType_LIGHTMAP` (Assimp's role for the glTF `occlusionTexture`) | Feeds R of the packed profile for glTF sources; single-channel occlusion otherwise |
 | `aiTextureType_METALNESS`, `DIFFUSE_ROUGHNESS`, `AMBIENT_OCCLUSION` as separate files | Single-channel profiles from R. When all three exist, they can be cooked into the packed profile instead. |
 | `aiTextureType_NORMALS`, `NORMAL_CAMERA` | Normal profile, +Y up |
 | `aiTextureType_BASE_COLOR`, `DIFFUSE` | Base colour profile |
+| `aiTextureType_EMISSIVE` | Emissive profile |
+| `aiTextureType_OPACITY` | Single channel from R |
+| `aiTextureType_SPECULAR` | Data profile, as today |
+| `aiTextureType_DISPLACEMENT` | Single channel (height) from R |
+| `aiTextureType_HEIGHT` | Single channel (height) from R when a `NORMALS` or `NORMAL_CAMERA` texture also exists. Otherwise it is the normal map and uses the normal profile, because OBJ `map_bump` arrives as `HEIGHT` (`assets/models/sponza.mtl`, `cylinder.mtl`). |
 
 - Material XML and the editor can override any mapping, for custom packs from other tools.
 
 ### Source bit depth and DDS
 
-- 16-bit and HDR sources are converted to the profile's format. Single-channel data such as height cooks to BC4, which keeps more precision than an 8-bit channel inside BC7.
+- 16-bit and HDR sources are converted to the profile's format. Sources that need their precision, such as the terrain heightfield, use the uncompressed data profile.
+- Single-channel 16-bit sources such as height cook to BC4 from their 16-bit values. Today the cook decodes to 8-bit RGBA (`stbi_load` with `STBI_rgb_alpha`) and `CompressMipChain` takes RGBA8 only, so the cooker gains a 16-bit single-channel input path.
 - Authored `.dds` files go through the same rules: copied through when they match the profile, decoded and recooked otherwise.
 
 ### Background cooking and recooks
 
 - A first load that needs a cook starts it on the task pool. Until the compressed result is ready, the texture uses the **processed** but uncompressed data, with the profile's layout already applied. It never uses the raw source.
 - Loaded textures and meshes register their source files with `FileWatcherManager`, as shaders and scripts already do. A change queues a background recook. The cooked result replaces the live resource at frame start or frame end, never during the scene update ([Scene loading](scene-loading.md#frame-phases)).
-- Watching is on in editor builds and controlled by a config switch in other builds.
+- Watching is on in editor builds and controlled by a config switch in other non-shipping builds. Shipping builds compile `FileWatcherManager::update` out (`Kernel.cpp`) and never watch.
 
 ### Budgets
 

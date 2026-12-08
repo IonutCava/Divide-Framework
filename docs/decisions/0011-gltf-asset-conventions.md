@@ -14,7 +14,7 @@ Status: planned. The texture conventions land with [the cooked assets plan](../p
 
 - **D1. glTF 2.0 is the reference.** When the engine needs an asset convention, it follows glTF 2.0 and its ratified Khronos extensions unless a recorded decision says otherwise. Deviations are recorded in `docs/decisions/`.
 - **D2. Textures.**
-  - The packed occlusion, roughness and metalness layout is glTF's: R occlusion, G roughness, B metalness.
+  - The packed occlusion, roughness and metalness layout is glTF's: R occlusion, G roughness, B metalness. glTF keeps occlusion in its own `occlusionTexture` and leaves R of the metallic-roughness texture undefined, so the cooker fills R from the occlusion texture, or 1 without one.
   - Base colour is sRGB, with alpha as opacity.
   - Emissive is sRGB.
   - Normal maps are tangent-space with +Y up (the OpenGL convention), as glTF specifies. Sources with -Y up (the DirectX convention) are inverted by their channel mapping at cook time.

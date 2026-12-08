@@ -30,7 +30,7 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 - The cooker owns channel layout, and sources may be separate or pre-packed. This is the user-delegated recommendation: an AAA-style cook step plus Unreal-style composite textures.
 - An authored `.dds` that already matches its profile is copied through. Anything else is recooked.
 - The interim texture during a first-load cook is processed but uncompressed. It is cooked data, not the source.
-- Watching is on in editor builds and behind a config switch elsewhere, as in Unreal and Godot, which watch sources in the editor.
+- Watching is on in editor builds and behind a config switch in other non-shipping builds, as in Unreal and Godot, which watch sources in the editor. Shipping builds compile `FileWatcherManager::update` out and never watch.
 
 ## How to read this
 
@@ -56,14 +56,15 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 **Depends on.** PR-0 and #158.
 
 - [ ] `DDSCacheFileName` hashes the source contents and the profile version alongside the encoding settings. Hash with the engine's existing hashing helpers; read the file once and reuse the bytes for decoding.
-- [ ] The geometry and animation caches (`MeshImporter.cpp`) and the vegetation cache (`Vegetation.cpp`) store a source hash in their headers and recook when it differs.
+- [ ] The geometry and animation caches (`MeshImporter.cpp`) and the vegetation cache (`Vegetation.cpp`) store a source hash in their headers and recook when it differs. An animation cache miss forces a geometry re-import too: today `MeshImporter.cpp` calls `DIVIDE_UNEXPECTED_CALL` when animations are rejected but the geometry came from the cache.
 - [ ] Each `debug.cache` switch keeps its name but changes meaning: off skips the cache read, then cooks, writes and uses the result.
   - Textures today upload the source when `UseTextureDDSCache()` is false; they cook instead.
   - Geometry already writes after a forced cook; check it uses the written result.
   - Shaders: confirm `ShaderProgram::SaveToCache` still writes when `s_useShaderCache` is false, and make it write if not.
   - Vegetation: write after a forced cook.
 - [ ] Textures with `_useDDSCache = false` (the terrain normal and heightfield arrays in `Terrain::load`) cook like every other texture. Find out first why they opt out, and record the reason in the PR.
-- [ ] 16-bit and HDR sources cook to their profile's format instead of skipping the cache.
+- [ ] 16-bit and HDR sources cook to their profile's format instead of skipping the cache. The terrain heightfield (`assets/terrain/main/heightfield.png`, 16-bit, loaded as `FLOAT_16` red without mips in `Terrain.cpp`) uses the uncompressed data profile and keeps its precision.
+- [ ] Route the remaining bypasses through the cook: Sky's noise volumes (`stbi_load` plus `loadFromMemory` in `Sky.cpp`), Sky's weather texture and the content explorer previews (`_useDDSCache = false` in `Sky.cpp` and `ContentExplorerWindow.cpp`). Reproduce the weather-texture breakage the stub note in `Sky.cpp` describes first, and give the weather texture the uncompressed data profile if BC7 is the cause.
 - [ ] Update the `debug.cache` comments in `XML/config.xml` only if their wording changes. No fields are added or removed.
 - [ ] Tests:
   - in `ImageToolsTests.cpp`, a changed source produces a new cache name, and an unchanged one reuses the entry;
@@ -75,21 +76,23 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 
 **Depends on.** PR-1.
 
-- [ ] Add the profile and channel-mapping types to `ImageTools::ImportOptions` (`ImageToolsFwd.h`), with one profile per row of the contract's table and a version per profile.
+- [ ] Add the profile and channel-mapping types to `ImageTools::ImportOptions` (`ImageToolsFwd.h`), with one profile per row of the contract's table and a version per profile. The profile has no default, so every texture creation site names one and the compiler finds any that do not.
+- [ ] Add a 16-bit single-channel input path to the cook, so 16-bit height reaches the BC4 encoder without an 8-bit step. Today the cook decodes with `STBI_rgb_alpha` and `CompressMipChain` accepts RGBA8 only.
 - [ ] Assemble channels in `ImageData::loadFromFile` before the code splits into the cache, interim-upload and DDS paths. Every path then sees the profile layout.
 - [ ] Support inversion in mappings, and decode a source file once when several channels read from it.
 - [ ] Copy through a source, including an authored `.dds`, when it already matches the profile. Recook it otherwise.
-- [ ] `DVDConverter.cpp` sets a profile and default mapping for each Assimp role, following the contract's table.
+- [ ] `DVDConverter.cpp` sets a profile and default mapping for each Assimp role, following the contract's table. It starts reading `aiTextureType_LIGHTMAP` for glTF sources, the glTF `occlusionTexture`, and feeds it into R of the packed profile.
 - [ ] Material XML and `PropertyWindow.cpp` expose the mapping per texture slot, for custom packs.
 - [ ] Switch the packed layout to glTF order, in `getTextureOMR` (`materialData.frag`) and in the packed profile in the same commit. Replace the channel-count guess for `_usePackedOMR` in `Material.cpp` with the declared profile.
 - [ ] Missing sources and mappings that do not fit cook to a placeholder and log once.
 - [ ] Tests:
-  - a glTF metallic-roughness texture lands roughness in G and metalness in B. Write this test first, against today's code, to confirm or rule out the suspected swap, and record the result in the PR;
+  - a glTF metallic-roughness texture lands roughness in G and metalness in B, and R comes from the `occlusionTexture` or is 1 without one, whatever the metallic-roughness file holds in R. Write this test first, against today's code, to confirm or rule out the suspected swap, and record the result in the PR;
   - a DirectX-convention normal map with an inverted G mapping matches the +Y up reference;
   - a gloss map with an inverted mapping matches the equivalent roughness;
   - a matching authored DDS is copied through byte for byte;
   - three separate occlusion, roughness and metalness files cook into the packed profile.
-- [ ] Coverage guard: every Assimp texture role that `DVDConverter.cpp` reads has a default profile and mapping, and every `TextureSlot` has a profile. Adding either without one fails and names it.
+- [ ] Coverage guard: every Assimp texture role that `DVDConverter.cpp` reads, including `LIGHTMAP`, has a default profile and mapping. Adding a role without one fails and names it. Engine creation sites are covered by the profile having no default.
+- [ ] Tests: an OBJ whose `map_bump` is a normal map (`assets/models/cylinder.mtl`) still cooks it with the normal profile; terrain's splat map and Sky's weather texture keep all their channels.
 - [ ] Smoke `TestPBR` and `WarScene` and compare captures with a pre-change run. glTF assets whose roughness and metalness were swapped are expected to change; record which assets changed and why.
 - [ ] Mark the profile and mapping sections of the guide implemented.
 
@@ -115,7 +118,7 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 
 - **First-load time.** Cooking everything, including 16-bit sources and mismatched DDS files, lengthens the first load of a large project. Background cooking with a processed interim keeps it non-blocking. Measure on WarScene with an empty cache.
 - **Content changes from the glTF swap.** If the suspected swap is real, glTF assets have rendered with roughness and metalness exchanged. Fixing it changes how they look. That is a correction, but tuned materials may need review.
-- **Hash cost.** Hashing every source on load costs I/O. Hash the bytes that are already read for decoding, and skip hashing when the cache entry's stored size and modification time still match.
+- **Hash cost.** Hashing every source on load costs I/O. PR-1 keeps a small cache index file that maps each source path to its size, modification time and content hash. When size and time still match, the stored hash is used without reading the source. Otherwise the source is hashed from the bytes already read for decoding.
 
 ## Open questions
 
