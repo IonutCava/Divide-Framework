@@ -295,6 +295,47 @@ namespace Divide
 
         _editorComponent->registerField( MOV( shorelineWidthField ) );
 
+        EditorComponentField buoyancyField = {};
+        buoyancyField._name = "Buoyancy";
+        buoyancyField._tooltip = "1 = neutral, below 1 sinks, above 1 floats";
+        buoyancyField._data = &_fluidSettings._buoyancy;
+        buoyancyField._range = { 0.f, Config::Physics::MAX_FLUID_BUOYANCY };
+        buoyancyField._type = EditorComponentFieldType::PUSH_TYPE;
+        buoyancyField._readOnly = false;
+        buoyancyField._basicType = PushConstantType::FLOAT;
+
+        _editorComponent->registerField( MOV( buoyancyField ) );
+
+        EditorComponentField linearDragField = {};
+        linearDragField._name = "Linear drag";
+        linearDragField._data = &_fluidSettings._linearDrag;
+        linearDragField._range = { 0.f, Config::Physics::MAX_FLUID_DRAG };
+        linearDragField._type = EditorComponentFieldType::PUSH_TYPE;
+        linearDragField._readOnly = false;
+        linearDragField._basicType = PushConstantType::FLOAT;
+
+        _editorComponent->registerField( MOV( linearDragField ) );
+
+        EditorComponentField angularDragField = {};
+        angularDragField._name = "Angular drag";
+        angularDragField._data = &_fluidSettings._angularDrag;
+        angularDragField._range = { 0.f, Config::Physics::MAX_FLUID_DRAG };
+        angularDragField._type = EditorComponentFieldType::PUSH_TYPE;
+        angularDragField._readOnly = false;
+        angularDragField._basicType = PushConstantType::FLOAT;
+
+        _editorComponent->registerField( MOV( angularDragField ) );
+
+        EditorComponentField flowVelocityField = {};
+        flowVelocityField._name = "Flow velocity";
+        flowVelocityField._tooltip = "Fluid velocity in m/s";
+        flowVelocityField._data = &_fluidSettings._flowVelocity;
+        flowVelocityField._type = EditorComponentFieldType::PUSH_TYPE;
+        flowVelocityField._readOnly = false;
+        flowVelocityField._basicType = PushConstantType::VEC3;
+
+        _editorComponent->registerField( MOV( flowVelocityField ) );
+
         PlatformContext* ctx = &pContext;
         _editorComponent->onChangedCbk( [this, ctx]( const std::string_view field ) noexcept
         {
