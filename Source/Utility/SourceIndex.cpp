@@ -91,7 +91,12 @@ namespace
             return;
         }
 
-        std::vector<char> bytes( to_size( stream.tellg() ) );
+        const std::streamoff fileSize = stream.tellg();
+        if ( fileSize <= 0 )
+        {
+            return;
+        }
+        std::vector<char> bytes( to_size( fileSize ) );
         stream.seekg( 0 );
         if ( bytes.empty() || !stream.read( bytes.data(), to_I64( bytes.size() ) ) )
         {

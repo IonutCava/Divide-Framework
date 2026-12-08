@@ -47,7 +47,12 @@ namespace
         {
             return false;
         }
-        dataOut.resize( to_size( stream.tellg() ) );
+        const std::streamoff fileSize = stream.tellg();
+        if ( fileSize <= 0 )
+        {
+            return false;
+        }
+        dataOut.resize( to_size( fileSize ) );
         stream.seekg( 0 );
         return !dataOut.empty() && stream.read( reinterpret_cast<char*>(dataOut.data()), to_I64( dataOut.size() ) );
     }
@@ -773,7 +778,12 @@ bool ImageData::loadUncompressedCache( const ResourcePath& path, const std::stri
     {
         return false;
     }
-    const size_t fileSize = to_size( stream.tellg() );
+    const std::streamoff fileEnd = stream.tellg();
+    if ( fileEnd <= 0 )
+    {
+        return false;
+    }
+    const size_t fileSize = to_size( fileEnd );
     stream.seekg( 0 );
 
     UncompressedHeader header;
