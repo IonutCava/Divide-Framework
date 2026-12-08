@@ -97,15 +97,24 @@ pool; the render thread only copies the bytes out of the driver. A rejected or
 missing binary is never an error: the backend compiles from the stage cache and
 saves a new one.
 
-- **OpenGL.** One program binary per `glShader` (one separable program per
-  shader source file). The content key is `ShaderProgram::DriverInputKey`: every
+- **OpenGL.** Opt-in through `runtime.useOpenGLProgramBinaries`, off by
+  default. One program binary per `glShader` (one separable program per shader
+  source file). The content key is `ShaderProgram::DriverInputKey`: every
   linked stage's type folded with a hash of the exact GLSL, or SPIR-V on that
-  path, handed to the driver; the driver hash folds `GL_VENDOR`, `GL_RENDERER`, and
-  `GL_VERSION`. `glShader::LoadShader` reads the file on the loading thread
-  before it takes the module lock; `glShader::uploadToGPU` validates it and
-  calls `glProgramBinary` on the render thread, falling back to source
-  compilation when the driver refuses it. A program with an uncacheable stage, or a driver that reports no program
-  binary formats, never uses binaries.
+  path, handed to the driver; the driver hash folds `GL_VENDOR`,
+  `GL_RENDERER`, and `GL_VERSION`. `glShader::LoadShader` reads the file on the
+  loading thread before it takes the module lock; `glShader::uploadToGPU`
+  validates it and calls `glProgramBinary` on the render thread, falling back
+  to source compilation when the driver refuses it. A program with an
+  uncacheable stage, or a driver that reports no program binary formats, never
+  uses binaries.
+
+  The default is off because desktop drivers keep their own shader cache, and
+  restoring a binary can bypass it. On an RX 9070 XT (WarScene, Debug, 159
+  programs) the driver compiles all programs from source in about 0.7 s once
+  its own cache is warm, and needs 8 to 12 s to restore them from binaries on
+  every run, the same as a cold compile. Measure before enabling it for a
+  driver.
 - **Vulkan.** One `VkPipelineCache` per device, keyed by vendor ID, device ID,
   driver version, and `pipelineCacheUUID`. `VK_API::loadPipelineCache` only
   reads the file when `runtime.usePipelineCache` is set and discards files
@@ -129,9 +138,9 @@ harness keeps in `console.log`:
 `stages` counts shader stages loaded by `ShaderProgram::loadSourceCode`;
 `stale` counts entries dropped for a fingerprint mismatch. `binaries` counts
 OpenGL programs restored from (`hit`) or compiled and saved as (`miss`)
-program binaries, and Vulkan pipelines the pipeline cache did (`hit`) or did
-not (`miss`) serve, as reported by `VkPipelineCreationFeedback`. Times are
-summed across threads.
+program binaries when those are enabled, and Vulkan pipelines the pipeline
+cache did (`hit`) or did not (`miss`) serve, as reported by
+`VkPipelineCreationFeedback`. Times are summed across threads.
 
 A second run of an unchanged scene on the same driver must report `miss=0` and
 `stale=0` for stages and `miss=0` and `rejected=0` for binaries. Editing one
@@ -144,13 +153,15 @@ Budgets, verified with `Tools/FrameworkSmokeTest.ps1` runs of
   scene, and a warm run spends under 1 s summed across loading threads on all
   of its stages. A miss is bounded only by glslang.
 - **Render thread.** A warm Vulkan run compiles nothing: every pipeline is
-  served by the pipeline cache at under 0.2 ms each on average. Saving the
+  served by the pipeline cache at under 0.2 ms each on average. A warm OpenGL
+  run still hands GLSL to the driver at first bind and relies on the driver's
+  own cache, about 5 ms per program on average. Saving the
   pipeline cache copies it out of the driver on the render thread, at most once
   per `PIPELINE_CACHE_SAVE_QUIET_US` and only after a pipeline was compiled;
   hashing and file writes never run there.
 - **Memory.** One `U64` pair per shader source and atom for the lifetime of
-  `ShaderProgram`; one program binary per `glShader` between `load` and the
-  first upload; the pipeline cache file is capped at
+  `ShaderProgram`; with OpenGL program binaries enabled, one binary per
+  `glShader` between `load` and the first upload; the pipeline cache file is capped at
   `MAX_PIPELINE_CACHE_FILE_BYTES` and measured about 3 MiB for WarScene.
 
 ## Descriptor ownership and layout

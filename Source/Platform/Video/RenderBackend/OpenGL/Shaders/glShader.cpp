@@ -564,9 +564,10 @@ glShaderEntry glShader::LoadShader(GFXDevice& context,
         const auto it = s_shaderNameMap.find(ret._fileHash);
         isNewShader = it == s_shaderNameMap.cend() || it->second == nullptr || it->second->generation() < ret._generation;
     }
-    if (isNewShader)
+    const Configuration& config = context.context().config();
+    if (isNewShader && config.runtime.useOpenGLProgramBinaries)
     {
-        binaryKey = ShaderProgram::DriverInputKey(data, context.context().config().debug.renderer.useSPIRVForOpenGL);
+        binaryKey = ShaderProgram::DriverInputKey(data, config.debug.renderer.useSPIRVForOpenGL);
         if (binaryKey != 0u)
         {
             // A missing file is the cold path: the first upload compiles from source and saves the binary
