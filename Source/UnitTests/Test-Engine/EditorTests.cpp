@@ -302,7 +302,7 @@ namespace Divide
         {
             const PushConstantType type = static_cast<PushConstantType>(i);
             const bool isFloatingPoint = std::find( floatingPointTypes.begin(), floatingPointTypes.end(), type ) != floatingPointTypes.end();
-            CAPTURE( i );
+            CAPTURE( to_U32( i ) );
 
             EditorComponentField field = {};
             field._basicType = type;
