@@ -178,6 +178,8 @@ struct PhysicsBodyCounts
     U32 _pairCap = 0u;
     U32 _contactCap = 0u;
     U32 _tempAllocatorMiB = 0u;
+    /// Buoyancy volumes that are active and have a valid box
+    U32 _waterVolumes = 0u;
 };
 
 NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
@@ -196,6 +198,7 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     void noteWriteBackSkippedLocal() noexcept { ++_perfWriteBackSkippedLocal; }
     void noteWriteBackSkippedParent() noexcept { ++_perfWriteBackSkippedParent; }
     void noteWriteBackReparentFail() noexcept { ++_perfWriteBackReparentFail; }
+    void noteBuoyantBodies(const U32 count) noexcept { _perfBuoyantBodies += count; }
     void noteSyncUS(const U64 syncUS) noexcept;
 
    protected:
@@ -262,6 +265,8 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
        U32 _perfWriteBackSkippedLocal = 0u;
        U32 _perfWriteBackSkippedParent = 0u;
        U32 _perfWriteBackReparentFail = 0u;
+       /// Bodies that received a buoyancy impulse, summed over ticks
+       U32 _perfBuoyantBodies = 0u;
 };
 
 FWD_DECLARE_MANAGED_CLASS(PhysicsAPIWrapper);
