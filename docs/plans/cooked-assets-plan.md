@@ -49,7 +49,7 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 - [x] Create `docs/decisions/0010-cooked-assets.md` and `docs/decisions/0011-gltf-asset-conventions.md`, marked planned. 0009 is taken by the POM decision on `dvd/pom-plan`.
 - [x] Add the "Cooking (planned)" section to `docs/architecture/asset-pipeline.md`.
 - [x] Create this plan.
-- [ ] Review by a separate agent.
+- [x] Review by a separate agent. Its findings are folded in: an uncompressed data profile for heightfields, glTF occlusion from `occlusionTexture`, profiles per descriptor rather than per slot, the Sky and content-explorer bypasses, the full Assimp role table, a 16-bit input path, the animation-cache miss, shipping-build watching, and the cache index.
 
 ## PR-1. Cache identity and "cache off means recook"
 
