@@ -650,8 +650,8 @@ namespace Divide
                             tempField._type = EditorComponentFieldType::PUSH_TYPE;
                             tempField._readOnly = false;
                             tempField._data = &shadowVariance;
-                            tempField._range = { 0.00001f, 0.99999f };
-                            tempField._format = "%.6f";
+                            tempField._range = { 1e-9f, 0.99999f };
+                            tempField._format = "%.2e";
                             tempField._dataSetter = [&activeSceneState]( const void* variance, [[maybe_unused]] void* user_data) noexcept
                             {
                                 activeSceneState->minShadowVariance( *static_cast<const F32*>(variance) );
