@@ -22,6 +22,9 @@ namespace Divide
         constexpr U8 FIRST_TEXTURE_ARRAY_SLOT = 11u;
     }
 
+    DecalPool::StageViews::StageViews() = default;
+    DecalPool::StageViews::~StageViews() = default;
+
     DecalPool::DecalPool( Scene& parentScene, PlatformContext& context )
         : SceneComponent( parentScene )
         , PlatformContextComponent( context )
