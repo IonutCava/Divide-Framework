@@ -342,7 +342,7 @@ namespace Divide
             RenderSmokeTest::ReportGPUPreference( Names::gpuPreferenceOutcome[to_base( choice._outcome )],
                                                   preferredUUID.empty() ? "none" : preferredUUID.c_str(),
                                                   preferredName.empty() ? "none" : preferredName.c_str() );
-            if ( !GPUPreferenceHonoured( choice._outcome ) )
+            if ( !GPUPreferenceHonoured( choice._outcome ) && choice._index != INVALID_GPU_ADAPTER_INDEX )
             {
                 RenderSmokeTest::Fail( "gpu_preference", Names::gpuPreferenceOutcome[to_base( choice._outcome )], RenderSmokeTest::GPU_PREFERENCE_FAILURE_EXIT );
             }

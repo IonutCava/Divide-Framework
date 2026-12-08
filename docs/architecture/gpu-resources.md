@@ -105,7 +105,8 @@ run instead (see below).
 **Editor.** **File > Options > Render GPU** lists *Automatic* (with the GPU it
 resolves to) and every GPU. Unsupported GPUs are greyed out and unselectable,
 with the reason as a tooltip. The GPU in use is marked *active*, and a saved
-choice that could not be honoured is shown with its outcome. Selecting an
+choice that could not be honoured at startup is shown with its outcome until
+the user picks another entry. Selecting an
 entry calls `GFXDevice::SetPreferredGPU`, which updates both config fields and
 marks the configuration changed; the change applies after a restart. The menu
 reads only `GPUSelectionState`, so the in-game options can reuse it.
@@ -121,7 +122,9 @@ launch to smoke a different GPU. `events.log` records:
 If a saved choice resolves to `UNSUPPORTED` or `NOT_FOUND`, the smoke attempt
 fails with `kind=gpu_preference` (`RenderSmokeTest::GPU_PREFERENCE_FAILURE_EXIT`)
 instead of silently running on another GPU. The runner prints every candidate,
-the outcome, and the GPU in use in its timeline.
+the outcome, and the GPU in use in its timeline. When no GPU is
+usable at all, device creation fails as usual and the preference is not
+blamed.
 
 **Budget.** Enumeration and selection run once during device creation, and
 cost a few `vkGetPhysicalDevice*` queries per GPU. The adapter list holds one

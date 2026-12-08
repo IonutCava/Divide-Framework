@@ -66,7 +66,9 @@ namespace Divide
             const bool savedMatched = saved._outcome == GPUPreferenceOutcome::MATCHED_UUID || saved._outcome == GPUPreferenceOutcome::MATCHED_NAME;
 
             ImGui::TextDisabled( "Applies after restart" );
-            if ( !GPUPreferenceHonoured( selection._outcome ) )
+            const bool startupChoiceStillSaved = selection._preferredUUID == config.runtime.preferredGPU &&
+                                                 selection._preferredName == config.runtime.preferredGPUName;
+            if ( startupChoiceStillSaved && !GPUPreferenceHonoured( selection._outcome ) )
             {
                 ImGui::TextColored( ImVec4( 1.f, 0.4f, 0.4f, 1.f ),
                                     "Saved GPU \"%s\" was not used (%s); running on the automatic choice.",
