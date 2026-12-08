@@ -1395,7 +1395,7 @@ namespace Divide
 
     void ShaderProgram::PreprocessIncludes( const std::string_view name,
                                             string& sourceInOut,
-                                            eastl::set<U64>& foundAtomIDsInOut )
+                                            eastl::vector_set<U64>& foundAtomIDsInOut )
     {
         PROFILE_SCOPE( "Shader include preprocessing", Profiler::Category::Streaming );
 
@@ -1412,7 +1412,7 @@ namespace Divide
             string _name;
             istringstream _input;
             string _output;
-            eastl::set<U64> _includes;
+            eastl::vector_set<U64> _includes;
             U64 _atomID;
             size_t _maxIncludeDepth{ 0u };
             size_t _lineNumber{ 1u };
@@ -1591,7 +1591,7 @@ namespace Divide
         }
     }
 
-    bool ShaderProgram::SaveToCache( const LoadData::ShaderCacheType cache, const LoadData& dataIn, const eastl::set<U64>& atomIDsIn )
+    bool ShaderProgram::SaveToCache( const LoadData::ShaderCacheType cache, const LoadData& dataIn, const eastl::vector_set<U64>& atomIDsIn )
     {
         PROFILE_SCOPE( "Shader cache write", Profiler::Category::Streaming );
 
@@ -1691,7 +1691,7 @@ namespace Divide
         return true;
     }
 
-    bool ShaderProgram::LoadFromCache( const LoadData::ShaderCacheType cache, LoadData& dataInOut, eastl::set<U64>& atomIDsOut )
+    bool ShaderProgram::LoadFromCache( const LoadData::ShaderCacheType cache, LoadData& dataInOut, eastl::vector_set<U64>& atomIDsOut )
     {
         PROFILE_SCOPE( "Shader cache lookup", Profiler::Category::Streaming );
 
@@ -2155,7 +2155,7 @@ namespace Divide
         loadDataInOut._uniforms.clear();
         loadDataInOut._reflectionData = {};
 
-        eastl::set<U64> atomIDs;
+        eastl::vector_set<U64> atomIDs;
         if ( reloadExisting )
         {
             DIVIDE_EXPECTED_CALL( DeleteCache( LoadData::ShaderCacheType::COUNT, loadDataInOut._shaderName ) );
@@ -2223,7 +2223,7 @@ namespace Divide
                                           const ModuleDefines& defines,
                                           LoadData& loadDataInOut,
                                           UniformBlockLayouts& uniformBlocksInOut,
-                                          eastl::set<U64>& atomIDsInOut )
+                                          eastl::vector_set<U64>& atomIDsInOut )
     {
         PROFILE_SCOPE( "Shader GLSL loading and parsing", Profiler::Category::Streaming );
 

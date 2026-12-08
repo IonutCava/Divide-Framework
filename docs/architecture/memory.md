@@ -93,7 +93,13 @@ Allocations are observed at two layers:
      global `operator new`.
    - `Memory::RecordExternalRequest` records explicit external seams
      (`ExternalAllocationOrigin`: `IMGUI`, `VULKAN`, `VMA`, `FONTSTASH`,
-     `JOLT`, `DETOUR`).
+     `JOLT`, `DETOUR`, `PUGIXML`). `PUGIXML` is recorded by the allocation
+     functions `XML::InstallAllocator` installs with
+     `pugi::set_memory_management_functions` (`Source/Utility/XMLNode.cpp`),
+     called from `PlatformInit` and the unit test `main`. The vcpkg assimp
+     port links the same pugixml, so assimp's XML importers count here too.
+     Neither XML documents nor asset imports belong in the mid-frame window,
+     so a non-zero count means one of them ran mid-frame.
 2. **Executable-level global `operator new` observer**
    (`Source/Core/Memory/GlobalAllocationObserver.cpp`, compiled as a direct
    object source on `Divide-Framework` and `Divide-Test-Engine`, never in a
@@ -258,7 +264,7 @@ Constants live in `Config::AllocationTracking` (`Source/EngineConfig.h`):
   `eastl_allocator`, `dvd_allocator`, `task_queue`, `frame_arena_slab`,
   `command_memory`, `ecs_pool`, `script_vm`), `tag_<phase>_count` and `tag_<phase>_bytes`,
   `ext_*_count` / `ext_*_bytes` (`imgui`,
-  `vulkan`, `vma`, `fontstash`, `jolt`, `detour`), `unticketed_waits`,
+  `vulkan`, `vma`, `fontstash`, `jolt`, `detour`, `pugixml`), `unticketed_waits`,
   `late_admissions`, `first_offending_epoch`, `first_offending_present`,
   `failure_reason`, `render_outcome`, `alloc_outcome`.
 - **Optick capture guard:** `MidFrameAllocReducer` tracks
@@ -274,8 +280,11 @@ Constants live in `Config::AllocationTracking` (`Source/EngineConfig.h`):
 ## Frame arenas
 
 Frame-lifetime scratch memory comes from bump allocators in
-`Source/Core/Memory/` instead of the heap. Nothing in the engine is migrated to
-them yet; consumers adopt them per subsystem. The design rationale is recorded in
+`Source/Core/Memory/` instead of the heap. Consumers adopt them per subsystem.
+The first is the AI tick: `AITeam::getFrameEntityList`
+(`Source/AI/ActionInterface/AITeam.cpp`) snapshots team members into a
+`frame_vector` for `AITeam::update`, `processInput` and `processData`.
+The design rationale is recorded in
 [0003: Frame arena lifetime](../decisions/0003-frame-arena-lifetime.md).
 
 ### Types

@@ -107,7 +107,12 @@ configuration changes.
 
 Vulkan validation warnings and errors stop the attempt and preserve the first
 failure. The [Vulkan advisory exclusions](gpu-resources.md#vulkan-validation-advisory-exclusions)
-apply before smoke records validation output.
+apply before smoke records validation output. Vulkan
+[loader warnings](gpu-resources.md#vulkan-loader-warnings) about the installed
+drivers and layers are recorded as `VULKAN_LOADER_WARNING` and printed in the
+timeline without failing the attempt; loader errors still fail it.
+The timeline also lists every suitable GPU and the one the renderer selected
+(see [device selection](gpu-resources.md#vulkan-physical-device-selection)).
 The runner owns and bounds the renderer process; it must not terminate
 unrelated applications. Captures and crash evidence remain local.
 
@@ -138,6 +143,16 @@ Pass `-Music` on `Tools/FrameworkSmokeTest.ps1` (or `--smokeMusic` directly on
 `Divide-Framework`) to play music during the run. The `START` event in
 `events.log` records the choice as `music=0|1`. See
 [Audio](audio.md#music-configuration).
+
+Pass `-MSAASamples <0|2|4|8|16>` on `Tools/FrameworkSmokeTest.ps1` (or
+`--smokeMSAASamples=<n>` directly on `Divide-Framework`) to override
+`rendering.MSAASamples` for one run. Like music, the override is in memory
+only and `config.xml` is not written. The `START` event records the requested
+value as `msaa=<n>`, or `msaa=config` when the run keeps the configured value,
+and the runner adds `msaaSamples` to `environment.json`. The renderer still
+clamps the value to what the device supports, so on a device that supports at
+most 8 samples a 16-sample request renders at 8; check the device limit before
+comparing sample counts.
 
 Use the runner's preflight mode before relying on local debugger or process
 supervision. See [GPU resources](gpu-resources.md#vulkan-smoke-readback-and-recovery)
@@ -264,6 +279,16 @@ screen rectangle and can be repeated, for example to hide the editor overlay
 or a known dynamic region. `-HeatmapDirectory <dir>` also writes one
 grey-scale difference image per pair. The tool is Windows-only like the runner
 and is not a unit test.
+
+`-ReferenceDirectory <dir>` compares across two runs instead: each capture in
+`-Directory` against the same-named capture in the reference directory, for
+example a run before and after a change with the same camera script,
+`-FreezeSimulation` and capture settings. It writes `reference-diff.csv` with
+one row per present. Captures that exist in only one directory are listed as
+warnings and skipped; no matching names is an error. `-MaxChangedFraction <f>`
+makes either mode exit with code 1 when any comparison changes more than that
+fraction of its compared pixels, so a stated tolerance becomes a pass or fail.
+Mask the scene's known dynamic regions first.
 
 ## Command memory
 
