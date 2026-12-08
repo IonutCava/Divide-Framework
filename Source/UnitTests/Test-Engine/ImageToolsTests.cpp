@@ -399,7 +399,9 @@ namespace Divide
 
             ImageTools::ImportOptions bc1Options = options;
             bc1Options._outputFormat = ImageTools::ImageOutputFormat::BC1;
-            const std::filesystem::path bc1Cache = cacheDirectory / ImageTools::DDSCacheFileName( "second.bmp", bc1Options, false, true ).c_str();
+            U64 secondHash = 0u;
+            REQUIRE( SourceIndex::ContentHash( path / "second.bmp", secondHash ) );
+            const std::filesystem::path bc1Cache = cacheDirectory / ImageTools::DDSCacheFileName( "second.bmp", bc1Options, false, true, secondHash ).c_str();
             for ( U8 attempt = 0u; attempt < 2u; ++attempt )
             {
                 INFO( "attempt " << to_U32( attempt ) );
