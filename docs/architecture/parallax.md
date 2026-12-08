@@ -2,7 +2,7 @@
 
 # Parallax occlusion mapping
 
-Status: **planned**. Only `ParallaxOcclusionUV` in `assets/shaders/glsl/fragmentatoms/parallax.frag` exists today; no shader calls it yet. This guide is the contract that the PRs in [the parallax occlusion mapping plan](../plans/parallax-occlusion-mapping-plan.md) build against. The decisions behind it are in [ADR 0009](../decisions/0009-parallax-occlusion-mapping.md). Each section is marked implemented as its PR lands.
+Status: **planned**. Only `ParallaxOcclusionUV` in `assets/shaders/glsl/fragmentatoms/parallax.frag` exists today; no shader calls it yet. This guide is the contract that the PRs in [the parallax occlusion mapping plan](../plans/parallax-occlusion-mapping-plan.md) build against. The decisions behind it are in [ADR 0009](../decisions/0009-parallax-occlusion-mapping.md). Height cooking depends on [cooked assets](../plans/cooked-assets-plan.md) (branch `dvd/cooked-assets-plan`); those links resolve once it merges. Each section is marked implemented as its PR lands.
 
 Parallax occlusion mapping (POM) marches the view ray through a height field in texture space and shades the surface at the point where the ray hits it. Every surface that renders height data uses the same march: meshes and procedural shapes, terrain, and decals.
 
@@ -19,11 +19,11 @@ Parallax occlusion mapping (POM) marches the view ray through a height field in 
 
 ## Height convention
 
-- Height lives in the **alpha channel of the surface's normal texture**, in linear [0, 1]. The decal normal array already stores height in alpha; this applies the same layout everywhere.
+- Height is a **separate single-channel texture**, in linear [0, 1], read from its red channel. Meshes and procedural shapes bind it in `TextureSlot::HEIGHTMAP` (`texHeight`). It is cooked with the single-channel profile from [Asset pipeline: Cooking](asset-pipeline.md#texture-profiles), which is BC4. This follows [ADR 0011](../decisions/0011-gltf-asset-conventions.md) D3: one texture per purpose. The normal texture keeps the whole of its BC7 precision for the normal.
 - **1 is the surface and 0 is the deepest point.** Relief is carved into the geometry, never raised above it. Silhouettes therefore need only `discard`, never extra geometry.
-- The decal placeholders in `DecalPlaceholders.cpp` predate this rule: they use 0.5 as the surface and raise a rim above it. Decal PR-5 rescales them so their flat areas sit at 1.
-- A normal texture without authored height has alpha 1 everywhere. Such a material has no height, and POM is compiled out for it.
-- Whether a texture carries height is a runtime flag, `Material::TextureInfo::_heightInAlpha` (new). Material XML, mesh import, `Terrain::load` and procedural content set it. Terrain sets it in code because it uses `ignoreXMLData(true)`.
+- Terrain keeps its per-climate height layers in the "Terrain Extra Maps" array on `TextureSlot::METALNESS`, cooked with the same single-channel profile.
+- Decals keep height in the alpha of their normal array (`DecalPlaceholders.cpp`). That layout is decal-owned and unchanged by this guide. The placeholders predate the height convention: they use 0.5 as the surface and raise a rim above it. Decal PR-5 rescales them so their flat areas sit at 1.
+- A material without a height texture has no height, and POM is compiled out for it. No flag is needed: the bound texture is the signal.
 - Height scale is `parallaxFactor`: the UV distance the deepest point appears to shift when seen at 45 degrees. The default becomes 0.05.
 - World-space relief depth, needed for depth offset, self-shadowing and curvature, is derived per pixel: `depthW = parallaxFactor * worldPerUV`. `worldPerUV` is the ratio of position derivatives to UV derivatives, the same derivatives the terrain TBN already uses.
 
@@ -35,7 +35,7 @@ Three files hold every line of POM math. No other shader may march height.
 |---|---|---|
 | `common/parallaxMath.cmn` | Step count from facing and distance fade, distance fade, the UV shift vector, UV reconstruction from a hit fraction, depth offset, curvature conversion, the UV bounds test | Yes, like `decalMath.cmn` |
 | `common/parallaxMarch.cmn` | The march and the shadow march, written once against a height-sampling hook | Yes, with a procedural height hook |
-| `fragmentatoms/parallax.frag` | Instantiates the standard march over one `sampler2DArray` layer's alpha. Replaces `ParallaxOcclusionUV`. | Compiled by `ShaderCompilerTests.cpp` |
+| `fragmentatoms/parallax.frag` | Instantiates the standard march over one `sampler2DArray` layer, with a channel mask as `ParallaxOcclusionUV` has today: red for mesh height, alpha for decals. Replaces `ParallaxOcclusionUV`. | Compiled by `ShaderCompilerTests.cpp` |
 
 Both `.cmn` files follow the subset `decalMath.cmn` uses so C++ can include them: no swizzles, no `in` or `out` qualifiers, and no brace or constructor initialisation of structs. The signatures and formulas below are written in that subset. Single-component access such as `v.x` is allowed.
 
@@ -114,7 +114,7 @@ float PARALLAX_SHADOW_NAME(const ParallaxRay ray, const ParallaxHit hit, const v
 | `NODE_PREVIEW` | Full march with the Low step range |
 | Shadow passes | No POM, no depth offset and no silhouettes. Casters keep their geometric shape. |
 
-Every surface sample at a shifted UV (albedo, alpha, normal, roughness and OMR) uses `textureGrad` with the **unshifted** UV gradients. The shifted UV jumps at relief steps, so implicit derivatives there would drop 2x2 quads to the lowest mip and draw a blurred seam along every edge.
+The march reads `texHeight` with the red mask. Every surface sample at a shifted UV (albedo, alpha, normal, roughness and OMR) uses `textureGrad` with the **unshifted** UV gradients. The shifted UV jumps at relief steps, so implicit derivatives there would drop 2x2 quads to the lowest mip and draw a blurred seam along every edge.
 
 Storing `t` instead of a UV lets the main pass recompute the same `_shift` from the same varyings. A half float holds `t` to about 1/2048 near 1. Head-on that is a fraction of a texel. At grazing angles the facing clamp lets the shift reach 20 times `parallaxFactor`, so at a factor of 0.1 the error can reach a few texels at 4K. That is still sub-pixel at grazing angles, where texels are heavily minified. Because the march runs in the pre-pass, which shades once per pixel, display opaque POM costs no more under MSAA. The main pass reads `t` per sample.
 
@@ -143,7 +143,7 @@ These are per-material opt-ins, each behind its own global switch. Both also req
 
 `terrainTess.glsl` and `terrainSplatting.frag`.
 
-- Each climate layer's `Displacement.jpg` is packed into the alpha of the terrain normal array at load. The "Terrain Extra Maps" array, which nothing samples, is removed.
+- Each climate layer's `Displacement.jpg` stays in the "Terrain Extra Maps" array on `TextureSlot::METALNESS`, cooked as single-channel BC4. The terrain height hook samples it; nothing samples it today. Its layer order matches the albedo and normal arrays.
 - The march runs in base terrain UV space (`VAR._texCoord`). Each layer's UV is derived from the shifted base UV, so one hit fraction `t` serves every layer.
 - The height hook blends the heights of the strongest splat layers: one layer at Low and two at High. Splat weights are read once at the start UV, not on every step.
 - Anti-tiling (`textureNoTile`) is evaluated once at the start UV. The march samples only the tap with the largest blend weight. The final albedo and normal samples use all taps at the shifted UV.
@@ -152,11 +152,11 @@ These are per-material opt-ins, each behind its own global switch. Both also req
 - POM fades out with the underwater blend (`GetTerrainWaterData`), so underwater terrain has no relief.
 - Tessellation displaces geometry with the macro heightfield only. POM adds the layers' micro relief below that surface, so the two never count the same height twice.
 - Terrain relief depth is authored in **metres** in the terrain descriptor, editable in the terrain editor. It replaces the hard-coded `parallaxFactor(0.3f)`. A base-UV scale would be wrong here: base UV spans the whole terrain, so the mesh default of 0.05 would mean tens of metres of relief. The shader converts metres to each layer's UV through that layer's tile factor.
-- `Terrain::load` sets `_heightInAlpha` on the normal array, because terrain ignores material XML.
+- Terrain uses `ignoreXMLData(true)` and its own shaders, so `Terrain::load` adds `HAS_PARALLAX` to the terrain material's defines from the quality setting rather than through the mesh rule. Its `HEIGHTMAP` slot holds the macro heightfield, not POM height.
 
 ### Decals
 
-`decals.frag`. The march is the standard instantiation over `decalNormalArray`'s alpha.
+`decals.frag`. The march is the standard instantiation over `decalNormalArray` with the alpha mask.
 
 - `_shift` uses the box's per-axis UV rates for non-square decals.
 - `PARALLAX_FLAG_CLIP_UV` uses the instance's UV sub-rectangle. A clipped ray drops the decal for that fragment.
@@ -171,7 +171,7 @@ These are per-material opt-ins, each behind its own global switch. Both also req
 |---|---|
 | Vegetation (`grass.glsl`, and trees through `material.glsl`) | Thin cutouts drawn in large instance counts, with wind animation. The relief would not read and the cost multiplies with instances. `Vegetation.cpp` adds `NO_PARALLAX` to the tree material, as it adds `NO_DECALS`. |
 | Water (`water.glsl`) | Animated normals and refraction; there is no static height field |
-| Sky (`sky.glsl`) | Not a surface. Its `HEIGHTMAP` slot holds a weather texture. |
+| Sky (`sky.glsl`) | Not a surface. Its `HEIGHTMAP` slot holds a weather texture, and its `bumpMethod` is never a parallax mode, so the mesh rule never fires for it. |
 | Particles (`particles.glsl`) | Camera-facing billboards |
 | `InfinitePlane` (`terrainPlane.glsl`) | Distant filler plane with no height data |
 | Light and probe impostors (`lightImpostorShader.glsl`) | Debug geometry |
@@ -189,7 +189,7 @@ These are per-material opt-ins, each behind its own global switch. Both also req
 
 | Define | Set when | Effect |
 |---|---|---|
-| `HAS_PARALLAX` | The material's `bumpMethod` is `PARALLAX` or `PARALLAX_OCCLUSION`, its normal texture has `_heightInAlpha`, and `rendering.parallax.quality` is not Off | Compiles the march into the material's passes. Implies `COMPUTE_TBN`. |
+| `HAS_PARALLAX` | The material's `bumpMethod` is `PARALLAX` or `PARALLAX_OCCLUSION`, a texture is bound in `TextureSlot::HEIGHTMAP`, and `rendering.parallax.quality` is not Off. Terrain sets it itself. | Compiles the march into the material's passes. Implies `COMPUTE_TBN`, with or without a normal texture. |
 | `PARALLAX_SILHOUETTE` | `HAS_PARALLAX`, the material opts in, and `rendering.parallax.silhouettes` is on | Discards clipped rays; routes to the `ALPHA_TESTED` bin |
 | `PARALLAX_DEPTH_OFFSET` | `HAS_PARALLAX`, the material opts in, and `rendering.parallax.depthOffset` is on | Writes `gl_FragDepth`; routes to the `ALPHA_TESTED` bin |
 | `NO_PARALLAX` | Set by a consumer to opt out | Compiles the march out even if the material asks for it |
@@ -221,40 +221,25 @@ Shadow marches use half the view step range, with a minimum of 4. The editor exp
 
 ### Authoring
 
-**Texture profiles.** Every texture is processed by ImageTools. The runtime never uploads a source image whose channels have not been through the processing step. This follows Unreal's derived data cache, Unity's `Library` import and Godot's `.godot/imported`. The texture cache stores the processed result to save time; it is not what enforces the layout.
-
-- A texture declares a profile in `ImageTools::ImportOptions`. The profile that matters here is "normal + height": RGB from the normal source, alpha from the height source's red channel, linear.
-- Channel assembly runs in `ImageData::loadFromFile` before the code splits into the raw upload, cache conversion and DDS paths. The layout is therefore the same in every one of these cases:
-
-| Case | What happens today (#158) | With profiles |
-|---|---|---|
-| Cache on, background conversion | Raw source uploaded first, BC7 written later | Channels assembled at decode, so the interim upload and the cached BC7 both have height in alpha |
-| `debug.cache.textureDDS` off, or `_useDDSCache = false` | Raw upload | Channels assembled; only compression is skipped |
-| 16-bit or HDR source | Skips the cache | Quantised to 8 bits and assembled. Height maps are often 16-bit; BC7 alpha is about 8-bit anyway. |
-| Authored `.dds` | Uploaded as authored | Uploaded as authored when its slot needs no channel assembly, or when the file is marked `heightInAlpha`. Otherwise it is decoded, assembled and re-encoded into the cache once. Open question 5 in the plan asks whether to always re-encode. |
-| Generated layers (`appendCompressedLayer`, `loadFromMemory`) | Caller-built | Built with the same assembly helper |
-
-- The cache key covers the profile and every source. Assigning or changing a height source in the editor or XML changes the key. The next load then rebuilds the packed texture, queued at frame start or end. An explicit "bake" action can call the same helper and write a packed asset.
+**Cooking.** Height textures are cooked like every other texture, under [Asset pipeline: Cooking](asset-pipeline.md#cooking-planned) and [ADR 0010](../decisions/0010-cooked-assets.md). The single-channel profile fixes the layout (R, linear, BC4), so the march reads `.r` without checking. A channel mapping can take height from any channel of any source, for example from the alpha of a normal map authored by another tool. 16-bit height sources cook to BC4 without an 8-bit step in between.
 
 **Material fields**
 
-- Material XML: `bumpMethod`, `parallaxFactor`, and new `parallaxSelfShadow`, `parallaxSilhouette` and `parallaxDepthOffset` flags.
-- The normal texture entry gains `heightSource`, a height image assembled into its alpha, and `heightInAlpha`, for normal textures that already carry height. Both set `TextureInfo::_heightInAlpha`.
-- `PropertyWindow.cpp` gains a bump method combo, the three flags and a height-source picker beside the normal map.
-- A legacy `texture.HEIGHTMAP` entry moves to `heightSource` on load only when the material's `bumpMethod` is `PARALLAX` or `PARALLAX_OCCLUSION`. Sky nodes also save `texture.HEIGHTMAP` (their weather texture), so the slot alone does not identify height data.
+- Material XML: `bumpMethod`, `parallaxFactor`, and new `parallaxSelfShadow`, `parallaxSilhouette` and `parallaxDepthOffset` flags. The height texture uses the existing `HEIGHTMAP` texture entry.
+- `PropertyWindow.cpp` gains a bump method combo and the three flags. The height texture uses the existing slot picker.
 
 **Mesh import (`DVDConverter.cpp`)**
 
-- `DISPLACEMENT` is always height.
+- `DISPLACEMENT` is always height and loads into `HEIGHTMAP`, as today.
 - `HEIGHT` is height only when a `NORMALS` or `NORMAL_CAMERA` texture also exists. Without one it stays the normal map, as `convertHeightToBumpMap` does today: Assimp maps OBJ `map_bump` to `HEIGHT`, and `sponza.mtl` and `cylinder.mtl` use it for real normal maps.
-- Height that ends up with no normal texture gets a generated flat normal.
+- Height with no normal texture is valid: the march shifts the UV and the surface keeps its geometric normal.
 - Import sets `PARALLAX_OCCLUSION` when it finds height. It no longer copies `AI_MATKEY_BUMPSCALING`, a normal-strength value, into `parallaxFactor`.
 
 ### Missing and broken height data
 
-- No height authored: POM is compiled out for that material, at zero cost.
-- A height source that is referenced but cannot be loaded, or whose size differs from the normal map: the alpha gets a procedural checker height that is obvious on screen, and the problem is logged once per material. Loading continues.
-- POM requested on a normal texture without height: POM is compiled out and the problem is logged once.
+- No height texture: POM is compiled out for that material, at zero cost.
+- A height texture that is referenced but cannot be loaded: the cooker's placeholder for the single-channel height role is a procedural checker height, obvious on screen. The problem is logged once ([ADR 0010](../decisions/0010-cooked-assets.md) D7). Loading continues.
+- POM requested without a height texture: POM is compiled out and the problem is logged once per material.
 
 ## Inspection
 
@@ -282,11 +267,12 @@ Decal POM budgets stay in [Decals](decals.md#budgets).
 
 | Item | Cost |
 |---|---|
-| Mesh height | 0 bytes: a BC7 block is 16 bytes with or without alpha. Requires the BC7 cache from #158. |
-| Mesh with height but no normal map | One BC7 texture, 1 byte per texel plus mips |
-| Terrain | Saves memory. The unused extra-maps array is removed, and the normal array moves from uncompressed RGBA8 (`_useDDSCache = false` in `Terrain::load`) to BC7, from 5.33 MiB to 1.33 MiB per 1024² layer with mips |
+| Mesh height | One BC4 texture, 0.5 bytes per texel plus mips (0.67 MiB per 1024² with mips), only for materials with height |
+| Terrain height | The existing extra-maps array, cooked to BC4: 0.67 MiB per 1024² layer with mips. The normal array's move from uncompressed RGBA8 to BC7 (5.33 MiB to 1.33 MiB per 1024² layer) comes from the cooked-assets work, not from POM. |
 | Pre-pass and material record | 0: reuses the normals target alpha and two reserved bytes |
 | Curvature on the GPU | 4 bytes per vertex of the whole mesh `VertexBuffer`, only when a submesh material opts into silhouettes |
 | Curvature on the CPU | 4 bytes per vertex in the import cache for every mesh; freed after upload |
 
-**CPU.** Nothing per frame. Curvature and channel assembly run once, at import or cache conversion. Re-encoding an authored DDS to a profile is a one-time cost on its first load.
+**CPU.** Nothing per frame. Curvature runs once at import, and height cooking is part of the cooked-assets budget.
+
+**GPU bandwidth.** Each march step reads one BC4 texel block, half the bytes of a BC7 fetch.

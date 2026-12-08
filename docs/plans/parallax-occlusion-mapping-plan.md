@@ -6,17 +6,16 @@ This plan adds parallax occlusion mapping (POM) to every surface that renders he
 
 - The march runs once per pixel in the display depth pre-pass. The opaque main pass rebuilds the shifted UV from a stored hit fraction.
 - Quality is Off, Low or High. Self-shadowing, silhouettes (SPOM) and pixel depth offset are separate switches, and materials opt into each.
-- Height lives in the alpha of the normal texture everywhere, as it already does for decals.
+- Height is a separate single-channel BC4 texture, cooked by the [cooked assets plan](cooked-assets-plan.md). Normal maps keep their full precision.
 
 The contract is [Parallax occlusion mapping](../architecture/parallax.md), and the decisions are in [ADR 0009](../decisions/0009-parallax-occlusion-mapping.md). This plan holds the order of work, the checklists and the evidence.
 
-Nine PRs, in order:
+Eight PRs, in order, after the cooked-assets PR-2 they depend on:
 
 | PR | Content |
 |---|---|
 | PR-0 | Contract (this commit) |
 | PR-1a | Utility: the shared shader core |
-| PR-1b | Utility: texture profiles and channel assembly in ImageTools |
 | PR-2 | Settings, material data, mesh POM and the test scene |
 | PR-3 | Mesh authoring: import, XML, editor, placeholders |
 | PR-4 | Terrain POM |
@@ -25,7 +24,7 @@ Nine PRs, in order:
 | PR-6 | Pixel depth offset and UV-bounds silhouettes |
 | PR-7 | Curvature silhouettes for curved meshes |
 
-Every path and symbol named here exists on `origin/dvd/decals-pr3` at `7d99e0b3e7`, except files marked "Create" and the BC7 code from #158 (`origin/dvd/image-bc7-layers`).
+Every path and symbol named here exists on `origin/dvd/decals-pr3` at `7d99e0b3e7`, except files marked "Create" and the BC7 code from #158 (`origin/dvd/image-bc7-layers`). Links to the cooked assets plan, ADRs 0010 and 0011 and the asset pipeline's Cooking section point at branch `dvd/cooked-assets-plan` and resolve once it merges.
 
 ## Confirmed decisions (2026-12-08)
 
@@ -34,8 +33,9 @@ The user answered these before the plan was written:
 - **Depth writes.** Pixel depth offset is a per-material opt-in, off by default.
 - **Tiers.** Off, Low and High set step counts and distances only. Self-shadowing, silhouettes and depth offset are separate switches.
 - **Silhouettes.** Use per-vertex curvature (Oliveira and Policarpo 2005) together with a UV-bounds clip. The user asked for SPOM as a high-end option.
-- **Height storage.** Height goes in the normal-map alpha, matching the decal layout.
-- **Enforcement.** The user proposed (2026-12-08) that every texture go through ImageTools processing, so the layout is enforced and written on request rather than trusted. The plan adopts it as declared texture profiles (ADR 0009 D10, PR-1b). Handling of authored DDS files is open question 5.
+- **Height storage.** The user wants good normal precision and left the height location to the plan. Height is a separate single-channel texture, cooked to BC4 (ADR 0009 D2). This follows glTF's one-texture-per-purpose style.
+- **Cooked assets.** The user wants the runtime to use only cooked assets, with profiles enforcing layouts and shaders trusting them, in its own utility PR track. That track is the [cooked assets plan](cooked-assets-plan.md) ([ADR 0010](../decisions/0010-cooked-assets.md)).
+- **glTF reference.** glTF is the reference for asset decisions ([ADR 0011](../decisions/0011-gltf-asset-conventions.md)).
 
 ## Assumptions
 
@@ -86,7 +86,7 @@ These follow established practice and stand unless the user overrides them.
 ## Dependencies
 
 - The shader core evolves `parallax.frag` from decals PR-1, so PR-1a stacks on the decal stack.
-- Height packing (PR-1b) needs the BC7 cache and `ImageData::appendCompressedLayer` from #158. PR-1a and PR-1b stack on `dvd/image-bc7-layers`, the top of the stack. If #158 and the decal stack merge first, they target `master` instead.
+- Height textures need the single-channel profile and channel mappings from cooked-assets PR-2, which stacks on #158. PR-2 here depends on it. PR-1a does not, and stacks on the decal stack. If the parents merge first, target `master` instead.
 - PR-2 removes `rendering.decals.parallaxQuality`, so it needs decals PR-2, which is already in that stack.
 - **Decal PR-5 changes.** It now depends on POM PR-1a (core) and PR-2 (settings) instead of only decal PR-4.
   - **Base branch.** It branches from decal PR-4. If POM PR-2 has not merged to `master` by then, merge the POM PR-2 branch into it, the same way the decal stack already merges its parents. Retarget it to `master` once both parents merge.
@@ -112,7 +112,7 @@ These follow established practice and stand unless the user overrides them.
 
 - [ ] Create `assets/shaders/glsl/common/parallaxMath.cmn` with `ParallaxShiftUV`, `ParallaxStepCount`, `ParallaxDistanceFade`, `ParallaxReconstructUV`, `ParallaxDepthOffsetView`, `ParallaxCurvatureToRay` and the UV-bounds test. Both `.cmn` files follow `decalMath.cmn`'s C++ subset: no swizzles, no `in` or `out` qualifiers and no struct constructors.
 - [ ] Create `assets/shaders/glsl/common/parallaxMarch.cmn`, the guard-less template include. It defines `ParallaxRay`, `ParallaxHit` and the `PARALLAX_FLAG_*` values once (behind their own guard), then generates `PARALLAX_MARCH_NAME` and `PARALLAX_SHADOW_NAME` against `PARALLAX_SAMPLE_HEIGHT`, and `#undef`s all three.
-- [ ] Rewrite `fragmentatoms/parallax.frag` to instantiate the standard pair over a `sampler2DArray` layer's alpha, and remove `ParallaxOcclusionUV`. No shader calls it, but three other places name it, and all three are updated in this PR:
+- [ ] Rewrite `fragmentatoms/parallax.frag` to instantiate the standard pair over a `sampler2DArray` layer with a channel mask (red for mesh height, alpha for decals), and remove `ParallaxOcclusionUV`. No shader calls it, but three other places name it, and all three are updated in this PR:
   - the parallax case in `ShaderCompilerTests.cpp`;
   - the "Parallax occlusion mapping" and "Shader math" sections of `docs/architecture/decals.md`;
   - the PR-5 bullet of the decals plan.
@@ -128,35 +128,9 @@ These follow established practice and stand unless the user overrides them.
   - determinism: identical results for identical input across repeated runs.
 - [ ] `ShaderCompilerTests.cpp`: compile a fragment shader that instantiates two marches with different hooks, on both backends. This proves the template include works under the real include expansion.
 
-## PR-1b. Utility: texture profiles and channel assembly
-
-**Depends on.** PR-0 and #158.
-
-- [ ] Add a texture profile to `ImageTools::ImportOptions` (`ImageToolsFwd.h`), with "normal + height" as the first profile beyond today's behaviour. It names one alpha source per layer, in the same order as the colour layers. The source's red channel becomes the output alpha.
-- [ ] Assemble channels in `ImageData::loadFromFile` before the raw, cache and DDS paths split, so every case in the contract's [texture profile table](../architecture/parallax.md#authoring) gets the same layout:
-  - background conversion's interim upload;
-  - cache disabled, and `_useDDSCache = false`;
-  - 16-bit and HDR sources, quantised to 8 bits;
-  - authored DDS: kept as authored when no assembly is needed or the file is marked `heightInAlpha`, otherwise decoded and re-encoded;
-  - generated layers.
-- [ ] A missing colour source with an alpha source present generates a flat RGB (0.5, 0.5, 1) normal.
-- [ ] An alpha source that fails to load, or differs in size, gets a procedural checker alpha and logs once. The load never fails.
-- [ ] The DDS cache key covers the profile and every source's name and contents. Bump `Config::TextureCache::VERSION`.
-- [ ] Normal-map renormalisation leaves alpha alone, and alpha is filtered linearly for each level.
-- [ ] Measure BC7 normal error with and without height in alpha on the TestParallax content. Record it in the asset pipeline guide.
-- [ ] Tests in `ImageToolsTests.cpp`:
-  - packed alpha survives a BC7 round trip within the encoder tolerance;
-  - normals stay unit length per level;
-  - the processed layout is identical with the cache on, off, and during background conversion;
-  - a 16-bit height source packs;
-  - the cache key changes when the alpha source changes;
-  - the checker placeholder appears for a missing source;
-  - flat-normal generation.
-- [ ] Update [Asset pipeline](../architecture/asset-pipeline.md) and mark the authoring section of `parallax.md` implemented.
-
 ## PR-2. Settings, material data, mesh POM and the test scene
 
-**Depends on.** PR-1a and PR-1b.
+**Depends on.** PR-1a and cooked-assets PR-2.
 
 **Settings**
 
@@ -171,14 +145,13 @@ These follow established practice and stand unless the user overrides them.
 
 - [ ] Pack the parallax flags into `NodeMaterialData::_data.z` byte 2 in `Material::getData`, with accessors in `nodeDataDefinition.cmn`. Extend the layout checks in `RendererTests.cpp`.
 - [ ] Add `parallaxSelfShadow`, `parallaxSilhouette` and `parallaxDepthOffset` to `Material::Properties`, with XML save and load in `MaterialProperties.cpp`.
-- [ ] Add `_heightInAlpha` to `Material::TextureInfo`, set by the XML loader and by `setTexture` callers that build their own content.
-- [ ] In `Material::computeAndAppendShaderDefines`, add `HAS_PARALLAX` under the contract's rules, and make it imply `COMPUTE_TBN`. Honour `NO_PARALLAX`. Add `NO_PARALLAX` to the tree material in `Vegetation.cpp`.
+- [ ] In `Material::computeAndAppendShaderDefines`, add `HAS_PARALLAX` under the contract's rules (parallax `bumpMethod` plus a bound `HEIGHTMAP` texture), and make it imply `COMPUTE_TBN` even without a normal texture. Honour `NO_PARALLAX`. Add `NO_PARALLAX` to the tree material in `Vegetation.cpp`.
 - [ ] Generate tangents for `Box3D` and `Sphere3D`, as `Quad3D` does with `computeTangents()`. Without them, `COMPUTE_TBN` has no tangent input.
 - [ ] Change the `parallaxFactor` default to 0.05 and the editor slider range to [0, 0.2].
 
 **Shaders**
 
-- [ ] `prePass.frag` and `depthPass.glsl`: under `HAS_PARALLAX` on the display stage, march, sample the normal **and the roughness** at the shifted UV, and write `t` to `_normalsOut.a`. Write 0 instead of 1 everywhere else.
+- [ ] `prePass.frag` and `depthPass.glsl`: under `HAS_PARALLAX` on the display stage, march over `texHeight`, sample the normal **and the roughness** at the shifted UV, and write `t` to `_normalsOut.a`. Write 0 instead of 1 everywhere else.
 - [ ] Every surface sample at a shifted UV (`getTextureColour`, `getAlpha`, `getNormalMap`, `getTextureOMR`, `getRoughness`) uses `textureGrad` with the unshifted UV gradients under `HAS_PARALLAX`. Materials without POM keep `texture()`.
 - [ ] Confirm that nothing reads the normals target's alpha between the pre-pass and the opaque main pass. Readers today: `getNormalWV`, `initMaterialProperties`, `terrainSplatting.frag`, `water.glsl`, `SSAOPass.glsl` and `ScreenSpaceReflections.glsl`.
 - [ ] `material.glsl`: on the display opaque pass, rebuild the UV from `t`; in every other pass in the contract's pass table, march. Use the shifted UV for albedo, alpha, normal and OMR. Planar reflection, refraction and `NODE_PREVIEW` use the Low range.
@@ -189,7 +162,7 @@ These follow established practice and stand unless the user overrides them.
 **Test scene**
 
 - [ ] Create `Projects/Rendering Experiments/Scenes/TestParallax` and its scene class `Source/Scenes/TestParallax/` (`BEGIN_SCENE(TestParallax)`). Include its header in `Source/Scenes/ScenePool.cpp`, or the linker can drop the class (see [Scene loading](../architecture/scene-loading.md#scope-and-ownership)).
-- [ ] Greybox content, generated procedurally with `ImageData::appendCompressedLayer` and visibly placeholders:
+- [ ] Greybox content, generated procedurally (normal maps and separate height maps cooked through the profiles) and visibly placeholders:
   - a floor quad and walls at 0, 45 and 80 degrees to the camera track, carrying bricks, a hemisphere-bump grid and a slope ramp;
   - a sphere and a cylinder (curved receivers, later silhouettes);
   - a box (UV-bounds silhouettes in PR-6);
@@ -220,18 +193,18 @@ These follow established practice and stand unless the user overrides them.
 **Depends on.** PR-2.
 
 - [ ] `DVDConverter.cpp`: follow the contract's import rule.
-  - `DISPLACEMENT` is always height, assembled into the normal texture's alpha through PR-1b.
+  - `DISPLACEMENT` is always height, loaded into `HEIGHTMAP` with the single-channel height mapping.
   - `HEIGHT` is height only when a `NORMALS` or `NORMAL_CAMERA` texture also exists. Otherwise it stays the normal map, through the existing `convertHeightToBumpMap` path, because OBJ `map_bump` arrives as `HEIGHT`.
-  - Set `PARALLAX_OCCLUSION` when height is found.
+  - Set `PARALLAX_OCCLUSION` when height is found. Height without a normal map needs no generated normal.
   - Stop copying `AI_MATKEY_BUMPSCALING` into `parallaxFactor`.
-- [ ] Carry the height source through the import data in `MeshImporter.cpp` and bump `BYTE_BUFFER_VERSION`.
-- [ ] Material XML: `heightSource` and `heightInAlpha` on the normal texture entry, in `Material::saveTextureDataToXML` and `loadTextureDataFromXML`. A material XML that names `texture.HEIGHTMAP` moves it to `heightSource` on load and logs once, but only when its `bumpMethod` is `PARALLAX` or `PARALLAX_OCCLUSION`. Sky nodes save their weather texture in that slot.
-- [ ] `PropertyWindow.cpp`: bump method combo, the three flags and a height-source picker next to the normal map, each with the existing "apply to all" button.
+- [ ] If the import data in `MeshImporter.cpp` changes, bump `BYTE_BUFFER_VERSION`.
+- [ ] Material XML: height uses the existing `texture.HEIGHTMAP` entry; check `Material::saveTextureDataToXML` and `loadTextureDataFromXML` round-trip it with its channel mapping.
+- [ ] `PropertyWindow.cpp`: bump method combo and the three flags, each with the existing "apply to all" button.
 - [ ] Missing and broken height follows the contract: checker placeholder and one log line, or POM compiled out and one log line.
 - [ ] Tests:
-  - in `MeshImportTests.cpp`, importing a mesh with a displacement map produces a normal texture with height and `PARALLAX_OCCLUSION`;
+  - in `MeshImportTests.cpp`, importing a mesh with a displacement map binds a BC4 `HEIGHTMAP` texture and sets `PARALLAX_OCCLUSION`;
   - an OBJ whose `map_bump` is a normal map (as in `assets/models/cylinder.mtl`) still imports it as the normal map, without height;
-  - legacy `HEIGHTMAP` XML migrates, and `ROOT_DefaultSky.xml`-style sky XML does not;
+  - `ROOT_DefaultSky.xml`-style sky XML with a weather texture in `HEIGHTMAP` gets no `HAS_PARALLAX`;
   - a missing height file loads with the placeholder and logs once.
 - [ ] Mark the authoring section of `parallax.md` implemented.
 - [ ] `TestParallax` gains imported meshes that use authored height and one material whose height file is missing on purpose.
@@ -240,17 +213,16 @@ These follow established practice and stand unless the user overrides them.
 
 **Depends on.** PR-2.
 
-- [ ] `Terrain::load`: pack each layer's `Displacement.jpg` into the normal array's alpha with PR-1b, enable the DDS cache for the normal array, and remove the "Terrain Extra Maps" array and the `METALNESS` binding. Check every terrain shader for `GetHelpers` and `texMetalness` first.
-- [ ] Set `_heightInAlpha` on the terrain normal array in `Terrain::load`, because terrain ignores material XML.
+- [ ] `Terrain::load`: cook the "Terrain Extra Maps" array with the single-channel profile, keep it on `METALNESS`, and check its layer order matches the albedo and normal arrays. Add `HAS_PARALLAX` to the terrain defines from the quality setting, because terrain ignores material XML.
 - [ ] Remove `Terrain::ParallaxMode` and its config path. Add the relief depth in metres to `TerrainDescriptor` as data, saved with the descriptor and editable in the terrain editor. The shader converts it to each layer's UV with that layer's tile factor.
 - [ ] Planar reflection and refraction stages march terrain with the Low range; cube reflections do not.
 - [ ] `terrainSplatting.frag`: instantiate the terrain march with a hook that blends the strongest one (Low) or two (High) splat layers. Read splat weights and anti-tiling transforms once at the start UV, and march only the strongest anti-tiling tap.
 - [ ] Pre-pass (`GetTerrainNormalWVAndRoughness`) marches and stores `t`; `BuildTerrainData` rebuilds the UV. Fade POM out with the underwater blend.
 - [ ] `TestParallax` gains a terrain patch using the existing `physicsbasin` or `featuretests` descriptor, with at least two climates whose splat boundary crosses the camera track.
-- [ ] Tests: `TerrainTests.cpp` checks that the normal array has one alpha layer per normal layer and that the extra-maps array is gone; the consumer guard covers both terrain fragment stages.
+- [ ] Tests: `TerrainTests.cpp` checks that the extra-maps array has one BC4 layer per normal layer; the consumer guard covers both terrain fragment stages.
 - [ ] Smoke `TestParallax` and `WarScene`. Mask vegetation in WarScene captures (canopy density varies between runs). Check splat boundaries, tile seams of the anti-tiling, and the shoreline fade.
 - [ ] Measure terrain memory before and after, and the terrain GPU cost at Low and High.
-- [ ] Update the terrain sections of [Asset pipeline](../architecture/asset-pipeline.md) (normal array layout, removed extra-maps array) and mark the terrain section of `parallax.md` implemented.
+- [ ] Update the terrain sections of [Asset pipeline](../architecture/asset-pipeline.md) (extra-maps array as POM height) and mark the terrain section of `parallax.md` implemented.
 
 ## Decal PR-5. Decal POM
 
@@ -334,13 +306,12 @@ The baseline comparison needs `-ReferenceDirectory` from #152. Until it merges, 
 
 ## Risks
 
-- **BC7 alpha precision.** Normal maps with height lose a little RGB precision to alpha. Check normal quality against the RGB-only encode in PR-1b. If it is visible, BC7 has modes with separate alpha that the encoder settings can prefer.
+- **Extra texture fetch.** Height is a separate texture, so each march step costs one BC4 fetch on its own binding instead of sharing the normal fetch. BC4 is half the bytes of BC7, and the step budgets account for it.
 - **Pre-pass and main pass disagreement.** Both passes must build the same ray. Any difference in varyings, TBN or settings between them shows up as a shimmer. The reconstruction test in PR-1a and the consecutive-frame captures guard it.
 - **MSAA.** Under MSAA the main pass interpolates at sample positions, while `t` comes from the pixel centre. The error is sub-pixel. Self-shadow and decal POM run per sample.
 - **Terrain anti-tiling.** Marching one anti-tiling tap while shading with four leaves a mismatch in the tile blend zones. If captures show it, march the blended height at High only and re-measure.
 - **Opt-in discard bin.** Silhouette and depth-offset materials leave the pre-pass, so Hi-Z, SSAO and SSR do not see them, and they lose early-Z. Heavy use would cost more than the budget assumes. The editor should make the trade-off clear.
 - **Shader permutations.** One extra permutation per POM material per pass, more only for opted-in materials. Switching quality to or from Off recompiles.
-- **Re-encode cost.** Authored DDS files and 16-bit sources that do not match their profile are re-encoded with BC7 on first load. This is a one-time cost per source, but it lengthens the first load of a large project.
 - **Legacy content.** Existing XML with `parallaxFactor` 1 and `bumpMethod` `NONE` is unaffected. Content that turns POM on keeps a factor of 1 and will look wrong until it is retuned. PR-3 logs a warning for factors above the slider range.
 
 ## Open questions
@@ -349,4 +320,3 @@ The baseline comparison needs `-ReferenceDirectory` from #152. Until it merges, 
 2. **Decal self-shadowing.** It is left out to keep decal cost predictable under MSAA. Should it become an option later?
 3. **Trees.** Bark is the one vegetation surface where POM could read up close. Keep `NO_PARALLAX` on trees, or let bark materials opt in?
 4. **Terrain scale.** Terrain relief depth is one terrain-wide value in metres. Should each layer also get its own multiplier, next to its tile factors?
-5. **Authored DDS files.** Should they always be decoded and re-encoded to their profile, which is strict and uniform? Or should they be kept as authored unless their slot carries height, re-encoding only when the layout must change? The plan currently does the latter, with a `heightInAlpha` flag to trust a file that already carries height.
