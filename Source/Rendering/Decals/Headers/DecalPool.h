@@ -67,8 +67,12 @@ public:
     [[nodiscard]] const Decals::FrameMetrics& lastFrameMetrics() const noexcept { return _lastFrameMetrics; }
 
 private:
+    /// Constructed and destroyed in DecalPool.cpp, where ShaderBuffer is complete
     struct StageViews
     {
+        StageViews();
+        ~StageViews();
+
         vector<ShaderBuffer_uptr> _visibleLists;
         vector<U64> _scratch;
         vector<U32> _visible;

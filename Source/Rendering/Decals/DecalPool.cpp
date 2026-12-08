@@ -19,6 +19,9 @@ namespace Divide
         static_assert(Decals::DecalStore::BUFFER_BYTES % RECORD_BUFFER_ELEMENT_SIZE == 0u);
     }
 
+    DecalPool::StageViews::StageViews() = default;
+    DecalPool::StageViews::~StageViews() = default;
+
     DecalPool::DecalPool( Scene& parentScene, PlatformContext& context )
         : SceneComponent( parentScene )
         , PlatformContextComponent( context )
