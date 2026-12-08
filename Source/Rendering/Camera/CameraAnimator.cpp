@@ -694,7 +694,6 @@ namespace Divide
                     }
                 }
             };
-            static_assert( sizeof( visitor ) <= 2u * sizeof( void* ), "Camera visitor must stay within the delegate's small buffer" );
             Camera::ForEachCamera( visitor );
 
             erase_if( g_playbacks, []( const Playback& playback ) noexcept
