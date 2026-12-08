@@ -19,7 +19,7 @@
 // distance the deepest point appears to shift by when seen at 45 degrees.
 vec2 ParallaxShiftUV(const vec3 viewTS, const vec2 uvScale, const float heightScale)
 {
-    const float scale = heightScale / max(viewTS.z, PARALLAX_MIN_FACING);
+    const float scale = heightScale / max(abs(viewTS.z), PARALLAX_MIN_FACING);
     return vec2(-viewTS.x * uvScale.x * scale, -viewTS.y * uvScale.y * scale);
 }
 
@@ -33,7 +33,8 @@ float ParallaxDistanceFade(const float viewDistance, const float fadeStart, cons
     return 1.f - clamp((viewDistance - fadeStart) / (fadeEnd - fadeStart), 0.f, 1.f);
 }
 
-// maxSteps at grazing angles down to minSteps head-on, scaled by the distance fade. 0 once the fade reaches 0.
+// maxSteps at grazing angles down to minSteps head-on, scaled by the distance fade, and at least 1 while the fade is
+// above 0. The caller scales the height scale it passes to ParallaxShiftUV by the fade too, so a faded march shifts less.
 int ParallaxStepCount(const float facing, const float fade, const int minSteps, const int maxSteps)
 {
     if (fade <= 0.f)
@@ -41,7 +42,8 @@ int ParallaxStepCount(const float facing, const float fade, const int minSteps, 
         return 0;
     }
     const float steps = mix(float(maxSteps), float(minSteps), clamp(facing, 0.f, 1.f)) * min(fade, 1.f);
-    return int(steps + 0.5f);
+    const int count = int(steps + 0.5f);
+    return count > 0 ? count : 1;
 }
 
 vec2 ParallaxReconstructUV(const vec2 uv, const vec2 shift, const float t)

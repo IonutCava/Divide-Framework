@@ -15,6 +15,11 @@ namespace ParallaxMathFixture
     using vec4 = float4;
     using uint = U32;
 
+    inline F32 abs( const F32 x ) noexcept
+    {
+        return x < 0.f ? -x : x;
+    }
+
     inline F32 min( const F32 a, const F32 b ) noexcept
     {
         return a < b ? a : b;
@@ -432,6 +437,12 @@ TEST_CASE( "Half precision hit fractions stay sub-texel head-on and a few texels
     CHECK( error > texelAt4K );
     CHECK( error <= 4.f * texelAt4K );
 
+    // A back-facing z shifts like its mirror image, not by the maximum.
+    const vec2 backFacing = ParallaxShiftUV( float3( 0.3f, 0.2f, -0.9f ), vec2( 1.f, 1.f ), 0.05f );
+    const vec2 frontFacing = ParallaxShiftUV( float3( 0.3f, 0.2f, 0.9f ), vec2( 1.f, 1.f ), 0.05f );
+    CHECK( backFacing.x == Catch::Approx( frontFacing.x ).margin( g_tolerance ) );
+    CHECK( backFacing.y == Catch::Approx( frontFacing.y ).margin( g_tolerance ) );
+
     // Below the clamp the shift stops growing.
     const float2 belowClamp = ParallaxShiftUV( float3( 1.f, 0.f, 0.01f ), float2( 1.f, 1.f ), 0.1f );
     CHECK( belowClamp.x == Catch::Approx( grazingShift.x ).margin( g_tolerance ) );
@@ -447,6 +458,8 @@ TEST_CASE( "Step counts run from the maximum at grazing angles to the minimum he
     CHECK( ParallaxStepCount( 0.f, 0.f, 4, 16 ) == 0 );
     CHECK( ParallaxStepCount( 1.f, -1.f, 4, 16 ) == 0 );
     CHECK( ParallaxStepCount( 0.f, 0.5f, 4, 16 ) == 8 );
+    CHECK( ParallaxStepCount( 1.f, 0.001f, 4, 16 ) == 1 );
+    CHECK( ParallaxStepCount( 0.f, 0.001f, 4, 16 ) == 1 );
 
     int previousByFacing = ParallaxStepCount( 0.f, 1.f, 4, 32 );
     int previousByFade = 0;
@@ -633,6 +646,18 @@ TEST_CASE( "The shadow march returns 1 for a flat field and 0 behind a wall", "[
         CHECK( FieldShadow( ray, hit, float2( -0.4f, 0.f ), steps ) == 0.f );
         CHECK( FieldShadow( ray, hit, float2( 0.4f, 0.f ), steps ) == 1.f );
         CHECK( FieldShadow( ray, hit, float2( -0.4f, 0.f ), 0 ) == 1.f );
+    }
+
+    // A curved surface over a flat field has no occluder, so it stays fully lit.
+    g_heightFunction = &FlatDepth0p4;
+    {
+        ParallaxRay ray = MakeRay( vec2( 0.5f, 0.5f ), vec2( 0.5f, 0.f ), 32, PARALLAX_FLAG_CURVED );
+        ray._curvature = vec2( 2.f, 0.f );
+        const ParallaxHit hit = FieldMarch( ray );
+        REQUIRE_FALSE( hit._clipped );
+        REQUIRE( hit._t > 0.5f );
+        CHECK( FieldShadow( ray, hit, vec2( 0.5f, 0.f ), steps ) == 1.f );
+        CHECK( FieldShadow( ray, hit, vec2( -0.5f, 0.f ), steps ) == 1.f );
     }
 
     // A wall only 0.3 deep shadows partially.
