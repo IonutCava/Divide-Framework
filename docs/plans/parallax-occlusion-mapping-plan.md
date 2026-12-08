@@ -15,7 +15,7 @@ Eight PRs, in order, after the cooked-assets PR-2 they depend on:
 | PR | Content |
 |---|---|
 | PR-0 | Contract (this commit) |
-| PR-1a | Utility: the shared shader core |
+| PR-1 | Utility: the shared shader core |
 | PR-2 | Settings, material data, mesh POM and the test scene |
 | PR-3 | Mesh authoring: import, XML, editor, placeholders |
 | PR-4 | Terrain POM |
@@ -85,10 +85,10 @@ These follow established practice and stand unless the user overrides them.
 
 ## Dependencies
 
-- The shader core evolves `parallax.frag` from decals PR-1, so PR-1a stacks on the decal stack.
-- Height textures need the single-channel profile and channel mappings from cooked-assets PR-2, which stacks on #158. PR-2 here depends on it. PR-1a does not, and stacks on the decal stack. If the parents merge first, target `master` instead.
+- The shader core evolves `parallax.frag` from decals PR-1, so PR-1 stacks on the decal stack.
+- Height textures need the single-channel profile and channel mappings from cooked-assets PR-2, which stacks on #158. PR-2 here depends on it. PR-1 does not, and stacks on the decal stack. If the parents merge first, target `master` instead.
 - PR-2 removes `rendering.decals.parallaxQuality`, so it needs decals PR-2, which is already in that stack.
-- **Decal PR-5 changes.** It now depends on POM PR-1a (core) and PR-2 (settings) instead of only decal PR-4.
+- **Decal PR-5 changes.** It now depends on POM PR-1 (core) and PR-2 (settings) instead of only decal PR-4.
   - **Base branch.** It branches from decal PR-4. If POM PR-2 has not merged to `master` by then, merge the POM PR-2 branch into it, the same way the decal stack already merges its parents. Retarget it to `master` once both parents merge.
   - **Scope.** It uses the standard instantiation in `parallax.frag`, the per-axis `uvScale` in `ParallaxShiftUV`, and `PARALLAX_FLAG_CLIP_UV`. It reads `rendering.parallax.quality` and drops its own setting.
   - **Placeholders.** It rescales the height in `DecalPlaceholders.cpp` so flat areas sit at 1, the shared convention. Today 0.5 is the surface and the rim rises above it.
@@ -106,7 +106,7 @@ These follow established practice and stand unless the user overrides them.
 - [x] Point the decals plan's PR-5 at this plan.
 - [x] Review by a separate agent. Its required findings are folded in: alpha-tested pass state for opaque discard materials, the OBJ `map_bump` import rule, shifted-UV roughness and gradients, shape tangents, the curvature data path, define gating, the C++ shader subset, removal of the old atom, and per-PR doc updates.
 
-## PR-1a. Utility: shared shader core
+## PR-1. Utility: shared shader core
 
 **Depends on.** PR-0. No consumer changes.
 
@@ -130,7 +130,7 @@ These follow established practice and stand unless the user overrides them.
 
 ## PR-2. Settings, material data, mesh POM and the test scene
 
-**Depends on.** PR-1a and cooked-assets PR-2.
+**Depends on.** PR-1 and cooked-assets PR-2.
 
 **Settings**
 
@@ -152,7 +152,7 @@ These follow established practice and stand unless the user overrides them.
 **Shaders**
 
 - [ ] `prePass.frag` and `depthPass.glsl`: under `HAS_PARALLAX` on the display stage, march over `texHeight`, sample the normal **and the roughness** at the shifted UV, and write `t` to `_normalsOut.a`. Write 0 instead of 1 everywhere else.
-- [ ] Every surface sample at a shifted UV (`getTextureColour`, `getAlpha`, `getNormalMap`, `getTextureOMR`, `getRoughness`) uses `textureGrad` with the unshifted UV gradients under `HAS_PARALLAX`. Materials without POM keep `texture()`.
+- [ ] Every surface sample at a shifted UV (`getTextureColour`, `getAlpha`, `getNormalMap`, `getTextureOMR`, `getRoughness`) uses `textureGrad` with the unshifted UV gradients under `HAS_PARALLAX`. The normal-variation path in `getNormalMap` also replaces `textureQueryLod` with a level computed from the same gradients. Materials without POM keep `texture()`.
 - [ ] Confirm that nothing reads the normals target's alpha between the pre-pass and the opaque main pass. Readers today: `getNormalWV`, `initMaterialProperties`, `terrainSplatting.frag`, `water.glsl`, `SSAOPass.glsl` and `ScreenSpaceReflections.glsl`.
 - [ ] `material.glsl`: on the display opaque pass, rebuild the UV from `t`; in every other pass in the contract's pass table, march. Use the shifted UV for albedo, alpha, normal and OMR. Planar reflection, refraction and `NODE_PREVIEW` use the Low range.
 - [ ] Cube reflection and probe passes compile with POM off.
@@ -213,7 +213,7 @@ These follow established practice and stand unless the user overrides them.
 
 **Depends on.** PR-2.
 
-- [ ] `Terrain::load`: cook the "Terrain Extra Maps" array with the single-channel profile, keep it on `METALNESS`, and check its layer order matches the albedo and normal arrays. Add `HAS_PARALLAX` to the terrain defines from the quality setting, because terrain ignores material XML.
+- [ ] `Terrain::load`: cook the "Terrain Extra Maps" array with the single-channel profile, keep it on `METALNESS`, bind it in the geometry passes (it uses `useInGeometryPasses` false today, and the pre-pass binds `METALNESS` only for packed OMR), and check its layer order matches the albedo and normal arrays. Add `HAS_PARALLAX` to the terrain defines from the quality setting, because terrain ignores material XML.
 - [ ] Remove `Terrain::ParallaxMode` and its config path. Add the relief depth in metres to `TerrainDescriptor` as data, saved with the descriptor and editable in the terrain editor. The shader converts it to each layer's UV with that layer's tile factor.
 - [ ] Planar reflection and refraction stages march terrain with the Low range; cube reflections do not.
 - [ ] `terrainSplatting.frag`: instantiate the terrain march with a hook that blends the strongest one (Low) or two (High) splat layers. Read splat weights and anti-tiling transforms once at the start UV, and march only the strongest anti-tiling tap.
@@ -226,7 +226,7 @@ These follow established practice and stand unless the user overrides them.
 
 ## Decal PR-5. Decal POM
 
-Lives in the [decals plan](clustered-decals-plan.md#pr-5-parallax-occlusion-mapping). It depends on POM PR-1a and PR-2, and its scope changes as listed under [Dependencies](#dependencies). The consumer guard from PR-2 gains the decal entry here.
+Lives in the [decals plan](clustered-decals-plan.md#pr-5-parallax-occlusion-mapping). It depends on POM PR-1 and PR-2, and its scope changes as listed under [Dependencies](#dependencies). The consumer guard from PR-2 gains the decal entry here.
 
 ## PR-5. Self-shadowing
 
@@ -307,7 +307,7 @@ The baseline comparison needs `-ReferenceDirectory` from #152. Until it merges, 
 ## Risks
 
 - **Extra texture fetch.** Height is a separate texture, so each march step costs one BC4 fetch on its own binding instead of sharing the normal fetch. BC4 is half the bytes of BC7, and the step budgets account for it.
-- **Pre-pass and main pass disagreement.** Both passes must build the same ray. Any difference in varyings, TBN or settings between them shows up as a shimmer. The reconstruction test in PR-1a and the consecutive-frame captures guard it.
+- **Pre-pass and main pass disagreement.** Both passes must build the same ray. Any difference in varyings, TBN or settings between them shows up as a shimmer. The reconstruction test in PR-1 and the consecutive-frame captures guard it.
 - **MSAA.** Under MSAA the main pass interpolates at sample positions, while `t` comes from the pixel centre. The error is sub-pixel. Self-shadow and decal POM run per sample.
 - **Terrain anti-tiling.** Marching one anti-tiling tap while shading with four leaves a mismatch in the tile blend zones. If captures show it, march the blended height at High only and re-measure.
 - **Opt-in discard bin.** Silhouette and depth-offset materials leave the pre-pass, so Hi-Z, SSAO and SSR do not see them, and they lose early-Z. Heavy use would cost more than the budget assumes. The editor should make the trade-off clear.

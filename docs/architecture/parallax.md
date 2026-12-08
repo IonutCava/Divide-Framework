@@ -114,7 +114,7 @@ float PARALLAX_SHADOW_NAME(const ParallaxRay ray, const ParallaxHit hit, const v
 | `NODE_PREVIEW` | Full march with the Low step range |
 | Shadow passes | No POM, no depth offset and no silhouettes. Casters keep their geometric shape. |
 
-The march reads `texHeight` with the red mask. Every surface sample at a shifted UV (albedo, alpha, normal, roughness and OMR) uses `textureGrad` with the **unshifted** UV gradients. The shifted UV jumps at relief steps, so implicit derivatives there would drop 2x2 quads to the lowest mip and draw a blurred seam along every edge.
+The march reads `texHeight` with the red mask. Every surface sample at a shifted UV (albedo, alpha, normal, roughness and OMR) uses `textureGrad` with the **unshifted** UV gradients. The shifted UV jumps at relief steps, so implicit derivatives there would drop 2x2 quads to the lowest mip and draw a blurred seam along every edge. The same applies to `textureQueryLod` in the normal-variation path of `getNormalMap`: its level comes from the unshifted gradients.
 
 Storing `t` instead of a UV lets the main pass recompute the same `_shift` from the same varyings. A half float holds `t` to about 1/2048 near 1. Head-on that is a fraction of a texel. At grazing angles the facing clamp lets the shift reach 20 times `parallaxFactor`, so at a factor of 0.1 the error can reach a few texels at 4K. That is still sub-pixel at grazing angles, where texels are heavily minified. Because the march runs in the pre-pass, which shades once per pixel, display opaque POM costs no more under MSAA. The main pass reads `t` per sample.
 
@@ -143,7 +143,7 @@ These are per-material opt-ins, each behind its own global switch. Both also req
 
 `terrainTess.glsl` and `terrainSplatting.frag`.
 
-- Each climate layer's `Displacement.jpg` stays in the "Terrain Extra Maps" array on `TextureSlot::METALNESS`, cooked as single-channel BC4. The terrain height hook samples it; nothing samples it today. Its layer order matches the albedo and normal arrays.
+- Each climate layer's `Displacement.jpg` stays in the "Terrain Extra Maps" array on `TextureSlot::METALNESS`, cooked as single-channel BC4. The terrain height hook samples it; nothing samples it today. Its layer order matches the albedo and normal arrays. It is bound with `useInGeometryPasses` false today (`Terrain::load`), and the pre-pass binds `METALNESS` only for packed OMR, so terrain POM binds it in the geometry passes explicitly.
 - The march runs in base terrain UV space (`VAR._texCoord`). Each layer's UV is derived from the shifted base UV, so one hit fraction `t` serves every layer.
 - The height hook blends the heights of the strongest splat layers: one layer at Low and two at High. Splat weights are read once at the start UV, not on every step.
 - Anti-tiling (`textureNoTile`) is evaluated once at the start UV. The march samples only the tap with the largest blend weight. The final albedo and normal samples use all taps at the shifted UV.
@@ -221,7 +221,7 @@ Shadow marches use half the view step range, with a minimum of 4. The editor exp
 
 ### Authoring
 
-**Cooking.** Height textures are cooked like every other texture, under [Asset pipeline: Cooking](asset-pipeline.md#cooking-planned) and [ADR 0010](../decisions/0010-cooked-assets.md). The single-channel profile fixes the layout (R, linear, BC4), so the march reads `.r` without checking. A channel mapping can take height from any channel of any source, for example from the alpha of a normal map authored by another tool. 16-bit height sources cook to BC4 without an 8-bit step in between.
+**Cooking.** Height textures are cooked like every other texture, under [Asset pipeline: Cooking](asset-pipeline.md#cooking-planned) and [ADR 0010](../decisions/0010-cooked-assets.md). The single-channel profile fixes the layout (R, linear, BC4), so the march reads `.r` without checking. A channel mapping can take height from any channel of any source, for example from the alpha of a normal map authored by another tool. 16-bit height sources cook to BC4 without an 8-bit step in between, through the 16-bit input path of cooked-assets PR-2.
 
 **Material fields**
 
