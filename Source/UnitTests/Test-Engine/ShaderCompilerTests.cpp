@@ -1228,7 +1228,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 data._sourceFile = "volumetricScatter.glsl";
                 data._sourceName = variant._name;
                 data._shaderName = data._sourceName;
-                eastl::set<U64> atoms{};
+                eastl::vector_set<U64> atoms{};
                 diagnostics.clear();
                 const ModuleDefines defines{ { "DISABLE_SHADOW_MAPPING_SPOT" }, { "DISABLE_SHADOW_MAPPING_POINT" } };
                 Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
@@ -1761,7 +1761,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
             {
                 CAPTURE( to_base( stage ) );
                 string source = host;
-                eastl::set<U64> atoms;
+                eastl::vector_set<U64> atoms;
                 diagnostics.clear();
                 Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
                 INFO( diagnostics.c_str() );
