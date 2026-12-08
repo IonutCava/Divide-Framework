@@ -45,6 +45,8 @@ namespace Divide {
         bool operator==( const PoolHandle& ) const = default;
     };
 
+    static_assert(sizeof(PoolHandle) == 4u, "PoolHandle is copied into sort keys and draw commands; keep it at 32 bits");
+
 } //namespace Divide
 
 #endif //DVD_POOL_HANDLE_H_
