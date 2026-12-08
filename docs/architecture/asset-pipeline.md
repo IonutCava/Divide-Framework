@@ -76,20 +76,62 @@ every platform. `Utility/Headers/TextureCompression.h` wraps it:
 - `ImageData::appendCompressedLayer` appends a compressed layer built from
   memory, for textures generated at load such as the decal arrays.
 
-`ImageData::loadFromFile` converts source images through the cache when
-`ImportOptions::_useDDSCache` is set:
+`ImageData::loadFromFile` always converts source images through the cache. The
+runtime never reads a source image directly, except as the first-load stand-in
+described below. `ImageData::loadUncooked` decodes a source as authored; the
+cook, tools and tests use it.
 
 - The cache file is `<source name>.<key>.dds` in the folder that
-  `DDSCache::CacheDirectory` returns. The key hashes the output format, colour space, normal-map flag, alpha mode, mip settings
-  and image origin, so a change to any of them writes a new file.
+  `DDSCache::CacheDirectory` returns. The key hashes the output format, colour space, normal-map flag, alpha mode, mip settings,
+  image origin, `Config::TextureCache::PROFILE_VERSION` and the content hash of
+  the source, so a change to any of them writes a new file. Replaced entries
+  stay on disk until the cache folder version changes.
 - The writer decodes the source with STB in upload row order, compresses it and
   writes a DX10 DDS with `basisu::write_dds_file`, through `DDSCache::Write`.
 - The reader parses cache files with `basist::dds_transcoder` and uploads the
   stored blocks without flipping. It also keeps a decoded RGBA8 copy of the
   first level for CPU inspection (`ImageData::getColour`).
-- Sources that are not 8 bits per channel skip the cache, as before.
+- Sources that are not 8 bits per channel, textures that request a non-byte
+  `GFXDataFormat`, and textures that set `ImageOutputFormat::UNCOMPRESSED` cook
+  to `<source name>.<key>.dvdtex` instead. It holds the decoded, converted and
+  resized texels at the requested precision, with no block compression and a
+  single mip level (the terrain heightfield, weather, curl and noise-volume
+  textures, HDR sources). The first layer of a texture decides the layout of
+  every later layer.
+- `ImportOptions::_applyImageOrigin = false` keeps the file's row order, for
+  data that is not an image, such as the Sky noise volumes stored as one strip
+  of slices.
+- With `debug.cache.enabled` or `debug.cache.textureDDS` off, every load skips
+  the cache read, cooks again, replaces the entry and loads the written result.
+  A compressed load waits for its cook; it never uploads the source.
+- When a compressed cook is not yet cached and the load does not wait for it,
+  the texture uses the decoded, uncompressed source until the cooked file
+  exists. A failed cook is logged and falls back to the same data.
 
-Authored `.dds` files bypass the cache. `ImageData::loadDDS` reads them with
+### Cache identity
+
+`SourceIndex::ContentHash` (`Utility/Headers/SourceIndex.h`) returns the content
+hash of a source file. `Cache/SourceIndex_v<N>.bin` maps each source path
+(relative to the working directory when it lies under it) to its size,
+modification time and hash. When the size and time still match, the stored hash
+is used without reading the file; otherwise the file is read once, hashed
+and recorded, and the texture cook decodes from those same bytes. The index is
+written every `Config::SourceIndex::FLUSH_INTERVAL` new entries and at
+shutdown, and `Config::SourceIndex::VERSION` names its layout.
+
+- Geometry (`Import::ImportData`, `.DVDGeom`) and animation (`.DVDAnim`) caches
+  store the hash of the model file, plus the same-name `.mtl` and `.bin` files
+  when they exist (`MeshImporter::SourceHash`), in their headers. A different
+  hash is a cache miss. Geometry that has animations loads from its cache only
+  when the animation cache exists with the same hash; otherwise the model is
+  imported again, geometry included.
+- Vegetation placement caches store the hash of the terrain heightfield and the
+  grass and tree density maps.
+- `debug.cache.geometry` and `debug.cache.vegetation` off: the model or the
+  placement is built again and its cache entry replaced. Shaders already work
+  this way: `ShaderProgram::SaveToCache` writes whether or not the switch is on.
+
+Authored `.dds` files bypass the cache until profiles land (plan PR-2). `ImageData::loadDDS` reads them with
 `basist::dds_transcoder` and brings them to the engine's lower-left origin:
 
 - BC1 to BC5 files keep their stored blocks and levels. Block rows are
@@ -131,6 +173,8 @@ background cache work.
 Status: **planned**. This section is the contract for [the cooked assets plan](../plans/cooked-assets-plan.md). The decisions are [ADR 0010](../decisions/0010-cooked-assets.md) (cooked assets) and [ADR 0011](../decisions/0011-gltf-asset-conventions.md) (glTF conventions). Each part is marked implemented as its PR lands.
 
 ### Rules
+
+Status: **implemented** by [plan PR-1](../plans/cooked-assets-plan.md#pr-1-cache-identity-and-cache-off-means-recook), except that authored `.dds` files still load as authored and bad sources have no placeholder yet.
 
 - The runtime uses only cooked data. A source image, mesh or shader file is only ever an input to a cook.
 - A `debug.cache` switch that is off (`enabled`, `geometry`, `vegetation`, `shaders`, `textureDDS`) means **recook on every load**: cook, write the cache, use the result. It never means "use the source".

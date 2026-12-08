@@ -6,7 +6,20 @@
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Utility/Headers/DDSCache.h"
 #include "Utility/Headers/ImageTools.h"
+#include "Utility/Headers/SourceIndex.h"
 #include "Utility/Headers/TextureCompression.h"
+
+namespace Divide::Attorney
+{
+    class TextureCacheTestAccess
+    {
+    public:
+        static void UseTextureDDSCache( const bool state ) noexcept
+        {
+            Texture::s_useDDSCache = state;
+        }
+    };
+}
 
 namespace Divide
 {
@@ -209,13 +222,11 @@ namespace Divide
             REQUIRE( WriteBitmap( directory / "source.bmp", bitmap ) );
             const ResourcePath path{ directory.string() };
 
-            ImageTools::ImportOptions options{};
-            options._useDDSCache = false;
             ImageTools::ImageData source;
-            REQUIRE( source.loadFromFile( context, false, 0u, 0u, path, "source.bmp", options ) );
+            REQUIRE( source.loadUncooked( false, 0u, 0u, path, "source.bmp" ) );
             CheckBitmapPixels( source, alpha, 1 );
 
-            options = {};
+            ImageTools::ImportOptions options{};
             options._waitForDDSConversion = true;
             ImageTools::ImageData cached;
             REQUIRE( cached.loadFromFile( context, false, 0u, 0u, path, "source.bmp", options ) );
@@ -292,7 +303,9 @@ namespace Divide
         options._fastCompression = true;
         const auto cacheFile = [&]( const char* name )
         {
-            return cacheDirectory / ImageTools::DDSCacheFileName( name, options, false, true ).c_str();
+            U64 sourceHash = 0u;
+            REQUIRE( SourceIndex::ContentHash( path / name, sourceHash ) );
+            return cacheDirectory / ImageTools::DDSCacheFileName( name, options, false, true, sourceHash ).c_str();
         };
 
         SECTION( "A requested synchronous conversion loads the newly created DDS" )
@@ -379,9 +392,8 @@ namespace Divide
             ImageTools::ImageData cached;
             REQUIRE( load( cached, options, "first.bmp" ) );
             REQUIRE( cached.format() == GFXImageFormat::BC7 );
-            options._useDDSCache = false;
             ImageTools::ImageData source;
-            REQUIRE( load( source, options, "first.bmp" ) );
+            REQUIRE( source.loadUncooked( false, 0u, 0u, path, "first.bmp" ) );
             for ( const I32 y : { 0, 7 } )
             {
                 const UColour4 expected = source.getColour( 0, y );
@@ -423,6 +435,167 @@ namespace Divide
                     CHECK( actual.dot( expected ) > 0.995f );
                 }
             }
+        }
+    }
+
+    TEST_CASE( "Texture cache entries follow the source contents and the cache switch", "[image_data][texture][dds_cache][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        ImageTools::OnStartup( true );
+        SCOPE_EXIT
+        {
+            ImageTools::OnStartup( false );
+            Attorney::TextureCacheTestAccess::UseTextureDDSCache( true );
+        };
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+                                                ( "divide-cache-identity-" + std::to_string( suffix ) );
+        REQUIRE( std::filesystem::create_directory( directory ) );
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( directory, error );
+        };
+
+        Application app;
+        PlatformContext context{ app };
+        TaskPool& pool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+        REQUIRE( pool.init( 1u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        const ResourcePath path{ directory.string() };
+        const std::filesystem::path cacheDirectory = ImageTools::DDSCache::CacheDirectory( path ).fileSystemPath();
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( cacheDirectory, error );
+        };
+
+        const auto countEntries = [&]( const char* extension )
+        {
+            size_t count = 0u;
+            std::error_code error;
+            for ( const auto& entry : std::filesystem::directory_iterator( cacheDirectory, error ) )
+            {
+                count += entry.path().extension() == extension ? 1u : 0u;
+            }
+            return count;
+        };
+        ImageTools::ImportOptions options{};
+        options._waitForDDSConversion = true;
+        options._fastCompression = true;
+        const auto cacheFile = [&]( const char* name, const bool sourceHasAlpha )
+        {
+            U64 sourceHash = 0u;
+            REQUIRE( SourceIndex::ContentHash( path / name, sourceHash ) );
+            return cacheDirectory / ImageTools::DDSCacheFileName( name, options, false, sourceHasAlpha, sourceHash ).c_str();
+        };
+        const auto load = [&]( ImageTools::ImageData& data, const char* name )
+        {
+            return data.loadFromFile( context, false, 0u, 0u, path, name, options );
+        };
+
+        SECTION( "A changed source produces a new cache entry and an unchanged one reuses its entry" )
+        {
+            REQUIRE( WriteBitmap( directory / "source.bmp", MakeBitmap( 32u, false, 16u ) ) );
+            const std::filesystem::path firstEntry = cacheFile( "source.bmp", true );
+
+            ImageTools::ImageData first;
+            REQUIRE( load( first, "source.bmp" ) );
+            REQUIRE( std::filesystem::is_regular_file( firstEntry ) );
+            const auto firstWriteTime = std::filesystem::last_write_time( firstEntry );
+            CHECK( cacheFile( "source.bmp", true ) == firstEntry );
+
+            ImageTools::ImageData reused;
+            REQUIRE( load( reused, "source.bmp" ) );
+            CHECK( std::filesystem::last_write_time( firstEntry ) == firstWriteTime );
+            CHECK( countEntries( ".dds" ) == 1u );
+
+            REQUIRE( WriteBitmap( directory / "source.bmp", MakeBitmap( 24u, false, 0u ) ) );
+            const std::filesystem::path secondEntry = cacheFile( "source.bmp", false );
+            CHECK( secondEntry != firstEntry );
+
+            ImageTools::ImageData changed;
+            REQUIRE( load( changed, "source.bmp" ) );
+            CHECK( std::filesystem::is_regular_file( secondEntry ) );
+            CHECK( changed.format() == GFXImageFormat::BC7 );
+            CHECK( countEntries( ".dds" ) == 2u );
+        }
+
+        SECTION( "With the cache switched off every load cooks again, writes the entry and uses it" )
+        {
+            REQUIRE( WriteBitmap( directory / "source.bmp", MakeBitmap( 32u, false, 16u ) ) );
+            const std::filesystem::path entry = cacheFile( "source.bmp", true );
+
+            ImageTools::ImageData warm;
+            REQUIRE( load( warm, "source.bmp" ) );
+            REQUIRE( std::filesystem::is_regular_file( entry ) );
+            const U64 validSize = std::filesystem::file_size( entry );
+            REQUIRE( WriteBitmap( entry, std::vector<U8>( 64u, 0xABu ) ) );
+
+            Attorney::TextureCacheTestAccess::UseTextureDDSCache( false );
+            options._waitForDDSConversion = false;
+            ImageTools::ImageData cooked;
+            REQUIRE( load( cooked, "source.bmp" ) );
+            CHECK( cooked.format() == GFXImageFormat::BC7 );
+            CHECK( cooked.mipCount() == 4u );
+            CHECK( std::filesystem::file_size( entry ) == validSize );
+
+            Attorney::TextureCacheTestAccess::UseTextureDDSCache( true );
+            ImageTools::ImageData reloaded;
+            REQUIRE( load( reloaded, "source.bmp" ) );
+            CHECK( reloaded.format() == GFXImageFormat::BC7 );
+        }
+
+        SECTION( "A 16-bit source cooks to an uncompressed entry that keeps its precision" )
+        {
+            // The terrain heightfield: 2048 x 2048, one 16-bit channel
+            std::error_code copyError;
+            std::filesystem::copy_file( std::filesystem::path{ "assets" } / "terrain" / "main" / "heightfield.png",
+                                        directory / "height.png", copyError );
+            REQUIRE( !copyError );
+            options._skipMipMaps = true;
+
+            ImageTools::ImageData reference;
+            reference.requestedFormat( GFXDataFormat::UNSIGNED_SHORT );
+            REQUIRE( reference.loadUncooked( false, 0u, 0u, path, "height.png" ) );
+            REQUIRE( reference.dataType() == GFXDataFormat::UNSIGNED_SHORT );
+            const U16* referenceTexels = static_cast<const U16*>( reference.data( 0u, 0u ) );
+            const size_t texelCount = to_size( reference.dimensions( 0u ).width ) * reference.dimensions( 0u ).height;
+            REQUIRE( std::any_of( referenceTexels, referenceTexels + texelCount, []( const U16 value ) { return value > U8_MAX; } ) );
+
+            const auto check = [&]( const ImageTools::ImageData& image )
+            {
+                REQUIRE( image.layerCount() == 1u );
+                CHECK( image.dataType() == GFXDataFormat::UNSIGNED_SHORT );
+                CHECK( image.format() == GFXImageFormat::RED );
+                REQUIRE( image.dimensions( 0u ) == reference.dimensions( 0u ) );
+                CHECK( std::memcmp( image.data( 0u, 0u ), referenceTexels, texelCount * sizeof( U16 ) ) == 0 );
+            };
+
+            ImageTools::ImageData cold;
+            cold.requestedFormat( GFXDataFormat::UNSIGNED_SHORT );
+            REQUIRE( load( cold, "height.png" ) );
+            check( cold );
+            CHECK( countEntries( ".dvdtex" ) == 1u );
+            CHECK( countEntries( ".dds" ) == 0u );
+
+            ImageTools::ImageData warm;
+            warm.requestedFormat( GFXDataFormat::UNSIGNED_SHORT );
+            REQUIRE( load( warm, "height.png" ) );
+            check( warm );
+
+            Attorney::TextureCacheTestAccess::UseTextureDDSCache( false );
+            ImageTools::ImageData recooked;
+            recooked.requestedFormat( GFXDataFormat::UNSIGNED_SHORT );
+            REQUIRE( load( recooked, "height.png" ) );
+            check( recooked );
+            CHECK( countEntries( ".dvdtex" ) == 1u );
         }
     }
 

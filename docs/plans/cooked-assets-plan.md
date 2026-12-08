@@ -57,22 +57,31 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 
 **Depends on.** PR-0 and #158.
 
-- [ ] `DDSCacheFileName` hashes the source contents and the profile version alongside the encoding settings. Hash with the engine's existing hashing helpers; read the file once and reuse the bytes for decoding.
-- [ ] The geometry and animation caches (`MeshImporter.cpp`) and the vegetation cache (`Vegetation.cpp`) store a source hash in their headers and recook when it differs. An animation cache miss forces a geometry re-import too: today `MeshImporter.cpp` calls `DIVIDE_UNEXPECTED_CALL` when animations are rejected but the geometry came from the cache.
-- [ ] Each `debug.cache` switch keeps its name but changes meaning: off skips the cache read, then cooks, writes and uses the result.
+- [x] `DDSCacheFileName` hashes the source contents and the profile version alongside the encoding settings. Hash with the engine's existing hashing helpers; read the file once and reuse the bytes for decoding.
+ Evidence: `DDSCacheFileName` takes the `SourceIndex::ContentHash` value and `Config::TextureCache::PROFILE_VERSION`; the source bytes are read once and shared by the hash, the cook task and the first-load decode (`ImageData::loadFromFile`). The hash is `SourceIndex::HashBytes`, not `_ID_VIEW`, which recurses per byte at run time.
+- [x] The geometry and animation caches (`MeshImporter.cpp`) and the vegetation cache (`Vegetation.cpp`) store a source hash in their headers and recook when it differs. An animation cache miss forces a geometry re-import too: today `MeshImporter.cpp` calls `DIVIDE_UNEXPECTED_CALL` when animations are rejected but the geometry came from the cache.
+ Evidence: `BYTE_BUFFER_VERSION` is now 6 and `ANIMATION_CACHE_VERSION` 1, both with the hash; the vegetation versions are 5 (grass) and 7 (trees). An animated model loads from its cache only when the animation cache matches, so a miss re-imports the geometry and the `DIVIDE_UNEXPECTED_CALL` is gone. Companion files hashed: same-name `.mtl` and `.bin`.
+- [x] Each `debug.cache` switch keeps its name but changes meaning: off skips the cache read, then cooks, writes and uses the result.
+ Evidence: textures (`ImageData::loadFromFile`, test "With the cache switched off every load cooks again"); geometry (already cooked, wrote and used the in-memory result; unchanged); shaders (`ShaderProgram::SaveToCache` has no switch check; unchanged, verified by reading); vegetation (the write is no longer gated on the switch).
   - Textures today upload the source when `UseTextureDDSCache()` is false; they cook instead.
   - Geometry already writes after a forced cook; check it uses the written result.
   - Shaders: confirm `ShaderProgram::SaveToCache` still writes when `s_useShaderCache` is false, and make it write if not.
   - Vegetation: write after a forced cook.
-- [ ] Textures with `_useDDSCache = false` (the terrain normal and heightfield arrays in `Terrain::load`) cook like every other texture. Find out first why they opt out, and record the reason in the PR.
-- [ ] 16-bit and HDR sources cook to their profile's format instead of skipping the cache. The terrain heightfield (`assets/terrain/main/heightfield.png`, 16-bit, loaded as `FLOAT_16` red without mips in `Terrain.cpp`) uses the uncompressed data profile and keeps its precision.
-- [ ] Route the remaining bypasses through the cook: Sky's noise volumes (`stbi_load` plus `loadFromMemory` in `Sky.cpp`), Sky's weather texture and the content explorer previews (`_useDDSCache = false` in `Sky.cpp` and `ContentExplorerWindow.cpp`). Reproduce the weather-texture breakage the stub note in `Sky.cpp` describes first, and give the weather texture the uncompressed data profile if BC7 is the cause.
-- [ ] Update the `debug.cache` comments in `XML/config.xml` only if their wording changes. No fields are added or removed.
-- [ ] Tests:
+- [x] Textures with `_useDDSCache = false` (the terrain normal and heightfield arrays in `Terrain::load`) cook like every other texture. Find out first why they opt out, and record the reason in the PR.
+ Reason: `git log -S` shows the opt-outs arrive in the squashed import commit `02990076fe`, so no history explains them. The heightfield opt-out is explained by its 16-bit source, which BC7 cannot hold; the normal array opt-out predates the BC7 normal-map handling and nothing in the current code needs it. The field is removed; both textures cook, the heightfield as `ImageOutputFormat::UNCOMPRESSED`.
+- [x] 16-bit and HDR sources cook to their profile's format instead of skipping the cache. The terrain heightfield (`assets/terrain/main/heightfield.png`, 16-bit, loaded as `FLOAT_16` red without mips in `Terrain.cpp`) uses the uncompressed data profile and keeps its precision.
+ Evidence: `.dvdtex` uncompressed cook (`UncompressedCacheFileName`); the test "Texture cache entries follow the source contents and the cache switch" compares the cooked 2048x2048 heightfield byte for byte with its direct decode. The profile type arrives in PR-2; `ImageOutputFormat::UNCOMPRESSED` is the hook.
+- [x] Route the remaining bypasses through the cook: Sky's noise volumes (`stbi_load` plus `loadFromMemory` in `Sky.cpp`), Sky's weather texture and the content explorer previews (`_useDDSCache = false` in `Sky.cpp` and `ContentExplorerWindow.cpp`). Reproduce the weather-texture breakage the stub note in `Sky.cpp` describes first, and give the weather texture the uncompressed data profile if BC7 is the cause.
+ Findings: BC7 of the generated `weather.bmp` has a mean error of 0.3 and a maximum of 6 of 255 per channel, so precision is not the cause; the old breakage could not be reproduced and its history is squashed. Weather and curl noise use the uncompressed profile anyway, which keeps the GPU-generated mips they had. Noise volumes load through the cook with `_applyImageOrigin = false`, because flipping a strip of volume slices scrambles the volume. `ContentExplorerWindow` and `DecalPool` lose the field and cook.
+- [x] Update the `debug.cache` comments in `XML/config.xml` only if their wording changes. No fields are added or removed.
+ `XML/config.xml` has no comments on these switches, so it is unchanged.
+- [x] Tests:
+ Evidence: `ImageToolsTests.cpp` "Texture cache entries follow the source contents and the cache switch"; `MeshImportTests.cpp` "Model source hashes follow the model file and its companions" and "A geometry cache is rejected when its source changed or its animation cache is missing" (the cache-hit path needs a GPU device and is covered by the smoke runs).
   - in `ImageToolsTests.cpp`, a changed source produces a new cache name, and an unchanged one reuses the entry;
   - with the cache switch off, a texture loads cooked data and the cache file is written;
   - in `MeshImportTests.cpp`, a changed mesh source invalidates the geometry cache.
-- [ ] Mark the rules section of the guide implemented.
+- [x] Mark the rules section of the guide implemented.
+ Implemented, with the PR-2 exceptions noted in the guide.
 
 ## PR-2. Texture profiles, channel mappings and glTF packing
 

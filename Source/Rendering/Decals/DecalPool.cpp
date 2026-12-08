@@ -107,7 +107,6 @@ namespace Divide
             textureDescriptor._packing = i == to_base( TextureArray::COLOUR ) ? GFXImagePacking::NORMALIZED_SRGB : GFXImagePacking::NORMALIZED;
             textureDescriptor._mipMappingState = MipMappingState::AUTO;
             textureDescriptor._textureOptions._alphaChannelTransparency = false;
-            textureDescriptor._textureOptions._useDDSCache = false;
 
             ResourceDescriptor<Texture> resource( names[i], textureDescriptor );
             resource.waitForReady( true );

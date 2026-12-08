@@ -66,6 +66,8 @@ namespace Divide {
     class VertexBuffer;
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
+        /// Bump when the geometry cache layout changes
+        constexpr U16 GEOMETRY_CACHE_VERSION = 6u;
 
         struct TextureEntry {
             bool serialize(ByteBuffer& dataOut) const;
@@ -77,7 +79,6 @@ namespace Divide {
             // Only Albedo/Diffuse should be sRGB
             // Normals, specular, etc should be in linear space
             PROPERTY_RW(bool, srgb, false);
-            PROPERTY_RW(bool, useDDSCache, false);
             PROPERTY_RW(bool, isNormalMap, false);
             PROPERTY_RW(bool, alphaForTransparency, false);
             PROPERTY_RW(TextureWrap, wrapU, TextureWrap::REPEAT);
@@ -162,6 +163,7 @@ namespace Divide {
             Bone_uptr _skeleton = nullptr;
             VertexBuffer_uptr _vertexBuffer = nullptr;
             size_t _animationCount{0u};
+            U64 _sourceHash{0u};
             float3 _importRotationDegrees{0.f};
             F32 _importScale{1.f};
             // Was it loaded from file, or just created?
@@ -177,6 +179,8 @@ namespace Divide {
     {
         public:
             static bool loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh );
+            /// Content hash of a model file and the companion files that carry part of its data (an OBJ's materials, a glTF's buffer)
+            [[nodiscard]] static U64 SourceHash( const ResourcePath& modelPath, std::string_view modelName );
 
         protected:
             static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut);

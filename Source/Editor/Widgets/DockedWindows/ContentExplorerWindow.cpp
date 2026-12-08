@@ -424,9 +424,6 @@ namespace Divide {
         textureResource.assetName( textureName );
         textureResource.assetLocation(texturePath);
 
-        TextureDescriptor& descriptor = textureResource._propertyDescriptor;
-        descriptor._textureOptions._useDDSCache = false;
-
         return CreateResource(textureResource);
     }
 

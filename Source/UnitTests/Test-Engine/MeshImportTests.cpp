@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Headers/Application.h"
+#include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
@@ -279,6 +280,94 @@ namespace Divide
         CHECK_FALSE( DVDConverter::NormalizeScene( scene, {0.f, 0.f, 0.f}, -1.f ) );
         CHECK_FALSE( DVDConverter::NormalizeScene( scene, {0.f, 0.f, 0.f}, std::numeric_limits<F32>::infinity() ) );
         CHECK( scene.mRootNode->mTransformation == original );
+    }
+
+    TEST_CASE( "Model source hashes follow the model file and its companions", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = std::filesystem::temp_directory_path() / ("divide-model-hash-" + std::to_string( suffix ));
+        REQUIRE( std::filesystem::create_directory( directory ) );
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( directory, error );
+        };
+        const auto write = [&]( const char* name, const std::string_view text )
+        {
+            std::ofstream output{ directory / name, std::ios::binary };
+            output.write( text.data(), to_I64( text.size() ) );
+        };
+        const ResourcePath path{ directory.string() };
+
+        write( "model.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n" );
+        const U64 original = MeshImporter::SourceHash( path, "model.obj" );
+        CHECK( original != 0u );
+        CHECK( MeshImporter::SourceHash( path, "model.obj" ) == original );
+
+        write( "model.obj", "v 0 0 0\nv 2 0 0\nv 0 1 0\nf 1 2 3\n" );
+        const U64 editedGeometry = MeshImporter::SourceHash( path, "model.obj" );
+        CHECK( editedGeometry != original );
+
+        write( "model.mtl", "newmtl red\nKd 1 0 0\n" );
+        const U64 withMaterials = MeshImporter::SourceHash( path, "model.obj" );
+        CHECK( withMaterials != editedGeometry );
+        write( "model.mtl", "newmtl red\nKd 0 1 0\n" );
+        CHECK( MeshImporter::SourceHash( path, "model.obj" ) != withMaterials );
+        CHECK( MeshImporter::SourceHash( path, "missing.obj" ) == 0u );
+    }
+
+    TEST_CASE( "A geometry cache is rejected when its source changed or its animation cache is missing", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = std::filesystem::temp_directory_path() / ("divide-geometry-cache-" + std::to_string( suffix ));
+        REQUIRE( std::filesystem::create_directory( directory ) );
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( directory, error );
+        };
+
+        Application app;
+        PlatformContext context{ app };
+        const ResourcePath path{ directory.string() };
+        constexpr U64 cachedHash = 0x1234u;
+
+        const auto writeCache = [&]( const size_t animationCount )
+        {
+            ByteBuffer buffer;
+            buffer << Import::GEOMETRY_CACHE_VERSION;
+            buffer << _ID( "BufferEntryPoint" );
+            buffer << cachedHash;
+            buffer << Str<256>{ "model.obj" };
+            buffer << path;
+            buffer << true;
+            buffer << animationCount;
+            REQUIRE( buffer.dumpToFile( path, "model.obj.DVDGeom" ) );
+        };
+
+        SECTION( "A changed source hash is a cache miss" )
+        {
+            writeCache( 0u );
+            Import::ImportData data( path, "model.obj" );
+            data._sourceHash = cachedHash + 1u;
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+        }
+
+        SECTION( "Animated geometry without a matching animation cache is a cache miss" )
+        {
+            writeCache( 2u );
+            Import::ImportData data( path, "model.obj" );
+            data._sourceHash = cachedHash;
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+
+            ByteBuffer animations;
+            animations << to_U16( 1u );
+            animations << cachedHash + 1u;
+            REQUIRE( animations.dumpToFile( path, "model.obj.DVDAnim" ) );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+        }
     }
 
     TEST_CASE( "Shared scene node handles keep independent resource references", "[mesh_import][vegetation][render_smoke]" )

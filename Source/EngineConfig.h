@@ -185,8 +185,18 @@ namespace Navigation
 namespace TextureCache
 {
     /// Bump when cached texture data changes encoding or must be regenerated; it names the cache folder
-    constexpr U32 VERSION = 3u;
+    constexpr U32 VERSION = 4u;
+    /// Part of every texture cache key. Bump when the cook of every texture changes, for example its channel layout
+    constexpr U32 PROFILE_VERSION = 1u;
 } // namespace TextureCache
+
+namespace SourceIndex
+{
+    /// Bump when the source index file layout changes
+    constexpr U32 VERSION = 1u;
+    /// New index entries recorded before the index is written back to disk; it is also written at shutdown
+    constexpr U32 FLUSH_INTERVAL = 64u;
+} // namespace SourceIndex
 
 namespace Terrain
 {

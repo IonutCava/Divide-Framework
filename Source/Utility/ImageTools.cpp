@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/ImageTools.h"
 #include "Headers/DDSCache.h"
+#include "Headers/SourceIndex.h"
 
 #include "Utility/Headers/Localization.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -116,7 +117,7 @@ ResourcePath DDSCache::CacheDirectory( const ResourcePath& sourceDirectory )
 }
 
 DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std::string_view cacheFileName,
-                                      const std::function<bool( const ResourcePath& )>& generate )
+                                      const std::function<bool( const ResourcePath& )>& generate, const bool overwrite )
 {
     const ResourcePath cacheFilePath = cachePath / cacheFileName;
     const PathGuard guard( cacheFilePath );
@@ -135,7 +136,7 @@ DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std:
         }
     };
 
-    if ( fileExists( cacheFilePath ) )
+    if ( !overwrite && fileExists( cacheFilePath ) )
     {
         return { WriteStatus::ALREADY_EXISTS, FileError::NONE };
     }
@@ -288,11 +289,19 @@ bool ImageData::appendCompressedLayer( const std::span<const U8> rgba8, const U1
     return true;
 }
 
-string DDSCacheFileName( const std::string_view sourceName, const ImportOptions& options, const bool srgb, const bool sourceHasAlpha )
+namespace
+{
+    [[nodiscard]] bool FlipRows( const ImportOptions& options ) noexcept
+    {
+        return options._applyImageOrigin && !UseUpperLeftOrigin();
+    }
+}
+
+string DDSCacheFileName( const std::string_view sourceName, const ImportOptions& options, const bool srgb, const bool sourceHasAlpha, const U64 sourceHash )
 {
     bool fellBack = false;
     const BlockFormat format = ResolveBlockFormat( options._outputFormat, fellBack );
-    const string encoding = Util::StringFormat( "{}|{}|{}|{}|{}|{}|{}|{}",
+    const string encoding = Util::StringFormat( "{}|{}|{}|{}|{}|{}|{}|{}|{}|{:016x}",
                                                 Names::blockFormat[to_base( format )],
                                                 srgb,
                                                 options._isNormalMap,
@@ -300,7 +309,9 @@ string DDSCacheFileName( const std::string_view sourceName, const ImportOptions&
                                                 options._skipMipMaps,
                                                 to_base( options._mipFilter ),
                                                 options._fastCompression,
-                                                UseUpperLeftOrigin() );
+                                                FlipRows( options ),
+                                                Config::TextureCache::PROFILE_VERSION,
+                                                sourceHash );
     return Util::StringFormat( "{}.{:016x}.{}", sourceName, _ID( encoding.c_str() ), Paths::Textures::g_ddsExtension );
 }
 
@@ -373,7 +384,6 @@ bool ImageData::loadDDSCache( const ResourcePath& path, const std::string_view n
 bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name)
 {
     ImportOptions options{};
-    options._useDDSCache = false;
     return loadFromFile(context, srgb, refWidth, refHeight, path, name, options);
 }
 
@@ -648,6 +658,151 @@ namespace
     }
 }
 
+namespace
+{
+    constexpr std::string_view UNCOMPRESSED_EXTENSION = "dvdtex";
+    constexpr U32 UNCOMPRESSED_MAGIC = 0x58545644u; // "DVTX"
+    constexpr U16 UNCOMPRESSED_VERSION = 1u;
+    constexpr U16 UNCOMPRESSED_FLAG_DUMMY_ALPHA = 1u << 0u;
+
+    struct UncompressedHeader
+    {
+        U64 _payloadSize;
+        U32 _magic;
+        U16 _version;
+        U16 _flags;
+        U16 _width;
+        U16 _height;
+        U8 _dataType;
+        U8 _sourceDataType;
+        U8 _bitsPerPixel;
+        U8 _components;
+    };
+    static_assert( sizeof( UncompressedHeader ) == 24u );
+
+    void ReportCacheWrite( const DDSCache::WriteResult& result, const string& fullPath, const ResourcePath& cacheFilePath )
+    {
+        switch ( result._status )
+        {
+            case DDSCache::WriteStatus::CREATED:
+            case DDSCache::WriteStatus::ALREADY_EXISTS:
+                break;
+            case DDSCache::WriteStatus::DIRECTORY_ERROR:
+            case DDSCache::WriteStatus::MOVE_ERROR:
+                Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_WRITE_ERROR" ),
+                                  cacheFilePath, Divide::Names::fileError[to_base( result._error )] );
+                break;
+            case DDSCache::WriteStatus::CONVERSION_ERROR:
+                Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_CONVERSION_ERROR" ), fullPath, cacheFilePath );
+                break;
+            default:
+                DIVIDE_UNEXPECTED_CALL();
+        }
+    }
+}
+
+string UncompressedCacheFileName( const std::string_view sourceName, const bool srgb, const bool flipRows, const GFXDataFormat requestedFormat,
+                                  const U16 refWidth, const U16 refHeight, const U64 sourceHash )
+{
+    const string encoding = Util::StringFormat( "raw|{}|{}|{}|{}x{}|{}|{:016x}",
+                                                srgb,
+                                                to_base( requestedFormat ),
+                                                flipRows,
+                                                refWidth,
+                                                refHeight,
+                                                Config::TextureCache::PROFILE_VERSION,
+                                                sourceHash );
+    return Util::StringFormat( "{}.{:016x}.{}", sourceName, _ID( encoding.c_str() ), UNCOMPRESSED_EXTENSION );
+}
+
+bool ImageData::writeUncompressedCache( const ResourcePath& filePath, const size_t layerIndex ) const
+{
+    if ( layerIndex >= _layers.size() )
+    {
+        return false;
+    }
+
+    const LayerData* mip = _layers[layerIndex].getMip( 0u );
+    if ( mip == nullptr || mip->data() == nullptr || mip->_size == 0u )
+    {
+        return false;
+    }
+
+    const UncompressedHeader header
+    {
+        ._payloadSize = mip->_size,
+        ._magic = UNCOMPRESSED_MAGIC,
+        ._version = UNCOMPRESSED_VERSION,
+        ._flags = _hasDummyAlphaChannel ? UNCOMPRESSED_FLAG_DUMMY_ALPHA : to_U16( 0u ),
+        ._width = mip->_dimensions.width,
+        ._height = mip->_dimensions.height,
+        ._dataType = to_base( _dataType ),
+        ._sourceDataType = to_base( _sourceDataType ),
+        ._bitsPerPixel = _bpp,
+        ._components = to_U8( _format == GFXImageFormat::RED ? 1u : _format == GFXImageFormat::RG ? 2u : 4u )
+    };
+
+    std::ofstream stream( filePath.fileSystemPath(), std::ios::binary | std::ios::trunc );
+    return stream &&
+           stream.write( reinterpret_cast<const char*>( &header ), sizeof( header ) ) &&
+           stream.write( static_cast<const char*>( mip->data() ), to_I64( mip->_size ) );
+}
+
+bool ImageData::loadUncompressedCache( const ResourcePath& path, const std::string_view name )
+{
+    vector<U8> fileData;
+    if ( !ReadWholeFile( path / name, fileData ) || fileData.size() < sizeof( UncompressedHeader ) )
+    {
+        return false;
+    }
+
+    UncompressedHeader header;
+    std::memcpy( &header, fileData.data(), sizeof( header ) );
+    const size_t expectedBytes = to_size( header._width ) * header._height * header._bitsPerPixel / 8u;
+    if ( header._magic != UNCOMPRESSED_MAGIC || header._version != UNCOMPRESSED_VERSION ||
+         header._width == 0u || header._height == 0u || header._payloadSize != expectedBytes ||
+         fileData.size() != sizeof( header ) + expectedBytes ||
+         header._components == 0u || header._components == 3u || header._components > 4u ||
+         header._dataType >= to_base( GFXDataFormat::COUNT ) || header._sourceDataType > to_base( SourceDataType::UINT ) )
+    {
+        return false;
+    }
+
+    ImageLayer& layer = _layers.emplace_back();
+    if ( layer.allocateMip( fileData.data() + sizeof( header ), expectedBytes, header._width, header._height, 1u, header._components ) == nullptr )
+    {
+        _layers.pop_back();
+        return false;
+    }
+
+    _dataType = static_cast<GFXDataFormat>(header._dataType);
+    _sourceDataType = static_cast<SourceDataType>(header._sourceDataType);
+    _bpp = header._bitsPerPixel;
+    _format = header._components == 1u ? GFXImageFormat::RED : header._components == 2u ? GFXImageFormat::RG : GFXImageFormat::RGBA;
+    _hasDummyAlphaChannel = (header._flags & UNCOMPRESSED_FLAG_DUMMY_ALPHA) != 0u;
+    if ( _hasDummyAlphaChannel )
+    {
+        _ignoreAlphaChannelTransparency = true;
+    }
+    _decodedPath = _path / _name;
+    return true;
+}
+
+bool ImageData::loadUncooked( const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name )
+{
+    _path = path;
+    _name = name;
+    _hasDummyAlphaChannel = false;
+
+    vector<U8> bytes;
+    if ( !ReadWholeFile( path / name, bytes ) )
+    {
+        return false;
+    }
+
+    return decodeSource( { bytes.data(), bytes.size() }, srgb, !UseUpperLeftOrigin(), refWidth, refHeight );
+}
+
 bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name, ImportOptions& options, const bool isRetry)
 {
     _path = path;
@@ -670,78 +825,127 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         return false;
     }
 
-    const string fullPath = (_path / _name).string();
+    const ResourcePath sourceFilePath = path / name;
+    const string fullPath = sourceFilePath.string();
 
-    FILE* f = stbi__fopen(fullPath.c_str(), "rb");
-    if ( !f )
+    // The source is read at most once per load: the hash, the cook and the first-load decode share these bytes
+    const auto sourceBytes = std::make_shared<vector<U8>>();
+    U64 sourceHash = 0u;
+    if ( !SourceIndex::ContentHash( sourceFilePath, sourceHash, sourceBytes.get() ) )
     {
         return false;
     }
-    SCOPE_EXIT
+    const auto readSourceBytes = [&]() -> std::span<const U8>
     {
-        fclose(f);
+        if ( sourceBytes->empty() && !ReadWholeFile( sourceFilePath, *sourceBytes ) )
+        {
+            return {};
+        }
+        return { sourceBytes->data(), sourceBytes->size() };
     };
 
-    I32 width = 0, height = 0, comp = 0;
-
-    stbi_uc* dataLDR = nullptr;
-    stbi__uint16* data16Bit = nullptr;
-    F32* dataHDR = nullptr;
-    U32* dataUINT = nullptr;
-    glm::detail::hdata* dataHalf = nullptr;
-
-    _sourceDataType = SourceDataType::BYTE;
-
-    if ( stbi_is_hdr_from_file( f ) == 1 )
+    I32 sourceWidth = 0, sourceHeight = 0, sourceComponents = 0;
+    SourceDataType probedType = SourceDataType::BYTE;
     {
-        _sourceDataType = SourceDataType::FLOAT;
+        FILE* f = stbi__fopen( fullPath.c_str(), "rb" );
+        if ( !f )
+        {
+            return false;
+        }
+        SCOPE_EXIT
+        {
+            fclose( f );
+        };
+
+        if ( stbi_is_hdr_from_file( f ) == 1 )
+        {
+            probedType = SourceDataType::FLOAT;
+        }
+        else if ( stbi_is_16_bit_from_file( f ) == 1 )
+        {
+            probedType = SourceDataType::SHORT;
+        }
+
+        if ( stbi_info_from_file( f, &sourceWidth, &sourceHeight, &sourceComponents ) != 1 )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_IMAGETOOLS_INVALID_IMAGE_FILE" ), fullPath, stbi_failure_reason() );
+            return false;
+        }
     }
-    else if ( stbi_is_16_bit_from_file( f ) == 1 )
+    const bool sourceHasAlpha = sourceComponents == 2 || sourceComponents == 4;
+
+    // The first file decides the layout of every later layer
+    if ( _loadingData._fileIndex == 0u )
     {
-        _sourceDataType = SourceDataType::SHORT;
+        _loadingData._uncompressed = probedType != SourceDataType::BYTE ||
+                                     options._outputFormat == ImageOutputFormat::UNCOMPRESSED ||
+                                     (_requestedDataFormat != GFXDataFormat::COUNT && _requestedDataFormat != GFXDataFormat::UNSIGNED_BYTE);
     }
 
-    bool useCache = Texture::UseTextureDDSCache() && options._useDDSCache;
+    // With the cache switched off every load recooks, writes the entry and uses the result
+    const bool forceCook = !Texture::UseTextureDDSCache();
+    const ResourcePath cachePath = DDSCache::CacheDirectory( _path );
 
-    if ( _loadingData._fileIndex == 0u && _sourceDataType != SourceDataType::BYTE)
+    if ( _loadingData._uncompressed )
     {
-        options._useDDSCache = false;
-        useCache = false;
+        const bool flipRows = FlipRows( options );
+        const string cacheFileName = UncompressedCacheFileName( _name, srgb, flipRows, _requestedDataFormat, refWidth, refHeight, sourceHash );
+        if ( !forceCook && fileExists( cachePath / cacheFileName ) && loadUncompressedCache( cachePath, cacheFileName ) )
+        {
+            ++_loadingData._fileIndex;
+            return true;
+        }
+
+        const std::span<const U8> bytes = readSourceBytes();
+        if ( bytes.empty() )
+        {
+            return false;
+        }
+        const size_t layerCount = _layers.size();
+        if ( !decodeSource( bytes, srgb, flipRows, refWidth, refHeight ) )
+        {
+            return false;
+        }
+
+        const DDSCache::WriteResult result = DDSCache::Write( cachePath, cacheFileName, [this, layerCount]( const ResourcePath& cacheFilePathTemp )
+        {
+            return writeUncompressedCache( cacheFilePathTemp, layerCount );
+        }, forceCook );
+        ReportCacheWrite( result, fullPath, cachePath / cacheFileName );
+        return true;
     }
 
-    const bool createDDS = useCache || _loadingData._createdDDSData;
-
-    // We either want to convert or we already have DDS faces/layers
-    if ( _loadingData._fileIndex > 0u)
+    // Layers after the first follow the first: they wait for their cook only when it was loaded as cooked data
+    bool useCache = true;
+    if ( _loadingData._fileIndex > 0u )
     {
         useCache = _loadingData._loadedDDSData;
-        options._useDDSCache = useCache;
-        options._waitForDDSConversion = useCache;
     }
+    const bool waitForConversion = forceCook || (_loadingData._fileIndex > 0u ? useCache : options._waitForDDSConversion);
 
-    if ( createDDS )
     {
         _loadingData._createdDDSData = true;
 
-        I32 sourceWidth = 0, sourceHeight = 0, sourceComponents = 0;
-        const bool sourceHasAlpha = stbi_info_from_file( f, &sourceWidth, &sourceHeight, &sourceComponents ) == 1 && (sourceComponents == 2 || sourceComponents == 4);
-
-        const ResourcePath cachePath = DDSCache::CacheDirectory( _path );
-        const string cacheFileName = DDSCacheFileName( _name, options, srgb, sourceHasAlpha );
+        const string cacheFileName = DDSCacheFileName( _name, options, srgb, sourceHasAlpha, sourceHash );
         const ResourcePath cacheFilePath = cachePath / cacheFileName;
 
         Task* ddsConversionTask = nullptr;
-        if ( !fileExists(ResourcePath{ cacheFilePath }) )
+        if ( forceCook || !fileExists(cacheFilePath) )
         {
-            const bool flip = !UseUpperLeftOrigin();
-            ddsConversionTask = CreateTask( [fullPath, cacheFilePath, cachePath, cacheFileName, options, srgb, sourceHasAlpha, flip]( const Task& )
+            if ( readSourceBytes().empty() )
+            {
+                return false;
+            }
+
+            const bool flip = FlipRows( options );
+            ddsConversionTask = CreateTask( [sourceBytes, fullPath, cacheFilePath, cachePath, cacheFileName, options, srgb, sourceHasAlpha, flip, forceCook]( const Task& )
             {
                 const DDSCache::WriteResult result = DDSCache::Write( cachePath, cacheFileName, [&]( const ResourcePath& cacheFilePathTemp )
                 {
                     // Decoded in upload row order, so the cache is stored the way it is uploaded and never flipped on load
                     stbi_set_flip_vertically_on_load_thread( flip ? 1 : 0 );
                     I32 width = 0, height = 0, components = 0;
-                    stbi_uc* texels = stbi_load( fullPath.c_str(), &width, &height, &components, STBI_rgb_alpha );
+                    stbi_uc* texels = stbi_load_from_memory( sourceBytes->data(), to_I32( sourceBytes->size() ), &width, &height, &components, STBI_rgb_alpha );
                     if ( texels == nullptr )
                     {
                         return false;
@@ -775,31 +979,16 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                     vector<vector<Byte>> mips;
                     return CompressMipChain( { texels, to_size( width ) * height * 4u }, levelWidth, levelHeight, settings, mips ) &&
                            WriteDDS( cacheFilePathTemp, settings._format, srgb, levelWidth, levelHeight, mips );
-                } );
+                }, forceCook );
 
-                switch ( result._status )
-                {
-                    case DDSCache::WriteStatus::CREATED:
-                    case DDSCache::WriteStatus::ALREADY_EXISTS:
-                        break;
-                    case DDSCache::WriteStatus::DIRECTORY_ERROR:
-                    case DDSCache::WriteStatus::MOVE_ERROR:
-                        Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_WRITE_ERROR" ),
-                                          cacheFilePath, Divide::Names::fileError[to_base( result._error )] );
-                        break;
-                    case DDSCache::WriteStatus::CONVERSION_ERROR:
-                        Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_CONVERSION_ERROR" ), fullPath, cacheFilePath );
-                        break;
-                    default:
-                        DIVIDE_UNEXPECTED_CALL();
-                }
+                ReportCacheWrite( result, fullPath, cacheFilePath );
             });
 
             context.taskPool(TaskPoolType::HIGH_PRIORITY).enqueue
             (
                 *ddsConversionTask,
-                options._waitForDDSConversion ? TaskPriority::REALTIME
-                                              : TaskPriority::DONT_CARE 
+                waitForConversion ? TaskPriority::REALTIME
+                                  : TaskPriority::DONT_CARE 
             );
         }
 
@@ -810,7 +999,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             if ( ddsConversionTask != nullptr )
             {
                 // ... in which case, see if we need to wait for it
-                if (options._waitForDDSConversion || _loadingData._loadedDDSData) 
+                if ( waitForConversion || _loadingData._loadedDDSData )
                 {
                     context.taskPool(TaskPoolType::HIGH_PRIORITY).wait( *ddsConversionTask );
                     ddsConversionTask = nullptr;
@@ -854,13 +1043,41 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         }
     }
 
-    // At this point, we either don't care about DDS versions, or we utterly failed to create a DDS cached file, so just load the original image
-    stbi_set_flip_vertically_on_load_thread(UseUpperLeftOrigin() ? 0 : 1); //< If TRUE: flip the image vertically, so the first pixel in the output array is the bottom left
+    // The cook is still running, or it failed: use the processed but uncompressed source until the cooked file is ready
+    const std::span<const U8> bytes = readSourceBytes();
+    return !bytes.empty() && decodeSource( bytes, srgb, FlipRows( options ), refWidth, refHeight );
+}
+
+bool ImageData::decodeSource( const std::span<const U8> source, const bool srgb, const bool flipRows, const U16 refWidth, const U16 refHeight )
+{
+    const string fullPath = (_path / _name).string();
+    const stbi_uc* sourceData = source.data();
+    const I32 sourceSize = to_I32( source.size() );
+
+    I32 width = 0, height = 0, comp = 0;
+
+    stbi_uc* dataLDR = nullptr;
+    stbi__uint16* data16Bit = nullptr;
+    F32* dataHDR = nullptr;
+    U32* dataUINT = nullptr;
+    glm::detail::hdata* dataHalf = nullptr;
+
+    _sourceDataType = SourceDataType::BYTE;
+    if ( stbi_is_hdr_from_memory( sourceData, sourceSize ) == 1 )
+    {
+        _sourceDataType = SourceDataType::FLOAT;
+    }
+    else if ( stbi_is_16_bit_from_memory( sourceData, sourceSize ) == 1 )
+    {
+        _sourceDataType = SourceDataType::SHORT;
+    }
+
+    stbi_set_flip_vertically_on_load_thread(flipRows ? 1 : 0); //< If TRUE: flip the image vertically, so the first pixel in the output array is the bottom left
 
     _hasDummyAlphaChannel = false;
     {
         I32 x, y, n;
-        if (stbi_info_from_file(f, &x, &y, &n) && n == 3)
+        if (stbi_info_from_memory( sourceData, sourceSize, &x, &y, &n ) && n == 3)
         {
             _hasDummyAlphaChannel = true;
             _ignoreAlphaChannelTransparency = true;
@@ -873,17 +1090,17 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     {
         case SourceDataType::FLOAT:
         {
-            dataHDR = stbi_loadf_from_file( f, &width, &height, &comp, req_comp );
+            dataHDR = stbi_loadf_from_memory( sourceData, sourceSize, &width, &height, &comp, req_comp );
             _dataType = GFXDataFormat::FLOAT_32;
         } break;
         case SourceDataType::SHORT:
         {
-            data16Bit = stbi_load_from_file_16( f, &width, &height, &comp, req_comp );
+            data16Bit = stbi_load_16_from_memory( sourceData, sourceSize, &width, &height, &comp, req_comp );
             _dataType = GFXDataFormat::UNSIGNED_SHORT;
         } break;
         case SourceDataType::BYTE:
         {
-            dataLDR = stbi_load_from_file( f, &width, &height, &comp, req_comp );
+            dataLDR = stbi_load_from_memory( sourceData, sourceSize, &width, &height, &comp, req_comp );
             _dataType = GFXDataFormat::UNSIGNED_BYTE;
         } break;
         default: break;
@@ -1127,7 +1344,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
 
     if ( ret )
     {
-        _decodedPath = path / name;
+        _decodedPath = _path / _name;
     }
     ++_loadingData._fileIndex;
     return ret;
