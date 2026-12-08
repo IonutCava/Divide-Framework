@@ -158,6 +158,9 @@ if ($script:Root.Contains('"') -or $script:Root.Contains('%') -or $script:Repo.C
 [IO.Directory]::CreateDirectory($script:Root) | Out-Null
 $script:StatePath = Join-Path $script:Root 'state.json'
 $script:Timeline = Join-Path $script:Root 'timeline.log'
+$script:ReportedDiagnosticsAttempt = ''
+$script:ReportedGPU = $false
+$script:ReportedLoaderWarnings = 0
 $script:ConfigurePreset = 'windows-msvc-editor-instrumentation'
 $script:BuildPreset = if ($Configuration -eq 'Release') { 'windows-msvc-release-editor-instrumentation' } else { 'windows-msvc-debug-editor-instrumentation' }
 
@@ -1203,7 +1206,10 @@ exit $LASTEXITCODE
     function Get-Progress([string] $Attempt)
     {
         $events = Join-Path $Attempt 'events.log'
-        $progress = [PSCustomObject]@{ Ready = $false; Presents = 0; Capture = $false; WindowCapture = $false; GPU = ''; SupervisorPid = 0 }
+        $progress = [PSCustomObject]@{
+            Ready = $false; Presents = 0; Capture = $false; WindowCapture = $false; GPU = ''; GPUName = ''; SupervisorPid = 0
+            GPUCandidates = [Collections.Generic.List[string]]::new(); LoaderWarnings = [Collections.Generic.List[string]]::new()
+        }
         if ([IO.File]::Exists($events))
         {
             foreach ($line in (Get-Content -LiteralPath $events))
@@ -1212,11 +1218,38 @@ exit $LASTEXITCODE
                 elseif ($line -match '^PRESENT count=(\d+)') { $progress.Presents = [int]$matches[1] }
                 elseif ($line -eq 'CAPTURE_COMPLETE') { $progress.Capture = $true }
                 elseif ($line -match '^WINDOW_CAPTURE_COMPLETE ') { $progress.WindowCapture = $true }
-                elseif ($line -match '^GPU uuid=([0-9a-fA-F]{32}) ') { $progress.GPU = $matches[1].ToLowerInvariant() }
+                elseif ($line -match '^GPU uuid=([0-9a-fA-F]{32}) name=(.*)$')
+                {
+                    $progress.GPU = $matches[1].ToLowerInvariant()
+                    $progress.GPUName = $matches[2]
+                }
+                elseif ($line -match '^GPU_CANDIDATE (.*)$') { $progress.GPUCandidates.Add($matches[1]) }
+                elseif ($line -match '^VULKAN_LOADER_WARNING (.*)$') { $progress.LoaderWarnings.Add($matches[1]) }
                 elseif ($line -match '^SUPERVISOR_WAIT pid=(\d+)$') { $progress.SupervisorPid = [int]$matches[1] }
             }
         }
         return $progress
+    }
+
+    function Write-RendererDiagnostics([string] $Attempt, $Progress)
+    {
+        if ($script:ReportedDiagnosticsAttempt -ne $Attempt)
+        {
+            $script:ReportedDiagnosticsAttempt = $Attempt
+            $script:ReportedGPU = $false
+            $script:ReportedLoaderWarnings = 0
+        }
+        if ($Progress.GPU -and -not $script:ReportedGPU)
+        {
+            $script:ReportedGPU = $true
+            foreach ($candidate in $Progress.GPUCandidates) { Write-Timeline "GPU candidate: $candidate" }
+            Write-Timeline "Renderer GPU: $($Progress.GPUName) (uuid=$($Progress.GPU))."
+        }
+        for ($i = $script:ReportedLoaderWarnings; $i -lt $Progress.LoaderWarnings.Count; $i++)
+        {
+            Write-Timeline ('Vulkan loader warning (reported, not a validation failure): ' + $Progress.LoaderWarnings[$i])
+        }
+        $script:ReportedLoaderWarnings = $Progress.LoaderWarnings.Count
     }
 
     function Get-FailureSignature([string] $Attempt, [string] $Kind)
@@ -1607,6 +1640,7 @@ exit $LASTEXITCODE
                     $terminate = $true
                     break
                 }
+                Write-RendererDiagnostics $Attempt $progress
                 if ($progress.GPU -and $script:State.gpu -ne $progress.GPU)
                 {
                     $script:State.gpu = $progress.GPU
@@ -2647,6 +2681,7 @@ int main(int argc, char** argv)
     }
     Copy-Logs (Join-Path $attempt 'logs-after')
     $progress = Get-Progress $attempt
+    Write-RendererDiagnostics $attempt $progress
     $failure = Read-KeyValues (Join-Path $attempt 'failure.txt')
     if (Confirm-Result $attempt $runID $processResult)
     {
