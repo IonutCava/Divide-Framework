@@ -632,6 +632,18 @@ namespace Divide {
             {
                 activeScene->setTimeOfDay(time);
             }
+
+            SimpleDate date = activeScene->getSunDate();
+            constexpr U8 minDate = 1u;
+            constexpr U8 maxDay = 31u;
+            constexpr U8 maxMonth = 12u;
+            const bool dayChanged = ImGui::SliderScalar("Day", ImGuiDataType_U8, &date._day, &minDate, &maxDay, "%02d");
+            const bool monthChanged = ImGui::SliderScalar("Month", ImGuiDataType_U8, &date._month, &minDate, &maxMonth, "%02d");
+            if (dayChanged || monthChanged)
+            {
+                activeScene->setSunDate(date);
+                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+            }
             F32 timeFactor = activeScene->getDayNightCycleTimeFactor();
             if (ImGui::InputFloat("Time factor", &timeFactor))
             {

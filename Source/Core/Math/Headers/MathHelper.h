@@ -365,6 +365,12 @@ struct SimpleTime
     U8 _minutes = 0u;
 };
 
+struct SimpleDate
+{
+    U8 _day = 1u;
+    U8 _month = 1u;
+};
+
 struct SimpleLocation
 {
     F32 _latitude = 0;
