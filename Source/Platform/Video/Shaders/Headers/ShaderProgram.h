@@ -52,6 +52,7 @@ namespace Divide
     class Camera;
     class Material;
     class ResourceCache;
+    class PlatformContext;
 
     struct Configuration;
 
@@ -63,7 +64,87 @@ namespace Divide
 
     namespace ShaderCache
     {
+        /// "Stage" counts cached shader stages (reflection + SPIR-V + GLSL). "Binary" counts the backend's
+        /// driver-compiled objects: OpenGL program binaries and Vulkan pipelines served by the pipeline cache.
+        struct Stats
+        {
+            std::atomic<U64> _stageHitUS{ 0u };
+            std::atomic<U64> _stageMissUS{ 0u };
+            std::atomic<U64> _binaryHitUS{ 0u };
+            std::atomic<U64> _binaryMissUS{ 0u };
+            std::atomic<U32> _stageHits{ 0u };
+            std::atomic<U32> _stageMisses{ 0u };
+            std::atomic<U32> _stageStale{ 0u };
+            std::atomic<U32> _binaryHits{ 0u };
+            std::atomic<U32> _binaryMisses{ 0u };
+            std::atomic<U32> _binaryRejected{ 0u };
+            std::atomic<U32> _binarySaves{ 0u };
+            std::atomic<U32> _variantsPruned{ 0u };
+        };
+
+        /// One generation of a cache level: a "header-*", "preprocess-*" or "target-env-*" folder
+        struct Variant
+        {
+            string _name;
+            I64 _lastUsed{ 0 }; ///< Larger is more recent
+        };
+
         [[nodiscard]] ResourcePath BackendDirectory( RenderAPI api );
+        /// Where the active backend keeps its driver-compiled binaries for the current generated header
+        [[nodiscard]] ResourcePath BinaryDirectory();
+        [[nodiscard]] Stats& GetStats() noexcept;
+        void LogStats();
+
+        /// Line endings do not contribute, so a CRLF and an LF checkout of the same file hash the same
+        [[nodiscard]] constexpr U64 HashSourceText( const std::string_view text ) noexcept
+        {
+            U64 hash = val_64_const;
+            for ( const char character : text )
+            {
+                if ( character != '\r' )
+                {
+                    hash = ( hash ^ std::bit_cast<U8>( character ) ) * prime_64_const;
+                }
+            }
+            return hash;
+        }
+
+        [[nodiscard]] constexpr U64 CombineFingerprint( const U64 seed, const U64 value ) noexcept
+        {
+            return seed ^ ( value + 0x9E3779B97F4A7C15ull + ( seed << 6u ) + ( seed >> 2u ) );
+        }
+
+        /// Prefix of every cached driver binary. The payload that follows it is opaque driver data.
+        struct BinaryHeader
+        {
+            static constexpr U32 MAGIC = 0x42445644u;
+            static constexpr U32 VERSION = 1u;
+
+            U64 _driverHash{ 0u };  ///< Device and driver that produced the payload
+            U64 _contentKey{ 0u };  ///< Shader sources and options the payload was built from
+            U64 _payloadHash{ 0u };
+            U32 _magic{ MAGIC };
+            U32 _version{ VERSION };
+            U32 _format{ 0u };      ///< Backend-defined payload format
+            U32 _payloadSize{ 0u };
+        };
+
+        [[nodiscard]] U64 HashBytes( std::span<const Byte> bytes ) noexcept;
+        [[nodiscard]] BinaryHeader MakeBinaryHeader( U64 driverHash, U64 contentKey, U32 format, std::span<const Byte> payload ) noexcept;
+        /// Returns the payload when the file is intact and was written for this driver and content; an empty span otherwise
+        [[nodiscard]] std::span<const Byte> ValidateBinary( std::span<const Byte> file, U64 driverHash, U64 contentKey, U32& formatOut ) noexcept;
+        [[nodiscard]] bool ReadBinary( const ResourcePath& directory, std::string_view fileName, vector<Byte>& fileOut );
+        /// Writes to a temporary sibling and renames it over the target, so a reader never sees a partial file
+        [[nodiscard]] bool WriteBinary( const ResourcePath& directory, std::string_view fileName, const BinaryHeader& header, std::span<const Byte> payload );
+        /// Hashes and writes the payload on the low priority task pool, which must still be accepting work
+        void WriteBinaryAsync( PlatformContext& context, const ResourcePath& directory, std::string_view fileName, U64 driverHash, U64 contentKey, U32 format, vector<Byte>&& payload );
+
+        /// Names every variant except `current`, the keepCount - 1 most recently used others, and any used at or after `protectedSince`
+        [[nodiscard]] vector<string> SelectStaleVariants( std::span<const Variant> variants, std::string_view current, size_t keepCount, I64 protectedSince );
+        /// Marks `current` as used now and deletes the stale folders in `parent` whose names start with `prefix`. Returns how many were deleted.
+        U32 PruneVariants( const ResourcePath& parent, std::string_view prefix, std::string_view current, size_t keepCount, std::chrono::hours gracePeriod );
+        /// Prunes every level of the active backend's cache on the low priority task pool, which must be accepting work
+        void PruneStaleVariantsAsync( PlatformContext& context );
     }
 
     namespace Attorney
@@ -155,6 +236,8 @@ namespace Divide
             Str<256> _sourceName{};
             Str<256> _shaderName{};
             Str<256> _sourceFile{};
+            /// Identifies the source file and every included atom this stage was built from. Zero: not cacheable.
+            U64 _sourceFingerprint{ 0u };
             size_t _definesHash{ 0u };
             ShaderType _type{ ShaderType::COUNT };
             string _uniformBlock{};
@@ -178,7 +261,7 @@ namespace Divide
         struct ShaderAtom
         {
             string _source;
-            eastl::set<U64> _includes;
+            eastl::vector_set<U64> _includes;
             size_t _maxIncludeDepth{ 0u };
         };
         using AtomMap = hashMap<U64 /*name hash*/, ShaderAtom>;
@@ -237,6 +320,10 @@ namespace Divide
 
         [[nodiscard]] static vector<ResourcePath> GetAllAtomLocations();
 
+        /// Identifies exactly what a backend hands to the driver for the stages of one module: their GLSL, or their SPIR-V when spirvInput is set.
+        /// Zero when any stage is not cacheable.
+        [[nodiscard]] static U64 DriverInputKey( const ShaderLoadData& stages, bool spirvInput ) noexcept;
+
         [[nodiscard]] static I32 ShaderProgramCount() noexcept
         {
             return s_shaderCount.load( std::memory_order_relaxed );
@@ -266,14 +353,21 @@ namespace Divide
         PROPERTY_R_IW( AttributeFlags, vertexInputs );
         PROPERTY_R_IW( SetUsageData, setUsage );
 
-        static Mutex g_cacheLock;
+        static SharedMutex g_cacheLock;
 
     protected:
 
         vector<Reflection::ImageEntry> _sampledImages;
-        static bool SaveToCache( LoadData::ShaderCacheType cache, const LoadData& dataIn, const eastl::set<U64>& atomIDsIn );
-        static bool LoadFromCache( LoadData::ShaderCacheType cache, LoadData& dataInOut, eastl::set<U64>& atomIDsOut );
+        static bool SaveToCache( LoadData::ShaderCacheType cache, const LoadData& dataIn, const eastl::vector_set<U64>& atomIDsIn );
+        static bool LoadFromCache( LoadData::ShaderCacheType cache, LoadData& dataInOut, eastl::vector_set<U64>& atomIDsOut );
         static bool ReadCachedSPIRV( std::istream& stream, std::vector<SpvWord>& spirvOut );
+
+        /// Records the content hash of a shader source or atom file. Returns false if the file cannot be read.
+        static bool RefreshSourceHash( const ResourcePath& directory, std::string_view fileName );
+        static void SetSourceHash( U64 nameHash, U64 contentHash );
+        static void ClearSourceHashes();
+        /// Fails if the source file or any atom has no recorded content hash
+        [[nodiscard]] static bool SourceFingerprint( std::string_view sourceFile, const eastl::vector_set<U64>& atomIDs, U64& fingerprintOut );
 
     protected:
         static ShaderQueue s_recompileQueue;
@@ -307,7 +401,7 @@ namespace Divide
                                       const ModuleDefines& defines,
                                       LoadData& loadDataInOut,
                                       UniformBlockLayouts& uniformBlocksInOut,
-                                      eastl::set<U64>& atomIDsInOut );
+                                      eastl::vector_set<U64>& atomIDsInOut );
 
         void initDrawDescriptorSetLayout( const PerFileShaderData& loadData );
         void initUniformUploader( const PerFileShaderData& loadData );
@@ -333,6 +427,7 @@ namespace Divide
         static bool InitGLSW( RenderAPI renderingAPI, const Configuration& config );
         static bool InitShaderThread( RenderAPI renderingAPI, const Configuration& config );
         static void InitAtomLocations();
+        static void HashShaderSources();
         [[nodiscard]] static Reflection::PushConstantsState DetectPushConstantsUsage( const string& source, RenderAPI renderAPI ) noexcept;
 
         static void EraseAtom(const U64 atomHash);
@@ -340,7 +435,7 @@ namespace Divide
 
         static void PreprocessIncludes( std::string_view name,
                                         string& sourceInOut,
-                                        eastl::set<U64>& foundAtomIDsInOut );
+                                        eastl::vector_set<U64>& foundAtomIDsInOut );
     protected:
         template <typename T>
         friend class ImplResourceLoader;
@@ -353,7 +448,7 @@ namespace Divide
 
     protected:
         vector<UniformBlockUploader> _uniformBlockBuffers;
-        eastl::set<U64> _usedAtomIDs;
+        eastl::vector_set<U64> _usedAtomIDs;
 
     protected:
         static std::atomic_int s_shaderCount;

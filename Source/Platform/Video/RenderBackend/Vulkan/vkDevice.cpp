@@ -2,6 +2,7 @@
 
 #include "Headers/vkDevice.h"
 #include "Headers/VKWrapper.h"
+#include "Headers/vkDeviceSelection.h"
 
 #include "Core/Headers/RenderSmokeTest.h"
 #include "Utility/Headers/Localization.h"
@@ -14,6 +15,23 @@ namespace Divide
 
     namespace
     {
+        [[nodiscard]] std::array<char, VK_UUID_SIZE * 2u + 1u> PhysicalDeviceUUID( const VkPhysicalDevice device ) noexcept
+        {
+            VkPhysicalDeviceIDProperties identity{};
+            identity.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES;
+            VkPhysicalDeviceProperties2 properties{};
+            properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+            properties.pNext = &identity;
+            vkGetPhysicalDeviceProperties2( device, &properties );
+
+            std::array<char, VK_UUID_SIZE * 2u + 1u> uuid{};
+            for ( size_t i = 0u; i < VK_UUID_SIZE; ++i )
+            {
+                std::snprintf( uuid.data() + i * 2u, 3u, "%02x", to_U32( identity.deviceUUID[i] ) );
+            }
+            return uuid;
+        }
+
         [[noreturn]] void FinishVulkanDeviceLost( std::FILE* output, const char* operation, const VKDevice* device ) noexcept
         {
             VKDevice::SetPendingSmokeDeviceLossFailure( output );
@@ -141,31 +159,58 @@ namespace Divide
                         .set_required_features_14( vk14features );
 
         vulkanMinorVersion( Config::MINIMUM_VULKAN_MINOR_VERSION );
-        vkb::Result<vkb::PhysicalDevice> physicalDeviceSelection = selector.select();
+        vkb::Result<std::vector<vkb::PhysicalDevice>> physicalDeviceSelection = selector.select_devices();
         if ( !physicalDeviceSelection )
         {
             Console::errorfn( LOCALE_STR( "ERROR_VK_INIT" ), physicalDeviceSelection.error().message().c_str() );
             return;
         }
 
-        _physicalDevice = physicalDeviceSelection.value();
+        const std::vector<vkb::PhysicalDevice>& suitableDevices = physicalDeviceSelection.value();
+        vector<VKUtil::PhysicalDeviceCandidate> candidates( suitableDevices.size() );
+        for ( size_t i = 0u; i < suitableDevices.size(); ++i )
+        {
+            candidates[i]._type = suitableDevices[i].properties.deviceType;
+            candidates[i]._deviceLocalBytes = VKUtil::DeviceLocalMemoryBytes( suitableDevices[i].memory_properties );
+            candidates[i]._apiVersion = suitableDevices[i].properties.apiVersion;
+        }
 
+        const size_t selectedDevice = VKUtil::PickPhysicalDevice( std::span<const VKUtil::PhysicalDeviceCandidate>{ candidates.data(), candidates.size() } );
+        if ( selectedDevice == VKUtil::INVALID_PHYSICAL_DEVICE_INDEX )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_VK_INIT" ), "no suitable physical device" );
+            return;
+        }
+
+        std::array<char, VK_UUID_SIZE * 2u + 1u> selectedUUID{};
+        for ( size_t i = 0u; i < suitableDevices.size(); ++i )
+        {
+            const vkb::PhysicalDevice& device = suitableDevices[i];
+            const char* typeName = VKUtil::PhysicalDeviceTypeName( candidates[i]._type );
+            const U64 deviceLocalMiB = candidates[i]._deviceLocalBytes / ( 1024u * 1024u );
+            Console::printfn( LOCALE_STR( "VK_DEVICE_CANDIDATE" ),
+                              i,
+                              device.properties.deviceName,
+                              typeName,
+                              deviceLocalMiB,
+                              i == selectedDevice ? " (selected)" : "" );
+
+            if ( RenderSmokeTest::Enabled() )
+            {
+                const std::array<char, VK_UUID_SIZE * 2u + 1u> uuid = PhysicalDeviceUUID( device.physical_device );
+                RenderSmokeTest::ReportGPUCandidate( i, i == selectedDevice, typeName, deviceLocalMiB, uuid.data(), device.properties.deviceName );
+                if ( i == selectedDevice )
+                {
+                    selectedUUID = uuid;
+                }
+            }
+        }
         if ( RenderSmokeTest::Enabled() )
         {
-            VkPhysicalDeviceIDProperties identity{};
-            identity.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES;
-            VkPhysicalDeviceProperties2 properties{};
-            properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
-            properties.pNext = &identity;
-            vkGetPhysicalDeviceProperties2( _physicalDevice.physical_device, &properties );
-
-            std::array<char, VK_UUID_SIZE * 2u + 1u> uuid{};
-            for ( size_t i = 0u; i < VK_UUID_SIZE; ++i )
-            {
-                std::snprintf( uuid.data() + i * 2u, 3u, "%02x", to_U32( identity.deviceUUID[i] ) );
-            }
-            RenderSmokeTest::ReportGPU( uuid.data(), properties.properties.deviceName );
+            RenderSmokeTest::ReportGPU( selectedUUID.data(), suitableDevices[selectedDevice].properties.deviceName );
         }
+
+        _physicalDevice = suitableDevices[selectedDevice];
 
         {
             // VK_EXT_descriptor_heap is not enabled/used yet (planned future descriptor model). Only log availability.

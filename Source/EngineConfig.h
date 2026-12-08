@@ -112,7 +112,22 @@ namespace Vulkan
             "and it is strongly recommended that it be otherwise avoided."
         }
     };
+
+    /// A larger pipeline cache file is discarded at startup, so entries for shaders that no longer exist cannot accumulate without bound
+    constexpr size_t MAX_PIPELINE_CACHE_FILE_BYTES = 128u * 1024u * 1024u;
+    /// Newly compiled pipelines reach the cache file once no other pipeline has been compiled for this long...
+    constexpr U64 PIPELINE_CACHE_SAVE_QUIET_US = 2'000'000u;
+    /// ...or, while pipelines keep arriving, once the oldest unsaved one has waited this long
+    constexpr U64 PIPELINE_CACHE_SAVE_MAX_DELAY_US = 20'000'000u;
 } // namespace Vulkan
+
+namespace Shaders
+{
+    /// Shader cache folders kept per level (generated header, preprocessor version, compile target): the one in use plus the most recently used others
+    constexpr size_t MAX_CACHE_VARIANTS = 4u;
+    /// A folder used more recently than this is never pruned, so another running instance keeps the folder it is using
+    constexpr U64 CACHE_VARIANT_GRACE_HOURS = 24u;
+} // namespace Shaders
 
 namespace Physics
 {
@@ -137,6 +152,13 @@ namespace Physics
     constexpr U32 DEFAULT_POSITION_STEPS = 2u;
     constexpr U32 MIN_POSITION_STEPS = 1u;
     constexpr U32 MAX_POSITION_STEPS = 64u;
+
+    /// Water buoyancy volumes (per WaterPlane). Buoyancy is Jolt's factor: 1 = neutral, < 1 sinks, > 1 floats
+    constexpr F32 DEFAULT_FLUID_BUOYANCY = 1.1f;
+    constexpr F32 MAX_FLUID_BUOYANCY = 2.f;
+    constexpr F32 DEFAULT_FLUID_LINEAR_DRAG = 0.5f;
+    constexpr F32 DEFAULT_FLUID_ANGULAR_DRAG = 0.01f;
+    constexpr F32 MAX_FLUID_DRAG = 10.f;
 } // namespace Physics
 
 namespace Particles
