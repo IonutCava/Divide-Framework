@@ -960,6 +960,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/TerrainTests.cpp
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
+                        UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
                         UnitTests/Test-Engine/SunTests.cpp
                         UnitTests/Test-Engine/WaterTests.cpp
                         UnitTests/Test-Engine/XMLParserTests.cpp
