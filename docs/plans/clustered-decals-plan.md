@@ -273,7 +273,7 @@ Screen-space derivatives of the decal UV are wrong at box edges and inside the l
 - The view ray is taken into decal space and marched through the height channel with `textureGrad`: a linear search plus one secant refinement.
 - The step count scales with view angle and falls to zero past a per-definition distance. Only definitions with the height flag pay for it.
 - A march that leaves the decal's UV rectangle drops the decal for that fragment. This gives bullet holes a clean silhouette.
-- Depth is not modified, so parallax decals do not self-shadow or intersect other geometry. This is the usual limit for decal POM.
+- Depth is not modified, so parallax decals do not intersect other geometry. This is the usual limit for decal POM. Self-shadowing is a later per-definition opt-in ([POM plan PR-9](parallax-occlusion-mapping-plan.md#pr-9-decal-self-shadowing)).
 
 ### Runtime spawning
 
@@ -533,7 +533,7 @@ Landed in PR-3a: the shader and material items, the coverage guard, placeholder 
 
 ## PR-5. Parallax occlusion mapping
 
-**Depends on.** PR-4.
+**Depends on.** PR-4, and PR-1 and PR-2 of the [parallax occlusion mapping plan](parallax-occlusion-mapping-plan.md#dependencies), which change this PR's core, settings and UV clip.
 
 - [ ] Use `parallax.frag` in `decals.frag` for definitions with the height flag. Apply the POM quality setting and the distance cut-off. `ParallaxOcclusionUV` expects the view vector's x and y in UV units, but the decal tangent frame is orthonormal, so scale them per axis by the box's UV-per-metre rates (the row lengths) for non-square decals.
 - [ ] Add a bullet-hole definition with height to `TestDecals`, and view it at grazing angles with the camera track.

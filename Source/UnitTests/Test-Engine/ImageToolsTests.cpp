@@ -367,6 +367,29 @@ namespace Divide
             CHECK( data.mipCount() == 4u );
         }
 
+        SECTION( "A cache entry written for another source size is converted again" )
+        {
+            options._waitForDDSConversion = true;
+            ImageTools::ImageData warmup;
+            REQUIRE( load( warmup, options, "first.bmp" ) );
+            REQUIRE( warmup.dimensions( 0u, 0u ).width == 8u );
+
+            constexpr U16 staleSize = 4u;
+            const std::vector<U8> staleTexels( to_size( staleSize ) * staleSize * 4u, U8{ 255u } );
+            ImageTools::CompressionSettings settings{};
+            settings._fast = true;
+            vector<vector<Byte>> mips;
+            REQUIRE( ImageTools::CompressMipChain( staleTexels, staleSize, staleSize, settings, mips ) );
+            REQUIRE( ImageTools::WriteDDS( ResourcePath{ cacheFile( "first.bmp" ).string() }, settings._format, false, staleSize, staleSize, mips ) );
+
+            ImageTools::ImageData data;
+            REQUIRE( load( data, options, "first.bmp" ) );
+            CHECK( data.format() == GFXImageFormat::BC7 );
+            CHECK( data.dimensions( 0u, 0u ).width == 8u );
+            CHECK( data.dimensions( 0u, 0u ).height == 8u );
+            CHECK( data.mipCount() == 4u );
+        }
+
         SECTION( "Skipped mipmaps produce a single-level DDS" )
         {
             options._waitForDDSConversion = true;
@@ -1001,6 +1024,9 @@ namespace Divide
                 const size_t right = (to_size( size ) * 10u + size - 5u) * 4u;
                 CHECK( to_I32( decoded[left] ) == Catch::Approx( 200 ).margin( 8 ) );
                 CHECK( to_I32( decoded[right] ) == Catch::Approx( 20 ).margin( 8 ) );
+                REQUIRE( image.imageLayers()[1].decompressedData().size() == texels.size() );
+                CHECK( to_I32( image.getColour( 5, 10, 1u ).r ) == Catch::Approx( 200 ).margin( 8 ) );
+                CHECK( to_I32( image.getColour( size - 5, 10, 1u ).r ) == Catch::Approx( 20 ).margin( 8 ) );
                 if ( format == ImageTools::BlockFormat::BC3 || format == ImageTools::BlockFormat::BC7 )
                 {
                     CHECK( to_I32( decoded[left + 3u] ) == Catch::Approx( 255 ).margin( 8 ) );
@@ -1016,7 +1042,11 @@ namespace Divide
         CHECK_FALSE( image.appendCompressedLayer( texels, size / 2u, size / 2u, settings ) );
         settings._format = ImageTools::BlockFormat::BC1;
         CHECK_FALSE( image.appendCompressedLayer( texels, size, size, settings ) );
+        settings = {};
+        settings._generateMips = false;
+        CHECK_FALSE( image.appendCompressedLayer( texels, size, size, settings ) );
         CHECK( image.layerCount() == 1u );
+        CHECK( ImageTools::HaveCompatibleMipChains( image.imageLayers() ) );
     }
 
     TEST_CASE( "Compressed mip chains renormalise normal maps and keep alpha-test coverage", "[image_data][texture_compression]" )
@@ -1049,7 +1079,10 @@ namespace Divide
         settings._preserveAlphaCoverage = true;
         REQUIRE( ImageTools::CompressMipChain( texels, size, size, settings, mips ) );
         REQUIRE( ImageTools::DecompressBlocks( settings._format, mips[2], 8u, 8u, decoded ) );
-        const U8 threshold = to_U8( Config::ALPHA_DISCARD_THRESHOLD * 255.f + 0.5f );
+        // The alpha test keeps alpha / 255 >= ALPHA_DISCARD_THRESHOLD
+        const U8 threshold = ImageTools::AlphaTestThreshold();
+        CHECK( to_F32( threshold ) / 255.f >= Config::ALPHA_DISCARD_THRESHOLD );
+        CHECK( to_F32( threshold - 1u ) / 255.f < Config::ALPHA_DISCARD_THRESHOLD );
         size_t covered = 0u;
         for ( size_t i = 3u; i < decoded.size(); i += 4u )
         {
@@ -1121,7 +1154,7 @@ namespace Divide
                 ImageTools::ImportOptions options{};
                 ImageTools::ImageData data;
                 REQUIRE( data.loadFromFile( context, false, 0u, 0u, path, name, options ) );
-                CHECK( data.format() == ImageTools::ToImageFormat( format ) );
+                CHECK( data.format() == (format == ImageTools::BlockFormat::BC1 ? GFXImageFormat::DXT1_RGBA : ImageTools::ToImageFormat( format )) );
                 REQUIRE( data.mipCount() == mips.size() );
 
                 const ImageTools::ImageLayer& layer = data.imageLayers()[0];
@@ -1186,6 +1219,40 @@ namespace Divide
             CHECK( data.imageLayers()[0].decompressedData()[3] == 0u );
         }
 
+        SECTION( "Opaque and punch-through BC1 files share one array format" )
+        {
+            // Every level filled with fully transparent blocks, matching authored_BC1.dds level for level
+            vector<vector<Byte>> mips;
+            const std::array<U8, 8u> block{ 0x00u, 0x00u, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu };
+            for ( U8 mip = 0u; mip < ImageTools::FullMipCount( size, size ); ++mip )
+            {
+                const size_t blocks = std::max<size_t>( 1u, (std::max<U16>( 1u, size >> mip ) + 3u) / 4u );
+                vector<Byte>& level = mips.emplace_back( blocks * blocks * block.size() );
+                for ( size_t i = 0u; i < blocks * blocks; ++i )
+                {
+                    std::memcpy( level.data() + i * block.size(), block.data(), block.size() );
+                }
+            }
+            REQUIRE( ImageTools::WriteDDS( path / "authored_cutout_full.dds", ImageTools::BlockFormat::BC1, false, size, size, mips ) );
+
+            for ( const bool opaqueFirst : { true, false } )
+            {
+                INFO( "opaque layer first " << opaqueFirst );
+                ImageTools::ImportOptions options{};
+                ImageTools::ImageData data;
+                REQUIRE( data.loadFromFile( context, false, 0u, 0u, path, opaqueFirst ? "authored_BC1.dds" : "authored_cutout_full.dds", options ) );
+                REQUIRE( data.loadFromFile( context, false, 0u, 0u, path, opaqueFirst ? "authored_cutout_full.dds" : "authored_BC1.dds", options ) );
+                CHECK( data.format() == GFXImageFormat::DXT1_RGBA );
+                CHECK( data.layerCount() == 2u );
+                CHECK_FALSE( data.hasDummyAlphaChannel() );
+                CHECK_FALSE( data.ignoreAlphaChannelTransparency() );
+                CHECK( ImageTools::HaveCompatibleMipChains( data.imageLayers() ) );
+                const U32 cutoutLayer = opaqueFirst ? 1u : 0u;
+                CHECK( data.getColour( 0, 0, cutoutLayer ).a == 0u );
+                CHECK( data.getColour( 0, 0, 1u - cutoutLayer ).a == 255u );
+            }
+        }
+
         SECTION( "A reference size resizes the first level" )
         {
             ImageTools::ImportOptions options{};
@@ -1232,7 +1299,7 @@ namespace Divide
         std::vector<U8> texels( to_size( size ) * size * 4u );
         for ( size_t i = 0u; i < texels.size(); ++i )
         {
-            texels[i] = to_U8( (i * 2654435761u) >> 24u );
+            texels[i] = to_U8( ((i * 2654435761u) >> 24u) & 0xFFu );
         }
         for ( const bool fast : { true, false } )
         {

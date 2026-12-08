@@ -206,7 +206,7 @@ struct ImageData final : NonCopyable
   protected:
     friend class ImageDataInterface;
     /// Reads a DDS cache file written by WriteDDS. The blocks are already in upload row order.
-    [[nodiscard]] bool loadDDSCache(const ResourcePath& path, std::string_view name);
+    [[nodiscard]] bool loadDDSCache(const ResourcePath& path, std::string_view name, U32 sourceWidth, U32 sourceHeight);
     /// Reads an authored DDS file. BC1 to BC5 blocks keep their compression and levels; see docs/architecture/asset-pipeline.md.
     [[nodiscard]] bool loadDDS(bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
     /// Reads an uncompressed cook written by writeUncompressedCache
