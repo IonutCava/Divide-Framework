@@ -390,7 +390,6 @@ namespace Divide
     U32 VK_API::s_maxDescriptorSetStorageBuffersDynamic{0u};
     U32 VK_API::s_maxPushDescriptors{0u};
     U32 VK_API::s_maxDescriptorSetUniformBuffersDynamic{0u};
-    VkResolveModeFlags VK_API::s_supportedDepthResolveModes = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
 
     VKDeletionQueue VK_API::s_transientDeleteQueue;
     VKDeletionQueue VK_API::s_deviceDeleteQueue;
@@ -1629,37 +1628,22 @@ namespace Divide
         // Maintenance7 exposes updated descriptor set dynamic limits:
         VkPhysicalDeviceMaintenance7PropertiesKHR maintenance7Properties{ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_7_PROPERTIES_KHR };
 
-        // Depth/stencil resolve support struct — query and store supported depth resolve modes
-        VkPhysicalDeviceDepthStencilResolveProperties depthResolve{ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES, .pNext = nullptr };
-
         if ( _device->supportsMaintenance7() )
         {
             maintenance7Properties.pNext = properties2.pNext;
             properties2.pNext = &maintenance7Properties;
         }
 
-        // Chain extras into properties2.pNext preserving order. If mesh shaders are supported include them in the chain.
         if ( _device->supportsMeshShaders() )
         {
-            // chain: depthResolve -> meshProperties -> maintenance4
             meshProperties.pNext = properties2.pNext;
-            depthResolve.pNext = &meshProperties;
-            properties2.pNext = &depthResolve;
-        }
-        else
-        {
-            // chain: depthResolve -> maintenance4
-            depthResolve.pNext = properties2.pNext;
-            properties2.pNext = &depthResolve;
+            properties2.pNext = &meshProperties;
         }
 
         vkGetPhysicalDeviceProperties2(physicalDevice, &properties2);
 
         VK_API::s_maxPushDescriptors = pushDescriptorProperties.maxPushDescriptors;
         DIVIDE_GPU_ASSERT( VK_API::s_maxPushDescriptors >= MAX_BINDINGS_PER_DESCRIPTOR_SET, "Device does not support enough push descriptors for a full PER_DRAW set!" );
-
-        // Store supported depth resolve modes for runtime decisions
-        VK_API::s_supportedDepthResolveModes = depthResolve.supportedDepthResolveModes;
 
         vkGetPhysicalDeviceFormatProperties2( physicalDevice, VK_FORMAT_D24_UNORM_S8_UINT, &properties );
         s_depthFormatInformation._d24s8Supported = properties.formatProperties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;

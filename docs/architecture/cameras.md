@@ -230,7 +230,8 @@ key 4 eye 5 20 0 look 0 0 25
   `CameraAnimatorStats`. No per-frame heap traffic once `g_playbacks` and
   `g_requestBatch` have grown to their high-water marks; the per-frame
   `Camera::ForEachCamera` visitor captures a single reference to a local update
-  context, so it fits the delegate's small buffer and does not allocate. Tracks
+  context; `CameraVisitor` is an `eastl::fixed_function`, so a larger
+  capture fails to compile instead of allocating. Tracks
   owned by scenes or scripts live for the playback's lifetime; do not rebuild
   them every frame.
 

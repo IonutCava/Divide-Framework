@@ -216,7 +216,6 @@ public:
     static U32  s_maxDescriptorSetUniformBuffersDynamic;
     static U32  s_maxPushDescriptors;
     static DepthFormatInformation s_depthFormatInformation;
-    static VkResolveModeFlags s_supportedDepthResolveModes;
 };
 
 };  // namespace Divide
