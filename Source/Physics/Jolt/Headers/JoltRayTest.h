@@ -5,6 +5,7 @@
 #include "Physics/Headers/PhysicsRayQueryScratch.h"
 #include "Physics/Headers/PhysicsSceneSettings.h"
 #include "Physics/Headers/PhysicsFluidSettings.h"
+#include "Physics/Headers/PhysicsCharacterSettings.h"
 
 namespace Divide
 {
@@ -178,6 +179,73 @@ namespace Divide
         /// Adds one water volume and one 1 m dynamic (or kinematic) box at _bodyStart, runs _ticks backend steps (and the optional
         /// surface-raise phase), then removes both
         [[nodiscard]] static WaterProbe probeWaterVolume(PhysicsJolt& backend, const WaterProbeSetup& setup);
+
+        struct CharacterProbeBox
+        {
+            float3 _center{};
+            float3 _halfExtents{ 0.5f, 0.5f, 0.5f };
+            /// Slope rising towards +Z, in degrees (a rotation about the world X axis)
+            F32 _pitchDegrees = 0.f;
+            bool _dynamic = false;
+        };
+
+        struct CharacterProbeSetup
+        {
+            vector<CharacterProbeBox> _boxes;
+            PhysicsCharacterSettings _settings{};
+            /// Applied through the frame-start settings sync after _ticks when _changeSettings is set
+            PhysicsCharacterSettings _changedSettings{};
+            PhysicsFluidSettings _fluid{};
+            float3 _start{};
+            /// Horizontal velocity set every tick, as game code would; the vertical part is left to the controller
+            float3 _walkVelocity{};
+            float3 _waterMin{};
+            float3 _waterMax{};
+            /// Given to the pose sync after _ticks when _teleport is set
+            float3 _teleportTo{};
+            U64 _tickUS = 33'333u;
+            /// Vertical velocity set before the first tick when above zero
+            F32 _jumpSpeed = 0.f;
+            U32 _ticks = 60u;
+            /// Ticks run after a teleport or settings change
+            U32 _ticksAfterChange = 0u;
+            bool _changeSettings = false;
+            bool _teleport = false;
+            bool _water = false;
+        };
+
+        struct CharacterProbe
+        {
+            /// The controller component's editor fields, in registration order
+            vector<string> _editorFieldNames;
+            float3 _finalPosition{};
+            float3 _finalVelocity{};
+            /// The first dynamic box
+            float3 _dynamicBoxStart{};
+            float3 _dynamicBoxEnd{};
+            F32 _maxHeight = 0.f;
+            F32 _submergedFraction = 0.f;
+            /// Height of the first hit of a ray cast straight down onto the character from 20 m above it
+            F32 _rayHitHeight = 0.f;
+            /// Ticks after which the character stood on nothing
+            U32 _ticksUnsupported = 0u;
+            /// Bodies added by the character, and bodies left after it was destroyed relative to before it existed
+            I32 _bodiesAdded = 0;
+            I32 _bodiesLeftBehind = 0;
+            U32 _charactersCounted = 0u;
+            CharacterGroundState _groundState = CharacterGroundState::COUNT;
+            /// The downward ray's first hit resolved to the character
+            bool _rayHitsCharacter = false;
+            /// A pose sync at the character's own position teleported it
+            bool _resyncTeleported = false;
+            bool _teleported = false;
+            bool _shapeChangeRejected = false;
+            bool _valid = false;
+        };
+
+        /// Adds static (or dynamic) boxes and an optional water volume, creates a character at _start through the backend's
+        /// character path without a scene node, runs _ticks backend steps with the walk velocity, then removes everything
+        [[nodiscard]] static CharacterProbe probeCharacter(PhysicsJolt& backend, const CharacterProbeSetup& setup);
 
     private:
         [[nodiscard]] static bool driveTerrainTickPose(PhysicsJolt& backend,

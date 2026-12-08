@@ -232,6 +232,7 @@ set( DYNAMICS_SOURCE Dynamics/Entities/Particles/ParticleData.cpp
 
 set( ECS_SOURCE_HEADERS ECS/Components/Headers/AnimationComponent.h
                         ECS/Components/Headers/BoundsComponent.h
+                        ECS/Components/Headers/CharacterControllerComponent.h
                         ECS/Components/Headers/BoundsUpdateState.h
                         ECS/Components/Headers/DirectionalLightComponent.h
                         ECS/Components/Headers/EditorComponent.h
@@ -253,6 +254,7 @@ set( ECS_SOURCE_HEADERS ECS/Components/Headers/AnimationComponent.h
                         ECS/Components/Headers/UnitComponent.h
                         ECS/Systems/Headers/AnimationSystem.h
                         ECS/Systems/Headers/BoundsSystem.h
+                        ECS/Systems/Headers/CharacterControllerSystem.h
                         ECS/Systems/Headers/DirectionalLightSystem.h
                         ECS/Systems/Headers/ECSManager.h
                         ECS/Systems/Headers/ECSSystem.h
@@ -270,6 +272,7 @@ set( ECS_SOURCE_HEADERS ECS/Components/Headers/AnimationComponent.h
 
 set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
                 ECS/Components/BoundsComponent.cpp
+                ECS/Components/CharacterControllerComponent.cpp
                 ECS/Components/DirectionalLightComponent.cpp
                 ECS/Components/EditorComponent.cpp
                 ECS/Components/EnvironmentProbeComponent.cpp
@@ -289,6 +292,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
                 ECS/Components/UnitComponent.cpp
                 ECS/Systems/AnimationSystem.cpp
                 ECS/Systems/BoundsSystem.cpp
+                ECS/Systems/CharacterControllerSystem.cpp
                 ECS/Systems/DirectionalLightSystem.cpp
                 ECS/Systems/ECSManager.cpp
                 ECS/Systems/EnvironmentProbeSystem.cpp
@@ -500,6 +504,8 @@ set( NETWORKING_SOURCE Networking/Client.cpp
 
 set( PHYSICS_SOURCE_HEADERS Physics/Headers/PhysicsAPIWrapper.h
                             Physics/Headers/PhysicsAsset.h
+                            Physics/Headers/PhysicsCharacter.h
+                            Physics/Headers/PhysicsCharacterSettings.h
                             Physics/Headers/PhysicsSceneInterface.h
                             Physics/Headers/PhysicsSceneSettings.h
                             Physics/Headers/PhysicsFluidSettings.h
@@ -508,6 +514,8 @@ set( PHYSICS_SOURCE_HEADERS Physics/Headers/PhysicsAPIWrapper.h
 
 set( PHYSICS_SOURCE Physics/PhysicsAPIWrapper.cpp
                     Physics/PhysicsAsset.cpp
+                    Physics/PhysicsCharacter.cpp
+                    Physics/PhysicsCharacterSettings.cpp
                     Physics/PhysicsSceneSettings.cpp
                     Physics/PhysicsFluidSettings.cpp
                     Physics/PXDevice.cpp

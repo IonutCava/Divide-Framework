@@ -49,5 +49,25 @@
         <node name="FloatBox_0" type="BOX_3D"/>
         <node name="FloatBox_1" type="BOX_3D"/>
         <node name="FloatSphere" type="SPHERE_3D"/>
+        <node name="CharacterYard" type="BOX_3D"/>
+        <node name="CharacterStair_0" type="BOX_3D"/>
+        <node name="CharacterStair_1" type="BOX_3D"/>
+        <node name="CharacterStair_2" type="BOX_3D"/>
+        <node name="CharacterSteepRamp" type="BOX_3D"/>
+        <node name="CharacterFlat" type="TRANSFORM">
+            <node name="FlatBody" type="BOX_3D"/>
+        </node>
+        <node name="CharacterStairs" type="TRANSFORM">
+            <node name="StairsBody" type="BOX_3D"/>
+        </node>
+        <node name="CharacterSteepSlide" type="TRANSFORM">
+            <node name="SteepSlideBody" type="BOX_3D"/>
+        </node>
+        <node name="CharacterSteepHold" type="TRANSFORM">
+            <node name="SteepHoldBody" type="BOX_3D"/>
+        </node>
+        <node name="CharacterSwimmer" type="TRANSFORM">
+            <node name="SwimmerBody" type="BOX_3D"/>
+        </node>
     </node>
 </entities>

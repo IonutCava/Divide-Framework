@@ -21,6 +21,7 @@
 #include "ECS/Systems/Headers/BoundsSystem.h"
 #include "ECS/Systems/Headers/TransformSystem.h"
 #include "ECS/Systems/Headers/RigidBodySystem.h"
+#include "ECS/Systems/Headers/CharacterControllerSystem.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
@@ -476,14 +477,24 @@ namespace Divide
         }
 
         RigidBodySystem* rigidBodies = systems->GetSystem<RigidBodySystem>();
-        if ( rigidBodies == nullptr || !rigidBodies->hasComponents() )
+        CharacterControllerSystem* characters = systems->GetSystem<CharacterControllerSystem>();
+        const bool hasBodies = rigidBodies != nullptr && rigidBodies->hasComponents();
+        const bool hasCharacters = characters != nullptr && characters->hasComponents();
+        if ( !hasBodies && !hasCharacters )
         {
             return;
         }
 
         PXDevice& pfx = parentScene().context().pfx();
         const U64 simulatedStepUS = pfx.simulatedTickUS( gameTickUS );
-        rigidBodies->syncExistingBodies( simulatedStepUS );
+        if ( hasBodies )
+        {
+            rigidBodies->syncExistingBodies( simulatedStepUS );
+        }
+        if ( hasCharacters )
+        {
+            characters->syncExistingCharacters();
+        }
         pfx.fixedUpdate( simulatedStepUS );
     }
 

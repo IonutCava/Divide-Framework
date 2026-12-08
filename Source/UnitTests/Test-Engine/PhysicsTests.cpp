@@ -1414,4 +1414,406 @@ namespace Divide
             }
         });
     }
+
+    namespace
+    {
+        using CharacterBox = PhysicsJoltRayTestAccess::CharacterProbeBox;
+        using CharacterSetup = PhysicsJoltRayTestAccess::CharacterProbeSetup;
+
+        /// Flat static ground whose top is at y = 0
+        CharacterBox CharacterGround()
+        {
+            return CharacterBox{ ._center = { 0.f, -0.5f, 0.f }, ._halfExtents = { 50.f, 0.5f, 50.f } };
+        }
+
+        constexpr F32 RAMP_START_Z = 2.f;
+        constexpr F32 RAMP_HALF_LENGTH = 10.f;
+        constexpr F32 RAMP_HALF_THICKNESS = 0.25f;
+
+        /// Static ramp whose surface leaves the ground at z = RAMP_START_Z and rises towards +Z at the given angle
+        CharacterBox CharacterRamp(const F32 degrees)
+        {
+            const F32 angle = Angle::to_RADIANS(Angle::DEGREES_F{ degrees });
+            return CharacterBox
+            {
+                ._center = { 0.f,
+                             RAMP_HALF_LENGTH * std::sin(angle) - RAMP_HALF_THICKNESS * std::cos(angle),
+                             RAMP_START_Z + RAMP_HALF_LENGTH * std::cos(angle) + RAMP_HALF_THICKNESS * std::sin(angle) },
+                ._halfExtents = { 5.f, RAMP_HALF_THICKNESS, RAMP_HALF_LENGTH },
+                ._pitchDegrees = degrees
+            };
+        }
+
+        F32 RampHeightAt(const F32 degrees, const F32 z)
+        {
+            return (z - RAMP_START_Z) * std::tan(Angle::to_RADIANS(Angle::DEGREES_F{ degrees }));
+        }
+    }
+
+    // Coverage guard: a new PhysicsCharacterSettings member changes the size; give it an editor field, a sanitize rule,
+    // an effect test below, and a row in the physics.md tuning table, then update this size.
+    static_assert(sizeof(PhysicsCharacterSettings) == 8u * sizeof(F32) + 4u, "PhysicsCharacterSettings changed: cover the new setting");
+
+    TEST_CASE( "Character settings clamp into range and replace non-finite values", "[physics][character]" )
+    {
+        PhysicsCharacterSettings settings{};
+        CHECK_FALSE(SanitizePhysicsCharacterSettings(settings));
+        CHECK(settings == PhysicsCharacterSettings{});
+
+        settings._radius = std::numeric_limits<F32>::quiet_NaN();
+        settings._maxSlopeDegrees = 120.f;
+        settings._stepHeight = -1.f;
+        settings._floorStickDistance = std::numeric_limits<F32>::infinity();
+        settings._gravityScale = 50.f;
+        settings._mass = 0.f;
+        settings._pushStrength = -5.f;
+        settings._shape = static_cast<CharacterShape>(200u);
+        CHECK(SanitizePhysicsCharacterSettings(settings));
+        CHECK(settings._radius == Config::Physics::DEFAULT_CHARACTER_RADIUS);
+        CHECK(settings._maxSlopeDegrees == Config::Physics::MAX_CHARACTER_MAX_SLOPE_DEGREES);
+        CHECK(settings._stepHeight == 0.f);
+        CHECK(settings._floorStickDistance == Config::Physics::DEFAULT_CHARACTER_FLOOR_STICK_DISTANCE);
+        CHECK(settings._gravityScale == Config::Physics::MAX_CHARACTER_GRAVITY_SCALE);
+        CHECK(settings._mass == Config::Physics::MIN_CHARACTER_MASS);
+        CHECK(settings._pushStrength == 0.f);
+        CHECK(settings._shape == CharacterShape::CAPSULE);
+        CHECK_FALSE(SanitizePhysicsCharacterSettings(settings));
+
+        SECTION("A capsule is at least twice its radius tall; other shapes are not")
+        {
+            PhysicsCharacterSettings capsule{};
+            capsule._radius = 1.f;
+            capsule._height = 1.f;
+            CHECK(SanitizePhysicsCharacterSettings(capsule));
+            CHECK(capsule._height == 2.f);
+
+            PhysicsCharacterSettings box = capsule;
+            box._shape = CharacterShape::BOX;
+            box._height = 1.f;
+            CHECK_FALSE(SanitizePhysicsCharacterSettings(box));
+            CHECK(box._height == 1.f);
+        }
+    }
+
+    TEST_CASE( "Character controllers stand, walk, climb and collide", "[physics][jolt][character]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            SECTION("Every setting has an editor field, plus the read-only ground state")
+            {
+                CharacterSetup setup{};
+                setup._ticks = 0u;
+                const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(result._valid);
+                const vector<string> expected
+                {
+                    "Shape", "Radius", "Height", "Max slope", "Step height", "Floor stick distance",
+                    "Slide on steep", "Gravity scale", "Mass", "Push strength", "Ground state"
+                };
+                CHECK(result._editorFieldNames == expected);
+            }
+            SECTION("Every shape lands and stands on flat ground with its feet at the node origin")
+            {
+                for (U8 shape = 0u; shape < to_U8(CharacterShape::COUNT); ++shape)
+                {
+                    CAPTURE(CharacterShapeName(static_cast<CharacterShape>(shape)));
+                    CharacterSetup setup{};
+                    setup._boxes = { CharacterGround() };
+                    setup._settings._shape = static_cast<CharacterShape>(shape);
+                    setup._start = { 0.f, 0.5f, 0.f };
+                    const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                    REQUIRE(result._valid);
+                    CHECK(result._groundState == CharacterGroundState::ON_GROUND);
+                    CHECK(result._finalPosition.y == Catch::Approx(0.f).margin(0.05f));
+                    CHECK(std::abs(result._finalVelocity.y) < 0.05f);
+                    CHECK(result._finalPosition.x == Catch::Approx(0.f).margin(0.01f));
+                }
+            }
+            SECTION("The inner body uses one body slot, is hit by rays, and leaves with the character")
+            {
+                CharacterSetup setup{};
+                setup._boxes = { CharacterGround() };
+                setup._ticks = 10u;
+                const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._bodiesAdded == 1);
+                CHECK(result._bodiesLeftBehind == 0);
+                CHECK(result._charactersCounted == 1u);
+                CHECK(result._rayHitsCharacter);
+                // The inner body is the shape at 90% size about its centre, so its top is 95% of the height
+                CHECK(result._rayHitHeight == Catch::Approx(0.95f * Config::Physics::DEFAULT_CHARACTER_HEIGHT).margin(0.05f));
+            }
+            SECTION("Height sets the shape's top")
+            {
+                CharacterSetup setup{};
+                setup._boxes = { CharacterGround() };
+                setup._settings._height = 1.f;
+                setup._ticks = 10u;
+                const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._rayHitHeight == Catch::Approx(0.95f).margin(0.05f));
+            }
+            SECTION("Walking on flat ground follows the requested velocity")
+            {
+                CharacterSetup setup{};
+                setup._boxes = { CharacterGround() };
+                setup._walkVelocity = { 2.f, 0.f, 0.f };
+                setup._ticks = 60u;
+                const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._finalPosition.x == Catch::Approx(4.f).margin(0.1f));
+                CHECK(result._finalPosition.y == Catch::Approx(0.f).margin(0.05f));
+                CHECK(result._finalVelocity.x == Catch::Approx(2.f).margin(0.05f));
+                CHECK(result._ticksUnsupported == 0u);
+            }
+            SECTION("Radius keeps the character away from a wall")
+            {
+                for (const F32 radius : { 0.3f, 0.6f })
+                {
+                    CAPTURE(radius);
+                    CharacterSetup setup{};
+                    setup._boxes = { CharacterGround(), CharacterBox{ ._center = { 3.f, 1.5f, 0.f }, ._halfExtents = { 0.5f, 1.5f, 5.f } } };
+                    setup._settings._radius = radius;
+                    setup._walkVelocity = { 2.f, 0.f, 0.f };
+                    setup._ticks = 60u;
+                    const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                    REQUIRE(result._valid);
+                    CHECK(result._finalPosition.x == Catch::Approx(2.5f - radius).margin(0.05f));
+                }
+            }
+            SECTION("Steps up to Step height are walked up; higher ones block")
+            {
+                const auto walkIntoStep = [&](const F32 stepTop, const F32 stepHeight)
+                {
+                    CharacterSetup setup{};
+                    setup._boxes = { CharacterGround(), CharacterBox{ ._center = { 4.f, stepTop - 1.f, 0.f }, ._halfExtents = { 3.f, 1.f, 5.f } } };
+                    setup._settings._stepHeight = stepHeight;
+                    setup._walkVelocity = { 2.f, 0.f, 0.f };
+                    setup._ticks = 60u;
+                    return PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                };
+                const auto climbed = walkIntoStep(0.3f, 0.4f);
+                REQUIRE(climbed._valid);
+                CHECK(climbed._finalPosition.y == Catch::Approx(0.3f).margin(0.05f));
+                CHECK(climbed._finalPosition.x > 2.f);
+
+                const auto tooHigh = walkIntoStep(0.6f, 0.4f);
+                REQUIRE(tooHigh._valid);
+                CHECK(tooHigh._finalPosition.y == Catch::Approx(0.f).margin(0.05f));
+                CHECK(tooHigh._finalPosition.x < 1.f);
+
+                const auto stairsOff = walkIntoStep(0.3f, 0.f);
+                REQUIRE(stairsOff._valid);
+                CHECK(stairsOff._finalPosition.y == Catch::Approx(0.f).margin(0.05f));
+                CHECK(stairsOff._finalPosition.x < 1.f);
+            }
+            SECTION("Max slope decides which ramps can be walked up")
+            {
+                const auto walkUp = [&](const F32 rampDegrees, const F32 maxSlope)
+                {
+                    CharacterSetup setup{};
+                    setup._boxes = { CharacterGround(), CharacterRamp(rampDegrees) };
+                    setup._settings._maxSlopeDegrees = maxSlope;
+                    setup._walkVelocity = { 0.f, 0.f, 3.f };
+                    setup._ticks = 90u;
+                    return PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                };
+                const auto gentle = walkUp(30.f, 50.f);
+                REQUIRE(gentle._valid);
+                CHECK(gentle._finalPosition.y > 2.f);
+                CHECK(gentle._finalPosition.y == Catch::Approx(RampHeightAt(30.f, gentle._finalPosition.z)).margin(0.1f));
+
+                const auto steep = walkUp(60.f, 50.f);
+                REQUIRE(steep._valid);
+                CHECK(steep._maxHeight < 0.5f);
+
+                const auto allowed = walkUp(30.f, 20.f);
+                REQUIRE(allowed._valid);
+                CHECK(allowed._maxHeight < 0.5f);
+            }
+            SECTION("Slide on steep decides whether gravity pulls the character down a steep ramp")
+            {
+                const F32 startZ = 6.f;
+                const auto standOnSteep = [&](const bool slide)
+                {
+                    CharacterSetup setup{};
+                    setup._boxes = { CharacterGround(), CharacterRamp(60.f) };
+                    setup._settings._slideOnSteep = slide;
+                    setup._start = { 0.f, RampHeightAt(60.f, startZ) + 0.05f, startZ };
+                    setup._ticks = 60u;
+                    return PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                };
+                const auto sliding = standOnSteep(true);
+                REQUIRE(sliding._valid);
+                CHECK(sliding._finalPosition.y < RampHeightAt(60.f, startZ) - 2.f);
+
+                const auto holding = standOnSteep(false);
+                REQUIRE(holding._valid);
+                CHECK(holding._groundState == CharacterGroundState::ON_STEEP_GROUND);
+                CHECK(holding._finalPosition.y > RampHeightAt(60.f, startZ) - 0.3f);
+            }
+            SECTION("Floor stick distance keeps a fast character on descending ground")
+            {
+                const F32 startZ = 17.f;
+                const auto runDown = [&](const F32 stickDistance)
+                {
+                    CharacterSetup setup{};
+                    setup._boxes = { CharacterGround(), CharacterRamp(30.f) };
+                    setup._settings._floorStickDistance = stickDistance;
+                    setup._start = { 0.f, RampHeightAt(30.f, startZ) + 0.05f, startZ };
+                    setup._walkVelocity = { 0.f, 0.f, -10.f };
+                    setup._ticks = 30u;
+                    return PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                };
+                const auto stuck = runDown(Config::Physics::DEFAULT_CHARACTER_FLOOR_STICK_DISTANCE);
+                REQUIRE(stuck._valid);
+                CHECK(stuck._ticksUnsupported <= 1u);
+
+                const auto loose = runDown(0.f);
+                REQUIRE(loose._valid);
+                CHECK(loose._ticksUnsupported >= 10u);
+            }
+            SECTION("Gravity scale changes how fast the character falls")
+            {
+                const auto fall = [&](const F32 scale)
+                {
+                    CharacterSetup setup{};
+                    setup._settings._gravityScale = scale;
+                    setup._start = { 0.f, 10.f, 0.f };
+                    setup._ticks = 15u;
+                    return PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                };
+                const auto floating = fall(0.f);
+                REQUIRE(floating._valid);
+                CHECK(floating._finalPosition.y == Catch::Approx(10.f).margin(0.001f));
+                CHECK(floating._groundState == CharacterGroundState::IN_AIR);
+
+                const auto normal = fall(1.f);
+                const auto doubled = fall(2.f);
+                REQUIRE(normal._valid);
+                REQUIRE(doubled._valid);
+                CHECK(normal._finalVelocity.y == Catch::Approx(-9.81f * 0.5f).margin(0.2f));
+                CHECK(doubled._finalVelocity.y == Catch::Approx(-9.81f).margin(0.4f));
+            }
+            SECTION("A jump leaves the ground and lands again")
+            {
+                CharacterSetup setup{};
+                setup._boxes = { CharacterGround() };
+                setup._jumpSpeed = 5.f;
+                setup._ticks = 60u;
+                const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(result._valid);
+                // v^2 / 2g = 1.27 m
+                CHECK(result._maxHeight == Catch::Approx(25.f / (2.f * 9.81f)).margin(0.15f));
+                CHECK(result._groundState == CharacterGroundState::ON_GROUND);
+                CHECK(result._finalPosition.y == Catch::Approx(0.f).margin(0.05f));
+            }
+            SECTION("Push strength decides whether a dynamic box is pushed")
+            {
+                const auto push = [&](const F32 strength)
+                {
+                    CharacterSetup setup{};
+                    // Taller than Step height plus the capsule's rounded bottom, so the character cannot climb over it
+                    setup._boxes = { CharacterGround(), CharacterBox{ ._center = { 1.5f, 0.5f, 0.f }, ._halfExtents = { 0.25f, 0.5f, 0.25f }, ._dynamic = true } };
+                    setup._settings._pushStrength = strength;
+                    setup._walkVelocity = { 2.f, 0.f, 0.f };
+                    setup._ticks = 60u;
+                    return PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                };
+                const auto strong = push(5000.f);
+                REQUIRE(strong._valid);
+                CHECK(strong._dynamicBoxEnd.x > strong._dynamicBoxStart.x + 1.f);
+
+                const auto weak = push(0.f);
+                REQUIRE(weak._valid);
+                CHECK(weak._dynamicBoxEnd.x == Catch::Approx(weak._dynamicBoxStart.x).margin(0.05f));
+                CHECK(weak._finalPosition.x < 1.3f);
+            }
+            SECTION("Mass presses down the body the character stands on")
+            {
+                const auto standOnRaft = [&](const F32 mass)
+                {
+                    CharacterSetup setup{};
+                    // A 1000 kg raft floating at buoyancy 1.1 can carry about 100 kg before it sinks
+                    setup._boxes = { CharacterGround(), CharacterBox{ ._center = { 0.f, 2.f, 0.f }, ._halfExtents = { 1.f, 0.25f, 1.f }, ._dynamic = true } };
+                    setup._water = true;
+                    setup._waterMin = { -5.f, 0.f, -5.f };
+                    setup._waterMax = { 5.f, 3.f, 5.f };
+                    setup._fluid._linearDrag = Config::Physics::MAX_FLUID_DRAG;
+                    setup._settings._mass = mass;
+                    setup._start = { 0.f, 2.3f, 0.f };
+                    setup._ticks = 150u;
+                    return PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                };
+                const auto light = standOnRaft(Config::Physics::DEFAULT_CHARACTER_MASS);
+                const auto heavy = standOnRaft(2000.f);
+                REQUIRE(light._valid);
+                REQUIRE(heavy._valid);
+                CHECK(light._dynamicBoxEnd.y > heavy._dynamicBoxEnd.y + 0.5f);
+            }
+            SECTION("The submerged fraction is the share of the height under the water surface")
+            {
+                CharacterSetup setup{};
+                setup._boxes = { CharacterGround() };
+                setup._water = true;
+                setup._waterMin = { -5.f, -1.f, -5.f };
+                setup._waterMax = { 5.f, 0.9f, 5.f };
+                setup._ticks = 10u;
+                const auto wading = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(wading._valid);
+                CHECK(wading._submergedFraction == Catch::Approx(0.5f).margin(0.02f));
+
+                setup._waterMax.y = 5.f;
+                const auto under = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(under._valid);
+                CHECK(under._submergedFraction == 1.f);
+
+                setup._start = { 10.f, 0.f, 0.f };
+                const auto dry = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(dry._valid);
+                CHECK(dry._submergedFraction == 0.f);
+            }
+            SECTION("A node moved away from the controller's last position teleports the character")
+            {
+                CharacterSetup setup{};
+                setup._boxes = { CharacterGround() };
+                setup._ticks = 10u;
+                setup._teleport = true;
+                setup._teleportTo = { 3.f, 0.5f, -2.f };
+                setup._ticksAfterChange = 20u;
+                const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK_FALSE(result._resyncTeleported);
+                CHECK(result._teleported);
+                CHECK(result._finalPosition.x == Catch::Approx(3.f).margin(0.01f));
+                CHECK(result._finalPosition.z == Catch::Approx(-2.f).margin(0.01f));
+                CHECK(result._finalPosition.y == Catch::Approx(0.f).margin(0.05f));
+            }
+            SECTION("A taller shape that would overlap the ceiling is rejected and the old one kept")
+            {
+                CharacterSetup setup{};
+                setup._settings._height = 0.9f;
+                setup._changedSettings = setup._settings;
+                setup._changedSettings._height = 1.8f;
+                setup._changeSettings = true;
+                setup._ticks = 10u;
+                setup._ticksAfterChange = 5u;
+
+                setup._boxes = { CharacterGround(), CharacterBox{ ._center = { 0.f, 1.7f, 0.f }, ._halfExtents = { 5.f, 0.5f, 5.f } } };
+                const auto blocked = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(blocked._valid);
+                CHECK(blocked._shapeChangeRejected);
+                CHECK(blocked._finalPosition.y == Catch::Approx(0.f).margin(0.05f));
+
+                setup._boxes = { CharacterGround() };
+                const auto open = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(open._valid);
+                CHECK_FALSE(open._shapeChangeRejected);
+                CHECK(open._rayHitHeight == Catch::Approx(0.95f * 1.8f).margin(0.05f));
+            }
+        });
+    }
 } //namespace Divide

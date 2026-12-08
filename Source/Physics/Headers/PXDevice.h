@@ -71,6 +71,7 @@ public:
 
     PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
     [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
+    [[nodiscard]] PhysicsCharacter* createCharacter(SceneGraphNode* node, CharacterControllerComponent& parentComp) override;
     [[nodiscard]] PhysicsBodyCounts bodyCounts() const override;
     void debugDraw(const float3& cameraPosition, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) override;
     [[nodiscard]] bool debugDrawEnabled() const noexcept { return _debugDrawEnabled.load(std::memory_order_relaxed); }

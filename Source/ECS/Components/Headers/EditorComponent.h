@@ -68,7 +68,8 @@ namespace Divide
         SPOT_LIGHT = toBit(14),
         SCRIPT = toBit(15),
         ENVIRONMENT_PROBE = toBit(16),
-        COUNT = 16
+        CHARACTER_CONTROLLER = toBit(17),
+        COUNT = 17
     };
 
     namespace Names {
@@ -90,6 +91,7 @@ namespace Divide
             "SPOT_LIGHT",
             "SCRIPT",
             "ENVIRONMENT_PROBE",
+            "CHARACTER_CONTROLLER",
             "NONE",
         };
     };
