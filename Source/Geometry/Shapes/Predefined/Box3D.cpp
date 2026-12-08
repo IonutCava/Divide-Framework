@@ -1,58 +1,13 @@
 
 
 #include "Headers/Box3D.h"
+#include "Headers/Box3DGeometry.h"
 
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Material/Headers/Material.h"
 
 namespace Divide {
-
-namespace
-{
-    static const U16 indices[] =
-    {
-         0,  1,  3,  0,  3,  2,
-         4,  5,  7,  4,  7,  6,
-         8,  9, 11,  8, 11, 10,
-        12, 13, 15, 12, 15, 14,
-        16, 17, 19, 16, 19, 18,
-        20, 21, 23, 20, 23, 22,
-    };
-
-    static const float3 vertices[4 * 6] =
-    {
-        {-1.0f, -1.0f,  1.0f},
-        { 1.0f, -1.0f,  1.0f},
-        {-1.0f,  1.0f,  1.0f},
-        { 1.0f,  1.0f,  1.0f},
-
-        { 1.0f, -1.0f,  1.0f},
-        { 1.0f, -1.0f, -1.0f},
-        { 1.0f,  1.0f,  1.0f},
-        { 1.0f,  1.0f, -1.0f},
-
-        { 1.0f, -1.0f, -1.0f},
-        {-1.0f, -1.0f, -1.0f},
-        { 1.0f,  1.0f, -1.0f},
-        {-1.0f,  1.0f, -1.0f},
-
-        {-1.0f, -1.0f, -1.0f},
-        {-1.0f, -1.0f,  1.0f},
-        {-1.0f,  1.0f, -1.0f},
-        {-1.0f,  1.0f,  1.0f},
-
-        {-1.0f, -1.0f, -1.0f},
-        { 1.0f, -1.0f, -1.0f},
-        {-1.0f, -1.0f,  1.0f},
-        { 1.0f, -1.0f,  1.0f},
-
-        {-1.0f,  1.0f,  1.0f},
-        { 1.0f,  1.0f,  1.0f},
-        {-1.0f,  1.0f, -1.0f},
-        { 1.0f,  1.0f, -1.0f}
-    };
-};
 
 Box3D::Box3D( const ResourceDescriptor<Box3D>& descriptor )
     : Object3D( descriptor, GetSceneNodeType<Box3D>() )
@@ -71,28 +26,9 @@ bool Box3D::load( PlatformContext& context )
         std::max( Util::UINT_TO_FLOAT( _descriptor.data().z ), s_minSideLength )
     };
 
-    static const float2 texCoords[4] =
-    {
-        {0.0f, 0.0f},
-        {1.0f, 0.0f},
-        {0.0f, 1.0f},
-        {1.0f, 1.0f}
-    };
-
-    static const float3 normals[] =
-    {
-        { 0.f,  0.f,  1.f},
-        { 1.f,  0.f,  0.f},
-        { 0.f,  0.f, -1.f},
-        {-1.f,  0.f,  0.f},
-        { 0.f,  1.f,  0.f},
-        { 0.f, -1.f,  0.f}
-    };
-
-
     _halfExtent.set( targetSize / 2);
 
-    const size_t vertexCount = std::size( vertices );
+    const size_t vertexCount = std::size( Box3DGeometry::Vertices );
     VertexBuffer::Descriptor vbDescriptor
     {
         ._name = resourceName(),
@@ -105,16 +41,16 @@ bool Box3D::load( PlatformContext& context )
     vb->setVertexCount( vertexCount );
     vb->reserveIndexCount( vertexCount );
 
-    for (const U16 idx : indices)
+    for (const U16 idx : Box3DGeometry::Indices)
     {
         vb->addIndex(idx);
     }
 
-    for (U32 i = 0u; i < std::size(vertices); ++i)
+    for (U32 i = 0u; i < vertexCount; ++i)
     {
-        vb->modifyPositionValue(i, vertices[i] * _halfExtent);
-        vb->modifyTexCoordValue(i, texCoords[i % 4]);
-        vb->modifyNormalValue(i, normals[i / 4]);
+        vb->modifyPositionValue(i, Box3DGeometry::Vertices[i] * _halfExtent);
+        vb->modifyTexCoordValue(i, Box3DGeometry::TexCoords[i % Box3DGeometry::VERTICES_PER_FACE]);
+        vb->modifyNormalValue(i, Box3DGeometry::FaceNormals[i / Box3DGeometry::VERTICES_PER_FACE]);
     }
 
     setBounds(BoundingBox(-_halfExtent, _halfExtent));
@@ -135,9 +71,9 @@ void Box3D::setHalfExtent(const float3& halfExtent)
 {
     _halfExtent = halfExtent;
 
-    for (U32 i = 0u; i < std::size(vertices); ++i)
+    for (U32 i = 0u; i < std::size(Box3DGeometry::Vertices); ++i)
     {
-        geometryBuffer()->modifyPositionValue(i, vertices[i] * _halfExtent);
+        geometryBuffer()->modifyPositionValue(i, Box3DGeometry::Vertices[i] * _halfExtent);
     }
     setBounds(BoundingBox(-_halfExtent, _halfExtent));
 }

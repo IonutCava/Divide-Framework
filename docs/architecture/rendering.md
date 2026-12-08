@@ -127,6 +127,12 @@ a fresh device on the same GPU can submit work and complete a fence before
 starting another renderer attempt. A present count or a completed capture does
 not prove that the rendered image is correct; inspect the captured output.
 
+`-MaterialDebugView NORMALS` shows `abs()` of the world-space normal
+(`fragmentatoms/debug.frag`), so a face whose normal points the wrong way along
+an axis looks the same as a correct one. To confirm a normal's sign, check
+`LIGHTING` or `SSAO` as well: an inverted normal makes an open face dark in
+both, because lighting and the SSAO kernel hemisphere point into the surface.
+
 Smoke runs keep scene music off by overriding `audio.enableMusic` in memory.
 Pass `-Music` on `Tools/FrameworkSmokeTest.ps1` (or `--smokeMusic` directly on
 `Divide-Framework`) to play music during the run. The `START` event in
@@ -630,6 +636,29 @@ plane towards the light so that tall casters are not clipped. It never changes
 the texel size, because a texel size that followed the visible casters made
 every shadow edge jump as the camera moved.
 
+Besides the camera and settings triggers above, a shadow caster that moves redraws
+the dynamic shadows of the lights it affects (`LightPool::onVolumeMoved()`).
+Rendered poses are interpolated between the last two simulation ticks, so a
+caster whose transform changed on the latest tick is drawn at a new pose on every
+frame until the next tick, and once more at the pose that tick settles it at.
+`SceneGraphNode` reports transform changes with `poseInterpolates` set; `LightPool`
+keeps those casters in an `InterpolatingShadowCasters` list (`ShadowPassState.h`),
+re-queues them in `FinishShadowMovementFrame()` at the end of each frame, and
+clears the list at the start of each tick (`LightPool::onSimulationTick()`,
+called from `Scene::updateSceneState()`). Other spatial changes, such as
+animation frames, bounds updates, shader swaps, and flag changes, do not
+interpolate and still redraw once. Without the re-queue, only the first frame
+after a moving tick redrew the shadow, so shadows lagged moving casters by up to
+one tick.
+
+Budget: transform movement adds no shadow redraws once casters stop moving. In
+TestPhysics, where some body moves on every tick, the re-queue measured
++0.9 ms GPU frame median and +0.14 ms CPU in the shadow stage (Release,
+RX 9070 XT, about 300 FPS). Memory:
+`Config::Lighting::INTERPOLATING_SHADOW_CASTERS_INLINE` entries are stored
+inline; a larger list grows on the heap and `clear()` keeps that capacity, so
+steady motion does not reallocate.
+
 ### Vegetation wind
 
 `common/vegetationWind.cmn` defines the tree and grass sway used by
@@ -670,6 +699,17 @@ Keep target formats, sample counts, usage flags, and transitions consistent
 with their consumers. MSAA resolve and retained attachment contents are
 separate choices. Synchronize writes before later passes sample or copy the
 resource.
+
+Depth slots clear with `DEFAULT_DEPTH_CLEAR_ENTRY` (depth 1, stencil 0). The
+stencil bit allocation, highlight channels and the planned depth-stencil
+screen target follow [0008: Stencil buffer](../decisions/0008-stencil-buffer.md).
+
+MSAA depth resolves use sample zero on Vulkan (`VK_RESOLVE_MODE_SAMPLE_ZERO_BIT`
+in `vkRenderTarget::begin`), so a resolved depth texel is always a depth one of
+its samples had, never a blend of foreground and background at a silhouette.
+OpenGL resolves depth with a multisample blit (`glFramebuffer.cpp`); the blit
+filter is ignored and the per-sample conversion is implementation-defined, so
+blended depths at silhouettes are possible there.
 
 Screen-space effects that use existing inputs generally belong in PostFX or
 pre-render operators. Stage-specific lighting and visibility preparation belong

@@ -34,7 +34,6 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define DVD_PHYSICS_ASSET_H_
 
 namespace Divide {
-class PXDevice;
 enum class PhysicsGroup : U8;
 class RigidBodyComponent;
 class TransformComponent;
@@ -44,8 +43,6 @@ class PhysicsAsset
 {
 public:
     explicit PhysicsAsset(RigidBodyComponent& parent) noexcept;
-    /// When the parent has no SceneGraphNode (unit harness), supply the PXDevice directly.
-    PhysicsAsset(RigidBodyComponent& parent, PXDevice& pfx) noexcept;
     virtual ~PhysicsAsset() = default;
 
     virtual void physicsCollisionGroup(PhysicsGroup group);
@@ -73,7 +70,6 @@ protected:
 
 protected:
     RigidBodyComponent & _parentComponent;
-    PXDevice& _context;
 };
 
 FWD_DECLARE_MANAGED_CLASS(PhysicsAsset);
