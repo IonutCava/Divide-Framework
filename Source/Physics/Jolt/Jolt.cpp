@@ -2267,8 +2267,8 @@ namespace Divide
     class PhysicsWaterVolumeJolt final : public PhysicsAsset
     {
     public:
-        PhysicsWaterVolumeJolt(RigidBodyComponent& parent, PhysicsAPIWrapper& backend, JoltWaterVolumes& volumes)
-            : PhysicsAsset(parent, parent.parentSGN() != nullptr ? parent.parentSGN()->context().pfx() : backend.context().pfx())
+        PhysicsWaterVolumeJolt(RigidBodyComponent& parent, JoltWaterVolumes& volumes)
+            : PhysicsAsset(parent)
             , _volumes(volumes)
             , _slot(volumes.acquire())
             , _ignored(parent.physicsCollisionGroup() == PhysicsGroup::GROUP_IGNORE)
@@ -2590,7 +2590,7 @@ namespace Divide
 
         if (node->handle()._type == SceneNodeType::TYPE_WATER)
         {
-            return new PhysicsWaterVolumeJolt(parentComp, *this, _waterVolumes);
+            return new PhysicsWaterVolumeJolt(parentComp, _waterVolumes);
         }
 
         // Checked before any shape is built, so nodes past the capacity cost no allocations while they wait
