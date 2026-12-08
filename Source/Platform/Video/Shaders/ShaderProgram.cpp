@@ -287,9 +287,15 @@ namespace Divide
         NO_DESTROY ShaderCache::Stats s_cacheStats;
 
         constexpr U8 s_uniformsStartOffset = 14u;
+        constexpr std::string_view s_headerVariantPrefix = "header-";
+        constexpr std::string_view s_preprocessVariantPrefix = "preprocess-";
+        constexpr std::string_view s_compiledVariantPrefix = "target-env-";
         constexpr std::string_view s_shaderPreprocessCacheVersion = "preprocess-v3";
         constexpr std::string_view s_compiledShaderCacheVersion = "target-env-v2";
 
+        static_assert( s_shaderPreprocessCacheVersion.starts_with( s_preprocessVariantPrefix ) &&
+                       s_compiledShaderCacheVersion.starts_with( s_compiledVariantPrefix ),
+                       "Cache pruning finds superseded versions by these prefixes" );
     }
 
     ResourcePath ShaderCache::BackendDirectory( const RenderAPI api )
@@ -314,11 +320,19 @@ namespace Divide
             return Paths::Shaders::g_cacheLocation / Paths::g_buildTypeLocation;
         }
 
+        [[nodiscard]] ResourcePath ShaderBackendCacheLocation()
+        {
+            return ShaderBuildCacheLocation() / ShaderCache::BackendDirectory( s_renderAPI );
+        }
+
+        [[nodiscard]] string HeaderVariantName()
+        {
+            return Util::StringFormat( "{}{:016x}", s_headerVariantPrefix, s_generatedHeaderHash.load() );
+        }
+
         [[nodiscard]] ResourcePath ShaderParentCacheLocation()
         {
-            return ShaderBuildCacheLocation() / ShaderCache::BackendDirectory( s_renderAPI ) /
-                   ResourcePath{ Util::StringFormat( "header-{:016x}", s_generatedHeaderHash.load() ) } /
-                   s_shaderPreprocessCacheVersion;
+            return ShaderBackendCacheLocation() / ResourcePath{ HeaderVariantName() } / s_shaderPreprocessCacheVersion;
         }
 
         [[nodiscard]] ResourcePath SpvCacheLocation()
@@ -553,6 +567,113 @@ namespace Divide
         context.taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *task );
     }
 
+    vector<string> ShaderCache::SelectStaleVariants( const std::span<const Variant> variants, const std::string_view current, const size_t keepCount, const I64 protectedSince )
+    {
+        vector<const Variant*> others;
+        others.reserve( variants.size() );
+        for ( const Variant& variant : variants )
+        {
+            if ( variant._name != current )
+            {
+                others.push_back( &variant );
+            }
+        }
+
+        eastl::sort( others.begin(), others.end(), []( const Variant* lhs, const Variant* rhs )
+        {
+            return lhs->_lastUsed != rhs->_lastUsed ? lhs->_lastUsed > rhs->_lastUsed : lhs->_name < rhs->_name;
+        } );
+
+        vector<string> stale;
+        for ( size_t i = keepCount > 0u ? keepCount - 1u : 0u; i < others.size(); ++i )
+        {
+            if ( others[i]->_lastUsed < protectedSince )
+            {
+                stale.push_back( others[i]->_name );
+            }
+        }
+        return stale;
+    }
+
+    U32 ShaderCache::PruneVariants( const ResourcePath& parent, const std::string_view prefix, const std::string_view current, const size_t keepCount, const std::chrono::hours gracePeriod )
+    {
+        const std::filesystem::path& parentPath = parent.fileSystemPath();
+        const std::filesystem::file_time_type now = std::filesystem::file_time_type::clock::now();
+        const I64 protectedSince = to_I64( ( now - gracePeriod ).time_since_epoch().count() );
+
+        std::error_code error;
+        // A folder's own write time only follows its direct children, so a cache hit deeper down would not count as a use
+        std::filesystem::last_write_time( parentPath / current, now, error );
+
+        vector<Variant> variants;
+        for ( std::filesystem::directory_iterator it( parentPath, error ); !error && it != std::filesystem::directory_iterator{}; it.increment( error ) )
+        {
+            std::error_code entryError;
+            const std::string name = it->path().filename().string();
+            if ( !name.starts_with( prefix ) || it->is_symlink( entryError ) || !it->is_directory( entryError ) )
+            {
+                continue;
+            }
+
+            // Enumeration reports the time cached in the parent's index, which can lag a stamp another run just wrote
+            const std::filesystem::file_time_type lastUsed = std::filesystem::last_write_time( it->path(), entryError );
+            variants.push_back( Variant{ ._name = string{ name.c_str(), name.size() },
+                                         ._lastUsed = entryError ? 0 : to_I64( lastUsed.time_since_epoch().count() ) } );
+        }
+
+        U32 removed = 0u;
+        for ( const string& stale : SelectStaleVariants( variants, current, keepCount, protectedSince ) )
+        {
+            std::error_code removeError;
+            std::filesystem::remove_all( parentPath / stale.c_str(), removeError );
+            if ( !removeError )
+            {
+                ++removed;
+            }
+        }
+
+        s_cacheStats._variantsPruned.fetch_add( removed, std::memory_order_relaxed );
+        return removed;
+    }
+
+    void ShaderCache::PruneStaleVariantsAsync( PlatformContext& context )
+    {
+        if ( !s_useShaderCache )
+        {
+            return;
+        }
+
+        struct Level
+        {
+            ResourcePath _parent;
+            string _current;
+            std::string_view _prefix;
+        };
+
+        const ResourcePath variantLocation = ShaderParentCacheLocation();
+        auto levels = std::make_shared<std::array<Level, 4u>>( std::array<Level, 4u>
+        {
+            Level{ ShaderBackendCacheLocation(), HeaderVariantName(), s_headerVariantPrefix },
+            Level{ ShaderBackendCacheLocation() / ResourcePath{ HeaderVariantName() }, string{ s_shaderPreprocessCacheVersion }, s_preprocessVariantPrefix },
+            Level{ variantLocation / Paths::Shaders::g_cacheLocationSpv, string{ s_compiledShaderCacheVersion }, s_compiledVariantPrefix },
+            Level{ variantLocation / Paths::Shaders::g_cacheLocationRefl, string{ s_compiledShaderCacheVersion }, s_compiledVariantPrefix }
+        } );
+
+        Task* task = CreateTask( nullptr, [levels]( const Task& )
+        {
+            for ( const Level& level : *levels )
+            {
+                const U32 removed = PruneVariants( level._parent, level._prefix, level._current, Config::Shaders::MAX_CACHE_VARIANTS,
+                                                   std::chrono::hours{ Config::Shaders::CACHE_VARIANT_GRACE_HOURS } );
+                if ( removed > 0u )
+                {
+                    Console::printfn( "[ShaderCache] Removed {} unused [ {}* ] folder(s) from [ {} ]", removed, level._prefix, level._parent.string() );
+                }
+            }
+        } );
+        context.taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *task );
+    }
+
     void ShaderCache::LogStats()
     {
         const auto toMS = []( const std::atomic<U64>& microseconds )
@@ -562,7 +683,7 @@ namespace Divide
 
         const Stats& stats = s_cacheStats;
         Console::printfn( "[ShaderCache] backend={} enabled={} stages: hit={} miss={} stale={} hitMS={:.1f} missMS={:.1f} "
-                          "binaries: hit={} miss={} rejected={} saved={} hitMS={:.1f} missMS={:.1f}",
+                          "binaries: hit={} miss={} rejected={} saved={} hitMS={:.1f} missMS={:.1f} prunedVariants={}",
                           s_renderAPI != RenderAPI::COUNT ? Names::renderAPI[to_base( s_renderAPI )] : "None",
                           s_useShaderCache,
                           stats._stageHits.load( std::memory_order_relaxed ),
@@ -575,7 +696,8 @@ namespace Divide
                           stats._binaryRejected.load( std::memory_order_relaxed ),
                           stats._binarySaves.load( std::memory_order_relaxed ),
                           toMS( stats._binaryHitUS ),
-                          toMS( stats._binaryMissUS ) );
+                          toMS( stats._binaryMissUS ),
+                          stats._variantsPruned.load( std::memory_order_relaxed ) );
     }
 
     bool ShaderProgram::RefreshSourceHash( const ResourcePath& directory, const std::string_view fileName )

@@ -121,6 +121,14 @@ namespace Vulkan
     constexpr U64 PIPELINE_CACHE_SAVE_MAX_DELAY_US = 20'000'000u;
 } // namespace Vulkan
 
+namespace Shaders
+{
+    /// Shader cache folders kept per level (generated header, preprocessor version, compile target): the one in use plus the most recently used others
+    constexpr size_t MAX_CACHE_VARIANTS = 4u;
+    /// A folder used more recently than this is never pruned, so another running instance keeps the folder it is using
+    constexpr U64 CACHE_VARIANT_GRACE_HOURS = 24u;
+} // namespace Shaders
+
 namespace Physics
 {
     constexpr U32 MAX_TERRAIN_HEIGHTFIELD_SIDE = 2048u;

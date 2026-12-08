@@ -54,6 +54,23 @@ reflection serialization, or the binary file layout change meaning.
 `Tools/CheckAssetPaths.mjs` reports malformed shader atom include directives
 with the source path and line number.
 
+A different GPU, a configuration change, or an engine change that alters the
+generated header starts a new `header-<hash>` folder, and a version bump starts
+a new `preprocess-*` or `target-env-*` folder. `GFXDevice::postInitRenderingAPI`
+queues `ShaderCache::PruneStaleVariantsAsync`, which runs on the low priority
+task pool and, at each of those three levels of the active build type and
+backend, keeps the folder in use plus the most recently used others, up to
+`Config::Shaders::MAX_CACHE_VARIANTS`, and deletes the rest.
+`ShaderCache::PruneVariants` stamps the folder in use with the current time
+first, so recency means "last run that used it". The folder in use is never
+deleted, nor is any folder used within `Config::Shaders::CACHE_VARIANT_GRACE_HOURS`,
+so a second instance running another variant (another GPU, or an editor left
+open) keeps its folder. Only folders with those three prefixes are considered.
+Switching between a few GPUs or branches therefore keeps every one of them
+warm. The
+pipeline cache files are not pruned: there is one per device and each is
+capped.
+
 ### Stage cache
 
 A stage is parsed and compiled once, then served from the cache until one of
@@ -132,7 +149,7 @@ saves a new one.
 harness keeps in `console.log`:
 
 ```text
-[ShaderCache] backend=Vulkan enabled=true stages: hit=.. miss=.. stale=.. hitMS=.. missMS=.. binaries: hit=.. miss=.. rejected=.. saved=.. hitMS=.. missMS=..
+[ShaderCache] backend=Vulkan enabled=true stages: hit=.. miss=.. stale=.. hitMS=.. missMS=.. binaries: hit=.. miss=.. rejected=.. saved=.. hitMS=.. missMS=.. prunedVariants=..
 ```
 
 `stages` counts shader stages loaded by `ShaderProgram::loadSourceCode`;
@@ -141,6 +158,7 @@ OpenGL programs restored from (`hit`) or compiled and saved as (`miss`)
 program binaries when those are enabled, and Vulkan pipelines the pipeline
 cache did (`hit`) or did not (`miss`) serve, as reported by
 `VkPipelineCreationFeedback`. Times are summed across threads.
+`prunedVariants` counts the cache folders this run deleted.
 
 A second run of an unchanged scene on the same driver must report `miss=0` and
 `stale=0` for stages and `miss=0` and `rejected=0` for binaries. Editing one
@@ -161,8 +179,18 @@ Budgets, verified with `Tools/FrameworkSmokeTest.ps1` runs of
   hashing and file writes never run there.
 - **Memory.** One `U64` pair per shader source and atom for the lifetime of
   `ShaderProgram`; with OpenGL program binaries enabled, one binary per
-  `glShader` between `load` and the first upload; the pipeline cache file is capped at
-  `MAX_PIPELINE_CACHE_FILE_BYTES` and measured about 3 MiB for WarScene.
+  `glShader` between `load` and the first upload. Shader modules do not keep
+  their sources: `vkShader::load` hands the SPIR-V to `vkCreateShaderModule`
+  and stores none of the stage data, and `glShader` holds its stages only
+  until `glShader::uploadToGPU` links the program (a program that fails to
+  link keeps them). For WarScene that is about 3.6 MiB of preprocessed GLSL
+  and 6 MiB of SPIR-V that no longer stay resident. Reloading a shader reads
+  the stage cache again.
+- **Disk.** At most `Config::Shaders::MAX_CACHE_VARIANTS` folders per cache
+  level for each build type and backend, about 13 MiB per `header-<hash>`
+  folder for WarScene (21 MiB with OpenGL program binaries). The pipeline
+  cache file is capped at `MAX_PIPELINE_CACHE_FILE_BYTES` and measured about
+  3 MiB for WarScene.
 
 ## Descriptor ownership and layout
 

@@ -1881,6 +1881,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
     {
         using Access = Attorney::ShaderProgramTestAccess;
 
+        platformInitRunListener::PlatformInit();
         Access::InitAtomLocations();
         Access::ClearSourceHashes();
         SCOPE_EXIT
@@ -1894,9 +1895,11 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         size_t sourceCount = 0u;
         size_t includeCount = 0u;
         std::error_code error;
-        for ( const std::filesystem::directory_entry& entry :
-              std::filesystem::recursive_directory_iterator( Paths::Shaders::GLSL::g_GLSLShaderLoc.fileSystemPath(), error ) )
+        for ( std::filesystem::recursive_directory_iterator it( Paths::Shaders::GLSL::g_GLSLShaderLoc.fileSystemPath(), error );
+              !error && it != std::filesystem::recursive_directory_iterator{};
+              it.increment( error ) )
         {
+            const std::filesystem::directory_entry& entry = *it;
             if ( !entry.is_regular_file() )
             {
                 continue;
@@ -1928,6 +1931,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 CHECK( Access::SourceFingerprint( "include-coverage-probe", { _ID( include.c_str() ) }, fingerprint ) );
             }
         }
+        INFO( "Walking [" << Paths::Shaders::GLSL::g_GLSLShaderLoc.string() << "]: " << error.message() );
         REQUIRE( !error );
         CHECK( sourceCount > 0u );
         CHECK( includeCount > 0u );
@@ -2082,6 +2086,118 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         REQUIRE( ShaderCache::ReadBinary( directory, "program.bin", file ) );
         CHECK( rejected( file, driver, content ) );
         CHECK( ShaderCache::ValidateBinary( file, driver, content + 1u, format ).size() == payload.size() );
+    }
+
+    TEST_CASE( "Cache pruning keeps the variant in use and the most recently used others", "[shader][cache]" )
+    {
+        const auto stale = []( const std::initializer_list<ShaderCache::Variant> variants, const std::string_view current, const size_t keepCount, const I64 protectedSince = I64_MAX )
+        {
+            return ShaderCache::SelectStaleVariants( std::span{ variants.begin(), variants.size() }, current, keepCount, protectedSince );
+        };
+        const auto names = []( const std::initializer_list<const char*> expected )
+        {
+            vector<string> ret;
+            for ( const char* name : expected )
+            {
+                ret.emplace_back( name );
+            }
+            return ret;
+        };
+
+        const std::initializer_list<ShaderCache::Variant> variants =
+        {
+            { "header-oldest", 10 },
+            { "header-current", 5 },
+            { "header-newest", 40 },
+            { "header-middle", 20 },
+            { "header-recent", 30 }
+        };
+
+        CHECK( stale( variants, "header-current", 5u ).empty() );
+        CHECK( stale( variants, "header-current", 8u ).empty() );
+        CHECK( stale( variants, "header-current", 4u ) == names( { "header-oldest" } ) );
+        CHECK( stale( variants, "header-current", 2u ) == names( { "header-recent", "header-middle", "header-oldest" } ) );
+
+        // The variant in use is kept even when it is the least recently stamped one and nothing else may stay
+        CHECK( stale( variants, "header-current", 1u ) == names( { "header-newest", "header-recent", "header-middle", "header-oldest" } ) );
+        CHECK( stale( variants, "header-current", 0u ) == names( { "header-newest", "header-recent", "header-middle", "header-oldest" } ) );
+
+        // A variant in use that has no folder yet still takes one of the kept slots
+        CHECK( stale( variants, "header-new", 4u ) == names( { "header-oldest", "header-current" } ) );
+
+        // Equal stamps resolve by name, so the choice does not depend on directory order
+        CHECK( stale( { { "header-b", 7 }, { "header-current", 7 }, { "header-a", 7 }, { "header-c", 7 } }, "header-current", 2u ) == names( { "header-b", "header-c" } ) );
+        CHECK( stale( {}, "header-current", 4u ).empty() );
+
+        // Variants used within the grace period stay, whatever their rank
+        CHECK( stale( variants, "header-current", 1u, 30 ) == names( { "header-middle", "header-oldest" } ) );
+        CHECK( stale( variants, "header-current", 1u, 0 ).empty() );
+    }
+
+    TEST_CASE( "Cache pruning deletes only stale variant folders", "[shader][cache]" )
+    {
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path tempDir = std::filesystem::temp_directory_path() /
+                                              ( "divide-shader-variants-" + std::to_string( suffix ) );
+        REQUIRE( std::filesystem::create_directory( tempDir ) );
+        SCOPE_EXIT
+        {
+            std::error_code error;
+            std::filesystem::remove_all( tempDir, error );
+            CHECK( !error );
+        };
+
+        const auto now = std::filesystem::file_time_type::clock::now();
+        const auto makeVariant = [&]( const char* name, const std::chrono::hours age )
+        {
+            REQUIRE( std::filesystem::create_directories( tempDir / name / "preprocess-v3" / "Text" ) );
+            std::ofstream{ tempDir / name / "preprocess-v3" / "Text" / "stage.vert" } << "void main() {}";
+            std::filesystem::last_write_time( tempDir / name, now - age );
+        };
+
+        // The variant in use carries the oldest stamp: only pruning itself marks it as used
+        makeVariant( "header-current", std::chrono::hours{ 500 } );
+        makeVariant( "header-yesterday", std::chrono::hours{ 24 } );
+        makeVariant( "header-last-week", std::chrono::hours{ 168 } );
+        makeVariant( "header-last-month", std::chrono::hours{ 720 } );
+        makeVariant( "unrelated", std::chrono::hours{ 9000 } );
+        std::ofstream{ tempDir / "header-is-a-file" } << "kept";
+        std::ofstream{ tempDir / "pipeline_cache_1002_7550.dvd" } << "kept";
+        std::filesystem::last_write_time( tempDir / "header-is-a-file", now - std::chrono::hours{ 9000 } );
+
+        const ResourcePath directory{ tempDir.string() };
+        const U32 prunedBefore = ShaderCache::GetStats()._variantsPruned.load();
+
+        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-current", 4u, std::chrono::hours{ 1 } ) == 0u );
+        CHECK( std::filesystem::last_write_time( tempDir / "header-current" ) >= now );
+
+        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-current", 2u, std::chrono::hours{ 1 } ) == 2u );
+        CHECK( std::filesystem::exists( tempDir / "header-current" / "preprocess-v3" / "Text" / "stage.vert" ) );
+        CHECK( std::filesystem::exists( tempDir / "header-yesterday" ) );
+        CHECK_FALSE( std::filesystem::exists( tempDir / "header-last-week" ) );
+        CHECK_FALSE( std::filesystem::exists( tempDir / "header-last-month" ) );
+        CHECK( std::filesystem::exists( tempDir / "unrelated" ) );
+        CHECK( std::filesystem::exists( tempDir / "header-is-a-file" ) );
+        CHECK( std::filesystem::exists( tempDir / "pipeline_cache_1002_7550.dvd" ) );
+        CHECK( ShaderCache::GetStats()._variantsPruned.load() == prunedBefore + 2u );
+
+        // A later run on another variant keeps the one this run stamped ahead of the older folder
+        makeVariant( "header-next", std::chrono::hours{ 0 } );
+        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 2u, std::chrono::hours{ 1 } ) == 1u );
+        CHECK( std::filesystem::exists( tempDir / "header-current" ) );
+        CHECK_FALSE( std::filesystem::exists( tempDir / "header-yesterday" ) );
+
+        // Another instance that started within the grace period keeps its folder even past the kept count
+        makeVariant( "header-other-instance", std::chrono::hours{ 2 } );
+        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 1u, std::chrono::hours{ 3 } ) == 0u );
+        CHECK( std::filesystem::exists( tempDir / "header-other-instance" ) );
+        CHECK( std::filesystem::exists( tempDir / "header-current" ) );
+        // header-current was stamped by its own prune above, so it is still inside a one hour grace period
+        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 1u, std::chrono::hours{ 1 } ) == 1u );
+        CHECK_FALSE( std::filesystem::exists( tempDir / "header-other-instance" ) );
+        CHECK( std::filesystem::exists( tempDir / "header-current" ) );
+
+        CHECK( ShaderCache::PruneVariants( ResourcePath{ ( tempDir / "missing" ).string() }, "header-", "header-current", 2u, std::chrono::hours{ 1 } ) == 0u );
     }
 
     TEST_CASE( "Push constant detection preserves declarations and identifier boundaries", "[shader][push_constants][render_smoke]" )

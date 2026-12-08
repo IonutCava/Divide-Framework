@@ -79,6 +79,14 @@ namespace Divide
             std::atomic<U32> _binaryMisses{ 0u };
             std::atomic<U32> _binaryRejected{ 0u };
             std::atomic<U32> _binarySaves{ 0u };
+            std::atomic<U32> _variantsPruned{ 0u };
+        };
+
+        /// One generation of a cache level: a "header-*", "preprocess-*" or "target-env-*" folder
+        struct Variant
+        {
+            string _name;
+            I64 _lastUsed{ 0 }; ///< Larger is more recent
         };
 
         [[nodiscard]] ResourcePath BackendDirectory( RenderAPI api );
@@ -130,6 +138,13 @@ namespace Divide
         [[nodiscard]] bool WriteBinary( const ResourcePath& directory, std::string_view fileName, const BinaryHeader& header, std::span<const Byte> payload );
         /// Hashes and writes the payload on the low priority task pool, which must still be accepting work
         void WriteBinaryAsync( PlatformContext& context, const ResourcePath& directory, std::string_view fileName, U64 driverHash, U64 contentKey, U32 format, vector<Byte>&& payload );
+
+        /// Names every variant except `current`, the keepCount - 1 most recently used others, and any used at or after `protectedSince`
+        [[nodiscard]] vector<string> SelectStaleVariants( std::span<const Variant> variants, std::string_view current, size_t keepCount, I64 protectedSince );
+        /// Marks `current` as used now and deletes the stale folders in `parent` whose names start with `prefix`. Returns how many were deleted.
+        U32 PruneVariants( const ResourcePath& parent, std::string_view prefix, std::string_view current, size_t keepCount, std::chrono::hours gracePeriod );
+        /// Prunes every level of the active backend's cache on the low priority task pool, which must be accepting work
+        void PruneStaleVariantsAsync( PlatformContext& context );
     }
 
     namespace Attorney

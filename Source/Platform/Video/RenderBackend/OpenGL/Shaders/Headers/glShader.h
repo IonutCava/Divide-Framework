@@ -90,6 +90,7 @@ class glShader final : public ShaderModule
   private:
 
 
+    /// The stages to compile, released once the program has linked
     ShaderProgram::ShaderLoadData _loadData;
     vector<gl46core::GLuint> _shaderIDs;
     /// The cached program binary file, released by the first upload
