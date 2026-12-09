@@ -53,12 +53,9 @@ ErrorCode Application::start(const string& entryPoint, const EngineCommandLine& 
     // and load it via an XML file config
     const ErrorCode err = Attorney::KernelApplication::initialize(_kernel.get(), entryPoint);
 
-    // failed to start, so cleanup
-    if (err != ErrorCode::NO_ERR)
-    {
-        stop( AppStepResult::ERROR );
-    }
-    else
+    // On failure the caller still stops the application, after the profiler has
+    // released the GPU objects it created on the render device
+    if (err == ErrorCode::NO_ERR)
     {
         Attorney::KernelApplication::warmup(_kernel.get() );
         Console::printfn(LOCALE_STR("START_MAIN_LOOP"));
