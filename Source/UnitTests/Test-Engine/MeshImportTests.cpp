@@ -12,6 +12,7 @@
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
@@ -286,12 +287,12 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() / ("divide-model-hash-" + std::to_string( suffix ));
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() / ("divide-model-hash-" + std::to_string( suffix ));
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
         const auto write = [&]( const char* name, const std::string_view text )
         {
@@ -337,12 +338,12 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() / ("divide-geometry-cache-" + std::to_string( suffix ));
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() / ("divide-geometry-cache-" + std::to_string( suffix ));
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
         const auto write = [&]( const char* name, const std::string_view text )
         {
@@ -393,8 +394,8 @@ namespace Divide
         SECTION( "A recorded file that cannot be read is a cache miss" )
         {
             writeCache( 0u );
-            std::error_code error;
-            std::filesystem::remove( directory / "model.mtl", error );
+            const FileError removeError = deleteFile( ResourcePath{ directory / "model.mtl" } );
+            DIVIDE_UNUSED( removeError );
             Import::ImportData data( path, "model.obj" );
             CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
         }

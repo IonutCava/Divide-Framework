@@ -571,13 +571,13 @@ namespace Divide
         };
 
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                                 ( "divide-cache-identity-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
 
         Application app;
@@ -593,19 +593,35 @@ namespace Divide
         const std::filesystem::path cacheDirectory = ImageTools::DDSCache::CacheDirectory( path ).fileSystemPath();
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( cacheDirectory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ cacheDirectory } );
+            DIVIDE_UNUSED( removeError );
         };
 
+        const auto findEntries = [&]( const char* extension )
+        {
+            vector<std::filesystem::path> found;
+            vector<DirectoryEntry> entries;
+            if ( listDirectory( ResourcePath{ cacheDirectory }, false, entries ) == FileError::NONE )
+            {
+                for ( const DirectoryEntry& entry : entries )
+                {
+                    if ( entry._path.fileSystemPath().extension() == extension )
+                    {
+                        found.push_back( cacheDirectory / entry._path.fileSystemPath() );
+                    }
+                }
+            }
+            return found;
+        };
         const auto countEntries = [&]( const char* extension )
         {
-            size_t count = 0u;
-            std::error_code error;
-            for ( const auto& entry : std::filesystem::directory_iterator( cacheDirectory, error ) )
-            {
-                count += entry.path().extension() == extension ? 1u : 0u;
-            }
-            return count;
+            return findEntries( extension ).size();
+        };
+        const auto writeTime = [&]( const std::filesystem::path& file )
+        {
+            I64 time = 0;
+            REQUIRE( pathLastWriteTimeMicroseconds( ResourcePath{ file }, time ) == FileError::NONE );
+            return time;
         };
         ImageTools::ImportOptions options{};
         options._waitForDDSConversion = true;
@@ -628,13 +644,13 @@ namespace Divide
 
             ImageTools::ImageData first;
             REQUIRE( load( first, "source.bmp" ) );
-            REQUIRE( std::filesystem::is_regular_file( firstEntry ) );
-            const auto firstWriteTime = std::filesystem::last_write_time( firstEntry );
+            REQUIRE( fileExists( ResourcePath{ firstEntry } ) );
+            const I64 firstWriteTime = writeTime( firstEntry );
             CHECK( cacheFile( "source.bmp", true ) == firstEntry );
 
             ImageTools::ImageData reused;
             REQUIRE( load( reused, "source.bmp" ) );
-            CHECK( std::filesystem::last_write_time( firstEntry ) == firstWriteTime );
+            CHECK( writeTime( firstEntry ) == firstWriteTime );
             CHECK( countEntries( ".dds" ) == 1u );
 
             REQUIRE( WriteBitmap( directory / "source.bmp", MakeBitmap( 24u, false, 0u ) ) );
@@ -643,7 +659,7 @@ namespace Divide
 
             ImageTools::ImageData changed;
             REQUIRE( load( changed, "source.bmp" ) );
-            CHECK( std::filesystem::is_regular_file( secondEntry ) );
+            CHECK( fileExists( ResourcePath{ secondEntry } ) );
             CHECK( changed.format() == GFXImageFormat::BC7 );
             CHECK( countEntries( ".dds" ) == 2u );
         }
@@ -655,8 +671,8 @@ namespace Divide
 
             ImageTools::ImageData warm;
             REQUIRE( load( warm, "source.bmp" ) );
-            REQUIRE( std::filesystem::is_regular_file( entry ) );
-            const U64 validSize = std::filesystem::file_size( entry );
+            REQUIRE( fileExists( ResourcePath{ entry } ) );
+            const U64 validSize = FileSizeOf( entry );
             REQUIRE( WriteBitmap( entry, std::vector<U8>( 64u, 0xABu ) ) );
 
             Attorney::TextureCacheTestAccess::UseTextureDDSCache( false );
@@ -665,7 +681,7 @@ namespace Divide
             REQUIRE( load( cooked, "source.bmp" ) );
             CHECK( cooked.format() == GFXImageFormat::BC7 );
             CHECK( cooked.mipCount() == 4u );
-            CHECK( std::filesystem::file_size( entry ) == validSize );
+            CHECK( FileSizeOf( entry ) == validSize );
 
             Attorney::TextureCacheTestAccess::UseTextureDDSCache( true );
             ImageTools::ImageData reloaded;
@@ -676,10 +692,7 @@ namespace Divide
         SECTION( "A 16-bit source cooks to an uncompressed entry that keeps its precision" )
         {
             // The terrain heightfield: 2048 x 2048, one 16-bit channel
-            std::error_code copyError;
-            std::filesystem::copy_file( std::filesystem::path{ "assets" } / "terrain" / "main" / "heightfield.png",
-                                        directory / "height.png", copyError );
-            REQUIRE( !copyError );
+            REQUIRE( copyFile( ResourcePath{ "assets/terrain/main" }, "heightfield.png", path, "height.png", false ) == FileError::NONE );
             options._skipMipMaps = true;
 
             ImageTools::ImageData reference;
@@ -711,16 +724,10 @@ namespace Divide
             REQUIRE( load( warm, "height.png" ) );
             check( warm );
 
-            std::filesystem::path uncompressedEntry;
-            for ( const auto& entry : std::filesystem::directory_iterator( cacheDirectory ) )
-            {
-                if ( entry.path().extension() == ".dvdtex" )
-                {
-                    uncompressedEntry = entry.path();
-                }
-            }
-            REQUIRE( !uncompressedEntry.empty() );
-            const U64 validEntrySize = std::filesystem::file_size( uncompressedEntry );
+            const vector<std::filesystem::path> uncompressedEntries = findEntries( ".dvdtex" );
+            REQUIRE( uncompressedEntries.size() == 1u );
+            const std::filesystem::path& uncompressedEntry = uncompressedEntries.front();
+            const U64 validEntrySize = FileSizeOf( uncompressedEntry );
             {
                 std::ofstream corrupt{ uncompressedEntry, std::ios::binary | std::ios::trunc };
                 corrupt.write( "corrupt", 7 );
@@ -730,7 +737,7 @@ namespace Divide
             repaired.requestedFormat( GFXDataFormat::UNSIGNED_SHORT );
             REQUIRE( load( repaired, "height.png" ) );
             check( repaired );
-            CHECK( std::filesystem::file_size( uncompressedEntry ) == validEntrySize );
+            CHECK( FileSizeOf( uncompressedEntry ) == validEntrySize );
 
             Attorney::TextureCacheTestAccess::UseTextureDDSCache( false );
             ImageTools::ImageData recooked;

@@ -44,12 +44,11 @@ namespace
 
     [[nodiscard]] string IndexKey( const ResourcePath& file )
     {
-        std::error_code error;
-        const std::filesystem::path working = std::filesystem::current_path( error );
+        const ResourcePath working = getWorkingDirectory();
         std::filesystem::path path = file.fileSystemPath().lexically_normal();
-        if ( !error && path.is_absolute() )
+        if ( !working.empty() && path.is_absolute() )
         {
-            const std::filesystem::path relative = path.lexically_relative( working );
+            const std::filesystem::path relative = path.lexically_relative( working.fileSystemPath() );
             if ( !relative.empty() && *relative.begin() != ".." )
             {
                 path = relative;
@@ -207,15 +206,9 @@ U64 HashBytes( const U8* data, const size_t size, const U64 seed ) noexcept
 
 bool ContentHash( const ResourcePath& file, U64& hashOut, vector<U8>* bytesOut )
 {
-    std::error_code error;
-    const std::filesystem::path& path = file.fileSystemPath();
-    const U64 size = std::filesystem::file_size( path, error );
-    if ( error )
-    {
-        return false;
-    }
-    const I64 modificationTime = std::filesystem::last_write_time( path, error ).time_since_epoch().count();
-    if ( error )
+    U64 size = 0u;
+    I64 modificationTime = 0;
+    if ( fileSize( file, size ) != FileError::NONE || pathLastWriteTimeMicroseconds( file, modificationTime ) != FileError::NONE )
     {
         return false;
     }
@@ -243,7 +236,7 @@ bool ContentHash( const ResourcePath& file, U64& hashOut, vector<U8>* bytesOut )
     vector<U8> localBytes;
     vector<U8>& bytes = bytesOut != nullptr ? *bytesOut : localBytes;
     {
-        std::ifstream stream( path, std::ios::binary );
+        std::ifstream stream( file.fileSystemPath(), std::ios::binary );
         if ( !stream )
         {
             return false;
