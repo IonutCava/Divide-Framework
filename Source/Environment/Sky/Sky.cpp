@@ -568,8 +568,21 @@ void Sky::postLoad( SceneGraphNode* sgn )
 
     _defaultAtmosphere = atmosphere();
 
-    PlatformContext& pContext = sgn->context();
-    registerEditorComponent( pContext );
+    registerEditorFields( sgn->context() );
+
+    SceneNode::postLoad( sgn );
+}
+
+void Sky::onEditorFieldsLoaded()
+{
+    _defaultAtmosphere = atmosphere();
+    _atmosphereChanged = true;
+    rebuildDrawCommands( true );
+}
+
+void Sky::registerEditorFields( PlatformContext& context )
+{
+    registerEditorComponent( context );
     DIVIDE_ASSERT( _editorComponent != nullptr );
 
     _editorComponent->onChangedCbk( [this]( const std::string_view field )
@@ -829,8 +842,6 @@ void Sky::postLoad( SceneGraphNode* sgn )
         rebuildSkyLightField._type = EditorComponentFieldType::BUTTON;
         _editorComponent->registerField( MOV( rebuildSkyLightField ) );
     }
-
-    SceneNode::postLoad( sgn );
 }
 
 bool Sky::postLoad()
