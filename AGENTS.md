@@ -115,3 +115,4 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | Luau scripts, engine bindings, generic scene-node calls, script errors, and hot reload | [Scripting](docs/architecture/scripting.md) |
 | Music playlists, sound effects, and audio loading | [Audio](docs/architecture/audio.md) |
 | Assertions and fatal unexpected calls | [Assertion contract](docs/architecture/index.md#assertions-and-fatal-calls) |
+| File system wrappers, native path names, write times and the coverage guard | [File system access](docs/architecture/index.md#file-system-access) |

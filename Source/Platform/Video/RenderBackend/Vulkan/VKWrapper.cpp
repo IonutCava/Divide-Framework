@@ -287,13 +287,12 @@ namespace Divide
                 RenderSmokeTest::Fail( "frame_capture", "Unable to save frame image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
 
-            std::error_code error;
-            const std::uintmax_t bytes = std::filesystem::file_size( path.fileSystemPath(), error );
-            if ( error )
+            U64 bytes = 0u;
+            if ( fileSize( path, bytes ) != FileError::NONE )
             {
                 RenderSmokeTest::Fail( "frame_capture", "Unable to inspect the saved frame image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
             }
-            RenderSmokeTest::RecordFrameCapture( present, to_U64( bytes ) );
+            RenderSmokeTest::RecordFrameCapture( present, bytes );
         }
 
         FORCE_INLINE ResourcePath PipelineCacheLocation()

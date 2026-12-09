@@ -5,9 +5,9 @@
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshConfig.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshConfigParser.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshAtomicFile.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 #include <cstdio>
-#include <filesystem>
 #include <limits>
 #include <string>
 
@@ -17,10 +17,11 @@ namespace Divide
     {
         std::filesystem::path MakeTempDir( const char* name )
         {
-            const std::filesystem::path dir = std::filesystem::temp_directory_path() / name;
-            std::error_code error;
-            std::filesystem::remove_all( dir, error );
-            std::filesystem::create_directories( dir, error );
+            const std::filesystem::path dir = getTemporaryDirectory().fileSystemPath() / name;
+            const FileError removeError = removeDirectory( ResourcePath{ dir } );
+            DIVIDE_UNUSED( removeError );
+            const FileError createError = createDirectory( ResourcePath{ dir } );
+            DIVIDE_UNUSED( createError );
             return dir;
         }
 
@@ -43,9 +44,11 @@ namespace Divide
         bool HasTemporaryFile( const std::filesystem::path& target )
         {
             const std::string prefix = target.filename().string() + ".tmp.";
-            for ( const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator( target.parent_path() ) )
+            vector<DirectoryEntry> entries;
+            REQUIRE( listDirectory( ResourcePath{ target.parent_path() }, false, entries ) == FileError::NONE );
+            for ( const DirectoryEntry& entry : entries )
             {
-                if ( entry.path().filename().string().starts_with( prefix ) )
+                if ( entry._path.fileSystemPath().string().starts_with( prefix ) )
                 {
                     return true;
                 }
@@ -155,11 +158,11 @@ namespace Divide
             return [text]( FILE* file ) { return std::fputs( text, file ) >= 0; };
         };
 
-        REQUIRE( AI::Navigation::WriteFileAtomically( target, writeText( "first" ) ) );
+        REQUIRE( AI::Navigation::WriteFileAtomically( ResourcePath{ target }, writeText( "first" ) ) );
         CHECK( ReadAll( target ) == "first" );
 
         // A failing writer must preserve the previous contents and leave no temporary file behind
-        CHECK_FALSE( AI::Navigation::WriteFileAtomically( target, []( FILE* file )
+        CHECK_FALSE( AI::Navigation::WriteFileAtomically( ResourcePath{ target }, []( FILE* file )
         {
             std::fputs( "partial", file );
             return false;
@@ -168,14 +171,14 @@ namespace Divide
 
         CHECK_FALSE( HasTemporaryFile( target ) );
 
-        REQUIRE( AI::Navigation::WriteFileAtomically( target, writeText( "second" ) ) );
+        REQUIRE( AI::Navigation::WriteFileAtomically( ResourcePath{ target }, writeText( "second" ) ) );
         CHECK( ReadAll( target ) == "second" );
         CHECK_FALSE( HasTemporaryFile( target ) );
 
         // Missing directory: nothing to write into, no file created
-        CHECK_FALSE( AI::Navigation::WriteFileAtomically( dir / "missing" / "mesh.nm", writeText( "x" ) ) );
+        CHECK_FALSE( AI::Navigation::WriteFileAtomically( ResourcePath{ dir / "missing" / "mesh.nm" }, writeText( "x" ) ) );
 
-        std::error_code error;
-        std::filesystem::remove_all( dir, error );
+        const FileError removeError = removeDirectory( ResourcePath{ dir } );
+        DIVIDE_UNUSED( removeError );
     }
 }  // namespace Divide
