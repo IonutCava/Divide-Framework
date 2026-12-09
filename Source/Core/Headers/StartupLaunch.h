@@ -2,7 +2,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include <cstdint>
-#include <filesystem>
 #include <optional>
 #include <span>
 #include <string>

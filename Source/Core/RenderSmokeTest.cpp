@@ -7,6 +7,7 @@
 #include "Headers/SmokeRuntimeDialogs.h"
 
 #include "Geometry/Material/Headers/Material.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
 
 #include <cstdarg>
@@ -708,21 +709,18 @@ namespace Divide::RenderSmokeTest
 
     SupervisorGateResult WaitForSupervisorGate( const std::string& outputDirectory, const U32 timeoutMilliseconds ) noexcept
     {
-        const std::filesystem::path gate = std::filesystem::path{ outputDirectory } / "supervisor.ready";
+        const ResourcePath gate = ResourcePath{ outputDirectory } / "supervisor.ready";
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds{ timeoutMilliseconds };
         do
         {
-            std::error_code error;
-            const bool exists = std::filesystem::exists( gate, error );
-            if ( error )
+            FileSystemEntryType gateType = FileSystemEntryType::NONE;
+            if ( getEntryType( gate, gateType ) != FileError::NONE )
             {
                 return SupervisorGateResult::INVALID;
             }
-            if ( exists )
+            if ( gateType != FileSystemEntryType::NONE )
             {
-                return std::filesystem::is_regular_file( gate, error ) && !error
-                     ? SupervisorGateResult::RELEASED
-                     : SupervisorGateResult::INVALID;
+                return gateType == FileSystemEntryType::FILE ? SupervisorGateResult::RELEASED : SupervisorGateResult::INVALID;
             }
             if ( std::chrono::steady_clock::now() >= deadline )
             {
@@ -1346,16 +1344,16 @@ namespace Divide::RenderSmokeTest
             return false;
         }
 
-        const std::filesystem::path directory{ state._options._outputDirectory };
-        std::error_code errorCode;
-        if ( !directory.is_absolute() || !std::filesystem::is_directory( directory, errorCode ) || errorCode )
+        const ResourcePath directory{ state._options._outputDirectory };
+        if ( !directory.fileSystemPath().is_absolute() || !pathExists( directory ) )
         {
             std::fprintf( stderr, "Render smoke test output must be an existing absolute directory.\n" );
             return false;
         }
 
-        const std::filesystem::path eventsPath = directory / "events.log";
-        if ( std::filesystem::exists( eventsPath, errorCode ) || errorCode )
+        const ResourcePath eventsPath = directory / "events.log";
+        FileSystemEntryType eventsType = FileSystemEntryType::NONE;
+        if ( getEntryType( eventsPath, eventsType ) != FileError::NONE || eventsType != FileSystemEntryType::NONE )
         {
             std::fprintf( stderr, "Render smoke test output already contains an events log or cannot be inspected.\n" );
             return false;
@@ -1368,13 +1366,13 @@ namespace Divide::RenderSmokeTest
         }
 
         if ( state._options._frameCapture._every != 0u &&
-             ( !std::filesystem::create_directory( directory / "frames", errorCode ) || errorCode ) )
+             ( entryExists( directory / "frames" ) || createDirectory( directory / "frames" ) != FileError::NONE ) )
         {
             std::fprintf( stderr, "Render smoke test could not create a new frames directory in its output directory.\n" );
             return false;
         }
 
-        state._events = OpenSharedOutput( eventsPath );
+        state._events = OpenSharedOutput( eventsPath.fileSystemPath() );
         if ( state._events == nullptr )
         {
             std::fprintf( stderr, "Render smoke test could not create its events log.\n" );
