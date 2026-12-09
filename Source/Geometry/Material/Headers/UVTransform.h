@@ -61,9 +61,10 @@ namespace Divide
     /// rewritten for a rotation about (0.5, 0.5) in V-flipped space. This recovers the authored offset, rotation and scale.
     [[nodiscard]] UVTransform UVTransformFromAssimpGLTF( const float2& translation, const float2& scaling, F32 rotation ) noexcept;
 
-    /// Other formats use Assimp's own meaning, as its TextureTransformStep applied it: translate, rotate about (0.5, 0.5) when the
-    /// rotation exceeds half a degree, then scale about (0.5, 0.5). Returns false when a rotation combined with a non-uniform scale
-    /// has no exact KHR_texture_transform form; the output is then the nearest one, with the rotation and scale applied in glTF order.
+    /// Other formats use Assimp's own meaning, as its TextureTransformStep applied it: translate, rotate about (0.5, 0.5) when
+    /// the rotation, after the step's own angle normalisation, exceeds half a degree, then scale about (0.5, 0.5). Returns false
+    /// when a rotation combined with a non-uniform scale has no exact KHR_texture_transform form; the output is then the
+    /// nearest one, with the rotation and scale applied in glTF order.
     [[nodiscard]] bool UVTransformFromAssimp( const float2& translation, const float2& scaling, F32 rotation, UVTransform& transformOut ) noexcept;
 
 } //namespace Divide

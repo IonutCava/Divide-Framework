@@ -1223,14 +1223,15 @@ namespace Divide
                            affine._row1.x * uv.x + affine._row1.y * uv.y + affine._row1.z };
         }
 
-        // glTF 2.0 KHR_texture_transform: translation * rotation * scale, in glTF UV space (V down)
+        // glTF 2.0 KHR_texture_transform: translation * rotation * scale, in glTF UV space (V down), with the rotation
+        // matrix [cos sin; -sin cos] (row-major) that the TextureTransformTest sample's markers confirm
         float2 ApplyGLTFTransform( const UVTransform& transform, const float2& gltfUV )
         {
             const D64 c = std::cos( to_D64( transform._rotation ) );
             const D64 s = std::sin( to_D64( transform._rotation ) );
             const D64 u = to_D64( transform._scale.x ) * gltfUV.x;
             const D64 v = to_D64( transform._scale.y ) * gltfUV.y;
-            return float2{ to_F32( c * u - s * v + transform._offset.x ), to_F32( s * u + c * v + transform._offset.y ) };
+            return float2{ to_F32( c * u + s * v + transform._offset.x ), to_F32( -s * u + c * v + transform._offset.y ) };
         }
 
         // What Assimp 6.0.5's glTF2Importer stores for a KHR_texture_transform (glTF2Importer.cpp, SetMaterialTextureProperty)
@@ -1259,11 +1260,35 @@ namespace Divide
         SECTION( "A hand-computed case: offset (0.5, 0), a quarter turn, scale (2, 1)" )
         {
             const UVTransform transform{ ._offset = { 0.5f, 0.f }, ._scale = { 2.f, 1.f }, ._rotation = to_F32( M_PI_DIV_2 ) };
-            // glTF UV (0.25, 0.25) scales to (0.5, 0.25), turns to (-0.25, 0.5) and moves to (0.25, 0.5).
-            // Material UVs flip V, so (0.25, 0.75) must land on (0.25, 0.5).
+            // glTF UV (0.25, 0.25) scales to (0.5, 0.25), turns to (0.25, -0.5) and moves to (0.75, -0.5).
+            // Material UVs flip V, so (0.25, 0.75) must land on (0.75, 1.5).
             const float2 result = ApplyAffine( ToAffine( transform ), float2{ 0.25f, 0.75f } );
-            CHECK( result.x == Catch::Approx( 0.25f ).margin( 1e-6 ) );
-            CHECK( result.y == Catch::Approx( 0.5f ).margin( 1e-6 ) );
+            CHECK( result.x == Catch::Approx( 0.75f ).margin( 1e-6 ) );
+            CHECK( result.y == Catch::Approx( 1.5f ).margin( 1e-6 ) );
+        }
+
+        SECTION( "TextureTransformTest's arrows point at its green markers" )
+        {
+            // The sample's quads span glTF UV (0, 0) to (1, 1) over local XY (-0.5, 0.5) to (0.5, -0.5), so a marker at local
+            // (x, y) shows glTF UV (x + 0.5, 0.5 - y). Untransformed, the arrow tip sits under the yellow marker, at local
+            // (0.28, -0.28). The transform must bring the tip under the green marker of the Rotation and All quads.
+            const auto materialUV = []( const F32 x, const F32 y )
+            {
+                return float2{ x + 0.5f, 1.f - (0.5f - y) };
+            };
+            const float2 tip = materialUV( 0.28f, -0.28f );
+            const std::tuple<UVTransform, float2> quads[]
+            {
+                { UVTransform{ ._rotation = 0.39269908169872414f }, materialUV( -0.08f, -0.52f ) },
+                { UVTransform{ ._offset = { -0.2f, -0.1f }, ._scale = { 1.5f, 1.5f }, ._rotation = 0.3f }, materialUV( -0.07f, -0.25f ) },
+                { UVTransform{ ._scale = { 1.5f, 1.5f } }, materialUV( 0.02f, -0.02f ) }
+            };
+            for ( const auto& [transform, green] : quads )
+            {
+                const float2 shown = ApplyAffine( ToAffine( transform ), green );
+                CHECK( shown.x == Catch::Approx( tip.x ).margin( 0.05 ) );
+                CHECK( shown.y == Catch::Approx( tip.y ).margin( 0.05 ) );
+            }
         }
 
         SECTION( "The identity transform is the identity affine, exactly" )
@@ -1324,10 +1349,20 @@ namespace Divide
 
     TEST_CASE( "Assimp's UV transform for other formats keeps the meaning its bake step gave it", "[mesh_import][materials][uv_transform]" )
     {
-        // TextureTransformStep: uv' = 0.5 + S * R(rotation) * (uv + translation - 0.5), rotating only past half a degree
+        // TextureTransformStep: uv' = 0.5 + S * R(rotation) * (uv + translation - 0.5), after PreProcessUVTransform took whole
+        // multiples of pi off angles past a full turn and added 4 pi to negative ones; it rotates only past half a degree
         const auto bake = []( const float2& translation, const float2& scaling, const F32 rotation, const float2& uv )
         {
-            const D64 angle = rotation > to_F32( 0.5 * M_PI / 180.0 ) ? to_D64( rotation ) : 0.0;
+            F32 normalised = rotation;
+            if ( rotation != 0.f )
+            {
+                normalised -= to_F32( to_I32( rotation / to_F32( M_PI * 2.0 ) ) ) * to_F32( M_PI );
+                if ( normalised < 0.f )
+                {
+                    normalised += to_F32( M_PI * 4.0 );
+                }
+            }
+            const D64 angle = normalised > to_F32( 0.5 * M_PI / 180.0 ) ? to_D64( normalised ) : 0.0;
             const D64 x = uv.x + translation.x - 0.5;
             const D64 y = uv.y + translation.y - 0.5;
             return float2{ to_F32( 0.5 + scaling.x * (std::cos( angle ) * x - std::sin( angle ) * y) ),
@@ -1338,8 +1373,10 @@ namespace Divide
         {
             { float2{ 0.25f, -0.5f }, float2{ 4.f, 2.f }, 0.f, true },
             { float2{ 0.1f, 0.2f }, float2{ 3.f, 3.f }, 0.7f, true },
-            { float2{ 0.1f, 0.2f }, float2{ 3.f, 3.f }, -0.7f, true },   // the bake step ignored negative rotations
-            { float2{ 0.f, 0.f }, float2{ 1.f, 1.f }, 0.005f, true },    // and rotations under half a degree
+            { float2{ 0.1f, 0.2f }, float2{ 3.f, 3.f }, -0.7f, true },   // negative rotations move up by 4 pi
+            { float2{ 0.1f, 0.2f }, float2{ 2.f, 2.f }, 7.f, true },     // past a full turn, the step took off pi, not 2 pi
+            { float2{ 0.f, 0.f }, float2{ 1.f, 1.f }, 0.005f, true },    // rotations under half a degree are ignored
+            { float2{ 0.f, 0.f }, float2{ 1.f, 1.f }, -0.005f, true },   // but small negative ones are not
             { float2{ 0.1f, 0.2f }, float2{ 3.f, 1.f }, 0.7f, false }    // a shear glTF cannot express
         };
         const float2 uvs[] { { 0.f, 0.f }, { 1.f, 0.f }, { 0.3f, 0.9f }, { -1.25f, 2.5f } };

@@ -33,9 +33,10 @@ UVAffine ToAffine( const UVTransform& transform ) noexcept
     const D64 ox = to_D64( transform._offset.x );
     const D64 oy = to_D64( transform._offset.y );
 
+    // glTF: uv' = T * R * S * uv with R = [c s; -s c] (row-major), evaluated with V flipped on input and output
     UVAffine ret{};
-    ret._row0.set( to_F32( sx * c ), to_F32( sy * s ), to_F32( ox - sy * s ) );
-    ret._row1.set( to_F32( -sx * s ), to_F32( sy * c ), to_F32( 1.0 - oy - sy * c ) );
+    ret._row0.set( to_F32( sx * c ), to_F32( -sy * s ), to_F32( ox + sy * s ) );
+    ret._row1.set( to_F32( sx * s ), to_F32( sy * c ), to_F32( 1.0 - oy - sy * c ) );
     return ret;
 }
 
@@ -57,25 +58,38 @@ UVTransform UVTransformFromAssimpGLTF( const float2& translation, const float2& 
 
 bool UVTransformFromAssimp( const float2& translation, const float2& scaling, const F32 rotation, UVTransform& transformOut ) noexcept
 {
-    const D64 theta = to_D64( rotation ) > g_assimpRotationEpsilon ? to_D64( rotation ) : 0.0;
+    // TextureTransformStep::PreProcessUVTransform: it subtracts whole multiples of pi (not 2 pi) from angles past a full turn,
+    // moves negative angles up by 4 pi, then rotates only past half a degree
+    D64 theta = to_D64( rotation );
+    if ( rotation != 0.f )
+    {
+        const I32 turns = to_I32( rotation / to_F32( M_PI * 2.0 ) );
+        theta -= turns * M_PI;
+        if ( theta < 0.0 )
+        {
+            theta += M_PI * 4.0;
+        }
+    }
+    if ( theta <= g_assimpRotationEpsilon )
+    {
+        theta = 0.0;
+    }
+
     const D64 sx = to_D64( scaling.x );
     const D64 sy = to_D64( scaling.y );
-    const D64 cosTheta = std::cos( theta );
-    const D64 sinTheta = std::sin( theta );
+    const D64 c = std::cos( theta );
+    const D64 s = std::sin( theta );
 
-    // b = C + S * R(theta) * (t - C), with C = (0.5, 0.5)
+    // The bake: uv' = C + S * R(theta) * (uv + t - C), with C = (0.5, 0.5) and R(theta) = [c -s; s c] (aiMatrix3x3::RotationZ)
     const D64 tx = to_D64( translation.x ) - 0.5;
     const D64 ty = to_D64( translation.y ) - 0.5;
-    const D64 bx = 0.5 + sx * (cosTheta * tx - sinTheta * ty);
-    const D64 by = 0.5 + sy * (sinTheta * tx + cosTheta * ty);
+    const D64 bx = 0.5 + sx * (c * tx - s * ty);
+    const D64 by = 0.5 + sy * (s * tx + c * ty);
 
-    // In glTF terms the linear part is R(-theta) * S, which equals S * R(theta) when theta is zero or the scale is uniform
-    const D64 c = std::cos( -theta );
-    const D64 s = std::sin( -theta );
-
+    // ToAffine's linear part is R(theta) * S, which equals S * R(theta) when theta is zero or the scale is uniform
     transformOut._scale = scaling;
-    transformOut._rotation = to_F32( -theta );
-    transformOut._offset.set( to_F32( bx + sy * s ), to_F32( 1.0 - sy * c - by ) );
+    transformOut._rotation = to_F32( theta );
+    transformOut._offset.set( to_F32( bx - sy * s ), to_F32( 1.0 - sy * c - by ) );
 
     return theta == 0.0 || scaling.x == scaling.y;
 }
