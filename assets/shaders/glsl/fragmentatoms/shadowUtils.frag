@@ -24,6 +24,8 @@ struct SpotShadowProperties
 struct CSMShadowProperties
 {
     vec4  dvd_shadowLightDetails;
+    // x = penumbra width per metre of occluder distance, y = blocker search distance in metres, z = penumbra cap in metres (0 = hard), w unused
+    vec4  dvd_shadowLightSoftness;
     vec4  dvd_shadowLightPosition[MAX_CSM_SPLITS_PER_LIGHT];
     mat4  dvd_shadowLightVP[MAX_CSM_SPLITS_PER_LIGHT];
 };

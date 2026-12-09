@@ -98,6 +98,8 @@ class LightPool final : public FrameListener,
       struct CSMShadowProperties
       {
           float4 _details;
+          // x = penumbra width per metre of occluder distance, y = blocker search distance in metres, z = penumbra cap in metres (0 = hard), w unused
+          float4 _softness;
           std::array<float4, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _position{};
           std::array<mat4<F32>, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _vpMatrix{};
       };
