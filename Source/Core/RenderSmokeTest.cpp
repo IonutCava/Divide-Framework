@@ -8,6 +8,7 @@
 
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Video/Shaders/Headers/WarmupCounters.h"
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
 
 #include <cstdarg>
@@ -1853,6 +1854,10 @@ namespace Divide::RenderSmokeTest
               volumetric.marchWidth.load( std::memory_order_relaxed ),
               volumetric.marchHeight.load( std::memory_order_relaxed ),
               volumetric.lightCount.load( std::memory_order_relaxed ) );
+
+        std::array<char, 768> warmupLine{};
+        const std::string_view warmup = Warmup::FormatReport( Warmup::GetCounters().report(), warmupLine );
+        Emit( "%.*s", to_I32( warmup.size() ), warmup.data() );
 
         Emit( "RESULT status=%s presents=%u", success ? "success" : "failed", state._progress.presentCount() );
 

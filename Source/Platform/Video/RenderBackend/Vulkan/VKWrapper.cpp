@@ -24,6 +24,7 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Platform/Video/Shaders/Headers/SampledImageResolver.h"
+#include "Platform/Video/Shaders/Headers/WarmupCounters.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 
 #include "Buffers/Headers/vkRenderTarget.h"
@@ -238,15 +239,17 @@ namespace Divide
         /// Bump when the pipeline cache file's payload stops being raw vkGetPipelineCacheData output
         constexpr U32 PipelineCachePayloadFormat = 1u;
 
-        /// Counts the pipeline in the shader cache statistics. Returns true when the driver had to compile it.
-        [[nodiscard]] bool RecordPipelineCreation( const VkPipelineCreationFeedback& feedback, const D64 startUS ) noexcept
+        /// Counts the pipeline in the shader cache and warm-up statistics. Returns true when the driver had to compile it.
+        [[nodiscard]] bool RecordPipelineCreation( const VkPipelineCreationFeedback& feedback, const D64 startUS, const Warmup::PipelineKind kind ) noexcept
         {
             constexpr VkPipelineCreationFeedbackFlags servedByCache = VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT |
                                                                       VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
 
             const U64 elapsedUS = to_U64( std::max( Time::App::ElapsedMicroseconds() - startUS, 0. ) );
             ShaderCache::Stats& stats = ShaderCache::GetStats();
-            if ( ( feedback.flags & servedByCache ) == servedByCache )
+            const bool hit = ( feedback.flags & servedByCache ) == servedByCache;
+            Warmup::GetCounters().pipelineCreated( kind, hit, elapsedUS );
+            if ( hit )
             {
                 stats._binaryHits.fetch_add( 1u, std::memory_order_relaxed );
                 stats._binaryHitUS.fetch_add( elapsedUS, std::memory_order_relaxed );
@@ -469,7 +472,7 @@ namespace Divide
             return VK_NULL_HANDLE; // failed to create graphics pipeline
         }
 
-        if ( RecordPipelineCreation( pipelineFeedback, startUS ) )
+        if ( RecordPipelineCreation( pipelineFeedback, startUS, Warmup::PipelineKind::COMPUTE ) )
         {
             ++_pipelineCacheMisses;
         }
@@ -570,7 +573,9 @@ namespace Divide
             return VK_NULL_HANDLE; // failed to create graphics pipeline
         }
 
-        if ( RecordPipelineCreation( pipelineFeedback, startUS ) )
+        const Warmup::PipelineKind kind = _rasterizer.polygonMode == VK_POLYGON_MODE_LINE ? Warmup::PipelineKind::WIREFRAME
+                                                                                          : Warmup::PipelineKind::GRAPHICS;
+        if ( RecordPipelineCreation( pipelineFeedback, startUS, kind ) )
         {
             ++_pipelineCacheMisses;
         }

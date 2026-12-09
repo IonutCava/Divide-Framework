@@ -2,8 +2,8 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Status: **planned**. Only the counters (PR-1) are implemented, once that PR
-lands. The behavior contract is in
+Status: **planned**, except the counters (PR-1), which are implemented. The
+behavior contract is in
 [Shader and pipeline warm-up](../architecture/shader-descriptors.md#shader-and-pipeline-warm-up);
 this record holds the context and the decisions.
 
@@ -86,7 +86,7 @@ the gate and the counters do not change.
 | PR | Content | State |
 |---|---|---|
 | PR-0 | This record and the contract section | docs only |
-| PR-1 | Counters and the cold and warm baseline | implements the counters clause |
+| PR-1 | Counters and the cold and warm baseline | implemented |
 | PR-2 | Pure pipeline build function; no behavior change | planned |
 | PR-3 | Record writing and reading | planned |
 | PR-4 | Program replay and the reveal gate | planned |
