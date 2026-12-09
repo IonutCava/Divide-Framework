@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/ImageTools.h"
 #include "Headers/DDSCache.h"
+#include "Headers/SourceIndex.h"
 
 #include "Utility/Headers/Localization.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -21,198 +22,46 @@ DISABLE_NON_MSVC_WARNING_POP()
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
-#undef _UNICODE
-#include <IL/il.h>
-#include <IL/ilu.h>
-//#include <IL/ilut.h>
-
 #include <glm/detail/type_half.hpp>
 
-#if !defined(IS_MACOS_BUILD)
-#include <nvtt/nvtt.h>
-#endif //!IS_MACOS_BUILD
+#include "Headers/TextureCompression.h"
+
+#include <basisu/encoder/basisu_enc.h>
+#include <basisu/transcoder/basisu_transcoder.h>
 
 namespace Divide::ImageTools
 {
-    constexpr bool g_KeepDevILDDSCompatibility = true;
-
-#if !defined(IS_MACOS_BUILD)
-
-namespace nvttHelpers
-{
-    struct ErrorHandler : public nvtt::ErrorHandler
-    {
-        void error(nvtt::Error e) override
-        {
-            _failed.store( true, std::memory_order_relaxed );
-            constexpr std::array<const char*, static_cast<size_t>(nvtt::Error::Error_Count)> nvttErrors
-            {{
-                "UNKNOWN",
-                "INVALID_INPUT",
-                "UNSUPPORTED_FEATURE",
-                "CUDA_ERROR",
-                "FILE_OPEN",
-                "FILE_WRITE",
-                "UNSUPPORTED_OUTPUT_FORMAT",
-            }};
-
-            Console::errorfn(LOCALE_STR("ERROR_IMAGE_TOOLS_NVT_ERROR"), nvttErrors[to_size(e)]);
-        }
-
-        std::atomic_bool _failed{ false };
-    };
-
-    struct OutputHandler : public nvtt::OutputHandler
-    {
-        struct MipMapData
-        {
-            vector<U8> _pixelData;
-            I32 _width{0};
-            I32 _height{0};
-            I32 _depth{0};
-        };
-
-        vector<MipMapData> _mipmaps;
-        I32 _currentMipLevel{0};
-        U8 _numComponents{0u};
-        nvtt::Format _format{nvtt::Format::Format_BC1};
-        bool _discardAlpha{false};
-
-        OutputHandler(nvtt::Format format, bool discardAlpha, const U8 numComponents)
-            : _numComponents(numComponents)
-            , _format(format)
-            , _discardAlpha( discardAlpha )
-        {
-        }
-
-        /// Indicate the start of a new compressed image that's part of the final texture.
-        virtual void beginImage(int size, int width, int height, int depth, [[maybe_unused]] int face, int miplevel) override
-        {
-            MipMapData& data = _mipmaps.push_back();
-            data._width = width;
-            data._height = height;
-            data._depth = depth;
-            data._pixelData.resize(size);
-            _currentMipLevel = miplevel;
-        }
-
-        virtual void endImage() override
-        {
-        }
-
-        /// Output data. Compressed data is output as soon as it's generated to minimize memory allocations.
-        virtual bool writeData(const void* data, int size) override
-        {
-            // Copy mipmap data
-            memcpy(_mipmaps[_currentMipLevel]._pixelData.data(), data, size);
-            return true;
-        }
-    };
-
-    [[nodiscard]] static bool isBC1n(const nvtt::Format format, const bool isNormalMap) noexcept
-    {
-        return isNormalMap && format == nvtt::Format_BC1;
-    }
-
-    [[nodiscard]] static nvtt::Format getNVTTFormat(const ImageOutputFormat outputFormat, const bool isNormalMap, const bool hasAlpha, const bool isGreyscale) noexcept
-    {
-        DIVIDE_ASSERT(outputFormat != ImageOutputFormat::COUNT);
-
-        if constexpr(g_KeepDevILDDSCompatibility)
-        {
-            return isNormalMap || hasAlpha ? nvtt::Format::Format_BC3 : nvtt::Format::Format_BC1;
-        }
-        else
-        {
-            if (outputFormat != ImageOutputFormat::AUTO)
-            {
-                switch (outputFormat)
-                {
-                    case ImageOutputFormat::BC1:      return nvtt::Format::Format_BC1;
-                    case ImageOutputFormat::BC1a:     return nvtt::Format::Format_BC1a;
-                    case ImageOutputFormat::BC2:      return nvtt::Format::Format_BC2;
-                    case ImageOutputFormat::BC3:      return nvtt::Format::Format_BC3;
-                    case ImageOutputFormat::BC4:      return nvtt::Format::Format_BC4;
-                    case ImageOutputFormat::BC5:      return nvtt::Format::Format_BC5;
-                    case ImageOutputFormat::BC6:      return nvtt::Format::Format_BC6;
-                    case ImageOutputFormat::BC7:      return nvtt::Format::Format_BC7;
-
-                    case ImageOutputFormat::BC3_RGBM: 
-                        /*return nvtt::Format::Format_BC3_RGBM;*/ //Not supported
-                        Console::errorfn(LOCALE_STR("ERROR_IMAGE_TOOLS_NVT_ERROR"), "BC3_RGBM");
-                    default: break;
-                };
-            }
-
-            return isNormalMap ? nvtt::Format::Format_BC5 : isGreyscale ? nvtt::Format::Format_BC4 : nvtt::Format::Format_BC7;
-        }
-    }
-
-    [[nodiscard]] static nvtt::MipmapFilter getNVTTMipFilter(const MipMapFilter filter) noexcept
-    {
-        switch (filter)
-        {
-            case MipMapFilter::BOX     : return nvtt::MipmapFilter_Box;
-            case MipMapFilter::TRIANGLE: return nvtt::MipmapFilter_Triangle;
-            case MipMapFilter::KAISER  : return nvtt::MipmapFilter_Kaiser;
-            default: break;
-        }
-
-        return nvtt::MipmapFilter_Box;
-    }
-}; // namespace nvttHelpers
-
-#endif //!IS_MACOS_BUILD
 
 namespace
 {
     Mutex s_imageCompressionMutex;
     std::condition_variable s_fileLoadingCV;
-    SharedMutex s_imageLoadingMutex;
     bool s_useUpperLeftOrigin = false;
 
     static fixed_vector<U64, 16, true> s_fileLoadingHashes;
 
-    //ref: https://github.com/nvpro-pipeline/pipeline/blob/master/dp/sg/io/IL/Loader/ILTexLoader.cpp
-    FORCE_INLINE I32 determineFace(const I32 i, const bool isDDS, const bool isCube) noexcept
+    [[nodiscard]] bool ReadWholeFile( const ResourcePath& path, const std::string_view name, vector<U8>& dataOut )
     {
-        if (isDDS && isCube)
+        U64 size = 0u;
+        if ( fileSize( path / name, size ) != FileError::NONE || size == 0u )
         {
-            if (i == 4)
-            {
-                return 5;
-            }
-            else if (i == 5)
-            {
-                return 4;
-            }
+            return false;
         }
-
-        return i;
+        dataOut.resize( to_size( size ) );
+        size_t sizeRead = dataOut.size();
+        return readFile( path, name, FileType::BINARY, reinterpret_cast<Byte*>(dataOut.data()), sizeRead ) == FileError::NONE && sizeRead == dataOut.size();
     }
 
-    [[nodiscard]] inline bool checkError(string& messageInOut) noexcept
+    /// Mip filtering shared by the cache conversion and uncompressed loads, so both produce the same levels
+    [[nodiscard]] CompressionSettings MipFilterSettings( const ImportOptions& options, const bool srgb, const bool alphaIsOpacity ) noexcept
     {
-        bool ret = false;
-
-        ILenum error = ilGetError();
-
-        messageInOut.resize(0);
-        while (error != IL_NO_ERROR)
-        {
-            ret = true;
-
-            messageInOut.append("\n").append( iluErrorString(error) );
-
-            ILenum nextError = ilGetError();
-            while (error == nextError)
-            {
-                nextError = ilGetError();
-            }
-            error = nextError;
-        }
-
-        return ret;
+        CompressionSettings settings{};
+        settings._mipFilter = options._mipFilter;
+        settings._srgb = srgb;
+        settings._normalMap = options._isNormalMap;
+        settings._alphaIsOpacity = alphaIsOpacity && !options._isNormalMap;
+        settings._preserveAlphaCoverage = settings._alphaIsOpacity;
+        return settings;
     }
 }
 
@@ -280,34 +129,34 @@ ResourcePath DDSCache::CacheDirectory( const ResourcePath& sourceDirectory )
     return Paths::Textures::g_metadataLocation / ResourcePath{ key.generic_string() };
 }
 
-#if !defined(IS_MACOS_BUILD)
 namespace
 {
-    SharedMutex s_nvttLookupTablesMutex;
-    thread_local std::unique_ptr<nvtt::Context> t_nvttContext;
+    std::atomic_bool s_cacheWritesCancelled{ false };
 }
 
-DDSCache::NVTTContextScope::NVTTContextScope()
+void DDSCache::CancelWrites() noexcept
 {
-    if ( t_nvttContext == nullptr )
-    {
-        LockGuard<SharedMutex> tableRebuild( s_nvttLookupTablesMutex );
-        t_nvttContext = std::make_unique<nvtt::Context>();
-    }
-    _compressionLock = SharedLock<SharedMutex>( s_nvttLookupTablesMutex );
+    s_cacheWritesCancelled.store( true, std::memory_order_release );
 }
 
-DDSCache::NVTTContextScope::~NVTTContextScope() = default;
-
-nvtt::Compressor& DDSCache::NVTTContextScope::context() const noexcept
+void DDSCache::ResumeWrites() noexcept
 {
-    return *t_nvttContext;
+    s_cacheWritesCancelled.store( false, std::memory_order_release );
 }
-#endif //!IS_MACOS_BUILD
+
+bool DDSCache::WritesCancelled() noexcept
+{
+    return s_cacheWritesCancelled.load( std::memory_order_acquire );
+}
 
 DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std::string_view cacheFileName,
-                                      const std::function<bool( const ResourcePath& )>& generate )
+                                      const std::function<bool( const ResourcePath& )>& generate, const bool overwrite )
 {
+    if ( WritesCancelled() )
+    {
+        return { WriteStatus::CANCELLED, FileError::NONE };
+    }
+
     const ResourcePath cacheFilePath = cachePath / cacheFileName;
     const PathGuard guard( cacheFilePath );
 
@@ -325,7 +174,7 @@ DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std:
         }
     };
 
-    if ( fileExists( cacheFilePath ) )
+    if ( !overwrite && fileExists( cacheFilePath ) )
     {
         return { WriteStatus::ALREADY_EXISTS, FileError::NONE };
     }
@@ -338,7 +187,13 @@ DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std:
     }
 
     removeTempFile = true;
-    if ( !generate( cachePath / tempFileName ) )
+    const bool generated = generate( cachePath / tempFileName );
+    // A generator stopped by cancellation may have written an incomplete file, whatever it returned
+    if ( WritesCancelled() )
+    {
+        return { WriteStatus::CANCELLED, FileError::NONE };
+    }
+    if ( !generated )
     {
         return { WriteStatus::CONVERSION_ERROR, FileError::NONE };
     }
@@ -356,19 +211,7 @@ DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std:
 void OnStartup(const bool upperLeftOrigin)
 {
     s_useUpperLeftOrigin = upperLeftOrigin;
-
-    ilInit();
-    iluInit();
-    //ilutInit();
-    ilEnable(IL_FILE_OVERWRITE);
-    ilSetInteger(IL_KEEP_DXTC_DATA, IL_TRUE);
-    //ilutRenderer(ILUT_WIN32);
-    iluImageParameter(ILU_FILTER, ILU_SCALE_MITCHELL);
-}
-
-void OnShutdown()
-{
-    ilShutDown();
+    DDSCache::ResumeWrites();
 }
 
 bool UseUpperLeftOrigin() noexcept
@@ -440,10 +283,15 @@ bool ImageData::loadFromMemory( std::span<const Byte> data, const vec3<U16>& dim
 {
     _hasDummyData = data.empty();
 
+    // A buffer holding one full image per layer is split across the layers; anything smaller is shared by every layer
+    const size_t layerBytes = to_size( dimensions.x ) * dimensions.y * dimensions.z * numComponents;
+    const bool perLayerData = layerCount > 1u && layerBytes > 0u && data.size() >= layerBytes * layerCount;
+
     for ( U16 i = 0u; i < layerCount; ++i )
     {
+        const std::span<const Byte> layerData = perLayerData ? data.subspan( layerBytes * i, layerBytes ) : data;
         ImageLayer& layer = _layers.emplace_back();
-        if ( layer.allocateMip( data.data(), data.size(), dimensions.x, dimensions.y, dimensions.z, numComponents ) == nullptr )
+        if ( layer.allocateMip( layerData.data(), layerData.size(), dimensions.x, dimensions.y, dimensions.z, numComponents ) == nullptr )
         {
             return false;
         }
@@ -452,10 +300,152 @@ bool ImageData::loadFromMemory( std::span<const Byte> data, const vec3<U16>& dim
     return true;
 }
 
+bool ImageData::appendCompressedLayer( const std::span<const U8> rgba8, const U16 width, const U16 height, const CompressionSettings& settings )
+{
+    const GFXImageFormat format = ToImageFormat( settings._format );
+    if ( !_layers.empty() && (_format != format || _layers.front().getMip( 0u )->_dimensions != vec3<U16>( width, height, 1u )) )
+    {
+        return false;
+    }
+
+    vector<vector<Byte>> mips;
+    if ( !CompressMipChain( rgba8, width, height, settings, mips ) ||
+         (!_layers.empty() && mips.size() != _layers.front().mipCount()) )
+    {
+        return false;
+    }
+
+    ImageLayer& layer = _layers.emplace_back();
+    for ( size_t mip = 0u; mip < mips.size(); ++mip )
+    {
+        const U16 mipWidth = std::max<U16>( 1u, to_U16( width >> mip ) );
+        const U16 mipHeight = std::max<U16>( 1u, to_U16( height >> mip ) );
+        if ( layer.allocateMip( mips[mip].data(), mips[mip].size(), mipWidth, mipHeight, 1u, 0u ) == nullptr )
+        {
+            _layers.pop_back();
+            return false;
+        }
+    }
+
+    // The first level is decoded once for CPU inspection (getColour)
+    vector<U8>& decoded = layer.decompressedData();
+    decoded.resize( to_size( width ) * height * 4u );
+    if ( !DecompressBlocks( settings._format, mips.front(), width, height, decoded ) )
+    {
+        _layers.pop_back();
+        return false;
+    }
+
+    _format = format;
+    _dataType = GFXDataFormat::UNSIGNED_BYTE;
+    _bpp = 8u;
+    _hasDummyData = false;
+    ignoreAlphaChannelTransparency( !settings._alphaIsOpacity );
+    return true;
+}
+
+namespace
+{
+    [[nodiscard]] bool FlipRows( const ImportOptions& options ) noexcept
+    {
+        return options._applyImageOrigin && !UseUpperLeftOrigin();
+    }
+}
+
+string DDSCacheFileName( const std::string_view sourceName, const ImportOptions& options, const bool srgb, const bool sourceHasAlpha, const U64 sourceHash )
+{
+    bool fellBack = false;
+    const BlockFormat format = ResolveBlockFormat( options._outputFormat, fellBack );
+    const string encoding = Util::StringFormat( "{}|{}|{}|{}|{}|{}|{}|{}|{}|{:016x}",
+                                                Names::blockFormat[to_base( format )],
+                                                srgb,
+                                                options._isNormalMap,
+                                                sourceHasAlpha && options._alphaChannelTransparency,
+                                                options._skipMipMaps,
+                                                to_base( options._mipFilter ),
+                                                options._fastCompression,
+                                                FlipRows( options ),
+                                                Config::TextureCache::PROFILE_VERSION,
+                                                sourceHash );
+    return Util::StringFormat( "{}.{:016x}.{}", sourceName, _ID( encoding.c_str() ), Paths::Textures::g_ddsExtension );
+}
+
+ImageData::CacheLoadResult ImageData::loadDDSCache( const ResourcePath& path, const std::string_view name, const U32 sourceWidth, const U32 sourceHeight )
+{
+    vector<U8> fileData;
+    if ( !ReadWholeFile( path, name, fileData ) )
+    {
+        return CacheLoadResult::INVALID;
+    }
+
+    basist::dds_transcoder dds;
+    if ( !dds.init( fileData.data(), to_U32( fileData.size() ) ) )
+    {
+        return CacheLoadResult::INVALID;
+    }
+
+    BlockFormat format = BlockFormat::COUNT;
+    switch ( dds.get_source_kind() )
+    {
+        case basist::dds_transcoder::source_kind::cBC1: format = BlockFormat::BC1; break;
+        case basist::dds_transcoder::source_kind::cBC3: format = BlockFormat::BC3; break;
+        case basist::dds_transcoder::source_kind::cBC4: format = BlockFormat::BC4; break;
+        case basist::dds_transcoder::source_kind::cBC5: format = BlockFormat::BC5; break;
+        case basist::dds_transcoder::source_kind::cBC7: format = BlockFormat::BC7; break;
+        default: return CacheLoadResult::INVALID;
+    }
+
+    const GFXImageFormat imageFormat = ToImageFormat( format );
+    // A cache entry written for another source size is stale
+    if ( sourceWidth != 0u && sourceHeight != 0u && (dds.get_width() != sourceWidth || dds.get_height() != sourceHeight) )
+    {
+        return CacheLoadResult::INVALID;
+    }
+    if ( !_layers.empty() && (_format != imageFormat ||
+         _layers.front().getMip( 0u )->_dimensions != vec3<U16>( to_U16( dds.get_width() ), to_U16( dds.get_height() ), 1u )) )
+    {
+        return CacheLoadResult::LAYER_MISMATCH;
+    }
+
+    const U32 layerCount = std::max( 1u, dds.get_layers() ) * dds.get_faces();
+    const size_t firstNewLayer = _layers.size();
+    for ( U32 layerIndex = 0u; layerIndex < layerCount; ++layerIndex )
+    {
+        const U32 arrayLayer = layerIndex / dds.get_faces();
+        const U32 face = layerIndex % dds.get_faces();
+        ImageLayer& layer = _layers.emplace_back();
+        for ( U32 level = 0u; level < dds.get_levels(); ++level )
+        {
+            basist::dds_transcoder::slice_desc slice{};
+            if ( !dds.get_slice_desc( slice, level, arrayLayer, face ) || slice.m_ofs + slice.m_size > fileData.size() ||
+                 layer.allocateMip( fileData.data() + slice.m_ofs, slice.m_size, to_U16( slice.m_width ), to_U16( slice.m_height ), 1u, 0u ) == nullptr )
+            {
+                _layers.resize( firstNewLayer );
+                return CacheLoadResult::INVALID;
+            }
+        }
+
+        // The first level is decoded once for CPU inspection (getColour)
+        const LayerData* top = layer.getMip( 0u );
+        vector<U8>& decoded = layer.decompressedData();
+        decoded.resize( to_size( top->_dimensions.width ) * top->_dimensions.height * 4u );
+        if ( !DecompressBlocks( format, { static_cast<const Byte*>(top->data()), top->_size }, top->_dimensions.width, top->_dimensions.height, decoded ) )
+        {
+            _layers.resize( firstNewLayer );
+            return CacheLoadResult::INVALID;
+        }
+    }
+
+    _format = imageFormat;
+    _dataType = GFXDataFormat::UNSIGNED_BYTE;
+    _bpp = 8u;
+    _decodedPath = path / name;
+    return CacheLoadResult::LOADED;
+}
+
 bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name)
 {
     ImportOptions options{};
-    options._useDDSCache = false;
     return loadFromFile(context, srgb, refWidth, refHeight, path, name, options);
 }
 
@@ -730,20 +720,206 @@ namespace
     }
 }
 
+namespace
+{
+    constexpr std::string_view UNCOMPRESSED_EXTENSION = "dvdtex";
+    constexpr U32 UNCOMPRESSED_MAGIC = 0x58545644u; // "DVTX"
+    constexpr U16 UNCOMPRESSED_VERSION = 1u;
+    constexpr U16 UNCOMPRESSED_FLAG_DUMMY_ALPHA = 1u << 0u;
+
+    struct UncompressedHeader
+    {
+        U64 _payloadSize;
+        U32 _magic;
+        U16 _version;
+        U16 _flags;
+        U16 _width;
+        U16 _height;
+        U8 _dataType;
+        U8 _sourceDataType;
+        U8 _bitsPerPixel;
+        U8 _components;
+    };
+    static_assert( sizeof( UncompressedHeader ) == 24u );
+
+    void ReportCacheWrite( const DDSCache::WriteResult& result, const string& fullPath, const ResourcePath& cacheFilePath )
+    {
+        switch ( result._status )
+        {
+            case DDSCache::WriteStatus::CREATED:
+            case DDSCache::WriteStatus::ALREADY_EXISTS:
+                break;
+            case DDSCache::WriteStatus::CANCELLED:
+                Console::printfn( "Abandoned DDS cache conversion of [ {} ] at shutdown.", fullPath );
+                break;
+            case DDSCache::WriteStatus::DIRECTORY_ERROR:
+            case DDSCache::WriteStatus::MOVE_ERROR:
+                Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_WRITE_ERROR" ),
+                                  cacheFilePath, Divide::Names::fileError[to_base( result._error )] );
+                break;
+            case DDSCache::WriteStatus::CONVERSION_ERROR:
+                Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_CONVERSION_ERROR" ), fullPath, cacheFilePath );
+                break;
+            default:
+                DIVIDE_UNEXPECTED_CALL();
+        }
+    }
+}
+
+string UncompressedCacheFileName( const std::string_view sourceName, const bool srgb, const bool flipRows, const GFXDataFormat requestedFormat,
+                                  const U16 refWidth, const U16 refHeight, const U64 sourceHash )
+{
+    const string encoding = Util::StringFormat( "raw|{}|{}|{}|{}x{}|{}|{:016x}",
+                                                srgb,
+                                                to_base( requestedFormat ),
+                                                flipRows,
+                                                refWidth,
+                                                refHeight,
+                                                Config::TextureCache::PROFILE_VERSION,
+                                                sourceHash );
+    return Util::StringFormat( "{}.{:016x}.{}", sourceName, _ID( encoding.c_str() ), UNCOMPRESSED_EXTENSION );
+}
+
+bool ImageData::writeUncompressedCache( const ResourcePath& filePath, const size_t layerIndex ) const
+{
+    if ( layerIndex >= _layers.size() )
+    {
+        return false;
+    }
+
+    const LayerData* mip = _layers[layerIndex].getMip( 0u );
+    if ( mip == nullptr || mip->data() == nullptr || mip->_size == 0u )
+    {
+        return false;
+    }
+
+    const UncompressedHeader header
+    {
+        ._payloadSize = mip->_size,
+        ._magic = UNCOMPRESSED_MAGIC,
+        ._version = UNCOMPRESSED_VERSION,
+        ._flags = _hasDummyAlphaChannel ? UNCOMPRESSED_FLAG_DUMMY_ALPHA : to_U16( 0u ),
+        ._width = mip->_dimensions.width,
+        ._height = mip->_dimensions.height,
+        ._dataType = to_base( _dataType ),
+        ._sourceDataType = to_base( _sourceDataType ),
+        ._bitsPerPixel = _bpp,
+        ._components = to_U8( _format == GFXImageFormat::RED ? 1u : _format == GFXImageFormat::RG ? 2u : 4u )
+    };
+
+    std::ofstream stream( filePath.fileSystemPath(), std::ios::binary | std::ios::trunc );
+    return stream &&
+           stream.write( reinterpret_cast<const char*>( &header ), sizeof( header ) ) &&
+           stream.write( static_cast<const char*>( mip->data() ), to_I64( mip->_size ) );
+}
+
+bool ImageData::loadUncompressedCache( const ResourcePath& path, const std::string_view name )
+{
+    std::ifstream stream( (path / name).fileSystemPath(), std::ios::binary | std::ios::ate );
+    if ( !stream )
+    {
+        return false;
+    }
+    const std::streamoff fileEnd = stream.tellg();
+    if ( fileEnd <= 0 )
+    {
+        return false;
+    }
+    const size_t fileSize = to_size( fileEnd );
+    stream.seekg( 0 );
+
+    UncompressedHeader header;
+    if ( fileSize < sizeof( header ) || !stream.read( reinterpret_cast<char*>( &header ), sizeof( header ) ) )
+    {
+        return false;
+    }
+
+    U8 bytesPerComponent = 0u;
+    switch ( static_cast<GFXDataFormat>(header._dataType) )
+    {
+        case GFXDataFormat::UNSIGNED_BYTE: bytesPerComponent = 1u; break;
+        case GFXDataFormat::UNSIGNED_SHORT:
+        case GFXDataFormat::FLOAT_16: bytesPerComponent = 2u; break;
+        case GFXDataFormat::UNSIGNED_INT:
+        case GFXDataFormat::FLOAT_32: bytesPerComponent = 4u; break;
+        default: return false;
+    }
+
+    const size_t expectedBytes = to_size( header._width ) * header._height * header._bitsPerPixel / 8u;
+    if ( header._magic != UNCOMPRESSED_MAGIC || header._version != UNCOMPRESSED_VERSION ||
+         header._width == 0u || header._height == 0u ||
+         header._components == 0u || header._components == 3u || header._components > 4u ||
+         header._bitsPerPixel != to_U32( header._components ) * bytesPerComponent * 8u ||
+         header._sourceDataType > to_base( SourceDataType::UINT ) ||
+         header._payloadSize != expectedBytes || fileSize != sizeof( header ) + expectedBytes )
+    {
+        return false;
+    }
+
+    ImageLayer& layer = _layers.emplace_back();
+    U8* texels = layer.allocateMip<U8>( expectedBytes, header._width, header._height, 1u, header._components );
+    if ( texels == nullptr || !stream.read( reinterpret_cast<char*>( texels ), to_I64( expectedBytes ) ) )
+    {
+        _layers.pop_back();
+        return false;
+    }
+
+    _dataType = static_cast<GFXDataFormat>(header._dataType);
+    _sourceDataType = static_cast<SourceDataType>(header._sourceDataType);
+    _bpp = header._bitsPerPixel;
+    _format = header._components == 1u ? GFXImageFormat::RED : header._components == 2u ? GFXImageFormat::RG : GFXImageFormat::RGBA;
+    _hasDummyAlphaChannel = (header._flags & UNCOMPRESSED_FLAG_DUMMY_ALPHA) != 0u;
+    if ( _hasDummyAlphaChannel )
+    {
+        _ignoreAlphaChannelTransparency = true;
+    }
+    _decodedPath = _path / _name;
+    return true;
+}
+
+bool ImageData::loadUncooked( const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name )
+{
+    ImportOptions rawOptions{};
+    rawOptions._skipMipMaps = true;
+    return loadUncooked( rawOptions, srgb, refWidth, refHeight, path, name );
+}
+
+bool ImageData::loadUncooked( const ImportOptions& options, const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name )
+{
+    _path = path;
+    _name = name;
+    _hasDummyAlphaChannel = false;
+
+    vector<U8> bytes;
+    if ( !ReadWholeFile( path, name, bytes ) )
+    {
+        return false;
+    }
+
+    return decodeSource( { bytes.data(), bytes.size() }, options, srgb, FlipRows( options ), refWidth, refHeight );
+}
+
 bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name, ImportOptions& options, const bool isRetry)
 {
     _path = path;
     _name = name;
 
+    const bool earlierLayersHaveAlpha = !_layers.empty() && !_hasDummyAlphaChannel;
     _hasDummyAlphaChannel = false;
     ignoreAlphaChannelTransparency(!options._alphaChannelTransparency);
 
-    // We can handle DDS files directly in a very FATAL way
+    // Authored DDS files are uploaded as authored, not re-encoded through the cache
     if (hasExtension(_name, Paths::Textures::g_ddsExtension))
     {
-        _loadingData._loadedDDSData = loadDDS_NVTT(srgb, refWidth, refHeight, _path, _name);
+        _loadingData._loadedDDSData = loadDDS(srgb, options._alphaChannelTransparency, refWidth, refHeight, _path, _name);
         if ( _loadingData._loadedDDSData ) [[likely]]
         {
+            // The array is opaque only when every layer is
+            if ( earlierLayersHaveAlpha && _hasDummyAlphaChannel )
+            {
+                _hasDummyAlphaChannel = false;
+                ignoreAlphaChannelTransparency(!options._alphaChannelTransparency);
+            }
             ++_loadingData._fileIndex;
 
             return true;
@@ -752,208 +928,175 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         return false;
     }
 
-    const string fullPath = (_path / _name).string();
+    const ResourcePath sourceFilePath = path / name;
+    const string fullPath = sourceFilePath.string();
 
-    FILE* f = stbi__fopen(fullPath.c_str(), "rb");
-    if ( !f )
+    // The source is read at most once per load: the hash, the cook and the first-load decode share these bytes
+    const auto sourceBytes = std::make_shared<vector<U8>>();
+    U64 sourceHash = 0u;
+    if ( !SourceIndex::ContentHash( sourceFilePath, sourceHash, sourceBytes.get() ) )
     {
         return false;
     }
-    SCOPE_EXIT
+    const auto readSourceBytes = [&]() -> std::span<const U8>
     {
-        fclose(f);
+        if ( sourceBytes->empty() && !ReadWholeFile( path, name, *sourceBytes ) )
+        {
+            return {};
+        }
+        return { sourceBytes->data(), sourceBytes->size() };
     };
 
-    I32 width = 0, height = 0, comp = 0;
-
-    stbi_uc* dataLDR = nullptr;
-    stbi__uint16* data16Bit = nullptr;
-    F32* dataHDR = nullptr;
-    U32* dataUINT = nullptr;
-    glm::detail::hdata* dataHalf = nullptr;
-
-    _sourceDataType = SourceDataType::BYTE;
-
-    if ( stbi_is_hdr_from_file( f ) == 1 )
+    I32 sourceWidth = 0, sourceHeight = 0, sourceComponents = 0;
+    SourceDataType probedType = SourceDataType::BYTE;
     {
-        _sourceDataType = SourceDataType::FLOAT;
+        FILE* f = stbi__fopen( fullPath.c_str(), "rb" );
+        if ( !f )
+        {
+            return false;
+        }
+        SCOPE_EXIT
+        {
+            fclose( f );
+        };
+
+        if ( stbi_is_hdr_from_file( f ) == 1 )
+        {
+            probedType = SourceDataType::FLOAT;
+        }
+        else if ( stbi_is_16_bit_from_file( f ) == 1 )
+        {
+            probedType = SourceDataType::SHORT;
+        }
+
+        if ( stbi_info_from_file( f, &sourceWidth, &sourceHeight, &sourceComponents ) != 1 )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_IMAGETOOLS_INVALID_IMAGE_FILE" ), fullPath, stbi_failure_reason() );
+            return false;
+        }
     }
-    else if ( stbi_is_16_bit_from_file( f ) == 1 )
+    const bool sourceHasAlpha = sourceComponents == 2 || sourceComponents == 4;
+
+    // The first file decides the layout of every later layer
+    if ( _loadingData._fileIndex == 0u )
     {
-        _sourceDataType = SourceDataType::SHORT;
+        _loadingData._uncompressed = probedType != SourceDataType::BYTE ||
+                                     options._outputFormat == ImageOutputFormat::UNCOMPRESSED ||
+                                     (_requestedDataFormat != GFXDataFormat::COUNT && _requestedDataFormat != GFXDataFormat::UNSIGNED_BYTE);
     }
 
-    bool useCache = Texture::UseTextureDDSCache() && options._useDDSCache;
+    // With the cache switched off every load recooks, writes the entry and uses the result
+    const bool forceCook = !Texture::UseTextureDDSCache();
+    const ResourcePath cachePath = DDSCache::CacheDirectory( _path );
 
-    if ( _loadingData._fileIndex == 0u && _sourceDataType != SourceDataType::BYTE)
+    if ( _loadingData._uncompressed )
     {
-        options._useDDSCache = false;
-        useCache = false;
+        const bool flipRows = FlipRows( options );
+        const string cacheFileName = UncompressedCacheFileName( _name, srgb, flipRows, _requestedDataFormat, refWidth, refHeight, sourceHash );
+        bool replaceEntry = forceCook;
+        if ( !forceCook && fileExists( cachePath / cacheFileName ) )
+        {
+            if ( loadUncompressedCache( cachePath, cacheFileName ) )
+            {
+                ++_loadingData._fileIndex;
+                return true;
+            }
+
+            Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LOAD_ERROR" ), cachePath / cacheFileName );
+            replaceEntry = true;
+        }
+
+        const std::span<const U8> bytes = readSourceBytes();
+        if ( bytes.empty() )
+        {
+            return false;
+        }
+        const size_t layerCount = _layers.size();
+        ImportOptions singleLevelOptions = options;
+        singleLevelOptions._skipMipMaps = true;
+        if ( !decodeSource( bytes, singleLevelOptions, srgb, flipRows, refWidth, refHeight ) )
+        {
+            return false;
+        }
+
+        const DDSCache::WriteResult result = DDSCache::Write( cachePath, cacheFileName, [this, layerCount]( const ResourcePath& cacheFilePathTemp )
+        {
+            return writeUncompressedCache( cacheFilePathTemp, layerCount );
+        }, replaceEntry );
+        ReportCacheWrite( result, fullPath, cachePath / cacheFileName );
+        return true;
     }
 
-#if defined(IS_MACOS_BUILD)
-    const bool createDDS = false;
-#else
-    const bool createDDS = useCache || _loadingData._createdDDSData;
-#endif
-
-    // We either want to convert or we already have DDS faces/layers
-    if ( _loadingData._fileIndex > 0u)
+    // Layers after the first follow the first: they wait for their cook only when it was loaded as cooked data
+    bool useCache = true;
+    if ( _loadingData._fileIndex > 0u )
     {
         useCache = _loadingData._loadedDDSData;
-        options._useDDSCache = useCache;
-        options._waitForDDSConversion = useCache;
     }
+    const bool waitForConversion = forceCook || (_loadingData._fileIndex > 0u ? useCache : options._waitForDDSConversion);
 
-    if ( createDDS )
     {
-#if defined(IS_MACOS_BUILD)
-        _loadingData._createdDDSData = false;
-#else //IS_MACOS_BUILD
         _loadingData._createdDDSData = true;
 
-        const ResourcePath cachePath = DDSCache::CacheDirectory( _path );
-
-        const string cacheFileName = Util::StringFormat("{}.{}", _name, Paths::Textures::g_ddsExtension);
-
+        const string cacheFileName = DDSCacheFileName( _name, options, srgb, sourceHasAlpha, sourceHash );
         const ResourcePath cacheFilePath = cachePath / cacheFileName;
 
         Task* ddsConversionTask = nullptr;
-        if ( !fileExists(ResourcePath{ cacheFilePath }) )
+        if ( forceCook || !fileExists(cacheFilePath) )
         {
-            ddsConversionTask = CreateTask( [fullPath, cacheFilePath, cachePath, cacheFileName, options]( const Task& )
+            if ( readSourceBytes().empty() )
+            {
+                return false;
+            }
+
+            const bool flip = FlipRows( options );
+            ddsConversionTask = CreateTask( [sourceBytes, fullPath, cacheFilePath, cachePath, cacheFileName, options, srgb, sourceHasAlpha, flip, forceCook]( const Task& )
             {
                 const DDSCache::WriteResult result = DDSCache::Write( cachePath, cacheFileName, [&]( const ResourcePath& cacheFilePathTemp )
                 {
-                    nvtt::Surface image;
-                    bool hasAlpha = false;
-                    if ( !image.load(fullPath.c_str(), &hasAlpha) )
+                    // Decoded in upload row order, so the cache is stored the way it is uploaded and never flipped on load
+                    stbi_set_flip_vertically_on_load_thread( flip ? 1 : 0 );
+                    I32 width = 0, height = 0, components = 0;
+                    stbi_uc* texels = stbi_load_from_memory( sourceBytes->data(), to_I32( sourceBytes->size() ), &width, &height, &components, STBI_rgb_alpha );
+                    if ( texels == nullptr )
+                    {
+                        return false;
+                    }
+                    SCOPE_EXIT
+                    {
+                        stbi_image_free( texels );
+                    };
+                    if ( width <= 0 || height <= 0 || width > U16_MAX || height > U16_MAX )
                     {
                         return false;
                     }
 
-                    const DDSCache::NVTTContextScope contextScope;
-                    nvtt::Context& context = contextScope.context();
-                    context.enableCudaAcceleration(true);
-
-                    image.setNormalMap(options._isNormalMap);
-
-                    constexpr bool isGreyScale = false;
-                    const nvtt::Format outputFormat = nvttHelpers::getNVTTFormat(options._outputFormat, options._isNormalMap, hasAlpha, isGreyScale);
-
-                    // Setup compression options.
-                    nvtt::CompressionOptions compressionOptions;
-                    compressionOptions.setFormat(outputFormat);
-                    compressionOptions.setQuality(options._fastCompression ? nvtt::Quality::Quality_Fastest : nvtt::Quality::Quality_Normal);
-                    if (nvttHelpers::isBC1n(outputFormat, options._isNormalMap))
+                    bool fellBack = false;
+                    CompressionSettings settings = MipFilterSettings( options, srgb, sourceHasAlpha && options._alphaChannelTransparency );
+                    settings._format = ResolveBlockFormat( options._outputFormat, fellBack );
+                    if ( fellBack )
                     {
-                        compressionOptions.setColorWeights(1, 1, 0);
+                        Console::warnfn( LOCALE_STR( "WARN_IMAGE_TOOLS_OUTPUT_FORMAT_FALLBACK" ), fullPath, Names::blockFormat[to_base( settings._format )] );
                     }
+                    settings._generateMips = !options._skipMipMaps;
+                    settings._fast = options._fastCompression;
+                    settings._stop = &DDSCache::WritesCancelled;
 
-                    nvttHelpers::ErrorHandler errorHandler;
-                    nvtt::OutputOptions outputOptions;
-                    outputOptions.setFileName(cacheFilePathTemp.string().c_str());
-                    outputOptions.setErrorHandler(&errorHandler);
-                    outputOptions.setContainer(nvtt::Container_DDS);
-                    outputOptions.setSrgbFlag(options._outputSRGB);
+                    const U16 levelWidth = to_U16( width );
+                    const U16 levelHeight = to_U16( height );
+                    vector<vector<Byte>> mips;
+                    return CompressMipChain( { texels, to_size( width ) * height * 4u }, levelWidth, levelHeight, settings, mips ) &&
+                           WriteDDS( cacheFilePathTemp, settings._format, srgb, levelWidth, levelHeight, mips );
+                }, forceCook );
 
-                    switch (outputFormat)
-                    {
-                        case nvtt::Format_BC6:
-                            compressionOptions.setPixelType(nvtt::PixelType_UnsignedFloat);
-                            outputOptions.setContainer(nvtt::Container_DDS10);
-                            break;
-                        case nvtt::Format_BC7:
-                            outputOptions.setContainer(nvtt::Container_DDS10);
-                            break;
-                        case nvtt::Format_BC2:
-                            compressionOptions.setQuantization(/*color dithering*/false, /*alpha dithering*/true, /*binary alpha*/false); // Dither alpha when using BC2.
-                            break;
-                        case nvtt::Format_BC1a:
-                            compressionOptions.setQuantization(/*color dithering*/false, /*alpha dithering*/true, /*binary alpha*/true, 127); // Binary alpha when using BC1a.
-                            break;
-                        default:
-                            break;
-                    }
-
-                    const I32 mipCount = options._skipMipMaps ? 1 : image.countMipmaps();
-                    if ( !context.outputHeader(image, mipCount, compressionOptions, outputOptions) ||
-                         errorHandler._failed.load( std::memory_order_relaxed ) )
-                    {
-                        return false;
-                    }
-                    
-                    F32 coverage = 0.f;
-                    if (options._isNormalMap)
-                    {
-                        image.expandNormals(2.f, -1.f);
-                        image.normalizeNormalMap();
-                        image.packNormals();
-                    }
-                    else if (hasAlpha && options._alphaChannelTransparency)
-                    {
-                        coverage = image.alphaTestCoverage(Config::ALPHA_DISCARD_THRESHOLD);
-                        image.setAlphaMode(nvtt::AlphaMode::AlphaMode_Transparency);
-                    }
-
-                    if ( !context.compress(image, 0, 0, compressionOptions, outputOptions) ||
-                         errorHandler._failed.load( std::memory_order_relaxed ) )
-                    {
-                        return false;
-                    }
-
-                    // Build and output mipmaps.
-                    if (!options._skipMipMaps)
-                    {
-                        I32 m = 1;
-                        while (image.buildNextMipmap(nvttHelpers::getNVTTMipFilter(options._mipFilter)))
-                        {
-                            if (options._isNormalMap)
-                            {
-                                image.expandNormals(2.f, -1.f);
-                                image.normalizeNormalMap();
-                                image.packNormals();
-                            }
-                            else if (hasAlpha && options._alphaChannelTransparency)
-                            {
-                                image.scaleAlphaToCoverage(coverage, Config::ALPHA_DISCARD_THRESHOLD);
-                            }
-
-                            if ( !context.compress(image, 0, m, compressionOptions, outputOptions) ||
-                                 errorHandler._failed.load( std::memory_order_relaxed ) )
-                            {
-                                return false;
-                            }
-
-                            m++;
-                        }
-                    }
-                    return true;
-                } );
-
-                switch ( result._status )
-                {
-                    case DDSCache::WriteStatus::CREATED:
-                    case DDSCache::WriteStatus::ALREADY_EXISTS:
-                        break;
-                    case DDSCache::WriteStatus::DIRECTORY_ERROR:
-                    case DDSCache::WriteStatus::MOVE_ERROR:
-                        Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_WRITE_ERROR" ),
-                                          cacheFilePath, Names::fileError[to_base( result._error )] );
-                        break;
-                    case DDSCache::WriteStatus::CONVERSION_ERROR:
-                        Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_CONVERSION_ERROR" ), fullPath, cacheFilePath );
-                        break;
-                    default:
-                        DIVIDE_UNEXPECTED_CALL();
-                }
+                ReportCacheWrite( result, fullPath, cacheFilePath );
             });
 
             context.taskPool(TaskPoolType::HIGH_PRIORITY).enqueue
             (
                 *ddsConversionTask,
-                options._waitForDDSConversion ? TaskPriority::REALTIME
-                                              : TaskPriority::DONT_CARE 
+                waitForConversion ? TaskPriority::REALTIME
+                                  : TaskPriority::DONT_CARE 
             );
         }
 
@@ -964,7 +1107,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             if ( ddsConversionTask != nullptr )
             {
                 // ... in which case, see if we need to wait for it
-                if (options._waitForDDSConversion || _loadingData._loadedDDSData) 
+                if ( waitForConversion || _loadingData._loadedDDSData )
                 {
                     context.taskPool(TaskPoolType::HIGH_PRIORITY).wait( *ddsConversionTask );
                     ddsConversionTask = nullptr;
@@ -973,15 +1116,24 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             // A completed conversion must be loaded just like an existing cache entry.
             if ( ddsConversionTask == nullptr && fileExists( cacheFilePath ) )
             {
+                const bool sizeMatches = refWidth == 0u || refHeight == 0u || (refWidth == sourceWidth && refHeight == sourceHeight);
                 // Try and load it normally...
-                if (loadDDS_NVTT( srgb, refWidth, refHeight, cachePath, cacheFileName ))
+                const CacheLoadResult cacheLoad = sizeMatches ? loadDDSCache( cachePath, cacheFileName, to_U32( std::max( sourceWidth, 0 ) ), to_U32( std::max( sourceHeight, 0 ) ) )
+                                                              : CacheLoadResult::INVALID;
+                if ( cacheLoad == CacheLoadResult::LOADED )
                 {
                     _loadingData._loadedDDSData = true;
                     ++_loadingData._fileIndex;
                     return true;
                 }
+                // A valid entry that does not fit the array is kept; converting it again would produce the same file
+                if ( cacheLoad == CacheLoadResult::LAYER_MISMATCH )
+                {
+                    Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LAYER_MISMATCH" ), cachePath / cacheFileName );
+                    return false;
+                }
                 // But if we fail, maybe the file is corrupt since it passed the existence check?
-                else
+                if ( sizeMatches )
                 {
                     // Warn about it and retry only once
                     Console::errorfn(LOCALE_STR("ERROR_IMAGE_TOOLS_DDS_LOAD_ERROR"), cachePath / cacheFileName );
@@ -1001,21 +1153,51 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
 
             if ( ddsConversionTask == nullptr && _loadingData._loadedDDSData )
             {
-                Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LAYER_REQUIRED" ), cacheFilePath );
+                if ( !DDSCache::WritesCancelled() )
+                {
+                    Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LAYER_REQUIRED" ), cacheFilePath );
+                }
                 return false;
             }
         }
-#       endif //!IS_MACOS_BUILD
     }
 
-    // At this point, we either don't care about DDS versions, or we utterly failed to create a DDS cached file, so just load the original image
-    stbi_set_flip_vertically_on_load_thread(UseUpperLeftOrigin() ? 0 : 1); //< If TRUE: flip the image vertically, so the first pixel in the output array is the bottom left
+    // The cook is still running, or it failed: use the processed but uncompressed source until the cooked file is ready
+    const std::span<const U8> bytes = readSourceBytes();
+    return !bytes.empty() && decodeSource( bytes, options, srgb, FlipRows( options ), refWidth, refHeight );
+}
+
+bool ImageData::decodeSource( const std::span<const U8> source, const ImportOptions& options, const bool srgb, const bool flipRows, const U16 refWidth, const U16 refHeight )
+{
+    const string fullPath = (_path / _name).string();
+    const stbi_uc* sourceData = source.data();
+    const I32 sourceSize = to_I32( source.size() );
+
+    I32 width = 0, height = 0, comp = 0;
+
+    stbi_uc* dataLDR = nullptr;
+    stbi__uint16* data16Bit = nullptr;
+    F32* dataHDR = nullptr;
+    U32* dataUINT = nullptr;
+    glm::detail::hdata* dataHalf = nullptr;
+
+    _sourceDataType = SourceDataType::BYTE;
+    if ( stbi_is_hdr_from_memory( sourceData, sourceSize ) == 1 )
+    {
+        _sourceDataType = SourceDataType::FLOAT;
+    }
+    else if ( stbi_is_16_bit_from_memory( sourceData, sourceSize ) == 1 )
+    {
+        _sourceDataType = SourceDataType::SHORT;
+    }
+
+    stbi_set_flip_vertically_on_load_thread(flipRows ? 1 : 0); //< If TRUE: flip the image vertically, so the first pixel in the output array is the bottom left
 
     _hasDummyAlphaChannel = false;
     bool expandToRGBA = false;
     {
         I32 x, y, n;
-        if (stbi_info_from_file(f, &x, &y, &n))
+        if (stbi_info_from_memory( sourceData, sourceSize, &x, &y, &n ))
         {
             if (n == 3)
             {
@@ -1042,17 +1224,17 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     {
         case SourceDataType::FLOAT:
         {
-            dataHDR = stbi_loadf_from_file( f, &width, &height, &comp, req_comp );
+            dataHDR = stbi_loadf_from_memory( sourceData, sourceSize, &width, &height, &comp, req_comp );
             _dataType = GFXDataFormat::FLOAT_32;
         } break;
         case SourceDataType::SHORT:
         {
-            data16Bit = stbi_load_from_file_16( f, &width, &height, &comp, req_comp );
+            data16Bit = stbi_load_16_from_memory( sourceData, sourceSize, &width, &height, &comp, req_comp );
             _dataType = GFXDataFormat::UNSIGNED_SHORT;
         } break;
         case SourceDataType::BYTE:
         {
-            dataLDR = stbi_load_from_file( f, &width, &height, &comp, req_comp );
+            dataLDR = stbi_load_from_memory( sourceData, sourceSize, &width, &height, &comp, req_comp );
             _dataType = GFXDataFormat::UNSIGNED_BYTE;
         } break;
         default: break;
@@ -1287,6 +1469,22 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     else if (dataLDR != nullptr)
     {
         ret = layer.allocateMip(dataLDR, dataSize, to_U16(width), to_U16(height), 1u, to_U8(comp));
+
+        // Alpha-tested textures keep their coverage on every level, matching their DDS cache copy. Later array layers follow
+        // the first layer so every layer has the same mip count.
+        const bool alphaIsOpacity = comp == 4 && !_hasDummyAlphaChannel && options._alphaChannelTransparency && !options._isNormalMap;
+        const bool firstLayer = _layers.size() == 1u;
+        if ( ret && comp == 4 && !options._skipMipMaps && (firstLayer ? alphaIsOpacity : _layers.front().mipCount() > 1u) )
+        {
+            vector<vector<U8>> levels;
+            ret = GenerateLowerMips( { dataLDR, dataSize }, to_U16( width ), to_U16( height ), MipFilterSettings( options, srgb, alphaIsOpacity ), levels );
+            for ( size_t level = 0u; ret && level < levels.size(); ++level )
+            {
+                const U16 levelWidth = std::max<U16>( 1u, to_U16( width >> (level + 1u) ) );
+                const U16 levelHeight = std::max<U16>( 1u, to_U16( height >> (level + 1u) ) );
+                ret = layer.allocateMip( levels[level].data(), levels[level].size(), levelWidth, levelHeight, 1u, to_U8( comp ) ) != nullptr;
+            }
+        }
         stbi_image_free(dataLDR);
     }
     else
@@ -1296,330 +1494,333 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
 
     if ( ret )
     {
-        _decodedPath = path / name;
+        _decodedPath = _path / _name;
     }
     ++_loadingData._fileIndex;
     return ret;
 }
 
-bool ImageData::loadDDS_NVTT([[maybe_unused]] const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name)
+namespace
 {
-    //ToDo: Use a better DDS loader
-    return loadDDS_IL(srgb, refWidth, refHeight, path, name);
-}
+    using DDSSourceKind = basist::dds_transcoder::source_kind;
 
-bool ImageData::loadDDS_IL([[maybe_unused]] const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name)
-{
-
-    LockGuard<SharedMutex> lock(s_imageLoadingMutex);
-    string devilErrors;
-
-    ILuint imageID = 0u;
-    ilGenImages(1, &imageID);
-    ilBindImage(imageID);
-    SCOPE_EXIT
+    /// Reverses the order of the first rowCount rows, each rowBits wide, packed from bit 0
+    [[nodiscard]] U64 FlipPackedRows( const U64 bits, const U32 rowBits, const U32 rowCount ) noexcept
     {
-        ilDeleteImage(imageID);
-        if ( checkError( devilErrors ) )
+        const U64 rowMask = (1ull << rowBits) - 1ull;
+        U64 result = bits;
+        for ( U32 row = 0u; row < rowCount; ++row )
         {
-            Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DEVIL_ERROR" ), devilErrors );
+            const U32 source = rowCount - 1u - row;
+            result &= ~(rowMask << (row * rowBits));
+            result |= ((bits >> (source * rowBits)) & rowMask) << (row * rowBits);
         }
-    };
-    
-    if (checkError( devilErrors ))
-    {
-        Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DEVIL_ERROR" ), devilErrors );
+        return result;
     }
 
-
-    const string fullPath = (path / name).string();
-    if (ilLoadImage(fullPath.c_str() ) == IL_FALSE)
+    void FlipPackedBytes( U8* data, const U32 byteCount, const U32 rowBits, const U32 rowCount ) noexcept
     {
-        if ( checkError( devilErrors ) )
+        U64 bits = 0u;
+        std::memcpy( &bits, data, byteCount );
+        bits = FlipPackedRows( bits, rowBits, rowCount );
+        std::memcpy( data, &bits, byteCount );
+    }
+
+    /// BC1 colour block: two endpoints, then one byte of 2-bit indices per row
+    void FlipColourBlock( U8* block, const U32 rowCount ) noexcept
+    {
+        FlipPackedBytes( block + 4u, 4u, 8u, rowCount );
+    }
+
+    /// BC3 alpha and BC4 block: two endpoints, then 12 bits of 3-bit indices per row
+    void FlipAlphaBlock( U8* block, const U32 rowCount ) noexcept
+    {
+        FlipPackedBytes( block + 2u, 6u, 12u, rowCount );
+    }
+
+    [[nodiscard]] bool CanFlipBlocks( const DDSSourceKind kind ) noexcept
+    {
+        switch ( kind )
         {
-            Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DEVIL_ERROR" ), devilErrors );
+            case DDSSourceKind::cBC1:
+            case DDSSourceKind::cBC2:
+            case DDSSourceKind::cBC3:
+            case DDSSourceKind::cBC4:
+            case DDSSourceKind::cBC5: return true;
+            default: break;
         }
-        Console::errorfn(LOCALE_STR("ERROR_IMAGETOOLS_INVALID_IMAGE_FILE"), fullPath, LOCALE_STR("ERROR_UNKNOWN") );
         return false;
     }
-    
-    const ILint dxtFormat = ilGetInteger(IL_DXTC_DATA_FORMAT);
-    const bool compressed = dxtFormat == IL_DXT1 ||
-                            dxtFormat == IL_DXT1A||
-                            dxtFormat == IL_DXT2 ||
-                            dxtFormat == IL_DXT3 ||
-                            dxtFormat == IL_DXT4 ||
-                            dxtFormat == IL_DXT5;
 
-
-    const auto flipActiveMip = [&]() {
-        if (!s_useUpperLeftOrigin)
-        {
-            if (compressed)
-            {
-                ilFlipSurfaceDxtcData();
-            } 
-            else
-            {
-                iluFlipImage();
-            }
-
-            if ( checkError( devilErrors ) )
-            {
-                Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DEVIL_ERROR" ), devilErrors );
-            }
-        }
-    };
-
-    ILinfo imageInfo;
-    iluGetImageInfo(&imageInfo);
-    if ( checkError( devilErrors ) )
+    /// Flips one level of BC1 to BC5 blocks vertically. Every row of a level shorter than a block is valid, so
+    /// only levels whose height is a multiple of 4 or below 4 can be flipped without decoding.
+    void FlipBlocksVertically( const DDSSourceKind kind, const std::span<U8> blocks, const U32 width, const U32 height ) noexcept
     {
-        Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DEVIL_ERROR" ), devilErrors );
-    }
+        const size_t blockBytes = kind == DDSSourceKind::cBC1 || kind == DDSSourceKind::cBC4 ? 8u : 16u;
+        const U32 blocksX = std::max( 1u, (width + 3u) / 4u );
+        const U32 blocksY = std::max( 1u, (height + 3u) / 4u );
+        const size_t rowBytes = blocksX * blockBytes;
+        const U32 rowCount = std::min( height, 4u );
 
-    // Avoid, double, longs, unsigned ints, etc
-    if (imageInfo.Type != IL_BYTE && imageInfo.Type != IL_UNSIGNED_BYTE &&
-        imageInfo.Type != IL_FLOAT &&
-        imageInfo.Type != IL_UNSIGNED_SHORT && imageInfo.Type != IL_SHORT) {
-        ilConvertImage(imageInfo.Format, IL_FLOAT);
-        imageInfo.Type = IL_FLOAT;
-        if ( checkError( devilErrors ) )
+        for ( U32 row = 0u; row < blocksY / 2u; ++row )
         {
-            Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DEVIL_ERROR" ), devilErrors );
+            eastl::swap_ranges( blocks.data() + row * rowBytes, blocks.data() + (row + 1u) * rowBytes, blocks.data() + (blocksY - 1u - row) * rowBytes );
         }
-    }
 
-    ILint channelCount = ilGetInteger(IL_IMAGE_CHANNELS);
-    // We don't support paletted images (or RGB8 in Vulkan)
-    if (imageInfo.Format == IL_COLOUR_INDEX || (channelCount == 3 && imageInfo.Type == IL_UNSIGNED_BYTE) )
-    {
-        Console::warnfn( LOCALE_STR( "WARN_IMAGETOOLS_RGB_FORMAT" ), fullPath );
-
-        ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE);
-        imageInfo.Format = IL_RGBA;
-        imageInfo.Type = IL_UNSIGNED_BYTE;
-        channelCount = 4u;
-        if ( checkError( devilErrors ) )
+        for ( size_t offset = 0u; offset + blockBytes <= blocksY * rowBytes; offset += blockBytes )
         {
-            Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DEVIL_ERROR" ), devilErrors );
-        }
-    }
-
-    size_t storageSizeFactor = 1u;
-    switch (imageInfo.Type) {
-        case IL_BYTE:
-            _dataType = GFXDataFormat::SIGNED_BYTE;
-            _sourceDataType = SourceDataType::BYTE;
-            break;
-        case IL_UNSIGNED_BYTE:
-            _dataType = GFXDataFormat::UNSIGNED_BYTE;
-            _sourceDataType = SourceDataType::BYTE;
-            break;
-        case IL_SHORT:
-            _dataType = GFXDataFormat::SIGNED_SHORT;
-            _sourceDataType = SourceDataType::SHORT;
-            storageSizeFactor = 2;
-            break;
-        case IL_UNSIGNED_SHORT:
-            _dataType = GFXDataFormat::UNSIGNED_SHORT;
-            _sourceDataType = SourceDataType::SHORT;
-            storageSizeFactor = 2;
-            break;
-        case IL_FLOAT:
-            _dataType = GFXDataFormat::FLOAT_32;
-            _sourceDataType = SourceDataType::FLOAT;
-            storageSizeFactor = 4;
-            break;
-
-        default: return false;
-    };
-
-    // Resize if needed
-    if (refWidth != 0 && refHeight != 0 && (imageInfo.Width != refWidth || imageInfo.Height != refHeight))
-    {
-        if (iluScale(refWidth, refHeight, imageInfo.Depth))
-        {
-            imageInfo.Width = refWidth;
-            imageInfo.Height = refHeight;
-        }
-        if ( checkError( devilErrors ) )
-        {
-            Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DEVIL_ERROR" ), devilErrors );
-        }
-    }
-
-    if (compressed)
-    {
-        switch (dxtFormat)
-        {
-            case IL_DXT1:
+            U8* block = blocks.data() + offset;
+            switch ( kind )
             {
-                _format = GFXImageFormat::DXT1_RGBA; //dummy alpha channel
-                _hasDummyAlphaChannel = true;
-                _ignoreAlphaChannelTransparency = true;
-            }  break;
-            case IL_DXT1A:
-            {
-                _format = GFXImageFormat::DXT1_RGBA;
-            } break;
-            case IL_DXT3:
-            {
-                _format = GFXImageFormat::DXT3_RGBA;
-            } break;
-            case IL_DXT5:
-            {
-                _format = GFXImageFormat::DXT5_RGBA;
-            } break;
-            default:
-            {
-                DIVIDE_ASSERT(false);
-                return false;
+                case DDSSourceKind::cBC1: FlipColourBlock( block, rowCount ); break;
+                case DDSSourceKind::cBC2: FlipPackedBytes( block, 8u, 16u, rowCount ); FlipColourBlock( block + 8u, rowCount ); break;
+                case DDSSourceKind::cBC3: FlipAlphaBlock( block, rowCount ); FlipColourBlock( block + 8u, rowCount ); break;
+                case DDSSourceKind::cBC4: FlipAlphaBlock( block, rowCount ); break;
+                case DDSSourceKind::cBC5: FlipAlphaBlock( block, rowCount ); FlipAlphaBlock( block + 8u, rowCount ); break;
+                default: break;
             }
         }
     }
-    else
+
+    void FlipRowsVertically( const std::span<U8> texels, const size_t rowBytes, const U32 height ) noexcept
     {
-        switch (imageInfo.Format) 
+        for ( U32 row = 0u; row < height / 2u; ++row )
         {
-            default:
-            case IL_COLOUR_INDEX: 
-                DIVIDE_ASSERT(false);
-                return false;
-            case IL_ALPHA:
-            case IL_LUMINANCE:
-                _format = GFXImageFormat::RED;
-                break;
-            case IL_LUMINANCE_ALPHA:
-                _format = GFXImageFormat::RG;
-                break;
-            case IL_RGB:
-            {
-                _format = GFXImageFormat::RGB;
-                _hasDummyAlphaChannel = true;
-                _ignoreAlphaChannelTransparency = true;
-            } break;
-            case IL_BGR:
-            {
-                _format = GFXImageFormat::BGR;
-                _hasDummyAlphaChannel = true;
-                _ignoreAlphaChannelTransparency = true;
-            } break;
-            case IL_RGBA:
-                _format = GFXImageFormat::RGBA;
-                break;
-            case IL_BGRA:
-                _format = GFXImageFormat::BGRA;
-                break;
+            U8* first = texels.data() + row * rowBytes;
+            eastl::swap_ranges( first, first + rowBytes, texels.data() + (height - 1u - row) * rowBytes );
         }
     }
 
-    const ILint numImages = ilGetInteger(IL_NUM_IMAGES) + 1;
-    // ^^^^^^^^^^^^^ Querying for IL_NUM_IMAGES returns the number of images following the current one. Add 1 for the right image count!
-    const bool isCube = ilGetInteger(IL_IMAGE_CUBEFLAGS) != 0 || numImages % 6 == 0;
-    
-    ILint numFaces = ilGetInteger(IL_NUM_FACES) + 1;
-
-    _bpp = imageInfo.Bpp * 8;
-
-    _layers.reserve(_layers.size() + to_size(numFaces) * numImages);
-    for (ILint image = 0; image < numImages; ++image) {
-        // cube faces within DevIL philosophy are organized like this:
-        //
-        //   image -> 1st face -> face index 0
-        //   face1 -> 2nd face -> face index 1
-        //   ...
-        //   face5 -> 6th face -> face index 5
-        numFaces = ilGetInteger(IL_NUM_FACES) + 1;
-
-        for (I32 f = 0; f < numFaces; ++f) {
-            // need to juggle with the faces to get them aligned with
-            // how OpenGL expects cube faces ...
-            const I32 face = determineFace(f, true, isCube);
-            ImageLayer& layer = _layers.emplace_back();
-
-            for (ILuint m = 0u; m <= imageInfo.NumMips; ++m)
+    /// A BC1 block is transparent where its first endpoint is not above its second and a texel uses index 3.
+    /// Headers do not reliably flag this, so the first level of every layer and face is scanned.
+    [[nodiscard]] bool HasPunchThroughAlpha( const basist::dds_transcoder& dds ) noexcept
+    {
+        for ( U32 layer = 0u; layer < std::max( 1u, dds.get_layers() ); ++layer )
+        {
+            for ( U32 face = 0u; face < dds.get_faces(); ++face )
             {
-                // DevIL frequently loses track of the current state
-                ilBindImage(imageID);
-                ilActiveImage(image);
-                ilActiveFace(face);
-                ilActiveMipmap(m);
-                flipActiveMip();
-                if ( checkError( devilErrors ) )
+                basist::dds_transcoder::slice_desc slice{};
+                if ( !dds.get_slice_desc( slice, 0u, layer, face ) )
                 {
-                    Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DEVIL_ERROR" ), devilErrors );
+                    continue;
                 }
-                const ILint width  = ilGetInteger(IL_IMAGE_WIDTH);
-                const ILint height = ilGetInteger(IL_IMAGE_HEIGHT);
-                const ILint depth  = ilGetInteger(IL_IMAGE_DEPTH);
-                const ILuint size   = compressed ? ilGetDXTCData( nullptr, 0, dxtFormat ) 
-                                                 : static_cast<ILuint>(ilGetInteger( IL_IMAGE_SIZE_OF_DATA ));
-
-                if ( checkError( devilErrors ) )
+                const U8* blocks = dds.get_data() + slice.m_ofs;
+                for ( size_t offset = 0u; offset + 8u <= slice.m_size; offset += 8u )
                 {
-                    Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DEVIL_ERROR" ), devilErrors );
-                }
-
-                Byte* data = layer.allocateMip<Byte>(size,
-                                                     to_U16(width),
-                                                     to_U16(height),
-                                                     to_U16(depth),
-                                                     compressed ? 0  // 0 here means that our calculated size will be 0, thus our specified size will always be used
-                                                                : to_U8(channelCount * storageSizeFactor)); //For short and float type data we need to increase the available storage a bit (channel count assumes a Byte per component here)
-                if (compressed)
-                {
-                    ilGetDXTCData(data, size, dxtFormat);
-                }
-                else
-                {
-                    memcpy(data, ilGetData(), size);
-                }
-                if ( checkError( devilErrors ) )
-                {
-                    Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DEVIL_ERROR" ), devilErrors );
-                }
-
-
-                if ( compressed && m == 0 )
-                {
-                    const size_t decodedSize = to_size( width ) * height * depth * 4u;
-                    if ( decodedSize > U32_MAX )
+                    const U8* block = blocks + offset;
+                    const U16 colour0 = to_U16( block[0] | (block[1] << 8u) );
+                    const U16 colour1 = to_U16( block[2] | (block[3] << 8u) );
+                    if ( colour0 > colour1 )
                     {
-                        Console::errorfn( "DDS inspection data is too large for '{}'.", fullPath );
-                        return false;
+                        continue;
                     }
-                    vector<U8>& decoded = layer.decompressedData();
-                    decoded.resize( decodedSize );
-                    const ILuint copied = ilCopyPixels( 0, 0, 0, width, height, depth, IL_RGBA, IL_UNSIGNED_BYTE, decoded.data() );
-                    const bool failed = checkError( devilErrors );
-                    if ( failed || copied != decodedSize )
+                    for ( U32 i = 4u; i < 8u; ++i )
                     {
-                        Console::errorfn( "Failed to decode DDS inspection data for '{}': {}.", fullPath, devilErrors );
-                        return false;
-                    }
-                    // Flipping the DXT payload does not flip DevIL's decoded pixel buffer.
-                    if ( !s_useUpperLeftOrigin )
-                    {
-                        const size_t rowSize = to_size( width ) * 4u;
-                        const size_t sliceSize = rowSize * height;
-                        for ( I32 slice = 0; slice < depth; ++slice )
+                        const U8 indices = block[i];
+                        if ( (indices & 0x03u) == 0x03u || (indices & 0x0Cu) == 0x0Cu || (indices & 0x30u) == 0x30u || (indices & 0xC0u) == 0xC0u )
                         {
-                            U8* pixels = decoded.data() + to_size( slice ) * sliceSize;
-                            for ( I32 row = 0; row < height / 2; ++row )
-                            {
-                                U8* first = pixels + to_size( row ) * rowSize;
-                                U8* last = pixels + to_size( height - 1 - row ) * rowSize;
-                                eastl::swap_ranges( first, first + rowSize, last );
-                            }
+                            return true;
                         }
                     }
                 }
             }
         }
+        return false;
     }
 
-    _decodedPath = path / name;
+    [[nodiscard]] GFXImageFormat CompressedImageFormat( const DDSSourceKind kind ) noexcept
+    {
+        switch ( kind )
+        {
+            case DDSSourceKind::cBC1: return GFXImageFormat::DXT1_RGBA;
+            case DDSSourceKind::cBC2: return GFXImageFormat::DXT3_RGBA;
+            case DDSSourceKind::cBC3: return GFXImageFormat::DXT5_RGBA;
+            case DDSSourceKind::cBC4: return GFXImageFormat::BC4u;
+            case DDSSourceKind::cBC5: return GFXImageFormat::BC5u;
+            case DDSSourceKind::cBC7: return GFXImageFormat::BC7;
+            default: break;
+        }
+        return GFXImageFormat::RGBA;
+    }
+
+    [[nodiscard]] bool DecodeDDSLevel( basist::dds_transcoder& dds, const U32 level, const U32 layer, const U32 face, const U32 width, const U32 height, vector<U8>& rgba8Out )
+    {
+        rgba8Out.resize( to_size( width ) * height * 4u );
+        return dds.transcode_image_level( level, layer, face, rgba8Out.data(), width * height, basist::transcoder_texture_format::cTFRGBA32 );
+    }
+}
+
+bool ImageData::loadDDS( const bool srgb, const bool alphaIsOpacity, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name )
+{
+    const ResourcePath filePath = path / name;
+    const auto fail = [&filePath]( const char* reason )
+    {
+        Console::errorfn( LOCALE_STR( "ERROR_IMAGETOOLS_INVALID_IMAGE_FILE" ), filePath, reason );
+        return false;
+    };
+
+    vector<U8> fileData;
+    if ( !ReadWholeFile( path, name, fileData ) )
+    {
+        return fail( LOCALE_STR( "ERROR_UNKNOWN" ) );
+    }
+
+    basist::dds_transcoder dds;
+    if ( !dds.init( fileData.data(), to_U32( fileData.size() ) ) || !dds.start_transcoding() )
+    {
+        return fail( "unsupported or malformed DDS" );
+    }
+
+    const DDSSourceKind kind = dds.get_source_kind();
+    const bool flip = !UseUpperLeftOrigin();
+    const bool resize = refWidth != 0u && refHeight != 0u && (refWidth != dds.get_width() || refHeight != dds.get_height());
+
+    // Block rows only flip cleanly when every level is a whole number of blocks tall, or shorter than one block
+    bool blockFlipValid = CanFlipBlocks( kind );
+    for ( U32 level = 0u; level < dds.get_levels() && blockFlipValid; ++level )
+    {
+        const U32 levelHeight = std::max( 1u, dds.get_height() >> level );
+        blockFlipValid = levelHeight < 4u || levelHeight % 4u == 0u;
+    }
+
+    enum class Route : U8
+    {
+        COPY_BLOCKS,
+        ENCODE_BC7,
+        DECODE_RGBA8
+    };
+
+    Route route = Route::DECODE_RGBA8;
+    if ( !resize && kind != DDSSourceKind::cUncompressed )
+    {
+        if ( !flip || blockFlipValid )
+        {
+            route = Route::COPY_BLOCKS;
+        }
+        else if ( kind == DDSSourceKind::cBC7 )
+        {
+            route = Route::ENCODE_BC7;
+        }
+    }
+
+    const bool alphaPixels = kind == DDSSourceKind::cBC1 ? HasPunchThroughAlpha( dds ) : dds.get_has_alpha() != 0u;
+    const GFXImageFormat format = route == Route::DECODE_RGBA8 ? GFXImageFormat::RGBA : CompressedImageFormat( kind );
+    if ( !_layers.empty() && _format != format )
+    {
+        return fail( "every layer must share one format" );
+    }
+
+    const U32 layerCount = std::max( 1u, dds.get_layers() ) * dds.get_faces();
+    const U32 levelCount = resize ? 1u : dds.get_levels();
+    const size_t firstNewLayer = _layers.size();
+    const auto failLayers = [&]( const char* reason )
+    {
+        _layers.resize( firstNewLayer );
+        return fail( reason );
+    };
+
+    vector<U8> decoded;
+    for ( U32 layerIndex = 0u; layerIndex < layerCount; ++layerIndex )
+    {
+        const U32 arrayLayer = layerIndex / dds.get_faces();
+        const U32 face = layerIndex % dds.get_faces();
+        ImageLayer& layer = _layers.emplace_back();
+
+        for ( U32 level = 0u; level < levelCount; ++level )
+        {
+            basist::dds_transcoder::slice_desc slice{};
+            if ( !dds.get_slice_desc( slice, level, arrayLayer, face ) )
+            {
+                return failLayers( "missing level" );
+            }
+
+            if ( route == Route::COPY_BLOCKS )
+            {
+                U8* blocks = layer.allocateMip( fileData.data() + slice.m_ofs, slice.m_size, to_U16( slice.m_width ), to_U16( slice.m_height ), 1u, 0u );
+                if ( blocks == nullptr )
+                {
+                    return failLayers( "level allocation failed" );
+                }
+                if ( flip )
+                {
+                    FlipBlocksVertically( kind, { blocks, slice.m_size }, slice.m_width, slice.m_height );
+                }
+                continue;
+            }
+
+            if ( !DecodeDDSLevel( dds, level, arrayLayer, face, slice.m_width, slice.m_height, decoded ) )
+            {
+                return failLayers( "level decode failed" );
+            }
+            if ( flip )
+            {
+                FlipRowsVertically( decoded, to_size( slice.m_width ) * 4u, slice.m_height );
+            }
+
+            U16 width = to_U16( slice.m_width );
+            U16 height = to_U16( slice.m_height );
+            if ( resize )
+            {
+                vector<U8> resized( to_size( refWidth ) * refHeight * 4u );
+                // STBIR_RGBA weights colour by alpha; alpha that holds data must not erase the colour under it
+                const stbir_pixel_layout layout = alphaIsOpacity ? STBIR_RGBA : STBIR_4CHANNEL;
+                const bool resizedOk = srgb ? stbir_resize_uint8_srgb( decoded.data(), width, height, 0, resized.data(), refWidth, refHeight, 0, layout ) != nullptr
+                                            : stbir_resize_uint8_linear( decoded.data(), width, height, 0, resized.data(), refWidth, refHeight, 0, layout ) != nullptr;
+                if ( !resizedOk )
+                {
+                    return failLayers( "resize failed" );
+                }
+                decoded = eastl::move( resized );
+                width = refWidth;
+                height = refHeight;
+            }
+
+            if ( route == Route::ENCODE_BC7 )
+            {
+                CompressionSettings settings{};
+                settings._format = BlockFormat::BC7;
+                settings._srgb = srgb;
+                settings._generateMips = false;
+                settings._fast = true;
+                vector<vector<Byte>> encoded;
+                if ( !CompressMipChain( decoded, width, height, settings, encoded ) ||
+                     layer.allocateMip( encoded.front().data(), encoded.front().size(), width, height, 1u, 0u ) == nullptr )
+                {
+                    return failLayers( "BC7 encode failed" );
+                }
+            }
+            else if ( layer.allocateMip( decoded.data(), decoded.size(), width, height, 1u, 4u ) == nullptr )
+            {
+                return failLayers( "level allocation failed" );
+            }
+        }
+
+        if ( route == Route::DECODE_RGBA8 )
+        {
+            continue;
+        }
+        // The first level is decoded once for CPU inspection (getColour)
+        vector<U8>& inspection = layer.decompressedData();
+        if ( !DecodeDDSLevel( dds, 0u, arrayLayer, face, dds.get_width(), dds.get_height(), inspection ) )
+        {
+            return failLayers( "level decode failed" );
+        }
+        if ( flip )
+        {
+            FlipRowsVertically( inspection, to_size( dds.get_width() ) * 4u, dds.get_height() );
+        }
+    }
+
+    _format = format;
+    _dataType = GFXDataFormat::UNSIGNED_BYTE;
+    _sourceDataType = SourceDataType::BYTE;
+    _bpp = 32u;
+    if ( !alphaPixels )
+    {
+        _hasDummyAlphaChannel = true;
+        _ignoreAlphaChannelTransparency = true;
+    }
+    _decodedPath = filePath;
     return true;
 }
 

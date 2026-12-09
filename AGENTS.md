@@ -100,6 +100,7 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | Renderer profiling and frame-time investigations | [Performance diagnosis](docs/architecture/rendering.md#performance-diagnosis) |
 | Supervised graphics smoke tests and GPU recovery | [Rendering smoke diagnosis](docs/architecture/rendering.md#framework-smoke-diagnosis), [GPU resources](docs/architecture/gpu-resources.md#vulkan-smoke-readback-and-recovery) |
 | Clustered decals, decal culling, channel blending, and runtime spawning (planned) | [Decals](docs/architecture/decals.md) |
+| Parallax occlusion mapping, height data, silhouettes, and pixel depth offset (planned) | [Parallax occlusion mapping](docs/architecture/parallax.md) |
 | Shader bindings, reflection, and caches | [Shaders and descriptors](docs/architecture/shader-descriptors.md) |
 | GPU allocation, uploads, and device capabilities | [GPU resources](docs/architecture/gpu-resources.md) |
 | Mesh import, LoD, vertex layout, and texture caching | [Asset pipeline](docs/architecture/asset-pipeline.md) |

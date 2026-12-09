@@ -11,6 +11,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Utility/Headers/Localization.h"
 
+#include <assimp/DefaultIOSystem.h>
 #include <assimp/DefaultLogger.hpp>
 #include <assimp/Importer.hpp>
 #include <assimp/Logger.hpp>
@@ -272,6 +273,58 @@ detail::BoneBindingStatus detail::RegisterBoneBinding( Bone& bone, const mat4<F3
                                                                  : BoneBindingStatus::CONFLICT;
 }
 
+class RecordingIOSystem final : public Assimp::IOSystem
+{
+public:
+    explicit RecordingIOSystem( const ResourcePath& modelDirectory )
+        : _modelDirectory( std::filesystem::path{ modelDirectory.string() }.lexically_normal() )
+    {
+    }
+
+    bool Exists( const char* file ) const override
+    {
+        return _system.Exists( file );
+    }
+
+    char getOsSeparator() const override
+    {
+        return _system.getOsSeparator();
+    }
+
+    void Close( Assimp::IOStream* stream ) override
+    {
+        _system.Close( stream );
+    }
+
+    Assimp::IOStream* Open( const char* file, const char* mode = "rb" ) override
+    {
+        Assimp::IOStream* stream = _system.Open( file, mode );
+        if ( stream != nullptr && mode != nullptr && mode[0] == 'r' )
+        {
+            const std::filesystem::path opened = std::filesystem::path{ file }.lexically_normal();
+            std::filesystem::path relative = opened.lexically_relative( _modelDirectory );
+            if ( relative.empty() )
+            {
+                relative = opened;
+            }
+
+            const string entry{ relative.generic_string().c_str() };
+            if ( eastl::find( _files.begin(), _files.end(), entry ) == _files.end() )
+            {
+                _files.push_back( entry );
+            }
+        }
+        return stream;
+    }
+
+    [[nodiscard]] vector<string>& files() noexcept { return _files; }
+
+private:
+    Assimp::DefaultIOSystem _system;
+    std::filesystem::path _modelDirectory;
+    vector<string> _files;
+};
+
 U32 PopulateNodeData(aiNode* node, MeshNodeData& target, const aiMatrix4x4& axisCorrectionBasis)
 {
     if (node == nullptr)
@@ -304,6 +357,9 @@ bool Load(PlatformContext& context, Import::ImportData& target)
     const Str<256>& fileName = target.modelName();
 
     Assimp::Importer importer;
+    auto recordingIO = std::make_unique<RecordingIOSystem>( filePath );
+    RecordingIOSystem* recorder = recordingIO.get();
+    importer.SetIOHandler( recordingIO.release() );
 
     importer.SetPropertyInteger(AI_CONFIG_PP_SBP_REMOVE, g_removeLinesAndPoints ? aiPrimitiveType_LINE | aiPrimitiveType_POINT : 0);
     //importer.SetPropertyInteger(AI_CONFIG_IMPORT_FBX_SEARCH_EMBEDDED_TEXTURES, 1);
@@ -340,6 +396,7 @@ bool Load(PlatformContext& context, Import::ImportData& target)
 
     const string modelPath = (filePath / fileName).string();
     const aiScene* aiScenePointer = importer.ReadFile( modelPath.c_str(), to_U32(ppSteps) );
+    target._sourceFiles = MOV( recorder->files() );
 
     if (!aiScenePointer)
     {
@@ -1279,7 +1336,6 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             texture.texturePath(filePath);
             texture.operation(texOp);
             texture.srgb(srgb);
-            texture.useDDSCache(true);
             texture.isNormalMap(usage == TextureSlot::NORMALMAP);
             texture.alphaForTransparency(usage == TextureSlot::UNIT0 ||
                                          usage == TextureSlot::UNIT1 ||

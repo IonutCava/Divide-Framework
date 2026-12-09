@@ -97,6 +97,8 @@ struct NodeMaterialData
 #define dvd_UseOpacityAlphaChannel(materialData) (uint(unpackUnorm4x8(materialData._textureOperations.z).y) == 1u)
 #define dvd_SpecularGloss(materialData) unpackUnorm4x8(materialData._textureOperations.z).zw
 #define dvd_ReceivesShadows(materialData) (uint(unpackUnorm4x8(materialData._textureOperations.w).x) == 1u)
+// Decal layers the material accepts, one bit per layer (docs/architecture/decals.md, "Receiver mask")
+#define dvd_DecalReceiverMask(materialData) uint(unpackUnorm4x8(materialData._textureOperations.w).y * 255.f + 0.5f)
 #define dvd_ParallaxFactor(X) dvd_Materials[X]._emissiveAndParallax.a
 
 #endif //FRAG_SHADER
