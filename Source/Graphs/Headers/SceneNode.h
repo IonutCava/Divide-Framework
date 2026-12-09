@@ -47,6 +47,7 @@ namespace Divide {
 namespace XML
 {
     class Node;
+    class Document;
 }
 
 
@@ -158,11 +159,17 @@ class SceneNode : public CachedResource
     [[nodiscard]] virtual bool extractWaterBodyData( const SceneGraphNode* sgn, WaterBodyData& dataOut ) const;
 
     virtual void saveToXML(const XML::Node& pt) const;
+    /// Editor field values are kept until the node's postLoad(sgn) has registered its fields, then applied by finishPostLoad().
     virtual void loadFromXML(const XML::Node& pt);
 
     EditorComponent* editorComponent() const noexcept { return _editorComponent.get(); }
 
    protected:
+    /// Called after the node's postLoad(sgn). Marks the editor fields as registered and applies any editor XML kept by loadFromXML.
+    void finishPostLoad();
+    /// Called after editor field values were loaded from XML.
+    virtual void onEditorFieldsLoaded();
+
     /// Called from SceneGraph "sceneUpdate"
     virtual void sceneUpdate(U64 deltaTimeUS, SceneGraphNode* sgn, SceneState& sceneState);
 
@@ -197,7 +204,12 @@ class SceneNode : public CachedResource
     BoundsChangeCounter _boundsChanges;
 
 private:
+    void loadEditorFieldsFromXML(const XML::Node& pt);
+
+    Mutex _editorXMLLock;
+    std::unique_ptr<XML::Document> _pendingEditorXML;
     U32 _requiredComponentMask = to_U32(ComponentType::TRANSFORM);
+    bool _editorFieldsRegistered{ false };
 };
 
 TYPEDEF_SMART_POINTERS_FOR_TYPE(SceneNode);
@@ -213,6 +225,7 @@ class SceneNodeSceneGraph {
     static void postLoad(SceneNode* node, SceneGraphNode* sgn)
     {
         node->postLoad(sgn);
+        node->finishPostLoad();
     }
 
     static void sceneUpdate(SceneNode* node, const U64 deltaTimeUS,

@@ -1,24 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <static>true</static>
 <SKY>
-    <Sun__Intensity>1</Sun__Intensity>
-    <Sky__Luminance>1</Sky__Luminance>
-    <Rayleigh__Coeff____x__1e-6__ x="5.5" y="13" z="22.3999996" />
-    <Rayleigh__Scale>7994</Rayleigh__Scale>
-    <Mie__Coeff____x__1e-6__>21</Mie__Coeff____x__1e-6__>
-    <Mie__Scale__Height>1200</Mie__Scale__Height>
-    <Sun__Penetration__Power>30</Sun__Penetration__Power>
-    <Planet__Radius____m__>6360000</Planet__Radius____m__>
-    <Cloud__Radius____m__>200000</Cloud__Radius____m__>
-    <Atmosphere__Offset____m__>60</Atmosphere__Offset____m__>
-    <Cloud__height__range____m__ x="1000" y="2300" />
-    <Weather__Scale______x__1e-5__>7.79298162</Weather__Scale______x__1e-5__>
-    <Use__Day__Skybox>false</Use__Day__Skybox>
+    <Cloud__Ray__Count>128</Cloud__Ray__Count>
+    <Sun__Disk__Size>1</Sun__Disk__Size>
+    <Exposure>0.100000001</Exposure>
+    <Planet__Radius____m__>6371000</Planet__Radius____m__>
+    <Cloud__height__range____m__ x="1500" y="4000" />
+    <Rayleigh__Colour r="0.25999999" g="0.409999996" b="0.579999983" />
+    <Rayleigh__Factor>2</Rayleigh__Factor>
+    <Mie__Colour r="0.629999995" g="0.769999981" b="0.920000017" />
+    <Mie__Factor>0.00499999989</Mie__Factor>
+    <Mie__Eccentricity__Factor>0.800000012</Mie__Eccentricity__Factor>
+    <Turbidity__Factor>10</Turbidity__Factor>
+    <Cloud__Coverage>0.349999994</Cloud__Coverage>
+    <Cloud__Density>0.0500000007</Cloud__Density>
+    <Use__Day__Skybox>true</Use__Day__Skybox>
     <Use__Night__Skybox>true</Use__Night__Skybox>
     <Enable__Procedural__Clouds>true</Enable__Procedural__Clouds>
-    <Night__Colour r="0" g="0" b="0" a="1" />
-    <Moon__Colour r="1.10000002" g="1" b="0.800000012" a="1" />
-    <Moon__Scale>0.00999999978</Moon__Scale>
+    <Ground__Colour r="1" g="1" b="1" a="1" />
+    <Night__Colour r="0.0500000007" g="0.0599999987" b="0.100000001" a="1" />
+    <Moon__Colour r="1" g="1" b="0.800000012" a="1" />
+    <Moon__Scale>0.5</Moon__Scale>
 </SKY>
 <TRANSFORM>
     <Transform>

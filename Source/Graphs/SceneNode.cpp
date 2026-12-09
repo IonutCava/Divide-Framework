@@ -8,6 +8,7 @@
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 #include "Managers/Headers/ProjectManager.h"
+#include "Utility/Headers/XMLNode.h"
 
 #include "ECS/Components/Headers/BoundsComponent.h"
 
@@ -153,6 +154,11 @@ bool SceneNode::unload()
 {
     setMaterialTemplate( INVALID_HANDLE<Material> );
     _editorComponent.reset();
+    {
+        LockGuard<Mutex> lock( _editorXMLLock );
+        _pendingEditorXML.reset();
+        _editorFieldsRegistered = false;
+    }
     return CachedResource::unload();
 }
 
@@ -227,10 +233,46 @@ void SceneNode::saveToXML(const XML::Node& pt) const
 
 void SceneNode::loadFromXML(const XML::Node& pt)
 {
+    const XML::Node block = pt.child( typeName().c_str() );
+    if ( !block.firstChild().valid() )
+    {
+        return;
+    }
+
+    // Shared resources (e.g. one Mesh behind several scene nodes) receive their XML from parallel asset-loader tasks.
+    LockGuard<Mutex> lock( _editorXMLLock );
+    if ( _editorFieldsRegistered )
+    {
+        loadEditorFieldsFromXML( pt );
+        return;
+    }
+
+    _pendingEditorXML = std::make_unique<XML::Document>();
+    _pendingEditorXML->root().appendCopy( block );
+}
+
+void SceneNode::finishPostLoad()
+{
+    LockGuard<Mutex> lock( _editorXMLLock );
+    _editorFieldsRegistered = true;
+    if ( _pendingEditorXML != nullptr )
+    {
+        const std::unique_ptr<XML::Document> pendingXML = MOV( _pendingEditorXML );
+        loadEditorFieldsFromXML( pendingXML->root() );
+    }
+}
+
+void SceneNode::loadEditorFieldsFromXML(const XML::Node& pt)
+{
     if ( _editorComponent != nullptr )
     {
         Attorney::EditorComponentSceneGraphNode::loadFromXML( *_editorComponent, pt );
+        onEditorFieldsLoaded();
     }
+}
+
+void SceneNode::onEditorFieldsLoaded()
+{
 }
 
 TransformNode::TransformNode( const ResourceDescriptor<TransformNode>& descriptor )

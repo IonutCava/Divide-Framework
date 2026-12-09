@@ -46,6 +46,7 @@ namespace Divide
             { "RenderStateBlock::SaveToXML", "Render state block stencil state round-trips through XML" },
             { "SamplerDescriptor::loadFromXML", "Sampler descriptors survive an XML round trip" },
             { "SamplerDescriptor::saveToXML", "Sampler descriptors survive an XML round trip" },
+            { "SceneNode::loadEditorFieldsFromXML", "Sky XML saved by the editor loads back unchanged" },
             { "SceneNode::loadFromXML", "Water settings load from XML before graph insertion" },
             { "SceneNode::saveToXML", "Water settings load from XML before graph insertion" },
             { "Terrain::loadFromXML", "Saved terrain node vegetation settings survive until the vegetation exists" },
