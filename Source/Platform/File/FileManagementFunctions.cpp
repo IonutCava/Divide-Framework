@@ -744,11 +744,6 @@ FileError copyDirectoryInternal( const ResourcePath& sourcePath, const ResourceP
         return FileError::FILE_NOT_FOUND;
     }
 
-    if (!overwrite && pathExists(targetPath))
-    {
-        return FileError::FILE_OVERWRITE_ERROR;
-    }
-    
     std::error_code ec;
     if ( !std::filesystem::exists( targetPath.fileSystemPath(), ec ) )
     {
@@ -769,6 +764,11 @@ FileError copyDirectoryInternal( const ResourcePath& sourcePath, const ResourceP
 
 FileError copyDirectory(const ResourcePath& sourcePath, const ResourcePath& targetPath, bool recursively, bool overwrite)
 {
+    if (!overwrite && entryExists(targetPath))
+    {
+        return FileError::FILE_OVERWRITE_ERROR;
+    }
+
     U8 retryCount = 0u;
     FileError ret = FileError::NONE;
     do

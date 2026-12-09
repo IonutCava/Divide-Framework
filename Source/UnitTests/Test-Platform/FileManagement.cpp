@@ -294,6 +294,62 @@ TEST_CASE( "Directory listings report relative paths and never throw", "[file_ma
     CHECK_FALSE( deleteAllFiles( directory / "missing" ) );
 }
 
+TEST_CASE( "Extension filters compare non-ASCII names without undefined behaviour", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-file-extension" );
+    SCOPE_EXIT
+    {
+        CHECK( removeDirectory( directory ) == FileError::NONE );
+    };
+
+    // Both UTF-8 bytes of U+00E9 are negative as signed chars, and the extension has the filter's byte length
+    REQUIRE( createFile( directory / ResourcePath{ std::filesystem::path{ u8"item.\u00e9\u00e9" } }, false ) );
+
+    FileList matches;
+    CHECK_FALSE( getAllFilesInDirectory( directory, matches, "abcd" ) );
+    CHECK( matches.empty() );
+    CHECK( getAllFilesInDirectory( directory, matches, "\xC3\xA9\xC3\xA9" ) );
+    CHECK( matches.size() == 1u );
+
+    CHECK( Util::CompareIgnoreCase( std::string_view{ "\xC3\xA9" }, std::string_view{ "\xC3\xA9" } ) );
+    CHECK_FALSE( Util::CompareIgnoreCase( std::string_view{ "\xC3\xA9" }, std::string_view{ "\xC3\x89" } ) );
+}
+
+TEST_CASE( "Copying a directory refuses an existing destination unless overwriting", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-file-copy" );
+    SCOPE_EXIT
+    {
+        CHECK( removeDirectory( directory ) == FileError::NONE );
+    };
+
+    const ResourcePath source = directory / "source";
+    const ResourcePath target = directory / "target";
+    REQUIRE( createDirectory( source / "nested" ) == FileError::NONE );
+    WriteText( source / "nested", "a.txt", "one" );
+
+    REQUIRE( copyDirectory( source, target, true, false ) == FileError::NONE );
+    string copied;
+    REQUIRE( readFile( target / "nested", "a.txt", FileType::TEXT, copied ) == FileError::NONE );
+    CHECK( copied == "one" );
+
+    WriteText( source / "nested", "a.txt", "two" );
+    CHECK( copyDirectory( source, target, true, false ) == FileError::FILE_OVERWRITE_ERROR );
+    string kept;
+    REQUIRE( readFile( target / "nested", "a.txt", FileType::TEXT, kept ) == FileError::NONE );
+    CHECK( kept == "one" );
+
+    REQUIRE( copyDirectory( source, target, true, true ) == FileError::NONE );
+    string replaced;
+    REQUIRE( readFile( target / "nested", "a.txt", FileType::TEXT, replaced ) == FileError::NONE );
+    CHECK( replaced == "two" );
+
+    CHECK( copyDirectory( directory / "missing", directory / "other", true, false ) == FileError::FILE_NOT_FOUND );
+    CHECK_FALSE( entryExists( directory / "other" ) );
+}
+
 TEST_CASE( "Engine and test code reach the file system only through FileManagement", "[file_management]" )
 {
     // Tests run from the repository root

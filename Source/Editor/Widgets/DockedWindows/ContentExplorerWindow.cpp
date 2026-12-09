@@ -147,9 +147,15 @@ namespace Divide {
     void ContentExplorerWindow::getDirectoryStructureForPath(const ResourcePath& directoryPath, Directory& directoryOut) const
     {
         vector<DirectoryEntry> entries;
-        if ( listDirectory( directoryPath, false, entries ) == FileError::FILE_NOT_FOUND )
+        const FileError listError = listDirectory( directoryPath, false, entries );
+        if ( listError == FileError::FILE_NOT_FOUND )
         {
             return;
+        }
+
+        if ( listError != FileError::NONE )
+        {
+            Console::errorfn( "Content explorer: cannot fully list [ {} ]: {}", directoryPath.string().c_str(), Names::fileError[to_base( listError )] );
         }
 
         directoryOut._name = getTopLevelFolderName(directoryPath);
