@@ -230,6 +230,16 @@ namespace Divide
             return ResourcePath{ MakeXMLSafe( subject.string() ) };
         }
 
+        inline string MakeFileNameSafe( const std::string_view subject )
+        {
+            constexpr std::string_view InvalidFileNameStrings[10] =
+            {
+                " ", "[", "]", "...", "..", ".", "/", "'\'", "<", ">"
+            };
+
+            return ReplaceString( subject, InvalidFileNameStrings, "__" );
+        }
+
         inline bool BeginsWith( const std::string_view input, const std::string_view compare, bool ignoreWhitespace )
         {
             if ( ignoreWhitespace ) [[likely]]

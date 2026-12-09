@@ -1286,7 +1286,7 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, XML::SaveSnaps
 
     XML::FileSnapshot& file = snapshotOut._files.emplace_back();
     file._folder = sceneLocation / Paths::g_nodesSaveLocation;
-    file._fileName = Util::MakeXMLSafe( Util::StringFormat("{}_{}.xml", parent()->name(), name()) ).c_str();
+    file._fileName = (Util::MakeFileNameSafe( Util::StringFormat("{}_{}", parent()->name(), name()) ) + ".xml").c_str();
     file._progressMessage = Util::StringFormat("Saving node [ {} ] ...", name().c_str()).c_str();
     const XML::Node root = file._document.root();
     root.appendChild("static").setValue(usageContext() == NodeUsageContext::NODE_STATIC);
@@ -1308,7 +1308,7 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, XML::SaveSnaps
 
 void SceneGraphNode::loadFromXML(const ResourcePath& sceneLocation)
 {
-    const auto targetFile =  Util::MakeXMLSafe( Util::StringFormat( "{}_{}.xml", parent()->name(), name()) );
+    const ResourcePath targetFile{ Util::MakeFileNameSafe( Util::StringFormat( "{}_{}", parent()->name(), name()) ) + ".xml" };
     const ResourcePath savePath = sceneLocation / Paths::g_nodesSaveLocation / targetFile;
 
     XML::Document document;

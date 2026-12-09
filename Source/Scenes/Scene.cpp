@@ -458,8 +458,8 @@ namespace Divide
     {
         DIVIDE_ASSERT( parent != nullptr );
 
-        const ResourcePath targetFile = ResourcePath{ Util::StringFormat("{}_{}", parent->name().c_str(), sceneNode.name.c_str()) };
-        const ResourcePath nodePath = GetSceneFullPath( *this ) / Paths::g_nodesSaveLocation / (Util::MakeXMLSafe( targetFile ).string() + ".xml");
+        const string targetFile = Util::MakeFileNameSafe( Util::StringFormat( "{}_{}", parent->name().c_str(), sceneNode.name.c_str() ) );
+        const ResourcePath nodePath = GetSceneFullPath( *this ) / Paths::g_nodesSaveLocation / (targetFile + ".xml");
 
         SceneGraphNode* crtNode = parent;
         if ( fileExists( nodePath ) )
