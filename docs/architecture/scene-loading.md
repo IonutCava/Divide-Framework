@@ -87,6 +87,26 @@ Project logos fall back to the default icon or a drawn placeholder if image load
 
 ## Loading flow
 
+`Scene::load()` dispatches every root child of the scene graph XML as its own
+`ASSET_LOADER` task (`ParallelForDescriptor::_partitionSize` of 1). A shared
+partition would load heavy roots, such as the terrain and a large imported mesh,
+one after the other on a single worker. The slowest root child sets the load
+time, so split very large assets into separate root children rather than
+nesting them under one.
+
+Root children may share a resource, such as one mesh model used by several
+nodes, and load it concurrently. While a loader holds a resource's
+`ResourceLoadLock`, its waits do not run other root children (see
+[Threading](threading.md#tasks-and-callbacks)). `Mesh::postLoad(SceneGraphNode*)`
+builds a shared animated mesh's bone buffers and editor fields once, whichever
+attachment arrives first.
+
+Asynchronous resource loads finish in completion callbacks that run on the main
+thread (see [Threading](threading.md#tasks-and-callbacks)). The main thread runs
+root children itself and flushes callbacks only when it reaches a wait, so a
+worker waiting on a task counter can stall until then. Removing that dependency needs
+load completion off the main thread and is not implemented.
+
 ### CPU particle authoring contract
 
 An ordinary scene can save and load a `PARTICLE_EMITTER` node. Save authored
@@ -294,6 +314,7 @@ The scene sun's position comes only from scene data, never from the wall clock. 
 - `TransformSystem` resolves parent transforms before descendants and propagates changes to affected bounds. `BoundsSystem` publishes synchronized snapshots for concurrent readers.
 - Nodes whose geometry is placed per instance rather than by their transform can replace their scene-node bounds with `BoundsComponent::setWorldBoundsOverride()`. Set it from the node's scene update or the main thread; `BoundsSystem` applies it at the next ECS update, so culling sees it from the following frame.
 - Reparenting must preserve world transforms when the new parent has a valid transform. Use the deferred removal queue for node destruction; do not destroy nodes from event callbacks.
+- Bounds intersection records, which feed `RigidBodyComponent::onCollision` through `SceneGraph::HandleIntersection`, are gathered only when both nodes have a `RigidBodyComponent`. Each gather walks the whole graph from the root, and the first update after a load moves every node, so do not widen the filter without a spatial acceleration structure.
 - Shadow and visibility systems consume bounds changes, including the last published bounds when a node is removed. Finish updates before concurrent readers use the new bounds.
 - Check project selection and the relevant XML files before debugging a scene that does not load. Report missing or invalid resources instead of silently substituting another scene or asset.
 
