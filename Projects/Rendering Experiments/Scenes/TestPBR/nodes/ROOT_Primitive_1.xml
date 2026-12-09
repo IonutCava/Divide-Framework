@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <static>false</static>
 <model>QUAD_3D</model>
-<QUAD_3D/>
+<QUAD_3D />
 <TRANSFORM>
     <Transform>
-        <position x="-2.6257894" y="-6.27223158" z="-1.2220459"/>
-        <orientation x="-88.259758" y="0.0885124579" z="-2.91506362"/>
-        <scale x="15.5300045" y="15.5300045" z="15.5300045"/>
+        <position x="-2.6257894" y="-6.27223158" z="-1.2220459" />
+        <orientation x="-88.259758" y="0.0885124579" z="-2.91506362" />
+        <scale x="15.5300045" y="15.5300045" z="15.5300045" />
     </Transform>
 </TRANSFORM>
-<NAVIGATION/>
-<BOUNDS/>
+<NAVIGATION />
+<BOUNDS />
 <RENDERING>
     <Material>
         <version>1</version>
         <shadingMode>PBR_MR</shadingMode>
-        <colour r="0.400000006" g="0.400000006" b="0.400000006" a="1"/>
-        <emissive r="0" g="0" b="0"/>
-        <ambient r="0" g="0" b="0"/>
-        <specular r="0" g="0" b="0" a="1"/>
+        <colour r="0.400000006" g="0.400000006" b="0.400000006" a="1" />
+        <emissive r="0" g="0" b="0" />
+        <ambient r="0" g="0" b="0" />
+        <specular r="0" g="0" b="0" a="1" />
         <specular_factor>0</specular_factor>
         <glossiness_factor>0</glossiness_factor>
         <metallic>0.5</metallic>
@@ -33,7 +33,7 @@
         <isRefractive>false</isRefractive>
         <RenderStates>
             <State index="0">
-                <colourWrite r="true" g="true" b="true" a="true"/>
+                <colourWrite r="true" g="true" b="true" a="true" />
                 <zBias>0</zBias>
                 <zUnits>0</zUnits>
                 <zFunc>LEQUAL</zFunc>
@@ -54,7 +54,7 @@
                 <stencilWriteMask>4294967295</stencilWriteMask>
             </State>
             <State index="1">
-                <colourWrite r="true" g="true" b="true" a="true"/>
+                <colourWrite r="true" g="true" b="true" a="true" />
                 <zBias>0</zBias>
                 <zUnits>0</zUnits>
                 <zFunc>EQUAL</zFunc>
@@ -75,7 +75,7 @@
                 <stencilWriteMask>4294967295</stencilWriteMask>
             </State>
             <State index="2">
-                <colourWrite r="true" g="true" b="false" a="false"/>
+                <colourWrite r="true" g="true" b="false" a="false" />
                 <zBias>0</zBias>
                 <zUnits>0</zUnits>
                 <zFunc>LEQUAL</zFunc>
@@ -97,15 +97,15 @@
             </State>
         </RenderStates>
         <RenderStateIndex>
-            <PerStagePass index="0" stage="0" pass="0" variant="0"/>
-            <PerStagePass index="1" stage="0" pass="1" variant="0"/>
-            <PerStagePass index="1" stage="0" pass="2" variant="0"/>
-            <PerStagePass index="2" stage="4" pass="1" variant="0"/>
-            <PerStagePass index="2" stage="4" pass="1" variant="1"/>
+            <PerStagePass index="0" stage="0" pass="0" variant="0" />
+            <PerStagePass index="1" stage="0" pass="1" variant="0" />
+            <PerStagePass index="1" stage="0" pass="2" variant="0" />
+            <PerStagePass index="2" stage="4" pass="1" variant="0" />
+            <PerStagePass index="2" stage="4" pass="1" variant="1" />
         </RenderStateIndex>
     </Material>
     <Lock__LoD__Level>0</Lock__LoD__Level>
 </RENDERING>
-<NETWORKING/>
-<RIGID_BODY/>
-<SELECTION/>
+<NETWORKING />
+<RIGID_BODY />
+<SELECTION />

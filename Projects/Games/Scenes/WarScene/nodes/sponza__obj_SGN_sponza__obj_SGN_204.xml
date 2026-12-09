@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <static>true</static>
 <model>sponza_203_204_sponza</model>
-<SUBMESH/>
+<SUBMESH />
 <TRANSFORM>
     <Transform>
-        <position x="0" y="0" z="0"/>
-        <orientation x="0" y="-0" z="0"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="0" y="0" z="0" />
+        <orientation x="0" y="-0" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
-<NAVIGATION/>
-<BOUNDS/>
+<NAVIGATION />
+<BOUNDS />
 <RENDERING>
     <Material>
         <version>1</version>
         <shadingMode>BLINN_PHONG</shadingMode>
-        <colour r="0.588" g="0.588" b="0.588" a="1"/>
-        <emissive r="0" g="0" b="0"/>
-        <ambient r="0" g="0" b="0"/>
-        <specular r="1" g="1" b="1" a="1.27999997"/>
+        <colour r="0.588" g="0.588" b="0.588" a="1" />
+        <emissive r="0" g="0" b="0" />
+        <ambient r="0" g="0" b="0" />
+        <specular r="1" g="1" b="1" a="1.27999997" />
         <specular_factor>0</specular_factor>
         <glossiness_factor>0</glossiness_factor>
         <metallic>0</metallic>
@@ -33,7 +33,7 @@
         <isRefractive>false</isRefractive>
         <RenderStates>
             <State index="0">
-                <colourWrite r="true" g="true" b="false" a="false"/>
+                <colourWrite r="true" g="true" b="false" a="false" />
                 <zBias>0</zBias>
                 <zUnits>0</zUnits>
                 <zFunc>LEQUAL</zFunc>
@@ -53,7 +53,7 @@
                 <stencilWriteMask>4294967295</stencilWriteMask>
             </State>
             <State index="1">
-                <colourWrite r="false" g="false" b="false" a="false"/>
+                <colourWrite r="false" g="false" b="false" a="false" />
                 <zBias>0</zBias>
                 <zUnits>0</zUnits>
                 <zFunc>LEQUAL</zFunc>
@@ -73,7 +73,7 @@
                 <stencilWriteMask>4294967295</stencilWriteMask>
             </State>
             <State index="2">
-                <colourWrite r="true" g="true" b="true" a="true"/>
+                <colourWrite r="true" g="true" b="true" a="true" />
                 <zBias>0</zBias>
                 <zUnits>0</zUnits>
                 <zFunc>EQUAL</zFunc>
@@ -93,7 +93,7 @@
                 <stencilWriteMask>4294967295</stencilWriteMask>
             </State>
             <State index="3">
-                <colourWrite r="true" g="true" b="true" a="true"/>
+                <colourWrite r="true" g="true" b="true" a="true" />
                 <zBias>0</zBias>
                 <zUnits>0</zUnits>
                 <zFunc>LEQUAL</zFunc>
@@ -114,13 +114,13 @@
             </State>
         </RenderStates>
         <RenderStateIndex>
-            <PerStagePass index="0" stage="0" pass="1" variant="0"/>
-            <PerStagePass index="1" stage="1" pass="0" variant="0"/>
-            <PerStagePass index="2" stage="1" pass="1" variant="0"/>
-            <PerStagePass index="2" stage="1" pass="2" variant="0"/>
-            <PerStagePass index="3" stage="3" pass="0" variant="0"/>
-            <PerStagePass index="2" stage="3" pass="1" variant="0"/>
-            <PerStagePass index="2" stage="3" pass="2" variant="0"/>
+            <PerStagePass index="0" stage="0" pass="1" variant="0" />
+            <PerStagePass index="1" stage="1" pass="0" variant="0" />
+            <PerStagePass index="2" stage="1" pass="1" variant="0" />
+            <PerStagePass index="2" stage="1" pass="2" variant="0" />
+            <PerStagePass index="3" stage="3" pass="0" variant="0" />
+            <PerStagePass index="2" stage="3" pass="1" variant="0" />
+            <PerStagePass index="2" stage="3" pass="2" variant="0" />
         </RenderStateIndex>
         <texture>
             <UNIT0>
@@ -153,18 +153,18 @@
         </texture>
         <SamplerDescriptors>
             <Sampler index="1">
-                <Filter min="LINEAR" mag="LINEAR" sampling="LINEAR"/>
-                <Map U="REPEAT" V="REPEAT" W="REPEAT"/>
+                <Filter min="LINEAR" mag="LINEAR" sampling="LINEAR" />
+                <Map U="REPEAT" V="REPEAT" W="REPEAT" />
                 <useRefCompare>false</useRefCompare>
                 <comparisonFunction>LEQUAL</comparisonFunction>
                 <anisotropy>255</anisotropy>
                 <minLOD>-1000</minLOD>
                 <maxLOD>1000</maxLOD>
                 <biasLOD>0</biasLOD>
-                <borderColour r="0" g="0" b="0" a="1"/>
+                <borderColour r="0" g="0" b="0" a="1" />
             </Sampler>
         </SamplerDescriptors>
     </Material>
     <Lock__LoD__Level>0</Lock__LoD__Level>
 </RENDERING>
-<RIGID_BODY/>
+<RIGID_BODY />
