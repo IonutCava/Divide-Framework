@@ -80,4 +80,31 @@ namespace Divide
         CHECK_FALSE( Config::Startup::ShouldCompleteSplashHandoff( true, true, false ) );
         CHECK( Config::Startup::ShouldCompleteSplashHandoff( true, true, true ) );
     }
+
+    TEST_CASE( "Splash pulse follows a raised cosine bounded by the amplitude", "[splash][pulse]" )
+    {
+        constexpr U32 periodMS = 2000u;
+        constexpr U64 periodUS = 2000000u;
+        constexpr F32 amplitude = 0.25f;
+
+        CHECK( SplashPulseMultiplier( 0u, periodMS, amplitude ) == Catch::Approx( 1.f ) );
+        CHECK( SplashPulseMultiplier( periodUS / 2u, periodMS, amplitude ) == Catch::Approx( 1.f - amplitude ) );
+        CHECK( SplashPulseMultiplier( periodUS, periodMS, amplitude ) == Catch::Approx( 1.f ) );
+        CHECK( SplashPulseMultiplier( 7u * periodUS + periodUS / 2u, periodMS, amplitude ) == Catch::Approx( 1.f - amplitude ) );
+
+        for ( U64 t = 0u; t < 3u * periodUS; t += 12345u )
+        {
+            const F32 value = SplashPulseMultiplier( t, periodMS, amplitude );
+            CHECK( value <= 1.f );
+            CHECK( value >= 1.f - amplitude - 1e-5f );
+        }
+
+        CHECK( SplashPulseMultiplier( periodUS / 2u, 0u, amplitude ) == 1.f );
+        CHECK( SplashPulseMultiplier( periodUS / 2u, periodMS, 0.f ) == 1.f );
+        CHECK( SplashPulseMultiplier( periodUS / 2u, periodMS, 5.f ) == Catch::Approx( 0.f ) );
+
+        CHECK( Config::Startup::SPLASH_PULSE_AMPLITUDE > 0.f );
+        CHECK( Config::Startup::SPLASH_PULSE_AMPLITUDE <= 0.5f );
+        CHECK( Config::Startup::SPLASH_PULSE_PERIOD_MS >= 1000u );
+    }
 } // namespace Divide

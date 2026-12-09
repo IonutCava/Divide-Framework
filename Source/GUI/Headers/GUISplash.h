@@ -49,6 +49,11 @@ class ResourceCache;
 /// clear. Exposed as a free function so the geometry is unit-testable.
 [[nodiscard]] Rect<I32> ComputeSplashViewport( const vec2<U16>& image, const vec2<U16>& drawable );
 
+/// Brightness multiplier for the splash at `elapsedAppTimeUS` of application time. It follows a raised cosine of the given
+/// period: 1 at time zero, `1 - amplitude` at half a period, back to 1 after a full period. `amplitude` is clamped to [0, 1].
+/// A zero period or amplitude returns 1. Exposed as a free function so the curve is unit-testable.
+[[nodiscard]] F32 SplashPulseMultiplier( U64 elapsedAppTimeUS, U32 periodMS, F32 amplitude ) noexcept;
+
 class GUISplash
 {
    public:
@@ -57,7 +62,7 @@ class GUISplash
 
     /// Called once for every frame the splash is presented, including every frame while a scene loads.
     /// `elapsedAppTimeUS` is application time since the splash started (never game time, which is frozen
-    /// during warmup). It is stored for animation and does not change the drawn image yet.
+    /// during warmup). It drives the brightness pulse (`SplashPulseMultiplier`) through the shader's `multiplier` uniform.
     void render( GFXDevice& context,
                  const vec2<U16>& drawableSize,
                  bool fullscreen,
