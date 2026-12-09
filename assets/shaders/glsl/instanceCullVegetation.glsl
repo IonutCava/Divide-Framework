@@ -33,6 +33,7 @@ uniform vec3 dvd_cameraPosition;
 #include "sceneData.cmn"
 #include "waterData.cmn"
 #include "vegetationWind.cmn"
+#include "vegetationCameraPush.cmn"
 #if defined(OCCLUSION_PASS)
 uniform mat4 dvd_occlusionViewProjection;
 #define viewProjectionMatrix dvd_occlusionViewProjection
@@ -112,7 +113,7 @@ void main(void) {
                 const float scale = abs(instance.positionAndScale.w);
                 const vec4 extents = Extents * scale;
                 const float windPadding = 0.075f * (3.f * abs(dvd_windDetails.x) + 1.5f * abs(dvd_windDetails.z) + 0.128f);
-                const float radius = extents.w + extents.w * windPadding + 0.5f + 0.25f * (1.f + scale);
+                const float radius = (extents.w + extents.w * windPadding + 0.5f + 0.25f * (1.f + scale)) * (1.f + grassCameraPushFactor());
 #endif
                 visible = !HiZCull(instance.positionAndScale.xyz, radius);
             }
@@ -133,7 +134,7 @@ void main(void) {
                 const vec4 extents = Extents * abs(instance.positionAndScale.w);
                 const vec3 positionW = rotate_vertex_position(vec3(0.f, extents.y * 0.5f, 0.f), instance.orientationQuad) + instance.positionAndScale.xyz;
                 const float dist = distance(positionW.xz, dvd_cameraPosition.xz);
-                if (dvd_visibilityDistance > 0.f && dist <= dvd_visibilityDistance && SphereInFrustum(positionW, extents.w)) {
+                if (dvd_visibilityDistance > 0.f && dist <= dvd_visibilityDistance && SphereInFrustum(positionW, extents.w + (extents.w + extents.y * 0.5f) * grassCameraPushFactor())) {
                     instance.data.z = max(1.f - smoothstep(dvd_visibilityDistance * 0.85f, dvd_visibilityDistance * 0.995f, dist), 0.05f);
                     // Preserve the original modulo-3/modulo-4 colour variation after reordering.
                     instance.data.y = float(GRASS_PACK_METADATA(uint(getLoD(dist)), idx));
