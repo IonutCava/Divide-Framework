@@ -63,14 +63,28 @@ DESCRIPTOR_SET_RESOURCE(PER_FRAME, 6) uniform samplerCubeArray  cubeDepthMaps;
 #endif //DISABLE_SHADOW_MAPPING_POINT
 
 #if !defined(DISABLE_SHADOW_MAPPING_CSM)
-// Mip-filtered moments over a square WIDTH_UV wide, or over the pixel's own footprint when that is larger.
+// Mip-filtered moments over the pixel's footprint, widened to at least widthUV along each of its principal axes
+// (eigenvectors of [a b; b c]) so anisotropic filtering never narrows the requested width on the minor axis.
 vec2 sampleMomentsOverWidth(in vec3 coords, in vec2 uvDx, in vec2 uvDy, in float widthUV)
 {
-    if (widthUV <= max(length(uvDx), length(uvDy)))
+    const float a = uvDx.x * uvDx.x + uvDy.x * uvDy.x;
+    const float b = uvDx.x * uvDx.y + uvDy.x * uvDy.y;
+    const float c = uvDx.y * uvDx.y + uvDy.y * uvDy.y;
+    const float halfTrace = 0.5f * (a + c);
+    const float axisSpread = sqrt(Squared(0.5f * (a - c)) + b * b);
+    const float minorSq = halfTrace - axisSpread;
+    const float widthSq = Squared(widthUV);
+    if (widthSq <= minorSq)
     {
         return textureGrad(layeredDepthMaps, coords, uvDx, uvDy).rg;
     }
-    return textureGrad(layeredDepthMaps, coords, vec2(widthUV, 0.f), vec2(0.f, widthUV)).rg;
+
+    const float majorSq = halfTrace + axisSpread;
+    const vec2 majorVector = a >= c ? vec2(majorSq - c, b) : vec2(b, majorSq - a);
+    const float majorLengthSq = dot(majorVector, majorVector);
+    const vec2 majorAxis = majorLengthSq > 0.f ? majorVector * inversesqrt(majorLengthSq) : vec2(1.f, 0.f);
+    const vec2 minorAxis = vec2(-majorAxis.y, majorAxis.x);
+    return textureGrad(layeredDepthMaps, coords, majorAxis * sqrt(max(majorSq, widthSq)), minorAxis * widthUV).rg;
 }
 
 #define CSM_UV_PER_METRE(VP) length(vec3((VP)[0].x, (VP)[1].x, (VP)[2].x))

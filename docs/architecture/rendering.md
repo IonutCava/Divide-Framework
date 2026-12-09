@@ -659,9 +659,11 @@ filter width; soft spot and point shadows are planned, not implemented.
      surface reading back its own depth with rounding noise.
   3. The penumbra width is the blocker-to-receiver distance in metres times the
      light's width per metre, clamped to the shared cap below.
-  4. Read the moments again over the larger of the penumbra and the pixel's own
-     footprint, then apply the usual Chebyshev test, variance floor and
-     light-bleed reduction.
+  4. Read the moments again over the pixel's own footprint, widened to at least
+     the penumbra along each of its principal axes (`sampleMomentsOverWidth`), so
+     anisotropic filtering at grazing angles cannot narrow the penumbra on the
+     footprint's short axis. Then apply the usual Chebyshev test, variance floor
+     and light-bleed reduction.
 - **Cascades.** Widths are computed in metres and converted with each cascade's
   texels per metre. Both widths are capped in metres at
   `Config::Lighting::SOFT_SHADOW_MAX_FILTER_TEXELS` texels of the light's

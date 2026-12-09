@@ -692,6 +692,7 @@ namespace Divide
                 if ( ImGui::MenuItem( "Soft Directional Shadows", "", &softShadows ) )
                 {
                     _context.config().rendering.shadowMapping.csm.softShadows = softShadows;
+                    _context.config().changed( true );
                 }
 
                 ImGui::EndMenu();
