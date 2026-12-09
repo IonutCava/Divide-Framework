@@ -1612,10 +1612,7 @@ namespace Divide
                                                             useOpacityAlphaChannel ? 1.f : 0.f,
                                                             properties().specGloss().x,
                                                             properties().specGloss().y );
-        dataOut._textureOperations.w = Util::PACK_UNORM4x8( properties().receivesShadows() ? 1.f : 0.f,
-                                                            to_F32( properties().decalLayerMask() ) / 255.f,
-                                                            0.f,
-                                                            0.f );
+        dataOut._textureOperations.w = Util::PACK_UNORM4x8( properties().receivesShadows() ? 1.f : 0.f, 0.f, 0.f, 0.f );
     }
 
     void Material::AddMissingCommonMaterialBindings( DescriptorSet& descriptor, const ImageView& fallback, const SamplerDescriptor sampler )

@@ -273,7 +273,7 @@ Screen-space derivatives of the decal UV are wrong at box edges and inside the l
 - The view ray is taken into decal space and marched through the height channel with `textureGrad`: a linear search plus one secant refinement.
 - The step count scales with view angle and falls to zero past a per-definition distance. Only definitions with the height flag pay for it.
 - A march that leaves the decal's UV rectangle drops the decal for that fragment. This gives bullet holes a clean silhouette.
-- Depth is not modified, so parallax decals do not intersect other geometry. This is the usual limit for decal POM. Self-shadowing is a later per-definition opt-in ([POM plan PR-9](parallax-occlusion-mapping-plan.md#pr-9-decal-self-shadowing)).
+- Depth is not modified, so parallax decals do not self-shadow or intersect other geometry. This is the usual limit for decal POM.
 
 ### Runtime spawning
 
@@ -404,9 +404,9 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
 
 **Engine**
 
-- [x] Add `Config::Decals` to `Source/EngineConfig.h`, with `MAX_ACTIVE_DECALS`, `MAX_TRANSIENT_DECALS`, `MAX_VISIBLE_DECALS_PER_VIEW`, `MAX_DECALS_PER_CLUSTER`, `MAX_DECAL_DEFINITIONS` and `CULL_BATCH_SIZE`.
-- [x] Add the `rendering` decal settings to `Configuration.h` and `Configuration.cpp`, and commit the two config XML files.
-- [x] Create `Source/Rendering/Decals/Headers/DecalPool.h` and `DecalPool.cpp`. They provide:
+- [ ] Add `Config::Decals` to `Source/EngineConfig.h`, with `MAX_ACTIVE_DECALS`, `MAX_TRANSIENT_DECALS`, `MAX_VISIBLE_DECALS_PER_VIEW`, `MAX_DECALS_PER_CLUSTER`, `MAX_DECAL_DEFINITIONS` and `CULL_BATCH_SIZE`.
+- [ ] Add the `rendering` decal settings to `Configuration.h` and `Configuration.cpp`, and commit the two config XML files.
+- [ ] Create `Source/Rendering/Decals/Headers/DecalPool.h` and `DecalPool.cpp`. They provide:
   - slot allocation;
   - the definitions table;
   - the ring upload rule;
@@ -414,26 +414,24 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
   - the stage and variant policy.
 
   The scene owns the pool as it owns its `LightPool`. A C++ API places authored decals; the `DecalComponent` that wraps it comes in PR-3.
-- [x] Pass the pass variant through `ProjectManager::prepareLightData`.
-- [x] Add the `--Compute.Decals` variant to `lightCull.glsl` and the decal slice and count accessors to `lightInput.cmn`. Register the new descriptor slots in `GFXDevice::initDescriptorSets()`.
-- [x] Extend `Renderer::Renderer` and `Renderer::prepareLighting` to:
+- [ ] Pass the pass variant through `ProjectManager::prepareLightData`.
+- [ ] Add the `--Compute.Decals` variant to `lightCull.glsl` and the decal slice and count accessors to `lightInput.cmn`. Register the new descriptor slots in `GFXDevice::initDescriptorSets()`.
+- [ ] Extend `Renderer::Renderer` and `Renderer::prepareLighting` to:
   - grow the index buffer;
   - dispatch the decal cull after the light cull, behind a buffer barrier;
   - skip the dispatch when the view's list is empty.
-- [x] Add the decal heat-map mode to `debug.frag` and to the editor's debug view list.
-- [x] Add the `[DecalMetrics]` perf line.
+- [ ] Add the decal heat-map mode to `debug.frag` and to the editor's debug view list.
+- [ ] Add the `[DecalMetrics]` perf line.
 
 **Test scene**
 
-- [x] Create the test scene `Projects/Rendering Experiments/Scenes/TestDecals` and its scene class `Source/Scenes/TestDecals/` (`BEGIN_SCENE(TestDecals)`, as `LightEngine` does). Include its header in `Source/Scenes/ScenePool.cpp`, or the linker can drop the class and the scene loads as a plain `Scene` (see [Scene loading](../architecture/scene-loading.md#scope-and-ownership)). The scene class:
+- [ ] Create the test scene `Projects/Rendering Experiments/Scenes/TestDecals` and its scene class `Source/Scenes/TestDecals/` (`BEGIN_SCENE(TestDecals)`, as `LightEngine` does). Include its header in `Source/Scenes/ScenePool.cpp`, or the linker can drop the class and the scene loads as a plain `Scene` (see [Scene loading](../architecture/scene-loading.md#scope-and-ownership)). The scene class:
   - places greybox geometry;
   - places authored decals through the `DecalPool` API;
   - places point and spot lights that overlap the decals, so an index slice that overwrites a light list shows up as wrong lighting;
   - drives a moving box.
 
   Use greybox geometry only: a floor quad, walls at several angles, a sphere and a cylinder for curved receivers, a moving box, a translucent pane, a vegetation patch, and a skinned mesh that walks through a floor decal. Placeholder decal layers are generated procedurally and are visibly placeholders.
-
-  Landed in PR-2: the floor quad, two walls at different angles, the spheres, the moving box and the LightEngine lights, reusing that scene's greybox nodes. Decals are not shaded yet, so the heat map is the only output. The cylinder, translucent pane, vegetation patch, skinned mesh and placeholder texture layers move to PR-3, where receivers and textures first change what is drawn. The smoke tooling items landed separately in #152.
 
 **Smoke tooling**
 
@@ -443,7 +441,7 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
 
 **Tests**
 
-- [x] Unit tests in `Source/UnitTests/Test-Engine/DecalTests.cpp`:
+- [ ] Unit tests in `Source/UnitTests/Test-Engine/DecalTests.cpp`:
   - record layout and shared-entry size match the shader structs;
   - slot reuse;
   - ring dirty tracking reaches every copy;
@@ -451,34 +449,23 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
   - frustum and distance culling;
   - the stage and variant policy, including cube reflection and `NODE_PREVIEW`;
   - visible-cap overflow keeps the newest and highest-priority decals.
-
-  `ShaderCompilerTests.cpp` also compiles `lightCull.glsl` `Compute` and `Compute.Decals` for both backends.
-- [x] `LightingTests.cpp` still passes unchanged.
+- [ ] `LightingTests.cpp` still passes unchanged.
 
 **Smoke**
 
-- [ ] (needs #152) `LightEngine` with `-FreezeSimulation` and a camera track. Compare the captures against a pre-change run with `SmokeFrameDiff.ps1 -ReferenceDirectory`. With no decals in that scene, lighting must match within the stated tolerance.
-- [x] `TestDecals` with the heat-map view. Check the counts against where the decals were placed, and check that clusters past the cap are marked.
+- [ ] `LightEngine` with `-FreezeSimulation` and a camera track. Compare the captures against a pre-change run with `SmokeFrameDiff.ps1 -ReferenceDirectory`. With no decals in that scene, lighting must match within the stated tolerance.
+- [ ] `TestDecals` with the heat-map view. Check the counts against where the decals were placed, and check that clusters past the cap are marked.
 
 ## PR-3. Shading and authored decals
 
 **Depends on.** PR-2.
 
-**Split (decided 2026-12-07).** PR-3 lands in two PRs so decals are visible sooner:
-
-- **PR-3a, shading.** Everything under *Shaders and materials* below, plus the three texture arrays at `PER_FRAME` 11 to 13 filled with built-in procedural placeholder layers (`Decals::PlaceholderLayer`), so TestDecals shows shaded greybox decals placed from code. The coverage-guard test lands here too.
-- **PR-3b, authoring.** Everything under *Assets and components*: definition XML assets and their loader replace the placeholder layers, `DecalComponent`, the editor and the TestDecals move to scene XML, with the XML round-trip test.
-
-The smoke checks below run in both PRs; PR-3a skips the items that need authored content.
-
-Landed in PR-3a: the shader and material items, the coverage guard, placeholder layers and their generation test, the material mask defaults test, and the `debug.renderFilter.decals` gate. It also fixes `ImageTools::ImageData::loadFromMemory`, which copied the first layer's texels into every layer of a texture array created from one buffer. TestDecals and LightEngine were smoked with `-DiagnosticPresents 120`; the camera-track, MSAA and OpenGL runs wait for #152 and PR-3b content.
-
 **Shaders and materials**
 
-- [x] Create `assets/shaders/glsl/fragmentatoms/decals.frag`, which provides `evaluateDecals` and its result struct.
-- [x] Hook it into `material.glsl` and `terrainTess.glsl` using the channel order in the contract. Add an `initMaterialProperties` overload that takes the channel pairs. The current signature stays as a wrapper with identity pairs, so `grass.glsl` and `water.glsl` are unchanged.
-- [x] Add `NO_DECALS` to the tree material defines in `Vegetation.cpp`.
-- [x] Add the receiver-mask byte to the `NodeMaterialData` packing in `Material.cpp` and `nodeDataDefinition.cmn`, with a material property and its XML field.
+- [ ] Create `assets/shaders/glsl/fragmentatoms/decals.frag`, which provides `evaluateDecals` and its result struct.
+- [ ] Hook it into `material.glsl` and `terrainTess.glsl` using the channel order in the contract. Add an `initMaterialProperties` overload that takes the channel pairs. The current signature stays as a wrapper with identity pairs, so `grass.glsl` and `water.glsl` are unchanged.
+- [ ] Add `NO_DECALS` to the tree material defines in `Vegetation.cpp`.
+- [ ] Add the receiver-mask byte to the `NodeMaterialData` packing in `Material.cpp` and `nodeDataDefinition.cmn`, with a material property and its XML field.
 
 **Assets and components**
 
@@ -494,7 +481,7 @@ Landed in PR-3a: the shader and material items, the coverage guard, placeholder 
 
 **Tests**
 
-- [x] A coverage guard that fails, and names the missing item, when the channel and blend enums disagree with the shader defines.
+- [ ] A coverage guard that fails, and names the missing item, when the channel and blend enums disagree with the shader defines.
 - [ ] An XML round trip of every `DecalComponent` and definition field.
 
 **Smoke**
@@ -533,7 +520,7 @@ Landed in PR-3a: the shader and material items, the coverage guard, placeholder 
 
 ## PR-5. Parallax occlusion mapping
 
-**Depends on.** PR-4, and PR-1 and PR-2 of the [parallax occlusion mapping plan](parallax-occlusion-mapping-plan.md#dependencies), which change this PR's core, settings and UV clip.
+**Depends on.** PR-4.
 
 - [ ] Use `parallax.frag` in `decals.frag` for definitions with the height flag. Apply the POM quality setting and the distance cut-off. `ParallaxOcclusionUV` expects the view vector's x and y in UV units, but the decal tangent frame is orthonormal, so scale them per axis by the box's UV-per-metre rates (the row lengths) for non-square decals.
 - [ ] Add a bullet-hole definition with height to `TestDecals`, and view it at grazing angles with the camera track.
