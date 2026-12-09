@@ -867,10 +867,11 @@ namespace Divide
         STATIC_CHECK( offsetof(Point, _position) == sizeof(float4) );
         STATIC_CHECK( sizeof(Spot) == 2u * sizeof(float4) + sizeof(mat4<F32>) );
         STATIC_CHECK( offsetof(Spot, _vpMatrix) == 2u * sizeof(float4) );
-        STATIC_CHECK( sizeof(CSM) == (1u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) +
+        STATIC_CHECK( sizeof(CSM) == (2u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) +
                                      Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT * sizeof(mat4<F32>) );
-        STATIC_CHECK( offsetof(CSM, _position) == sizeof(float4) );
-        STATIC_CHECK( offsetof(CSM, _vpMatrix) == (1u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) );
+        STATIC_CHECK( offsetof(CSM, _softness) == sizeof(float4) );
+        STATIC_CHECK( offsetof(CSM, _position) == 2u * sizeof(float4) );
+        STATIC_CHECK( offsetof(CSM, _vpMatrix) == (2u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) );
         STATIC_CHECK( offsetof(Shadow, _cameraViewDepthRow) ==
                       Config::Lighting::MAX_SHADOW_CASTING_POINT_LIGHTS * sizeof(Point) +
                       Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS * sizeof(Spot) +

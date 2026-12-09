@@ -62,6 +62,7 @@ namespace Divide {
         SSR,
         SSR_BLEND,
         WORLD_AO,
+        SHADOW_PENUMBRA,
         COUNT
     };
     namespace Names {
@@ -93,6 +94,7 @@ namespace Divide {
             "SSR",
             "SSR_BLEND",
             "WORLD_AO",
+            "SHADOW_PENUMBRA",
             "NONE"
         };
     };
