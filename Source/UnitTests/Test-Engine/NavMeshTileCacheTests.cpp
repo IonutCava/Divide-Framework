@@ -3,9 +3,9 @@
 #include "AI/PathFinding/NavMeshes/DetourTileCache/Headers/DivideTileCache.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshContext.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshLoader.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 #include <chrono>
-#include <filesystem>
 
 namespace Divide::AI::Navigation
 {
@@ -20,9 +20,10 @@ namespace Divide::AI::Navigation
 
             ~TemporaryTileCacheFile()
             {
-                std::error_code error;
-                std::filesystem::remove( _path, error );
-                std::filesystem::remove( _path.string() + ".tmp", error );
+                const FileError removeError = deleteFile( ResourcePath{ _path } );
+                const FileError removeTempError = deleteFile( ResourcePath{ _path.string() + ".tmp" } );
+                DIVIDE_UNUSED( removeError );
+                DIVIDE_UNUSED( removeTempError );
             }
         };
 
@@ -323,7 +324,7 @@ namespace Divide::AI::Navigation
         CHECK( tileCache->compressedTileCount() == 4 );
 
         TemporaryTileCacheFile cacheFile{
-            std::filesystem::temp_directory_path() /
+            getTemporaryDirectory().fileSystemPath() /
             ("DivideFrameworkTileCache_" +
              std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) +
              ".tilecache")
