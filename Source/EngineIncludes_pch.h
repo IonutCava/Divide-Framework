@@ -106,6 +106,7 @@ DISABLE_GCC_WARNING_POP()
 
 #include <stack>
 #include <span>
+#include <any>
 #include <array>
 #include <atomic>
 #include <chrono>
