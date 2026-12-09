@@ -811,6 +811,37 @@ namespace Divide
         CHECK( loaded.properties().overrides().alphaTested() );
     }
 
+    TEST_CASE( "Saved materials keep or end the content-driven alpha mode as saved", "[materials][alpha_test]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "alpha-mode-xml-test" } };
+        material.properties().alphaModeFromContent( true );
+
+        boost::property_tree::ptree tree;
+        material.saveToXML( "Material", tree );
+        CHECK( tree.get<bool>( "Material.alphaModeFromContent", false ) );
+
+        Material loaded{ ResourceDescriptor<Material>{ "alpha-mode-xml-load-test" } };
+        loaded.loadFromXML( "Material", tree );
+        CHECK( loaded.properties().overrides().alphaModeFromContent() );
+
+        // Saved before the key existed: alphaTested is present, alphaModeFromContent is not
+        tree.get_child( "Material" ).erase( "alphaModeFromContent" );
+        Material imported{ ResourceDescriptor<Material>{ "alpha-mode-xml-legacy-test" } };
+        imported.properties().alphaModeFromContent( true );
+        imported.loadFromXML( "Material", tree );
+        CHECK( imported.properties().overrides().alphaModeFromContent() );
+
+        // An explicit choice saved as such stays explicit
+        material.properties().alphaTested( true );
+        boost::property_tree::ptree explicitTree;
+        material.saveToXML( "Material", explicitTree );
+        Material reloaded{ ResourceDescriptor<Material>{ "alpha-mode-xml-explicit-test" } };
+        reloaded.properties().alphaModeFromContent( true );
+        reloaded.loadFromXML( "Material", explicitTree );
+        CHECK_FALSE( reloaded.properties().overrides().alphaModeFromContent() );
+        CHECK( reloaded.properties().overrides().alphaTested() );
+    }
+
     TEST_CASE( "Specular anti-aliasing is opt-in, rebuilds the shader when toggled and survives XML round trips", "[materials][shader]" )
     {
         Material material{ ResourceDescriptor<Material>{ "specular-aa-test" } };

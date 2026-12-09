@@ -2559,9 +2559,15 @@ namespace Divide
             ImGui::Text( "[Alpha Tested]" ); ImGui::SameLine();
             if ( ImGui::ToggleButton( "[Alpha Tested]", &alphaTested ) && !readOnly )
             {
-                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !alphaTested, alphaTested, "AlphaTested", [material]( const bool& oldVal )
+                // Undoing back to the previous value also restores the content-driven mode the toggle ended
+                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !alphaTested, alphaTested, "AlphaTested",
+                                           [material, previous = !alphaTested, wasFromContent = material->properties().overrides().alphaModeFromContent()]( const bool& value )
                                            {
-                                               material->properties().alphaTested( oldVal );
+                                               material->properties().alphaTested( value );
+                                               if ( wasFromContent && value == previous )
+                                               {
+                                                   material->properties().alphaModeFromContent( true );
+                                               }
                                            } );
                 material->properties().alphaTested( alphaTested );
                 ret = true;
@@ -2573,6 +2579,7 @@ namespace Divide
             ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().alphaTested( baseMaterial.properties().overrides().alphaTested() );
+                                matInstance->properties().alphaModeFromContent( baseMaterial.properties().overrides().alphaModeFromContent() );
                             } );
             bool specularAntiAliasing = material->properties().specularAntiAliasing();
             ImGui::Text( "[Specular Anti-Aliasing]" ); ImGui::SameLine();

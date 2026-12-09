@@ -299,12 +299,10 @@ void Material::Properties::loadFromXML(const std::string& entryName, const boost
     
     useAlphaDiscard(pt.get<bool>(entryName + ".useAlphaDiscard", overrides().useAlphaDiscard()));
 
-    if (const auto savedAlphaTested = pt.get_optional<bool>(entryName + ".alphaTested"))
-    {
-        alphaTested(*savedAlphaTested);
-    }
-
-    alphaModeFromContent(pt.get<bool>(entryName + ".alphaModeFromContent", overrides().alphaModeFromContent()));
+    // Read first: restoring alphaTested ends the content-driven mode, and a file saved before the key existed keeps the importer's choice
+    const bool savedAlphaModeFromContent = pt.get<bool>(entryName + ".alphaModeFromContent", overrides().alphaModeFromContent());
+    alphaTested(pt.get<bool>(entryName + ".alphaTested", overrides().alphaTested()));
+    alphaModeFromContent(savedAlphaModeFromContent);
 
     specularAntiAliasing(pt.get<bool>(entryName + ".specularAntiAliasing", specularAntiAliasing()));
 

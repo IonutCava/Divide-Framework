@@ -151,8 +151,9 @@ so the material decides from its content (`Material::Properties::Overrides::alph
 - Cutouts from content use `Config::ALPHA_DISCARD_THRESHOLD` as their cutoff.
   Setting the alpha-tested override (`Material::Properties::alphaTested`) turns
   the detection off for that material, whether code sets it (vegetation marks
-  its leaf cards as cutouts), a saved XML entry restores it, or the editor
-  changes it.
+  its leaf cards as cutouts) or the editor toggles it; undoing the toggle turns
+  it back on. Saved materials store both values, and a file without
+  `alphaModeFromContent` keeps what the importer chose.
 
 The alpha scan's counts are cached with the texture's metadata
 (`Texture.cpp`, `TRANSPARENCY_CACHE_VERSION`).
