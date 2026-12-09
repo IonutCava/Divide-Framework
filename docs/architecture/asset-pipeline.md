@@ -149,8 +149,10 @@ so the material decides from its content (`Material::Properties::Overrides::alph
 - A base colour alpha below 1, and an opacity map read from its red channel,
   blend: the alpha scan does not see the red channel.
 - Cutouts from content use `Config::ALPHA_DISCARD_THRESHOLD` as their cutoff.
-  Setting the alpha-tested override, in XML or the editor, turns the detection
-  off for that material.
+  Setting the alpha-tested override (`Material::Properties::alphaTested`) turns
+  the detection off for that material, whether code sets it (vegetation marks
+  its leaf cards as cutouts), a saved XML entry restores it, or the editor
+  changes it.
 
 The alpha scan's counts are cached with the texture's metadata
 (`Texture.cpp`, `TRANSPARENCY_CACHE_VERSION`).

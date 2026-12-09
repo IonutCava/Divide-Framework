@@ -266,6 +266,9 @@ class Material final : public CachedResource {
         void loadFromXML(const std::string& entryName, const boost::property_tree::ptree& pt);
 
     private:
+        /// The alpha mode derived from texture content; unlike alphaTested() it keeps alphaModeFromContent on
+        void contentAlphaTested(bool state) noexcept;
+
         /// Once set explicitly, the decal mask no longer follows the skinning mode
         bool _decalLayerMaskSet{ false };
     };

@@ -2563,8 +2563,6 @@ namespace Divide
                                            {
                                                material->properties().alphaTested( oldVal );
                                            } );
-                // A choice made here replaces the mode the importer read from the texture alpha
-                material->properties().alphaModeFromContent( false );
                 material->properties().alphaTested( alphaTested );
                 ret = true;
             }

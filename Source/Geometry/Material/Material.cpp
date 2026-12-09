@@ -1407,7 +1407,7 @@ namespace Divide
 
         if ( properties().overrides().alphaModeFromContent() )
         {
-            properties().alphaTested( AlphaTestedFromContent( properties().translucencySource(), inputs ) );
+            properties().contentAlphaTested( AlphaTestedFromContent( properties().translucencySource(), inputs ) );
         }
     }
 

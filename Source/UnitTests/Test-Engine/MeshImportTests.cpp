@@ -12,7 +12,6 @@
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
-#include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 
@@ -214,6 +213,73 @@ namespace Divide
         CHECK( VertexBuffer::PackColour( float4( -1.f, 2.f, 1.f / 65535.f, 0.499f / 65535.f ) ) == Colour( 0u, U16_MAX, 1u, 0u ) );
         // 8-bit sources expand exactly
         CHECK( VertexBuffer::PackColour( float4( 128.f / 255.f, 1.f / 255.f, 0.f, 1.f ) ) == Colour( 128u * 257u, 257u, 0u, U16_MAX ) );
+    }
+
+    TEST_CASE( "Vertex colours land at their attribute offset without overwriting neighbouring attributes", "[mesh_import]" )
+    {
+        using Colour = VertexBuffer::Colour;
+        using Vertex = VertexBuffer::Vertex;
+
+        AttributeFlags used{};
+        for ( const AttribLocation location : { AttribLocation::POSITION, AttribLocation::TEXCOORD, AttribLocation::NORMAL, AttribLocation::TANGENT,
+                                                AttribLocation::COLOR, AttribLocation::BONE_WEIGHT, AttribLocation::BONE_INDICE } )
+        {
+            used[to_base( location )] = true;
+        }
+
+        Vertex vertex{};
+        vertex._texcoord = { 0.25f, 0.75f };
+        vertex._normal = 0.5f;
+        vertex._tangent = -0.25f;
+        vertex._weights = { 255u, 0u, 0u, 0u };
+        vertex._indices = { 3u, 5u, 7u, 9u };
+        const vector<Vertex> vertices( 2u, vertex );
+        const vector<Colour> colours{ Colour{ 1u, 0x1234u, 0xABCDu, U16_MAX - 1u }, Colour{ U16_MAX } };
+
+        const AttributeMap map = VertexBuffer::GenerateAttributeMap( used );
+        const size_t stride = map._vertexBindings[0]._strideInBytes;
+        const AttributeDescriptor& colourDesc = map._attributes[to_base( AttribLocation::COLOR )];
+        CHECK( colourDesc._dataType == GFXDataFormat::UNSIGNED_SHORT );
+        CHECK( colourDesc._normalized );
+        CHECK( colourDesc._componentsPerElement == 4u );
+
+        vector<Byte> bytes( stride * vertices.size() );
+        REQUIRE( VertexBuffer::PackVertices( vertices, colours, used, bytes.data(), bytes.size() ) );
+
+        const auto readAt = [&bytes]<typename T>( const size_t offset, T& out )
+        {
+            REQUIRE( offset + sizeof( T ) <= bytes.size() );
+            std::memcpy( &out, bytes.data() + offset, sizeof( T ) );
+        };
+        const auto offsetOf = [&map]( const AttribLocation location )
+        {
+            return map._attributes[to_base( location )]._strideInBytes;
+        };
+
+        for ( size_t i = 0u; i < vertices.size(); ++i )
+        {
+            CAPTURE( i );
+            const size_t base = stride * i;
+            Colour colourOut{};
+            readAt( base + offsetOf( AttribLocation::COLOR ), colourOut );
+            CHECK( colourOut == colours[i] );
+
+            F32 tangentOut = 0.f;
+            readAt( base + offsetOf( AttribLocation::TANGENT ), tangentOut );
+            CHECK( tangentOut == vertex._tangent );
+
+            vec4<U8> weightsOut{};
+            readAt( base + offsetOf( AttribLocation::BONE_WEIGHT ), weightsOut );
+            CHECK( weightsOut == vertex._weights );
+
+            vec4<U8> indicesOut{};
+            readAt( base + offsetOf( AttribLocation::BONE_INDICE ), indicesOut );
+            CHECK( indicesOut == vertex._indices );
+        }
+
+        used[to_base( AttribLocation::COLOR )] = false;
+        const AttributeMap withoutColour = VertexBuffer::GenerateAttributeMap( used );
+        CHECK( withoutColour._vertexBindings[0]._strideInBytes + sizeof( Colour ) == stride );
     }
 
     TEST_CASE( "Character import normalization grounds bind and animated poses at the intended sizes", "[mesh_import][render_smoke]" )

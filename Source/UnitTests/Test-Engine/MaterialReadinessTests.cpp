@@ -15,6 +15,7 @@
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Rendering/RenderPass/Headers/NodeBufferedData.h"
 
 namespace Divide
 {
@@ -1004,8 +1005,10 @@ namespace Divide
         CHECK( material.properties().translucencySource() == TranslucencySource::ALBEDO_COLOUR );
         CHECK_FALSE( material.isAlphaTested() );
 
-        material.properties().alphaModeFromContent( false );
+        // An explicit choice, such as vegetation marking leaf cards as cutouts, ends the content-driven mode
         material.properties().alphaTested( true );
+        CHECK_FALSE( material.properties().overrides().alphaModeFromContent() );
+        material.properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.25f ) );
         ret = material.update( 0u );
         DIVIDE_UNUSED( ret );
         CHECK( material.isAlphaTested() );
@@ -1028,6 +1031,23 @@ namespace Divide
         CHECK( data._factors.y == 1.75f );
         CHECK( data._factors.z == 0.f );
         CHECK( data._data.w == 7u );
+    }
+
+    TEST_CASE( "Materials that differ only in their factors get their own GPU slot", "[materials][render_smoke]" )
+    {
+        NodeMaterialData base{};
+        base._factors = { 1.f, 1.f, 0.5f, 0.f };
+        const size_t baseHash = HashMaterialData( base );
+
+        for ( U8 component = 0u; component < 3u; ++component )
+        {
+            NodeMaterialData changed = base;
+            // Smaller than the 1/255 step the colour members are hashed at
+            changed._factors[component] += 0.001f;
+            CHECK( HashMaterialData( changed ) != baseHash );
+        }
+
+        CHECK( HashMaterialData( base ) == baseHash );
     }
 
     TEST_CASE( "Material shader readiness distinguishes pending, ready and failed states", "[materials][resources][startup]" )

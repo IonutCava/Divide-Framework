@@ -172,7 +172,11 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
 
     [[nodiscard]] size_t lastPartitionOffset() const;
 
-    [[nodiscard]] AttributeMap generateAttributeMap();
+    [[nodiscard]] AttributeMap generateAttributeMap() const;
+    /// The interleaved layout of the given attributes, in a single vertex binding
+    [[nodiscard]] static AttributeMap GenerateAttributeMap(const AttributeFlags& usedAttributes);
+    /// Interleaves the given attributes of every vertex into dataOut. When colours are used, coloursIn holds one per vertex
+    [[nodiscard]] static bool PackVertices(const vector<Vertex>& dataIn, const vector<Colour>& coloursIn, const AttributeFlags& usedAttributes, Byte* dataOut, size_t dataOutBufferLength);
 
     void reset();
 
@@ -191,8 +195,6 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
     
     bool commitData(GFX::MemoryBarrierCommand& memCmdInOut);
    protected:
-
-    bool getMinimalData(const vector<Vertex>& dataIn, Byte* dataOut, size_t dataOutBufferLength);
 
     [[nodiscard]] static size_t GetTotalDataSize(const AttributeFlags& usedAttributes);
     [[nodiscard]] static AttributeOffsets GetAttributeOffsets(const AttributeFlags& usedAttributes, size_t& totalDataSizeOut);

@@ -102,6 +102,12 @@ void Material::Properties::useAlphaDiscard(const bool state) noexcept
 
 void Material::Properties::alphaTested(const bool state) noexcept
 {
+    overrides()._alphaModeFromContent = false;
+    contentAlphaTested(state);
+}
+
+void Material::Properties::contentAlphaTested(const bool state) noexcept
+{
     if (overrides()._alphaTested != state)
     {
         overrides()._alphaTested = state;
@@ -293,7 +299,10 @@ void Material::Properties::loadFromXML(const std::string& entryName, const boost
     
     useAlphaDiscard(pt.get<bool>(entryName + ".useAlphaDiscard", overrides().useAlphaDiscard()));
 
-    alphaTested(pt.get<bool>(entryName + ".alphaTested", overrides().alphaTested()));
+    if (const auto savedAlphaTested = pt.get_optional<bool>(entryName + ".alphaTested"))
+    {
+        alphaTested(*savedAlphaTested);
+    }
 
     alphaModeFromContent(pt.get<bool>(entryName + ".alphaModeFromContent", overrides().alphaModeFromContent()));
 
