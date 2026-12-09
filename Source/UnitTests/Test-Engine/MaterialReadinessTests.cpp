@@ -662,7 +662,7 @@ namespace Divide
         ResourceCache::Init( RenderAPI::None, context );
         SCOPE_EXIT { ResourceCache::Stop(); };
 
-        ResourceDescriptor<Texture> descriptor{ "retained-by-hash-texture" };
+        ResourceDescriptor<Texture> descriptor{ "retained-reference-texture" };
         descriptor.waitForReady( true );
         Handle<Texture> texture = CreateResource( descriptor );
         REQUIRE( texture != INVALID_HANDLE<Texture> );

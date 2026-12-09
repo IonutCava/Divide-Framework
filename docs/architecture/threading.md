@@ -242,9 +242,11 @@ own unit and node, and its own agent in the team's crowd, and send messages.
 It may read other entities, their units and state shared between entities, but
 not change them. The per-agent `DivideDtCrowd::setMoveTarget` that
 `AIEntity::updateDestination` uses writes only that agent's crowd slot; the
-crowd-wide target is set only by the overload without an agent ID. Joining a
-crowd adds an agent to the team's shared crowd, so an entity without one calls
-`AIEntity::resetCrowd` in its `postUpdate`.
+crowd-wide target is set only by the overload without an agent ID, which
+nothing calls today, so an agent that joins a crowd starts without a target
+until its processor sets one. Joining a crowd adds an agent to the team's
+shared crowd, so an entity without one calls `AIEntity::resetCrowd` in its
+`postUpdate`.
 Damage to another unit, deaths, team membership, shared counters and
 scene-graph changes such as reparenting a node are recorded on the processor
 and applied in `postUpdate`. `postUpdate` may remove its own entity from the
