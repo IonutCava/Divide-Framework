@@ -68,11 +68,12 @@ authored. What `DVDConverter` does for glTF, and what it cannot do yet:
   leaves it out) and `BLEND` blends. The alpha of the base colour factor
   is applied once: Assimp also reports it as the material's opacity.
 - **Samplers:** `wrapS` and `wrapT` set the sampler's U and V wrap, each on
-  its own (Assimp reports no W for a 2D texture). `minFilter` and `magFilter`
-  set its filters. A
-  `minFilter` without a mipmap mode samples level 0 only. Either filter set to
-  nearest turns anisotropic filtering off. A sampler without filters keeps the
-  engine defaults (linear, trilinear, anisotropic).
+  its own (Assimp reports no W for a 2D texture, so W keeps the default).
+  The importer resets the map modes before every texture query, so a texture
+  never inherits the previous one's modes. `minFilter` and `magFilter` set
+  its filters. A `minFilter` without a mipmap mode samples level 0 only.
+  Either filter set to nearest turns anisotropic filtering off. A sampler
+  without filters keeps the engine defaults (linear, trilinear, anisotropic).
 - **Material factors:** `normalTexture.scale` multiplies X and Y of the
   sampled normal and `occlusionTexture.strength` blends the occlusion texture
   towards 1. Both reach the shader unclamped, in `NodeMaterialData::_factors`
@@ -295,12 +296,16 @@ cook, tools and tests use it.
   whose format or size differs from the layers already loaded is kept, and the
   layer load fails with an error, because converting again would produce the
   same file.
-- Sources that are not 8 bits per channel, textures that request a non-byte
-  `GFXDataFormat`, and textures that set `ImageOutputFormat::UNCOMPRESSED` cook
-  to `<source name>.<key>.dvdtex` instead. It holds the decoded, converted and
+- Sources that are not 8 bits per channel, sources narrower or shorter than one
+  4x4 block, textures that request a non-byte `GFXDataFormat`, and textures that
+  set `ImageOutputFormat::UNCOMPRESSED` cook to `<source name>.<key>.dvdtex`
+  instead. It holds the decoded, converted and
   resized texels at the requested precision, with no block compression and a
   single mip level (the terrain heightfield, weather, curl and noise-volume
-  textures, HDR sources). The first layer of a texture decides the layout of
+  textures, HDR sources). Block compression saves nothing below one block, and
+  basisu cannot read back the DDS it writes for a one-texel-tall image; the
+  size check uses the absolute extent because the probe reports a top-down BMP
+  with a negative height. The first layer of a texture decides the layout of
   every later layer.
 - `ImportOptions::_applyImageOrigin = false` keeps the file's row order, for
   data that is not an image, such as the Sky noise volumes stored as one strip
