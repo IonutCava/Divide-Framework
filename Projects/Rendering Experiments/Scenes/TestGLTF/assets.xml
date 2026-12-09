@@ -112,6 +112,7 @@
         <node name="SimpleSparseAccessor" type="MESH"/>
         <node name="SimpleTexture" type="MESH"/>
         <node name="SpecGlossVsMetalRough" type="MESH"/>
+        <node name="SpecularTest" type="MESH"/>
         <node name="Sponza" type="MESH"/>
         <node name="StainedGlassLamp" type="MESH"/>
         <node name="SunglassesKhronos" type="MESH"/>

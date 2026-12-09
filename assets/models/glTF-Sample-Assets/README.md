@@ -9,7 +9,7 @@ the editor's Debug Objects menu) and `DamagedHelmet` is used by
 `Projects/Rendering Experiments/Scenes/TestPBR`.
 
 - Source commit: `e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea`.
-- 134 models, 614 files, 525 MB.
+- 135 models, 617 files, 525 MB.
 - Every file under `Models/` and `LICENSES/` is an unmodified copy of the upstream file.
 
 ## These files are not under the repository's MIT licence
@@ -85,7 +85,7 @@ resolve here: see the upstream page of the model.
 
 ## Which variant is stored
 
-Each model is stored once. It is the `.glb` when upstream provides one (101 models) and the plain
+Each model is stored once. It is the `.glb` when upstream provides one (102 models) and the plain
 `.gltf` otherwise (30 models). `DamagedHelmet` stays a plain `.gltf` because the TestPBR scene
 documents its texture files. `BrainStem`, `CesiumMan`, `Duck` are stored as their Draco-compressed variant
 (`glTF-Draco/`), so the scene covers the Draco decoder: a skinned model, a large one and a small
@@ -97,6 +97,10 @@ twice.
 
 The engine cannot load or draw these upstream models yet. They are left out instead of being
 shown wrongly. Add a model here, with its node in the TestGLTF scene, when its reason is gone.
+
+Models that still show something useful without a feature are included and drawn without it.
+For example, `CompareSpecular` and `SpecularTest` are drawn without their `KHR_materials_specular`
+term. The known gaps are listed under "glTF import" in `docs/architecture/asset-pipeline.md`.
 
 | Model | Reason |
 |---|---|
@@ -118,7 +122,6 @@ shown wrongly. Add a model here, with its node in the TestGLTF scene, when its r
 | `SheenTestGrid` | It requires `KHR_materials_sheen`: there is no sheen lobe. |
 | `SheenWoodLeatherSofa` | Every texture is WebP (`EXT_texture_webp` is required) and the engine has no WebP decoder. |
 | `SpecularSilkPouf` | It requires `KHR_materials_sheen` and `KHR_materials_specular`: there is no sheen lobe; the specular strength and colour factors are not read. |
-| `SpecularTest` | Assimp 6.0.5 imports its `KHR_materials_specular` colour texture at an index that fails Assimp's own scene validation, which Debug builds run, so the import is rejected there. |
 
 ## Models
 
@@ -232,6 +235,7 @@ shown wrongly. Add a model here, with its node in the TestGLTF scene, when its r
 | `SimpleSparseAccessor` | .gltf | CC-BY-4.0 | Public |
 | `SimpleTexture` | .gltf | CC0-1.0 | Public |
 | `SpecGlossVsMetalRough` | .glb | CC-BY-4.0 | Microsoft |
+| `SpecularTest` | .glb | CC-BY-4.0 | Analytical Graphics, Inc. |
 | `Sponza` | .gltf | LicenseRef-CRYENGINE-Agreement | Crytek |
 | `StainedGlassLamp` | .gltf | CC-BY-4.0 | Wayfair |
 | `SunglassesKhronos` | .glb | CC-BY-4.0, LicenseRef-LegalMark-Khronos | Darmstadt Graphics Group GmbH, Khronos Group |

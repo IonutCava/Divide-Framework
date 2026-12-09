@@ -1,7 +1,7 @@
 {
   "name": "assimp",
   "version": "6.0.5",
-  "port-version": 1,
+  "port-version": 2,
   "description": "Divide's import-only Assimp build",
   "homepage": "https://github.com/assimp/assimp",
   "license": "BSD-2-Clause AND BSD-3-Clause AND ISC AND MIT",
