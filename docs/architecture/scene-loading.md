@@ -271,7 +271,9 @@ scene loads) all call it, and it calls `GUISplash::render()` once per presented 
 - **Pulse:** the splash brightness follows a raised cosine, 1 at time zero, `1 - amplitude` at half a period and
   back to 1 after a full period, so the image is never brighter than the source and the pulse starts and ends
   on the unmodified logo. The result goes to the `multiplier` push constant of the existing `fbPreview` fragment
-  shader (applied after linearisation); no shader changed. Period and amplitude default to
+  shader (applied after linearisation); no shader changed. On a screen that does not encode to sRGB the shader skips
+  linearisation and the multiplier scales sRGB-encoded values, so `SplashPulseMultiplier()` raises it to 1/2.2 there
+  and both swapchain formats show the same depth. The conversion only runs while the pulse is active. Period and amplitude default to
   `Config::Startup::SPLASH_PULSE_PERIOD_MS` (1800) and `SPLASH_PULSE_AMPLITUDE` (0.25) in `EngineConfig.h`; a zero
   period or amplitude keeps the splash static. They are compile-time defaults; the configuration XML has no
   splash section. The curve is covered by

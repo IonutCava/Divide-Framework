@@ -51,8 +51,10 @@ class ResourceCache;
 
 /// Brightness multiplier for the splash at `elapsedAppTimeUS` of application time. It follows a raised cosine of the given
 /// period: 1 at time zero, `1 - amplitude` at half a period, back to 1 after a full period. `amplitude` is clamped to [0, 1].
-/// A zero period or amplitude returns 1. Exposed as a free function so the curve is unit-testable.
-[[nodiscard]] F32 SplashPulseMultiplier( U64 elapsedAppTimeUS, U32 periodMS, F32 amplitude ) noexcept;
+/// A zero period or amplitude returns 1. When the screen does not encode to sRGB the shader multiplies sRGB-encoded values, so the
+/// multiplier is raised to 1/2.2 to give the same perceived depth as the linear multiply on an sRGB screen.
+/// Exposed as a free function so the curve is unit-testable.
+[[nodiscard]] F32 SplashPulseMultiplier( U64 elapsedAppTimeUS, U32 periodMS, F32 amplitude, bool screenIsSRGB ) noexcept;
 
 class GUISplash
 {
