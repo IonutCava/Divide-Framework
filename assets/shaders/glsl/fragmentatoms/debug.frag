@@ -135,23 +135,6 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
 
             debugColour = turboColormap(float(lights) / MAX_LIGHTS_PER_CLUSTER);
         } break;
-        case DEBUG_DECAL_HEATMAP:
-        {
-            const LightGrid cluster = lightGrid[GetClusterIndex( gl_FragCoord )];
-            // Clusters whose slice overflowed show white; empty clusters keep the scene's albedo, darkened
-            if ( DecalOverflowed( cluster ) )
-            {
-                debugColour = vec3( 1.f );
-            }
-            else if ( DecalCount( cluster ) == 0u )
-            {
-                debugColour = material._diffuseColour * 0.25f;
-            }
-            else
-            {
-                debugColour = turboColormap( float( DecalCount( cluster ) ) / max( float( MAX_DECALS_PER_CLUSTER ), 1.f ) );
-            }
-        } break;
         case DEBUG_DEPTH_CLUSTERS:
         {
             const vec3 colors[8] = vec3[](

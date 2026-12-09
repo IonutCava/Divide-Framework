@@ -16,7 +16,6 @@
 #include "Platform/Video/Shaders/Headers/GLSLToSPIRV.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Shaders/glsw/Headers/glsw.h"
-#include "Rendering/Lighting/Headers/ClusteredLighting.h"
 
 #include <glslang/Include/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
@@ -1771,112 +1770,6 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
             INFO( diagnostics.c_str() );
             REQUIRE( compiled );
             CHECK_FALSE( spirv.empty() );
-        }
-    }
-
-    TEST_CASE( "Light and decal cluster cull shaders compile for both rendering backends", "[shader][decals][render_smoke]" )
-    {
-        const NonInteractiveAssertions nonInteractive{};
-        REQUIRE( nonInteractive._ready );
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ShaderCompilerLifetime compilerLifetime{};
-        const ConsoleScope console{};
-        REQUIRE( glswGetCurrentContext() == nullptr );
-
-        string diagnostics;
-        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
-        {
-            if ( entry._type == Console::EntryType::ERR )
-            {
-                diagnostics.append( entry._text );
-            }
-        } );
-        SCOPE_EXIT
-        {
-            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
-            CHECK( unbound );
-        };
-
-        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
-        SCOPE_EXIT
-        {
-            if ( glswGetCurrentContext() != nullptr )
-            {
-                glswShutdown();
-            }
-            Attorney::ShaderProgramTestAccess::ClearAtoms();
-            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
-        };
-
-        Attorney::ShaderProgramTestAccess::InitAtomLocations();
-        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
-        {
-            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
-            {
-                auto& binding = Attorney::ShaderProgramTestAccess::Bindings()[set][slot];
-                binding._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
-                binding._type = DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER;
-                if ( set == to_base( DescriptorSetUsage::PER_PASS ) && slot >= 8u )
-                {
-                    binding._type = slot == 8u ? DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC :
-                                                 DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC;
-                }
-                else if ( set == to_base( DescriptorSetUsage::PER_FRAME ) && slot >= 7u )
-                {
-                    binding._type = slot < 9u ? DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC :
-                                                DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC;
-                }
-                else if ( set == to_base( DescriptorSetUsage::PER_DRAW ) && slot == 13u )
-                {
-                    binding._type = DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC;
-                }
-            }
-        }
-
-        Configuration config{};
-        config.rendering.numLightsPerCluster = ClusteredLighting::ResolveLightsPerCluster( config.rendering.numLightsPerCluster );
-        REQUIRE( config.rendering.decals.enabled );
-        bool firstAPI = true;
-        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
-        {
-            CAPTURE( api );
-            if ( firstAPI )
-            {
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
-                firstAPI = false;
-            }
-            else
-            {
-                REQUIRE( glswShutdown() == 1 );
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
-            }
-            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
-            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
-
-            for ( const char* variant : { "lightCull.Compute", "lightCull.Compute.Decals" } )
-            {
-                CAPTURE( variant );
-                ModuleDefines defines;
-                ShaderProgram::LoadData data{};
-                data._type = ShaderType::COMPUTE;
-                data._sourceFile = "lightCull.glsl";
-                data._sourceName = variant;
-                data._shaderName = data._sourceName;
-                eastl::vector_set<U64> atoms{};
-                diagnostics.clear();
-                Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
-                INFO( diagnostics.c_str() );
-                REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
-                CHECK( atoms.contains( _ID( "lightInput.cmn" ) ) );
-
-                std::vector<unsigned int> spirv;
-                diagnostics.clear();
-                const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::COMPUTE, data._sourceCodeGLSL.c_str(), spirv, api );
-                INFO( diagnostics.c_str() );
-                REQUIRE( compiled );
-                CHECK_FALSE( spirv.empty() );
-            }
         }
     }
 

@@ -3,8 +3,6 @@
 #ifndef _MATERIAL_DATA_FRAG_
 #define _MATERIAL_DATA_FRAG_
 
-#include "decalMath.cmn"
-
 #if defined(SHADING_MODE_PBR_MR) || defined(SHADING_MODE_PBR_SG)
 #define SHADING_MODE_PBR
 #endif //SHADING_MODE_PBR_MR || SHADING_MODE_PBR_SG
@@ -185,12 +183,9 @@ float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVaria
     return roughness;
 }
 
-// The decal pairs (decalMath.cmn) apply after the material's own values are read and before the BRDF inputs derive from them
-PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, in vec2 uv, in vec3 N, in float nDotV,
-                                   in DecalChannel1 decalRoughness, in DecalChannel1 decalMetalness,
-                                   in DecalChannel1 decalOcclusion, in DecalChannel3 decalEmissive) {
+PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, in vec2 uv, in vec3 N, in float nDotV) {
     PBRMaterial material;
-    material._emissive = DecalApply3(decalEmissive, getEmissiveColour(matData, vec3(uv, 0)));
+    material._emissive = getEmissiveColour(matData, vec3(uv, 0));
     material._specular = getSpecular(matData, vec3(uv, 0));
 
     vec3 OMR = dvd_OMR(matData);
@@ -213,9 +208,6 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
 #else //SHADING_MODE_BLINN_PHONG
     material._metallic = OMR.g;
 #endif //SHADING_MODE_BLINN_PHONG
-    material._occlusion = Saturate(DecalApply1(decalOcclusion, material._occlusion));
-    material._roughness = Saturate(DecalApply1(decalRoughness, material._roughness));
-    material._metallic = Saturate(DecalApply1(decalMetalness, material._metallic));
     const vec3 albedoIn = albedo + dvd_Ambient(matData);
 
     const vec3 dielectricSpecular = vec3(0.04f);
@@ -225,12 +217,6 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     material._F0 = mix(dielectricSpecular, albedoIn, material._metallic);
 
     return material;
-}
-
-PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, in vec2 uv, in vec3 N, in float nDotV) {
-    return initMaterialProperties(matData, albedo, uv, N, nDotV,
-                                  DecalChannel1Identity(), DecalChannel1Identity(),
-                                  DecalChannel1Identity(), DecalChannel3Identity());
 }
 
 

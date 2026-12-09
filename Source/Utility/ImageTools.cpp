@@ -283,15 +283,10 @@ bool ImageData::loadFromMemory( std::span<const Byte> data, const vec3<U16>& dim
 {
     _hasDummyData = data.empty();
 
-    // A buffer holding one full image per layer is split across the layers; anything smaller is shared by every layer
-    const size_t layerBytes = to_size( dimensions.x ) * dimensions.y * dimensions.z * numComponents;
-    const bool perLayerData = layerCount > 1u && layerBytes > 0u && data.size() >= layerBytes * layerCount;
-
     for ( U16 i = 0u; i < layerCount; ++i )
     {
-        const std::span<const Byte> layerData = perLayerData ? data.subspan( layerBytes * i, layerBytes ) : data;
         ImageLayer& layer = _layers.emplace_back();
-        if ( layer.allocateMip( layerData.data(), layerData.size(), dimensions.x, dimensions.y, dimensions.z, numComponents ) == nullptr )
+        if ( layer.allocateMip( data.data(), data.size(), dimensions.x, dimensions.y, dimensions.z, numComponents ) == nullptr )
         {
             return false;
         }

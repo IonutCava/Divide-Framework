@@ -1097,47 +1097,6 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Image data from memory splits per-layer buffers and shares single-layer ones", "[image_data]" )
-    {
-        constexpr U8 bytesPerPixel = 4u;
-        constexpr size_t layerBytes = 2u * 2u * bytesPerPixel;
-
-        SECTION( "One full image per layer gives each layer its own texels" )
-        {
-            std::array<Byte, layerBytes * 3u> texels{};
-            for ( size_t i = 0u; i < texels.size(); ++i )
-            {
-                texels[i] = to_byte( i / layerBytes + 1u );
-            }
-
-            ImageTools::ImageData image{};
-            REQUIRE( image.loadFromMemory( texels, vec3<U16>( 2u, 2u, 1u ), 3u, bytesPerPixel ) );
-            REQUIRE( image.layerCount() == 3u );
-            for ( U16 layer = 0u; layer < 3u; ++layer )
-            {
-                INFO( "layer " << layer );
-                const ImageTools::LayerData* mip = image.imageLayers()[layer].getMip( 0u );
-                REQUIRE( mip != nullptr );
-                CHECK( mip->_size == layerBytes );
-                const Byte* data = static_cast<const Byte*>( mip->data() );
-                CHECK( std::all_of( data, data + layerBytes, [layer]( const Byte value ) { return value == to_byte( layer + 1u ); } ) );
-            }
-        }
-
-        SECTION( "A single image is copied into every layer" )
-        {
-            std::array<Byte, bytesPerPixel> texel{{ Byte{ 9 }, Byte{ 8 }, Byte{ 7 }, Byte{ 6 } }};
-            ImageTools::ImageData image{};
-            REQUIRE( image.loadFromMemory( texel, vec3<U16>( 1u ), 6u, bytesPerPixel ) );
-            REQUIRE( image.layerCount() == 6u );
-            for ( const ImageTools::ImageLayer& layer : image.imageLayers() )
-            {
-                const Byte* data = static_cast<const Byte*>( layer.getMip( 0u )->data() );
-                CHECK( std::equal( texel.begin(), texel.end(), data ) );
-            }
-        }
-    }
-
     TEST_CASE( "Compressed layers carry a full mip chain and decode back to their texels", "[image_data][texture_compression]" )
     {
         constexpr U16 size = 64u;
