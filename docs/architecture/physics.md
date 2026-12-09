@@ -244,6 +244,11 @@ yet fails a run when they are missed.
   grows per frame: the active-body, write-back and wake arrays are reused members of
   `PhysicsJolt`. Caps and temp-allocator size are logged on the PerfMetrics line
   (`bodyCap`, `pairCap`, `contactCap`, `tempAllocatorMiB`).
+- **Scene-graph collision walks:** `SceneGraph::onNodeSpatialChange` walks the graph
+  (`SceneGraphNode::updateCollisions`) only for a node with a rigid body and collisions enabled,
+  at most once per node per fixed step. Shader readiness never reaches it; see
+  [Node event notifications](scene-loading.md#node-event-notifications) and the
+  `[PerfMetrics] sceneGraph` line (`collisionWalks`, `collisionNodesVisited`).
 - **Counters:** with `RenderSmokeTest::PerfModeRequested()`,
   `PhysicsAPIWrapper::presentEnded` logs `[PerfMetrics] physics frames= steps= stepMS
   mean= max= syncMS mean= max= writeBackMS mean= max= bodies= activeBodies= bodyCap=

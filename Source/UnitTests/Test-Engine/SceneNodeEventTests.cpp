@@ -5,6 +5,7 @@
 #include "Graphs/Headers/SceneNodeRemovalQueue.h"
 #include "Graphs/Headers/SGNRelationshipCache.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
+#include "Graphs/Headers/SceneNodeNotifications.h"
 #include "Graphs/Headers/SceneGraphIntersection.h"
 
 #include <limits>
@@ -576,5 +577,108 @@ namespace Divide
         CHECK(cache.validateRelationship(4, Type::CHILD));
         CHECK(cache.validateRelationship(5, Type::PARENT));
         CHECK(cache.validateRelationship(6, Type::SIBLING));
+    }
+
+    namespace
+    {
+        ECS::CustomEvent NotificationEvent( const ECS::CustomEvent::Type type, const U32 flag = 0u )
+        {
+            ECS::CustomEvent event{};
+            event._type = type;
+            event._flag = flag;
+            return event;
+        }
+
+        constexpr U8 Spatial = to_base( NodeNotification::SPATIAL_CHANGED );
+        constexpr U8 Pose = to_base( NodeNotification::POSE_INTERPOLATES );
+        constexpr U8 Moved = to_base( NodeNotification::MOVED );
+        constexpr U8 ShaderReady = to_base( NodeNotification::SHADER_READY );
+        constexpr U8 None = to_base( NodeNotification::NONE );
+    }
+
+    TEST_CASE( "Every node event type has a declared notification", "[scene_graph][notifications]" )
+    {
+        // Adding an event type fails here until its notifications are decided and listed.
+        const auto expected = []( const ECS::CustomEvent::Type type ) -> U8
+        {
+            switch ( type )
+            {
+                case ECS::CustomEvent::Type::TransformUpdated: return Moved | Spatial | Pose;
+                case ECS::CustomEvent::Type::AnimationUpdated:
+                case ECS::CustomEvent::Type::AnimationChanged:
+                case ECS::CustomEvent::Type::AnimationReSync:
+                case ECS::CustomEvent::Type::BoundsUpdated: return Spatial;
+                case ECS::CustomEvent::Type::NewShaderReady: return ShaderReady;
+                case ECS::CustomEvent::Type::RelationshipCacheInvalidated:
+                case ECS::CustomEvent::Type::EntityPostLoad:
+                case ECS::CustomEvent::Type::EntityFlagChanged: return None;
+                case ECS::CustomEvent::Type::COUNT: break;
+            }
+            return 0xFFu;
+        };
+
+        for ( U8 i = 0u; i < to_base( ECS::CustomEvent::Type::COUNT ); ++i )
+        {
+            const auto type = static_cast<ECS::CustomEvent::Type>(i);
+            INFO( "event type index " << to_U32( i ) );
+            REQUIRE( expected( type ) != 0xFFu );
+            CHECK( NotificationsForEvent( NotificationEvent( type ) ) == expected( type ) );
+        }
+    }
+
+    TEST_CASE( "A ready shader raises no spatial, moved or collision notification", "[scene_graph][notifications]" )
+    {
+        NodeNotifications notifications;
+        for ( U32 stage = 0u; stage < 6u; ++stage )
+        {
+            notifications.add( NotificationEvent( ECS::CustomEvent::Type::NewShaderReady ) );
+        }
+
+        CHECK( notifications.has( NodeNotification::SHADER_READY ) );
+        CHECK_FALSE( notifications.has( NodeNotification::SPATIAL_CHANGED ) );
+        CHECK_FALSE( notifications.has( NodeNotification::MOVED ) );
+        CHECK_FALSE( notifications.has( NodeNotification::POSE_INTERPOLATES ) );
+        CHECK( notifications._spatialRequests == 0u );
+    }
+
+    TEST_CASE( "Entity flag events only raise a spatial change for active and loading", "[scene_graph][notifications]" )
+    {
+        using Flags = SceneGraphNode::Flags;
+        for ( const Flags flag : { Flags::ACTIVE, Flags::LOADING } )
+        {
+            CHECK( NotificationsForEvent( NotificationEvent( ECS::CustomEvent::Type::EntityFlagChanged, static_cast<U32>( flag ) ) ) == Spatial );
+        }
+        for ( const Flags flag : { Flags::HOVERED, Flags::SELECTED, Flags::VISIBILITY_LOCKED, Flags::PARENT_POST_RENDERED,
+                                   Flags::SELECTION_LOCKED, Flags::IS_CONTAINER, Flags::VEGETATION_TREE } )
+        {
+            CHECK( NotificationsForEvent( NotificationEvent( ECS::CustomEvent::Type::EntityFlagChanged, static_cast<U32>( flag ) ) ) == None );
+        }
+    }
+
+    TEST_CASE( "Repeated spatial events coalesce into one notification and keep the pose flag", "[scene_graph][notifications]" )
+    {
+        NodeNotifications notifications;
+        notifications.add( NotificationEvent( ECS::CustomEvent::Type::BoundsUpdated ) );
+        notifications.add( NotificationEvent( ECS::CustomEvent::Type::AnimationUpdated ) );
+        notifications.add( NotificationEvent( ECS::CustomEvent::Type::NewShaderReady ) );
+        notifications.add( NotificationEvent( ECS::CustomEvent::Type::TransformUpdated ) );
+        notifications.add( NotificationEvent( ECS::CustomEvent::Type::BoundsUpdated ) );
+
+        // The mask is applied once per drain; the request count still reports how many events asked.
+        CHECK( notifications._mask == (Spatial | Pose | Moved | ShaderReady) );
+        CHECK( notifications._spatialRequests == 4u );
+        CHECK( notifications.has( NodeNotification::POSE_INTERPOLATES ) );
+    }
+
+    TEST_CASE( "Bounds and animation changes alone do not interpolate the pose", "[scene_graph][notifications]" )
+    {
+        NodeNotifications notifications;
+        notifications.add( NotificationEvent( ECS::CustomEvent::Type::BoundsUpdated ) );
+        notifications.add( NotificationEvent( ECS::CustomEvent::Type::AnimationChanged ) );
+
+        CHECK( notifications._mask == Spatial );
+        CHECK_FALSE( notifications.has( NodeNotification::MOVED ) );
+        CHECK_FALSE( notifications.has( NodeNotification::POSE_INTERPOLATES ) );
+        CHECK( notifications._spatialRequests == 2u );
     }
 }

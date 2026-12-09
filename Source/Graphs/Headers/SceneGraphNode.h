@@ -270,7 +270,8 @@ namespace Divide
         void loadFromXML( const boost::property_tree::ptree& pt );
 
     protected:
-        void updateCollisions( const SceneGraphNode& parentNode, IntersectionContainer& intersections, Mutex& intersectionsLock ) const;
+        /// Returns the number of nodes visited by the walk
+        U32 updateCollisions( const SceneGraphNode& parentNode, IntersectionContainer& intersections, Mutex& intersectionsLock ) const;
 
       private:
         /// Process any events that might of queued up during the ECS Update stages
@@ -403,9 +404,9 @@ namespace Divide
             {
                 return node->loadCache( inputBuffer );
             }
-            static void updateCollisions( const SceneGraphNode& node, const SceneGraphNode& parentNode, IntersectionContainer& intersections, Mutex& intersectionsLock )
+            static U32 updateCollisions( const SceneGraphNode& node, const SceneGraphNode& parentNode, IntersectionContainer& intersections, Mutex& intersectionsLock )
             {
-                node.updateCollisions( parentNode, intersections, intersectionsLock );
+                return node.updateCollisions( parentNode, intersections, intersectionsLock );
             }
             friend class Divide::SceneGraph;
         };

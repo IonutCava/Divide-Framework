@@ -4,6 +4,7 @@
 #include "Headers/SceneGraphIntersection.h"
 
 #include "Core/Headers/Kernel.h"
+#include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
@@ -308,8 +309,22 @@ namespace Divide
         }
     }
 
+    void SceneGraph::onNodeShaderReady( const SceneGraphNode& node )
+    {
+        onNodeUpdated( node );
+
+        // A caster whose shadow shader just became ready starts drawing into shadow maps that were built without it
+        const BoundsComponent* bComp = node.get<BoundsComponent>();
+        if ( bComp != nullptr && IsShadowCaster( node ) )
+        {
+            LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
+            pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC, false );
+        }
+    }
+
     void SceneGraph::onNodeSpatialChange( const SceneGraphNode& node, const bool poseInterpolates )
     {
+        _updateStats._spatialProcessed.fetch_add( 1u, std::memory_order_relaxed );
         invalidateWorldAO(node);
         BoundsComponent* bComp = node.get<BoundsComponent>();
         if ( bComp != nullptr )
@@ -325,7 +340,8 @@ namespace Divide
             // Intersection records only matter for pairs of rigid bodies (see HandleIntersection), and each test walks the whole graph
             if ( bComp->collisionsEnabled() && node.get<RigidBodyComponent>() != nullptr )
             {
-                Attorney::SceneGraphNodeSceneGraph::updateCollisions( node, *getRoot(), _intersectionsCache, _intersectionsLock );
+                _updateStats._collisionWalks.fetch_add( 1u, std::memory_order_relaxed );
+                _updateStats._collisionNodesVisited.fetch_add( Attorney::SceneGraphNodeSceneGraph::updateCollisions( node, *getRoot(), _intersectionsCache, _intersectionsLock ), std::memory_order_relaxed );
             }
         }
 
@@ -487,9 +503,41 @@ namespace Divide
         pfx.fixedUpdate( simulatedStepUS );
     }
 
+    void SceneGraph::logUpdateStats()
+    {
+        constexpr U32 g_statsWindowPresents = 8u;
+        if ( ++_statsPresents < g_statsWindowPresents )
+        {
+            return;
+        }
+
+        const U32 eventNodes = _updateStats._eventNodes.exchange( 0u, std::memory_order_relaxed );
+        const U32 shaderReady = _updateStats._shaderReadyEvents.exchange( 0u, std::memory_order_relaxed );
+        const U32 spatialRequests = _updateStats._spatialRequests.exchange( 0u, std::memory_order_relaxed );
+        const U32 spatialProcessed = _updateStats._spatialProcessed.exchange( 0u, std::memory_order_relaxed );
+        const U32 collisionWalks = _updateStats._collisionWalks.exchange( 0u, std::memory_order_relaxed );
+        const U32 collisionVisited = _updateStats._collisionNodesVisited.exchange( 0u, std::memory_order_relaxed );
+        if ( eventNodes > 0u )
+        {
+            Console::printfn( "[PerfMetrics] sceneGraph presents={} updates={} eventNodes={} shaderReady={} spatialRequests={} spatialProcessed={} collisionWalks={} collisionNodesVisited={} eventQueueMS total={:.3f} max={:.3f}",
+                              _statsPresents, _statsUpdates, eventNodes, shaderReady, spatialRequests, spatialProcessed, collisionWalks, collisionVisited,
+                              Time::MicrosecondsToMilliseconds<D64>( _statsEventQueueUS ),
+                              Time::MicrosecondsToMilliseconds<D64>( _statsEventQueueMaxUS ) );
+        }
+        _statsEventQueueUS = 0u;
+        _statsEventQueueMaxUS = 0u;
+        _statsUpdates = 0u;
+        _statsPresents = 0u;
+    }
+
     bool SceneGraph::frameEnded( [[maybe_unused]] const FrameEvent& evt )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        if ( RenderSmokeTest::Enabled() ) [[unlikely]]
+        {
+            logUpdateStats();
+        }
 
         {
             PROFILE_SCOPE( "ECS::OnFrameEnd", Profiler::Category::Scene );
@@ -621,6 +669,9 @@ namespace Divide
             {
                 _processingNodeEventsActive = false;
             };
+            const bool measureStats = RenderSmokeTest::Enabled();
+            const auto eventQueueStart = measureStats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+            _updateStats._eventNodes.fetch_add( to_U32( _processingNodeEvents.size() ), std::memory_order_relaxed );
             Parallel_For
             ( 
                 threadPool,
@@ -645,6 +696,13 @@ namespace Divide
             );
 
             _processingNodeEvents.clear();
+            if ( measureStats ) [[unlikely]]
+            {
+                const U64 eventQueueUS = to_U64( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - eventQueueStart ).count() );
+                _statsEventQueueUS += eventQueueUS;
+                _statsEventQueueMaxUS = std::max( _statsEventQueueMaxUS, eventQueueUS );
+                ++_statsUpdates;
+            }
         }
 
         {

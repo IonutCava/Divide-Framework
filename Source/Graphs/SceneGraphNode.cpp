@@ -3,6 +3,7 @@
 
 #include "Headers/SceneGraphNode.h"
 #include "Headers/SceneGraph.h"
+#include "Headers/SceneNodeNotifications.h"
 
 #include "Core/Headers/PlatformContext.h"
 #include "Utility/Headers/Localization.h"
@@ -777,8 +778,12 @@ void SceneGraphNode::processEvents()
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-    _events.drain([this](const ECS::CustomEvent& evt)
+    // Every event of this node is drained here, so notifications that would repeat (several shader stages
+    // becoming ready, bounds and transform changing together) are applied once after the drain.
+    NodeNotifications notifications;
+    _events.drain([this, &notifications](const ECS::CustomEvent& evt)
     {
+        notifications.add(evt);
         switch (evt._type)
         {
             case ECS::CustomEvent::Type::RelationshipCacheInvalidated:
@@ -800,7 +805,6 @@ void SceneGraphNode::processEvents()
                           static_cast<Flags>(evt._flag) == Flags::LOADING )
                 {
                     sceneGraph()->invalidateWorldAO();
-                    Attorney::SceneGraphSGN::onNodeSpatialChange(sceneGraph(), *this);
                 }
                 if (static_cast<Flags>(evt._flag) == Flags::SELECTED)
                 {
@@ -822,20 +826,7 @@ void SceneGraphNode::processEvents()
             case ECS::CustomEvent::Type::NewShaderReady:
             {
                 PROFILE_SCOPE("NewShaderReady", Profiler::Category::Scene );
-                Attorney::SceneGraphSGN::onNodeShaderReady(sceneGraph(), *this);
-                Attorney::SceneGraphSGN::onNodeSpatialChange(sceneGraph(), *this);
-            } break;
-            case ECS::CustomEvent::Type::TransformUpdated:
-            {
-                PROFILE_SCOPE("TransformUpdated", Profiler::Category::Scene );
-                Attorney::SceneGraphSGN::onNodeMoved(sceneGraph(), *this);
-                Attorney::SceneGraphSGN::onNodeSpatialChange(sceneGraph(), *this, true);
-            } break;
-            case ECS::CustomEvent::Type::AnimationUpdated:
-            case ECS::CustomEvent::Type::BoundsUpdated:
-            {
-                PROFILE_SCOPE("onNodeSpatialChange", Profiler::Category::Scene );
-                Attorney::SceneGraphSGN::onNodeSpatialChange(sceneGraph(), *this);
+                sceneGraph()->updateStats()._shaderReadyEvents.fetch_add( 1u, std::memory_order_relaxed );
             } break;
             case ECS::CustomEvent::Type::AnimationChanged:
             case ECS::CustomEvent::Type::AnimationReSync:
@@ -851,8 +842,6 @@ void SceneGraphNode::processEvents()
                         Attorney::SubMeshMeshSceneGraphNode::onAnimationSync(getNode<SubMesh>(), this, evt._flag, evt._data == 1u);
                     }
                 }
-
-                Attorney::SceneGraphSGN::onNodeSpatialChange(sceneGraph(), *this);
             } break;
             default: break;
         }
@@ -861,6 +850,27 @@ void SceneGraphNode::processEvents()
             PassDataToAllComponents(evt);
         }
     });
+
+    if ( notifications._mask == to_base( NodeNotification::NONE ) )
+    {
+        return;
+    }
+
+    PROFILE_SCOPE( "NodeNotifications", Profiler::Category::Scene );
+    SceneGraph* graph = sceneGraph();
+    if ( notifications.has( NodeNotification::MOVED ) )
+    {
+        Attorney::SceneGraphSGN::onNodeMoved( graph, *this );
+    }
+    if ( notifications.has( NodeNotification::SHADER_READY ) )
+    {
+        Attorney::SceneGraphSGN::onNodeShaderReady( graph, *this );
+    }
+    if ( notifications.has( NodeNotification::SPATIAL_CHANGED ) )
+    {
+        graph->updateStats()._spatialRequests.fetch_add( notifications._spatialRequests, std::memory_order_relaxed );
+        Attorney::SceneGraphSGN::onNodeSpatialChange( graph, *this, notifications.has( NodeNotification::POSE_INTERPOLATES ) );
+    }
 }
 
 void SceneGraphNode::prepareRender( RenderingComponent& rComp,
@@ -1419,15 +1429,15 @@ void SceneGraphNode::SendEvent(ECS::CustomEvent&& event)
     Attorney::SceneGraphSGN::onNodeEvent(sceneGraph(), this);
 }
 
-void SceneGraphNode::updateCollisions( const SceneGraphNode& parentNode, IntersectionContainer& intersections, Mutex& intersectionsLock ) const
+U32 SceneGraphNode::updateCollisions( const SceneGraphNode& parentNode, IntersectionContainer& intersections, Mutex& intersectionsLock ) const
 {
     if ( parentNode.getGUID() == getGUID() )
     {
-        return;
+        return 1u;
     }
     if ( usageContext() == parentNode.usageContext() && usageContext() == NodeUsageContext::NODE_STATIC )
     {
-        return;
+        return 1u;
     }
 
     BoundsComponent* boundsA = get<BoundsComponent>();
@@ -1435,7 +1445,7 @@ void SceneGraphNode::updateCollisions( const SceneGraphNode& parentNode, Interse
 
     if ( boundsB == nullptr || !boundsB->collisionsEnabled() )
     {
-        return;
+        return 1u;
     }
 
     // SceneGraph::HandleIntersection only acts on pairs of rigid bodies
@@ -1450,10 +1460,12 @@ void SceneGraphNode::updateCollisions( const SceneGraphNode& parentNode, Interse
 
     SharedLock<SharedMutex> r_lock( parentNode._children._lock );
     const U32 childCount = parentNode._children._count;
+    U32 visited = 1u;
     for ( U32 i = 0u; i < childCount; ++i )
     {
-        updateCollisions(*parentNode._children._data[i], intersections, intersectionsLock );
+        visited += updateCollisions(*parentNode._children._data[i], intersections, intersectionsLock );
     }
+    return visited;
 }
 
 } //namespace Divide
