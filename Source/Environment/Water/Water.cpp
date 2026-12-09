@@ -104,7 +104,6 @@ namespace Divide
 
         waterMat->updatePriorirty( Material::UpdatePriority::Medium );
         waterMat->properties().shadingMode( ShadingMode::PBR_MR );
-        waterMat->properties().roughness( 1.f );
         waterMat->properties().bumpMethod( BumpMethod::NORMAL );
         waterMat->properties().isStatic( true );
         waterMat->properties().reflectorType( ReflectorType::PLANAR );

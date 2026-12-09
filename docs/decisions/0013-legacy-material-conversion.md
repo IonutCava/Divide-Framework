@@ -41,10 +41,16 @@ trees and terrain), so no exposure or light intensity suited both.
      peak-matched exponent: `(2 / (n + 2))^¼`, the GGX width
      `alpha = √(2 / (n + 2))` that matches a Blinn-Phong lobe of exponent `n`,
      written as perceptual roughness (`alpha = roughness²`). Assimp stores the
-     exponent in `AI_MATKEY_SHININESS`; its ASE and 3DS loaders rescale their
-     percentages into that range;
+     exponent in `AI_MATKEY_SHININESS`. Its ASE loader multiplies
+     `*MATERIAL_SHINE` by 15, so the importer divides that back out
+     (`LegacyMaterial::ASSIMP_ASE_SHININESS_SCALE`) and treats the file value
+     as the exponent, which is what AC3D-exported ASE files such as
+     `assets/models/Rifle2.ase` store. Its 3DS loader yields the glossiness
+     percentage (0–100), which is used as the exponent unchanged; the
+     repository has no 3DS content to validate that against;
    - the specular intensity `k` (the brightest channel of the specular colour
-     times `AI_MATKEY_SHININESS_STRENGTH`) cannot dim a converted highlight,
+     times `AI_MATKEY_SHININESS_STRENGTH`, clamped to [0, 1] because a
+     brighter-than-white highlight cannot raise `F0`) cannot dim a converted highlight,
      because `F0` is fixed at 0.04. It widens it instead
      (`LegacyMaterial::EffectiveExponent`): the normalised Blinn-Phong peak is
      `k (n + 8) / (8π)`, so the converted exponent is
@@ -55,20 +61,32 @@ trees and terrain), so no exposure or light intensity suited both.
      lighting, which Blinn-Phong never applied, washes it out;
    - a specular map (`map_Ks`) scaled the Blinn-Phong highlight per texel.
      Conversion cannot keep that variation, so it multiplies the intensity by
-     the map's mean stored RGB (`ImageTools::AverageColour`, read once at
-     import and cached with the geometry) and never binds the map. Foliage
+     the map's mean stored RGB (`ImageTools::AverageColour`; the import
+     result is cached with the geometry, and saved node XML decodes each
+     distinct map once per run) and never binds the map. Foliage
      whose map is nearly black (WarScene's `tree_mango_*.fbx` leaves average
      0.036) converts to roughness 1, as its highlight was nearly invisible. A
-     map stb_image cannot decode (DDS) is dropped and logged once per
-     material;
+     map stb_image cannot decode (DDS) is ignored and logged
+     (`MATERIAL_LEGACY_SPECULAR_MAP_UNREADABLE`);
    - the specular colour, shininess maps and the ambient colour are not kept.
 3. **Saved scenes.** Node XML saved before this decision stores
    `<shadingMode>BLINN_PHONG</shadingMode>` and the old 0–255 shininess in
    `<specular a="…"/>`. `Material::Properties::loadFromXML` loads such a
    material as `PBR_MR` with metallic 0 and roughness from
-   `LegacyMaterial::SavedShininessToExponent` and the same peak matching.
-   Saving writes `PBR_MR` and no shininess. The repository's scene XML is not
-   rewritten: the loader is the migration, and other projects need it too.
+   `LegacyMaterial::SavedShininessToExponent` and the same peak matching,
+   including the saved specular map's mean. The old importer saved a black
+   specular colour whenever a specular map was present, so a black colour with
+   a map counts as white. The old importer also scaled the exponent per format
+   before saving (×10 for FBX, ASE and 3DS; 0–511 remapped to 0–1000 for
+   Collada; a fixed 1 for other formats except OBJ), and node XML does not
+   record the format, so saved non-OBJ materials can convert glossier than a
+   fresh import of the same model. Re-import such content if that matters.
+   Saving writes `PBR_MR` and no shininess. Imported content in the
+   repository's scene XML is not rewritten: the loader is the migration, and
+   other projects need it too. Engine-owned materials (sky, water, infinite
+   plane) never used Blinn-Phong shading, and the water shader reads the saved
+   roughness for screen-space reflections, so their repository node XML was
+   resaved as `PBR_MR` with the saved roughness kept.
 4. **Native specular-glossiness.** `PBR_SG` follows
    `KHR_materials_pbrSpecularGlossiness`:
    - `F0` is the specular colour times the specular texture's RGB (sRGB);

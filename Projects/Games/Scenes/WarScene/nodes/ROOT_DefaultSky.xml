@@ -30,7 +30,7 @@
 <RENDERING>
     <Material>
         <version>1</version>
-        <shadingMode>BLINN_PHONG</shadingMode>
+        <shadingMode>PBR_MR</shadingMode>
         <colour r="1" g="1" b="1" a="1"/>
         <emissive r="0" g="0" b="0"/>
         <ambient r="0" g="0" b="0"/>

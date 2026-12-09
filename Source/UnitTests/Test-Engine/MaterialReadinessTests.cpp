@@ -886,6 +886,8 @@ namespace Divide
         CHECK( EffectiveExponent( FColour3{ 0.2f, 0.2f, 0.2f }, 20.f ) == Catch::Approx( 0.f ) );
         CHECK( EffectiveExponent( FColour3{ 0.f, 0.f, 0.f }, 1000.f ) == Catch::Approx( 0.f ) );
         CHECK( EffectiveExponent( FColour3{ 1.f, 1.f, 1.f }, -5.f ) == Catch::Approx( 0.f ) );
+        // A brighter-than-white highlight cannot raise F0, so it keeps the white lobe instead of sharpening it.
+        CHECK( EffectiveExponent( FColour3{ 4.f, 4.f, 4.f }, 92.f ) == Catch::Approx( 92.f ) );
 
         F32 previous = 2.f;
         for ( const F32 intensity : { 0.f, 0.1f, 0.25f, 0.5f, 0.75f, 1.f } )
@@ -945,6 +947,14 @@ namespace Divide
         mapped.loadFromXML( "Material", tree );
         CHECK( mapped.properties().roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 46.f ) ) );
         CHECK( mapped.getTexture( TextureSlot::SPECULAR ) == INVALID_HANDLE<Texture> );
+
+        // The old importer saved black specular beside a specular map; the map carried the intensity.
+        tree.put( "Material.specular.<xmlattr>.r", 0.f );
+        tree.put( "Material.specular.<xmlattr>.g", 0.f );
+        tree.put( "Material.specular.<xmlattr>.b", 0.f );
+        Material blackWithMap{ ResourceDescriptor<Material>{ "legacy-xml-black-specular-map-test" } };
+        blackWithMap.loadFromXML( "Material", tree );
+        CHECK( blackWithMap.properties().roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 46.f ) ) );
     }
 
     TEST_CASE( "Specular-glossiness materials keep their specular colour and glossiness through XML", "[materials]" )

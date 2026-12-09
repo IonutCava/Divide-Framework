@@ -134,7 +134,8 @@ namespace Divide
         };
 
         // The TestLegacyMaterials content (Tools/GenerateLegacyMaterialScene.py). Material names end in _Ns<exponent>.
-        for ( const auto& [fileName, expectedMaterials] : { std::pair{ "LegacySpheres.obj", 13u }, std::pair{ "LegacySpheres.dae", 7u } } )
+        for ( const auto& [fileName, format, expectedMaterials] : { std::tuple{ "LegacySpheres.obj", GeometryFormat::OBJ, 13u },
+                                                                    std::tuple{ "LegacySpheres.dae", GeometryFormat::DAE, 7u } } )
         {
             CAPTURE( fileName );
             Assimp::Importer importer;
@@ -146,7 +147,7 @@ namespace Divide
             for ( U32 i = 0u; i < scene->mNumMaterials; ++i )
             {
                 Import::MaterialData material;
-                DVDConverter::detail::LoadSubMeshMaterial( material, scene, ResourcePath{ "legacymaterials" }, to_U16( i ), Str<128>{ "legacy" }, true );
+                DVDConverter::detail::LoadSubMeshMaterial( material, scene, ResourcePath{ "legacymaterials" }, to_U16( i ), Str<128>{ "legacy" }, format, true );
                 const string name{ material.name().c_str() };
                 const size_t exponentStart = name.rfind( "_Ns" );
                 if ( exponentStart == string::npos )
@@ -190,6 +191,39 @@ namespace Divide
         Console::Flush();
         INFO( errors.c_str() );
         CHECK( errors.empty() );
+    }
+
+    TEST_CASE( "The same legacy rifle converts to the same roughness from OBJ and ASE", "[mesh_import][materials]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ConsoleScope console{};
+
+        // rifle.mtl has Ks 0.898 and Ns 128; Rifle2.ase stores the same values, but Assimp multiplies *MATERIAL_SHINE by 15.
+        const auto firstMaterialRoughness = []( const char* fileName, const GeometryFormat format )
+        {
+            CAPTURE( fileName );
+            Assimp::Importer importer;
+            const ResourcePath path = ResourcePath{ "assets" } / "models" / fileName;
+            const aiScene* scene = importer.ReadFile( path.string().c_str(), DVDConverter::ConfigureImporter( importer ) );
+            REQUIRE( scene != nullptr );
+            for ( U32 i = 0u; i < scene->mNumMaterials; ++i )
+            {
+                Import::MaterialData material;
+                DVDConverter::detail::LoadSubMeshMaterial( material, scene, ResourcePath{}, to_U16( i ), Str<128>{ "rifle" }, format, true );
+                if ( material.specular().r > 0.8f )
+                {
+                    CHECK( material.shadingMode() == ShadingMode::PBR_MR );
+                    return material.roughness();
+                }
+            }
+            FAIL( "no material with the rifle's 0.898 specular" );
+            return 0.f;
+        };
+
+        const F32 expected = LegacyMaterial::BlinnPhongExponentToRoughness( 0.898039f * (128.f + 8.f) - 8.f );
+        CHECK( firstMaterialRoughness( "rifle.obj", GeometryFormat::OBJ ) == Catch::Approx( expected ).margin( 1e-4f ) );
+        CHECK( firstMaterialRoughness( "Rifle2.ase", GeometryFormat::ASE ) == Catch::Approx( expected ).margin( 1e-4f ) );
     }
 
     TEST_CASE( "Character import normalization grounds bind and animated poses at the intended sizes", "[mesh_import][render_smoke]" )

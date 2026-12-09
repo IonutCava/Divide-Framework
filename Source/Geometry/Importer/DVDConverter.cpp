@@ -494,6 +494,7 @@ bool Load(PlatformContext& context, Import::ImportData& target)
                                     modelFolderName,
                                     to_U16(currentMesh->mMaterialIndex),
                                     Str<128>(subMeshTemp.name().c_str()) + "_material",
+                                    format,
                                     true);
     }
 
@@ -877,6 +878,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                          const ResourcePath& modelDirectoryName,
                          const U16 materialIndex,
                          const Str<128>& materialName,
+                         const GeometryFormat format,
                          bool convertHeightToBumpMap)
 {
 
@@ -977,18 +979,25 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             //material.ambient(FColour3(ambient.r, ambient.g, ambient.b));
         }
     }
-    // Assimp stores the Phong exponent in AI_MATKEY_SHININESS; the ASE and 3DS loaders rescale their
-    // percentage values into that range. A missing exponent converts to a fully rough surface.
+    // Assimp stores the Phong exponent in AI_MATKEY_SHININESS, except that its ASE loader multiplies the file's value.
+    // A missing exponent converts to a fully rough surface.
     F32 legacyExponent = 0.f, legacySpecularStrength = 1.f;
     { // Load metallic & roughness
         material.metallic(0.f);
         material.roughness(1.f);
 
-        if (legacyShading) {
+        if (legacyShading)
+        {
             aiGetMaterialFloat(mat, AI_MATKEY_SHININESS, &legacyExponent);
             aiGetMaterialFloat(mat, AI_MATKEY_SHININESS_STRENGTH, &legacySpecularStrength);
+            if (format == GeometryFormat::ASE)
+            {
+                legacyExponent /= LegacyMaterial::ASSIMP_ASE_SHININESS_SCALE;
+            }
             material.roughness(LegacyMaterial::Roughness(material.specular() * legacySpecularStrength, legacyExponent));
-        } else {
+        }
+        else
+        {
             F32 roughness = 0.f, metallic = 0.f;
             if (AI_SUCCESS == aiGetMaterialFloat(mat, AI_MATKEY_METALLIC_FACTOR, &metallic)) {
                 material.metallic(metallic);
@@ -1145,21 +1154,32 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     }
     { // Specular map. Only specular-glossiness shading binds it: RGB is F0 (sRGB), alpha is glossiness
-        if (getTexture(aiTextureType_SPECULAR, 0)) {
+        if (getTexture(aiTextureType_SPECULAR, 0))
+        {
             ResourcePath specularPath;
             string specularFile;
             FColour3 specularAverage;
-            if (tName.length == 0) {
+            if (tName.length == 0)
+            {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "SPECULAR");
-            } else if (material.shadingMode() == ShadingMode::PBR_SG) {
+            }
+            else if (material.shadingMode() == ShadingMode::PBR_SG)
+            {
                 loadTexture(TextureSlot::SPECULAR, detail::aiTextureOperationTable[op], tName, mode, true);
-            } else if (legacyShading &&
-                       FindTextureFile(tName, modelDirectoryName, specularPath, specularFile) &&
-                       ImageTools::AverageColour(specularPath, specularFile, specularAverage)) {
+            }
+            else if (!legacyShading)
+            {
+                Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "SPECULAR");
+            }
+            else if (FindTextureFile(tName, modelDirectoryName, specularPath, specularFile) &&
+                     ImageTools::AverageColour(specularPath, specularFile, specularAverage))
+            {
                 // Blinn-Phong scaled the highlight by this map, so its mean scales the intensity that peak matching widens
                 material.roughness(LegacyMaterial::Roughness(material.specular() * specularAverage * legacySpecularStrength, legacyExponent));
-            } else {
-                Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "SPECULAR");
+            }
+            else
+            {
+                Console::warnfn(LOCALE_STR("MATERIAL_LEGACY_SPECULAR_MAP_UNREADABLE"), materialName.c_str(), tName.C_Str());
             }
         }
     }

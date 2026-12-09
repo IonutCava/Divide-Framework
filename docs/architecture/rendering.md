@@ -835,7 +835,8 @@ conventions; change them together.
   `_F0` is the material's specular colour times the RGB of the specular
   texture, roughness is `1 - glossiness * texture alpha`, and
   `_diffuseColour = albedo * (1 - max(F0))` with metallic 0
-  (`getSpecularGlossiness`). The specular texture is sRGB. Glossiness comes
+  (`SpecularGlossinessRoughness` and `initMaterialProperties` in
+  `assets/shaders/glsl/fragmentatoms/materialData.frag`). The specular texture is sRGB. Glossiness comes
   from `Material::Properties::specGloss().y`; `specGloss().x` is unused.
   Depth passes bind the specular texture, because the pre-pass writes the
   roughness it decides.

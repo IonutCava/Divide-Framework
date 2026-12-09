@@ -3,8 +3,47 @@
 #include "Headers/LegacyMaterialConversion.h"
 
 #include "Utility/Headers/ImageTools.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
+
+namespace
+{
+    struct LegacySpecularMapAverage
+    {
+        FColour3 _average{ 1.f };
+        bool _readable = false;
+    };
+
+    /// Many saved materials share a specular map (WarScene's Sponza nodes reuse a handful), so decode each once.
+    [[nodiscard]] LegacySpecularMapAverage AverageLegacySpecularMap(const ResourcePath& path, const std::string_view name)
+    {
+        static Mutex s_lock;
+        static hashMap<U64, LegacySpecularMapAverage> s_averages;
+
+        const U64 key = _ID((path / name).string());
+        {
+            LockGuard<Mutex> lock(s_lock);
+            const auto it = s_averages.find(key);
+            if (it != s_averages.cend())
+            {
+                return it->second;
+            }
+        }
+
+        LegacySpecularMapAverage result{};
+        result._readable = ImageTools::AverageColour(path, name, result._average);
+        if (!result._readable)
+        {
+            result._average.set(1.f);
+        }
+
+        LockGuard<Mutex> lock(s_lock);
+        s_averages.emplace(key, result);
+        return result;
+    }
+} //namespace
+
 
 void Material::Properties::doubleSided(const bool state) noexcept
 {
@@ -237,14 +276,28 @@ void Material::Properties::loadFromXML(const std::string& entryName, const boost
         // Blinn-Phong scaled the highlight by the specular map. Material::loadTextureDataFromXML does not load it.
         const std::string specularMapNode = entryName + ".texture." + TypeUtil::TextureSlotToString(TextureSlot::SPECULAR);
         const std::string specularMapName = pt.get<std::string>(specularMapNode + ".name", "");
-        const std::string specularMapPath = pt.get<std::string>(specularMapNode + ".path", "");
-        FColour3 specularMapAverage{ 1.f };
-        if (!specularMapName.empty() && !ImageTools::AverageColour(ResourcePath{ specularMapPath }, specularMapName, specularMapAverage))
+        FColour3 specularIntensity = specular();
+        if (!specularMapName.empty())
         {
-            specularMapAverage.set(1.f);
+            // The old importer saved a black specular colour whenever a specular map was present; the map carried the intensity
+            if (specularIntensity == FColour3{ 0.f })
+            {
+                specularIntensity.set(1.f);
+            }
+
+            const ResourcePath specularMapPath{ pt.get<std::string>(specularMapNode + ".path", "") };
+            const LegacySpecularMapAverage mapAverage = AverageLegacySpecularMap(specularMapPath, specularMapName);
+            if (mapAverage._readable)
+            {
+                specularIntensity *= mapAverage._average;
+            }
+            else
+            {
+                Console::warnfn(LOCALE_STR("MATERIAL_LEGACY_SPECULAR_MAP_UNREADABLE"), entryName.c_str(), specularMapName.c_str());
+            }
         }
         metallic(0.f);
-        roughness(LegacyMaterial::Roughness(specular() * specularMapAverage, exponent));
+        roughness(LegacyMaterial::Roughness(specularIntensity, exponent));
     }
 
     doubleSided(pt.get<bool>(entryName + ".doubleSided", doubleSided()));

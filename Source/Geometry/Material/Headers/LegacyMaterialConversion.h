@@ -42,6 +42,9 @@ namespace Divide::LegacyMaterial
     constexpr F32 AUTHORED_SHININESS_RANGE = 1000.f;
     /// The shading mode name node XML used for Blinn-Phong materials.
     constexpr const char* BLINN_PHONG_NAME = "BLINN_PHONG";
+    /// Assimp's ASE loader multiplies the file's *MATERIAL_SHINE by this.
+    constexpr F32 ASSIMP_ASE_SHININESS_SCALE = 15.f;
+
     /// A Blinn-Phong lobe of exponent n has the width of a GGX lobe with alpha = sqrt(2 / (n + 2)).
     /// Roughness is perceptual (alpha = roughness^2), hence the fourth root.
     [[nodiscard]] inline F32 BlinnPhongExponentToRoughness( const F32 exponent ) noexcept
@@ -57,9 +60,10 @@ namespace Divide::LegacyMaterial
     /// Converted materials keep a fixed dielectric F0, so the specular intensity k cannot dim the highlight.
     /// It widens it instead: the normalised Blinn-Phong peak is k (n + 8) / (8 pi), and this returns the exponent
     /// of the white lobe with the same peak. White specular keeps its exponent; black specular gives 0.
+    /// Intensity above 1 cannot make a highlight brighter than F0 allows, so it is clamped rather than sharpening the lobe.
     [[nodiscard]] constexpr F32 EffectiveExponent( const FColour3& specularColour, const F32 exponent ) noexcept
     {
-        const F32 intensity = std::max( { specularColour.r, specularColour.g, specularColour.b, 0.f } );
+        const F32 intensity = std::clamp( std::max( { specularColour.r, specularColour.g, specularColour.b } ), 0.f, 1.f );
         return std::max( intensity * (std::max( exponent, 0.f ) + 8.f) - 8.f, 0.f );
     }
 
