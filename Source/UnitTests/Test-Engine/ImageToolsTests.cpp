@@ -507,7 +507,7 @@ namespace Divide
             }
         }
 
-        SECTION( "Images smaller than one block skip block compression and keep their texels" )
+        SECTION( "Images smaller than one block skip the cache and load raw every time" )
         {
             const auto writeTga = [&]( const char* name, const U16 width, const U16 height )
             {
@@ -592,6 +592,34 @@ namespace Divide
             ImageTools::ImageData data;
             REQUIRE( load( data, dataOptions, "mask.tga" ) );
             CHECK( data.format() == GFXImageFormat::RG );
+        }
+
+        SECTION( "Uncompressed grey-plus-alpha entries follow the alpha usage" )
+        {
+            constexpr U16 extent = 4u;
+            std::vector<U8> bytes( 18u + to_size( extent ) * extent * 2u, 0u );
+            bytes[2] = 3u;
+            bytes[12] = to_U8( extent );
+            bytes[14] = to_U8( extent );
+            bytes[16] = 16u;
+            bytes[17] = 0x28u;
+            for ( size_t i = 18u; i < bytes.size(); i += 2u )
+            {
+                bytes[i + 0u] = 90u;
+                bytes[i + 1u] = 128u;
+            }
+            REQUIRE( writeFile( path, "uncompressed-mask.tga", bytes.data(), bytes.size(), FileType::BINARY ) == FileError::NONE );
+
+            for ( const bool alphaIsOpacity : { true, false, true } )
+            {
+                INFO( alphaIsOpacity );
+                ImageTools::ImportOptions maskOptions = options;
+                maskOptions._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
+                maskOptions._alphaChannelTransparency = alphaIsOpacity;
+                ImageTools::ImageData mask;
+                REQUIRE( load( mask, maskOptions, "uncompressed-mask.tga" ) );
+                CHECK( mask.format() == (alphaIsOpacity ? GFXImageFormat::RGBA : GFXImageFormat::RG) );
+            }
         }
 
         SECTION( "Skipped mipmaps produce a single-level DDS" )

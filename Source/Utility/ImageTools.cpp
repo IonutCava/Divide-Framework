@@ -767,13 +767,14 @@ namespace
     }
 }
 
-string UncompressedCacheFileName( const std::string_view sourceName, const bool srgb, const bool flipRows, const GFXDataFormat requestedFormat,
-                                  const U16 refWidth, const U16 refHeight, const U64 sourceHash )
+string UncompressedCacheFileName( const std::string_view sourceName, const bool srgb, const bool flipRows, const bool alphaIsOpacity,
+                                  const GFXDataFormat requestedFormat, const U16 refWidth, const U16 refHeight, const U64 sourceHash )
 {
-    const string encoding = Util::StringFormat( "raw|{}|{}|{}|{}x{}|{}|{:016x}",
+    const string encoding = Util::StringFormat( "raw|{}|{}|{}|{}|{}x{}|{}|{:016x}",
                                                 srgb,
                                                 to_base( requestedFormat ),
                                                 flipRows,
+                                                alphaIsOpacity,
                                                 refWidth,
                                                 refHeight,
                                                 Config::TextureCache::PROFILE_VERSION,
@@ -979,12 +980,13 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     const bool sourceHasAlpha = sourceComponents == 2 || sourceComponents == 4;
 
     // The first file decides the layout of every later layer. An image smaller than one 4x4 block gains nothing from block
-    // compression and basisu cannot read back its DDS. The probe reports a top-down BMP with a negative height.
+    // compression and basisu cannot read back its DDS, so it loads raw every time. The probe reports a top-down BMP with a
+    // negative height.
     constexpr I32 blockSize = 4;
     if ( _loadingData._fileIndex == 0u )
     {
+        _loadingData._raw = std::abs( sourceWidth ) < blockSize || std::abs( sourceHeight ) < blockSize;
         _loadingData._uncompressed = probedType != SourceDataType::BYTE ||
-                                     std::abs( sourceWidth ) < blockSize || std::abs( sourceHeight ) < blockSize ||
                                      options._outputFormat == ImageOutputFormat::UNCOMPRESSED ||
                                      (_requestedDataFormat != GFXDataFormat::COUNT && _requestedDataFormat != GFXDataFormat::UNSIGNED_BYTE);
     }
@@ -993,10 +995,17 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     const bool forceCook = !Texture::UseTextureDDSCache();
     const ResourcePath cachePath = DDSCache::CacheDirectory( _path );
 
+    if ( _loadingData._raw )
+    {
+        const std::span<const U8> bytes = readSourceBytes();
+        return !bytes.empty() && decodeSource( bytes, options, srgb, FlipRows( options ), refWidth, refHeight );
+    }
+
     if ( _loadingData._uncompressed )
     {
         const bool flipRows = FlipRows( options );
-        const string cacheFileName = UncompressedCacheFileName( _name, srgb, flipRows, _requestedDataFormat, refWidth, refHeight, sourceHash );
+        const bool alphaIsOpacity = options._alphaChannelTransparency && !options._isNormalMap;
+        const string cacheFileName = UncompressedCacheFileName( _name, srgb, flipRows, alphaIsOpacity, _requestedDataFormat, refWidth, refHeight, sourceHash );
         bool replaceEntry = forceCook;
         if ( !forceCook && fileExists( cachePath / cacheFileName ) )
         {

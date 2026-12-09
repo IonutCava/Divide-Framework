@@ -103,17 +103,18 @@ cook, tools and tests use it.
   whose format or size differs from the layers already loaded is kept, and the
   layer load fails with an error, because converting again would produce the
   same file.
-- Sources that are not 8 bits per channel, sources narrower or shorter than one
-  4x4 block, textures that request a non-byte `GFXDataFormat`, and textures that
-  set `ImageOutputFormat::UNCOMPRESSED` cook to `<source name>.<key>.dvdtex`
-  instead. It holds the decoded, converted and
+- Sources narrower or shorter than one 4x4 block skip the cache and load raw
+  every time. Block compression saves nothing at that size, and basisu cannot
+  read back the DDS it writes for a one-texel-tall image. The probe reports a
+  top-down BMP with a negative height, so the check uses the absolute extent.
+- Sources that are not 8 bits per channel, textures that request a non-byte
+  `GFXDataFormat`, and textures that set `ImageOutputFormat::UNCOMPRESSED` cook
+  to `<source name>.<key>.dvdtex` instead. It holds the decoded, converted and
   resized texels at the requested precision, with no block compression and a
   single mip level (the terrain heightfield, weather, curl and noise-volume
-  textures, HDR sources). Block compression saves nothing below one block, and
-  basisu cannot read back the DDS it writes for a one-texel-tall image; the
-  size check uses the absolute extent because the probe reports a top-down BMP
-  with a negative height. The first layer of a texture decides the layout of
-  every later layer.
+  textures, HDR sources). Its key includes whether alpha is opacity, because
+  that decides whether grey-plus-alpha expands to RGBA. The first layer of a
+  texture decides the layout of every later layer.
 - `ImportOptions::_applyImageOrigin = false` keeps the file's row order, for
   data that is not an image, such as the Sky noise volumes stored as one strip
   of slices.
