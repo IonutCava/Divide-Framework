@@ -36,6 +36,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Physics/Headers/PXDevice.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Headers/PlatformRuntime.h"
 
 #include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Environment/Sky/Headers/Sky.h"
@@ -175,15 +176,31 @@ namespace Divide
 
     bool Project::onFrameStart()
     {
+        PostFX& postFX = parent().platformContext().gfx().getRenderer().postFX();
+
+        // The previous scene keeps updating and rendering (faded out) while the next one loads on a loader thread
+        if ( _sceneLoad.inFlight() )
+        {
+            const SceneLoadPoll result = pollSceneLoad();
+            if ( result == SceneLoadPoll::ACTIVATED || result == SceneLoadPoll::FAILED )
+            {
+                postFX.setFadeIn( 2750.0 );
+            }
+            return true;
+        }
+
         if ( IsSet( _sceneSwitchTarget ) )
         {
-            parent().platformContext().gfx().getRenderer().postFX().setFadeOut( UColour3( 0 ), 1000.0, 0.0 );
+            postFX.setFadeOut( UColour3( 0 ), 1000.0, 0.0 );
             if ( !switchSceneInternal() )
             {
                 return false;
             }
-            getActiveScene()->context().taskPool( TaskPoolType::HIGH_PRIORITY ).waitForAllTasks( true );
-            parent().platformContext().gfx().getRenderer().postFX().setFadeIn( 2750.0 );
+            if ( !_sceneLoad.inFlight() )
+            {
+                getActiveScene()->context().taskPool( TaskPoolType::HIGH_PRIORITY ).waitForAllTasks( true );
+                postFX.setFadeIn( 2750.0 );
+            }
         }
 
         return true;
@@ -227,61 +244,123 @@ namespace Divide
 
     bool Project::switchSceneInternal()
     {
-        SwitchSceneTarget target = _sceneSwitchTarget;
-        _sceneSwitchTarget = {};
-        
+        SwitchSceneTarget target = std::exchange( _sceneSwitchTarget, {} );
         const SceneEntry& scene = target._targetScene;
-
-        STUBBED("ToDo: Threaded scene load is currently disabled -Ionut");
-
-        const bool threaded = false;//target._loadInSeparateThread;
-        bool unloadPrevious = target._unloadPreviousScene;
 
         DIVIDE_ASSERT( !scene._name.empty() );
 
+        if ( _sceneLoad.inFlight() )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_SCENE_LOAD" ), scene._name.c_str() );
+            return false;
+        }
+
         Scene* sceneToUnload = _scenePool.activeScene();
+        bool unloadPrevious = target._unloadPreviousScene;
         if ( sceneToUnload != nullptr && sceneToUnload->resourceName().compare( scene._name ) == 0 )
         {
             unloadPrevious = false;
         }
 
-        // We use our rendering task pool for scene changes because we might be creating / loading GPU assets (shaders, textures, buffers, etc)
-        parent().platformContext().taskPool(TaskPoolType::HIGH_PRIORITY).enqueue(
-            *CreateTask([this, unloadPrevious, &scene, &sceneToUnload]( const Task& /*parentTask*/ )
-            {
-                // Load first, unload after to make sure we don't reload common resources
-                if ( loadScene( scene ) != nullptr )
-                {
-                    if ( unloadPrevious && sceneToUnload )
-                    {
-                        Attorney::SceneProjectManager::onRemoveActive( sceneToUnload );
-                        DIVIDE_EXPECTED_CALL( unloadScene( sceneToUnload ) );
-                    }
-                }
-            }),
-             threaded ? TaskPriority::DONT_CARE : TaskPriority::REALTIME,
-             [this, scene, unloadPrevious, &sceneToUnload]()
-             {
-                 bool foundInCache = false;
-                 Scene* loadedScene = _scenePool.getOrCreateScene( parent().platformContext(), *this, scene, foundInCache );
-                 DIVIDE_ASSERT( loadedScene != nullptr && foundInCache );
-                 
-                 if ( loadedScene->getState() == ResourceState::RES_LOADING )
-                 {
-                     Attorney::SceneProjectManager::postLoadMainThread( loadedScene );
-                 }
-                 DIVIDE_ASSERT( loadedScene->getState() == ResourceState::RES_LOADED );
-                 setActiveScene( loadedScene );
-                 
-                 if ( unloadPrevious && sceneToUnload != nullptr )
-                 {
-                     _scenePool.deleteScene( sceneToUnload->getGUID() );
-                 }
-                 
-                 parent().platformContext().app().timer().resetFPSCounter();
-             }
-        );
+        // A scene owns GUI elements, a light pool and an immediate-mode primitive, none of which may be created off the main thread
+        bool foundInCache = false;
+        Scene* loadingScene = _scenePool.getOrCreateScene( parent().platformContext(), *this, scene, foundInCache );
+        if ( loadingScene == nullptr )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_XML_LOAD_INVALID_SCENE" ) );
+            return false;
+        }
 
+        _pendingSceneLoad = PendingSceneLoad{ ._scene = loadingScene, ._previousScene = sceneToUnload, ._unloadPrevious = unloadPrevious };
+        DIVIDE_EXPECTED_CALL( _sceneLoad.begin() );
+
+        if ( !target._loadInSeparateThread )
+        {
+            runSceneLoad();
+            return pollSceneLoad() != SceneLoadPoll::FAILED;
+        }
+
+        // ASSET_LOADER threads own graphics contexts (OpenGL) and Scene::load() fans out over the same pool without ever
+        // waiting on a thread that cannot run its work. DONT_CARE_NO_IDLE keeps task waits from running the whole load inside a wait.
+        parent().platformContext().taskPool( TaskPoolType::ASSET_LOADER ).enqueue(
+            *CreateTask( [this]( const Task& /*parentTask*/ )
+            {
+                runSceneLoad();
+            } ),
+            TaskPriority::DONT_CARE_NO_IDLE );
+
+        return true;
+    }
+
+    void Project::runSceneLoad() noexcept
+    {
+        bool success = false;
+        if ( !_sceneLoad.cancelRequested() )
+        {
+            success = loadScene( _pendingSceneLoad._scene->entry() ) != nullptr;
+        }
+        _sceneLoad.finish( success );
+    }
+
+    Project::SceneLoadPoll Project::pollSceneLoad()
+    {
+        if ( !_sceneLoad.inFlight() )
+        {
+            return SceneLoadPoll::IDLE;
+        }
+        if ( !_sceneLoad.finished() )
+        {
+            return SceneLoadPoll::RUNNING;
+        }
+
+        return completeSceneLoad() ? SceneLoadPoll::ACTIVATED : SceneLoadPoll::FAILED;
+    }
+
+    bool Project::completeSceneLoad()
+    {
+        DIVIDE_ASSERT( Runtime::isMainThread() );
+
+        const std::optional<bool> success = _sceneLoad.consume();
+        DIVIDE_ASSERT( success.has_value() );
+
+        const PendingSceneLoad load = std::exchange( _pendingSceneLoad, {} );
+        Scene* loadedScene = load._scene;
+
+        if ( !success.value_or( false ) )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_SCENE_LOAD" ), loadedScene->resourceName().c_str() );
+            // Keep the previous scene, if there is one. A scene that started loading has nodes to release
+            if ( loadedScene != load._previousScene )
+            {
+                if ( loadedScene->getState() == ResourceState::RES_LOADING )
+                {
+                    DIVIDE_UNUSED( unloadScene( loadedScene ) );
+                }
+                DIVIDE_UNUSED( _scenePool.deleteScene( loadedScene->getGUID() ) );
+            }
+            return false;
+        }
+
+        // Load first, unload after to make sure we don't reload common resources
+        if ( load._unloadPrevious && load._previousScene != nullptr )
+        {
+            Attorney::SceneProjectManager::onRemoveActive( load._previousScene );
+            DIVIDE_EXPECTED_CALL( unloadScene( load._previousScene ) );
+        }
+
+        if ( loadedScene->getState() == ResourceState::RES_LOADING )
+        {
+            Attorney::SceneProjectManager::postLoadMainThread( loadedScene );
+        }
+        DIVIDE_ASSERT( loadedScene->getState() == ResourceState::RES_LOADED );
+        setActiveScene( loadedScene );
+
+        if ( load._unloadPrevious && load._previousScene != nullptr )
+        {
+            _scenePool.deleteScene( load._previousScene->getGUID() );
+        }
+
+        parent().platformContext().app().timer().resetFPSCounter();
         return true;
     }
 
@@ -358,6 +437,24 @@ namespace Divide
     }
 
 
+    bool ProjectManager::sceneLoadInFlight() const noexcept
+    {
+        return activeProject() != nullptr && activeProject()->sceneLoadInFlight();
+    }
+
+    Project::SceneLoadPoll ProjectManager::pollSceneLoad()
+    {
+        return activeProject() != nullptr ? activeProject()->pollSceneLoad() : Project::SceneLoadPoll::IDLE;
+    }
+
+    void ProjectManager::cancelSceneLoad() noexcept
+    {
+        if ( activeProject() != nullptr )
+        {
+            activeProject()->cancelSceneLoad();
+        }
+    }
+
     bool ProjectManager::loadComplete() const noexcept
     {
         if ( activeProject() == nullptr )
@@ -365,7 +462,8 @@ namespace Divide
             return false;
         }
 
-        return Attorney::SceneProjectManager::loadComplete( activeProject()->scenePool().activeScene() );
+        Scene* activeScene = activeProject()->scenePool().activeScene();
+        return activeScene != nullptr && Attorney::SceneProjectManager::loadComplete( activeScene );
     }
 
     void ProjectManager::idle()
@@ -459,7 +557,7 @@ namespace Divide
     }
 
 
-    ErrorCode ProjectManager::loadProjectInternal( const ProjectID& project, const std::optional<std::string>& sceneOverride )
+    ErrorCode ProjectManager::loadProjectInternal( const ProjectID& project, const std::optional<std::string>& sceneOverride, const bool asyncSceneLoad )
     {
         if ( _activeProject != nullptr )
         {
@@ -489,7 +587,7 @@ namespace Divide
         {
             ._targetScene = *startupScene,
             ._unloadPreviousScene = true,
-            ._loadInSeparateThread = false,
+            ._loadInSeparateThread = asyncSceneLoad,
             ._deferToStartOfFrame = false,
             ._createIfNotExist = false
         };

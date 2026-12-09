@@ -1394,7 +1394,17 @@ namespace Divide
             }
         });
 
-        WAIT_FOR_CONDITION( _loadingTasks.load() == 0u );
+        // A loader thread runs queued tasks while it waits. The main thread services task completion callbacks instead.
+        TaskPool& assetLoaderPool = _context.taskPool( TaskPoolType::ASSET_LOADER );
+        while ( _loadingTasks.load() != 0u )
+        {
+            PlatformContextIdleCall();
+            if ( !Runtime::isMainThread() && assetLoaderPool.threadWaiting() )
+            {
+                continue;
+            }
+            std::this_thread::yield();
+        }
 
         // We always add a sky
         const auto& skies = sceneGraph()->getNodesByType( SceneNodeType::TYPE_SKY );

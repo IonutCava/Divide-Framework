@@ -683,6 +683,7 @@ namespace Divide
             vkWaitForFences( _context.getVKDevice(), 1, &fence, true, 9999999999 );
             vkResetFences( _context.getVKDevice(), 1, &fence );
         }
+        _unobservedFenceMask &= to_U8( ~(1u << _bufferIndex) & 0xFFu );
 
         VkCommandBuffer cmd = _commandBuffers[_bufferIndex];
         VK_CHECK( vkBeginCommandBuffer( cmd, &cmdBeginInfo ) );
@@ -752,6 +753,11 @@ namespace Divide
 
         VK_API::PushPendingSubmitSemaphore(submitSemaphore);
 
+        if ( !waitForFinish )
+        {
+            _unobservedFenceMask |= to_U8( 1u << _bufferIndex );
+        }
+
         _bufferIndex = (_bufferIndex + 1u) % BUFFER_COUNT;
 
         if ( _bufferIndex == 0u )
@@ -764,6 +770,22 @@ namespace Divide
             vkWaitForFences(_context.getVKDevice(), 1, &fence, true, UINT64_MAX);
             vkResetFences(_context.getVKDevice(), 1, &fence);
         }
+    }
+
+    bool VKImmediateCmdContext::hasUnobservedWork()
+    {
+        LockGuard<Mutex> w_lock( _submitLock );
+
+        for ( U8 i = 0u; i < BUFFER_COUNT; ++i )
+        {
+            const U8 bit = to_U8( 1u << i );
+            if ( (_unobservedFenceMask & bit) != 0u && vkGetFenceStatus( _context.getVKDevice(), _bufferFences[i] ) == VK_SUCCESS )
+            {
+                _unobservedFenceMask &= to_U8( ~to_U32( bit ) & 0xFFu );
+            }
+        }
+
+        return _unobservedFenceMask != 0u;
     }
 
     VKRenderingSignature VKRenderingSignature::From( const VkPipelineRenderingCreateInfo& info, const U8 sampleCount ) noexcept
@@ -850,6 +872,19 @@ namespace Divide
     VKImmediateCmdContext* VKStateTracker::IMCmdContext( const QueueType type ) const
     {
         return _cmdContexts[to_base( type )].get();
+    }
+
+    bool VKStateTracker::immediateWorkUnobserved() const
+    {
+        bool pending = false;
+        for ( const VKImmediateCmdContext_uptr& context : _cmdContexts )
+        {
+            if ( context != nullptr && context->hasUnobservedWork() )
+            {
+                pending = true;
+            }
+        }
+        return pending;
     }
 
     void VK_API::EnqueueImageBarriers( const std::span<VkImageMemoryBarrier2> barriers )
@@ -1418,7 +1453,12 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        s_transientDeleteQueue.onFrameEnd();
+        // Frames can pass faster than the GPU finishes immediate uploads (loading frames), so age transient
+        // resources, such as upload staging buffers, only once every immediate submission has been observed complete.
+        if ( !s_stateTracker.immediateWorkUnobserved() )
+        {
+            s_transientDeleteQueue.onFrameEnd();
+        }
         s_deviceDeleteQueue.onFrameEnd();
 
         {

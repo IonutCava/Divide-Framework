@@ -35,6 +35,7 @@
 
 #include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/ScenePool.h"
+#include "Scenes/Headers/SceneLoadState.h"
 
 #include "Core/Headers/FrameListener.h"
 #include "Core/Headers/KernelComponent.h"
@@ -171,6 +172,21 @@ namespace Divide
         void setActiveScene(  Scene* scene );
         [[nodiscard]] bool switchScene( const SwitchSceneTarget& scene );
 
+        enum class SceneLoadPoll : U8
+        {
+            IDLE = 0u,
+            RUNNING,
+            ACTIVATED,
+            FAILED
+        };
+
+        /// A background scene load is running, or it finished and the main thread has not applied it yet.
+        [[nodiscard]] bool sceneLoadInFlight() const noexcept { return _sceneLoad.inFlight(); }
+        /// Main thread. Applies a finished background load (unload previous, post-load, activate) and reports what happened.
+        [[nodiscard]] SceneLoadPoll pollSceneLoad();
+        /// Asks a queued load that has not started yet to give up (shutdown while loading).
+        void cancelSceneLoad() noexcept { _sceneLoad.requestCancel(); }
+
         [[nodiscard]] inline const SceneEntries& getSceneEntries() const noexcept { return _sceneEntries; }
         [[nodiscard]] inline const ProjectStartupSceneConfig& startupSceneConfig() const noexcept { return _startupSceneConfig; }
 
@@ -190,8 +206,19 @@ namespace Divide
         bool onFrameEnd();
 
       private:
+        struct PendingSceneLoad
+        {
+            Scene* _scene = nullptr;
+            Scene* _previousScene = nullptr;
+            bool _unloadPrevious = false;
+        };
+
+        void runSceneLoad() noexcept;
+        [[nodiscard]] bool completeSceneLoad();
 
         SwitchSceneTarget _sceneSwitchTarget{};
+        SceneLoadState _sceneLoad;
+        PendingSceneLoad _pendingSceneLoad{};
         ProjectManager& _parentManager;
 
         vector<SceneEntry> _sceneEntries;
@@ -253,6 +280,8 @@ namespace Divide
 
         /// Check if the scene was loaded properly
         [[nodiscard]] bool loadComplete() const noexcept;
+        /// A scene of the active project is loading on a loader thread (or its result waits for the main thread).
+        [[nodiscard]] bool sceneLoadInFlight() const noexcept;
         /// Update animations, network data, sounds, triggers etc.
         void updateSceneState( U64 deltaGameTimeUS, U64 deltaAppTimeUS );
         /// Advances camera track playbacks after the scene update, so look-at node targets are current.
@@ -340,7 +369,11 @@ namespace Divide
         bool saveNode( const SceneGraphNode* targetNode ) const;
         bool loadNode( SceneGraphNode* targetNode ) const;
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;
-        [[nodiscard]] ErrorCode loadProjectInternal( const ProjectID& project, const std::optional<std::string>& startupScene = std::nullopt );
+        /// With asyncSceneLoad the startup scene loads on a loader thread: the caller keeps the main thread
+        /// presenting and applies the result with pollSceneLoad(). Otherwise the load finishes before this returns.
+        [[nodiscard]] ErrorCode loadProjectInternal( const ProjectID& project, const std::optional<std::string>& startupScene = std::nullopt, bool asyncSceneLoad = false );
+        [[nodiscard]] Project::SceneLoadPoll pollSceneLoad();
+        void cancelSceneLoad() noexcept;
 
     private:
         bool _init = false;
@@ -440,7 +473,17 @@ namespace Divide
 
             static ErrorCode loadStartupProject( Divide::ProjectManager* manager, const ProjectID& project, const std::optional<std::string>& scene )
             {
-                return manager->loadProjectInternal( project, scene );
+                return manager->loadProjectInternal( project, scene, true );
+            }
+
+            [[nodiscard]] static Project::SceneLoadPoll pollSceneLoad( Divide::ProjectManager* manager )
+            {
+                return manager->pollSceneLoad();
+            }
+
+            static void cancelSceneLoad( Divide::ProjectManager* manager ) noexcept
+            {
+                manager->cancelSceneLoad();
             }
 
             static void currentPlayerPass( Divide::ProjectManager* manager, const PlayerIndex idx )

@@ -1732,6 +1732,8 @@ namespace Divide
         {
             set.clear();
         }
+        // The camera block binding was just cleared. A frame that never sets a camera (loading frames) still draws with it.
+        _gpuBlock._camNeedsUpload = true;
 
         if ( _queuedScreenSampleChange != s_invalidQueueSampleCount )
         {

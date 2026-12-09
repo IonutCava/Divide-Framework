@@ -470,6 +470,10 @@ namespace Divide::RenderSmokeTest
                               std::span<const PipelineTraceStage> stages ) noexcept;
     [[nodiscard]] bool WriteDeviceFaultBinary( std::span<const U8> bytes ) noexcept;
     void MarkSceneReady() noexcept;
+    /// Main thread. One splash frame presented while the startup scene loads on a loader thread; gapUS is the time since the previous one.
+    void RecordSceneLoadPresent( U64 gapUS ) noexcept;
+    /// Emits SCENE_LOAD_PRESENTS (count, gap statistics, frames over the Config::Startup::LOADING_PRESENT_BUDGET_MS budget) for the finished load.
+    void ReportSceneLoad( U64 loadUS, bool success ) noexcept;
     /// A scene self-check that must finish before the run ends: ReadyToStop() waits for it, and
     /// Complete() fails a run that stopped with one still pending
     void BeginSceneCheck() noexcept;

@@ -82,6 +82,12 @@ a hash its thread owns further down the stack. `ResourceLoadLock` tracks the
 hashes each thread owns and treats that case as a fatal unexpected call
 instead of spinning forever.
 
+A long-lived orchestrating task, such as the scene loader (`Project::runSceneLoad`),
+uses `TaskPriority::DONT_CARE_NO_IDLE` so a wait elsewhere cannot run it nested. While it waits
+on its own children it calls `TaskPool::threadWaiting()` rather than spinning, because it occupies
+one pool thread. It relies on the main thread flushing completion callbacks at a steady rate;
+see [Scene loading](scene-loading.md#asynchronous-scene-loading).
+
 Asynchronous completion callbacks run on the main thread. A `REALTIME` task and
 its callback run on the calling thread, so they must not synchronously depend
 on the main thread while holding a lock it may need. Callback dispatch releases

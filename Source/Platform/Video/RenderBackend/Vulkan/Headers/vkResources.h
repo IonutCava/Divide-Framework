@@ -227,6 +227,10 @@ struct VKImmediateCmdContext
 
     void flushCommandBuffer( FlushCallback&& function, const char* scopeName, bool waitForFinish = false );
 
+    /// True while a submission made without waiting has not been observed complete (vkGetFenceStatus).
+    /// Transient deletions are aged by frames only, so frame end must not age them past such a submission.
+    [[nodiscard]] bool hasUnobservedWork();
+
   private:
 
     VKDevice& _context;
@@ -242,6 +246,7 @@ struct VKImmediateCmdContext
     std::array<VkCommandBuffer, BUFFER_COUNT> _commandBuffers;
     U64 _wrapCounter{ 0u };
     U8 _bufferIndex{ 0u };
+    U8 _unobservedFenceMask{ 0u };
 };
 
 FWD_DECLARE_MANAGED_STRUCT( VKImmediateCmdContext );
@@ -349,6 +354,7 @@ struct VKStateTracker
     void setDefaultState();
 
     VKImmediateCmdContext* IMCmdContext( QueueType type ) const;
+    [[nodiscard]] bool immediateWorkUnobserved() const;
 
     VKDevice* _device{ nullptr };
     VKImmediateSubmitStatus _immediateSubmitStatus{};
