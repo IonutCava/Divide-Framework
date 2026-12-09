@@ -111,8 +111,10 @@ apply before smoke records validation output. Vulkan
 [loader warnings](gpu-resources.md#vulkan-loader-warnings) about the installed
 drivers and layers are recorded as `VULKAN_LOADER_WARNING` and printed in the
 timeline without failing the attempt; loader errors still fail it.
-The timeline also lists every suitable GPU and the one the renderer selected
-(see [device selection](gpu-resources.md#vulkan-physical-device-selection)).
+The timeline also lists every GPU, whether it is supported, the saved GPU
+choice and the one the renderer selected (see
+[GPU selection](gpu-resources.md#gpu-selection)). A saved choice that cannot be
+honoured fails the attempt with `kind=gpu_preference`.
 The runner owns and bounds the renderer process; it must not terminate
 unrelated applications. Captures and crash evidence remain local.
 
