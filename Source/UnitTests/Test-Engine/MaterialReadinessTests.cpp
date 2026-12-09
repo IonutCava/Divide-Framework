@@ -597,19 +597,16 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const auto directory = std::filesystem::temp_directory_path() / ("divide-binding-fixture-" + std::to_string( suffix ));
+        const auto directory = getTemporaryDirectory().fileSystemPath() / ("divide-binding-fixture-" + std::to_string( suffix ));
         const auto editorDirectory = directory / "Editor";
-        REQUIRE( std::filesystem::create_directories( editorDirectory ) );
+        REQUIRE( createDirectory( ResourcePath{ editorDirectory } ) == FileError::NONE );
         const ResourcePath previousXML = Paths::g_xmlDataLocation;
         Paths::g_xmlDataLocation = ResourcePath{ directory.string() };
         SCOPE_EXIT
         {
             Paths::g_xmlDataLocation = previousXML;
-            std::error_code error;
-            std::filesystem::remove( editorDirectory / "Editor.xml", error );
-            std::filesystem::remove( editorDirectory / "Editor.xml.bak", error );
-            std::filesystem::remove( editorDirectory, error );
-            std::filesystem::remove( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
         Application app;
         Kernel kernel{ EngineCommandLine{}, app };
@@ -657,19 +654,16 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const auto directory = std::filesystem::temp_directory_path() / ("divide-material-fixture-" + std::to_string( suffix ));
+        const auto directory = getTemporaryDirectory().fileSystemPath() / ("divide-material-fixture-" + std::to_string( suffix ));
         const auto editorDirectory = directory / "Editor";
-        REQUIRE( std::filesystem::create_directories( editorDirectory ) );
+        REQUIRE( createDirectory( ResourcePath{ editorDirectory } ) == FileError::NONE );
         const ResourcePath previousXML = Paths::g_xmlDataLocation;
         Paths::g_xmlDataLocation = ResourcePath{ directory.string() };
         SCOPE_EXIT
         {
             Paths::g_xmlDataLocation = previousXML;
-            std::error_code error;
-            std::filesystem::remove( editorDirectory / "Editor.xml", error );
-            std::filesystem::remove( editorDirectory / "Editor.xml.bak", error );
-            std::filesystem::remove( editorDirectory, error );
-            std::filesystem::remove( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
         Application app;
         Kernel kernel{ EngineCommandLine{}, app };

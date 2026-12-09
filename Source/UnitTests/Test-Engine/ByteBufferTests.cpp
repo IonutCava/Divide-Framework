@@ -35,13 +35,13 @@ bool compareArrays(const std::array<T, N>& a, const std::array<T, N>& b) noexcep
 TEST_CASE( "ByteBuffer file loading handles empty and incomplete versioned files", "[byte_buffer][render_smoke]" )
 {
     const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-    const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+    const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                             ( "divide-byte-buffer-" + std::to_string( suffix ) );
-    REQUIRE( std::filesystem::create_directory( directory ) );
+    REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
     SCOPE_EXIT
     {
-        std::error_code error;
-        std::filesystem::remove_all( directory, error );
+        const FileError removeError = removeDirectory( ResourcePath{ directory } );
+        DIVIDE_UNUSED( removeError );
     };
     const ResourcePath path{ directory.string() };
     {
