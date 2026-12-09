@@ -63,6 +63,7 @@ namespace Divide {
         SSR_BLEND,
         WORLD_AO,
         SHADOW_PENUMBRA,
+        VOLUMETRIC_SCATTERING,
         COUNT
     };
     namespace Names {
@@ -95,6 +96,7 @@ namespace Divide {
             "SSR_BLEND",
             "WORLD_AO",
             "SHADOW_PENUMBRA",
+            "VOLUMETRIC_SCATTERING",
             "NONE"
         };
     };

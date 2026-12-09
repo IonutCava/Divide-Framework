@@ -55,6 +55,10 @@ BEGIN_COMPONENT_EXT1(DirectionalLight, ComponentType::DIRECTIONAL_LIGHT, Light)
     PROPERTY_RW(F32, csmNearClipOffset, 0.0f);
     /// If this is true, we use the combined AABB of culled shadow casters to "correct" each split frustum to avoid near-clipping/culling artefacts.
     PROPERTY_RW(PerSplitToggle, csmUseSceneAABBFit, create_array<Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT>(true));
+    /// Multiplier for this light's shadowed in-scattering (volumetric shafts). Only shadow-casting lights scatter.
+    PROPERTY_RW(F32, volumetricIntensity, 1.f);
+    /// Does this light contribute shadowed in-scattering (volumetric shafts)?
+    PROPERTY_RW(bool, volumetricScattering, true);
     /// If this is true, we render a cone narrow cone to approximate the light's direction
     PROPERTY_RW(bool, showDirectionCone, false);
     /// Screen-space god rays / crepuscular shafts for this directional light
