@@ -164,6 +164,7 @@ $script:Timeline = Join-Path $script:Root 'timeline.log'
 $script:ReportedDiagnosticsAttempt = ''
 $script:ReportedGPU = $false
 $script:ReportedGPUCandidates = 0
+$script:ReportedGPUPreference = $false
 $script:ReportedLoaderWarnings = 0
 $script:ConfigurePreset = 'windows-msvc-editor-instrumentation'
 $script:BuildPreset = if ($Configuration -eq 'Release') { 'windows-msvc-release-editor-instrumentation' } else { 'windows-msvc-debug-editor-instrumentation' }
@@ -1212,7 +1213,7 @@ exit $LASTEXITCODE
     {
         $events = Join-Path $Attempt 'events.log'
         $progress = [PSCustomObject]@{
-            Ready = $false; Presents = 0; Capture = $false; WindowCapture = $false; GPU = ''; GPUName = ''; SupervisorPid = 0
+            Ready = $false; Presents = 0; Capture = $false; WindowCapture = $false; GPU = ''; GPUName = ''; GPUPreference = ''; SupervisorPid = 0
             GPUCandidates = [Collections.Generic.List[string]]::new(); LoaderWarnings = [Collections.Generic.List[string]]::new()
         }
         if ([IO.File]::Exists($events))
@@ -1229,6 +1230,7 @@ exit $LASTEXITCODE
                     $progress.GPUName = $matches[2]
                 }
                 elseif ($line -match '^GPU_CANDIDATE (.*)$') { $progress.GPUCandidates.Add($matches[1]) }
+                elseif ($line -match '^GPU_PREFERENCE (.*)$') { $progress.GPUPreference = $matches[1] }
                 elseif ($line -match '^VULKAN_LOADER_WARNING (.*)$') { $progress.LoaderWarnings.Add($matches[1]) }
                 elseif ($line -match '^SUPERVISOR_WAIT pid=(\d+)$') { $progress.SupervisorPid = [int]$matches[1] }
             }
@@ -1243,6 +1245,7 @@ exit $LASTEXITCODE
             $script:ReportedDiagnosticsAttempt = $Attempt
             $script:ReportedGPU = $false
             $script:ReportedGPUCandidates = 0
+            $script:ReportedGPUPreference = $false
             $script:ReportedLoaderWarnings = 0
         }
         for ($i = $script:ReportedGPUCandidates; $i -lt $Progress.GPUCandidates.Count; $i++)
@@ -1250,6 +1253,11 @@ exit $LASTEXITCODE
             Write-Timeline ('GPU candidate: ' + $Progress.GPUCandidates[$i])
         }
         $script:ReportedGPUCandidates = $Progress.GPUCandidates.Count
+        if ($Progress.GPUPreference -and -not $script:ReportedGPUPreference)
+        {
+            $script:ReportedGPUPreference = $true
+            Write-Timeline ('Saved GPU choice (XML/config.xml runtime.preferredGPU): ' + $Progress.GPUPreference)
+        }
         if ($Progress.GPU -and -not $script:ReportedGPU)
         {
             $script:ReportedGPU = $true
