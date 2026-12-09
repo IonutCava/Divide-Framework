@@ -82,7 +82,7 @@ namespace Divide
             std::atomic<U32> _variantsPruned{ 0u };
         };
 
-        /// One generation of a cache level: a "header-*", "preprocess-*" or "target-env-*" folder
+        /// One shader cache variant folder in a backend directory
         struct Variant
         {
             string _name;
@@ -141,9 +141,9 @@ namespace Divide
 
         /// Names every variant except `current`, the keepCount - 1 most recently used others, and any used at or after `protectedSince`
         [[nodiscard]] vector<string> SelectStaleVariants( std::span<const Variant> variants, std::string_view current, size_t keepCount, I64 protectedSince );
-        /// Marks `current` as used now and deletes the stale folders in `parent` whose names start with `prefix`. Returns how many were deleted.
-        U32 PruneVariants( const ResourcePath& parent, std::string_view prefix, std::string_view current, size_t keepCount, std::chrono::hours gracePeriod );
-        /// Prunes every level of the active backend's cache on the low priority task pool, which must be accepting work
+        /// Marks `current` as used now and deletes the stale folders in `parent`; files are left alone. Returns how many were deleted.
+        U32 PruneVariants( const ResourcePath& parent, std::string_view current, size_t keepCount, std::chrono::hours gracePeriod );
+        /// Prunes the active backend's cache variants on the low priority task pool, which must be accepting work
         void PruneStaleVariantsAsync( PlatformContext& context );
     }
 
@@ -370,6 +370,10 @@ namespace Divide
         [[nodiscard]] static bool SourceFingerprint( std::string_view sourceFile, const eastl::vector_set<U64>& atomIDs, U64& fingerprintOut );
 
     protected:
+        /// Queues the program once. A pending retry is dropped, so a new request recompiles it without the retry delay.
+        static void QueueRecompile( ShaderProgram* program );
+        static void EraseQueued( ShaderQueue& queue, const ShaderProgram* program );
+
         static ShaderQueue s_recompileQueue;
         static ShaderQueue s_recompileFailedQueue;
         /// Shader program cache
@@ -389,7 +393,8 @@ namespace Divide
         bool loadSourceCode( const ModuleDefines& defines,
                              bool reloadExisting,
                              LoadData& loadDataInOut,
-                             UniformBlockLayouts& uniformBlocksInOut );
+                             UniformBlockLayouts& uniformBlocksInOut,
+                             eastl::vector_set<U64>& usedAtomIDsInOut );
 
         static U8 FindUniformBlockIndex( const UniformBlockLayouts& uniformBlocks,
                                          const Reflection::UniformsSet& uniforms ) noexcept;
@@ -448,6 +453,7 @@ namespace Divide
 
     protected:
         vector<UniformBlockUploader> _uniformBlockBuffers;
+        /// Written only while holding s_programLock exclusively; OnAtomChange reads it under the shared lock.
         eastl::vector_set<U64> _usedAtomIDs;
 
     protected:
