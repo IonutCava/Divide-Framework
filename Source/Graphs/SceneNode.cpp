@@ -153,6 +153,11 @@ bool SceneNode::unload()
 {
     setMaterialTemplate( INVALID_HANDLE<Material> );
     _editorComponent.reset();
+    {
+        LockGuard<Mutex> lock( _editorXMLLock );
+        _pendingEditorXML.reset();
+        _editorFieldsRegistered = false;
+    }
     return CachedResource::unload();
 }
 
@@ -227,10 +232,47 @@ void SceneNode::saveToXML(boost::property_tree::ptree& pt) const
 
 void SceneNode::loadFromXML(const boost::property_tree::ptree& pt)
 {
+    const std::string blockName{ typeName().c_str() };
+    const auto block = pt.get_child_optional( blockName );
+    if ( !block || block->empty() )
+    {
+        return;
+    }
+
+    // Shared resources (e.g. one Mesh behind several scene nodes) receive their XML from parallel asset-loader tasks.
+    LockGuard<Mutex> lock( _editorXMLLock );
+    if ( _editorFieldsRegistered )
+    {
+        loadEditorFieldsFromXML( pt );
+        return;
+    }
+
+    _pendingEditorXML = std::make_unique<boost::property_tree::ptree>();
+    _pendingEditorXML->add_child( blockName, *block );
+}
+
+void SceneNode::finishPostLoad()
+{
+    LockGuard<Mutex> lock( _editorXMLLock );
+    _editorFieldsRegistered = true;
+    if ( _pendingEditorXML != nullptr )
+    {
+        const std::unique_ptr<boost::property_tree::ptree> pendingXML = MOV( _pendingEditorXML );
+        loadEditorFieldsFromXML( *pendingXML );
+    }
+}
+
+void SceneNode::loadEditorFieldsFromXML(const boost::property_tree::ptree& pt)
+{
     if ( _editorComponent != nullptr )
     {
         Attorney::EditorComponentSceneGraphNode::loadFromXML( *_editorComponent, pt );
+        onEditorFieldsLoaded();
     }
+}
+
+void SceneNode::onEditorFieldsLoaded()
+{
 }
 
 TransformNode::TransformNode( const ResourceDescriptor<TransformNode>& descriptor )
