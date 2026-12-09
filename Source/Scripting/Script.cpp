@@ -48,11 +48,10 @@ namespace
         Script::onScriptModify( dir, file, evt );
     });
 
-    [[nodiscard]] std::filesystem::file_time_type WriteTimeOf( const ResourcePath& file )
+    [[nodiscard]] I64 WriteTimeOf( const ResourcePath& file )
     {
-        std::error_code error;
-        const std::filesystem::file_time_type ret = std::filesystem::last_write_time( file.fileSystemPath(), error );
-        return error ? std::filesystem::file_time_type::min() : ret;
+        I64 ret = Script::UNKNOWN_WRITE_TIME;
+        return pathLastWriteTimeMicroseconds( file, ret ) == FileError::NONE ? ret : Script::UNKNOWN_WRITE_TIME;
     }
 
     // Returns the directories whose watch has just started. Writes made before that raised no
@@ -89,8 +88,7 @@ namespace
 
             // Only a missing directory is retried: a failed watch can leak descriptors on some
             // platforms, so a directory that exists but cannot be watched is reported once and dropped
-            std::error_code error;
-            if ( !std::filesystem::is_directory( it->_directory.fileSystemPath(), error ) )
+            if ( !pathExists( it->_directory ) )
             {
                 if ( !it->_deferred )
                 {
@@ -187,8 +185,8 @@ void Script::idle()
                 if ( eastl::find( newlyWatched.cbegin(), newlyWatched.cend(), script->_scriptFile._path ) != newlyWatched.cend() )
                 {
                     const ResourcePath scriptPath = script->_scriptFile._path / script->_scriptFile._fileName;
-                    const std::filesystem::file_time_type writeTime = WriteTimeOf( scriptPath );
-                    if ( writeTime != std::filesystem::file_time_type::min() && writeTime != script->_readWriteTime )
+                    const I64 writeTime = WriteTimeOf( scriptPath );
+                    if ( writeTime != Script::UNKNOWN_WRITE_TIME && writeTime != script->_readWriteTime )
                     {
                         g_registry._modifiedFiles.enqueue( scriptPath );
                     }
@@ -348,7 +346,7 @@ bool Script::compile( string& bytecodeOut )
         _readWriteTime = WriteTimeOf( _scriptFile._path / _scriptFile._fileName );
         if ( readFile( _scriptFile._path, _scriptFile._fileName.c_str(), FileType::TEXT, fileSource ) != FileError::NONE )
         {
-            _readWriteTime = std::filesystem::file_time_type::min();
+            _readWriteTime = UNKNOWN_WRITE_TIME;
             reportError( "unable to read the script file" );
             return false;
         }
@@ -499,8 +497,7 @@ bool Script::matchesFile( const ResourcePath& filePath ) const
         return false;
     }
 
-    std::error_code error;
-    return std::filesystem::equivalent( (_scriptFile._path / _scriptFile._fileName).fileSystemPath(), filePath.fileSystemPath(), error );
+    return pathsAreEquivalent( _scriptFile._path / _scriptFile._fileName, filePath );
 }
 
 void Script::reload()
