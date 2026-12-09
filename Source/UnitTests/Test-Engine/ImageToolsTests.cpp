@@ -810,9 +810,10 @@ namespace Divide
         {
             pool.shutdown();
         };
+        // Raw loads keep every entry keyed on the source; a background cook finishing mid-test would switch later loads to the DDS
         const auto load = [&]( ImageTools::ImageData& data, const char* name )
         {
-            return data.loadFromFile( context, false, 0u, 0u, path, name );
+            return data.loadUncooked( false, 0u, 0u, path, name );
         };
         const auto check = [&]( const ImageTools::ImageData& data, const char* name, const U16 firstLayer,
                                 TextureTransparencyInfo& info )
