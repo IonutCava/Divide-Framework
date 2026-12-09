@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>false</static>
-<model>glTF-Sample-Assets/Models/BrainStem/glTF-Binary/BrainStem.glb</model>
+<model>glTF-Sample-Assets/Models/BrainStem/glTF-Draco/BrainStem.gltf</model>
 <MESH/>
 <TRANSFORM>
     <Transform>
-        <position x="1.830523" y="-0.039674" z="7.689853"/>
+        <position x="1.830501" y="-0.039374" z="7.689899"/>
         <orientation x="90" y="-66.977876" z="180"/>
-        <scale x="0.603041" y="0.603041" z="0.603041"/>
+        <scale x="0.602911" y="0.602911" z="0.602911"/>
     </Transform>
 </TRANSFORM>
 <BOUNDS/>

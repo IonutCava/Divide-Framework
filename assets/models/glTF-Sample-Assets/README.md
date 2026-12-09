@@ -9,7 +9,7 @@ the editor's Debug Objects menu) and `DamagedHelmet` is used by
 `Projects/Rendering Experiments/Scenes/TestPBR`.
 
 - Source commit: `e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea`.
-- 134 models, 609 files, 526 MB.
+- 134 models, 614 files, 525 MB.
 - Every file under `Models/` and `LICENSES/` is an unmodified copy of the upstream file.
 
 ## These files are not under the repository's MIT licence
@@ -76,6 +76,7 @@ Models/<Name>/LICENSE.md       licence and credits of one model
 Models/<Name>/README.md        upstream description of what the model shows
 Models/<Name>/glTF/            the model as .gltf with separate .bin and images, or
 Models/<Name>/glTF-Binary/     the model as one .glb file
+Models/<Name>/glTF-Draco/      the model as .gltf with a Draco-compressed .bin
 ```
 
 The folders match the upstream repository, so the relative links inside each `LICENSE.md` work.
@@ -84,11 +85,13 @@ resolve here: see the upstream page of the model.
 
 ## Which variant is stored
 
-Each model is stored once. It is the `.glb` when upstream provides one (104 models) and the plain
+Each model is stored once. It is the `.glb` when upstream provides one (101 models) and the plain
 `.gltf` otherwise (30 models). `DamagedHelmet` stays a plain `.gltf` because the TestPBR scene
-documents its texture files. Other upstream variants (Draco, KTX2/BasisU, meshopt, WebP, embedded
-base64, quantized) are not stored: the engine has no decoder for the compressed ones, and the rest
-would show the same model twice.
+documents its texture files. `BrainStem`, `CesiumMan`, `Duck` are stored as their Draco-compressed variant
+(`glTF-Draco/`), so the scene covers the Draco decoder: a skinned model, a large one and a small
+one. Other upstream variants (KTX2/BasisU, meshopt, WebP, embedded base64, quantized) are not
+stored: the engine has no decoder for the compressed ones, and the rest would show the same model
+twice.
 
 ## Models that are not included
 
@@ -144,11 +147,11 @@ shown wrongly. Add a model here, with its node in the TestGLTF scene, when its r
 | `BoxTextured` | .glb | CC-BY-4.0, LicenseRef-LegalMark-Cesium | Cesium |
 | `BoxTexturedNonPowerOfTwo` | .glb | CC-BY-4.0, LicenseRef-LegalMark-Cesium | Cesium |
 | `BoxVertexColors` | .glb | CC0-1.0 | Public |
-| `BrainStem` | .glb | LicenseRef-Poser-EULA | Smith Micro Software, Inc. |
+| `BrainStem` | .gltf (Draco) | LicenseRef-Poser-EULA | Smith Micro Software, Inc. |
 | `Cameras` | .gltf | CC0-1.0 | Public |
 | `CarConcept` | .glb | CC-BY-4.0, LicenseRef-LegalMark-Khronos | Darmstadt Graphics Group GmbH, Khronos Group |
 | `CarbonFibre` | .glb | CC-BY-4.0 | Wayfair |
-| `CesiumMan` | .glb | CC-BY-4.0, LicenseRef-LegalMark-Cesium | Cesium |
+| `CesiumMan` | .gltf (Draco) | CC-BY-4.0, LicenseRef-LegalMark-Cesium | Cesium |
 | `CesiumMilkTruck` | .glb | CC-BY-4.0, LicenseRef-LegalMark-Cesium | Cesium |
 | `ChairDamaskPurplegold` | .glb | CC-BY-4.0 | Wayfair |
 | `ChronographWatch` | .glb | CC-BY-4.0, LicenseRef-LegalMark-Khronos, LicenseRef-LegalMark-DGG | Darmstadt Graphics Group GmbH, Khronos Group |
@@ -178,7 +181,7 @@ shown wrongly. Add a model here, with its node in the TestGLTF scene, when its r
 | `DispersionTest` | .glb | CC-BY-4.0 | AGI |
 | `DragonAttenuation` | .glb | LicenseRef-Stanford-Graphics, CC0-1.0 | Stanford University Computer Graphics Laboratory, Morgan McGuire, Public |
 | `DragonDispersion` | .glb | LicenseRef-Stanford-Graphics, CC0-1.0 | Stanford University Computer Graphics Laboratory, Morgan McGuire, Public |
-| `Duck` | .glb | SCEA | Sony |
+| `Duck` | .gltf (Draco) | SCEA | Sony |
 | `EmissiveStrengthTest` | .glb | CC-BY-4.0 | AGI |
 | `EnvironmentTest` | .gltf | LicenseRef-Adobe-Stock | Adobe |
 | `FlightHelmet` | .gltf | CC0-1.0 | Public |

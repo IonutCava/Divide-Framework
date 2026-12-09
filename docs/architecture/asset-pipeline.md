@@ -90,6 +90,13 @@ authored. What `DVDConverter` does for glTF, and what it cannot do yet:
   rejected with `ERROR_IMPORTER_BONE_LIMIT`.
 - **Failed imports:** a model that cannot be imported logs the reason and
   `ERROR_SCENE_MODEL_NOT_LOADED`; the scene loads without that node.
+- **Draco:** Assimp is built with the overlay port's `draco` feature, so
+  `KHR_draco_mesh_compression` primitives decode during import with no extra
+  importer setting. Draco quantises positions, so some triangles of a
+  compressed file repeat a corner position; `aiProcess_FindDegenerates` drops
+  these zero-area triangles, and a Draco file can import with slightly fewer
+  triangles than its uncompressed source. An Assimp build without the feature
+  fails the import with "Draco mesh compression not supported".
 
 Known gaps. A model that needs one of these is drawn without it:
 
@@ -107,7 +114,7 @@ Known gaps. A model that needs one of these is drawn without it:
 | `KHR_materials_transmission`, `volume`, `ior`, `dispersion`, `diffuse_transmission` | Drawn opaque or blended | A refraction pass that reads the scene colour, and the material inputs |
 | `KHR_materials_clearcoat`, `sheen`, `iridescence`, `anisotropy`, `specular` | The base material only | One BRDF term each, with its factors and textures |
 | `KHR_materials_variants`, `KHR_node_visibility` | The default variant, everything visible | Expose the choices on the mesh node |
-| Draco, meshopt, KTX2/BasisU, WebP | No decoder | Assimp built with Draco; a KTX2 and a WebP path in `ImageTools` |
+| `EXT_meshopt_compression`, KTX2/BasisU, WebP | No decoder | A meshopt decode before Assimp, which has none; a KTX2 and a WebP path in `ImageTools` |
 | Block compression | Textures are stored as BC7 in the DDS cache, which is close to the source but not identical | Nothing planned |
 
 

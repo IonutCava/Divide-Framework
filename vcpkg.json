@@ -22,7 +22,12 @@
     "vulkan",
     "vulkan-memory-allocator",
     "vk-bootstrap",
-    "assimp",
+    {
+      "name": "assimp",
+      "features": [
+        "draco"
+      ]
+    },
     "mimalloc",
     "meshoptimizer",
     "basisu",

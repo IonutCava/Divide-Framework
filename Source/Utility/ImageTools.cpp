@@ -981,11 +981,12 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     if ( _loadingData._fileIndex == 0u )
     {
         // An image smaller than one 4x4 block gains nothing from block compression, and its cooked file cannot be read back.
+        // The probe reports a top-down BMP with a negative height.
         constexpr I32 blockSize = 4;
         _loadingData._uncompressed = probedType != SourceDataType::BYTE ||
                                      options._outputFormat == ImageOutputFormat::UNCOMPRESSED ||
                                      (_requestedDataFormat != GFXDataFormat::COUNT && _requestedDataFormat != GFXDataFormat::UNSIGNED_BYTE) ||
-                                     sourceWidth < blockSize || sourceHeight < blockSize;
+                                     std::abs( sourceWidth ) < blockSize || std::abs( sourceHeight ) < blockSize;
     }
 
     // With the cache switched off every load recooks, writes the entry and uses the result

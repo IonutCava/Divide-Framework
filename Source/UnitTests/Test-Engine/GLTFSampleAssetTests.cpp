@@ -102,7 +102,7 @@ namespace Divide
 
             // One variant per model: a model stored twice would be loaded and shown twice.
             vector<string> modelFiles;
-            for ( const char* variant : { "glTF", "glTF-Binary" } )
+            for ( const char* variant : { "glTF", "glTF-Binary", "glTF-Draco" } )
             {
                 vector<ResourcePath> files;
                 if ( !pathExists( modelRoot / variant ) || !getFilesInDirectory( modelRoot / variant, files ) )

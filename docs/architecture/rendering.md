@@ -1034,8 +1034,9 @@ Validate with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments"
 of the Khronos glTF Sample Assets that the engine can show
 (`assets/models/glTF-Sample-Assets/`, see its `README.md` for the licences, the
 stored variants and the models left out). It is the import and shading
-regression scene for glTF, and a load test: 134 models, about 500 MB of source
-files. Its contract:
+regression scene for glTF, and a load test: 134 models, about 525 MB of source
+files. `BrainStem`, `CesiumMan` and `Duck` are stored Draco-compressed, so the
+scene fails if a build loses the Draco decoder. Its contract:
 
 - **Sponza:** the hall, drawn at twice its authored size (node scale 0.016) so
   the other models fit on its floors with room between them.
@@ -1066,15 +1067,18 @@ stand in their rest pose (see
 sky when comparing captures.
 
 Budgets, measured on a Radeon RX 9070 XT with the Debug editor build and warm
-caches (`Tools/FrameworkSmokeTest.ps1 -DiagnosticPresents 120`):
+caches (`Tools/FrameworkSmokeTest.ps1 -DiagnosticPresents 120`). The machine
+was running other builds, so treat them as upper bounds:
 
-- Load to first scene frame: 40 s. A cold geometry cache adds about 15 s.
-- Frame time: about 130 ms, against about 60 ms for `WarScene` in the same
-  build. Release timings are not recorded yet.
+- Load to first scene frame: 30 to 40 s. A cold geometry cache adds about
+  15 s.
+- Frame time: 130 to 320 ms, against 60 to 110 ms for `WarScene` in the same
+  build and under the same load. Release timings are not recorded yet.
 - Peak process memory: 5 GB.
-- A cold texture cache compresses about 600 images at shutdown, which took
-  nine minutes. The smoke harness allows 60 s, so run the scene once to fill
-  the cache before a supervised run.
+- A cold texture cache does not block the run: the scene draws from the
+  source images while about 600 textures compress in the background, and
+  conversions still pending at shutdown are cancelled and resume on the next
+  run. A cold run took 90 s from start to exit.
 
 Expected results:
 
