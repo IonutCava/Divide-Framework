@@ -383,6 +383,13 @@ namespace Divide
             REQUIRE( buffer.dumpToFile( path, "model.obj.DVDGeom" ) );
         };
 
+        SECTION( "A cache with matching sources but no geometry is a cache miss" )
+        {
+            writeCache( 0u );
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+        }
+
         SECTION( "A changed companion file is a cache miss" )
         {
             writeCache( 0u );

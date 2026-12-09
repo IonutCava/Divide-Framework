@@ -1997,4 +1997,43 @@ namespace Divide
         CHECK( SourceIndex::HashBytes( reinterpret_cast<const U8*>( words.data() ), sizeof( words ) ) != wordsHash );
         CHECK( SourceIndex::HashBytes( bytes.data(), 8u ) != SourceIndex::HashBytes( bytes.data(), 9u ) );
     }
+
+    TEST_CASE( "Source hashes of recently written files are never reused", "[image_data][cooked_assets]" )
+    {
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath directory{ getTemporaryDirectory().fileSystemPath() / ("divide-source-index-" + std::to_string( suffix )) };
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( directory );
+            DIVIDE_UNUSED( removeError );
+        };
+        const ResourcePath file = directory / "source.txt";
+        // Same size, same write time: what a file system with a coarse timestamp reports for two quick edits
+        const auto writeAt = [&]( const std::string_view text, const I64 timeSeconds )
+        {
+            REQUIRE( writeFile( directory, "source.txt", text.data(), text.size(), FileType::BINARY ) == FileError::NONE );
+            REQUIRE( setPathLastWriteTime( file, timeSeconds ) == FileError::NONE );
+        };
+
+        const I64 now = fileSystemTimeNow();
+        writeAt( "first", now );
+        U64 first = 0u;
+        REQUIRE( SourceIndex::ContentHash( file, first ) );
+        writeAt( "other", now );
+        U64 edited = 0u;
+        REQUIRE( SourceIndex::ContentHash( file, edited ) );
+        CHECK( edited != first );
+
+        // Older files are recorded and reused while their size and write time match
+        const I64 anHourAgo = now - 3600;
+        writeAt( "first", anHourAgo );
+        U64 recorded = 0u;
+        REQUIRE( SourceIndex::ContentHash( file, recorded ) );
+        CHECK( recorded == first );
+        writeAt( "other", anHourAgo );
+        U64 reused = 0u;
+        REQUIRE( SourceIndex::ContentHash( file, reused ) );
+        CHECK( reused == first );
+    }
 }

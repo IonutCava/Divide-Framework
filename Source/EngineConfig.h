@@ -220,6 +220,9 @@ namespace SourceIndex
     constexpr U32 VERSION = 1u;
     /// New index entries recorded before the index is written back to disk; it is also written at shutdown
     constexpr U32 FLUSH_INTERVAL = 64u;
+    /// A file written less than this many seconds before it is hashed is hashed again on every lookup: an edit within the
+    /// file system's timestamp resolution that keeps the size would otherwise reuse the old hash
+    constexpr I64 RACY_WINDOW_SECONDS = 2;
 } // namespace SourceIndex
 
 namespace Terrain
