@@ -13,9 +13,9 @@ layout(location = ATTRIB_NORMAL)      in float inNormalData;
 #if defined(ENABLE_TBN) && defined(HAS_TANGENT_ATTRIBUTE)
 layout(location = ATTRIB_TANGENT)     in float inTangentData;
 #endif //ENABLE_TBN && HAS_TANGENT_DATA
-#if !defined(DEPTH_PASS) && defined(HAS_COLOR_ATTRIBUTE)
+#if (!defined(DEPTH_PASS) || defined(USE_VERTEX_COLOUR)) && defined(HAS_COLOR_ATTRIBUTE)
 layout(location = ATTRIB_COLOR)       in vec4 inColourData;
-#endif //!DEPTH_PASS && HAS_COLOR_ATTRIBUTE
+#endif //(!DEPTH_PASS || USE_VERTEX_COLOUR) && HAS_COLOR_ATTRIBUTE
 #if defined(USE_GPU_SKINNING)
 #if defined(HAS_BONE_WEIGHT_ATTRIBUTE)
 layout(location = ATTRIB_BONE_WEIGHT) in vec4 inBoneWeightData;

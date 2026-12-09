@@ -610,6 +610,12 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
     vb->setVertexCount(vertexCount);
     vb->reserveIndexCount(indexCount);
 
+    // The buffer has one layout: once a submesh has colours, the others store white so their base colour is unchanged
+    const bool hasColour = std::ranges::any_of( target._subMeshData, []( const Import::SubMeshData& data )
+    {
+        return data._useAttribute[to_base( AttribLocation::COLOR )];
+    } );
+
     U32 vertexOffset = 0u;
     for ( Import::SubMeshData& data : target._subMeshData )
     {
@@ -662,6 +668,10 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
             {
                 vb->modifyTangentValue(idx, vert.tangent.xyz, vert.tangent.w);
             }
+            if (hasColour)
+            {
+                vb->modifyColourValue(idx, VertexBuffer::PackColour(vert.colour));
+            }
             if (hasBones)
             {
                 vb->modifyBoneIndices(idx, vert.indices);
@@ -708,6 +718,16 @@ void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData,
             vertices[j].texcoord.set(texCoord.x, texCoord.y, texCoord.z);
         }
         subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD )] = true;
+    }
+
+    if (source->mColors[0] != nullptr)
+    {
+        for (U32 j = 0u; j < source->mNumVertices; ++j)
+        {
+            const aiColor4D& colour = source->mColors[0][j];
+            vertices[j].colour.set(colour.r, colour.g, colour.b, colour.a);
+        }
+        subMeshData._useAttribute[to_base( AttribLocation::COLOR )] = true;
     }
 
     if (source->mTangents != nullptr)
@@ -812,6 +832,7 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
             { &first.position.x,  3u * sizeof( F32 ), kVertexStride },
             { &first.normal.x,    3u * sizeof( F32 ), kVertexStride },
             { &first.tangent.x,   4u * sizeof( F32 ), kVertexStride },
+            { &first.colour.x,    4u * sizeof( F32 ), kVertexStride },
             { &first.texcoord.x,  3u * sizeof( F32 ), kVertexStride },
             { &first.weights.x,   4u * sizeof( F32 ), kVertexStride },
             { &first.indices.x,   4u * sizeof( U8 ),  kVertexStride },
@@ -1203,6 +1224,11 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         if (hasGLTFAlphaMode) {
             if (Util::CompareIgnoreCase(alphaMode.C_Str(), "MASK")) {
                 material.alphaMode(Import::AlphaMode::CUTOUT);
+                F32 cutoff = 0.5f;
+                if (AI_SUCCESS != aiGetMaterialFloat(mat, AI_MATKEY_GLTF_ALPHACUTOFF, &cutoff)) {
+                    cutoff = 0.5f;
+                }
+                material.alphaCutoff(cutoff);
             } else if (Util::CompareIgnoreCase(alphaMode.C_Str(), "BLEND")) {
                 material.alphaMode(Import::AlphaMode::BLENDED);
             } else {
@@ -1491,6 +1517,55 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             } else {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "OCCLUSION");
             }
+        }
+    }
+    if (isGLTFMaterial)
+    {
+        // Assimp files a glTF texture's sampler, scale and strength under the texture type it published the texture as.
+        constexpr std::array<std::pair<TextureSlot, aiTextureType>, 7> gltfTextureTypes
+        {{
+            { TextureSlot::UNIT0,     aiTextureType_BASE_COLOR },
+            { TextureSlot::UNIT0,     aiTextureType_DIFFUSE },
+            { TextureSlot::NORMALMAP, aiTextureType_NORMALS },
+            { TextureSlot::EMISSIVE,  aiTextureType_EMISSIVE },
+            { TextureSlot::METALNESS, aiTextureType_GLTF_METALLIC_ROUGHNESS },
+            { TextureSlot::OCCLUSION, aiTextureType_AMBIENT_OCCLUSION },
+            { TextureSlot::OCCLUSION, aiTextureType_LIGHTMAP }
+        }};
+
+        for (const auto& [slot, type] : gltfTextureTypes)
+        {
+            Import::TextureEntry& texture = material._textures[to_base(slot)];
+            if (texture.textureName().empty())
+            {
+                continue;
+            }
+
+            I32 glFilter = 0;
+            TextureFilter filter = texture.minFilter();
+            TextureMipSampling mipSampling = texture.mipSampling();
+            if (AI_SUCCESS == mat->Get(AI_MATKEY_GLTF_MAPPINGFILTER_MIN(type, 0), glFilter) && Import::GLTFMinFilter(glFilter, filter, mipSampling))
+            {
+                texture.minFilter(filter);
+                texture.mipSampling(mipSampling);
+            }
+            filter = texture.magFilter();
+            if (AI_SUCCESS == mat->Get(AI_MATKEY_GLTF_MAPPINGFILTER_MAG(type, 0), glFilter) && Import::GLTFMagFilter(glFilter, filter))
+            {
+                texture.magFilter(filter);
+            }
+        }
+
+        F32 factor = 1.f;
+        if (AI_SUCCESS == mat->Get(AI_MATKEY_GLTF_TEXTURE_SCALE(aiTextureType_NORMALS, 0), factor))
+        {
+            material.normalScale(factor);
+        }
+        factor = 1.f;
+        if (AI_SUCCESS == mat->Get(AI_MATKEY_GLTF_TEXTURE_STRENGTH(aiTextureType_AMBIENT_OCCLUSION, 0), factor) ||
+            AI_SUCCESS == mat->Get(AI_MATKEY_GLTF_TEXTURE_STRENGTH(aiTextureType_LIGHTMAP, 0), factor))
+        {
+            material.occlusionStrength(factor);
         }
     }
     if (AI_SUCCESS == mat->GetTexture(aiTextureType_SHEEN, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {

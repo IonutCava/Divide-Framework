@@ -769,8 +769,8 @@ namespace Divide
         STATIC_CHECK( alignof(NodeTransformData) >= alignof(float4) );
         STATIC_CHECK( alignof(GFXShaderData::CamData) >= alignof(mat4<F32>) );
         STATIC_CHECK( sizeof(TransformData) == 3u * sizeof(float4) );
-        STATIC_CHECK( sizeof(NodeMaterialData) == 5u * sizeof(float4) );
-        STATIC_CHECK( sizeof(NodeMaterialData) == 80u );
+        STATIC_CHECK( sizeof(NodeMaterialData) == 6u * sizeof(float4) );
+        STATIC_CHECK( sizeof(NodeMaterialData) == 96u );
         STATIC_CHECK( sizeof(NodeTransformData) == 2u * sizeof(mat4<F32>) );
         STATIC_CHECK( sizeof(NodeTransformData) == 128u );
         STATIC_CHECK( sizeof(NodeIndirectionData) == 4u * sizeof(U32) );
@@ -787,6 +787,8 @@ namespace Divide
         STATIC_CHECK( offsetof(NodeMaterialData, _data) == 3u * sizeof(float4) );
         STATIC_CHECK( offsetof(NodeMaterialData, _textureOperations) == 4u * sizeof(float4) );
         STATIC_CHECK( offsetof(NodeMaterialData, _textureOperations) == 64u );
+        STATIC_CHECK( offsetof(NodeMaterialData, _factors) == 5u * sizeof(float4) );
+        STATIC_CHECK( offsetof(NodeMaterialData, _factors) == 80u );
         STATIC_CHECK( offsetof(NodeTransformData, _boundingSphere) == 96u );
         STATIC_CHECK( offsetof(GFXShaderData::CamData, dvd_ViewPort) == 5u * sizeof(mat4<F32>) );
         STATIC_CHECK( offsetof(GFXShaderData::CamData, dvd_ViewPort) == 320u );

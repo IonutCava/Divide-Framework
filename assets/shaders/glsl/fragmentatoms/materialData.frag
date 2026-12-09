@@ -215,7 +215,8 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     vec3 OMR = dvd_OMR(matData);
 
     getTextureOMR(dvd_UsePackedOMR(matData), vec3(uv, 0), dvd_TexOperationsB(matData).xyz, OMR.rgb);
-    material._occlusion = OMR.r;
+    // glTF occlusionTexture.strength: 1 + strength * (occlusion - 1)
+    material._occlusion = mix(1.f, OMR.r, dvd_OcclusionStrength(matData));
 
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
     material._roughness = sampleTexSceneNormals().b;
@@ -274,13 +275,16 @@ vec4 getTextureColour(in NodeMaterialData data, in vec3 uv) {
         colour = ApplyTexOperation(colour, texture(texDiffuse1, uv), texOps.y);
     }
 #endif //USE_UNIT1_TEXTURE
+#if defined(USE_VERTEX_COLOUR)
+    colour *= VAR._vertexColour;
+#endif //USE_VERTEX_COLOUR
 
     return colour;
 }
 
 #if defined(HAS_TRANSPARENCY)
 
-float getAlpha(in NodeMaterialData data, in vec3 uv) 
+float getMaterialAlpha(in NodeMaterialData data, in vec3 uv)
 {
 #if defined(USE_OPACITY_TEXTURE)
     if (dvd_TexOpOpacity(data) != TEX_NONE)
@@ -295,6 +299,15 @@ float getAlpha(in NodeMaterialData data, in vec3 uv)
     }
 #endif //USE_UNIT0_TEXTURE
     return dvd_BaseColour(data).a;
+}
+
+float getAlpha(in NodeMaterialData data, in vec3 uv)
+{
+#if defined(USE_VERTEX_COLOUR)
+    return getMaterialAlpha(data, uv) * VAR._vertexColour.a;
+#else //USE_VERTEX_COLOUR
+    return getMaterialAlpha(data, uv);
+#endif //USE_VERTEX_COLOUR
 }
 
 vec4 getAlbedo(in NodeMaterialData data, in vec3 uv)
@@ -343,7 +356,9 @@ vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation
     vec3 normalWV = VAR._normalWV;
 #if defined(COMPUTE_TBN)
     if (dvd_BumpMethod(MATERIAL_IDX) != BUMP_NONE) {
-        const vec3 normalData = getNormalMap(texNormalMap, uv, normalVariation);
+        // glTF normalTexture.scale multiplies the tangent-space X and Y
+        const float normalScale = dvd_NormalScale(data);
+        const vec3 normalData = normalize(getNormalMap(texNormalMap, uv, normalVariation) * vec3(normalScale, normalScale, 1.f));
         normalWV = getTBNWV() * normalData;
     }
 #endif //COMPUTE_TBN

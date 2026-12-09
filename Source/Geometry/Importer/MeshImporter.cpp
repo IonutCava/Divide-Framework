@@ -292,6 +292,9 @@ namespace Import
         dataOut << CLAMPED_01(metallic());
         dataOut << CLAMPED_01(roughness());
         dataOut << CLAMPED_01(parallaxFactor());
+        dataOut << normalScale();
+        dataOut << occlusionStrength();
+        dataOut << alphaCutoff();
         for (const TextureEntry& texture : _textures)
         {
             if (!texture.serialize(dataOut))
@@ -326,6 +329,9 @@ namespace Import
         dataIn >> temp2; metallic(temp2);
         dataIn >> temp2; roughness(temp2);
         dataIn >> temp2; parallaxFactor(temp2);
+        dataIn >> temp2; normalScale(temp2);
+        dataIn >> temp2; occlusionStrength(temp2);
+        dataIn >> temp2; alphaCutoff(temp2);
         for (TextureEntry& texture : _textures)
         {
             if (!texture.deserialize(dataIn))
@@ -348,6 +354,9 @@ namespace Import
         dataOut << to_U32(_wrapU);
         dataOut << to_U32(_wrapV);
         dataOut << to_U32(_wrapW);
+        dataOut << to_U32(_minFilter);
+        dataOut << to_U32(_magFilter);
+        dataOut << to_U32(_mipSampling);
         dataOut << to_U32(_operation);
         return true;
     }
@@ -363,6 +372,9 @@ namespace Import
         dataIn >> data; _wrapU = static_cast<TextureWrap>(data);
         dataIn >> data; _wrapV = static_cast<TextureWrap>(data);
         dataIn >> data; _wrapW = static_cast<TextureWrap>(data);
+        dataIn >> data; _minFilter = static_cast<TextureFilter>(data);
+        dataIn >> data; _magFilter = static_cast<TextureFilter>(data);
+        dataIn >> data; _mipSampling = static_cast<TextureMipSampling>(data);
         dataIn >> data; _operation = static_cast<TextureOperation>(data);
         return true;
     }
@@ -690,12 +702,16 @@ namespace Import
         tempMaterial->properties().metallic(importData.metallic());
         tempMaterial->properties().roughness(importData.roughness());
         tempMaterial->properties().parallaxFactor(importData.parallaxFactor());
+        tempMaterial->properties().normalScale(importData.normalScale());
+        tempMaterial->properties().occlusionStrength(importData.occlusionStrength());
+        tempMaterial->properties().alphaCutoff(importData.alphaCutoff());
 
         tempMaterial->properties().baseColour(importData.baseColour());
         tempMaterial->properties().ignoreTexDiffuseAlpha(importData.ignoreTexDiffuseAlpha());
         tempMaterial->properties().shadingMode(importData.shadingMode());
         tempMaterial->properties().bumpMethod(importData.bumpMethod());
         tempMaterial->properties().doubleSided(importData.doubleSided());
+        tempMaterial->properties().multipliesByVertexColour(true);
 
         switch ( importData.alphaMode() )
         {
@@ -714,6 +730,9 @@ namespace Import
                 tempMaterial->properties().alphaTested( false );
             } break;
             case Import::AlphaMode::FROM_CONTENT:
+            {
+                tempMaterial->properties().alphaModeFromContent( true );
+            } break;
             case Import::AlphaMode::COUNT: break;
         }
 
@@ -732,12 +751,17 @@ namespace Import
                 textureSampler._wrapU = tex.wrapU();
                 textureSampler._wrapV = tex.wrapV();
                 textureSampler._wrapW = tex.wrapW();
+                textureSampler._minFilter = tex.minFilter();
+                textureSampler._magFilter = tex.magFilter();
+                textureSampler._mipSampling = tex.mipSampling();
+                textureSampler._anisotropyLevel = Import::UsesAnisotropy( tex.minFilter(), tex.magFilter() ) ? SamplerDescriptor{}._anisotropyLevel : 0u;
 
                 textureDescriptor._packing = tex.srgb() ? GFXImagePacking::NORMALIZED_SRGB
                                                       : GFXImagePacking::NORMALIZED;
 
                 textureDescriptor._textureOptions._isNormalMap = tex.isNormalMap();
                 textureDescriptor._textureOptions._alphaChannelTransparency = tex.alphaForTransparency();
+                textureDescriptor._textureOptions._alphaCutoff = tex.alphaForTransparency() ? importData.alphaCutoff() : Config::ALPHA_DISCARD_THRESHOLD;
 
                 ResourceDescriptor<Texture> texture(tex.textureName(), textureDescriptor );
                 texture.assetName(tex.textureName());

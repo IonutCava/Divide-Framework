@@ -69,8 +69,10 @@ struct NodeMaterialData
     //x = 4x8U: tex op Unit0, tex op Unit1, tex op Specular, Emissive
     //y = 4x8U: tex op Occlusion, tex op Metalness, tex op Roughness, tex op Opcaity
     //z = 4x8U: use albedo texture alpha channel, use opacity map alpha channel, specular Factor, gloss Factor
-    //w = 4x8u: receives shadows, reserved, reserved, reserved
+    //w = 4x8u: receives shadows, decal layer mask, reserved, reserved
     uvec4 _textureOperations;
+    //x = normal scale, y = occlusion strength, z = alpha cutoff, w = reserved
+    vec4 _factors;
 };
 
 #define dvd_BaseColour(materialData) materialData._albedo
@@ -92,6 +94,9 @@ struct NodeMaterialData
 #define dvd_BumpMethod(X) uint(unpackUnorm4x8(dvd_Materials[X]._data.z).x * 255)
 #define dvd_ShadingMode(materialData) uint(unpackUnorm4x8(materialData._data.z).y * 255)
 #define dvd_ProbeIndex(materialData) materialData._data.w
+#define dvd_NormalScale(materialData) materialData._factors.x
+#define dvd_OcclusionStrength(materialData) materialData._factors.y
+#define dvd_AlphaCutoff(materialData) materialData._factors.z
 
 #define dvd_UseAlbedoTextureAlphaChannel(materialData) (uint(unpackUnorm4x8(materialData._textureOperations.z).x) == 1u)
 #define dvd_UseOpacityAlphaChannel(materialData) (uint(unpackUnorm4x8(materialData._textureOperations.z).y) == 1u)

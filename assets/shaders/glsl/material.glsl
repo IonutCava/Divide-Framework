@@ -25,7 +25,7 @@ void main (void) {
     vec4 albedo = getAlbedo(data, texCoord);
 
 #if defined(ALPHA_TEST_PASS)
-    albedo.a = alphaTestCoverage(albedo.a);
+    albedo.a = alphaTestCoverage(albedo.a, dvd_AlphaCutoff(data));
     if (albedo.a <= 0.f)
     {
         discard;
@@ -49,7 +49,7 @@ void main (void) {
     const IBLGradients gradients = IBL_GRADIENTS(iblNormalW, iblBRDFCoords);
 
 #if defined(USE_ALPHA_DISCARD)
-    if (albedo.a < ALPHA_DISCARD_THRESHOLD)
+    if (albedo.a < dvd_AlphaCutoff(data))
     {
         discard;
     }

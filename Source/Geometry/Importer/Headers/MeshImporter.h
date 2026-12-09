@@ -68,7 +68,7 @@ namespace Divide {
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
         /// Bump when the geometry cache layout changes
-        constexpr U16 GEOMETRY_CACHE_VERSION = 9u;
+        constexpr U16 GEOMETRY_CACHE_VERSION = 10u;
 
         /// How a material's alpha is drawn. Formats that do not say leave it to the material, which reads its colour and textures.
         enum class AlphaMode : U8
@@ -95,8 +95,44 @@ namespace Divide {
             PROPERTY_RW(TextureWrap, wrapU, TextureWrap::REPEAT);
             PROPERTY_RW(TextureWrap, wrapV, TextureWrap::REPEAT);
             PROPERTY_RW(TextureWrap, wrapW, TextureWrap::REPEAT);
+            PROPERTY_RW(TextureFilter, minFilter, TextureFilter::LINEAR);
+            PROPERTY_RW(TextureFilter, magFilter, TextureFilter::LINEAR);
+            PROPERTY_RW(TextureMipSampling, mipSampling, TextureMipSampling::LINEAR);
             PROPERTY_RW(TextureOperation, operation, TextureOperation::NONE);
         };
+
+        /// glTF sampler filters are OpenGL enum values. An unknown value returns false and leaves the outputs unchanged.
+        [[nodiscard]] constexpr bool GLTFMinFilter( const I32 glFilter, TextureFilter& filterOut, TextureMipSampling& mipOut ) noexcept
+        {
+            switch ( glFilter )
+            {
+                case 9728: filterOut = TextureFilter::NEAREST; mipOut = TextureMipSampling::NONE;    return true; // NEAREST
+                case 9729: filterOut = TextureFilter::LINEAR;  mipOut = TextureMipSampling::NONE;    return true; // LINEAR
+                case 9984: filterOut = TextureFilter::NEAREST; mipOut = TextureMipSampling::NEAREST; return true; // NEAREST_MIPMAP_NEAREST
+                case 9985: filterOut = TextureFilter::LINEAR;  mipOut = TextureMipSampling::NEAREST; return true; // LINEAR_MIPMAP_NEAREST
+                case 9986: filterOut = TextureFilter::NEAREST; mipOut = TextureMipSampling::LINEAR;  return true; // NEAREST_MIPMAP_LINEAR
+                case 9987: filterOut = TextureFilter::LINEAR;  mipOut = TextureMipSampling::LINEAR;  return true; // LINEAR_MIPMAP_LINEAR
+                default: break;
+            }
+            return false;
+        }
+
+        [[nodiscard]] constexpr bool GLTFMagFilter( const I32 glFilter, TextureFilter& filterOut ) noexcept
+        {
+            switch ( glFilter )
+            {
+                case 9728: filterOut = TextureFilter::NEAREST; return true;
+                case 9729: filterOut = TextureFilter::LINEAR;  return true;
+                default: break;
+            }
+            return false;
+        }
+
+        /// Anisotropic filtering blends texels, so a sampler that asks for nearest filtering in either direction does not use it.
+        [[nodiscard]] constexpr bool UsesAnisotropy( const TextureFilter minFilter, const TextureFilter magFilter ) noexcept
+        {
+            return minFilter == TextureFilter::LINEAR && magFilter == TextureFilter::LINEAR;
+        }
 
         struct MaterialData {
             bool serialize(ByteBuffer& dataOut) const;
@@ -119,6 +155,9 @@ namespace Divide {
             PROPERTY_RW(F32, metallic, 0.0f);
             PROPERTY_RW(F32, roughness, 1.0f);
             PROPERTY_RW(F32, parallaxFactor, 1.0f);
+            PROPERTY_RW(F32, normalScale, 1.0f);
+            PROPERTY_RW(F32, occlusionStrength, 1.0f);
+            PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
             std::array<TextureEntry, to_base(TextureSlot::COUNT)> _textures;
         };
 
@@ -137,6 +176,8 @@ namespace Divide {
             float3 position = {0.f, 0.f, 0.f };
             float3 normal = {0.f, 0.f, 0.f };
             float4 tangent = { 0.f, 0.f, 0.f, 0.f };
+            /// Multiplies the base colour (glTF COLOR_0). White when the mesh has no colours
+            float4 colour = { 1.f, 1.f, 1.f, 1.f };
             float3 texcoord = { 0.f, 0.f, 0.f };
             float4 weights = {0.f, 0.f, 0.f, 0.f};
             vec4<U8> indices = {0u, 0u, 0u, 0u};

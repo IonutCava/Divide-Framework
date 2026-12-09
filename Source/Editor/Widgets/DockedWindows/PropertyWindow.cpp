@@ -2378,6 +2378,48 @@ namespace Divide
                                 } );
                 ImGui::Separator();
             }
+            { // Imported factors: glTF normal scale, occlusion strength and alpha cutoff
+                using Getter = F32 ( * )( const Material& );
+                using Setter = void ( * )( Material&, F32 );
+                const auto factorField = [&]( const char* name, const char* tooltip, const EditorComponentFieldType type, const float2 range, const Getter get, const Setter set )
+                {
+                    F32 value = get( *material );
+                    EditorComponentField tempField = {};
+                    tempField._name = name;
+                    tempField._tooltip = tooltip;
+                    tempField._basicType = PushConstantType::FLOAT;
+                    tempField._type = type;
+                    tempField._readOnly = readOnly;
+                    tempField._data = &value;
+                    tempField._range = range;
+                    tempField._dataSetter = [material, set]( const void* p, [[maybe_unused]] void* user_data )
+                    {
+                        set( *material, *static_cast<const F32*>( p ) );
+                    };
+                    ImGui::PushItemWidth( 175 );
+                    ret = processBasicField( tempField ) || ret;
+                    ImGui::PopItemWidth();
+                    ImGui::SameLine();
+                    ApplyAllButton( id, fromTexture || readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
+                                    {
+                                        set( *matInstance, get( baseMaterial ) );
+                                    } );
+                };
+
+                factorField( "Normal Scale", "Scales the X and Y of the sampled normal map (glTF normalTexture.scale). Negative values flip the bumps.",
+                             EditorComponentFieldType::PUSH_TYPE, { 0.f, 0.f },
+                             []( const Material& mat ) { return mat.properties().normalScale(); },
+                             []( Material& mat, const F32 value ) { mat.properties().normalScale( value ); } );
+                factorField( "Occlusion Strength", "How much of the occlusion map is applied (glTF occlusionTexture.strength).",
+                             EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
+                             []( const Material& mat ) { return mat.properties().occlusionStrength(); },
+                             []( Material& mat, const F32 value ) { mat.properties().occlusionStrength( value ); } );
+                factorField( "Alpha Cutoff", "Alpha-tested texels below this alpha are cut away (glTF alphaCutoff).",
+                             EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
+                             []( const Material& mat ) { return mat.properties().alphaCutoff(); },
+                             []( Material& mat, const F32 value ) { mat.properties().alphaCutoff( value ); } );
+                ImGui::Separator();
+            }
             { // Texture operations
                 constexpr const char* const names[] = {
                     "Tex operation [Albedo - Tex0]",
@@ -2521,6 +2563,8 @@ namespace Divide
                                            {
                                                material->properties().alphaTested( oldVal );
                                            } );
+                // A choice made here replaces the mode the importer read from the texture alpha
+                material->properties().alphaModeFromContent( false );
                 material->properties().alphaTested( alphaTested );
                 ret = true;
             }

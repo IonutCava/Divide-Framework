@@ -12,6 +12,7 @@
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "Platform/File/Headers/FileManagement.h"
 
 #include <assimp/Importer.hpp>
@@ -110,6 +111,90 @@ namespace Divide
             CHECK( Import::EmissiveFactor( tint, 4.f, true, true ) == FColour3{ 2.f, 1.f, 0.f } );
             CHECK( Import::EmissiveFactor( black, 3.f, true, false ) == FColour3{ 3.f } );
         }
+    }
+
+    TEST_CASE( "glTF sampler filters map to engine filters and mip sampling", "[mesh_import][materials]" )
+    {
+        struct MinCase
+        {
+            I32 _gl;
+            TextureFilter _filter;
+            TextureMipSampling _mips;
+        };
+        constexpr std::array<MinCase, 6> minCases
+        {
+            MinCase{ 9728, TextureFilter::NEAREST, TextureMipSampling::NONE },
+            MinCase{ 9729, TextureFilter::LINEAR,  TextureMipSampling::NONE },
+            MinCase{ 9984, TextureFilter::NEAREST, TextureMipSampling::NEAREST },
+            MinCase{ 9985, TextureFilter::LINEAR,  TextureMipSampling::NEAREST },
+            MinCase{ 9986, TextureFilter::NEAREST, TextureMipSampling::LINEAR },
+            MinCase{ 9987, TextureFilter::LINEAR,  TextureMipSampling::LINEAR },
+        };
+        for ( const MinCase& entry : minCases )
+        {
+            CAPTURE( entry._gl );
+            TextureFilter filter = TextureFilter::COUNT;
+            TextureMipSampling mips = TextureMipSampling::COUNT;
+            REQUIRE( Import::GLTFMinFilter( entry._gl, filter, mips ) );
+            CHECK( filter == entry._filter );
+            CHECK( mips == entry._mips );
+        }
+
+        TextureFilter filter = TextureFilter::LINEAR;
+        TextureMipSampling mips = TextureMipSampling::LINEAR;
+        CHECK_FALSE( Import::GLTFMinFilter( 0, filter, mips ) );
+        CHECK_FALSE( Import::GLTFMinFilter( 9730, filter, mips ) );
+        CHECK( filter == TextureFilter::LINEAR );
+        CHECK( mips == TextureMipSampling::LINEAR );
+
+        REQUIRE( Import::GLTFMagFilter( 9728, filter ) );
+        CHECK( filter == TextureFilter::NEAREST );
+        REQUIRE( Import::GLTFMagFilter( 9729, filter ) );
+        CHECK( filter == TextureFilter::LINEAR );
+        CHECK_FALSE( Import::GLTFMagFilter( 9984, filter ) );
+        CHECK( filter == TextureFilter::LINEAR );
+
+        CHECK( Import::UsesAnisotropy( TextureFilter::LINEAR, TextureFilter::LINEAR ) );
+        CHECK_FALSE( Import::UsesAnisotropy( TextureFilter::NEAREST, TextureFilter::LINEAR ) );
+        CHECK_FALSE( Import::UsesAnisotropy( TextureFilter::LINEAR, TextureFilter::NEAREST ) );
+    }
+
+    TEST_CASE( "Imported material factors and texture filters survive the geometry cache unchanged", "[mesh_import][materials][cooked_assets]" )
+    {
+        Import::MaterialData source{};
+        source.normalScale( -3.5f );
+        source.occlusionStrength( 1.25f );
+        source.alphaCutoff( 0.f );
+        Import::TextureEntry& albedo = source._textures[to_base( TextureSlot::UNIT0 )];
+        albedo.minFilter( TextureFilter::NEAREST );
+        albedo.magFilter( TextureFilter::NEAREST );
+        albedo.mipSampling( TextureMipSampling::NONE );
+
+        ByteBuffer buffer;
+        REQUIRE( source.serialize( buffer ) );
+        Import::MaterialData loaded{};
+        REQUIRE( loaded.deserialize( buffer ) );
+
+        CHECK( loaded.normalScale() == -3.5f );
+        CHECK( loaded.occlusionStrength() == 1.25f );
+        CHECK( loaded.alphaCutoff() == 0.f );
+        const Import::TextureEntry& loadedAlbedo = loaded._textures[to_base( TextureSlot::UNIT0 )];
+        CHECK( loadedAlbedo.minFilter() == TextureFilter::NEAREST );
+        CHECK( loadedAlbedo.magFilter() == TextureFilter::NEAREST );
+        CHECK( loadedAlbedo.mipSampling() == TextureMipSampling::NONE );
+        const Import::TextureEntry& loadedNormal = loaded._textures[to_base( TextureSlot::NORMALMAP )];
+        CHECK( loadedNormal.minFilter() == TextureFilter::LINEAR );
+        CHECK( loadedNormal.mipSampling() == TextureMipSampling::LINEAR );
+    }
+
+    TEST_CASE( "Vertex colours round to the nearest 16-bit value and clamp to the unit range", "[mesh_import]" )
+    {
+        using Colour = VertexBuffer::Colour;
+        CHECK( VertexBuffer::PackColour( float4( 1.f, 1.f, 1.f, 1.f ) ) == Colour( U16_MAX ) );
+        CHECK( VertexBuffer::PackColour( float4( 0.f, 0.5f, 0.25f, 0.75f ) ) == Colour( 0u, 32768u, 16384u, 49151u ) );
+        CHECK( VertexBuffer::PackColour( float4( -1.f, 2.f, 1.f / 65535.f, 0.499f / 65535.f ) ) == Colour( 0u, U16_MAX, 1u, 0u ) );
+        // 8-bit sources expand exactly
+        CHECK( VertexBuffer::PackColour( float4( 128.f / 255.f, 1.f / 255.f, 0.f, 1.f ) ) == Colour( 128u * 257u, 257u, 0u, U16_MAX ) );
     }
 
     TEST_CASE( "Character import normalization grounds bind and animated poses at the intended sizes", "[mesh_import][render_smoke]" )

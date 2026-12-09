@@ -161,6 +161,11 @@ namespace Divide
             return Material::SelectTranslucencySource( inputs );
         }
 
+        [[nodiscard]] static bool AlphaTestedFromContent( const TranslucencySource source, const TransparencyInputs& inputs )
+        {
+            return Material::AlphaTestedFromContent( source, inputs );
+        }
+
         [[nodiscard]] static bool AlphaToCoverageTarget( const RenderStagePass pass, const Configuration& config )
         {
             return Material::AlphaToCoverageTarget( pass, config );
@@ -956,6 +961,73 @@ namespace Divide
         material.getData( 0u, data );
         CHECK( Util::UNPACK_UNORM4x8_U8( data._textureOperations.x ).x == to_U8( TextureOperation::REPLACE ) );
         CHECK( Util::UNPACK_UNORM4x8_U8( data._textureOperations.y ).w == to_U8( TextureOperation::MULTIPLY ) );
+    }
+
+    TEST_CASE( "A material without a stated alpha mode cuts out binary texture alpha and blends the rest", "[materials][transparency][alpha_test]" )
+    {
+        MaterialTestAccess::TransparencyInputs inputs{};
+        inputs._albedoHasTransparency = true;
+        inputs._opacityUsesAlpha = true;
+
+        CHECK( MaterialTestAccess::AlphaTestedFromContent( TranslucencySource::ALBEDO_TEX, inputs ) );
+        CHECK( MaterialTestAccess::AlphaTestedFromContent( TranslucencySource::OPACITY_MAP_A, inputs ) );
+
+        inputs._albedoHasTranslucency = true;
+        CHECK_FALSE( MaterialTestAccess::AlphaTestedFromContent( TranslucencySource::ALBEDO_TEX, inputs ) );
+        CHECK( MaterialTestAccess::AlphaTestedFromContent( TranslucencySource::OPACITY_MAP_A, inputs ) );
+
+        inputs._opacityHasTranslucency = true;
+        CHECK_FALSE( MaterialTestAccess::AlphaTestedFromContent( TranslucencySource::OPACITY_MAP_A, inputs ) );
+
+        inputs = {};
+        for ( const TranslucencySource source : { TranslucencySource::ALBEDO_COLOUR, TranslucencySource::OPACITY_MAP_R, TranslucencySource::COUNT } )
+        {
+            CAPTURE( to_base( source ) );
+            CHECK_FALSE( MaterialTestAccess::AlphaTestedFromContent( source, inputs ) );
+        }
+    }
+
+    TEST_CASE( "Content-driven alpha mode replaces the alpha-tested override until it is turned off", "[materials][transparency][alpha_test]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "alpha-mode-from-content-test" } };
+        material.properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
+        material.properties().alphaTested( true );
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        REQUIRE( material.hasTransparency() );
+        CHECK( material.isAlphaTested() );
+
+        material.properties().alphaModeFromContent( true );
+        CHECK( material.properties().transparencyUpdated() );
+        ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        CHECK( material.properties().translucencySource() == TranslucencySource::ALBEDO_COLOUR );
+        CHECK_FALSE( material.isAlphaTested() );
+
+        material.properties().alphaModeFromContent( false );
+        material.properties().alphaTested( true );
+        ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        CHECK( material.isAlphaTested() );
+    }
+
+    TEST_CASE( "Material factors reach the GPU unclamped", "[materials][render_smoke]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "material-factors-test" } };
+        NodeMaterialData data{};
+        material.getData( 0u, data );
+        CHECK( data._factors.x == 1.f );
+        CHECK( data._factors.y == 1.f );
+        CHECK( data._factors.z == Config::ALPHA_DISCARD_THRESHOLD );
+
+        material.properties().normalScale( -2.5f );
+        material.properties().occlusionStrength( 1.75f );
+        material.properties().alphaCutoff( 0.f );
+        material.getData( 7u, data );
+        CHECK( data._factors.x == -2.5f );
+        CHECK( data._factors.y == 1.75f );
+        CHECK( data._factors.z == 0.f );
+        CHECK( data._data.w == 7u );
     }
 
     TEST_CASE( "Material shader readiness distinguishes pending, ready and failed states", "[materials][resources][startup]" )

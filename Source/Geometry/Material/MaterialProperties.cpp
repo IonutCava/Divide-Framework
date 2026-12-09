@@ -109,11 +109,29 @@ void Material::Properties::alphaTested(const bool state) noexcept
     }
 }
 
+void Material::Properties::alphaModeFromContent(const bool state) noexcept
+{
+    if (overrides()._alphaModeFromContent != state)
+    {
+        overrides()._alphaModeFromContent = state;
+        _transparencyUpdated = true;
+    }
+}
+
 void Material::Properties::specularAntiAliasing(const bool state) noexcept
 {
     if (_specularAntiAliasing != state)
     {
         _specularAntiAliasing = state;
+        _needsNewShader = true;
+    }
+}
+
+void Material::Properties::multipliesByVertexColour(const bool state) noexcept
+{
+    if (_multipliesByVertexColour != state)
+    {
+        _multipliesByVertexColour = state;
         _needsNewShader = true;
     }
 }
@@ -198,11 +216,19 @@ void Material::Properties::saveToXML(const std::string& entryName, boost::proper
 
     pt.put(entryName + ".parallaxFactor", parallaxFactor());
 
+    pt.put(entryName + ".normalScale", normalScale());
+
+    pt.put(entryName + ".occlusionStrength", occlusionStrength());
+
+    pt.put(entryName + ".alphaCutoff", alphaCutoff());
+
     pt.put(entryName + ".transparencyEnabled", overrides().transparencyEnabled());
 
     pt.put(entryName + ".useAlphaDiscard", overrides().useAlphaDiscard());
 
     pt.put(entryName + ".alphaTested", overrides().alphaTested());
+
+    pt.put(entryName + ".alphaModeFromContent", overrides().alphaModeFromContent());
 
     pt.put(entryName + ".specularAntiAliasing", specularAntiAliasing());
 
@@ -257,11 +283,19 @@ void Material::Properties::loadFromXML(const std::string& entryName, const boost
 
     parallaxFactor(pt.get<F32>(entryName + ".parallaxFactor", parallaxFactor()));
 
+    normalScale(pt.get<F32>(entryName + ".normalScale", normalScale()));
+
+    occlusionStrength(pt.get<F32>(entryName + ".occlusionStrength", occlusionStrength()));
+
+    alphaCutoff(pt.get<F32>(entryName + ".alphaCutoff", alphaCutoff()));
+
     toggleTransparency(pt.get<bool>(entryName + ".transparencyEnabled", overrides().transparencyEnabled()));
     
     useAlphaDiscard(pt.get<bool>(entryName + ".useAlphaDiscard", overrides().useAlphaDiscard()));
 
     alphaTested(pt.get<bool>(entryName + ".alphaTested", overrides().alphaTested()));
+
+    alphaModeFromContent(pt.get<bool>(entryName + ".alphaModeFromContent", overrides().alphaModeFromContent()));
 
     specularAntiAliasing(pt.get<bool>(entryName + ".specularAntiAliasing", specularAntiAliasing()));
 

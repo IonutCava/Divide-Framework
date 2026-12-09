@@ -172,7 +172,8 @@ inline size_t GetHash( const PropertyDescriptor<Texture>& descriptor ) noexcept
                         descriptor._textureOptions._skipMipMaps,
                         descriptor._textureOptions._outputFormat,
                         descriptor._textureOptions._outputSRGB,
-                        descriptor._textureOptions._applyImageOrigin
+                        descriptor._textureOptions._applyImageOrigin,
+                        std::bit_cast<U32>( descriptor._textureOptions._alphaCutoff )
                       );
 
     return hash;

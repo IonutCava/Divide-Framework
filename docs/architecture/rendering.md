@@ -449,8 +449,10 @@ depth. Vegetation marks its grass and tree materials as alpha tested.
 
 Alpha-tested materials:
 
-- Cut at `ALPHA_DISCARD_THRESHOLD`, the same cutoff that shadow passes and
-  coverage-preserving mipmaps use.
+- Cut at the material's `alphaCutoff` (`dvd_AlphaCutoff` in
+  `nodeDataDefinition.cmn`), the same cutoff that shadow passes and
+  coverage-preserving mipmaps use. Materials default to
+  `Config::ALPHA_DISCARD_THRESHOLD`; glTF `MASK` materials use their own.
 - Render without back-face culling in the colour pass and flip back-face
   normals, like blended transparency.
 - Must not force early fragment tests in their colour shader. Forced early tests

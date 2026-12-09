@@ -49,6 +49,10 @@ NodeTransformData fetchInputData()
     dvd_Colour = vec4(1.f);
 #endif //HAS_COLOR_ATTRIBUTE
 #endif //!DEPTH_PASS && HAS_COLOR_ATTRIBUTE
+#if defined(USE_VERTEX_COLOUR)
+    // Depth passes read it too: its alpha cuts and blends like the material's
+    VAR._vertexColour = inColourData;
+#endif //USE_VERTEX_COLOUR
 
 #if defined(USE_GPU_SKINNING)
 

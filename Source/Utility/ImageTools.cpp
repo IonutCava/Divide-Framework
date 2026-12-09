@@ -61,6 +61,7 @@ namespace
         settings._normalMap = options._isNormalMap;
         settings._alphaIsOpacity = alphaIsOpacity && !options._isNormalMap;
         settings._preserveAlphaCoverage = settings._alphaIsOpacity;
+        settings._alphaCutoff = options._alphaCutoff;
         return settings;
     }
 }
@@ -367,7 +368,13 @@ string DDSCacheFileName( const std::string_view sourceName, const ImportOptions&
                                                 FlipRows( options ),
                                                 Config::TextureCache::PROFILE_VERSION,
                                                 sourceHash );
-    return Util::StringFormat( "{}.{:016x}.{}", sourceName, _ID( encoding.c_str() ), Paths::Textures::g_ddsExtension );
+    // Mips keep the coverage of the cutoff they were built for. The default cutoff leaves existing entries' names unchanged
+    const bool preservesCoverage = sourceHasAlpha && options._alphaChannelTransparency && !options._isNormalMap;
+    const string cutoff = preservesCoverage && options._alphaCutoff != Config::ALPHA_DISCARD_THRESHOLD
+                        ? Util::StringFormat( "|cutoff={:08x}", std::bit_cast<U32>( options._alphaCutoff ) )
+                        : string{};
+    const string identity = encoding + cutoff;
+    return Util::StringFormat( "{}.{:016x}.{}", sourceName, _ID( identity.c_str() ), Paths::Textures::g_ddsExtension );
 }
 
 ImageData::CacheLoadResult ImageData::loadDDSCache( const ResourcePath& path, const std::string_view name, const U32 sourceWidth, const U32 sourceHeight )

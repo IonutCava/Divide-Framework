@@ -51,9 +51,8 @@ namespace Divide::ImageTools
             return "kaiser";
         }
 
-        [[nodiscard]] F32 AlphaCoverage( const basisu::image& image, const F32 alphaScale ) noexcept
+        [[nodiscard]] F32 AlphaCoverage( const basisu::image& image, const F32 alphaScale, const U32 threshold ) noexcept
         {
-            const U32 threshold = AlphaTestThreshold();
             size_t covered = 0u;
             for ( const basisu::color_rgba& texel : image.get_pixels() )
             {
@@ -64,9 +63,9 @@ namespace Divide::ImageTools
 
         /// Scales alpha so the level keeps the coverage of the top level (Castaño, "Computing alpha mipmaps").
         /// Coverage only grows with the scale, so the search moves alpha no further from 1 than the target needs.
-        void ScaleAlphaToCoverage( basisu::image& image, const F32 targetCoverage )
+        void ScaleAlphaToCoverage( basisu::image& image, const F32 targetCoverage, const U32 threshold )
         {
-            const F32 unscaledCoverage = AlphaCoverage( image, 1.f );
+            const F32 unscaledCoverage = AlphaCoverage( image, 1.f, threshold );
             if ( unscaledCoverage == targetCoverage )
             {
                 return;
@@ -78,7 +77,7 @@ namespace Divide::ImageTools
             for ( U8 step = 0u; step < 12u; ++step )
             {
                 const F32 middle = 0.5f * (low + high);
-                const F32 coverage = AlphaCoverage( image, middle );
+                const F32 coverage = AlphaCoverage( image, middle, threshold );
                 if ( raise ? coverage < targetCoverage : coverage <= targetCoverage )
                 {
                     low = middle;
@@ -239,10 +238,10 @@ namespace Divide::ImageTools
         }
     }
 
-    U8 AlphaTestThreshold() noexcept
+    U8 AlphaTestThreshold( const F32 cutoff ) noexcept
     {
         U32 alpha = 0u;
-        while ( alpha < 255u && to_F32( alpha ) / 255.f < Config::ALPHA_DISCARD_THRESHOLD )
+        while ( alpha < 255u && to_F32( alpha ) / 255.f < cutoff )
         {
             ++alpha;
         }
@@ -320,7 +319,8 @@ namespace Divide::ImageTools
                 premultiplied = PremultipliedLinear( source, filterSrgb );
             }
 
-            const F32 targetCoverage = settings._preserveAlphaCoverage ? AlphaCoverage( source, 1.f ) : 0.f;
+            const U32 coverageThreshold = AlphaTestThreshold( settings._alphaCutoff );
+            const F32 targetCoverage = settings._preserveAlphaCoverage ? AlphaCoverage( source, 1.f, coverageThreshold ) : 0.f;
             const U8 levelCount = settings._generateMips ? FullMipCount( width, height ) : 1u;
 
             basisu::image level;
@@ -361,7 +361,7 @@ namespace Divide::ImageTools
                 }
                 if ( settings._preserveAlphaCoverage && mip > 0u )
                 {
-                    ScaleAlphaToCoverage( level, targetCoverage );
+                    ScaleAlphaToCoverage( level, targetCoverage, coverageThreshold );
                 }
 
                 if ( !visitLevel( mip, level ) )
