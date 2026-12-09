@@ -109,6 +109,10 @@ namespace Attorney
         static void QueueRecompile( ShaderProgram* program ) { ShaderProgram::QueueRecompile( program ); }
         static auto& RecompileQueue() { return ShaderProgram::s_recompileQueue.get_container(); }
         static auto& FailedRecompileQueue() { return ShaderProgram::s_recompileFailedQueue.get_container(); }
+        static void DropQueuedRecompiles( const ShaderProgram* program ) { ShaderProgram::DropQueuedRecompiles( program ); }
+        static void RebuildAllShaders() { ShaderProgram::RebuildAllShaders(); }
+        static auto& Programs() { return ShaderProgram::s_shaderPrograms; }
+        static Handle<ShaderProgram> RetainRegisteredProgram( const ShaderProgram* program ) { return ShaderProgram::RetainRegisteredProgram( program ); }
     };
 }
 
@@ -525,6 +529,84 @@ TEST_CASE( "Shader recompile requests queue each program once and replace its pe
     REQUIRE( queued.size() == 2u );
     CHECK( queued[1]._program == second );
     CHECK( queued[1]._queueDelay == 0u );
+}
+
+TEST_CASE( "Unregistering a shader program drops its queued recompile and pending retry", "[shader]" )
+{
+    auto& queued = Attorney::ShaderProgramTestAccess::RecompileQueue();
+    auto& failed = Attorney::ShaderProgramTestAccess::FailedRecompileQueue();
+    const auto previousQueued = queued;
+    const auto previousFailed = failed;
+    SCOPE_EXIT
+    {
+        queued = previousQueued;
+        failed = previousFailed;
+    };
+    queued.clear();
+    failed.clear();
+
+    std::array<std::byte, 2u> placeholders{};
+    ShaderProgram* const removed = reinterpret_cast<ShaderProgram*>( &placeholders[0] );
+    ShaderProgram* const kept = reinterpret_cast<ShaderProgram*>( &placeholders[1] );
+
+    Attorney::ShaderProgramTestAccess::QueueRecompile( removed );
+    Attorney::ShaderProgramTestAccess::QueueRecompile( kept );
+    failed.push_back( { ._program = removed, ._queueDelay = 5u, ._queueDelayHighWaterMark = 5u } );
+    failed.push_back( { ._program = kept, ._queueDelay = 5u, ._queueDelayHighWaterMark = 5u } );
+
+    Attorney::ShaderProgramTestAccess::DropQueuedRecompiles( removed );
+
+    REQUIRE( queued.size() == 1u );
+    CHECK( queued[0]._program == kept );
+    REQUIRE( failed.size() == 1u );
+    CHECK( failed[0]._program == kept );
+}
+
+TEST_CASE( "Rebuilding all shaders skips the slots of unregistered programs", "[shader]" )
+{
+    auto& queued = Attorney::ShaderProgramTestAccess::RecompileQueue();
+    auto& failed = Attorney::ShaderProgramTestAccess::FailedRecompileQueue();
+    auto& programs = Attorney::ShaderProgramTestAccess::Programs();
+    const auto previousQueued = queued;
+    const auto previousFailed = failed;
+    const vector<ShaderProgram*> previousPrograms( programs.begin(), programs.end() );
+    SCOPE_EXIT
+    {
+        queued = previousQueued;
+        failed = previousFailed;
+        programs.assign( previousPrograms.begin(), previousPrograms.end() );
+    };
+    queued.clear();
+    failed.clear();
+    programs.clear();
+
+    std::array<std::byte, 1u> placeholder{};
+    ShaderProgram* const live = reinterpret_cast<ShaderProgram*>( &placeholder[0] );
+    programs.push_back( nullptr );
+    programs.push_back( live );
+    programs.push_back( nullptr );
+
+    Attorney::ShaderProgramTestAccess::RebuildAllShaders();
+
+    REQUIRE( queued.size() == 1u );
+    CHECK( queued[0]._program == live );
+}
+
+TEST_CASE( "Shader recompiles skip programs that are no longer registered", "[shader]" )
+{
+    auto& programs = Attorney::ShaderProgramTestAccess::Programs();
+    const vector<ShaderProgram*> previousPrograms( programs.begin(), programs.end() );
+    SCOPE_EXIT
+    {
+        programs.assign( previousPrograms.begin(), previousPrograms.end() );
+    };
+    programs.clear();
+    programs.push_back( nullptr );
+
+    // Never dereferenced: an unregistered program may already be freed
+    std::array<std::byte, 1u> placeholder{};
+    const ShaderProgram* const unloaded = reinterpret_cast<const ShaderProgram*>( &placeholder[0] );
+    CHECK( Attorney::ShaderProgramTestAccess::RetainRegisteredProgram( unloaded ) == INVALID_HANDLE<ShaderProgram> );
 }
 
 TEST_CASE( "Only the indirect term carries ambient occlusion: direct light, emission and fog are not dimmed", "[shader][ssao]" )
@@ -1392,6 +1474,114 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                                    image._bindingSlot == slot && !image._isMultiSampled;
                         } ) );
                     }
+                }
+            }
+        }
+    }
+
+    TEST_CASE( "Volumetric scattering shaders compile for both rendering backends", "[shader][volumetric][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+        REQUIRE( glswGetCurrentContext() == nullptr );
+
+        string diagnostics;
+        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::ERR )
+            {
+                diagnostics.append( entry._text );
+            }
+        } );
+        SCOPE_EXIT
+        {
+            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
+            CHECK( unbound );
+        };
+
+        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
+        SCOPE_EXIT
+        {
+            if ( glswGetCurrentContext() != nullptr )
+            {
+                glswShutdown();
+            }
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
+        };
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
+        {
+            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
+            {
+                Attorney::ShaderProgramTestAccess::Bindings()[set][slot]._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
+            }
+        }
+
+        struct Variant
+        {
+            const char* _name;
+            U8 _perDrawImageCount;
+        };
+        constexpr std::array variants{
+            Variant{ "volumetricScatter.Fragment.March", 1u },
+            Variant{ "volumetricScatter.Fragment.Temporal", 2u },
+            Variant{ "volumetricScatter.Fragment.Composite", 3u }
+        };
+
+        Configuration config{};
+        bool firstAPI = true;
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            if ( firstAPI )
+            {
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
+                firstAPI = false;
+            }
+            else
+            {
+                REQUIRE( glswShutdown() == 1 );
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
+            }
+            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
+            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+
+            for ( const Variant& variant : variants )
+            {
+                CAPTURE( api, variant._name );
+                ShaderProgram::LoadData data{};
+                data._type = ShaderType::FRAGMENT;
+                data._sourceFile = "volumetricScatter.glsl";
+                data._sourceName = variant._name;
+                data._shaderName = data._sourceName;
+                eastl::vector_set<U64> atoms{};
+                diagnostics.clear();
+                const ModuleDefines defines{ { "DISABLE_SHADOW_MAPPING_SPOT" }, { "DISABLE_SHADOW_MAPPING_POINT" } };
+                Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
+                INFO( diagnostics.c_str() );
+                REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+
+                std::vector<unsigned int> spirv;
+                diagnostics.clear();
+                const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, data._sourceCodeGLSL.c_str(), spirv, api );
+                INFO( diagnostics.c_str() );
+                REQUIRE( compiled );
+
+                if ( api == RenderAPI::Vulkan )
+                {
+                    Reflection::Data reflection{};
+                    REQUIRE( SpirvHelper::BuildReflectionData( ShaderType::FRAGMENT, spirv, api, reflection ) );
+                    CHECK( reflection._fragmentOutputs[0u] );
+                    const auto perDrawImages = std::ranges::count_if( reflection._images, []( const Reflection::ImageEntry& image )
+                    {
+                        return image._bindingSet == to_base( DescriptorSetUsage::PER_DRAW );
+                    } );
+                    CHECK( perDrawImages == variant._perDrawImageCount );
                 }
             }
         }
