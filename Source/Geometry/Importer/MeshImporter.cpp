@@ -30,21 +30,34 @@ namespace {
     const char* g_parsedAssetGeometryExt = "DVDGeom";
     const char* g_parsedAssetAnimationExt = "DVDAnim";
 
-    [[nodiscard]] ResourcePath SourceFilePath( const ResourcePath& modelPath, const string& relativeFile )
-    {
-        return ResourcePath{ (std::filesystem::path{ modelPath.string() } / relativeFile.c_str()).generic_string() };
-    }
-
     // Cache files sit directly in the geometry cache folder, so a model in a sub-folder needs a flat file name.
     // ImportData::_cacheName stays empty for a model without import settings: DVDConverter::Load keys on that.
     [[nodiscard]] string FlatCacheFileName( const Import::ImportData& data )
     {
         return Import::FlatCacheName( data._cacheName.empty() ? std::string_view{ data.modelName().c_str() } : std::string_view{ data._cacheName } );
     }
+
+    [[nodiscard]] ResourcePath SourceFilePath( const ResourcePath& modelPath, const string& relativeFile )
+    {
+        return ResourcePath{ (std::filesystem::path{ modelPath.string() } / relativeFile.c_str()).generic_string() };
+    }
 };
 
 namespace Import
 {
+    AlphaMode AlphaModeFromGLTF( const std::string_view alphaMode ) noexcept
+    {
+        if ( alphaMode == "MASK" )
+        {
+            return AlphaMode::CUTOUT;
+        }
+        if ( alphaMode == "BLEND" )
+        {
+            return AlphaMode::BLENDED;
+        }
+        return AlphaMode::SOLID;
+    }
+
     string FlatCacheName( const std::string_view name )
     {
         string flatName{ name };
@@ -281,6 +294,7 @@ namespace Import
         dataOut << _ignoreTexDiffuseAlpha;
         dataOut << _doubleSided;
         dataOut << to_U32(_alphaMode);
+        dataOut << _index;
         dataOut << _name;
         dataOut << to_U32(_shadingMode);
         dataOut << to_U32(_bumpMethod);
@@ -318,6 +332,7 @@ namespace Import
         dataIn >> _ignoreTexDiffuseAlpha;
         dataIn >> _doubleSided;
         dataIn >> temp; _alphaMode = temp < to_U32(AlphaMode::COUNT) ? static_cast<AlphaMode>(temp) : AlphaMode::FROM_CONTENT;
+        dataIn >> _index;
         dataIn >> _name;
         dataIn >> temp; _shadingMode = static_cast<ShadingMode>(temp);
         dataIn >> temp; _bumpMethod = static_cast<BumpMethod>(temp);
@@ -673,11 +688,12 @@ namespace Import
     /// Load the material for the current SubMesh
     Handle<Material> MeshImporter::loadSubMeshMaterial( const Mesh& mesh, const Import::MaterialData& importData, const bool loadedFromCache, const SkinningMode skinningMode, std::atomic_uint& taskCounter)
     {
-        // Material names repeat between models ("Material", "Default"): the model file makes the resource unique,
-        // while submeshes of one model still share a material.
+        // Material names repeat between models ("Material", "Default") and inside one model: the model file and the
+        // material's index make the resource unique, while submeshes that use the same material still share it.
         ResourceDescriptor<Material> materialDescriptor( importData.name().c_str() );
         materialDescriptor.assetLocation( mesh.assetLocation() );
         materialDescriptor.assetName( mesh.assetName() );
+        materialDescriptor.ID( importData.index() );
 
         bool wasInCache = false;
         Handle<Material> tempMaterialHandle = CreateResource( materialDescriptor, wasInCache );

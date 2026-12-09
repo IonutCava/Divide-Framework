@@ -6,7 +6,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Entry points
 
-Engine-owned asset paths under `assets/` use lowercase directory names and extensions. Asset filename stems preserve their authored case. References use the same spelling on every platform. Logical resource names, scene node names and shader section names retain their own case. Run `node Tools/CheckAssetPaths.mjs` to check tracked asset names, import sidecars, scene model and texture references, C++ shader-asset includes, engine shader filenames, and shader atom includes against the Git index.
+Engine-owned asset paths under `assets/` use lowercase directory names and extensions. Third-party trees listed in `vendoredTrees` in `Tools/CheckAssetPaths.mjs` (`assets/models/glTF-Sample-Assets/`) keep their upstream spelling, so their licence links stay valid; references to them use that exact spelling. Asset filename stems preserve their authored case. References use the same spelling on every platform. Logical resource names, scene node names and shader section names retain their own case. Run `node Tools/CheckAssetPaths.mjs` to check tracked asset names, import sidecars, scene model and texture references, C++ shader-asset includes, engine shader filenames, and shader atom includes against the Git index.
 
 - `Source/Geometry/Importer/MeshImporter.cpp` loads and caches geometry and animation.
 - `Source/Geometry/Importer/DVDConverter.cpp` converts imported scene data.
@@ -46,9 +46,11 @@ alters what an import produces, materials included, so existing caches are
 rebuilt from the source model.
 
 Submesh and material resources carry the model's asset path in their
-descriptor (`MeshImporter::loadMesh`, `loadSubMeshMaterial`). Two models may
-therefore use the same mesh or material name without sharing the resource,
-while submeshes of one model that name the same material still share it.
+descriptor (`MeshImporter::loadMesh`, `loadSubMeshMaterial`), and a material
+also carries its index in the model (`Import::MaterialData::index`). Two
+models, or two materials of one model, may therefore use the same name without
+sharing the resource, while submeshes that use the same material still share
+it.
 
 Before changing geometry import or upload, check cache compatibility,
 transforms, attribute layouts, index widths, partitions, and ownership.
@@ -74,19 +76,25 @@ authored. What `DVDConverter` does for glTF, and what it cannot do yet:
   towards 1. Both reach the shader unclamped, in `NodeMaterialData::_factors`
   with the alpha cutoff.
 - **Vertex colours:** `COLOR_0` multiplies the base colour, alpha included.
-  Colours are stored as 8-bit unsigned normalised values, so float and 16-bit
-  colours are rounded to the nearest 1/255. A mesh without colours has no
-  colour attribute, and its shaders are built without `USE_VERTEX_COLOUR`.
+  Colours are stored as 16-bit unsigned normalised values
+  (`VertexBuffer::PackColour`): 8 and 16-bit colours are kept exactly and float
+  colours, which glTF limits to [0, 1], are rounded to the nearest 1/65535. They
+  live beside the vertices (`VertexBuffer::getColours`), so a mesh without
+  colours stores none, has no colour attribute and builds its shaders without
+  `USE_VERTEX_COLOUR`.
   Vertex colours from other formats (FBX, OBJ, PLY) multiply the base colour
   the same way.
-- **Normals:** a primitive without normals is flat shaded, as glTF requires.
-  Other formats keep the smoothed normals. Normals and tangents are
-  normalised on import, because they are stored signed-normalised.
+- **Normals:** a primitive without normals is flat shaded, as glTF requires
+  (`UseFlatNormals`). Other formats keep the smoothed normals, and so does a
+  glTF scene with a skinned primitive that lacks normals: Assimp's flat-normal
+  step splits vertices without copying their bone weights. Normals and
+  tangents are normalised on import, because they are stored
+  signed-normalised.
 - **Tangent sign:** the handedness of the tangent frame (the `w` of a glTF
   tangent) is kept. Assimp carries it as the bitangent's direction,
   `LoadSubMeshGeometry` reads it back, `VertexBuffer::modifyTangentValue`
   stores it in the sign bit of the packed tangent, and `computeTBN`
-  (`vertexAtoms/lightingDefaults.vert`) flips the bitangent with it. Mirrored
+  (`vertexatoms/lightingDefaults.vert`) flips the bitangent with it. Mirrored
   texture layouts, and most of Sponza, need it.
 - **Triangles:** only triangles that repeat a vertex are removed as
   degenerate. Assimp's area test is off (`AI_CONFIG_PP_FD_CHECKAREA`): it
@@ -100,6 +108,13 @@ authored. What `DVDConverter` does for glTF, and what it cannot do yet:
   rejected with `ERROR_IMPORTER_BONE_LIMIT`.
 - **Failed imports:** a model that cannot be imported logs the reason and
   `ERROR_SCENE_MODEL_NOT_LOADED`; the scene loads without that node.
+- **Draco:** Assimp is built with the overlay port's `draco` feature, so
+  `KHR_draco_mesh_compression` primitives decode during import with no extra
+  importer setting. Draco quantises positions, so some triangles of a
+  compressed file repeat a corner position; `aiProcess_FindDegenerates` drops
+  these zero-area triangles, and a Draco file can import with slightly fewer
+  triangles than its uncompressed source. An Assimp build without the feature
+  fails the import with "Draco mesh compression not supported".
 
 Known gaps. A model that needs one of these is drawn without it:
 
@@ -107,12 +122,13 @@ Known gaps. A model that needs one of these is drawn without it:
 |---|---|---|
 | Second UV set (`TEXCOORD_1`) | Every texture uses the first set | A second UV attribute and a set index per texture slot |
 | `KHR_texture_transform` | Baked into the UVs by Assimp, so textures that share a UV set must share one transform | A transform per texture slot |
+| Point and line primitives | Removed at import (`g_removeLinesAndPoints`) | A topology per submesh through the geometry, culling and pipeline paths |
 | Morph targets, node animation, `KHR_animation_pointer` | Rest pose only | Blend shapes in the vertex pipeline; node tracks driving scene nodes |
 | Cameras, `KHR_lights_punctual` | Not imported | Create camera and light nodes from the Assimp scene |
 | `KHR_materials_transmission`, `volume`, `ior`, `dispersion`, `diffuse_transmission` | Drawn opaque or blended | A refraction pass that reads the scene colour, and the material inputs |
 | `KHR_materials_clearcoat`, `sheen`, `iridescence`, `anisotropy`, `specular` | The base material only | One BRDF term each, with its factors and textures |
 | `KHR_materials_variants`, `KHR_node_visibility` | The default variant, everything visible | Expose the choices on the mesh node |
-| Draco, meshopt, KTX2/BasisU, WebP | No decoder | Assimp built with Draco; a KTX2 and a WebP path in `ImageTools` |
+| `EXT_meshopt_compression`, KTX2/BasisU, WebP | No decoder | A meshopt decode before Assimp, which has none; a KTX2 and a WebP path in `ImageTools` |
 | Block compression | Textures are stored as BC7 in the DDS cache, which is close to the source but not identical | Nothing planned |
 
 
@@ -144,10 +160,13 @@ slots. Rules that are easy to get wrong:
 
 - **Texture lookup** (`DVDConverter::detail::FindTextureFile`), in this order:
   1. An image stored inside the model file (glTF binary, FBX). It is written
-     to `Cache/Geometry/<flat model name>.embedded/<index>.<type>` so the
+     to `Cache/Geometry/embedded/<model file name>-<hash of the model path>/<index>.<type>`
+     (`EmbeddedImageDirectory`; short, because the texture cache mirrors
+     the path and Windows limits its length) so the
      texture loader and the DDS cache read an ordinary file. The type comes
      from the image bytes (`png`, `jpg`, `ktx2`, `webp`), then from the
-     model's label. Uncompressed embedded images are not supported.
+     model's label. An uncompressed or unrecognised embedded image is skipped
+     and the lookup carries on with the steps below.
   2. Next to the model file, at the relative path the model authored, with
      `%XX` escapes decoded when the literal name does not exist. This is the
      glTF rule and keeps a model folder self-contained

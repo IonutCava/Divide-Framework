@@ -128,6 +128,21 @@ namespace DVDConverter {
             vector<U8> _embeddedWritten;     ///< One flag per embedded image, set once this import wrote it
         };
 
+        /// The unit vector along source, or the fallback when source has no usable length. Normals and tangents are stored
+        /// signed-normalised, so every component has to stay in [-1, 1].
+        [[nodiscard]] float3 UnitOrFallback( const float3& source, const float3& fallback ) noexcept;
+
+        /// -1 when the bitangent is the mirror of normal x tangent (the w of a glTF tangent), 1 otherwise
+        [[nodiscard]] F32 TangentHandedness( const float3& normal, const float3& tangent, const float3& bitangent ) noexcept;
+
+        /// glTF: a primitive without normals is flat shaded. Assimp's flat-normal step splits vertices without copying
+        /// their bone weights, so a scene with a skinned primitive that lacks normals keeps smooth normals.
+        [[nodiscard]] bool UseFlatNormals( const aiScene& scene, bool isGLTF ) noexcept;
+
+        /// Where the images stored inside a model file are written: the model's file name plus a hash of its path under
+        /// the models location, so two models with the same file name do not share a folder and the path stays short.
+        [[nodiscard]] ResourcePath EmbeddedImageDirectory( std::string_view modelName, std::string_view modelFileName );
+
         /// Replaces every valid %XX escape of a URI with the byte it names
         [[nodiscard]] string DecodeURI(std::string_view uri);
 

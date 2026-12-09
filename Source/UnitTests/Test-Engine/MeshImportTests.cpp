@@ -14,6 +14,7 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
@@ -974,6 +975,18 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Embedded image folders are short and unique per model path", "[mesh_import][materials]" )
+    {
+        using DVDConverter::detail::EmbeddedImageDirectory;
+
+        const ResourcePath first = EmbeddedImageDirectory( "set/A/glTF-Binary/Model.glb", "Model.glb" );
+        const ResourcePath second = EmbeddedImageDirectory( "set/B/glTF-Binary/Model.glb", "Model.glb" );
+
+        CHECK( first != second );
+        CHECK( first == EmbeddedImageDirectory( "set/A/glTF-Binary/Model.glb", "Model.glb" ) );
+        CHECK( splitPathToNameAndLocation( first )._fileName.length() == std::string_view{ "Model.glb-" }.size() + 16u );
+    }
+
     TEST_CASE( "An image stored inside a model file is written once to the embedded folder", "[mesh_import][materials]" )
     {
         using namespace DVDConverter::detail;
@@ -1024,5 +1037,96 @@ namespace Divide
             scene.mTextures[0]->mHeight = 1u;
             CHECK_FALSE( FindTextureFile( &scene, search, "*0", path, name ) );
         }
+    }
+
+    TEST_CASE( "Normals and tangents are imported as unit vectors with a fallback for degenerate input", "[mesh_import]" )
+    {
+        using DVDConverter::detail::UnitOrFallback;
+
+        const float3 scaled = UnitOrFallback( float3{ 0.f, 3.f, 4.f }, WORLD_Y_AXIS );
+        CHECK( COMPARE( scaled.x, 0.f ) );
+        CHECK( COMPARE( scaled.y, 0.6f ) );
+        CHECK( COMPARE( scaled.z, 0.8f ) );
+
+        CHECK( UnitOrFallback( float3{ 0.f, 0.f, 0.f }, WORLD_Y_AXIS ) == WORLD_Y_AXIS );
+        CHECK( UnitOrFallback( float3{ std::numeric_limits<F32>::quiet_NaN(), 0.f, 0.f }, WORLD_X_AXIS ) == WORLD_X_AXIS );
+        CHECK( UnitOrFallback( float3{ std::numeric_limits<F32>::infinity(), 0.f, 0.f }, WORLD_X_AXIS ) == WORLD_X_AXIS );
+
+        const float3 nearlyUnit = UnitOrFallback( float3{ 1.0001f, 0.f, 0.f }, WORLD_Y_AXIS );
+        CHECK( nearlyUnit.x <= 1.f );
+    }
+
+    TEST_CASE( "The tangent frame's handedness survives the import and the vertex packing", "[mesh_import]" )
+    {
+        using DVDConverter::detail::TangentHandedness;
+
+        const float3 normal = WORLD_Z_AXIS;
+        const float3 tangent = WORLD_X_AXIS;
+        const float3 bitangent = Cross( normal, tangent );
+
+        CHECK( TangentHandedness( normal, tangent, bitangent ) == 1.f );
+        CHECK( TangentHandedness( normal, tangent, bitangent * -1.f ) == -1.f );
+
+        for ( const F32 handedness : { 1.f, -1.f } )
+        {
+            const F32 packed = VertexBuffer::PackTangent( tangent, handedness );
+            float3 unpacked;
+            CHECK( VertexBuffer::UnpackTangent( packed, unpacked ) == handedness );
+            CHECK( unpacked.x > 0.98f );
+            CHECK( std::abs( unpacked.y ) < 0.02f );
+            CHECK( std::abs( unpacked.z ) < 0.02f );
+        }
+
+        // A tangent pointing along -X packs to a small magnitude: the sign bit must still carry the handedness.
+        float3 unpacked;
+        CHECK( VertexBuffer::UnpackTangent( VertexBuffer::PackTangent( float3{ -1.f, 0.f, 0.f }, -1.f ), unpacked ) == -1.f );
+        CHECK( unpacked.x < -0.98f );
+    }
+
+    TEST_CASE( "Only glTF primitives without bones get flat normals", "[mesh_import]" )
+    {
+        using DVDConverter::detail::UseFlatNormals;
+
+        aiScene scene;
+        scene.mNumMeshes = 2u;
+        scene.mMeshes = new aiMesh*[2u];
+        scene.mMeshes[0] = new aiMesh();
+        scene.mMeshes[1] = new aiMesh();
+
+        CHECK( UseFlatNormals( scene, true ) );
+        CHECK_FALSE( UseFlatNormals( scene, false ) );
+
+        // Assimp's flat-normal step would drop the weights of this skinned primitive.
+        scene.mMeshes[1]->mNumBones = 1u;
+        scene.mMeshes[1]->mBones = new aiBone*[1u];
+        scene.mMeshes[1]->mBones[0] = new aiBone();
+        CHECK_FALSE( UseFlatNormals( scene, true ) );
+
+        // With authored normals nothing is generated, so the skin does not matter.
+        scene.mMeshes[1]->mNumVertices = 1u;
+        scene.mMeshes[1]->mNormals = new aiVector3D[1u];
+        CHECK( UseFlatNormals( scene, true ) );
+    }
+
+    TEST_CASE( "An imported material keeps its alpha mode and its index through the geometry cache", "[mesh_import][materials]" )
+    {
+        CHECK( Import::AlphaModeFromGLTF( "OPAQUE" ) == Import::AlphaMode::SOLID );
+        CHECK( Import::AlphaModeFromGLTF( "MASK" ) == Import::AlphaMode::CUTOUT );
+        CHECK( Import::AlphaModeFromGLTF( "BLEND" ) == Import::AlphaMode::BLENDED );
+        CHECK( Import::AlphaModeFromGLTF( "" ) == Import::AlphaMode::SOLID );
+
+        Import::MaterialData saved;
+        saved.name( "DielectricSpheresMat" );
+        saved.alphaMode( Import::AlphaMode::CUTOUT );
+        saved.index( 2u );
+
+        ByteBuffer buffer;
+        REQUIRE( saved.serialize( buffer ) );
+
+        Import::MaterialData loaded;
+        REQUIRE( loaded.deserialize( buffer ) );
+        CHECK( loaded.alphaMode() == Import::AlphaMode::CUTOUT );
+        CHECK( loaded.index() == 2u );
+        CHECK( loaded.name() == saved.name() );
     }
 }
