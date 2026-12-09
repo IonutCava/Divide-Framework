@@ -254,7 +254,12 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     std::array<Handle<ShaderProgram>, to_base(WireframeMode::COUNT)> _terrainColourShader;
     std::array<Handle<ShaderProgram>, to_base(WireframeMode::COUNT)> _terrainPrePassShader;
 
+    /// Guards _vegetation and _savedVegetationSettings: the scene applies the node XML on the main thread while
+    /// the vegetation is created on the asset loader.
+    mutable Mutex _vegetationLock;
     Handle<Vegetation> _vegetation = INVALID_HANDLE<Vegetation>;
+    /// Vegetation settings from the node XML, applied when the vegetation is created. See VegetationSavedSettings().
+    boost::property_tree::ptree _savedVegetationSettings;
 };
 
 inline size_t GetHash( Terrain* terrain ) noexcept
