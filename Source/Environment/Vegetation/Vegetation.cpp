@@ -1539,10 +1539,10 @@ namespace Divide
         if ( cacheEnabled && fileExists( Paths::g_terrainCacheLocation, cacheFileName ) )
         {
             const ResourcePath cachePath = Paths::g_terrainCacheLocation / cacheFileName;
-            std::error_code fileError;
-            const auto fileSize = std::filesystem::file_size( cachePath.fileSystemPath(), fileError );
+            U64 cacheFileSize = 0u;
+            const FileError fileError = fileSize( cachePath, cacheFileSize );
             const size_t maxCacheSize = headerSize + maxInstances * sizeof( VegetationData ) + 1u;
-            if ( !fileError && fileSize >= headerSize && fileSize <= maxCacheSize &&
+            if ( fileError == FileError::NONE && cacheFileSize >= headerSize && cacheFileSize <= maxCacheSize &&
                  chunkCache.loadFromFile( Paths::g_terrainCacheLocation, cacheFileName, 0u ) &&
                  chunkCache.storageSize() >= headerSize && chunkCache.storageSize() <= maxCacheSize )
             {

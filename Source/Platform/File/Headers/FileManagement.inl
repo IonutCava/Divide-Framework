@@ -49,7 +49,7 @@ inline bool fileIsEmpty( const ResourcePath& filePath, const std::string_view fi
     return fileIsEmpty( filePath / fileName );
 }
 
-inline FileError fileLastWriteTime( const ResourcePath& filePath, const std::string_view fileName, U64& timeOutSec )
+inline FileError fileLastWriteTime( const ResourcePath& filePath, const std::string_view fileName, I64& timeOutSec )
 {
     return fileLastWriteTime( filePath / fileName, timeOutSec );
 }
