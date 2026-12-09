@@ -35,6 +35,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "Core/Headers/ByteBuffer.h"
 #include "Geometry/Material/Headers/Material.h"
+#include "Geometry/Material/Headers/UVTransform.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
@@ -88,7 +89,8 @@ namespace Divide {
             { 10u, "#183: glTF sampler filters, material factors, alpha cutoff and vertex colours" },
             { 11u, "#183: merge of #180" },
             { 12u, "#183: per-axis glTF texture wrap modes" },
-            { 13u, "glTF KHR_materials_specular and KHR_materials_ior factors" },
+            { 13u, "glTF second UV set and per-texture transforms" },
+            { 14u, "glTF KHR_materials_specular and KHR_materials_ior factors" },
         };
 
         /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.
@@ -107,6 +109,9 @@ namespace Divide {
         }
 
         static_assert( IsStrictlyIncreasing( GEOMETRY_CACHE_VERSION_HISTORY ), "Geometry cache versions must strictly increase: renumber the entry a merge brought in" );
+
+        /// UV sets a texture can sample: glTF TEXCOORD_0 and TEXCOORD_1
+        constexpr U8 MAX_UV_SETS = Material::MAX_UV_SETS;
 
         /// How a material's alpha is drawn. Formats that do not say leave it to the material, which reads its colour and textures.
         enum class AlphaMode : U8
@@ -137,6 +142,9 @@ namespace Divide {
             PROPERTY_RW(TextureFilter, magFilter, TextureFilter::LINEAR);
             PROPERTY_RW(TextureMipSampling, mipSampling, TextureMipSampling::LINEAR);
             PROPERTY_RW(TextureOperation, operation, TextureOperation::NONE);
+            PROPERTY_RW(UVTransform, uvTransform);
+            /// The UV set the texture samples (glTF texCoord)
+            PROPERTY_RW(U8, uvSet, 0u);
         };
 
         /// glTF sampler filters are OpenGL enum values. An unknown value returns false and leaves the outputs unchanged.
@@ -217,6 +225,15 @@ namespace Divide {
             return ( textureAlone ? FColour3{ 1.f } : colour ) * strength;
         }
 
+        /// True when a texture of the material samples the given UV set
+        [[nodiscard]] inline bool SamplesUVSet( const MaterialData& material, const U8 uvSet ) noexcept
+        {
+            return std::ranges::any_of( material._textures, [uvSet]( const TextureEntry& texture )
+            {
+                return !texture.textureName().empty() && texture.uvSet() == uvSet;
+            } );
+        }
+
         struct SubMeshVertex
         {
             float3 position = {0.f, 0.f, 0.f };
@@ -225,6 +242,8 @@ namespace Divide {
             /// Multiplies the base colour (glTF COLOR_0). White when the mesh has no colours
             float4 colour = { 1.f, 1.f, 1.f, 1.f };
             float3 texcoord = { 0.f, 0.f, 0.f };
+            /// glTF TEXCOORD_1. Imported only when a texture of the submesh samples it
+            float2 texcoord1 = { 0.f, 0.f };
             float4 weights = {0.f, 0.f, 0.f, 0.f};
             vec4<U8> indices = {0u, 0u, 0u, 0u};
             U8 weightCount = 0u;

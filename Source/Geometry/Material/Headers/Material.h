@@ -48,6 +48,7 @@
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 
 #include "Geometry/Material/Headers/ShaderProgramInfo.h"
+#include "Geometry/Material/Headers/MaterialExtensions.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
 
 namespace Divide {
@@ -277,10 +278,15 @@ class Material final : public CachedResource {
     {
         Handle<Texture> _ptr{ INVALID_HANDLE<Texture> };
         SamplerDescriptor _sampler{};
+        UVTransform _uvTransform{};
         TextureOperation _operation{ TextureOperation::NONE };
+        U8 _uvSet{0u}; ///< The UV set the texture samples: 0 or 1
         bool _srgb{false};
         bool _useInGeometryPasses{false}; ///< Setting this to false will fallback to auto-usage selection (e.g. opacity tex will be used for alpha testing in shadow passes)
     };
+
+    /// UV sets a texture can sample (TEXCOORD and TEXCOORD1)
+    static constexpr U8 MAX_UV_SETS = 2u;
 
    public:
     explicit Material( const ResourceDescriptor<Material>& descriptor );
@@ -320,6 +326,11 @@ class Material final : public CachedResource {
                      TextureOperation op,
                      bool useInGeometryPasses = false );
     void setTextureOperation(TextureSlot textureUsageSlot, TextureOperation op);
+    /// The UV set a texture samples and its UV transform. A set the mesh lacks falls back to the first one in the shader.
+    void setTextureUVMapping(TextureSlot textureUsageSlot, U8 uvSet, const UVTransform& transform);
+
+    /// Shared by every material: the renderer uploads it once per frame (RenderPassExecutor)
+    [[nodiscard]] static MaterialExtensionPool& ExtensionPool() noexcept;
 
     void lockInstancesForRead() const noexcept;
     void unlockInstancesForRead() const noexcept;
@@ -415,6 +426,11 @@ class Material final : public CachedResource {
     void updateTransparency();
     void invalidateDescriptorSets() noexcept;
     void setTextureOperationLocked( TextureSlot slot, TextureOperation operation );
+    void setTextureUVMappingLocked( TextureSlot slot, U8 uvSet, const UVTransform& transform );
+    /// Rebuilds the material's extension block after a texture, UV set or transform changed
+    void updateExtensionBlock();
+    [[nodiscard]] bool usesTextureTransforms() const noexcept;
+    [[nodiscard]] bool usesSecondUVSet() const noexcept;
     [[nodiscard]] bool getDescriptorSetLocked( const RenderStagePass& renderStagePass,
                                                bool commonInputs,
                                                DescriptorSet& descriptorOut );
@@ -485,8 +501,12 @@ class Material final : public CachedResource {
     std::array<std::array<std::array<ResourceBindingHandle, 2u>, 2u>, 4u> _resourceBindings{};
 
     size_t _shaderAttributesHash{ 0u };
+    /// Offset of the material's block in ExtensionPool(), 0 when it has none
+    std::atomic<U32> _extensionOffset{ 0u };
+    std::atomic_bool _extensionsDirty{ false };
 
     static bool s_shadersDirty;
+    static MaterialExtensionPool s_extensionPool;
     std::atomic<U64> _coverageRevision{1u};
 };
 

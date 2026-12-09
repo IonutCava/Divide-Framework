@@ -2489,6 +2489,39 @@ namespace Divide
 
                 ImGui::Separator();
             }
+            if ( ImGui::CollapsingHeader( "Texture UV mapping", ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth ) )
+            {
+                bool anyTexture = false;
+                for ( U8 slot = 0u; slot < to_U8( TextureSlot::COUNT ); ++slot )
+                {
+                    const TextureSlot textureSlot = static_cast<TextureSlot>(slot);
+                    if ( material->getTexture( textureSlot ) == INVALID_HANDLE<Texture> )
+                    {
+                        continue;
+                    }
+                    anyTexture = true;
+                    const Material::TextureInfo& info = material->getTextureInfo( textureSlot );
+                    const UVTransform& transform = info._uvTransform;
+                    if ( transform.isIdentity() )
+                    {
+                        ImGui::Text( "%s: UV set %d", Names::textureSlot[slot], to_I32( info._uvSet ) );
+                    }
+                    else
+                    {
+                        ImGui::Text( "%s: UV set %d, offset (%.4f, %.4f), scale (%.4f, %.4f), rotation %.3f deg",
+                                     Names::textureSlot[slot],
+                                     to_I32( info._uvSet ),
+                                     transform._offset.x, transform._offset.y,
+                                     transform._scale.x, transform._scale.y,
+                                     to_D64( transform._rotation ) * 180.0 / M_PI );
+                    }
+                }
+                if ( !anyTexture )
+                {
+                    ImGui::Text( "No textures" );
+                }
+                ImGui::Separator();
+            }
             bool ignoreTexAlpha = material->properties().overrides().ignoreTexDiffuseAlpha();
             bool doubleSided = material->properties().doubleSided();
             RefractorType refractorType = material->properties().refractorType();

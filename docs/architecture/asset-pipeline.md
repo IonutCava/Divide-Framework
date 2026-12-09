@@ -84,6 +84,30 @@ authored. What `DVDConverter` does for glTF, and what it cannot do yet:
   sampled normal and `occlusionTexture.strength` blends the occlusion texture
   towards 1. Both reach the shader unclamped, in `NodeMaterialData::_factors`
   with the alpha cutoff.
+- **UV sets:** each texture samples the set its `texCoord` names. A material
+  keeps a set index per texture slot (`Material::setTextureUVMapping`) and the
+  importer reads the second set (`TEXCOORD_1`) only when one of a submesh's
+  textures samples it (`Import::SamplesUVSet`), into its own vertex stream
+  (`AttribLocation::TEXCOORD1`, `VertexBuffer::getTexCoords1`). A mesh that
+  never samples the second set stores no second UV and builds its shaders
+  without `USE_SECOND_UV`. A texture that names set 2 or higher, or a set the
+  mesh does not have, logs `MATERIAL_TEXTURE_UV_SET_MISSING` and samples the
+  first set (`ResolveUVSets`, `Material::MAX_UV_SETS` is 2).
+- **Texture transforms:** `KHR_texture_transform` is applied per texture in
+  the fragment shader, not baked into the UVs: Assimp's
+  `aiProcess_TransformUVCoords` is off, because it can bake only one transform
+  per UV set. `UVTransformFromAssimpGLTF` recovers
+  the authored offset, rotation and scale from Assimp's encoding and
+  `ToAffine` turns them into the glTF `T * R * S` matrix, in the engine's
+  flipped V. The matrices live in the material's extension block (see
+  [Material extension blocks](rendering.md#material-extension-blocks)); a
+  material without a transform has no block and builds its shaders without
+  `USE_TEXTURE_TRANSFORM`. Other formats keep Assimp's own transform
+  semantics (`UVTransformFromAssimp`). Assimp's own bake scales after it
+  rotates, which glTF's matrix cannot express when the scale is not uniform:
+  such a texture logs `MATERIAL_TEXTURE_UV_TRANSFORM_SHEAR` and is drawn with
+  the rotation applied after the scale. A material saved to XML writes a slot's `uvSet` and `uvTransform` only
+  when they differ from the defaults.
 - **Vertex colours:** `COLOR_0` multiplies the base colour, alpha included.
   Colours are stored as 16-bit unsigned normalised values
   (`VertexBuffer::PackColour`): 8 and 16-bit colours are kept exactly and float
@@ -139,8 +163,9 @@ Known gaps. A model that needs one of these is drawn without it:
 
 | Feature | State | What closing it takes |
 |---|---|---|
-| Second UV set (`TEXCOORD_1`) | Every texture uses the first set | A second UV attribute and a set index per texture slot |
-| `KHR_texture_transform` | Baked into the UVs by Assimp, so textures that share a UV set must share one transform | A transform per texture slot |
+| Third and later UV sets (`TEXCOORD_2` and up) | Textures that name them sample the first set | Raise `Material::MAX_UV_SETS` and add a vertex stream per set |
+| `texCoord` inside `KHR_texture_transform` | Ignored: Assimp 6.0.5 does not read it, so the texture keeps the top-level `texCoord`. No sample model sets a different value | Read the extension's `texCoord` in the importer |
+| Height maps with a UV set or transform | Parallax (`fragmentatoms/parallax.frag`) samples the height map with the first set, untransformed. glTF has no height map, so no glTF model is affected | Route the parallax UVs through the slot's set and transform |
 | Point and line primitives | Removed at import (`g_removeLinesAndPoints`) | A topology per submesh through the geometry, culling and pipeline paths |
 | Morph targets, node animation, `KHR_animation_pointer` | Rest pose only | Blend shapes in the vertex pipeline; node tracks driving scene nodes |
 | Cameras, `KHR_lights_punctual` | Not imported | Create camera and light nodes from the Assimp scene |

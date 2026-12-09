@@ -49,6 +49,9 @@ NodeTransformData fetchInputData()
     dvd_Colour = vec4(1.f);
 #endif //HAS_COLOR_ATTRIBUTE
 #endif //!DEPTH_PASS && HAS_COLOR_ATTRIBUTE
+#if defined(USE_SECOND_UV)
+    VAR._texCoord1 = inTexCoord1Data;
+#endif //USE_SECOND_UV
 #if defined(USE_VERTEX_COLOUR)
     // Depth passes read it too: its alpha cuts and blends like the material's
     VAR._vertexColour = inColourData;

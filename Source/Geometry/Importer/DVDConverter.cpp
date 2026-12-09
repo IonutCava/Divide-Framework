@@ -361,8 +361,9 @@ bool Load(PlatformContext& context, Import::ImportData& target)
                              aiProcess_FindInvalidData |
                              (Config::Build::IS_DEBUG_BUILD ? aiProcess_ValidateDataStructure : 0) |
                              aiProcess_OptimizeMeshes |
-                             aiProcess_GenBoundingBoxes |
-                             aiProcess_TransformUVCoords;// Preprocess UV transformations (scaling, translation ...)
+                             aiProcess_GenBoundingBoxes;
+                             // No aiProcess_TransformUVCoords: each texture keeps its own UV transform (see LoadSubMeshMaterial).
+                             // The step bakes one UV channel per distinct transform, drops positive glTF rotations and applies glTF offsets in the wrong order.
 
     const string modelPath = (filePath / fileName).string();
     // The file is read first and processed second: how missing normals are generated depends on what the file holds.
@@ -548,8 +549,7 @@ bool Load(PlatformContext& context, Import::ImportData& target)
         subMeshTemp._index = n;
         subMeshTemp._boneCount = to_U8(currentMesh->mNumBones);
 
-        detail::LoadSubMeshGeometry(currentMesh, subMeshTemp, target);
-
+        // The material first: its textures decide which UV sets the geometry keeps
         detail::LoadSubMeshMaterial(subMeshTemp._material,
                                     aiScenePointer,
                                     textureSearch,
@@ -557,6 +557,9 @@ bool Load(PlatformContext& context, Import::ImportData& target)
                                     Str<128>(subMeshTemp.name().c_str()) + "_material",
                                     format,
                                     true);
+
+        detail::ResolveUVSets(currentMesh, subMeshTemp._material);
+        detail::LoadSubMeshGeometry(currentMesh, subMeshTemp, target);
     }
 
     detail::BuildGeometryBuffers(context, target);
@@ -610,6 +613,11 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
     {
         return data._useAttribute[to_base( AttribLocation::COLOR )];
     } );
+    // Same for the second UV set: submeshes whose textures all sample the first set store zeros
+    const bool hasTexCoord1 = std::ranges::any_of( target._subMeshData, []( const Import::SubMeshData& data )
+    {
+        return data._useAttribute[to_base( AttribLocation::TEXCOORD1 )];
+    } );
 
     U32 vertexOffset = 0u;
     for ( Import::SubMeshData& data : target._subMeshData )
@@ -659,6 +667,10 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
             {
                 vb->modifyTexCoordValue(idx, vert.texcoord.xy);
             }
+            if (hasTexCoord1)
+            {
+                vb->modifyTexCoord1Value(idx, vert.texcoord1);
+            }
             if (hasTangent)
             {
                 vb->modifyTangentValue(idx, vert.tangent.xyz, vert.tangent.w);
@@ -676,6 +688,23 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
 
         vertexOffset += vertCount;
     } //submesh data
+}
+
+void ResolveUVSets(const aiMesh* source, Import::MaterialData& material)
+{
+    for (Import::TextureEntry& texture : material._textures)
+    {
+        if (texture.textureName().empty() || texture.uvSet() == 0u)
+        {
+            continue;
+        }
+
+        if (texture.uvSet() >= Import::MAX_UV_SETS || source->mTextureCoords[texture.uvSet()] == nullptr)
+        {
+            Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_UV_SET_MISSING"), material.name().c_str(), texture.textureName().c_str(), texture.uvSet());
+            texture.uvSet(0u);
+        }
+    }
 }
 
 void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData, Import::ImportData& target)
@@ -713,6 +742,16 @@ void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData,
             vertices[j].texcoord.set(texCoord.x, texCoord.y, texCoord.z);
         }
         subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD )] = true;
+    }
+
+    if (Import::SamplesUVSet(subMeshData._material, 1u))
+    {
+        for (U32 j = 0u; j < source->mNumVertices; ++j)
+        {
+            const aiVector3D texCoord = source->mTextureCoords[1][j];
+            vertices[j].texcoord1.set(texCoord.x, texCoord.y);
+        }
+        subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD1 )] = true;
     }
 
     if (source->mColors[0] != nullptr)
@@ -825,6 +864,7 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
             { &first.tangent.x,   4u * sizeof( F32 ), kVertexStride },
             { &first.colour.x,    4u * sizeof( F32 ), kVertexStride },
             { &first.texcoord.x,  3u * sizeof( F32 ), kVertexStride },
+            { &first.texcoord1.x, 2u * sizeof( F32 ), kVertexStride },
             { &first.weights.x,   4u * sizeof( F32 ), kVertexStride },
             { &first.indices.x,   4u * sizeof( U8 ),  kVertexStride },
             { &first.weightCount, sizeof( U8 ),       kVertexStride }
@@ -1404,7 +1444,10 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                                  _aiTextureMapMode_Force32Bit,
                                  _aiTextureMapMode_Force32Bit };
 
-    const auto loadTexture = [&material, &textureSearch, source, &materialName](const TextureSlot usage, TextureOperation texOp, const aiString& name, aiTextureMapMode* wrapMode, const bool srgb = false)
+    aiTextureType lastType = aiTextureType_NONE;
+    U32 lastIndex = 0u;
+
+    const auto loadTexture = [&](const TextureSlot usage, TextureOperation texOp, const aiString& name, aiTextureMapMode* wrapMode, const bool srgb = false)
     {
         DIVIDE_ASSERT(name.length > 0);
 
@@ -1444,6 +1487,24 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             texture.alphaForTransparency(usage == TextureSlot::UNIT0 ||
                                          usage == TextureSlot::UNIT1 ||
                                          usage == TextureSlot::OPACITY);
+            texture.uvSet(to_U8(std::min(uvInd, to_U32(U8_MAX))));
+
+            aiUVTransform uvTransform{};
+            if (AI_SUCCESS == mat->Get(_AI_MATKEY_UVTRANSFORM_BASE, to_U32(lastType), lastIndex, uvTransform))
+            {
+                const float2 translation{ uvTransform.mTranslation.x, uvTransform.mTranslation.y };
+                const float2 scaling{ uvTransform.mScaling.x, uvTransform.mScaling.y };
+                UVTransform transform{};
+                if (isGLTFMaterial)
+                {
+                    transform = UVTransformFromAssimpGLTF(translation, scaling, uvTransform.mRotation);
+                }
+                else if (!UVTransformFromAssimp(translation, scaling, uvTransform.mRotation, transform))
+                {
+                    Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_UV_TRANSFORM_SHEAR"), materialName.c_str(), name.C_Str());
+                }
+                texture.uvTransform(transform);
+            }
 
             material._textures[to_base(usage)] = texture;
         }
@@ -1454,6 +1515,9 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
     const auto getTexture = [&](const aiTextureType type, const U32 index)
     {
         std::fill_n(mode, 3, _aiTextureMapMode_Force32Bit);
+        uvInd = 0u;
+        lastType = type;
+        lastIndex = index;
         return mat->GetTexture(type, index, &tName, &mapping, &uvInd, &blend, &op, mode);
     };
 

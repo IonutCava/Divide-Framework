@@ -9,7 +9,7 @@ the editor's Debug Objects menu) and `DamagedHelmet` is used by
 `Projects/Rendering Experiments/Scenes/TestPBR`.
 
 - Source commit: `e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea`.
-- 135 models, 617 files, 525 MB.
+- 138 models, 632 files, 536 MB.
 - Every file under `Models/` and `LICENSES/` is an unmodified copy of the upstream file.
 
 ## These files are not under the repository's MIT licence
@@ -85,8 +85,8 @@ resolve here: see the upstream page of the model.
 
 ## Which variant is stored
 
-Each model is stored once. It is the `.glb` when upstream provides one (102 models) and the plain
-`.gltf` otherwise (30 models). `DamagedHelmet` stays a plain `.gltf` because the TestPBR scene
+Each model is stored once. It is the `.glb` when upstream provides one (104 models) and the plain
+`.gltf` otherwise (31 models). `DamagedHelmet` stays a plain `.gltf` because the TestPBR scene
 documents its texture files. `BrainStem`, `CesiumMan`, `Duck` are stored as their Draco-compressed variant
 (`glTF-Draco/`), so the scene covers the Draco decoder: a skinned model, a large one and a small
 one. Other upstream variants (KTX2/BasisU, meshopt, WebP, embedded base64, quantized) are not
@@ -98,10 +98,6 @@ twice.
 The engine cannot load or draw these upstream models yet. They are left out instead of being
 shown wrongly. Add a model here, with its node in the TestGLTF scene, when its reason is gone.
 
-Models that still show something useful without a feature are included and drawn without it.
-For example, `CompareSpecular` and `SpecularTest` are drawn without their `KHR_materials_specular`
-term. The known gaps are listed under "glTF import" in `docs/architecture/asset-pipeline.md`.
-
 | Model | Reason |
 |---|---|
 | `AnimationPointerUVs` | It requires `KHR_lights_punctual`: lights stored in a model are not imported. |
@@ -110,18 +106,21 @@ term. The known gaps are listed under "glTF import" in `docs/architecture/asset-
 | `CubeVisibility` | It requires `KHR_node_visibility`: node visibility is not read. |
 | `DiffuseTransmissionTest` | It requires `KHR_lights_punctual`: lights stored in a model are not imported. |
 | `DirectionalLight` | It requires `KHR_lights_punctual`: lights stored in a model are not imported. |
-| `GlamVelvetSofa` | It requires `KHR_texture_transform` with different transforms on textures that share a UV set: the importer can only bake one transform per UV set. |
 | `LightVisibility` | It requires `KHR_lights_punctual` and `KHR_node_visibility`: lights stored in a model are not imported; node visibility is not read. |
 | `NodePerformanceTest` | Its 10,000 mesh nodes are more than the engine can hold in one scene (`Config::MAX_VISIBLE_NODES` is 8,192); the load crashed while the nodes were being added. |
 | `PlaysetLightTest` | It requires `KHR_lights_punctual`: lights stored in a model are not imported. |
-| `PotOfCoalsAnimationPointer` | It requires `KHR_materials_specular` and `KHR_materials_transmission` and `KHR_materials_volume`: the specular strength and colour factors are not read; there is no transmission; there is no volume absorption. It requires `KHR_texture_transform` with different transforms on textures that share a UV set: the importer can only bake one transform per UV set. |
+| `PotOfCoalsAnimationPointer` | It requires `KHR_materials_specular` and `KHR_materials_transmission` and `KHR_materials_volume`: the specular strength and colour factors are not read; there is no transmission; there is no volume absorption. |
 | `RecursiveSkeletons` | Its skeleton has more nodes than one bone buffer holds (`Config::MAX_BONE_COUNT_PER_NODE` is 128), so the import is rejected. |
-| `ScatterAnemone` | It requires `KHR_lights_punctual` and `KHR_materials_transmission` and `KHR_materials_volume`: lights stored in a model are not imported; there is no transmission; there is no volume absorption. It requires `KHR_texture_transform` with different transforms on textures that share a UV set: the importer can only bake one transform per UV set. |
-| `SheenChair` | It requires `KHR_texture_transform` with different transforms on textures that share a UV set: the importer can only bake one transform per UV set. |
-| `SheenCloth` | It requires `KHR_texture_transform` with different transforms on textures that share a UV set: the importer can only bake one transform per UV set. |
+| `ScatterAnemone` | It requires `KHR_lights_punctual` and `KHR_materials_transmission` and `KHR_materials_volume`: lights stored in a model are not imported; there is no transmission; there is no volume absorption. |
 | `SheenTestGrid` | It requires `KHR_materials_sheen`: there is no sheen lobe. |
 | `SheenWoodLeatherSofa` | Every texture is WebP (`EXT_texture_webp` is required) and the engine has no WebP decoder. |
 | `SpecularSilkPouf` | It requires `KHR_materials_sheen` and `KHR_materials_specular`: there is no sheen lobe; the specular strength and colour factors are not read. |
+
+Included models can still use a feature the engine lacks; they are drawn without it (see the known
+gaps in `docs/architecture/asset-pipeline.md`, "glTF import"). `ChairDamaskPurplegold`,
+`CompareSheen`, `GlamVelvetSofa`, `SheenChair`, `SheenCloth` and `ToyCar` use `KHR_materials_sheen`
+and are drawn without the sheen lobe. `GlamVelvetSofa`, `SheenChair` and `SheenCloth` are here for
+their per-texture UV transforms, which the engine draws.
 
 ## Models
 
@@ -189,6 +188,7 @@ term. The known gaps are listed under "glTF import" in `docs/architecture/asset-
 | `EnvironmentTest` | .gltf | LicenseRef-Adobe-Stock | Adobe |
 | `FlightHelmet` | .gltf | CC0-1.0 | Public |
 | `Fox` | .glb | CC0-1.0, CC-BY-4.0 | Public, tomkranis, @AsoboStudio and @scurest |
+| `GlamVelvetSofa` | .glb | CC-BY-4.0 | Wayfair, LLC |
 | `GlassBrokenWindow` | .glb | CC-BY-4.0 | Wayfair |
 | `GlassHurricaneCandleHolder` | .glb | CC-BY-4.0, LicenseRef-LegalMark-Khronos | Wayfair, LLC, Khronos Group |
 | `GlassVaseFlowers` | .glb | CC0-1.0 | Public |
@@ -227,6 +227,8 @@ term. The known gaps are listed under "glTF import" in `docs/architecture/asset-
 | `ScatterTest` | .glb | CC-BY-4.0, LicenseRef-LegalMark-Khronos | Darmstadt Graphics Group GmbH, Khronos Group |
 | `ScatteringSkull` | .glb | CC0-1.0 | Public |
 | `SciFiHelmet` | .gltf | CC0-1.0 | Public |
+| `SheenChair` | .glb | CC0-1.0 | Wayfair, LLC |
+| `SheenCloth` | .gltf | CC0-1.0 | Microsoft |
 | `SimpleInstancing` | .glb | CC0-1.0 | Public |
 | `SimpleMaterial` | .gltf | CC0-1.0 | Public |
 | `SimpleMeshes` | .gltf | CC0-1.0 | Public |
