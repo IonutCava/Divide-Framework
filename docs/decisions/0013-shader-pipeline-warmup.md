@@ -19,7 +19,7 @@ replaces these figures.
 | | cold (`Cache/Shaders` deleted) | warm |
 |---|---|---|
 | Stage cache | 62 hits, 259 misses, 95.3 s summed across loader threads | 321 hits, 0 misses, 222 ms |
-| Pipeline creations (include eager wireframe) | 287: 165 misses cost 15.17 s on the render thread (about 92 ms each), 122 hits | 380, all hits, 42 ms (0.11 ms each) |
+| Pipeline creations (include eager wireframe) | 287: 165 misses cost 15.17 s on the render thread (about 92 ms each), 122 hits | 380, all hits, 42 ms (0.11 ms each); from the older eager-wireframe binary, master today is 212 + 21 + 190 = 423 |
 | Pipelines created after `SCENE_READY` (include eager wireframe) | 158 (presents 1-30) | 99 (presents 1-5) |
 | Programs ready at the reveal | 115 of 166; 51 arrive later | 163 of 166 |
 
@@ -65,20 +65,27 @@ the first on-screen frames free of compilation.
    conditions. `Config::Startup::SPLASH_REVEAL_TIMEOUT_MS` (15 s) keeps its
    meaning as the bound of the synchronous warm-up loop. See
    [Reveal cap](../architecture/shader-descriptors.md#reveal-cap).
-3. **Local records only.** Records live under `Cache/Shaders/` and are never
-   committed. A record depends on the GPU, driver and shader variant, so a
-   committed seed would be wrong on most machines. Committed seeds may be
-   reconsidered later.
+3. **Local records only.** Records live under `Cache/Warmup/` and are never
+   committed. They hold descriptors, not driver output, but they describe what
+   one machine's build and scene bound, so a committed seed would go stale and
+   mismatch other builds. Committed seeds may be reconsidered later. Wiping the
+   whole cache (the editor's "Clear All Cache Items") removes records too, by
+   design.
 4. **Binary format.** The record is a `ByteBuffer` file with a versioned
    header, in the same style as the other cache files, validated on load and
    ignored when invalid.
 5. **Pipeline priming on workers.** Recorded pipelines are built on worker
    threads and destroyed at once, so the first real bind is a `VkPipelineCache`
-   hit. The render thread and the `RENDERER` pool never run priming.
-6. **Wireframe variants are excluded and counted apart.** On master
+   hit. The render thread and the `RENDERER` pool never run priming, and at
+   most (workers - 1) builds run at once, never fewer than one, where workers
+   is the size of the pool doing the priming. Priming bypasses the `WARMUP`
+   counters, which describe render-thread creations only.
+6. **Derived wireframe variants are excluded and counted apart.** On master
    `VK_API::bindPipeline` builds a wireframe pipeline next to every triangle
-   pipeline, eagerly. Wireframe is a debug view reachable only from the
-   editor's "Render wireframe" menu item, so it is never recorded or primed.
+   pipeline as the derived `_vkPipelineWireframe` debug variant, eagerly. The
+   variant is never recorded or primed. A material whose own fill mode is
+   wireframe has an ordinary primary pipeline, which is recorded, primed and
+   counted like any other.
    #193 (open) makes it lazy, and PR-5 depends on #193 landing first. The
    counters report wireframe pipelines in their own fields, and the
    `postRevealPso*` fields cover graphics and compute only.
