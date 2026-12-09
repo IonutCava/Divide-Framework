@@ -13,6 +13,16 @@
 
 namespace Divide
 {
+    namespace
+    {
+        [[nodiscard]] U64 FileSizeOf( const std::filesystem::path& path )
+        {
+            U64 size = 0u;
+            REQUIRE( fileSize( ResourcePath{ path }, size ) == FileError::NONE );
+            return size;
+        }
+    }
+
 #if !defined(IS_MACOS_BUILD)
     namespace
     {
@@ -86,13 +96,6 @@ namespace Divide
                 }
             }
             return bytes;
-        }
-
-        [[nodiscard]] U64 FileSizeOf( const std::filesystem::path& path )
-        {
-            U64 size = 0u;
-            REQUIRE( fileSize( ResourcePath{ path }, size ) == FileError::NONE );
-            return size;
         }
 
         [[nodiscard]] bool WriteBitmap( const std::filesystem::path& path, const std::vector<U8>& bytes )
