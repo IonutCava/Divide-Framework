@@ -78,6 +78,9 @@ class AIEntity final : public GUIDWrapper {
 
     /// Queues the message in the receiver's inbox. The receiver handles it at the start of its next processInput.
     void sendMessage(AIEntity& receiver,  AIMsg msg, const std::any& msg_content);
+    /// Every constructed entity, whether or not it belongs to a team. Entities are destroyed outside AIManager::update,
+    /// so a pointer found from an AI task stays valid for the rest of that update.
+    [[nodiscard]] static AIEntity* FindLiveEntity(I64 entityGUID);
 
     [[nodiscard]] Sensor* getSensor(SensorType type);
 

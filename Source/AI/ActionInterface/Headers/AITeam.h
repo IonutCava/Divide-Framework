@@ -100,8 +100,6 @@ class AITeam final : public GUIDWrapper {
     }
 
     const TeamMap& getTeamMembers() const { return _team; }
-    [[nodiscard]] AIEntity* findTeamMember(I64 entityGUID) const;
-    [[nodiscard]] AIManager& parentManager() const noexcept { return _parentManager; }
     MemberVariable& getMemberVariable() { return _memberVariable; }
 
     void clearOrders() {

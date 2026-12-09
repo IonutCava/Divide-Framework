@@ -39,7 +39,7 @@ namespace Divide::AI
     struct AIMessage
     {
         std::any _content;
-        /// The receiver looks the sender up by GUID when it handles the message, so a sender deleted in between is skipped
+        /// The receiver looks the sender up with AIEntity::FindLiveEntity when it handles the message, so a destroyed sender is skipped
         I64 _senderGUID{ -1 };
         AIMsg _type{};
     };

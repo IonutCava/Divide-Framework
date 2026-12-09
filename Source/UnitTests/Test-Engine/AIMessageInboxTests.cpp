@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "AI/Headers/AIEntity.h"
 #include "AI/Headers/AIMessageInbox.h"
 
 namespace Divide
@@ -14,6 +15,18 @@ namespace Divide
         {
             return AI::AIMessage{ ._content = (producer << 16u) | sequence, ._type = static_cast<AI::AIMsg>(producer) };
         }
+    }
+
+    TEST_CASE( "AI message senders resolve while they exist, with or without a team", "[ai]" )
+    {
+        I64 senderGUID = -1;
+        {
+            AI::AIEntity sender{ nullptr, float3{}, "sender" };
+            senderGUID = sender.getGUID();
+            REQUIRE( sender.getTeam() == nullptr );
+            CHECK( AI::AIEntity::FindLiveEntity( senderGUID ) == &sender );
+        }
+        CHECK( AI::AIEntity::FindLiveEntity( senderGUID ) == nullptr );
     }
 
     TEST_CASE( "AI message inbox holds messages until the owner drains it", "[ai]" )

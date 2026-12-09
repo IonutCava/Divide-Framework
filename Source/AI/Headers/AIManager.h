@@ -84,8 +84,6 @@ class AIManager final : public SceneComponent
     /// Remove an AI Entity from all teams. Entities can be added to multiple teams.
     /// Caller is responsible for the lifetime of entity
     void unregisterEntity(AIEntity* entity);
-    /// Like getTeamByID, this reads the team list without _updateMutex: call it from AI tasks inside update(), which holds that lock
-    [[nodiscard]] AIEntity* findEntity(I64 entityGUID) const;
     inline AITeam* getTeamByID(const U32 AITeamID)
     {
         if (AITeamID != U32_MAX)

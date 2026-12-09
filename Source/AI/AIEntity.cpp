@@ -4,7 +4,6 @@
 
 #include "AI/PathFinding/Headers/DivideCrowd.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMesh.h"
-#include "AI/Headers/AIManager.h"
 #include "AI/ActionInterface/Headers/AITeam.h"
 #include "AI/ActionInterface/Headers/AIProcessor.h"
 
@@ -18,6 +17,12 @@ constexpr F32 DESTINATION_RADIUS = 2.f;
 constexpr F32 DESTINATION_RADIUS_SQ = DESTINATION_RADIUS *
                                       DESTINATION_RADIUS;
 constexpr F32 DESTINATION_RADIUS_F = to_F32(DESTINATION_RADIUS);
+
+namespace
+{
+    SharedMutex g_liveEntitiesLock;
+    NO_DESTROY hashMap<I64, AIEntity*> g_liveEntities;
+}
 
 AIEntity::AIEntity( NPC* parent, const float3& currentPosition, std::string_view name)
     : GUIDWrapper(),
@@ -35,13 +40,16 @@ AIEntity::AIEntity( NPC* parent, const float3& currentPosition, std::string_view
 {
     _currentPosition.set(currentPosition);
     _agentRadiusCategory = PresetAgentRadius::AGENT_RADIUS_SMALL;
+
+    LockGuard<SharedMutex> w_lock(g_liveEntitiesLock);
+    g_liveEntities.emplace(getGUID(), this);
 }
 
 AIEntity::~AIEntity()
 {
-    if (_teamPtr != nullptr)
     {
-        _teamPtr->removeTeamMember(this);
+        LockGuard<SharedMutex> w_lock(g_liveEntitiesLock);
+        g_liveEntities.erase(getGUID());
     }
 
     unload();
@@ -103,17 +111,24 @@ void AIEntity::receiveMessage(AIEntity& sender,
 void AIEntity::processMessages() {
     _inbox.drain([this](const AIMessage& message)
     {
-        if (_processor == nullptr || _teamPtr == nullptr)
+        if (_processor == nullptr)
         {
             return;
         }
 
-        AIEntity* sender = _teamPtr->parentManager().findEntity(message._senderGUID);
+        AIEntity* sender = FindLiveEntity(message._senderGUID);
         if (sender != nullptr)
         {
             _processor->processMessage(*sender, message._type, message._content);
         }
     });
+}
+
+AIEntity* AIEntity::FindLiveEntity(const I64 entityGUID)
+{
+    SharedLock<SharedMutex> r_lock(g_liveEntitiesLock);
+    const auto it = g_liveEntities.find(entityGUID);
+    return it != std::cend(g_liveEntities) ? it->second : nullptr;
 }
 
 Sensor* AIEntity::getSensor(const SensorType type) {
