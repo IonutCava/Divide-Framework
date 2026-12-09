@@ -102,6 +102,7 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     void buildDrawCommands(SceneGraphNode* sgn, GenericDrawCommandContainer& cmdsOut) override;
 
     void postLoad(SceneGraphNode* sgn) override;
+    void onEditorFieldsLoaded() override;
 
     void prepareRender(SceneGraphNode* sgn,
                        RenderingComponent& rComp,

@@ -40,6 +40,11 @@
 
 namespace Divide {
 
+namespace Attorney
+{
+    class SkyTestAccess;
+}
+
 class GFXDevice;
 struct PushConstantsStruct;
 
@@ -114,6 +119,7 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
 
    protected:
     void postLoad(SceneGraphNode* sgn) override;
+    void onEditorFieldsLoaded() override;
 
     void sceneUpdate(U64 deltaTimeUS, SceneGraphNode* sgn, SceneState& sceneState) override;
 
@@ -134,6 +140,9 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     bool load( PlatformContext& context ) override;
 
     void setSkyShaderData( RenderStagePass renderStagePass, PushConstantsStruct& constantsInOut);
+
+    friend class Attorney::SkyTestAccess;
+    void registerEditorFields( PlatformContext& context );
 
 protected:
     Sun _sun;
