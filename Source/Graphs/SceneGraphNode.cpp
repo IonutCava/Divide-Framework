@@ -1438,7 +1438,8 @@ void SceneGraphNode::updateCollisions( const SceneGraphNode& parentNode, Interse
         return;
     }
 
-    if ( Collision( *boundsA, *boundsB) )
+    // SceneGraph::HandleIntersection only acts on pairs of rigid bodies
+    if ( parentNode.get<RigidBodyComponent>() != nullptr && Collision( *boundsA, *boundsB ) )
     {
         LockGuard<Mutex> w_lock(intersectionsLock);
         IntersectionRecord& ir = intersections.emplace_back();

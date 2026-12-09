@@ -142,6 +142,12 @@ class TaskPool final : public GUIDWrapper {
     /// <returns>Returns true if a task was executed, false otherwise.</returns>
     bool threadWaiting();
 
+    /// While a thread holds a block, its threadWaiting() calls leave Parallel_For helpers queued.
+    /// A thread that owns an exclusive resource must not pick up unrelated fan-out work that may ask for the same resource.
+    /// Skipping helpers never stalls a Parallel_For: its caller runs every partition no helper claimed.
+    static void PushParallelForHelperBlock() noexcept;
+    static void PopParallelForHelperBlock() noexcept;
+
     /// <summary>
     /// Wait for all jobs to finish and optionally flush the callback queue.
     /// </summary>
