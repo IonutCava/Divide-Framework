@@ -85,6 +85,17 @@ Planned for step 3, for both pose sources. Switching clips fades smoothly instea
 - Culling bounds for a baked character are the union of the per-clip bounds of every clip active in any layer.
 - The GPU source in step 5 evaluates the same stack: up to eight clip samples per character, with masks in a shared buffer.
 
+### Morph targets
+
+Planned as step 7. Nothing imports morph targets today. This section fixes the shape so the earlier steps leave room for it.
+
+- **Data.** A morph target stores sparse position, normal and tangent offsets: only the vertices it moves, sorted by vertex index. The importer reads them from assimp's `aiMesh::mAnimMeshes` and stores them in the mesh cache.
+- **Weights in clips.** Morph weights are one more track in an `AnimationClip`: one float per target per sample, on the same grid and sampled the same way as joint transforms. Weights interpolate linearly, so layers and crossfades blend them like any other value, and a mask can select a set of targets, for example a face layer.
+- **Order.** Morph offsets apply to the bind-pose vertex before skinning, as glTF specifies. Skinning then uses the morphed position, normal and tangent.
+- **Where it runs.** The step 4 compute pass applies active targets, then skins, writing into the vertex pool. Morphing characters always get pool space. Under D7, a character that does not fit in a frame normally falls back to vertex-shader skinning, but the vertex shader does not apply morphs. So when the pool is short, characters without morphs fall back first. The pool grows from demand until every morphing character fits.
+- **Bounds.** At load, each palette entry's cull and hit boxes grow by the largest offset any of its vertices can reach with all of that vertex's targets at their largest weight in any clip. Ray and culling tests stay the same box tests.
+- **Budgets.** Morph memory is 36 bytes per moved vertex per target (three `float3` offsets) before compression. Step 7 states the GPU cost per active target.
+
 ## Data formats
 
 Implemented.
@@ -246,6 +257,7 @@ These budgets are targets until step 3 measures the test scene.
 4. **Planned.** Compute skinning into a demand-sized vertex pool, with motion vectors from the previous frame's buffer.
 5. **Planned.** The GPU pose source for baked characters, with the same layers, masks and crossfades as the CPU.
 6. **Planned.** IK, then ragdoll, as live stages.
+7. **Planned.** [Morph targets](#morph-targets): import, weight tracks in clips, and a morph stage before skinning in the compute pass.
 
 ## Invariants
 

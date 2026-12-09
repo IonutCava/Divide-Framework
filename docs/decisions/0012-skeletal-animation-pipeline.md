@@ -29,6 +29,7 @@ Status: in progress. Step 1 of [Skeletal animation](../architecture/animation.md
 - **D7. No skinning cap.** The pre-skinned vertex pool is sized from demand and never freezes or drops a character. A character that does not fit in a frame is skinned in the vertex shader from the same palette for that frame.
 - **D8. Greybox test character.** A procedural character with configurable joint, vertex and clip counts is the test asset for the whole series. It produces the same structures the importer produces.
 - **D9. Layers and crossfade.** Each character plays a fixed stack of up to four layers. Each layer crossfades between at most two clips and can be limited to part of the skeleton by a per-joint mask. Both pose sources evaluate the same stack, so the GPU source is designed for several clips per character from the start. See [layers and crossfade](../architecture/animation.md#layers-and-crossfade).
+- **D10. Morph targets.** Morph weights are tracks in the same clips and blend through the same layers. Sparse offsets apply before skinning, in the compute pass only. Morphing characters always get vertex-pool space, and characters without morphs take the vertex-shader fallback first. Joint bounds grow at load to cover the largest reachable offset. See [morph targets](../architecture/animation.md#morph-targets).
 
 ## Consequences
 
