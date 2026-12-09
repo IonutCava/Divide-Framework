@@ -324,7 +324,10 @@ namespace Divide
 
     void SceneGraph::onNodeSpatialChange( const SceneGraphNode& node, const bool poseInterpolates )
     {
-        _updateStats._spatialProcessed.fetch_add( 1u, std::memory_order_relaxed );
+        if ( _measureUpdateStats ) [[unlikely]]
+        {
+            _updateStats._spatialProcessed.fetch_add( 1u, std::memory_order_relaxed );
+        }
         invalidateWorldAO(node);
         BoundsComponent* bComp = node.get<BoundsComponent>();
         if ( bComp != nullptr )
@@ -340,8 +343,12 @@ namespace Divide
             // Intersection records only matter for pairs of rigid bodies (see HandleIntersection), and each test walks the whole graph
             if ( bComp->collisionsEnabled() && node.get<RigidBodyComponent>() != nullptr )
             {
-                _updateStats._collisionWalks.fetch_add( 1u, std::memory_order_relaxed );
-                _updateStats._collisionNodesVisited.fetch_add( Attorney::SceneGraphNodeSceneGraph::updateCollisions( node, *getRoot(), _intersectionsCache, _intersectionsLock ), std::memory_order_relaxed );
+                const U32 visited = Attorney::SceneGraphNodeSceneGraph::updateCollisions( node, *getRoot(), _intersectionsCache, _intersectionsLock );
+                if ( _measureUpdateStats ) [[unlikely]]
+                {
+                    _updateStats._collisionWalks.fetch_add( 1u, std::memory_order_relaxed );
+                    _updateStats._collisionNodesVisited.fetch_add( visited, std::memory_order_relaxed );
+                }
             }
         }
 
@@ -505,8 +512,7 @@ namespace Divide
 
     void SceneGraph::logUpdateStats()
     {
-        constexpr U32 g_statsWindowPresents = 8u;
-        if ( ++_statsPresents < g_statsWindowPresents )
+        if ( ++_statsPresents < Config::SmokeCapture::SCENE_GRAPH_STATS_INTERVAL_PRESENTS )
         {
             return;
         }
@@ -534,7 +540,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        if ( RenderSmokeTest::Enabled() ) [[unlikely]]
+        if ( RenderSmokeTest::PerfModeRequested() ) [[unlikely]]
         {
             logUpdateStats();
         }
@@ -669,9 +675,13 @@ namespace Divide
             {
                 _processingNodeEventsActive = false;
             };
-            const bool measureStats = RenderSmokeTest::Enabled();
+            _measureUpdateStats = RenderSmokeTest::PerfModeRequested();
+            const bool measureStats = _measureUpdateStats;
             const auto eventQueueStart = measureStats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-            _updateStats._eventNodes.fetch_add( to_U32( _processingNodeEvents.size() ), std::memory_order_relaxed );
+            if ( measureStats ) [[unlikely]]
+            {
+                _updateStats._eventNodes.fetch_add( to_U32( _processingNodeEvents.size() ), std::memory_order_relaxed );
+            }
             Parallel_For
             ( 
                 threadPool,

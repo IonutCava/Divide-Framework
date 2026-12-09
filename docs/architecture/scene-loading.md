@@ -294,10 +294,12 @@ may cost (`Source/Graphs/Headers/SceneNodeNotifications.h`):
   after load must not cost spatial work.
 - The pass changes no graph structure and loads nothing; it only records invalidations that
   render, probes and the intersection pass consume later in the same frame.
-- Inspection: with the smoke harness enabled (`RenderSmokeTest::Enabled()`),
+- Inspection: in smoke perf mode (`-PerfMode`, `RenderSmokeTest::PerfModeRequested()`),
   `SceneGraph::frameEnded` logs `[PerfMetrics] sceneGraph presents= updates= eventNodes=
   shaderReady= spatialRequests= spatialProcessed= collisionWalks= collisionNodesVisited=
-  eventQueueMS total= max=` every 8 presents that drained at least one node. `eventNodes` is
+  eventQueueMS total= max=` every `Config::SmokeCapture::SCENE_GRAPH_STATS_INTERVAL_PRESENTS`
+  (8) presents that drained at least one node. Outside perf mode the counters are not
+  incremented at all, so ordinary runs pay nothing for them. `eventNodes` is
   nodes drained, `shaderReady` the raw ready events, `spatialRequests` the events that asked
   for a spatial change and `spatialProcessed` the calls made after coalescing;
   `collisionWalks` and `collisionNodesVisited` are the rigid-body collision walks and the nodes

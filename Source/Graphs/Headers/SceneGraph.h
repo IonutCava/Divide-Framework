@@ -173,6 +173,7 @@ class SceneGraph final : NonCopyable,
     const ECS::ECSEngine& GetECSEngine() const noexcept { return _ecsEngine; }
 
     [[nodiscard]] SceneGraphUpdateStats& updateStats() noexcept { return _updateStats; }
+    [[nodiscard]] bool measuringUpdateStats() const noexcept { return _measureUpdateStats; }
 
     /// One game tick of physics: sync existing bodies, then step and write back unless paused (gameTickUS 0).
     /// Runs before the ECS update so write-back resolves into transforms and bounds within the same tick.
@@ -227,6 +228,8 @@ class SceneGraph final : NonCopyable,
     fixed_vector<SceneGraphNode*, 1024, true> _nodeEventQueue;
     fixed_vector<SceneGraphNode*, 1024, true> _processingNodeEvents;
     bool _processingNodeEventsActive = false;
+    /// Set once per update before the event drain; workers only read it
+    bool _measureUpdateStats = false;
 
     SceneGraphUpdateStats _updateStats;
     U64 _statsEventQueueUS = 0u;

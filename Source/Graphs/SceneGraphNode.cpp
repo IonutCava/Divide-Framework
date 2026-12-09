@@ -826,7 +826,10 @@ void SceneGraphNode::processEvents()
             case ECS::CustomEvent::Type::NewShaderReady:
             {
                 PROFILE_SCOPE("NewShaderReady", Profiler::Category::Scene );
-                sceneGraph()->updateStats()._shaderReadyEvents.fetch_add( 1u, std::memory_order_relaxed );
+                if ( sceneGraph()->measuringUpdateStats() ) [[unlikely]]
+                {
+                    sceneGraph()->updateStats()._shaderReadyEvents.fetch_add( 1u, std::memory_order_relaxed );
+                }
             } break;
             case ECS::CustomEvent::Type::AnimationChanged:
             case ECS::CustomEvent::Type::AnimationReSync:
@@ -868,7 +871,10 @@ void SceneGraphNode::processEvents()
     }
     if ( notifications.has( NodeNotification::SPATIAL_CHANGED ) )
     {
-        graph->updateStats()._spatialRequests.fetch_add( notifications._spatialRequests, std::memory_order_relaxed );
+        if ( graph->measuringUpdateStats() ) [[unlikely]]
+        {
+            graph->updateStats()._spatialRequests.fetch_add( notifications._spatialRequests, std::memory_order_relaxed );
+        }
         Attorney::SceneGraphSGN::onNodeSpatialChange( graph, *this, notifications.has( NodeNotification::POSE_INTERPOLATES ) );
     }
 }
