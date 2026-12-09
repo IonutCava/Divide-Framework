@@ -103,6 +103,10 @@ namespace Attorney
         }
 
         static void EraseAtom( const U64 atomID ) { ShaderProgram::EraseAtom( atomID ); }
+
+        static void QueueRecompile( ShaderProgram* program ) { ShaderProgram::QueueRecompile( program ); }
+        static auto& RecompileQueue() { return ShaderProgram::s_recompileQueue.get_container(); }
+        static auto& FailedRecompileQueue() { return ShaderProgram::s_recompileFailedQueue.get_container(); }
     };
 }
 
@@ -313,6 +317,38 @@ namespace
 #undef _LIGHTING_CALC_FRAG_
 #undef _MATERIAL_DATA_FRAG_
     }
+}
+
+TEST_CASE( "Shader recompile requests queue each program once and replace its pending retry", "[shader]" )
+{
+    auto& queued = Attorney::ShaderProgramTestAccess::RecompileQueue();
+    auto& failed = Attorney::ShaderProgramTestAccess::FailedRecompileQueue();
+    const auto previousQueued = queued;
+    const auto previousFailed = failed;
+    SCOPE_EXIT
+    {
+        queued = previousQueued;
+        failed = previousFailed;
+    };
+    queued.clear();
+    failed.clear();
+
+    // The queue only compares program addresses, so placeholder storage stands in for real programs
+    std::array<std::byte, 2u> placeholders{};
+    ShaderProgram* const first = reinterpret_cast<ShaderProgram*>( &placeholders[0] );
+    ShaderProgram* const second = reinterpret_cast<ShaderProgram*>( &placeholders[1] );
+
+    Attorney::ShaderProgramTestAccess::QueueRecompile( first );
+    Attorney::ShaderProgramTestAccess::QueueRecompile( first );
+    REQUIRE( queued.size() == 1u );
+    CHECK( queued[0]._program == first );
+
+    failed.push_back( { ._program = second, ._queueDelay = 5u, ._queueDelayHighWaterMark = 5u } );
+    Attorney::ShaderProgramTestAccess::QueueRecompile( second );
+    CHECK( failed.empty() );
+    REQUIRE( queued.size() == 2u );
+    CHECK( queued[1]._program == second );
+    CHECK( queued[1]._queueDelay == 0u );
 }
 
 TEST_CASE( "SSAO attenuates indirect lighting without dimming direct light, emission, reflections, or fog", "[shader][ssao]" )

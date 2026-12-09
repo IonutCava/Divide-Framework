@@ -1414,6 +1414,8 @@ namespace Divide
         {
             // Else, recompile the top program from the queue
             ShaderQueueEntry entry = s_recompileQueue.top();
+            s_recompileQueue.pop();
+            EraseQueued( s_recompileFailedQueue, entry._program );
             if ( !entry._program->recompile() )
             {
                 Console::errorfn( LOCALE_STR( "ERROR_SHADER_RECOMPILE_FAILED" ), entry._program->resourceName().c_str() );
@@ -1426,9 +1428,31 @@ namespace Divide
                 }
                 s_recompileFailedQueue.push(entry);
             }
-
-            s_recompileQueue.pop();
         }
+    }
+
+    void ShaderProgram::EraseQueued( ShaderQueue& queue, const ShaderProgram* program )
+    {
+        auto& entries = queue.get_container();
+        entries.erase( eastl::remove_if( entries.begin(), entries.end(),
+                                         [program]( const ShaderQueueEntry& entry )
+                                         {
+                                             return entry._program == program;
+                                         } ),
+                       entries.end() );
+    }
+
+    void ShaderProgram::QueueRecompile( ShaderProgram* program )
+    {
+        EraseQueued( s_recompileFailedQueue, program );
+        for ( const ShaderQueueEntry& entry : s_recompileQueue.get_container() )
+        {
+            if ( entry._program == program )
+            {
+                return;
+            }
+        }
+        s_recompileQueue.push( ShaderQueueEntry{ ._program = program } );
     }
 
     void ShaderProgram::InitStaticData()
@@ -1458,7 +1482,7 @@ namespace Divide
             if ( shaderName.find( name ) != Str<256>::npos || shaderName.compare( name ) == 0 )
             {
                 // We process every partial match. So add it to the recompilation queue
-                s_recompileQueue.push( ShaderQueueEntry{ ._program = program } );
+                QueueRecompile( program );
                 // Mark as found
                 state = true;
             }
@@ -1729,7 +1753,7 @@ namespace Divide
         for ( ShaderProgram* program : s_shaderPrograms )
         {
             DIVIDE_ASSERT ( program != nullptr );
-            s_recompileQueue.push( ShaderQueueEntry{ ._program = program } );
+            QueueRecompile( program );
         }
     }
 
@@ -2836,7 +2860,7 @@ namespace Divide
             {
                 if ( atomID == atomNameHash )
                 {
-                    s_recompileQueue.push( ShaderQueueEntry{ ._program = program } );
+                    QueueRecompile( program );
                     break;
                 }
             }
