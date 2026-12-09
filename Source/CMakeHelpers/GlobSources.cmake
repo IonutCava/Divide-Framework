@@ -23,6 +23,7 @@ set( AI_SOURCE_HEADERS AI/ActionInterface/CustomGOAP/Action.h
                        AI/Sensors/Headers/AudioSensor.h
                        AI/Sensors/Headers/VisualSensor.h
                        AI/Headers/AIEntity.h
+                       AI/Headers/AIMessageInbox.h
                        AI/Headers/AIManager.h
 )
 
@@ -619,6 +620,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Headers/GenericDrawCommand.h
                              Platform/Video/Headers/GenericDrawCommand.inl
                              Platform/Video/Headers/GFXDevice.h
+                             Platform/Video/Headers/GPUAdapter.h
                              Platform/Video/Headers/GFXDevice.inl
                              Platform/Video/Headers/GFXRTPool.h
                              Platform/Video/Headers/GFXShaderData.h
@@ -669,6 +671,8 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/RenderBackend/Vulkan/Buffers/Headers/vkShaderBuffer.h
                              Platform/Video/RenderBackend/Vulkan/Headers/vkDescriptors.h
                              Platform/Video/RenderBackend/Vulkan/Headers/vkDevice.h
+                             Platform/Video/RenderBackend/Vulkan/Headers/vkDeviceSelection.h
+                             Platform/Video/RenderBackend/Vulkan/Headers/vkLoaderMessages.h
                              Platform/Video/RenderBackend/Vulkan/Headers/vkDescriptorState.h
                              Platform/Video/RenderBackend/Vulkan/Headers/vkIMPrimitive.h
                              Platform/Video/RenderBackend/Vulkan/Headers/vkInitializers.h
@@ -946,6 +950,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/unitTestCommon.cpp
                         UnitTests/Test-Engine/AllocationTrackerTestAccess.h
                         UnitTests/Test-Engine/KernelTestAccess.h
+                        UnitTests/Test-Engine/AIMessageInboxTests.cpp
                         UnitTests/Test-Engine/AllocationTrackerTests.cpp
                         UnitTests/Test-Engine/AnimationTests.cpp
                         UnitTests/Test-Engine/SkeletalAnimationTests.cpp
@@ -987,7 +992,9 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
                         UnitTests/Test-Engine/RenderSmokeTests.cpp
+                        UnitTests/Test-Engine/GPUSelectionTests.cpp
                         UnitTests/Test-Engine/RendererTests.cpp
+                        UnitTests/Test-Engine/ResourceDescriptorHashTests.cpp
                         UnitTests/Test-Engine/ResourcePoolTests.cpp
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
@@ -1002,6 +1009,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
                         UnitTests/Test-Engine/SunTests.cpp
+                        UnitTests/Test-Engine/SkyTests.cpp
                         UnitTests/Test-Engine/WaterTests.cpp
                         UnitTests/Test-Engine/XMLParserTests.cpp
                         UnitTests/Test-Engine/XMLGoldenFixtureTests.cpp

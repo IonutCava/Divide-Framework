@@ -119,11 +119,15 @@ namespace Vulkan
     constexpr U64 PIPELINE_CACHE_SAVE_QUIET_US = 2'000'000u;
     /// ...or, while pipelines keep arriving, once the oldest unsaved one has waited this long
     constexpr U64 PIPELINE_CACHE_SAVE_MAX_DELAY_US = 20'000'000u;
+
+    /// vkEnumeratePhysicalDevices returns VK_INCOMPLETE when an adapter appears between its count and data queries.
+    /// Device creation fails after this many incomplete attempts in a row.
+    inline constexpr unsigned char PHYSICAL_DEVICE_ENUMERATION_ATTEMPTS = 4u;
 } // namespace Vulkan
 
 namespace Shaders
 {
-    /// Shader cache folders kept per level (generated header, preprocessor version, compile target): the one in use plus the most recently used others
+    /// Shader cache variant folders kept per build type and backend: the one in use plus the most recently used others
     constexpr size_t MAX_CACHE_VARIANTS = 4u;
     /// A folder used more recently than this is never pruned, so another running instance keeps the folder it is using
     constexpr U64 CACHE_VARIANT_GRACE_HOURS = 24u;
