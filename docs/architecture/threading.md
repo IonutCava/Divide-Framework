@@ -212,6 +212,32 @@ without mutating the graph during traversal. Resolve queued removals against
 live nodes before destruction. Bounds and transforms must be updated before
 concurrent readers use their published snapshots.
 
+AI entities in a team run `processInput`, `processData` and `update` in
+parallel (`AITeam`, through `Parallel_For`). Messages between entities go
+through `AIEntity::sendMessage`, which only queues the message in the
+receiver's `AIMessageInbox` (`Source/AI/Headers/AIMessageInbox.h`). The
+receiver handles it at the start of its own next `processInput`, on its own
+task. So a message sent during a tick reaches its receiver one AI tick later.
+
+- A queued message stores its sender's GUID, not a pointer. The receiver looks
+  the sender up with `AIEntity::FindLiveEntity`, a registry of every
+  constructed entity, when it handles the message. A sender that has left its
+  team, as a unit does in `WarSceneAIProcessor::DIE` right after it sends
+  `HAVE_DIED`, is still found and keeps its team pointer. A destroyed sender
+  is skipped, so deleting a unit's node, for example with the editor's delete
+  action, cannot leave a dangling sender. Entities are destroyed outside
+  `AIManager::update`, through the scene graph's deferred node deletion.
+- Deleting a unit's node does not unregister its `AIEntity` from its team.
+  Scenes must unregister units before deleting them, as
+  `WarScene::removeUnits` does.
+- An entity removed from its team stops running `processInput`, so messages
+  queued to it after that are never handled. They are freed with the entity.
+- The inbox covers messages only. `WarSceneAIProcessor` still shares state
+  across entity tasks without synchronization: the static
+  `_globalWorkingMemory`, unit attributes written by attackers, the team member
+  maps iterated while `DIE` removes a member, and the flag node reparented in
+  `DIE`.
+
 For mapped buffers, uploads, resource retirement, or backend queue changes,
 also read [GPU resources](gpu-resources.md).
 
