@@ -111,6 +111,7 @@ DEFINE_3D_OBJECT_TYPE(Mesh, SceneNodeType::TYPE_MESH)
    protected:
     U64 _lastTimeStamp = 0ull;
     SceneAnimator_uptr _animator;
+    std::once_flag _animationSetupFlag;
     vector<MeshData> _subMeshList;
     MeshNodeData _nodeStructure;
 };

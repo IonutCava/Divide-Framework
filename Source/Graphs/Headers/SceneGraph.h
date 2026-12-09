@@ -185,7 +185,7 @@ class SceneGraph final : NonCopyable,
    private:
     ECS::ECSEngine _ecsEngine;
     ECSManager_uptr _ecsManager;
-    bool _nodeListChanged = false;
+    std::atomic_bool _nodeListChanged{ false };
     bool _unloading = false;
     std::atomic<U64> _staticGeometryRevision{ 1u };
     std::atomic<U64> _worldAORevision{ 1u };
