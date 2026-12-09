@@ -68,6 +68,20 @@ completion callbacks. Queue background work that must never be stolen by a
 task wait (such as navmesh generation and region rebuilds) with
 `TaskPriority::DONT_CARE_NO_IDLE`.
 
+A thread that holds an exclusive resource calls
+`TaskPool::PushParallelForHelperBlock()` and
+`TaskPool::PopParallelForHelperBlock()` around it. While the block is held,
+its waits still run queued tasks but leave `Parallel_For` helpers in the queue.
+This stops a wait from picking up an unrelated partition, such as another scene
+root child, that asks for the same resource and spins on its own lock. Skipped
+helpers cost parallelism only, because a `Parallel_For` caller runs every
+partition no helper claims. `ResourceLoadLock` holds the block for as long as it
+owns a resource hash, because that lock is not reentrant. The block does not
+cover ordinary queued tasks, so a stolen asynchronous `Build` could still ask for
+a hash its thread owns further down the stack. `ResourceLoadLock` tracks the
+hashes each thread owns and treats that case as a fatal unexpected call
+instead of spinning forever.
+
 Asynchronous completion callbacks run on the main thread. A `REALTIME` task and
 its callback run on the calling thread, so they must not synchronously depend
 on the main thread while holding a lock it may need. Callback dispatch releases
