@@ -257,18 +257,8 @@ namespace Divide
             selector.add_required_extension( extension );
         }
 
-        vulkanMinorVersion( Config::MINIMUM_VULKAN_MINOR_VERSION );
-        const vkb::Result<std::vector<vkb::PhysicalDevice>> physicalDeviceSelection = selector.select_devices();
-        const std::vector<vkb::PhysicalDevice> noSuitableDevices{};
-        const std::vector<vkb::PhysicalDevice>& suitableDevices = physicalDeviceSelection ? physicalDeviceSelection.value() : noSuitableDevices;
-
-        RequiredFeatures requiredFeatures{};
-        requiredFeatures._vk10 = vk10features;
-        requiredFeatures._vk11 = vk11features;
-        requiredFeatures._vk12 = vk12features;
-        requiredFeatures._vk13 = vk13features;
-        requiredFeatures._vk14 = vk14features;
-
+        // Enumerate before vk-bootstrap does, so every listed adapter is one vk-bootstrap also evaluated; an adapter
+        // hot-plugged in between is simply not offered until the next start.
         vector<VkPhysicalDevice> physicalDevices;
         const VkResult enumerateResult = VKUtil::EnumerateComplete( [&instance]( U32* count, VkPhysicalDevice* devices )
                                                                     {
@@ -282,6 +272,18 @@ namespace Divide
                               Util::StringFormat( "vkEnumeratePhysicalDevices failed: {}", VKErrorString( enumerateResult ).c_str() ).c_str() );
             return;
         }
+
+        vulkanMinorVersion( Config::MINIMUM_VULKAN_MINOR_VERSION );
+        const vkb::Result<std::vector<vkb::PhysicalDevice>> physicalDeviceSelection = selector.select_devices();
+        const std::vector<vkb::PhysicalDevice> noSuitableDevices{};
+        const std::vector<vkb::PhysicalDevice>& suitableDevices = physicalDeviceSelection ? physicalDeviceSelection.value() : noSuitableDevices;
+
+        RequiredFeatures requiredFeatures{};
+        requiredFeatures._vk10 = vk10features;
+        requiredFeatures._vk11 = vk11features;
+        requiredFeatures._vk12 = vk12features;
+        requiredFeatures._vk13 = vk13features;
+        requiredFeatures._vk14 = vk14features;
 
         vector<size_t> suitableIndex( physicalDevices.size(), INVALID_GPU_ADAPTER_INDEX );
         _gpuSelection._adapters.resize( physicalDevices.size() );

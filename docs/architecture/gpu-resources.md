@@ -58,6 +58,9 @@ between the count and fetch), up to
 `Config::Vulkan::PHYSICAL_DEVICE_ENUMERATION_ATTEMPTS`. If the attempts run out
 or the call returns an error, device creation fails with `ERROR_VK_INIT` naming
 the `VkResult`, before the saved choice is resolved.
+The list is enumerated before vk-bootstrap's `select_devices()`, so every listed
+adapter is one vk-bootstrap also evaluated. An adapter that appears in between
+is not offered until the next start.
 
 **Support.** A GPU is supported when vk-bootstrap
 (`vkb::PhysicalDeviceSelector::select_devices`) accepts it against the
