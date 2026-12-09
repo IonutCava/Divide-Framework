@@ -136,11 +136,16 @@ the gate and the counters do not change.
   after a number of runs bounds that cost.
 - Replay requests each recorded program directly through `CreateResource` from
   a non-blocking `DONT_CARE_NO_IDLE` task on `ASSET_LOADER`, which a waiting
-  thread cannot steal and which never waits, not through `ShaderComputeQueue`,
+  thread cannot steal and which does not wait on its own loads, not through `ShaderComputeQueue`,
   with its own in-flight limit (`Config::Shaders::WARMUP_MAX_PROGRAMS_IN_FLIGHT`,
-  proposed, default 15) counted from loader-side completion, never from a
-  main-thread callback. See
-  [Program replay](../architecture/shader-descriptors.md#program-replay). Materials still step through `ShaderComputeQueue`, which only
+  proposed, default 15) that frees a slot once a request's state is anything
+  other than `RES_CREATED` or `RES_LOADING`, so cache hits and main-thread
+  completions free it too and nothing is counted from a main-thread callback.
+  Replay holds its own reference to every program, and the reveal gate checks
+  every held handle for `RES_LOADED` or failed rather than trusting the task
+  counter. See
+  [Program replay](../architecture/shader-descriptors.md#program-replay).
+  Materials still step through `ShaderComputeQueue`, which only
   advances from `GFXDevice::idle`, but their descriptor hashes now find the
   replayed programs, so those steps become cache hits. PR-4 must measure the idle
   steps materials still need.
