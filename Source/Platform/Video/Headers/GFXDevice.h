@@ -40,6 +40,7 @@
 #include "CullCounterReadbackState.h"
 #include "PushConstants.h"
 #include "RenderAPIWrapper.h"
+#include "GPUAdapter.h"
 #include "RenderStagePass.h"
 #include "IMPrimitiveDescriptors.h"
 #include "ResourceBindingMetrics.h"
@@ -475,6 +476,12 @@ public:  // Accessors and Mutators
     static const DeviceInformation& GetDeviceInformation() noexcept;
     static void OverrideDeviceInformation(const DeviceInformation& info) noexcept;
 
+    /// Every GPU the backend can see and the one in use. Empty for backends that cannot enumerate GPUs.
+    [[nodiscard]] static const GPUSelectionState& GetGPUSelection() noexcept;
+    static void OverrideGPUSelection(const GPUSelectionState& state);
+    /// Saves 'adapter' (nullptr = automatic) as the GPU to use from the next start.
+    static void SetPreferredGPU(Configuration& config, const GPUAdapterInfo* adapter);
+
     [[nodiscard]] static bool IsSubmitCommand(GFX::CommandType type) noexcept;
 
     static void AddDebugMessage(const char* message, U32 id = U32_MAX);
@@ -771,6 +778,7 @@ private:
     static std::atomic<U64> s_frameCount;
 
     static DeviceInformation s_deviceInformation;
+    static GPUSelectionState s_gpuSelection;
 };
 
 namespace Attorney
