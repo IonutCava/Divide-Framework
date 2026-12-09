@@ -114,25 +114,8 @@ public:
         }
     }
 
-    void setFilterState(const FilterType filter, const bool enabled, const bool overrideScene = false)
-    {
-        if (enabled)
-        {
-            pushFilter(filter, overrideScene);
-        }
-        else
-        {
-            const bool wasEnabled = getFilterState(filter);
-            const U32 filterMask = 1u << to_U32(filter);
-            _filterStack &= ~filterMask;
-            _overrideFilterStack &= ~filterMask;
-            if (wasEnabled && !getFilterState(filter))
-            {
-                _filtersDirty = true;
-                getFilterBatch().onFilterToggle(filter, false);
-            }
-        }
-    }
+    /// Explicit user toggle (editor, menus): also writes the filter's enabled setting to the configuration so it persists.
+    void setFilterState(FilterType filter, bool enabled, bool overrideScene = false);
 
     [[nodiscard]] bool getFilterState(const FilterType filter) const noexcept
     {
@@ -169,6 +152,8 @@ public:
     // Use this to change various PostFX settings that depend on the time of day (e.g. exterior cube reflections, LUT correction, etc)
     PROPERTY_RW(bool, isDayTime, true);
 private:
+    void persistFilterState(FilterType filter, bool enabled);
+
     [[nodiscard]] U32 activeFilterMask() const noexcept
     {
         const U32 cameraDepthOfField = _depthOfFieldOverridden ? (1u << to_U32(FilterType::FILTER_DEPTH_OF_FIELD)) : 0u;
