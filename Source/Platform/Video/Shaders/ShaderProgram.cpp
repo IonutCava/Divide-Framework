@@ -621,7 +621,7 @@ namespace Divide
         // Every folder in the backend directory is a cache variant; the pipeline cache next to them is a file
         Task* task = CreateTask( nullptr, [parent = ShaderBackendCacheLocation(), current = VariantName()]( const Task& )
         {
-            const U32 removed = PruneVariants( parent, current,Config::Shaders::MAX_CACHE_VARIANTS,
+            const U32 removed = PruneVariants( parent, current, Config::Shaders::MAX_CACHE_VARIANTS,
                                                std::chrono::hours{ Config::Shaders::CACHE_VARIANT_GRACE_HOURS } );
             if ( removed > 0u )
             {
