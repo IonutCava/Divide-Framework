@@ -61,6 +61,12 @@ namespace Divide
         using namespace ImageTools::DDSCache;
 
         platformInitRunListener::PlatformInit();
+        // Declared before the pool so tasks that shutdown still runs after a failed REQUIRE write to live objects
+        std::atomic_uint sequence{ 0u };
+        std::atomic_uint finished{ 0u };
+        std::atomic_uint saveOrder{ 0u };
+        std::array<std::atomic_uint, 3u> conversionOrder{};
+        std::array<std::atomic_bool, 3u> conversionOnMain{};
         WorkerBlock block;
         TaskPool pool{ "DDS conversion lane" };
         REQUIRE( pool.init( 1u ) );
@@ -72,10 +78,6 @@ namespace Divide
 
         block.start( pool );
 
-        std::atomic_uint sequence{ 0u };
-        std::atomic_uint finished{ 0u };
-        std::array<std::atomic_uint, 3u> conversionOrder{};
-        std::array<std::atomic_bool, 3u> conversionOnMain{};
         std::array<Task*, 3u> conversions{};
         for ( size_t i = 0u; i < conversions.size(); ++i )
         {
@@ -91,7 +93,6 @@ namespace Divide
         CHECK_FALSE( pool.threadWaiting() );
         CHECK( sequence.load() == 0u );
 
-        std::atomic_uint saveOrder{ 0u };
         Task* save = CreateTask( [&]( const Task& )
         {
             saveOrder = ++sequence;
