@@ -11,6 +11,7 @@
 #include "sceneData.cmn"
 #include "lightingDefaults.vert"
 #include "vegetationWind.cmn"
+#include "vegetationCameraPush.cmn"
 
 VegetationData GrassData(in uint instanceID) {
     return grassData[dvd_InstanceDataOffset + instanceID];
@@ -60,11 +61,14 @@ void main() {
     dvd_Vertex.xyz = QuaternionRotate(data.orientationQuad, dvd_Vertex.xyz);
     VAR._vertexW = dvd_Vertex + vec4(data.positionAndScale.xyz, 0.0f);
 
+    vec4 bendRotation = vec4(0.f, 0.f, 0.f, 1.f);
     if (animate) {
 #if !defined(VEGETATION_WIND_DISABLED)
         VAR._vertexW.xz += grassWindSway(data.positionAndScale.xyz, VAR._vertexW.xyz, GRASS_WIND_BEND(max(dvd_Vertex.y, 0.f), cardFraction));
 #endif //!VEGETATION_WIND_DISABLED
-
+#if !defined(SHADOW_PASS)
+        VAR._vertexW.xyz = grassCameraPushBend(data.positionAndScale.xyz, VAR._vertexW.xyz, cardFraction, bendRotation);
+#endif //!SHADOW_PASS
 #       if 1
             const vec2 viewDirection = normalize(VAR._vertexW.xz - dvd_CameraPosition.xz);
 #       else
@@ -80,7 +84,7 @@ void main() {
 #endif //!SHADOW_PASS
 
     VAR._vertexWV = dvd_ViewMatrix * VAR._vertexW;
-    computeLightVectors(data.orientationQuad, vec3(scale));
+    computeLightVectors(QuaternionDot(bendRotation, data.orientationQuad), vec3(scale));
 
     const vec4 clipPosition = dvd_ProjectionMatrix * VAR._vertexWV;
     gl_Position = clipPosition;
