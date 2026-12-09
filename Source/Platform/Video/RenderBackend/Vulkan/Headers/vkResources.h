@@ -229,6 +229,7 @@ struct VKImmediateCmdContext
 
     /// True while a submission made without waiting has not been observed complete (vkGetFenceStatus).
     /// Transient deletions are aged by frames only, so frame end must not age them past such a submission.
+    /// Never blocks: while another thread is inside flushCommandBuffer (possibly waiting on a fence) it reports true.
     [[nodiscard]] bool hasUnobservedWork();
 
   private:

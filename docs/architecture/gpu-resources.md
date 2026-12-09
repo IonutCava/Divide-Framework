@@ -179,6 +179,17 @@ snapshot until all consuming frame slots complete. Align allocations and flush
 ranges to backend requirements. Its lifetime rules are separate from
 write-time buffer locks.
 
+Immediate uploads go through `VKImmediateCmdContext::flushCommandBuffer`. It
+holds the context's `_submitLock` across its fence waits and does not wait for
+the GPU after submitting. The transient deletion queue ages by frames, not by
+GPU completion, so `VK_API::frameEnded` ages it only while
+`VKStateTracker::immediateWorkUnobserved()` is false, that is, once
+`vkGetFenceStatus` has reported every non-waiting submission complete. The
+frame path must never block on that lock: `hasUnobservedWork()` uses
+`try_lock` and reports "unobserved" when another thread is inside
+`flushCommandBuffer`, which only delays transient deletions. No caller passes
+`waitForFinish = true` today.
+
 Descriptor and pipeline caches may hold non-owning native handles. Their keys
 must identify the resource revision they describe, and they must be cleared or
 invalidated before the underlying resources are destroyed.

@@ -186,6 +186,8 @@ namespace Divide
         [[nodiscard]] SceneLoadPoll pollSceneLoad();
         /// Asks a queued load that has not started yet to give up (shutdown while loading).
         void cancelSceneLoad() noexcept { _sceneLoad.requestCancel(); }
+        /// Main thread. Cancels a pending load, waits for a running one to finish and applies its result. Must run before this project is destroyed.
+        void drainSceneLoad();
 
         [[nodiscard]] inline const SceneEntries& getSceneEntries() const noexcept { return _sceneEntries; }
         [[nodiscard]] inline const ProjectStartupSceneConfig& startupSceneConfig() const noexcept { return _startupSceneConfig; }
@@ -374,6 +376,10 @@ namespace Divide
         [[nodiscard]] ErrorCode loadProjectInternal( const ProjectID& project, const std::optional<std::string>& startupScene = std::nullopt, bool asyncSceneLoad = false );
         [[nodiscard]] Project::SceneLoadPoll pollSceneLoad();
         void cancelSceneLoad() noexcept;
+
+    private:
+        /// Null while the startup scene is still loading or no project is active. Event listeners reachable from the SDL pump must use this.
+        [[nodiscard]] Scene* activeSceneOrNull() const noexcept;
 
     private:
         bool _init = false;

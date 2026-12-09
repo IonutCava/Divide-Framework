@@ -36,6 +36,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Physics/Headers/PXDevice.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Headers/ConditionalWait.h"
 #include "Platform/Headers/PlatformRuntime.h"
 
 #include "Environment/Vegetation/Headers/Vegetation.h"
@@ -302,6 +303,23 @@ namespace Divide
         _sceneLoad.finish( success );
     }
 
+    void Project::drainSceneLoad()
+    {
+        if ( !_sceneLoad.inFlight() )
+        {
+            return;
+        }
+
+        _sceneLoad.requestCancel();
+        while ( !_sceneLoad.finished() )
+        {
+            PlatformContextIdleCall();
+            std::this_thread::yield();
+        }
+
+        DIVIDE_UNUSED( pollSceneLoad() );
+    }
+
     Project::SceneLoadPoll Project::pollSceneLoad()
     {
         if ( !_sceneLoad.inFlight() )
@@ -562,6 +580,8 @@ namespace Divide
         if ( _activeProject != nullptr )
         {
             Console::warnfn( LOCALE_STR( "WARN_PROJECT_CHANGE" ), _activeProject->id()._name, project._name );
+            // A loader task still reads and writes the Project that is about to be destroyed
+            _activeProject->drainSceneLoad();
         }
 
         _activeProject = std::make_unique<Project>( *this, project );
@@ -636,7 +656,13 @@ namespace Divide
             const Angle::DEGREES_F vFoV = Angle::to_VerticalFoV( Angle::DEGREES_F(platformContext().config().runtime.horizontalFOV), to_D64( aspectRatio ) );
             const float2 zPlanes( Camera::s_minNearZ, platformContext().config().runtime.cameraViewDistance );
 
-            auto& players = Attorney::SceneProjectManager::getPlayers( activeProject()->getActiveScene() );
+            Scene* scene = activeSceneOrNull();
+            if ( scene == nullptr )
+            {
+                return;
+            }
+
+            auto& players = Attorney::SceneProjectManager::getPlayers( scene );
             for ( const auto& crtPlayer : players )
             {
                 if ( crtPlayer != nullptr )
@@ -909,7 +935,7 @@ namespace Divide
     {
         if ( _init )
         {
-            if ( IsSet(_projectSwitchTarget) && loadProjectInternal( std::exchange( _projectSwitchTarget, {} )._targetProject ) != ErrorCode::NO_ERR )
+            if ( IsSet(_projectSwitchTarget) && !sceneLoadInFlight() && loadProjectInternal( std::exchange( _projectSwitchTarget, {} )._targetProject ) != ErrorCode::NO_ERR )
             {
                 return false;
             }
@@ -1325,7 +1351,10 @@ namespace Divide
             return;
         }
 
-        activeProject()->getActiveScene()->onChangeFocus( hasFocus );
+        if ( Scene* scene = activeSceneOrNull() )
+        {
+            scene->onChangeFocus( hasFocus );
+        }
     }
 
     // returns selection callback id
@@ -1387,7 +1416,15 @@ namespace Divide
 
     void ProjectManager::mouseMovedExternally( const Input::MouseMoveEvent& arg )
     {
-        Attorney::SceneProjectManager::clearHoverTarget( activeProject()->getActiveScene(), arg );
+        if ( Scene* scene = activeSceneOrNull() )
+        {
+            Attorney::SceneProjectManager::clearHoverTarget( scene, arg );
+        }
+    }
+
+    Scene* ProjectManager::activeSceneOrNull() const noexcept
+    {
+        return _activeProject != nullptr ? _activeProject->getActiveScene() : nullptr;
     }
 
     SceneEnvironmentProbePool* ProjectManager::getEnvProbes() const noexcept
@@ -1416,57 +1453,68 @@ namespace Divide
 
     bool ProjectManager::onKeyInternal( Input::KeyEvent& argInOut)
     {
-        return activeProject()->getActiveScene()->input()->onKey(argInOut);
+        Scene* scene = activeSceneOrNull();
+        return scene != nullptr && scene->input()->onKey(argInOut);
     }
 
     bool ProjectManager::onMouseMovedInternal( Input::MouseMoveEvent& argInOut)
     {
-        return activeProject()->getActiveScene()->input()->onMouseMoved(argInOut);
+        Scene* scene = activeSceneOrNull();
+        return scene != nullptr && scene->input()->onMouseMoved(argInOut);
     }
 
     bool ProjectManager::onMouseButtonInternal( Input::MouseButtonEvent& argInOut)
     {
-        return activeProject()->getActiveScene()->input()->onMouseButton(argInOut);
+        Scene* scene = activeSceneOrNull();
+        return scene != nullptr && scene->input()->onMouseButton(argInOut);
     }
 
     bool ProjectManager::onJoystickButtonInternal( Input::JoystickEvent& argInOut)
     {
-        return activeProject()->getActiveScene()->input()->onJoystickButton(argInOut);
+        Scene* scene = activeSceneOrNull();
+        return scene != nullptr && scene->input()->onJoystickButton(argInOut);
     }
 
     bool ProjectManager::onJoystickAxisMovedInternal( Input::JoystickEvent& argInOut)
     {
-        return activeProject()->getActiveScene()->input()->onJoystickAxisMoved(argInOut);
+        Scene* scene = activeSceneOrNull();
+        return scene != nullptr && scene->input()->onJoystickAxisMoved(argInOut);
     }
 
     bool ProjectManager::onJoystickPovMovedInternal( Input::JoystickEvent& argInOut)
     {
-        return activeProject()->getActiveScene()->input()->onJoystickPovMoved(argInOut);
+        Scene* scene = activeSceneOrNull();
+        return scene != nullptr && scene->input()->onJoystickPovMoved(argInOut);
     }
 
     bool ProjectManager::onJoystickBallMovedInternal( Input::JoystickEvent& argInOut)
     {
-        return activeProject()->getActiveScene()->input()->onJoystickBallMoved(argInOut);
+        Scene* scene = activeSceneOrNull();
+        return scene != nullptr && scene->input()->onJoystickBallMoved(argInOut);
     }
 
     bool ProjectManager::onJoystickRemapInternal( Input::JoystickEvent& argInOut)
     {
-        return activeProject()->getActiveScene()->input()->onJoystickRemap(argInOut);
+        Scene* scene = activeSceneOrNull();
+        return scene != nullptr && scene->input()->onJoystickRemap(argInOut);
     }
 
     bool ProjectManager::onTextInputInternal( Input::TextInputEvent& argInOut)
     {
-        return activeProject()->getActiveScene()->input()->onTextInput(argInOut);
+        Scene* scene = activeSceneOrNull();
+        return scene != nullptr && scene->input()->onTextInput(argInOut);
     }
 
     bool ProjectManager::onTextEditInternal( Input::TextEditEvent& argInOut)
     {
-        return activeProject()->getActiveScene()->input()->onTextEdit(argInOut);
+        Scene* scene = activeSceneOrNull();
+        return scene != nullptr && scene->input()->onTextEdit(argInOut);
     }
 
     bool ProjectManager::onDeviceAddOrRemoveInternal( Input::InputEvent& argInOut)
     {
-        return activeProject()->getActiveScene()->input()->onDeviceAddOrRemove(argInOut);
+        Scene* scene = activeSceneOrNull();
+        return scene != nullptr && scene->input()->onDeviceAddOrRemove(argInOut);
     }
 
     PlatformContext& ProjectManager::platformContext() noexcept

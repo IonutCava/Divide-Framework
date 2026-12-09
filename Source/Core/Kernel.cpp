@@ -1024,9 +1024,13 @@ ErrorCode Kernel::loadStartupSceneBehindSplash()
     // The poll that ended the loop already applied the result, successful or not
     const bool success = poll == Project::SceneLoadPoll::ACTIVATED;
     RenderSmokeTest::ReportSceneLoad( to_U64( loadMS * 1000.0 ), success );
-    Console::printfn( "Startup scene {} after {:.0f} ms; {} loading frames presented.", success ? "loaded" : "failed", loadMS, presentedFrames );
+    Console::printfn( "Startup scene {} after {:.0f} ms; {} loading frames presented.",
+                      success ? "loaded" : (cancelRequested ? "cancelled" : "failed"),
+                      loadMS,
+                      presentedFrames );
 
-    return success ? ErrorCode::NO_ERR : ErrorCode::MISSING_SCENE_DATA;
+    // A load given up because the user closed the window is a clean exit: the caller sees the pending request and stops
+    return (success || cancelRequested) ? ErrorCode::NO_ERR : ErrorCode::MISSING_SCENE_DATA;
 }
 
 // The one splash draw shared by startSplashScreen(), presentToScreen() warmup frames and loading frames
@@ -1400,6 +1404,12 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     if ( initError != ErrorCode::NO_ERR )
     {
         return initError;
+    }
+
+    if ( !_projectManager->loadComplete() &&
+         ( _platformContext.app().ShutdownRequested() || _platformContext.app().RestartRequested() ) )
+    {
+        return ErrorCode::NO_ERR;
     }
 
     idle(true, 0u, 0u);

@@ -290,7 +290,19 @@ applied. A synchronous switch runs the same body on the calling thread and appli
   active. At startup there is none, so initialize fails with `MISSING_SCENE_DATA`.
 - Shutdown or restart requested during the startup load calls `cancelSceneLoad()`. A load
   that has not started its work returns failed at once. One already running cannot be
-  interrupted and finishes first; the loading loop keeps presenting until it does.
+  interrupted and finishes first; the loading loop keeps presenting until it does. A load
+  abandoned this way is a clean exit: `Kernel::initialize` returns `NO_ERR` without a scene,
+  `Application::start` skips warmup because the request is pending, and `Application::step`
+  reports stop or restart.
+- Window and input listeners run while a load is in flight, before the project has an active
+  scene. Everything reachable from the event pump (`ProjectManager::onChangeFocus`,
+  `onResolutionChange`, `mouseMovedExternally` and the input `*Internal` handlers) goes through
+  `ProjectManager::activeSceneOrNull()` and does nothing without a scene. New listeners that
+  touch the scene must do the same.
+- A project switch never replaces the `Project` under a running loader task. `ProjectManager::frameStarted`
+  keeps `_projectSwitchTarget` pending while `sceneLoadInFlight()` is true, and `loadProjectInternal`
+  calls `Project::drainSceneLoad()` (cancel, wait for the loader while flushing main-thread
+  completions, apply the result) before the old project is destroyed.
 - `Kernel::shutdown()` waits for all pools, which includes a runtime load, before tearing
   down.
 
@@ -307,8 +319,9 @@ load, so no events were pumped and no frame was presented; the longest gap equal
 
 | Scene | Backend | Load | Presents during load | Average gap | Maximum gap | Over budget |
 |---|---|---|---|---|---|---|
-| WarScene | Vulkan | 7978 ms | 489 | 16 ms | 68 ms | 0 |
-| WarScene | OpenGL | 7181 ms | 447 | 15 ms | 24 ms | 0 |
+| WarScene | Vulkan | 7672 ms | 474 | 16 ms | 40 ms | 0 |
+| WarScene | Vulkan, cold `Cache/Shaders` | 7176 ms | 446 | 15 ms | 40 ms | 0 |
+| WarScene | OpenGL | 8734 ms | 540 | 16 ms | 38 ms | 0 |
 | TestPBR | Vulkan | 760 ms | 43 | 16 ms | 49 ms | 0 |
 
 The loop targets `Config::Startup::LOADING_FRAME_TARGET_MS` between presents. The 250 ms budget leaves

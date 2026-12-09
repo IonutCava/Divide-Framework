@@ -774,7 +774,13 @@ namespace Divide
 
     bool VKImmediateCmdContext::hasUnobservedWork()
     {
-        LockGuard<Mutex> w_lock( _submitLock );
+        // flushCommandBuffer holds _submitLock across fence waits, so the frame path never blocks on it. A submission in
+        // progress is unobserved work by definition, and a conservative answer only delays deleting transient resources.
+        UniqueLock<Mutex> w_lock( _submitLock, std::try_to_lock );
+        if ( !w_lock.owns_lock() )
+        {
+            return true;
+        }
 
         for ( U8 i = 0u; i < BUFFER_COUNT; ++i )
         {
