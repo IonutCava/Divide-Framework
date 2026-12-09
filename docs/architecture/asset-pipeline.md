@@ -45,6 +45,14 @@ The cache holds the imported materials as well as the geometry. Bump
 alters what an import produces, materials included, so existing caches are
 rebuilt from the source model.
 
+Render passes prepare nodes in parallel, and every submesh of a mesh reaches
+the same `VertexBuffer`, so `commitData()` can be called from several threads
+in one frame. One caller uploads under a per-buffer lock; the others wait on
+that lock and return without uploading. The queued-refresh flag is cleared
+only after both GPU buffers exist, so a caller that sees it clear never reads a
+buffer that is still being replaced. The lock is taken only while a refresh is
+queued; steady-state frames pay one atomic load per call.
+
 Before changing geometry import or upload, check cache compatibility,
 transforms, attribute layouts, index widths, partitions, and ownership.
 
