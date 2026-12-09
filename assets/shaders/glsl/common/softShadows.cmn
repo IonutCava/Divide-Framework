@@ -1,0 +1,20 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _SOFT_SHADOWS_CMN_
+#define _SOFT_SHADOWS_CMN_
+
+// Variance soft shadows (VSSM). See docs/architecture/rendering.md, "Soft directional shadows (VSSM)".
+
+// Mean occluder distance in front of receiver depth T, from filtered moments with mean MEAN and variance VARIANCE.
+// Chebyshev's bound gives the lit fraction p = V / (V + d^2) with d = T - MEAN. The occluders' mean depth is
+// (MEAN - p * T) / (1 - p), so their distance in front of the receiver is d / (1 - p) = (V + d^2) / d.
+// d within the depth noise floor (d^2 <= MIN_VARIANCE) is a lit surface matching its own stored depth, not an occluder.
+#define SOFT_SHADOW_BLOCKER_DISTANCE(MEAN, VARIANCE, T, MIN_VARIANCE) \
+    (((T) - (MEAN)) * ((T) - (MEAN)) > (MIN_VARIANCE) && (T) > (MEAN) \
+        ? ((VARIANCE) + ((T) - (MEAN)) * ((T) - (MEAN))) / ((T) - (MEAN)) : 0.f)
+
+// Penumbra width in metres for an occluder DISTANCE_M metres in front of the receiver, clamped to MAX_METRES.
+#define SOFT_SHADOW_PENUMBRA_METRES(WIDTH_PER_METRE, DISTANCE_M, MAX_METRES) \
+    ((WIDTH_PER_METRE) * (DISTANCE_M) < (MAX_METRES) ? (WIDTH_PER_METRE) * (DISTANCE_M) : (MAX_METRES))
+
+#endif //_SOFT_SHADOWS_CMN_
