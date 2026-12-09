@@ -211,6 +211,54 @@ Budgets, verified with `Tools/FrameworkSmokeTest.ps1` runs of
   cache file is capped at `MAX_PIPELINE_CACHE_FILE_BYTES` and measured about
   3 MiB for WarScene.
 
+### Startup programs
+
+`GFXDevice::postInitRenderingAPI` creates the engine's built-in programs: Hi-Z
+construction and culling, instance count patching, the framebuffer previews, the
+box and Gaussian blurs, `display` and `display_depth`, the six `ImShaders`
+immediate-mode programs, the three `Renderer` light-clustering compute programs,
+and the `PostFX` and `PreRenderBatch` operator programs.
+
+- **Where they run.** Every startup program is created with
+  `waitForReady( false )`, so `ResourceCache::LoadResource` queues its build on
+  the `ASSET_LOADER` pool at `TaskPriority::HIGH`. None runs inline on the main
+  thread (`REALTIME`) and none uses the `HIGH_PRIORITY` pool, which stays free
+  for frame-path work. The number of programs compiling at once is bounded by
+  the `ASSET_LOADER` worker count (`ThreadPoolSizing`, 4 to 8 workers).
+- **Where they are waited for.** `GFXDevice`, `ImShaders` and `Renderer` share
+  the `loadTasks` counter that `CreateResource` increments and the main-thread
+  completion callback decrements. `postInitRenderingAPI` waits on it once, after
+  everything is queued, and fails startup with `ERROR_STARTUP_SHADER_LOAD_FAILED`
+  if `fbPreviewLinearDepth` did not load. `PreRenderBatch` and `PostFX` keep their
+  own counters and wait once each. A constructor that only creates programs and
+  pipelines must not wait: `GFXDevice::newPipeline` stores the program handle in
+  the descriptor and never reads the program, so the wait that
+  `SSAOPreRenderOperator` used to make only delayed queuing the operators that
+  followed it. `postLoad` runs on the
+  main thread while the wait pumps callbacks, so no startup program becomes
+  `RES_LOADED` off the main thread.
+- **Locks.** `ShaderProgram::s_atomLock` is held while one program expands its
+  includes; `g_cacheLock` is held for the length of one cache file write. Neither
+  is held across a wait. `vkShader::LoadShader` looks the module up under a shared
+  `s_shaderNameLock`, scans the SPIR-V and calls `vkCreateShaderModule` with no
+  lock held, and takes the lock exclusively only to publish the module. Two
+  threads that miss on the same module each create one and the loser is
+  destroyed. `glShader::LoadShader` still holds the exclusive lock while it
+  copies the stage data into a new `glShader`, which makes no driver call: OpenGL
+  compiles and links at first bind on the render thread (`glShader::uploadToGPU`).
+- **Budget.** `postInitRenderingAPI` logs one line, `Startup shaders: queued in
+  .. ms, waited .. ms, total .. ms`, covering the first startup program to the
+  end of the wait. In a Debug build on the development machine with a warm
+  cache the phase takes under 100 ms on both backends. On a cold `Cache/Shaders`
+  it takes about 1.5 s: roughly 0.5 s is glslang building its built-in symbol
+  tables on first use, and the remaining compiles stop scaling because glslang in
+  a Debug build only runs 1.5 times faster on 8 threads (measured by compiling
+  the same 64 fragment shaders serially and from 8 threads). Memory: no new
+  allocation; the programs and their loading tasks already existed.
+- **Backends.** Vulkan and OpenGL load every startup program on `ASSET_LOADER`
+  threads. Neither backend touches a GL context or the Vulkan queues while
+  loading: `ShaderProgram::load` produces GLSL, SPIR-V and reflection only.
+
 ## Descriptor ownership and layout
 
 The descriptor-set usage order reflects update frequency:
