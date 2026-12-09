@@ -14,7 +14,6 @@
 
 #include <SDL3/SDL.h>
 
-#include <filesystem>
 #include <fstream>
 
 namespace Divide
@@ -137,19 +136,16 @@ namespace Divide
             const AudioDriverScope audioDriver( driver );
 
             const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-            const auto directory = std::filesystem::temp_directory_path() / ("divide-audio-fixture-" + std::to_string( suffix ));
+            const auto directory = getTemporaryDirectory().fileSystemPath() / ("divide-audio-fixture-" + std::to_string( suffix ));
             const auto editorDirectory = directory / "Editor";
-            REQUIRE( std::filesystem::create_directories( editorDirectory ) );
+            REQUIRE( createDirectory( ResourcePath{ editorDirectory } ) == FileError::NONE );
             const ResourcePath previousXML = Paths::g_xmlDataLocation;
             Paths::g_xmlDataLocation = ResourcePath{ directory.string() };
             SCOPE_EXIT
             {
                 Paths::g_xmlDataLocation = previousXML;
-                std::error_code error;
-                std::filesystem::remove( editorDirectory / "Editor.xml", error );
-                std::filesystem::remove( editorDirectory / "Editor.xml.bak", error );
-                std::filesystem::remove( editorDirectory, error );
-                std::filesystem::remove( directory, error );
+                const FileError removeError = removeDirectory( ResourcePath{ directory } );
+                DIVIDE_UNUSED( removeError );
             };
 
             Application app;
@@ -180,8 +176,8 @@ namespace Divide
             const std::filesystem::path wav = directory / wavName;
             SCOPE_EXIT
             {
-                std::error_code ec;
-                std::filesystem::remove( wav, ec );
+                const FileError removeError = deleteFile( ResourcePath{ wav } );
+                DIVIDE_UNUSED( removeError );
             };
             if ( mode != TeardownMode::StartupMissingFile )
             {
@@ -220,7 +216,7 @@ namespace Divide
 
                     if ( mode == TeardownMode::StartupPlayback )
                     {
-                        REQUIRE( std::filesystem::remove( wav ) );
+                        REQUIRE( deleteFile( ResourcePath{ wav } ) == FileError::NONE );
                     }
                     else if ( mode == TeardownMode::StartupCancelled )
                     {
