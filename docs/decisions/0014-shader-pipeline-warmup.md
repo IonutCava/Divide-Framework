@@ -1,4 +1,4 @@
-# 0013: Shader and pipeline warm-up
+# 0014: Shader and pipeline warm-up
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
@@ -135,9 +135,13 @@ the gate and the counters do not change.
   frame that does not stall on compilation.
 - A stale record compiles programs a scene no longer uses; aging entries out
   after a number of runs bounds that cost.
-- `ShaderComputeQueue` only advances from `GFXDevice::idle`, so replayed
-  program requests are paced by the idle loop. PR-4 measures whether that is
-  enough.
+- Replay requests each recorded program directly through `CreateResource` from
+  a task on `ASSET_LOADER`, not through `ShaderComputeQueue`, with its own
+  in-flight limit (`Config::Shaders::WARMUP_MAX_PROGRAMS_IN_FLIGHT`, proposed,
+  default 15). Materials still step through `ShaderComputeQueue`, which only
+  advances from `GFXDevice::idle`, but their descriptor hashes now find the
+  replayed programs, so those steps become cache hits. PR-4 must measure the idle
+  steps materials still need.
 - `Material::computeAndAppendShaderDefines` reads `RenderStagePass::_index`
   (the world ambient-occlusion layer) while `Material::shaderInfo` slots are
   keyed by stage, pass and variant. Whether two layers can share a slot is not
