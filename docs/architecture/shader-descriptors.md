@@ -227,6 +227,106 @@ Budgets, verified with `Tools/FrameworkSmokeTest.ps1` runs of
   cache file is capped at `MAX_PIPELINE_CACHE_FILE_BYTES` and measured about
   3 MiB for WarScene.
 
+## Shader and pipeline warm-up
+
+**Status: planned, not implemented.** Nothing in this section exists in the
+source yet. Names marked *(proposed)* are proposals, and the PR column says
+which change implements each clause; update this section in that PR. The
+rationale and the measurements are in
+[decision 0009](../decisions/0009-shader-pipeline-warmup.md).
+
+### Today
+
+- A program is requested on the first draw that needs it: `Material::canDraw`
+  calls `prepareShader`, which advances a `ShaderProgramInfo` slot through
+  `advanceShaderBuildLocked`. `ShaderComputeQueue` advances only from
+  `GFXDevice::idle` and keeps at most 15 loads in flight; loads run on the
+  `ASSET_LOADER` pool. Draws are skipped until the program is ready.
+- `Kernel::splashRevealReady` lets the splash end as soon as the display stage
+  has submitted any scene draw, so a cold run reveals the scene with part of
+  its programs and most of its pipelines still missing.
+- `VK_API::bindPipeline` looks up `_compiledPipelines` by `VKPipelineCacheKey`
+  and compiles a miss on the render thread. The key holds
+  `Pipeline::compiledPipelineHash()` (vertex format, multisample count, the program handle's
+  `_index` and `_generation`, topology, alpha-to-coverage, fill mode and
+  tessellation control points), the blend hash and colour-write mask when
+  the device lacks dynamic blend state (`VK_API::s_hasDynamicBlendStateSupport`), and a `VKRenderingSignature`. Cull,
+  depth and stencil state are dynamic and are not in the key. The key contains
+  a runtime handle, so it cannot be saved as it is.
+- The persisted `VkPipelineCache` already serves warm runs; see
+  [Driver binaries](#driver-binaries).
+
+### Contract
+
+| Clause | Implemented by |
+|---|---|
+| **Counters.** Count shader program loads and render-thread pipeline creations (hit, miss and summed milliseconds) from the splash reveal onwards, and the time the reveal waited. They are cheap atomics, work on both backends (pipeline counts stay zero on OpenGL), and print as a `WARMUP` smoke event and in `ShaderCache::LogStats`. | PR-1 |
+| **Pure build.** Pipeline compilation becomes a function of `(const Pipeline&, const VKRenderingSignature&)` that does not read `VKStateTracker`. A program's `PER_DRAW` layout and dynamic bindings are created when the program loads. The dirty-cache signal is atomic. No behavior change: a warm run keeps every pipeline a cache hit. | PR-2 |
+| **Record.** Each scene keeps a warm-up record at `Cache/Shaders/<BuildType>/<Backend>/warmup/<project>/<scene>.dvdwarm` *(proposed)*, outside every `<variant>` folder so variant pruning never deletes it. It lists every program descriptor and every non-wireframe pipeline key the scene bound, stored as descriptors and never as handles, in first-use order. It is written through `FileManagement.h` with an atomic replace on scene unload and shutdown, and merged with the previous record. An entry unseen for `Config::Shaders::WARMUP_RECORD_MAX_AGE_RUNS` *(proposed)* runs is dropped. A record with a bad header, version, size or hash is ignored, never fatal. Records stay in the local cache and are never committed. | PR-3 |
+| **Program replay.** When a scene starts loading, its record's programs are requested on `ASSET_LOADER` in first-use order. The handles are held until the reveal plus a few frames, so replayed programs are not unloaded before the scene uses them. | PR-4 |
+| **Reveal gate.** `Config::Startup::ShouldPresentSceneFrame` also requires that every recorded program is ready or failed, and (from PR-5) that every recorded pipeline is primed, or that `Config::Startup::WARMUP_REVEAL_TIMEOUT_MS` *(proposed, 60 s from the start of scene loading)* has passed. A scene with no usable record reveals exactly as it does today. | PR-4, PR-5 |
+| **Pipeline priming.** Recorded pipelines are built with the PR-2 function on worker threads and destroyed at once, so the first real bind is a `VkPipelineCache` hit. Priming never runs on the render thread or the `RENDERER` pool: during load it uses `ASSET_LOADER` with at most (workers - 1) builds in flight, and after the reveal `LOW_PRIORITY`. On OpenGL, which has no pipeline objects, recorded programs are linked in `validatePreBind` slices inside splash frames of at most `Config::Shaders::WARMUP_GL_FRAME_BUDGET_US` *(proposed)*. | PR-5 |
+| **Result.** A warm run, or a cold run with a record, reports `postRevealPrograms=0` and `postRevealPsoMiss=0`. | PR-4 (programs), PR-5 (pipelines) |
+
+Warm-up never changes what is drawn, only when work happens. Wireframe
+variants are not recorded and stay lazy. Deriving programs from materials for a
+run with no record is deferred.
+
+### Counters
+
+The counters are *(proposed)* names and appear as one smoke event, emitted when
+the run completes, and in the `[ShaderCache]` shutdown line:
+
+```text
+WARMUP postRevealPrograms=.. postRevealPsoHit=.. postRevealPsoMiss=.. postRevealPsoMissMS=.. revealWaitMS=..
+```
+
+"Post reveal" counts everything after `Kernel::onSplashScenePresented`, the
+frame at which the splash gives way to the scene. Program loads count
+`ShaderProgram::load` calls that succeed, not hot-reload recompiles. Pipeline
+counts come from the same `VkPipelineCreationFeedback` accounting as the
+`binaries` fields above, split into graphics, wireframe and compute so that the
+lazily built wireframe variants do not hide behind the graphics numbers.
+`revealWaitMS` is the time from showing the splash to the reveal.
+
+### Ownership split with asynchronous pipeline compilation
+
+- **Warm-up owns** which programs and pipeline keys a scene needs, when they
+  are requested, the record file, the reveal gate and the counters.
+- **Asynchronous pipeline compilation owns** how a key is compiled off the
+  render thread, the pending, ready and failed state of each `_compiledPipelines`
+  entry, skipping draws until a pipeline is ready, and pipeline lifetime.
+- **They share** the PR-2 build function. Once asynchronous compilation exists,
+  warm-up hands recorded keys to its pending table instead of building and
+  destroying pipelines itself.
+
+### Budgets
+
+The budgets below apply to every hardware tier, because priming and replay run
+on workers and never on the render thread. Only the priming concurrency scales:
+one build in flight on a machine with four or fewer task-pool workers, and
+(workers - 1) otherwise, so a slow CPU stays interactive and a many-core CPU
+shortens a cold splash. The tier boundary is a proposal that PR-5 measures.
+
+- **Frame time.** Splash frames stay at or under 16.66 ms, with at most 1 ms of
+  warm-up bookkeeping on the render thread. After the reveal, a run with a
+  record creates no pipelines on the render thread, so a first-use hitch of
+  about 90 ms per pipeline (cold WarScene) becomes about 0.1 ms. On a run
+  without a record, behavior and cost are unchanged.
+- **Reveal time.** Priming may lengthen a cold splash, never past
+  `WARMUP_REVEAL_TIMEOUT_MS`. A warm run must not reveal later than it does
+  today.
+- **Memory.** The parsed record is transient and freed at the reveal. At most
+  one in-flight pipeline per priming worker exists at a time and none is kept:
+  the `VkPipelineCache` is the only retained product. Program handles are held
+  only until the reveal plus a few frames. A record file is expected to stay
+  well under 1 MiB for WarScene (166 programs, about 400 pipeline keys) and
+  must stay under a fixed file cap, like `MAX_PIPELINE_CACHE_FILE_BYTES`.
+- **Verification.** The smoke harness reads the `WARMUP` counters from
+  `events.log`. Cold and warm WarScene runs on Vulkan, and a warm run on
+  OpenGL, are the reference; see
+  [Rendering smoke diagnosis](rendering.md#framework-smoke-diagnosis).
+
 ## Descriptor ownership and layout
 
 The descriptor-set usage order reflects update frequency:

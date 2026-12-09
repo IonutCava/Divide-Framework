@@ -1,0 +1,112 @@
+# 0009: Shader and pipeline warm-up
+
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+
+Status: **planned**. Only the counters (PR-1) are implemented, once that PR
+lands. The behavior contract is in
+[Shader and pipeline warm-up](../architecture/shader-descriptors.md#shader-and-pipeline-warm-up);
+this record holds the context and the decisions.
+
+## Context
+
+Measured on WarScene (Debug editor-instrumentation build, RX 9070 XT, MSAA 4,
+300 presents, `--smokePipelineTrace`):
+
+| | cold (`Cache/Shaders` deleted) | warm |
+|---|---|---|
+| Stage cache | 62 hits, 259 misses, 95.3 s summed across loader threads | 321 hits, 0 misses, 222 ms |
+| Pipeline creations | 287: 165 misses cost 15.17 s on the render thread (about 92 ms each), 122 hits | 380, all hits, 42 ms (0.11 ms each) |
+| Pipelines created after `SCENE_READY` | 158 (presents 1-30) | 99 (presents 1-5) |
+| Programs ready at the reveal | 115 of 166; 51 arrive later | 163 of 166 |
+
+Cold means `Cache/Shaders` was deleted, which also removes the
+`VkPipelineCache` file; the driver's own cache was probably still warm, so the
+cold pipeline cost is a lower bound.
+
+Warm runs are already solved for pipelines: the persisted `VkPipelineCache`
+serves every one. Cold runs have two problems:
+
+- The render thread spends at least 15 s inside `vkCreateGraphicsPipelines` on
+  cache misses, inside `VK_API::bindPipeline`.
+- Programs are requested lazily, on the first `Material::canDraw` of each
+  stage pass. The splash reveal (`Kernel::splashRevealReady`) fires as soon as
+  any scene draw, such as the sky, was submitted, so most programs and
+  pipelines are still missing when the scene is shown.
+
+Unreal (PSO precaching and bundled PSO caches), Unity (PSO tracing and
+`GraphicsStateCollection`) and Godot (pipeline compilations) all converge on
+the same shape: record what a scene needs, replay it during loading, and keep
+the first on-screen frames free of compilation.
+
+## Decision
+
+1. **Record and replay.** Each scene keeps a binary warm-up record in the local
+   shader cache: the shader program descriptors and the non-wireframe
+   pipeline keys it used, stored as descriptors, never as runtime handles.
+   Loading the scene replays the record, requesting the programs and priming
+   the pipelines before the reveal.
+2. **Reveal gate.** The splash is held until the recorded programs are ready or
+   failed and the recorded pipelines are primed, with a **60 s cap** counted
+   from the start of scene loading. The cap guarantees a stale or oversized
+   record cannot hold the game back.
+3. **Local records only.** Records live under `Cache/Shaders/` and are never
+   committed. A record depends on the GPU, driver and shader variant, so a
+   committed seed would be wrong on most machines. Committed seeds may be
+   reconsidered later.
+4. **Binary format.** The record is a `ByteBuffer` file with a versioned
+   header, in the same style as the other cache files, validated on load and
+   ignored when invalid.
+5. **Pipeline priming on workers.** Recorded pipelines are built on worker
+   threads and destroyed at once, so the first real bind is a `VkPipelineCache`
+   hit. The render thread and the `RENDERER` pool never run priming.
+6. **Wireframe variants are excluded.** `VK_API::bindPipeline` builds a
+   wireframe pipeline next to every triangle pipeline. Wireframe is a debug
+   view, so it stays lazy and is not recorded.
+7. **Enumeration is deferred.** Deriving the program set from materials for
+   runs that have no record is not part of this work. A naive enumeration of
+   WarScene's 1,647 material instances gives about 98.8k combinations that
+   collapse to 166 programs, which makes it a separate, later decision.
+8. **`VK_EXT_graphics_pipeline_library` is out of scope.** It is evaluated
+   inside the asynchronous pipeline compilation work, not here.
+
+### Ownership split with asynchronous pipeline compilation
+
+| Owner | Responsibility |
+|---|---|
+| Warm-up | Which programs and pipeline keys a scene needs, when they are requested (scene load and splash), the record file, the reveal gate, and the counters |
+| Asynchronous pipeline compilation (future) | How a key is compiled off the render thread, the pending, ready and failed state of each `VK_API::_compiledPipelines` entry, skipping draws until a pipeline is ready, and pipeline lifetime |
+| Shared | A pure, thread-safe pipeline build function that takes a `Pipeline` and a `VKRenderingSignature` and reads no `VKStateTracker` state (PR-2) |
+
+When asynchronous compilation lands, warm-up hands its recorded keys to the
+pending table instead of building and destroying pipelines itself. The record,
+the gate and the counters do not change.
+
+### Delivery
+
+| PR | Content | State |
+|---|---|---|
+| PR-0 | This record and the contract section | docs only |
+| PR-1 | Counters and the cold and warm baseline | implements the counters clause |
+| PR-2 | Pure pipeline build function; no behavior change | planned |
+| PR-3 | Record writing and reading | planned |
+| PR-4 | Program replay and the reveal gate | planned |
+| PR-5 | Pipeline priming on workers; OpenGL link slices | planned |
+| PR-6 | Enumerating programs from materials | deferred |
+
+## Consequences
+
+- The contract fixes the counter names, record location and reveal rule before
+  any code depends on them. The names `.dvdwarm`, `WARMUP_RECORD_MAX_AGE_RUNS`,
+  `WARMUP_GL_FRAME_BUDGET_US` and `WARMUP_REVEAL_TIMEOUT_MS` are proposals and
+  do not exist in the source yet.
+- Cold splash time grows, bounded by the 60 s cap, in exchange for a first
+  frame that does not stall on compilation.
+- A stale record compiles programs a scene no longer uses; aging entries out
+  after a number of runs bounds that cost.
+- `ShaderComputeQueue` only advances from `GFXDevice::idle`, so replayed
+  program requests are paced by the idle loop. PR-4 measures whether that is
+  enough.
+- `Material::computeAndAppendShaderDefines` reads `RenderStagePass::_index`
+  (the world ambient-occlusion layer) while `Material::shaderInfo` slots are
+  keyed by stage, pass and variant. Whether two layers can share a slot is not
+  settled; PR-3 must settle it before records are trusted.
