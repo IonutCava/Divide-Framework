@@ -232,7 +232,7 @@ Budgets, verified with `Tools/FrameworkSmokeTest.ps1` runs of
 **Status: planned; nothing is implemented yet.** Names marked *(proposed)* do
 not exist in the source, and the PR column says which change implements each
 clause; update this section in that PR. The rationale and the measurements are
-in [decision 0013](../decisions/0013-shader-pipeline-warmup.md).
+in [decision 0014](../decisions/0014-shader-pipeline-warmup.md).
 
 ### Today
 
@@ -280,10 +280,10 @@ where it applies.
 |---|---|
 | **Counters.** Count shader program loads and render-thread pipeline creations (hit, miss and summed milliseconds) from the splash reveal onwards, and the time the reveal waited. They are cheap atomics, work on both backends (pipeline counts stay zero on OpenGL), and print as a `WARMUP` smoke event and in `ShaderCache::LogStats`. | PR-1 |
 | **Pure build.** Pipeline compilation becomes a function of `(const Pipeline&, const VKRenderingSignature&)` that does not read `VKStateTracker`. A program's `PER_DRAW` layout and dynamic bindings are created when the program loads. The dirty-cache signal is atomic. No behavior change: a warm run keeps every pipeline a cache hit. | PR-2 |
-| **Record.** Each scene keeps a warm-up record at `Cache/Warmup/<BuildType>/<Backend>/<project>/<scene>.dvdwarm` *(proposed)*, outside `Cache/Shaders/`; see [Where records live](#where-records-live). It lists every program descriptor and every non-wireframe pipeline key the scene bound, stored as descriptors and never as handles, in first-use order. It is written through `FileManagement.h` with an atomic replace on scene unload and shutdown, and merged with the previous record. An entry unseen for `Config::Shaders::WARMUP_RECORD_MAX_AGE_RUNS` *(proposed)* runs is dropped. A record with a bad header, version, size or hash is ignored, never fatal. Records stay in the local cache and are never committed. | PR-3 |
-| **Program replay.** Before the startup scene load is requested, the record's programs are requested on `ASSET_LOADER` in first-use order, so they build beside the load. The handles are held until the reveal plus a few frames, so replayed programs are not unloaded before the scene uses them. | PR-4 |
+| **Record.** Each scene keeps a warm-up record at `Cache/Warmup/<BuildType>/<Backend>/<project>/<scene>.dvdwarm` *(proposed)*, outside `Cache/Shaders/`; see [Where records live](#where-records-live). It lists every program descriptor and every non-wireframe pipeline key the scene bound, in first-use order, with the fields in [Record contents](#record-contents), stored as descriptors and never as handles. It is written through `FileManagement.h` with an atomic replace on scene unload and shutdown, and merged with the previous record. An entry unseen for `Config::Shaders::WARMUP_RECORD_MAX_AGE_RUNS` *(proposed)* runs is dropped. A record with a bad header, version, size or hash is ignored, never fatal. Records stay in the local cache and are never committed. | PR-3 |
+| **Program replay.** A replay task on `ASSET_LOADER`, enqueued just before the startup scene load is requested, requests each recorded program in first-use order through `CreateResource` on `ResourceCache`, the same path `ShaderComputeQueue` uses for materials. It does not go through `ShaderComputeQueue`. Because the task runs on the loader pool it works during the synchronous load on master and during #194's asynchronous load. At most `Config::Shaders::WARMUP_MAX_PROGRAMS_IN_FLIGHT` *(proposed, default 15, the value of the queue's own `MAX_SHADER_LOADS_IN_FLIGHT`)* replayed loads are in flight at once, counted separately from the queue's. When a material later steps through `ShaderComputeQueue` (requested, queued, computed, ready), its descriptor hash finds the program replay already loaded, so those steps become cache hits; the queue's cap and `ShaderProgramInfo` bookkeeping do not change. Replay holds the handles until the reveal plus a few frames, so replayed programs are not unloaded before the scene uses them. | PR-4 |
 | **Reveal gate.** `Config::Startup::ShouldPresentSceneFrame` also requires that every recorded program is ready or failed, and (from PR-5) that every recorded pipeline is primed, or that `Config::Startup::WARMUP_REVEAL_TIMEOUT_MS` *(proposed, 60 s)* has passed; see [Reveal cap](#reveal-cap). A scene with no usable record reveals exactly as it does today. | PR-4, PR-5 |
-| **Pipeline priming.** Recorded pipelines are built with the PR-2 function on worker threads and destroyed at once, so the first real bind is a `VkPipelineCache` hit. Priming never runs on the render thread or the `RENDERER` pool: during load it uses `ASSET_LOADER` with at most (workers - 1) builds in flight, never fewer than one, where workers is the size of that pool, and after the reveal `LOW_PRIORITY` with the same rule applied to its own size. On OpenGL, which has no pipeline objects, recorded programs are linked in `validatePreBind` slices inside splash frames of at most `Config::Shaders::WARMUP_GL_FRAME_BUDGET_US` *(proposed)*. Priming builds bypass the `WARMUP` counters, which describe render-thread creations only: the builder carries a flag that worker priming clears. They still reach the `ShaderCache` binaries counts. Derived wireframe variants are not primed: they must be lazy first (#193, see above). | PR-5, after #193 |
+| **Pipeline priming.** Recorded pipelines are built with the PR-2 function on worker threads and destroyed at once, so the first real bind is a `VkPipelineCache` hit. On Vulkan priming never runs on the render thread or the `RENDERER` pool: during load it uses `ASSET_LOADER` with at most (workers - 1) builds in flight, never fewer than one, where workers is the size of that pool, and after the reveal `LOW_PRIORITY` with the same rule applied to its own size. OpenGL has no pipeline objects, so it links recorded programs on the GL thread, in `validatePreBind` slices inside splash frames; see [Budgets](#budgets). Priming builds bypass the `WARMUP` counters, which describe render-thread creations only: the builder carries a flag that worker priming clears. They still reach the `ShaderCache` binaries counts. Derived wireframe variants are not primed: they must be lazy first (#193, see above). | PR-5, after #193 |
 | **Result.** A warm run, or a cold run with a record, reports `postRevealPrograms=0` and `postRevealPsoMiss=0`. `postRevealPsoMiss` counts graphics and compute pipelines only, so wireframe pipelines never make it fail; with #193 merged they are zero anyway. | PR-4 (programs), PR-5 (pipelines) |
 
 Warm-up never changes what is drawn, only when work happens. The derived
@@ -321,6 +321,35 @@ more variants than `MAX_CACHE_VARIANTS`, runs `ShaderCache::PruneVariants` with
 no grace period, and checks that every record survives. A second check asserts
 that the record directory is not inside `Paths::Shaders::g_cacheLocation`, the
 root that `ShaderCache::PruneVariants` scans.
+
+### Record contents
+
+Each program entry stores the full `ShaderProgramDescriptor`. Each pipeline
+entry stores, in the order the scene first bound them:
+
+- a reference to its program entry;
+- topology;
+- fill mode;
+- tessellation control points;
+- alpha-to-coverage;
+- colour write mask;
+- the **full blend states, always**, even on a device with dynamic blend state.
+  Records are keyed by `<BuildType>/<Backend>`, not by device, and GPU selection
+  (#163) lets one machine switch devices, so the record cannot assume which
+  state is dynamic;
+- the vertex format (`AttributeMap`);
+- the `VKRenderingSignature` (colour formats and count, view mask,
+  depth/stencil formats, sample count);
+- the frame of first use.
+
+Replay rebuilds the `VKPipelineCacheKey` on the current device, so the stored
+blend fields and colour write mask are ignored where blend state is dynamic and
+used where it is not.
+
+PR-3 adds a coverage guard: a test that fails and names every field of
+`PipelineDescriptor`, of the non-dynamic part of `RenderStateBlock`, or of
+`VKRenderingSignature` that the record does not serialize, so a new field cannot
+be added without a decision about it.
 
 ### Reveal cap
 
@@ -411,22 +440,31 @@ program loads are still counted.
 
 ### Budgets
 
-The budgets below apply to every hardware tier, because priming and replay run
-on workers and never on the render thread. Only the priming concurrency scales:
+The budgets below apply to every hardware tier. On Vulkan, priming and replay
+run on workers and never on the render thread; OpenGL, which has no pipeline
+objects, links on the GL thread under its own splash-frame budget. Only the
+Vulkan priming concurrency scales:
 (workers - 1) builds in flight, never fewer than one, where workers is the size
 of the pool doing the priming (`ASSET_LOADER` during load, `LOW_PRIORITY` after
 the reveal). A slow CPU therefore stays interactive and a many-core CPU shortens
 a cold splash. PR-5 measures the right margin on both pools.
 
-- **Frame time.** Splash frames stay at or under 16.66 ms, with at most 1 ms of
-  warm-up bookkeeping on the render thread. After the reveal, a run with a
+- **Frame time.** Splash frames stay at or under 16.66 ms on every tier and
+  both backends. Warm-up bookkeeping on the render thread is at most 1 ms per
+  splash frame. OpenGL program linking is a separate allowance:
+  `Config::Shaders::WARMUP_GL_FRAME_BUDGET_US` *(proposed, 4000)* is the most
+  linking time per splash frame, and at least one program links per frame so the
+  work always progresses, so a single slow link can exceed the allowance and PR-5
+  must verify the frame still stays within 16.66 ms. After the reveal, a run with a
   record creates no graphics or compute pipelines on the render thread, so a
   first-use hitch of about 90 ms per pipeline (the cold WarScene average, which
   also contains wireframe pipelines) becomes about 0.1 ms. On a run without a
   record, behavior and cost are unchanged.
 - **Reveal time.** Priming may lengthen a cold splash, never past
-  `WARMUP_REVEAL_TIMEOUT_MS`. A warm run must not reveal later than it does
-  today.
+  `WARMUP_REVEAL_TIMEOUT_MS`. On a warm run the median `revealWaitMS` of three
+  runs must be within max(5 %, 100 ms) of the same median on master. About 3 of
+  the 166 WarScene programs used to arrive after the reveal on a warm run; they
+  now hold it, which is the cost this tolerance allows for.
 - **Memory.** The parsed record is transient and freed at the reveal. At most
   one in-flight pipeline per priming worker exists at a time and none is kept:
   the `VkPipelineCache` is the only retained product. Program handles are held
