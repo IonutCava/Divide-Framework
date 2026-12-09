@@ -948,6 +948,12 @@ void Terrain::createVegetation( PlatformContext& context )
         GetVariableF( _descriptor, "grassScale2" ),
         GetVariableF( _descriptor, "grassScale3" ),
         GetVariableF( _descriptor, "grassScale4" ) );
+    vegDetails.grassCameraPush._enabled = GetVariableF( _descriptor, "grassCameraPush" ) > 0.5f;
+    vegDetails.grassCameraPush._radius = GetVariableF( _descriptor, "grassCameraPushRadius" );
+    vegDetails.grassCameraPush._bendAngle = GetVariableF( _descriptor, "grassCameraPushBendAngle" );
+    vegDetails.grassCameraPush._height = GetVariableF( _descriptor, "grassCameraPushHeight" );
+    vegDetails.grassCameraPush._springFrequency = GetVariableF( _descriptor, "grassCameraPushSpringFrequency" );
+    vegDetails.grassCameraPush._springDamping = GetVariableF( _descriptor, "grassCameraPushSpringDamping" );
 
     string currentImage = GetVariable( _descriptor, "grassBillboard1" );
     if ( !currentImage.empty() )
@@ -993,9 +999,22 @@ void Terrain::createVegetation( PlatformContext& context )
     }
     DIVIDE_EXPECTED_CALL( vegDetails.treeMap->loadFromFile( context, false, 0, 0, terrainLocation, treeMap, options ) );
 
+    {
+        LockGuard<Mutex> lock( _vegetationLock );
+        vegDetails.grassCameraPush.loadFromXML( _savedVegetationSettings );
+    }
+
     ResourceDescriptor<Vegetation> descriptor{ vegDetails.name, vegDetails };
     descriptor.assetName( vegDetails.name );
-    _vegetation = CreateResource(descriptor);
+    const Handle<Vegetation> vegetation = CreateResource( descriptor );
+
+    LockGuard<Mutex> lock( _vegetationLock );
+    _vegetation = vegetation;
+    // The node XML may have arrived while the vegetation was being created.
+    if ( Vegetation* vegetationPtr = Get( _vegetation ) )
+    {
+        vegetationPtr->loadSettingsFromXML( _savedVegetationSettings );
+    }
 }
 
 void Terrain::clearGeometryRejection(SceneGraphNode& node)
@@ -1599,12 +1618,32 @@ float2 Terrain::getAltitudeRange() const noexcept
 void Terrain::saveToXML(boost::property_tree::ptree& pt) const
 {
     SaveToXML(_descriptor, pt);
+    {
+        LockGuard<Mutex> w_lock( _vegetationLock );
+        if ( _vegetation != INVALID_HANDLE<Vegetation> )
+        {
+            if ( const Vegetation* vegetation = Get( _vegetation ) )
+            {
+                vegetation->saveSettingsToXML( pt );
+            }
+        }
+    }
     Object3D::saveToXML(pt);
 }
 
 void Terrain::loadFromXML(const boost::property_tree::ptree& pt)
 {
     Object3D::loadFromXML(pt);
+
+    LockGuard<Mutex> lock( _vegetationLock );
+    _savedVegetationSettings = VegetationSavedSettings( pt );
+    if ( _vegetation != INVALID_HANDLE<Vegetation> )
+    {
+        if ( Vegetation* vegetation = Get( _vegetation ) )
+        {
+            vegetation->loadSettingsFromXML( _savedVegetationSettings );
+        }
+    }
 }
 
 } //namespace Divide
