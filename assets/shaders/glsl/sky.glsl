@@ -515,6 +515,7 @@ void main()
         case DEBUG_BITANGENTS:    ret = vec3(0.0f); break;
         case DEBUG_SHADOW_MAPS:
         case DEBUG_WORLD_AO:
+        case DEBUG_SHADOW_PENUMBRA:
         case DEBUG_CSM_SPLITS:    ret = vec3(1.0f); break;
         case DEBUG_LIGHT_HEATMAP:
         case DEBUG_DEPTH_CLUSTERS:
