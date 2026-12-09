@@ -456,12 +456,17 @@ bool VertexBuffer::getMinimalData(const vector<Vertex>& dataIn, Byte* dataOut, c
 
 bool VertexBuffer::commitData( GFX::MemoryBarrierCommand& memCmdInOut )
 {
-    if (!_refreshQueued)
+    if (!_refreshQueued.load(std::memory_order_acquire))
     {
         return false;
     }
 
-    _refreshQueued = false;
+    LockGuard<Mutex> commitLock( _commitLock );
+    // Another pass committed this buffer while we waited, and its upload is complete
+    if ( !_refreshQueued.load( std::memory_order_relaxed ) )
+    {
+        return false;
+    }
 
     DIVIDE_ASSERT(!_indices.empty() && "glVertexArray::refresh error: Invalid index data on Refresh()!");
     {
@@ -535,6 +540,8 @@ bool VertexBuffer::commitData( GFX::MemoryBarrierCommand& memCmdInOut )
         memCmdInOut._bufferLocks.emplace_back( _internalIB->setBuffer(ibParams) );
     }
 
+    // Cleared only once both buffers exist, so a pass that skips the lock never sees a half-built buffer
+    _refreshQueued.store( false, std::memory_order_release );
     return true;
 }
 
