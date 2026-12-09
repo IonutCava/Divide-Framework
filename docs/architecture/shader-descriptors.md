@@ -483,14 +483,23 @@ reference to.
 A failed start, or under #194 the window closing during the splash, can end the
 run before the reveal and before every replayed program has settled. On
 master's shutdown path `Kernel::shutdown` runs `waitForAllTasks( true )` on every
-pool, tears down the editor, scripts and scene, then calls `ResourceCache::Stop()`,
-which sets `s_enabled` to false and drains each pool's deletion queue once, waits
-on every pool again, and finally calls `ResourceCache::PrintLeakedResources()`. Left alone, replay mid-flight would
-leave every held reference reported as a leaked `ShaderProgram`, a pending
+pool, tears down the editor, scripts and scene, and then calls
+`ResourceCache::Stop()`, which only clears `s_enabled` and drains each pool's
+deletion queue once. After that `Kernel::shutdown` waits on every pool again,
+joins each pool with `shutdown()`, and only then calls
+`ResourceCache::PrintLeakedResources()`. Left alone, replay mid-flight would
+leave every held reference reported as a leaked `ShaderProgram`, and a pending
 `DONT_CARE_NO_IDLE` re-enqueue would run after `Stop()` and hit
-`DIVIDE_ASSERT( s_enabled )` in `ResourceCache::LoadResource`, and a release
-queued after `Stop()`'s single drain would never be processed. Replay therefore
-has two atomics, a cancel flag and a "running" flag, and a shutdown sequence:
+`DIVIDE_ASSERT( s_enabled )` in `ResourceCache::LoadResource`. A release after
+`Stop()` is not lost, because `ResourceCache::Destroy` deallocates immediately
+when `s_enabled` is false, but that immediate deallocate would then run on
+whichever thread made the release, a loader thread included, reading the plain
+non-atomic `bool s_enabled` and racing the main thread's teardown and leak scan.
+Every release therefore has to happen on the main thread before `Stop()`. Replay
+has a cancel flag and a "running" flag, both atomics owned by the `Kernel`
+instance and both cleared when replay is enqueued, so that an editor restart
+(`RequestRestart`, which runs `Application::start` again in the same process)
+cannot begin with the cancel flag already set. The shutdown sequence is:
 
 - **Cancel flag.** Replay checks it before every request and before every
   re-enqueue. Once it is set, replay issues nothing more and does not re-enqueue.
@@ -507,11 +516,22 @@ has two atomics, a cancel flag and a "running" flag, and a shutdown sequence:
      `RES_LOADED` or a failed state.
   4. Release every entry whose released flag is still clear, following the
      ownership cases above.
-  5. Let `ResourceCache::Stop()`'s drain process those releases.
-- **Timeout.** The shutdown logs once and leaves the references to every entry
-  that has not settled for `ResourceCache::PrintLeakedResources()` to report.
-  Nothing is released while a build might still write to the program, because
-  releasing references to a build that is still running is not allowed.
+  5. The first `waitForAllTasks( true )` loop of `Kernel::shutdown` then runs as
+     it does today, finishing every running build and flushing its completion.
+  6. After that loop and before `ResourceCache::Stop()`, run the release step
+     again for every entry whose released flag is still clear. Every build has
+     finished by then, so every entry has settled except one that never finishes.
+  7. `ResourceCache::Stop()`'s single drain then processes the deferred releases.
+- **Timeout.** The 5 s bound only limits step 3. It does not bound shutdown,
+  because step 5 waits for every running build anyway. If step 3 times out,
+  shutdown logs once and goes on, and step 6 releases the entries that settled in
+  the meantime, so a slow but finite build does not show up as a leaked
+  `ShaderProgram`. Only an entry that is still unsettled after step 5, a build
+  that truly never finishes, is left for `ResourceCache::PrintLeakedResources()` to
+  report, because releasing a program that a build might still write to is not
+  allowed. Without step 6 a program that was safe to free would be reported as a
+  leak and would still be in the pool when `_platformContext.terminate()`
+  destroys the device.
 - **Call sites.** The failed-start path needs no code of its own:
   `Application::start` returns the error from `Kernel::initialize`, the caller
   still runs `Application::stop`, and that calls `Kernel::shutdown`. A path that
