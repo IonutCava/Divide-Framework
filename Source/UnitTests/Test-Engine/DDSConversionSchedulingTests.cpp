@@ -53,7 +53,7 @@ namespace Divide
         CHECK( ConversionPool() != TaskPoolType::HIGH_PRIORITY );
         CHECK( ConversionPool() != TaskPoolType::RENDERER );
         CHECK( ConversionPriority() == TaskPriority::DONT_CARE_NO_IDLE );
-        STATIC_REQUIRE( ThreadPoolSizing::LOW_PRIORITY_WORKERS > 0u );
+        STATIC_REQUIRE( ThreadPoolSizing::MIN_LOW_PRIORITY_WORKERS >= 2u );
     }
 
     TEST_CASE( "Task waits never start a queued conversion and deferred saves jump the backlog", "[dds_cache][threading]" )
@@ -73,6 +73,7 @@ namespace Divide
         block.start( pool );
 
         std::atomic_uint sequence{ 0u };
+        std::atomic_uint finished{ 0u };
         std::array<std::atomic_uint, 3u> conversionOrder{};
         std::array<std::atomic_bool, 3u> conversionOnMain{};
         std::array<Task*, 3u> conversions{};
@@ -82,6 +83,7 @@ namespace Divide
             {
                 conversionOrder[i] = ++sequence;
                 conversionOnMain[i] = Runtime::isMainThread();
+                ++finished;
             } );
             pool.enqueue( *conversions[i], ConversionPriority() );
         }
@@ -93,16 +95,18 @@ namespace Divide
         Task* save = CreateTask( [&]( const Task& )
         {
             saveOrder = ++sequence;
+            ++finished;
         } );
         pool.enqueue( *save, TaskPriority::HIGH );
 
+        // Spin on the callbacks' own counter: a pool wait could run the save on this thread
         block._release = true;
-        for ( Task* conversion : conversions )
+        const auto deadline = std::chrono::steady_clock::now() + 5s;
+        while ( finished.load() < conversions.size() + 1u && std::chrono::steady_clock::now() < deadline )
         {
-            pool.wait( *conversion );
+            std::this_thread::yield();
         }
-        pool.wait( *save );
-        pool.wait( *block._task );
+        REQUIRE( finished.load() == conversions.size() + 1u );
 
         CHECK( saveOrder.load() == 1u );
         for ( size_t i = 0u; i < conversions.size(); ++i )
@@ -110,6 +114,13 @@ namespace Divide
             CHECK( conversionOrder[i].load() > saveOrder.load() );
             CHECK_FALSE( conversionOnMain[i].load() );
         }
+
+        for ( Task* conversion : conversions )
+        {
+            pool.wait( *conversion );
+        }
+        pool.wait( *save );
+        pool.wait( *block._task );
     }
 
     TEST_CASE( "Abandoned DDS conversions leave no cache file and no temporary file", "[dds_cache][threading][render_smoke]" )
@@ -152,18 +163,16 @@ namespace Divide
         {
             tasks[i] = CreateTask( [&, i]( const Task& )
             {
-                results[i] = Write( directory, cacheName( i ), [&]( const ResourcePath& path )
+                results[i] = Write( directory, cacheName( i ), [&]( const ResourcePath& )
                 {
                     ++generatorCalls;
-                    std::ofstream partial{ path.fileSystemPath(), std::ios::binary };
-                    partial << "partial";
-                    partial.close();
+                    const FileError error = writeFile( directory, cacheName( i ) + ".tmp", "partial", 7u, FileType::BINARY );
                     firstGenerating = true;
                     while ( !WritesCancelled() )
                     {
                         std::this_thread::yield();
                     }
-                    return partial.good();
+                    return error == FileError::NONE;
                 } );
             } );
             pool.enqueue( *tasks[i], ConversionPriority() );
@@ -185,12 +194,9 @@ namespace Divide
         }
 
         ResumeWrites();
-        const WriteResult resumed = Write( directory, cacheName( 0u ), []( const ResourcePath& path )
+        const WriteResult resumed = Write( directory, cacheName( 0u ), [&]( const ResourcePath& )
         {
-            std::ofstream stream{ path.fileSystemPath(), std::ios::binary };
-            stream << "cache-data";
-            stream.close();
-            return stream.good();
+            return writeFile( directory, cacheName( 0u ) + ".tmp", "cache-data", 10u, FileType::BINARY ) == FileError::NONE;
         } );
         CHECK( resumed._status == WriteStatus::CREATED );
         CHECK( fileExists( directory / cacheName( 0u ) ) );

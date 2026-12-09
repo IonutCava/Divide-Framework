@@ -149,15 +149,30 @@ else changes what that pool offers the frame:
   encode on the waiting thread. `ProjectManager` queues deferred scene saves at
   `TaskPriority::HIGH` on that pool, which jumps the conversion backlog, so a
   manual save that waits for an autosave never waits for encodes. Shader cache
-  writes and variant pruning queue at the default priority and run after the
-  backlog drains.
+  driver-binary writes also queue at `TaskPriority::HIGH`, so their payloads do
+  not sit in memory behind the backlog. Variant pruning queues at the default
+  priority and runs after the backlog drains.
 - A load that needs the converted file at once (`ImportOptions::_waitForDDSConversion`,
   and later layers of an array whose first layer came from the cache) runs the
   conversion inline on the loading thread with `TaskPriority::REALTIME`, and
   waits on the same pool object.
-- The conversion pool has `ThreadPoolSizing::LOW_PRIORITY_WORKERS` workers, so
-  at most that many encodes run at once. A cold cache is filled over several
-  runs rather than at the cost of frame time.
+- The conversion pool scales with the hardware (`ThreadPoolSizing::LowPriorityWorkers`):
+  2 workers up to 23 hardware threads, then one more per 8 threads, capped at 4
+  (3 at 24 to 31 threads, 4 from 32). Workers above the minimum of 2 come out of
+  the `HIGH_PRIORITY` share, above its floor of 4, so the thread count the frame
+  pools compete with does not grow and no OS thread priority is changed. (The
+  Unix `SetThreadPriority` uses `SCHED_FIFO`, so it cannot lower a thread's
+  priority portably.)
+- The cap bounds peak RAM. One conversion holds the decoded source, the basisu
+  copies, the filtered mip and, when alpha is opacity, a float premultiplied
+  copy, plus the block scratch and encoded chain: about 17 bytes per texel for an
+  opaque image and up to about 37 for an alpha-weighted one. A 2048 x 2048
+  texture takes about 70 MB, or up to 155 MB. Four of them at once stay under
+  650 MB. Four 4096 x 4096 conversions take about 1.1 GB, or up to 2.5 GB when
+  all are alpha-weighted. Memory is not scaled up with the core count.
+- A conversion that has not finished when the process stops is redone on a later
+  run. Textures that are not cooked yet load raw, so a cold cache is filled over
+  the first runs; Release builds cook several times faster than Debug.
 
 `Kernel::shutdown` calls `ImageTools::DDSCache::CancelWrites()` before it
 drains the task pools. `DDSCache::Write` then returns `WriteStatus::CANCELLED`
