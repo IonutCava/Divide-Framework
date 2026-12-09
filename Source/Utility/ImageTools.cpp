@@ -158,6 +158,11 @@ DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std:
 
     const ResourcePath cacheFilePath = cachePath / cacheFileName;
     const PathGuard guard( cacheFilePath );
+    // A writer that waited on the guard while shutdown started must not begin a conversion
+    if ( WritesCancelled() )
+    {
+        return { WriteStatus::CANCELLED, FileError::NONE };
+    }
 
     const string tempFileName = string{ cacheFileName } + ".tmp";
     bool removeTempFile = false;
@@ -354,7 +359,7 @@ string DDSCacheFileName( const std::string_view sourceName, const ImportOptions&
     return Util::StringFormat( "{}.{:016x}.{}", sourceName, _ID( encoding.c_str() ), Paths::Textures::g_ddsExtension );
 }
 
-ImageData::CacheLoadResult ImageData::loadDDSCache( const ResourcePath& path, const std::string_view name, const U32 sourceWidth, const U32 sourceHeight )
+ImageData::CacheLoadResult ImageData::loadDDSCache( const ResourcePath& path, const std::string_view name, const BlockFormat expectedFormat, const U32 sourceWidth, const U32 sourceHeight )
 {
     vector<U8> fileData;
     if ( !ReadWholeFile( path, name, fileData ) )
@@ -380,8 +385,9 @@ ImageData::CacheLoadResult ImageData::loadDDSCache( const ResourcePath& path, co
     }
 
     const GFXImageFormat imageFormat = ToImageFormat( format );
-    // A cache entry written for another source size is stale
-    if ( sourceWidth != 0u && sourceHeight != 0u && (dds.get_width() != sourceWidth || dds.get_height() != sourceHeight) )
+    // A cache entry written for another encoding or source size is stale
+    if ( format != expectedFormat ||
+         (sourceWidth != 0u && sourceHeight != 0u && (dds.get_width() != sourceWidth || dds.get_height() != sourceHeight)) )
     {
         return CacheLoadResult::INVALID;
     }
@@ -799,6 +805,8 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         const ResourcePath cachePath = DDSCache::CacheDirectory( _path );
         const string cacheFileName = DDSCacheFileName( _name, options, srgb, sourceHasAlpha );
         const ResourcePath cacheFilePath = cachePath / cacheFileName;
+        bool cacheFormatFellBack = false;
+        const BlockFormat cacheFormat = ResolveBlockFormat( options._outputFormat, cacheFormatFellBack );
 
         Task* ddsConversionTask = nullptr;
         if ( !fileExists(ResourcePath{ cacheFilePath }) )
@@ -890,7 +898,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             {
                 const bool sizeMatches = refWidth == 0u || refHeight == 0u || (refWidth == sourceWidth && refHeight == sourceHeight);
                 // Try and load it normally...
-                const CacheLoadResult cacheLoad = sizeMatches ? loadDDSCache( cachePath, cacheFileName, to_U32( std::max( sourceWidth, 0 ) ), to_U32( std::max( sourceHeight, 0 ) ) )
+                const CacheLoadResult cacheLoad = sizeMatches ? loadDDSCache( cachePath, cacheFileName, cacheFormat, to_U32( std::abs( sourceWidth ) ), to_U32( std::abs( sourceHeight ) ) )
                                                               : CacheLoadResult::INVALID;
                 if ( cacheLoad == CacheLoadResult::LOADED )
                 {
@@ -938,17 +946,23 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     stbi_set_flip_vertically_on_load_thread(UseUpperLeftOrigin() ? 0 : 1); //< If TRUE: flip the image vertically, so the first pixel in the output array is the bottom left
 
     _hasDummyAlphaChannel = false;
+    bool expandGreyAlpha = false;
     {
         I32 x, y, n;
-        if (stbi_info_from_file(f, &x, &y, &n) && n == 3)
+        if (stbi_info_from_file(f, &x, &y, &n))
         {
-            _hasDummyAlphaChannel = true;
-            _ignoreAlphaChannelTransparency = true;
-            Console::warnfn(LOCALE_STR("WARN_IMAGETOOLS_RGB_FORMAT"), fullPath);
+            if (n == 3)
+            {
+                _hasDummyAlphaChannel = true;
+                _ignoreAlphaChannelTransparency = true;
+                Console::warnfn(LOCALE_STR("WARN_IMAGETOOLS_RGB_FORMAT"), fullPath);
+            }
+            // Grey-plus-alpha opacity keeps its alpha in the alpha channel, as in the DDS cache copy
+            expandGreyAlpha = n == 2 && options._alphaChannelTransparency && !options._isNormalMap;
         }
     }
 
-    const auto req_comp = _hasDummyAlphaChannel ? STBI_rgb_alpha : STBI_default;
+    const auto req_comp = (_hasDummyAlphaChannel || expandGreyAlpha) ? STBI_rgb_alpha : STBI_default;
     switch ( _sourceDataType )
     {
         case SourceDataType::FLOAT:
@@ -975,7 +989,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         return false;
     }
 
-    if (_hasDummyAlphaChannel)
+    if (_hasDummyAlphaChannel || expandGreyAlpha)
     {
         comp = req_comp;
     }

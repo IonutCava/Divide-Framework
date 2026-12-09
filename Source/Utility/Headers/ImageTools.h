@@ -123,6 +123,7 @@ private:
 [[nodiscard]] bool HaveCompatibleMipChains( const vector<ImageLayer>& layers ) noexcept;
 
 struct CompressionSettings;
+enum class BlockFormat : U8;
 
 /// The DDS cache file for a source image: "<source name>.<encoding key>.dds". See docs/architecture/asset-pipeline.md.
 [[nodiscard]] string DDSCacheFileName( std::string_view sourceName, const ImportOptions& options, bool srgb, bool sourceHasAlpha );
@@ -203,14 +204,14 @@ struct ImageData final : NonCopyable
     enum class CacheLoadResult : U8
     {
         LOADED,
-        /// Unreadable, or written for another source size: delete it and convert again
+        /// Unreadable, or written for another encoding or source size: delete it and convert again
         INVALID,
         /// A valid entry whose format or size differs from the layers already loaded; converting again cannot fix it
         LAYER_MISMATCH
     };
 
     /// Reads a DDS cache file written by WriteDDS. The blocks are already in upload row order.
-    [[nodiscard]] CacheLoadResult loadDDSCache(const ResourcePath& path, std::string_view name, U32 sourceWidth, U32 sourceHeight);
+    [[nodiscard]] CacheLoadResult loadDDSCache(const ResourcePath& path, std::string_view name, BlockFormat expectedFormat, U32 sourceWidth, U32 sourceHeight);
     /// Reads an authored DDS file. BC1 to BC5 blocks keep their compression and levels unless the file must be resized, or
     /// flipped with a level that ends in a partial block row; those decode to RGBA8, and a resize keeps only the first level.
     /// BC7 files that must be flipped are re-encoded. See docs/architecture/asset-pipeline.md.
