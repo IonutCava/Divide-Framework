@@ -94,6 +94,8 @@ namespace Divide
         U32                _dataFlag = U32_MAX;
         NodeUsageContext   _usageContext = NodeUsageContext::NODE_STATIC;
         bool               _serialize = true;
+        /// Created by its parent's scene node (a model's transform hierarchy) rather than by the scene file
+        bool               _generated = false;
 
     };
 
@@ -168,6 +170,9 @@ namespace Divide
         /// Find a child using the given SGN or SceneNode GUID
         SceneGraphNode* findChild( I64 GUID, bool sceneNodeGuid = false, bool recursive = false ) const;
 
+        /// Find the occurrence-th direct child that its parent's scene node generated with the given name (0 is the first)
+        [[nodiscard]] SceneGraphNode* findGeneratedChild( U64 nameHash, U32 occurrence ) const;
+
         /// If this function returns true, at least one node of the specified type was removed.
         bool removeNodesByType( SceneNodeType nodeType );
 
@@ -239,6 +244,7 @@ namespace Divide
         }
 
         FORCE_INLINE U32 dataFlag() const noexcept { return _descriptor._dataFlag; }
+        FORCE_INLINE bool generated() const noexcept { return _descriptor._generated; }
 
         void SendEvent( ECS::CustomEvent&& event );
 

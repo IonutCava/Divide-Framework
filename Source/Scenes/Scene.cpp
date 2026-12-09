@@ -462,7 +462,26 @@ namespace Divide
         const ResourcePath nodePath = GetSceneFullPath( *this ) / Paths::g_nodesSaveLocation / (Util::MakeXMLSafe( targetFile ).string() + ".xml");
 
         SceneGraphNode* crtNode = parent;
-        if ( fileExists( nodePath ) )
+        if ( sceneNode.generated )
+        {
+            // The parent's scene node already created this node on post-load: restore its saved state instead of adding a copy
+            SceneGraphNode* generatedNode = parent->findGeneratedChild( _ID( sceneNode.name.c_str() ), sceneNode.sameNameIndex );
+            if ( generatedNode == nullptr )
+            {
+                Console::warnfn( LOCALE_STR( "WARN_SCENE_GENERATED_NODE_MISSING" ), parent->name().c_str(), sceneNode.name.c_str(), sceneNode.sameNameIndex );
+            }
+            else
+            {
+                crtNode = generatedNode;
+                if ( fileExists( nodePath ) )
+                {
+                    boost::property_tree::ptree nodeTree = {};
+                    XML::readXML( nodePath, nodeTree );
+                    crtNode->loadFromXML( nodeTree );
+                }
+            }
+        }
+        else if ( fileExists( nodePath ) )
         {
 
             U32 normalMask = to_base( ComponentType::TRANSFORM ) |

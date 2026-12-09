@@ -107,6 +107,31 @@ root children itself and flushes callbacks only when it reaches a wait, so a
 worker waiting on a task counter can stall until then. Removing that dependency needs
 load completion off the main thread and is not implemented.
 
+### Model hierarchies in saved scenes
+
+`Mesh::postLoad(SceneGraphNode*)` adds a model's node hierarchy under the mesh
+node itself: a `TransformNode` per child node of the model, named after that
+child (`TransformNodeName`, which names an unnamed child `<parent>_<index>`), and
+a submesh node per mesh (`<mesh>_<index>`). These transform nodes are created
+with `SceneGraphNodeDescriptor::_generated`, so `SceneGraphNode::generated()` is
+true for them.
+
+Saving writes them into the assets file like any other node. Since scene graph
+version 2 (`g_sceneGraphVersion` in `SceneGraph.cpp`), a generated node carries
+`generated="true"`. On load, `Scene::loadAsset` finds the node the model already
+created (`SceneGraphNode::findGeneratedChild`, by name and by its position among
+siblings of the same name, `XML::SceneNode::sameNameIndex`) and applies its saved
+node file to it. It never creates a node for such an entry. When the model no
+longer has that node, it logs `WARN_SCENE_GENERATED_NODE_MISSING`, skips the
+entry and loads the entry's children under the parent. `SUBMESH` entries
+likewise restore the existing submesh node.
+
+Version 1 files have no `generated` marks, so every `TRANSFORM` entry in them,
+including the copies of a model's hierarchy that old saves wrote, still creates a
+new, empty transform node. Loading them is unchanged. Before version 2, each
+save and load of a scene added one more such copy; the copies in WarScene's
+`assets.xml` were removed.
+
 ### CPU particle authoring contract
 
 An ordinary scene can save and load a `PARTICLE_EMITTER` node. Save authored

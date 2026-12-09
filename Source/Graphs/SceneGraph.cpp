@@ -912,13 +912,18 @@ namespace Divide
 
     namespace
     {
-        constexpr size_t g_sceneGraphVersion = 1;
+        /// 2: nodes a model generates carry generated="true", restore that node on load and are never created
+        constexpr size_t g_sceneGraphVersion = 2;
 
         boost::property_tree::ptree dumpSGNtoAssets( SceneGraphNode* node )
         {
             boost::property_tree::ptree entry;
             entry.put( "<xmlattr>.name", node->name().c_str() );
             entry.put( "<xmlattr>.type", Names::sceneNodeType[to_base( node->getNode().type() )] );
+            if ( node->generated() )
+            {
+                entry.put( "<xmlattr>.generated", true );
+            }
 
             const SceneGraphNode::ChildContainer& children = node->getChildren();
             SharedLock<SharedMutex> r_lock( children._lock );
@@ -987,42 +992,9 @@ namespace Divide
             NOP();
         }
 
-        const auto readNode = []( const ptree& rootNode, XML::SceneNode& graphOut, auto& readNodeRef ) -> void
-        {
-            for ( const auto& [name, value] : rootNode.get_child( "<xmlattr>", g_emptyPtree ) )
-            {
-                if ( name.compare("name") == 0 )
-                {
-                    graphOut.name = value.data().c_str();
-                }
-                else if ( name.compare("type") == 0 )
-                {
-                    graphOut.typeHash = _ID( value.data().c_str() );
-                }
-                else
-                {
-                    //ToDo: Error handling -Ionut
-                    NOP();
-                }
-            }
-
-            for ( const auto& [name, ptree] : rootNode.get_child( "" ) )
-            {
-                if ( name == "node" )
-                {
-                    graphOut.children.emplace_back();
-                    readNodeRef( ptree, graphOut.children.back(), readNodeRef );
-                }
-            }
-        };
-
-
-
         XML::SceneNode rootNode = {};
         const auto& [name, node_pt] = pt.get_child( "entities", g_emptyPtree ).front();
-        // This is way faster than pre-declaring a std::function and capturing that or by using 2 separate
-        // lambdas and capturing one.
-        readNode( node_pt, rootNode, readNode );
+        XML::ReadSceneNode( node_pt, rootNode );
         // This may not be needed;
         DIVIDE_ASSERT( rootNode.typeHash == _ID( "TRANSFORM" ) );
         Attorney::SceneGraph::addSceneGraphToLoad( &parentScene(), MOV( rootNode ) );

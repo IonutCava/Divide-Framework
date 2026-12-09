@@ -74,6 +74,10 @@ struct MeshNodeData
     bool deserialize(ByteBuffer& dataIn);
 };
 
+/// The scene graph name of a model's child transform node: the child's own name, so node animation and saved scenes can
+/// find it. An unnamed child is named after its parent and its index among the parent's children.
+[[nodiscard]] string TransformNodeName( const MeshNodeData& parent, size_t childIndex );
+
 DEFINE_3D_OBJECT_TYPE(Mesh, SceneNodeType::TYPE_MESH)
 {
     friend class Attorney::MeshImporter;

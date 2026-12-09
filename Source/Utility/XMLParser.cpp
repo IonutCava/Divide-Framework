@@ -335,4 +335,42 @@ void readXML(const ResourcePath& path, ptree& tree)
         Console::errorfn(LOCALE_STR("ERROR_XML_INVALID_FILE"), path, e.what());
     }
 }
+
+void ReadSceneNode( const ptree& nodeTree, SceneNode& nodeOut )
+{
+    for ( const auto& [name, value] : nodeTree.get_child( "<xmlattr>", g_emptyPtree ) )
+    {
+        if ( name == "name" )
+        {
+            nodeOut.name = value.data().c_str();
+        }
+        else if ( name == "type" )
+        {
+            nodeOut.typeHash = _ID( value.data().c_str() );
+        }
+        else if ( name == "generated" )
+        {
+            nodeOut.generated = value.get_value<bool>( false );
+        }
+    }
+
+    for ( const auto& [name, childTree] : nodeTree )
+    {
+        if ( name != "node" )
+        {
+            continue;
+        }
+
+        SceneNode& child = nodeOut.children.emplace_back();
+        ReadSceneNode( childTree, child );
+
+        for ( size_t i = 0u; i + 1u < nodeOut.children.size(); ++i )
+        {
+            if ( nodeOut.children[i].name == child.name )
+            {
+                ++child.sameNameIndex;
+            }
+        }
+    }
+}
 }  // namespace Divide::XML
