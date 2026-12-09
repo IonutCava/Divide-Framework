@@ -21,12 +21,12 @@
             <active>false</active>
         </reflectionPlane>
         <frustumLocked>false</frustumLocked>
-        <euler x="52.5896492" y="61.8607788" z="49.062851"/>
-        <eye x="-4.90435743" y="1.15718901" z="6.06796026"/>
-        <orientation x="0.154367715" y="0.576985955" z="0.112154707" w="0.794153094"/>
+        <euler x="0" y="0" z="0"/>
+        <eye x="0" y="3.9" z="17.5"/>
+        <orientation x="0" y="0" z="0" w="1"/>
         <aspectRatio>1.76999998</aspectRatio>
         <zPlanes min="0.100000001" max="1000"/>
-        <FoV>58.9304428</FoV>
+        <FoV>35</FoV>
         <speedFactor turn="50" move="40" zoom="35"/>
         <fixedYawAxis x="0" y="1" z="0"/>
         <yawFixed>true</yawFixed>
@@ -40,7 +40,7 @@
     </Player_Cam_0>
 </camera>
 <fog>
-    <fogDensity>0.0700000003</fogDensity>
+    <fogDensity>0</fogDensity>
     <fogScatter>0.00700000022</fogScatter>
     <fogColour r="0.5" g="0.5" b="0.550000012"/>
 </fog>
@@ -49,6 +49,6 @@
 </lod>
 <shadowing lightBleedBias="0.200000003" minShadowVariance="1.00000001e-07"/>
 <dayNight enabled="false">
-    <timeOfDay hour="14" minute="30" timeFactor="1"/>
-    <location latitude="51.4544983" longitude="-2.58789992"/>
+    <timeOfDay hour="13" minute="20" day="21" month="6" timeFactor="1"/>
+    <location latitude="-20" longitude="0"/>
 </dayNight>

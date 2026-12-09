@@ -27,6 +27,7 @@
 #endif //NO_REFLECTIONS
 
 #include "shadowMapping.frag"
+#include "iblComposition.cmn"
 
 //Global sky light layer index: SKY_LIGHT_LAYER_IDX
 // eg: vec4 skyIrradiance = texture(texEnvIrradiance, vec4(coords, SKY_LIGHT_LAYER_IDX);
@@ -109,9 +110,47 @@ vec3 GetCubeReflectionDirection(in vec3 viewDirectionWV, in vec3 normalWV, in ve
     return normalize(mat3(dvd_InverseViewMatrix) * reflectionWV);
 }
 
+// SSR rays belong to the opaque depth/normal surface, not overlapping transparent or alpha-tested fragments.
+#if defined(NO_SSR) || defined(NO_IBL) || defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TEST_PASS)
+
+#define ApplySSR(Mr,R) (R)
+
+#else  //NO_SSR || NO_IBL
+
+// A screen-space hit is a sharper sample of the same reflected radiance the probes approximate, so it replaces
+// that radiance and nothing else. Pass in reflected radiance only: the caller still applies its own Fresnel weight.
+vec3 ApplySSR(in float roughness, in vec3 reflectedRadiance)
+{
+    const vec4 ssr = SampleScreenTexture(texSSR);
+    const float weight = getSSRWeight(ssr.a, roughness);
+    // Skip the blend at zero weight: a non-finite history sample times zero is still NaN.
+    return weight > 0.f ? mix(reflectedRadiance, ssr.rgb, weight) : reflectedRadiance;
+}
+
+#endif  //NO_SSR || NO_IBL
+
+// Alpha-tested grass/canopies are absent from the depth pre-pass that feeds SSAO, so sampling
+// the buffer would darken them with occlusion from terrain and other surfaces behind them.
+#if defined(NO_SSAO) || defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TEST_PASS)
+
+#define GetScreenSpaceAO() 1.f
+
+#else  //NO_SSAO
+
+#define GetScreenSpaceAO() SampleScreenTexture(texSSAO).r
+
+#endif  //NO_SSAO
+
+// Occlusion only ever attenuates indirect light. Direct light has its own visibility term: the shadow maps.
+float getIndirectOcclusion(in PBRMaterial material)
+{
+    return min(material._occlusion, GetScreenSpaceAO());
+}
+
+// Flat stand-in for bounced light where no probe data applies. It must not be added on top of probe lighting.
 vec3 getIBLAmbient(in PBRMaterial material)
 {
-    return (dvd_AmbientColour.rgb * material._diffuseColour * material._occlusion);
+    return dvd_AmbientColour.rgb * material._diffuseColour * getIndirectOcclusion(material);
 }
 
 #if !defined(NO_ENV_MAPPING) && !defined(NO_IBL)
@@ -120,34 +159,31 @@ vec4 getReflectionLookup(in float roughness, in vec3 viewDirectionWV, in vec3 no
     return vec4(GetCubeReflectionDirection(viewDirectionWV, normalWV, positionW, probeID, roughness), float(probeID));
 }
 
-
 #if defined(SHADING_MODE_PBR)
 
 vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV, in float NdotV, in vec3 positionW,
               in uint probeID, in vec4 positionDx, in vec4 positionDy, in IBLGradients gradients)
 {
-    const vec3 ambient = getIBLAmbient(material);
-    const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
-    const vec2 brdfCoords = vec2(NdotV, material._roughness);
-    if (probeID == SKY_LIGHT_LAYER_IDX && getWorldAO(positionDx, positionDy) < 1.f)
+    // Overhead geometry hides the sky. Until local probes or GI cover those places, the flat ambient term stands in.
+    vec3 irradiance = dvd_AmbientColour.rgb;
+    vec3 reflectedRadiance = dvd_AmbientColour.rgb;
+    if (probeID != SKY_LIGHT_LAYER_IDX || getWorldAO(positionDx, positionDy) >= 1.f)
     {
-        return ambient;
+        const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
+        const vec4 reflectionLookup = getReflectionLookup(material._roughness, viewDirectionWV, normalWV, positionW, probeID);
+
+        irradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
+        reflectedRadiance = textureLod(texEnvPrefiltered, reflectionLookup, material._roughness * REFLECTION_PROBE_MIP_COUNT).rgb;
     }
 
-    const vec4 reflectionLookup = getReflectionLookup(material._roughness, viewDirectionWV, normalWV, positionW, probeID);
+    const float occlusion = getIndirectOcclusion(material);
+    // A screen-space hit already traced visibility, so occlusion only applies to the probe radiance it replaces.
+    reflectedRadiance = ApplySSR(material._roughness, reflectedRadiance * getSpecularOcclusion(NdotV, occlusion, material._roughness));
 
-    const vec3 irradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
-    const vec3 prefiltered = textureLod(texEnvPrefiltered, reflectionLookup, (material._roughness * REFLECTION_PROBE_MIP_COUNT)).rgb;
-    const vec2 envBRDF = textureGrad(texBRDFLut, brdfCoords, gradients._brdfDx, gradients._brdfDy).rg;
-    const vec3 diffuse = irradiance * material._diffuseColour;
+    const vec2 envBRDF = textureGrad(texBRDFLut, vec2(NdotV, material._roughness), gradients._brdfDx, gradients._brdfDy).rg;
 
-    const vec3 F = computeFresnelSchlickRoughness(NdotV, material._F0, material._roughness);
-    const vec3 kS = F;
-    // The material diffuse colour already includes the (1 - metallic) attenuation.
-    const vec3 kD = 1.f - kS;
-
-    const vec3 specular = prefiltered * (F * envBRDF.x + envBRDF.y);
-    return (kD * diffuse + specular) * material._occlusion + ambient;
+    const vec3 fresnel = computeFresnelSchlickRoughness(NdotV, material._F0, material._roughness);
+    return combineIBL(material._diffuseColour, material._F0, fresnel, envBRDF, irradiance, reflectedRadiance, occlusion);
 }
 
 #else //SHADING_MODE_PBR
@@ -155,25 +191,24 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
 vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV, in float NdotV, in vec3 positionW,
               in uint probeID, in vec4 positionDx, in vec4 positionDy, in IBLGradients gradients)
 {
-    const vec3 ambient = getIBLAmbient(material);
-#if defined(SHADING_MODE_BLINN_PHONG)
-    const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
-#endif //SHADING_MODE_BLINN_PHONG
     if (probeID == SKY_LIGHT_LAYER_IDX && getWorldAO(positionDx, positionDy) < 1.f)
     {
-        return ambient;
+        return getIBLAmbient(material);
     }
 
+    const float occlusion = getIndirectOcclusion(material);
     const vec4 reflectionLookup = getReflectionLookup(material._roughness, viewDirectionWV, normalWV, positionW, probeID);
     const vec3 prefiltered = textureLod(texEnvPrefiltered, reflectionLookup, (material._roughness * REFLECTION_PROBE_MIP_COUNT)).rgb;
+    const vec3 reflectedRadiance = ApplySSR(material._roughness, prefiltered * occlusion);
 
     // Don't know. Shinnier => more reflective?
     const float kD = material._specular.a / MAX_SHININESS;
 #if defined(SHADING_MODE_BLINN_PHONG)
+    const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
     const vec3 irradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
-    return (irradiance * material._diffuseColour + easeInQuint(kD) * prefiltered) * material._occlusion + ambient;
+    return irradiance * material._diffuseColour * occlusion + easeInQuint(kD) * reflectedRadiance;
 #else //SHADING_MODE_BLINN_PHONG
-    return (easeInQuint(kD) * prefiltered) * material._occlusion + ambient;
+    return easeInQuint(kD) * reflectedRadiance;
 #endif //SHADING_MODE_BLINN_PHONG
 }
 
@@ -184,39 +219,5 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
 #define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) getIBLAmbient(M)
 
 #endif //!NO_ENV_MAPPING && !NO_IBL
-
-// SSR rays belong to the opaque depth/normal surface, not overlapping transparent or alpha-tested fragments.
-#if defined(NO_SSR) || defined(NO_IBL) || defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TEST_PASS)
-
-#define ApplySSR(Mr,R) (R)
-
-#else  //NO_SSR || NO_IBL
-
-vec3 ApplySSR(in float roughness, in vec3 radianceIn)
-{
-    const vec4 ssr = SampleScreenTexture(texSSR);
-    if (ssr.a == 0.f)
-    {
-        return radianceIn;
-    }
-
-    return mix(mix(radianceIn, ssr.rgb, ssr.a),
-               radianceIn,
-               roughness);
-}
-
-#endif  //NO_SSR || NO_IBL
-
-// Alpha-tested grass/canopies are absent from the depth pre-pass that feeds SSAO, so sampling
-// the buffer would darken them with occlusion from terrain and other surfaces behind them.
-#if defined(NO_SSAO) || defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TEST_PASS)
-
-#define ApplySSAO(R) (R)
-
-#else  //NO_SSAO
-
-#define ApplySSAO(R) (R * SampleScreenTexture(texSSAO).r)
-
-#endif  //NO_SSAO
 
 #endif //_IMAGE_BASED_LIGHTING_FRAG_

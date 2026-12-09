@@ -23,10 +23,20 @@
 namespace Divide {
 
 namespace {
-    constexpr U16 BYTE_BUFFER_VERSION = 5u;
+    constexpr U16 BYTE_BUFFER_VERSION = 6u;
     static_assert(Import::MAX_LOD_LEVELS <= Object3D::MAX_GEOMETRY_PARTITIONS);
     const char* g_parsedAssetGeometryExt = "DVDGeom";
     const char* g_parsedAssetAnimationExt = "DVDAnim";
+
+    // Cache files sit directly in the geometry cache folder, so a model in a sub-folder needs a flat file name.
+    // ImportData::_cacheName stays empty for a model without import settings: DVDConverter::Load keys on that.
+    [[nodiscard]] string FlatCacheFileName( const Import::ImportData& data )
+    {
+        string name = data._cacheName.empty() ? string{ data.modelName().c_str() } : data._cacheName;
+        std::ranges::replace( name, '/', '_' );
+        std::ranges::replace( name, '\\', '_' );
+        return name;
+    }
 };
 
 GeometryFormat GetGeometryFormatForExtension(const char* extension) noexcept
@@ -341,8 +351,8 @@ namespace Import
                 std::bit_cast<U32>( dataOut._importRotationDegrees.z ),
                 std::bit_cast<U32>( dataOut._importScale ) );
         }
-        const std::string_view cacheName = dataOut._cacheName.empty() ? std::string_view{dataOut.modelName().c_str()}
-                                                                    : std::string_view{dataOut._cacheName.c_str()};
+        const string cacheFileName = FlatCacheFileName( dataOut );
+        const std::string_view cacheName{ cacheFileName };
         Time::ProfileTimer importTimer = {};
         importTimer.start();
 
@@ -457,8 +467,7 @@ namespace Import
             // Animation versioning is handled internally.
             ByteBuffer tempBuffer;
 
-            const string saveFileName = Util::StringFormat( "{}.{}", tempMeshData._cacheName.empty()
-                ? tempMeshData.modelName().c_str() : tempMeshData._cacheName.c_str(), g_parsedAssetAnimationExt );
+            const string saveFileName = Util::StringFormat( "{}.{}", FlatCacheFileName( tempMeshData ), g_parsedAssetAnimationExt );
             if (context.config().debug.cache.enabled  &&
                 context.config().debug.cache.geometry &&
                 tempBuffer.loadFromFile(Paths::g_geometryCacheLocation, saveFileName ))

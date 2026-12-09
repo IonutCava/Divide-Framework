@@ -4,10 +4,58 @@
     <node name="ROOT" type="TRANSFORM">
         <node name="DefaultSky" type="SKY"/>
         <node name="DefaultLight" type="TRANSFORM"/>
-        <node name="Primitive_1" type="QUAD_3D"/>
-        <node name="Primitive_2" type="BOX_3D">
-            <node name="Primitive_0" type="SPHERE_3D"/>
+        <node name="Floor" type="BOX_3D"/>
+        <node name="DamagedHelmet" type="MESH">
+            <node name="DamagedHelmet_0" type="SUBMESH"/>
         </node>
-        <node name="Primitive_0" type="SPHERE_3D"/>
+        <node name="Sphere_M0_R0" type="SPHERE_3D"/>
+        <node name="Sphere_M0_R1" type="SPHERE_3D"/>
+        <node name="Sphere_M0_R2" type="SPHERE_3D"/>
+        <node name="Sphere_M0_R3" type="SPHERE_3D"/>
+        <node name="Sphere_M0_R4" type="SPHERE_3D"/>
+        <node name="Sphere_M0_R5" type="SPHERE_3D"/>
+        <node name="Sphere_M0_R6" type="SPHERE_3D"/>
+        <node name="Sphere_M1_R0" type="SPHERE_3D"/>
+        <node name="Sphere_M1_R1" type="SPHERE_3D"/>
+        <node name="Sphere_M1_R2" type="SPHERE_3D"/>
+        <node name="Sphere_M1_R3" type="SPHERE_3D"/>
+        <node name="Sphere_M1_R4" type="SPHERE_3D"/>
+        <node name="Sphere_M1_R5" type="SPHERE_3D"/>
+        <node name="Sphere_M1_R6" type="SPHERE_3D"/>
+        <node name="Sphere_M2_R0" type="SPHERE_3D"/>
+        <node name="Sphere_M2_R1" type="SPHERE_3D"/>
+        <node name="Sphere_M2_R2" type="SPHERE_3D"/>
+        <node name="Sphere_M2_R3" type="SPHERE_3D"/>
+        <node name="Sphere_M2_R4" type="SPHERE_3D"/>
+        <node name="Sphere_M2_R5" type="SPHERE_3D"/>
+        <node name="Sphere_M2_R6" type="SPHERE_3D"/>
+        <node name="Sphere_M3_R0" type="SPHERE_3D"/>
+        <node name="Sphere_M3_R1" type="SPHERE_3D"/>
+        <node name="Sphere_M3_R2" type="SPHERE_3D"/>
+        <node name="Sphere_M3_R3" type="SPHERE_3D"/>
+        <node name="Sphere_M3_R4" type="SPHERE_3D"/>
+        <node name="Sphere_M3_R5" type="SPHERE_3D"/>
+        <node name="Sphere_M3_R6" type="SPHERE_3D"/>
+        <node name="Sphere_M4_R0" type="SPHERE_3D"/>
+        <node name="Sphere_M4_R1" type="SPHERE_3D"/>
+        <node name="Sphere_M4_R2" type="SPHERE_3D"/>
+        <node name="Sphere_M4_R3" type="SPHERE_3D"/>
+        <node name="Sphere_M4_R4" type="SPHERE_3D"/>
+        <node name="Sphere_M4_R5" type="SPHERE_3D"/>
+        <node name="Sphere_M4_R6" type="SPHERE_3D"/>
+        <node name="Sphere_M5_R0" type="SPHERE_3D"/>
+        <node name="Sphere_M5_R1" type="SPHERE_3D"/>
+        <node name="Sphere_M5_R2" type="SPHERE_3D"/>
+        <node name="Sphere_M5_R3" type="SPHERE_3D"/>
+        <node name="Sphere_M5_R4" type="SPHERE_3D"/>
+        <node name="Sphere_M5_R5" type="SPHERE_3D"/>
+        <node name="Sphere_M5_R6" type="SPHERE_3D"/>
+        <node name="Sphere_M6_R0" type="SPHERE_3D"/>
+        <node name="Sphere_M6_R1" type="SPHERE_3D"/>
+        <node name="Sphere_M6_R2" type="SPHERE_3D"/>
+        <node name="Sphere_M6_R3" type="SPHERE_3D"/>
+        <node name="Sphere_M6_R4" type="SPHERE_3D"/>
+        <node name="Sphere_M6_R5" type="SPHERE_3D"/>
+        <node name="Sphere_M6_R6" type="SPHERE_3D"/>
     </node>
 </entities>

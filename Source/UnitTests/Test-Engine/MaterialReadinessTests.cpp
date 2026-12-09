@@ -48,6 +48,24 @@ namespace Divide
         CHECK(material.coverageRevision() > revision);
     }
 
+    TEST_CASE( "A colour metalness map without a roughness map is read as packed metallic-roughness", "[materials][texture]" )
+    {
+        // A glTF metallic-roughness image reports colour channels both as a source image and as its DDS cache copy
+        for ( const GFXImageFormat format : { GFXImageFormat::RGB, GFXImageFormat::RGBA, GFXImageFormat::BC1, GFXImageFormat::BC1a, GFXImageFormat::BC3, GFXImageFormat::BC7 } )
+        {
+            CHECK( Material::Properties::UsesPackedMetallicRoughness( NumChannels( format ), false ) );
+            // A separate roughness map means the metalness map is not packed, whatever block format the cache stored it in
+            CHECK_FALSE( Material::Properties::UsesPackedMetallicRoughness( NumChannels( format ), true ) );
+        }
+
+        for ( const GFXImageFormat format : { GFXImageFormat::RED, GFXImageFormat::RG, GFXImageFormat::BC4u, GFXImageFormat::BC5u } )
+        {
+            CHECK_FALSE( Material::Properties::UsesPackedMetallicRoughness( NumChannels( format ), false ) );
+        }
+
+        CHECK_FALSE( Material::Properties::UsesPackedMetallicRoughness( U8_ZERO, false ) );
+    }
+
     TEST_CASE("Material shader defines toggle once and request a shader rebuild", "[materials][shader]")
     {
         Material material{ResourceDescriptor<Material>{"shader-define-toggle-test"}};

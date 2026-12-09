@@ -19,7 +19,7 @@
     <CSM__Near__Clip__Offset>0</CSM__Near__Clip__Offset>
     <Show__direction__cone>false</Show__direction__cone>
     <Range>500</Range>
-    <Intensity>1</Intensity>
+    <Intensity>8</Intensity>
     <Colour r="1" g="1" b="1"/>
     <Is__Shadow__Caster>true</Is__Shadow__Caster>
     <Shadow__Bias>0</Shadow__Bias>

@@ -199,8 +199,15 @@ class Material final : public CachedResource {
         PROPERTY_R(SkinningMode, skinningMode, SkinningMode::COUNT);
         PROPERTY_R(ShadingMode, shadingMode, ShadingMode::COUNT);
         PROPERTY_R(TranslucencySource, translucencySource, TranslucencySource::COUNT);
-        /// If the metalness textures has 3 (or 4) channels, those channels are interpreted automatically as R: Occlusion, G: Metalness, B: Roughness
+        /// The metalness texture is read as a glTF metallic-roughness map: G = roughness, B = metallic.
         PROPERTY_R(bool, usePackedOMR, false);
+
+        /// A colour metalness texture without a separate roughness texture is a packed metallic-roughness map.
+        /// The channel count alone cannot tell: the DDS cache stores a single-channel map in a colour block format.
+        [[nodiscard]] static constexpr bool UsesPackedMetallicRoughness( const U8 metalnessChannels, const bool hasRoughnessTexture ) noexcept
+        {
+            return metalnessChannels > 2u && !hasRoughnessTexture;
+        }
 
         struct Overrides {
             friend class Divide::Material;

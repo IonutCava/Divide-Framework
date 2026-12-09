@@ -601,8 +601,10 @@ when policy changes.
 
 The sky-probe test is binary: `ApplyIBL` in `fragmentatoms/IBL.frag` drops sky
 lighting wherever `getWorldAO()` is below 1, which is wherever the fragment is
-lower than the coverage height stored in the map. Two rules keep that boundary
-at the occluder instead of metres below it:
+lower than the coverage height stored in the map. Under cover the flat ambient
+colour (`dvd_AmbientColour`) stands in for both the irradiance and the
+reflected radiance, and screen-space reflections still apply. Two rules keep
+that boundary at the occluder instead of metres below it:
 
 - The coverage map is not blurred. A blurred height near a roof edge is an
   average of the roof and the ground beside it, so walls under a shallow
@@ -740,6 +742,233 @@ Custom passes build Hi-Z from their own depth target and camera. Keep Hi-Z
 history and scratch resources scoped to the views that produce them. Bounds
 that cross the near plane or viewport remain visible unless the full projected
 footprint can be tested conservatively.
+
+## Physically based shading
+
+`SHADING_MODE_PBR_MR` materials follow the glTF 2.0 metallic-roughness model.
+The shader chain is `material.glsl` → `fragmentatoms/BRDF.frag`
+(`getPixelColour`) → `fragmentatoms/IBL.frag` (`ApplyIBL`) →
+`fragmentatoms/lightingCalc.frag` (`getLightContribution`) →
+`fragmentatoms/pbr.frag` (`GetBRDF`). Every stage below uses the same
+conventions; change them together.
+
+### Material inputs
+
+- `initMaterialProperties` (`fragmentatoms/materialData.frag`) derives
+  `_diffuseColour = albedo * 0.96 * (1 - metallic)` and
+  `_F0 = mix(0.04, albedo, metallic)`.
+- Roughness is perceptual. The GGX width is `alpha = roughness²` in the direct
+  BRDF, the BRDF LUT and the probe prefilter alike. A stage that uses another
+  mapping makes highlights and reflections disagree about how rough a surface
+  is.
+- A colour metalness texture with no separate roughness texture is read with
+  the glTF layout: G is roughness and B is metallic, and each scales the
+  material factor (`getTextureOMR`). Occlusion comes from the red channel of
+  the occlusion slot only, which may hold the same image. See
+  [Asset pipeline](asset-pipeline.md#material-textures).
+- Material occlusion and SSAO describe blocked indirect light. They attenuate
+  probe and ambient lighting, never direct light: shadow maps are the
+  visibility term for lights.
+- Emission is the emissive texture multiplied by the material's emissive
+  colour (`getEmissiveColour`), as in glTF. Without a texture the colour is the
+  emission. The colour is a factor, not a display colour: it may exceed one,
+  and it has to exceed the bloom threshold
+  (`Configuration::Rendering::PostFX::Bloom`) for a display or a lamp to glow.
+  The editor's material panel edits it as unclamped floats, with a strength
+  field that scales all three channels, and has no colour picker for it: a
+  picker would clamp the value back to one.
+
+### Direct lighting
+
+`GetBRDF` evaluates the GGX distribution, the height-correlated Smith
+visibility term (`SmithGGXSchlickVisibility`, which includes
+`1 / (4 NdotL NdotV)`) and Schlick Fresnel, plus the renormalised Burley
+diffuse term (`BurleyDiffuse`). The terms live in
+`assets/shaders/glsl/common/pbrTerms.cmn`: pure functions that
+`Source/UnitTests/Test-Engine/ShaderCompilerTests.cpp` compiles as C++ and
+integrates over the hemisphere to check the roughness mapping and energy
+conservation.
+
+`getGGXAlpha` floors `alpha` at 0.002 (perceptual roughness 0.045) so the
+distribution stays finite on a perfectly smooth surface. The highlight of a
+bright light on such a surface still exceeds what the half-float screen target
+can store, so `getPixelColour` (`fragmentatoms/BRDF.frag`) caps lit radiance at
+`MAX_LIT_RADIANCE`. Without the cap an infinity reaches the bloom chain and the
+history that SSR reads, and turns into NaN there.
+
+Light colour times intensity is irradiance on a surface facing the light, in
+the same unit as sky radiance. A white diffuse surface facing a light of
+intensity 1 therefore has radiance `1 / π`. The procedural sky is not
+calibrated against the sun light: with the default sky exposure a directional
+light needs an intensity of about 8 for a clear-day sun to sky ratio near 6:1.
+Scenes own that balance.
+
+### Image based lighting
+
+`SceneEnvironmentProbePool` captures each probe into a cube map, then
+`irradianceCalc.glsl` produces the three inputs `ApplyIBL` samples:
+
+- **BRDF LUT** (`Compute.LUT`): the Karis split-sum scale and bias, indexed by
+  `(NdotV, roughness)` at texel centres.
+- **Prefiltered radiance** (`Compute.PreFilter`): one GGX-convolved mip per
+  roughness step. Roughness 1 maps to the mip
+  `SceneEnvironmentProbePool::RoughnessMipCount()` above the base, which leaves
+  `Config::REFLECTION_PROBE_ROUGHNESS_TAIL_MIPS` smaller mips unused: a 1×1 or
+  2×2 face cannot hold a wide lobe. Shaders pick a mip with
+  `roughness * REFLECTION_PROBE_MIP_COUNT`, which is the same count.
+- **Irradiance** (`Compute.Irradiance`): a cosine-weighted hemisphere sum over
+  a 3° grid, read from the source mip whose texels are about that size.
+
+`ApplyIBL` combines them with the multiple-scattering split sum of
+Fdez-Agüera 2019: single-scattered specular from the prefiltered radiance, and
+the energy single scattering loses on rough surfaces returned through the
+irradiance term. Do not add `getIBLAmbient` on top of probe lighting. The flat
+ambient colour is the stand-in for bounced light only where no probe data
+applies: under world-AO cover and when IBL is compiled out.
+
+The sky probe holds the sky alone. Nothing bounces light off scene geometry
+(no GI), so surfaces facing the ground receive the sky's below-horizon colour
+(`Sky` "Ground Colour") rather than the lit ground.
+
+### Screen-space reflections and occlusion
+
+`ApplySSR` replaces reflected radiance, and only that: `ApplyIBL` passes it the
+prefiltered probe radiance before the Fresnel weight, so a hit can never tint
+or replace diffuse lighting. Any other caller must pass reflected radiance too.
+The hit fades out between roughness 0.15 and 0.5 because blurred screen mips do
+not widen into a GGX lobe (`getSSRWeight`). `ScreenSpaceReflections.glsl` asks
+the same function before it marches, so pixels at roughness 0.5 and above cost
+one depth and one normal fetch and no ray.
+
+The march settings (`maxSteps`, `maxDistance`, `stride`, `zThickness`, the
+fades) have one source: `Configuration::Rendering::PostFX::SSR`.
+`SSRPreRenderOperator::parametersChanged` sends them when the operator is
+created and whenever the editor changes one. The shader declares the uniforms
+without defaults, so a value cannot drift from the configuration.
+
+`ScreenSpaceReflections.glsl` marches the ray in strides and samples depth at
+the end of each one. Four rules keep its hits honest:
+
+- A stride holds a crossing only when its sampled end is behind the depth
+  buffer (`IsBehindScene`). The binary search then keeps that end behind the
+  scene. Testing a whole stride against a single depth sample reports a hit
+  one stride early for rays that travel towards the camera.
+- The refined hit must be no deeper behind the surface than the ray and the
+  surface move across the final bracket (`HitConfidence`). A deeper ray is
+  passing behind the surface and misses. The march does not search on past
+  it: later crossings depend on where the strides land and show up as noise.
+- `zThickness` is the most any surface is assumed to extend behind the depth
+  buffer. A ray deeper than that behind a surface marches on, and the value
+  caps the tolerance above. It does not decide what counts as a hit.
+- The surface at the hit pixel must face the ray.
+
+The hit depth and facing tests are confidences that fade to zero, not
+cut-offs, so the edge of a reflection does not flicker between neighbouring
+pixels. A hit keeps its full weight until the last fifth of `maxDistance`: a
+reflection does not dim with distance.
+
+`getIndirectOcclusion` is the smaller of material occlusion and SSAO.
+`getSpecularOcclusion` converts it for the specular lobe, and applies to probe
+radiance only: a screen-space hit already traced visibility.
+
+The composition maths lives in `assets/shaders/glsl/common/iblComposition.cmn`
+(`combineIBL`, `getSSRWeight`, `getSpecularOcclusion`). It holds pure functions
+with no texture or uniform access, so
+`Source/UnitTests/Test-Engine/ShaderCompilerTests.cpp` includes the same file
+and asserts energy conservation, occlusion and the SSR weight. Change the
+maths there, not in `IBL.frag`.
+
+### Bloom
+
+`BloomPreRenderOperator` keeps the upsample tent taps within 1.5 texels of the
+mip being read. A wider tent skips texels and draws separate copies of a small
+bright highlight instead of a glow, so the configured `filterRadius` only takes
+effect on the mips coarse enough for it.
+
+### Tone mapping
+
+`toneMap.glsl` maps luminance only and keeps chromaticity, so a saturated
+colour can come back with one channel above the display range.
+`FitDisplayRange` blends such a colour towards grey of the same luminance
+until its strongest channel fits. Do not clip instead: clipping flattens the
+shading on bright saturated surfaces and shifts their hue.
+
+### Cost
+
+The shading chain adds no render target, pass or buffer to the frame, and the
+budget is that it stays that way: a change here must not raise the frame time
+or memory of a scene that does not use the feature it adds.
+
+- **Per pixel:** `ApplyIBL` reads the BRDF LUT, the irradiance cube and the
+  prefiltered cube once each, and the SSR and SSAO results once each where
+  those passes are enabled. The multiple-scattering term is arithmetic on those
+  reads.
+- **SSR:** the ray march runs only below roughness 0.5. Above it the pass
+  costs two fetches per pixel.
+- **Probes:** each probe layer holds a 32×32 irradiance cube face
+  (`s_IrradianceTextureSize`), a quarter of the texels of the 64×64 it
+  replaced. The cosine convolution removes detail finer than that.
+
+These are structural limits, not measured timings. Measure with the
+[performance diagnosis](#performance-diagnosis) steps before relying on a
+number.
+
+### TestPBR test scene
+
+`TestPBR` (`Projects/Rendering Experiments/Scenes/TestPBR`) is the dedicated
+material test scene. Its contract:
+
+- **Sphere grid:** 7×7 spheres named `Sphere_M<row>_R<col>`, radius 0.42 m on a
+  1 m pitch, linear base colour (0.6, 0.02, 0.02). Metallic rises with the row
+  from 0 at the bottom to 1 at the top; roughness rises with the column from 0
+  on the left to 1 on the right.
+- **Helmet:** `DamagedHelmet` (`assets/models/damagedhelmet/`), the glTF
+  reference model for base colour, normal, packed metallic-roughness, occlusion
+  and emissive textures. Its import sidecar stands it upright. See its
+  `README.md` for the licence. The model authors an emissive factor of one,
+  which stays below the bloom threshold, so the submesh node
+  (`nodes/DamagedHelmet_DamagedHelmet_0.xml`) overrides the material's
+  emissive colour with 12 to make the display glow as in the reference
+  renders of the model.
+- **Floor:** a static grey box, roughness 0.9.
+- **Lighting:** one shadow-casting sun of intensity 8 and the procedural sky
+  at its engine defaults. The scene `dayNight` date, time and location place
+  the sun behind the camera to its left; the day/night cycle stays disabled.
+  The sun position follows the host time zone (see
+  [Sun date and time](scene-loading.md#sun-date-and-time)).
+- **Camera:** a 35° field of view from 17.5 m, so the spheres stay round at the
+  edges of the grid.
+- **No fog**, so measured values depend on shading alone.
+- **World AO:** the spheres and the helmet are excluded
+  (`World__AO__Participation` 2). The mask is for roofs; a floating prop would
+  remove sky lighting from everything below it.
+
+Nothing in the scene moves. The procedural clouds do, so mask the sky when
+comparing captures, and expect the mirror-like spheres and the helmet visor
+to change with it.
+
+Expected results, as checks for the conventions above:
+
+- Highlights tighten and brighten from right to left along a row, and stay the
+  same size across rows.
+- Metals have no diffuse: the top row shows only tinted reflections.
+- Rough metals are no darker than smooth ones overall (multiple scattering).
+- Smooth dielectrics show their base colour with a faint untinted reflection,
+  never a mirror shell.
+- The lit side of every sphere keeps its shading: no flat, clipped red.
+- The helmet visor is a dark, tinted mirror, and the trim reads as worn metal.
+  The display glows: its ring has a soft halo and its brightest lines turn
+  white. A display that is visible but has no halo means the emissive colour
+  is not multiplying the texture (`EMISSIVE` debug view). A matte, pale visor
+  means its metallic-roughness texture is not being read as packed: check the
+  `METALNESS` and `ROUGHNESS` debug views, on a second run as well, when
+  textures come from the DDS cache.
+- The lit floor is about six times brighter than the floor in shadow.
+
+Validate with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments"
+-Scene TestPBR -DiagnosticPresents 120`, and inspect single terms with
+`-MaterialDebugView` (`IBL`, `LIGHTING`, `SSR`, `SSAO`, `ROUGHNESS`,
+`METALNESS`, `EMISSIVE`).
 
 ## Render targets and feature insertion points
 

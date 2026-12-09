@@ -71,19 +71,21 @@ void getTextureOMR(in bool usePacked, in vec3 uv, in uvec3 texOps, inout vec3 OM
 #if defined(NO_OMR_TEX)
 #define getTextureOMR(usePacked, uv, texOps, OMR)
 #else //NO_OMR_TEX
+// A packed texture uses the glTF metallic-roughness layout: G = roughness and B = metallic, each scaling the material factor.
+// Occlusion always comes from the red channel of the occlusion slot, which may hold the same image.
 void getTextureOMR(in bool usePacked, in vec3 uv, in uvec3 texOps, inout vec3 OMR) {
+#if !defined(NO_OCCLUSION_TEX) && defined(USE_OCCLUSION_TEXTURE)
+    if (texOps.x != TEX_NONE) {
+        OMR.r = texture(texOcclusion, uv).r;
+    }
+#endif //!NO_OCCLUSION_TEX && USE_OCCLUSION_TEXTURE
 #if defined(USE_METALNESS_TEXTURE)
     if (usePacked) {
-        OMR = texture(texMetalness, uv).rgb;
+        OMR.gb *= texture(texMetalness, uv).bg;
     }
     else 
 #endif //USE_METALNESS_TEXTURE
     {
-#if !defined(NO_OCCLUSION_TEX) && defined(USE_OCCLUSION_TEXTURE)
-        if (texOps.x != TEX_NONE) {
-            OMR.r = texture(texOcclusion, uv).r;
-        }
-#endif //!NO_OCCLUSION_TEX && USE_OCCLUSION_TEXTURE
 #if !defined(NO_METALNESS_TEX) && defined(USE_METALNESS_TEXTURE)
         if (texOps.y != TEX_NONE) {
             OMR.g = texture(texMetalness, uv).r;
@@ -147,9 +149,10 @@ vec3 getEmissiveColour(in NodeMaterialData matData, in vec3 uv);
 vec3 getEmissiveColour(in NodeMaterialData matData, in vec3 uv) {
 #if defined(USE_EMISSIVE_TEXTURE)
     const uint texOp = dvd_TexOpEmissive(matData);
-    if (texOp != TEX_NONE) 
+    if (texOp != TEX_NONE)
     {
-        return texture(texEmissive, uv).rgb;
+        // The emissive colour is the factor of the texture, as in glTF. It may exceed one to make the texture bloom.
+        return texture(texEmissive, uv).rgb * dvd_EmissiveColour(matData);
     }
 #endif //USE_EMISSIVE_TEXTURE
 

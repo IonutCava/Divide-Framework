@@ -214,7 +214,7 @@ struct Configuration final : XML::IXMLSerializable {
             struct SSR
             {
                 bool enabled = true;
-                F32 maxDistance = 100.f;
+                F32 maxDistance = 200.f;
                 F32 jitterAmount = 1.f;
                 F32 stride = 8.f;
                 F32 zThickness = 1.5f;

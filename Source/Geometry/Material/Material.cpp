@@ -546,9 +546,14 @@ namespace Divide
         texInfo._useInGeometryPasses = texture != INVALID_HANDLE<Texture> ? useInGeometryPasses : false;
         texInfo._ptr = texture;
 
-        if ( textureUsageSlot == TextureSlot::METALNESS )
+        if ( textureUsageSlot == TextureSlot::METALNESS ||
+             textureUsageSlot == TextureSlot::ROUGHNESS )
         {
-            properties()._usePackedOMR = (texture != INVALID_HANDLE<Texture> && Get(texture)->numChannels() > 2u);
+            const Handle<Texture> metalness = _textures[to_base( TextureSlot::METALNESS )]._ptr;
+            const Handle<Texture> roughness = _textures[to_base( TextureSlot::ROUGHNESS )]._ptr;
+            properties()._usePackedOMR = Properties::UsesPackedMetallicRoughness(
+                metalness != INVALID_HANDLE<Texture> ? Get( metalness )->numChannels() : U8_ZERO,
+                roughness != INVALID_HANDLE<Texture> );
         }
 
         if ( textureUsageSlot == TextureSlot::UNIT0 ||

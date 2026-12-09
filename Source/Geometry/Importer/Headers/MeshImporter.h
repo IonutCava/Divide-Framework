@@ -109,6 +109,16 @@ namespace Divide {
             std::array<TextureEntry, to_base(TextureSlot::COUNT)> _textures;
         };
 
+        /// The emissive colour of an imported material. The shader multiplies an emissive texture by it.
+        /// glTF states the factor of its texture explicitly. Other formats often leave the colour black next to an
+        /// emissive texture and mean the texture alone, so black counts as white for them.
+        [[nodiscard]] inline FColour3 EmissiveFactor( const FColour3& colour, const F32 strength, const bool hasEmissiveTexture, const bool isGLTFMaterial ) noexcept
+        {
+            const bool isBlack = colour.r <= 0.f && colour.g <= 0.f && colour.b <= 0.f;
+            const bool textureAlone = hasEmissiveTexture && !isGLTFMaterial && isBlack;
+            return ( textureAlone ? FColour3{ 1.f } : colour ) * strength;
+        }
+
         struct SubMeshVertex
         {
             float3 position = {0.f, 0.f, 0.f };

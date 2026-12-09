@@ -79,6 +79,36 @@ namespace Divide
         CHECK( triangles.empty() );
     }
 
+    TEST_CASE( "The imported emissive colour is the factor of the emissive texture", "[mesh_import][materials]" )
+    {
+        const FColour3 black{ 0.f };
+        const FColour3 tint{ 0.5f, 0.25f, 0.f };
+
+        SECTION( "A glTF material keeps its authored factor, including black" )
+        {
+            CHECK( Import::EmissiveFactor( tint, 1.f, true, true ) == tint );
+            CHECK( Import::EmissiveFactor( black, 1.f, true, true ) == black );
+        }
+
+        SECTION( "Other formats pair a texture with a black colour and still expect it to glow" )
+        {
+            CHECK( Import::EmissiveFactor( black, 1.f, true, false ) == FColour3{ 1.f } );
+            CHECK( Import::EmissiveFactor( tint, 1.f, true, false ) == tint );
+        }
+
+        SECTION( "Without a texture the colour is the emission" )
+        {
+            CHECK( Import::EmissiveFactor( black, 1.f, false, false ) == black );
+            CHECK( Import::EmissiveFactor( tint, 1.f, false, false ) == tint );
+        }
+
+        SECTION( "The strength scales the factor past one so the texture can bloom" )
+        {
+            CHECK( Import::EmissiveFactor( tint, 4.f, true, true ) == FColour3{ 2.f, 1.f, 0.f } );
+            CHECK( Import::EmissiveFactor( black, 3.f, true, false ) == FColour3{ 3.f } );
+        }
+    }
+
     TEST_CASE( "Character import normalization grounds bind and animated poses at the intended sizes", "[mesh_import][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();

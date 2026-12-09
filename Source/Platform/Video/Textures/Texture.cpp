@@ -421,16 +421,9 @@ namespace Divide
 
     U8 Texture::numChannels() const noexcept
     {
-        switch ( _descriptor._baseFormat )
-        {
-            case GFXImageFormat::RED:  return 1u;
-            case GFXImageFormat::RG:   return 2u;
-            case GFXImageFormat::RGB:  return 3u;
-            case GFXImageFormat::RGBA: return 4u;
-            default: break;
-        }
-
-        return 0u;
+        // Block-compressed and BGR formats count too. A texture served from the DDS cache is block-compressed,
+        // and reporting no channels for it made materials stop treating a packed metallic-roughness map as packed.
+        return _descriptor._baseFormat == GFXImageFormat::COUNT ? U8_ZERO : NumChannels( _descriptor._baseFormat );
     }
 
     bool Texture::loadFile( const ResourcePath& path, const std::string_view name, ImageTools::ImageData& fileData,

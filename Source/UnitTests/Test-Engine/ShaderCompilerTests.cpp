@@ -280,22 +280,19 @@ namespace
         Varyings VAR{};
         vec3 indirect{};
         vec3 direct{};
-        vec3 reflection{};
         F32 visibility = 1.f;
-        F32 reflectionConfidence = 0.f;
 
         F32 dot( const vec3& a, const vec3& b ) { return a.dot( b ); }
         F32 length( const vec3& v ) { return v.length(); }
         F32 Saturate( const F32 x ) { return max( 0.f, min( x, 1.f ) ); }
         vec3 mix( const vec3& a, const vec3& b, const F32 weight ) { return a * ( 1.f - weight ) + b * weight; }
+        // GLSL min works per component; std::min would pick one whole vector.
+        vec3 min( const vec3& a, const vec3& b ) { return vec3{ min( a.x, b.x ), min( a.y, b.y ), min( a.z, b.z ) }; }
         U32 dvd_ProbeIndex( const NodeMaterialData& ) { return 0u; }
         bool dvd_ReceivesShadows( const NodeMaterialData& ) { return true; }
+        // ApplyIBL owns ambient occlusion and screen-space reflections: see the IBL composition tests below.
         vec3 ApplyIBL( const PBRMaterial&, const vec3&, const vec3&, F32, const vec3&, U32,
-                       const vec4&, const vec4&, const IBLGradients& ) { return indirect; }
-        vec3 ApplySSR( const F32 roughness, const vec3& input )
-        {
-            return mix( input, reflection, reflectionConfidence * ( 1.f - roughness ) );
-        }
+                       const vec4&, const vec4&, const IBLGradients& ) { return indirect * visibility; }
         vec3 getLightContribution( const PBRMaterial& material, const vec3&, const vec3&, bool,
                                    const vec4&, const vec4&, const vec3& input )
         {
@@ -305,23 +302,194 @@ namespace
 #define _MATERIAL_DATA_FRAG_
 #define _LIGHTING_CALC_FRAG_
 #define in
-#define ApplySSAO(R) ((R) * visibility)
 #include "../../../assets/shaders/glsl/fragmentatoms/BRDF.frag"
-#undef ApplySSAO
 #undef in
 #undef _BRDF_FRAG_
 #undef _LIGHTING_CALC_FRAG_
 #undef _MATERIAL_DATA_FRAG_
     }
+
+    namespace IBLCompositionFixture
+    {
+        using vec2 = float2;
+        using vec3 = float3;
+        using std::exp2;
+        using std::max;
+        using std::min;
+        using std::pow;
+
+        F32 Saturate( const F32 x ) { return max( 0.f, min( x, 1.f ) ); }
+        F32 smoothstep( const F32 edge0, const F32 edge1, const F32 x )
+        {
+            const F32 t = Saturate( ( x - edge0 ) / ( edge1 - edge0 ) );
+            return t * t * ( 3.f - 2.f * t );
+        }
+
+#define in
+#include "../../../assets/shaders/glsl/common/iblComposition.cmn"
+#undef in
+    }
+
+    namespace PBRTermsFixture
+    {
+        using std::max;
+        using std::sqrt;
+
+        constexpr F32 INV_M_PI = 0.31830988618379067153f;
+
+        F32 Squared( const F32 x ) { return x * x; }
+        F32 mix( const F32 a, const F32 b, const F32 t ) { return a + ( b - a ) * t; }
+
+#define in
+#include "../../../assets/shaders/glsl/common/pbrTerms.cmn"
+#undef in
+
+        struct Albedo
+        {
+            F32 _diffuse = 0.f;
+            F32 _specular = 0.f;
+        };
+
+        // The share of a directional light's energy each lobe sends back, summed over every light direction.
+        Albedo DirectionalAlbedo( const F32 roughness, const F32 NdotV )
+        {
+            constexpr U32 polarSteps = 128u;
+            constexpr U32 azimuthSteps = 256u;
+            constexpr F32 pi = 3.14159265358979323846f;
+            const F32 polarStep = 0.5f * pi / to_F32( polarSteps );
+            const F32 azimuthStep = 2.f * pi / to_F32( azimuthSteps );
+
+            const F32 viewX = sqrt( 1.f - NdotV * NdotV );
+            Albedo albedo{};
+            for ( U32 i = 0u; i < polarSteps; ++i )
+            {
+                const F32 polar = ( to_F32( i ) + 0.5f ) * polarStep;
+                const F32 sinPolar = std::sin( polar );
+                const F32 NdotL = std::cos( polar );
+                for ( U32 j = 0u; j < azimuthSteps; ++j )
+                {
+                    const F32 lightX = sinPolar * std::cos( ( to_F32( j ) + 0.5f ) * azimuthStep );
+                    const F32 lightY = sinPolar * std::sin( ( to_F32( j ) + 0.5f ) * azimuthStep );
+                    const F32 halfLength = sqrt( Squared( viewX + lightX ) + Squared( lightY ) + Squared( NdotV + NdotL ) );
+                    const F32 NdotH = ( NdotV + NdotL ) / halfLength;
+                    const F32 LdotH = ( lightX * ( viewX + lightX ) + lightY * lightY + NdotL * ( NdotV + NdotL ) ) / halfLength;
+                    const F32 solidAngle = sinPolar * polarStep * azimuthStep;
+                    albedo._diffuse += BurleyDiffuse( roughness, NdotV, NdotL, LdotH ) * solidAngle;
+                    albedo._specular += SpecularGGX( roughness, NdotV, NdotL, NdotH ) * solidAngle;
+                }
+            }
+            return albedo;
+        }
+    }
 }
 
-TEST_CASE( "SSAO attenuates indirect lighting without dimming direct light, emission, reflections, or fog", "[shader][ssao]" )
+TEST_CASE( "Direct lighting terms use the squared roughness and never reflect more than they receive", "[shader][pbr]" )
+{
+    using namespace PBRTermsFixture;
+
+    SECTION( "The GGX width is the perceptual roughness squared, with a floor that keeps a mirror finite" )
+    {
+        CHECK( getGGXAlpha( 0.5f ) == Catch::Approx( 0.25f ) );
+        CHECK( getGGXAlpha( 1.f ) == Catch::Approx( 1.f ) );
+        CHECK( getGGXAlpha( 0.f ) > 0.f );
+        CHECK( std::isfinite( SpecularGGX( 0.f, 1.f, 1.f, 1.f ) ) );
+        // At normal incidence the lobe peaks at 1 / (4 * PI * alpha^2)
+        CHECK( SpecularGGX( 0.5f, 1.f, 1.f, 1.f ) == Catch::Approx( 1.f / ( 4.f * 3.14159265f * 0.0625f ) ) );
+    }
+    SECTION( "Neither lobe gains energy at any roughness or view angle" )
+    {
+        for ( const F32 roughness : { 0.3f, 0.5f, 1.f } )
+        {
+            for ( const F32 NdotV : { 0.1f, 0.5f, 1.f } )
+            {
+                const Albedo albedo = DirectionalAlbedo( roughness, NdotV );
+                CAPTURE( roughness, NdotV );
+                CHECK( albedo._diffuse <= 1.f );
+                CHECK( albedo._specular <= 1.f );
+            }
+        }
+    }
+    SECTION( "The lobes keep their reference energy" )
+    {
+        // Values from integrating the reference GGX and renormalised Burley terms over the hemisphere.
+        // A lobe built on roughness instead of its square, or the original Burley term, lands well outside the margin.
+        CHECK( DirectionalAlbedo( 0.5f, 1.f )._specular == Catch::Approx( 0.916f ).margin( 0.01f ) );
+        CHECK( DirectionalAlbedo( 1.f, 1.f )._specular == Catch::Approx( 0.307f ).margin( 0.01f ) );
+        CHECK( DirectionalAlbedo( 1.f, 0.1f )._diffuse == Catch::Approx( 0.914f ).margin( 0.01f ) );
+        CHECK( DirectionalAlbedo( 0.f, 1.f )._diffuse == Catch::Approx( 0.952f ).margin( 0.01f ) );
+    }
+}
+
+TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected radiance", "[shader][ibl]" )
+{
+    using namespace IBLCompositionFixture;
+
+    const auto checkColour = []( const float3& actual, const float3& expected )
+    {
+        CHECK( actual.r == Catch::Approx( expected.r ) );
+        CHECK( actual.g == Catch::Approx( expected.g ) );
+        CHECK( actual.b == Catch::Approx( expected.b ) );
+    };
+
+    const float3 white{ 1.f };
+    const float3 black{ 0.f };
+    // Split-sum scale and bias as the BRDF LUT returns them: their sum falls as the surface gets rougher.
+    const float2 smoothBRDF{ 0.95f, 0.05f };
+    const float2 roughBRDF{ 0.45f, 0.05f };
+
+    SECTION( "A white metal in a white furnace reflects everything at any roughness" )
+    {
+        checkColour( combineIBL( black, white, white, smoothBRDF, white, white, 1.f ), white );
+        checkColour( combineIBL( black, white, white, roughBRDF, white, white, 1.f ), white );
+    }
+    SECTION( "A white dielectric never reflects more than it receives, and a rough one gets its lost specular back" )
+    {
+        const float3 diffuse{ 0.96f };
+        const float3 F0{ 0.04f };
+        const float3 result = combineIBL( diffuse, F0, F0, roughBRDF, white, white, 1.f );
+        const F32 singleScatterOnly = 0.04f * roughBRDF.x + roughBRDF.y;
+        CHECK( result.r <= 1.f );
+        CHECK( result.r > singleScatterOnly + 0.96f * ( 1.f - singleScatterOnly ) );
+    }
+    SECTION( "Occlusion removes irradiance but not the reflected radiance it is given" )
+    {
+        const float3 reflected{ 10.f, 6.f, 2.f };
+        const float3 F0{ 0.5f };
+        const float3 singleScatter = F0 * roughBRDF.x + float3{ roughBRDF.y };
+        checkColour( combineIBL( float3{ 0.3f }, F0, F0, roughBRDF, white, reflected, 0.f ), singleScatter * reflected );
+    }
+    SECTION( "Specular occlusion stays between none and all" )
+    {
+        for ( const F32 roughness : { 0.f, 0.5f, 1.f } )
+        {
+            for ( const F32 NdotV : { 0.05f, 0.5f, 1.f } )
+            {
+                CHECK( getSpecularOcclusion( NdotV, 1.f, roughness ) == Catch::Approx( 1.f ) );
+                CHECK( getSpecularOcclusion( NdotV, 0.f, roughness ) == Catch::Approx( 0.f ) );
+                const F32 partial = getSpecularOcclusion( NdotV, 0.5f, roughness );
+                CHECK( partial >= 0.f );
+                CHECK( partial <= 1.f );
+            }
+        }
+        // Reference value with the lobe width taken as the roughness squared
+        CHECK( getSpecularOcclusion( 0.3f, 0.5f, 0.15f ) == Catch::Approx( 0.4167f ).margin( 0.001f ) );
+    }
+    SECTION( "Screen-space hits replace mirror reflections and leave rough surfaces to the probes" )
+    {
+        CHECK( getSSRWeight( 1.f, 0.f ) == Catch::Approx( 1.f ) );
+        CHECK( getSSRWeight( 0.25f, 0.1f ) == Catch::Approx( 0.25f ) );
+        CHECK( getSSRWeight( 4.f, 0.f ) == Catch::Approx( 1.f ) );
+        CHECK( getSSRWeight( 1.f, 0.5f ) == Catch::Approx( 0.f ) );
+        CHECK( getSSRWeight( 1.f, 1.f ) == Catch::Approx( 0.f ) );
+        CHECK( getSSRWeight( 1.f, 0.3f ) < getSSRWeight( 1.f, 0.2f ) );
+    }
+}
+
+TEST_CASE( "Only the indirect term carries ambient occlusion: direct light, emission and fog are not dimmed", "[shader][ssao]" )
 {
     using namespace SSAOCompositionFixture;
     indirect = float3{ 2.f, 4.f, 8.f };
     direct = float3{ 4.f, 2.f, 3.f };
-    reflection = float3{ 10.f, 6.f, 2.f };
-    reflectionConfidence = 0.f;
     dvd_CameraPosition = float3{ 0.f };
     dvd_fogDetails = {};
     VAR._vertexW = float4{ 0.f, 10.f, 0.f, 1.f };
@@ -348,12 +516,14 @@ TEST_CASE( "SSAO attenuates indirect lighting without dimming direct light, emis
             checkPixel( pixel(), indirect * amount + direct + material._emissive );
         }
     }
-    SECTION( "Screen-space reflections are blended after ambient occlusion" )
+    SECTION( "A highlight too bright for the half-float screen target is capped per channel" )
     {
+        constexpr F32 largestFiniteHalfFloat = 65504.f;
+        CHECK( MAX_LIT_RADIANCE < largestFiniteHalfFloat );
+
         visibility = 0.f;
-        reflectionConfidence = 0.5f;
-        const F32 weight = reflectionConfidence * ( 1.f - material._roughness );
-        checkPixel( pixel(), reflection * weight + direct + material._emissive );
+        direct = float3{ 1e6f, 2.f, 3.f };
+        checkPixel( pixel(), float3{ MAX_LIT_RADIANCE, 2.f + material._emissive.g, 3.f + material._emissive.b } );
     }
     SECTION( "Fog colour is applied after lighting rather than occluded" )
     {

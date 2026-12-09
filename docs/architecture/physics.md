@@ -259,7 +259,7 @@ yet fails a run when they are missed.
   pinned to the node instead of falling).
 - **Validation scene:** `Projects/Feature Tests/Scenes/TestPhysics` uses
   greybox primitives. Materials are matte (`metallic` 0, `roughness` 1) so `ApplySSR`
-  fades fully to the surface colour and the floor/stacks stay readable:
+  fades out fully and the floor/stacks stay readable:
   - a wide static quad ramp under the dynamic-body field; bodies slide or roll off
     its low edge onto the asymmetric terrain basin
   - a kinematic platform with three dynamic boxes stacked onto it

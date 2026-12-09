@@ -440,7 +440,7 @@ bool Load(PlatformContext& context, Import::ImportData& target)
         modelName = modelName.substr(0, maxModelNameLength);
     }
 
-    const ResourcePath& modelFolderName = getTopLevelFolderName(filePath);
+    const ResourcePath modelFolderName = getTopLevelFolderName(splitPathToNameAndLocation(filePath / fileName)._path);
 
     for (U16 n = 0u; n < numMeshes; ++n)
     {
@@ -1137,15 +1137,29 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             }
         }
     }
+    aiString gltfAlphaMode;
+    const bool isGLTFMaterial = AI_SUCCESS == mat->Get(AI_MATKEY_GLTF_ALPHAMODE, gltfAlphaMode);
+
     { // Emissive map
         if (AI_SUCCESS == mat->GetTexture(aiTextureType_EMISSIVE, 0, &tName, &mapping, &uvInd, &blend, &op, mode) ||
             AI_SUCCESS == mat->GetTexture(aiTextureType_EMISSION_COLOR, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
             if (tName.length > 0) {
-                loadTexture(TextureSlot::EMISSIVE, detail::aiTextureOperationTable[op], tName, mode);
+                loadTexture(TextureSlot::EMISSIVE, detail::aiTextureOperationTable[op], tName, mode, true);
             } else {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "EMISSIVE");
             }
         }
+
+        // KHR_materials_emissive_strength. Read for glTF only: the classic FBX importer already multiplies its factor into the colour.
+        F32 emissiveStrength = 1.f;
+        if (!isGLTFMaterial || AI_SUCCESS != aiGetMaterialFloat(mat, AI_MATKEY_EMISSIVE_INTENSITY, &emissiveStrength))
+        {
+            emissiveStrength = 1.f;
+        }
+
+        const Import::TextureEntry& emissiveTexture = material._textures[to_base(TextureSlot::EMISSIVE)];
+        const bool hasEmissiveTexture = !emissiveTexture.textureName().empty() && emissiveTexture.operation() != TextureOperation::NONE;
+        material.emissive(Import::EmissiveFactor(material.emissive(), emissiveStrength, hasEmissiveTexture, isGLTFMaterial));
     }
     if (AI_SUCCESS == mat->GetTexture(AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_METALLICROUGHNESS_TEXTURE, &tName, &mapping, &uvInd, &blend, &op, mode)) {
         if (tName.length > 0) {
@@ -1168,7 +1182,12 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "ROUGHNESS");
             }
         }
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_AMBIENT_OCCLUSION, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+    }
+    {
+        // Assimp publishes a glTF occlusion texture as a lightmap. Other formats use that slot for real lightmaps.
+        if (AI_SUCCESS == mat->GetTexture(aiTextureType_AMBIENT_OCCLUSION, 0, &tName, &mapping, &uvInd, &blend, &op, mode) ||
+            (isGLTFMaterial && AI_SUCCESS == mat->GetTexture(aiTextureType_LIGHTMAP, 0, &tName, &mapping, &uvInd, &blend, &op, mode)))
+        {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::OCCLUSION, detail::aiTextureOperationTable[op], tName, mode);
             } else {
