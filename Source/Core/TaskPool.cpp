@@ -15,6 +15,7 @@ namespace Divide
         // keeping cache locality without reserving 8 MiB of static TLS (.tbss) on every OS thread.
         thread_local std::unique_ptr<Task[]> g_taskAllocator;
         thread_local U32 g_allocatedTasks = 0u;
+        thread_local U32 g_parallelForHelperBlocks = 0u;
 
         template<typename Predicate>
         void WaitForSignal( Mutex& mutex,
@@ -500,6 +501,17 @@ namespace Divide
         return executeOneTask( true );
     }
 
+    void TaskPool::PushParallelForHelperBlock() noexcept
+    {
+        ++g_parallelForHelperBlocks;
+    }
+
+    void TaskPool::PopParallelForHelperBlock() noexcept
+    {
+        DIVIDE_ASSERT( g_parallelForHelperBlocks > 0u );
+        --g_parallelForHelperBlocks;
+    }
+
     bool TaskPool::executeOneTask( const bool isIdleCall )
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Threading);
@@ -575,7 +587,7 @@ namespace Divide
         U32 active = _active.load( std::memory_order_acquire );
         while ( ( active & CLOSED ) == 0u )
         {
-            if ( _priority == TaskPriority::DONT_CARE_NO_IDLE && isIdleCall )
+            if ( isIdleCall && ( _priority == TaskPriority::DONT_CARE_NO_IDLE || g_parallelForHelperBlocks > 0u ) )
             {
                 return false;
             }
