@@ -104,6 +104,10 @@ namespace Attorney
         }
 
         static void EraseAtom( const U64 atomID ) { ShaderProgram::EraseAtom( atomID ); }
+
+        static void QueueRecompile( ShaderProgram* program ) { ShaderProgram::QueueRecompile( program ); }
+        static auto& RecompileQueue() { return ShaderProgram::s_recompileQueue.get_container(); }
+        static auto& FailedRecompileQueue() { return ShaderProgram::s_recompileFailedQueue.get_container(); }
     };
 }
 
@@ -314,6 +318,38 @@ namespace
 #undef _LIGHTING_CALC_FRAG_
 #undef _MATERIAL_DATA_FRAG_
     }
+}
+
+TEST_CASE( "Shader recompile requests queue each program once and replace its pending retry", "[shader]" )
+{
+    auto& queued = Attorney::ShaderProgramTestAccess::RecompileQueue();
+    auto& failed = Attorney::ShaderProgramTestAccess::FailedRecompileQueue();
+    const auto previousQueued = queued;
+    const auto previousFailed = failed;
+    SCOPE_EXIT
+    {
+        queued = previousQueued;
+        failed = previousFailed;
+    };
+    queued.clear();
+    failed.clear();
+
+    // The queue only compares program addresses, so placeholder storage stands in for real programs
+    std::array<std::byte, 2u> placeholders{};
+    ShaderProgram* const first = reinterpret_cast<ShaderProgram*>( &placeholders[0] );
+    ShaderProgram* const second = reinterpret_cast<ShaderProgram*>( &placeholders[1] );
+
+    Attorney::ShaderProgramTestAccess::QueueRecompile( first );
+    Attorney::ShaderProgramTestAccess::QueueRecompile( first );
+    REQUIRE( queued.size() == 1u );
+    CHECK( queued[0]._program == first );
+
+    failed.push_back( { ._program = second, ._queueDelay = 5u, ._queueDelayHighWaterMark = 5u } );
+    Attorney::ShaderProgramTestAccess::QueueRecompile( second );
+    CHECK( failed.empty() );
+    REQUIRE( queued.size() == 2u );
+    CHECK( queued[1]._program == second );
+    CHECK( queued[1]._queueDelay == 0u );
 }
 
 TEST_CASE( "SSAO attenuates indirect lighting without dimming direct light, emission, reflections, or fog", "[shader][ssao]" )
@@ -682,6 +718,16 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
     }
 
     {
+        string source = "#include \"terrainUtils.cmn\"\n#include \"missing-shader-test-atom.cmn\"";
+        eastl::vector_set<U64> atoms;
+        Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
+        CHECK( source.empty() );
+        CHECK( atoms.contains( _ID( "terrainUtils.cmn" ) ) );
+        CHECK( atoms.contains( _ID( "nodeBufferedInput.cmn" ) ) );
+        CHECK( atoms.contains( _ID( "missing-shader-test-atom.cmn" ) ) );
+    }
+
+    {
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
         const std::filesystem::path tempDir = getTemporaryDirectory().fileSystemPath() /
                                               ( "divide-shader-includes-" + std::to_string( suffix ) );
@@ -786,9 +832,13 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         REQUIRE( writeAtom( wrapperFile, "#include \"deep0.cmn\"\n" ) );
         source = "#include \"wrapper.cmn\"";
         diagnostics.clear();
+        atoms.clear();
         Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
         CHECK( source.empty() );
         CHECK( diagnostics.find( "Header inclusion depth limit reached" ) != string::npos );
+        CHECK( atoms.contains( _ID( "wrapper.cmn" ) ) );
+        CHECK( atoms.contains( _ID( "deep0.cmn" ) ) );
+        CHECK( atoms.contains( _ID( "deep63.cmn" ) ) );
 
         Attorney::ShaderProgramTestAccess::ClearAtoms();
         REQUIRE( writeAtom( deepFiles[63], "#include \"deep64.cmn\"\n" ) );
@@ -1989,7 +2039,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         original._sourceFingerprint = 0x0123456789ABCDEFull;
         REQUIRE( Reflection::SaveReflectionData( ResourcePath{ tempDir.string() }, ResourcePath{ "vertex.refl" },
                                                  original._reflectionData, original._uniforms, originalAtoms,
-                                                 original._sourceFingerprint ) );
+                                                 original._sourceFingerprint ) == FileError::NONE );
 
         ShaderProgram::LoadData restored{};
         eastl::vector_set<U64> restoredAtoms{};
@@ -2500,45 +2550,46 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         makeVariant( "header-yesterday", 24 );
         makeVariant( "header-last-week", 168 );
         makeVariant( "header-last-month", 720 );
-        makeVariant( "unrelated", 9000 );
+        makeVariant( "old-layout", 9000 );
         makeFile( "header-is-a-file" );
         makeFile( "pipeline_cache_1002_7550.dvd" );
         age( "header-is-a-file", 9000 );
 
         const U32 prunedBefore = ShaderCache::GetStats()._variantsPruned.load();
 
-        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-current", 4u, std::chrono::hours{ 1 } ) == 0u );
+        // Every folder is a variant, including ones left behind by an older cache layout
+        CHECK( ShaderCache::PruneVariants( directory, "header-current", 4u, std::chrono::hours{ 1 } ) == 1u );
+        CHECK_FALSE( exists( "old-layout" ) );
         I64 stamped = 0;
         REQUIRE( pathLastWriteTime( directory / "header-current", stamped ) == FileError::NONE );
         CHECK( stamped >= now );
 
-        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-current", 2u, std::chrono::hours{ 1 } ) == 2u );
+        CHECK( ShaderCache::PruneVariants( directory, "header-current", 2u, std::chrono::hours{ 1 } ) == 2u );
         CHECK( fileExists( directory / "header-current" / "preprocess-v3" / "Text", "stage.vert" ) );
         CHECK( exists( "header-yesterday" ) );
         CHECK_FALSE( exists( "header-last-week" ) );
         CHECK_FALSE( exists( "header-last-month" ) );
-        CHECK( exists( "unrelated" ) );
         CHECK( exists( "header-is-a-file" ) );
         CHECK( exists( "pipeline_cache_1002_7550.dvd" ) );
-        CHECK( ShaderCache::GetStats()._variantsPruned.load() == prunedBefore + 2u );
+        CHECK( ShaderCache::GetStats()._variantsPruned.load() == prunedBefore + 3u );
 
         // A later run on another variant keeps the one this run stamped ahead of the older folder
         makeVariant( "header-next", 0 );
-        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 2u, std::chrono::hours{ 1 } ) == 1u );
+        CHECK( ShaderCache::PruneVariants( directory, "header-next", 2u, std::chrono::hours{ 1 } ) == 1u );
         CHECK( exists( "header-current" ) );
         CHECK_FALSE( exists( "header-yesterday" ) );
 
         // Another instance that started within the grace period keeps its folder even past the kept count
         makeVariant( "header-other-instance", 2 );
-        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 1u, std::chrono::hours{ 3 } ) == 0u );
+        CHECK( ShaderCache::PruneVariants( directory, "header-next", 1u, std::chrono::hours{ 3 } ) == 0u );
         CHECK( exists( "header-other-instance" ) );
         CHECK( exists( "header-current" ) );
         // header-current was stamped by its own prune above, so it is still inside a one hour grace period
-        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 1u, std::chrono::hours{ 1 } ) == 1u );
+        CHECK( ShaderCache::PruneVariants( directory, "header-next", 1u, std::chrono::hours{ 1 } ) == 1u );
         CHECK_FALSE( exists( "header-other-instance" ) );
         CHECK( exists( "header-current" ) );
 
-        CHECK( ShaderCache::PruneVariants( directory / "missing", "header-", "header-current", 2u, std::chrono::hours{ 1 } ) == 0u );
+        CHECK( ShaderCache::PruneVariants( directory / "missing", "header-current", 2u, std::chrono::hours{ 1 } ) == 0u );
     }
 
     TEST_CASE( "Push constant detection preserves declarations and identifier boundaries", "[shader][push_constants][render_smoke]" )

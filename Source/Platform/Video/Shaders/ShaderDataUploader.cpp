@@ -66,8 +66,8 @@ namespace Divide
             return lhs._name < rhs._name;
         };
 
-        bool SaveReflectionData( const ResourcePath& path, const ResourcePath& file, const Reflection::Data& reflectionDataIn,
-                                 const UniformsSet& uniformsIn, const eastl::vector_set<U64>& atomIDsIn, const U64 sourceFingerprint )
+        FileError SaveReflectionData( const ResourcePath& path, const ResourcePath& file, const Reflection::Data& reflectionDataIn,
+                                      const UniformsSet& uniformsIn, const eastl::vector_set<U64>& atomIDsIn, const U64 sourceFingerprint )
         {
             const auto saveDataEntry = []( ByteBuffer& buffer, const DataEntry& entry )
             {
@@ -156,14 +156,15 @@ namespace Divide
                 buffer << id;
             }
 
-            // This file commits the cache entry, so it must never be visible half-written
-            const ResourcePath temporary{ file.string() + ".tmp" };
-            if ( !buffer.dumpToFile( path, temporary.string() ) )
-            {
-                return false;
-            }
-
-            return moveFile( path, temporary.string(), path, file.string() ) == FileError::NONE;
+            // This file commits the cache entry, so it must never be visible half-written.
+            // The trailing version byte is the footer ByteBuffer::loadFromFile checks.
+            constexpr U8 version = ByteBuffer::BUFFER_FORMAT_VERSION;
+            const std::array<std::span<const Byte>, 2u> parts
+            { {
+                std::span<const Byte>{ buffer.contents(), buffer.storageSize() },
+                std::as_bytes( std::span{ &version, 1u } )
+            } };
+            return writeFileReplacing( path, file.string(), parts );
         }
 
         bool LoadReflectionData( const ResourcePath& path, const ResourcePath& file, Reflection::Data& reflectionDataOut,
