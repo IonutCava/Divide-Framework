@@ -869,13 +869,14 @@ namespace Divide
         STATIC_CHECK( offsetof(Point, _position) == sizeof(float4) );
         STATIC_CHECK( sizeof(Spot) == 2u * sizeof(float4) + sizeof(mat4<F32>) );
         STATIC_CHECK( offsetof(Spot, _vpMatrix) == 2u * sizeof(float4) );
-        // Mirrors CSMShadowProperties in shadowUtils.frag: details, scattering, direction, positions, matrices.
-        STATIC_CHECK( sizeof(CSM) == (3u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) +
+        // Mirrors CSMShadowProperties in shadowUtils.frag: details, softness, scattering, direction, positions, matrices.
+        STATIC_CHECK( sizeof(CSM) == (4u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) +
                                      Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT * sizeof(mat4<F32>) );
-        STATIC_CHECK( offsetof(CSM, _scattering) == sizeof(float4) );
-        STATIC_CHECK( offsetof(CSM, _direction) == 2u * sizeof(float4) );
-        STATIC_CHECK( offsetof(CSM, _position) == 3u * sizeof(float4) );
-        STATIC_CHECK( offsetof(CSM, _vpMatrix) == (3u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) );
+        STATIC_CHECK( offsetof(CSM, _softness) == sizeof(float4) );
+        STATIC_CHECK( offsetof(CSM, _scattering) == 2u * sizeof(float4) );
+        STATIC_CHECK( offsetof(CSM, _direction) == 3u * sizeof(float4) );
+        STATIC_CHECK( offsetof(CSM, _position) == 4u * sizeof(float4) );
+        STATIC_CHECK( offsetof(CSM, _vpMatrix) == (4u + Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT) * sizeof(float4) );
         STATIC_CHECK( offsetof(Shadow, _cameraViewDepthRow) ==
                       Config::Lighting::MAX_SHADOW_CASTING_POINT_LIGHTS * sizeof(Point) +
                       Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS * sizeof(Spot) +

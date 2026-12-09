@@ -63,10 +63,19 @@ BEGIN_COMPONENT_EXT1(DirectionalLight, ComponentType::DIRECTIONAL_LIGHT, Light)
     PROPERTY_RW(bool, showDirectionCone, false);
     /// Screen-space god rays / crepuscular shafts for this directional light
     PROPERTY_RW(bool, enableGodRays, true);
+    /// Angular diameter of the light source in degrees. Sets how fast shadows soften away from their casters; 0 is hard.
+    /// The constructor sets it to the sun's diameter (SUN_ANGULAR_DIAMETER_RAD).
+    PROPERTY_RW(F32, shadowSourceAngle, 0.f);
     /// If true, the direction of this light component can't be modified in the editor (e.g. the light attached to the sun depends on the sun position!)
     PROPERTY_R(bool, lockDirection, false);
 
     void lockDirection(const bool state) noexcept;
+
+    /// CSMShadowProperties::_softness. x = penumbra width per metre of occluder distance, y = blocker search distance in metres,
+    /// z = widest penumbra in metres (SOFT_SHADOW_MAX_FILTER_TEXELS of the coarsest cascade); x and z are 0 when the source angle is 0.
+    [[nodiscard]] static float4 ShadowSoftness(Angle::DEGREES_F sourceAngle, F32 coarsestCascadeTexelsPerMetre) noexcept;
+    /// Shadow-map texels per world metre of a biased cascade view-projection, along the map's x axis.
+    [[nodiscard]] static F32 CascadeTexelsPerMetre(const mat4<F32>& lightVP, U32 mapResolution) noexcept;
 
 protected:
      void OnData(const ECS::CustomEvent& data) override;

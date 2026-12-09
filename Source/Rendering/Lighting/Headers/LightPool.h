@@ -98,6 +98,8 @@ class LightPool final : public FrameListener,
       struct CSMShadowProperties
       {
           float4 _details;
+          // x = penumbra width per metre of occluder distance, y = blocker search distance in metres, z = penumbra cap in metres (0 = hard), w unused
+          float4 _softness;
           /// xyz = volumetric in-scatter colour (zero = no scattering), w = 1 when scattering
           float4 _scattering;
           /// xyz = world-space light travel direction, w = unused

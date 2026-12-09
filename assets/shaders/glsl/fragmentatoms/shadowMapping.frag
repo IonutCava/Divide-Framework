@@ -11,6 +11,7 @@ DESCRIPTOR_SET_RESOURCE(PER_FRAME, 5) uniform sampler2DArray    layeredDepthMaps
 #include "shadowStrength.cmn"
 #include "spotShadowProjection.cmn"
 #include "csmShadow.cmn"
+#include "softShadows.cmn"
 
 float chebyshevUpperBound( in vec2 moments, in float distance, in float minVariance )
 {
@@ -62,10 +63,47 @@ DESCRIPTOR_SET_RESOURCE(PER_FRAME, 6) uniform samplerCubeArray  cubeDepthMaps;
 #endif //DISABLE_SHADOW_MAPPING_POINT
 
 #if !defined(DISABLE_SHADOW_MAPPING_CSM)
+// Mip-filtered moments over the pixel's footprint, widened to at least widthUV along each of its principal axes
+// (eigenvectors of [a b; b c]) so anisotropic filtering never narrows the requested width on the minor axis.
+vec2 sampleMomentsOverWidth(in vec3 coords, in vec2 uvDx, in vec2 uvDy, in float widthUV)
+{
+    const float a = uvDx.x * uvDx.x + uvDy.x * uvDy.x;
+    const float b = uvDx.x * uvDx.y + uvDy.x * uvDy.y;
+    const float c = uvDx.y * uvDx.y + uvDy.y * uvDy.y;
+    const float halfTrace = 0.5f * (a + c);
+    const float axisSpread = sqrt(Squared(0.5f * (a - c)) + b * b);
+    const float minorSq = halfTrace - axisSpread;
+    const float widthSq = Squared(widthUV);
+    if (widthSq <= minorSq)
+    {
+        return textureGrad(layeredDepthMaps, coords, uvDx, uvDy).rg;
+    }
+
+    const float majorSq = halfTrace + axisSpread;
+    const vec2 majorVector = a >= c ? vec2(majorSq - c, b) : vec2(b, majorSq - a);
+    const float majorLengthSq = dot(majorVector, majorVector);
+    const vec2 majorAxis = majorLengthSq > 0.f ? majorVector * inversesqrt(majorLengthSq) : vec2(1.f, 0.f);
+    const vec2 minorAxis = vec2(-majorAxis.y, majorAxis.x);
+    return textureGrad(layeredDepthMaps, coords, majorAxis * sqrt(max(majorSq, widthSq)), minorAxis * widthUV).rg;
+}
+
+#define CSM_UV_PER_METRE(VP) length(vec3((VP)[0].x, (VP)[1].x, (VP)[2].x))
+
+float directionalPenumbraMetres(in vec4 softness, in vec3 coords, in vec2 uvDx, in vec2 uvDy, in float receiverDepth,
+                                in float depthPerMetre, in float uvPerMetre, in float maxPenumbraMetres, in float minVariance)
+{
+    const float searchMetres = SOFT_SHADOW_PENUMBRA_METRES(softness.x, softness.y, maxPenumbraMetres);
+    const vec2 moments = sampleMomentsOverWidth(coords, uvDx, uvDy, searchMetres * uvPerMetre);
+    const float variance = max(moments.y - Squared(moments.x), minVariance);
+    const float blockerMetres = min(SOFT_SHADOW_BLOCKER_DISTANCE(moments.x, variance, receiverDepth, minVariance) / depthPerMetre, softness.y);
+    return SOFT_SHADOW_PENUMBRA_METRES(softness.x, blockerMetres, maxPenumbraMetres);
+}
+
 bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in float TanAcosNdotL,
                              in float referenceGradientSq, in vec4 positionDx, in vec4 positionDy,
-                             out float visibility)
+                             in float maxPenumbraMetres, out float visibility, out float penumbraMetres)
 {
+    penumbraMetres = 0.f;
     const mat4 lightVP = properties.dvd_shadowLightVP[split];
     const vec4 sc = lightVP * VAR._vertexW;
     const vec3 shadowCoord = Homogenize(sc);
@@ -83,8 +121,21 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
         const vec4 scDy = lightVP * positionDy;
         const vec2 uvDx = (scDx.xy - shadowCoord.xy * scDx.w) / sc.w;
         const vec2 uvDy = (scDy.xy - shadowCoord.xy * scDy.w) / sc.w;
-        const vec2 moments = textureGrad(layeredDepthMaps, vec3(shadowCoord.xy, crtDetails.y + split), uvDx, uvDy).rg;
+        const vec3 coords = vec3(shadowCoord.xy, crtDetails.y + split);
         const float minVariance = CSM_MIN_VARIANCE_FOR_SCALE(dvd_MinVariance, scaleSq);
+        const vec4 softness = properties.dvd_shadowLightSoftness;
+        vec2 moments;
+        if (maxPenumbraMetres > 0.f)
+        {
+            const float uvPerMetre = CSM_UV_PER_METRE(lightVP);
+            penumbraMetres = directionalPenumbraMetres(softness, coords, uvDx, uvDy, currentDepth, sqrt(dot(depthGradient, depthGradient)),
+                                                       uvPerMetre, maxPenumbraMetres, minVariance);
+            moments = sampleMomentsOverWidth(coords, uvDx, uvDy, penumbraMetres * uvPerMetre);
+        }
+        else
+        {
+            moments = textureGrad(layeredDepthMaps, coords, uvDx, uvDy).rg;
+        }
         visibility = chebyshevUpperBound(moments, currentDepth, minVariance);
         return true;
     }
@@ -127,8 +178,10 @@ float getVolumeShadowDirectional(in int shadowIndex, in vec3 positionW)
 }
 #endif // !DISABLE_SHADOW_MAPPING_CSM
 
-float getShadowMultiplierDirectional(in int shadowIndex, in float TanAcosNdotL, in vec4 positionDx, in vec4 positionDy)
+// penumbraFraction: penumbra width over the shared cap, comparable across cascades (SHADOW_PENUMBRA debug view).
+float directionalShadowVisibility(in int shadowIndex, in float TanAcosNdotL, in vec4 positionDx, in vec4 positionDy, out float penumbraFraction)
 {
+    penumbraFraction = 0.f;
 #if !defined(DISABLE_SHADOW_MAPPING_CSM)
     const CSMShadowProperties properties = dvd_CSMShadowTransforms[shadowIndex];
     const int split = getCSMSlice(properties.dvd_shadowLightPosition);
@@ -140,9 +193,12 @@ float getShadowMultiplierDirectional(in int shadowIndex, in float TanAcosNdotL, 
     const mat4 referenceVP = properties.dvd_shadowLightVP[0];
     const vec3 referenceGradient = vec3(referenceVP[0].z, referenceVP[1].z, referenceVP[2].z);
     const float referenceGradientSq = max(dot(referenceGradient, referenceGradient), 1e-20f);
+    // Penumbra cap in metres shared by every cascade (0 if hard), computed per light on the CPU.
+    const float maxPenumbraMetres = properties.dvd_shadowLightSoftness.z;
     float visibility;
+    float penumbraMetres;
     const bool currentValid = sampleDirectionalShadow(properties, split, TanAcosNdotL, referenceGradientSq,
-                                                       positionDx, positionDy, visibility);
+                                                       positionDx, positionDy, maxPenumbraMetres, visibility, penumbraMetres);
 
     if (split + 1 < MAX_CSM_SPLITS_PER_LIGHT && properties.dvd_shadowLightPosition[split + 1].w > 0.f)
     {
@@ -154,19 +210,28 @@ float getShadowMultiplierDirectional(in int shadowIndex, in float TanAcosNdotL, 
         if (linearWeight > 0.f)
         {
             float nextVisibility;
+            float nextPenumbraMetres;
             if (sampleDirectionalShadow(properties, split + 1, TanAcosNdotL, referenceGradientSq,
-                                        positionDx, positionDy, nextVisibility))
+                                        positionDx, positionDy, maxPenumbraMetres, nextVisibility, nextPenumbraMetres))
             {
                 const float weight = CSM_BLEND_SMOOTH_WEIGHT(linearWeight);
                 visibility = currentValid ? mix(visibility, nextVisibility, weight) : nextVisibility;
+                penumbraMetres = currentValid ? mix(penumbraMetres, nextPenumbraMetres, weight) : nextPenumbraMetres;
             }
         }
     }
 
+    penumbraFraction = maxPenumbraMetres > 0.f ? penumbraMetres / maxPenumbraMetres : 0.f;
     return Saturate(SHADOW_VISIBILITY_WITH_STRENGTH(visibility, properties.dvd_shadowLightDetails.w));
 #else
     return 1.f;
 #endif // !DISABLE_SHADOW_MAPPING_CSM
+}
+
+float getShadowMultiplierDirectional(in int shadowIndex, in float TanAcosNdotL, in vec4 positionDx, in vec4 positionDy)
+{
+    float penumbraFraction;
+    return directionalShadowVisibility(shadowIndex, TanAcosNdotL, positionDx, positionDy, penumbraFraction);
 }
 
 float getShadowMultiplierSpot(in int shadowIndex, in float TanAcosNdotL, in vec4 positionDx, in vec4 positionDy) {
@@ -224,6 +289,7 @@ float getShadowMultiplierPoint(in int shadowIndex, in float TanAcosNdotL, in vec
 
 #define getCSMSlice(PROPS) 0
 #define getShadowMultiplierDirectional(I, T, DX, DY) 1.f
+#define directionalShadowVisibility(I, T, DX, DY, P) 1.f
 #define getShadowMultiplierPoint(I, T, DX, DY) 1.f
 #define getShadowMultiplierSpot(I, T, DX, DY) 1.f
 
