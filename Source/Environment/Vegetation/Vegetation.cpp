@@ -41,7 +41,9 @@ namespace Divide
 
     namespace
     {
-        constexpr U16 GRASS_CACHE_VERSION = 4u;
+        constexpr U16 GRASS_CACHE_VERSION = 5u;
+        /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
+        constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
         constexpr U16 TREE_CACHE_VERSION = 6u;
 
         constexpr U32 WORK_GROUP_SIZE = 64;
@@ -94,6 +96,43 @@ namespace Divide
             return hash;
         }
 
+        [[nodiscard]] U64 GrassPlacementHash( const VegetationDescriptor& descriptor )
+        {
+            U64 hash = _ID( "mixed-grass-placements-v2" );
+            for ( const GrassMapLayer& layer : descriptor.grassMaps )
+            {
+                if ( layer._image )
+                {
+                    hash = _ID( layer._image->fullPath().string().c_str(), hash );
+                }
+                hash = (hash ^ layer._channelMask) * prime_64_const;
+            }
+
+            const F32 values[] =
+            {
+                descriptor.grassScales.x,
+                descriptor.grassScales.y,
+                descriptor.grassScales.z,
+                descriptor.grassScales.w
+            };
+            for ( const F32 value : values )
+            {
+                hash = (hash ^ std::bit_cast<U32>( value )) * prime_64_const;
+            }
+
+            hash = (hash ^ descriptor.chunkSize) * prime_64_const;
+            if ( descriptor.parentTerrain != nullptr )
+            {
+                const TerrainDescriptor& terrain = descriptor.parentTerrain->descriptor();
+                hash = _ID( GetVariable( terrain, "descriptor" ).c_str(), hash );
+                hash = _ID( GetVariable( terrain, "heightfield" ).c_str(), hash );
+                hash = (hash ^ (to_U64( terrain._dimensions.x ) << 16 | terrain._dimensions.y)) * prime_64_const;
+                hash = (hash ^ std::bit_cast<U32>( terrain._altitudeRange.x )) * prime_64_const;
+                hash = (hash ^ std::bit_cast<U32>( terrain._altitudeRange.y )) * prime_64_const;
+            }
+            return hash;
+        }
+
         template<typename Callback>
         void ForEachTreeNode( SceneGraphNode& node, Callback&& callback )
         {
@@ -137,6 +176,7 @@ namespace Divide
             DIVIDE_ASSERT( layer._image != nullptr && !layer._image->imageLayers().empty() );
         }
 
+        _cameraPush = _descriptor.grassCameraPush;
         setBounds( _descriptor.parentTerrain->getBounds() );
 
         renderState().addToDrawExclusionMask( RenderStage::SHADOW );
@@ -222,6 +262,43 @@ namespace Divide
         windAnimationField._basicType = PushConstantType::BOOL;
         windAnimationField._readOnly = false;
         _editorComponent->registerField( MOV( windAnimationField ) );
+
+        EditorComponentField cameraPushField = {};
+        cameraPushField._name = "Camera grass push";
+        cameraPushField._tooltip = "Bends nearby grass away from the active camera, in the editor or the player, as it moves through vegetation.";
+        cameraPushField._data = &_cameraPush._enabled;
+        cameraPushField._type = EditorComponentFieldType::SWITCH_TYPE;
+        cameraPushField._basicType = PushConstantType::BOOL;
+        cameraPushField._readOnly = false;
+        cameraPushField._serialise = false;
+        _editorComponent->registerField( MOV( cameraPushField ) );
+
+        const auto registerPushSlider = [this]( const char* name, const char* tooltip, F32* value, const F32 minValue, const F32 maxValue, const F32 step )
+        {
+            EditorComponentField field = {};
+            field._name = name;
+            field._tooltip = tooltip;
+            field._data = value;
+            field._type = EditorComponentFieldType::SLIDER_TYPE;
+            field._basicType = PushConstantType::FLOAT;
+            field._basicTypeSize = PushConstantSize::DWORD;
+            field._readOnly = false;
+            field._serialise = false;
+            field._range = { minValue, maxValue };
+            field._step = step;
+            _editorComponent->registerField( MOV( field ) );
+        };
+
+        registerPushSlider( "Camera push radius", "Horizontal distance from the camera, in metres, at which grass still bends.",
+                            &_cameraPush._radius, 0.05f, 10.0f, 0.05f );
+        registerPushSlider( "Camera push bend angle", "How far the blade tips lean over next to the camera, in degrees from upright.",
+                            &_cameraPush._bendAngle, 0.0f, GrassCameraPushSettings::MAX_BEND_ANGLE, 1.0f );
+        registerPushSlider( "Camera push height", "Camera height above the blade root, in metres, at which the bend fades to zero.",
+                            &_cameraPush._height, 0.5f, 20.0f, 0.1f );
+        registerPushSlider( "Camera push spring frequency", "Oscillations per second of grass the camera has let go of.",
+                            &_cameraPush._springFrequency, GrassCameraPushSettings::MIN_SPRING_FREQUENCY, GrassCameraPushSettings::MAX_SPRING_FREQUENCY, 0.05f );
+        registerPushSlider( "Camera push spring damping", "Damping ratio of released grass. Low values wobble for longer.",
+                            &_cameraPush._springDamping, GrassCameraPushSettings::MIN_SPRING_DAMPING, GrassCameraPushSettings::MAX_SPRING_DAMPING, 0.01f );
 
         _lodPartitions.fill( 0u );
 
@@ -480,7 +557,9 @@ namespace Divide
         }
 
 
-        ResourceDescriptor<Material> vegetationMaterial( "grassMaterial" );
+        // A node owns its material so editor toggles and shader defines stay local to it.
+        const string materialName = Util::StringFormat( "grassMaterial_{}", getGUID() );
+        ResourceDescriptor<Material> vegetationMaterial( materialName );
         _vegetationMaterial = CreateResource( vegetationMaterial );
         {
             ResourcePtr<Material> matPtr = Get( _vegetationMaterial );
@@ -608,6 +687,16 @@ namespace Divide
         return SceneNode::load(context);
     }
 
+    void Vegetation::saveSettingsToXML( boost::property_tree::ptree& pt ) const
+    {
+        _cameraPush.saveToXML( pt );
+    }
+
+    void Vegetation::loadSettingsFromXML( const boost::property_tree::ptree& pt )
+    {
+        _cameraPush.loadFromXML( pt );
+    }
+
     void Vegetation::postLoad( SceneGraphNode* sgn )
     {
         SceneNode::postLoad( sgn );
@@ -688,7 +777,10 @@ namespace Divide
                 range._bounds.add( instance->_treeCandidates[i] );
             }
         }
-        updateChunkBounds( sgn, *instance, sceneState.windDirX(), sceneState.windDirZ() );
+        const F32 cameraPushFactor = _cameraPush._enabled
+            ? VegetationGrassCameraPushFactor( _cameraPush._bendAngle )
+            : 0.f;
+        updateChunkBounds( sgn, *instance, sceneState.windDirX(), sceneState.windDirZ(), cameraPushFactor );
 
         if ( instancePadding > _instanceBoundsPadding )
         {
@@ -927,16 +1019,18 @@ namespace Divide
         }
     }
 
-    void Vegetation::updateChunkBounds( SceneGraphNode* sgn, VegetationInstance& instance, const F32 windX, const F32 windZ ) const
+    void Vegetation::updateChunkBounds( SceneGraphNode* sgn, VegetationInstance& instance, const F32 windX, const F32 windZ, const F32 cameraPushFactor ) const
     {
         // The padding only grows, so wind that keeps changing direction does not rebuild the bounds every frame.
         const float2 wind{ std::max( instance._boundsWind.x, std::abs( windX ) ),
                            std::max( instance._boundsWind.y, std::abs( windZ ) ) };
-        if ( wind == instance._boundsWind )
+        const F32 pushFactor = std::max( instance._boundsCameraPushFactor, cameraPushFactor );
+        if ( wind == instance._boundsWind && COMPARE( pushFactor, instance._boundsCameraPushFactor ) )
         {
             return;
         }
         instance._boundsWind = wind;
+        instance._boundsCameraPushFactor = pushFactor;
 
         // A chunk without instances keeps its terrain chunk's box.
         BoundingBox chunkBounds = instance._chunk->bounds();
@@ -956,7 +1050,7 @@ namespace Divide
 
         if ( !instance._grassBounds.empty() )
         {
-            addInstanceBounds( instance._grassBounds.padded( VegetationGrassReach( _grassExtents, instance._grassBounds._maxScale, wind.x, wind.y ) ) );
+            addInstanceBounds( instance._grassBounds.padded( VegetationGrassReach( _grassExtents, instance._grassBounds._maxScale, wind.x, wind.y, instance._boundsCameraPushFactor ) ) );
         }
 
         for ( const VegetationTreeRange& range : instance._treeRanges )
@@ -1003,6 +1097,36 @@ namespace Divide
         {
             GFX::Get( GetCommandBuffer( pkg ) )->clear();
             return;
+        }
+
+        if ( instance->_drawState._grassInstanceCount > 0u )
+        {
+            UniformData* uniforms = pkg.pushConstantsCmd()._uniformData;
+            const CameraTrail& trail = instance->context().gfx().activeCameraTrail();
+            const float4 trailBounds = VegetationGrassCameraPushBounds( trail, _cameraPush._radius );
+            const float3 nearestRoot = instance->_grassBounds._origins.nearestPoint( trailBounds.xyz );
+            const F32 trailReach = trailBounds.w;
+
+            // A chunk the trail cannot reach gets a zero bend angle, so its vertices skip the trail and its cull adds no padding.
+            F32 bendAngle = 0.f;
+            std::array<float4, CameraTrail::SAMPLE_COUNT> trailSamples{};
+            if ( _cameraPush._enabled &&
+                 SQUARED( nearestRoot.x - trailBounds.x ) + SQUARED( nearestRoot.z - trailBounds.z ) <= SQUARED( trailReach ) )
+            {
+                std::array<F32, CameraTrail::SAMPLE_COUNT> weights;
+                VegetationGrassCameraPushWeights( trail, _cameraPush._springFrequency, _cameraPush._springDamping, weights );
+                for ( U8 i = 0u; i < CameraTrail::SAMPLE_COUNT; ++i )
+                {
+                    trailSamples[i].set( trail._eyes[i], weights[i] );
+                }
+                bendAngle = Angle::to_RADIANS( Angle::DEGREES_F{ _cameraPush._bendAngle } ).value;
+            }
+
+            const F32 releaseStep = g_grassCameraPushReleaseSpeed * Time::MicrosecondsToSeconds<F32, U64>( CameraTrail::SAMPLE_INTERVAL_US );
+            uniforms->set( _ID( "dvd_grassCameraPush" ), PushConstantType::VEC4,
+                           float4{ _cameraPush._radius, bendAngle, 1.f / releaseStep, _cameraPush._height } );
+            uniforms->set( _ID( "dvd_grassCameraTrailBounds" ), PushConstantType::VEC4, trailBounds );
+            uniforms->set( _ID( "dvd_grassCameraTrail" ), PushConstantType::VEC4, trailSamples );
         }
 
         if ( IsZPrePass( renderStagePass ) )
@@ -1191,11 +1315,14 @@ namespace Divide
             DIVIDE_ASSERT( getState() == ResourceState::RES_LOADED );
             const F32 windX = sceneState.windDirX();
             const F32 windZ = sceneState.windDirZ();
+            const F32 cameraPushFactor = _cameraPush._enabled
+                ? VegetationGrassCameraPushFactor( _cameraPush._bendAngle )
+                : 0.f;
             // Each chunk writes only its own nodes' bounds.
-            updateChunkBounds( sgn, *instance, windX, windZ );
+            updateChunkBounds( sgn, *instance, windX, windZ, cameraPushFactor );
 
             LockGuard<Mutex> w_lock( _sceneUpdateLock );
-            const F32 windPadding = _instanceBoundsPadding *
+            const F32 windPadding = _instanceBoundsPadding * (1.f + cameraPushFactor) *
                 (1.f + 0.075f * (3.f * std::abs(windX) + 1.5f * std::abs(windZ) + 0.128f)) + 0.75f;
             if (windPadding > _windBoundsPadding)
             {
@@ -1401,7 +1528,7 @@ namespace Divide
         const VegetationDescriptor& descriptor = parent->_descriptor;
         const string cacheFileName = treeData
             ? Util::StringFormat( "{}_{}_trees_{}_mix7_{:016x}.cache", _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, TreePlacementHash( descriptor, _chunk->parent().descriptor() ) )
-            : Util::StringFormat( "{}_{}_grass_{}_{:016x}.cache", _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, GetHash( descriptor ) );
+            : Util::StringFormat( "{}_{}_grass_{}_{:016x}.cache", _chunk->parent().resourceName().c_str(), parent->resourceName().c_str(), ID, GrassPlacementHash( descriptor ) );
         Console::printfn( Locale::Get( treeData ? _ID( "CREATE_TREE_START" ) : _ID( "CREATE_GRASS_BEGIN" ) ), ID );
 
         const U16 cacheVersion = treeData ? TREE_CACHE_VERSION : GRASS_CACHE_VERSION;
