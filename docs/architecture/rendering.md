@@ -970,9 +970,10 @@ material test scene. Its contract:
   on the left to 1 on the right.
 - **Helmet:** `DamagedHelmet` (`assets/models/damagedhelmet/`), the glTF
   reference model for base colour, normal, packed metallic-roughness, occlusion
-  and emissive textures. Its import sidecar stands it upright. See its
-  `README.md` for the licence. The model authors an emissive factor of one,
-  which stays below the bloom threshold, so the submesh node
+  and emissive textures. Its import sidecar stands it upright. It is not
+  under the repository's MIT licence: see its `LICENSE.md` (non-commercial
+  use only). The model authors an emissive factor of one, which stays below
+  the bloom threshold, so the submesh node
   (`nodes/DamagedHelmet_DamagedHelmet_0.xml`) overrides the material's
   emissive colour with 12 to make the display glow as in the reference
   renders of the model.
