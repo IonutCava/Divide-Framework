@@ -436,7 +436,32 @@ namespace Divide
         return handle;
     }
 
-    template<typename T> requires std::is_base_of_v<CachedResource, T>
+    template <typename T> requires std::is_base_of_v<CachedResource, T>
+    Handle<T> ResourceCache::RetainResource( const T* resource )
+    {
+        if ( resource == nullptr )
+        {
+            return INVALID_HANDLE<T>;
+        }
+
+        ResourcePool<T>& pool = GetPool<T>( s_renderAPI );
+        LockGuard<SharedMutex> w_lock( pool._lock );
+        Handle<T> handle{};
+        for ( const auto& [free, generation] : pool._freeList )
+        {
+            if ( !free && pool._resPool[handle._index]._ptr == resource )
+            {
+                handle._generation = generation;
+                ++pool._resPool[handle._index]._refCount;
+                return handle;
+            }
+            ++handle._index;
+        }
+
+        return INVALID_HANDLE<T>;
+    }
+
+    template <typename T> requires std::is_base_of_v<CachedResource, T>
     Handle<T> ResourceCache::RetrieveOrAllocateHandle( const size_t descriptorHash, bool& wasInCache )
     {
         ResourcePool<T>& pool = GetPool<T>(s_renderAPI);

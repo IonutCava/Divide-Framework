@@ -61,6 +61,7 @@ BEGIN_SCENE(WarScene)
     void printMessage(U8 eventId, const string& unitName) const;
     void debugDraw( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) override;
     void onSelectionGestureComplete(PlayerIndex idx, bool simulationPaused) override;
+    void onNodeDestroyInternal(SceneGraphNode& node) override;
 
    private:
     void onSetActive() override;

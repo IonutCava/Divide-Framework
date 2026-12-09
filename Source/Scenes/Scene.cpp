@@ -2401,12 +2401,19 @@ namespace Divide
         }
     }
 
+    void Scene::onNodeDestroyInternal( [[maybe_unused]] SceneGraphNode& node )
+    {
+    }
+
     void Scene::onNodeDestroy( SceneGraphNode* node )
     {
-        if ( node != nullptr )
+        if ( node == nullptr )
         {
-            queueDirtyNodeEvent( *node, to_base( SceneNode::DirtyEventType::NODE_DESTROYED ), true );
+            return;
         }
+
+        onNodeDestroyInternal( *node );
+        queueDirtyNodeEvent( *node, to_base( SceneNode::DirtyEventType::NODE_DESTROYED ), true );
 
         const I64 guid = node->getGUID();
         for ( I64& target : _currentHoverTarget )

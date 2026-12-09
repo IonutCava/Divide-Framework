@@ -112,6 +112,7 @@ void AIManager::update(const U64 deltaTimeUS) {
                         updateEntities(deltaTimeUS);  // react
                     }
                 }
+                postUpdateEntities();
 
                 _updatingThread.store(std::thread::id{}, std::memory_order_release);
                 _updating = false;
@@ -173,6 +174,14 @@ bool AIManager::updateEntities(const U64 deltaTimeUS) {  // react
         }
     }
     return true;
+}
+
+void AIManager::postUpdateEntities()
+{
+    for (AITeamMap::value_type& team : _aiTeams)
+    {
+        team.second->postUpdate();
+    }
 }
 
 bool AIManager::registerEntity(const U32 teamID, AIEntity* entity) {
