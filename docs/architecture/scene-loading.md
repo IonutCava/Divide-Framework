@@ -185,6 +185,38 @@ Asset loading uses the bounded pool described in [Threading](threading.md).
 Scene activation waits for required resources and a render warmup before
 exposing the editor; later shader work may continue asynchronously.
 
+### Node editor settings in XML
+
+A scene node's editor settings are saved in its node XML under a block named
+after the node type (`<SKY>`, `<WATER>`, `<TERRAIN>`). `SceneNode::saveToXML()`
+writes every serialised field of the node's `EditorComponent`, and
+`SceneNode::loadFromXML()` reads them back.
+
+Nodes may register their editor fields as late as `postLoad(SceneGraphNode*)`
+(`Sky` and `Terrain` do), while `Scene::addSky()`, `Scene::addWater()` and
+`Scene::addTerrain()` call the resource's `loadFromXML()` before inserting the
+node. So the load order contract is:
+
+- Before the node's first post-load, `SceneNode::loadFromXML()` keeps a copy of
+  the node type's block and does not touch the editor component. A missing or
+  empty block (such as `<MESH/>`) is ignored and nothing is kept.
+- A shared resource, such as one `Mesh` behind several scene nodes, can receive
+  `loadFromXML()` from parallel asset-loader tasks, so the kept block and the
+  registered flag are guarded by a load-time-only mutex.
+- `Attorney::SceneNodeSceneGraph::postLoad()` runs the node's
+  `postLoad(sgn)`, then `SceneNode::finishPostLoad()`. That marks the fields as
+  registered and applies the kept block. This runs whether the node was already
+  loaded when it was inserted (`SceneGraphNode::addChildNode()`) or finished
+  loading later (`SceneGraphNode::sceneUpdate()`).
+- After that, `loadFromXML()` applies the block immediately.
+- `SceneNode::onEditorFieldsLoaded()` runs after each application. `Sky` uses it
+  to make the loaded atmosphere the "Reset To Scene Default" target; `WaterPlane`
+  uses it to keep the fog distances ordered.
+
+Values a derived `loadFromXML()` reads outside that block, such as
+`WaterPlane`'s `<dimensions>`, still apply immediately. Particle emitters
+override `loadFromXML()` and keep their own settings path.
+
 ## Startup splash handoff
 
 `Kernel::startSplashScreen()` shows a small, undecorated splash window while the
@@ -312,6 +344,7 @@ The scene sun's position comes only from scene data, never from the wall clock. 
 
 - Keep scene selection, scene XML, graph XML, and per-node component data in sync. Update readers and writers together when serialized data changes.
 - Preserve parent-child transforms and per-node overrides when loading imported hierarchies. Resource-specific loaders restore resource properties; `SceneGraphNode::loadFromXML()` restores graph components.
+- Register a node's editor fields no later than its `postLoad(sgn)`. Field values saved in the node XML apply only to fields that exist when `SceneNode::finishPostLoad()` runs (see [Node editor settings in XML](#node-editor-settings-in-xml)).
 - Asset tasks must not access a resource before it is ready. Independent assets may load in parallel; shared resources still require their existing synchronization.
 - `TransformSystem` resolves parent transforms before descendants and propagates changes to affected bounds. `BoundsSystem` publishes synchronized snapshots for concurrent readers.
 - Nodes whose geometry is placed per instance rather than by their transform can replace their scene-node bounds with `BoundsComponent::setWorldBoundsOverride()`. Set it from the node's scene update or the main thread; `BoundsSystem` applies it at the next ECS update, so culling sees it from the following frame.
