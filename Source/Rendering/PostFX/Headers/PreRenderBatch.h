@@ -159,6 +159,7 @@ class PreRenderBatch {
             case FilterType::FILTER_SS_REFLECTIONS:
                 return FilterSpace::FILTER_SPACE_PRE_PASS;
 
+            case FilterType::FILTER_VOLUMETRIC_SCATTERING:
             case FilterType::FILTER_BLOOM:
             case FilterType::FILTER_GOD_RAYS:
             case FilterType::FILTER_DEPTH_OF_FIELD:
