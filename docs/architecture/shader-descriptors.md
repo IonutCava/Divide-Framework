@@ -514,24 +514,26 @@ cannot begin with the cancel flag already set. The shutdown sequence is:
      calling `PlatformContextIdleCall()` each iteration, as the loading frames do,
      so main-thread completions flush and `RES_THREAD_LOADED` entries can reach
      `RES_LOADED` or a failed state.
-  4. Release every entry whose released flag is still clear, following the
-     ownership cases above.
+  4. Release every settled entry whose released flag is still clear, following
+     the ownership cases above. An entry that is still loading is left alone: a
+     cache miss that fails after its request reference was released would have
+     its completion callback deallocate the handle a second time.
   5. The first `waitForAllTasks( true )` loop of `Kernel::shutdown` then runs as
      it does today, finishing every running build and flushing its completion.
   6. After that loop and before `ResourceCache::Stop()`, run the release step
      again for every entry whose released flag is still clear. Every build has
-     finished by then, so every entry has settled except one that never finishes.
+     finished and its completion has flushed by then, so every replayed entry has
+     settled and step 6 releases all of them.
   7. `ResourceCache::Stop()`'s single drain then processes the deferred releases.
 - **Timeout.** The 5 s bound only limits step 3. It does not bound shutdown,
   because step 5 waits for every running build anyway. If step 3 times out,
   shutdown logs once and goes on, and step 6 releases the entries that settled in
   the meantime, so a slow but finite build does not show up as a leaked
-  `ShaderProgram`. Only an entry that is still unsettled after step 5, a build
-  that truly never finishes, is left for `ResourceCache::PrintLeakedResources()` to
-  report, because releasing a program that a build might still write to is not
-  allowed. Without step 6 a program that was safe to free would be reported as a
-  leak and would still be in the pool when `_platformContext.terminate()`
-  destroys the device.
+  `ShaderProgram`. A build that never finishes cannot reach step 6: step 5's
+  `waitForAllTasks( true )` has no time limit, so it would hang shutdown there,
+  which is master's existing behaviour. Without step 6 a program that was safe to
+  free would be reported by `ResourceCache::PrintLeakedResources()` and would
+  still be in the pool when `_platformContext.terminate()` destroys the device.
 - **Call sites.** The failed-start path needs no code of its own:
   `Application::start` returns the error from `Kernel::initialize`, the caller
   still runs `Application::stop`, and that calls `Kernel::shutdown`. A path that

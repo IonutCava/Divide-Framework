@@ -157,8 +157,9 @@ the gate and the counters do not change.
   wait for the task and for settling (bounded, which only bounds that wait), and
   release. They release again after the first `waitForAllTasks( true )` loop of
   `Kernel::shutdown`, which finishes every running build, and before
-  `ResourceCache::Stop()`. Only a build that never finishes is left to the leak
-  report rather than released under a running build. See
+  `ResourceCache::Stop()`. Every replayed entry has settled by then, so none is
+  left to the leak report; a build that never finishes would already hang that
+  wait, as it does on master. See
   [Program replay](../architecture/shader-descriptors.md#program-replay).
   Materials still step through `ShaderComputeQueue`, which only
   advances from `GFXDevice::idle`, but their descriptor hashes now find the
