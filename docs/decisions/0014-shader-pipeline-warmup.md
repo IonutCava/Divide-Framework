@@ -142,9 +142,14 @@ the gate and the counters do not change.
   proposed, default 15) that frees a slot once a request's state is anything
   other than `RES_CREATED` or `RES_LOADING`, so cache hits and main-thread
   completions free it too and nothing is counted from a main-thread callback.
-  Replay holds its own reference to every program, and the reveal gate checks
-  every held handle for `RES_LOADED` or failed rather than trusting the task
-  counter. See
+  Replay takes its own reference to every program and releases a failed
+  program's at once, so later requests for the same hash stop receiving the
+  failed object as a cache hit; the others are held until the reveal plus a few
+  frames. What replay does with the request's reference depends on `wasInCache`
+  and the outcome, so it calls the `wasInCache` overload of `CreateResource`. The
+  reveal gate waits for an "all requests issued" flag and then checks every held
+  handle with `ResourceCache::Inspect`, treating a freed handle as settled, rather
+  than trusting the task counter. See
   [Program replay](../architecture/shader-descriptors.md#program-replay).
   Materials still step through `ShaderComputeQueue`, which only
   advances from `GFXDevice::idle`, but their descriptor hashes now find the
