@@ -3024,7 +3024,7 @@ namespace Divide
             const XML::Node pt = document.root();
             _showMemoryEditor = pt.child("editor").child("showMemEditor").value(false);
             _showSampleWindow = pt.child("editor").child("showSampleWindow").value(false);
-            _currentTheme = static_cast<ImGuiStyleEnum>(pt.child("themeIndex").value(to_I32( _currentTheme )));
+            _currentTheme = static_cast<ImGuiStyleEnum>(pt.child("editor").child("themeIndex").value(to_I32( _currentTheme )));
             ImGui::ResetStyle( _currentTheme );
             _externalTextEditorPath = ResourcePath { pt.child("editor").child("textEditor").textOr("notepad") };
             if ( _lastOpenSceneName == string{ pt.child("editor").child("lastOpenSceneName").textOr("") } )

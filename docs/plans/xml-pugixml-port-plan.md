@@ -115,7 +115,7 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 
 - [ ] Convert each serializer from ptree key strings to `XML::Node` calls. Engine code gets no general dotted-path helper; the configuration member-path walker and the unit-test fixture helpers are the exceptions recorded in ADR D2.
 - [ ] List every throwing read with `rg 'get<[^>]*>\("[^"]*"\)'` before editing. Convert each to a read with a default or an optional. Exceptions do not carry data errors.
-- [ ] Replace the static `g_emptyPtree` singletons in `XMLParser.cpp`, `SceneGraph.cpp`, `Material.cpp`, and `SceneGraphNode.cpp` with the `const` empty-node sentinel.
+- [ ] Replace the static `g_emptyPtree` singletons in `XMLParser.cpp`, `SceneGraph.cpp`, `Material.cpp`, and `SceneGraphNode.cpp` with a default-constructed `XML::Node{}`, which reads as missing.
 - [ ] Keep the `SaveSnapshot` ordering in `Scene::saveXML` and `SceneGraph::saveToXML` unchanged, because `writeSnapshot` runs on another thread.
 - [ ] Legacy names. Every element and attribute name the engine writes is valid XML. Compatibility with Boost-written files is not required (ADR D8), so the engine ships no converter for files outside the repo.
   - `Material` render states: each per-pass entry is a `<State index="N">` child of `<RenderStates>`, in place of an element named `N`.
@@ -133,7 +133,7 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 
 - [ ] The hidden `[xml_corpus]` test passes, and loses its hidden tag.
 - [ ] The existing `XMLParserTests`, `WaterTests`, `TerrainTests`, `PhysicsTests`, `NodeEditorTests`, `NavigationSetupTests`, and `MaterialReadinessTests` pass on `XML::Node`.
-- [ ] A coverage guard lists every `saveToXML` and `loadFromXML` pair in the engine and fails, naming each pair without a semantic round-trip test.
+- [ ] A coverage guard, `Every XML serializer has round-trip coverage` in `Source/UnitTests/Test-Engine/XMLSerializerTests.cpp`, finds every save and load function for XML in the engine and fails, naming each one that is not listed. Each is listed with the round-trip test that covers it; load paths that need a GPU or a live scene graph name the smoke scene that loads them; scene and node saves, which run only from the editor, are listed for the editor save check under "Verify, live".
 - [ ] A config test reads `XML/config.xml` with keys in a different case and gets the same values as trunk.
 
 **Verify, live.**
@@ -221,7 +221,7 @@ Not yet measured:
 - **Whitespace and trim.** The two existing read paths differ. `SerializerContext::read` trims and `loadDefaultKeyBindings` does not. pugixml drops whitespace-only text by default. PR-1 keeps both modes and tests them.
 - **Case.** Config and project manager lookups ignore case today. A lookup that becomes case-sensitive silently falls back to defaults. PR-1 and PR-2 test the case-insensitive mode.
 - **Locale.** Boost reads and writes numbers through streams and the global locale. The wrapper must match the recorded digits without depending on the locale.
-- **Compile time.** Serializer headers now include pugixml. PR-2 keeps the include out of the PCH and out of broadly included headers, and measures the compile-time change.
+- **Compile time.** Serializer headers forward-declare `XML::Node`, and `XMLNode.h` forward-declares the pugixml types, so only `XMLNode.cpp` includes pugixml. The include stays out of the PCH and out of broadly included headers.
 - **Throwing reads.** `MeshImporter` relies on `ptree_error` for a missing version. PR-2 converts the call sites by hand, and the coverage guard catches a missed pair.
 - **Thread safety.** `writeSnapshot` runs off-thread. Each snapshot owns its document through `unique_ptr`, and PR-2 keeps the snapshot order. The pugixml allocation functions are global and must be installed once, before any XML is read. `PlatformInit` does this. The project manager executable does not call `PlatformInit`, so PR-2 calls `XML::InstallAllocator` from its `main`.
 - **Large migration.** PR-2 touches about 50 files. The re-save commit stays separate so reviewers can read the code changes without formatting noise.

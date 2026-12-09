@@ -114,7 +114,6 @@ size_t GetHash( const RenderStateBlock& block )
 
 void SaveToXML(const RenderStateBlock& block, const XML::Node& node)
 {
-
     node.ensureChild("colourWrite").setAttribute("r", block._colourWrite.b[0] == 1);
     node.ensureChild("colourWrite").setAttribute("g", block._colourWrite.b[1] == 1);
     node.ensureChild("colourWrite").setAttribute("b", block._colourWrite.b[2] == 1);
@@ -145,10 +144,11 @@ void SaveToXML(const RenderStateBlock& block, const XML::Node& node)
 
 void LoadFromXML(const XML::Node& node, RenderStateBlock& blockInOut)
 {
-    blockInOut._colourWrite.b[0] = node.child("colourWrite").attribute("r", blockInOut._colourWrite.b[0]);
-    blockInOut._colourWrite.b[1] = node.child("colourWrite").attribute("g", blockInOut._colourWrite.b[1]);
-    blockInOut._colourWrite.b[2] = node.child("colourWrite").attribute("b", blockInOut._colourWrite.b[2]);
-    blockInOut._colourWrite.b[3] = node.child("colourWrite").attribute("a", blockInOut._colourWrite.b[3]);
+    const XML::Node colourWrite = node.child("colourWrite");
+    blockInOut._colourWrite.b[0] = colourWrite.attribute("r", blockInOut._colourWrite.b[0] == 1) ? U8_ONE : U8_ZERO;
+    blockInOut._colourWrite.b[1] = colourWrite.attribute("g", blockInOut._colourWrite.b[1] == 1) ? U8_ONE : U8_ZERO;
+    blockInOut._colourWrite.b[2] = colourWrite.attribute("b", blockInOut._colourWrite.b[2] == 1) ? U8_ONE : U8_ZERO;
+    blockInOut._colourWrite.b[3] = colourWrite.attribute("a", blockInOut._colourWrite.b[3] == 1) ? U8_ONE : U8_ZERO;
     blockInOut._zBias = node.child("zBias").value(blockInOut._zBias);
     blockInOut._zUnits = node.child("zUnits").value(blockInOut._zUnits);
     blockInOut._zFunc = TypeUtil::StringToComparisonFunction(string{ node.child("zFunc").textOr(TypeUtil::ComparisonFunctionToString( blockInOut._zFunc)) }.c_str());

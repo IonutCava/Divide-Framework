@@ -107,6 +107,61 @@ namespace Divide
         CHECK(SceneViewWindow::GameViewRenderTarget() != RenderTargetNames::SCREEN);
     }
 
+    TEST_CASE("Matrix and vector fields round-trip through XML element by element", "[editor][serialization]")
+    {
+        platformInitRunListener::PlatformInit();
+        Application app;
+        PlatformContext context{app};
+        EditorComponent component{context, ComponentType::RENDERING, "RENDERING"};
+
+        mat4<F32> matrix{};
+        for (U8 row = 0u; row < 4u; ++row)
+        {
+            for (U8 column = 0u; column < 4u; ++column)
+            {
+                matrix.m[row][column] = to_F32(row * 4u + column) + 0.5f;
+            }
+        }
+        float3 vector{1.25f, -2.5f, 3.75f};
+
+        EditorComponentField matrixField{};
+        matrixField._name = "Test Matrix";
+        matrixField._type = EditorComponentFieldType::PUSH_TYPE;
+        matrixField._basicType = PushConstantType::MAT4;
+        matrixField._data = &matrix;
+        component.registerField(MOV(matrixField));
+
+        EditorComponentField vectorField{};
+        vectorField._name = "Test Vector";
+        vectorField._type = EditorComponentFieldType::PUSH_TYPE;
+        vectorField._basicType = PushConstantType::VEC3;
+        vectorField._data = &vector;
+        component.registerField(MOV(vectorField));
+
+        XML::Document tree;
+        Attorney::EditorComponentTestAccess::Save(component, tree.root());
+        const XML::Node savedMatrix = tree.root().child("RENDERING").child("Test__Matrix");
+        CHECK(savedMatrix.attribute("m01", 0.f) == 1.5f);
+        CHECK(savedMatrix.attribute("m10", 0.f) == 4.5f);
+        CHECK(savedMatrix.attribute("m32", 0.f) == 14.5f);
+        CHECK(tree.root().child("RENDERING").child("Test__Vector").attribute("y", 0.f) == -2.5f);
+
+        const mat4<F32> expectedMatrix = matrix;
+        const float3 expectedVector = vector;
+        matrix = mat4<F32>{};
+        vector = float3{};
+        Attorney::EditorComponentTestAccess::Load(component, tree.root());
+        for (U8 row = 0u; row < 4u; ++row)
+        {
+            for (U8 column = 0u; column < 4u; ++column)
+            {
+                CAPTURE(row, column);
+                CHECK(matrix.m[row][column] == expectedMatrix.m[row][column]);
+            }
+        }
+        CHECK(vector == expectedVector);
+    }
+
     TEST_CASE("Scene View keeps its saved dock when the playback title changes", "[editor][docking]")
     {
         ImGuiContext* previousGui = ImGui::GetCurrentContext();

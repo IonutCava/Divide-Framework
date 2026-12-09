@@ -188,7 +188,8 @@ namespace XML
     };
 
     // File I/O only; safe on any thread. Creates the directories, then writes the files in order, reporting each
-    // non-empty progress message first. Returns false if a file was skipped because its backup failed.
+    // non-empty progress message first. A file whose required backup source is missing is skipped. Returns false if a
+    // backup copy fails for another reason or a file cannot be written.
     [[nodiscard]] bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::string_view>& msgCallback );
     /// Child Functions
     void loadDefaultKeyBindings( const ResourcePath& file, const Scene* scene );

@@ -122,14 +122,16 @@ void Sphere3D::rebuildInternal()
     setBounds(BoundingBox(float3(-_radius), float3(_radius)));
 }
 
-void Sphere3D::saveToXML(const XML::Node& pt) const {
+void Sphere3D::saveToXML(const XML::Node& pt) const
+{
     pt.ensureChild("radius").setValue(_radius);
     pt.ensureChild("resolution").setValue(_resolution);
 
     Object3D::saveToXML(pt);
 }
 
-void Sphere3D::loadFromXML(const XML::Node& pt) {
+void Sphere3D::loadFromXML(const XML::Node& pt)
+{
     setRadius(pt.child("radius").value(1.0f));
     setResolution(pt.child("resolution").value(16u));
 

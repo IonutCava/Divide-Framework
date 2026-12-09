@@ -111,11 +111,15 @@ static void PopulatePressRelease(const Node& binding, PressReleaseActions::Entry
     U16 id = 0;
 
     const std::string modifiers{ binding.attribute("modifier").value_or("") };
-    if (!modifiers.empty()) {
+    if (!modifiers.empty())
+    {
         Util::Split<vector<std::string>, std::string>(modifiers.c_str(), ',', modifiersOut);
-        for (const auto& it : modifiersOut) {
-            for (U8 i = 0; i < to_base(PressReleaseActions::Modifier::COUNT); ++i) {
-                if (it == PressReleaseActions::s_modifierNames[i]) {
+        for (const auto& it : modifiersOut)
+        {
+            for (U8 i = 0; i < to_base(PressReleaseActions::Modifier::COUNT); ++i)
+            {
+                if (it == PressReleaseActions::s_modifierNames[i])
+                {
                     entryOut.modifiers().insert(PressReleaseActions::s_modifierMappings[i]);
                     break;
                 }
@@ -124,20 +128,26 @@ static void PopulatePressRelease(const Node& binding, PressReleaseActions::Entry
     }
 
     const std::string actionsUp{ binding.attribute("actionUp").value_or("") };
-    if (!actionsUp.empty()) {
+    if (!actionsUp.empty())
+    {
         Util::Split<vector<std::string>, std::string>(actionsUp.c_str(), ',', actionsUpOut);
-        for (const auto& it : actionsUpOut) {
-            if (!it.empty() && ParseValue(it, id)) {
+        for (const auto& it : actionsUpOut)
+        {
+            if (!it.empty() && ParseValue(it, id))
+            {
                 entryOut.releaseIDs().insert(id);
             }
         }
     }
 
     const std::string actionsDown{ binding.attribute("actionDown").value_or("") };
-    if (!actionsDown.empty()) {
+    if (!actionsDown.empty())
+    {
         Util::Split<vector<std::string>, std::string>(actionsDown.c_str(), ',', actionsDownOut);
-        for (const auto& it : actionsDownOut) {
-            if (!it.empty() && ParseValue(it, id)) {
+        for (const auto& it : actionsDownOut)
+        {
+            if (!it.empty() && ParseValue(it, id))
+            {
                 entryOut.pressIDs().insert(id);
             }
         }

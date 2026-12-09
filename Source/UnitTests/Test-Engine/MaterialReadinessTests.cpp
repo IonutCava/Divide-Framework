@@ -787,6 +787,37 @@ namespace Divide
         CHECK( loaded.properties().overrides().alphaTested() );
     }
 
+    TEST_CASE( "Material render states round-trip through indexed State elements", "[materials][xml]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "render-state-xml-test" } };
+        RenderStateBlock opaque{};
+        opaque._zBias = 1.5f;
+        RenderStateBlock masked{};
+        masked._zBias = -2.f;
+        masked._colourWrite.b[1] = U8_ZERO;
+        material.setRenderStateBlock( opaque, RenderStage::DISPLAY, RenderPassType::MAIN_PASS );
+        material.setRenderStateBlock( masked, RenderStage::SHADOW, RenderPassType::MAIN_PASS );
+        material.setRenderStateBlock( opaque, RenderStage::REFLECTION, RenderPassType::MAIN_PASS );
+
+        XML::Document saved;
+        const XML::Node savedMaterial = saved.root().appendChild( "Material" );
+        material.saveToXML( savedMaterial );
+
+        vector<U32> stateIndices;
+        for ( const XML::Node state : savedMaterial.child( "RenderStates" ).children( "State" ) )
+        {
+            stateIndices.push_back( state.attribute<U32>( "index", U32_MAX ) );
+        }
+        CHECK( stateIndices == vector<U32>{ 0u, 1u } );
+
+        Material loaded{ ResourceDescriptor<Material>{ "render-state-xml-test" } };
+        loaded.loadFromXML( savedMaterial );
+
+        XML::Document resaved;
+        loaded.saveToXML( resaved.root().appendChild( "Material" ) );
+        CHECK( resaved.toString( XML::Indent::TAB ) == saved.toString( XML::Indent::TAB ) );
+    }
+
     TEST_CASE( "Alpha-to-coverage is limited to multisampled targets of alpha-tested passes", "[materials][alpha_test]" )
     {
         Configuration config{};

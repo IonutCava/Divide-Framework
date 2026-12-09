@@ -1001,10 +1001,17 @@ namespace Divide
             }
         };
 
+        const XML::Node entityRoot = root.child( "entities" ).child( "node" );
+        if ( !entityRoot.valid() )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), file, "no <entities><node> scene graph root" );
+            return;
+        }
+
         XML::SceneNode rootNode = {};
         // This is way faster than pre-declaring a std::function and capturing that or by using 2 separate
         // lambdas and capturing one.
-        readNode( root.child( "entities" ).child( "node" ), rootNode, readNode );
+        readNode( entityRoot, rootNode, readNode );
         // This may not be needed;
         DIVIDE_ASSERT( rootNode.typeHash == _ID( "TRANSFORM" ) );
         Attorney::SceneGraph::addSceneGraphToLoad( &parentScene(), MOV( rootNode ) );

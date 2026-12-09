@@ -24,20 +24,18 @@ namespace Divide
         {
             { "Camera::loadFromXML", "Camera state survives an XML round trip" },
             { "Camera::saveToXML", "Camera state survives an XML round trip" },
-            { "EditorComponent::loadFieldFromXML", "Typed dropdown fields preserve automatic and explicit values through XML and undo" },
+            { "EditorComponent::loadFieldFromXML", "Matrix and vector fields round-trip through XML element by element" },
             { "EditorComponent::loadFromXML", "Typed dropdown fields preserve automatic and explicit values through XML and undo" },
-            { "EditorComponent::saveFieldToXML", "Typed dropdown fields preserve automatic and explicit values through XML and undo" },
+            { "EditorComponent::saveFieldToXML", "Matrix and vector fields round-trip through XML element by element" },
             { "EditorComponent::saveToXML", "Typed dropdown fields preserve automatic and explicit values through XML and undo" },
             { "GrassCameraPushSettings::loadFromXML", "Grass camera push settings round-trip and reject invalid values" },
             { "GrassCameraPushSettings::saveToXML", "Grass camera push settings round-trip and reject invalid values" },
             { "Material::Properties::loadFromXML", "Alpha-tested material state survives XML round trips" },
             { "Material::Properties::saveToXML", "Alpha-tested material state survives XML round trips" },
-            { "Material::loadFromXML", "Alpha-tested material state survives XML round trips" },
-            { "Material::loadRenderStatesFromXML", "Alpha-tested material state survives XML round trips" },
-            { "Material::loadTextureDataFromXML", "Alpha-tested material state survives XML round trips" },
-            { "Material::saveRenderStatesToXML", "Alpha-tested material state survives XML round trips" },
-            { "Material::saveTextureDataToXML", "Alpha-tested material state survives XML round trips" },
-            { "Material::saveToXML", "Alpha-tested material state survives XML round trips" },
+            { "Material::loadFromXML", "Material render states round-trip through indexed State elements" },
+            { "Material::loadRenderStatesFromXML", "Material render states round-trip through indexed State elements" },
+            { "Material::saveRenderStatesToXML", "Material render states round-trip through indexed State elements" },
+            { "Material::saveToXML", "Material render states round-trip through indexed State elements" },
             { "ParticleEmitter::loadFromXML", "Particle authoring defaults and versioned XML round trip" },
             { "ParticleEmitter::saveToXML", "Particle authoring defaults and versioned XML round trip" },
             { "ParticleEmitterSettings::LoadParticleEmitterSettings", "Particle authoring defaults and versioned XML round trip" },
@@ -58,24 +56,47 @@ namespace Divide
             { "Vegetation::saveSettingsToXML", "Grass camera push settings round-trip and reject invalid values" },
             { "WaterPlane::loadFromXML", "Water settings load from XML before graph insertion" },
             { "WaterPlane::saveToXML", "Water settings load from XML before graph insertion" },
+            { "XMLParser::loadFromXML", "Configuration keys load in any case" },
+            { "XMLParser::saveToXML", "Configuration keys load in any case" },
         };
 
-        // Serializers whose objects need a GPU device or a live scene graph. The named scene loads them in
-        // the framework smoke test.
+        // Load paths whose objects need a GPU device or a live scene graph. The framework smoke test loads them
+        // from the named scene.
         constexpr SerializerCoverage SmokeSceneLoads[]
         {
             { "Box3D::loadFromXML", "Projects/Feature Tests/Scenes/TestPhysics" },
-            { "Box3D::saveToXML", "Projects/Feature Tests/Scenes/TestPhysics" },
             { "EnvironmentProbeComponent::loadFromXML", "Projects/Games/Scenes/WarScene" },
+            { "Editor::loadFromXML", "Projects/Games/Scenes/WarScene" },
+            { "Material::loadTextureDataFromXML", "Projects/Feature Tests/Scenes/TestNavigation" },
             { "Object3D::loadFromXML", "Projects/Feature Tests/Scenes/TestPhysics" },
-            { "Object3D::saveToXML", "Projects/Feature Tests/Scenes/TestPhysics" },
             { "RigidBodyComponent::loadFromXML", "Projects/Feature Tests/Scenes/TestPhysics" },
             { "SGNComponent::loadFromXML", "Projects/Games/Scenes/WarScene" },
-            { "SGNComponent::saveToXML", "Projects/Games/Scenes/WarScene" },
+            { "Scene::loadXML", "Projects/Games/Scenes/WarScene" },
+            { "SceneGraph::loadFromXML", "Projects/Games/Scenes/WarScene" },
             { "SceneGraphNode::loadFromXML", "Projects/Games/Scenes/WarScene" },
             { "Sphere3D::loadFromXML", "Projects/Feature Tests/Scenes/TestPhysics" },
-            { "Sphere3D::saveToXML", "Projects/Feature Tests/Scenes/TestPhysics" },
             { "SpotLightComponent::loadFromXML", "Projects/Games/Scenes/WarScene" },
+        };
+
+        // Scene and node saves, and node reloads, run only from the editor. They are checked by saving WarScene
+        // from the editor and diffing the files, the live check in docs/plans/xml-pugixml-port-plan.md.
+        constexpr std::string_view EditorSaveChecks[]
+        {
+            "Box3D::saveToXML",
+            "Editor::saveToXML",
+            "LoadSave::loadNodeFromXML",
+            "LoadSave::saveNodeToXML",
+            "Material::saveTextureDataToXML",
+            "Object3D::saveToXML",
+            "SGNComponent::saveToXML",
+            "Scene::loadNodeFromXML",
+            "Scene::saveNodeToXML",
+            "Scene::saveXML",
+            "SceneGraph::loadNodeFromXML",
+            "SceneGraph::saveNodeToXML",
+            "SceneGraph::saveToXML",
+            "SceneGraphNode::saveToXML",
+            "Sphere3D::saveToXML",
         };
 
         [[nodiscard]] std::string_view TrimView( std::string_view text ) noexcept
@@ -94,7 +115,7 @@ namespace Divide
             return prefixed && ( name.ends_with( "XML" ) || name.ends_with( "Settings" ) );
         }
 
-        // A definition is a line that names a save/load function with an XML::Node parameter and does not end in ';'.
+        // A definition is a line that names a save/load function after its return type and does not end in ';'.
         // Members are keyed by their qualified name, free functions by their file name.
         void CollectSerializers( const std::string_view fileStem, const std::string_view contents, vector<string>& serializersOut )
         {
@@ -110,15 +131,23 @@ namespace Divide
                 lineStart = lineEnd + 1u;
 
                 const size_t open = line.find( '(' );
-                if ( open == std::string_view::npos || line.starts_with( "//" ) || line.starts_with( "#" ) || line.ends_with( ";" ) ||
-                     line.find( "XML::Node", open ) == std::string_view::npos )
+                if ( open == std::string_view::npos || line.starts_with( "//" ) || line.starts_with( "#" ) || line.ends_with( ";" ) )
                 {
                     continue;
                 }
 
+                // A definition names a return type before the function; a call names an object or nothing
                 const std::string_view head = TrimView( line.substr( 0u, open ) );
                 const size_t tokenStart = head.find_last_of( " \t*&" );
-                const std::string_view token = tokenStart == std::string_view::npos ? head : head.substr( tokenStart + 1u );
+                if ( tokenStart == std::string_view::npos )
+                {
+                    continue;
+                }
+                const std::string_view token = head.substr( tokenStart + 1u );
+                if ( token.find( '.' ) != std::string_view::npos || token.find( "->" ) != std::string_view::npos )
+                {
+                    continue;
+                }
                 const size_t qualifier = token.rfind( "::" );
                 const std::string_view name = qualifier == std::string_view::npos ? token : token.substr( qualifier + 2u );
                 if ( !IsSerializerName( name ) )
@@ -300,14 +329,14 @@ namespace Divide
             const std::string_view fileName{ file._fileName.c_str() };
             const FileError readError = readFile( file._path, fileName, FileType::TEXT, contents );
             REQUIRE( ( readError == FileError::NONE || readError == FileError::FILE_EMPTY ) );
-            if ( contents.find( "XML::Node" ) == string::npos )
+            if ( contents.find( "XML" ) == string::npos )
             {
                 continue;
             }
 
             CollectSerializers( fileName.substr( 0u, fileName.find( '.' ) ), contents, serializers );
         }
-        CHECK( serializers.size() > 40u );
+        CHECK( serializers.size() > 60u );
 
         const auto findCoverage = []( const std::string_view serializer ) -> const SerializerCoverage*
         {
@@ -327,11 +356,15 @@ namespace Divide
             }
             return nullptr;
         };
+        const auto isEditorSaveCheck = []( const std::string_view serializer )
+        {
+            return std::find( std::begin( EditorSaveChecks ), std::end( EditorSaveChecks ), serializer ) != std::end( EditorSaveChecks );
+        };
 
         for ( const string& serializer : serializers )
         {
             INFO( "serializer without round-trip coverage: " << serializer );
-            CHECK( findCoverage( serializer ) != nullptr );
+            CHECK( ( findCoverage( serializer ) != nullptr || isEditorSaveCheck( serializer ) ) );
         }
 
         const auto& registeredTests = Catch::getRegistryHub().getTestCaseRegistry().getAllTests();
@@ -349,6 +382,11 @@ namespace Divide
             INFO( "coverage entry for " << entry._serializer << " names scene '" << entry._evidence << "'" );
             CHECK( std::find( serializers.begin(), serializers.end(), entry._serializer ) != serializers.end() );
             CHECK( pathExists( getWorkingDirectory() / entry._evidence ) );
+        }
+        for ( const std::string_view entry : EditorSaveChecks )
+        {
+            INFO( "editor save entry " << entry );
+            CHECK( std::find( serializers.begin(), serializers.end(), entry ) != serializers.end() );
         }
     }
 }
