@@ -801,6 +801,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Lighting/Headers/ShadowCasterBounds.h
                               Rendering/Lighting/Headers/ShadowPassState.h
                               Rendering/Lighting/Headers/SpotLightGeometry.h
+                              Rendering/Lighting/Headers/VolumetricScattering.h
                               Rendering/Lighting/ShadowMapping/Headers/CascadedShadowMapsGenerator.h
                               Rendering/Lighting/ShadowMapping/Headers/CubeShadowMapGenerator.h
                               Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h
@@ -812,6 +813,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/CustomOperators/Headers/PostAAPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/SSAOPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/SSRPreRenderOperator.h
+                              Rendering/PostFX/CustomOperators/Headers/VolumetricScatterPreRenderOperator.h
                               Rendering/PostFX/Headers/PostFX.h
                               Rendering/PostFX/Headers/PreRenderBatch.h
                               Rendering/PostFX/Headers/PreRenderBatch.inl
@@ -848,6 +850,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/CustomOperators/PostAAPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/SSAOPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/SSRPreRenderOperator.cpp
+                      Rendering/PostFX/CustomOperators/VolumetricScatterPreRenderOperator.cpp
                       Rendering/RenderPass/NodeBufferedData.cpp
                       Rendering/RenderPass/RenderBin.cpp
                       Rendering/RenderPass/RenderPass.cpp
