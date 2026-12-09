@@ -1626,7 +1626,11 @@ namespace Divide
             return ErrorCode::VK_SURFACE_CREATE;
         }
 
-        _device = std::make_unique<VKDevice>( _vkbInstance, perWindowContext._surface );
+        _device = std::make_unique<VKDevice>( _vkbInstance,
+                                              perWindowContext._surface,
+                                              std::string_view{ config.runtime.preferredGPU.c_str() },
+                                              std::string_view{ config.runtime.preferredGPUName.c_str() } );
+        GFXDevice::OverrideGPUSelection( _device->gpuSelection() );
 
         VkDevice vkDevice = _device->getVKDevice();
         if ( vkDevice == VK_NULL_HANDLE )

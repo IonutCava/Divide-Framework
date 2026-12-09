@@ -460,7 +460,9 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] const std::string& Scene() noexcept;
     [[nodiscard]] MaterialDebugFlag MaterialView() noexcept;
     void ReportGPU( const char* uuid, const char* name ) noexcept;
-    void ReportGPUCandidate( size_t index, bool selected, const char* type, U64 deviceLocalMiB, const char* uuid, const char* name ) noexcept;
+    void ReportGPUCandidate( size_t index, bool selected, bool supported, const char* type, U64 deviceLocalMiB, const char* apiVersion,
+                             const char* reason, const char* uuid, const char* name ) noexcept;
+    void ReportGPUPreference( const char* outcome, const char* uuid, const char* name ) noexcept;
     void ReportVulkanLoaderWarning( std::string_view message ) noexcept;
     void ReportDeviceFaultSupport( bool enabled, bool vendorBinary ) noexcept;
     void ReportVulkanToolEnumerationSkipped() noexcept;
@@ -502,4 +504,5 @@ namespace Divide::RenderSmokeTest
     constexpr int CAPTURE_FAILURE_EXIT = 88;
     constexpr int IO_FAILURE_EXIT = 89;
     constexpr int SCENE_CHECK_FAILURE_EXIT = 90;
+    constexpr int GPU_PREFERENCE_FAILURE_EXIT = 91;
 }

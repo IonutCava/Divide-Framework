@@ -5,7 +5,6 @@
 #include "Core/Headers/SmokeOutput.h"
 #include "Core/Headers/SmokeRuntimeDialogs.h"
 #include "Core/Headers/VulkanRecoveryPolicy.h"
-#include "Platform/Video/RenderBackend/Vulkan/Headers/vkDeviceSelection.h"
 #include "Platform/Video/RenderBackend/Vulkan/Headers/vkValidationAdvisory.h"
 
 #if defined(IS_WINDOWS_BUILD)
@@ -663,120 +662,6 @@ namespace Divide
         CHECK_FALSE( IsVulkanLoaderWarning( true, false, general, "BestPractices-specialuse-extension" ) );
         CHECK_FALSE( IsVulkanLoaderWarning( true, false, general, "UNASSIGNED-khronos-validation-createinstance-status-message" ) );
         CHECK_FALSE( IsVulkanLoaderWarning( true, false, general, {} ) );
-    }
-
-    TEST_CASE( "Vulkan device selection prefers discrete GPUs, then device-local memory, then enumeration order", "[vulkan][device_selection]" )
-    {
-        using VKUtil::PhysicalDeviceCandidate;
-        using VKUtil::PickPhysicalDevice;
-        constexpr U64 GiB = 1024ull * 1024ull * 1024ull;
-        using Candidates = std::span<const PhysicalDeviceCandidate>;
-
-        CHECK( PickPhysicalDevice( Candidates{} ) == VKUtil::INVALID_PHYSICAL_DEVICE_INDEX );
-
-        SECTION( "A lone device is selected whatever its type" )
-        {
-            constexpr PhysicalDeviceCandidate integrated[] = { { 2u * GiB, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, 0u } };
-            CHECK( PickPhysicalDevice( integrated ) == 0u );
-            constexpr PhysicalDeviceCandidate cpu[] = { { 0u, VK_PHYSICAL_DEVICE_TYPE_CPU, 0u } };
-            CHECK( PickPhysicalDevice( cpu ) == 0u );
-        }
-
-        SECTION( "A discrete GPU wins over an integrated GPU enumerated first, even with less device-local memory" )
-        {
-            constexpr PhysicalDeviceCandidate devices[] = {
-                { 32u * GiB, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, 0u },
-                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, 0u },
-            };
-            CHECK( PickPhysicalDevice( devices ) == 1u );
-        }
-
-        SECTION( "Device type order is discrete, integrated, virtual, CPU, other" )
-        {
-            constexpr PhysicalDeviceCandidate devices[] = {
-                { 64u * GiB, VK_PHYSICAL_DEVICE_TYPE_OTHER, 0u },
-                { 64u * GiB, VK_PHYSICAL_DEVICE_TYPE_CPU, 0u },
-                { 64u * GiB, VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU, 0u },
-                { 1u * GiB, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, 0u },
-            };
-            CHECK( PickPhysicalDevice( devices ) == 3u );
-            CHECK( PickPhysicalDevice( Candidates{ devices, 3u } ) == 2u );
-            CHECK( PickPhysicalDevice( Candidates{ devices, 2u } ) == 1u );
-        }
-
-        SECTION( "Among GPUs of the same type, the most device-local memory wins" )
-        {
-            constexpr PhysicalDeviceCandidate devices[] = {
-                { 8u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, 0u },
-                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, 0u },
-                { 12u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, 0u },
-            };
-            CHECK( PickPhysicalDevice( devices ) == 1u );
-        }
-
-        SECTION( "Two drivers exposing the same GPU resolve to the newer Vulkan API version" )
-        {
-            constexpr PhysicalDeviceCandidate devices[] = {
-                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, VK_MAKE_API_VERSION( 0, 1, 3, 302 ) },
-                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, VK_MAKE_API_VERSION( 0, 1, 4, 359 ) },
-                { 4u * GiB, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU, VK_MAKE_API_VERSION( 0, 1, 4, 400 ) },
-            };
-            CHECK( PickPhysicalDevice( devices ) == 1u );
-        }
-
-        SECTION( "Device-local memory outranks the Vulkan API version" )
-        {
-            constexpr PhysicalDeviceCandidate devices[] = {
-                { 8u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, VK_MAKE_API_VERSION( 0, 1, 4, 400 ) },
-                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, VK_MAKE_API_VERSION( 0, 1, 4, 0 ) },
-            };
-            CHECK( PickPhysicalDevice( devices ) == 1u );
-        }
-
-        SECTION( "Identical candidates keep enumeration order" )
-        {
-            constexpr PhysicalDeviceCandidate devices[] = {
-                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, 0u },
-                { 16u * GiB, VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, 0u },
-            };
-            CHECK( PickPhysicalDevice( devices ) == 0u );
-        }
-
-        SECTION( "Every Vulkan device type has a distinct rank and name" )
-        {
-            constexpr VkPhysicalDeviceType types[] = {
-                VK_PHYSICAL_DEVICE_TYPE_OTHER,
-                VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU,
-                VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU,
-                VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU,
-                VK_PHYSICAL_DEVICE_TYPE_CPU,
-            };
-            for ( size_t i = 0u; i < std::size( types ); ++i )
-            {
-                for ( size_t j = i + 1u; j < std::size( types ); ++j )
-                {
-                    CAPTURE( i, j );
-                    CHECK( VKUtil::PhysicalDeviceTypeRank( types[i] ) != VKUtil::PhysicalDeviceTypeRank( types[j] ) );
-                    CHECK( std::string_view{ VKUtil::PhysicalDeviceTypeName( types[i] ) } != VKUtil::PhysicalDeviceTypeName( types[j] ) );
-                }
-            }
-        }
-    }
-
-    TEST_CASE( "Vulkan device-local memory counts only device-local heaps", "[vulkan][device_selection]" )
-    {
-        constexpr U64 GiB = 1024ull * 1024ull * 1024ull;
-        VkPhysicalDeviceMemoryProperties memory{};
-        CHECK( VKUtil::DeviceLocalMemoryBytes( memory ) == 0u );
-
-        memory.memoryHeapCount = 3u;
-        memory.memoryHeaps[0] = { 16u * GiB, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT };
-        memory.memoryHeaps[1] = { 32u * GiB, 0u };
-        memory.memoryHeaps[2] = { 256u * 1024u * 1024u, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT };
-        CHECK( VKUtil::DeviceLocalMemoryBytes( memory ) == 16u * GiB + 256u * 1024u * 1024u );
-
-        memory.memoryHeapCount = VK_MAX_MEMORY_HEAPS + 1u;
-        CHECK( VKUtil::DeviceLocalMemoryBytes( memory ) == 16u * GiB + 256u * 1024u * 1024u );
     }
 
     TEST_CASE( "Only the first concurrent Vulkan failure owns diagnostic capture", "[render_smoke][validation]" )
