@@ -1483,6 +1483,140 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         }
     }
 
+    TEST_CASE( "Skinned vertex variants skin normals wherever lighting reads them", "[shader][skinning][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+        REQUIRE( glswGetCurrentContext() == nullptr );
+        string diagnostics;
+        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::ERR )
+            {
+                diagnostics.append( entry._text );
+            }
+        } );
+        SCOPE_EXIT
+        {
+            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
+            CHECK( unbound );
+        };
+
+        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
+        SCOPE_EXIT
+        {
+            if ( glswGetCurrentContext() != nullptr )
+            {
+                glswShutdown();
+            }
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
+        };
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
+        {
+            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
+            {
+                Attorney::ShaderProgramTestAccess::Bindings()[set][slot]._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
+            }
+        }
+
+        ModuleDefines commonDefines;
+        for ( const char* define : {
+                  "ENABLE_TBN", "GEOMETRY_TRIANGLES", "HAS_POSITION_ATTRIBUTE", "HAS_NORMAL_ATTRIBUTE",
+                  "HAS_TANGENT_ATTRIBUTE", "HAS_TEXCOORD_ATTRIBUTE", "HAS_BONE_WEIGHT_ATTRIBUTE",
+                  "HAS_BONE_INDICE_ATTRIBUTE", "NODE_DYNAMIC", "USE_GPU_SKINNING", "SHADING_MODE_PBR_MR" } )
+        {
+            commonDefines.emplace_back( define );
+        }
+
+        struct Variant
+        {
+            const char* _name;
+            bool _display;
+            bool _prePass;
+            bool _shadow;
+            bool _skinsNormals;
+        };
+        // The display pre-pass writes the normals G-buffer that main-pass lighting reads.
+        constexpr std::array variants{
+            Variant{ "display colour", true, false, false, true },
+            Variant{ "display pre-pass", true, true, false, true },
+            Variant{ "off-screen colour", false, false, false, true },
+            Variant{ "off-screen pre-pass", false, true, false, false },
+            Variant{ "shadow", false, false, true, false }
+        };
+
+        Configuration config{};
+        bool firstAPI = true;
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            if ( firstAPI )
+            {
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
+                firstAPI = false;
+            }
+            else
+            {
+                REQUIRE( glswShutdown() == 1 );
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
+            }
+            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
+            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+
+            for ( const bool dualQuat : { false, true } )
+            {
+                for ( const Variant& variant : variants )
+                {
+                    CAPTURE( api, dualQuat, variant._name );
+                    ModuleDefines defines = commonDefines;
+                    defines.emplace_back( dualQuat ? "USE_DUAL_QUAT_SKINNING" : "USE_MATRIX_SKINNING" );
+                    if ( variant._display )
+                    {
+                        defines.emplace_back( "MAIN_DISPLAY_PASS" );
+                        defines.emplace_back( "HAS_VELOCITY" );
+                    }
+                    if ( variant._prePass )
+                    {
+                        defines.emplace_back( "PRE_PASS" );
+                        defines.emplace_back( "SKIP_REFLECT_REFRACT" );
+                    }
+                    if ( variant._shadow )
+                    {
+                        defines.emplace_back( "SHADOW_PASS" );
+                        defines.emplace_back( "SKIP_REFLECT_REFRACT" );
+                    }
+
+                    ShaderProgram::LoadData data{};
+                    data._type = ShaderType::VERTEX;
+                    data._sourceFile = "baseVertexShaders.glsl";
+                    data._sourceName = "baseVertexShaders.Vertex.BasicLightData";
+                    data._shaderName = data._sourceName;
+                    eastl::vector_set<U64> atoms;
+                    Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
+                    REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+                    REQUIRE( atoms.contains( _ID( "boneTransforms.vert" ) ) );
+                    const string& source = data._sourceCodeGLSL;
+
+                    CHECK( ( source.find( "dvd_Normal.xyz" ) != string::npos ) == variant._skinsNormals );
+                    CHECK( ( source.find( "dvd_Tangent.xyz" ) != string::npos ) == variant._skinsNormals );
+
+                    std::vector<unsigned int> spirv;
+                    diagnostics.clear();
+                    const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::VERTEX, source.c_str(), spirv, api );
+                    INFO( diagnostics.c_str() );
+                    REQUIRE( compiled );
+                    CHECK_FALSE( spirv.empty() );
+                }
+            }
+        }
+    }
+
     TEST_CASE( "Hi-Z indirect culling shader compiles for both rendering backends", "[shader][occlusion][render_smoke]" )
     {
         const NonInteractiveAssertions nonInteractive{};
