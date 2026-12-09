@@ -129,7 +129,7 @@ enum class BlockFormat : U8;
 /// and the source's content hash (SourceIndex::ContentHash). See docs/architecture/asset-pipeline.md.
 [[nodiscard]] string DDSCacheFileName( std::string_view sourceName, const ImportOptions& options, bool srgb, bool sourceHasAlpha, U64 sourceHash );
 /// The cache file of an uncompressed cook (16-bit, HDR and requested non-byte formats): "<source name>.<encoding key>.dvdtex".
-[[nodiscard]] string UncompressedCacheFileName( std::string_view sourceName, bool srgb, bool flipRows, bool alphaIsOpacity, GFXDataFormat requestedFormat, U16 refWidth, U16 refHeight, U64 sourceHash );
+[[nodiscard]] string UncompressedCacheFileName( std::string_view sourceName, bool srgb, bool flipRows, GFXDataFormat requestedFormat, U16 refWidth, U16 refHeight, U64 sourceHash );
 
 struct ImageData final : NonCopyable
 {

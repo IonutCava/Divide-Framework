@@ -767,14 +767,13 @@ namespace
     }
 }
 
-string UncompressedCacheFileName( const std::string_view sourceName, const bool srgb, const bool flipRows, const bool alphaIsOpacity,
-                                  const GFXDataFormat requestedFormat, const U16 refWidth, const U16 refHeight, const U64 sourceHash )
+string UncompressedCacheFileName( const std::string_view sourceName, const bool srgb, const bool flipRows, const GFXDataFormat requestedFormat,
+                                  const U16 refWidth, const U16 refHeight, const U64 sourceHash )
 {
-    const string encoding = Util::StringFormat( "raw|{}|{}|{}|{}|{}x{}|{}|{:016x}",
+    const string encoding = Util::StringFormat( "raw|{}|{}|{}|{}x{}|{}|{:016x}",
                                                 srgb,
                                                 to_base( requestedFormat ),
                                                 flipRows,
-                                                alphaIsOpacity,
                                                 refWidth,
                                                 refHeight,
                                                 Config::TextureCache::PROFILE_VERSION,
@@ -1004,8 +1003,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     if ( _loadingData._uncompressed )
     {
         const bool flipRows = FlipRows( options );
-        const bool alphaIsOpacity = options._alphaChannelTransparency && !options._isNormalMap;
-        const string cacheFileName = UncompressedCacheFileName( _name, srgb, flipRows, alphaIsOpacity, _requestedDataFormat, refWidth, refHeight, sourceHash );
+        const string cacheFileName = UncompressedCacheFileName( _name, srgb, flipRows, _requestedDataFormat, refWidth, refHeight, sourceHash );
         bool replaceEntry = forceCook;
         if ( !forceCook && fileExists( cachePath / cacheFileName ) )
         {

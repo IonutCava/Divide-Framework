@@ -112,9 +112,8 @@ cook, tools and tests use it.
   to `<source name>.<key>.dvdtex` instead. It holds the decoded, converted and
   resized texels at the requested precision, with no block compression and a
   single mip level (the terrain heightfield, weather, curl and noise-volume
-  textures, HDR sources). Its key includes whether alpha is opacity, because
-  that decides whether grey-plus-alpha expands to RGBA. The first layer of a
-  texture decides the layout of every later layer.
+  textures, HDR sources). The first layer of a texture decides the layout of
+  every later layer.
 - `ImportOptions::_applyImageOrigin = false` keeps the file's row order, for
   data that is not an image, such as the Sky noise volumes stored as one strip
   of slices.

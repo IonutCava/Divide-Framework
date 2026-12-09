@@ -601,9 +601,8 @@ namespace Divide
 
             ImageTools::ImportOptions rawOptions = options;
             rawOptions._alphaChannelTransparency = false;
-            rawOptions._useDDSCache = false;
             ImageTools::ImageData raw;
-            REQUIRE( load( raw, rawOptions, "data.tga" ) );
+            REQUIRE( raw.loadUncooked( rawOptions, false, 0u, 0u, path, "data.tga" ) );
             CHECK( raw.format() == GFXImageFormat::RGBA );
 
             ImageTools::ImportOptions cachedOptions = options;
@@ -611,7 +610,9 @@ namespace Divide
             cachedOptions._waitForDDSConversion = true;
             ImageTools::ImageData cached;
             REQUIRE( load( cached, cachedOptions, "data.tga" ) );
-            REQUIRE( fileExists( ResourcePath{ cacheDirectory / ImageTools::DDSCacheFileName( "data.tga", cachedOptions, false, true ).c_str() } ) );
+            U64 dataHash = 0u;
+            REQUIRE( SourceIndex::ContentHash( path / "data.tga", dataHash ) );
+            REQUIRE( fileExists( ResourcePath{ cacheDirectory / ImageTools::DDSCacheFileName( "data.tga", cachedOptions, false, true, dataHash ).c_str() } ) );
             CHECK( cached.format() == GFXImageFormat::BC7 );
 
             const UColour4 rawTexel = raw.getColour( 1, 1, 0u, 0u );
@@ -623,7 +624,7 @@ namespace Divide
             CHECK( std::abs( to_I32( cachedTexel.a ) - to_I32( rawTexel.a ) ) <= 2 );
         }
 
-        SECTION( "Uncompressed grey-plus-alpha entries follow the alpha usage" )
+        SECTION( "Uncompressed grey-plus-alpha entries expand to RGBA whatever the alpha means" )
         {
             constexpr U16 extent = 4u;
             std::vector<U8> bytes( 18u + to_size( extent ) * extent * 2u, 0u );
@@ -647,7 +648,7 @@ namespace Divide
                 maskOptions._alphaChannelTransparency = alphaIsOpacity;
                 ImageTools::ImageData mask;
                 REQUIRE( load( mask, maskOptions, "uncompressed-mask.tga" ) );
-                CHECK( mask.format() == (alphaIsOpacity ? GFXImageFormat::RGBA : GFXImageFormat::RG) );
+                CHECK( mask.format() == GFXImageFormat::RGBA );
             }
         }
 
