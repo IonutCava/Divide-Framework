@@ -676,6 +676,10 @@ namespace Divide
         _dimensions.depth = pt.get<U32>( "dimensions.<xmlattr>.depth", _dimensions.depth );
 
         SceneNode::loadFromXML( pt );
+    }
+
+    void WaterPlane::onEditorFieldsLoaded()
+    {
         onEditorChange( "Fog start/end distances" );
     }
 

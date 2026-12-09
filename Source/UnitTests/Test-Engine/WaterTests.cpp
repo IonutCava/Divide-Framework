@@ -24,9 +24,11 @@ namespace Divide
         class WaterPlaneTestAccess
         {
         public:
-            static void RegisterEditorFields( WaterPlane& water, PlatformContext& context )
+            // Mirrors the engine: WaterPlane::load registers the editor fields, then SceneNodeSceneGraph::postLoad runs finishPostLoad().
+            static void PostLoad( WaterPlane& water, PlatformContext& context )
             {
                 water.registerEditorFields( context );
+                water.finishPostLoad();
             }
 
             static void NotifyEditorChange( WaterPlane& water )
@@ -146,7 +148,6 @@ namespace Divide
         PlatformContext context{ app };
         ResourceDescriptor<WaterPlane> descriptor{ "water_serialization_test" };
         WaterPlane water{ descriptor };
-        Attorney::WaterPlaneTestAccess::RegisterEditorFields( water, context );
 
         boost::property_tree::ptree input;
         input.put( "dimensions.<xmlattr>.width", 1024u );
@@ -158,6 +159,9 @@ namespace Divide
 
         water.loadFromXML( input );
         CHECK( water.getDimensions().width == 1024u );
+        CHECK( water.blurRefractions() );
+
+        Attorney::WaterPlaneTestAccess::PostLoad( water, context );
         CHECK_FALSE( water.blurRefractions() );
         CHECK( water.blurKernelSize() == 7u );
         CHECK( water.refrPlaneOffset() == 2.f );
@@ -181,7 +185,7 @@ namespace Divide
         PlatformContext context{ app };
         ResourceDescriptor<WaterPlane> descriptor{ "water_shoreline_test" };
         WaterPlane water{ descriptor };
-        Attorney::WaterPlaneTestAccess::RegisterEditorFields( water, context );
+        Attorney::WaterPlaneTestAccess::PostLoad( water, context );
 
         CHECK( water.shorelineWidth() == Catch::Approx( 0.75f ) );
 
@@ -202,7 +206,7 @@ namespace Divide
         PlatformContext context{ app };
         ResourceDescriptor<WaterPlane> descriptor{ "water_fog_test" };
         WaterPlane water{ descriptor };
-        Attorney::WaterPlaneTestAccess::RegisterEditorFields( water, context );
+        Attorney::WaterPlaneTestAccess::PostLoad( water, context );
 
         boost::property_tree::ptree input;
         input.put( "WATER.Fog__start__end__distances.<xmlattr>.x", 20.f );
