@@ -370,6 +370,10 @@ namespace Divide
         [[nodiscard]] static bool SourceFingerprint( std::string_view sourceFile, const eastl::vector_set<U64>& atomIDs, U64& fingerprintOut );
 
     protected:
+        /// Queues the program once. A pending retry is dropped, so a new request recompiles it without the retry delay.
+        static void QueueRecompile( ShaderProgram* program );
+        static void EraseQueued( ShaderQueue& queue, const ShaderProgram* program );
+
         static ShaderQueue s_recompileQueue;
         static ShaderQueue s_recompileFailedQueue;
         /// Shader program cache
@@ -389,7 +393,8 @@ namespace Divide
         bool loadSourceCode( const ModuleDefines& defines,
                              bool reloadExisting,
                              LoadData& loadDataInOut,
-                             UniformBlockLayouts& uniformBlocksInOut );
+                             UniformBlockLayouts& uniformBlocksInOut,
+                             eastl::vector_set<U64>& usedAtomIDsInOut );
 
         static U8 FindUniformBlockIndex( const UniformBlockLayouts& uniformBlocks,
                                          const Reflection::UniformsSet& uniforms ) noexcept;
@@ -448,6 +453,7 @@ namespace Divide
 
     protected:
         vector<UniformBlockUploader> _uniformBlockBuffers;
+        /// Written only while holding s_programLock exclusively; OnAtomChange reads it under the shared lock.
         eastl::vector_set<U64> _usedAtomIDs;
 
     protected:
