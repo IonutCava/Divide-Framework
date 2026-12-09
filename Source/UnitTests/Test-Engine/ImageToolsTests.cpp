@@ -12,6 +12,16 @@ namespace Divide
 {
     namespace
     {
+        [[nodiscard]] U64 FileSizeOf( const std::filesystem::path& path )
+        {
+            U64 size = 0u;
+            REQUIRE( fileSize( ResourcePath{ path }, size ) == FileError::NONE );
+            return size;
+        }
+    }
+
+    namespace
+    {
         [[nodiscard]] std::vector<U8> MakeBitmap( const U16 bitsPerPixel, const bool topDown, const U32 padding )
         {
             constexpr U32 width = 8u;
@@ -186,13 +196,13 @@ namespace Divide
         };
 
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                                 ( "divide-bmp-cache-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
 
         Application app;
@@ -256,13 +266,13 @@ namespace Divide
         };
 
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                                 ( "divide-dds-layers-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
         REQUIRE( WriteBitmap( directory / "first.bmp", MakeBitmap( 32u, false, 16u ) ) );
         REQUIRE( WriteBitmap( directory / "second.bmp", MakeBitmap( 32u, false, 16u ) ) );
@@ -281,8 +291,8 @@ namespace Divide
         const std::filesystem::path cacheDirectory = ImageTools::DDSCache::CacheDirectory( path ).fileSystemPath();
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( cacheDirectory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ cacheDirectory } );
+            DIVIDE_UNUSED( removeError );
         };
         const auto load = [&]( ImageTools::ImageData& data, ImageTools::ImportOptions& options, const char* name )
         {
@@ -300,7 +310,7 @@ namespace Divide
             options._waitForDDSConversion = true;
             ImageTools::ImageData data;
             REQUIRE( load( data, options, "first.bmp" ) );
-            CHECK( std::filesystem::is_regular_file( cacheFile( "first.bmp" ) ) );
+            CHECK( fileExists( ResourcePath{ cacheFile( "first.bmp" ) } ) );
             CHECK( data.format() == GFXImageFormat::BC7 );
             CHECK( data.mipCount() == 4u );
             REQUIRE( load( data, options, "second.bmp" ) );
@@ -318,7 +328,7 @@ namespace Divide
             REQUIRE( load( data, options, "first.bmp" ) );
             REQUIRE( data.mipCount() == 4u );
             REQUIRE( load( data, options, "second.bmp" ) );
-            CHECK( std::filesystem::is_regular_file( cacheFile( "second.bmp" ) ) );
+            CHECK( fileExists( ResourcePath{ cacheFile( "second.bmp" ) } ) );
             CHECK( data.format() == GFXImageFormat::BC7 );
             CHECK( data.layerCount() == 2u );
             CHECK( ImageTools::HaveCompatibleMipChains( data.imageLayers() ) );
@@ -335,13 +345,13 @@ namespace Divide
             CHECK( data.layerCount() == 2u );
             CHECK( ImageTools::HaveCompatibleMipChains( data.imageLayers() ) );
             for ( U32 i = 0u; i < 500u &&
-                  !(std::filesystem::is_regular_file( cacheFile( "first.bmp" ) ) &&
-                    std::filesystem::is_regular_file( cacheFile( "second.bmp" ) )); ++i )
+                  !(fileExists( ResourcePath{ cacheFile( "first.bmp" ) } ) &&
+                    fileExists( ResourcePath{ cacheFile( "second.bmp" ) } )); ++i )
             {
                 std::this_thread::sleep_for( std::chrono::milliseconds{ 10 } );
             }
-            REQUIRE( std::filesystem::is_regular_file( cacheFile( "first.bmp" ) ) );
-            REQUIRE( std::filesystem::is_regular_file( cacheFile( "second.bmp" ) ) );
+            REQUIRE( fileExists( ResourcePath{ cacheFile( "first.bmp" ) } ) );
+            REQUIRE( fileExists( ResourcePath{ cacheFile( "second.bmp" ) } ) );
         }
 
         SECTION( "A failed later DDS conversion cannot fall back to source data" )
@@ -349,7 +359,7 @@ namespace Divide
             options._waitForDDSConversion = true;
             ImageTools::ImageData data;
             REQUIRE( load( data, options, "first.bmp" ) );
-            REQUIRE( std::filesystem::create_directories( cacheFile( "second.bmp" ) ) );
+            REQUIRE( createDirectory( ResourcePath{ cacheFile( "second.bmp" ) } ) == FileError::NONE );
             CHECK_FALSE( load( data, options, "second.bmp" ) );
             CHECK( data.layerCount() == 1u );
             CHECK( data.mipCount() == 4u );
@@ -392,7 +402,7 @@ namespace Divide
             {
                 INFO( "attempt " << to_U32( attempt ) );
                 CHECK_FALSE( load( data, bc1Options, "second.bmp" ) );
-                CHECK( std::filesystem::is_regular_file( bc1Cache ) );
+                CHECK( fileExists( ResourcePath{ bc1Cache } ) );
                 CHECK( data.layerCount() == 1u );
             }
         }
@@ -523,7 +533,7 @@ namespace Divide
             {
                 ImageTools::ImageData cached;
                 REQUIRE( load( cached, options, "normal.bmp" ) );
-                CHECK( std::filesystem::is_regular_file( cacheFile( "normal.bmp" ) ) );
+                CHECK( fileExists( ResourcePath{ cacheFile( "normal.bmp" ) } ) );
                 CHECK( cached.format() == GFXImageFormat::BC7 );
                 CHECK( cached.mipCount() == 4u );
                 for ( const I32 y : { 0, 7 } )
@@ -548,20 +558,20 @@ namespace Divide
         };
 
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                                 ( "divide-alpha-layers-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
         const ResourcePath path{ directory.string() };
         const std::filesystem::path cacheDirectory = ImageTools::DDSCache::CacheDirectory( path ).fileSystemPath();
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( cacheDirectory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ cacheDirectory } );
+            DIVIDE_UNUSED( removeError );
         };
 
         constexpr U16 width = 80u;
@@ -628,12 +638,15 @@ namespace Divide
         const auto findCache = [&]( const std::string_view name )
         {
             const std::string prefix = std::string{ name } + ".alpha-2-";
-            std::error_code error;
-            for ( const auto& entry : std::filesystem::directory_iterator{ cacheDirectory, error } )
+            vector<DirectoryEntry> entries;
+            if ( listDirectory( ResourcePath{ cacheDirectory }, false, entries ) == FileError::NONE )
             {
-                if ( entry.path().filename().string().starts_with( prefix ) )
+                for ( const DirectoryEntry& entry : entries )
                 {
-                    return entry.path();
+                    if ( entry._path.fileSystemPath().string().starts_with( prefix ) )
+                    {
+                        return cacheDirectory / entry._path.fileSystemPath();
+                    }
                 }
             }
             return std::filesystem::path{};
@@ -715,11 +728,11 @@ namespace Divide
             REQUIRE( check( repaired, "late.tga", 0u, repairedInfo ) );
             CHECK( repairedInfo._nonOpaquePixels == 1u );
             CHECK( repairedInfo._hasTranslucentPixel );
-            CHECK( std::filesystem::file_size( cache ) == sizeof( U16 ) + sizeof( U64 ) + sizeof( U8 ) * 4u );
+            CHECK( FileSizeOf( cache ) == sizeof( U16 ) + sizeof( U64 ) + sizeof( U8 ) * 4u );
 
-            const auto originalSize = std::filesystem::file_size( directory / "late.tga" );
+            const auto originalSize = FileSizeOf( directory / "late.tga" );
             REQUIRE( writeTga( "late.tga", opaque, true ) );
-            REQUIRE( std::filesystem::file_size( directory / "late.tga" ) > originalSize );
+            REQUIRE( FileSizeOf( directory / "late.tga" ) > originalSize );
             ImageTools::ImageData changed;
             TextureTransparencyInfo changedInfo{};
             REQUIRE( load( changed, "late.tga" ) );
@@ -1005,13 +1018,13 @@ namespace Divide
     TEST_CASE( "DDS writes reject chains longer than the full mip chain", "[image_data][texture_compression]" )
     {
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                                 ( "divide-dds-write-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
         const ResourcePath path{ directory.string() };
 
@@ -1094,13 +1107,13 @@ namespace Divide
         };
 
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                                 ( "divide-dds-authored-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
 
         Application app;
@@ -1407,13 +1420,13 @@ namespace Divide
         using namespace ImageTools::DDSCache;
 
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                                 ( "divide-dds-cache-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
 
         const ResourcePath cachePath{ directory.string() };
@@ -1435,8 +1448,8 @@ namespace Divide
             const WriteResult first = Write( cachePath, cacheName, writeData );
             CHECK( first._status == WriteStatus::CREATED );
             CHECK( first._error == FileError::NONE );
-            CHECK( std::filesystem::is_regular_file( target ) );
-            CHECK_FALSE( std::filesystem::exists( temp ) );
+            CHECK( fileExists( ResourcePath{ target } ) );
+            CHECK_FALSE( entryExists( ResourcePath{ temp } ) );
             std::ifstream input{ target, std::ios::binary };
             std::string contents;
             input >> contents;
@@ -1484,8 +1497,8 @@ namespace Divide
             CHECK( conversionCount.load() == 1u );
             CHECK( ( ( results[0]._status == WriteStatus::CREATED && results[1]._status == WriteStatus::ALREADY_EXISTS ) ||
                      ( results[1]._status == WriteStatus::CREATED && results[0]._status == WriteStatus::ALREADY_EXISTS ) ) );
-            CHECK( std::filesystem::is_regular_file( target ) );
-            CHECK_FALSE( std::filesystem::exists( temp ) );
+            CHECK( fileExists( ResourcePath{ target } ) );
+            CHECK_FALSE( entryExists( ResourcePath{ temp } ) );
         }
 
         SECTION( "A writer for a path that is being generated waits for it instead of generating again" )
@@ -1582,8 +1595,8 @@ namespace Divide
                 return written;
             } );
             CHECK( cancelledDuringGeneration._status == WriteStatus::CANCELLED );
-            CHECK_FALSE( std::filesystem::exists( target ) );
-            CHECK_FALSE( std::filesystem::exists( temp ) );
+            CHECK_FALSE( entryExists( ResourcePath{ target } ) );
+            CHECK_FALSE( entryExists( ResourcePath{ temp } ) );
 
             ResumeWrites();
             CHECK( Write( cachePath, cacheName, writeData )._status == WriteStatus::CREATED );
@@ -1600,8 +1613,8 @@ namespace Divide
             } );
             REQUIRE( wrotePartial );
             CHECK( failed._status == WriteStatus::CONVERSION_ERROR );
-            CHECK_FALSE( std::filesystem::exists( target ) );
-            CHECK_FALSE( std::filesystem::exists( temp ) );
+            CHECK_FALSE( entryExists( ResourcePath{ target } ) );
+            CHECK_FALSE( entryExists( ResourcePath{ temp } ) );
             CHECK( Write( cachePath, cacheName, writeData )._status == WriteStatus::CREATED );
             CHECK( conversionCount.load() == 2u );
         }
@@ -1617,7 +1630,7 @@ namespace Divide
             CHECK( failed._status == WriteStatus::DIRECTORY_ERROR );
             CHECK( failed._error == FileError::FILE_CREATE_ERROR );
             CHECK( conversionCount.load() == 0u );
-            CHECK( std::filesystem::is_regular_file( directory / "nested" ) );
+            CHECK( fileExists( ResourcePath{ directory / "nested" } ) );
         }
 
         SECTION( "Writers using aliases of the same cache path serialise" )
@@ -1666,8 +1679,8 @@ namespace Divide
                 CHECK( conversionCount.load() == 1u );
                 CHECK( generatorResult._status == WriteStatus::CREATED );
                 CHECK( waiterResult._status == WriteStatus::ALREADY_EXISTS );
-                CHECK_FALSE( std::filesystem::exists( temp ) );
-                REQUIRE( std::filesystem::remove( target ) );
+                CHECK_FALSE( entryExists( ResourcePath{ temp } ) );
+                REQUIRE( deleteFile( ResourcePath{ target } ) == FileError::NONE );
             }
         }
 
@@ -1675,12 +1688,12 @@ namespace Divide
         {
             const WriteResult failed = Write( cachePath, cacheName, [&]( const ResourcePath& path )
             {
-                return writeData( path ) && std::filesystem::create_directory( target );
+                return writeData( path ) && ( createDirectory( ResourcePath{ target } ) == FileError::NONE );
             } );
             CHECK( failed._status == WriteStatus::MOVE_ERROR );
             CHECK( failed._error == FileError::FILE_MOVE_ERROR );
-            CHECK( std::filesystem::is_directory( target ) );
-            CHECK_FALSE( std::filesystem::exists( temp ) );
+            CHECK( pathExists( ResourcePath{ target } ) );
+            CHECK_FALSE( entryExists( ResourcePath{ temp } ) );
         }
     }
 
@@ -1699,7 +1712,7 @@ namespace Divide
 
         CHECK( cacheFolder( "assets/miscimages/skyboxes" ) == ( root / "assets/miscimages/skyboxes" ).lexically_normal() );
 
-        const std::filesystem::path absolute = std::filesystem::temp_directory_path() / "textures";
+        const std::filesystem::path absolute = getTemporaryDirectory().fileSystemPath() / "textures";
         REQUIRE( absolute.is_absolute() );
         CHECK( isInsideRoot( cacheFolder( absolute ) ) );
         CHECK( cacheFolder( absolute ) != cacheFolder( "textures" ) );

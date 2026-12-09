@@ -716,14 +716,14 @@ namespace Divide
 
         const ResourcePath cachePath = ImageTools::DDSCache::CacheDirectory( path );
         ByteBuffer metadataCache;
-        std::error_code fileError;
-        const auto sourceTime = std::filesystem::last_write_time( fileData.decodedPath().fileSystemPath(), fileError );
+        I64 sourceTime = 0;
         U64 sourceSize = 0u;
-        if ( !fileError )
+        FileError fileError = pathLastWriteTimeMicroseconds( fileData.decodedPath(), sourceTime );
+        if ( fileError == FileError::NONE )
         {
-            sourceSize = to_U64( std::filesystem::file_size( fileData.decodedPath().fileSystemPath(), fileError ) );
+            fileError = fileSize( fileData.decodedPath(), sourceSize );
         }
-        const bool cacheAvailable = !fileError;
+        const bool cacheAvailable = fileError == FileError::NONE;
         U64 sourceFingerprint = 0u;
         string cacheName;
         bool cacheHit = false;
@@ -731,7 +731,7 @@ namespace Divide
         {
             const vec3<U16>& dimensions = fileData.dimensions( firstLayer, 0u );
             const string signature = Util::StringFormat( "{}|{}|{}|{}|{}|{}|{}|{}|{}",
-                                                         fileData.decodedPath(), sourceTime.time_since_epoch().count(), sourceSize,
+                                                         fileData.decodedPath(), sourceTime, sourceSize,
                                                          to_base( fileData.format() ), to_base( fileData.dataType() ),
                                                          dimensions.width, dimensions.height, dimensions.depth,
                                                          fileData.layerCount() - firstLayer );
@@ -770,7 +770,7 @@ namespace Divide
         else
         {
             Console::warnfn( "Could not inspect texture source '{}' for transparency caching: {}.",
-                             fileData.decodedPath(), fileError.message() );
+                             fileData.decodedPath(), Names::fileError[to_base( fileError )] );
         }
 
         if ( !cacheHit )

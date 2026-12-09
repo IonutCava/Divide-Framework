@@ -393,7 +393,7 @@ namespace Divide
             return signature;
         }
 
-        void configure(std::filesystem::path directory, const bool enabled)
+        void configure(ResourcePath directory, const bool enabled)
         {
             _directory = MOV(directory);
             _enabled = enabled;
@@ -536,7 +536,7 @@ namespace Divide
             bool _overrun = false;
         };
 
-        [[nodiscard]] std::filesystem::path filePath(const Key& key) const
+        [[nodiscard]] ResourcePath filePath(const Key& key) const
         {
             char name[48];
             std::snprintf(name, sizeof(name), "%016llx%016llx.jshape",
@@ -544,11 +544,11 @@ namespace Divide
             return _directory / name;
         }
 
-        JPH::ShapeRefC rejectFile(const std::filesystem::path& path, const char* reason)
+        JPH::ShapeRefC rejectFile(const ResourcePath& path, const char* reason)
         {
             ++_counters._diskRejects;
             Console::warnfn("PhysicsJolt: ignoring collision shape cache file [ {} ]: {}; the shape will be recooked",
-                            path.filename().string().c_str(), reason);
+                            path.fileSystemPath().filename().string().c_str(), reason);
             return {};
         }
 
@@ -559,14 +559,13 @@ namespace Divide
                 return {};
             }
 
-            const std::filesystem::path path = filePath(key);
-            std::error_code error;
-            const std::uintmax_t fileSize = std::filesystem::file_size(path, error);
-            if (error)
+            const ResourcePath path = filePath(key);
+            U64 cacheFileSize = 0u;
+            if (fileSize(path, cacheFileSize) != FileError::NONE)
             {
                 return {};
             }
-            if (fileSize < sizeof(FileHeader))
+            if (cacheFileSize < sizeof(FileHeader))
             {
                 return rejectFile(path, "file is truncated");
             }
@@ -600,7 +599,7 @@ namespace Divide
                 return rejectFile(path, "key mismatch");
             }
             if (header._payloadSize == 0u || header._payloadSize > MAX_PAYLOAD_BYTES ||
-                header._payloadSize != fileSize - sizeof(FileHeader))
+                header._payloadSize != cacheFileSize - sizeof(FileHeader))
             {
                 return rejectFile(path, "payload size mismatch");
             }
@@ -676,14 +675,13 @@ namespace Divide
             header._payloadSize = payload.size();
             header._payloadChecksum = JPH::HashBytes(payload.data(), to_U32(payload.size()));
 
-            std::error_code error;
-            std::filesystem::create_directories(_directory, error);
+            const FileError createError = createDirectory(_directory);
+            DIVIDE_UNUSED(createError);
 
             static std::atomic_uint64_t sequence = 0u;
-            const std::filesystem::path finalPath = filePath(key);
-            std::filesystem::path tempPath = finalPath;
-            tempPath += ".tmp." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
-                        "." + std::to_string(sequence.fetch_add(1u, std::memory_order_relaxed));
+            const ResourcePath finalPath = filePath(key);
+            const ResourcePath tempPath = finalPath + (".tmp." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
+                                                       "." + std::to_string(sequence.fetch_add(1u, std::memory_order_relaxed)));
 
             bool success = false;
             if (FILE* file = std::fopen(tempPath.string().c_str(), "wb"); file != nullptr)
@@ -696,13 +694,13 @@ namespace Divide
 
             if (success)
             {
-                std::filesystem::rename(tempPath, finalPath, error);
-                success = !error;
+                success = movePath(tempPath, finalPath) == FileError::NONE;
             }
 
             if (!success)
             {
-                std::filesystem::remove(tempPath, error);
+                const FileError removeError = deleteFile(tempPath);
+                DIVIDE_UNUSED(removeError);
                 if (!_writeWarned)
                 {
                     Console::warnfn("PhysicsJolt: could not write collision shape cache file under [ {} ]; shapes are cooked in memory only",
@@ -716,7 +714,7 @@ namespace Divide
         }
 
         JPH::UnorderedMap<Key, JPH::ShapeRefC, KeyHash> _shapes;
-        std::filesystem::path _directory;
+        ResourcePath _directory;
         Counters _counters;
         bool _enabled = false;
         bool _writeWarned = false;
@@ -2627,7 +2625,7 @@ namespace Divide
         {
             if (_shapeCache != nullptr)
             {
-                _shapeCache->configure(Paths::g_collisionMeshCacheLocation.fileSystemPath(), true);
+                _shapeCache->configure(Paths::g_collisionMeshCacheLocation, true);
             }
             const Terrain& terrain = node->getNode<Terrain>();
             cookedHeightRevision = terrain.collisionHeightRevision();
@@ -2668,7 +2666,7 @@ namespace Divide
             const StaticSubmeshCollider collider = parentComp.staticSubmeshCollider();
             if (_shapeCache != nullptr)
             {
-                _shapeCache->configure(Paths::g_collisionMeshCacheLocation.fileSystemPath(), true);
+                _shapeCache->configure(Paths::g_collisionMeshCacheLocation, true);
             }
             switch (collider)
             {
@@ -3818,7 +3816,7 @@ namespace Divide
         return result;
     }
 
-    void PhysicsJoltRayTestAccess::configureShapeCache(PhysicsJolt& backend, const std::filesystem::path& directory, const bool enabled)
+    void PhysicsJoltRayTestAccess::configureShapeCache(PhysicsJolt& backend, const ResourcePath& directory, const bool enabled)
     {
         backend._shapeCache->configure(directory, enabled);
     }
