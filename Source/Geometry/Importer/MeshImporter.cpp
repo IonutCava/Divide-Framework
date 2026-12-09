@@ -12,6 +12,7 @@
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Utility/Headers/Localization.h"
+#include "Utility/Headers/SourceIndex.h"
 #include "Utility/Headers/XMLParser.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -23,10 +24,16 @@
 namespace Divide {
 
 namespace {
-    constexpr U16 BYTE_BUFFER_VERSION = 7u;
+    constexpr U16 BYTE_BUFFER_VERSION = Import::GEOMETRY_CACHE_VERSION;
+    constexpr U16 ANIMATION_CACHE_VERSION = 1u;
     static_assert(Import::MAX_LOD_LEVELS <= Object3D::MAX_GEOMETRY_PARTITIONS);
     const char* g_parsedAssetGeometryExt = "DVDGeom";
     const char* g_parsedAssetAnimationExt = "DVDAnim";
+
+    [[nodiscard]] ResourcePath SourceFilePath( const ResourcePath& modelPath, const string& relativeFile )
+    {
+        return ResourcePath{ (std::filesystem::path{ modelPath.string() } / relativeFile.c_str()).generic_string() };
+    }
 
     // Cache files sit directly in the geometry cache folder, so a model in a sub-folder needs a flat file name.
     // ImportData::_cacheName stays empty for a model without import settings: DVDConverter::Load keys on that.
@@ -116,6 +123,12 @@ namespace Import
         DIVIDE_ASSERT(_vertexBuffer != nullptr);
         tempBuffer << BYTE_BUFFER_VERSION;
         tempBuffer << _ID("BufferEntryPoint");
+        tempBuffer << to_U32( _sourceFiles.size() );
+        for ( const string& file : _sourceFiles )
+        {
+            tempBuffer << file;
+        }
+        tempBuffer << _sourceHash;
         tempBuffer << _modelName;
         tempBuffer << _modelPath;
         tempBuffer << _useDualQuatAnimation;
@@ -158,11 +171,43 @@ namespace Import
                 {
                     return false;
                 }
-                
+
+                U32 sourceFileCount = 0u;
+                tempBuffer >> sourceFileCount;
+                _sourceFiles.resize( sourceFileCount );
+                for ( string& file : _sourceFiles )
+                {
+                    tempBuffer >> file;
+                }
+
+                U64 storedHash = 0u;
+                tempBuffer >> storedHash;
+                if (!hashSourceFiles( _sourceHash ) || storedHash != _sourceHash)
+                {
+                    return false;
+                }
+
                 tempBuffer >> _modelName;
                 tempBuffer >> _modelPath;
                 tempBuffer >> _useDualQuatAnimation;
                 tempBuffer >> _animationCount;
+
+                // Animations live in their own cache file. Without a matching one the model is imported again, geometry included
+                if (_animationCount > 0u)
+                {
+                    U16 animationVersion = 0u;
+                    U64 animationHash = 0u;
+                    if (!_animationCache.loadFromFile(path, Util::StringFormat( "{}.{}", fileName, g_parsedAssetAnimationExt )))
+                    {
+                        return false;
+                    }
+                    _animationCache >> animationVersion;
+                    _animationCache >> animationHash;
+                    if (animationVersion != ANIMATION_CACHE_VERSION || animationHash != _sourceHash)
+                    {
+                        return false;
+                    }
+                }
 
                 _animations.reserve(_animationCount);
 
@@ -298,7 +343,6 @@ namespace Import
         dataOut << _textureName;
         dataOut << _texturePath;
         dataOut << _srgb;
-        dataOut << _useDDSCache;
         dataOut << _isNormalMap;
         dataOut << _alphaForTransparency;
         dataOut << to_U32(_wrapU);
@@ -314,7 +358,6 @@ namespace Import
         dataIn >> _textureName;
         dataIn >> _texturePath;
         dataIn >> _srgb;
-        dataIn >> _useDDSCache;
         dataIn >> _isNormalMap;
         dataIn >> _alphaForTransparency;
         dataIn >> data; _wrapU = static_cast<TextureWrap>(data);
@@ -324,6 +367,29 @@ namespace Import
         return true;
     }
 };
+    bool Import::ImportData::hashSourceFiles( U64& hashOut ) const
+    {
+        hashOut = 0u;
+        if ( _sourceFiles.empty() )
+        {
+            return false;
+        }
+
+        U64 combined = 0u;
+        for ( const string& file : _sourceFiles )
+        {
+            U64 fileHash = 0u;
+            if ( !SourceIndex::ContentHash( SourceFilePath( _modelPath, file ), fileHash ) || fileHash == 0u )
+            {
+                return false;
+            }
+            combined = combined == 0u ? fileHash : (combined ^ fileHash) * prime_64_const;
+        }
+
+        hashOut = combined;
+        return combined != 0u;
+    }
+
     bool MeshImporter::loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut )
     {
         const ResourcePath settingsPath = dataOut.modelPath() / Util::StringFormat( "{}.import.xml", dataOut.modelName() );
@@ -375,7 +441,12 @@ namespace Import
 
             if (DVDConverter::Load(context, dataOut))
             {
-                if (dataOut.saveToFile(context, Paths::g_geometryCacheLocation, cacheName))
+                if (!dataOut.hashSourceFiles( dataOut._sourceHash ))
+                {
+                    Console::errorfn( "Source files of mesh '{}' cannot be hashed. The geometry cache will not be written", dataOut.modelName() );
+                    dataOut._sourceHash = 0u;
+                }
+                else if (dataOut.saveToFile(context, Paths::g_geometryCacheLocation, cacheName))
                 {
                     Console::printfn(LOCALE_STR("MESH_SAVED_TO_FILE"), dataOut.modelName());
                 }
@@ -477,37 +548,27 @@ namespace Import
             SceneAnimator* animator = mesh->getAnimator();
             DIVIDE_ASSERT(animator != nullptr);
 
-            // Animation versioning is handled internally.
             ByteBuffer tempBuffer;
 
             const string saveFileName = Util::StringFormat( "{}.{}", FlatCacheFileName( tempMeshData ), g_parsedAssetAnimationExt );
-            if (context.config().debug.cache.enabled  &&
-                context.config().debug.cache.geometry &&
-                tempBuffer.loadFromFile(Paths::g_geometryCacheLocation, saveFileName ))
+            if (tempMeshData.loadedFromFile())
             {
-                animator->load(context, tempBuffer);
+                animator->load(context, tempMeshData._animationCache);
             }
             else
             {
-                if (!tempMeshData.loadedFromFile())
-                {
-                    // We lose ownership of animations here ...
-                    Attorney::SceneAnimatorMeshImporter::registerAnimations(*animator, tempMeshData._animations);
-                    DIVIDE_ASSERT(tempMeshData._animations.empty());
+                // We lose ownership of animations here ...
+                Attorney::SceneAnimatorMeshImporter::registerAnimations(*animator, tempMeshData._animations);
+                DIVIDE_ASSERT(tempMeshData._animations.empty());
 
-                    DIVIDE_EXPECTED_CALL( animator->init(context, MOV(tempMeshData._skeleton)) );
+                DIVIDE_EXPECTED_CALL( animator->init(context, MOV(tempMeshData._skeleton)) );
 
-                    animator->save(context, tempBuffer);
-                    if (!tempBuffer.dumpToFile(Paths::g_geometryCacheLocation, saveFileName ))
-                    {
-                        //handle error
-                        DIVIDE_UNEXPECTED_CALL();
-                    }
-                }
-                else
+                tempBuffer << ANIMATION_CACHE_VERSION;
+                tempBuffer << tempMeshData._sourceHash;
+                animator->save(context, tempBuffer);
+                if (!tempBuffer.dumpToFile(Paths::g_geometryCacheLocation, saveFileName ))
                 {
-                    //handle error. No ASSIMP animation data available
-                    DIVIDE_UNEXPECTED_CALL();
+                    Console::errorfn(LOCALE_STR("MESH_NOT_SAVED_TO_FILE"), tempMeshData.modelName());
                 }
             }
         }
@@ -600,7 +661,6 @@ namespace Import
                 textureDescriptor._packing = tex.srgb() ? GFXImagePacking::NORMALIZED_SRGB
                                                       : GFXImagePacking::NORMALIZED;
 
-                textureDescriptor._textureOptions._useDDSCache = tex.useDDSCache();
                 textureDescriptor._textureOptions._isNormalMap = tex.isNormalMap();
                 textureDescriptor._textureOptions._alphaChannelTransparency = tex.alphaForTransparency();
 

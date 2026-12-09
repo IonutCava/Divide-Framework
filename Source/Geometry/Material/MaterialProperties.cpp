@@ -39,6 +39,12 @@ void Material::Properties::receivesShadows(const bool state) noexcept
     }
 }
 
+void Material::Properties::decalLayerMask(const U8 mask) noexcept
+{
+    _decalLayerMask = mask;
+    _decalLayerMaskSet = true;
+}
+
 void Material::Properties::isStatic(const bool state) noexcept
 {
     if (_isStatic != state)
@@ -142,6 +148,11 @@ void Material::Properties::skinningMode(const SkinningMode mode) noexcept
     {
         _skinningMode = mode;
         _needsNewShader = true;
+        // A world-space projection slides across an animated mesh, so skinned materials accept no decals unless asked to
+        if (!_decalLayerMaskSet)
+        {
+            _decalLayerMask = mode == SkinningMode::COUNT ? Config::Decals::DEFAULT_LAYER_MASK : U8_ZERO;
+        }
     }
 }
 
@@ -178,6 +189,8 @@ void Material::Properties::saveToXML(const std::string& entryName, boost::proper
     pt.put(entryName + ".doubleSided", doubleSided());
 
     pt.put(entryName + ".receivesShadows", receivesShadows());
+
+    pt.put(entryName + ".decalLayerMask", to_U32(decalLayerMask()));
 
     pt.put(entryName + ".ignoreTexDiffuseAlpha", overrides().ignoreTexDiffuseAlpha());
 
@@ -232,6 +245,11 @@ void Material::Properties::loadFromXML(const std::string& entryName, const boost
     doubleSided(pt.get<bool>(entryName + ".doubleSided", doubleSided()));
 
     receivesShadows(pt.get<bool>(entryName + ".receivesShadows", receivesShadows()));
+
+    if (const auto mask = pt.get_optional<U32>(entryName + ".decalLayerMask"))
+    {
+        decalLayerMask(to_U8(std::min(*mask, U32{ U8_MAX })));
+    }
 
     ignoreTexDiffuseAlpha(pt.get<bool>(entryName + ".ignoreTexDiffuseAlpha", overrides().ignoreTexDiffuseAlpha()));
 

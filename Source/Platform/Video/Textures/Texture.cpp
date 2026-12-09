@@ -10,6 +10,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Utility/Headers/DDSCache.h"
 #include "Utility/Headers/Localization.h"
+#include "Utility/Headers/SourceIndex.h"
 
 namespace Divide
 {
@@ -80,6 +81,8 @@ namespace Divide
 
     void Texture::OnShutdown() noexcept
     {
+        SourceIndex::Flush();
+
         for ( Handle<Texture>& texture : s_defaultTextures )
         {
             if ( texture != INVALID_HANDLE<Texture> )
@@ -88,7 +91,6 @@ namespace Divide
             }
         }
         s_defaultTexture2D = s_defaultTexture2DArray = INVALID_HANDLE<Texture>;
-        ImageTools::OnShutdown();
     }
 
     bool Texture::UseTextureDDSCache() noexcept
@@ -494,6 +496,12 @@ namespace Divide
             }
             _descriptor._mipMappingState = MipMappingState::MANUAL;
         }
+        else if ( uploadsImageData && _descriptor._mipMappingState == MipMappingState::AUTO && imageData.mipCount() > 1u &&
+                  imageData.mipCount() >= ResolveMipCount( dimensions, MipMappingState::AUTO, 0u ) )
+        {
+            // A supplied full chain (alpha-tested images keep their coverage per level) must not be regenerated on the GPU
+            _descriptor._mipMappingState = MipMappingState::MANUAL;
+        }
 
         const bool writableMips = _descriptor._allowRegionUpdates ||
                                   HasUsageFlagSet( _descriptor, ImageUsage::SHADER_WRITE ) ||
@@ -826,7 +834,8 @@ namespace Divide
                     }
                 );
                 if ( result._status != ImageTools::DDSCache::WriteStatus::CREATED &&
-                     result._status != ImageTools::DDSCache::WriteStatus::ALREADY_EXISTS )
+                     result._status != ImageTools::DDSCache::WriteStatus::ALREADY_EXISTS &&
+                     result._status != ImageTools::DDSCache::WriteStatus::CANCELLED )
                 {
                     Console::warnfn( "Could not write transparency metadata '{}' (status {}, error {}).",
                                      cachePath / cacheName, to_base( result._status ), to_base( result._error ) );

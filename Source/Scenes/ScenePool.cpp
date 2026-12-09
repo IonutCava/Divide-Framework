@@ -9,6 +9,7 @@
 #include "WarScene/Headers/WarScene.h"
 #include "TestNavigation/Headers/TestNavigation.h"
 #include "LightEngine/Headers/LightEngine.h"
+#include "TestDecals/Headers/TestDecals.h"
 
 namespace Divide {
 
