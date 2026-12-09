@@ -262,6 +262,8 @@ struct Configuration final : XML::IXMLSerializable {
             struct CSMSettings : public ShadowSettings
             {
                 bool staticCaching = true;
+                /// Variance soft shadows: penumbrae widen with distance from the caster. Off uses one hard filtered sample.
+                bool softShadows = true;
                 F32 splitLambda = 0.95f;
                 U8  splitCount = 3u;
             } csm;
