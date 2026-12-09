@@ -124,7 +124,9 @@ siblings of the same name, `XML::SceneNode::sameNameIndex`) and applies its save
 node file to it. It never creates a node for such an entry. When the model no
 longer has that node, it logs `WARN_SCENE_GENERATED_NODE_MISSING` once, skips
 the entry and every generated entry below it, and loads the nodes that were
-added below it by hand under the parent. `SUBMESH` entries likewise restore
+added below it by hand under the parent, from the node files they were saved
+with (named after their saved parent). The next save writes them under their
+new parent. `SUBMESH` entries likewise restore
 the existing submesh node.
 
 Node files are named `<parent>_<name>.xml`, so generated siblings that share a

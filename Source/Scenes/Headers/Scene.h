@@ -315,7 +315,8 @@ class Scene : public Resource, public PlatformContextComponent {
         void       onNodeMoved(const SceneGraphNode& node);
         void       onNodeSpatialChange(const SceneGraphNode& node);
         void       onNodeDestroy(SceneGraphNode* node);
-        void       loadAsset(const XML::SceneNode& sceneNode, SceneGraphNode* parent, U64 xmlLoadPath);
+        /// savedParentName: the parent the node file was saved under (<parent>_<name>.xml), when the node now loads under another one
+        void       loadAsset(const XML::SceneNode& sceneNode, SceneGraphNode* parent, U64 xmlLoadPath, const char* savedParentName = nullptr);
 
         /// Draw debug entities
         virtual void debugDraw(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );

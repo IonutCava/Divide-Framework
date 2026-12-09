@@ -454,11 +454,11 @@ namespace Divide
         return crtNode;
     }
 
-    void Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent, const U64 xmlLoadPath )
+    void Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent, const U64 xmlLoadPath, const char* savedParentName )
     {
         DIVIDE_ASSERT( parent != nullptr );
 
-        const ResourcePath targetFile = ResourcePath{ Util::StringFormat("{}_{}", parent->name().c_str(), sceneNode.name.c_str()) };
+        const ResourcePath targetFile = ResourcePath{ Util::StringFormat("{}_{}", savedParentName != nullptr ? savedParentName : parent->name().c_str(), sceneNode.name.c_str()) };
         const ResourcePath nodePath = GetSceneFullPath( *this ) / Paths::g_nodesSaveLocation / (Util::MakeXMLSafe( targetFile ).string() + ".xml");
 
         SceneGraphNode* crtNode = parent;
@@ -470,8 +470,8 @@ namespace Divide
             {
                 Console::warnfn( LOCALE_STR( "WARN_SCENE_GENERATED_NODE_MISSING" ), parent->name().c_str(), sceneNode.name.c_str(), sceneNode.sameNameIndex );
 
-                // The model no longer has this part of its hierarchy: drop the generated subtree with one warning and keep
-                // the nodes that were added to it by hand
+                // The model no longer has this part of its hierarchy: drop the generated subtree with one warning and move
+                // the nodes that were added to it by hand to the parent. Their node files keep the name of the node they were saved under
                 const auto loadAddedDescendants = [this, parent]( this const auto& self, const XML::SceneNode& entry, const U64 entryPath ) -> void
                 {
                     for ( U32 i = 0u; i < to_U32( entry.children.size() ); ++i )
@@ -484,7 +484,7 @@ namespace Divide
                         }
                         else
                         {
-                            loadAsset( child, parent, childPath );
+                            loadAsset( child, parent, childPath, entry.name.c_str() );
                         }
                     }
                 };
