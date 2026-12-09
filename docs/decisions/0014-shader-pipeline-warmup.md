@@ -145,7 +145,9 @@ the gate and the counters do not change.
   Replay takes its own reference to every program and releases a failed
   program's at once, so later requests for the same hash stop receiving the
   failed object as a cache hit; the others are held until the reveal plus a few
-  frames. What replay does with the request's reference depends on `wasInCache`
+  frames, and then only once they have settled, because a cap-forced reveal can
+  come while a replay-only load is still running and dropping its last
+  references would free a program the build still writes to. What replay does with the request's reference depends on `wasInCache`
   and the outcome, so it calls the `wasInCache` overload of `CreateResource`. The
   reveal gate waits for an "all requests issued" flag and then checks every held
   handle with `ResourceCache::Inspect`, treating a freed handle as settled, rather
