@@ -420,7 +420,9 @@ uploading their writes.
 `RenderPassExecutor::doCustomPass` draws a non-shadow view in this order:
 
 1. Depth pre-pass for the opaque bins. The display stage also writes normals
-   and velocity.
+   and velocity. The main pass reads its normals from this G-buffer, so the
+   display pre-pass skins normals and tangents (`boneTransforms.vert`), even
+   though it compiles with `DEPTH_PASS` like every other depth-only variant.
 2. Hi-Z culling, light culling, and display pre-render effects such as SSAO
    and SSR. Their results are bound for the main pass even when the effect is
    off; `PreRenderBatch::ssaoTexture()` and `ssrTexture()` then bind a 1x1

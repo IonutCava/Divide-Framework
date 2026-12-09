@@ -92,7 +92,8 @@ void applyBoneTransforms(in uint animationOffset)
 
     dvd_Vertex = TRANSFORM_VECTOR(dvd_Vertex, transformMatrix);
 
-#if !defined(DEPTH_PASS)
+// The display pre-pass writes the normals G-buffer that main-pass lighting reads, so it needs skinned normals too.
+#if !defined(DEPTH_PASS) || (defined(PRE_PASS) && defined(MAIN_DISPLAY_PASS))
 
 #if defined(HAS_NORMAL_ATTRIBUTE)
         dvd_Normal = TRANSFORM_VECTOR( vec4(dvd_Normal.xyz, 0.f), transformMatrix ).xyz;
@@ -102,7 +103,7 @@ void applyBoneTransforms(in uint animationOffset)
         dvd_Tangent = TRANSFORM_VECTOR( vec4(dvd_Tangent.xyz, 0.f), transformMatrix ).xyz;
 #endif //ENABLE_TBN && HAS_TANGENT_ATTRIBUTE
 
-#endif //!DEPTH_PASS
+#endif //!DEPTH_PASS || (PRE_PASS && MAIN_DISPLAY_PASS)
 
 }
 
