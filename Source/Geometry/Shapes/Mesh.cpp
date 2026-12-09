@@ -151,20 +151,22 @@ void Mesh::postLoad(SceneGraphNode* sgn)
 
     if (_animator)
     {
-        PlatformContext& pContext = sgn->context();
+        // Several scene graph nodes, possibly on different loader threads, can share one mesh
+        std::call_once( _animationSetupFlag, [this, &pContext = sgn->context()]()
+        {
+            Attorney::SceneAnimatorMeshImporter::buildBuffers(*_animator, pContext.gfx() );
 
-        Attorney::SceneAnimatorMeshImporter::buildBuffers(*_animator, pContext.gfx() );
+            registerEditorComponent( pContext );
+            DIVIDE_ASSERT( _editorComponent != nullptr );
 
-        registerEditorComponent( pContext );
-        DIVIDE_ASSERT( _editorComponent != nullptr );
-
-        EditorComponentField playAnimationsField = {};
-        playAnimationsField._name = "Toogle Animation Playback";
-        playAnimationsField._data = &_playAnimationsOverride;
-        playAnimationsField._type = EditorComponentFieldType::SWITCH_TYPE;
-        playAnimationsField._basicType = PushConstantType::BOOL;
-        playAnimationsField._readOnly = false;
-        _editorComponent->registerField( MOV( playAnimationsField ) );
+            EditorComponentField playAnimationsField = {};
+            playAnimationsField._name = "Toogle Animation Playback";
+            playAnimationsField._data = &_playAnimationsOverride;
+            playAnimationsField._type = EditorComponentFieldType::SWITCH_TYPE;
+            playAnimationsField._basicType = PushConstantType::BOOL;
+            playAnimationsField._readOnly = false;
+            _editorComponent->registerField( MOV( playAnimationsField ) );
+        });
     }
 
     Object3D::postLoad(sgn);
