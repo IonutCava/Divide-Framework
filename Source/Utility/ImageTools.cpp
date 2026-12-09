@@ -977,10 +977,13 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     }
     const bool sourceHasAlpha = sourceComponents == 2 || sourceComponents == 4;
 
-    // The first file decides the layout of every later layer
+    // The first file decides the layout of every later layer. An image smaller than one 4x4 block gains nothing from block
+    // compression and basisu cannot read back its DDS. The probe reports a top-down BMP with a negative height.
+    constexpr I32 blockSize = 4;
     if ( _loadingData._fileIndex == 0u )
     {
         _loadingData._uncompressed = probedType != SourceDataType::BYTE ||
+                                     std::abs( sourceWidth ) < blockSize || std::abs( sourceHeight ) < blockSize ||
                                      options._outputFormat == ImageOutputFormat::UNCOMPRESSED ||
                                      (_requestedDataFormat != GFXDataFormat::COUNT && _requestedDataFormat != GFXDataFormat::UNSIGNED_BYTE);
     }

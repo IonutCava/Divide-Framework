@@ -545,6 +545,14 @@ namespace Divide
         // ImageData uses a layer per cube face so we need to adjust the layer count accordingly
         const U16 faces = _descriptor._layerCount * (IsCubeTexture(_descriptor._texType) ? 6u : 1u);
 
+        // Attachments never upload texels, so a full-size CPU copy would only cost RAM and time
+        if ( IsRenderTargetAttachment( descriptor() ) )
+        {
+            ImageUsage ret = prepareTextureData( dimensions, TextureLayersForImageLayers( _descriptor._texType, faces ), true, 0u );
+            submitTextureData( ret );
+            return ret;
+        }
+
         ImageTools::ImageData imgData{};
         if ( imgData.loadFromMemory(data, vec3<U16>(dimensions.width, dimensions.height, dimensions.depth), faces, GetBytesPerPixel(_descriptor._dataType, _descriptor._baseFormat, _descriptor._packing)))
         {
