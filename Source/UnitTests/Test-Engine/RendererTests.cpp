@@ -2413,6 +2413,33 @@ namespace Divide
         CHECK( vkTexture::GetViewAspectFlags( colour, ImageUsage::SHADER_READ ) == VK_IMAGE_ASPECT_COLOR_BIT );
     }
 
+    TEST_CASE( "Render state block hash accepts negative depth bias and units", "[renderer][pipeline]" )
+    {
+        RenderStateBlock positive{};
+        positive._zBias = 2.f;
+        positive._zUnits = 1.f;
+
+        RenderStateBlock negative{};
+        negative._zBias = -2.f;
+        negative._zUnits = -1.f;
+
+        RenderStateBlock negativeCopy = negative;
+
+        CHECK( GetHash( negative ) == GetHash( negativeCopy ) );
+        CHECK( GetHash( negative ) != GetHash( positive ) );
+        CHECK( GetHash( negative ) != GetHash( RenderStateBlock{} ) );
+
+        PipelineDescriptor positiveDescriptor{};
+        positiveDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        positiveDescriptor._stateBlock = positive;
+        PipelineDescriptor negativeDescriptor = positiveDescriptor;
+        negativeDescriptor._stateBlock = negative;
+
+        const Pipeline positivePipeline{ positiveDescriptor };
+        const Pipeline negativePipeline{ negativeDescriptor };
+        CHECK( negativePipeline.stateHash() != positivePipeline.stateHash() );
+    }
+
     TEST_CASE( "Default depth clear entry clears depth to far and stencil to zero", "[renderer][render_target][stencil]" )
     {
         CHECK( DEFAULT_DEPTH_CLEAR_ENTRY._enabled );
