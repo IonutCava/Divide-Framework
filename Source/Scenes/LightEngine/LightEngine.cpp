@@ -90,12 +90,10 @@ bool LightEngine::load()
                                                                      WORLD_Y_AXIS);
     Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setHorizontalFoV(110);
 
-    ResourceDescriptor<TransformNode> transformDescriptor("LightTransform");
-
     SceneGraphNodeDescriptor lightParentNodeDescriptor;
-    lightParentNodeDescriptor._nodeHandle = FromHandle( CreateResource( transformDescriptor ) );
     lightParentNodeDescriptor._serialize = false;
     lightParentNodeDescriptor._name = "Point Lights";
+    lightParentNodeDescriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ lightParentNodeDescriptor._name } ) );
     lightParentNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
     lightParentNodeDescriptor._componentMask = to_base(ComponentType::TRANSFORM) |
                                                to_base(ComponentType::BOUNDS) |
@@ -116,7 +114,7 @@ bool LightEngine::load()
         for (U8 col = 0; col < g_lightColCount; ++col)
         {
             Util::StringFormatTo( lightNodeDescriptor._name, "Light_point_{}_{}", row, col);
-            lightNodeDescriptor._nodeHandle = FromHandle( CreateResource( transformDescriptor ) );
+            lightNodeDescriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ lightNodeDescriptor._name } ) );
 
             SceneGraphNode* lightSGN = pointLightNode->addChildNode(lightNodeDescriptor);
 
@@ -144,7 +142,7 @@ bool LightEngine::load()
         for (const char* name : g_bindingCheckNodes)
         {
             checkNodeDescriptor._name = name;
-            checkNodeDescriptor._nodeHandle = FromHandle( CreateResource( transformDescriptor ) );
+            checkNodeDescriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ checkNodeDescriptor._name } ) );
             _sceneGraph->getRoot()->addChildNode(checkNodeDescriptor)->get<BoundsComponent>()->collisionsEnabled(false);
         }
     }
