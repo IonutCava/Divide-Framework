@@ -1148,6 +1148,12 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             case STBI_rgb_alpha  : pixelLayout = STBIR_RGBA;     break;
         };
 
+        // Expanded grey-plus-alpha data filters each channel independently, as its two-channel source did
+        if ( expandGreyAlpha && !options._alphaChannelTransparency )
+        {
+            pixelLayout = STBIR_4CHANNEL;
+        }
+
         if ( data16Bit != nullptr)
         {
             U16* resizedData16 = reinterpret_cast<U16*>(stbir_resize( data16Bit, width, height, 0, nullptr,  refWidth, refHeight, 0, pixelLayout,
