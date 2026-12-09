@@ -153,6 +153,19 @@ dropped; this is a known blind spot of the size and time check.
   placement is built again and its cache entry replaced. Shaders already work
   this way: `ShaderProgram::SaveToCache` writes whether or not the switch is on.
 
+Images uploaded before their cook finishes (a conversion still running on
+first load) must render like their cached copy. When an 8-bit RGBA image's
+alpha is opacity (`ImportOptions::_alphaChannelTransparency`, not a normal
+map), `loadFromFile` builds levels 1 and below with
+`ImageTools::GenerateLowerMips`, which filters exactly as `CompressMipChain`
+does, including the alpha-coverage step. Later layers of an array follow the
+first layer, so every layer has the same mip count. `Texture::createWithData`
+keeps a supplied full chain instead of regenerating it on the GPU, so
+alpha-tested foliage keeps its coverage at a distance on every load path. The
+cost is CPU filtering on the loading thread for those images only; see the
+hidden `[perf]` test "Mip generation time for one 2048 x 2048 alpha-tested
+layer" for a measurement.
+
 Authored `.dds` files bypass the cache until profiles land (plan PR-2). `ImageData::loadDDS` reads them with
 `basist::dds_transcoder` and brings them to the engine's lower-left origin:
 
