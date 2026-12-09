@@ -1601,7 +1601,8 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     }
     // A metallic-roughness glTF material's specular slot 0 is the KHR_materials_specular strength texture, not a Phong map
-    if (!isGLTFMetallicRoughness) { // Specular map
+    if (!isGLTFMetallicRoughness)
+    {
         if (AI_SUCCESS == getTexture(aiTextureType_SPECULAR, 0)) {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::SPECULAR, detail::aiTextureOperationTable[op], tName, mode);

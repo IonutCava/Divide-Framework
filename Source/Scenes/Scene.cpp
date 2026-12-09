@@ -469,6 +469,27 @@ namespace Divide
             if ( generatedNode == nullptr )
             {
                 Console::warnfn( LOCALE_STR( "WARN_SCENE_GENERATED_NODE_MISSING" ), parent->name().c_str(), sceneNode.name.c_str(), sceneNode.sameNameIndex );
+
+                // The model no longer has this part of its hierarchy: drop the generated subtree with one warning and keep
+                // the nodes that were added to it by hand
+                const auto loadAddedDescendants = [this, parent]( this const auto& self, const XML::SceneNode& entry, const U64 entryPath ) -> void
+                {
+                    for ( U32 i = 0u; i < to_U32( entry.children.size() ); ++i )
+                    {
+                        const XML::SceneNode& child = entry.children[i];
+                        const U64 childPath = XMLChildLoadPath( entryPath, i );
+                        if ( child.generated )
+                        {
+                            self( child, childPath );
+                        }
+                        else
+                        {
+                            loadAsset( child, parent, childPath );
+                        }
+                    }
+                };
+                loadAddedDescendants( sceneNode, xmlLoadPath );
+                return;
             }
             else
             {

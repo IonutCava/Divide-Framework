@@ -912,7 +912,11 @@ transformed slot, shared between identical materials, and the buffer starts
 at 64 `float4` (1 KiB) per ring slot and doubles when it fills. A mesh that
 samples the second set stores 8 more bytes per vertex. In the shader, a
 transformed texture costs one storage buffer read pair and two dot products
-per sample; the second set costs one more interpolated `vec2`.
+per sample; the second set costs one more interpolated `vec2`. A material with
+non-default dielectric specular terms adds one 16-byte `float4` to its block,
+plus the 16-byte header when it has no transform; in the shader it costs two
+storage buffer reads per fragment and only materials built with
+`USE_DIELECTRIC_SPECULAR` pay it.
 
 ### Specular anti-aliasing
 
@@ -1170,13 +1174,13 @@ Validate with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments"
 of the Khronos glTF Sample Assets that the engine can show
 (`assets/models/glTF-Sample-Assets/`, see its `README.md` for the licences, the
 stored variants and the models left out). It is the import and shading
-regression scene for glTF, and a load test: 137 models, about 536 MB of source
+regression scene for glTF, and a load test: 138 models, about 536 MB of source
 files. `BrainStem`, `CesiumMan` and `Duck` are stored Draco-compressed, so the
 scene fails if a build loses the Draco decoder. Its contract:
 
 - **Sponza:** the hall, drawn at twice its authored size (node scale 0.016) so
   the other models fit on its floors with room between them.
-- **Models:** the 136 other models stand on Sponza's ground floor (76) and
+- **Models:** the 137 other models stand on Sponza's ground floor (77) and
   first gallery (60). Each is scaled to fit a cylinder 1.5 m wide and 2.4 m
   tall, stands on the floor and is turned towards the camera, within 30
   degrees. Positions and turns come from a fixed seed, so the scene looks

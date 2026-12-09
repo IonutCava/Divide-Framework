@@ -122,9 +122,15 @@ version 2 (`g_sceneGraphVersion` in `SceneGraph.cpp`), a generated node carries
 created (`SceneGraphNode::findGeneratedChild`, by name and by its position among
 siblings of the same name, `XML::SceneNode::sameNameIndex`) and applies its saved
 node file to it. It never creates a node for such an entry. When the model no
-longer has that node, it logs `WARN_SCENE_GENERATED_NODE_MISSING`, skips the
-entry and loads the entry's children under the parent. `SUBMESH` entries
-likewise restore the existing submesh node.
+longer has that node, it logs `WARN_SCENE_GENERATED_NODE_MISSING` once, skips
+the entry and every generated entry below it, and loads the nodes that were
+added below it by hand under the parent. `SUBMESH` entries likewise restore
+the existing submesh node.
+
+Node files are named `<parent>_<name>.xml`, so generated siblings that share a
+name (two glTF nodes both named `Wheel` under `Car`) share one node file: each
+is found by its `sameNameIndex`, but the last one saved sets the transform all
+of them load.
 
 Version 1 files have no `generated` marks, so every `TRANSFORM` entry in them,
 including the copies of a model's hierarchy that old saves wrote, still creates a

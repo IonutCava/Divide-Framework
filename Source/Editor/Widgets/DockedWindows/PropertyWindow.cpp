@@ -2455,7 +2455,9 @@ namespace Divide
                     ImGui::SameLine();
                     ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
-                                        matInstance->properties().dielectricSpecular( baseMaterial.properties().dielectricSpecular() );
+                                        MaterialExtensions::DielectricSpecular specular = matInstance->properties().dielectricSpecular();
+                                        specular._colour = baseMaterial.properties().dielectricSpecular()._colour;
+                                        matInstance->properties().dielectricSpecular( specular );
                                     } );
                 }
                 ImGui::Separator();
