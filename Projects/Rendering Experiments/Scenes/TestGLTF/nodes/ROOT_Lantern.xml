@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/Lantern/glTF-Binary/Lantern.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-4.069093" y="-0.057063" z="6.926607"/>
+        <orientation x="0" y="79.268559" z="0"/>
+        <scale x="0.092772" y="0.092772" z="0.092772"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/CompareMetallic/glTF-Binary/CompareMetallic.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-21.335136" y="6.96245" z="6.475085"/>
+        <orientation x="180" y="-24.011478" z="180"/>
+        <scale x="0.6449" y="0.6449" z="0.6449"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

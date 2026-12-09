@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/AnisotropyBarnLamp/glTF-Binary/AnisotropyBarnLamp.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-15.963753" y="0.96421" z="-1.856045"/>
+        <orientation x="180" y="-87.777991" z="180"/>
+        <scale x="5.0643" y="5.0643" z="5.0643"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

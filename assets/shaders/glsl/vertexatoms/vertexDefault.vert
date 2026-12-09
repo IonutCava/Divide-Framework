@@ -36,6 +36,7 @@ vec4   dvd_Vertex;
 vec3   dvd_Normal;
 #if defined(ENABLE_TBN)
 vec3   dvd_Tangent;
+float  dvd_TangentSign;
 #endif //ENABLE_TBN
 #if !defined(DEPTH_PASS)
 vec4   dvd_Colour;

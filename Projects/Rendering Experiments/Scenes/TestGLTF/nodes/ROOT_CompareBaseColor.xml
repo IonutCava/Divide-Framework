@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/CompareBaseColor/glTF-Binary/CompareBaseColor.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-2.535136" y="6.859288" z="-6.724915"/>
+        <orientation x="0" y="-78.798096" z="0"/>
+        <scale x="0.447386" y="0.447386" z="0.447386"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

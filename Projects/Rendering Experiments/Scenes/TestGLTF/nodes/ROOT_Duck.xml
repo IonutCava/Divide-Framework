@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/Duck/glTF-Binary/Duck.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="11.805176" y="-0.113858" z="-6.809712"/>
+        <orientation x="0" y="-70.255777" z="0"/>
+        <scale x="0.007438" y="0.007438" z="0.007438"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

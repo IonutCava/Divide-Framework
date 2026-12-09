@@ -192,7 +192,7 @@ F32 VertexBuffer::getTangent(const U32 index) const
 F32 VertexBuffer::getTangent(const U32 index, float3& tangentOut) const
 {
     const F32 tangent = getTangent(index);
-    Util::UNPACK_VEC3(tangent, tangentOut.x, tangentOut.y, tangentOut.z);
+    Util::UNPACK_VEC3(std::abs(tangent), tangentOut.x, tangentOut.y, tangentOut.z);
     return tangent;
 }
 
@@ -337,6 +337,12 @@ void VertexBuffer::modifyTangentValue(const U32 index, const F32 x, const F32 y,
     _dataLayoutChanged = _dataLayoutChanged || !_useAttribute[to_base(AttribLocation::TANGENT)];
     _useAttribute[to_base(AttribLocation::TANGENT)] = true;
     _refreshQueued = true;
+}
+
+void VertexBuffer::modifyTangentValue(const U32 index, const float3& newValue, const F32 handedness)
+{
+    modifyTangentValue(index, newValue.x, newValue.y, newValue.z);
+    _data[index]._tangent = std::copysign(_data[index]._tangent, handedness < 0.f ? -1.f : 1.f);
 }
 
 void VertexBuffer::modifyTexCoordValue(const U32 index, const float2 newValue)

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/DispersionTest/glTF-Binary/DispersionTest.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="3.303851" y="6.886202" z="-6.742161"/>
+        <orientation x="0" y="-67.327013" z="0"/>
+        <scale x="5.2199" y="5.2199" z="5.2199"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

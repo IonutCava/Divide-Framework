@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/BoxVertexColors/glTF-Binary/BoxVertexColors.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-0.186845" y="-0.04" z="6.92568"/>
+        <orientation x="180" y="-41.131886" z="180"/>
+        <scale x="1.06066" y="1.06066" z="1.06066"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

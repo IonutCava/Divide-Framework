@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/XmpMetadataRoundedCube/glTF-Binary/XmpMetadataRoundedCube.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="16.264864" y="6.642699" z="2.875085"/>
+        <orientation x="0" y="-77.169478" z="0"/>
+        <scale x="0.053033" y="0.053033" z="0.053033"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/TextureEncodingTest/glTF-Binary/TextureEncodingTest.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-2.893063" y="6.64" z="5.221063"/>
+        <orientation x="180" y="-84.705646" z="180"/>
+        <scale x="0.095984" y="0.095984" z="0.095984"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

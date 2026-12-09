@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/IridescenceDielectricSpheres/glTF/IridescenceDielectricSpheres.gltf</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="10.264864" y="0.438176" z="1.675085"/>
+        <orientation x="0" y="-84.011699" z="0"/>
+        <scale x="0.039848" y="0.039848" z="0.039848"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

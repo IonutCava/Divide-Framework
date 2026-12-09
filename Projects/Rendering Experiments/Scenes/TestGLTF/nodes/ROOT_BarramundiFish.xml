@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/BarramundiFish/glTF-Binary/BarramundiFish.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="18.655584" y="6.642" z="6.870721"/>
+        <orientation x="180" y="83.137858" z="180"/>
+        <scale x="2.276877" y="2.276877" z="2.276877"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/Avocado/glTF-Binary/Avocado.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="4.264864" y="-0.038589" z="-8.324915"/>
+        <orientation x="0" y="88.626721" z="0"/>
+        <scale x="29.564112" y="29.564112" z="29.564112"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

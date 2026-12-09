@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/SunglassesKhronos/glTF-Binary/SunglassesKhronos.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-4.999468" y="6.640104" z="7.443338"/>
+        <orientation x="180" y="-63.485073" z="180"/>
+        <scale x="6.795711" y="6.795711" z="6.795711"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

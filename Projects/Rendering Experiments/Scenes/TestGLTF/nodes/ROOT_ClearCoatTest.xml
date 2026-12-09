@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/ClearCoatTest/glTF-Binary/ClearCoatTest.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-10.746861" y="7.531452" z="-8.076438"/>
+        <orientation x="0" y="-65.937655" z="0"/>
+        <scale x="0.142632" y="0.142632" z="0.142632"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

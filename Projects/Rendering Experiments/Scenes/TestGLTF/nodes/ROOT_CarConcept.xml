@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/CarConcept/glTF-Binary/CarConcept.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-5.681629" y="0.006537" z="6.11972"/>
+        <orientation x="90" y="-51.418921" z="180"/>
+        <scale x="0.292135" y="0.292135" z="0.292135"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

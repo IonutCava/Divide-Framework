@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/SimpleMeshes/glTF/SimpleMeshes.gltf</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="17.944599" y="6.64" z="-9.470664"/>
+        <orientation x="180" y="-83.897162" z="180"/>
+        <scale x="0.75" y="0.75" z="0.75"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/BoomBoxWithAxes/glTF/BoomBoxWithAxes.gltf</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-12.975209" y="0.340337" z="-8.785097"/>
+        <orientation x="180" y="51.851001" z="180"/>
+        <scale x="49.337458" y="49.337458" z="49.337458"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

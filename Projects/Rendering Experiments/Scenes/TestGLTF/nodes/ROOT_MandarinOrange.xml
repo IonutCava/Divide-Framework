@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/MandarinOrange/glTF/MandarinOrange.gltf</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="12.473631" y="0.514119" z="0.93911"/>
+        <orientation x="120" y="-81.281714" z="180"/>
+        <scale x="56.705541" y="56.705541" z="56.705541"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

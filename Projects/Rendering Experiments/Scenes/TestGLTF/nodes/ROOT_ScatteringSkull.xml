@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/ScatteringSkull/glTF-Binary/ScatteringSkull.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="15.556727" y="0.35127" z="1.302967"/>
+        <orientation x="0" y="-66.96735" z="0"/>
+        <scale x="3.787374" y="3.787374" z="3.787374"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

@@ -1325,7 +1325,7 @@ namespace Divide
         {
             ResourceDescriptor<Mesh> model( "Debug_Sponza" );
             model.assetLocation( Paths::g_modelsLocation );
-            model.assetName( "sponza.obj" );
+            model.assetName( "glTF-Sample-Assets/Models/Sponza/glTF/Sponza.gltf" );
             model.flag( true );
             //model.waitForReady(true);
 

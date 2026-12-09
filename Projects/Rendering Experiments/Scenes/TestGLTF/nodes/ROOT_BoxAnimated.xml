@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>glTF-Sample-Assets/Models/BoxAnimated/glTF-Binary/BoxAnimated.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-18.935136" y="7.17033" z="-5.524915"/>
+        <orientation x="0" y="-34.246699" z="0"/>
+        <scale x="1.06066" y="1.06066" z="1.06066"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

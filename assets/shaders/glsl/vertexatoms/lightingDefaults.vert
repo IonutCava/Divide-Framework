@@ -14,7 +14,7 @@ mat3 computeTBN(in vec4 rotation, in vec3 scale)
         T = cross(axis, N);
     }
     T = normalize(T);
-    const float handedness = scale.x * scale.y * scale.z < 0.f ? -1.f : 1.f;
+    const float handedness = (scale.x * scale.y * scale.z < 0.f ? -1.f : 1.f) * dvd_TangentSign;
     const vec3 B = cross(N, T) * handedness;
     return mat3(dvd_ViewMatrix) * mat3(T, B, N);
 }

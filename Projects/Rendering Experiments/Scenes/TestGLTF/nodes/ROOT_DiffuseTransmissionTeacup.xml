@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/DiffuseTransmissionTeacup/glTF-Binary/DiffuseTransmissionTeacup.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="14.649897" y="-0.035244" z="7.265293"/>
+        <orientation x="180" y="-56.994339" z="180"/>
+        <scale x="7.015089" y="7.015089" z="7.015089"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

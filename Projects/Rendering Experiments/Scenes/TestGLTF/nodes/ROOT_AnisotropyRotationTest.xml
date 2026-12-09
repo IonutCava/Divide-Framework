@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/AnisotropyRotationTest/glTF-Binary/AnisotropyRotationTest.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="13.833821" y="0.388002" z="-8.785116"/>
+        <orientation x="0" y="-62.721951" z="0"/>
+        <scale x="0.121029" y="0.121029" z="0.121029"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/AlphaBlendModeTest/glTF-Binary/AlphaBlendModeTest.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="5.449864" y="-0.022754" z="5.666574"/>
+        <orientation x="180" y="-60.429765" z="180"/>
+        <scale x="0.172459" y="0.172459" z="0.172459"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

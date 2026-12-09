@@ -45,21 +45,88 @@ The cache holds the imported materials as well as the geometry. Bump
 alters what an import produces, materials included, so existing caches are
 rebuilt from the source model.
 
+Submesh and material resources carry the model's asset path in their
+descriptor (`MeshImporter::loadMesh`, `loadSubMeshMaterial`). Two models may
+therefore use the same mesh or material name without sharing the resource,
+while submeshes of one model that name the same material still share it.
+
 Before changing geometry import or upload, check cache compatibility,
 transforms, attribute layouts, index widths, partitions, and ownership.
+
+### glTF import
+
+glTF is the reference format ([TestGLTF](rendering.md#testgltf-test-scene)
+loads the Khronos sample set). The target is to draw a model as its authoring
+tool does, so the importer does not clamp or replace a value the model
+authored. What `DVDConverter` does for glTF, and what it cannot do yet:
+
+- **Alpha:** `alphaMode` decides, nothing is guessed from the textures
+  (`Import::AlphaMode`). `OPAQUE` switches transparency off, `MASK` makes a
+  depth-writing cutout and `BLEND` blends. The alpha of the base colour factor
+  is applied once: Assimp also reports it as the material's opacity.
+- **Normals:** a primitive without normals is flat shaded, as glTF requires.
+  Other formats keep the smoothed normals. Normals and tangents are
+  normalised on import, because they are stored signed-normalised.
+- **Tangent sign:** the handedness of the tangent frame (the `w` of a glTF
+  tangent) is kept. Assimp carries it as the bitangent's direction,
+  `LoadSubMeshGeometry` reads it back, `VertexBuffer::modifyTangentValue`
+  stores it in the sign bit of the packed tangent, and `computeTBN`
+  (`vertexAtoms/lightingDefaults.vert`) flips the bitangent with it. Mirrored
+  texture layouts, and most of Sponza, need it.
+- **Triangles:** only triangles that repeat a vertex are removed as
+  degenerate. Assimp's area test is off (`AI_CONFIG_PP_FD_CHECKAREA`): it
+  deleted every triangle of small, dense meshes.
+- **Greyscale colour images:** a one or two channel image used as an sRGB
+  texture is expanded to RGBA, because no sRGB format has fewer channels.
+- **Animation:** only skeletal animation plays. A model that animates nodes
+  or morph targets without a skin loads in its rest pose and logs
+  `WARN_IMPORTER_ANIMATION_WITHOUT_SKIN`. Every node of a skinned model becomes
+  a bone, so a model with more than `Config::MAX_BONE_COUNT_PER_NODE` nodes is
+  rejected with `ERROR_IMPORTER_BONE_LIMIT`.
+- **Failed imports:** a model that cannot be imported logs the reason and
+  `ERROR_SCENE_MODEL_NOT_LOADED`; the scene loads without that node.
+
+Known gaps. A model that needs one of these is drawn without it:
+
+| Feature | State | What closing it takes |
+|---|---|---|
+| `alphaCutoff` | Cutouts use `Config::ALPHA_DISCARD_THRESHOLD` for every material | A cutoff per material in `NodeMaterialData`, read by `alphaTest.frag` and the depth pass, and used for mip coverage in the texture cache |
+| Texture filters | The sampler's wrap modes are read, its filters are not | Map `minFilter` and `magFilter` in `loadTexture` |
+| Normal scale, occlusion strength | Not read | Two material factors and their use in `materialData.frag` |
+| Vertex colours (`COLOR_0`) | Not imported | Read the colours in `LoadSubMeshGeometry` and multiply the base colour by them |
+| Second UV set (`TEXCOORD_1`) | Every texture uses the first set | A second UV attribute and a set index per texture slot |
+| `KHR_texture_transform` | Baked into the UVs by Assimp, so textures that share a UV set must share one transform | A transform per texture slot |
+| Morph targets, node animation, `KHR_animation_pointer` | Rest pose only | Blend shapes in the vertex pipeline; node tracks driving scene nodes |
+| Cameras, `KHR_lights_punctual` | Not imported | Create camera and light nodes from the Assimp scene |
+| `KHR_materials_transmission`, `volume`, `ior`, `dispersion`, `diffuse_transmission` | Drawn opaque or blended | A refraction pass that reads the scene colour, and the material inputs |
+| `KHR_materials_clearcoat`, `sheen`, `iridescence`, `anisotropy`, `specular` | The base material only | One BRDF term each, with its factors and textures |
+| `KHR_materials_variants`, `KHR_node_visibility` | The default variant, everything visible | Expose the choices on the mesh node |
+| Draco, meshopt, KTX2/BasisU, WebP | No decoder | Assimp built with Draco; a KTX2 and a WebP path in `ImageTools` |
+| Block compression | Textures are stored as BC7 in the DDS cache, which is close to the source but not identical | Nothing planned |
+
 
 ### Material textures
 
 `DVDConverter` (`LoadSubMeshMaterial`) maps Assimp texture types to material
 slots. Rules that are easy to get wrong:
 
-- **Texture folder:** a texture is looked up first at
-  `assets/textures/<path as the model authored it>`, then by file name alone in
-  `assets/textures/<model folder>/`, where the model folder is the folder that
-  holds the model file (`assets/models/damagedhelmet/` reads
-  `assets/textures/damagedhelmet/`). Each lookup also tries the `png`, `jpg`,
-  `jpeg`, `tga` and `dds` extensions. A same-named file directly in
-  `assets/textures/` therefore wins over the model folder.
+- **Texture lookup** (`DVDConverter::detail::FindTextureFile`), in this order:
+  1. An image stored inside the model file (glTF binary, FBX). It is written
+     to `Cache/Geometry/<flat model name>.embedded/<index>.<type>` so the
+     texture loader and the DDS cache read an ordinary file. The type comes
+     from the image bytes (`png`, `jpg`, `ktx2`, `webp`), then from the
+     model's label. Uncompressed embedded images are not supported.
+  2. Next to the model file, at the relative path the model authored, with
+     `%XX` escapes decoded when the literal name does not exist. This is the
+     glTF rule and keeps a model folder self-contained
+     (`assets/models/glTF-Sample-Assets/Models/<Name>/glTF/`).
+  3. `assets/textures/<path as the model authored it>`.
+  4. By file name alone in `assets/textures/<model folder>/`, where the model
+     folder is the folder that holds the model file.
+
+  Steps 3 and 4 also try the `png`, `jpg`, `jpeg`, `tga` and `dds` extensions.
+  A texture that no step finds leaves its slot empty and logs
+  `MATERIAL_TEXTURE_NOT_FOUND`.
 - **glTF metallic-roughness:** Assimp publishes the packed texture as
   `aiTextureType_GLTF_METALLIC_ROUGHNESS`. It is bound to the metalness slot
   and read by `getTextureOMR` (`fragmentatoms/materialData.frag`) with the glTF

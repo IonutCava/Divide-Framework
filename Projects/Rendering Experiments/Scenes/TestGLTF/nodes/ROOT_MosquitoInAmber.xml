@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/MosquitoInAmber/glTF-Binary/MosquitoInAmber.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-20.528005" y="7.195364" z="-7.842861"/>
+        <orientation x="-90" y="87.139269" z="0"/>
+        <scale x="11.44168" y="11.44168" z="11.44168"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

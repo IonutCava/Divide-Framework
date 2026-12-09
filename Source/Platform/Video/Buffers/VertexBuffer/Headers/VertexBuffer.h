@@ -138,6 +138,9 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
 
     void modifyTangentValue(const U32 index, const F32 x, const F32 y, const F32 z);
 
+    /// A negative handedness mirrors the bitangent (the w of a glTF tangent). It is stored in the sign bit of the packed tangent.
+    void modifyTangentValue(const U32 index, const float3& newValue, const F32 handedness);
+
     void modifyTexCoordValue(const U32 index, float2 newValue);
 
     void modifyTexCoordValue(const U32 index, const F32 s, const F32 t);

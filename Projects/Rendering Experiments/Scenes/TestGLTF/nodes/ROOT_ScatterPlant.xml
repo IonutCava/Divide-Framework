@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>glTF-Sample-Assets/Models/ScatterPlant/glTF-Binary/ScatterPlant.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-7.453475" y="-0.040083" z="-7.017151"/>
+        <orientation x="0" y="-74.378677" z="0"/>
+        <scale x="1.560657" y="1.560657" z="1.560657"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

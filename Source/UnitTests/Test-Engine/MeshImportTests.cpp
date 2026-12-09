@@ -11,9 +11,11 @@
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
+#include <assimp/texture.h>
 
 namespace Divide
 {
@@ -647,5 +649,163 @@ namespace Divide
         CHECK( subMesh._indices[0].size() == 8u * 8u * 6u );
         CHECK( subMesh._indices[1].empty() );
         CHECK( subMesh._vertices.size() == 9u * 9u );
+    }
+
+    namespace
+    {
+        /// A uniquely named folder under the system temp directory, removed with everything in it
+        struct ScopedImportDirectory
+        {
+            ScopedImportDirectory()
+                : _path( getTemporaryDirectory() / Util::StringFormat( "divide-mesh-import-{}", std::chrono::steady_clock::now().time_since_epoch().count() ) )
+            {
+                REQUIRE( createDirectory( _path ) == FileError::NONE );
+            }
+
+            ~ScopedImportDirectory()
+            {
+                CHECK( removeDirectory( _path ) == FileError::NONE );
+            }
+
+            ScopedImportDirectory( const ScopedImportDirectory& ) = delete;
+            ScopedImportDirectory& operator=( const ScopedImportDirectory& ) = delete;
+
+            ResourcePath _path;
+        };
+
+        void WriteTestFile( const ResourcePath& directory, const std::string_view name, const std::span<const Byte> content )
+        {
+            REQUIRE( createDirectory( directory ) == FileError::NONE );
+            const std::span<const Byte> parts[]{ content };
+            REQUIRE( writeFileReplacing( directory, name, parts ) == FileError::NONE );
+        }
+
+        constexpr Byte g_pngBytes[]{ Byte{ 0x89 }, Byte{ 'P' }, Byte{ 'N' }, Byte{ 'G' }, Byte{ 0x0D }, Byte{ 0x0A }, Byte{ 0x1A }, Byte{ 0x0A }, Byte{ 1 }, Byte{ 2 }, Byte{ 3 } };
+    }
+
+    TEST_CASE( "Texture URIs are percent-decoded and malformed escapes are kept", "[mesh_import][materials]" )
+    {
+        using DVDConverter::detail::DecodeURI;
+
+        CHECK( DecodeURI( "glTF%20Logo%20With%20Spaces.png" ) == "glTF Logo With Spaces.png" );
+        CHECK( DecodeURI( "%41%6a.png" ) == "Aj.png" );
+        CHECK( DecodeURI( "plain/path.png" ) == "plain/path.png" );
+        CHECK( DecodeURI( "100%.png" ) == "100%.png" );
+        CHECK( DecodeURI( "bad%zzescape%2" ) == "bad%zzescape%2" );
+        CHECK( DecodeURI( "" ).empty() );
+    }
+
+    TEST_CASE( "An embedded image is named after its bytes before its label", "[mesh_import][materials]" )
+    {
+        using DVDConverter::detail::EmbeddedImageExtension;
+
+        constexpr Byte jpg[]{ Byte{ 0xFF }, Byte{ 0xD8 }, Byte{ 0xFF }, Byte{ 0xE0 } };
+        constexpr Byte ktx2[]{ Byte{ 0xAB }, Byte{ 'K' }, Byte{ 'T' }, Byte{ 'X' }, Byte{ ' ' }, Byte{ '2' }, Byte{ '0' }, Byte{ 0xBB } };
+        constexpr Byte webp[]{ Byte{ 'R' }, Byte{ 'I' }, Byte{ 'F' }, Byte{ 'F' }, Byte{ 0 }, Byte{ 0 }, Byte{ 0 }, Byte{ 0 }, Byte{ 'W' }, Byte{ 'E' }, Byte{ 'B' }, Byte{ 'P' } };
+        constexpr Byte unknown[]{ Byte{ 1 }, Byte{ 2 }, Byte{ 3 }, Byte{ 4 } };
+
+        CHECK( EmbeddedImageExtension( "jpg", g_pngBytes ) == "png" );
+        CHECK( EmbeddedImageExtension( "", jpg ) == "jpg" );
+        CHECK( EmbeddedImageExtension( "png", ktx2 ) == "ktx2" );
+        CHECK( EmbeddedImageExtension( "", webp ) == "webp" );
+        CHECK( EmbeddedImageExtension( "TGA", unknown ) == "tga" );
+        CHECK( EmbeddedImageExtension( "", unknown ).empty() );
+        CHECK( EmbeddedImageExtension( "../x", unknown ).empty() );
+    }
+
+    TEST_CASE( "A model's textures are found next to the model file at the authored path", "[mesh_import][materials]" )
+    {
+        using namespace DVDConverter::detail;
+
+        const ScopedImportDirectory directory;
+        const ResourcePath modelDirectory = directory._path / "Model" / "glTF";
+        WriteTestFile( modelDirectory, "base.png", g_pngBytes );
+        WriteTestFile( modelDirectory / "images", "with space.png", g_pngBytes );
+
+        TextureSearch search
+        {
+            ._modelDirectory = modelDirectory,
+            ._textureFolderName = ResourcePath{ "glTF" },
+            ._embeddedDirectory = directory._path / "embedded"
+        };
+
+        ResourcePath path;
+        string name;
+
+        SECTION( "A file beside the model" )
+        {
+            REQUIRE( FindTextureFile( nullptr, search, "base.png", path, name ) );
+            CHECK( path == modelDirectory );
+            CHECK( name == "base.png" );
+        }
+
+        SECTION( "A sub-folder and an escaped name keep the case the model authored" )
+        {
+            REQUIRE( FindTextureFile( nullptr, search, "images/with%20space.png", path, name ) );
+            CHECK( path == modelDirectory / "images" );
+            CHECK( name == "with space.png" );
+
+            REQUIRE( FindTextureFile( nullptr, search, "images\\with space.png", path, name ) );
+            CHECK( path == modelDirectory / "images" );
+            CHECK( name == "with space.png" );
+        }
+
+        SECTION( "A missing file is reported, not invented" )
+        {
+            CHECK_FALSE( FindTextureFile( nullptr, search, "divide-test-missing-texture.png", path, name ) );
+            CHECK( name.empty() );
+        }
+    }
+
+    TEST_CASE( "An image stored inside a model file is written once to the embedded folder", "[mesh_import][materials]" )
+    {
+        using namespace DVDConverter::detail;
+
+        const ScopedImportDirectory directory;
+
+        aiScene scene;
+        scene.mNumTextures = 2u;
+        scene.mTextures = new aiTexture*[2u];
+        for ( U32 i = 0u; i < 2u; ++i )
+        {
+            aiTexture* texture = new aiTexture();
+            texture->mHeight = 0u;
+            texture->mWidth = to_U32( std::size( g_pngBytes ) );
+            texture->pcData = new aiTexel[( std::size( g_pngBytes ) + sizeof( aiTexel ) - 1u ) / sizeof( aiTexel )];
+            std::memcpy( texture->pcData, g_pngBytes, std::size( g_pngBytes ) );
+            scene.mTextures[i] = texture;
+        }
+
+        TextureSearch search
+        {
+            ._modelDirectory = directory._path,
+            ._textureFolderName = ResourcePath{ "unused" },
+            ._embeddedDirectory = directory._path / "Model.glb.embedded"
+        };
+
+        ResourcePath path;
+        string name;
+        REQUIRE( FindTextureFile( &scene, search, "*1", path, name ) );
+        CHECK( path == search._embeddedDirectory );
+        CHECK( name == "1.png" );
+        REQUIRE( fileExists( path, name ) );
+        CHECK_FALSE( fileExists( path, "0.png" ) );
+
+        Byte content[std::size( g_pngBytes )]{};
+        size_t contentSize = std::size( content );
+        REQUIRE( readFile( path, name, FileType::BINARY, content, contentSize ) == FileError::NONE );
+        CHECK( contentSize == std::size( g_pngBytes ) );
+        CHECK( std::equal( std::begin( content ), std::end( content ), std::begin( g_pngBytes ) ) );
+
+        // A second reference in the same import reuses the file: removing it shows nothing writes it again.
+        REQUIRE( deleteFile( path, name ) == FileError::NONE );
+        REQUIRE( FindTextureFile( &scene, search, "*1", path, name ) );
+        CHECK_FALSE( fileExists( path, name ) );
+
+        SECTION( "An uncompressed embedded image is not supported" )
+        {
+            scene.mTextures[0]->mHeight = 1u;
+            CHECK_FALSE( FindTextureFile( &scene, search, "*0", path, name ) );
+        }
     }
 }

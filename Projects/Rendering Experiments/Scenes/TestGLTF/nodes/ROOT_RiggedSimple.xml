@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>glTF-Sample-Assets/Models/RiggedSimple/glTF-Binary/RiggedSimple.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-14.935136" y="7.84" z="5.675085"/>
+        <orientation x="90" y="-21.536362" z="180"/>
+        <scale x="0.262291" y="0.262291" z="0.262291"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

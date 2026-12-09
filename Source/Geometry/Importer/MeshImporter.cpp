@@ -23,7 +23,7 @@
 namespace Divide {
 
 namespace {
-    constexpr U16 BYTE_BUFFER_VERSION = 6u;
+    constexpr U16 BYTE_BUFFER_VERSION = 7u;
     static_assert(Import::MAX_LOD_LEVELS <= Object3D::MAX_GEOMETRY_PARTITIONS);
     const char* g_parsedAssetGeometryExt = "DVDGeom";
     const char* g_parsedAssetAnimationExt = "DVDAnim";
@@ -32,10 +32,18 @@ namespace {
     // ImportData::_cacheName stays empty for a model without import settings: DVDConverter::Load keys on that.
     [[nodiscard]] string FlatCacheFileName( const Import::ImportData& data )
     {
-        string name = data._cacheName.empty() ? string{ data.modelName().c_str() } : data._cacheName;
-        std::ranges::replace( name, '/', '_' );
-        std::ranges::replace( name, '\\', '_' );
-        return name;
+        return Import::FlatCacheName( data._cacheName.empty() ? std::string_view{ data.modelName().c_str() } : std::string_view{ data._cacheName } );
+    }
+};
+
+namespace Import
+{
+    string FlatCacheName( const std::string_view name )
+    {
+        string flatName{ name };
+        std::ranges::replace( flatName, '/', '_' );
+        std::ranges::replace( flatName, '\\', '_' );
+        return flatName;
     }
 };
 
@@ -227,6 +235,7 @@ namespace Import
     {
         dataOut << _ignoreTexDiffuseAlpha;
         dataOut << _doubleSided;
+        dataOut << to_U32(_alphaMode);
         dataOut << _name;
         dataOut << to_U32(_shadingMode);
         dataOut << to_U32(_bumpMethod);
@@ -260,6 +269,7 @@ namespace Import
 
         dataIn >> _ignoreTexDiffuseAlpha;
         dataIn >> _doubleSided;
+        dataIn >> temp; _alphaMode = temp < to_U32(AlphaMode::COUNT) ? static_cast<AlphaMode>(temp) : AlphaMode::FROM_CONTENT;
         dataIn >> _name;
         dataIn >> temp; _shadingMode = static_cast<ShadingMode>(temp);
         dataIn >> temp; _bumpMethod = static_cast<BumpMethod>(temp);
@@ -422,6 +432,9 @@ namespace Import
             
             // Submesh is created as a resource when added to the SceneGraph
             ResourceDescriptor<SubMesh> subMeshDescriptor( subMeshData.name().c_str() );
+            // Submesh names repeat between models: the model file makes the resource unique.
+            subMeshDescriptor.assetLocation( mesh->assetLocation() );
+            subMeshDescriptor.assetName( mesh->assetName() );
             subMeshDescriptor.data(
             { 
                 boneCount,
@@ -452,7 +465,7 @@ namespace Import
 
                 if (tempSubMesh->getMaterialTemplate() == INVALID_HANDLE<Material>)
                 {
-                    tempSubMesh->setMaterialTemplate(loadSubMeshMaterial(subMeshData._material, tempMeshData.fromFile(), skinningMode, taskCounter), attributes );
+                    tempSubMesh->setMaterialTemplate(loadSubMeshMaterial(*mesh, subMeshData._material, tempMeshData.fromFile(), skinningMode, taskCounter), attributes );
                 }
             }
         }
@@ -510,10 +523,16 @@ namespace Import
     }
 
     /// Load the material for the current SubMesh
-    Handle<Material> MeshImporter::loadSubMeshMaterial( const Import::MaterialData& importData, const bool loadedFromCache, const SkinningMode skinningMode, std::atomic_uint& taskCounter)
+    Handle<Material> MeshImporter::loadSubMeshMaterial( const Mesh& mesh, const Import::MaterialData& importData, const bool loadedFromCache, const SkinningMode skinningMode, std::atomic_uint& taskCounter)
     {
+        // Material names repeat between models ("Material", "Default"): the model file makes the resource unique,
+        // while submeshes of one model still share a material.
+        ResourceDescriptor<Material> materialDescriptor( importData.name().c_str() );
+        materialDescriptor.assetLocation( mesh.assetLocation() );
+        materialDescriptor.assetName( mesh.assetName() );
+
         bool wasInCache = false;
-        Handle<Material> tempMaterialHandle = CreateResource(ResourceDescriptor<Material>(importData.name().c_str()), wasInCache);
+        Handle<Material> tempMaterialHandle = CreateResource( materialDescriptor, wasInCache );
         if (wasInCache)
         {
             return tempMaterialHandle;
@@ -541,6 +560,26 @@ namespace Import
         tempMaterial->properties().shadingMode(importData.shadingMode());
         tempMaterial->properties().bumpMethod(importData.bumpMethod());
         tempMaterial->properties().doubleSided(importData.doubleSided());
+
+        switch ( importData.alphaMode() )
+        {
+            case Import::AlphaMode::SOLID:
+            {
+                tempMaterial->properties().toggleTransparency( false );
+            } break;
+            case Import::AlphaMode::CUTOUT:
+            {
+                tempMaterial->properties().toggleTransparency( true );
+                tempMaterial->properties().alphaTested( true );
+            } break;
+            case Import::AlphaMode::BLENDED:
+            {
+                tempMaterial->properties().toggleTransparency( true );
+                tempMaterial->properties().alphaTested( false );
+            } break;
+            case Import::AlphaMode::FROM_CONTENT:
+            case Import::AlphaMode::COUNT: break;
+        }
 
         SamplerDescriptor textureSampler = {};
 

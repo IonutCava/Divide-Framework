@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/IridescenceAbalone/glTF-Binary/IridescenceAbalone.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-7.335136" y="0.375389" z="7.275085"/>
+        <orientation x="0" y="68.371563" z="0"/>
+        <scale x="5.337992" y="5.337992" z="5.337992"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

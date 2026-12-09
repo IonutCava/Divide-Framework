@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/SciFiHelmet/glTF/SciFiHelmet.gltf</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="16.664864" y="7.283499" z="7.675085"/>
+        <orientation x="180" y="-67.494263" z="180"/>
+        <scale x="0.44114" y="0.44114" z="0.44114"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

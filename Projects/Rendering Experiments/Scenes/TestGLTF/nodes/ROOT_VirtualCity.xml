@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>glTF-Sample-Assets/Models/VirtualCity/glTF-Binary/VirtualCity.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="9.873854" y="6.647949" z="-7.925699"/>
+        <orientation x="-90" y="-85.016608" z="0"/>
+        <scale x="0.000161" y="0.000161" z="0.000161"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/NodeVisibilityTest/glTF-Binary/NodeVisibilityTest.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="3.548349" y="0.1475" z="4.529746"/>
+        <orientation x="180" y="-83.680552" z="180"/>
+        <scale x="0.09375" y="0.09375" z="0.09375"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

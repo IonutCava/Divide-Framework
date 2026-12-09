@@ -1012,17 +1012,32 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     stbi_set_flip_vertically_on_load_thread(UseUpperLeftOrigin() ? 0 : 1); //< If TRUE: flip the image vertically, so the first pixel in the output array is the bottom left
 
     _hasDummyAlphaChannel = false;
+    bool expandToRGBA = false;
     {
         I32 x, y, n;
-        if (stbi_info_from_file(f, &x, &y, &n) && n == 3)
+        if (stbi_info_from_file(f, &x, &y, &n))
         {
-            _hasDummyAlphaChannel = true;
-            _ignoreAlphaChannelTransparency = true;
-            Console::warnfn(LOCALE_STR("WARN_IMAGETOOLS_RGB_FORMAT"), fullPath);
+            if (n == 3)
+            {
+                _hasDummyAlphaChannel = true;
+                _ignoreAlphaChannelTransparency = true;
+                expandToRGBA = true;
+                Console::warnfn(LOCALE_STR("WARN_IMAGETOOLS_RGB_FORMAT"), fullPath);
+            }
+            else if (srgb && (n == 1 || n == 2))
+            {
+                // There is no sRGB format with one or two channels: a greyscale colour image becomes RGBA.
+                expandToRGBA = true;
+                if (n == 1)
+                {
+                    _hasDummyAlphaChannel = true;
+                    _ignoreAlphaChannelTransparency = true;
+                }
+            }
         }
     }
 
-    const auto req_comp = _hasDummyAlphaChannel ? STBI_rgb_alpha : STBI_default;
+    const auto req_comp = expandToRGBA ? STBI_rgb_alpha : STBI_default;
     switch ( _sourceDataType )
     {
         case SourceDataType::FLOAT:
@@ -1049,7 +1064,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         return false;
     }
 
-    if (_hasDummyAlphaChannel)
+    if (expandToRGBA)
     {
         comp = req_comp;
     }

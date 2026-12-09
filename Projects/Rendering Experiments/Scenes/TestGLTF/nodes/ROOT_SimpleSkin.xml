@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>glTF-Sample-Assets/Models/SimpleSkin/glTF/SimpleSkin.gltf</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-2.935136" y="-0.04" z="5.275085"/>
+        <orientation x="180" y="-87.338427" z="180"/>
+        <scale x="1.2" y="1.2" z="1.2"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

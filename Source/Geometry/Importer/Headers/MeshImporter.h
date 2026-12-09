@@ -67,6 +67,16 @@ namespace Divide {
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
 
+        /// How a material's alpha is drawn. Formats that do not say leave it to the material, which reads its colour and textures.
+        enum class AlphaMode : U8
+        {
+            FROM_CONTENT = 0, ///< The model does not say
+            SOLID,            ///< glTF OPAQUE: alpha is ignored
+            CUTOUT,           ///< glTF MASK: a depth-writing cutout
+            BLENDED,          ///< glTF BLEND: blended over what is behind it
+            COUNT
+        };
+
         struct TextureEntry {
             bool serialize(ByteBuffer& dataOut) const;
             bool deserialize(ByteBuffer& dataIn);
@@ -94,6 +104,7 @@ namespace Divide {
 
             PROPERTY_RW(bool, ignoreTexDiffuseAlpha, false);
             PROPERTY_RW(bool, doubleSided, true);
+            PROPERTY_RW(AlphaMode, alphaMode, AlphaMode::FROM_CONTENT);
             PROPERTY_RW(Str<128>, name);
             PROPERTY_RW(ShadingMode, shadingMode, ShadingMode::FLAT);
             PROPERTY_RW(BumpMethod,  bumpMethod, BumpMethod::NONE);
@@ -179,6 +190,9 @@ namespace Divide {
             PROPERTY_RW(bool, fromFile, false);
             bool _useDualQuatAnimation{true};
         };
+
+        /// Cache files sit directly in the geometry cache folder: a model path becomes one file name.
+        [[nodiscard]] string FlatCacheName( std::string_view name );
     };
 
     FWD_DECLARE_MANAGED_CLASS(Material);
@@ -190,7 +204,7 @@ namespace Divide {
 
         protected:
             static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut);
-            static Handle<Material> loadSubMeshMaterial(const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
+            static Handle<Material> loadSubMeshMaterial(const Mesh& mesh, const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
     };
 
 };  // namespace Divide
