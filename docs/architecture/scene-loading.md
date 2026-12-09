@@ -126,13 +126,15 @@ longer has that node, it logs `WARN_SCENE_GENERATED_NODE_MISSING` once, skips
 the entry and every generated entry below it, and loads the nodes that were
 added below it by hand under the parent, from the node files they were saved
 with (named after their saved parent). The next save writes them under their
-new parent. `SUBMESH` entries likewise restore
-the existing submesh node.
+new parent. `SUBMESH` entries likewise restore the existing submesh node.
 
-Node files are named `<parent>_<name>.xml`, so generated siblings that share a
-name (two glTF nodes both named `Wheel` under `Car`) share one node file: each
-is found by its `sameNameIndex`, but the last one saved sets the transform all
-of them load.
+Node files are named `<parent>_<name>.xml`, so siblings that share a name share
+one node file, and the last one saved sets the state all of them load. Two glTF
+nodes both named `Wheel` under `Car` are each found by their `sameNameIndex`
+but load one transform. A hand-added node moved up from a missing generated
+node joins its new parent's children, so it shares a file with a child of the
+same name already there.
+
 
 Version 1 files have no `generated` marks, so every `TRANSFORM` entry in them,
 including the copies of a model's hierarchy that old saves wrote, still creates a
