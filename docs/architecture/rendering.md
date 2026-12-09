@@ -850,6 +850,56 @@ conventions; change them together.
   field that scales all three channels, and has no colour picker for it: a
   picker would clamp the value back to one.
 
+### Material extension blocks
+
+Optional per-material data that most materials do not need lives in one
+shared GPU buffer of `float4`, not in `NodeMaterialData`, so a material that
+uses none of it pays nothing per node. Texture transforms
+(`KHR_texture_transform`, see [glTF import](asset-pipeline.md#gltf-import))
+are the first section. Later glTF material extensions (sheen, clearcoat,
+specular) are planned as further sections of the same block.
+
+- **Owner:** `MaterialExtensionPool` (`Material::ExtensionPool()`), filled by
+  `Material::updateExtensionBlock` when a material's textures, UV sets or
+  transforms change, never per frame. Identical blocks are shared and
+  reference counted; released space is reused first fit, and the tail
+  shrinks.
+- **Offset:** `NodeMaterialData::_factors.w` holds the block's offset in
+  `float4` units as uint bits (`dvd_ExtensionOffset`). 0 means no block:
+  offset 0 of the buffer is a reserved zero header.
+- **Header** (one `float4`, uint bits): `x` = feature bits
+  (`MaterialExtensions::Feature`, `TEXTURE_TRANSFORMS` = 1), `y` = mask of
+  texture slots with a transform (one bit per `TextureSlot`), `z` and `w`
+  reserved, 0.
+- **Transforms:** after the header, two `float4` per set bit of the mask, in
+  ascending slot order: `(row0.xyz, 0)` and `(row1.xyz, 0)` of the 2x3
+  affine `ToAffine` builds (`u' = dot(row0.xy, uv) + row0.z`, the same with
+  `row1` for `v'`). A slot's pair is at `offset + 1 + 2 * bitCount(mask &
+  ((1 << slot) - 1))`. Identity transforms and slots without a texture get
+  no entry.
+- **UV sets:** not in the block. One bit per texture slot in the top 16 bits
+  of `NodeMaterialData::_textureOperations.w` (`dvd_UVSetMask`) selects the
+  second set (`VAR._texCoord1`).
+- **GPU buffer:** `NODE_MATERIAL_EXTENSIONS`, `PER_BATCH` binding 6, fragment
+  stage, ring-buffered like the material buffer.
+  `RenderPassExecutor::SyncMaterialExtensionBuffer` copies the changed range
+  in `PrepareGPUBuffers` and `FlushBuffersToGPU` uploads it.
+- **Shaders:** `SLOT_UV(uv, slot)` (`fragmentatoms/materialData.frag`) picks
+  the slot's set and applies its transform. It compiles to the plain UV unless
+  the material defines `USE_SECOND_UV` (the mesh has a `TEXCOORD1` attribute)
+  or `USE_TEXTURE_TRANSFORM` (the material has a block), so other materials
+  keep their shaders and their cost.
+- **Inspection:** the editor's material panel lists each texture slot's UV set
+  and transform under "Texture UV mapping".
+
+Budget: no frame time or memory for scenes whose materials use neither
+feature. A transformed material costs 16 bytes of header plus 32 bytes per
+transformed slot, shared between identical materials, and the buffer starts
+at 64 `float4` (1 KiB) per ring slot and doubles when it fills. A mesh that
+samples the second set stores 8 more bytes per vertex. In the shader, a
+transformed texture costs one storage buffer read pair and two dot products
+per sample; the second set costs one more interpolated `vec2`.
+
 ### Specular anti-aliasing
 
 A highlight narrower than a pixel flickers as the camera or the surface moves.
@@ -1106,18 +1156,19 @@ Validate with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments"
 of the Khronos glTF Sample Assets that the engine can show
 (`assets/models/glTF-Sample-Assets/`, see its `README.md` for the licences, the
 stored variants and the models left out). It is the import and shading
-regression scene for glTF, and a load test: 134 models, about 525 MB of source
+regression scene for glTF, and a load test: 137 models, about 536 MB of source
 files. `BrainStem`, `CesiumMan` and `Duck` are stored Draco-compressed, so the
 scene fails if a build loses the Draco decoder. Its contract:
 
 - **Sponza:** the hall, drawn at twice its authored size (node scale 0.016) so
   the other models fit on its floors with room between them.
-- **Models:** the 133 other models stand on Sponza's ground floor (75) and
-  first gallery (58). Each is scaled to fit a cylinder 1.5 m wide and 2.4 m
+- **Models:** the 136 other models stand on Sponza's ground floor (76) and
+  first gallery (60). Each is scaled to fit a cylinder 1.5 m wide and 2.4 m
   tall, stands on the floor and is turned towards the camera, within 30
   degrees. Positions and turns come from a fixed seed, so the scene looks
   scattered and is the same on every run. Slots keep 1.8 m between centres and
-  stay clear of walls, columns and props.
+  stay clear of walls, columns and props. Models added later take free slots
+  from the same seeded set, so the earlier models keep their places.
 - **Node files:** one `nodes/ROOT_<Name>.xml` per model, written by a generator
   script that is not in the repository. The node transform replaces the
   transform of the model's root node (`Mesh::postLoad` applies the root
@@ -1160,6 +1211,11 @@ Expected results:
   their colours, and the relief of its walls and floor is lit from the correct
   side (the tangent sign, see [glTF import](asset-pipeline.md#gltf-import)).
 - Text and logos on the test models read the right way round.
+- Texture transforms and UV sets: every arrow of `TextureTransformTest` points
+  at a green marker, every cell of `TextureTransformMultiTest` shows a tick,
+  `MultiUVTest` shows the glTF logo from its second UV set, and the fabric of
+  `GlamVelvetSofa`, `SheenChair` and `SheenCloth` is tiled finely, not
+  stretched. The sheen models are drawn without their sheen lobe.
 - Models that test a feature the engine lacks are drawn with the fallback the
   format defines, for example opaque spheres in the transmission and IOR
   grids. [glTF import](asset-pipeline.md#gltf-import) lists those features.
