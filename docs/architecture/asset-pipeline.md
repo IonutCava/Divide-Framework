@@ -79,7 +79,9 @@ uninitialized mip levels. Upload sizes are measured in bytes.
 Texture creation proceeds through decode/load, format and mip selection,
 `prepareTextureData()`, backend upload, and final submission. OpenGL uses
 immutable storage and direct uploads. Vulkan uses image allocations, staging
-buffers, copies, and explicit layout transitions. See [GPU resources](gpu-resources.md)
+buffers, copies, and explicit layout transitions. Render-target attachments
+never upload texels, so `Texture::createWithData()` creates and transitions
+them without building a CPU `ImageData` of the full image. See [GPU resources](gpu-resources.md)
 for backend memory and lifetime rules, and [Threading](threading.md) for
 background cache work.
 

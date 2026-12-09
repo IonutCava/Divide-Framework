@@ -10,6 +10,11 @@
 
 namespace Divide {
 
+namespace
+{
+    thread_local fixed_vector<size_t, 8, true> g_ownedLoadHashes;
+}
+
 SharedMutex ResourceLoadLock::s_hashLock;
 fixed_vector<size_t, 64, true> ResourceLoadLock::s_loadingHashes;
 
@@ -19,6 +24,11 @@ vector<ResourcePoolBase*> ResourceCache::s_resourcePools;
 ResourceLoadLock::ResourceLoadLock(const size_t hash, PlatformContext& context)
     : _loadingHash(hash)
 {
+    if ( eastl::find( g_ownedLoadHashes.cbegin(), g_ownedLoadHashes.cend(), _loadingHash ) != g_ownedLoadHashes.cend() )
+    {
+        DIVIDE_UNEXPECTED_CALL_MSG( "ResourceLoadLock: a task stolen during a wait requested a resource this thread is already loading" );
+    }
+
     while (!SetLoading(_loadingHash))
     {
         if ( Runtime::isMainThread() )
@@ -30,10 +40,17 @@ ResourceLoadLock::ResourceLoadLock(const size_t hash, PlatformContext& context)
             std::this_thread::yield();
         }
     }
+
+    // The lock is not reentrant: a stolen Parallel_For partition, such as another scene root child, could ask for this hash and spin forever
+    TaskPool::PushParallelForHelperBlock();
+    g_ownedLoadHashes.push_back( _loadingHash );
 }
 
 ResourceLoadLock::~ResourceLoadLock()
 {
+    DIVIDE_ASSERT( !g_ownedLoadHashes.empty() && g_ownedLoadHashes.back() == _loadingHash );
+    g_ownedLoadHashes.pop_back();
+    TaskPool::PopParallelForHelperBlock();
     DIVIDE_EXPECTED_CALL_MSG( SetLoadingFinished(_loadingHash),  "ResourceLoadLock failed to remove a resource lock!" );
 }
 
