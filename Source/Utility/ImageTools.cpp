@@ -148,6 +148,16 @@ bool DDSCache::WritesCancelled() noexcept
     return s_cacheWritesCancelled.load( std::memory_order_acquire );
 }
 
+TaskPoolType DDSCache::ConversionPool() noexcept
+{
+    return TaskPoolType::LOW_PRIORITY;
+}
+
+TaskPriority DDSCache::ConversionPriority() noexcept
+{
+    return TaskPriority::DONT_CARE_NO_IDLE;
+}
+
 DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std::string_view cacheFileName,
                                       const std::function<bool( const ResourcePath& )>& generate )
 {
@@ -800,6 +810,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         const string cacheFileName = DDSCacheFileName( _name, options, srgb, sourceHasAlpha );
         const ResourcePath cacheFilePath = cachePath / cacheFileName;
 
+        TaskPool& conversionPool = context.taskPool( DDSCache::ConversionPool() );
         Task* ddsConversionTask = nullptr;
         if ( !fileExists(ResourcePath{ cacheFilePath }) )
         {
@@ -864,11 +875,11 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                 }
             });
 
-            context.taskPool(TaskPoolType::HIGH_PRIORITY).enqueue
+            conversionPool.enqueue
             (
                 *ddsConversionTask,
                 options._waitForDDSConversion ? TaskPriority::REALTIME
-                                              : TaskPriority::DONT_CARE 
+                                              : DDSCache::ConversionPriority()
             );
         }
 
@@ -881,7 +892,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                 // ... in which case, see if we need to wait for it
                 if (options._waitForDDSConversion || _loadingData._loadedDDSData) 
                 {
-                    context.taskPool(TaskPoolType::HIGH_PRIORITY).wait( *ddsConversionTask );
+                    conversionPool.wait( *ddsConversionTask );
                     ddsConversionTask = nullptr;
                 }
             }

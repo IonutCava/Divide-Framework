@@ -135,16 +135,45 @@ Authored `.dds` files bypass the cache. `ImageData::loadDDS` reads them with
 The encoder keeps no per-context state: `TextureCompression` initialises
 basisu's tables once per process, so conversions run in parallel without locks.
 
-Background DDS conversions run on the high-priority pool and can take minutes
-for large textures in Debug builds. `Kernel::shutdown` calls
-`ImageTools::DDSCache::CancelWrites()` before it drains the task pools.
-`DDSCache::Write` then returns `WriteStatus::CANCELLED` without generating, or
-discards the temporary file of a running conversion, so a cancelled entry is
-never published and is converted again on a later run. Conversions set
+Background DDS conversions can take minutes for large textures in Debug builds,
+so they never share a pool with frame work. `ImageData::loadFromFile` queues
+them on the pool `DDSCache::ConversionPool()` returns (`LOW_PRIORITY`) with
+`DDSCache::ConversionPriority()` (`TaskPriority::DONT_CARE_NO_IDLE`). Nothing
+else changes what that pool offers the frame:
+
+- `SceneGraph::sceneUpdate` and the other frame `Parallel_For` loops run on
+  `HIGH_PRIORITY`. Conversions never occupy its workers, so those loops keep
+  their helpers, and `Project::onFrameStart`'s `waitForAllTasks` after a scene
+  switch no longer waits behind a backlog of encodes.
+- `DONT_CARE_NO_IDLE` keeps a task wait on the conversion pool from starting an
+  encode on the waiting thread. `ProjectManager` queues deferred scene saves at
+  `TaskPriority::HIGH` on that pool, which jumps the conversion backlog, so a
+  manual save that waits for an autosave never waits for encodes. Shader cache
+  writes and variant pruning queue at the default priority and run after the
+  backlog drains.
+- A load that needs the converted file at once (`ImportOptions::_waitForDDSConversion`,
+  and later layers of an array whose first layer came from the cache) runs the
+  conversion inline on the loading thread with `TaskPriority::REALTIME`, and
+  waits on the same pool object.
+- The conversion pool has `ThreadPoolSizing::LOW_PRIORITY_WORKERS` workers, so
+  at most that many encodes run at once. A cold cache is filled over several
+  runs rather than at the cost of frame time.
+
+`Kernel::shutdown` calls `ImageTools::DDSCache::CancelWrites()` before it
+drains the task pools. `DDSCache::Write` then returns `WriteStatus::CANCELLED`
+without generating, or discards the temporary file of a running conversion, so
+a cancelled entry is never published, no `.tmp` file is left behind, and the
+entry is converted again on a later run. Conversions set
 `CompressionSettings::_stop` to `DDSCache::WritesCancelled`, and
 `CompressMipChain` polls it before each level and between batches of
 `Config::TextureCache::ENCODE_BATCH_BLOCKS` blocks, so a running encode stops
-within one batch. `ImageTools::OnStartup` re-enables writes.
+within one batch. Conversions that are still queued return `CANCELLED` as soon
+as a worker takes them. The shutdown budget is therefore at most one in-flight
+conversion step per conversion worker: an STB decode, one mip level, one encode
+batch or the file write. It does not depend on how many conversions are queued.
+A scene switch does not cancel anything: queued conversions keep filling the
+cache for later loads, and nothing waits for them.
+`ImageTools::OnStartup` re-enables writes.
 
 Texture caches live in `Cache/TextureData_v<N>`, where `N` is
 `Config::TextureCache::VERSION` in `Source/EngineConfig.h`. Bump it when cached

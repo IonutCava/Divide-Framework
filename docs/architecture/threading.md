@@ -68,6 +68,18 @@ completion callbacks. Queue background work that must never be stolen by a
 task wait (such as navmesh generation and region rebuilds) with
 `TaskPriority::DONT_CARE_NO_IDLE`.
 
+Long background work gets its own lane. DDS cache conversions
+(`ImageTools::DDSCache::ConversionPool()`) run on the `LOW_PRIORITY` pool at
+`TaskPriority::DONT_CARE_NO_IDLE`, never on `HIGH_PRIORITY`: that pool runs the
+scene-graph update `Parallel_For` loops, and a frame-thread wait on it would
+otherwise pick up a whole texture encode, or wait for the backlog to drain after
+a scene switch. Work that must not queue behind conversions on `LOW_PRIORITY`
+(deferred scene saves) uses `TaskPriority::HIGH`, which workers and waits take
+before the normal queue. Shutdown calls `ImageTools::DDSCache::CancelWrites()`
+before it drains the pools, so queued conversions finish at once and each
+conversion worker stops within one in-flight step. See
+[Asset pipeline](asset-pipeline.md#block-compression-and-the-dds-cache).
+
 A thread that holds an exclusive resource calls
 `TaskPool::PushParallelForHelperBlock()` and
 `TaskPool::PopParallelForHelperBlock()` around it. While the block is held,
