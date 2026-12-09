@@ -55,6 +55,36 @@ struct GrassPlacementSample
     U8 _channelMask = 15u;
 };
 
+struct GrassCameraPushSettings
+{
+    void saveToXML( boost::property_tree::ptree& pt ) const;
+    void loadFromXML( const boost::property_tree::ptree& pt );
+
+    static constexpr F32 MIN_RADIUS = 0.05f;
+    static constexpr F32 MIN_HEIGHT = 0.5f;
+    static constexpr F32 MAX_BEND_ANGLE = 85.f;
+    static constexpr F32 MIN_SPRING_FREQUENCY = 1.f;
+    static constexpr F32 MAX_SPRING_FREQUENCY = 3.5f;
+    static constexpr F32 MIN_SPRING_DAMPING = 0.15f;
+    static constexpr F32 MAX_SPRING_DAMPING = 0.9f;
+
+    /// Horizontal distance from the camera, in metres, at which grass still bends.
+    F32 _radius = 1.75f;
+    /// How far the blade tips lean over next to the camera, in degrees from upright.
+    F32 _bendAngle = 70.0f;
+    /// Camera height above the blade root, in metres, at which the bend fades to zero.
+    F32 _height = 4.0f;
+    /// Oscillations per second of a released blade.
+    F32 _springFrequency = 2.0f;
+    /// Damping ratio of a released blade. Low values wobble for longer.
+    F32 _springDamping = 0.35f;
+    bool _enabled = true;
+};
+
+/// The vegetation settings in a terrain node's saved XML. The terrain reads its XML before its vegetation exists,
+/// so it keeps these until the vegetation is created.
+[[nodiscard]] boost::property_tree::ptree VegetationSavedSettings( const boost::property_tree::ptree& nodeXML );
+
 template<>
 struct PropertyDescriptor<Vegetation>
 {
@@ -65,6 +95,7 @@ struct PropertyDescriptor<Vegetation>
     string billboardTextureArray = "";
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
     float4 grassScales = VECTOR4_UNIT;
+    GrassCameraPushSettings grassCameraPush{};
     float4 treeScales = VECTOR4_UNIT;
     float4 treeDensities = VECTOR4_UNIT;
     Terrain* parentTerrain = nullptr;

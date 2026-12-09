@@ -95,6 +95,93 @@ namespace Divide
         }
     }
 
+    TEST_CASE("Grass camera push settings round-trip and reject invalid values", "[vegetation][serialization]")
+    {
+        GrassCameraPushSettings settings{};
+        settings._enabled = false;
+        settings._radius = 2.5f;
+        settings._bendAngle = 55.f;
+        settings._height = 8.0f;
+        settings._springFrequency = 3.f;
+        settings._springDamping = 0.5f;
+
+        boost::property_tree::ptree tree;
+        settings.saveToXML( tree );
+
+        GrassCameraPushSettings loaded{};
+        loaded.loadFromXML( tree );
+        CHECK_FALSE( loaded._enabled );
+        CHECK( loaded._radius == Catch::Approx( settings._radius ) );
+        CHECK( loaded._bendAngle == Catch::Approx( settings._bendAngle ) );
+        CHECK( loaded._height == Catch::Approx( settings._height ) );
+        CHECK( loaded._springFrequency == Catch::Approx( settings._springFrequency ) );
+        CHECK( loaded._springDamping == Catch::Approx( settings._springDamping ) );
+
+        tree.put( "vegetation.cameraPushRadius", -1.f );
+        tree.put( "vegetation.cameraPushBendAngle", 170.f );
+        tree.put( "vegetation.cameraPushSpringFrequency", 50.f );
+        tree.put( "vegetation.cameraPushSpringDamping", 0.f );
+        loaded.loadFromXML( tree );
+        CHECK( loaded._radius == Catch::Approx( 2.5f ) );
+        CHECK( loaded._bendAngle == Catch::Approx( GrassCameraPushSettings::MAX_BEND_ANGLE ) );
+        CHECK( loaded._springFrequency == Catch::Approx( GrassCameraPushSettings::MAX_SPRING_FREQUENCY ) );
+        CHECK( loaded._springDamping == Catch::Approx( 0.5f ) );
+
+        tree.put( "vegetation.cameraPushHeight", "tall" );
+        loaded.loadFromXML( tree );
+        CHECK( loaded._height == Catch::Approx( settings._height ) );
+        CHECK( ReadVegetationTuning( tree, "vegetation.cameraPushHeight", 3.f ) == Catch::Approx( 3.f ) );
+        CHECK( ReadVegetationTuning( tree, "vegetation.missingKey", 3.f ) == Catch::Approx( 3.f ) );
+        CHECK( ReadVegetationTuning( tree, "vegetation.cameraPushSpringDamping", 3.f ) == Catch::Approx( 0.f ) );
+
+        tree.put( "vegetation.cameraPushRadius", 0.01f );
+        tree.put( "vegetation.cameraPushHeight", 0.1f );
+        loaded.loadFromXML( tree );
+        CHECK( loaded._radius == Catch::Approx( GrassCameraPushSettings::MIN_RADIUS ) );
+        CHECK( loaded._height == Catch::Approx( GrassCameraPushSettings::MIN_HEIGHT ) );
+    }
+
+    TEST_CASE( "Out-of-range vegetation tuning is clamped instead of failing the load", "[vegetation][serialization]" )
+    {
+        CHECK( ClampVegetationTuning( "frequency", 2.f, 1.f, 1.f, 3.5f, "test" ) == Catch::Approx( 2.f ) );
+        CHECK( ClampVegetationTuning( "frequency", 4.f, 1.f, 1.f, 3.5f, "test" ) == Catch::Approx( 3.5f ) );
+        CHECK( ClampVegetationTuning( "radius", -1.f, 1.75f, GrassCameraPushSettings::MIN_RADIUS, F32_MAX, "test" ) == Catch::Approx( GrassCameraPushSettings::MIN_RADIUS ) );
+        CHECK( ClampVegetationTuning( "radius", std::numeric_limits<F32>::quiet_NaN(), 1.75f, GrassCameraPushSettings::MIN_RADIUS, F32_MAX, "test" ) == Catch::Approx( 1.75f ) );
+    }
+
+    TEST_CASE( "Saved terrain node vegetation settings survive until the vegetation exists", "[vegetation][serialization]" )
+    {
+        // What Terrain::saveToXML writes: descriptor keys plus Vegetation::saveSettingsToXML.
+        GrassCameraPushSettings edited{};
+        edited._radius = 3.f;
+        edited._bendAngle = 40.f;
+        edited._enabled = false;
+        boost::property_tree::ptree nodeXML;
+        nodeXML.put( "descriptor", "main" );
+        nodeXML.put( "waterCaustics", "terrain_water_caustics.jpg" );
+        edited.saveToXML( nodeXML );
+
+        // Terrain::loadFromXML keeps only the vegetation part; Terrain::createVegetation applies it over the
+        // descriptor values before and after the vegetation is created.
+        const boost::property_tree::ptree saved = VegetationSavedSettings( nodeXML );
+        CHECK_FALSE( saved.get_optional<string>( "descriptor" ) );
+
+        GrassCameraPushSettings fromDescriptor{};
+        fromDescriptor.loadFromXML( saved );
+        CHECK_FALSE( fromDescriptor._enabled );
+        CHECK( fromDescriptor._radius == Catch::Approx( 3.f ) );
+        CHECK( fromDescriptor._bendAngle == Catch::Approx( 40.f ) );
+        CHECK( fromDescriptor._springFrequency == Catch::Approx( GrassCameraPushSettings{}._springFrequency ) );
+
+        // A node saved before the vegetation had settings keeps the descriptor values.
+        boost::property_tree::ptree oldNodeXML;
+        oldNodeXML.put( "descriptor", "main" );
+        GrassCameraPushSettings untouched{};
+        untouched._radius = 2.5f;
+        untouched.loadFromXML( VegetationSavedSettings( oldNodeXML ) );
+        CHECK( untouched._radius == Catch::Approx( 2.5f ) );
+    }
+
     TEST_CASE("Tree wind invalidates cached shadows once per frame and when wind stops", "[vegetation][wind][shadow]")
     {
         VegetationWindState state;
@@ -450,6 +537,25 @@ namespace Divide
         REQUIRE( LoadFromXML( descriptor, terrainNode, "TerrainTest" ) );
         CHECK( GetVariable( descriptor, "vegetationTextureLocation" ) == "assets/miscimages" );
         CHECK( GetVariable( descriptor, "grassBillboard1" ) == "billboardgrass0001.png" );
+        CHECK( GetVariableF( descriptor, "grassCameraPush" ) == Catch::Approx( 1.0f ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPushRadius" ) == Catch::Approx( 1.75f ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPushBendAngle" ) == Catch::Approx( 70.0f ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPushHeight" ) == Catch::Approx( 4.0f ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPushSpringFrequency" ) == Catch::Approx( 2.0f ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPushSpringDamping" ) == Catch::Approx( 0.35f ) );
+    }
+
+    TEST_CASE( "Terrain descriptors read boolean vegetation switches", "[terrain][vegetation][render_smoke]" )
+    {
+        platformInitRunListener::PlatformInit();
+        boost::property_tree::ptree terrainNode;
+        terrainNode.put( "descriptor", "featuretests" );
+        terrainNode.put( "waterCaustics", "terrain_water_caustics.jpg" );
+
+        TerrainDescriptor descriptor{};
+        Init( descriptor, "TerrainSwitchTest" );
+        REQUIRE( LoadFromXML( descriptor, terrainNode, "TerrainSwitchTest" ) );
+        CHECK( GetVariableF( descriptor, "grassCameraPush" ) == Catch::Approx( 0.0f ) );
     }
 
     // Paths::initPaths builds lowercase terrain paths; a capitalised folder only loads on case-insensitive file systems.
@@ -725,14 +831,18 @@ namespace Divide
         REQUIRE_FALSE( bounds.empty() );
         CHECK( bounds._maxScale == 2.f );
 
-        const BoundingBox grassBox = bounds.padded( VegetationGrassReach( grassExtents, bounds._maxScale, wind.x, wind.y ) );
+        const F32 cameraPushFactor = VegetationGrassCameraPushFactor( 70.f );
+        CHECK( cameraPushFactor == Catch::Approx( 2.f * std::sqrt( 2.f ) * std::sin( 35.f * to_F32( M_PI ) / 180.f ) ) );
+        CHECK( VegetationGrassCameraPushFactor( -10.f ) == 0.f );
+        const BoundingBox grassBox = bounds.padded( VegetationGrassReach( grassExtents, bounds._maxScale, wind.x, wind.y, cameraPushFactor ) );
         const BoundingBox treeBox = bounds.padded( VegetationTreeReach( cullRadius, bounds._maxScale, wind.x, wind.y ) );
         for ( const VegetationData& instance : instances )
         {
             const float3 origin = instance._positionAndScale.xyz;
             const F32 scale = instance._positionAndScale.w;
             const float3 grassCentre = origin + rotate( float3{ 0.f, grassExtents.y * scale * 0.5f, 0.f }, instance._orientationQuat );
-            CHECK( holds( grassBox, grassCentre, grassExtents.w * scale ) );
+            // The cull sphere, grown by how far a blade bent about its root can move. Matches instanceCullVegetation.glsl.
+            CHECK( holds( grassBox, grassCentre, grassExtents.w * scale + (grassExtents.w + grassExtents.y * 0.5f) * scale * cameraPushFactor ) );
 
             const F32 treeRadius = cullRadius * scale;
             CHECK( holds( treeBox, origin, treeRadius + TREE_WIND_PADDING( treeRadius, wind.length() ) ) );

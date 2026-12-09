@@ -263,6 +263,7 @@ void RenderPassManager::render(const RenderParams& params)
     {
         _context.invalidatePreviousDepthHistory( params._playerPass );
     }
+    _context.recordCameraTrail( params._playerPass, cam->snapshot()._eye, context.kernel().timingData().appCurrentTimeUS(), cameraGUID );
 
     LightPool& activeLightPool = Attorney::ProjectManagerRenderPass::lightPool(projectManager);
 
