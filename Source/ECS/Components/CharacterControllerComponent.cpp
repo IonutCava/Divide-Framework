@@ -1,6 +1,8 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/CharacterControllerComponent.h"
 
+#include "Graphs/Headers/SceneGraphNode.h"
+
 namespace Divide
 {
     namespace
