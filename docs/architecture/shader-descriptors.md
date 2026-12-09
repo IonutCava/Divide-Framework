@@ -162,6 +162,18 @@ saves a new one.
   work. Background saves are best effort, so shutdown writes the file again
   whenever the run compiled a pipeline, and leaves it untouched otherwise.
 
+  `VK_API::bindPipeline` compiles the filled pipeline only. The wireframe
+  variant of a triangle-topology graphics pipeline (`SupportsWireframeVariant`)
+  is built by `VK_API::ensureWireframePipeline` the first time a draw with
+  `CmdRenderOptions::RENDER_WIREFRAME` runs against that pipeline, from the
+  bound logical `Pipeline` and the rendering signature it was bound with, so
+  `CompiledPipeline` keeps no builder state. It is stored in
+  `CompiledPipeline::_vkPipelineWireframe`, counts towards the same cache
+  hit/miss and save-due accounting, and is destroyed with the pipeline when a
+  shader reloads. A failed build is logged once and not retried. Both backends
+  draw wireframe geometry only through that option; OpenGL switches the
+  primitive topology and has no pipeline to build.
+
 ### Counters and budgets
 
 `ShaderCache::LogStats` writes one console line at shutdown, which the smoke
@@ -190,7 +202,9 @@ Budgets, verified with `Tools/FrameworkSmokeTest.ps1` runs of
   scene, and a warm run spends under 1 s summed across loading threads on all
   of its stages. A miss is bounded only by glslang.
 - **Render thread.** A warm Vulkan run compiles nothing: every pipeline is
-  served by the pipeline cache at under 0.2 ms each on average. A warm OpenGL
+  served by the pipeline cache at under 0.2 ms each on average. A cold run
+  compiles one pipeline for each distinct draw state and never a wireframe
+  variant unless wireframe drawing is enabled. A warm OpenGL
   run still hands GLSL to the driver at first bind and relies on the driver's
   own cache, about 5 ms per program on average. Saving the
   pipeline cache copies it out of the driver on the render thread, at most once

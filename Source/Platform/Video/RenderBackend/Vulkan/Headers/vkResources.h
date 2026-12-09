@@ -114,7 +114,20 @@ struct CompiledPipeline
     VkDescriptorSetLayout* _descriptorSetlayout{ nullptr };
     bool _multiDrawCompatible{ false };
     bool _isValid{false};
+    /// A failed wireframe build is not retried by every wireframe draw
+    bool _wireframeBuildFailed{ false };
 };
+
+/// Only graphics pipelines that rasterise triangles have a wireframe variant, and it is built the first time a wireframe draw needs it
+[[nodiscard]] constexpr bool SupportsWireframeVariant( const VkPipelineBindPoint bindPoint, const PrimitiveTopology topology ) noexcept
+{
+    return bindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS &&
+           ( topology == PrimitiveTopology::TRIANGLES ||
+             topology == PrimitiveTopology::TRIANGLE_STRIP ||
+             topology == PrimitiveTopology::TRIANGLE_FAN ||
+             topology == PrimitiveTopology::TRIANGLES_ADJACENCY ||
+             topology == PrimitiveTopology::TRIANGLE_STRIP_ADJACENCY );
+}
 
 [[nodiscard]] constexpr bool IndexedIndirectBatchBuffersCompatible( const BufferUsageType first,
                                                                     const BufferUsageType second ) noexcept
