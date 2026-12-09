@@ -390,6 +390,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Material/Headers/MaterialEnums.h
                              Geometry/Material/Headers/ShaderComputeQueue.h
                              Geometry/Material/Headers/ShaderProgramInfo.h
+                             Geometry/Material/Headers/UVTransform.h
                              Geometry/Shapes/Headers/Mesh.h
                              Geometry/Shapes/Headers/Object3D.h
                              Geometry/Shapes/Headers/SubMesh.h
@@ -414,6 +415,7 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
                      Geometry/Material/MaterialProperties.cpp
                      Geometry/Material/ShaderComputeQueue.cpp
                      Geometry/Material/ShaderProgramInfo.cpp
+                     Geometry/Material/UVTransform.cpp
                      Geometry/Shapes/Mesh.cpp
                      Geometry/Shapes/Object3D.cpp
                      Geometry/Shapes/SubMesh.cpp

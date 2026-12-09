@@ -373,6 +373,10 @@ namespace Import
         dataOut << to_U32(_magFilter);
         dataOut << to_U32(_mipSampling);
         dataOut << to_U32(_operation);
+        dataOut << _uvTransform._offset;
+        dataOut << _uvTransform._scale;
+        dataOut << _uvTransform._rotation;
+        dataOut << _uvSet;
         return true;
     }
 
@@ -391,6 +395,10 @@ namespace Import
         dataIn >> data; _magFilter = static_cast<TextureFilter>(data);
         dataIn >> data; _mipSampling = static_cast<TextureMipSampling>(data);
         dataIn >> data; _operation = static_cast<TextureOperation>(data);
+        dataIn >> _uvTransform._offset;
+        dataIn >> _uvTransform._scale;
+        dataIn >> _uvTransform._rotation;
+        dataIn >> _uvSet;
         return true;
     }
 };
