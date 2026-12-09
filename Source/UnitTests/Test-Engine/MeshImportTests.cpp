@@ -1538,4 +1538,93 @@ namespace Divide
             }
         }
     }
+
+    TEST_CASE( "A material extension block lists only the transformed slots after its header", "[materials][uv_transform]" )
+    {
+        using namespace MaterialExtensions;
+
+        std::array<UVTransform, 6> transforms{};
+        std::array<bool, 6> hasTexture{ true, true, true, false, true, true };
+        vector<float4> block;
+
+        SECTION( "Identity transforms and missing textures need no block" )
+        {
+            transforms[3]._offset = { 0.5f, 0.f }; // no texture in slot 3
+            BuildBlock( transforms, hasTexture, block );
+            CHECK( block.empty() );
+        }
+
+        SECTION( "Transformed slots follow the header in slot order" )
+        {
+            transforms[1] = UVTransform{ ._offset = { 0.5f, 0.f }, ._scale = { 2.f, 1.f }, ._rotation = 0.25f };
+            transforms[4] = UVTransform{ ._scale = { 30.f, -30.f } };
+            BuildBlock( transforms, hasTexture, block );
+
+            REQUIRE( block.size() == HEADER_SIZE + 2u * TRANSFORM_STRIDE );
+            CHECK( std::bit_cast<U32>( block[0].x ) == to_base( Feature::TEXTURE_TRANSFORMS ) );
+            CHECK( std::bit_cast<U32>( block[0].y ) == ((1u << 1u) | (1u << 4u)) );
+            CHECK( block[0].z == 0.f );
+            CHECK( block[0].w == 0.f );
+
+            const UVAffine first = ToAffine( transforms[1] );
+            CHECK( block[1] == float4{ first._row0, 0.f } );
+            CHECK( block[2] == float4{ first._row1, 0.f } );
+            const UVAffine second = ToAffine( transforms[4] );
+            CHECK( block[3] == float4{ second._row0, 0.f } );
+            CHECK( block[4] == float4{ second._row1, 0.f } );
+        }
+    }
+
+    TEST_CASE( "The material extension pool shares identical blocks and reuses released space", "[materials][uv_transform]" )
+    {
+        MaterialExtensionPool pool;
+        vector<float4> mirror;
+        U32 first = 0u, last = 0u;
+
+        // Offset 0 is the reserved empty block
+        REQUIRE( pool.sync( mirror, first, last ) );
+        CHECK( pool.size() == 1u );
+        CHECK( mirror.size() == 1u );
+        CHECK( mirror[0] == float4{ 0.f, 0.f, 0.f, 0.f } );
+        CHECK_FALSE( pool.sync( mirror, first, last ) );
+
+        const vector<float4> blockA{ float4{ 1.f, 2.f, 3.f, 4.f }, float4{ 5.f, 6.f, 7.f, 8.f } };
+        const vector<float4> blockB{ float4{ 9.f, 9.f, 9.f, 9.f }, float4{ 1.f, 1.f, 1.f, 1.f }, float4{ 2.f, 2.f, 2.f, 2.f } };
+        const vector<float4> blockC{ float4{ -1.f, -2.f, -3.f, -4.f } };
+
+        const U32 a = pool.acquire( blockA );
+        const U32 b = pool.acquire( blockB );
+        CHECK( a == 1u );
+        CHECK( b == 3u );
+        CHECK( pool.acquire( blockA ) == a );
+        CHECK( pool.blockCount() == 2u );
+
+        REQUIRE( pool.sync( mirror, first, last ) );
+        CHECK( first == 1u );
+        CHECK( last == 5u );
+        REQUIRE( mirror.size() == 6u );
+        CHECK( mirror[1] == blockA[0] );
+        CHECK( mirror[5] == blockB[2] );
+
+        // Still referenced once: the block stays
+        pool.release( a );
+        CHECK( pool.blockCount() == 2u );
+        pool.release( a );
+        CHECK( pool.blockCount() == 1u );
+
+        // A smaller block fits the released space
+        const U32 c = pool.acquire( blockC );
+        CHECK( c == a );
+        REQUIRE( pool.sync( mirror, first, last ) );
+        CHECK( first == c );
+        CHECK( last == c );
+        CHECK( mirror[c] == blockC[0] );
+
+        // Releasing the tail shrinks the pool
+        pool.release( b );
+        CHECK( pool.size() == 2u );
+        pool.release( c );
+        CHECK( pool.size() == 1u );
+        CHECK( pool.blockCount() == 0u );
+    }
 }

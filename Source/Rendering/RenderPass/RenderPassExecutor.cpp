@@ -166,6 +166,7 @@ namespace Divide
     ExecutorBuffer<RenderPassExecutor::BufferMaterialData>    RenderPassExecutor::s_materialBuffer;
     ExecutorBuffer<RenderPassExecutor::BufferTransformData>   RenderPassExecutor::s_transformBuffer;
     ExecutorBuffer<RenderPassExecutor::BufferIndirectionData> RenderPassExecutor::s_indirectionBuffer;
+    ExecutorBuffer<RenderPassExecutor::BufferMaterialExtensionData> RenderPassExecutor::s_materialExtensionBuffer;
     std::atomic<size_t>                                       RenderPassExecutor::s_materialUsedSlotBound{ 0u };
     
     std::array<Pipeline*, to_base( RenderPassExecutor::OITCompositionVariant::COUNT )> RenderPassExecutor::s_OITCompositionPipelines{};
@@ -306,6 +307,10 @@ namespace Divide
         Reset(s_materialBuffer);
         Reset(s_transformBuffer);
         Reset(s_indirectionBuffer);
+        s_materialExtensionBuffer._gpuBuffer.reset();
+        s_materialExtensionBuffer._data._gpuData.clear();
+        s_materialExtensionBuffer._pendingUpdateRange.store( EMPTY_PACKED_UPDATE_RANGE, std::memory_order_release );
+        std::ranges::fill( s_materialExtensionBuffer._slotUpdateRanges, BufferUpdateRange{} );
 
         Material::OnShutdown();
     }
@@ -331,10 +336,44 @@ namespace Divide
             ResizeGPUBuffers(context, indirectionCount, transformCount, materialCount, ringLength);
             s_resizeBufferQueued = false;
         }
+        SyncMaterialExtensionBuffer( context, ringLength );
 
         s_materialBuffer._gpuBuffer->incQueue();
+        s_materialExtensionBuffer._gpuBuffer->incQueue();
         s_transformBuffer._gpuBuffer->incQueue();
         s_indirectionBuffer._gpuBuffer->incQueue();
+    }
+
+    void RenderPassExecutor::SyncMaterialExtensionBuffer( GFXDevice& context, const U16 ringLength )
+    {
+        // Small enough to cost nothing when no material has an extension block; grows by powers of two
+        constexpr size_t MIN_CAPACITY = 64u;
+
+        auto& mirror = s_materialExtensionBuffer._data._gpuData;
+        U32 firstChanged = 0u, lastChanged = 0u;
+        const bool changed = Material::ExtensionPool().sync( mirror, firstChanged, lastChanged );
+
+        ShaderBuffer* gpuBuffer = s_materialExtensionBuffer._gpuBuffer.get();
+        if ( gpuBuffer == nullptr || gpuBuffer->getPrimitiveCount() < mirror.size() || gpuBuffer->queueLength() != ringLength )
+        {
+            mirror.resize( std::max( { MIN_CAPACITY, to_size( nextPOW2( to_U32( mirror.size() ) ) ), to_size( gpuBuffer != nullptr ? gpuBuffer->getPrimitiveCount() : 0u ) } ) );
+
+            ShaderBufferDescriptor bufferDescriptor = {};
+            bufferDescriptor._updateFrequency = BufferUpdateFrequency::OCCASIONAL;
+            bufferDescriptor._usageType = BufferUsageType::UNBOUND_BUFFER;
+            bufferDescriptor._ringBufferLength = ringLength;
+            bufferDescriptor._elementCount = to_U32( mirror.size() );
+            bufferDescriptor._elementSize = sizeof( float4 );
+            bufferDescriptor._name = "NODE_MATERIAL_EXTENSIONS";
+            bufferDescriptor._initialData = { mirror.data(), mirror.size() * sizeof( float4 ) };
+
+            s_materialExtensionBuffer._gpuBuffer = context.newShaderBuffer( bufferDescriptor );
+            MarkFullBufferUpload( s_materialExtensionBuffer );
+        }
+        else if ( changed )
+        {
+            UpdateBufferRange( s_materialExtensionBuffer._pendingUpdateRange, firstChanged, lastChanged );
+        }
     }
 
     void RenderPassExecutor::FlushBuffersToGPU(GFX::MemoryBarrierCommand& memCmdInOut)
@@ -344,6 +383,10 @@ namespace Divide
         {
             PROFILE_SCOPE("buildDrawCommands - update material buffer", Profiler::Category::Graphics);
             WriteToGPUBuffer(s_materialBuffer, memCmdInOut);
+        }
+        {
+            PROFILE_SCOPE("buildDrawCommands - update material extension buffer", Profiler::Category::Graphics);
+            WriteToGPUBuffer(s_materialExtensionBuffer, memCmdInOut);
         }
         {
             PROFILE_SCOPE("buildDrawCommands - update transform buffer", Profiler::Category::Graphics);
@@ -986,6 +1029,10 @@ namespace Divide
         {
             DescriptorSetBinding& binding = AddBinding( cmd->_set, 5u, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, s_materialBuffer._gpuBuffer.get(), { 0u, s_materialBuffer._data._gpuData.size() });
+        }
+        {
+            DescriptorSetBinding& binding = AddBinding( cmd->_set, 6u, ShaderStageVisibility::FRAGMENT );
+            Set( binding._data, s_materialExtensionBuffer._gpuBuffer.get(), { 0u, s_materialExtensionBuffer._data._gpuData.size() });
         }
 
         return { queueTotalSize, cmdBuffer };

@@ -892,6 +892,10 @@ namespace Divide
             passData.append( Util::StringFormat( baseString, "_vertexColour", "_vertexColour" ) );
             passData.append( "\n#endif //USE_VERTEX_COLOUR\n" );
 
+            passData.append( "#if defined(USE_SECOND_UV)\n" );
+            passData.append( Util::StringFormat( baseString, "_texCoord1", "_texCoord1" ) );
+            passData.append( "\n#endif //USE_SECOND_UV\n" );
+
             passData.append( "}\n" );
 
             return passData;
@@ -914,6 +918,10 @@ namespace Divide
             AppendToShaderHeader( type, "#if defined(USE_VERTEX_COLOUR)" );
             AppendToShaderHeader( type, "    vec4 _vertexColour;" );
             AppendToShaderHeader( type, "#endif //USE_VERTEX_COLOUR" );
+
+            AppendToShaderHeader( type, "#if defined(USE_SECOND_UV)" );
+            AppendToShaderHeader( type, "    vec2 _texCoord1;" );
+            AppendToShaderHeader( type, "#endif //USE_SECOND_UV" );
         };
 
         // Initialize GLSW
@@ -1099,6 +1107,10 @@ namespace Divide
         AppendToShaderHeader( ShaderType::VERTEX, "#define ATTRIB_TEXCOORD1 " + Util::to_string( to_base( AttribLocation::TEXCOORD1 ) ) );
         AppendToShaderHeader( ShaderType::COUNT,  "#define ATTRIB_FREE_START 12" );
         AppendToShaderHeader( ShaderType::FRAGMENT, "#define MAX_SHININESS " + Util::to_string( Material::MAX_SHININESS ) );
+        for ( U8 slot = 0u; slot < to_U8( TextureSlot::COUNT ); ++slot )
+        {
+            AppendToShaderHeader( ShaderType::FRAGMENT, Util::StringFormat( "#define TEXTURE_SLOT_{} {}u", Names::textureSlot[slot], slot ) );
+        }
         AppendToShaderHeader( ShaderType::FRAGMENT, "#define SPECULAR_AA_PIXEL_VARIANCE " + Util::to_string( Config::SPECULAR_AA_PIXEL_VARIANCE ) );
         AppendToShaderHeader( ShaderType::FRAGMENT, "#define SPECULAR_AA_MAX_KERNEL " + Util::to_string( Config::SPECULAR_AA_MAX_KERNEL ) );
 

@@ -797,6 +797,7 @@ namespace Import
                                          CreateResource( texture, taskCounter ),
                                          textureSampler,
                                          tex.operation());
+                tempMaterial->setTextureUVMapping(static_cast<TextureSlot>(i), tex.uvSet(), tex.uvTransform());
             }
         }
 

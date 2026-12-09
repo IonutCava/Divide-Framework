@@ -43,6 +43,14 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, 5, std430) coherent ACCESS_R buffer dv
     NodeMaterialData dvd_Materials[];
 };
 
+#if defined(USE_TEXTURE_TRANSFORM)
+// Optional per-material blocks (MaterialExtensions.h). A material's block starts at dvd_ExtensionOffset; offset 0 is an empty header.
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, 6, std430) coherent ACCESS_R buffer dvd_MaterialExtensionBlock
+{
+    vec4 dvd_MaterialExtensions[];
+};
+#endif //USE_TEXTURE_TRANSFORM
+
 #endif //FRAG_SHADER
 
 #if defined(FRAG_SHADER) || defined(NEED_TEXTURE_DATA_ALL_STAGES)
