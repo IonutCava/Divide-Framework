@@ -40,21 +40,16 @@ namespace
 
     static fixed_vector<U64, 16, true> s_fileLoadingHashes;
 
-    [[nodiscard]] bool ReadWholeFile( const ResourcePath& filePath, vector<U8>& dataOut )
+    [[nodiscard]] bool ReadWholeFile( const ResourcePath& path, const std::string_view name, vector<U8>& dataOut )
     {
-        std::ifstream stream( filePath.fileSystemPath(), std::ios::binary | std::ios::ate );
-        if ( !stream )
+        U64 size = 0u;
+        if ( fileSize( path / name, size ) != FileError::NONE || size == 0u )
         {
             return false;
         }
-        const std::streamoff fileSize = stream.tellg();
-        if ( fileSize <= 0 )
-        {
-            return false;
-        }
-        dataOut.resize( to_size( fileSize ) );
-        stream.seekg( 0 );
-        return !dataOut.empty() && stream.read( reinterpret_cast<char*>(dataOut.data()), to_I64( dataOut.size() ) );
+        dataOut.resize( to_size( size ) );
+        size_t sizeRead = dataOut.size();
+        return readFile( path, name, FileType::BINARY, reinterpret_cast<Byte*>(dataOut.data()), sizeRead ) == FileError::NONE && sizeRead == dataOut.size();
     }
 
     /// Mip filtering shared by the cache conversion and uncompressed loads, so both produce the same levels
@@ -76,14 +71,13 @@ namespace
     // All platforms retain exact case; Windows' filesystem case-insensitivity does not make aliases valid.
     [[nodiscard]] U64 GuardKey( const ResourcePath& cacheFilePath )
     {
-        std::error_code error;
-        std::filesystem::path path = std::filesystem::absolute( cacheFilePath.fileSystemPath(), error );
-        if ( error )
+        ResourcePath path;
+        if ( getAbsolutePath( cacheFilePath, path ) != FileError::NONE )
         {
-            path = cacheFilePath.fileSystemPath();
+            path = cacheFilePath;
         }
 
-        const std::string key = path.lexically_normal().generic_string();
+        const std::string key = path.fileSystemPath().lexically_normal().generic_string();
         return _ID( key.c_str() );
     }
 }
@@ -379,7 +373,7 @@ string DDSCacheFileName( const std::string_view sourceName, const ImportOptions&
 ImageData::CacheLoadResult ImageData::loadDDSCache( const ResourcePath& path, const std::string_view name, const U32 sourceWidth, const U32 sourceHeight )
 {
     vector<U8> fileData;
-    if ( !ReadWholeFile( path / name, fileData ) )
+    if ( !ReadWholeFile( path, name, fileData ) )
     {
         return CacheLoadResult::INVALID;
     }
@@ -897,7 +891,7 @@ bool ImageData::loadUncooked( const ImportOptions& options, const bool srgb, con
     _hasDummyAlphaChannel = false;
 
     vector<U8> bytes;
-    if ( !ReadWholeFile( path / name, bytes ) )
+    if ( !ReadWholeFile( path, name, bytes ) )
     {
         return false;
     }
@@ -946,7 +940,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     }
     const auto readSourceBytes = [&]() -> std::span<const U8>
     {
-        if ( sourceBytes->empty() && !ReadWholeFile( sourceFilePath, *sourceBytes ) )
+        if ( sourceBytes->empty() && !ReadWholeFile( path, name, *sourceBytes ) )
         {
             return {};
         }
@@ -1651,7 +1645,7 @@ bool ImageData::loadDDS( const bool srgb, const bool alphaIsOpacity, const U16 r
     };
 
     vector<U8> fileData;
-    if ( !ReadWholeFile( filePath, fileData ) )
+    if ( !ReadWholeFile( path, name, fileData ) )
     {
         return fail( LOCALE_STR( "ERROR_UNKNOWN" ) );
     }
