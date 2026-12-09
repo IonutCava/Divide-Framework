@@ -110,6 +110,7 @@ namespace Attorney
         static void DropQueuedRecompiles( const ShaderProgram* program ) { ShaderProgram::DropQueuedRecompiles( program ); }
         static void RebuildAllShaders() { ShaderProgram::RebuildAllShaders(); }
         static auto& Programs() { return ShaderProgram::s_shaderPrograms; }
+        static Handle<ShaderProgram> RetainRegisteredProgram( const ShaderProgram* program ) { return ShaderProgram::RetainRegisteredProgram( program ); }
     };
 }
 
@@ -413,6 +414,23 @@ TEST_CASE( "Rebuilding all shaders skips the slots of unregistered programs", "[
 
     REQUIRE( queued.size() == 1u );
     CHECK( queued[0]._program == live );
+}
+
+TEST_CASE( "Shader recompiles skip programs that are no longer registered", "[shader]" )
+{
+    auto& programs = Attorney::ShaderProgramTestAccess::Programs();
+    const vector<ShaderProgram*> previousPrograms( programs.begin(), programs.end() );
+    SCOPE_EXIT
+    {
+        programs.assign( previousPrograms.begin(), previousPrograms.end() );
+    };
+    programs.clear();
+    programs.push_back( nullptr );
+
+    // Never dereferenced: an unregistered program may already be freed
+    std::array<std::byte, 1u> placeholder{};
+    const ShaderProgram* const unloaded = reinterpret_cast<const ShaderProgram*>( &placeholder[0] );
+    CHECK( Attorney::ShaderProgramTestAccess::RetainRegisteredProgram( unloaded ) == INVALID_HANDLE<ShaderProgram> );
 }
 
 TEST_CASE( "SSAO attenuates indirect lighting without dimming direct light, emission, reflections, or fog", "[shader][ssao]" )

@@ -372,19 +372,19 @@ namespace Divide
     protected:
         /// Queues the program once. A pending retry is dropped, so a new request recompiles it without the retry delay.
         static void QueueRecompile( ShaderProgram* program );
-        /// Drops the program's queued recompile and pending retry, and stops a recompile in flight from queueing a retry.
+        /// Drops the program's queued recompile and pending retry.
         static void DropQueuedRecompiles( const ShaderProgram* program );
+        /// A counted handle that keeps the program loaded, or INVALID_HANDLE if it is no longer registered
+        [[nodiscard]] static Handle<ShaderProgram> RetainRegisteredProgram( const ShaderProgram* program );
         static void EraseQueued( ShaderQueue& queue, const ShaderProgram* program );
         static void UpdateQueuedRecompileCount();
 
         static ShaderQueue s_recompileQueue;
         static ShaderQueue s_recompileFailedQueue;
-        /// Guards both recompile queues and the in-flight program. Never held while a program recompiles.
+        /// Guards both recompile queues. Never held while a program recompiles.
         /// Code that also needs s_programLock takes it first.
         static Mutex s_recompileQueueLock;
         static std::atomic_size_t s_queuedRecompileCount;
-        static const ShaderProgram* s_recompilingProgram;
-        static bool s_recompilingProgramDropped;
         /// Shader program cache
         static ShaderProgramMap s_shaderPrograms;
 

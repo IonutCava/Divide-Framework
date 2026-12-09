@@ -75,8 +75,6 @@ namespace Divide
     NO_DESTROY ShaderProgram::ShaderQueue ShaderProgram::s_recompileFailedQueue;
     Mutex ShaderProgram::s_recompileQueueLock;
     std::atomic_size_t ShaderProgram::s_queuedRecompileCount{ 0u };
-    const ShaderProgram* ShaderProgram::s_recompilingProgram{ nullptr };
-    bool ShaderProgram::s_recompilingProgramDropped{ false };
     ShaderProgram::ShaderProgramMap ShaderProgram::s_shaderPrograms;
     ShaderProgram::LastRequestedShader ShaderProgram::s_lastRequestedShaderProgram = {};
 
@@ -1403,8 +1401,12 @@ namespace Divide
             s_recompileQueue.pop();
             EraseQueued( s_recompileFailedQueue, entry._program );
             UpdateQueuedRecompileCount();
-            s_recompilingProgram = entry._program;
-            s_recompilingProgramDropped = false;
+        }
+
+        Handle<ShaderProgram> programRef = RetainRegisteredProgram( entry._program );
+        if ( programRef == INVALID_HANDLE<ShaderProgram> )
+        {
+            return;
         }
 
         const bool recompiled = entry._program->recompile();
@@ -1420,14 +1422,31 @@ namespace Divide
             }
         }
 
-        LockGuard<Mutex> lock( s_recompileQueueLock );
-        if ( !recompiled && !s_recompilingProgramDropped )
+        if ( !recompiled )
         {
+            LockGuard<Mutex> lock( s_recompileQueueLock );
             s_recompileFailedQueue.push( entry );
             UpdateQueuedRecompileCount();
         }
-        s_recompilingProgram = nullptr;
-        s_recompilingProgramDropped = false;
+
+        // If this was the last reference, unloading the program drops the retry queued above
+        DestroyResource( programRef );
+    }
+
+    Handle<ShaderProgram> ShaderProgram::RetainRegisteredProgram( const ShaderProgram* program )
+    {
+        Handle<ShaderProgram> programRef = INVALID_HANDLE<ShaderProgram>;
+        {
+            // Unloading unregisters the program under the exclusive lock, so it stays alive while this shared lock is held
+            SharedLock<SharedMutex> lock( s_programLock );
+            if ( eastl::find( s_shaderPrograms.begin(), s_shaderPrograms.end(), program ) == s_shaderPrograms.end() )
+            {
+                return INVALID_HANDLE<ShaderProgram>;
+            }
+            programRef = ResourceCache::RetainResource<ShaderProgram>( program );
+        }
+
+        return programRef;
     }
 
     void ShaderProgram::EraseQueued( ShaderQueue& queue, const ShaderProgram* program )
@@ -1471,10 +1490,6 @@ namespace Divide
         LockGuard<Mutex> lock( s_recompileQueueLock );
         EraseQueued( s_recompileQueue, program );
         EraseQueued( s_recompileFailedQueue, program );
-        if ( s_recompilingProgram == program )
-        {
-            s_recompilingProgramDropped = true;
-        }
         UpdateQueuedRecompileCount();
     }
 

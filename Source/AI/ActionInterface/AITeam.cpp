@@ -110,11 +110,6 @@ bool AITeam::update(TaskPool& parentPool, const U64 deltaTimeUS) {
     }
 
     const frame_vector<AIEntity*> entities = getFrameEntityList();
-    for (AIEntity* entity : entities) {
-        if (!Attorney::AIEntityAITeam::update(*entity, deltaTimeUS)) {
-            return false;
-        }
-    }
     const U16 entityCount = to_U16(entities.size());
     ParallelForDescriptor descriptor = {};
     descriptor._iterCount = entityCount;

@@ -31,6 +31,7 @@ GlobalWorkingMemory WarSceneAIProcessor::_globalWorkingMemory;
 NO_DESTROY DELEGATE<void, U8, const string&> WarSceneAIProcessor::_scoreCallback;
 NO_DESTROY DELEGATE<void, U8, const string&> WarSceneAIProcessor::_messageCallback;
 NO_DESTROY vector<WarSceneAIProcessor*> WarSceneAIProcessor::s_processors;
+std::array<bool, 2> WarSceneAIProcessor::s_flagMovedThisTick{ false, false };
 
 WarSceneAIProcessor::WarSceneAIProcessor(const AIType type, AIManager& parentManager)
     : AIProcessor(parentManager),
@@ -109,6 +110,7 @@ void WarSceneAIProcessor::registerFlags(SceneGraphNode* flag1, SceneGraphNode* f
 void WarSceneAIProcessor::BeginTick(const AITeam& team0, const AITeam& team1)
 {
     const std::array<const AITeam*, 2> teams{ &team0, &team1 };
+    s_flagMovedThisTick.fill(false);
     for (U8 i = 0u; i < 2u; ++i)
     {
         _globalWorkingMemory._teamAliveCount[i].value(to_U8(teams[i]->getTeamMembers().size()));
@@ -243,6 +245,7 @@ void WarSceneAIProcessor::dropEnemyFlag()
     tComp->setPosition(_entity->getPosition());
     _globalWorkingMemory._flagCarriers[ownTeamID].value(nullptr);
     _localWorkingMemory._hasEnemyFlag.value(false);
+    s_flagMovedThisTick[enemyTeamID] = true;
 }
 
 void WarSceneAIProcessor::applyDeath()
@@ -772,12 +775,13 @@ void WarSceneAIProcessor::captureEnemyFlag()
     const U32 ownTeamID = currentTeam->teamID();
     const U32 enemyTeamID = 1 - ownTeamID;
 
-    if (_globalWorkingMemory._flagCarriers[ownTeamID].value() != nullptr)
+    if (s_flagMovedThisTick[enemyTeamID] || _globalWorkingMemory._flagCarriers[ownTeamID].value() != nullptr)
     {
-        // A team mate took the flag earlier in this tick
+        // Another unit took or returned the flag earlier in this pass
         invalidateCurrentPlan();
         return;
     }
+    s_flagMovedThisTick[enemyTeamID] = true;
 
     {
         SceneGraphNode* targetNode = _entity->getUnitRef()->getBoundNode();
@@ -817,6 +821,7 @@ void WarSceneAIProcessor::scoreEnemyFlag()
     SceneGraphNode* flag = _globalWorkingMemory._flags[enemyTeamID].value();
     flag->setParent(_parentManager.parentScene().sceneGraph()->getRoot());
     flag->get<TransformComponent>()->popTransforms();
+    s_flagMovedThisTick[enemyTeamID] = true;
 
     for (const AITeam::TeamMap::value_type& member : currentTeam->getTeamMembers()) {
         _entity->sendMessage(*member.second, AIMsg::HAVE_SCORED, _entity);
@@ -830,9 +835,11 @@ void WarSceneAIProcessor::returnOwnFlag()
     const AITeam* const currentTeam = _entity->getTeam();
     const U32 teamID = currentTeam->teamID();
 
-    if (_globalWorkingMemory._flagsAtBase[teamID].value())
+    if (s_flagMovedThisTick[teamID] ||
+        _globalWorkingMemory._flagsAtBase[teamID].value() ||
+        _globalWorkingMemory._flagCarriers[1 - teamID].value() != nullptr)
     {
-        // A team mate returned it earlier in this tick
+        // Already back at base, or another unit took or returned it earlier in this pass
         return;
     }
 
@@ -840,6 +847,7 @@ void WarSceneAIProcessor::returnOwnFlag()
     flag->setParent(_parentManager.parentScene().sceneGraph()->getRoot());
     flag->get<TransformComponent>()->popTransforms();
     _globalWorkingMemory._flagsAtBase[teamID].value(true);
+    s_flagMovedThisTick[teamID] = true;
 
     const AITeam* const enemyTeam = _parentManager.getTeamByID(currentTeam->getEnemyTeamID(0));
     for (const AITeam::TeamMap::value_type& member : currentTeam->getTeamMembers())

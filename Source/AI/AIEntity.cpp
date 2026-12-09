@@ -221,9 +221,6 @@ bool AIEntity::update(const U64 deltaTimeUS) {
     }
     if (_unitRef) {
         _unitRef->update(deltaTimeUS);
-        if (!_detourCrowd) {
-            resetCrowd();
-        }
     }
     updatePosition(deltaTimeUS);
 
@@ -232,6 +229,12 @@ bool AIEntity::update(const U64 deltaTimeUS) {
 
 void AIEntity::postUpdate()
 {
+    // Joining the team's crowd adds an agent to state the whole team shares
+    if (_unitRef && !_detourCrowd)
+    {
+        resetCrowd();
+    }
+
     if (_processor)
     {
         _processor->postUpdate();

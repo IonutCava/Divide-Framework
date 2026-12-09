@@ -236,9 +236,15 @@ task. So a message sent during a tick reaches its receiver one AI tick later.
 
 After the three parallel phases, `AIManager::update` runs
 `AIProcessor::postUpdate` for every team member, one entity at a time, on the
-thread that called `AIManager::update`. During the parallel phases an entity
-may change only its own processor and send messages. It may read other
-entities, their units and state shared between entities, but not change them.
+thread that called `AIManager::update`. Each phase runs every member once.
+During the parallel phases an entity may change only its own processor, its
+own unit and node, and its own agent in the team's crowd, and send messages.
+It may read other entities, their units and state shared between entities, but
+not change them. The per-agent `DivideDtCrowd::setMoveTarget` that
+`AIEntity::updateDestination` uses writes only that agent's crowd slot; the
+crowd-wide target is set only by the overload without an agent ID. Joining a
+crowd adds an agent to the team's shared crowd, so an entity without one calls
+`AIEntity::resetCrowd` in its `postUpdate`.
 Damage to another unit, deaths, team membership, shared counters and
 scene-graph changes such as reparenting a node are recorded on the processor
 and applied in `postUpdate`. `postUpdate` may remove its own entity from the
@@ -254,8 +260,10 @@ update mutex that `AIManager::update` holds.
   tick. It also reports a wiped out team to the score callback. During the
   parallel phases the static `_globalWorkingMemory` is read only.
 - Attacks, deaths, flag capture, scoring, flag return and flag retriever counts
-  are applied in `postUpdate`, in team and member order. A capture or return
-  that a team mate already made earlier in the same pass is dropped.
+  are applied in `postUpdate`, in team and member order. Once a flag was
+  captured, scored, returned or dropped in a pass, later captures and returns
+  of that flag in the same pass are dropped. A flag the other team carries is
+  never returned.
 - `WarScene::onNodeDestroyInternal`, the scene's hook for a node that is being
   destroyed, calls `WarSceneAIProcessor::OnUnitDestroyed` for a unit node. It
   drops the flag the unit carries at its position and removes the unit from

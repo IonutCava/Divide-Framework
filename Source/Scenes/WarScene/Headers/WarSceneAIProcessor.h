@@ -288,6 +288,8 @@ class WarSceneAIProcessor final : public AIProcessor {
     bool _pendingDeath = false;
     /// Touched only on the game thread outside the parallel phases
     static vector<WarSceneAIProcessor*> s_processors;
+    /// Set when a flag is captured, scored, returned or dropped after BeginTick published its position
+    static std::array<bool, 2> s_flagMovedThisTick;
     static DELEGATE<void, U8, const string&> _scoreCallback;
     static DELEGATE<void, U8, const string&> _messageCallback;
     static GlobalWorkingMemory _globalWorkingMemory;
