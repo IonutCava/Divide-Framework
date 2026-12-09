@@ -266,3 +266,4 @@ These budgets are targets until step 3 measures the test scene.
 - Clip samples are sample-major and cover every joint.
 - Pose functions allocate nothing and read nothing but their arguments.
 - Nothing downstream of the skin palette reads clip data.
+- Every skinning path skins normals and tangents for the display pre-pass, which writes the normals that main-pass lighting reads. Only shadow and other depth-only passes may skip them. `boneTransforms.vert` does this today; the step 3 vertex-shader path and the step 4 compute pass must keep it.
