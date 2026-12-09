@@ -34,13 +34,14 @@
 #define DVD_VK_DEVICE_H_
 
 #include "vkResources.h"
+#include "Platform/Video/Headers/GPUAdapter.h"
 
 namespace Divide {
 
 class VKDevice final : NonCopyable, NonMovable
 {
     public:
-        VKDevice( vkb::Instance& instance, VkSurfaceKHR targetSurface);
+        VKDevice( vkb::Instance& instance, VkSurfaceKHR targetSurface, std::string_view preferredGPUUUID, std::string_view preferredGPUName );
         ~VKDevice();
 
         [[nodiscard]] static constexpr bool HasRequiredDynamicState3Features( const VkPhysicalDeviceExtendedDynamicState3FeaturesEXT& features ) noexcept
@@ -62,6 +63,7 @@ class VKDevice final : NonCopyable, NonMovable
 
         [[nodiscard]] const vkb::Device& getDevice() const noexcept;
         [[nodiscard]] const vkb::PhysicalDevice& getPhysicalDevice() const noexcept;
+        [[nodiscard]] const GPUSelectionState& gpuSelection() const noexcept { return _gpuSelection; }
 
         [[nodiscard]] VkCommandPool   createCommandPool(uint32_t queueFamilyIndex, VkCommandPoolCreateFlags createFlags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT) const;
         [[nodiscard]] VkResult        submitToQueue(QueueType queue, const VkSubmitInfo& submitInfo, VkFence& fence) const;
@@ -97,6 +99,7 @@ class VKDevice final : NonCopyable, NonMovable
 
         vkb::Device _device{}; // Vulkan device for commands
         vkb::PhysicalDevice _physicalDevice{}; // GPU chosen as the default device
+        GPUSelectionState _gpuSelection{};
         U32 _presentQueueIndex{ INVALID_VK_QUEUE_INDEX };
         bool _deviceFaultEnabled{ false };
         bool _deviceFaultVendorBinary{ false };
