@@ -46,7 +46,9 @@ struct Hashable
     [[nodiscard]] virtual size_t getHash() const { return _hash; }
 
   protected:
-    mutable size_t _hash{ 9999991 };
+    static constexpr size_t HASH_SEED = 9999991;
+
+    mutable size_t _hash{ HASH_SEED };
 };
 
 }  // namespace Divide
