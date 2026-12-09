@@ -25,7 +25,7 @@ namespace Divide {
 
 namespace {
     constexpr U16 BYTE_BUFFER_VERSION = Import::GEOMETRY_CACHE_VERSION;
-    constexpr U16 ANIMATION_CACHE_VERSION = 1u;
+    constexpr U16 ANIMATION_CACHE_VERSION = 2u;
     static_assert(Import::MAX_LOD_LEVELS <= Object3D::MAX_GEOMETRY_PARTITIONS);
     const char* g_parsedAssetGeometryExt = "DVDGeom";
     const char* g_parsedAssetAnimationExt = "DVDAnim";
@@ -415,6 +415,31 @@ namespace Import
                     Console::errorfn( "Unsupported mesh import settings version: {}", settingsPath );
                     return false;
                 }
+
+                if ( const auto hitVolumes = settings.get_child_optional( "import.hitVolumes" ) )
+                {
+                    dataOut._hitVolumes._defaultTag = hitVolumes->get<std::string>( "<xmlattr>.default", "" ).c_str();
+                    for ( const auto& [key, entry] : *hitVolumes )
+                    {
+                        if ( !Util::CompareIgnoreCase( key, "bone" ) )
+                        {
+                            continue;
+                        }
+
+                        const std::string bone = entry.get<std::string>( "<xmlattr>.name", "" );
+                        if ( bone.empty() )
+                        {
+                            Console::warnfn( "Mesh import settings '{}': a hitVolumes bone entry has no name and is ignored", settingsPath );
+                            continue;
+                        }
+
+                        dataOut._hitVolumes._entries.push_back(
+                        {
+                            ._bone = bone.c_str(),
+                            ._tag = entry.get<std::string>( "<xmlattr>.tag", "" ).c_str()
+                        } );
+                    }
+                }
             }
             catch ( const boost::property_tree::ptree_error& error )
             {
@@ -470,6 +495,54 @@ namespace Import
                            Time::MicrosecondsToMilliseconds<F32>(importTimer.get()));
 
         return success;
+    }
+
+    void MeshImporter::buildJointBounds( SceneAnimator& animator, const VertexBuffer& vertexBuffer, const Import::ImportData& importData )
+    {
+        const Animation::Skeleton& skeleton = animator.skeleton();
+        if ( skeleton.empty() )
+        {
+            return;
+        }
+
+        Animation::JointBoundsBuilder builder( skeleton.inverseBind() );
+        for ( const VertexBuffer::Vertex& vertex : vertexBuffer.getVertices() )
+        {
+            builder.add( vertex._position, vertex._indices, vertex._weights );
+        }
+
+        Animation::JointBounds bounds;
+        builder.finish( bounds );
+
+        const Animation::HitVolumeTagReport report = Animation::ResolveHitVolumeTags( skeleton, importData._hitVolumes, bounds );
+        for ( const string& bone : report._unknownBones )
+        {
+            if ( animator.boneByNameHash( _ID( bone.c_str() ) ) != nullptr )
+            {
+                Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is neither skinned nor animated, so it has no hit volume", importData.modelName(), bone );
+            }
+            else
+            {
+                Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is not in the model", importData.modelName(), bone );
+            }
+        }
+        for ( const string& bone : report._unskinnedBones )
+        {
+            Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which skins no vertices, so it has no hit volume", importData.modelName(), bone );
+        }
+
+        size_t sampleCount = 0u, clipBytes = 0u;
+        for ( const Animation::AnimationClip& clip : animator.clips() )
+        {
+            sampleCount += clip.sampleCount();
+            clipBytes += clip.byteSize();
+        }
+
+        Console::printfn( "Skeletal animation '{}': {} joints ({} before pruning), palette {}, {} clips, {} samples, {} clip bytes, {} hit volumes, {} unweighted vertices",
+                          importData.modelName(), skeleton.jointCount(), animator.skeletonSourceNodeCount(), skeleton.paletteSize(),
+                          animator.clips().size(), sampleCount, clipBytes, bounds.hitVolumeCount(), bounds._unweightedVertexCount );
+
+        Attorney::SceneAnimatorMeshImporter::jointBounds( animator, MOV( bounds ) );
     }
 
     bool MeshImporter::loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh )
@@ -571,6 +644,8 @@ namespace Import
                     Console::errorfn(LOCALE_STR("MESH_NOT_SAVED_TO_FILE"), tempMeshData.modelName());
                 }
             }
+
+            buildJointBounds( *animator, *mesh->geometryBuffer(), tempMeshData );
         }
 
         WAIT_FOR_CONDITION(taskCounter.load() == 0);

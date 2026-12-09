@@ -68,7 +68,7 @@ namespace Divide {
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
         /// Bump when the geometry cache layout changes
-        constexpr U16 GEOMETRY_CACHE_VERSION = 8u;
+        constexpr U16 GEOMETRY_CACHE_VERSION = 9u;
 
         /// How a material's alpha is drawn. Formats that do not say leave it to the material, which reads its colour and textures.
         enum class AlphaMode : U8
@@ -182,6 +182,8 @@ namespace Divide {
             Divide::MeshNodeData _nodeData;
             PROPERTY_RW(ResourcePath, modelPath);
             string _cacheName;
+            /// Read from the import settings at every load; tags do not change geometry, so they are not cached
+            Animation::HitVolumeTable _hitVolumes;
             vector<SubMeshData> _subMeshData;
             /// Every file the importer opened, relative to the model directory
             vector<string> _sourceFiles;
@@ -213,6 +215,7 @@ namespace Divide {
 
         protected:
             static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut);
+            static void buildJointBounds(SceneAnimator& animator, const VertexBuffer& vertexBuffer, const Import::ImportData& importData);
             static Handle<Material> loadSubMeshMaterial(const Mesh& mesh, const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
     };
 

@@ -147,6 +147,8 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
 
     void modifyBoneIndices(const U32 index, const vec4<U8> indices);
 
+    /// Normalizes the weights and packs them to UNORM bytes that sum to exactly 255, so skinned positions are convex blends
+    [[nodiscard]] static vec4<U8> PackBoneWeights(const FColour4& weights) noexcept;
     void modifyBoneWeights(const U32 index, const FColour4& weights);
 
     void modifyBoneWeights(const U32 index, const vec4<U8> packedWeights);

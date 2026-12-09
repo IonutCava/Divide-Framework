@@ -372,15 +372,52 @@ void VertexBuffer::modifyBoneIndices(const U32 index, const vec4<U8> indices)
     _refreshQueued = true;
 }
 
+vec4<U8> VertexBuffer::PackBoneWeights(const FColour4& weights) noexcept
+{
+    const F32 values[4] = { std::max(weights.x, 0.f), std::max(weights.y, 0.f), std::max(weights.z, 0.f), std::max(weights.w, 0.f) };
+    const F32 sum = values[0] + values[1] + values[2] + values[3];
+    if (sum <= 0.f)
+    {
+        return vec4<U8>{ U8_ZERO };
+    }
+
+    // Largest remainder rounding: floor every scaled weight, then hand the missing units to the largest fractions.
+    U32 packed[4] = {};
+    F32 remainders[4] = {};
+    U32 total = 0u;
+    for (U8 i = 0u; i < 4u; ++i)
+    {
+        const F32 scaled = values[i] / sum * 255.f;
+        packed[i] = std::min(to_U32(scaled), 255u);
+        remainders[i] = values[i] > 0.f ? scaled - to_F32(packed[i]) : -1.f;
+        total += packed[i];
+    }
+
+    while (total < 255u)
+    {
+        U8 best = 0u;
+        for (U8 i = 1u; i < 4u; ++i)
+        {
+            if (remainders[i] > remainders[best])
+            {
+                best = i;
+            }
+        }
+        if (remainders[best] < 0.f)
+        {
+            break;
+        }
+        ++packed[best];
+        remainders[best] = -1.f;
+        ++total;
+    }
+
+    return vec4<U8>{ to_U8(packed[0]), to_U8(packed[1]), to_U8(packed[2]), to_U8(packed[3]) };
+}
+
 void VertexBuffer::modifyBoneWeights(const U32 index, const FColour4& weights)
 {
-    modifyBoneWeights(index, vec4<U8>
-    {
-        FLOAT_TO_CHAR_UNORM(weights.x),
-        FLOAT_TO_CHAR_UNORM(weights.y),
-        FLOAT_TO_CHAR_UNORM(weights.z),
-        FLOAT_TO_CHAR_UNORM(weights.w)
-    });
+    modifyBoneWeights(index, PackBoneWeights(weights));
 }
 
 void VertexBuffer::modifyBoneWeights( const U32 index, const vec4<U8> packedWeights )

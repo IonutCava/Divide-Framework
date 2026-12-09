@@ -1,0 +1,61 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#pragma once
+#ifndef DVD_ANIMATION_CLIP_H_
+#define DVD_ANIMATION_CLIP_H_
+
+#include "Skeleton.h"
+
+namespace Divide
+{
+    class AnimEvaluator;
+}
+
+namespace Divide::Animation
+{
+    class AnimationClip;
+
+    /// Returns the rate of the regular grid every key lies on, or 0 if the keys lie on no grid
+    [[nodiscard]] F32 DetectKeyGridRate( const AnimEvaluator& source ) noexcept;
+    /// Applies the sample rate rule in docs/architecture/animation.md to a key grid rate (0 means no grid)
+    [[nodiscard]] F32 ChooseSampleRate( F32 keyGridRateHz ) noexcept;
+    [[nodiscard]] U32 SampleCountFor( D64 durationSeconds, F32 sampleRateHz ) noexcept;
+
+    /// Samples every joint of the skeleton from the source's channels. Joints without a channel hold their bind pose.
+    [[nodiscard]] bool BuildClip( const Skeleton& skeleton, const AnimEvaluator& source, AnimationClip& out );
+
+    /// Parent-relative joint transforms on a uniform grid: sample 0 at time 0 and the last sample at the duration
+    class AnimationClip
+    {
+    public:
+        [[nodiscard]] std::span<const JointTransform> samples() const noexcept { return { _samples.data(), _samples.size() }; }
+        [[nodiscard]] std::span<const JointTransform> sample( const U32 index ) const noexcept
+        {
+            return { _samples.data() + to_size( index ) * _jointCount, _jointCount };
+        }
+
+        [[nodiscard]] const string& name()        const noexcept { return _name; }
+        [[nodiscard]] U64           nameHash()    const noexcept { return _nameHash; }
+        [[nodiscard]] D64           duration()    const noexcept { return _duration; }
+        [[nodiscard]] F32           sampleRate()  const noexcept { return _sampleRate; }
+        [[nodiscard]] U32           sampleCount() const noexcept { return _sampleCount; }
+        [[nodiscard]] U32           jointCount()  const noexcept { return _jointCount; }
+        [[nodiscard]] bool          hasScale()    const noexcept { return _hasScale; }
+        [[nodiscard]] size_t        byteSize()    const noexcept { return _samples.size() * sizeof( JointTransform ); }
+
+    private:
+        friend bool BuildClip( const Skeleton& skeleton, const AnimEvaluator& source, AnimationClip& out );
+
+        vector<JointTransform> _samples;
+        string _name;
+        D64    _duration{ 0.0 };
+        U64    _nameHash{ 0u };
+        F32    _sampleRate{ 0.f };
+        U32    _sampleCount{ 0u };
+        U32    _jointCount{ 0u };
+        bool   _hasScale{ false };
+    };
+
+} // namespace Divide::Animation
+
+#endif //DVD_ANIMATION_CLIP_H_

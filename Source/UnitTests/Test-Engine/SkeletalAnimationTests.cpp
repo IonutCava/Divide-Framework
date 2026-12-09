@@ -1,0 +1,626 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#include "UnitTests/unitTestCommon.h"
+#include "Geometry/Animations/Headers/AnimationUtils.h"
+#include "Geometry/Animations/Headers/GreyboxCharacter.h"
+#include "Geometry/Animations/Headers/JointBounds.h"
+#include "Geometry/Animations/Headers/PoseEvaluation.h"
+#include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
+
+namespace Divide
+{
+    using namespace Animation;
+
+    namespace
+    {
+        constexpr F32 MATRIX_TOLERANCE = 1e-3f;
+
+        [[nodiscard]] mat4<F32> GlobalTransform( const Bone& bone )
+        {
+            return bone.parent() != nullptr ? bone._localTransform * GlobalTransform( *bone.parent() ) : bone._localTransform;
+        }
+
+        void CollectBakedPalette( const Bone& bone, vector<mat4<F32>>& paletteOut )
+        {
+            if ( bone._boneID != Bone::INVALID_BONE_IDX )
+            {
+                paletteOut[bone._boneID] = bone._offsetMatrix * GlobalTransform( bone );
+            }
+            for ( const Bone_uptr& child : bone.children() )
+            {
+                CollectBakedPalette( *child, paletteOut );
+            }
+        }
+
+        /// The palette the old SceneAnimator bake produces for one time
+        void BakedPalette( Bone& root, AnimEvaluator& clip, const D64 timeSeconds, vector<mat4<F32>>& paletteOut )
+        {
+            clip.evaluate( timeSeconds, root );
+            CollectBakedPalette( root, paletteOut );
+        }
+
+        void CpuPalette( const Skeleton& skeleton, const AnimationClip& clip, const D64 timeSeconds, vector<JointTransform>& local, vector<mat4<F32>>& model, vector<mat4<F32>>& paletteOut )
+        {
+            SampleClip( clip, timeSeconds, true, local );
+            LocalToModel( skeleton, local, model );
+            BuildSkinPalette( skeleton, model, paletteOut );
+        }
+
+        [[nodiscard]] vector<U64> AnimatedNames( const GreyboxCharacter& character )
+        {
+            vector<U64> ret;
+            for ( const auto& clip : character._clips )
+            {
+                for ( const AnimationChannel& channel : clip->channels() )
+                {
+                    ret.push_back( channel._nameKey );
+                }
+            }
+            return ret;
+        }
+
+        [[nodiscard]] Skeleton BuildGreyboxSkeleton( const GreyboxCharacter& character )
+        {
+            Skeleton ret;
+            SkeletonBuildStats stats;
+            REQUIRE( BuildSkeleton( *character._root, AnimatedNames( character ), ret, stats ) );
+            return ret;
+        }
+
+        [[nodiscard]] float3 SkinVertex( const GreyboxCharacter& character, const size_t vertex, const vector<mat4<F32>>& palette )
+        {
+            float3 ret{ 0.f };
+            for ( U8 i = 0u; i < 4u; ++i )
+            {
+                const U8 weight = character._boneWeights[vertex][i];
+                if ( weight > 0u )
+                {
+                    ret += palette[character._boneIndices[vertex][i]] * character._positions[vertex] * (weight / 255.f);
+                }
+            }
+            return ret;
+        }
+
+        [[nodiscard]] bool ContainsWithTolerance( const BoundingBox& box, const float3& point, const F32 tolerance = 1e-4f )
+        {
+            return point.x >= box._min.x - tolerance && point.y >= box._min.y - tolerance && point.z >= box._min.z - tolerance &&
+                   point.x <= box._max.x + tolerance && point.y <= box._max.y + tolerance && point.z <= box._max.z + tolerance;
+        }
+
+        [[nodiscard]] bool SameRotation( const quatf& a, const quatf& b, const F32 tolerance = 1e-4f )
+        {
+            return std::abs( std::abs( NormalizedRotation( a ).dot( NormalizedRotation( b ) ) ) - 1.f ) <= tolerance;
+        }
+    } // namespace
+
+    TEST_CASE( "Flat skeleton is parent-first, prunes unused nodes and maps the palette", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const GreyboxCharacter character = BuildGreyboxCharacter( {} );
+        Skeleton skeleton;
+        SkeletonBuildStats stats;
+        REQUIRE( BuildSkeleton( *character._root, AnimatedNames( character ), skeleton, stats ) );
+
+        // The unskinned scene root is kept as an ancestor; the helper leaf is dropped.
+        CHECK( stats._sourceNodeCount == character._skinnedJointCount + 2u );
+        CHECK( skeleton.jointCount() == character._skinnedJointCount + 1u );
+        CHECK( skeleton.findJoint( _ID( "head_helper" ) ) == INVALID_JOINT );
+        CHECK( skeleton.findJoint( _ID( "head" ) ) != INVALID_JOINT );
+        CHECK( stats._shearedJointCount == 0u );
+
+        CHECK( skeleton.parents()[0] == INVALID_JOINT );
+        for ( size_t j = 1u; j < skeleton.jointCount(); ++j )
+        {
+            CHECK( skeleton.parents()[j] < j );
+        }
+
+        REQUIRE( skeleton.paletteSize() == character._skinnedJointCount );
+        for ( size_t p = 0u; p < skeleton.paletteSize(); ++p )
+        {
+            const JointIndex joint = skeleton.paletteJoints()[p];
+            REQUIRE( joint != INVALID_JOINT );
+            const Bone* bone = character._root->find( skeleton.nameHashes()[joint] );
+            REQUIRE( bone != nullptr );
+            CHECK( bone->_boneID == p );
+            CHECK( skeleton.inverseBind()[p].compare( bone->_offsetMatrix, MATRIX_TOLERANCE ) );
+        }
+
+        // The bind pose reproduces the bind skinning palette, which is the identity.
+        vector<mat4<F32>> model( skeleton.jointCount() );
+        vector<mat4<F32>> palette( skeleton.paletteSize() );
+        LocalToModel( skeleton, skeleton.bindPose(), model );
+        BuildSkinPalette( skeleton, model, palette );
+        for ( const mat4<F32>& entry : palette )
+        {
+            CHECK( entry.compare( MAT4_IDENTITY, MATRIX_TOLERANCE ) );
+        }
+    }
+
+    TEST_CASE( "Joint matrices round trip and match the import path", "[animation]" )
+    {
+        const JointTransform transforms[]
+        {
+            { quatf{}, float3( 0.f ), float3( 1.f ) },
+            { NormalizedRotation( quatf( 0.2f, -0.4f, 0.1f, 0.85f ) ), float3( 1.f, -2.f, 3.f ), float3( 0.5f, 2.f, 1.5f ) },
+            { NormalizedRotation( quatf( -0.6f, 0.3f, 0.5f, 0.2f ) ), float3( -0.25f, 0.f, 4.f ), float3( -1.f, 1.f, 1.f ) },
+        };
+
+        for ( const JointTransform& transform : transforms )
+        {
+            const mat4<F32> matrix = ToMatrix( transform );
+
+            // Built the way AnimEvaluator::evaluate builds a joint matrix: rotation, scaled columns, translation.
+            const aiQuaternion rotation( transform._rotation.W(), transform._rotation.X(), transform._rotation.Y(), transform._rotation.Z() );
+            aiMatrix4x4 assimpMatrix( rotation.GetMatrix() );
+            assimpMatrix.a1 *= transform._scale.x; assimpMatrix.b1 *= transform._scale.x; assimpMatrix.c1 *= transform._scale.x;
+            assimpMatrix.a2 *= transform._scale.y; assimpMatrix.b2 *= transform._scale.y; assimpMatrix.c2 *= transform._scale.y;
+            assimpMatrix.a3 *= transform._scale.z; assimpMatrix.b3 *= transform._scale.z; assimpMatrix.c3 *= transform._scale.z;
+            assimpMatrix.a4 = transform._translation.x;
+            assimpMatrix.b4 = transform._translation.y;
+            assimpMatrix.c4 = transform._translation.z;
+            mat4<F32> imported;
+            AnimUtils::TransformMatrix( assimpMatrix, imported );
+            CHECK( matrix.compare( imported, MATRIX_TOLERANCE ) );
+
+            JointTransform decomposed;
+            CHECK( DecomposeJointMatrix( matrix, decomposed ) );
+            CHECK( ToMatrix( decomposed ).compare( matrix, MATRIX_TOLERANCE ) );
+        }
+
+        mat4<F32> sheared = MAT4_IDENTITY;
+        sheared.m[1][0] = 0.5f;
+        JointTransform decomposed;
+        CHECK_FALSE( DecomposeJointMatrix( sheared, decomposed ) );
+    }
+
+    TEST_CASE( "Clip sample rate follows the key grid", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        CHECK( ChooseSampleRate( 0.f ) == Config::Animation::MIN_SAMPLE_RATE_HZ );
+        CHECK( ChooseSampleRate( 24.f ) == 48.f );
+        CHECK( ChooseSampleRate( 30.f ) == 30.f );
+        CHECK( ChooseSampleRate( 10.f ) == 30.f );
+        CHECK( ChooseSampleRate( 60.f ) == 60.f );
+        CHECK( ChooseSampleRate( 100.f ) == 50.f );
+        CHECK( ChooseSampleRate( 120.f ) == 60.f );
+
+        CHECK( SampleCountFor( 2.0, 30.f ) == 61u );
+        CHECK( SampleCountFor( 0.0, 30.f ) == 2u );
+        CHECK( SampleCountFor( 0.01, 30.f ) == 2u );
+
+        GreyboxCharacterDescriptor descriptor{};
+        descriptor._keyRateHz = 24.f;
+        descriptor._clipCount = 1u;
+        const GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
+        CHECK( DetectKeyGridRate( *character._clips.front() ) == 24.f );
+
+        const Skeleton skeleton = BuildGreyboxSkeleton( character );
+        AnimationClip clip;
+        REQUIRE( BuildClip( skeleton, *character._clips.front(), clip ) );
+        CHECK( clip.sampleRate() == 48.f );
+        CHECK( clip.sampleCount() == 97u );
+        CHECK( clip.duration() == descriptor._clipDurationSeconds );
+    }
+
+    TEST_CASE( "Clip samples equal the channel keys at key times", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const GreyboxCharacter character = BuildGreyboxCharacter( {} );
+        const Skeleton skeleton = BuildGreyboxSkeleton( character );
+        const AnimEvaluator& source = *character._clips.front();
+
+        AnimationClip clip;
+        REQUIRE( BuildClip( skeleton, source, clip ) );
+        REQUIRE( clip.sampleCount() == source.channels().front()._rotationKeys.size() );
+        CHECK( clip.byteSize() == clip.sampleCount() * skeleton.jointCount() * sizeof( JointTransform ) );
+
+        for ( const AnimationChannel& channel : source.channels() )
+        {
+            const JointIndex joint = skeleton.findJoint( channel._nameKey );
+            REQUIRE( joint != INVALID_JOINT );
+            for ( U32 s = 0u; s < clip.sampleCount(); ++s )
+            {
+                const JointTransform& sample = clip.sample( s )[joint];
+                const aiQuaternion& key = channel._rotationKeys[s].mValue;
+                INFO( "joint " << joint << " sample " << s << " key t " << channel._rotationKeys[s].mTime << " q " << key.x << "," << key.y << "," << key.z << "," << key.w
+                      << " got " << sample._rotation.X() << "," << sample._rotation.Y() << "," << sample._rotation.Z() << "," << sample._rotation.W() );
+                CHECK( SameRotation( sample._rotation, quatf( key.x, key.y, key.z, key.w ) ) );
+                const aiVector3D& position = channel._positionKeys[channel._positionKeys.size() > 1u ? s : 0u].mValue;
+                CHECK( sample._translation.compare( float3( position.x, position.y, position.z ), 1e-5f ) );
+            }
+        }
+
+        // The scene root has no channel and holds its bind pose.
+        for ( U32 s = 0u; s < clip.sampleCount(); ++s )
+        {
+            CHECK( ToMatrix( clip.sample( s )[0] ).compare( ToMatrix( skeleton.bindPose()[0] ), MATRIX_TOLERANCE ) );
+        }
+    }
+
+    TEST_CASE( "CPU palette matches the baked evaluator", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        for ( const bool animateScale : { false, true } )
+        {
+            GreyboxCharacterDescriptor descriptor{};
+            descriptor._animateScale = animateScale;
+            descriptor._clipCount = 3u;
+            GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
+            const Skeleton skeleton = BuildGreyboxSkeleton( character );
+
+            vector<JointTransform> local( skeleton.jointCount() );
+            vector<mat4<F32>> model( skeleton.jointCount() );
+            vector<mat4<F32>> cpu( skeleton.paletteSize() );
+            vector<mat4<F32>> baked( skeleton.paletteSize() );
+
+            for ( const auto& source : character._clips )
+            {
+                AnimationClip clip;
+                REQUIRE( BuildClip( skeleton, *source, clip ) );
+                CHECK( clip.hasScale() == animateScale );
+
+                // The old evaluator steps scale, so a time that rounds to just below a key picks the previous key.
+                // Sampling just past each key keeps both evaluators on the same key.
+                constexpr D64 PAST_KEY_SECONDS = 1e-6;
+                const D64 step = clip.duration() / (clip.sampleCount() - 1u);
+                for ( U32 s = 0u; s + 1u < clip.sampleCount(); ++s )
+                {
+                    INFO( "clip " << clip.name().c_str() << " sample " << s << " scale " << animateScale );
+                    CpuPalette( skeleton, clip, s * step + PAST_KEY_SECONDS, local, model, cpu );
+                    BakedPalette( *character._root, *source, s * step + PAST_KEY_SECONDS, baked );
+                    for ( size_t p = 0u; p < cpu.size(); ++p )
+                    {
+                        CHECK( cpu[p].compare( baked[p], MATRIX_TOLERANCE ) );
+                    }
+
+                    // The old evaluator steps scale between keys, so only compare between samples without scale.
+                    if ( !animateScale )
+                    {
+                        CpuPalette( skeleton, clip, (s + 0.5) * step, local, model, cpu );
+                        BakedPalette( *character._root, *source, (s + 0.5) * step, baked );
+                        for ( size_t p = 0u; p < cpu.size(); ++p )
+                        {
+                            CHECK( cpu[p].compare( baked[p], 1e-2f ) );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    TEST_CASE( "Sampling wraps looping clips and clamps the others", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const GreyboxCharacter character = BuildGreyboxCharacter( {} );
+        const Skeleton skeleton = BuildGreyboxSkeleton( character );
+        AnimationClip clip;
+        REQUIRE( BuildClip( skeleton, *character._clips.front(), clip ) );
+
+        vector<JointTransform> a( skeleton.jointCount() );
+        vector<JointTransform> b( skeleton.jointCount() );
+        const D64 time = 0.37;
+
+        SampleClip( clip, time, true, a );
+        SampleClip( clip, time + clip.duration() * 3.0, true, b );
+        for ( size_t j = 0u; j < a.size(); ++j )
+        {
+            CHECK( ToMatrix( a[j] ).compare( ToMatrix( b[j] ), MATRIX_TOLERANCE ) );
+        }
+
+        SampleClip( clip, time - clip.duration(), true, b );
+        for ( size_t j = 0u; j < a.size(); ++j )
+        {
+            CHECK( ToMatrix( a[j] ).compare( ToMatrix( b[j] ), MATRIX_TOLERANCE ) );
+        }
+
+        SampleClip( clip, clip.duration() * 5.0, false, b );
+        const std::span<const JointTransform> last = clip.sample( clip.sampleCount() - 1u );
+        for ( size_t j = 0u; j < a.size(); ++j )
+        {
+            CHECK( ToMatrix( last[j] ).compare( ToMatrix( b[j] ), MATRIX_TOLERANCE ) );
+        }
+    }
+
+    TEST_CASE( "Pose blending hits its endpoints and takes the shorter arc", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        GreyboxCharacterDescriptor descriptor{};
+        descriptor._clipCount = 2u;
+        const GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
+        const Skeleton skeleton = BuildGreyboxSkeleton( character );
+        AnimationClip clipA, clipB;
+        REQUIRE( BuildClip( skeleton, *character._clips[0], clipA ) );
+        REQUIRE( BuildClip( skeleton, *character._clips[1], clipB ) );
+
+        const size_t jointCount = skeleton.jointCount();
+        vector<JointTransform> a( jointCount ), b( jointCount ), blended( jointCount );
+        SampleClip( clipA, 0.5, true, a );
+        SampleClip( clipB, 1.25, true, b );
+
+        BlendPoses( a, b, 0.f, blended );
+        for ( size_t j = 0u; j < jointCount; ++j )
+        {
+            CHECK( ToMatrix( blended[j] ).compare( ToMatrix( a[j] ), MATRIX_TOLERANCE ) );
+        }
+
+        BlendPoses( a, b, 1.f, blended );
+        for ( size_t j = 0u; j < jointCount; ++j )
+        {
+            CHECK( ToMatrix( blended[j] ).compare( ToMatrix( b[j] ), MATRIX_TOLERANCE ) );
+        }
+
+        vector<F32> weights( jointCount );
+        for ( size_t j = 0u; j < jointCount; ++j )
+        {
+            weights[j] = j % 2u == 0u ? 0.f : 1.f;
+        }
+        BlendPoses( a, b, weights, blended );
+        for ( size_t j = 0u; j < jointCount; ++j )
+        {
+            CHECK( ToMatrix( blended[j] ).compare( ToMatrix( j % 2u == 0u ? a[j] : b[j] ), MATRIX_TOLERANCE ) );
+        }
+
+        // q and -q are the same rotation, so halfway between them is that rotation too.
+        JointTransform positive{};
+        positive._rotation = NormalizedRotation( quatf( 0.3f, 0.1f, -0.2f, 0.9f ) );
+        JointTransform negative = positive;
+        negative._rotation = positive._rotation * -1.f;
+        CHECK( SameRotation( Interpolate( positive, negative, 0.5f )._rotation, positive._rotation ) );
+    }
+
+    TEST_CASE( "Live stages can edit a joint and convert model transforms back", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const GreyboxCharacter character = BuildGreyboxCharacter( {} );
+        const Skeleton skeleton = BuildGreyboxSkeleton( character );
+        AnimationClip clip;
+        REQUIRE( BuildClip( skeleton, *character._clips.front(), clip ) );
+
+        const size_t jointCount = skeleton.jointCount();
+        vector<JointTransform> local( jointCount ), recovered( jointCount );
+        vector<mat4<F32>> model( jointCount ), full( jointCount );
+        SampleClip( clip, 0.8, true, local );
+        LocalToModel( skeleton, local, model );
+
+        REQUIRE( ModelToLocal( skeleton, model, recovered ) );
+        for ( size_t j = 0u; j < jointCount; ++j )
+        {
+            CHECK( ToMatrix( recovered[j] ).compare( ToMatrix( local[j] ), MATRIX_TOLERANCE ) );
+        }
+
+        const JointIndex head = skeleton.findJoint( _ID( "head" ) );
+        const JointIndex edited = skeleton.parents()[head];
+        local[edited]._rotation = NormalizedRotation( quatf( 0.f, 0.38f, 0.f, 0.92f ) );
+        LocalToModel( skeleton, local, model, edited );
+        LocalToModel( skeleton, local, full );
+        for ( size_t j = 0u; j < jointCount; ++j )
+        {
+            CHECK( model[j].compare( full[j], MATRIX_TOLERANCE ) );
+        }
+    }
+
+    TEST_CASE( "Joint bounds hold their vertices in every pose", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        GreyboxCharacterDescriptor descriptor{};
+        descriptor._animateScale = true;
+        const GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
+        const Skeleton skeleton = BuildGreyboxSkeleton( character );
+
+        JointBoundsBuilder builder( skeleton.inverseBind() );
+        for ( size_t v = 0u; v < character._positions.size(); ++v )
+        {
+            builder.add( character._positions[v], character._boneIndices[v], character._boneWeights[v] );
+        }
+        builder.add( float3( 100.f ), vec4<U8>( U8_ZERO ), vec4<U8>( U8_ZERO ) );
+
+        JointBounds bounds;
+        builder.finish( bounds );
+        CHECK( bounds._unweightedVertexCount == 1u );
+        CHECK( bounds.hitVolumeCount() == skeleton.paletteSize() );
+        REQUIRE( bounds._cull.size() == skeleton.paletteSize() );
+
+        for ( size_t v = 0u; v < character._positions.size(); ++v )
+        {
+            const vec4<U8>& indices = character._boneIndices[v];
+            const vec4<U8>& weights = character._boneWeights[v];
+            const U8 dominant = weights[1] > weights[0] ? indices[1] : indices[0];
+            CHECK( ContainsWithTolerance( bounds._hit[dominant], skeleton.inverseBind()[dominant] * character._positions[v] ) );
+        }
+
+        vector<JointTransform> local( skeleton.jointCount() );
+        vector<mat4<F32>> model( skeleton.jointCount() );
+        vector<mat4<F32>> palette( skeleton.paletteSize() );
+        for ( const auto& source : character._clips )
+        {
+            AnimationClip clip;
+            REQUIRE( BuildClip( skeleton, *source, clip ) );
+            for ( U32 s = 0u; s < clip.sampleCount(); ++s )
+            {
+                const std::span<const JointTransform> pose = clip.sample( s );
+                LocalToModel( skeleton, pose, model );
+                BuildSkinPalette( skeleton, model, palette );
+
+                BoundingBox posed;
+                PoseBounds( skeleton, bounds, model, posed );
+                for ( size_t v = 0u; v < character._positions.size(); ++v )
+                {
+                    INFO( "sample " << s << " vertex " << v );
+                    CHECK( ContainsWithTolerance( posed, SkinVertex( character, v, palette ) ) );
+                }
+            }
+        }
+    }
+
+    TEST_CASE( "Hit volume tags resolve through the bone table", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const GreyboxCharacter character = BuildGreyboxCharacter( {} );
+        const Skeleton skeleton = BuildGreyboxSkeleton( character );
+
+        JointBounds bounds;
+        bounds._hitTags.resize( skeleton.paletteSize(), 0u );
+
+        HitVolumeTable table;
+        table._defaultTag = "body";
+        table._entries.push_back( { "head", "head" } );
+        table._entries.push_back( { "arm_l_0", "" } );
+        table._entries.push_back( { "not_a_bone", "head" } );
+        table._entries.push_back( { "head_helper", "head" } );
+        table._entries.push_back( { "greybox_scene", "body" } );
+
+        const HitVolumeTagReport report = ResolveHitVolumeTags( skeleton, table, bounds );
+        // The pruned helper is reported like a missing bone; the importer tells the two apart through the Bone tree.
+        REQUIRE( report._unknownBones.size() == 2u );
+        CHECK( report._unknownBones[0] == "not_a_bone" );
+        CHECK( report._unknownBones[1] == "head_helper" );
+        REQUIRE( report._unskinnedBones.size() == 1u );
+        CHECK( report._unskinnedBones.front() == "greybox_scene" );
+
+        for ( size_t p = 0u; p < skeleton.paletteSize(); ++p )
+        {
+            const string& name = skeleton.names()[skeleton.paletteJoints()[p]];
+            const U64 expected = name == "head" ? _ID( "head" ) : name == "arm_l_0" ? 0u : _ID( "body" );
+            CHECK( bounds._hitTags[p] == expected );
+        }
+
+        table._defaultTag.clear();
+        const HitVolumeTagReport reportAgain = ResolveHitVolumeTags( skeleton, table, bounds );
+        CHECK( reportAgain._unknownBones.size() == 2u );
+        for ( size_t p = 0u; p < skeleton.paletteSize(); ++p )
+        {
+            const string& name = skeleton.names()[skeleton.paletteJoints()[p]];
+            CHECK( bounds._hitTags[p] == (name == "head" ? _ID( "head" ) : 0u) );
+        }
+    }
+
+    TEST_CASE( "Greybox character is deterministic and sized by its descriptor", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        GreyboxCharacterDescriptor descriptor{};
+        descriptor._jointCount = 40u;
+        descriptor._ringsPerJoint = 4u;
+        descriptor._clipCount = 3u;
+
+        const GreyboxCharacter first = BuildGreyboxCharacter( descriptor );
+        const GreyboxCharacter second = BuildGreyboxCharacter( descriptor );
+
+        CHECK( first._skinnedJointCount == 40u );
+        CHECK( first._positions.size() == 40u * 4u * 4u );
+        CHECK( first._indices.size() == 40u * (3u * 24u + 12u) );
+        CHECK( first._clips.size() == 3u );
+        REQUIRE( first._positions.size() == second._positions.size() );
+        for ( size_t v = 0u; v < first._positions.size(); ++v )
+        {
+            CHECK( first._positions[v] == second._positions[v] );
+            CHECK( first._boneIndices[v] == second._boneIndices[v] );
+            CHECK( first._boneWeights[v] == second._boneWeights[v] );
+            const vec4<U8>& weights = first._boneWeights[v];
+            CHECK( weights[0] + weights[1] + weights[2] + weights[3] == 255 );
+        }
+        for ( const U32 index : first._indices )
+        {
+            CHECK( index < first._positions.size() );
+        }
+
+        descriptor._seed = 2u;
+        const GreyboxCharacter reseeded = BuildGreyboxCharacter( descriptor );
+        CHECK( reseeded._positions != first._positions );
+
+        descriptor._jointCount = 1u;
+        CHECK( BuildGreyboxCharacter( descriptor )._skinnedJointCount == GreyboxCharacterDescriptor::MIN_JOINTS );
+    }
+
+    TEST_CASE( "Packed bone weights sum to 255 and keep unused influences at zero", "[animation]" )
+    {
+        const auto sum = []( const vec4<U8>& packed )
+        {
+            return to_U32( packed[0] ) + packed[1] + packed[2] + packed[3];
+        };
+
+        const vec4<U8> quarters = VertexBuffer::PackBoneWeights( FColour4( 0.5f, 0.25f, 0.25f, 0.f ) );
+        CHECK( sum( quarters ) == 255u );
+        CHECK( quarters[3] == 0u );
+        CHECK( quarters[0] >= 127u );
+
+        const vec4<U8> thirds = VertexBuffer::PackBoneWeights( FColour4( 1.f, 1.f, 1.f, 0.f ) );
+        CHECK( sum( thirds ) == 255u );
+        CHECK( thirds[0] == 85u );
+        CHECK( thirds[3] == 0u );
+
+        // Influences cut to four no longer sum to one; packing renormalizes them.
+        const vec4<U8> truncated = VertexBuffer::PackBoneWeights( FColour4( 0.3f, 0.3f, 0.2f, 0.1f ) );
+        CHECK( sum( truncated ) == 255u );
+
+        const vec4<U8> single = VertexBuffer::PackBoneWeights( FColour4( 1.f, 0.f, 0.f, 0.f ) );
+        CHECK( single == vec4<U8>( U8_MAX, U8_ZERO, U8_ZERO, U8_ZERO ) );
+
+        const vec4<U8> none = VertexBuffer::PackBoneWeights( FColour4( 0.f, 0.f, 0.f, 0.f ) );
+        CHECK( sum( none ) == 0u );
+    }
+
+    TEST_CASE( "A channel without scale keys keeps unit scale over a scaled bind pose", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        GreyboxCharacterDescriptor descriptor{};
+        descriptor._clipCount = 1u;
+        GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
+
+        // The greybox's unit scale keys are dropped on import, so this joint's channel has no scale track.
+        Bone* spine = character._root->find( _ID( "spine_0" ) );
+        REQUIRE( spine != nullptr );
+        JointTransform scaledBind;
+        REQUIRE( DecomposeJointMatrix( spine->_localTransform, scaledBind ) );
+        scaledBind._scale = float3( 2.f );
+        spine->_localTransform = ToMatrix( scaledBind );
+
+        const Skeleton skeleton = BuildGreyboxSkeleton( character );
+        const JointIndex joint = skeleton.findJoint( _ID( "spine_0" ) );
+        REQUIRE( joint != INVALID_JOINT );
+        CHECK( skeleton.bindPose()[joint]._scale.compare( float3( 2.f ), 1e-4f ) );
+
+        AnimationClip clip;
+        REQUIRE( BuildClip( skeleton, *character._clips.front(), clip ) );
+        CHECK_FALSE( clip.hasScale() );
+
+        vector<JointTransform> local( skeleton.jointCount() );
+        vector<mat4<F32>> model( skeleton.jointCount() );
+        vector<mat4<F32>> cpu( skeleton.paletteSize() );
+        vector<mat4<F32>> baked( skeleton.paletteSize() );
+        for ( U32 s = 0u; s < clip.sampleCount(); s += 7u )
+        {
+            CHECK( clip.sample( s )[joint]._scale.compare( float3( 1.f ), 1e-5f ) );
+
+            const D64 time = clip.duration() * s / (clip.sampleCount() - 1u) + 1e-6;
+            CpuPalette( skeleton, clip, time, local, model, cpu );
+            BakedPalette( *character._root, *character._clips.front(), time, baked );
+            for ( size_t p = 0u; p < cpu.size(); ++p )
+            {
+                CHECK( cpu[p].compare( baked[p], MATRIX_TOLERANCE ) );
+            }
+        }
+    }
+
+} // namespace Divide
