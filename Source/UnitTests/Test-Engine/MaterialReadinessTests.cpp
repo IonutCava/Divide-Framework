@@ -967,6 +967,29 @@ namespace Divide
         CHECK( usesCoverage( shadowPass( ShadowType::SINGLE ) ) );
     }
 
+    TEST_CASE( "Transmission makes a material translucent unless it is alpha tested", "[materials][transparency][transmission]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "transmission-transparency-test" } };
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        CHECK( material.properties().translucencySource() == TranslucencySource::COUNT );
+
+        material.properties().transmission( 0.5f );
+        ret = material.update( 0u );
+        CHECK( material.properties().translucencySource() == TranslucencySource::ALBEDO_COLOUR );
+        CHECK( material.hasTransparency() );
+
+        material.properties().alphaTested( true );
+        ret = material.update( 0u );
+        CHECK( material.properties().translucencySource() == TranslucencySource::COUNT );
+
+        material.properties().alphaTested( false );
+        material.properties().transmission( 0.f );
+        ret = material.update( 0u );
+        CHECK( material.properties().translucencySource() == TranslucencySource::COUNT );
+        CHECK_FALSE( material.hasTransparency() );
+    }
+
     TEST_CASE( "Material runtime alpha updates preserve pending shader changes", "[materials][transparency][render_smoke]" )
     {
         Material material{ ResourceDescriptor<Material>{ "transparency-dirty-test" } };

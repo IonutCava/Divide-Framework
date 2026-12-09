@@ -63,5 +63,12 @@ void main (void) {
         discard;
     }
 #endif
+#if defined(USE_TRANSMISSION)
+    vec4 litColour = getPixelColour( albedo, data, normalWV, material, viewVec, gradients, positionDx, positionDy );
+    // Both blend paths divide the lit colour by the coverage left after transmission, so cap it below MAX_LIT_RADIANCE after that division
+    litColour.rgb = min(litColour.rgb, vec3(MAX_LIT_RADIANCE * transmissionCoverage(transmissionCoefficient)));
+    writeScreenColour( litColour, transmissionCoefficient, normalWV );
+#else //USE_TRANSMISSION
     writeScreenColour( getPixelColour( albedo, data, normalWV, material, viewVec, gradients, positionDx, positionDy ), transmissionCoefficient, normalWV );
+#endif //USE_TRANSMISSION
 }

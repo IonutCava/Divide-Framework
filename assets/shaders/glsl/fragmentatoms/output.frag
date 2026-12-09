@@ -3,8 +3,9 @@
 #ifndef _OUTPUT_FRAG_
 #define _OUTPUT_FRAG_
 
-// Lowest share of a fragment's coverage that transmission leaves. Fully transmissive glass keeps its reflections: the
-// blend scales them back up by the same amount, so this does not change the result, only keeps the division stable
+// Lowest share of a fragment's coverage that transmission leaves. The blend divides the reflected colour by the coverage
+// and scales it back, so for a single layer the floor only keeps the division stable. Callers cap the colour first
+// (material.glsl) so the division stays within half-float range
 #define MIN_TRANSMISSION_COVERAGE 0.01f
 
 float transmissionCoverage(in vec3 transmissionCoefficient)

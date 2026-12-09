@@ -1025,7 +1025,7 @@ not bend light:
 - **Transparency:** `Material::SelectTranslucencySource` gives an opaque
   transmissive material the `ALBEDO_COLOUR` source, so it draws in the
   translucent pass even though its alpha is 1. A material whose transparency
-  is turned off stays opaque.
+  is turned off, or an alpha-tested one, gains no transparency from it.
 - **Shading:** only the translucent colour passes define `USE_TRANSMISSION`.
   `material.glsl` reads the factor `t` from the
   [extension block](#material-extension-blocks) (`getTransmission`), scales
@@ -1038,7 +1038,9 @@ not bend light:
   the coefficient's average without dimming the reflected colour: the result
   is premultiplied, `reflected + background * tint`. Coverage stops at
   `MIN_TRANSMISSION_COVERAGE` (0.01) so the composition can still recover the
-  reflections of fully clear glass.
+  reflections of fully clear glass. Both paths divide the lit colour by the
+  coverage, so `material.glsl` first caps it at `MAX_LIT_RADIANCE * coverage`
+  to keep the result within half-float range.
 - **Sorted forward blending** (views without an OIT target): there is no
   modulate target, so `writeScreenColour` outputs `rgb / coverage` with alpha
   `alpha * coverage`, and the background shows through untinted, scaled by
@@ -1049,7 +1051,9 @@ ignored (`MATERIAL_TEXTURE_NOT_SUPPORTED`), so the factor covers the whole
 surface; masked transmissive materials stay opaque cutouts; the specular
 reflection does not reduce the transmitted light (no Fresnel weighting);
 transmissive materials cast shadows like opaque ones; and weighted OIT blends
-overlapping transmissive layers regardless of depth.
+overlapping transmissive layers regardless of depth. Behind or in front of
+another translucent layer, clear glass also loses most of its reflection: its
+low coverage gives it little weight in the OIT average.
 
 Budget: nothing for materials without transmission, which keep their shaders.
 A transmissive material costs one 16-byte section (32 bytes with its header

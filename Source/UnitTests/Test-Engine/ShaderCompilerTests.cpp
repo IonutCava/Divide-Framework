@@ -1791,8 +1791,14 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 CAPTURE( api, variant._pass, variant._transmission, variant._textureTransform );
                 ModuleDefines defines = commonDefines;
                 defines.emplace_back( variant._pass );
-                if ( variant._transmission ) defines.emplace_back( "USE_TRANSMISSION" );
-                if ( variant._textureTransform ) defines.emplace_back( "USE_TEXTURE_TRANSFORM" );
+                if ( variant._transmission )
+                {
+                    defines.emplace_back( "USE_TRANSMISSION" );
+                }
+                if ( variant._textureTransform )
+                {
+                    defines.emplace_back( "USE_TEXTURE_TRANSFORM" );
+                }
 
                 ShaderProgram::LoadData data{};
                 data._type = ShaderType::FRAGMENT;

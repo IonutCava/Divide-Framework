@@ -1509,7 +1509,8 @@ namespace Divide
                                    NumChannels( Get( opacity._ptr )->descriptor()._baseFormat ) == 4u &&
                                    Get( opacity._ptr )->hasTransparency();
         inputs._opacityHasTranslucency = hasOpacity && Get( opacity._ptr )->hasTranslucency();
-        inputs._hasTransmission = properties().transmission() > 0.f;
+        // A cutout cannot show what is behind it, so transmission alone does not make it transparent
+        inputs._hasTransmission = properties().transmission() > 0.f && !properties().overrides().alphaTested();
 
         properties()._translucencySource = SelectTranslucencySource( inputs );
         properties()._needsNewShader |= oldSource != properties().translucencySource();
