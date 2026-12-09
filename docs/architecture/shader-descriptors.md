@@ -281,7 +281,7 @@ where it applies.
 | **Counters.** Count shader program loads and render-thread pipeline creations (hit, miss and summed milliseconds) from the splash reveal onwards, and the time the reveal waited. They are cheap atomics, work on both backends (pipeline counts stay zero on OpenGL), and print as a `WARMUP` smoke event and in `ShaderCache::LogStats`. | PR-1 |
 | **Pure build.** Pipeline compilation becomes a function of `(const Pipeline&, const VKRenderingSignature&)` that does not read `VKStateTracker`. A program's `PER_DRAW` layout and dynamic bindings are created when the program loads. The dirty-cache signal is atomic. No behavior change: a warm run keeps every pipeline a cache hit. | PR-2 |
 | **Record.** Each scene keeps a warm-up record at `Cache/Warmup/<BuildType>/<Backend>/<project>/<scene>.dvdwarm` *(proposed)*, outside `Cache/Shaders/`; see [Where records live](#where-records-live). It lists every program descriptor and every non-wireframe pipeline key the scene bound, in first-use order, with the fields in [Record contents](#record-contents), stored as descriptors and never as handles. It is written through `FileManagement.h` with an atomic replace on scene unload and shutdown, and merged with the previous record. An entry unseen for `Config::Shaders::WARMUP_RECORD_MAX_AGE_RUNS` *(proposed)* runs is dropped. A record with a bad header, version, size or hash is ignored, never fatal. Records stay in the local cache and are never committed. | PR-3 |
-| **Program replay.** A non-blocking, unstealable task on `ASSET_LOADER`, enqueued just before the startup scene load is requested, requests each recorded program in first-use order through `CreateResource` on `ResourceCache`, the path `ShaderComputeQueue` uses for materials but not through the queue itself, so it works during master's synchronous load and #194's asynchronous one. At most `Config::Shaders::WARMUP_MAX_PROGRAMS_IN_FLIGHT` *(proposed, default 15, the queue's `MAX_SHADER_LOADS_IN_FLIGHT`)* replayed loads are in flight, counted separately from the queue's. When a material later steps through `ShaderComputeQueue`, its descriptor hash finds the program replay already loaded, so those steps become cache hits; the queue's cap and `ShaderProgramInfo` bookkeeping do not change. Replay holds the handles until the reveal plus a few frames. The details are in [Program replay](#program-replay). | PR-4 |
+| **Program replay.** A non-blocking, unstealable task on `ASSET_LOADER`, enqueued just before the startup scene load is requested, requests each recorded program in first-use order through `CreateResource` on `ResourceCache`, the path `ShaderComputeQueue` uses for materials but not through the queue itself, so it works during master's synchronous load and #194's asynchronous one. At most `Config::Shaders::WARMUP_MAX_PROGRAMS_IN_FLIGHT` *(proposed, default 15, the queue's `MAX_SHADER_LOADS_IN_FLIGHT`)* replayed loads are in flight, counted separately from the queue's. When a material later steps through `ShaderComputeQueue`, its descriptor hash finds the program replay already loaded, so those steps become cache hits; the queue's cap and `ShaderProgramInfo` bookkeeping do not change. Replay holds the handles until the reveal plus a few frames and until each program has settled. The details are in [Program replay](#program-replay). | PR-4 |
 | **Reveal gate.** `Config::Startup::ShouldPresentSceneFrame` also requires that every recorded program is ready or failed, and (from PR-5) that every recorded pipeline is primed, or that `Config::Startup::WARMUP_REVEAL_TIMEOUT_MS` *(proposed, 60 s)* has passed; see [Reveal cap](#reveal-cap). A scene with no usable record reveals exactly as it does today. | PR-4, PR-5 |
 | **Pipeline priming.** Recorded pipelines are built with the PR-2 function on worker threads and destroyed at once, so the first real bind is a `VkPipelineCache` hit. On Vulkan priming never runs on the render thread or the `RENDERER` pool: during load it uses `ASSET_LOADER` with at most (workers - 1) builds in flight, never fewer than one, where workers is the size of that pool, and after the reveal `LOW_PRIORITY` with the same rule applied to its own size. OpenGL has no pipeline objects, so it links recorded programs on the GL thread, in `validatePreBind` slices inside splash frames; see [Budgets](#budgets). Priming builds bypass the `WARMUP` counters, which describe render-thread creations only: the builder carries a flag that worker priming clears. They still reach the `ShaderCache` binaries counts. Derived wireframe variants are not primed: they must be lazy first (#193, see above). | PR-5, after #193 |
 | **Result.** A warm run, or a cold run with a record, reports `postRevealPrograms=0` and `postRevealPsoMiss=0`. `postRevealPsoMiss` counts graphics and compute pipelines only, so wireframe pipelines never make it fail; with #193 merged they are zero anyway. | PR-4 (programs), PR-5 (pipelines) |
@@ -375,6 +375,12 @@ reference to.
   *(proposed, 500)*. A self re-enqueue needs no main-thread participation, which
   completion-driven re-enqueue would. The sleeping run holds one loader thread,
   so PR-4 must measure its cost and may move the poll to a lower-priority pool.
+  After the last request is issued ("all issued", below), the task keeps
+  re-enqueueing itself the same way, at the same interval, until every entry has
+  settled or the cancel flag is set, and releases each failure as it sees it. A
+  failure that settles after the final batch but before the reveal would otherwise
+  be seen by nobody, and `ShaderComputeQueue` would keep receiving the failed
+  object as a cache hit. The task then exits.
   The one place a run can block is inside `CreateResource`: `ResourceLoadLock`
   spins, calling `ASSET_LOADER.threadWaiting()`, while another thread is loading
   the same hash, for example an engine program built with `waitForReady( true )`.
@@ -420,16 +426,17 @@ reference to.
   even when the program is gone, so replay reads a program's state only after the
   null check above. The window before its reference exists is harmless for that
   reason.
-- **Release timing.** A failed program is released at once, so that later requests
-  for the same hash stop receiving the failed object. Every other program is
+- **Release timing.** The replay task owns failure releases: it releases a failed
+  program as soon as it sees it, so that later requests for the same hash stop
+  receiving the failed object. The main thread owns success releases. Every other program is
   released at the reveal plus a few frames, but only once it has settled: at that
   point any handle that `ResourceCache::Inspect` does not yet show as `RES_LOADED`,
   failed, or `RES_UNKNOWN` stays held. The 60 s cap can reveal while a replay-only
   cache miss is still `RES_LOADING` or `RES_THREAD_LOADED`; dropping both
   references then would let the next drain free the program while
   `ResourceCache::Build` still calls `setState` on it and the completion callback
-  still reads it. The main thread polls the unsettled handles every frame with the
-  same check the gate used, rescanning only those, applies the ownership cases
+  still reads it. The main thread polls the entries still unsettled at that point every frame with
+  the same check the gate used, rescanning only those, applies the ownership cases
   above to each as it settles, and stops polling when the last one has.
 - **Releases never write to the published list.** `DestroyResource( Handle<T>& )`
   writes `INVALID_HANDLE` through the reference it is given, which would race
@@ -470,6 +477,52 @@ reference to.
   hold the gate until the 60 s cap. The check rescans only handles that are not
   yet settled, so its cost shrinks as programs settle and it stays inside the 1 ms
   per-frame bookkeeping budget.
+
+### Abandon and shutdown
+
+A failed start, or under #194 the window closing during the splash, can end the
+run before the reveal and before every replayed program has settled. On
+master's shutdown path `Kernel::shutdown` runs `waitForAllTasks( true )` on every
+pool, tears down the editor, scripts and scene, then calls `ResourceCache::Stop()`,
+which sets `s_enabled` to false and drains each pool's deletion queue once, waits
+on every pool again, and finally calls `ResourceCache::PrintLeakedResources()`. Left alone, replay mid-flight would
+leave every held reference reported as a leaked `ShaderProgram`, a pending
+`DONT_CARE_NO_IDLE` re-enqueue would run after `Stop()` and hit
+`DIVIDE_ASSERT( s_enabled )` in `ResourceCache::LoadResource`, and a release
+queued after `Stop()`'s single drain would never be processed. Replay therefore
+has two atomics, a cancel flag and a "running" flag, and a shutdown sequence:
+
+- **Cancel flag.** Replay checks it before every request and before every
+  re-enqueue. Once it is set, replay issues nothing more and does not re-enqueue.
+- **Sequence.** It runs in `Kernel::shutdown`, at the top, before its first
+  `waitForAllTasks( true )` loop, because a task that keeps re-enqueueing itself
+  would keep that wait from finishing, and long before `ResourceCache::Stop()`,
+  while every pool is still running:
+  1. Set the cancel flag.
+  2. Wait until the replay task is not running (the "running" flag is clear).
+  3. Wait until every held handle has settled, up to
+     `Config::Shaders::WARMUP_SHUTDOWN_SETTLE_TIMEOUT_MS` *(proposed, 5000)*,
+     calling `PlatformContextIdleCall()` each iteration, as the loading frames do,
+     so main-thread completions flush and `RES_THREAD_LOADED` entries can reach
+     `RES_LOADED` or a failed state.
+  4. Release every entry whose released flag is still clear, following the
+     ownership cases above.
+  5. Let `ResourceCache::Stop()`'s drain process those releases.
+- **Timeout.** The shutdown logs once and leaves the references to every entry
+  that has not settled for `ResourceCache::PrintLeakedResources()` to report.
+  Nothing is released while a build might still write to the program, because
+  releasing references to a build that is still running is not allowed.
+- **Call sites.** The failed-start path needs no code of its own:
+  `Application::start` returns the error from `Kernel::initialize`, the caller
+  still runs `Application::stop`, and that calls `Kernel::shutdown`. A path that
+  abandons the startup scene earlier sets the cancel flag where it gives up;
+  under #194 that is the `cancelRequested` branch of
+  `Kernel::loadStartupSceneBehindSplash`. The replay entry points named here and
+  in the sequence are *(proposed)*; `Kernel::shutdown`, `ResourceCache::Stop`,
+  `ResourceCache::PrintLeakedResources` and `PlatformContextIdleCall` exist.
+- **Scene scope.** Replay covers only the startup scene, so a scene unload or
+  switch before every program has settled cannot happen today. A later change that
+  extends replay to scene switches must apply the same sequence at unload.
 
 ### Reveal cap
 
