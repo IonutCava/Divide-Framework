@@ -3,7 +3,9 @@
 #include "Headers/PostFX.h"
 #include "Headers/PreRenderOperator.h"
 #include "CustomOperators/Headers/DoFPreRenderOperator.h"
+#include "CustomOperators/Headers/PostAAPreRenderOperator.h"
 
+#include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Memory/Headers/AllocationTracker.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
@@ -31,6 +33,7 @@ namespace Divide
             case FilterType::FILTER_SS_ANTIALIASING:  return "SS_ANTIALIASING";
             case FilterType::FILTER_SS_REFLECTIONS:  return "SS_REFLECTIONS";
             case FilterType::FILTER_SS_AMBIENT_OCCLUSION:  return "SS_AMBIENT_OCCLUSION";
+            case FilterType::FILTER_VOLUMETRIC_SCATTERING:  return "VOLUMETRIC_SCATTERING";
             case FilterType::FILTER_DEPTH_OF_FIELD:  return "DEPTH_OF_FIELD";
             case FilterType::FILTER_MOTION_BLUR:  return "MOTION_BLUR";
             case FilterType::FILTER_BLOOM: return "BLOOM";
@@ -224,6 +227,75 @@ namespace Divide
         GFX::EnqueueCommand( bufferInOut, GFX::EndRenderPassCommand{} );
 
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+    }
+
+    void PostFX::setFilterState( const FilterType filter, const bool enabled, const bool overrideScene )
+    {
+        if ( enabled )
+        {
+            pushFilter( filter, overrideScene );
+        }
+        else
+        {
+            const bool wasEnabled = getFilterState( filter );
+            const U32 filterMask = 1u << to_U32( filter );
+            _filterStack &= ~filterMask;
+            _overrideFilterStack &= ~filterMask;
+            if ( wasEnabled && !getFilterState( filter ) )
+            {
+                _filtersDirty = true;
+                getFilterBatch().onFilterToggle( filter, false );
+            }
+        }
+
+        persistFilterState( filter, enabled );
+    }
+
+    void PostFX::persistFilterState( const FilterType filter, const bool enabled )
+    {
+        Configuration& config = context().config();
+        auto& postFX = config.rendering.postFX;
+
+        const auto store = [&config]( bool& setting, const bool value )
+        {
+            if ( setting != value )
+            {
+                setting = value;
+                config.changed( true );
+            }
+        };
+
+        switch ( filter )
+        {
+            case FilterType::FILTER_SS_ANTIALIASING:
+            {
+                // Anti-aliasing persists as a quality level: 0 means off.
+                PostAAPreRenderOperator* aaOp = static_cast<PostAAPreRenderOperator*>(getFilterBatch().getOperator( filter ));
+                if ( enabled && aaOp != nullptr && aaOp->postAAQualityLevel() == 0u )
+                {
+                    aaOp->postAAQualityLevel( 1u );
+                }
+                const U8 qualityLevel = enabled ? (aaOp != nullptr ? aaOp->postAAQualityLevel() : std::max( postFX.postAA.qualityLevel, U8{ 1u } )) : U8{ 0u };
+                if ( postFX.postAA.qualityLevel != qualityLevel )
+                {
+                    postFX.postAA.qualityLevel = qualityLevel;
+                    config.changed( true );
+                }
+            } break;
+            case FilterType::FILTER_SS_AMBIENT_OCCLUSION:  store( postFX.ssao.enable, enabled ); break;
+            case FilterType::FILTER_SS_REFLECTIONS:        store( postFX.ssr.enabled, enabled ); break;
+            case FilterType::FILTER_VOLUMETRIC_SCATTERING: store( postFX.volumetricScattering.enabled, enabled ); break;
+            case FilterType::FILTER_DEPTH_OF_FIELD:        store( postFX.dof.enabled, enabled ); break;
+            case FilterType::FILTER_MOTION_BLUR:           store( postFX.motionBlur.enablePerObject, enabled ); break;
+            case FilterType::FILTER_BLOOM:                 store( postFX.bloom.enabled, enabled ); break;
+            case FilterType::FILTER_GOD_RAYS:              store( postFX.godRays.enabled, enabled ); break;
+            // Driven by scene or time-of-day state, with no configuration setting to persist.
+            case FilterType::FILTER_LUT_CORECTION:
+            case FilterType::FILTER_UNDERWATER:
+            case FilterType::FILTER_NOISE:
+            case FilterType::FILTER_VIGNETTE:
+            case FilterType::FILTER_COUNT: break;
+        }
     }
 
     void PostFX::depthOfFieldOverride( const float2 focalDepthAndAperture )

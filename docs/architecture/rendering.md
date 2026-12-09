@@ -1311,6 +1311,67 @@ depth `sky.glsl` writes) weighted by `GOD_RAYS_SUN_FALLOFF`
 `toneMap.glsl` before the tonemap curve. This is independent of shadow-map
 volumetric scattering.
 
+HDR operators run in `FilterType` order, so an operator that adds radiance must
+precede depth of field, motion blur, and bloom. The luminance histogram is built
+before the HDR operators, so their output does not affect auto-exposure.
+
+`PostFX::setFilterState` is the user-facing toggle used by the editor's PostFX window and menu.
+It also writes the filter's enabled setting under `rendering.postFX` in the configuration, so
+toggles persist: anti-aliasing stores quality level 0 when off. `pushFilter` and `popFilter` are
+for scene- and runtime-driven state, such as the underwater filter, and do not touch the
+configuration. Filters without a configuration setting (LUT correction, underwater, noise,
+vignette) do not persist.
+
+### Volumetric scattering
+
+`VolumetricScatterPreRenderOperator` (`FILTER_VOLUMETRIC_SCATTERING`) adds
+shadowed in-scattering from directional lights. It marches each view ray at
+reduced resolution through the cascaded shadow maps
+(`getVolumeShadowDirectional` in `shadowMapping.frag`), optionally blends the
+result with reprojected history, and adds it to the HDR target with a
+depth-aware upsample in `volumetricScatter.glsl`. Geometry fog stays in
+`ApplyFog`; the operator adds light and does not attenuate the scene.
+
+Samples are spaced quadratically along the ray, so steps near the camera are
+short enough to resolve shafts through nearby occluders such as foliage, while
+distant steps only carry smooth haze. The march stops at
+`rendering.postFX.volumetricScattering.maxDistance`, 60 m by default to match
+Unreal Engine's volumetric fog view distance: a longer march adds brightly lit
+open-air haze that washes out shafts near the camera.
+
+Inspection:
+
+- Material debug view `VOLUMETRIC_SCATTERING` (editor debug menu, or smoke
+  `-MaterialDebugView VOLUMETRIC_SCATTERING`) shows only the resolved scattered
+  light, compressed with `1 - exp(-4x)` because debug views skip tonemapping.
+  Every other material debug view skips the composite, so scattering never
+  tints diagnostic colours.
+- The march clamps its RGB to `MAX_STORED_RADIANCE` (65000), and the
+  composite clamps the scene-plus-scatter sum to the half-float maximum, so
+  extreme density and intensity settings cannot overflow the half-float targets.
+- With `useSceneFog` on, the medium comes only from the active scene's height
+  fog. When fog is disabled or the scene has none, nothing scatters; the
+  standalone `density` applies only when `useSceneFog` is off.
+- The GFXDevice debug view grid lists "Volumetric Scatter (raw march)": the
+  reduced-resolution march before temporal filtering, scaled by 4.
+- `VolumetricScattering::GetCounters()` keeps marched and skipped frames,
+  history resets, the march resolution and the scattering light count. Smoke
+  runs write them to `events.log` before `RESULT` as `VOLUMETRIC_SCATTERING
+  marched=<n> skipped=<n> history_resets=<n> march=<w>x<h> lights=<n>`.
+  GPU time appears under the `VOLUMETRIC_SCATTERING` debug scope with
+  `-PerfMode -GpuScopeTimings`.
+
+The shadow pass records in parallel with PostFX, so the operator cannot know
+this frame's shadow slots when it records. `LightPool::generateShadowMaps`
+therefore writes each directional slot's scattering colour and direction into
+`CSMShadowProperties` next to its matrices, and clears the colour of unused
+slots. A light scatters only when it casts shadows and its
+`DirectionalLightComponent::volumetricScattering` toggle is on.
+`LightPool::VolumetricScatterLightCount` lets the operator skip all passes when
+no slot scatters; it can lag by one frame. Global settings live under
+`rendering.postFX.volumetricScattering` and are clamped by
+`VolumetricScattering::Sanitise`.
+
 ## Planned/incomplete feature integration
 
 Treat planned or partially implemented features as unsupported until the full
