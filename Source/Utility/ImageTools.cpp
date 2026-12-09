@@ -895,7 +895,9 @@ bool ImageData::loadUncooked( const bool srgb, const U16 refWidth, const U16 ref
         return false;
     }
 
-    return decodeSource( { bytes.data(), bytes.size() }, srgb, !UseUpperLeftOrigin(), refWidth, refHeight );
+    ImportOptions rawOptions{};
+    rawOptions._skipMipMaps = true;
+    return decodeSource( { bytes.data(), bytes.size() }, rawOptions, srgb, !UseUpperLeftOrigin(), refWidth, refHeight );
 }
 
 bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name, ImportOptions& options, const bool isRetry)
@@ -1011,7 +1013,9 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             return false;
         }
         const size_t layerCount = _layers.size();
-        if ( !decodeSource( bytes, srgb, flipRows, refWidth, refHeight ) )
+        ImportOptions singleLevelOptions = options;
+        singleLevelOptions._skipMipMaps = true;
+        if ( !decodeSource( bytes, singleLevelOptions, srgb, flipRows, refWidth, refHeight ) )
         {
             return false;
         }
@@ -1161,10 +1165,10 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
 
     // The cook is still running, or it failed: use the processed but uncompressed source until the cooked file is ready
     const std::span<const U8> bytes = readSourceBytes();
-    return !bytes.empty() && decodeSource( bytes, srgb, FlipRows( options ), refWidth, refHeight );
+    return !bytes.empty() && decodeSource( bytes, options, srgb, FlipRows( options ), refWidth, refHeight );
 }
 
-bool ImageData::decodeSource( const std::span<const U8> source, const bool srgb, const bool flipRows, const U16 refWidth, const U16 refHeight )
+bool ImageData::decodeSource( const std::span<const U8> source, const ImportOptions& options, const bool srgb, const bool flipRows, const U16 refWidth, const U16 refHeight )
 {
     const string fullPath = (_path / _name).string();
     const stbi_uc* sourceData = source.data();

@@ -235,7 +235,7 @@ struct ImageData final : NonCopyable
     };
 
     /// Decodes and converts source file bytes into a new layer. This is the processed but uncompressed form of a cook
-    [[nodiscard]] bool decodeSource( std::span<const U8> source, bool srgb, bool flipRows, U16 refWidth, U16 refHeight );
+    [[nodiscard]] bool decodeSource( std::span<const U8> source, const ImportOptions& options, bool srgb, bool flipRows, U16 refWidth, U16 refHeight );
 
     //Each entry is a separate mip map.
     vector<ImageLayer> _layers{};
