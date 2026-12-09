@@ -4,7 +4,7 @@
 
 namespace Divide::Warmup
 {
-    /// Wireframe pipelines are built next to every triangle pipeline and stay lazy, so they are counted apart
+    /// Wireframe pipelines are built next to every triangle pipeline, so they are counted apart from the recorded kinds
     enum class PipelineKind : U8
     {
         GRAPHICS = 0u,

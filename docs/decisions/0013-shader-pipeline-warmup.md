@@ -1,8 +1,8 @@
-# 0009: Shader and pipeline warm-up
+# 0013: Shader and pipeline warm-up
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Status: **planned**, except the counters (PR-1), which are implemented. The
+Status: **planned, except the counters (PR-1), which are implemented.** The
 behavior contract is in
 [Shader and pipeline warm-up](../architecture/shader-descriptors.md#shader-and-pipeline-warm-up);
 this record holds the context and the decisions.
@@ -10,13 +10,18 @@ this record holds the context and the decisions.
 ## Context
 
 Measured on WarScene (Debug editor-instrumentation build, RX 9070 XT, MSAA 4,
-300 presents, `--smokePipelineTrace`):
+300 presents, `--smokePipelineTrace`). **The pipeline rows come from a binary
+that still built wireframe pipelines eagerly, so the cold miss counts and times
+are upper bounds**, not figures for a build with lazy wireframe (#193, open).
+Master builds wireframe pipelines eagerly: a warm run creates 190 of them next
+to 212 graphics and 21 compute pipelines, and with #193 it creates none. The PR-1 baseline
+replaces these figures.
 
 | | cold (`Cache/Shaders` deleted) | warm |
 |---|---|---|
 | Stage cache | 62 hits, 259 misses, 95.3 s summed across loader threads | 321 hits, 0 misses, 222 ms |
-| Pipeline creations | 287: 165 misses cost 15.17 s on the render thread (about 92 ms each), 122 hits | 380, all hits, 42 ms (0.11 ms each) |
-| Pipelines created after `SCENE_READY` | 158 (presents 1-30) | 99 (presents 1-5) |
+| Pipeline creations (include eager wireframe) | 287: 165 misses cost 15.17 s on the render thread (about 92 ms each), 122 hits | 380, all hits, 42 ms (0.11 ms each) |
+| Pipelines created after `SCENE_READY` (include eager wireframe) | 158 (presents 1-30) | 99 (presents 1-5) |
 | Programs ready at the reveal | 115 of 166; 51 arrive later | 163 of 166 |
 
 Cold means `Cache/Shaders` was deleted, which also removes the
@@ -26,8 +31,9 @@ cold pipeline cost is a lower bound.
 Warm runs are already solved for pipelines: the persisted `VkPipelineCache`
 serves every one. Cold runs have two problems:
 
-- The render thread spends at least 15 s inside `vkCreateGraphicsPipelines` on
-  cache misses, inside `VK_API::bindPipeline`.
+- The render thread spends up to about 15 s inside `vkCreateGraphicsPipelines`
+  on cache misses, inside `VK_API::bindPipeline`. That is an upper bound for the
+  reason above: part of it is wireframe pipelines.
 - Programs are requested lazily, on the first `Material::canDraw` of each
   stage pass. The splash reveal (`Kernel::splashRevealReady`) fires as soon as
   any scene draw, such as the sky, was submitted, so most programs and
@@ -41,14 +47,25 @@ the first on-screen frames free of compilation.
 ## Decision
 
 1. **Record and replay.** Each scene keeps a binary warm-up record in the local
-   shader cache: the shader program descriptors and the non-wireframe
-   pipeline keys it used, stored as descriptors, never as runtime handles.
+   cache: the shader program descriptors and the non-wireframe pipeline keys it
+   used, stored as descriptors, never as runtime handles. Records live under
+   `Cache/Warmup/<BuildType>/<Backend>/`, outside `Cache/Shaders/`, because
+   `ShaderCache::PruneVariants` deletes every unknown folder in a shader backend
+   directory once it has more than `Config::Shaders::MAX_CACHE_VARIANTS`.
+   Reserving a folder name in the pruning code was rejected as the weaker
+   option: a separate root cannot be reached by the pruning at all, and it
+   survives deleting `Cache/Shaders` to force a cold run.
    Loading the scene replays the record, requesting the programs and priming
    the pipelines before the reveal.
 2. **Reveal gate.** The splash is held until the recorded programs are ready or
-   failed and the recorded pipelines are primed, with a **60 s cap** counted
-   from the start of scene loading. The cap guarantees a stale or oversized
-   record cannot hold the game back.
+   failed and the recorded pipelines are primed, with a **60 s cap**
+   (`Config::Startup::WARMUP_REVEAL_TIMEOUT_MS`, proposed) timed from the call
+   to `Attorney::ProjectManagerKernel::loadStartupProject` in
+   `Kernel::initialize`, a point that exists before and after #194. The cap
+   waives only the warm-up condition, never the stable-frames or scene-draw
+   conditions. `Config::Startup::SPLASH_REVEAL_TIMEOUT_MS` (15 s) keeps its
+   meaning as the bound of the synchronous warm-up loop. See
+   [Reveal cap](../architecture/shader-descriptors.md#reveal-cap).
 3. **Local records only.** Records live under `Cache/Shaders/` and are never
    committed. A record depends on the GPU, driver and shader variant, so a
    committed seed would be wrong on most machines. Committed seeds may be
@@ -59,9 +76,13 @@ the first on-screen frames free of compilation.
 5. **Pipeline priming on workers.** Recorded pipelines are built on worker
    threads and destroyed at once, so the first real bind is a `VkPipelineCache`
    hit. The render thread and the `RENDERER` pool never run priming.
-6. **Wireframe variants are excluded.** `VK_API::bindPipeline` builds a
-   wireframe pipeline next to every triangle pipeline. Wireframe is a debug
-   view, so it stays lazy and is not recorded.
+6. **Wireframe variants are excluded and counted apart.** On master
+   `VK_API::bindPipeline` builds a wireframe pipeline next to every triangle
+   pipeline, eagerly. Wireframe is a debug view reachable only from the
+   editor's "Render wireframe" menu item, so it is never recorded or primed.
+   #193 (open) makes it lazy, and PR-5 depends on #193 landing first. The
+   counters report wireframe pipelines in their own fields, and the
+   `postRevealPso*` fields cover graphics and compute only.
 7. **Enumeration is deferred.** Deriving the program set from materials for
    runs that have no record is not part of this work. A naive enumeration of
    WarScene's 1,647 material instances gives about 98.8k combinations that
@@ -99,6 +120,10 @@ the gate and the counters do not change.
   any code depends on them. The names `.dvdwarm`, `WARMUP_RECORD_MAX_AGE_RUNS`,
   `WARMUP_GL_FRAME_BUDGET_US` and `WARMUP_REVEAL_TIMEOUT_MS` are proposals and
   do not exist in the source yet.
+- Three open pull requests touch these claims: #193 (lazy wireframe, needed
+  before PR-5), #194 (asynchronous scene load, which the cap's start point is
+  written to survive) and #195 (DDS cooking on `LOW_PRIORITY`, which post-reveal
+  priming would share). The architecture guide lists each dependency.
 - Cold splash time grows, bounded by the 60 s cap, in exchange for a first
   frame that does not stall on compilation.
 - A stale record compiles programs a scene no longer uses; aging entries out
