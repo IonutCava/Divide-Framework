@@ -808,9 +808,13 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         REQUIRE( writeAtom( wrapperFile, "#include \"deep0.cmn\"\n" ) );
         source = "#include \"wrapper.cmn\"";
         diagnostics.clear();
+        atoms.clear();
         Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
         CHECK( source.empty() );
         CHECK( diagnostics.find( "Header inclusion depth limit reached" ) != string::npos );
+        CHECK( atoms.contains( _ID( "wrapper.cmn" ) ) );
+        CHECK( atoms.contains( _ID( "deep0.cmn" ) ) );
+        CHECK( atoms.contains( _ID( "deep63.cmn" ) ) );
 
         Attorney::ShaderProgramTestAccess::ClearAtoms();
         REQUIRE( writeAtom( deepFiles[63], "#include \"deep64.cmn\"\n" ) );

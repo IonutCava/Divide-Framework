@@ -1932,6 +1932,12 @@ namespace Divide
             }
 
             const AtomMap::const_iterator cached = s_atoms.find( atomID );
+            frame._includes.insert( atomID );
+            if ( cached != s_atoms.cend() )
+            {
+                frame._includes.insert( std::begin( cached->second._includes ), std::end( cached->second._includes ) );
+            }
+
             if ( frames.size() > s_maxHeaderRecursionLevel ||
                  ( cached != s_atoms.cend() &&
                    frames.size() + cached->second._maxIncludeDepth > s_maxHeaderRecursionLevel ) )
@@ -1941,11 +1947,9 @@ namespace Divide
                 return;
             }
 
-            frame._includes.insert( atomID );
             if ( cached != s_atoms.cend() )
             {
                 const ShaderAtom& atom = cached->second;
-                frame._includes.insert( std::begin( atom._includes ), std::end( atom._includes ) );
                 frame._maxIncludeDepth = std::max( frame._maxIncludeDepth, 1u + atom._maxIncludeDepth );
                 frame._output.append( atom._source );
                 frame._output.append( "\n" );
