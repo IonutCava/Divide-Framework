@@ -179,6 +179,21 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
         {
             debugColour = vec3( getWorldAO(positionDx, positionDy) );
         } break;
+        case DEBUG_SHADOW_PENUMBRA:
+        {
+            float penumbraFraction = 0.f;
+            for (int lightIdx = 0; lightIdx < DIRECTIONAL_LIGHT_COUNT; ++lightIdx)
+            {
+                const int shadowIndex = dvd_LightSource[lightIdx]._options.y;
+                if (shadowIndex > -1)
+                {
+                    const vec3 lightVec = normalize(-dvd_LightSource[lightIdx]._directionWV.xyz);
+                    directionalShadowVisibility(shadowIndex, TanAcosNdL(GetNdotL(normalWV, lightVec)), positionDx, positionDy, penumbraFraction);
+                    break;
+                }
+            }
+            debugColour = turboColormap(penumbraFraction);
+        } break;
     }
 
     return returnFlag;

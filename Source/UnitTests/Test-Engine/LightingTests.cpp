@@ -18,8 +18,11 @@
 #include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Graphs/Headers/SceneNodeRenderState.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
+#include "ECS/Components/Headers/DirectionalLightComponent.h"
+#include "Environment/Sky/Headers/Sun.h"
 #include "../../../assets/shaders/glsl/common/shadowStrength.cmn"
 #include "../../../assets/shaders/glsl/common/spotShadowProjection.cmn"
+#include "../../../assets/shaders/glsl/common/softShadows.cmn"
 
 #include <algorithm>
 
@@ -300,6 +303,91 @@ namespace Divide
         CHECK(reduce(0.5f, 0.2f) == Catch::Approx(0.375f));
         CHECK(reduce(1.f, almostOne) == 1.f);
         CHECK(reduce(almostOne, almostOne) == 0.f);
+    }
+
+    TEST_CASE("Soft shadow blocker distance recovers the occluder from a two-depth filter region", "[lighting][shadows][vssm]")
+    {
+        constexpr F32 minVariance = 1e-7f;
+        const auto blockerDistance = [minVariance](const F32 receiverDepth, const F32 blockerDepth, const F32 blockerFraction)
+        {
+            const F32 mean = blockerFraction * blockerDepth + (1.f - blockerFraction) * receiverDepth;
+            const F32 secondMoment = blockerFraction * blockerDepth * blockerDepth + (1.f - blockerFraction) * receiverDepth * receiverDepth;
+            const F32 variance = std::max(secondMoment - mean * mean, minVariance);
+            return SOFT_SHADOW_BLOCKER_DISTANCE(mean, variance, receiverDepth, minVariance);
+        };
+
+        for (const F32 fraction : { 0.1f, 0.5f, 0.9f, 1.f })
+        {
+            CHECK(blockerDistance(0.6f, 0.2f, fraction) == Catch::Approx(0.4f).epsilon(1e-4f));
+            CHECK(blockerDistance(0.6f, 0.55f, fraction) == Catch::Approx(0.05f).epsilon(1e-3f));
+        }
+
+        CHECK(SOFT_SHADOW_BLOCKER_DISTANCE(0.5f, minVariance, 0.5f, minVariance) == 0.f);
+        CHECK(SOFT_SHADOW_BLOCKER_DISTANCE(0.5f, minVariance, 0.4f, minVariance) == 0.f);
+    }
+
+    TEST_CASE("Soft shadow blocker search ignores depth noise on lit surfaces", "[lighting][shadows][vssm]")
+    {
+        constexpr F32 minVariance = 1e-7f;
+        constexpr F32 storedDepth = 0.5f;
+        for (const F32 ulps : { 1.f, 4.f, 64.f })
+        {
+            const F32 receiverDepth = storedDepth + ulps * (std::nextafter(storedDepth, 1.f) - storedDepth);
+            CHECK(SOFT_SHADOW_BLOCKER_DISTANCE(storedDepth, minVariance, receiverDepth, minVariance) == 0.f);
+        }
+        CHECK(SOFT_SHADOW_BLOCKER_DISTANCE(storedDepth, minVariance, storedDepth + 0.01f, minVariance) > 0.f);
+    }
+
+    TEST_CASE("Soft shadow penumbra grows with blocker distance up to one world-space cap", "[lighting][shadows][vssm]")
+    {
+        constexpr F32 widthPerMetre = 0.01f;
+        constexpr F32 maxMetres = 0.5f;
+
+        CHECK(SOFT_SHADOW_PENUMBRA_METRES(widthPerMetre, 0.f, maxMetres) == 0.f);
+        CHECK(SOFT_SHADOW_PENUMBRA_METRES(widthPerMetre, 10.f, maxMetres) == Catch::Approx(0.1f));
+        CHECK(SOFT_SHADOW_PENUMBRA_METRES(widthPerMetre, 20.f, maxMetres) == Catch::Approx(0.2f));
+        CHECK(SOFT_SHADOW_PENUMBRA_METRES(widthPerMetre, 1000.f, maxMetres) == maxMetres);
+        CHECK(SOFT_SHADOW_PENUMBRA_METRES(0.f, 1000.f, maxMetres) == 0.f);
+
+        // Two cascades with different texel densities share the cap in metres, so a penumbra keeps its world size.
+        constexpr F32 coarsestTexelsPerMetre = 29.f;
+        const float4 softness = DirectionalLightComponent::ShadowSoftness(Angle::DEGREES_F{ 10.f }, coarsestTexelsPerMetre);
+        CHECK(softness.z == Catch::Approx(Config::Lighting::SOFT_SHADOW_MAX_FILTER_TEXELS / coarsestTexelsPerMetre));
+        const F32 penumbra = SOFT_SHADOW_PENUMBRA_METRES(softness.x, 10.f, softness.z);
+        CHECK(penumbra == Catch::Approx(1.75f).epsilon(1e-2f));
+        // Cascade 0 at 51 texels per metre spans more than the maximum texels for the same world-space cap.
+        CHECK(softness.z * 51.f > Config::Lighting::SOFT_SHADOW_MAX_FILTER_TEXELS);
+    }
+
+    TEST_CASE("Directional light source angle maps to penumbra width per metre", "[lighting][shadows][vssm]")
+    {
+        constexpr F32 texelsPerMetre = 40.f;
+        const float4 hard = DirectionalLightComponent::ShadowSoftness(Angle::DEGREES_F{ 0.f }, texelsPerMetre);
+        CHECK(hard.x == 0.f);
+        CHECK(hard.y == Config::Lighting::SOFT_SHADOW_SEARCH_DISTANCE_M);
+        CHECK(hard.z == 0.f);
+
+        const float4 sun = DirectionalLightComponent::ShadowSoftness(Angle::to_DEGREES(Angle::RADIANS_F{ SUN_ANGULAR_DIAMETER_RAD }), texelsPerMetre);
+        CHECK(sun.z == Catch::Approx(Config::Lighting::SOFT_SHADOW_MAX_FILTER_TEXELS / texelsPerMetre));
+        CHECK(DirectionalLightComponent::ShadowSoftness(Angle::DEGREES_F{ 2.f }, 0.f).x == 0.f);
+        CHECK(sun.x == Catch::Approx(2.f * std::tan(0.5f * SUN_ANGULAR_DIAMETER_RAD)));
+        CHECK(sun.x == Catch::Approx(0.0087f).epsilon(1e-2f));
+
+        const float4 widest = DirectionalLightComponent::ShadowSoftness(Angle::DEGREES_F{ Config::Lighting::MAX_SHADOW_SOURCE_ANGLE_DEGREES }, texelsPerMetre);
+        CHECK(DirectionalLightComponent::ShadowSoftness(Angle::DEGREES_F{ 1000.f }, texelsPerMetre).x == widest.x);
+        CHECK(DirectionalLightComponent::ShadowSoftness(Angle::DEGREES_F{ -5.f }, texelsPerMetre).x == 0.f);
+        CHECK(widest.x > sun.x);
+    }
+
+    TEST_CASE("Cascade texel density reads the shader's x row of the light matrix", "[lighting][shadows][vssm]")
+    {
+        mat4<F32> lightVP;
+        lightVP.identity();
+        lightVP.mat[0] = 0.006f;
+        lightVP.mat[4] = 0.008f;
+        lightVP.mat[8] = 0.f;
+        lightVP.mat[1] = 5.f;
+        CHECK(DirectionalLightComponent::CascadeTexelsPerMetre(lightVP, 2048u) == Catch::Approx(0.01f * 2048.f));
     }
 
     TEST_CASE("Cascade blend ranges match their overlapping shadow frusta", "[lighting][shadows][csm]")

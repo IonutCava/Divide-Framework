@@ -251,12 +251,16 @@ cook, tools and tests use it.
   whose format or size differs from the layers already loaded is kept, and the
   layer load fails with an error, because converting again would produce the
   same file.
-- Sources that are not 8 bits per channel, textures that request a non-byte
-  `GFXDataFormat`, and textures that set `ImageOutputFormat::UNCOMPRESSED` cook
-  to `<source name>.<key>.dvdtex` instead. It holds the decoded, converted and
+- Sources that are not 8 bits per channel, sources narrower or shorter than one
+  4x4 block, textures that request a non-byte `GFXDataFormat`, and textures that
+  set `ImageOutputFormat::UNCOMPRESSED` cook to `<source name>.<key>.dvdtex`
+  instead. It holds the decoded, converted and
   resized texels at the requested precision, with no block compression and a
   single mip level (the terrain heightfield, weather, curl and noise-volume
-  textures, HDR sources). The first layer of a texture decides the layout of
+  textures, HDR sources). Block compression saves nothing below one block, and
+  basisu cannot read back the DDS it writes for a one-texel-tall image; the
+  size check uses the absolute extent because the probe reports a top-down BMP
+  with a negative height. The first layer of a texture decides the layout of
   every later layer.
 - `ImportOptions::_applyImageOrigin = false` keeps the file's row order, for
   data that is not an image, such as the Sky noise volumes stored as one strip
@@ -363,7 +367,9 @@ uninitialized mip levels. Upload sizes are measured in bytes.
 Texture creation proceeds through decode/load, format and mip selection,
 `prepareTextureData()`, backend upload, and final submission. OpenGL uses
 immutable storage and direct uploads. Vulkan uses image allocations, staging
-buffers, copies, and explicit layout transitions. See [GPU resources](gpu-resources.md)
+buffers, copies, and explicit layout transitions. Render-target attachments
+never upload texels, so `Texture::createWithData()` creates and transitions
+them without building a CPU `ImageData` of the full image. See [GPU resources](gpu-resources.md)
 for backend memory and lifetime rules, and [Threading](threading.md) for
 background cache work.
 
