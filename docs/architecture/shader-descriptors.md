@@ -170,7 +170,10 @@ saves a new one.
   `CompiledPipeline` keeps no builder state. It is stored in
   `CompiledPipeline::_vkPipelineWireframe`, counts towards the same cache
   hit/miss and save-due accounting, and is destroyed with the pipeline when a
-  shader reloads. A failed build is logged once and not retried. Both backends
+  shader reloads. While a reload of the pipeline's program is still pending
+  (`VK_API::s_reloadedShaders`), the wireframe draw is skipped rather than
+  built from the new stages against the old layout. A failed build is logged
+  once and not retried. Both backends
   draw wireframe geometry only through that option; OpenGL switches the
   primitive topology and has no pipeline to build.
 

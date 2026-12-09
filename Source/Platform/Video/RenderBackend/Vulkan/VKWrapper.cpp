@@ -3210,9 +3210,18 @@ namespace Divide
             return VK_NULL_HANDLE;
         }
 
+        CompiledPipeline& compiledPipeline = it->second;
+        {
+            // A reloaded program already holds its new stages, but this entry keeps the old layout until the reload is processed.
+            LockGuard<Mutex> lock( s_reloadedShadersLock );
+            if ( std::find( s_reloadedShaders.cbegin(), s_reloadedShaders.cend(), compiledPipeline._programGUID ) != s_reloadedShaders.cend() )
+            {
+                return VK_NULL_HANDLE;
+            }
+        }
+
         PROFILE_SCOPE( "Compile wireframe PSO", Profiler::Category::Graphics );
 
-        CompiledPipeline& compiledPipeline = it->second;
         const PipelineDescriptor& pipelineDescriptor = logicalPipeline.descriptor();
         const VertexInputDescription vertexDescription = getVertexDescription( pipelineDescriptor._vertexFormat,
                                                                                compiledPipeline._program->vertexInputs() );
