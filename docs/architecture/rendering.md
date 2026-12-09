@@ -801,6 +801,106 @@ and tip rows, because grass that far away does not sway. Keep the sway inside
 `TREE_WIND_PADDING` and the `VegetationGrassReach()` padding.
 `TerrainTests.cpp` checks both bounds.
 
+### Grass camera push
+
+`common/vegetationCameraPush.cmn` bends grass away from the active render
+camera, so moving through a patch in the editor or as the player parts it and
+the blades spring back behind the camera. Trees never use it, and shadow passes
+draw grass unbent.
+
+**Bend.** A pushed blade bends along a circular arc. The card's centreline,
+straight up from the instance origin, follows the arc: the root stays upright,
+the tip leans by up to the node's bend angle, and the centreline keeps its
+length. The rest of each vertex's offset (half the card width, plus wind sway)
+turns rigidly with the blade's surface, so the card keeps its width. An edge
+that reaches along the push drops as it turns, so on a short, wide or offset
+card it turns only until it is level with the root, and never sinks below it.
+`grassCameraPushBend()` also returns that turn as a quaternion, and `grass.glsl`
+applies it to the normal and tangent frame, so bent blades are lit as bent.
+The push points horizontally away from the camera and falls off between a
+quarter of the push radius and the full radius. The camera's height above the
+root fades it out between half the push height and the full push height, so a
+camera flying over the terrain does not carve a hole.
+
+**Spring.** Each blade behaves like a damped spring driven by the camera, with
+no per-blade state. `GFXDevice::recordCameraTrail()` keeps a `CameraTrail` per
+local player: `Config::Camera::TRAIL_SAMPLE_COUNT` eye positions, one every
+`Config::Camera::TRAIL_SAMPLE_INTERVAL_US` of application time, interpolated so
+the spacing does not depend on the frame rate. `RenderPassManager::render()`
+records the rendering camera once per view, before the passes are built. The
+trail restarts when the camera changes, after a long gap, when time runs
+backwards, or when the eye moves faster than
+`Config::Camera::TRAIL_TELEPORT_SPEED` between two frames, such as the editor
+jumping to a node. `VegetationGrassCameraPushWeights()` samples the spring's
+impulse response at each sample's age, fades it out over the trail's length,
+and normalises the weights. The vertex shader sums the push of every trail
+sample with those weights, which is the spring's response to the camera's
+recent path. A camera at rest gives the plain push; released grass swings back
+past upright and settles. The spring uses application time, so it also runs
+while the simulation is paused.
+
+**Release.** A moving camera pushes what is ahead of and beside it and lets go
+of what is behind it. Each trail sample scales its push down for roots behind
+its direction of travel, fully once the camera moves faster than
+`g_grassCameraPushReleaseSpeed` (`Vegetation.cpp`). A camera standing still
+parts the grass evenly all around.
+
+**Settings.** `GrassCameraPushSettings` lives on each vegetation node and
+starts from the terrain descriptor's `<vegetation cameraPush="..." ...>`
+attributes. The node exposes **Camera grass push**, **Camera push radius**
+(metres), **Camera push bend angle** (degrees from upright), **Camera push
+height** (metres), **Camera push spring frequency** (oscillations per second),
+and **Camera push spring damping** (damping ratio). The frequency and damping
+ranges on `GrassCameraPushSettings` are the ones the trail's length and sample
+interval can represent. Disabling the push sends a zero bend angle, so the
+toggle takes effect without a shader rebuild.
+
+Broken tuning never stops a terrain from loading. `ReadVegetationTuning()` logs
+a value that is not a number and uses the default; `ClampVegetationTuning()`
+logs a value outside its range and clamps it.
+
+Generated vegetation nodes are not serialized themselves, so the parent terrain
+node writes `Vegetation::saveSettingsToXML()` into its own saved XML. The scene
+applies that XML to the terrain before the terrain's asynchronous load has
+created its vegetation, so `Terrain::loadFromXML()` keeps the vegetation part
+(`VegetationSavedSettings()`) under `Terrain::_vegetationLock`.
+`Terrain::createVegetation()` applies it over the descriptor values before
+creating the vegetation, and again afterwards in case the XML arrived during
+creation.
+
+**Bounds.** No vertex of a bent blade moves further than
+`VegetationGrassCameraPushFactor()` times its distance from the root: the
+centreline and the sideways offset each move at most `2 sin(turn / 2)` of their
+length, and their lengths add up to at most `sqrt(2)` times that distance.
+`VegetationGrassReach()` and the cull shader's `grassCameraPushFactor()` both
+pad by that factor, and `CameraTrailTests.cpp` checks it against a copy of the
+shader's bend. `Vegetation::prepareRender()` sends the bend angle only to
+chunks that `VegetationGrassCameraPushBounds()` shows the trail can reach; every
+other chunk gets a zero angle, so its vertices skip the trail loop and its cull
+adds no padding.
+
+**Budget.** GPU: 16 trail samples for each grass vertex at LoD 0 and 1 within
+the trail bounds; every other grass vertex pays two comparisons. CPU: one trail
+update per rendered view, plus 16 weights for each chunk within reach of the
+trail. Memory: one `CameraTrail` per local player, and 288 bytes of
+uniform data per grass render package (`dvd_grassCameraPush`,
+`dvd_grassCameraTrailBounds`, and the 16-entry `dvd_grassCameraTrail`).
+Frame-time targets, with the camera standing in grass:
+
+| Tier | GPU | CPU (main thread) |
+|---|---|---|
+| Reference (RX 9070 XT class) | 0.10 ms | 0.02 ms |
+| Minimum (Vulkan 1.4 integrated GPU) | 0.50 ms | 0.05 ms |
+
+Verify the reference tier with a Release `-PerfMode` A/B smoke from a camera
+standing in grass, with `cameraPush` on and off in the terrain descriptor,
+comparing the median `[PerfMetrics] gpuMS` of frames 192 to 576. A worst case
+that keeps every LoD 0 and 1 grass vertex in the trail loop sets
+`cameraPushRadius` and `cameraPushHeight` to 300. Measured on the reference tier
+(WarScene default camera, 1200 presents, frames 192 to 1152): 10.97 ms with the
+push off and 11.04 ms in that worst case, a 0.07 ms difference within frame
+noise. CPU cost has not been measured separately.
+
 ### GPU instance-count patch
 
 Some backends reject zero-instance indirect draws before GPU execution. When
