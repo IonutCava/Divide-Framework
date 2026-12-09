@@ -109,7 +109,9 @@ directory that does not exist yet is checked again every
 `Config::Scripting::WATCH_RETRY_INTERVAL_MS`. When a directory's watch starts,
 every registered script in it whose file was written since the script last
 read it is reloaded, because files written before the watch started raised no
-change event. A directory that exists but cannot be watched is logged and not
+change event. Write times are compared at microsecond precision
+(`pathLastWriteTimeMicroseconds`), so two writes within one second count as a
+change. A directory that exists but cannot be watched is logged and not
 retried.
 Reload callbacks run on the main thread without the script registry locked,
 so they may create, evaluate or destroy other scripts, but not the script
