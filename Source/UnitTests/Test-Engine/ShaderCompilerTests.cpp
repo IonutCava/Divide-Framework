@@ -103,6 +103,10 @@ namespace Attorney
         }
 
         static void EraseAtom( const U64 atomID ) { ShaderProgram::EraseAtom( atomID ); }
+
+        static void QueueRecompile( ShaderProgram* program ) { ShaderProgram::QueueRecompile( program ); }
+        static auto& RecompileQueue() { return ShaderProgram::s_recompileQueue.get_container(); }
+        static auto& FailedRecompileQueue() { return ShaderProgram::s_recompileFailedQueue.get_container(); }
     };
 }
 
@@ -313,6 +317,38 @@ namespace
 #undef _LIGHTING_CALC_FRAG_
 #undef _MATERIAL_DATA_FRAG_
     }
+}
+
+TEST_CASE( "Shader recompile requests queue each program once and replace its pending retry", "[shader]" )
+{
+    auto& queued = Attorney::ShaderProgramTestAccess::RecompileQueue();
+    auto& failed = Attorney::ShaderProgramTestAccess::FailedRecompileQueue();
+    const auto previousQueued = queued;
+    const auto previousFailed = failed;
+    SCOPE_EXIT
+    {
+        queued = previousQueued;
+        failed = previousFailed;
+    };
+    queued.clear();
+    failed.clear();
+
+    // The queue only compares program addresses, so placeholder storage stands in for real programs
+    std::array<std::byte, 2u> placeholders{};
+    ShaderProgram* const first = reinterpret_cast<ShaderProgram*>( &placeholders[0] );
+    ShaderProgram* const second = reinterpret_cast<ShaderProgram*>( &placeholders[1] );
+
+    Attorney::ShaderProgramTestAccess::QueueRecompile( first );
+    Attorney::ShaderProgramTestAccess::QueueRecompile( first );
+    REQUIRE( queued.size() == 1u );
+    CHECK( queued[0]._program == first );
+
+    failed.push_back( { ._program = second, ._queueDelay = 5u, ._queueDelayHighWaterMark = 5u } );
+    Attorney::ShaderProgramTestAccess::QueueRecompile( second );
+    CHECK( failed.empty() );
+    REQUIRE( queued.size() == 2u );
+    CHECK( queued[1]._program == second );
+    CHECK( queued[1]._queueDelay == 0u );
 }
 
 TEST_CASE( "SSAO attenuates indirect lighting without dimming direct light, emission, reflections, or fog", "[shader][ssao]" )
@@ -681,6 +717,16 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
     }
 
     {
+        string source = "#include \"terrainUtils.cmn\"\n#include \"missing-shader-test-atom.cmn\"";
+        eastl::vector_set<U64> atoms;
+        Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
+        CHECK( source.empty() );
+        CHECK( atoms.contains( _ID( "terrainUtils.cmn" ) ) );
+        CHECK( atoms.contains( _ID( "nodeBufferedInput.cmn" ) ) );
+        CHECK( atoms.contains( _ID( "missing-shader-test-atom.cmn" ) ) );
+    }
+
+    {
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
         const std::filesystem::path tempDir = getTemporaryDirectory().fileSystemPath() /
                                               ( "divide-shader-includes-" + std::to_string( suffix ) );
@@ -785,9 +831,13 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         REQUIRE( writeAtom( wrapperFile, "#include \"deep0.cmn\"\n" ) );
         source = "#include \"wrapper.cmn\"";
         diagnostics.clear();
+        atoms.clear();
         Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
         CHECK( source.empty() );
         CHECK( diagnostics.find( "Header inclusion depth limit reached" ) != string::npos );
+        CHECK( atoms.contains( _ID( "wrapper.cmn" ) ) );
+        CHECK( atoms.contains( _ID( "deep0.cmn" ) ) );
+        CHECK( atoms.contains( _ID( "deep63.cmn" ) ) );
 
         Attorney::ShaderProgramTestAccess::ClearAtoms();
         REQUIRE( writeAtom( deepFiles[63], "#include \"deep64.cmn\"\n" ) );
@@ -1478,6 +1528,140 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 INFO( diagnostics.c_str() );
                 REQUIRE( compiled );
                 CHECK_FALSE( spirv.empty() );
+            }
+        }
+    }
+
+    TEST_CASE( "Skinned vertex variants skin normals wherever lighting reads them", "[shader][skinning][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+        REQUIRE( glswGetCurrentContext() == nullptr );
+        string diagnostics;
+        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::ERR )
+            {
+                diagnostics.append( entry._text );
+            }
+        } );
+        SCOPE_EXIT
+        {
+            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
+            CHECK( unbound );
+        };
+
+        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
+        SCOPE_EXIT
+        {
+            if ( glswGetCurrentContext() != nullptr )
+            {
+                glswShutdown();
+            }
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
+        };
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
+        {
+            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
+            {
+                Attorney::ShaderProgramTestAccess::Bindings()[set][slot]._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
+            }
+        }
+
+        ModuleDefines commonDefines;
+        for ( const char* define : {
+                  "ENABLE_TBN", "GEOMETRY_TRIANGLES", "HAS_POSITION_ATTRIBUTE", "HAS_NORMAL_ATTRIBUTE",
+                  "HAS_TANGENT_ATTRIBUTE", "HAS_TEXCOORD_ATTRIBUTE", "HAS_BONE_WEIGHT_ATTRIBUTE",
+                  "HAS_BONE_INDICE_ATTRIBUTE", "NODE_DYNAMIC", "USE_GPU_SKINNING", "SHADING_MODE_PBR_MR" } )
+        {
+            commonDefines.emplace_back( define );
+        }
+
+        struct Variant
+        {
+            const char* _name;
+            bool _display;
+            bool _prePass;
+            bool _shadow;
+            bool _skinsNormals;
+        };
+        // The display pre-pass writes the normals G-buffer that main-pass lighting reads.
+        constexpr std::array variants{
+            Variant{ "display colour", true, false, false, true },
+            Variant{ "display pre-pass", true, true, false, true },
+            Variant{ "off-screen colour", false, false, false, true },
+            Variant{ "off-screen pre-pass", false, true, false, false },
+            Variant{ "shadow", false, false, true, false }
+        };
+
+        Configuration config{};
+        bool firstAPI = true;
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            if ( firstAPI )
+            {
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
+                firstAPI = false;
+            }
+            else
+            {
+                REQUIRE( glswShutdown() == 1 );
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
+            }
+            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
+            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+
+            for ( const bool dualQuat : { false, true } )
+            {
+                for ( const Variant& variant : variants )
+                {
+                    CAPTURE( api, dualQuat, variant._name );
+                    ModuleDefines defines = commonDefines;
+                    defines.emplace_back( dualQuat ? "USE_DUAL_QUAT_SKINNING" : "USE_MATRIX_SKINNING" );
+                    if ( variant._display )
+                    {
+                        defines.emplace_back( "MAIN_DISPLAY_PASS" );
+                        defines.emplace_back( "HAS_VELOCITY" );
+                    }
+                    if ( variant._prePass )
+                    {
+                        defines.emplace_back( "PRE_PASS" );
+                        defines.emplace_back( "SKIP_REFLECT_REFRACT" );
+                    }
+                    if ( variant._shadow )
+                    {
+                        defines.emplace_back( "SHADOW_PASS" );
+                        defines.emplace_back( "SKIP_REFLECT_REFRACT" );
+                    }
+
+                    ShaderProgram::LoadData data{};
+                    data._type = ShaderType::VERTEX;
+                    data._sourceFile = "baseVertexShaders.glsl";
+                    data._sourceName = "baseVertexShaders.Vertex.BasicLightData";
+                    data._shaderName = data._sourceName;
+                    eastl::vector_set<U64> atoms;
+                    Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
+                    REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+                    REQUIRE( atoms.contains( _ID( "boneTransforms.vert" ) ) );
+                    const string& source = data._sourceCodeGLSL;
+
+                    CHECK( ( source.find( "dvd_Normal.xyz" ) != string::npos ) == variant._skinsNormals );
+                    CHECK( ( source.find( "dvd_Tangent.xyz" ) != string::npos ) == variant._skinsNormals );
+
+                    std::vector<unsigned int> spirv;
+                    diagnostics.clear();
+                    const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::VERTEX, source.c_str(), spirv, api );
+                    INFO( diagnostics.c_str() );
+                    REQUIRE( compiled );
+                    CHECK_FALSE( spirv.empty() );
+                }
             }
         }
     }

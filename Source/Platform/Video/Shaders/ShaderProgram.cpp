@@ -1386,6 +1386,8 @@ namespace Divide
         {
             // Else, recompile the top program from the queue
             ShaderQueueEntry entry = s_recompileQueue.top();
+            s_recompileQueue.pop();
+            EraseQueued( s_recompileFailedQueue, entry._program );
             if ( !entry._program->recompile() )
             {
                 Console::errorfn( LOCALE_STR( "ERROR_SHADER_RECOMPILE_FAILED" ), entry._program->resourceName().c_str() );
@@ -1398,9 +1400,31 @@ namespace Divide
                 }
                 s_recompileFailedQueue.push(entry);
             }
-
-            s_recompileQueue.pop();
         }
+    }
+
+    void ShaderProgram::EraseQueued( ShaderQueue& queue, const ShaderProgram* program )
+    {
+        auto& entries = queue.get_container();
+        entries.erase( eastl::remove_if( entries.begin(), entries.end(),
+                                         [program]( const ShaderQueueEntry& entry )
+                                         {
+                                             return entry._program == program;
+                                         } ),
+                       entries.end() );
+    }
+
+    void ShaderProgram::QueueRecompile( ShaderProgram* program )
+    {
+        EraseQueued( s_recompileFailedQueue, program );
+        for ( const ShaderQueueEntry& entry : s_recompileQueue.get_container() )
+        {
+            if ( entry._program == program )
+            {
+                return;
+            }
+        }
+        s_recompileQueue.push( ShaderQueueEntry{ ._program = program } );
     }
 
     void ShaderProgram::InitStaticData()
@@ -1430,7 +1454,7 @@ namespace Divide
             if ( shaderName.find( name ) != Str<256>::npos || shaderName.compare( name ) == 0 )
             {
                 // We process every partial match. So add it to the recompilation queue
-                s_recompileQueue.push( ShaderQueueEntry{ ._program = program } );
+                QueueRecompile( program );
                 // Mark as found
                 state = true;
             }
@@ -1701,7 +1725,7 @@ namespace Divide
         for ( ShaderProgram* program : s_shaderPrograms )
         {
             DIVIDE_ASSERT ( program != nullptr );
-            s_recompileQueue.push( ShaderQueueEntry{ ._program = program } );
+            QueueRecompile( program );
         }
     }
 
@@ -1762,6 +1786,16 @@ namespace Divide
         frames.emplace_back( std::make_unique<Frame>( name, sourceInOut, 0u ) );
         UniqueLock<Mutex> atomLock( s_atomLock, std::defer_lock );
 
+        // A failed include still reports every atom seen so far, including a missing one, so creating or fixing it recompiles the program
+        const auto abandon = [&frames, &sourceInOut, &foundAtomIDsInOut]()
+        {
+            for ( const std::unique_ptr<Frame>& pending : frames )
+            {
+                foundAtomIDsInOut.insert( std::begin( pending->_includes ), std::end( pending->_includes ) );
+            }
+            sourceInOut.clear();
+        };
+
         while ( !frames.empty() )
         {
             Frame& frame = *frames.back();
@@ -1778,7 +1812,7 @@ namespace Divide
                 if ( frame._output.empty() )
                 {
                     Console::errorfn( "Empty shader include: {}", frame._name );
-                    sourceInOut.clear();
+                    abandon();
                     return;
                 }
 
@@ -1838,7 +1872,7 @@ namespace Divide
             if ( !match )
             {
                 Console::errorfn( "Invalid shader include in [{}] at line {}: {}", frame._name, lineNumber, line );
-                sourceInOut.clear();
+                abandon();
                 return;
             }
 
@@ -1854,7 +1888,7 @@ namespace Divide
                                      line.find_first_not_of( " \t", blockEnd + 2u ) != string::npos ) ) )
             {
                 Console::errorfn( "Invalid shader include in [{}] at line {}: {}", frame._name, lineNumber, line );
-                sourceInOut.clear();
+                abandon();
                 return;
             }
 
@@ -1873,7 +1907,7 @@ namespace Divide
             if ( !found )
             {
                 Console::errorfn( "Invalid shader include type in [{}] at line {}: {}", frame._name, lineNumber, includeFile );
-                sourceInOut.clear();
+                abandon();
                 return;
             }
 
@@ -1883,7 +1917,7 @@ namespace Divide
                 if ( frames[i]->_atomID == atomID )
                 {
                     Console::errorfn( "Cyclic shader include in [{}] at line {}: {}", frame._name, lineNumber, includeFile );
-                    sourceInOut.clear();
+                    abandon();
                     return;
                 }
             }
@@ -1894,20 +1928,24 @@ namespace Divide
             }
 
             const AtomMap::const_iterator cached = s_atoms.find( atomID );
+            frame._includes.insert( atomID );
+            if ( cached != s_atoms.cend() )
+            {
+                frame._includes.insert( std::begin( cached->second._includes ), std::end( cached->second._includes ) );
+            }
+
             if ( frames.size() > s_maxHeaderRecursionLevel ||
                  ( cached != s_atoms.cend() &&
                    frames.size() + cached->second._maxIncludeDepth > s_maxHeaderRecursionLevel ) )
             {
                 Console::errorfn( LOCALE_STR( "ERROR_GLSL_INCLUD_LIMIT" ) );
-                sourceInOut.clear();
+                abandon();
                 return;
             }
 
-            frame._includes.insert( atomID );
             if ( cached != s_atoms.cend() )
             {
                 const ShaderAtom& atom = cached->second;
-                frame._includes.insert( std::begin( atom._includes ), std::end( atom._includes ) );
                 frame._maxIncludeDepth = std::max( frame._maxIncludeDepth, 1u + atom._maxIncludeDepth );
                 frame._output.append( atom._source );
                 frame._output.append( "\n" );
@@ -1924,7 +1962,7 @@ namespace Divide
             if ( readFile( filePath, includeFile, FileType::TEXT, source ) != FileError::NONE )
             {
                 Console::errorfn( LOCALE_STR( "ERROR_GLSL_NO_INCLUDE_FILE" ), frame._name, lineNumber, includeFile );
-                sourceInOut.clear();
+                abandon();
                 return;
             }
             SetSourceHash( atomID, ShaderCache::HashSourceText( source ) );
@@ -2125,7 +2163,21 @@ namespace Divide
         }
         glswSetPath(( Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator).c_str(), ".glsl" );
 
-        _usedAtomIDs.clear();
+        eastl::vector_set<U64> usedAtomIDs;
+        bool loaded = false;
+        SCOPE_EXIT
+        {
+            LockGuard<SharedMutex> lock( s_programLock );
+            if ( loaded )
+            {
+                _usedAtomIDs = MOV( usedAtomIDs );
+            }
+            else
+            {
+                // A failed load keeps the atoms it already tracked, so fixing the broken atom still triggers a recompile.
+                _usedAtomIDs.insert( usedAtomIDs.begin(), usedAtomIDs.end() );
+            }
+        };
 
         std::array<U64, to_base( ShaderType::COUNT )> orderedFiles{};
         size_t orderedFileCount = 0u;
@@ -2139,7 +2191,7 @@ namespace Divide
             fileData[fileHash]._modules.push_back( shaderDescriptor );
             ShaderModuleDescriptor& newDescriptor = fileData[fileHash]._modules.back();
             newDescriptor._defines.insert( end( newDescriptor._defines ), begin( _descriptor._globalDefines ), end( _descriptor._globalDefines ) );
-            _usedAtomIDs.insert( _ID( shaderDescriptor._sourceFile.c_str() ) );
+            usedAtomIDs.insert( _ID( shaderDescriptor._sourceFile.c_str() ) );
         }
 
         UniformBlockLayouts uniformBlocks{};
@@ -2182,7 +2234,7 @@ namespace Divide
                     stageData._shaderName.append( Util::StringFormat( ".p{:016x}", precedingStagesHash ).c_str() );
                 }
 
-                if ( !loadSourceCode( data._defines, overwrite, stageData, uniformBlocks ) )
+                if ( !loadSourceCode( data._defines, overwrite, stageData, uniformBlocks, usedAtomIDs ) )
                 {
                     Console::errorfn(LOCALE_STR("ERROR_SHADER_LOAD_SOURCE_CODE_FAILED"), stageData._shaderName.c_str(), overwrite ? "TRUE" : "FALSE");
                     return false;
@@ -2200,6 +2252,7 @@ namespace Divide
             initDrawDescriptorSetLayout( loadDataPerFile );
         }
 
+        loaded = true;
         return true;
     }
 
@@ -2509,7 +2562,8 @@ namespace Divide
     }
 
     bool ShaderProgram::loadSourceCode( const ModuleDefines& defines, const bool reloadExisting,
-                                        LoadData& loadDataInOut, UniformBlockLayouts& uniformBlocksInOut )
+                                        LoadData& loadDataInOut, UniformBlockLayouts& uniformBlocksInOut,
+                                        eastl::vector_set<U64>& usedAtomIDsInOut )
     {
         PROFILE_SCOPE( "Shader source loading", Profiler::Category::Streaming );
 
@@ -2546,7 +2600,7 @@ namespace Divide
                 {
                     uniformBlocksInOut[blockIndex] = loadDataInOut._uniforms;
                 }
-                _usedAtomIDs.insert( begin( atomIDs ), end( atomIDs ) );
+                usedAtomIDsInOut.insert( begin( atomIDs ), end( atomIDs ) );
                 s_cacheStats._stageHits.fetch_add( 1u, std::memory_order_relaxed );
                 s_cacheStats._stageHitUS.fetch_add( ElapsedUS( startUS ), std::memory_order_relaxed );
                 return true;
@@ -2561,6 +2615,7 @@ namespace Divide
         loadDataInOut._sourceFingerprint = 0u;
         atomIDs.clear();
         loadAndParseGLSL( resourceName(), s_renderAPI, defines, loadDataInOut, uniformBlocksInOut, atomIDs );
+        usedAtomIDsInOut.insert( begin( atomIDs ), end( atomIDs ) );
         if ( loadDataInOut._sourceCodeGLSL.empty() )
         {
             return false;
@@ -2590,7 +2645,6 @@ namespace Divide
         loadDataInOut._reflectionData._pushConstantsState = DetectPushConstantsUsage( loadDataInOut._sourceCodeGLSL, s_renderAPI );
         SaveToCache( LoadData::ShaderCacheType::REFLECTION, loadDataInOut, atomIDs );
 
-        _usedAtomIDs.insert( begin( atomIDs ), end( atomIDs ) );
         s_cacheStats._stageMisses.fetch_add( 1u, std::memory_order_relaxed );
         s_cacheStats._stageMissUS.fetch_add( ElapsedUS( startUS ), std::memory_order_relaxed );
         return true;
@@ -2785,7 +2839,7 @@ namespace Divide
             {
                 if ( atomID == atomNameHash )
                 {
-                    s_recompileQueue.push( ShaderQueueEntry{ ._program = program } );
+                    QueueRecompile( program );
                     break;
                 }
             }
