@@ -10,7 +10,7 @@
 namespace Divide
 {
 
-TEST_CASE( "File Existence Check" "[file_management]" )
+TEST_CASE( "File Existence Check", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();
 
@@ -23,7 +23,7 @@ TEST_CASE( "File Existence Check" "[file_management]" )
     CHECK_FALSE(Divide::fileExists(invalidFileName));
 }
 
-TEST_CASE( "Path Existence Check" "[file_management]" )
+TEST_CASE( "Path Existence Check", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();
 
@@ -33,47 +33,389 @@ TEST_CASE( "Path Existence Check" "[file_management]" )
     CHECK_FALSE(Divide::pathExists(invalidPath));
 }
 
+namespace
+{
+    [[nodiscard]] ResourcePath MakeUniqueTemporaryDirectory( const std::string_view prefix )
+    {
+        const ResourcePath tempRoot = getTemporaryDirectory();
+        REQUIRE_FALSE( tempRoot.empty() );
+        const ResourcePath directory = tempRoot / Util::StringFormat( "{}-{}", prefix, std::chrono::steady_clock::now().time_since_epoch().count() );
+        REQUIRE_FALSE( entryExists( directory ) );
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        return directory;
+    }
+
+    void WriteText( const ResourcePath& directory, const std::string_view fileName, const std::string_view text )
+    {
+        REQUIRE( writeFile( directory, fileName, text.data(), text.size(), FileType::TEXT ) == FileError::NONE );
+    }
+
+    [[nodiscard]] bool ContainsEntry( const vector<DirectoryEntry>& entries, const std::string_view relativePath, const FileSystemEntryType type )
+    {
+        return std::any_of( entries.cbegin(), entries.cend(), [&]( const DirectoryEntry& entry )
+        {
+            return entry._path == relativePath && entry._type == type;
+        });
+    }
+
+    // Any name in the standard file system namespace other than the path value type is a file system operation
+    [[nodiscard]] bool UsesFileSystemDirectly( const std::string_view text, const bool mayIncludeHeader )
+    {
+        constexpr std::string_view fileSystemNamespace = "std::" "filesystem";
+        constexpr std::string_view fileSystemInclude = "<" "filesystem>";
+        constexpr std::string_view allowedName = "path";
+
+        if ( !mayIncludeHeader && text.find( fileSystemInclude ) != std::string_view::npos )
+        {
+            return true;
+        }
+
+        const auto isIdentifierChar = []( const char c ) noexcept
+        {
+            return ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) || ( c >= '0' && c <= '9' ) || c == '_';
+        };
+
+        for ( size_t position = text.find( fileSystemNamespace ); position != std::string_view::npos; position = text.find( fileSystemNamespace, position + 1u ) )
+        {
+            const std::string_view rest = text.substr( position + fileSystemNamespace.size() );
+            if ( !rest.starts_with( "::" ) )
+            {
+                // A namespace alias or using-directive hides every later call from this scan
+                const size_t next = rest.find_first_not_of( " \t" );
+                if ( next != std::string_view::npos && rest[next] == ';' )
+                {
+                    return true;
+                }
+                continue;
+            }
+
+            const std::string_view name = rest.substr( 2u );
+            if ( !name.starts_with( allowedName ) || ( name.size() > allowedName.size() && isIdentifierChar( name[allowedName.size()] ) ) )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
 TEST_CASE( "Creating files preserves existing contents unless overwrite is requested", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();
-    const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-    const std::filesystem::path directory = std::filesystem::temp_directory_path() /
-                                            ( "divide-create-file-" + std::to_string( suffix ) );
-    REQUIRE( std::filesystem::create_directory( directory ) );
+    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-create-file" );
     SCOPE_EXIT
     {
-        std::error_code error;
-        std::filesystem::remove( directory / "nested" / "file.txt", error );
-        std::filesystem::remove( directory / "nested", error );
-        std::filesystem::remove( directory / "blocker", error );
-        std::filesystem::remove( directory, error );
+        CHECK( removeDirectory( directory ) == FileError::NONE );
     };
 
-    const std::filesystem::path file = directory / "nested" / "file.txt";
-    const ResourcePath filePath{ file.string() };
+    const ResourcePath nestedDirectory = directory / "nested";
+    const ResourcePath filePath = nestedDirectory / "file.txt";
     REQUIRE( createFile( filePath, false ) );
-    REQUIRE( std::filesystem::is_regular_file( file ) );
-    {
-        std::ofstream output{ file };
-        output << "preserve";
-        REQUIRE( output.good() );
-    }
+    REQUIRE( fileExists( filePath ) );
+    WriteText( nestedDirectory, "file.txt", "preserve" );
     REQUIRE( createFile( filePath, false ) );
-    {
-        std::ifstream input{ file };
-        std::string contents;
-        input >> contents;
-        CHECK( contents == "preserve" );
-    }
+    string contents;
+    REQUIRE( readFile( nestedDirectory, "file.txt", FileType::TEXT, contents ) == FileError::NONE );
+    CHECK( contents == "preserve" );
     REQUIRE( createFile( filePath, true ) );
-    CHECK( std::filesystem::file_size( file ) == 0u );
+    U64 size = 1u;
+    REQUIRE( fileSize( filePath, size ) == FileError::NONE );
+    CHECK( size == 0u );
 
-    const std::filesystem::path blocker = directory / "blocker";
+    WriteText( directory, "blocker", "x" );
+    CHECK_FALSE( createFile( directory / "blocker" / "file.txt", false ) );
+}
+
+TEST_CASE( "Entry types, sizes, moves and deletes report error codes", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-file-entries" );
+    SCOPE_EXIT
     {
-        std::ofstream output{ blocker };
-        REQUIRE( output.good() );
+        CHECK( removeDirectory( directory ) == FileError::NONE );
+    };
+
+    REQUIRE( createDirectory( directory / "sub" ) == FileError::NONE );
+    WriteText( directory, "a.txt", "hello" );
+    const ResourcePath missing = directory / "missing";
+
+    FileSystemEntryType type = FileSystemEntryType::COUNT;
+    CHECK( getEntryType( directory / "a.txt", type ) == FileError::NONE );
+    CHECK( type == FileSystemEntryType::FILE );
+    CHECK( getEntryType( directory / "sub", type ) == FileError::NONE );
+    CHECK( type == FileSystemEntryType::DIRECTORY );
+    CHECK( getEntryType( missing, type ) == FileError::NONE );
+    CHECK( type == FileSystemEntryType::NONE );
+    CHECK( getEntryType( directory / "a.txt" / "child", type ) == FileError::NONE );
+    CHECK( type == FileSystemEntryType::NONE );
+
+    CHECK( entryExists( directory / "a.txt" ) );
+    CHECK( entryExists( directory / "sub" ) );
+    CHECK_FALSE( entryExists( missing ) );
+
+    U64 size = 0u;
+    CHECK( fileSize( directory / "a.txt", size ) == FileError::NONE );
+    CHECK( size == 5u );
+    CHECK( fileSize( directory / "sub", size ) == FileError::FILE_NOT_FOUND );
+    CHECK( fileSize( missing, size ) == FileError::FILE_NOT_FOUND );
+
+    CHECK_FALSE( fileIsExecutable( directory / "sub" ) );
+    CHECK_FALSE( fileIsExecutable( missing ) );
+#if defined(IS_WINDOWS_BUILD)
+    CHECK( fileIsExecutable( directory / "a.txt" ) );
+#else
+    CHECK_FALSE( fileIsExecutable( directory / "a.txt" ) );
+#endif
+
+    I64 seconds = 0;
+    I64 fileSeconds = 0;
+    I64 microseconds = 0;
+    REQUIRE( setPathLastWriteTime( directory / "a.txt", fileSystemTimeNow() - 60 ) == FileError::NONE );
+    REQUIRE( pathLastWriteTime( directory / "a.txt", seconds ) == FileError::NONE );
+    REQUIRE( fileLastWriteTime( directory, "a.txt", fileSeconds ) == FileError::NONE );
+    REQUIRE( pathLastWriteTimeMicroseconds( directory / "a.txt", microseconds ) == FileError::NONE );
+    CHECK( fileSeconds == seconds );
+    CHECK( microseconds == seconds * 1000000 );
+    CHECK( fileLastWriteTime( directory / "sub", fileSeconds ) == FileError::FILE_NOT_FOUND );
+    CHECK( pathLastWriteTimeMicroseconds( missing, microseconds ) == FileError::FILE_NOT_FOUND );
+
+    REQUIRE( movePath( directory / "a.txt", directory / "b.txt" ) == FileError::NONE );
+    CHECK_FALSE( fileExists( directory / "a.txt" ) );
+    CHECK( fileExists( directory / "b.txt" ) );
+    WriteText( directory, "c.txt", "xy" );
+    REQUIRE( movePath( directory / "c.txt", directory / "b.txt" ) == FileError::NONE );
+    CHECK( fileSize( directory / "b.txt", size ) == FileError::NONE );
+    CHECK( size == 2u );
+    REQUIRE( movePath( directory / "sub", directory / "renamed" ) == FileError::NONE );
+    CHECK_FALSE( pathExists( directory / "sub" ) );
+    CHECK( pathExists( directory / "renamed" ) );
+    CHECK( movePath( missing, directory / "other" ) == FileError::FILE_NOT_FOUND );
+
+    CHECK( pathsAreEquivalent( directory / "renamed", directory / "renamed" / ".." / "renamed" ) );
+    CHECK_FALSE( pathsAreEquivalent( directory / "renamed", directory / "b.txt" ) );
+    CHECK_FALSE( pathsAreEquivalent( missing, missing ) );
+
+    CHECK( deleteFile( directory / "renamed" ) == FileError::FILE_NOT_FOUND );
+    CHECK( deleteFile( directory / "b.txt" ) == FileError::NONE );
+    CHECK( deleteFile( directory / "b.txt" ) == FileError::FILE_NOT_FOUND );
+    CHECK( deleteFile( directory, "" ) == FileError::FILE_NOT_FOUND );
+}
+
+TEST_CASE( "Paths resolve against the working directory without losing native names", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+
+    const ResourcePath workingDirectory = getWorkingDirectory();
+    REQUIRE_FALSE( workingDirectory.empty() );
+    ResourcePath absolutePath;
+    REQUIRE( getAbsolutePath( ResourcePath{ "relative/file.txt" }, absolutePath ) == FileError::NONE );
+    CHECK( absolutePath.fileSystemPath().is_absolute() );
+    CHECK( absolutePath == workingDirectory / "relative" / "file.txt" );
+
+    CHECK( ResourcePath{ "a/b/c" }.getRelative( ResourcePath{ "a" } ) == ResourcePath{ "b/c" } );
+
+    // U+65E5 has no mapping in the Windows ANSI code pages, so a narrow string round trip would throw there
+    const std::filesystem::path nativeName{ u8"\u65e5\u672c" };
+    const ResourcePath unicode{ nativeName };
+    CHECK( unicode.fileSystemPath() == nativeName );
+    CHECK( ( workingDirectory / unicode ).fileSystemPath() == workingDirectory.fileSystemPath() / nativeName );
+    CHECK( ( unicode / "child" ).fileSystemPath() == nativeName / "child" );
+
+    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-file-unicode" );
+    SCOPE_EXIT
+    {
+        CHECK( removeDirectory( directory ) == FileError::NONE );
+    };
+    REQUIRE( createDirectory( directory / unicode ) == FileError::NONE );
+    CHECK( pathExists( directory / unicode ) );
+    vector<DirectoryEntry> entries;
+    REQUIRE( listDirectory( directory, false, entries ) == FileError::NONE );
+    REQUIRE( entries.size() == 1u );
+    CHECK( entries[0]._path.fileSystemPath() == nativeName );
+}
+
+TEST_CASE( "Directory listings report relative paths and never throw", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-file-listing" );
+    SCOPE_EXIT
+    {
+        CHECK( removeDirectory( directory ) == FileError::NONE );
+    };
+
+    REQUIRE( createDirectory( directory / "sub" ) == FileError::NONE );
+    WriteText( directory / "sub", "inner.txt", "inner" );
+    WriteText( directory, "top.txt", "top" );
+    WriteText( directory, "noext", "none" );
+    WriteText( directory, "cache.keep", "keep" );
+
+    vector<DirectoryEntry> entries;
+    REQUIRE( listDirectory( directory, false, entries ) == FileError::NONE );
+    CHECK( entries.size() == 4u );
+    CHECK( ContainsEntry( entries, "sub", FileSystemEntryType::DIRECTORY ) );
+    CHECK( ContainsEntry( entries, "top.txt", FileSystemEntryType::FILE ) );
+    CHECK_FALSE( ContainsEntry( entries, "sub/inner.txt", FileSystemEntryType::FILE ) );
+
+    entries.clear();
+    REQUIRE( listDirectory( directory, true, entries ) == FileError::NONE );
+    CHECK( entries.size() == 5u );
+    CHECK( ContainsEntry( entries, "sub/inner.txt", FileSystemEntryType::FILE ) );
+
+    vector<DirectoryEntry> none;
+    CHECK( listDirectory( directory / "missing", true, none ) == FileError::FILE_NOT_FOUND );
+    CHECK( listDirectory( directory / "top.txt", false, none ) == FileError::FILE_NOT_FOUND );
+    CHECK( none.empty() );
+
+    CHECK( numberOfFilesInDirectory( directory ) == 3u );
+    CHECK( numberOfFilesInDirectory( directory / "missing" ) == 0u );
+
+    string foundPath;
+    REQUIRE( findFile( directory, "inner.txt", foundPath ) == FileError::NONE );
+    CHECK( ResourcePath{ foundPath } == directory / "sub" / "inner.txt" );
+    CHECK( findFile( directory / "missing", "inner.txt", foundPath ) == FileError::FILE_NOT_FOUND );
+
+    FileList files;
+    REQUIRE( getAllFilesInDirectory( directory, files, "txt" ) );
+    CHECK( files.size() == 2u );
+    files.clear();
+    REQUIRE( getAllFilesInDirectory( directory, files ) );
+    CHECK( files.size() == 4u );
+    files.clear();
+    CHECK_FALSE( getAllFilesInDirectory( directory / "missing", files ) );
+
+    // Files without an extension are deleted too; only the skipped extension survives
+    CHECK( deleteAllFiles( directory, nullptr, "keep" ) );
+    CHECK_FALSE( fileExists( directory, "noext" ) );
+    CHECK_FALSE( fileExists( directory, "top.txt" ) );
+    CHECK_FALSE( fileExists( directory / "sub", "inner.txt" ) );
+    CHECK( fileExists( directory, "cache.keep" ) );
+    CHECK( pathExists( directory / "sub" ) );
+    CHECK_FALSE( deleteAllFiles( directory / "missing" ) );
+}
+
+TEST_CASE( "Extension filters compare non-ASCII names without undefined behaviour", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-file-extension" );
+    SCOPE_EXIT
+    {
+        CHECK( removeDirectory( directory ) == FileError::NONE );
+    };
+
+    // Both UTF-8 bytes of U+00E9 are negative as signed chars, and the extension has the filter's byte length
+    REQUIRE( createFile( directory / ResourcePath{ std::filesystem::path{ u8"item.\u00e9\u00e9" } }, false ) );
+
+    FileList matches;
+    CHECK_FALSE( getAllFilesInDirectory( directory, matches, "abcd" ) );
+    CHECK( matches.empty() );
+    CHECK( getAllFilesInDirectory( directory, matches, "\xC3\xA9\xC3\xA9" ) );
+    CHECK( matches.size() == 1u );
+
+    CHECK( Util::CompareIgnoreCase( std::string_view{ "\xC3\xA9" }, std::string_view{ "\xC3\xA9" } ) );
+    CHECK_FALSE( Util::CompareIgnoreCase( std::string_view{ "\xC3\xA9" }, std::string_view{ "\xC3\x89" } ) );
+}
+
+TEST_CASE( "Copying a directory refuses an existing destination unless overwriting", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-file-copy" );
+    SCOPE_EXIT
+    {
+        CHECK( removeDirectory( directory ) == FileError::NONE );
+    };
+
+    const ResourcePath source = directory / "source";
+    const ResourcePath target = directory / "target";
+    REQUIRE( createDirectory( source / "nested" ) == FileError::NONE );
+    WriteText( source / "nested", "a.txt", "one" );
+
+    REQUIRE( copyDirectory( source, target, true, false ) == FileError::NONE );
+    string copied;
+    REQUIRE( readFile( target / "nested", "a.txt", FileType::TEXT, copied ) == FileError::NONE );
+    CHECK( copied == "one" );
+
+    WriteText( source / "nested", "a.txt", "two" );
+    CHECK( copyDirectory( source, target, true, false ) == FileError::FILE_OVERWRITE_ERROR );
+    string kept;
+    REQUIRE( readFile( target / "nested", "a.txt", FileType::TEXT, kept ) == FileError::NONE );
+    CHECK( kept == "one" );
+
+    REQUIRE( copyDirectory( source, target, true, true ) == FileError::NONE );
+    string replaced;
+    REQUIRE( readFile( target / "nested", "a.txt", FileType::TEXT, replaced ) == FileError::NONE );
+    CHECK( replaced == "two" );
+
+    CHECK( copyDirectory( directory / "missing", directory / "other", true, false ) == FileError::FILE_NOT_FOUND );
+    CHECK_FALSE( entryExists( directory / "other" ) );
+}
+
+TEST_CASE( "Engine and test code reach the file system only through FileManagement", "[file_management]" )
+{
+    // Tests run from the repository root
+    const ResourcePath sourceRoot = getWorkingDirectory() / "Source";
+    REQUIRE( pathExists( sourceRoot ) );
+
+    vector<DirectoryEntry> topLevel;
+    REQUIRE( listDirectory( sourceRoot, false, topLevel ) == FileError::NONE );
+
+    vector<DirectoryEntry> sources;
+    for ( const DirectoryEntry& entry : topLevel )
+    {
+        if ( entry._type == FileSystemEntryType::FILE )
+        {
+            sources.push_back( entry );
+        }
+        else if ( entry._type == FileSystemEntryType::DIRECTORY && entry._path != "ThirdParty" )
+        {
+            vector<DirectoryEntry> nested;
+            REQUIRE( listDirectory( sourceRoot / entry._path, true, nested ) == FileError::NONE );
+            for ( const DirectoryEntry& child : nested )
+            {
+                sources.push_back( DirectoryEntry{ entry._path / child._path, child._type } );
+            }
+        }
     }
-    CHECK_FALSE( createFile( ResourcePath{ ( blocker / "file.txt" ).string() }, false ) );
+
+    size_t scannedFiles = 0u;
+    for ( const DirectoryEntry& entry : sources )
+    {
+        const std::string relativePath = entry._path.fileSystemPath().generic_string();
+        if ( entry._type != FileSystemEntryType::FILE ||
+             relativePath.starts_with( "Platform/File/" ) ||
+             !( hasExtension( entry._path, "h" ) || hasExtension( entry._path, "hpp" ) || hasExtension( entry._path, "inl" ) || hasExtension( entry._path, "cpp" ) ) )
+        {
+            continue;
+        }
+
+        std::string contents;
+        const FileError readError = readFile( sourceRoot, relativePath, FileType::TEXT, contents );
+        REQUIRE( ( readError == FileError::NONE || readError == FileError::FILE_EMPTY ) );
+        ++scannedFiles;
+
+        if ( UsesFileSystemDirectly( contents, relativePath == "EngineIncludes_pch.h" ) )
+        {
+            FAIL_CHECK( "Source/" << relativePath << " calls the standard file system library directly; go through Platform/File/Headers/FileManagement.h" );
+        }
+    }
+
+    CHECK( scannedFiles > 100u );
+}
+
+TEST_CASE( "The file system coverage guard tells path values from operations", "[file_management]" )
+{
+    CHECK_FALSE( UsesFileSystemDirectly( "const std::" "filesystem::path p{ name };", false ) );
+    CHECK_FALSE( UsesFileSystemDirectly( "std::" "filesystem::path::preferred_separator", false ) );
+    CHECK( UsesFileSystemDirectly( "std::" "filesystem::exists( p )", false ) );
+    CHECK( UsesFileSystemDirectly( "std::" "filesystem::pathological()", false ) );
+    CHECK( UsesFileSystemDirectly( "std::" "filesystem::file_time_type t;", false ) );
+    CHECK( UsesFileSystemDirectly( "namespace fs = std::" "filesystem;", false ) );
+    CHECK( UsesFileSystemDirectly( "#include <" "filesystem>", false ) );
+    CHECK( UsesFileSystemDirectly( "# include<" "filesystem>", false ) );
+    CHECK_FALSE( UsesFileSystemDirectly( "#include <" "filesystem>", true ) );
+    CHECK( UsesFileSystemDirectly( "using namespace std::" "filesystem ;", false ) );
+    CHECK_FALSE( UsesFileSystemDirectly( "// std::" "filesystem operations belong in FileManagement", false ) );
+    CHECK_FALSE( UsesFileSystemDirectly( "std::" "filesystems_are_fun", false ) );
 }
 
 TEST_CASE( "Replacing writes, write times and directory listings go through the wrappers", "[file_management]" )
@@ -145,7 +487,7 @@ TEST_CASE( "Replacing writes, write times and directory listings go through the 
     CHECK( none.empty() );
 }
 
-TEST_CASE( "Extension Check" "[file_management]" )
+TEST_CASE( "Extension Check", "[file_management]" )
 {
     const ResourcePath file1{"temp.xyz"};
     const ResourcePath file2{"folder/temp.st"};
@@ -159,7 +501,7 @@ TEST_CASE( "Extension Check" "[file_management]" )
     CHECK_FALSE(Divide::hasExtension(file3, ext2));
 }
 
-TEST_CASE( "Lexically Normal Path Compare" "[file_management]" )
+TEST_CASE( "Lexically Normal Path Compare", "[file_management]" )
 {
     const ResourcePath path1_in{"foo/./bar/.."};
     const ResourcePath path2_in{"foo/.///bar/../"};

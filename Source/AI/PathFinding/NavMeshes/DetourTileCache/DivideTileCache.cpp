@@ -820,7 +820,7 @@ namespace Divide::AI::Navigation
             return false;
         }
 
-        return WriteFileAtomically( std::filesystem::path( filePath ), [&]( FILE* file )
+        return WriteFileAtomically( ResourcePath{ filePath }, [&]( FILE* file )
         {
             if ( std::fwrite( &header, sizeof( header ), 1u, file ) != 1u )
             {
@@ -849,9 +849,8 @@ namespace Divide::AI::Navigation
 
     std::unique_ptr<DivideTileCache> DivideTileCache::Load( const char* filePath, const rcConfig& config, const U64 configHash, const U64 geometryHash )
     {
-        std::error_code error;
-        const U64 fileSize = std::filesystem::file_size( filePath, error );
-        if ( error )
+        U64 cacheFileSize = 0u;
+        if ( fileSize( ResourcePath{ filePath }, cacheFileSize ) != FileError::NONE )
         {
             Console::printfn( "Navigation tile cache '{}' not found; a full tiled rebuild is required.", filePath );
             return nullptr;
@@ -865,7 +864,7 @@ namespace Divide::AI::Navigation
             return nullptr;
         }
 
-        const TileCacheHeaderStatus status = ValidateTileCacheHeader( header, configHash, geometryHash, fileSize );
+        const TileCacheHeaderStatus status = ValidateTileCacheHeader( header, configHash, geometryHash, cacheFileSize );
         if ( status != TileCacheHeaderStatus::VALID )
         {
             Console::warnfn( "Navigation tile cache '{}' rejected ({}); a full tiled rebuild is required.", filePath, TileCacheHeaderStatusName( status ) );

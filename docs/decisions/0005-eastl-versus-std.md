@@ -37,8 +37,9 @@ No win, keep `std`:
 - `std::array`, `std::min` and `std::max`.
 - `std::function` (`DELEGATE`) where allocation does not matter, such as a
   callback stored once at registration.
-- Facilities only the standard library has: `<charconv>`, `std::filesystem`,
-  threads, futures and `std::chrono`.
+- Facilities only the standard library has: `<charconv>`, `std::filesystem`
+  (reached through `Source/Platform/File/Headers/FileManagement.h`), threads,
+  futures and `std::chrono`.
 
 Callbacks:
 

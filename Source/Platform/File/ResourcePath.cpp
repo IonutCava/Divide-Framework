@@ -16,7 +16,7 @@ bool ResourcePath::empty() const noexcept
 
 ResourcePath& ResourcePath::append(const std::string_view str)
 {
-    _fileSystemPath = std::filesystem::path( string().append(str) );
+    _fileSystemPath += str;
     return *this;
 }
 
@@ -29,7 +29,9 @@ ResourcePath ResourcePath::operator+(std::string_view str) const
 
 ResourcePath& ResourcePath::makeRelative( const ResourcePath& base )
 {
-    _fileSystemPath = std::filesystem::relative( _fileSystemPath, base._fileSystemPath );
+    std::error_code ec;
+    std::filesystem::path relativePath = std::filesystem::relative( _fileSystemPath, base._fileSystemPath, ec );
+    _fileSystemPath = ec ? _fileSystemPath.lexically_relative( base._fileSystemPath ) : MOV( relativePath );
     return *this;
 }
 
@@ -41,7 +43,7 @@ ResourcePath ResourcePath::getRelative( const ResourcePath& base ) const
 
 ResourcePath operator/ ( const ResourcePath& lhs, const ResourcePath& rhs )
 {
-    return ResourcePath { (lhs.fileSystemPath() / rhs.fileSystemPath()).string() };
+    return ResourcePath { lhs.fileSystemPath() / rhs.fileSystemPath() };
 }
 
 ResourcePath& operator/=( ResourcePath& lhs, const ResourcePath& rhs )
@@ -52,7 +54,7 @@ ResourcePath& operator/=( ResourcePath& lhs, const ResourcePath& rhs )
 
 ResourcePath  operator/ ( const ResourcePath& lhs, const std::string_view rhs )
 {
-    return ResourcePath{ (lhs.fileSystemPath() / rhs).string() };
+    return ResourcePath{ lhs.fileSystemPath() / rhs };
 }
 
 ResourcePath& operator/=( ResourcePath& lhs, const std::string_view rhs )

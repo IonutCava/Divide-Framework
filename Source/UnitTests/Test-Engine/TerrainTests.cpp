@@ -457,7 +457,7 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const std::filesystem::path terrainRoot = Paths::g_heightmapLocation.fileSystemPath();
-        REQUIRE( std::filesystem::is_directory( terrainRoot ) );
+        REQUIRE( pathExists( ResourcePath{ terrainRoot } ) );
 
         // A wrong-case folder only fails to load on case-sensitive file systems (Linux, CI). On case-insensitive ones
         // (Windows, default macOS) the on-disk name can also lag a case-only rename in git, so it proves nothing there.
@@ -467,38 +467,42 @@ namespace Divide
             constexpr const char* upperAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
             return c >= 'a' && c <= 'z' ? upperAlphabet[c - 'a'] : c;
         } );
-        const bool caseSensitiveFileSystem = !std::filesystem::exists( terrainRoot.parent_path() / upperRootName );
+        const bool caseSensitiveFileSystem = !entryExists( ResourcePath{ terrainRoot.parent_path() / upperRootName } );
 
-        for ( const std::filesystem::directory_entry& entry : std::filesystem::recursive_directory_iterator( terrainRoot ) )
+        vector<DirectoryEntry> entries;
+        if ( caseSensitiveFileSystem )
         {
-            if ( !caseSensitiveFileSystem )
-            {
-                break;
-            }
-            if ( !entry.is_directory() )
+            REQUIRE( listDirectory( ResourcePath{ terrainRoot }, true, entries ) == FileError::NONE );
+        }
+        for ( const DirectoryEntry& entry : entries )
+        {
+            if ( entry._type != FileSystemEntryType::DIRECTORY )
             {
                 continue;
             }
 
-            const std::string folderName = entry.path().filename().string();
+            const std::string folderName = entry._path.fileSystemPath().filename().string();
             const bool lowercase = std::none_of( folderName.cbegin(), folderName.cend(), []( const char c )
             {
                 return c >= 'A' && c <= 'Z';
             } );
-            INFO( entry.path().string() );
+            INFO( ( terrainRoot / entry._path.fileSystemPath() ).string() );
             CHECK( lowercase );
         }
 
         size_t descriptorCount = 0u;
-        for ( const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator( terrainRoot ) )
+        entries.clear();
+        REQUIRE( listDirectory( ResourcePath{ terrainRoot }, false, entries ) == FileError::NONE );
+        for ( const DirectoryEntry& entry : entries )
         {
-            if ( !entry.is_directory() || !std::filesystem::exists( entry.path() / "descriptor.xml" ) )
+            const std::filesystem::path entryPath = terrainRoot / entry._path.fileSystemPath();
+            if ( entry._type != FileSystemEntryType::DIRECTORY || !entryExists( ResourcePath{ entryPath / "descriptor.xml" } ) )
             {
                 continue;
             }
 
-            const std::string folderName = entry.path().filename().string();
-            INFO( entry.path().string() );
+            const std::string folderName = entry._path.fileSystemPath().string();
+            INFO( entryPath.string() );
 
             boost::property_tree::ptree terrainNode;
             terrainNode.put( "descriptor", folderName.c_str() );

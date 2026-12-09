@@ -222,14 +222,13 @@ namespace
     // All platforms retain exact case; Windows' filesystem case-insensitivity does not make aliases valid.
     [[nodiscard]] U64 GuardKey( const ResourcePath& cacheFilePath )
     {
-        std::error_code error;
-        std::filesystem::path path = std::filesystem::absolute( cacheFilePath.fileSystemPath(), error );
-        if ( error )
+        ResourcePath path;
+        if ( getAbsolutePath( cacheFilePath, path ) != FileError::NONE )
         {
-            path = cacheFilePath.fileSystemPath();
+            path = cacheFilePath;
         }
 
-        const std::string key = path.lexically_normal().generic_string();
+        const std::string key = path.fileSystemPath().lexically_normal().generic_string();
         return _ID( key.c_str() );
     }
 }

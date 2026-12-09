@@ -45,6 +45,8 @@ enum class FileUpdateEvent : U8;
 class Script : public GUIDWrapper
 {
 public:
+    static constexpr I64 UNKNOWN_WRITE_TIME = std::numeric_limits<I64>::min();
+
     struct FunctionHandle
     {
         // Registry references and generations repeat across scripts, so a handle also names the script that issued it
@@ -128,8 +130,8 @@ protected:
     string _source;
     string _bytecode;
     string _name;
-    // The script file's write time when it was last read; file_time_type::min() if it could not be read
-    std::filesystem::file_time_type _readWriteTime{ std::filesystem::file_time_type::min() };
+    // The script file's write time in microseconds when it was last read; UNKNOWN_WRITE_TIME if it could not be read
+    I64 _readWriteTime{ UNKNOWN_WRITE_TIME };
     size_t _memoryBytes{ 0u };
     U64 _allocationCount{ 0u };
     U64 _errorCount{ 0u };

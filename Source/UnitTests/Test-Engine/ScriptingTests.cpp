@@ -1,4 +1,5 @@
 #include "UnitTests/unitTestCommon.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 #include "Scripting/Headers/Script.h"
 #include "Scripting/Headers/SceneScriptBindings.h"
@@ -33,9 +34,9 @@ namespace
     {
         static U32 s_counter = 0u;
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                                 ("divide-script-" + std::string( tag ) + "-" + std::to_string( suffix ) + "-" + std::to_string( s_counter++ ));
-        std::filesystem::create_directories( directory );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         return directory;
     }
 
@@ -383,12 +384,12 @@ TEST_CASE( "Script hot reload swaps the body and invalidates handles", "[scripti
     const ScriptTestScope scope{};
 
     const std::filesystem::path directory = MakeFixtureDirectory( "reload" );
-    REQUIRE( std::filesystem::is_directory( directory ) );
+    REQUIRE( pathExists( ResourcePath{ directory } ) );
     const std::filesystem::path scriptPath = directory / "reloadTest.luau";
     SCOPE_EXIT
     {
-        std::error_code error;
-        std::filesystem::remove_all( directory, error );
+        const FileError removeError = removeDirectory( ResourcePath{ directory } );
+        DIVIDE_UNUSED( removeError );
     };
 
     WriteTextFile( scriptPath, "function value() report(1) end" );
@@ -464,12 +465,12 @@ TEST_CASE( "Script hot reload recovers a script whose first eval failed", "[scri
     const ScriptTestScope scope{};
 
     const std::filesystem::path directory = MakeFixtureDirectory( "recover" );
-    REQUIRE( std::filesystem::is_directory( directory ) );
+    REQUIRE( pathExists( ResourcePath{ directory } ) );
     const std::filesystem::path scriptPath = directory / "recoverTest.luau";
     SCOPE_EXIT
     {
-        std::error_code error;
-        std::filesystem::remove_all( directory, error );
+        const FileError removeError = removeDirectory( ResourcePath{ directory } );
+        DIVIDE_UNUSED( removeError );
     };
 
     D64 reported = 0.0;
@@ -511,9 +512,10 @@ TEST_CASE( "Script hot reload only touches the edited file", "[scripting]" )
     const std::filesystem::path directoryB = MakeFixtureDirectory( "b" );
     SCOPE_EXIT
     {
-        std::error_code error;
-        std::filesystem::remove_all( directoryA, error );
-        std::filesystem::remove_all( directoryB, error );
+        const FileError removeError = removeDirectory( ResourcePath{ directoryA } );
+        const FileError removeErrorB = removeDirectory( ResourcePath{ directoryB } );
+        DIVIDE_UNUSED( removeError );
+        DIVIDE_UNUSED( removeErrorB );
     };
 
     const std::filesystem::path pathA = directoryA / "update.luau";
@@ -544,8 +546,8 @@ TEST_CASE( "Script reload callbacks may create and destroy other scripts", "[scr
     const std::filesystem::path directory = MakeFixtureDirectory( "callbacks" );
     SCOPE_EXIT
     {
-        std::error_code error;
-        std::filesystem::remove_all( directory, error );
+        const FileError removeError = removeDirectory( ResourcePath{ directory } );
+        DIVIDE_UNUSED( removeError );
     };
 
     const std::filesystem::path sharedPath = directory / "shared.luau";
@@ -763,8 +765,8 @@ TEST_CASE( "Script reload callbacks may register more callbacks", "[scripting]" 
     const std::filesystem::path scriptPath = directory / "nested.luau";
     SCOPE_EXIT
     {
-        std::error_code error;
-        std::filesystem::remove_all( directory, error );
+        const FileError removeError = removeDirectory( ResourcePath{ directory } );
+        DIVIDE_UNUSED( removeError );
     };
     WriteTextFile( scriptPath, "function f() end" );
 
@@ -802,8 +804,8 @@ TEST_CASE( "Script file paths accept any extension case and bare file names", "[
         const std::filesystem::path scriptPath = directory / "Update.LUAU";
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
         WriteTextFile( scriptPath, "return 1" );
 
@@ -822,11 +824,11 @@ TEST_CASE( "Script file paths accept any extension case and bare file names", "[
     SECTION( "A bare file name loads from the working directory" )
     {
         const std::string fileName = "divide-script-bare-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) + ".luau";
-        const std::filesystem::path scriptPath = std::filesystem::current_path() / fileName;
+        const std::filesystem::path scriptPath = getWorkingDirectory().fileSystemPath() / fileName;
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove( scriptPath, error );
+            const FileError removeError = deleteFile( ResourcePath{ scriptPath } );
+            DIVIDE_UNUSED( removeError );
         };
         WriteTextFile( scriptPath, "return 3" );
 
@@ -863,13 +865,13 @@ TEST_CASE( "Script hot reload picks up writes made before its directory was watc
     const ScriptTestScope scope{};
 
     const std::filesystem::path directory = MakeFixtureDirectory( "watchstart" );
-    REQUIRE( std::filesystem::is_directory( directory ) );
+    REQUIRE( pathExists( ResourcePath{ directory } ) );
     const std::filesystem::path changedPath = directory / "changed.luau";
     const std::filesystem::path unchangedPath = directory / "unchanged.luau";
     SCOPE_EXIT
     {
-        std::error_code error;
-        std::filesystem::remove_all( directory, error );
+        const FileError removeError = removeDirectory( ResourcePath{ directory } );
+        DIVIDE_UNUSED( removeError );
     };
     WriteTextFile( changedPath, "function value() return 1 end" );
     WriteTextFile( unchangedPath, "function value() return 1 end" );
@@ -884,7 +886,9 @@ TEST_CASE( "Script hot reload picks up writes made before its directory was watc
     CHECK_TRUE( unchanged.eval() );
 
     WriteTextFile( changedPath, "function value() return 2 end" );
-    std::filesystem::last_write_time( changedPath, std::filesystem::last_write_time( changedPath ) + std::chrono::seconds( 1 ) );
+    I64 changedWriteTime = 0;
+    REQUIRE( pathLastWriteTime( ResourcePath{ changedPath }, changedWriteTime ) == FileError::NONE );
+    REQUIRE( setPathLastWriteTime( ResourcePath{ changedPath }, changedWriteTime + 1 ) == FileError::NONE );
 
     // The first idle starts the directory watch; neither write raised a change event
     Script::idle();
