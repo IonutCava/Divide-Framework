@@ -456,7 +456,7 @@ bool VertexBuffer::getMinimalData(const vector<Vertex>& dataIn, Byte* dataOut, c
 
 bool VertexBuffer::commitData( GFX::MemoryBarrierCommand& memCmdInOut )
 {
-    if (!_refreshQueued.load(std::memory_order_acquire))
+    if ( !_refreshQueued.load( std::memory_order_acquire ) )
     {
         return false;
     }
