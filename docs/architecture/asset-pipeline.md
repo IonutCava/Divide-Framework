@@ -67,7 +67,9 @@ authored. What `DVDConverter` does for glTF, and what it cannot do yet:
   depth-writing cutout at the material's `alphaCutoff` (0.5 when the model
   leaves it out) and `BLEND` blends. The alpha of the base colour factor
   is applied once: Assimp also reports it as the material's opacity.
-- **Samplers:** `minFilter` and `magFilter` set the texture's sampler. A
+- **Samplers:** `wrapS` and `wrapT` set the sampler's U and V wrap, each on
+  its own (Assimp reports no W for a 2D texture). `minFilter` and `magFilter`
+  set its filters. A
   `minFilter` without a mipmap mode samples level 0 only. Either filter set to
   nearest turns anisotropic filtering off. A sampler without filters keeps the
   engine defaults (linear, trilinear, anisotropic).

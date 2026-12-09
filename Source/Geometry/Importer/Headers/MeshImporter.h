@@ -68,7 +68,7 @@ namespace Divide {
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
         /// Bump when the geometry cache layout changes
-        constexpr U16 GEOMETRY_CACHE_VERSION = 11u;
+        constexpr U16 GEOMETRY_CACHE_VERSION = 12u;
 
         /// How a material's alpha is drawn. Formats that do not say leave it to the material, which reads its colour and textures.
         enum class AlphaMode : U8

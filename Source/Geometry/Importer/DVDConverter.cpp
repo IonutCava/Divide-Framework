@@ -181,16 +181,6 @@ bool NormalizeScene( const aiScene& scene, const float3& rotationDegrees, const 
 
 namespace detail
 {
-    static hashMap<U32, TextureWrap> fillTextureWrapMap()
-    {
-        hashMap<U32, TextureWrap> wrapMap;
-        wrapMap[aiTextureMapMode_Wrap] = TextureWrap::REPEAT;
-        wrapMap[aiTextureMapMode_Clamp] = TextureWrap::CLAMP_TO_EDGE;
-        wrapMap[aiTextureMapMode_Mirror] = TextureWrap::MIRROR_REPEAT;
-        wrapMap[aiTextureMapMode_Decal] = TextureWrap::CLAMP_TO_EDGE; //With transparent border!
-        return wrapMap;
-    }
-
     static hashMap<U32, ShadingMode> fillShadingModeMap()
     {
         hashMap<U32, ShadingMode> shadingMap;
@@ -222,7 +212,6 @@ namespace detail
         return operationMap;
     }
 
-    NO_DESTROY static hashMap<U32, TextureWrap> aiTextureMapModeTable = fillTextureWrapMap();
     NO_DESTROY static hashMap<U32, ShadingMode> aiShadingModeInternalTable = fillShadingModeMap();
     NO_DESTROY static hashMap<U32, TextureOperation> aiTextureOperationTable = fillTextureOperationMap();
 }; //namespace detail
@@ -576,6 +565,19 @@ bool Load(PlatformContext& context, Import::ImportData& target)
 
 namespace detail
 {
+
+bool WrapModeFromAssimp(const I32 mapMode, TextureWrap& wrapOut) noexcept
+{
+    switch (mapMode)
+    {
+        case aiTextureMapMode_Wrap:   wrapOut = TextureWrap::REPEAT;        return true;
+        case aiTextureMapMode_Clamp:  wrapOut = TextureWrap::CLAMP_TO_EDGE; return true;
+        case aiTextureMapMode_Mirror: wrapOut = TextureWrap::MIRROR_REPEAT; return true;
+        case aiTextureMapMode_Decal:  wrapOut = TextureWrap::CLAMP_TO_EDGE; return true; // Transparent border in Assimp's model
+        default: break;
+    }
+    return false;
+}
 
 void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
 {
@@ -1398,13 +1400,19 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         {
             Import::TextureEntry& texture = material._textures[to_base(usage)];
             // Load the texture resource
-            if (IS_IN_RANGE_INCLUSIVE(wrapMode[0], aiTextureMapMode_Wrap, aiTextureMapMode_Decal) &&
-                IS_IN_RANGE_INCLUSIVE(wrapMode[1], aiTextureMapMode_Wrap, aiTextureMapMode_Decal) &&
-                IS_IN_RANGE_INCLUSIVE(wrapMode[2], aiTextureMapMode_Wrap, aiTextureMapMode_Decal))
+            // Each axis on its own: aiMaterial::GetTexture fills U and V only, so W is never set for a 2D texture
+            TextureWrap wrap = TextureWrap::REPEAT;
+            if (detail::WrapModeFromAssimp(wrapMode[0], wrap))
             {
-                texture.wrapU(detail::aiTextureMapModeTable[wrapMode[0]]);
-                texture.wrapV(detail::aiTextureMapModeTable[wrapMode[1]]);
-                texture.wrapW(detail::aiTextureMapModeTable[wrapMode[2]]);
+                texture.wrapU(wrap);
+            }
+            if (detail::WrapModeFromAssimp(wrapMode[1], wrap))
+            {
+                texture.wrapV(wrap);
+            }
+            if (detail::WrapModeFromAssimp(wrapMode[2], wrap))
+            {
+                texture.wrapW(wrap);
             }
 
             texture.textureName(fileName);
@@ -1418,6 +1426,9 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
 
             material._textures[to_base(usage)] = texture;
         }
+
+        // GetTexture leaves an axis the material does not state untouched, so the next texture must not inherit it
+        std::fill_n(wrapMode, 3, _aiTextureMapMode_Force32Bit);
     };
 
     // ------------------------------- Part 2: PBR or legacy material textures -------------------------------------

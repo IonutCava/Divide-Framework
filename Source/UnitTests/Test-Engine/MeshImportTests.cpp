@@ -160,6 +160,24 @@ namespace Divide
         CHECK_FALSE( Import::UsesAnisotropy( TextureFilter::LINEAR, TextureFilter::NEAREST ) );
     }
 
+    TEST_CASE( "Texture wrap modes map per axis and leave an unset axis alone", "[mesh_import][materials]" )
+    {
+        TextureWrap wrap = TextureWrap::COUNT;
+        REQUIRE( DVDConverter::detail::WrapModeFromAssimp( aiTextureMapMode_Wrap, wrap ) );
+        CHECK( wrap == TextureWrap::REPEAT );
+        REQUIRE( DVDConverter::detail::WrapModeFromAssimp( aiTextureMapMode_Clamp, wrap ) );
+        CHECK( wrap == TextureWrap::CLAMP_TO_EDGE );
+        REQUIRE( DVDConverter::detail::WrapModeFromAssimp( aiTextureMapMode_Mirror, wrap ) );
+        CHECK( wrap == TextureWrap::MIRROR_REPEAT );
+        REQUIRE( DVDConverter::detail::WrapModeFromAssimp( aiTextureMapMode_Decal, wrap ) );
+        CHECK( wrap == TextureWrap::CLAMP_TO_EDGE );
+
+        // aiMaterial::GetTexture leaves W untouched for a 2D texture: the importer's sentinel must not reset the other axes
+        CHECK_FALSE( DVDConverter::detail::WrapModeFromAssimp( _aiTextureMapMode_Force32Bit, wrap ) );
+        CHECK_FALSE( DVDConverter::detail::WrapModeFromAssimp( -1, wrap ) );
+        CHECK( wrap == TextureWrap::CLAMP_TO_EDGE );
+    }
+
     TEST_CASE( "Imported material factors and texture filters survive the geometry cache unchanged", "[mesh_import][materials][cooked_assets]" )
     {
         Import::MaterialData source{};
