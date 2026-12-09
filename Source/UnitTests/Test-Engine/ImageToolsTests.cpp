@@ -388,6 +388,25 @@ namespace Divide
             CHECK( data.mipCount() == 4u );
         }
 
+        SECTION( "A cache entry written in another encoding is converted again" )
+        {
+            constexpr U16 size = 8u;
+            const std::vector<U8> staleTexels( to_size( size ) * size * 4u, U8{ 255u } );
+            ImageTools::CompressionSettings settings{};
+            settings._format = ImageTools::BlockFormat::BC1;
+            settings._fast = true;
+            vector<vector<Byte>> mips;
+            REQUIRE( ImageTools::CompressMipChain( staleTexels, size, size, settings, mips ) );
+            REQUIRE( createDirectory( ResourcePath{ cacheDirectory } ) == FileError::NONE );
+            REQUIRE( ImageTools::WriteDDS( ResourcePath{ cacheFile( "first.bmp" ).string() }, settings._format, false, size, size, mips ) );
+
+            options._waitForDDSConversion = true;
+            ImageTools::ImageData data;
+            REQUIRE( load( data, options, "first.bmp" ) );
+            CHECK( data.format() == GFXImageFormat::BC7 );
+            CHECK( data.mipCount() == 4u );
+        }
+
         SECTION( "A cache entry that does not fit the other layers is kept and reported" )
         {
             options._waitForDDSConversion = true;
@@ -523,6 +542,44 @@ namespace Divide
                 CHECK( texel.r == 120u );
                 CHECK( texel.a == 255u );
             }
+        }
+
+        SECTION( "Raw grey-plus-alpha loads keep opacity in the alpha channel" )
+        {
+            constexpr U8 grey = 90u;
+            std::vector<U8> bytes( 18u + 2u * 2u * 2u, 0u );
+            bytes[2] = 3u;
+            bytes[12] = 2u;
+            bytes[14] = 2u;
+            bytes[16] = 16u;
+            bytes[17] = 0x28u;
+            for ( size_t i = 18u; i < bytes.size(); i += 2u )
+            {
+                bytes[i + 0u] = grey;
+                // Column 0 is opaque and column 1 transparent, so the checks hold for either row origin
+                bytes[i + 1u] = ((i - 18u) / 2u) % 2u == 0u ? 255u : 0u;
+            }
+            REQUIRE( writeFile( path, "mask.tga", bytes.data(), bytes.size(), FileType::BINARY ) == FileError::NONE );
+
+            ImageTools::ImportOptions opacityOptions = options;
+            opacityOptions._alphaChannelTransparency = true;
+            ImageTools::ImageData opacity;
+            REQUIRE( load( opacity, opacityOptions, "mask.tga" ) );
+            CHECK( opacity.format() == GFXImageFormat::RGBA );
+            CHECK( opacity.mipCount() == 2u );
+            const UColour4 opaque = opacity.getColour( 0, 0, 0u, 0u );
+            CHECK( opaque.r == grey );
+            CHECK( opaque.g == grey );
+            CHECK( opaque.b == grey );
+            CHECK( opaque.a == 255u );
+            CHECK( opacity.getColour( 0, 1, 0u, 0u ).a == 255u );
+            CHECK( opacity.getColour( 1, 0, 0u, 0u ).a == 0u );
+
+            ImageTools::ImportOptions dataOptions = options;
+            dataOptions._alphaChannelTransparency = false;
+            ImageTools::ImageData data;
+            REQUIRE( load( data, dataOptions, "mask.tga" ) );
+            CHECK( data.format() == GFXImageFormat::RG );
         }
 
         SECTION( "Skipped mipmaps produce a single-level DDS" )
@@ -1610,6 +1667,47 @@ namespace Divide
             ResumeWrites();
             CHECK( Write( cachePath, cacheName, writeData )._status == WriteStatus::CREATED );
             CHECK( conversionCount.load() == 2u );
+        }
+
+        SECTION( "A writer waiting on the same entry does not convert once writes are cancelled" )
+        {
+            SCOPE_EXIT
+            {
+                ResumeWrites();
+            };
+            std::atomic_bool firstInside{ false };
+            std::atomic_bool waiterStarted{ false };
+            std::atomic_uint waiterConversions{ 0u };
+            WriteResult waiterResult{ WriteStatus::CREATED, FileError::NONE };
+            std::thread waiter;
+            const WriteResult first = Write( cachePath, cacheName, [&]( const ResourcePath& path )
+            {
+                firstInside.store( true );
+                waiter = std::thread{ [&]()
+                {
+                    waiterStarted.store( true );
+                    waiterResult = Write( cachePath, cacheName, [&]( const ResourcePath& waiterPath )
+                    {
+                        ++waiterConversions;
+                        return writeData( waiterPath );
+                    } );
+                } };
+                while ( !waiterStarted.load() )
+                {
+                    std::this_thread::yield();
+                }
+                // Give the waiter time to pass the first cancellation check and block on the entry's guard
+                std::this_thread::sleep_for( std::chrono::milliseconds{ 100 } );
+                CancelWrites();
+                return writeData( path );
+            } );
+            waiter.join();
+
+            REQUIRE( firstInside.load() );
+            CHECK( first._status == WriteStatus::CANCELLED );
+            CHECK( waiterResult._status == WriteStatus::CANCELLED );
+            CHECK( waiterConversions.load() == 0u );
+            CHECK_FALSE( entryExists( ResourcePath{ target } ) );
         }
 
         SECTION( "Failed conversions remove their partial file and allow a retry" )
