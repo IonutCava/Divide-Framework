@@ -381,6 +381,13 @@ namespace Lighting {
     /// Used for CSM or PSSM to determine the maximum number of frustum splits
     constexpr U8 MAX_CSM_SPLITS_PER_LIGHT = 4u;
 
+    /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra
+    constexpr F32 SOFT_SHADOW_SEARCH_DISTANCE_M = 32.f;
+    /// Widest soft-shadow filter, in texels of a light's coarsest active cascade. Applied in metres so every cascade clamps to the same world size
+    constexpr F32 SOFT_SHADOW_MAX_FILTER_TEXELS = 64.f;
+    /// Largest directional light source angle, in degrees, that the editor accepts
+    constexpr F32 MAX_SHADOW_SOURCE_ANGLE_DEGREES = 10.f;
+
     /// Maximum number of lights we process per frame. We need this upper bound for pre-allocating arrays and setting up shaders. Increasing it shouldn't hurt performance in a linear fashion
     constexpr U16 MAX_ACTIVE_LIGHTS_PER_FRAME = 1 << 12;
 
