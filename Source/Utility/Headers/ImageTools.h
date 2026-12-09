@@ -189,6 +189,8 @@ struct ImageData final : NonCopyable
     [[nodiscard]] bool appendCompressedLayer( std::span<const U8> rgba8, U16 width, U16 height, const CompressionSettings& settings );
     /// Decodes a source image as authored, without cooking it. For the cook itself, tools and tests; runtime resources use loadFromFile.
     [[nodiscard]] bool loadUncooked( bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name );
+    /// Decodes like the first-load upload before a cook finishes, including the mips the options request
+    [[nodiscard]] bool loadUncooked( const ImportOptions& options, bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name );
     /// creates this image instance from the specified data
     [[nodiscard]] bool loadFromFile(PlatformContext& context, bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
     [[nodiscard]] bool loadFromFile( PlatformContext& context, bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name, ImportOptions& options, bool isRetry = false);

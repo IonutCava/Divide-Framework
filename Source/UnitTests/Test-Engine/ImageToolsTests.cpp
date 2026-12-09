@@ -431,10 +431,8 @@ namespace Divide
             REQUIRE( cached.format() == GFXImageFormat::BC7 );
             REQUIRE( cached.mipCount() == 4u );
 
-            ImageTools::ImportOptions rawOptions = options;
-            rawOptions._useDDSCache = false;
             ImageTools::ImageData raw;
-            REQUIRE( load( raw, rawOptions, "cutout.bmp" ) );
+            REQUIRE( raw.loadUncooked( options, false, 0u, 0u, path, "cutout.bmp" ) );
             REQUIRE( raw.format() == GFXImageFormat::RGBA );
             REQUIRE( raw.mipCount() == cached.mipCount() );
 

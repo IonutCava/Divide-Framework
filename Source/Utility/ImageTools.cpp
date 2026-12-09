@@ -885,6 +885,13 @@ bool ImageData::loadUncompressedCache( const ResourcePath& path, const std::stri
 
 bool ImageData::loadUncooked( const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name )
 {
+    ImportOptions rawOptions{};
+    rawOptions._skipMipMaps = true;
+    return loadUncooked( rawOptions, srgb, refWidth, refHeight, path, name );
+}
+
+bool ImageData::loadUncooked( const ImportOptions& options, const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name )
+{
     _path = path;
     _name = name;
     _hasDummyAlphaChannel = false;
@@ -895,9 +902,7 @@ bool ImageData::loadUncooked( const bool srgb, const U16 refWidth, const U16 ref
         return false;
     }
 
-    ImportOptions rawOptions{};
-    rawOptions._skipMipMaps = true;
-    return decodeSource( { bytes.data(), bytes.size() }, rawOptions, srgb, !UseUpperLeftOrigin(), refWidth, refHeight );
+    return decodeSource( { bytes.data(), bytes.size() }, options, srgb, FlipRows( options ), refWidth, refHeight );
 }
 
 bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U16 refWidth, const U16 refHeight, const ResourcePath& path, const std::string_view name, ImportOptions& options, const bool isRetry)
