@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Headers/SmokeOutput.h"
 #include "Core/Headers/SmokeRuntimeDialogs.h"
@@ -59,15 +60,15 @@ namespace Divide
     TEST_CASE( "Smoke diagnostics remain readable while they are being written", "[render_smoke][output]" )
     {
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path path = std::filesystem::temp_directory_path() /
+        const std::filesystem::path path = getTemporaryDirectory().fileSystemPath() /
                                            ( "divide-smoke-output-" + std::to_string( suffix ) + ".log" );
         std::FILE* writer = RenderSmokeTest::OpenSharedOutput( path );
         REQUIRE( writer != nullptr );
         SCOPE_EXIT
         {
             std::fclose( writer );
-            std::error_code error;
-            std::filesystem::remove( path, error );
+            const FileError removeError = deleteFile( ResourcePath{ path } );
+            DIVIDE_UNUSED( removeError );
         };
 
         REQUIRE( std::fputs( "GPU uuid=example\n", writer ) >= 0 );
@@ -92,15 +93,15 @@ namespace Divide
         using namespace RenderSmokeTest;
 
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path path = std::filesystem::temp_directory_path() /
+        const std::filesystem::path path = getTemporaryDirectory().fileSystemPath() /
                                            ( "divide-pipeline-trace-" + std::to_string( suffix ) + ".log" );
         std::FILE* writer = OpenSharedOutput( path );
         REQUIRE( writer != nullptr );
         SCOPE_EXIT
         {
             std::fclose( writer );
-            std::error_code error;
-            std::filesystem::remove( path, error );
+            const FileError removeError = deleteFile( ResourcePath{ path } );
+            DIVIDE_UNUSED( removeError );
         };
 
         const std::array stages{
@@ -567,27 +568,26 @@ namespace Divide
         using namespace RenderSmokeTest;
 
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                                 ( "divide-smoke-gate-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         const std::filesystem::path gate = directory / "supervisor.ready";
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove( gate, error );
-            std::filesystem::remove( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
 
         CHECK( WaitForSupervisorGate( directory.string(), 0u ) == SupervisorGateResult::TIMED_OUT );
-        REQUIRE( std::filesystem::create_directory( gate ) );
+        REQUIRE( createDirectory( ResourcePath{ gate } ) == FileError::NONE );
         CHECK( WaitForSupervisorGate( directory.string(), 0u ) == SupervisorGateResult::INVALID );
-        REQUIRE( std::filesystem::remove( gate ) );
+        REQUIRE( removeDirectory( ResourcePath{ gate } ) == FileError::NONE );
         std::FILE* output = OpenSharedOutput( gate );
         REQUIRE( output != nullptr );
         REQUIRE( std::fclose( output ) == 0 );
         CHECK( WaitForSupervisorGate( directory.string(), 0u ) == SupervisorGateResult::RELEASED );
 
-        REQUIRE( std::filesystem::remove( gate ) );
+        REQUIRE( deleteFile( ResourcePath{ gate } ) == FileError::NONE );
         std::atomic_bool signalled{ false };
         std::thread supervisor( [&]
         {
