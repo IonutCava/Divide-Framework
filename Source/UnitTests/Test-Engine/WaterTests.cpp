@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "XMLTestHelpers.h"
 
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
@@ -148,15 +149,15 @@ namespace Divide
         WaterPlane water{ descriptor };
         Attorney::WaterPlaneTestAccess::RegisterEditorFields( water, context );
 
-        boost::property_tree::ptree input;
-        input.put( "dimensions.<xmlattr>.width", 1024u );
-        input.put( "WATER.Blur__refractions", false );
-        input.put( "WATER.Blur__kernel__size", 7u );
-        input.put( "WATER.Refraction__Plane__Offset", 2.f );
-        input.put( "WATER.Fog__start__end__distances.<xmlattr>.x", 256.f );
-        input.put( "WATER.Fog__start__end__distances.<xmlattr>.y", 1024.f );
+        XML::Document input;
+        UnitTests::PutXML( input.root(), "dimensions@width", 1024u );
+        UnitTests::PutXML( input.root(), "WATER.Blur__refractions", false );
+        UnitTests::PutXML( input.root(), "WATER.Blur__kernel__size", 7u );
+        UnitTests::PutXML( input.root(), "WATER.Refraction__Plane__Offset", 2.f );
+        UnitTests::PutXML( input.root(), "WATER.Fog__start__end__distances@x", 256.f );
+        UnitTests::PutXML( input.root(), "WATER.Fog__start__end__distances@y", 1024.f );
 
-        water.loadFromXML( input );
+        water.loadFromXML( input.root() );
         CHECK( water.getDimensions().width == 1024u );
         CHECK_FALSE( water.blurRefractions() );
         CHECK( water.blurKernelSize() == 7u );
@@ -167,11 +168,11 @@ namespace Divide
         Attorney::WaterPlaneTestAccess::NotifyEditorChange( water );
         CHECK( water.fogStartEnd().y == 1024.f );
 
-        boost::property_tree::ptree saved;
-        water.saveToXML( saved );
-        CHECK_FALSE( saved.get<bool>( "WATER.Blur__refractions" ) );
-        CHECK( saved.get<F32>( "WATER.Refraction__Plane__Offset" ) == 2.f );
-        CHECK( saved.get<F32>( "WATER.Fog__start__end__distances.<xmlattr>.y" ) == 1024.f );
+        XML::Document saved;
+        water.saveToXML( saved.root() );
+        CHECK( UnitTests::GetXML<bool>( saved.root(), "WATER.Blur__refractions" ) == false );
+        CHECK( UnitTests::GetXML<F32>( saved.root(), "WATER.Refraction__Plane__Offset" ) == 2.f );
+        CHECK( UnitTests::GetXML<F32>( saved.root(), "WATER.Fog__start__end__distances@y" ) == 1024.f );
     }
 
     TEST_CASE( "Water shoreline width serializes and packs into WaterBodyData extents.w", "[water][scene_loading][render_smoke]" )
@@ -185,14 +186,14 @@ namespace Divide
 
         CHECK( water.shorelineWidth() == Catch::Approx( 0.75f ) );
 
-        boost::property_tree::ptree input;
-        input.put( "WATER.Shoreline__width", 1.5f );
-        water.loadFromXML( input );
+        XML::Document input;
+        UnitTests::PutXML( input.root(), "WATER.Shoreline__width", 1.5f );
+        water.loadFromXML( input.root() );
         CHECK( water.shorelineWidth() == Catch::Approx( 1.5f ) );
 
-        boost::property_tree::ptree saved;
-        water.saveToXML( saved );
-        CHECK( saved.get<F32>( "WATER.Shoreline__width" ) == Catch::Approx( 1.5f ) );
+        XML::Document saved;
+        water.saveToXML( saved.root() );
+        CHECK( UnitTests::GetXML<F32>( saved.root(), "WATER.Shoreline__width" ) == Catch::Approx( 1.5f ) );
     }
 
     TEST_CASE( "Water fog distances remain ordered after loading and editing", "[water][scene_loading][render_smoke]" )
@@ -204,10 +205,10 @@ namespace Divide
         WaterPlane water{ descriptor };
         Attorney::WaterPlaneTestAccess::RegisterEditorFields( water, context );
 
-        boost::property_tree::ptree input;
-        input.put( "WATER.Fog__start__end__distances.<xmlattr>.x", 20.f );
-        input.put( "WATER.Fog__start__end__distances.<xmlattr>.y", 10.f );
-        water.loadFromXML( input );
+        XML::Document input;
+        UnitTests::PutXML( input.root(), "WATER.Fog__start__end__distances@x", 20.f );
+        UnitTests::PutXML( input.root(), "WATER.Fog__start__end__distances@y", 10.f );
+        water.loadFromXML( input.root() );
         CHECK( water.fogStartEnd().x == 20.f );
         CHECK( water.fogStartEnd().y == Catch::Approx( 20.1f ) );
 

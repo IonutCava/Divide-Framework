@@ -212,12 +212,17 @@ namespace Divide
 
         inline string MakeXMLSafe( const std::string_view subject )
         {
-            constexpr std::string_view InvalidXMLStrings[10] =
+            constexpr std::string_view InvalidXMLStrings[12] =
             {
-                " ", "[", "]", "...", "..", ".", "/", "'\'", "<", ">"
+                " ", "[", "]", "...", "..", ".", "/", "'\'", "<", ">", "(", ")"
             };
 
-            return ReplaceString( subject, InvalidXMLStrings, "__" );
+            string ret = ReplaceString( subject, InvalidXMLStrings, "__" );
+            if ( !ret.empty() && ret.front() >= '0' && ret.front() <= '9' )
+            {
+                ret.insert( ret.begin(), '_' );
+            }
+            return ret;
         }
 
         FORCE_INLINE ResourcePath MakeXMLSafe( const ResourcePath& subject )

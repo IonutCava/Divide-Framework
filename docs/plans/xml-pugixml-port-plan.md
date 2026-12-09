@@ -106,19 +106,20 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 **Files.**
 
 - [ ] Edit every file under `Source/` that names `boost::property_tree` or `ptree`. That is about 54 files, 47 in the engine and 7 tests. Find them with `rg -l "property_tree|ptree" Source`.
-- [ ] Edit `Source/Utility/Headers/XMLParser.h` and `Source/Utility/XMLParser.cpp`. Replace `SerializerContext::XmlTree`, `FileSnapshot::_tree`, `readXML`, `writeXML`, `loadDefaultKeyBindings`, and `loadMusicPlaylist`. Delete the `GET_*` and `PUT_*` macros, which have three call sites.
+- [ ] Edit `Source/Utility/Headers/XMLParser.h` and `Source/Utility/XMLParser.cpp`. Replace `SerializerContext::XmlTree`, `FileSnapshot::_tree`, `readXML`, `writeXML`, `loadDefaultKeyBindings`, and `loadMusicPlaylist`. Keep the `GET_PARAM`, `GET_PARAM_ATTRIB`, `PUT_PARAM`, and `PUT_PARAM_ATTRIB` macros, which have about 340 call sites in `Source/Core/Configuration.cpp`, on a member-path walker over `XML::Node` (ADR D2). Delete the `TEMP` variants.
 - [ ] Edit `Source/Managers/ProjectManager.cpp` and `Source/ProjectManager/ProjectManager.cpp`. Replace `GetXmlTree` with a case-insensitive document, and replace `boost::algorithm::trim_copy` with `Util::Trim` from `Source/Core/Headers/StringHelper.h`.
 - [ ] Edit `Source/Geometry/Importer/MeshImporter.cpp`. Replace the `ptree_error` catch around `import.<xmlattr>.version` with an optional attribute read.
 - [ ] Edit `Source/EngineIncludes_pch.h` to remove the `boost/property_tree/ptree.hpp` include. XML headers come in where they are used.
 
 **Build.**
 
-- [ ] Convert each serializer from ptree key strings to `XML::Node` calls. If converting dotted paths by hand is too slow, add a migration-only dotted-path helper in its own header. It is not used by new code, and PR-3 deletes it.
+- [ ] Convert each serializer from ptree key strings to `XML::Node` calls. Engine code gets no general dotted-path helper; the configuration member-path walker and the unit-test fixture helpers are the exceptions recorded in ADR D2.
 - [ ] List every throwing read with `rg 'get<[^>]*>\("[^"]*"\)'` before editing. Convert each to a read with a default or an optional. Exceptions do not carry data errors.
 - [ ] Replace the static `g_emptyPtree` singletons in `XMLParser.cpp`, `SceneGraph.cpp`, `Material.cpp`, and `SceneGraphNode.cpp` with the `const` empty-node sentinel.
 - [ ] Keep the `SaveSnapshot` ordering in `Scene::saveXML` and `SceneGraph::saveToXML` unchanged, because `writeSnapshot` runs on another thread.
 - [ ] Legacy names. Every element and attribute name the engine writes is valid XML. Compatibility with Boost-written files is not required (ADR D8), so the engine ships no converter for files outside the repo.
   - `Material` render states: each per-pass entry is a `<State index="N">` child of `<RenderStates>`, in place of an element named `N`.
+  - `Material` samplers: each entry is a `<Sampler index="N">` child of `<SamplerDescriptors>`, in place of an element named `N` that wrapped a `<Sampler>` element.
   - `EditorComponent` matrix fields: the attributes are `m00` through `m33`, in place of `00` through `33`.
   - `Util::MakeXMLSafe` in `Source/Core/Headers/StringHelper.inl` also replaces `(` and `)` with `__`, and prefixes `_` to a name that starts with a digit.
   - Convert the repo files that hold the old names in the same commit as the writer changes. The conversion is a one-off script run outside the engine, not engine code, and is not committed.
@@ -126,7 +127,7 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 
 **You see.**
 
-- [ ] `rg "property_tree|ptree" Source` returns matches only in the migration-only helper, if one exists.
+- [ ] `rg "property_tree|ptree" Source` returns no matches.
 
 **Verify, unit.**
 
@@ -157,7 +158,7 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 **Files.**
 
 - [ ] Edit `vcpkg.json` to remove `boost-property-tree`.
-- [ ] Delete the migration-only dotted-path helper, if PR-2 added one, and convert its remaining callers.
+- [x] PR-2 added no migration-only dotted-path helper, so PR-3 has none to delete.
 - [ ] Edit `docs/architecture/scene-loading.md` to mark the XML section implemented.
 - [ ] Edit `docs/decisions/0004-xml-backend.md` to mark the status implemented.
 

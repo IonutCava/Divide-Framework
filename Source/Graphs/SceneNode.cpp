@@ -217,7 +217,7 @@ bool SceneNode::extractWaterBodyData( [[maybe_unused]] const SceneGraphNode* sgn
     return false;
 }
 
-void SceneNode::saveToXML(boost::property_tree::ptree& pt) const
+void SceneNode::saveToXML(const XML::Node& pt) const
 {
     if ( _editorComponent != nullptr )
     {
@@ -225,7 +225,7 @@ void SceneNode::saveToXML(boost::property_tree::ptree& pt) const
     }
 }
 
-void SceneNode::loadFromXML(const boost::property_tree::ptree& pt)
+void SceneNode::loadFromXML(const XML::Node& pt)
 {
     if ( _editorComponent != nullptr )
     {

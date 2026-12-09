@@ -151,7 +151,6 @@ DISABLE_GCC_WARNING_POP()
 #include "Core/TemplateLibraries/Headers/Vector.h"
 #include "Core/TemplateLibraries/Headers/String.h"
 
-#include <boost/property_tree/ptree.hpp>
 
 #include <SDL3/SDL.h>
 

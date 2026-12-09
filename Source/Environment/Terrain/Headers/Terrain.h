@@ -194,8 +194,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     [[nodiscard]] const vector<TerrainChunk*>& terrainChunks() const noexcept { return _terrainChunks; }
     [[nodiscard]] const TerrainDescriptor& descriptor() const noexcept { return _descriptor; }
 
-    void saveToXML(boost::property_tree::ptree& pt) const override;
-    void loadFromXML(const boost::property_tree::ptree& pt)  override;
+    void saveToXML(const XML::Node& pt) const override;
+    void loadFromXML(const XML::Node& pt)  override;
 
    protected:
      [[nodiscard]] Vert getVert(F32 x_clampf, F32 z_clampf) const;
@@ -259,7 +259,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     mutable Mutex _vegetationLock;
     Handle<Vegetation> _vegetation = INVALID_HANDLE<Vegetation>;
     /// Vegetation settings from the node XML, applied when the vegetation is created. See VegetationSavedSettings().
-    boost::property_tree::ptree _savedVegetationSettings;
+    XML::Document _savedVegetationSettings;
 };
 
 inline size_t GetHash( Terrain* terrain ) noexcept

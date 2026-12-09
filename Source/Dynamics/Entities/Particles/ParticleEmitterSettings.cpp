@@ -146,70 +146,76 @@ bool ValidateParticleEmitterSettings(const ParticleEmitterSettings& settings) no
            settings._softDistance >= 0.f && settings._softDistance <= Config::Particles::MAX_SOFT_DISTANCE;
 }
 
-bool LoadParticleEmitterSettings(const boost::property_tree::ptree& tree, ParticleEmitterSettings& settings)
+bool LoadParticleEmitterSettings(const XML::Node& tree, ParticleEmitterSettings& settings)
 {
-    ParticleEmitterSettings candidate{};
-    try
+    const XML::Node particles = tree.child("particles");
+    if (particles.attribute("version").has_value() && particles.tryAttribute<U32>("version") != 1u)
     {
-        if (tree.get_optional<std::string>("particles.<xmlattr>.version") &&
-            tree.get<U32>("particles.<xmlattr>.version") != 1u)
+        return false;
+    }
+
+    ParticleEmitterSettings candidate{};
+    bool valid = true;
+    VisitParticleFields(candidate, [&particles, &valid](const char* key, const char*, auto& value)
+    {
+        using T = std::remove_cvref_t<decltype(value)>;
+        const XML::Node field = particles.child(key);
+        if constexpr (IsParticleVector<T>)
         {
-            return false;
+            for (U32 i = 0u; i < ParticleVectorSize<T>; ++i)
+            {
+                const char* axis = ParticleVectorAxis<T>(i);
+                if (field.attribute(axis).has_value())
+                {
+                    const std::optional<F32> component = field.tryAttribute<F32>(axis);
+                    valid = valid && component.has_value();
+                    value[i] = component.value_or(value[i]);
+                }
+            }
         }
-        VisitParticleFields(candidate, [&tree](const char* key, const char*, auto& value)
+        else if constexpr (std::is_same_v<T, Str<256>>)
         {
-            using T = std::remove_cvref_t<decltype(value)>;
-            const std::string path = std::string("particles.") + key;
-            if constexpr (IsParticleVector<T>)
+            const std::string_view texture = field.text();
+            if (texture.size() >= 256u)
             {
-                for (U32 i = 0u; i < ParticleVectorSize<T>; ++i)
-                {
-                    const std::string axis = path + ".<xmlattr>." + ParticleVectorAxis<T>(i);
-                    if (tree.get_child_optional(axis))
-                    {
-                        value[i] = tree.get<F32>(axis);
-                    }
-                }
+                valid = false;
+                return;
             }
-            else if constexpr (std::is_same_v<T, Str<256>>)
-            {
-                const std::string texture = tree.get<std::string>(path, "");
-                if (texture.size() >= 256u)
-                {
-                    throw boost::property_tree::ptree_bad_data("Particle texture name is too long", texture);
-                }
-                value = texture.c_str();
-            }
-            else if (tree.get_child_optional(path))
-            {
-                value = tree.get<T>(path);
-            }
-        });
-        if (const auto operations = tree.get_child_optional("particles.operations"))
+            value = texture;
+        }
+        else if (field.valid())
         {
-            U32 index = 0u;
-            for (const auto& entry : *operations)
+            const std::optional<T> parsed = field.tryValue<T>();
+            valid = valid && parsed.has_value();
+            value = parsed.value_or(value);
+        }
+    });
+    if (!valid)
+    {
+        return false;
+    }
+
+    if (const XML::Node operations = particles.child("operations"))
+    {
+        U32 index = 0u;
+        for (const XML::Node entry : operations.children())
+        {
+            if (candidate._collision == 0u && index == 6u)
             {
-                if (candidate._collision == 0u && index == 6u)
-                {
-                    ++index;
-                }
-                if (entry.first != "operation" || index >= std::size(g_particleOperations) ||
-                    entry.second.get_value<std::string>() != g_particleOperations[index++])
-                {
-                    return false;
-                }
+                ++index;
             }
-            if (index != std::size(g_particleOperations))
+            if (entry.name() != "operation" || index >= std::size(g_particleOperations) ||
+                entry.text() != g_particleOperations[index++])
             {
                 return false;
             }
         }
+        if (index != std::size(g_particleOperations))
+        {
+            return false;
+        }
     }
-    catch (const boost::property_tree::ptree_error&)
-    {
-        return false;
-    }
+
     if (!ValidateParticleEmitterSettings(candidate))
     {
         return false;
@@ -218,36 +224,42 @@ bool LoadParticleEmitterSettings(const boost::property_tree::ptree& tree, Partic
     return true;
 }
 
-void SaveParticleEmitterSettings(const ParticleEmitterSettings& settings, boost::property_tree::ptree& tree)
+void SaveParticleEmitterSettings(const ParticleEmitterSettings& settings, const XML::Node& tree)
 {
-    tree.erase("particles");
-    tree.put("particles.<xmlattr>.version", 1u);
+    for (XML::Node previous = tree.child("particles"); previous.valid(); previous = tree.child("particles"))
+    {
+        tree.removeChild(previous);
+    }
+
+    const XML::Node particles = tree.appendChild("particles");
+    particles.setAttribute("version", 1u);
     ParticleEmitterSettings copy = settings;
-    VisitParticleFields(copy, [&tree](const char* key, const char*, const auto& value)
+    VisitParticleFields(copy, [&particles](const char* key, const char*, const auto& value)
     {
         using T = std::remove_cvref_t<decltype(value)>;
-        const std::string path = std::string("particles.") + key;
+        const XML::Node field = particles.appendChild(key);
         if constexpr (IsParticleVector<T>)
         {
             for (U32 i = 0u; i < ParticleVectorSize<T>; ++i)
             {
-                tree.put(path + ".<xmlattr>." + ParticleVectorAxis<T>(i), value[i]);
+                field.setAttribute(ParticleVectorAxis<T>(i), value[i]);
             }
         }
         else if constexpr (std::is_same_v<T, Str<256>>)
         {
-            tree.put(path, value.c_str());
+            field.setText(value.c_str());
         }
         else
         {
-            tree.put(path, value);
+            field.setValue(value);
         }
     });
+    const XML::Node operations = particles.appendChild("operations");
     for (U32 i = 0u; i < std::size(g_particleOperations); ++i)
     {
         if (i != 6u || settings._collision != 0u)
         {
-            tree.add("particles.operations.operation", g_particleOperations[i]);
+            operations.appendChild("operation").setText(g_particleOperations[i]);
         }
     }
 }
@@ -272,12 +284,12 @@ void ParticleEmitter::onParticleEditorChange(std::string_view)
     }
 }
 
-void ParticleEmitter::saveToXML(boost::property_tree::ptree& tree) const
+void ParticleEmitter::saveToXML(const XML::Node& tree) const
 {
     SaveParticleEmitterSettings(_settings, tree);
 }
 
-void ParticleEmitter::loadFromXML(const boost::property_tree::ptree& tree)
+void ParticleEmitter::loadFromXML(const XML::Node& tree)
 {
     ParticleEmitterSettings settings;
     if (!LoadParticleEmitterSettings(tree, settings) || !applySettings(settings))

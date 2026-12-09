@@ -1,0 +1,354 @@
+// Copyright (c) 2026 DIVIDE-Studio
+#include "UnitTests/unitTestCommon.h"
+#include "Platform/File/Headers/FileManagement.h"
+
+#include "Core/Headers/Configuration.h"
+#include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
+#include "Rendering/Camera/Headers/Camera.h"
+#include "Utility/Headers/XMLNode.h"
+#include "Utility/Headers/XMLParser.h"
+
+namespace Divide
+{
+    namespace
+    {
+        struct SerializerCoverage
+        {
+            std::string_view _serializer;
+            std::string_view _evidence;
+        };
+
+        // Serializers that forward to another serializer, or that are helpers of a pair, map to the test of
+        // the code they reach.
+        constexpr SerializerCoverage RoundTripTests[]
+        {
+            { "Camera::loadFromXML", "Camera state survives an XML round trip" },
+            { "Camera::saveToXML", "Camera state survives an XML round trip" },
+            { "EditorComponent::loadFieldFromXML", "Typed dropdown fields preserve automatic and explicit values through XML and undo" },
+            { "EditorComponent::loadFromXML", "Typed dropdown fields preserve automatic and explicit values through XML and undo" },
+            { "EditorComponent::saveFieldToXML", "Typed dropdown fields preserve automatic and explicit values through XML and undo" },
+            { "EditorComponent::saveToXML", "Typed dropdown fields preserve automatic and explicit values through XML and undo" },
+            { "GrassCameraPushSettings::loadFromXML", "Grass camera push settings round-trip and reject invalid values" },
+            { "GrassCameraPushSettings::saveToXML", "Grass camera push settings round-trip and reject invalid values" },
+            { "Material::Properties::loadFromXML", "Alpha-tested material state survives XML round trips" },
+            { "Material::Properties::saveToXML", "Alpha-tested material state survives XML round trips" },
+            { "Material::loadFromXML", "Alpha-tested material state survives XML round trips" },
+            { "Material::loadRenderStatesFromXML", "Alpha-tested material state survives XML round trips" },
+            { "Material::loadTextureDataFromXML", "Alpha-tested material state survives XML round trips" },
+            { "Material::saveRenderStatesToXML", "Alpha-tested material state survives XML round trips" },
+            { "Material::saveTextureDataToXML", "Alpha-tested material state survives XML round trips" },
+            { "Material::saveToXML", "Alpha-tested material state survives XML round trips" },
+            { "ParticleEmitter::loadFromXML", "Particle authoring defaults and versioned XML round trip" },
+            { "ParticleEmitter::saveToXML", "Particle authoring defaults and versioned XML round trip" },
+            { "ParticleEmitterSettings::LoadParticleEmitterSettings", "Particle authoring defaults and versioned XML round trip" },
+            { "ParticleEmitterSettings::SaveParticleEmitterSettings", "Particle authoring defaults and versioned XML round trip" },
+            { "PhysicsSceneSettings::LoadPhysicsSceneSettings", "Scene physics settings survive a save and load" },
+            { "PhysicsSceneSettings::SavePhysicsSceneSettings", "Scene physics settings survive a save and load" },
+            { "RenderStateBlock::LoadFromXML", "Render state block stencil state round-trips through XML" },
+            { "RenderStateBlock::SaveToXML", "Render state block stencil state round-trips through XML" },
+            { "SamplerDescriptor::loadFromXML", "Sampler descriptors survive an XML round trip" },
+            { "SamplerDescriptor::saveToXML", "Sampler descriptors survive an XML round trip" },
+            { "SceneNode::loadFromXML", "Water settings load from XML before graph insertion" },
+            { "SceneNode::saveToXML", "Water settings load from XML before graph insertion" },
+            { "Terrain::loadFromXML", "Saved terrain node vegetation settings survive until the vegetation exists" },
+            { "Terrain::saveToXML", "Saved terrain node vegetation settings survive until the vegetation exists" },
+            { "TerrainDescriptor::LoadFromXML", "Terrain descriptors round-trip underwater blend tuning" },
+            { "TerrainDescriptor::SaveToXML", "Terrain descriptors round-trip underwater blend tuning" },
+            { "Vegetation::loadSettingsFromXML", "Grass camera push settings round-trip and reject invalid values" },
+            { "Vegetation::saveSettingsToXML", "Grass camera push settings round-trip and reject invalid values" },
+            { "WaterPlane::loadFromXML", "Water settings load from XML before graph insertion" },
+            { "WaterPlane::saveToXML", "Water settings load from XML before graph insertion" },
+        };
+
+        // Serializers whose objects need a GPU device or a live scene graph. The named scene loads them in
+        // the framework smoke test.
+        constexpr SerializerCoverage SmokeSceneLoads[]
+        {
+            { "Box3D::loadFromXML", "Projects/Feature Tests/Scenes/TestPhysics" },
+            { "Box3D::saveToXML", "Projects/Feature Tests/Scenes/TestPhysics" },
+            { "EnvironmentProbeComponent::loadFromXML", "Projects/Games/Scenes/WarScene" },
+            { "Object3D::loadFromXML", "Projects/Feature Tests/Scenes/TestPhysics" },
+            { "Object3D::saveToXML", "Projects/Feature Tests/Scenes/TestPhysics" },
+            { "RigidBodyComponent::loadFromXML", "Projects/Feature Tests/Scenes/TestPhysics" },
+            { "SGNComponent::loadFromXML", "Projects/Games/Scenes/WarScene" },
+            { "SGNComponent::saveToXML", "Projects/Games/Scenes/WarScene" },
+            { "SceneGraphNode::loadFromXML", "Projects/Games/Scenes/WarScene" },
+            { "Sphere3D::loadFromXML", "Projects/Feature Tests/Scenes/TestPhysics" },
+            { "Sphere3D::saveToXML", "Projects/Feature Tests/Scenes/TestPhysics" },
+            { "SpotLightComponent::loadFromXML", "Projects/Games/Scenes/WarScene" },
+        };
+
+        [[nodiscard]] std::string_view TrimView( std::string_view text ) noexcept
+        {
+            const size_t first = text.find_first_not_of( " \t\r" );
+            if ( first == std::string_view::npos )
+            {
+                return {};
+            }
+            return text.substr( first, text.find_last_not_of( " \t\r" ) - first + 1u );
+        }
+
+        [[nodiscard]] bool IsSerializerName( const std::string_view name ) noexcept
+        {
+            const bool prefixed = name.starts_with( "save" ) || name.starts_with( "load" ) || name.starts_with( "Save" ) || name.starts_with( "Load" );
+            return prefixed && ( name.ends_with( "XML" ) || name.ends_with( "Settings" ) );
+        }
+
+        // A definition is a line that names a save/load function with an XML::Node parameter and does not end in ';'.
+        // Members are keyed by their qualified name, free functions by their file name.
+        void CollectSerializers( const std::string_view fileStem, const std::string_view contents, vector<string>& serializersOut )
+        {
+            size_t lineStart = 0u;
+            while ( lineStart < contents.size() )
+            {
+                size_t lineEnd = contents.find( '\n', lineStart );
+                if ( lineEnd == std::string_view::npos )
+                {
+                    lineEnd = contents.size();
+                }
+                const std::string_view line = TrimView( contents.substr( lineStart, lineEnd - lineStart ) );
+                lineStart = lineEnd + 1u;
+
+                const size_t open = line.find( '(' );
+                if ( open == std::string_view::npos || line.starts_with( "//" ) || line.starts_with( "#" ) || line.ends_with( ";" ) ||
+                     line.find( "XML::Node", open ) == std::string_view::npos )
+                {
+                    continue;
+                }
+
+                const std::string_view head = TrimView( line.substr( 0u, open ) );
+                const size_t tokenStart = head.find_last_of( " \t*&" );
+                const std::string_view token = tokenStart == std::string_view::npos ? head : head.substr( tokenStart + 1u );
+                const size_t qualifier = token.rfind( "::" );
+                const std::string_view name = qualifier == std::string_view::npos ? token : token.substr( qualifier + 2u );
+                if ( !IsSerializerName( name ) )
+                {
+                    continue;
+                }
+
+                string key = qualifier == std::string_view::npos ? string{ fileStem } + "::" + string{ name } : string{ token };
+                if ( std::find( serializersOut.begin(), serializersOut.end(), key ) == serializersOut.end() )
+                {
+                    serializersOut.emplace_back( MOV( key ) );
+                }
+            }
+        }
+
+        [[nodiscard]] string SwapTagCase( const std::string_view text )
+        {
+            string result{ text };
+            bool inTag = false;
+            char quote = '\0';
+            for ( size_t i = 0u; i < result.size(); ++i )
+            {
+                const char c = result[i];
+                if ( !inTag )
+                {
+                    inTag = c == '<' && i + 1u < result.size() && result[i + 1u] != '?' && result[i + 1u] != '!';
+                    continue;
+                }
+                if ( quote != '\0' )
+                {
+                    quote = c == quote ? '\0' : quote;
+                }
+                else if ( c == '"' || c == '\'' )
+                {
+                    quote = c;
+                }
+                else if ( c == '>' )
+                {
+                    inTag = false;
+                }
+                else if ( c >= 'a' && c <= 'z' )
+                {
+                    result[i] = static_cast<char>( c - 'a' + 'A' );
+                }
+                else if ( c >= 'A' && c <= 'Z' )
+                {
+                    result[i] = static_cast<char>( c - 'A' + 'a' );
+                }
+            }
+            return result;
+        }
+    }
+
+    TEST_CASE( "Camera state survives an XML round trip", "[xml][camera]" )
+    {
+        Camera source{ "xml-round-trip-camera", Camera::Mode::FREE_FLY };
+        source.setEye( float3{ 1.5f, -2.25f, 30.f } );
+        source.setRotation( Angle::DEGREES_F{ 35.f }, Angle::DEGREES_F{ -12.5f }, Angle::DEGREES_F{ 4.f } );
+        source.setAspectRatio( 1.6f );
+        source.setVerticalFoV( Angle::DEGREES_F{ 72.f } );
+        source.speedFactor( float3{ 2.f, 7.5f, 11.f } );
+
+        XML::Document saved{};
+        source.saveToXML( saved.root() );
+        REQUIRE( saved.root().child( "camera" ).child( "xml-round-trip-camera" ).valid() );
+
+        Camera loaded{ "xml-round-trip-camera", Camera::Mode::FREE_FLY };
+        loaded.loadFromXML( saved.root() );
+        CHECK( loaded.snapshot()._eye == source.snapshot()._eye );
+        CHECK( loaded.snapshot()._fov == source.snapshot()._fov );
+        CHECK( loaded.snapshot()._aspectRatio == source.snapshot()._aspectRatio );
+        CHECK( loaded.speedFactor() == source.speedFactor() );
+
+        XML::Document resaved{};
+        loaded.saveToXML( resaved.root() );
+        CHECK( resaved.toString( XML::Indent::TAB ) == saved.toString( XML::Indent::TAB ) );
+    }
+
+    TEST_CASE( "Sampler descriptors survive an XML round trip", "[xml][texture]" )
+    {
+        SamplerDescriptor source{};
+        source._customBorderColour = UColour4{ 12u, 34u, 56u, 78u };
+        source._lod = { -4.f, 12.5f, 0.25f };
+        source._minFilter = TextureFilter::NEAREST;
+        source._magFilter = TextureFilter::LINEAR;
+        source._mipSampling = TextureMipSampling::NONE;
+        source._wrapU = TextureWrap::CLAMP_TO_EDGE;
+        source._wrapV = TextureWrap::MIRROR_REPEAT;
+        source._wrapW = TextureWrap::CLAMP_TO_BORDER;
+        source._anisotropyLevel = 8u;
+        source._borderColour = TextureBorderColour::CUSTOM_INT;
+        source._depthCompareFunc = ComparisonFunction::GEQUAL;
+
+        XML::Document saved{};
+        const XML::Node node = saved.root().appendChild( "Sampler" );
+        XMLParser::saveToXML( source, node );
+
+        const SamplerDescriptor loaded = XMLParser::loadFromXML( node );
+        CHECK( loaded == source );
+
+        const SamplerDescriptor defaults = XMLParser::loadFromXML( XML::Node{} );
+        CHECK( defaults._wrapU == TextureWrap::REPEAT );
+        CHECK( defaults._minFilter == TextureFilter::LINEAR );
+    }
+
+    TEST_CASE( "Configuration keys load in any case", "[xml][configuration]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const ResourcePath configDirectory = getWorkingDirectory() / "XML";
+        XML::Document document{ XML::KeyCase::INSENSITIVE };
+        REQUIRE( document.load( configDirectory / "config.xml", XML::Whitespace::TRIM ) );
+        const XML::Node root = document.root().child( "config" );
+        REQUIRE( root.valid() );
+        REQUIRE( root.ensureChild( "runtime" ).ensureChild( "assetLoaderThreads" ).setValue( 7u ) );
+        const string original = document.toString( XML::Indent::TAB );
+        const string swapped = SwapTagCase( original );
+        REQUIRE( swapped != original );
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath directory = getTemporaryDirectory() / Util::StringFormat<string>( "divide-config-case-{}", suffix );
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( directory );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        REQUIRE( writeFile( directory, "original.xml", original.c_str(), original.size(), FileType::TEXT ) == FileError::NONE );
+        REQUIRE( writeFile( directory, "swapped.xml", swapped.c_str(), swapped.size(), FileType::TEXT ) == FileError::NONE );
+
+        Configuration fromOriginal{};
+        Configuration fromSwapped{};
+        REQUIRE( XML::loadFromXML( fromOriginal, directory, "original.xml" ) );
+        REQUIRE( XML::loadFromXML( fromSwapped, directory, "swapped.xml" ) );
+        CHECK( fromOriginal.runtime.assetLoaderThreads == 7u );
+        CHECK( fromSwapped.runtime.assetLoaderThreads == 7u );
+
+        REQUIRE( XML::saveToXML( fromOriginal, directory, "original-saved.xml" ) );
+        REQUIRE( XML::saveToXML( fromSwapped, directory, "swapped-saved.xml" ) );
+        string originalSaved;
+        string swappedSaved;
+        REQUIRE( readFile( directory, "original-saved.xml", FileType::TEXT, originalSaved ) == FileError::NONE );
+        REQUIRE( readFile( directory, "swapped-saved.xml", FileType::TEXT, swappedSaved ) == FileError::NONE );
+        // A save keeps the element names it loaded, as iptree did, so the files match apart from case
+        const auto lowered = []( string text )
+        {
+            std::transform( text.begin(), text.end(), text.begin(), []( const char c )
+            {
+                return c >= 'A' && c <= 'Z' ? static_cast<char>( c - 'A' + 'a' ) : c;
+            } );
+            return text;
+        };
+        CHECK( lowered( swappedSaved ) == lowered( originalSaved ) );
+    }
+
+    TEST_CASE( "Every XML serializer has round-trip coverage", "[xml][coverage]" )
+    {
+        platformInitRunListener::PlatformInit();
+
+        const ResourcePath sourceRoot = getWorkingDirectory() / "Source";
+        vector<DirectoryEntry> entries;
+        REQUIRE( listDirectory( sourceRoot, true, entries ) == FileError::NONE );
+
+        vector<string> serializers;
+        for ( const DirectoryEntry& entry : entries )
+        {
+            const string relativePath{ entry._path.string() };
+            const bool skipped = relativePath.find( "ThirdParty" ) != string::npos || relativePath.find( "UnitTests" ) != string::npos;
+            const bool source = relativePath.ends_with( ".cpp" ) || relativePath.ends_with( ".h" ) || relativePath.ends_with( ".inl" );
+            if ( skipped || !source || entry._type != FileSystemEntryType::FILE )
+            {
+                continue;
+            }
+
+            const FileNameAndPath file = splitPathToNameAndLocation( sourceRoot / entry._path );
+            string contents;
+            const std::string_view fileName{ file._fileName.c_str() };
+            const FileError readError = readFile( file._path, fileName, FileType::TEXT, contents );
+            REQUIRE( ( readError == FileError::NONE || readError == FileError::FILE_EMPTY ) );
+            if ( contents.find( "XML::Node" ) == string::npos )
+            {
+                continue;
+            }
+
+            CollectSerializers( fileName.substr( 0u, fileName.find( '.' ) ), contents, serializers );
+        }
+        CHECK( serializers.size() > 40u );
+
+        const auto findCoverage = []( const std::string_view serializer ) -> const SerializerCoverage*
+        {
+            for ( const SerializerCoverage& entry : RoundTripTests )
+            {
+                if ( entry._serializer == serializer )
+                {
+                    return &entry;
+                }
+            }
+            for ( const SerializerCoverage& entry : SmokeSceneLoads )
+            {
+                if ( entry._serializer == serializer )
+                {
+                    return &entry;
+                }
+            }
+            return nullptr;
+        };
+
+        for ( const string& serializer : serializers )
+        {
+            INFO( "serializer without round-trip coverage: " << serializer );
+            CHECK( findCoverage( serializer ) != nullptr );
+        }
+
+        const auto& registeredTests = Catch::getRegistryHub().getTestCaseRegistry().getAllTests();
+        for ( const SerializerCoverage& entry : RoundTripTests )
+        {
+            INFO( "coverage entry for " << entry._serializer << " names test '" << entry._evidence << "'" );
+            CHECK( std::find( serializers.begin(), serializers.end(), entry._serializer ) != serializers.end() );
+            CHECK( std::any_of( registeredTests.begin(), registeredTests.end(), [&entry]( const Catch::TestCaseHandle& test )
+            {
+                return test.getTestCaseInfo().name == entry._evidence;
+            } ) );
+        }
+        for ( const SerializerCoverage& entry : SmokeSceneLoads )
+        {
+            INFO( "coverage entry for " << entry._serializer << " names scene '" << entry._evidence << "'" );
+            CHECK( std::find( serializers.begin(), serializers.end(), entry._serializer ) != serializers.end() );
+            CHECK( pathExists( getWorkingDirectory() / entry._evidence ) );
+        }
+    }
+}

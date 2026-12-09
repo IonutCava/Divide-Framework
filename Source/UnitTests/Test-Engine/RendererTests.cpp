@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Utility/Headers/XMLNode.h"
 #include "Platform/File/Headers/FileManagement.h"
 
 #include "Core/Headers/Configuration.h"
@@ -2385,11 +2386,12 @@ namespace Divide
         saved._stencilMask = 0xF0u;
         saved._stencilWriteMask = 0x0Fu;
 
-        boost::property_tree::ptree tree;
-        SaveToXML( saved, "state", tree );
+        XML::Document tree;
+        const XML::Node state = tree.root().appendChild( "state" );
+        SaveToXML( saved, state );
 
         RenderStateBlock loaded{};
-        LoadFromXML( "state", tree, loaded );
+        LoadFromXML( state, loaded );
         CHECK( loaded._stencilFailOp == StencilOperation::ZERO );
         CHECK( loaded._stencilZFailOp == StencilOperation::INCR );
         CHECK( loaded._stencilPassOp == StencilOperation::REPLACE );

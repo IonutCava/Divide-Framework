@@ -44,6 +44,11 @@
 #include "Platform/Video/Headers/AttributeDescriptor.h"
 
 namespace Divide {
+namespace XML
+{
+    class Node;
+}
+
 
 class Scene;
 class Camera;
@@ -152,8 +157,8 @@ class SceneNode : public CachedResource
     virtual void flushSceneData( SceneGraphNode* sgn, SceneState& sceneState );
     [[nodiscard]] virtual bool extractWaterBodyData( const SceneGraphNode* sgn, WaterBodyData& dataOut ) const;
 
-    virtual void saveToXML(boost::property_tree::ptree& pt) const;
-    virtual void loadFromXML(const boost::property_tree::ptree& pt);
+    virtual void saveToXML(const XML::Node& pt) const;
+    virtual void loadFromXML(const XML::Node& pt);
 
     EditorComponent* editorComponent() const noexcept { return _editorComponent.get(); }
 

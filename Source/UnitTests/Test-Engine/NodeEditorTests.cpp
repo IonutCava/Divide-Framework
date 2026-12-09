@@ -7,6 +7,7 @@
 #include "Editor/Headers/UndoManager.h"
 #include "Editor/Widgets/DockedWindows/Headers/SceneViewWindow.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Utility/Headers/XMLNode.h"
 
 #include <IconsForkAwesome.h>
 #include "imgui-node-editor/imgui_node_editor_internal.h"
@@ -18,12 +19,12 @@ namespace Divide
         class EditorComponentTestAccess
         {
         public:
-            static void Save(const EditorComponent& component, boost::property_tree::ptree& tree)
+            static void Save(const EditorComponent& component, const XML::Node& tree)
             {
                 component.saveToXML(tree);
             }
 
-            static void Load(EditorComponent& component, const boost::property_tree::ptree& tree)
+            static void Load(EditorComponent& component, const XML::Node& tree)
             {
                 component.loadFromXML(tree);
             }
@@ -50,27 +51,28 @@ namespace Divide
         for (const U32 saved : {0u, 1u, 2u})
         {
             value = saved;
-            boost::property_tree::ptree tree;
-            Attorney::EditorComponentTestAccess::Save(component, tree);
-            CHECK(tree.get<U32>("RENDERING.World__AO__Participation") == saved);
+            XML::Document tree;
+            Attorney::EditorComponentTestAccess::Save(component, tree.root());
+            CHECK(tree.root().child("RENDERING").child("World__AO__Participation").tryValue<U32>() == saved);
             value = (saved + 1u) % 3u;
-            Attorney::EditorComponentTestAccess::Load(component, tree);
+            Attorney::EditorComponentTestAccess::Load(component, tree.root());
             CHECK(value == saved);
         }
 
-        boost::property_tree::ptree missing;
-        missing.put("RENDERING.Unrelated", 0u);
+        XML::Document missing;
+        missing.root().appendChild("RENDERING").appendChild("Unrelated").setValue(0u);
         value = 0u;
-        Attorney::EditorComponentTestAccess::Load(component, missing);
+        Attorney::EditorComponentTestAccess::Load(component, missing.root());
         CHECK(value == 0u);
 
-        boost::property_tree::ptree invalid;
-        invalid.put("RENDERING.World__AO__Participation", 3u);
+        XML::Document invalid;
+        const XML::Node invalidValue = invalid.root().appendChild("RENDERING").appendChild("World__AO__Participation");
+        invalidValue.setValue(3u);
         value = 2u;
-        Attorney::EditorComponentTestAccess::Load(component, invalid);
+        Attorney::EditorComponentTestAccess::Load(component, invalid.root());
         CHECK(value == 2u);
-        invalid.put("RENDERING.World__AO__Participation", "not-an-index");
-        Attorney::EditorComponentTestAccess::Load(component, invalid);
+        invalidValue.setText("not-an-index");
+        Attorney::EditorComponentTestAccess::Load(component, invalid.root());
         CHECK(value == 2u);
 
         EditorComponentField& registered = component.fields().front();

@@ -1288,13 +1288,14 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, XML::SaveSnaps
     file._folder = sceneLocation / Paths::g_nodesSaveLocation;
     file._fileName = Util::MakeXMLSafe( Util::StringFormat("{}_{}.xml", parent()->name(), name()) ).c_str();
     file._progressMessage = Util::StringFormat("Saving node [ {} ] ...", name().c_str()).c_str();
-    file._tree.put("static", usageContext() == NodeUsageContext::NODE_STATIC);
+    const XML::Node root = file._document.root();
+    root.appendChild("static").setValue(usageContext() == NodeUsageContext::NODE_STATIC);
 
-    getNode().saveToXML(file._tree);
+    getNode().saveToXML(root);
 
     for (const EditorComponent* editorComponent : Hacks._editorComponents)
     {
-        Attorney::EditorComponentSceneGraphNode::saveToXML(*editorComponent, file._tree);
+        Attorney::EditorComponentSceneGraphNode::saveToXML(*editorComponent, root);
     }
 
     SharedLock<SharedMutex> r_lock(_children._lock);
@@ -1307,17 +1308,17 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, XML::SaveSnaps
 
 void SceneGraphNode::loadFromXML(const ResourcePath& sceneLocation)
 {
-    boost::property_tree::ptree pt;
-
     const auto targetFile =  Util::MakeXMLSafe( Util::StringFormat( "{}_{}.xml", parent()->name(), name()) );
-    ResourcePath savePath = sceneLocation / Paths::g_nodesSaveLocation / targetFile;
+    const ResourcePath savePath = sceneLocation / Paths::g_nodesSaveLocation / targetFile;
 
-    XML::readXML(savePath, pt);
-
-    loadFromXML(pt);
+    XML::Document document;
+    if (XML::readXML(savePath, document))
+    {
+        loadFromXML(document.root());
+    }
 }
 
-void SceneGraphNode::loadFromXML(const boost::property_tree::ptree& pt)
+void SceneGraphNode::loadFromXML(const XML::Node& pt)
 {
     if (!serialize())
     {
@@ -1334,7 +1335,7 @@ void SceneGraphNode::loadFromXML(const boost::property_tree::ptree& pt)
     {
         const U32 componentBit = 1 << i;
         const ComponentType type = static_cast<ComponentType>(componentBit);
-        if (pt.count(TypeUtil::ComponentTypeToString(type)) > 0)
+        if (pt.child(TypeUtil::ComponentTypeToString(type)).valid())
         {
             componentsToLoad |= componentBit;
         }
@@ -1354,7 +1355,7 @@ void SceneGraphNode::loadFromXML(const boost::property_tree::ptree& pt)
         Attorney::EditorComponentSceneGraphNode::loadFromXML(*editorComponent, pt);
     }
 
-    changeUsageContext(pt.get("static", false) ? NodeUsageContext::NODE_STATIC : NodeUsageContext::NODE_DYNAMIC);
+    changeUsageContext(pt.child("static").value(false) ? NodeUsageContext::NODE_STATIC : NodeUsageContext::NODE_DYNAMIC);
 }
 
 void SceneGraphNode::setFlag(const Flags flag, const bool recursive)

@@ -10,8 +10,8 @@
     <Planet__Radius____1m__20000m__>6360000</Planet__Radius____1m__20000m__>
     <Cloud__Radius____1m__400000m__>200000</Cloud__Radius____1m__400000m__>
     <Atmosphere__Offset____1m__-__2000m__>60</Atmosphere__Offset____1m__-__2000m__>
-    <Cloud__layer__height__range__(m) x="1000" y="2300"/>
-    <Weather__Scale__(__x__1e-5)>6.59299994</Weather__Scale__(__x__1e-5)>
+    <Cloud__layer__height__range____m__ x="1000" y="2300"/>
+    <Weather__Scale______x__1e-5__>6.59299994</Weather__Scale______x__1e-5__>
     <Use__Day__Skybox>false</Use__Day__Skybox>
     <Use__Night__Skybox>true</Use__Night__Skybox>
     <Enable__Procedural__Clouds>true</Enable__Procedural__Clouds>

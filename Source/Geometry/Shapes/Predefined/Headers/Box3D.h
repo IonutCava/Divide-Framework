@@ -51,8 +51,8 @@ DEFINE_3D_OBJECT_TYPE(Box3D, SceneNodeType::TYPE_BOX_3D)
    void fromPoints(const std::initializer_list<float3>& points,
                    const float3& halfExtent);
 
-   void saveToXML(boost::property_tree::ptree& pt) const override;
-   void loadFromXML(const boost::property_tree::ptree& pt)  override;
+   void saveToXML(const XML::Node& pt) const override;
+   void loadFromXML(const XML::Node& pt)  override;
 
    private:
       const ResourceDescriptor<Box3D>& _descriptor;
