@@ -2418,6 +2418,10 @@ namespace Divide
                              EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
                              []( const Material& mat ) { return mat.properties().alphaCutoff(); },
                              []( Material& mat, const F32 value ) { mat.properties().alphaCutoff( value ); } );
+                factorField( "Transmission", "Share of light that passes through the surface (glTF KHR_materials_transmission). Above 0 the material blends, tinted by its base colour, without refraction. An opaque material also needs transparency enabled.",
+                             EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
+                             []( const Material& mat ) { return mat.properties().transmission(); },
+                             []( Material& mat, const F32 value ) { mat.properties().transmission( value ); } );
                 ImGui::Separator();
             }
             { // Texture operations

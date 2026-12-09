@@ -1703,6 +1703,121 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         }
     }
 
+    TEST_CASE( "Transmissive material variants compile for both translucent passes and backends", "[shader][transmission][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+        REQUIRE( glswGetCurrentContext() == nullptr );
+        string diagnostics;
+        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::ERR )
+            {
+                diagnostics.append( entry._text );
+            }
+        } );
+        SCOPE_EXIT
+        {
+            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
+            CHECK( unbound );
+        };
+
+        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
+        SCOPE_EXIT
+        {
+            if ( glswGetCurrentContext() != nullptr )
+            {
+                glswShutdown();
+            }
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
+        };
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
+        {
+            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
+            {
+                Attorney::ShaderProgramTestAccess::Bindings()[set][slot]._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
+            }
+        }
+
+        ModuleDefines commonDefines;
+        for ( const char* define : {
+                  "ENABLE_TBN", "GEOMETRY_TRIANGLES", "HAS_POSITION_ATTRIBUTE", "HAS_NORMAL_ATTRIBUTE",
+                  "HAS_TEXCOORD_ATTRIBUTE", "NODE_DYNAMIC", "OVERRIDE_DATA_IDX", "USE_UNIT0_TEXTURE",
+                  "HAS_TRANSPARENCY", "MAIN_DISPLAY_PASS", "SHADING_MODE_PBR_MR" } )
+        {
+            commonDefines.emplace_back( define );
+        }
+
+        struct Variant
+        {
+            const char* _pass;
+            bool _transmission;
+            bool _textureTransform;
+        };
+        constexpr std::array variants{
+            Variant{ "OIT_PASS", true, false },
+            Variant{ "OIT_PASS", true, true },
+            Variant{ "OIT_PASS", false, false },
+            Variant{ "TRANSPARENCY_PASS", true, false },
+            Variant{ "TRANSPARENCY_PASS", false, false }
+        };
+
+        Configuration config{};
+        bool firstAPI = true;
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            if ( firstAPI )
+            {
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
+                firstAPI = false;
+            }
+            else
+            {
+                REQUIRE( glswShutdown() == 1 );
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
+            }
+            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
+            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+
+            for ( const Variant& variant : variants )
+            {
+                CAPTURE( api, variant._pass, variant._transmission, variant._textureTransform );
+                ModuleDefines defines = commonDefines;
+                defines.emplace_back( variant._pass );
+                if ( variant._transmission ) defines.emplace_back( "USE_TRANSMISSION" );
+                if ( variant._textureTransform ) defines.emplace_back( "USE_TEXTURE_TRANSFORM" );
+
+                ShaderProgram::LoadData data{};
+                data._type = ShaderType::FRAGMENT;
+                data._sourceFile = "material.glsl";
+                data._sourceName = "material.Fragment";
+                data._shaderName = data._sourceName;
+                eastl::vector_set<U64> atoms;
+                Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
+                REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+                const string& source = data._sourceCodeGLSL;
+
+                // Materials without transmission keep their shader: no extension buffer unless transforms need it
+                CHECK( ( source.find( "getTransmission(" ) != string::npos ) == variant._transmission );
+                CHECK( ( source.find( "dvd_MaterialExtensions" ) != string::npos ) == ( variant._transmission || variant._textureTransform ) );
+
+                std::vector<unsigned int> spirv;
+                diagnostics.clear();
+                const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, source.c_str(), spirv, api );
+                INFO( diagnostics.c_str() );
+                REQUIRE( compiled );
+                CHECK_FALSE( spirv.empty() );
+            }
+        }
+    }
+
     TEST_CASE( "Skinned vertex variants skin normals wherever lighting reads them", "[shader][skinning][render_smoke]" )
     {
         const NonInteractiveAssertions nonInteractive{};

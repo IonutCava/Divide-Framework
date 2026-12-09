@@ -1214,6 +1214,25 @@ namespace Divide
         CHECK( loaded.name() == saved.name() );
     }
 
+    TEST_CASE( "A transmissive material blends unless it is a cutout, and keeps its factor through the geometry cache", "[mesh_import][materials][transmission]" )
+    {
+        CHECK( Import::AlphaModeWithTransmission( Import::AlphaMode::SOLID, 0.f ) == Import::AlphaMode::SOLID );
+        CHECK( Import::AlphaModeWithTransmission( Import::AlphaMode::SOLID, 0.25f ) == Import::AlphaMode::BLENDED );
+        CHECK( Import::AlphaModeWithTransmission( Import::AlphaMode::CUTOUT, 1.f ) == Import::AlphaMode::CUTOUT );
+        CHECK( Import::AlphaModeWithTransmission( Import::AlphaMode::BLENDED, 1.f ) == Import::AlphaMode::BLENDED );
+        CHECK( Import::AlphaModeWithTransmission( Import::AlphaMode::FROM_CONTENT, 1.f ) == Import::AlphaMode::FROM_CONTENT );
+
+        Import::MaterialData saved;
+        saved.transmission( 0.3f );
+
+        ByteBuffer buffer;
+        REQUIRE( saved.serialize( buffer ) );
+
+        Import::MaterialData loaded;
+        REQUIRE( loaded.deserialize( buffer ) );
+        CHECK( loaded.transmission() == 0.3f );
+    }
+
     namespace
     {
         // A point through the material-space affine
@@ -1534,6 +1553,32 @@ namespace Divide
             return std::make_pair( scene, materials );
         };
 
+        SECTION( "TransmissionTest keeps each material's transmission and alpha mode" )
+        {
+            Assimp::Importer importer;
+            const auto materials = loadMaterials( ResourcePath{ "assets/models/glTF-Sample-Assets/Models/TransmissionTest/glTF-Binary" }, "TransmissionTest.glb", importer ).second;
+
+            const auto find = [&materials]( const char* name ) -> const Import::MaterialData&
+            {
+                const auto it = std::ranges::find_if( materials, [name]( const auto& entry ) { return entry.first == name; } );
+                REQUIRE( it != materials.end() );
+                return it->second;
+            };
+
+            const Import::MaterialData& backdrop = find( "Cloth Backdrop" );
+            CHECK( backdrop.transmission() == 0.f );
+            CHECK( Import::AlphaModeWithTransmission( backdrop.alphaMode(), backdrop.transmission() ) == Import::AlphaMode::SOLID );
+
+            const Import::MaterialData& yellow = find( "YellowTrans" );
+            CHECK( yellow.transmission() == 1.f );
+            CHECK( yellow.alphaMode() == Import::AlphaMode::SOLID );
+            CHECK( Import::AlphaModeWithTransmission( yellow.alphaMode(), yellow.transmission() ) == Import::AlphaMode::BLENDED );
+
+            const Import::MaterialData& green = find( "GreenMask" );
+            CHECK( green.transmission() == 1.f );
+            CHECK( Import::AlphaModeWithTransmission( green.alphaMode(), green.transmission() ) == Import::AlphaMode::CUTOUT );
+        }
+
         SECTION( "MultiUVTest samples its emissive texture from the second UV set" )
         {
             Assimp::Importer importer;
@@ -1587,7 +1632,7 @@ namespace Divide
         SECTION( "Identity transforms and missing textures need no block" )
         {
             transforms[3]._offset = { 0.5f, 0.f }; // no texture in slot 3
-            BuildBlock( transforms, hasTexture, block );
+            BuildBlock( transforms, hasTexture, 0.f, block );
             CHECK( block.empty() );
         }
 
@@ -1595,7 +1640,7 @@ namespace Divide
         {
             transforms[1] = UVTransform{ ._offset = { 0.5f, 0.f }, ._scale = { 2.f, 1.f }, ._rotation = 0.25f };
             transforms[4] = UVTransform{ ._scale = { 30.f, -30.f } };
-            BuildBlock( transforms, hasTexture, block );
+            BuildBlock( transforms, hasTexture, 0.f, block );
 
             REQUIRE( block.size() == HEADER_SIZE + 2u * TRANSFORM_STRIDE );
             CHECK( std::bit_cast<U32>( block[0].x ) == to_base( Feature::TEXTURE_TRANSFORMS ) );
@@ -1609,6 +1654,27 @@ namespace Divide
             const UVAffine second = ToAffine( transforms[4] );
             CHECK( block[3] == float4{ second._row0, 0.f } );
             CHECK( block[4] == float4{ second._row1, 0.f } );
+        }
+
+        SECTION( "Transmission alone needs a block with only its section" )
+        {
+            BuildBlock( transforms, hasTexture, 0.75f, block );
+
+            REQUIRE( block.size() == HEADER_SIZE + TRANSMISSION_STRIDE );
+            CHECK( std::bit_cast<U32>( block[0].x ) == to_base( Feature::TRANSMISSION ) );
+            CHECK( std::bit_cast<U32>( block[0].y ) == 0u );
+            CHECK( block[1] == float4{ 0.75f, 0.f, 0.f, 0.f } );
+        }
+
+        SECTION( "Transmission follows the transforms" )
+        {
+            transforms[2] = UVTransform{ ._offset = { 0.f, 0.25f } };
+            BuildBlock( transforms, hasTexture, 1.f, block );
+
+            REQUIRE( block.size() == HEADER_SIZE + TRANSFORM_STRIDE + TRANSMISSION_STRIDE );
+            CHECK( std::bit_cast<U32>( block[0].x ) == (to_base( Feature::TEXTURE_TRANSFORMS ) | to_base( Feature::TRANSMISSION )) );
+            CHECK( std::bit_cast<U32>( block[0].y ) == 1u << 2u );
+            CHECK( block[3] == float4{ 1.f, 0.f, 0.f, 0.f } );
         }
     }
 

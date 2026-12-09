@@ -76,6 +76,19 @@ vec3 slotUV(in vec3 uv, in uint slot) {
 #define SLOT_UV(UV, SLOT) (UV)
 #endif //USE_SECOND_UV || USE_TEXTURE_TRANSFORM
 
+#if defined(USE_TRANSMISSION)
+// KHR_materials_transmission factor. Its section follows the header and the transforms (MaterialExtensions::BuildBlock).
+// Until the block is built the material points at the empty header at offset 0, whose feature bits are clear
+float getTransmission(in NodeMaterialData matData) {
+    const uint blockOffset = dvd_ExtensionOffset(matData);
+    const uvec2 header = floatBitsToUint(dvd_MaterialExtensions[blockOffset].xy);
+    if ((header.x & MATERIAL_EXTENSION_TRANSMISSION) == 0u) {
+        return 0.f;
+    }
+    return dvd_MaterialExtensions[blockOffset + 1u + 2u * uint(bitCount(header.y))].x;
+}
+#endif //USE_TRANSMISSION
+
 #if defined(USE_SPECULAR_AA)
 #include "pbrTerms.cmn"
 #endif //USE_SPECULAR_AA

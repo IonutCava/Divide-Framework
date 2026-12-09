@@ -750,6 +750,24 @@ namespace Divide
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
     }
 
+    TEST_CASE( "An opaque material with transmission blends through its base colour alpha", "[materials][transparency][transmission]" )
+    {
+        MaterialTestAccess::TransparencyInputs inputs{};
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
+
+        inputs._hasTransmission = true;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_COLOUR );
+
+        // A texture that holds alpha stays the source
+        inputs._hasAlbedo = true;
+        inputs._albedoOperation = TextureOperation::MULTIPLY;
+        inputs._albedoHasTransparency = true;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_TEX );
+
+        inputs._enabled = false;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
+    }
+
     TEST_CASE( "Alpha-tested materials need transparency and write their own depth in the colour pass", "[materials][transparency][alpha_test]" )
     {
         Material material{ ResourceDescriptor<Material>{ "alpha-tested-state-test" } };

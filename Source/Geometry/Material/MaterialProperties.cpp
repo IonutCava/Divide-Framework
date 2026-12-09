@@ -148,6 +148,18 @@ void Material::Properties::baseColour(const FColour4& colour) noexcept
     _transparencyUpdated = true;
 }
 
+void Material::Properties::transmission(const F32 factor) noexcept
+{
+    const F32 clamped = CLAMPED_01(factor);
+    if (_transmission != clamped)
+    {
+        _needsNewShader |= (_transmission > 0.f) != (clamped > 0.f);
+        _transmission = clamped;
+        _transparencyUpdated = true;
+        _extensionsUpdated = true;
+    }
+}
+
 void Material::Properties::bumpMethod(const BumpMethod newBumpMethod) noexcept
 {
     if (_bumpMethod != newBumpMethod)
@@ -227,6 +239,7 @@ void Material::Properties::saveToXML(const std::string& entryName, boost::proper
     pt.put(entryName + ".occlusionStrength", occlusionStrength());
 
     pt.put(entryName + ".alphaCutoff", alphaCutoff());
+    pt.put(entryName + ".transmission", transmission());
 
     pt.put(entryName + ".transparencyEnabled", overrides().transparencyEnabled());
 
@@ -294,6 +307,7 @@ void Material::Properties::loadFromXML(const std::string& entryName, const boost
     occlusionStrength(pt.get<F32>(entryName + ".occlusionStrength", occlusionStrength()));
 
     alphaCutoff(pt.get<F32>(entryName + ".alphaCutoff", alphaCutoff()));
+    transmission(pt.get<F32>(entryName + ".transmission", transmission()));
 
     toggleTransparency(pt.get<bool>(entryName + ".transparencyEnabled", overrides().transparencyEnabled()));
     

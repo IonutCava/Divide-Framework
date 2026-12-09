@@ -446,7 +446,9 @@ namespace Divide
             ret |= to_base( MaterialUpdateResult::NEW_CULL );
             properties()._cullUpdated = false;
         }
-        if ( _extensionsDirty.exchange( false, std::memory_order_acq_rel ) )
+        const bool extensionsUpdated = properties()._extensionsUpdated;
+        properties()._extensionsUpdated = false;
+        if ( _extensionsDirty.exchange( false, std::memory_order_acq_rel ) || extensionsUpdated )
         {
             updateExtensionBlock();
         }
@@ -686,7 +688,7 @@ namespace Divide
         }
 
         vector<float4> block;
-        MaterialExtensions::BuildBlock( transforms, hasTexture, block );
+        MaterialExtensions::BuildBlock( transforms, hasTexture, properties().transmission(), block );
 
         const U32 newOffset = block.empty() ? 0u : s_extensionPool.acquire( block );
         s_extensionPool.release( _extensionOffset.exchange( newOffset, std::memory_order_acq_rel ) );
@@ -1056,6 +1058,12 @@ namespace Divide
         else if ( renderStagePass._passType == RenderPassType::TRANSPARENCY_PASS )
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "TRANSPARENCY_PASS", true );
+        }
+        // Only the blended colour passes see the background a transmissive material lets through
+        if ( properties().transmission() > 0.f &&
+             (renderStagePass._passType == RenderPassType::OIT_PASS || renderStagePass._passType == RenderPassType::TRANSPARENCY_PASS) )
+        {
+            moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_TRANSMISSION", true );
         }
         switch ( properties().shadingMode() )
         {
@@ -1459,6 +1467,11 @@ namespace Divide
             {
                 source = inputs._opacityUsesAlpha ? TranslucencySource::OPACITY_MAP_A : TranslucencySource::OPACITY_MAP_R;
             }
+            // An opaque transmissive material still blends: the shader lowers its coverage by the transmission
+            if ( source == TranslucencySource::COUNT && inputs._hasTransmission )
+            {
+                source = TranslucencySource::ALBEDO_COLOUR;
+            }
         }
         return source;
     }
@@ -1496,6 +1509,7 @@ namespace Divide
                                    NumChannels( Get( opacity._ptr )->descriptor()._baseFormat ) == 4u &&
                                    Get( opacity._ptr )->hasTransparency();
         inputs._opacityHasTranslucency = hasOpacity && Get( opacity._ptr )->hasTranslucency();
+        inputs._hasTransmission = properties().transmission() > 0.f;
 
         properties()._translucencySource = SelectTranslucencySource( inputs );
         properties()._needsNewShader |= oldSource != properties().translucencySource();

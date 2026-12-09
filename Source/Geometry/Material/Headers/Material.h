@@ -193,6 +193,9 @@ class Material final : public CachedResource {
         PROPERTY_RW(F32, occlusionStrength, 1.0f);
         /// Alpha below this is cut away by an alpha-tested material (glTF alphaCutoff)
         PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
+        /// glTF KHR_materials_transmission factor. Above 0 the material blends: the background shows through, tinted by
+        /// the base colour, and the diffuse term fades. There is no refraction (docs/architecture/rendering.md, "Transmission fallback")
+        PROPERTY_R(F32, transmission, 0.f);
 
         PROPERTY_R(BumpMethod, bumpMethod, BumpMethod::NONE);
 
@@ -240,6 +243,7 @@ class Material final : public CachedResource {
         PROPERTY_R_IW(bool, cullUpdated, false);
         PROPERTY_R_IW(bool, transparencyUpdated, false);
         PROPERTY_R_IW(bool, needsNewShader, true);
+        PROPERTY_R_IW(bool, extensionsUpdated, false);
 
     public:
         void texturesInFragmentStageOnly(bool state) noexcept;
@@ -261,6 +265,7 @@ class Material final : public CachedResource {
         void specularAntiAliasing(bool state) noexcept;
         void multipliesByVertexColour(bool state) noexcept;
         void baseColour(const FColour4& colour) noexcept;
+        void transmission(F32 factor) noexcept;
 
     protected:
         void saveToXML(const std::string& entryName, boost::property_tree::ptree& pt) const;
@@ -413,6 +418,7 @@ class Material final : public CachedResource {
         bool _hasOpacity{ false };
         bool _opacityUsesAlpha{ false };
         bool _opacityHasTranslucency{ false };
+        bool _hasTransmission{ false };
     };
 
     void getSortKeys(RenderStagePass renderStagePass, I64& shaderKey, I64& textureKey, bool& transparencyFlag) const;
