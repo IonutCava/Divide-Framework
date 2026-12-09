@@ -9,6 +9,7 @@
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Environment/Sky/Headers/Sun.h"
 
 namespace Divide {
 
@@ -74,6 +75,19 @@ DirectionalLightComponent::DirectionalLightComponent(SceneGraphNode* sgn, Platfo
 
     editorComponent().registerField(MOV(godRaysField));
 
+    shadowSourceAngle(Angle::to_DEGREES(Angle::RADIANS_F{ SUN_ANGULAR_DIAMETER_RAD }));
+
+    EditorComponentField sourceAngleField = {};
+    sourceAngleField._name = "Source Angle";
+    sourceAngleField._tooltip = "Angular diameter of the light in degrees. Larger values soften shadows faster away from their casters; 0 is hard.";
+    sourceAngleField._data = &_shadowSourceAngle;
+    sourceAngleField._range = { 0.f, Config::Lighting::MAX_SHADOW_SOURCE_ANGLE_DEGREES };
+    sourceAngleField._type = EditorComponentFieldType::PUSH_TYPE;
+    sourceAngleField._readOnly = false;
+    sourceAngleField._basicType = PushConstantType::FLOAT;
+
+    editorComponent().registerField(MOV(sourceAngleField));
+
     registerFields(editorComponent());
 
     Attorney::SceneNodeLightComponent::setBounds(sgn->getNode(), BoundingBox(float3(-g_defaultLightDistance * 0.5f), float3(-g_defaultLightDistance * 0.5f)));
@@ -103,6 +117,25 @@ void DirectionalLightComponent::OnData(const ECS::CustomEvent& data) {
             drawImpostor(state);
         }
     }
+}
+
+float4 DirectionalLightComponent::ShadowSoftness(const Angle::DEGREES_F sourceAngle, const F32 coarsestCascadeTexelsPerMetre) noexcept
+{
+    const F32 degrees = sourceAngle;
+    const F32 radians = Angle::to_RADIANS(Angle::DEGREES_F{ CLAMPED(degrees, 0.f, Config::Lighting::MAX_SHADOW_SOURCE_ANGLE_DEGREES) });
+    const F32 widthPerMetre = 2.f * std::tan(0.5f * radians);
+    if (widthPerMetre <= 0.f || coarsestCascadeTexelsPerMetre <= 0.f)
+    {
+        return { 0.f, Config::Lighting::SOFT_SHADOW_SEARCH_DISTANCE_M, 0.f, 0.f };
+    }
+    return { widthPerMetre, Config::Lighting::SOFT_SHADOW_SEARCH_DISTANCE_M, Config::Lighting::SOFT_SHADOW_MAX_FILTER_TEXELS / coarsestCascadeTexelsPerMetre, 0.f };
+}
+
+F32 DirectionalLightComponent::CascadeTexelsPerMetre(const mat4<F32>& lightVP, const U32 mapResolution) noexcept
+{
+    // GLSL reads the matrix column-major: its x row is elements 0, 4 and 8.
+    const F32 uvPerMetre = std::sqrt(SQUARED(lightVP.mat[0]) + SQUARED(lightVP.mat[4]) + SQUARED(lightVP.mat[8]));
+    return uvPerMetre * to_F32(mapResolution);
 }
 
 void DirectionalLightComponent::setDirection(const float3& direction) {
