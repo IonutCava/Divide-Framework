@@ -475,6 +475,56 @@ namespace Divide
             }
         }
 
+        SECTION( "Images smaller than one block skip the cache and load raw every time" )
+        {
+            const auto writeTga = [&]( const char* name, const U16 width, const U16 height )
+            {
+                std::vector<U8> bytes( 18u + to_size( width ) * height * 4u, 0u );
+                bytes[2] = 2u;
+                bytes[12] = to_U8( width & 0xFFu );
+                bytes[13] = to_U8( width >> 8u );
+                bytes[14] = to_U8( height & 0xFFu );
+                bytes[15] = to_U8( height >> 8u );
+                bytes[16] = 32u;
+                bytes[17] = 0x28u;
+                for ( size_t i = 18u; i < bytes.size(); i += 4u )
+                {
+                    bytes[i + 0u] = 40u;
+                    bytes[i + 1u] = 80u;
+                    bytes[i + 2u] = 120u;
+                    bytes[i + 3u] = 255u;
+                }
+                return writeFile( path, name, bytes.data(), bytes.size(), FileType::BINARY ) == FileError::NONE;
+            };
+
+            for ( const auto& [name, width, height] : { std::tuple{ "dot.tga", 1u, 1u }, std::tuple{ "row.tga", 16u, 1u },
+                                                        std::tuple{ "column.tga", 1u, 16u }, std::tuple{ "small.tga", 2u, 2u },
+                                                        std::tuple{ "block.tga", 4u, 4u } } )
+            {
+                INFO( name );
+                // Loading a source that skips the cache switches the cache off in the options it is given
+                ImageTools::ImportOptions imageOptions = options;
+                REQUIRE( writeTga( name, to_U16( width ), to_U16( height ) ) );
+                imageOptions._waitForDDSConversion = true;
+                ImageTools::ImageData cold;
+                REQUIRE( load( cold, imageOptions, name ) );
+                const bool blockSized = width >= 4u && height >= 4u;
+                CHECK( fileExists( ResourcePath{ cacheFile( name ) } ) == blockSized );
+                CHECK( cold.format() == (blockSized ? GFXImageFormat::BC7 : GFXImageFormat::RGBA) );
+
+                imageOptions._waitForDDSConversion = false;
+                ImageTools::ImageData warm;
+                REQUIRE( load( warm, imageOptions, name ) );
+                CHECK( fileExists( ResourcePath{ cacheFile( name ) } ) == blockSized );
+                CHECK( warm.format() == cold.format() );
+                CHECK( warm.mipCount() == cold.mipCount() );
+                CHECK( warm.dimensions( 0u, 0u ) == vec3<U16>( to_U16( width ), to_U16( height ), 1u ) );
+                const UColour4 texel = warm.getColour( 0, 0, 0u, 0u );
+                CHECK( texel.r == 120u );
+                CHECK( texel.a == 255u );
+            }
+        }
+
         SECTION( "Skipped mipmaps produce a single-level DDS" )
         {
             options._waitForDDSConversion = true;

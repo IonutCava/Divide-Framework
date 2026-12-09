@@ -772,7 +772,13 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
 
     bool useCache = Texture::UseTextureDDSCache() && options._useDDSCache;
 
-    if ( _loadingData._fileIndex == 0u && _sourceDataType != SourceDataType::BYTE)
+    // An image smaller than one 4x4 block gains nothing from block compression, and its cooked file cannot be read back.
+    // The probe reports a top-down BMP with a negative height.
+    constexpr I32 blockSize = 4;
+    I32 probedWidth = 0, probedHeight = 0, probedComponents = 0;
+    const bool smallerThanOneBlock = stbi_info_from_file( f, &probedWidth, &probedHeight, &probedComponents ) == 1 &&
+                                     (std::abs( probedWidth ) < blockSize || std::abs( probedHeight ) < blockSize);
+    if ( _loadingData._fileIndex == 0u && (_sourceDataType != SourceDataType::BYTE || smallerThanOneBlock) )
     {
         options._useDDSCache = false;
         useCache = false;

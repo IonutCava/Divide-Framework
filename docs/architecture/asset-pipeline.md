@@ -99,6 +99,7 @@ every platform. `Utility/Headers/TextureCompression.h` wraps it:
   layer load fails with an error, because converting again would produce the
   same file.
 - Sources that are not 8 bits per channel skip the cache, as before.
+- Sources narrower or shorter than one 4x4 block skip the cache and load raw every time. Block compression saves nothing at that size, and basisu cannot read back the DDS it writes for a one-texel-tall image. The probe reports a top-down BMP with a negative height, so the check uses the absolute extent.
 
 Images loaded without the cache (cache off, or a conversion still running on
 first load) must render like their cached copy. When an 8-bit RGBA image's
