@@ -994,6 +994,11 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back( "COMPUTE_TBN", true );
         }
 
+        if ( properties().specularAntiAliasing() && ComputesRoughness( renderStagePass, isAlphaTested() ) )
+        {
+            moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_SPECULAR_AA", true );
+        }
+
         switch (properties().reflectorType())
         {
             default:
@@ -1460,6 +1465,20 @@ namespace Divide
     bool Material::usesAlphaToCoverage( const RenderStagePass renderStagePass ) const noexcept
     {
         return isAlphaTested() && AlphaToCoverageTarget( renderStagePass, _context->context().config() );
+    }
+
+    bool Material::ComputesRoughness( const RenderStagePass renderStagePass, const bool alphaTested ) noexcept
+    {
+        if ( IsDepthPass( renderStagePass ) )
+        {
+            return IsZPrePass( renderStagePass );
+        }
+
+        // Alpha-tested geometry is not in the pre-pass, so its colour pass has no G-buffer roughness to read.
+        const bool readsGBuffer = renderStagePass._stage == RenderStage::DISPLAY &&
+                                  renderStagePass._passType == RenderPassType::MAIN_PASS &&
+                                  !alphaTested;
+        return !readsGBuffer;
     }
 
     bool Material::AlphaToCoverageTarget( const RenderStagePass renderStagePass, const Configuration& config ) noexcept

@@ -57,5 +57,15 @@
         <node name="Sphere_M6_R4" type="SPHERE_3D"/>
         <node name="Sphere_M6_R5" type="SPHERE_3D"/>
         <node name="Sphere_M6_R6" type="SPHERE_3D"/>
+        <node name="SpecularAA_Off_0" type="SPHERE_3D"/>
+        <node name="SpecularAA_Off_1" type="SPHERE_3D"/>
+        <node name="SpecularAA_Off_2" type="SPHERE_3D"/>
+        <node name="SpecularAA_Off_3" type="SPHERE_3D"/>
+        <node name="SpecularAA_Off_4" type="SPHERE_3D"/>
+        <node name="SpecularAA_On_0" type="SPHERE_3D"/>
+        <node name="SpecularAA_On_1" type="SPHERE_3D"/>
+        <node name="SpecularAA_On_2" type="SPHERE_3D"/>
+        <node name="SpecularAA_On_3" type="SPHERE_3D"/>
+        <node name="SpecularAA_On_4" type="SPHERE_3D"/>
     </node>
 </entities>

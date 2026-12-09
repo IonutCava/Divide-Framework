@@ -166,6 +166,11 @@ namespace Divide
             return Material::AlphaToCoverageTarget( pass, config );
         }
 
+        [[nodiscard]] static bool ComputesRoughness( const RenderStagePass pass, const bool alphaTested )
+        {
+            return Material::ComputesRoughness( pass, alphaTested );
+        }
+
         [[nodiscard]] static DescriptorSet& CachedMainDescriptor( Material& material )
         {
             return material._descriptorSetMainPass;
@@ -804,6 +809,74 @@ namespace Divide
         legacy.put( "Material.version", tree.get<size_t>( "Material.version" ) );
         loaded.loadFromXML( "Material", legacy );
         CHECK( loaded.properties().overrides().alphaTested() );
+    }
+
+    TEST_CASE( "Specular anti-aliasing is opt-in, rebuilds the shader when toggled and survives XML round trips", "[materials][shader]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "specular-aa-test" } };
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        const auto needsNewShader = [&material]()
+        {
+            return ( material.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u;
+        };
+
+        CHECK_FALSE( material.properties().specularAntiAliasing() );
+
+        material.properties().specularAntiAliasing( true );
+        CHECK( needsNewShader() );
+        material.properties().specularAntiAliasing( true );
+        CHECK_FALSE( needsNewShader() );
+
+        boost::property_tree::ptree tree;
+        material.saveToXML( "Material", tree );
+        CHECK( tree.get<bool>( "Material.specularAntiAliasing", false ) );
+
+        Material loaded{ ResourceDescriptor<Material>{ "specular-aa-load-test" } };
+        loaded.loadFromXML( "Material", tree );
+        CHECK( loaded.properties().specularAntiAliasing() );
+
+        // A file saved before the setting existed keeps whatever the material already had.
+        boost::property_tree::ptree legacy;
+        legacy.put( "Material.version", tree.get<size_t>( "Material.version" ) );
+        loaded.loadFromXML( "Material", legacy );
+        CHECK( loaded.properties().specularAntiAliasing() );
+
+        material.properties().specularAntiAliasing( false );
+        CHECK( needsNewShader() );
+    }
+
+    TEST_CASE( "Specular anti-aliasing compiles into the passes that compute roughness", "[materials][shader]" )
+    {
+        for ( const bool alphaTested : { false, true } )
+        {
+            CAPTURE( alphaTested );
+            CHECK( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::PRE_PASS }, alphaTested ) );
+            for ( const RenderPassType pass : { RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
+            {
+                CAPTURE( pass );
+                CHECK( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, pass }, alphaTested ) );
+            }
+            for ( const RenderStage stage : { RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW } )
+            {
+                for ( const RenderPassType pass : { RenderPassType::MAIN_PASS, RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
+                {
+                    CAPTURE( stage, pass );
+                    CHECK( MaterialTestAccess::ComputesRoughness( { stage, pass }, alphaTested ) );
+                }
+                // Only the display pre-pass writes roughness to a G-buffer.
+                CAPTURE( stage );
+                CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { stage, RenderPassType::PRE_PASS }, alphaTested ) );
+            }
+            for ( const RenderPassType pass : { RenderPassType::PRE_PASS, RenderPassType::MAIN_PASS } )
+            {
+                CAPTURE( pass );
+                CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { RenderStage::SHADOW, pass }, alphaTested ) );
+            }
+        }
+        // The opaque display pass reads the roughness its pre-pass wrote. Alpha-tested geometry has no pre-pass.
+        CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, false ) );
+        CHECK( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, true ) );
     }
 
     TEST_CASE( "Alpha-to-coverage is limited to multisampled targets of alpha-tested passes", "[materials][alpha_test]" )

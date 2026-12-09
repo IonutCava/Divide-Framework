@@ -103,6 +103,15 @@ void Material::Properties::alphaTested(const bool state) noexcept
     }
 }
 
+void Material::Properties::specularAntiAliasing(const bool state) noexcept
+{
+    if (_specularAntiAliasing != state)
+    {
+        _specularAntiAliasing = state;
+        _needsNewShader = true;
+    }
+}
+
 void Material::Properties::baseColour(const FColour4& colour) noexcept
 {
     _baseColour = colour;
@@ -182,6 +191,8 @@ void Material::Properties::saveToXML(const std::string& entryName, boost::proper
 
     pt.put(entryName + ".alphaTested", overrides().alphaTested());
 
+    pt.put(entryName + ".specularAntiAliasing", specularAntiAliasing());
+
     pt.put(entryName + ".reflectiveType", TypeUtil::ReflectorTypeToString(reflectorType()));
 
     pt.put(entryName + ".refractiveType", TypeUtil::RefractorTypeToString(refractorType()));
@@ -233,6 +244,8 @@ void Material::Properties::loadFromXML(const std::string& entryName, const boost
     useAlphaDiscard(pt.get<bool>(entryName + ".useAlphaDiscard", overrides().useAlphaDiscard()));
 
     alphaTested(pt.get<bool>(entryName + ".alphaTested", overrides().alphaTested()));
+
+    specularAntiAliasing(pt.get<bool>(entryName + ".specularAntiAliasing", specularAntiAliasing()));
 
     reflectorType(TypeUtil::StringToReflectorType(pt.get<std::string>(entryName + ".reflectiveType", TypeUtil::ReflectorTypeToString(reflectorType()))));
 

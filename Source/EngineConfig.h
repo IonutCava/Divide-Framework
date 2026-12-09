@@ -358,6 +358,12 @@ constexpr U8 REFLECTION_PROBE_ROUGHNESS_TAIL_MIPS = 2u;
 /// Taps further apart skip texels, which turns a small bright highlight into separate copies instead of a glow.
 constexpr F32 BLOOM_MAX_TAP_SPACING_TEXELS = 1.5f;
 
+/// Specular anti-aliasing of materials that opt in. [Tokuyoshi and Kaplanyan 2019, "Improved Geometric Specular Antialiasing"]
+/// Variance of the pixel filter, in pixels squared: a filter with a standard deviation of half a pixel.
+constexpr F32 SPECULAR_AA_PIXEL_VARIANCE = 0.25f;
+/// The most the filter adds to the squared GGX width. Without it a strongly curved surface would turn fully rough.
+constexpr F32 SPECULAR_AA_MAX_KERNEL = 0.18f;
+
 /// Maximum number of players we support locally. We store per-player data such as key-bindings, camera positions, etc.
 constexpr U8 MAX_LOCAL_PLAYER_COUNT = 4u;
 

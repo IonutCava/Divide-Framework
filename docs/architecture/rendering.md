@@ -778,6 +778,52 @@ conventions; change them together.
   field that scales all three channels, and has no colour picker for it: a
   picker would clamp the value back to one.
 
+### Specular anti-aliasing
+
+A highlight narrower than a pixel flickers as the camera or the surface moves.
+A material that sets `Material::Properties::specularAntiAliasing`
+(`<specularAntiAliasing>` in its XML, "Specular Anti-Aliasing" in the editor's
+material panel) widens its roughness where the surface normal turns quickly
+across a pixel, after Tokuyoshi and Kaplanyan 2019:
+
+```text
+kernel    = min(2 * SPECULAR_AA_PIXEL_VARIANCE * (|dFdx(N)|² + |dFdy(N)|²), SPECULAR_AA_MAX_KERNEL)
+roughness = (roughness⁴ + kernel) ^ (1/4)
+```
+
+- **Opt-in, off by default.** The filter cannot tell a highlight that would
+  flicker from a mirror that is meant to be sharp: at the TestPBR camera and
+  a 1080-line output it raises a roughness-0 sphere of radius 0.42 m to about
+  0.15, and more at a lower resolution. Enable it on thin, small or distant
+  shiny geometry, not on a surface that has to stay a mirror.
+- **Vertex normal only.** `applySpecularAA` (`fragmentatoms/materialData.frag`)
+  takes the derivatives of the interpolated vertex normal. A normal map's
+  derivatives change from pixel to pixel and show up as noise in the
+  roughness. The result therefore steps at triangle edges on coarse meshes,
+  and it does nothing for highlights that come from normal-map detail.
+- **One roughness for every reader.** The display pre-pass writes the widened
+  roughness to the G-buffer, so the opaque display pass and SSR read the same
+  value. Colour passes that shade from the material instead apply the same
+  filter: the alpha-tested, OIT and transparency passes of the display stage,
+  and every colour pass of the other stages. `Material::ComputesRoughness`
+  names those passes.
+- **Cost:** the setting adds the `USE_SPECULAR_AA` shader define to those
+  passes only, so a material that leaves it off compiles the same shaders as
+  before, and the opaque display pass is shared either way. A material that
+  turns it on gets its own variants of the other passes and pays two
+  derivatives and two square roots per pixel in them.
+- **Constants:** `Config::SPECULAR_AA_PIXEL_VARIANCE` and
+  `Config::SPECULAR_AA_MAX_KERNEL` (`Source/EngineConfig.h`) are the values of
+  the paper. The maths is `FilterRoughness` in
+  `assets/shaders/glsl/common/pbrTerms.cmn`, checked by the unit tests.
+- **Standard materials only.** Terrain, water and the sky pass their own
+  roughness to `writeGBuffer`, so the G-buffer value stays unfiltered for
+  them. Do not enable the setting on a terrain or water material: its other
+  colour passes go through `initMaterialProperties` or `getRoughness` and
+  would filter, and the two would disagree on a surface that curves.
+- **Inspecting it:** the `ROUGHNESS` debug view shows the filtered value. The
+  TestPBR scene has a row of spheres for it.
+
 ### Direct lighting
 
 `GetBRDF` evaluates the GGX distribution, the height-correlated Smith
@@ -930,6 +976,11 @@ material test scene. Its contract:
   (`nodes/DamagedHelmet_DamagedHelmet_0.xml`) overrides the material's
   emissive colour with 12 to make the display glow as in the reference
   renders of the model.
+- **Specular anti-aliasing rows:** above the helmet, two rows of five mirror
+  spheres (metallic 1, roughness 0) with radii from 0.24 m down to 0.03 m,
+  named `SpecularAA_Off_<n>` and `SpecularAA_On_<n>`. Only the lower row sets
+  `specularAntiAliasing`. Nothing else in the scene does, so the grid keeps
+  its true roughness.
 - **Floor:** a static grey box, roughness 0.9.
 - **Lighting:** one shadow-casting sun of intensity 8 and the procedural sky
   at its engine defaults. The scene `dayNight` date, time and location place
@@ -964,6 +1015,10 @@ Expected results, as checks for the conventions above:
   `METALNESS` and `ROUGHNESS` debug views, on a second run as well, when
   textures come from the DDS cache.
 - The lit floor is about six times brighter than the floor in shadow.
+- In the `ROUGHNESS` debug view the `SpecularAA_Off` row is black and the
+  `SpecularAA_On` row gets lighter as the spheres shrink. In the lit view
+  every sphere of the `On` row shows the sun as a soft spot, while the `Off`
+  row shows it as a single pixel or not at all.
 
 Validate with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments"
 -Scene TestPBR -DiagnosticPresents 120`, and inspect single terms with

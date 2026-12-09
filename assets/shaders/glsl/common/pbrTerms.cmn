@@ -68,4 +68,16 @@ float BurleyDiffuse(in float roughness, in float NdotV, in float NdotL, in float
     return INV_M_PI * lightScatter * viewScatter * energyFactor * NdotL;
 }
 
+// Specular anti-aliasing: widens the lobe by how far the normal turns across one pixel.
+// A highlight narrower than a pixel is then spread over the pixel instead of flickering on and off.
+// [Tokuyoshi and Kaplanyan 2019, "Improved Geometric Specular Antialiasing"]
+//   roughness            = the perceptual roughness of the pixel
+//   normalDerivativesSq  = the squared lengths of the normal's two screen-space derivatives, added together
+float FilterRoughness(in float roughness, in float normalDerivativesSq)
+{
+    const float kernelAlphaSq = min(2.f * SPECULAR_AA_PIXEL_VARIANCE * normalDerivativesSq, SPECULAR_AA_MAX_KERNEL);
+    const float alpha = Squared(roughness);
+    return sqrt(sqrt(Saturate(Squared(alpha) + kernelAlphaSq)));
+}
+
 #endif //_PBR_TERMS_CMN_
