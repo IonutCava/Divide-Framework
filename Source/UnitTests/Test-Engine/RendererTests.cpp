@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/WindowManager.h"
@@ -4703,13 +4704,13 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                                 ( "divide-vma-config-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
         const ResourcePath path{ directory.string() };
         {

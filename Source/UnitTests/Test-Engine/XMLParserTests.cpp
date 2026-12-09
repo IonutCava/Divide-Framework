@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 #include "Core/Headers/Configuration.h"
 #include "Utility/Headers/XMLParser.h"
@@ -11,18 +12,16 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                                 ( "divide-xml-loading-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         constexpr const char* fileName = "config{failure}.xml";
         const std::filesystem::path file = directory / fileName;
         const std::filesystem::path backup = directory / "config{failure}.xml.bak";
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove( file, error );
-            std::filesystem::remove( backup, error );
-            std::filesystem::remove( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
 
         const ResourcePath path{ directory.string() };
@@ -31,36 +30,36 @@ namespace Divide
 
         SECTION( "a directory without a backup fails" )
         {
-            REQUIRE( std::filesystem::create_directory( file ) );
+            REQUIRE( createDirectory( ResourcePath{ file } ) == FileError::NONE );
             CHECK_FALSE( XML::loadFromXML( config, path, fileName ) );
-            CHECK( std::filesystem::is_directory( file ) );
+            CHECK( pathExists( ResourcePath{ file } ) );
             CHECK( config.runtime.assetLoaderThreads == 3 );
         }
 
         SECTION( "a directory remains intact when its backup cannot be restored" )
         {
-            REQUIRE( std::filesystem::create_directory( file ) );
+            REQUIRE( createDirectory( ResourcePath{ file } ) == FileError::NONE );
             {
                 std::ofstream output{ backup };
                 output << "<config><runtime><assetLoaderThreads>7</assetLoaderThreads></runtime></config>";
                 REQUIRE( output.good() );
             }
             CHECK_FALSE( XML::loadFromXML( config, path, fileName ) );
-            CHECK( std::filesystem::is_directory( file ) );
-            CHECK( std::filesystem::is_regular_file( backup ) );
+            CHECK( pathExists( ResourcePath{ file } ) );
+            CHECK( fileExists( ResourcePath{ backup } ) );
             CHECK( config.runtime.assetLoaderThreads == 3 );
         }
 
         SECTION( "a directory cannot be overwritten by an XML save" )
         {
-            REQUIRE( std::filesystem::create_directory( file ) );
+            REQUIRE( createDirectory( ResourcePath{ file } ) == FileError::NONE );
             CHECK_FALSE( XML::saveToXML( config, path, fileName ) );
-            CHECK( std::filesystem::is_directory( file ) );
+            CHECK( pathExists( ResourcePath{ file } ) );
         }
 
         SECTION( "a direct XML tree read preserves the tree on an I/O failure" )
         {
-            REQUIRE( std::filesystem::create_directory( file ) );
+            REQUIRE( createDirectory( ResourcePath{ file } ) == FileError::NONE );
             boost::property_tree::ptree tree;
             tree.put( "existing.value", 11 );
             CHECK_NOTHROW( XML::readXML( ResourcePath{ file.string() }, tree ) );
@@ -75,7 +74,7 @@ namespace Divide
                 REQUIRE( output.good() );
             }
             REQUIRE( XML::loadFromXML( config, path, fileName ) );
-            CHECK( std::filesystem::is_regular_file( file ) );
+            CHECK( fileExists( ResourcePath{ file } ) );
             CHECK( config.runtime.assetLoaderThreads == 7 );
         }
 
@@ -95,13 +94,13 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                                 ( "divide-xml-snapshot-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
 
         const ResourcePath folder{ directory.string() };
@@ -156,7 +155,7 @@ namespace Divide
         }
 
         CHECK( readValue( "existing.xml" ) == 1 );
-        CHECK_FALSE( std::filesystem::exists( directory / "nested" ) );
+        CHECK_FALSE( entryExists( ResourcePath{ directory / "nested" } ) );
 
         vector<string> messages;
         CHECK( XML::writeSnapshot( snapshot, [&messages]( const std::string_view message )
@@ -168,9 +167,9 @@ namespace Divide
         CHECK( readValue( "existing.xml" ) == 2 );
         CHECK( readValue( "existing.xml.bak" ) == 1 );
         CHECK( readValue( "new.xml" ) == 3 );
-        CHECK_FALSE( std::filesystem::exists( directory / "new.xml.bak" ) );
+        CHECK_FALSE( entryExists( ResourcePath{ directory / "new.xml.bak" } ) );
         CHECK( readValue( "nested/node.xml" ) == 4 );
-        CHECK_FALSE( std::filesystem::exists( directory / "needsBackup.xml" ) );
+        CHECK_FALSE( entryExists( ResourcePath{ directory / "needsBackup.xml" } ) );
 
         writeText( "missingSource.xml", "<value>6</value>" );
         CHECK( XML::writeSnapshot( snapshot, {} ) );
