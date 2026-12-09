@@ -129,7 +129,7 @@ namespace Divide
         };
 
         /// Points the cache at a directory and enables or disables it, as createRigidActor does from the configuration
-        static void configureShapeCache(PhysicsJolt& backend, const std::filesystem::path& directory, bool enabled);
+        static void configureShapeCache(PhysicsJolt& backend, const ResourcePath& directory, bool enabled);
         [[nodiscard]] static ShapeCacheCounters shapeCacheCounters(PhysicsJolt& backend);
         /// Acquires a unit cube (half extent halfSize) cooked as a triangle mesh or convex hull through the cache
         [[nodiscard]] static ShapeCacheProbe acquireCachedCube(PhysicsJolt& backend, bool convexHull, F32 halfSize, const float3& scale);
