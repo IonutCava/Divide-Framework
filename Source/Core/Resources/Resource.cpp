@@ -100,7 +100,7 @@ ResourceDescriptorBase::ResourceDescriptorBase( const std::string_view resourceN
 
 size_t ResourceDescriptorBase::getHash() const
 {
-    _hash = Hashable::getHash();
+    _hash = HASH_SEED;
 
     Util::Hash_combine( _hash,
                         _resourceName,
