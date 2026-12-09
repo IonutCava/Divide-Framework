@@ -5,8 +5,9 @@
 
 #include "utility.frag"
 
-// Largest view distance stored in the half-float scatter targets' alpha (half max is 65504).
+// Largest view distance (alpha) and in-scatter radiance (RGB) stored in the half-float scatter targets (half max is 65504).
 #define MAX_STORED_DISTANCE 65000.f
+#define MAX_STORED_RADIANCE 65000.f
 #include "shadowMapping.frag"
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDepth;
@@ -106,14 +107,14 @@ void main()
         transmittance *= stepTransmittance;
     }
 
-    _scatterOut = vec4(inScatter * mediumParams.w, storedDistance);
+    _scatterOut = vec4(min(inScatter * mediumParams.w, vec3(MAX_STORED_RADIANCE)), storedDistance);
 }
 
 -- Fragment.Temporal
 
 #include "utility.frag"
 
-// Largest view distance stored in the half-float scatter targets' alpha (half max is 65504).
+// Largest view distance (alpha) and in-scatter radiance (RGB) stored in the half-float scatter targets (half max is 65504).
 #define MAX_STORED_DISTANCE 65000.f
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texCurrent;
@@ -182,7 +183,7 @@ void main()
 
 #include "utility.frag"
 
-// Largest view distance stored in the half-float scatter targets' alpha (half max is 65504).
+// Largest view distance (alpha) and in-scatter radiance (RGB) stored in the half-float scatter targets (half max is 65504).
 #define MAX_STORED_DISTANCE 65000.f
 #include "sceneData.cmn"
 
@@ -198,6 +199,11 @@ void main()
 {
     const ivec2 pixel = ivec2(gl_FragCoord.xy);
     const vec4 screenColour = texelFetch(texScreen, pixel, 0);
+    if (dvd_MaterialDebugFlag != DEBUG_NONE && dvd_MaterialDebugFlag != DEBUG_VOLUMETRIC_SCATTERING)
+    {
+        _colourOut = screenColour;
+        return;
+    }
     const float depth = texelFetch(texDepth, pixel, 0).r;
     const float sceneDistance = min(length(ViewSpacePos(VAR._texCoord, depth, invProjectionMatrix)), MAX_STORED_DISTANCE);
 
