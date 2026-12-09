@@ -175,6 +175,10 @@ struct PipelineBuilder
     VkPipelineTessellationStateCreateInfo _tessellation;
     /// Pipelines this builder created that the pipeline cache could not serve
     U32 _pipelineCacheMisses{ 0u };
+    /// The next graphics build is the derived wireframe debug variant, not a material's own pipeline
+    bool _derivedWireframeVariant{ false };
+    /// Cleared by builds that are not render-thread creations, such as worker priming
+    bool _countWarmup{ true };
 
     VkPipeline build_pipeline( VkDevice device, VkPipelineCache pipelineCache, bool graphics );
 

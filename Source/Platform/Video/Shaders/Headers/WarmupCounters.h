@@ -4,7 +4,8 @@
 
 namespace Divide::Warmup
 {
-    /// Wireframe pipelines are built next to every triangle pipeline, so they are counted apart from the recorded kinds
+    /// Wireframe is the derived debug variant built next to a triangle pipeline, counted apart from the recorded kinds.
+    /// A material whose own fill mode is wireframe has an ordinary graphics pipeline.
     enum class PipelineKind : U8
     {
         GRAPHICS = 0u,
@@ -12,6 +13,16 @@ namespace Divide::Warmup
         COMPUTE,
         COUNT
     };
+
+    [[nodiscard]] constexpr PipelineKind ClassifyPipeline( const bool isCompute, const bool isDerivedWireframeVariant ) noexcept
+    {
+        if ( isCompute )
+        {
+            return PipelineKind::COMPUTE;
+        }
+
+        return isDerivedWireframeVariant ? PipelineKind::WIREFRAME : PipelineKind::GRAPHICS;
+    }
 
     struct PipelineTotals
     {

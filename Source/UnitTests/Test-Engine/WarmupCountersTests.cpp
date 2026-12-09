@@ -94,6 +94,24 @@ namespace Divide
         CHECK( counters.report()._revealWaitUS == 0u );
     }
 
+    TEST_CASE( "Warm-up pipeline classification follows the derived variant, not the fill mode", "[warmup][counters]" )
+    {
+        CHECK( Warmup::ClassifyPipeline( true, false ) == PipelineKind::COMPUTE );
+        CHECK( Warmup::ClassifyPipeline( false, false ) == PipelineKind::GRAPHICS );
+        CHECK( Warmup::ClassifyPipeline( false, true ) == PipelineKind::WIREFRAME );
+
+        // A material with a wireframe fill mode builds an ordinary primary pipeline: its miss is a recorded-kind miss
+        Warmup::Counters counters;
+        counters.splashRevealed( 0u );
+        counters.pipelineCreated( Warmup::ClassifyPipeline( false, false ), false, 70'000u );
+        counters.pipelineCreated( Warmup::ClassifyPipeline( false, true ), false, 60'000u );
+
+        const Warmup::Report report = counters.report();
+        CHECK( report._postReveal.recordedKinds()._misses == 1u );
+        CHECK( report._postReveal.recordedKinds()._missUS == 70'000u );
+        CHECK( report._postReveal.pipelines( PipelineKind::WIREFRAME )._misses == 1u );
+    }
+
     TEST_CASE( "Warm-up counters accept events from several threads", "[warmup][counters]" )
     {
         Warmup::Counters counters;

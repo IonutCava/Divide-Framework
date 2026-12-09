@@ -240,7 +240,7 @@ namespace Divide
         constexpr U32 PipelineCachePayloadFormat = 1u;
 
         /// Counts the pipeline in the shader cache and warm-up statistics. Returns true when the driver had to compile it.
-        [[nodiscard]] bool RecordPipelineCreation( const VkPipelineCreationFeedback& feedback, const D64 startUS, const Warmup::PipelineKind kind ) noexcept
+        [[nodiscard]] bool RecordPipelineCreation( const VkPipelineCreationFeedback& feedback, const D64 startUS, const Warmup::PipelineKind kind, const bool countWarmup ) noexcept
         {
             constexpr VkPipelineCreationFeedbackFlags servedByCache = VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT |
                                                                       VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
@@ -248,7 +248,10 @@ namespace Divide
             const U64 elapsedUS = to_U64( std::max( Time::App::ElapsedMicroseconds() - startUS, 0. ) );
             ShaderCache::Stats& stats = ShaderCache::GetStats();
             const bool hit = ( feedback.flags & servedByCache ) == servedByCache;
-            Warmup::GetCounters().pipelineCreated( kind, hit, elapsedUS );
+            if ( countWarmup )
+            {
+                Warmup::GetCounters().pipelineCreated( kind, hit, elapsedUS );
+            }
             if ( hit )
             {
                 stats._binaryHits.fetch_add( 1u, std::memory_order_relaxed );
@@ -472,7 +475,7 @@ namespace Divide
             return VK_NULL_HANDLE; // failed to create graphics pipeline
         }
 
-        if ( RecordPipelineCreation( pipelineFeedback, startUS, Warmup::PipelineKind::COMPUTE ) )
+        if ( RecordPipelineCreation( pipelineFeedback, startUS, Warmup::ClassifyPipeline( true, false ), _countWarmup ) )
         {
             ++_pipelineCacheMisses;
         }
@@ -573,9 +576,7 @@ namespace Divide
             return VK_NULL_HANDLE; // failed to create graphics pipeline
         }
 
-        const Warmup::PipelineKind kind = _rasterizer.polygonMode == VK_POLYGON_MODE_LINE ? Warmup::PipelineKind::WIREFRAME
-                                                                                          : Warmup::PipelineKind::GRAPHICS;
-        if ( RecordPipelineCreation( pipelineFeedback, startUS, kind ) )
+        if ( RecordPipelineCreation( pipelineFeedback, startUS, Warmup::ClassifyPipeline( false, _derivedWireframeVariant ), _countWarmup ) )
         {
             ++_pipelineCacheMisses;
         }
@@ -3256,6 +3257,7 @@ namespace Divide
             if ( isGraphicsPipeline && IsTriangles( pipelineDescriptor._primitiveTopology ) )
             {
                 pipelineBuilder._rasterizer.polygonMode = VK_POLYGON_MODE_LINE;
+                pipelineBuilder._derivedWireframeVariant = true;
                 if ( tracePipeline )
                 {
                     RenderSmokeTest::ReportPipelineTrace( program->resourceName().c_str(), program->getGUID(), true, true, pipelineTrace );
