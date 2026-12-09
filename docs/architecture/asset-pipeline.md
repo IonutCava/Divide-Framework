@@ -97,8 +97,9 @@ cook, tools and tests use it.
 - The reader parses cache files with `basist::dds_transcoder` and uploads the
   stored blocks without flipping. It also keeps a decoded RGBA8 copy of the
   first level for CPU inspection (`ImageData::getColour`).
-- The reader rejects a cache file whose size differs from the source image.
-  The loader then deletes the file and converts the source again. A valid file
+- The reader rejects a cache file whose size differs from the source image, or
+  whose block format differs from the one the import options resolve to. The
+  loader then deletes the file and converts the source again. A valid file
   whose format or size differs from the layers already loaded is kept, and the
   layer load fails with an error, because converting again would produce the
   same file.
@@ -163,9 +164,11 @@ alpha is opacity (`ImportOptions::_alphaChannelTransparency`, not a normal
 map), `loadFromFile` builds levels 1 and below with
 `ImageTools::GenerateLowerMips`, which filters exactly as `CompressMipChain`
 does, including the alpha-coverage step. Later layers of an array follow the
-first layer, so every layer has the same mip count. `Texture::createWithData`
-keeps a supplied full chain instead of regenerating it on the GPU, so
-alpha-tested foliage keeps its coverage at a distance on every load path. The
+first layer, so every layer has the same mip count. A grey-plus-alpha source
+whose alpha is opacity loads as RGBA, like its cached copy; one whose alpha
+holds data stays two-channel. Both GPU backends generate only the levels an
+upload leaves missing and keep a supplied full chain, so alpha-tested foliage
+keeps its coverage at a distance on every load path. The
 cost is CPU filtering on the loading thread for those images only; see the
 hidden `[perf]` test "Mip generation time for one 2048 x 2048 alpha-tested
 layer" for a measurement.
@@ -186,7 +189,8 @@ Authored `.dds` files bypass the cache until profiles land (plan PR-2). `ImageDa
 - BC1 always uploads as BC1 with alpha, so opaque and punch-through files can
   share an array. A file is treated as opaque when no block of its first level
   uses punch-through transparency; headers do not flag it reliably.
-- Cubemap faces and array layers keep their file order.
+- Cubemap faces and array layers keep their file order: +X, -X, +Y, -Y, +Z,
+  -Z, the DDS and graphics API face order. No face is swapped on load.
 
 The encoder keeps no per-context state: `TextureCompression` initialises
 basisu's tables once per process, so conversions run in parallel without locks.

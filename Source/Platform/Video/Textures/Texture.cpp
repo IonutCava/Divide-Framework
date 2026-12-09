@@ -503,12 +503,6 @@ namespace Divide
             }
             _descriptor._mipMappingState = MipMappingState::MANUAL;
         }
-        else if ( uploadsImageData && _descriptor._mipMappingState == MipMappingState::AUTO && imageData.mipCount() > 1u &&
-                  imageData.mipCount() >= ResolveMipCount( dimensions, MipMappingState::AUTO, 0u ) )
-        {
-            // A supplied full chain (alpha-tested images keep their coverage per level) must not be regenerated on the GPU
-            _descriptor._mipMappingState = MipMappingState::MANUAL;
-        }
 
         const bool writableMips = _descriptor._allowRegionUpdates ||
                                   HasUsageFlagSet( _descriptor, ImageUsage::SHADER_WRITE ) ||
