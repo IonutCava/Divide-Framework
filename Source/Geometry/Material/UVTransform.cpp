@@ -40,6 +40,11 @@ UVAffine ToAffine( const UVTransform& transform ) noexcept
     return ret;
 }
 
+F32 RotationDegrees( const UVTransform& transform ) noexcept
+{
+    return to_F32( to_D64( transform._rotation ) * 180.0 / M_PI );
+}
+
 UVTransform UVTransformFromAssimpGLTF( const float2& translation, const float2& scaling, const F32 rotation ) noexcept
 {
     const D64 r = -to_D64( rotation );

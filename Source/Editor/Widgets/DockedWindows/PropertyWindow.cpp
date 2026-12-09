@@ -2513,7 +2513,7 @@ namespace Divide
                                      to_I32( info._uvSet ),
                                      transform._offset.x, transform._offset.y,
                                      transform._scale.x, transform._scale.y,
-                                     to_D64( transform._rotation ) * 180.0 / M_PI );
+                                     to_D64( RotationDegrees( transform ) ) );
                     }
                 }
                 if ( !anyTexture )

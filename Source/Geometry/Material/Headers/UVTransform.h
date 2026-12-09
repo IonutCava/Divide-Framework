@@ -57,6 +57,9 @@ namespace Divide
 
     [[nodiscard]] UVAffine ToAffine( const UVTransform& transform ) noexcept;
 
+    /// The rotation in degrees, as the editor and material XML show it
+    [[nodiscard]] F32 RotationDegrees( const UVTransform& transform ) noexcept;
+
     /// Assimp's glTF importer stores KHR_texture_transform as an aiUVTransform with the rotation negated and the translation
     /// rewritten for a rotation about (0.5, 0.5) in V-flipped space. This recovers the authored offset, rotation and scale.
     [[nodiscard]] UVTransform UVTransformFromAssimpGLTF( const float2& translation, const float2& scaling, F32 rotation ) noexcept;

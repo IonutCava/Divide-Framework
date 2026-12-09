@@ -501,13 +501,13 @@ class Material final : public CachedResource {
     std::array<std::array<std::array<ResourceBindingHandle, 2u>, 2u>, 4u> _resourceBindings{};
 
     size_t _shaderAttributesHash{ 0u };
+    std::atomic<U64> _coverageRevision{1u};
     /// Offset of the material's block in ExtensionPool(), 0 when it has none
     std::atomic<U32> _extensionOffset{ 0u };
     std::atomic_bool _extensionsDirty{ false };
 
     static bool s_shadersDirty;
     static MaterialExtensionPool s_extensionPool;
-    std::atomic<U64> _coverageRevision{1u};
 };
 
 TYPEDEF_SMART_POINTERS_FOR_TYPE(Material);
