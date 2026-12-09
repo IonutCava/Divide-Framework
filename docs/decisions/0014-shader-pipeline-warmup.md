@@ -150,7 +150,12 @@ the gate and the counters do not change.
   and the outcome, so it calls the `wasInCache` overload of `CreateResource`. The
   reveal gate waits for an "all requests issued" flag and then checks every held
   handle with `ResourceCache::Inspect`, treating a freed handle as settled, rather
-  than trusting the task counter. See
+  than trusting the task counter. The replay task keeps polling after it has
+  issued everything, so it can release failures as they settle, and it stops on a
+  cancel flag. Shutdown and abandoned starts set the flag, wait for the task and
+  for settling (bounded), release, and only then stop the resource cache; on
+  a timeout the references are left to the leak report rather than released under
+  a running build. See
   [Program replay](../architecture/shader-descriptors.md#program-replay).
   Materials still step through `ShaderComputeQueue`, which only
   advances from `GFXDevice::idle`, but their descriptor hashes now find the
