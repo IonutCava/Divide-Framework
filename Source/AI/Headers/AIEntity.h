@@ -174,6 +174,9 @@ class AIEntity final : public GUIDWrapper {
     [[nodiscard]] bool processInput(U64 deltaTimeUS);
     [[nodiscard]] bool processData(U64 deltaTimeUS);
     [[nodiscard]] bool update(U64 deltaTimeUS);
+    void postUpdate();
+    /// Clears the team pointer of every live entity that still points at the team, including entities that left it
+    static void ReleaseTeam(const AITeam& team);
 
    private:
     string _name;
@@ -225,6 +228,14 @@ class AIEntityAITeam {
     }
     static bool update(AIEntity& entity, const U64 deltaTimeUS) {
         return entity.update(deltaTimeUS);
+    }
+
+    static void postUpdate(AIEntity& entity) {
+        entity.postUpdate();
+    }
+
+    static void releaseTeam(const AITeam& team) {
+        AIEntity::ReleaseTeam(team);
     }
     friend class AI::AITeam;
 };
