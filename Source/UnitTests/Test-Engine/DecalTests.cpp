@@ -426,11 +426,13 @@ namespace
 {
     [[nodiscard]] std::string ReadShaderSource( const char* relativePath )
     {
-        const std::filesystem::path path = std::filesystem::path{ Paths::Shaders::GLSL::g_GLSLShaderLoc.string().c_str() } / relativePath;
-        std::ifstream stream( path, std::ios::binary );
-        std::stringstream buffer;
-        buffer << stream.rdbuf();
-        return buffer.str();
+        const FileNameAndPath file = splitPathToNameAndLocation( Paths::Shaders::GLSL::g_GLSLShaderLoc / relativePath );
+        std::string source;
+        if ( readFile( file._path, file._fileName.c_str(), FileType::BINARY, source ) != FileError::NONE )
+        {
+            source.clear();
+        }
+        return source;
     }
 
     /// Value of "#define NAME <n>u" in source, or -1 when the define is missing
