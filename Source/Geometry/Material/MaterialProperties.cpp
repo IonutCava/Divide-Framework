@@ -16,7 +16,7 @@ namespace
     };
 
     /// Many saved materials share a specular map (WarScene's Sponza nodes reuse a handful), so decode each once.
-    [[nodiscard]] LegacySpecularMapAverage AverageLegacySpecularMap(const ResourcePath& path, const std::string_view name)
+    [[nodiscard]] LegacySpecularMapAverage AverageLegacySpecularMap(const ResourcePath& path, const std::string_view name, const std::string_view materialName)
     {
         static Mutex s_lock;
         static hashMap<U64, LegacySpecularMapAverage> s_averages;
@@ -39,7 +39,11 @@ namespace
         }
 
         LockGuard<Mutex> lock(s_lock);
-        s_averages.emplace(key, result);
+        const bool firstDecode = s_averages.emplace(key, result).second;
+        if (firstDecode && !result._readable)
+        {
+            Console::warnfn(LOCALE_STR("MATERIAL_LEGACY_SPECULAR_MAP_UNREADABLE"), materialName, name);
+        }
         return result;
     }
 } //namespace
@@ -286,15 +290,8 @@ void Material::Properties::loadFromXML(const std::string& entryName, const boost
             }
 
             const ResourcePath specularMapPath{ pt.get<std::string>(specularMapNode + ".path", "") };
-            const LegacySpecularMapAverage mapAverage = AverageLegacySpecularMap(specularMapPath, specularMapName);
-            if (mapAverage._readable)
-            {
-                specularIntensity *= mapAverage._average;
-            }
-            else
-            {
-                Console::warnfn(LOCALE_STR("MATERIAL_LEGACY_SPECULAR_MAP_UNREADABLE"), entryName.c_str(), specularMapName.c_str());
-            }
+            const LegacySpecularMapAverage mapAverage = AverageLegacySpecularMap(specularMapPath, specularMapName, entryName);
+            specularIntensity *= mapAverage._average;
         }
         metallic(0.f);
         roughness(LegacyMaterial::Roughness(specularIntensity, exponent));
