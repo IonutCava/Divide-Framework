@@ -66,6 +66,7 @@
         <node name="EnvironmentTest" type="MESH"/>
         <node name="FlightHelmet" type="MESH"/>
         <node name="Fox" type="MESH"/>
+        <node name="GlamVelvetSofa" type="MESH"/>
         <node name="GlassBrokenWindow" type="MESH"/>
         <node name="GlassHurricaneCandleHolder" type="MESH"/>
         <node name="GlassVaseFlowers" type="MESH"/>
@@ -104,6 +105,8 @@
         <node name="ScatterTest" type="MESH"/>
         <node name="ScatteringSkull" type="MESH"/>
         <node name="SciFiHelmet" type="MESH"/>
+        <node name="SheenChair" type="MESH"/>
+        <node name="SheenCloth" type="MESH"/>
         <node name="SimpleInstancing" type="MESH"/>
         <node name="SimpleMaterial" type="MESH"/>
         <node name="SimpleMeshes" type="MESH"/>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/GlamVelvetSofa/glTF-Binary/GlamVelvetSofa.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="8.617924" y="-0.040028" z="-6.268693"/>
+        <orientation x="0" y="-49.498338" z="0"/>
+        <scale x="0.620946" y="0.620946" z="0.620946"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>
