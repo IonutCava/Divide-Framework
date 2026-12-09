@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/StartupLaunch.h"
 #include "ProjectManager/SceneLaunch.h"
@@ -38,19 +39,20 @@ namespace Divide
             {
                 do
                 {
-                    _root = std::filesystem::temp_directory_path() / ( "dvd_startup_launch_" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) );
-                } while ( !std::filesystem::create_directory( _root ) );
+                    _root = getTemporaryDirectory().fileSystemPath() / ( "dvd_startup_launch_" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) );
+                } while ( entryExists( ResourcePath{ _root } ) );
+                REQUIRE( createDirectory( ResourcePath{ _root } ) == FileError::NONE );
             }
 
             ~TempProject()
             {
-                std::error_code ec;
-                std::filesystem::remove_all( _root, ec );
+                const FileError removeError = removeDirectory( ResourcePath{ _root } );
+                DIVIDE_UNUSED( removeError );
             }
 
             void addScene( const std::filesystem::path& name, const bool withXml )
             {
-                std::filesystem::create_directories( _root / "Scenes" / name );
+                REQUIRE( createDirectory( ResourcePath{ _root / "Scenes" / name } ) == FileError::NONE );
                 if ( withXml )
                 {
                     std::filesystem::path xml = name;
@@ -417,7 +419,7 @@ namespace Divide
             REQUIRE( Find( discovery, "Complete" ) != nullptr );
             REQUIRE( Find( discovery, "Complete" )->_launchable );
 
-            REQUIRE( std::filesystem::remove( project._root / "Scenes" / "Complete.xml" ) );
+            REQUIRE( deleteFile( ResourcePath{ project._root / "Scenes" / "Complete.xml" } ) == FileError::NONE );
             bool launched = false;
             const auto launch = [&]() { launched = true; };
             CHECK_FALSE( Launcher::DispatchLaunchIfSceneAvailable( project._root, "Complete", discovery, launch ) );
