@@ -195,11 +195,16 @@ class WarSceneAIProcessor final : public AIProcessor {
     bool processInput(U64 deltaTimeUS) override;
     bool update(U64 deltaTimeUS, NPC* unitRef = nullptr) override;
     void processMessage(AIEntity& sender, AIMsg msg, const std::any& msg_content) override;
+    void postUpdate() override;
 
-    static void registerFlags(SceneGraphNode* flag1, SceneGraphNode* flag2) {
-        _globalWorkingMemory._flags[0].value(flag1);
-        _globalWorkingMemory._flags[1].value(flag2);
-    }
+    /// Flags must be parented to the scene root when registered
+    static void registerFlags(SceneGraphNode* flag1, SceneGraphNode* flag2);
+    /// Serial, before the parallel phases of each AI tick. Publishes the flag positions and alive counts for the tick,
+    /// and reports a wiped out team to the score callback.
+    static void BeginTick(const AITeam& team0, const AITeam& team1);
+    /// Game thread, outside AIManager::update, while the unit's node is being destroyed. Drops the flag the unit carries
+    /// and every reference other units hold to it.
+    static void OnUnitDestroyed(AIEntity& unit);
 
     static void registerScoreCallback(const DELEGATE<void, U8, const string&>& cbk) {
         _scoreCallback = cbk;
@@ -229,7 +234,21 @@ class WarSceneAIProcessor final : public AIProcessor {
     string toString(bool state = false) const override;
 
    private:
+    enum class FlagEvent : U8
+    {
+        CAPTURE_ENEMY_FLAG = 1u << 0u,
+        SCORE_ENEMY_FLAG = 1u << 1u,
+        RETURN_OWN_FLAG = 1u << 2u
+    };
+
     bool DIE();
+    void applyDeath();
+    void applyFlagEvents();
+    void captureEnemyFlag();
+    void scoreEnemyFlag();
+    void returnOwnFlag();
+    void dropEnemyFlag();
+    void forgetUnit(I64 nodeGUID, U32 unitTeamID, bool hadFlag);
     void requestOrders();
     void updatePositions();
     bool performAction(const GOAPAction& planStep) override;
@@ -261,6 +280,14 @@ class WarSceneAIProcessor final : public AIProcessor {
     vector<WarSceneAction> _actionList;
     NodeToUnitMap _nodeToUnitMap[2];
     std::array<bool, to_base(ActionType::COUNT)> _actionState;
+    /// Written during the parallel phases by this unit only, applied in postUpdate
+    AIEntity* _pendingDamageTarget = nullptr;
+    I32 _pendingDamage = 0;
+    I8 _pendingRetrieverDelta = 0;
+    U8 _pendingFlagEvents = 0u;
+    bool _pendingDeath = false;
+    /// Touched only on the game thread outside the parallel phases
+    static vector<WarSceneAIProcessor*> s_processors;
     static DELEGATE<void, U8, const string&> _scoreCallback;
     static DELEGATE<void, U8, const string&> _messageCallback;
     static GlobalWorkingMemory _globalWorkingMemory;

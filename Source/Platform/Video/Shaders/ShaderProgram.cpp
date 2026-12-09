@@ -73,6 +73,10 @@ namespace Divide
 
     NO_DESTROY ShaderProgram::ShaderQueue ShaderProgram::s_recompileQueue;
     NO_DESTROY ShaderProgram::ShaderQueue ShaderProgram::s_recompileFailedQueue;
+    Mutex ShaderProgram::s_recompileQueueLock;
+    std::atomic_size_t ShaderProgram::s_queuedRecompileCount{ 0u };
+    const ShaderProgram* ShaderProgram::s_recompilingProgram{ nullptr };
+    bool ShaderProgram::s_recompilingProgramDropped{ false };
     ShaderProgram::ShaderProgramMap ShaderProgram::s_shaderPrograms;
     ShaderProgram::LastRequestedShader ShaderProgram::s_lastRequestedShaderProgram = {};
 
@@ -1367,40 +1371,63 @@ namespace Divide
 
         ShaderModule::Idle( fast );
 
-        if ( !s_recompileFailedQueue.empty() )
+        if ( s_queuedRecompileCount.load( std::memory_order_acquire ) == 0u )
         {
-            ShaderQueueEntry& entry = s_recompileFailedQueue.top();
-            if ( entry._queueDelay > 0u )
-            {
-                --entry._queueDelay;
-            }
-            else
-            {
-                s_recompileQueue.push( entry );
-                s_recompileFailedQueue.pop();
-            }
+            return;
         }
 
-        // If we don't have any shaders queued for recompilation, return early
-        if ( !s_recompileQueue.empty() )
+        ShaderQueueEntry entry{};
         {
-            // Else, recompile the top program from the queue
-            ShaderQueueEntry entry = s_recompileQueue.top();
+            LockGuard<Mutex> lock( s_recompileQueueLock );
+            if ( !s_recompileFailedQueue.empty() )
+            {
+                ShaderQueueEntry& failedEntry = s_recompileFailedQueue.top();
+                if ( failedEntry._queueDelay > 0u )
+                {
+                    --failedEntry._queueDelay;
+                }
+                else
+                {
+                    s_recompileQueue.push( failedEntry );
+                    s_recompileFailedQueue.pop();
+                }
+            }
+
+            if ( s_recompileQueue.empty() )
+            {
+                UpdateQueuedRecompileCount();
+                return;
+            }
+
+            entry = s_recompileQueue.top();
             s_recompileQueue.pop();
             EraseQueued( s_recompileFailedQueue, entry._program );
-            if ( !entry._program->recompile() )
-            {
-                Console::errorfn( LOCALE_STR( "ERROR_SHADER_RECOMPILE_FAILED" ), entry._program->resourceName().c_str() );
+            UpdateQueuedRecompileCount();
+            s_recompilingProgram = entry._program;
+            s_recompilingProgramDropped = false;
+        }
 
-                // We can delay a recomputation up to an interval of a minute
-                if ( entry._queueDelayHighWaterMark < Config::TARGET_FRAME_RATE * 60)
-                {
-                    entry._queueDelayHighWaterMark += 1u;
-                    entry._queueDelay = entry._queueDelayHighWaterMark;
-                }
-                s_recompileFailedQueue.push(entry);
+        const bool recompiled = entry._program->recompile();
+        if ( !recompiled )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_SHADER_RECOMPILE_FAILED" ), entry._program->resourceName().c_str() );
+
+            // We can delay a recomputation up to an interval of a minute
+            if ( entry._queueDelayHighWaterMark < Config::TARGET_FRAME_RATE * 60)
+            {
+                entry._queueDelayHighWaterMark += 1u;
+                entry._queueDelay = entry._queueDelayHighWaterMark;
             }
         }
+
+        LockGuard<Mutex> lock( s_recompileQueueLock );
+        if ( !recompiled && !s_recompilingProgramDropped )
+        {
+            s_recompileFailedQueue.push( entry );
+            UpdateQueuedRecompileCount();
+        }
+        s_recompilingProgram = nullptr;
+        s_recompilingProgramDropped = false;
     }
 
     void ShaderProgram::EraseQueued( ShaderQueue& queue, const ShaderProgram* program )
@@ -1414,17 +1441,41 @@ namespace Divide
                        entries.end() );
     }
 
+    void ShaderProgram::UpdateQueuedRecompileCount()
+    {
+        s_queuedRecompileCount.store( s_recompileQueue.size() + s_recompileFailedQueue.size(), std::memory_order_release );
+    }
+
     void ShaderProgram::QueueRecompile( ShaderProgram* program )
     {
+        LockGuard<Mutex> lock( s_recompileQueueLock );
         EraseQueued( s_recompileFailedQueue, program );
+        bool alreadyQueued = false;
         for ( const ShaderQueueEntry& entry : s_recompileQueue.get_container() )
         {
             if ( entry._program == program )
             {
-                return;
+                alreadyQueued = true;
+                break;
             }
         }
-        s_recompileQueue.push( ShaderQueueEntry{ ._program = program } );
+        if ( !alreadyQueued )
+        {
+            s_recompileQueue.push( ShaderQueueEntry{ ._program = program } );
+        }
+        UpdateQueuedRecompileCount();
+    }
+
+    void ShaderProgram::DropQueuedRecompiles( const ShaderProgram* program )
+    {
+        LockGuard<Mutex> lock( s_recompileQueueLock );
+        EraseQueued( s_recompileQueue, program );
+        EraseQueued( s_recompileFailedQueue, program );
+        if ( s_recompilingProgram == program )
+        {
+            s_recompilingProgramDropped = true;
+        }
+        UpdateQueuedRecompileCount();
     }
 
     void ShaderProgram::InitStaticData()
@@ -1447,7 +1498,10 @@ namespace Divide
         // Find the shader program
         for ( ShaderProgram* program : s_shaderPrograms )
         {
-            DIVIDE_ASSERT( program != nullptr );
+            if ( program == nullptr )
+            {
+                continue;
+            }
 
             const string shaderName{ program->resourceName().c_str() };
             // Check if the name matches any of the program's name components
@@ -1548,9 +1602,11 @@ namespace Divide
 
         SpirvHelper::Finalize();
 
-        while ( !s_recompileQueue.empty() )
         {
-            s_recompileQueue.pop();
+            LockGuard<Mutex> lock( s_recompileQueueLock );
+            s_recompileQueue.get_container().clear();
+            s_recompileFailedQueue.get_container().clear();
+            UpdateQueuedRecompileCount();
         }
 
         s_shaderPrograms.clear();
@@ -1706,17 +1762,22 @@ namespace Divide
     {
         DIVIDE_ASSERT( shaderProgram != nullptr );
         const I64 guid = shaderProgram->getGUID();
-        LockGuard<SharedMutex> lock( s_programLock );
-        for ( ShaderProgram*& program : s_shaderPrograms )
+        bool found = false;
         {
-            if ( program != nullptr && program->getGUID() == guid)
+            LockGuard<SharedMutex> lock( s_programLock );
+            for ( ShaderProgram*& program : s_shaderPrograms )
             {
-                program = nullptr;
-                return true;
+                if ( program != nullptr && program->getGUID() == guid)
+                {
+                    program = nullptr;
+                    found = true;
+                    break;
+                }
             }
         }
 
-        return false;
+        DropQueuedRecompiles( shaderProgram );
+        return found;
     }
 
     void ShaderProgram::RebuildAllShaders()
@@ -1724,8 +1785,10 @@ namespace Divide
         SharedLock<SharedMutex> lock( s_programLock );
         for ( ShaderProgram* program : s_shaderPrograms )
         {
-            DIVIDE_ASSERT ( program != nullptr );
-            QueueRecompile( program );
+            if ( program != nullptr )
+            {
+                QueueRecompile( program );
+            }
         }
     }
 
@@ -2833,7 +2896,10 @@ namespace Divide
         SharedLock<SharedMutex> lock( s_programLock );
         for ( ShaderProgram* program : s_shaderPrograms )
         {
-            DIVIDE_GPU_ASSERT( program != nullptr );
+            if ( program == nullptr )
+            {
+                continue;
+            }
 
             for ( const U64 atomID : program->_usedAtomIDs )
             {

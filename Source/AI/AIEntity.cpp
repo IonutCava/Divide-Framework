@@ -52,7 +52,7 @@ AIEntity::~AIEntity()
         g_liveEntities.erase(getGUID());
     }
 
-    unload();
+    setTeamPtr(nullptr);
 
     if (!setAndSurrenderAIProcessor( nullptr ))
     {
@@ -122,6 +122,18 @@ void AIEntity::processMessages() {
             _processor->processMessage(*sender, message._type, message._content);
         }
     });
+}
+
+void AIEntity::ReleaseTeam(const AITeam& team)
+{
+    SharedLock<SharedMutex> r_lock(g_liveEntitiesLock);
+    for (const auto& [guid, entity] : g_liveEntities)
+    {
+        if (entity->_teamPtr == &team)
+        {
+            entity->setTeamPtr(nullptr);
+        }
+    }
 }
 
 AIEntity* AIEntity::FindLiveEntity(const I64 entityGUID)
@@ -216,6 +228,14 @@ bool AIEntity::update(const U64 deltaTimeUS) {
     updatePosition(deltaTimeUS);
 
     return true;
+}
+
+void AIEntity::postUpdate()
+{
+    if (_processor)
+    {
+        _processor->postUpdate();
+    }
 }
 
 U32 AIEntity::getTeamID() const

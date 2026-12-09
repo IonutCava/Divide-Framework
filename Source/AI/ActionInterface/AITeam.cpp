@@ -22,15 +22,12 @@ AITeam::AITeam(const U32 id, AIManager& parentManager)
 
 AITeam::~AITeam()
 {
-    TeamMap members;
     {
         LockGuard<SharedMutex> w_lock(_updateMutex);
-        members.swap(_team);
+        _team.clear();
     }
 
-    for (TeamMap::value_type& entity : members) {
-        Attorney::AIEntityAITeam::setTeamPtr(*entity.second, nullptr);
-    }
+    Attorney::AIEntityAITeam::releaseTeam(*this);
 
     {
         LockGuard<SharedMutex> w_lock(_crowdMutex);
@@ -135,6 +132,15 @@ bool AITeam::update(TaskPool& parentPool, const U64 deltaTimeUS) {
     });
 
     return true;
+}
+
+void AITeam::postUpdate()
+{
+    const frame_vector<AIEntity*> entities = getFrameEntityList();
+    for (AIEntity* entity : entities)
+    {
+        Attorney::AIEntityAITeam::postUpdate(*entity);
+    }
 }
 
 bool AITeam::processInput(TaskPool& parentPool, const U64 deltaTimeUS) {
