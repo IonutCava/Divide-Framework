@@ -62,6 +62,7 @@ namespace Divide {
         SSR,
         SSR_BLEND,
         WORLD_AO,
+        SHADOW_PENUMBRA,
         DECAL_HEATMAP,
         COUNT
     };
@@ -94,6 +95,7 @@ namespace Divide {
             "SSR",
             "SSR_BLEND",
             "WORLD_AO",
+            "SHADOW_PENUMBRA",
             "DECAL_HEATMAP",
             "NONE"
         };
