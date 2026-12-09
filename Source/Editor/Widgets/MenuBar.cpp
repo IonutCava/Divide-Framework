@@ -49,6 +49,67 @@ namespace Divide
 {
     namespace
     {
+        void DrawRenderGPUMenu( Configuration& config )
+        {
+            const GPUSelectionState& selection = GFXDevice::GetGPUSelection();
+            if ( selection._adapters.empty() )
+            {
+                ImGui::MenuItem( "GPU selection requires the Vulkan renderer", "", false, false );
+                return;
+            }
+
+            const std::span<const GPUAdapterInfo> adapters{ selection._adapters.data(), selection._adapters.size() };
+            const GPUAdapterChoice saved = PickGPUAdapter( adapters,
+                                                           std::string_view{ config.runtime.preferredGPU.c_str() },
+                                                           std::string_view{ config.runtime.preferredGPUName.c_str() } );
+            const bool automaticSaved = saved._outcome == GPUPreferenceOutcome::AUTOMATIC;
+            const bool savedMatched = saved._outcome == GPUPreferenceOutcome::MATCHED_UUID || saved._outcome == GPUPreferenceOutcome::MATCHED_NAME;
+
+            ImGui::TextDisabled( "Applies after restart" );
+            const bool startupChoiceStillSaved = selection._preferredUUID == config.runtime.preferredGPU &&
+                                                 selection._preferredName == config.runtime.preferredGPUName;
+            if ( startupChoiceStillSaved && !GPUPreferenceHonoured( selection._outcome ) )
+            {
+                ImGui::TextColored( ImVec4( 1.f, 0.4f, 0.4f, 1.f ),
+                                    "Saved GPU \"%s\" was not used (%s); running on the automatic choice.",
+                                    selection._preferredName.empty() ? selection._preferredUUID.c_str() : selection._preferredName.c_str(),
+                                    Names::gpuPreferenceOutcome[to_base( selection._outcome )] );
+            }
+            if ( saved._index != selection._activeIndex )
+            {
+                ImGui::TextColored( ImVec4( 1.f, 0.8f, 0.3f, 1.f ), "Restart to switch GPU." );
+            }
+            ImGui::Separator();
+
+            const char* automaticName = selection._automaticIndex < adapters.size() ? adapters[selection._automaticIndex]._name.c_str() : "none";
+            if ( ImGui::MenuItem( Util::StringFormat( "Automatic ({})", automaticName ).c_str(), "", automaticSaved ) )
+            {
+                GFXDevice::SetPreferredGPU( config, nullptr );
+            }
+
+            for ( size_t i = 0u; i < adapters.size(); ++i )
+            {
+                const GPUAdapterInfo& adapter = adapters[i];
+                const string label = Util::StringFormat( "{} ({}, {:.1f} GiB){}##gpu{}",
+                                                         adapter._name.c_str(),
+                                                         Names::gpuAdapterType[to_base( adapter._type )],
+                                                         to_F32( adapter._deviceLocalBytes / ( 1024u * 1024u ) ) / 1024.f,
+                                                         i == selection._activeIndex ? " - active" : "",
+                                                         i );
+                if ( ImGui::MenuItem( label.c_str(), "", savedMatched && saved._index == i, adapter.supported() ) )
+                {
+                    GFXDevice::SetPreferredGPU( config, &adapter );
+                }
+                if ( !adapter.supported() && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+                {
+                    ImGui::SetTooltip( "Unsupported: %s%s%s",
+                                       Names::gpuAdapterSupport[to_base( adapter._support )],
+                                       adapter._supportDetail.empty() ? "" : " - ",
+                                       adapter._supportDetail.c_str() );
+                }
+            }
+        }
+
         I64 DefaultObjectIndex = 0u;
         SceneGraphNodeDescriptor g_nodeDescriptor;
 
@@ -659,6 +720,12 @@ namespace Divide
                             }
                         }
                     }
+                    ImGui::EndMenu();
+                }
+
+                if ( ImGui::BeginMenu( "Render GPU" ) )
+                {
+                    DrawRenderGPUMenu( _context.config() );
                     ImGui::EndMenu();
                 }
 
