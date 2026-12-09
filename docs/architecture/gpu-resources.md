@@ -39,29 +39,105 @@ sync. Vulkan queue types also do not prove that a resource is transferred or
 synchronized on that queue. Check queue ownership, barriers, and completion
 before adding asynchronous work.
 
-### Vulkan physical device selection
+### GPU selection
 
-`VKDevice` asks vk-bootstrap for every device that meets the engine's required
-version, extensions, features, and surface support
-(`vkb::PhysicalDeviceSelector::select_devices`). It then picks one with
-`VKUtil::PickPhysicalDevice` in
-`Source/Platform/Video/RenderBackend/Vulkan/Headers/vkDeviceSelection.h`:
+The engine lists every GPU the Vulkan instance can see, marks each one
+supported or unsupported, and renders on one supported GPU. The user may
+choose that GPU; the choice applies at the next start.
+
+**Adapter list.** `GFXDevice::GetGPUSelection()` returns a `GPUSelectionState`
+(`Source/Platform/Video/Headers/GPUAdapter.h`). It holds one `GPUAdapterInfo`
+per physical device: name, device UUID (32 lowercase hex characters), type,
+device-local memory, API version, and support status. The list stays empty for
+backends that cannot enumerate GPUs (OpenGL, None). The state is filled once,
+while the Vulkan device is created, and is read-only afterwards. It is shared
+by the editor and, later, the in-game options, so it has no UI types.
+`VKUtil::EnumerateComplete` builds the list and retries while
+`vkEnumeratePhysicalDevices` returns `VK_INCOMPLETE` (an adapter appeared
+between the count and fetch), up to
+`Config::Vulkan::PHYSICAL_DEVICE_ENUMERATION_ATTEMPTS`. If the attempts run out
+or the call returns an error, device creation fails with `ERROR_VK_INIT` naming
+the `VkResult`, before the saved choice is resolved.
+The list is enumerated before vk-bootstrap's `select_devices()`, so every listed
+adapter is one vk-bootstrap also evaluated. An adapter that appears in between
+is not offered until the next start.
+
+**Support.** A GPU is supported when vk-bootstrap
+(`vkb::PhysicalDeviceSelector::select_devices`) accepts it against the
+engine's required API version, extensions, features, queues, and surface.
+For every other GPU, `VKDevice` records the first failing requirement it can
+name, in this order:
+
+1. `API_VERSION`: API version below `1.Config::MINIMUM_VULKAN_MINOR_VERSION`.
+2. `MISSING_EXTENSION`: a required device extension, by name.
+3. `MISSING_FEATURES`: a required feature, by Vulkan version group (1.0 to 1.4).
+4. `NO_PRESENTATION`: no queue family can present to the main window.
+5. `OTHER_REQUIREMENT`: rejected by vk-bootstrap for a reason not listed above.
+
+Support always comes from vk-bootstrap. The reason is only an explanation for
+the user, so a gap in the reason checks can never make an unsupported GPU
+selectable.
+
+**Automatic choice.** `PickGPUAdapter` ranks supported GPUs by:
 
 1. Device type: discrete, then integrated, virtual, CPU, and other.
 2. The most device-local memory (the sum of `VK_MEMORY_HEAP_DEVICE_LOCAL_BIT`
    heaps).
 3. The newest Vulkan API version. Two installed driver packages can expose
-   the same GPU (same device UUID), for example when an integrated GPU keeps
-   an older driver package that also enumerates the discrete card.
+   the same GPU (same device UUID).
 4. Enumeration order.
 
-The rule names no vendor or device, so a desktop with an enabled integrated
-GPU runs on its discrete card, and a laptop or handheld with only an
-integrated GPU still starts. The console logs every suitable device with
-`VK_DEVICE_CANDIDATE` and marks the selected one. In smoke mode each device is
-also written to `events.log` as a `GPU_CANDIDATE` record, followed by the
-`GPU uuid=... name=...` record for the device in use; the runner prints both
-in its timeline. There is no device override option yet.
+No vendor or device is named, so a desktop with an enabled integrated GPU runs
+on its discrete card, and a machine with only an integrated GPU still starts.
+
+**Saved choice.** `config.runtime.preferredGPU` (device UUID) and
+`config.runtime.preferredGPUName` in `XML/config.xml` hold the user's choice.
+Both empty means automatic. `PickGPUAdapter` resolves them as follows, and
+reports the result as a `GPUPreferenceOutcome`:
+
+| Outcome | When | GPU used |
+|---|---|---|
+| `AUTOMATIC` | No choice saved | Automatic choice |
+| `MATCHED_UUID` | A supported GPU has the saved UUID (case-insensitive) | That GPU; the best-ranked one if several copies share the UUID |
+| `MATCHED_NAME` | No supported UUID match, but a supported GPU has the saved name | The best-ranked GPU with that name |
+| `UNSUPPORTED` | The saved GPU exists but is unsupported | Automatic choice |
+| `NOT_FOUND` | No GPU has the saved UUID or name | Automatic choice |
+
+The name fallback covers a UUID change, for example after moving a card to
+another PCIe slot. With two identical GPUs it may pick either one.
+
+On `UNSUPPORTED` or `NOT_FOUND`, the engine logs one warning and keeps
+running on the automatic choice. It does not rewrite the saved choice, so the
+GPU is used again once it returns. In smoke mode the same outcomes stop the
+run instead (see below).
+
+**Editor.** **File > Options > Render GPU** lists *Automatic* (with the GPU it
+resolves to) and every GPU. Unsupported GPUs are greyed out and unselectable,
+with the reason as a tooltip. The GPU in use is marked *active*, and a saved
+choice that could not be honoured at startup is shown with its outcome until
+the user picks another entry. Selecting an
+entry calls `GFXDevice::SetPreferredGPU`, which updates both config fields and
+marks the configuration changed; the change applies after a restart. The menu
+reads only `GPUSelectionState`, so the in-game options can reuse it.
+
+**Smoke.** The smoke run uses the saved choice; edit `XML/config.xml` before
+launch to smoke a different GPU. `events.log` records:
+
+- `GPU_CANDIDATE index=... selected=0|1 supported=0|1 type=... device_local_mib=... api=... reason=... uuid=... name=...`
+  for every GPU, supported or not;
+- `GPU_PREFERENCE outcome=... uuid=... name=...` for the saved choice;
+- `GPU uuid=... name=...` for the GPU in use.
+
+If a saved choice resolves to `UNSUPPORTED` or `NOT_FOUND`, the smoke attempt
+fails with `kind=gpu_preference` (`RenderSmokeTest::GPU_PREFERENCE_FAILURE_EXIT`)
+instead of silently running on another GPU. The runner prints every candidate,
+the outcome, and the GPU in use in its timeline. When no GPU is
+usable at all, device creation fails as usual and the preference is not
+blamed.
+
+**Budget.** Enumeration and selection run once during device creation, and
+cost a few `vkGetPhysicalDevice*` queries per GPU. The adapter list holds one
+small record per GPU for the lifetime of the process. Nothing runs per frame.
 
 ## OpenGL resources
 
