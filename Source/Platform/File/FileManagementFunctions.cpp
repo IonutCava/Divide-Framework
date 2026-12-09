@@ -477,7 +477,14 @@ ResourcePath getTemporaryDirectory()
 
 FileError listDirectory(const ResourcePath& path, const bool recursive, vector<DirectoryEntry>& entriesInOut)
 {
-    if (!pathExists(path))
+    FileSystemEntryType type = FileSystemEntryType::NONE;
+    const FileError typeError = getEntryType(path, type);
+    if (typeError != FileError::NONE)
+    {
+        return typeError;
+    }
+
+    if (type != FileSystemEntryType::DIRECTORY)
     {
         return FileError::FILE_NOT_FOUND;
     }

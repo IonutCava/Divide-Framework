@@ -64,8 +64,11 @@ system for engine code, tools built from `Source/` and tests:
 - `listDirectory` returns entries relative to the listed directory with their
   `FileSystemEntryType`. Types follow symlinks, a recursive listing does not
   descend into directory symlinks, and a listing that stops early keeps what it
-  read and returns `FILE_READ_ERROR`. `getEntryType` distinguishes "nothing
-  there" (`NONE`, no error) from "cannot tell" (`FILE_READ_ERROR`).
+  read and returns `FILE_READ_ERROR`. `FILE_NOT_FOUND` means the path does not
+  exist or is not a directory; a path whose type cannot be read, for example
+  behind a directory without search permission, returns `FILE_READ_ERROR`
+  instead. `getEntryType` distinguishes "nothing there" (`NONE`, no error) from
+  "cannot tell" (`FILE_READ_ERROR`).
 - Write times are signed `I64` counts on the file system clock: seconds from
   `pathLastWriteTime`, `fileLastWriteTime` and `fileSystemTimeNow`, and
   microseconds from `pathLastWriteTimeMicroseconds` for change detection that

@@ -240,7 +240,7 @@ struct DirectoryEntry
 [[nodiscard]] bool getFilesInDirectory(const ResourcePath& path, vector<ResourcePath>& namesInOut);
 /// Appends every entry inside the path, with paths relative to it, in file system order. A recursive listing does not descend into directory symlinks.
 /// Entry types follow symlinks; an entry whose status cannot be read is listed as UNKNOWN.
-/// Returns FILE_NOT_FOUND if the path is not a directory and FILE_READ_ERROR if the listing stopped early, keeping the entries read so far.
+/// Returns FILE_NOT_FOUND if the path does not exist or is not a directory, and FILE_READ_ERROR if its type cannot be read or the listing stopped early, keeping the entries read so far.
 [[nodiscard]] FileError listDirectory(const ResourcePath& path, bool recursive, vector<DirectoryEntry>& entriesInOut);
 /// The operating system's directory for temporary files
 [[nodiscard]] ResourcePath getTemporaryDirectory();
