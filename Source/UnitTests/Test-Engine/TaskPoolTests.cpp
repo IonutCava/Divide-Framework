@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 
 #include "Core/Headers/Application.h"
@@ -493,19 +494,13 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                                 ( "divide-asset-workers-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove( directory / "missing.xml", error );
-            std::filesystem::remove( directory / "saved.xml", error );
-            std::filesystem::remove( directory / "saved.xml.bak", error );
-            std::filesystem::remove( directory / "restore.xml", error );
-            std::filesystem::remove( directory / "restore.xml.bak", error );
-            std::filesystem::remove( directory / "blocker", error );
-            std::filesystem::remove( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
         const ResourcePath path{ directory.string() };
         {
@@ -531,13 +526,13 @@ namespace Divide
         }
         CHECK_FALSE( XML::saveToXML( config, ResourcePath{ blocker.string() }, "saved.xml" ) );
 
-        REQUIRE( std::filesystem::create_directory( directory / "saved.xml.bak" ) );
+        REQUIRE( createDirectory( ResourcePath{ directory / "saved.xml.bak" } ) == FileError::NONE );
         config.runtime.assetLoaderThreads = 5;
         REQUIRE( XML::saveToXML( config, path, "saved.xml" ) );
         REQUIRE( XML::loadFromXML( restored, path, "saved.xml" ) );
         CHECK( restored.runtime.assetLoaderThreads == 5 );
 
-        REQUIRE( std::filesystem::create_directory( directory / "restore.xml" ) );
+        REQUIRE( createDirectory( ResourcePath{ directory / "restore.xml" } ) == FileError::NONE );
         {
             std::ofstream backup{ directory / "restore.xml.bak" };
             backup << "<config><runtime/></config>";

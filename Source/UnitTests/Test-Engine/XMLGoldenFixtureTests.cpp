@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 #include "Utility/Headers/XMLParser.h"
 
@@ -39,7 +40,7 @@ namespace Divide
         {
             const std::filesystem::path fixture = FixtureDirectory / ( std::string{ shape } + ".xml" );
             INFO( "valid golden fixture for XML shape '" << shape << "'" );
-            REQUIRE( std::filesystem::is_regular_file( fixture ) );
+            REQUIRE( fileExists( ResourcePath{ fixture } ) );
 
             boost::property_tree::ptree tree;
             CHECK_NOTHROW( XML::readXML( ResourcePath{ fixture.string() }, tree ) );
@@ -50,7 +51,7 @@ namespace Divide
         {
             const std::filesystem::path fixture = FixtureDirectory / ( std::string{ shape } + ".xml" );
             INFO( "malformed golden fixture for XML shape '" << shape << "'" );
-            REQUIRE( std::filesystem::is_regular_file( fixture ) );
+            REQUIRE( fileExists( ResourcePath{ fixture } ) );
 
             boost::property_tree::ptree tree;
             CHECK_NOTHROW( XML::readXML( ResourcePath{ fixture.string() }, tree ) );
@@ -63,7 +64,7 @@ namespace Divide
         const platformInitRunListener::LocalizationScope localization{};
 
         const std::filesystem::path fixture = FixtureDirectory / "entities.xml";
-        REQUIRE( std::filesystem::is_regular_file( fixture ) );
+        REQUIRE( fileExists( ResourcePath{ fixture } ) );
 
         boost::property_tree::ptree tree;
         XML::readXML( ResourcePath{ fixture.string() }, tree );

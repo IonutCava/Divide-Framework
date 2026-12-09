@@ -48,6 +48,9 @@ struct ResourcePath
     ResourcePath() = default;
 
     explicit ResourcePath(const std::string_view path) : _fileSystemPath(path) {}
+    /// Keeps the native path as is, so names the narrow encoding cannot represent survive the round trip
+    template<typename T> requires std::is_same_v<std::remove_cvref_t<T>, std::filesystem::path>
+    explicit ResourcePath(T&& path) : _fileSystemPath(std::forward<T>(path)) {}
 
     [[nodiscard]] size_t length() const noexcept;
     [[nodiscard]] bool empty() const noexcept;
@@ -55,6 +58,7 @@ struct ResourcePath
     ResourcePath& append(std::string_view str);
     ResourcePath operator+(std::string_view str) const;
 
+    /// Resolves symlinks in both paths where they exist; falls back to a purely lexical result if the file system cannot be queried
     ResourcePath& makeRelative(const ResourcePath& base);
     ResourcePath getRelative(const ResourcePath& base) const;
 

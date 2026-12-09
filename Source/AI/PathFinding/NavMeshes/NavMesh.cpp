@@ -1213,9 +1213,7 @@ namespace Divide::AI::Navigation
 
     bool NavigationMesh::saveCaches( const Str<256>& nodeName )
     {
-        std::error_code fileSystemError;
-        std::filesystem::create_directories(_filePath.fileSystemPath(), fileSystemError);
-        if (fileSystemError)
+        if (createDirectory(_filePath) != FileError::NONE)
         {
             return false;
         }
@@ -1266,7 +1264,7 @@ namespace Divide::AI::Navigation
         }
 
         memcpy( &header.params, navMesh->getParams(), sizeof( dtNavMeshParams ) );
-        return WriteFileAtomically(cachePath.fileSystemPath(), [&]( FILE* file )
+        return WriteFileAtomically(cachePath, [&]( FILE* file )
         {
             if (std::fwrite(&header, sizeof(header), 1u, file) != 1u)
             {
