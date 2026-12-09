@@ -357,8 +357,9 @@ be added without a decision about it.
 ### Program replay
 
 Replay must never deadlock the main thread and never stall the scene load, so
-it is built around two rules: it never waits, and no other thread can run it
-inline.
+it is built around three rules: it does not wait on its own loads, no other
+thread can run it inline, and it never reads a program it does not hold a
+reference to.
 
 - **Unstealable.** A thread blocked in a `TaskPool` wait runs queued tasks
   itself (`threadWaiting`), except `TaskPriority::DONT_CARE_NO_IDLE` ones. On
@@ -368,34 +369,60 @@ inline.
   `Scene.cpp` could pick it up and stall the load for the whole replay. The
   replay task and every re-enqueue of it use `TaskPriority::DONT_CARE_NO_IDLE`
   on `ASSET_LOADER`, as #194's own load task does.
-- **Never waits.** Each run issues requests until the in-flight limit is
-  reached, then returns. When work remains it re-enqueues itself, also
+- **Does not wait on its loads.** Each run issues requests until the in-flight
+  limit is reached, then returns. When work remains it re-enqueues itself, also
   `DONT_CARE_NO_IDLE`, after sleeping `Config::Shaders::WARMUP_REPLAY_POLL_INTERVAL_US`
   *(proposed, 500)*. A self re-enqueue needs no main-thread participation, which
-  completion-driven re-enqueue would, as explained below. The sleeping run holds
-  one loader thread, so PR-4 must measure its cost and may move the poll to a
-  lower-priority pool.
-- **In-flight accounting is loader-side.** `ResourceCache::LoadResource`
+  completion-driven re-enqueue would. The sleeping run holds one loader thread,
+  so PR-4 must measure its cost and may move the poll to a lower-priority pool.
+  The one place a run can block is inside `CreateResource`: `ResourceLoadLock`
+  spins, calling `ASSET_LOADER.threadWaiting()`, while another thread is loading
+  the same hash, for example an engine program built with `waitForReady( true )`.
+  That delays replay but cannot deadlock it: replay holds no lock while it spins,
+  and its own task is running, not queued, so nothing can steal it into the spin.
+- **In-flight accounting is loader-side and state-based.** `ResourceCache::LoadResource`
   decrements a task counter from the pool's completion callback, which
   `TaskPool::flushCallbackQueue` runs on the main thread; the same callback runs
   `postLoad` and sets `RES_LOADED`. Master's synchronous load blocks the main
   thread, so counting from those callbacks would stall replay. Replay instead
-  treats a request as complete as soon as `ResourceCache::Build` has set its
-  resource's state to `RES_THREAD_LOADED` or `RES_THREAD_LOAD_FAILED` on the
-  loader thread, which it reads from the handle (a handle the failure callback has already released reads as null and counts as complete). The in-flight count is
-  therefore an atomic that replay alone updates from loader threads, never from a
-  main-thread callback.
+  frees a request's in-flight slot as soon as its resource's state is anything
+  other than `RES_CREATED` or `RES_LOADING`. That covers every case:
+  `RES_THREAD_LOADED` and `RES_THREAD_LOAD_FAILED`, set on the loader thread by
+  `ResourceCache::Build`; `RES_LOADED` and `RES_LOAD_FAILED`, set by the main
+  thread's callback between two polls; and the cache hit, which
+  `LoadResource` returns unchanged and often already `RES_LOADED` (an engine
+  program loaded before the scene), and which would otherwise never free a slot
+  and stall every cold run at the 60 s cap. The in-flight count is an atomic that
+  replay alone updates, from loader threads, never from a main-thread callback.
+- **Own references.** Each `CreateResource` call returns a reference the
+  request owns, and on a failed load the main-thread callback releases that
+  reference with `deallocate`, which frees the program when it was the last
+  one. Right after `CreateResource` returns, replay therefore takes its own
+  reference with `GetResourceRef`, and it reads a program's state only through a
+  handle it holds a reference to. `GetResourceRef` returns the handle unchanged
+  even when the program is already gone, so replay checks that `Get( handle )` is
+  not null after taking the reference and counts a null as failed; the window
+  between the two calls cannot be closed with this API and the check makes it
+  harmless. A failed program's own reference is released at once (and the request
+  reference too when no callback will release it, as for a cache hit of an
+  already failed program); the others are released at the reveal plus a few
+  frames.
 - **Load call.** Replay builds a `ResourceDescriptor<ShaderProgram>` with
   `waitForReady( false )` and calls the `CreateResource( descriptor, taskCounter )`
   overload, exactly as `ShaderComputeQueue::processLocked` does. The default
   `waitForReady( true )` queues the load at `TaskPriority::REALTIME`, which
   builds inline under `ResourceLoadLock` on the calling thread, serialising replay
   and turning the in-flight limit into a no-op. The task counter is not the
-  throttle: it is decremented from the main-thread callback, so it reaches zero
-  only once every replayed program is ready or failed, which is what the reveal
-  gate reads.
-- **The main thread never waits on replay.** Only the reveal gate polls the
-  counter and the replay's own settled flag.
+  throttle, and it does not mean the programs are ready: a cache hit decrements
+  it at once while another requester may still be building that program. Zero
+  means only that every request has been issued and none is in flight.
+- **The gate checks every handle.** The main thread never waits on replay. The
+  reveal gate asks whether replay has issued everything and then checks every
+  held handle for `RES_LOADED` or a failed state, so a program that
+  `ShaderComputeQueue` requested first, or any other requester is still building,
+  keeps the gate closed until its `postLoad` has run. The per-handle check rescans
+  only handles not yet settled, so its cost shrinks as programs settle and it
+  stays inside the 1 ms per-frame bookkeeping budget.
 
 ### Reveal cap
 
