@@ -32,6 +32,22 @@ load builds the new atom set locally and publishes it under an exclusive
 load replaces the set. A failed load adds its atoms to the existing set, so
 fixing the atom that broke the load still triggers a recompile.
 
+`UnregisterShaderProgram` clears the program's slot in `s_shaderPrograms`, so
+`OnAtomChange`, `RebuildAllShaders` and `RecompileShaderProgram` skip empty
+slots. Unregistering also drops the program's queued recompile and pending
+retry. `s_recompileQueueLock` guards both recompile queues. Code that also
+needs `s_programLock` takes that lock first, and `Idle` never holds the queue
+lock while a program recompiles. `Idle` reads `s_queuedRecompileCount` first
+and skips the lock when nothing is queued.
+
+Before `Idle` recompiles a program it takes a resource cache reference to it
+(`ShaderProgram::RetainRegisteredProgram`, through
+`ResourceCache::RetainResource`), while `s_programLock` shows the
+program is still registered. Releasing the last other handle during the
+recompile therefore cannot unload it. `Idle` releases its reference after
+queueing any retry; if that was the last reference, the unload drops the retry.
+A program that is no longer registered is skipped.
+
 Preprocessing must fail explicitly on missing shader sections, unresolved
 includes, invalid reflection, or incompatible cache data. Do not silently drop
 shader source or pass incomplete binary data to a backend.
