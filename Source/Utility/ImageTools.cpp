@@ -957,8 +957,8 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                 _ignoreAlphaChannelTransparency = true;
                 Console::warnfn(LOCALE_STR("WARN_IMAGETOOLS_RGB_FORMAT"), fullPath);
             }
-            // Grey-plus-alpha opacity keeps its alpha in the alpha channel, as in the DDS cache copy
-            expandGreyAlpha = n == 2 && options._alphaChannelTransparency && !options._isNormalMap;
+            // Grey-plus-alpha loads as grey, grey, grey, alpha: the layout of its DDS cache copy
+            expandGreyAlpha = n == 2;
         }
     }
 
