@@ -988,8 +988,12 @@ Inspection:
   light, compressed with `1 - exp(-4x)` because debug views skip tonemapping.
   Every other material debug view skips the composite, so scattering never
   tints diagnostic colours.
-- The march clamps its RGB to `MAX_STORED_RADIANCE` (65000) so extreme
-  density and intensity settings cannot overflow the half-float targets.
+- The march clamps its RGB to `MAX_STORED_RADIANCE` (65000), and the
+  composite clamps the scene-plus-scatter sum to the half-float maximum, so
+  extreme density and intensity settings cannot overflow the half-float targets.
+- With `useSceneFog` on, the medium comes only from the active scene's height
+  fog. When fog is disabled or the scene has none, nothing scatters; the
+  standalone `density` applies only when `useSceneFog` is off.
 - The GFXDevice debug view grid lists "Volumetric Scatter (raw march)": the
   reduced-resolution march before temporal filtering, scaled by 4.
 - `VolumetricScattering::GetCounters()` keeps marched and skipped frames,

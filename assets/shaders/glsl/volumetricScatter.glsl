@@ -186,6 +186,7 @@ void main()
 // Largest view distance (alpha) and in-scatter radiance (RGB) stored in the half-float scatter targets (half max is 65504).
 #define MAX_STORED_DISTANCE 65000.f
 #include "sceneData.cmn"
+#define HALF_FLOAT_MAX 65504.f
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texScatter;
@@ -236,5 +237,5 @@ void main()
         _colourOut = vec4(vec3(1.f) - exp(-scatter * 4.f), 1.f);
         return;
     }
-    _colourOut = vec4(screenColour.rgb + scatter, screenColour.a);
+    _colourOut = vec4(min(screenColour.rgb + scatter, vec3(HALF_FLOAT_MAX)), screenColour.a);
 }

@@ -264,9 +264,11 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
         ShadowMap::bindShadowMaps(bufferInOut);
 
         const float2 fog = sceneFogParameters();
+        // Scene fog mode never falls back to the standalone density: no scene fog means no medium.
+        const F32 standaloneDensity = _settings.useSceneFog ? 0.f : _settings.density;
         _marchUniforms.set(_ID("invProjectionMatrix"), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix);
         _marchUniforms.set(_ID("invViewMatrix"), PushConstantType::MAT4, cameraSnapshot._invViewMatrix);
-        _marchUniforms.set(_ID("mediumParams"), PushConstantType::VEC4, float4(_settings.density, _settings.anisotropy, _settings.maxDistance, _settings.intensity));
+        _marchUniforms.set(_ID("mediumParams"), PushConstantType::VEC4, float4(standaloneDensity, _settings.anisotropy, _settings.maxDistance, _settings.intensity));
         _marchUniforms.set(_ID("marchParams"), PushConstantType::VEC4, float4(to_F32(_settings.sampleCount), to_F32(GFXDevice::FrameCount() % NOISE_FRAME_PERIOD), fog.x, fog.y));
 
         GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
