@@ -72,6 +72,10 @@ namespace Divide::ImageTools
     /// Returns false on bad input or when settings._stop asks to stop. Thread-safe.
     [[nodiscard]] bool CompressMipChain( std::span<const U8> rgba8, U16 width, U16 height, const CompressionSettings& settings, vector<vector<Byte>>& mipsOut );
 
+    /// Levels 1 down to 1 x 1 as tightly packed RGBA8, filtered exactly as CompressMipChain filters them (coverage, normals,
+    /// alpha weighting), so uncompressed uploads match their compressed cache copy. settings._format and _generateMips are ignored.
+    [[nodiscard]] bool GenerateLowerMips( std::span<const U8> rgba8, U16 width, U16 height, const CompressionSettings& settings, vector<vector<U8>>& levelsOut );
+
     /// Decodes one level of blocks to tightly packed RGBA8. BC4 decodes to (r, 0, 0, 255) and BC5 to (r, g, 0, 255).
     [[nodiscard]] bool DecompressBlocks( BlockFormat format, std::span<const Byte> blocks, U16 width, U16 height, std::span<U8> rgba8Out );
 

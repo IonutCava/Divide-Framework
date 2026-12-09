@@ -50,6 +50,18 @@ namespace
         stream.seekg( 0 );
         return !dataOut.empty() && stream.read( reinterpret_cast<char*>(dataOut.data()), to_I64( dataOut.size() ) );
     }
+
+    /// Mip filtering shared by the cache conversion and uncompressed loads, so both produce the same levels
+    [[nodiscard]] CompressionSettings MipFilterSettings( const ImportOptions& options, const bool srgb, const bool alphaIsOpacity ) noexcept
+    {
+        CompressionSettings settings{};
+        settings._mipFilter = options._mipFilter;
+        settings._srgb = srgb;
+        settings._normalMap = options._isNormalMap;
+        settings._alphaIsOpacity = alphaIsOpacity && !options._isNormalMap;
+        settings._preserveAlphaCoverage = settings._alphaIsOpacity;
+        return settings;
+    }
 }
 
 namespace
@@ -814,17 +826,12 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                     }
 
                     bool fellBack = false;
-                    CompressionSettings settings{};
+                    CompressionSettings settings = MipFilterSettings( options, srgb, sourceHasAlpha && options._alphaChannelTransparency );
                     settings._format = ResolveBlockFormat( options._outputFormat, fellBack );
                     if ( fellBack )
                     {
                         Console::warnfn( LOCALE_STR( "WARN_IMAGE_TOOLS_OUTPUT_FORMAT_FALLBACK" ), fullPath, Names::blockFormat[to_base( settings._format )] );
                     }
-                    settings._mipFilter = options._mipFilter;
-                    settings._srgb = srgb;
-                    settings._normalMap = options._isNormalMap;
-                    settings._alphaIsOpacity = sourceHasAlpha && options._alphaChannelTransparency && !options._isNormalMap;
-                    settings._preserveAlphaCoverage = settings._alphaIsOpacity;
                     settings._generateMips = !options._skipMipMaps;
                     settings._fast = options._fastCompression;
                     settings._stop = &DDSCache::WritesCancelled;
@@ -1191,6 +1198,22 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     else if (dataLDR != nullptr)
     {
         ret = layer.allocateMip(dataLDR, dataSize, to_U16(width), to_U16(height), 1u, to_U8(comp));
+
+        // Alpha-tested textures keep their coverage on every level, matching their DDS cache copy. Later array layers follow
+        // the first layer so every layer has the same mip count.
+        const bool alphaIsOpacity = comp == 4 && !_hasDummyAlphaChannel && options._alphaChannelTransparency && !options._isNormalMap;
+        const bool firstLayer = _layers.size() == 1u;
+        if ( ret && comp == 4 && !options._skipMipMaps && (firstLayer ? alphaIsOpacity : _layers.front().mipCount() > 1u) )
+        {
+            vector<vector<U8>> levels;
+            ret = GenerateLowerMips( { dataLDR, dataSize }, to_U16( width ), to_U16( height ), MipFilterSettings( options, srgb, alphaIsOpacity ), levels );
+            for ( size_t level = 0u; ret && level < levels.size(); ++level )
+            {
+                const U16 levelWidth = std::max<U16>( 1u, to_U16( width >> (level + 1u) ) );
+                const U16 levelHeight = std::max<U16>( 1u, to_U16( height >> (level + 1u) ) );
+                ret = layer.allocateMip( levels[level].data(), levels[level].size(), levelWidth, levelHeight, 1u, to_U8( comp ) ) != nullptr;
+            }
+        }
         stbi_image_free(dataLDR);
     }
     else

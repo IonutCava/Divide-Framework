@@ -330,7 +330,8 @@ namespace Divide
             REQUIRE( load( data, options, "first.bmp" ) );
             REQUIRE( load( data, options, "second.bmp" ) );
             CHECK( data.format() == GFXImageFormat::RGBA );
-            CHECK( data.mipCount() == 1u );
+            // Images whose alpha is opacity carry their coverage-preserving chain even before the cache exists
+            CHECK( data.mipCount() == 4u );
             CHECK( data.layerCount() == 2u );
             CHECK( ImageTools::HaveCompatibleMipChains( data.imageLayers() ) );
             for ( U32 i = 0u; i < 500u &&
@@ -393,6 +394,74 @@ namespace Divide
                 CHECK_FALSE( load( data, bc1Options, "second.bmp" ) );
                 CHECK( std::filesystem::is_regular_file( bc1Cache ) );
                 CHECK( data.layerCount() == 1u );
+            }
+        }
+
+        SECTION( "Alpha-tested textures keep their coverage per level on raw and cached loads" )
+        {
+            // A cutout with scattered alpha: averaging it into lower levels drops most texels below the alpha-test threshold
+            auto bytes = MakeBitmap( 32u, false, 0u );
+            const size_t pixelOffset = bytes.size() - 8u * 8u * 4u;
+            for ( size_t i = pixelOffset; i < bytes.size(); i += 4u )
+            {
+                const size_t texel = (i - pixelOffset) / 4u;
+                const U32 scattered = (to_U32( texel ) * 97u + 31u) & 0xFFu;
+                bytes[i + 3u] = scattered >= 128u ? 255u : to_U8( scattered );
+            }
+            REQUIRE( WriteBitmap( directory / "cutout.bmp", bytes ) );
+
+            options._waitForDDSConversion = true;
+            ImageTools::ImageData cached;
+            REQUIRE( load( cached, options, "cutout.bmp" ) );
+            REQUIRE( cached.format() == GFXImageFormat::BC7 );
+            REQUIRE( cached.mipCount() == 4u );
+
+            ImageTools::ImportOptions rawOptions = options;
+            rawOptions._useDDSCache = false;
+            ImageTools::ImageData raw;
+            REQUIRE( load( raw, rawOptions, "cutout.bmp" ) );
+            REQUIRE( raw.format() == GFXImageFormat::RGBA );
+            REQUIRE( raw.mipCount() == cached.mipCount() );
+
+            const U8 threshold = ImageTools::AlphaTestThreshold();
+            const auto coverage = []( const std::span<const U8> rgba8, const U8 cutoff )
+            {
+                size_t covered = 0u;
+                for ( size_t i = 3u; i < rgba8.size(); i += 4u )
+                {
+                    covered += rgba8[i] >= cutoff ? 1u : 0u;
+                }
+                return to_F32( covered ) / to_F32( rgba8.size() / 4u );
+            };
+            const ImageTools::LayerData* rawBase = raw.imageLayers()[0].getMip( 0u );
+            const F32 baseCoverage = coverage( { static_cast<const U8*>(rawBase->data()), rawBase->_size }, threshold );
+            REQUIRE( baseCoverage >= 0.4f );
+            for ( U8 mip = 0u; mip < raw.mipCount(); ++mip )
+            {
+                INFO( "mip " << to_U32( mip ) );
+                const ImageTools::LayerData* rawLevel = raw.imageLayers()[0].getMip( mip );
+                const ImageTools::LayerData* cachedLevel = cached.imageLayers()[0].getMip( mip );
+                const U16 width = rawLevel->_dimensions.width;
+                const U16 height = rawLevel->_dimensions.height;
+                REQUIRE( rawLevel->_size == to_size( width ) * height * 4u );
+                std::vector<U8> decoded( rawLevel->_size );
+                REQUIRE( ImageTools::DecompressBlocks( ImageTools::BlockFormat::BC7, { static_cast<const Byte*>(cachedLevel->data()), cachedLevel->_size }, width, height, decoded ) );
+
+                // Both paths filter the same level; the cached copy differs only by BC7 error
+                const U8* rawTexels = static_cast<const U8*>(rawLevel->data());
+                I32 largestAlphaError = 0;
+                for ( size_t i = 3u; i < decoded.size(); i += 4u )
+                {
+                    largestAlphaError = std::max( largestAlphaError, std::abs( to_I32( rawTexels[i] ) - to_I32( decoded[i] ) ) );
+                }
+                CHECK( largestAlphaError <= 32 );
+
+                // Levels smaller than 4 x 4 cannot express the source coverage closely enough to compare
+                if ( width >= 4u )
+                {
+                    const F32 texelShare = 1.f / to_F32( to_U32( width ) * height );
+                    CHECK( coverage( { rawTexels, rawLevel->_size }, threshold ) == Catch::Approx( baseCoverage ).margin( texelShare + 0.001f ) );
+                }
             }
         }
 
@@ -1242,6 +1311,26 @@ namespace Divide
         decoded.resize( texels.size() );
         REQUIRE( ImageTools::DecompressBlocks( settings._format, mips[0], size, size, decoded ) );
         CHECK( to_I32( decoded[0] ) == Catch::Approx( 128 ).margin( 6 ) );
+    }
+
+    TEST_CASE( "Mip generation time for one 2048 x 2048 alpha-tested layer", "[.][image_data][texture_compression][perf]" )
+    {
+        constexpr U16 size = 2048u;
+        std::vector<U8> texels( to_size( size ) * size * 4u );
+        for ( size_t i = 0u; i < texels.size(); ++i )
+        {
+            texels[i] = to_U8( ((i * 2654435761u) >> 24u) & 0xFFu );
+        }
+        ImageTools::CompressionSettings settings{};
+        settings._srgb = true;
+        settings._alphaIsOpacity = true;
+        settings._preserveAlphaCoverage = true;
+        vector<vector<U8>> levels;
+        const auto start = std::chrono::steady_clock::now();
+        REQUIRE( ImageTools::GenerateLowerMips( texels, size, size, settings, levels ) );
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start );
+        CHECK( levels.size() == ImageTools::FullMipCount( size, size ) - 1u );
+        WARN( "Coverage-preserving mips for 2048x2048: " << elapsed.count() << " ms" );
     }
 
     TEST_CASE( "Compression time for one 512 x 512 BC7 layer", "[.][image_data][texture_compression][perf]" )

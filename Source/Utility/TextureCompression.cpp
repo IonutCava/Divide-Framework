@@ -301,6 +301,77 @@ namespace Divide::ImageTools
         return count;
     }
 
+    namespace
+    {
+        /// Filters every level from the original texels (never from a renormalised or rescaled level) and hands each
+        /// level from firstLevel onward to visitLevel( mip, level ). Returns false on a resample failure, when
+        /// settings._stop asks to stop, or when visitLevel returns false.
+        template<typename Visitor>
+        [[nodiscard]] bool FilterMipChain( const std::span<const U8> rgba8, const U16 width, const U16 height, const CompressionSettings& settings, const U8 firstLevel, Visitor&& visitLevel )
+        {
+            InitEncoders();
+
+            const basisu::image source( rgba8.data(), width, height, 4u );
+            const bool filterSrgb = settings._srgb && !settings._normalMap;
+            basisu::imagef premultiplied;
+            if ( settings._alphaIsOpacity )
+            {
+                premultiplied = PremultipliedLinear( source, filterSrgb );
+            }
+
+            const F32 targetCoverage = settings._preserveAlphaCoverage ? AlphaCoverage( source, 1.f ) : 0.f;
+            const U8 levelCount = settings._generateMips ? FullMipCount( width, height ) : 1u;
+
+            basisu::image level;
+            basisu::imagef filtered;
+            for ( U8 mip = firstLevel; mip < levelCount; ++mip )
+            {
+                if ( StopRequested( settings ) )
+                {
+                    return false;
+                }
+
+                const U32 levelWidth = std::max<U32>( 1u, width >> mip );
+                const U32 levelHeight = std::max<U32>( 1u, height >> mip );
+                bool resampled = true;
+                if ( mip == 0u )
+                {
+                    level = source;
+                }
+                else if ( settings._alphaIsOpacity )
+                {
+                    filtered.resize( levelWidth, levelHeight );
+                    resampled = basisu::image_resample( premultiplied, filtered, FilterName( settings._mipFilter ) );
+                    Unpremultiply( filtered, filterSrgb, level );
+                }
+                else
+                {
+                    level.resize( levelWidth, levelHeight );
+                    resampled = basisu::image_resample( source, level, filterSrgb, FilterName( settings._mipFilter ) );
+                }
+                if ( !resampled )
+                {
+                    return false;
+                }
+
+                if ( settings._normalMap )
+                {
+                    Renormalise( level );
+                }
+                if ( settings._preserveAlphaCoverage && mip > 0u )
+                {
+                    ScaleAlphaToCoverage( level, targetCoverage );
+                }
+
+                if ( !visitLevel( mip, level ) )
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
     bool CompressMipChain( const std::span<const U8> rgba8, const U16 width, const U16 height, const CompressionSettings& settings, vector<vector<Byte>>& mipsOut )
     {
         mipsOut.clear();
@@ -309,73 +380,41 @@ namespace Divide::ImageTools
             return false;
         }
 
-        InitEncoders();
-
-        // Every level filters the original texels, not a renormalised or rescaled level
-        const basisu::image source( rgba8.data(), width, height, 4u );
-        const bool filterSrgb = settings._srgb && !settings._normalMap;
-        basisu::imagef premultiplied;
-        if ( settings._alphaIsOpacity )
-        {
-            premultiplied = PremultipliedLinear( source, filterSrgb );
-        }
-
-        const F32 targetCoverage = settings._preserveAlphaCoverage ? AlphaCoverage( source, 1.f ) : 0.f;
-        const U8 levelCount = settings._generateMips ? FullMipCount( width, height ) : 1u;
-        mipsOut.resize( levelCount );
-
+        mipsOut.resize( settings._generateMips ? FullMipCount( width, height ) : 1u );
         vector<basisu::color_rgba> scratch;
-        basisu::image level;
-        basisu::imagef filtered;
-        for ( U8 mip = 0u; mip < levelCount; ++mip )
+        const bool encoded = FilterMipChain( rgba8, width, height, settings, 0u, [&]( const U8 mip, const basisu::image& level )
         {
-            if ( StopRequested( settings ) )
-            {
-                mipsOut.clear();
-                return false;
-            }
+            return EncodeLevel( level, settings, scratch, mipsOut[mip] );
+        } );
+        if ( !encoded )
+        {
+            mipsOut.clear();
+        }
+        return encoded;
+    }
 
-            const U32 levelWidth = std::max<U32>( 1u, width >> mip );
-            const U32 levelHeight = std::max<U32>( 1u, height >> mip );
-            bool resampled = true;
-            if ( mip == 0u )
-            {
-                level = source;
-            }
-            else if ( settings._alphaIsOpacity )
-            {
-                filtered.resize( levelWidth, levelHeight );
-                resampled = basisu::image_resample( premultiplied, filtered, FilterName( settings._mipFilter ) );
-                Unpremultiply( filtered, filterSrgb, level );
-            }
-            else
-            {
-                level.resize( levelWidth, levelHeight );
-                resampled = basisu::image_resample( source, level, filterSrgb, FilterName( settings._mipFilter ) );
-            }
-            if ( !resampled )
-            {
-                mipsOut.clear();
-                return false;
-            }
-
-            if ( settings._normalMap )
-            {
-                Renormalise( level );
-            }
-            if ( settings._preserveAlphaCoverage && mip > 0u )
-            {
-                ScaleAlphaToCoverage( level, targetCoverage );
-            }
-
-            if ( !EncodeLevel( level, settings, scratch, mipsOut[mip] ) )
-            {
-                mipsOut.clear();
-                return false;
-            }
+    bool GenerateLowerMips( const std::span<const U8> rgba8, const U16 width, const U16 height, const CompressionSettings& settings, vector<vector<U8>>& levelsOut )
+    {
+        levelsOut.clear();
+        if ( width == 0u || height == 0u || rgba8.size() < to_size( width ) * height * 4u )
+        {
+            return false;
         }
 
-        return true;
+        CompressionSettings fullChain = settings;
+        fullChain._generateMips = true;
+        levelsOut.reserve( FullMipCount( width, height ) - 1u );
+        const bool generated = FilterMipChain( rgba8, width, height, fullChain, 1u, [&]( const U8, const basisu::image& level )
+        {
+            vector<U8>& texels = levelsOut.emplace_back( to_size( level.get_total_pixels() ) * 4u );
+            std::memcpy( texels.data(), level.get_ptr(), texels.size() );
+            return true;
+        } );
+        if ( !generated )
+        {
+            levelsOut.clear();
+        }
+        return generated;
     }
 
     bool DecompressBlocks( const BlockFormat format, const std::span<const Byte> blocks, const U16 width, const U16 height, const std::span<U8> rgba8Out )

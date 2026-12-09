@@ -100,6 +100,19 @@ every platform. `Utility/Headers/TextureCompression.h` wraps it:
   same file.
 - Sources that are not 8 bits per channel skip the cache, as before.
 
+Images loaded without the cache (cache off, or a conversion still running on
+first load) must render like their cached copy. When an 8-bit RGBA image's
+alpha is opacity (`ImportOptions::_alphaChannelTransparency`, not a normal
+map), `loadFromFile` builds levels 1 and below with
+`ImageTools::GenerateLowerMips`, which filters exactly as `CompressMipChain`
+does, including the alpha-coverage step. Later layers of an array follow the
+first layer, so every layer has the same mip count. `Texture::createWithData`
+keeps a supplied full chain instead of regenerating it on the GPU, so
+alpha-tested foliage keeps its coverage at a distance on every load path. The
+cost is CPU filtering on the loading thread for those images only; see the
+hidden `[perf]` test "Mip generation time for one 2048 x 2048 alpha-tested
+layer" for a measurement.
+
 Authored `.dds` files bypass the cache. `ImageData::loadDDS` reads them with
 `basist::dds_transcoder` and brings them to the engine's lower-left origin:
 
