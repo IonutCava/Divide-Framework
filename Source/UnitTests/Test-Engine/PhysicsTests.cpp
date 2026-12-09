@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 #include "Physics/Headers/PhysicsAPIWrapper.h"
 #include "Physics/Jolt/Headers/Jolt.h"
@@ -657,14 +658,14 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = std::filesystem::temp_directory_path() /
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
                                                 ( "divide-physics-config-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( directory ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
         constexpr const char* fileName = "config.xml";
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove_all( directory, error );
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
         };
         const ResourcePath path{ directory.string() };
 
@@ -820,16 +821,16 @@ namespace Divide
             ScopedCacheDirectory()
             {
                 static std::atomic_uint32_t counter = 0u;
-                _path = std::filesystem::temp_directory_path() /
+                _path = getTemporaryDirectory().fileSystemPath() /
                         ("divide_jolt_shape_cache_" + std::to_string(counter.fetch_add(1u)) + "_" +
                          std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-                std::filesystem::remove_all(_path);
+                REQUIRE(removeDirectory(ResourcePath{ _path }) == FileError::NONE);
             }
 
             ~ScopedCacheDirectory()
             {
-                std::error_code error;
-                std::filesystem::remove_all(_path, error);
+                const FileError removeError = removeDirectory( ResourcePath{ _path } );
+                DIVIDE_UNUSED( removeError );
             }
 
             [[nodiscard]] const std::filesystem::path& path() const { return _path; }
@@ -837,12 +838,12 @@ namespace Divide
             [[nodiscard]] std::vector<std::filesystem::path> cacheFiles() const
             {
                 std::vector<std::filesystem::path> files;
-                std::error_code error;
-                if (std::filesystem::exists(_path, error))
+                vector<DirectoryEntry> entries;
+                if (listDirectory(ResourcePath{ _path }, false, entries) == FileError::NONE)
                 {
-                    for (const auto& entry : std::filesystem::directory_iterator(_path))
+                    for (const DirectoryEntry& entry : entries)
                     {
-                        files.push_back(entry.path());
+                        files.push_back(_path / entry._path.fileSystemPath());
                     }
                 }
                 std::sort(files.begin(), files.end());
@@ -874,7 +875,7 @@ namespace Divide
             PhysicsJolt jolt{ context };
             REQUIRE(jolt.initPhysicsAPI(1.f) == ErrorCode::NO_ERR);
             SCOPE_EXIT { CHECK(jolt.closePhysicsAPI()); };
-            PhysicsJoltRayTestAccess::configureShapeCache(jolt, directory, cacheEnabled);
+            PhysicsJoltRayTestAccess::configureShapeCache(jolt, ResourcePath{ directory }, cacheEnabled);
             fn(jolt);
         }
     }
@@ -991,7 +992,7 @@ namespace Divide
                 CHECK( counters._memoryHits == 2u );
                 CHECK( counters._memoryEntries == 1u );
             } );
-            std::filesystem::remove_all( directory.path() );
+            REQUIRE( removeDirectory( ResourcePath{ directory.path() } ) == FileError::NONE );
         }
     }
 

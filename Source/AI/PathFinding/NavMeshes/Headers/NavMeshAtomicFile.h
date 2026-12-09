@@ -6,12 +6,12 @@
 #ifndef DVD_NAV_MESH_ATOMIC_FILE_H_
 #define DVD_NAV_MESH_ATOMIC_FILE_H_
 
+#include "Platform/File/Headers/FileManagement.h"
+
 #include <cstdio>
-#include <filesystem>
 #include <atomic>
 #include <cstdint>
 #include <string>
-#include <system_error>
 
 #if defined(_WIN32)
 #include <process.h>
@@ -21,7 +21,7 @@
 
 namespace Divide::AI::Navigation
 {
-    inline std::filesystem::path MakeTemporaryFilePath( const std::filesystem::path& finalPath )
+    inline ResourcePath MakeTemporaryFilePath( const ResourcePath& finalPath )
     {
         static std::atomic_uint64_t sequence = 0u;
 #if defined(_WIN32)
@@ -31,23 +31,21 @@ namespace Divide::AI::Navigation
 #endif
         const std::uint64_t writeId = sequence.fetch_add( 1u, std::memory_order_relaxed );
 
-        std::filesystem::path tempPath = finalPath;
-        tempPath += ".tmp." + std::to_string( processId ) + "." + std::to_string( writeId );
-        return tempPath;
+        return finalPath + ( ".tmp." + std::to_string( processId ) + "." + std::to_string( writeId ) );
     }
 
     /// Writes `finalPath` through a temporary sibling file. The final file is only replaced after
     /// `writeFn(FILE*)` returned true and the temporary file was flushed and closed successfully.
     /// On any failure the temporary file is removed and a previously existing final file is preserved.
     template<typename WriteFn>
-    [[nodiscard]] bool WriteFileAtomically( const std::filesystem::path& finalPath, WriteFn&& writeFn )
+    [[nodiscard]] bool WriteFileAtomically( const ResourcePath& finalPath, WriteFn&& writeFn )
     {
-        const std::filesystem::path tempPath = MakeTemporaryFilePath( finalPath );
+        const ResourcePath tempPath = MakeTemporaryFilePath( finalPath );
 
         const auto removeTemp = [&tempPath]()
         {
-            std::error_code cleanupError;
-            std::filesystem::remove( tempPath, cleanupError );
+            const FileError cleanupError = deleteFile( tempPath );
+            DIVIDE_UNUSED( cleanupError );
         };
 
         FILE* file = std::fopen( tempPath.string().c_str(), "wb" );
@@ -68,9 +66,7 @@ namespace Divide::AI::Navigation
             return false;
         }
 
-        std::error_code renameError;
-        std::filesystem::rename( tempPath, finalPath, renameError );
-        if ( renameError )
+        if ( movePath( tempPath, finalPath ) != FileError::NONE )
         {
             removeTemp();
             return false;

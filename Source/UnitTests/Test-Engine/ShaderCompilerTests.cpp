@@ -682,9 +682,9 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
 
     {
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path tempDir = std::filesystem::temp_directory_path() /
+        const std::filesystem::path tempDir = getTemporaryDirectory().fileSystemPath() /
                                               ( "divide-shader-includes-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( tempDir ) );
+        REQUIRE( createDirectory( ResourcePath{ tempDir } ) == FileError::NONE );
         const std::filesystem::path parentFile = tempDir / "parent.cmn";
         const std::filesystem::path childFile = tempDir / "child.cmn";
         const std::filesystem::path wrapperFile = tempDir / "wrapper.cmn";
@@ -694,20 +694,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         {
             Attorney::ShaderProgramTestAccess::CommonAtomLocation() = oldLocation;
             Attorney::ShaderProgramTestAccess::ClearAtoms();
-            std::error_code error;
-            for ( const auto& path : deepFiles )
-            {
-                std::filesystem::remove( path, error );
-                CHECK( !error );
-            }
-            std::filesystem::remove( wrapperFile, error );
-            CHECK( !error );
-            std::filesystem::remove( childFile, error );
-            CHECK( !error );
-            std::filesystem::remove( parentFile, error );
-            CHECK( !error );
-            std::filesystem::remove( tempDir, error );
-            CHECK( !error );
+            CHECK( removeDirectory( ResourcePath{ tempDir } ) == FileError::NONE );
         };
         Attorney::ShaderProgramTestAccess::CommonAtomLocation() = ResourcePath{ tempDir.string() };
 
@@ -816,20 +803,23 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         ".glsl", ".cmn", ".frag", ".vert", ".geom", ".tesc", ".tese", ".comp", ".mesh", ".task"
     }};
     size_t shaderSourceCount = 0u;
-    for ( const auto& entry : std::filesystem::recursive_directory_iterator{ shaderDirectory } )
+    vector<DirectoryEntry> shaderEntries;
+    REQUIRE( listDirectory( ResourcePath{ shaderDirectory }, true, shaderEntries ) == FileError::NONE );
+    for ( const DirectoryEntry& shaderEntry : shaderEntries )
     {
-        if ( !entry.is_regular_file() )
+        if ( shaderEntry._type != FileSystemEntryType::FILE )
         {
             continue;
         }
-        const std::string extension = entry.path().extension().string();
+        const std::filesystem::path entryPath = shaderDirectory / shaderEntry._path.fileSystemPath();
+        const std::string extension = entryPath.extension().string();
         if ( std::find( shaderExtensions.begin(), shaderExtensions.end(), extension ) == shaderExtensions.end() )
         {
             continue;
         }
 
-        INFO( entry.path().string() );
-        std::ifstream input{ entry.path(), std::ios::binary };
+        INFO( entryPath.string() );
+        std::ifstream input{ entryPath, std::ios::binary };
         REQUIRE( input.good() );
         const std::string contents{ std::istreambuf_iterator<char>{ input }, std::istreambuf_iterator<char>{} };
         string source{ contents.c_str(), contents.size() };
@@ -1848,17 +1838,13 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         CHECK( Attorney::ShaderProgramTestAccess::FindUniformBlockIndex( blocks, thirdUniforms ) == Reflection::INVALID_BINDING_INDEX );
 
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path tempDir = std::filesystem::temp_directory_path() /
+        const std::filesystem::path tempDir = getTemporaryDirectory().fileSystemPath() /
                                               ( "divide-shader-uniforms-" + std::to_string( suffix ) );
-        REQUIRE( std::filesystem::create_directory( tempDir ) );
+        REQUIRE( createDirectory( ResourcePath{ tempDir } ) == FileError::NONE );
         const std::filesystem::path cacheFile = tempDir / "vertex.refl";
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove( cacheFile, error );
-            CHECK( !error );
-            std::filesystem::remove( tempDir, error );
-            CHECK( !error );
+            CHECK( removeDirectory( ResourcePath{ tempDir } ) == FileError::NONE );
         };
 
         ShaderProgram::LoadData original{};

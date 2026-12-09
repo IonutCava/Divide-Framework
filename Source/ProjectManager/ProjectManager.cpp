@@ -29,6 +29,7 @@
 #include <boost/algorithm/string/trim.hpp>
 
 #include "Core/Headers/StartupLaunch.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 #include <ImGuiMisc/imguistyleserializer/imguistyleserializer.h>
 #include <imgui_stdlib.h>
@@ -245,8 +246,9 @@ static void populateProjects( ProjectDB& projects, SDL_Renderer* renderer, Image
 
         const auto root = projectsRoot / name;
         const auto configPath = root / PROJECT_CONFIG_FILE_NAME;
-        std::error_code ec;
-        if ( std::filesystem::is_regular_file( configPath, ec ) )
+        Divide::FileSystemEntryType configType = Divide::FileSystemEntryType::NONE;
+        const Divide::FileError configError = Divide::getEntryType( Divide::ResourcePath{ configPath }, configType );
+        if ( configType == Divide::FileSystemEntryType::FILE )
         {
             const auto tree = GetXmlTree( configPath );
             entry._startupScene = tree.get( "config.startupScene", entry._startupScene );
@@ -263,9 +265,9 @@ static void populateProjects( ProjectDB& projects, SDL_Renderer* renderer, Image
                 }
             }
         }
-        else if ( ec && ec != std::errc::no_such_file_or_directory )
+        else if ( configError != Divide::FileError::NONE )
         {
-            g_globalMessage = fmt::format( ERRORS[7], configPath.string(), ec.message() );
+            g_globalMessage = fmt::format( ERRORS[7], Divide::StartupLaunch::Utf8Name( configPath ), Divide::Names::fileError[Divide::to_base( configError )] );
         }
 
         auto discovery = Divide::StartupLaunch::DiscoverScenes( root );
@@ -312,20 +314,14 @@ static std::filesystem::path PathFromUtf8( const char* utf8 )
 
 static bool IsExecutableFile( const std::filesystem::path& path )
 {
-    std::error_code ec;
-    const std::filesystem::file_status fileStatus = std::filesystem::status( path, ec );
-    if ( ec || !std::filesystem::is_regular_file( fileStatus ) )
-    {
-        return false;
-    }
+    return Divide::fileIsExecutable( Divide::ResourcePath{ path } );
+}
 
-#if defined(IS_WINDOWS_BUILD)
-    return true;
-#else
-    constexpr std::filesystem::perms executablePermissions =
-        std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec | std::filesystem::perms::others_exec;
-    return ( fileStatus.permissions() & executablePermissions ) != std::filesystem::perms::none;
-#endif
+// Falls back to the input if the working directory cannot be read
+static std::filesystem::path AbsolutePath( const std::filesystem::path& path )
+{
+    Divide::ResourcePath absolutePath;
+    return Divide::getAbsolutePath( Divide::ResourcePath{ path }, absolutePath ) == Divide::FileError::NONE ? absolutePath.fileSystemPath() : path;
 }
 
 #if defined(IS_WINDOWS_BUILD)
@@ -370,7 +366,7 @@ static std::filesystem::path FindVSCodeExecutable()
                 const std::filesystem::path candidate = installBase / installFolder / executableName;
                 if ( IsExecutableFile( candidate ) )
                 {
-                    return std::filesystem::absolute( candidate );
+                    return AbsolutePath( candidate );
                 }
             }
         }
@@ -398,14 +394,14 @@ static std::filesystem::path FindVSCodeExecutable()
             const std::filesystem::path candidate = directory / executableName;
             if ( IsExecutableFile( candidate ) )
             {
-                return std::filesystem::absolute( candidate );
+                return AbsolutePath( candidate );
             }
             if ( directory.filename() == L"bin" )
             {
                 const std::filesystem::path parentCandidate = directory.parent_path() / executableName;
                 if ( IsExecutableFile( parentCandidate ) )
                 {
-                    return std::filesystem::absolute( parentCandidate );
+                    return AbsolutePath( parentCandidate );
                 }
             }
         }
@@ -435,7 +431,7 @@ static std::filesystem::path FindVSCodeExecutable()
             const std::filesystem::path candidate = directory / executableName;
             if ( IsExecutableFile( candidate ) )
             {
-                return std::filesystem::absolute( candidate );
+                return AbsolutePath( candidate );
             }
         }
     }
@@ -492,8 +488,7 @@ struct LaunchedProcess
     }
 
     const std::filesystem::path enginePath = PathFromUtf8( basePath ) / ENGINE_EXECUTABLE_NAME;
-    std::error_code ec;
-    if ( !std::filesystem::is_regular_file( enginePath, ec ) )
+    if ( !Divide::fileExists( Divide::ResourcePath{ enginePath } ) )
     {
         return { fmt::format( ERRORS[11], Divide::StartupLaunch::Utf8Name( enginePath ) ), true };
     }
@@ -534,12 +529,11 @@ struct LaunchedProcess
 
 int main( int, char** )
 {
-    std::error_code ec;
-    const auto findRoot = [&ec]( std::filesystem::path path ) -> std::filesystem::path
+    const auto findRoot = []( std::filesystem::path path ) -> std::filesystem::path
     {
         while ( !path.empty() )
         {
-            if ( std::filesystem::is_directory( path / PROJECTS_FOLDER_NAME, ec ) )
+            if ( Divide::pathExists( Divide::ResourcePath{ path / PROJECTS_FOLDER_NAME } ) )
             {
                 return path;
             }
@@ -551,7 +545,7 @@ int main( int, char** )
         }
         return {};
     };
-    g_projectPath = findRoot( std::filesystem::current_path( ec ) );
+    g_projectPath = findRoot( Divide::getWorkingDirectory().fileSystemPath() );
     if ( g_projectPath.empty() )
     {
         if ( const char* base = SDL_GetBasePath() )
@@ -645,7 +639,7 @@ int main( int, char** )
     ImFontConfig interfaceFont{};
     interfaceFont.Flags |= ImFontFlags_NoLoadError;
     const auto interfaceFontPath = g_projectPath / ASSESTS_FOLDER_NAME / "gui" / "fonts" / "OpenSans.ttf";
-    if ( !std::filesystem::is_regular_file( interfaceFontPath, ec ) ||
+    if ( !Divide::fileExists( Divide::ResourcePath{ interfaceFontPath } ) ||
          io.Fonts->AddFontFromFileTTF( Divide::StartupLaunch::Utf8Name( interfaceFontPath ).c_str(), 15.f, &interfaceFont ) == nullptr )
     {
         g_globalMessage = "Cannot load OpenSans.ttf; using the default interface font.";
@@ -657,7 +651,7 @@ int main( int, char** )
     for ( const char* font : { "DejaVuSans.ttf", "DroidSansJapanese.ttf" } )
     {
         const auto fontPath = g_projectPath / ASSESTS_FOLDER_NAME / "gui" / "fonts" / font;
-        if ( !std::filesystem::is_regular_file( fontPath, ec ) ||
+        if ( !Divide::fileExists( Divide::ResourcePath{ fontPath } ) ||
              io.Fonts->AddFontFromFileTTF( fontPath.string().c_str(), 0.f, &fallbackFont ) == nullptr )
         {
             g_globalMessage = fmt::format( "Cannot load fallback font [ {} ]; some names may have missing glyphs.", font );
@@ -817,27 +811,26 @@ int main( int, char** )
 
             const auto DuplicateProject = [&projects, setSelected, OnProjectsUpdated]( const ProjectEntry srcProject, const char* targetProjectName )
             {
-                const auto targetPath = std::filesystem::path(srcProject._path) / targetProjectName;
+                const Divide::ResourcePath targetPath{ srcProject._path / PathFromUtf8( targetProjectName ) };
 
                 bool ret = false;
-                try
+                if ( !Divide::entryExists( targetPath ) )
                 {
-                    if (!std::filesystem::exists( targetPath ))
+                    const Divide::FileError copyError = Divide::copyDirectory( Divide::ResourcePath{ srcProject._path / PathFromUtf8( srcProject._name.c_str() ) }, targetPath, true, false );
+                    if ( copyError == Divide::FileError::NONE )
                     {
-                        std::filesystem::create_directories( targetPath );
-                        std::filesystem::copy( std::filesystem::path(srcProject._path) / srcProject._name, targetPath, std::filesystem::copy_options::recursive );
                         OnProjectsUpdated();
-                        setSelected( getProjectByName(projects, targetProjectName) );
+                        setSelected( getProjectByName( projects, targetProjectName ) );
                         ret = true;
                     }
                     else
                     {
-                        g_globalMessage = fmt::format( DUPLICATE_ENTRY_ERROR, InputBuf );
+                        g_globalMessage = fmt::format( ERRORS[6], srcProject._name.c_str(), Divide::Names::fileError[Divide::to_base( copyError )] );
                     }
                 }
-                catch (const std::exception& e)
+                else
                 {
-                    g_globalMessage = fmt::format( ERRORS[6],srcProject._name.c_str(), e.what() );
+                    g_globalMessage = fmt::format( DUPLICATE_ENTRY_ERROR, InputBuf );
                 }
 
                 memset( InputBuf, 0, sizeof( InputBuf ) );
@@ -1160,21 +1153,19 @@ int main( int, char** )
                              target != nullptr && !target->_isDefault &&
                              ShowYesNoModal( DELETE_MODAL_NAME, fmt::format( DELETE_DESCRIPTION, target->_name.c_str() ).c_str(), false ) )
                         {
-                            const std::filesystem::path srcPath( target->_path );
-                            const std::filesystem::path deletedProjectPath = srcPath / Divide::Config::DELETED_FOLDER_NAME;
-                            const std::string deletedName = target->_name;
+                            const Divide::ResourcePath srcPath{ target->_path };
+                            const Divide::ResourcePath deletedProjectPath = srcPath / Divide::Config::DELETED_FOLDER_NAME;
+                            const Divide::ResourcePath deletedName{ PathFromUtf8( target->_name.c_str() ) };
 
-                            try
+                            Divide::FileError deleteError = Divide::createDirectory( deletedProjectPath );
+                            if ( deleteError == Divide::FileError::NONE )
                             {
-                                if ( !std::filesystem::exists( deletedProjectPath ) )
-                                {
-                                    std::filesystem::create_directory( deletedProjectPath );
-                                }
-                                std::filesystem::rename( srcPath / deletedName, deletedProjectPath / deletedName );
+                                deleteError = Divide::movePath( srcPath / deletedName, deletedProjectPath / deletedName );
                             }
-                            catch ( const std::exception& e )
+                            if ( deleteError != Divide::FileError::NONE )
                             {
-                                g_globalMessage = e.what();
+                                g_globalMessage = fmt::format( "Failed to move project [ {} ] to [ {} ]: {}", target->_name, Divide::StartupLaunch::Utf8Name( deletedProjectPath.fileSystemPath() ),
+                                                               Divide::Names::fileError[Divide::to_base( deleteError )] );
                             }
                             OnProjectsUpdated();
                         }

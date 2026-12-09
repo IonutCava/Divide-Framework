@@ -3,6 +3,7 @@
 #include "Headers/StartupLaunch.h"
 #include "Headers/Configuration.h"
 #include "Utility/Headers/Localization.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 #include <algorithm>
 
@@ -219,10 +220,8 @@ namespace Divide::StartupLaunch
 
     namespace
     {
-        namespace fs = std::filesystem;
-
         template<typename Visitor>
-        void VisitContent( const fs::path& root, std::string& errorOut, Visitor visit )
+        void VisitContent( const std::filesystem::path& root, std::string& errorOut, Visitor visit )
         {
             const auto report = [&]( const std::string& message )
             {
@@ -233,34 +232,28 @@ namespace Divide::StartupLaunch
                 errorOut += message;
             };
 
-            std::error_code ec;
-            for ( fs::directory_iterator it{ root, ec }, end; it != end; it.increment( ec ) )
+            vector<DirectoryEntry> entries;
+            const FileError listError = listDirectory( ResourcePath{ root }, false, entries );
+            for ( const DirectoryEntry& entry : entries )
             {
-                try
+                const std::filesystem::path& name = entry._path.fileSystemPath();
+                if ( name == Config::DELETED_FOLDER_NAME )
                 {
-                    const fs::path name = it->path().filename();
-                    if ( name != Config::DELETED_FOLDER_NAME )
-                    {
-                        std::error_code entryError;
-                        const fs::file_status status = it->status( entryError );
-                        if ( entryError )
-                        {
-                            report( Utf8Name( name ) + ": " + entryError.message() );
-                        }
-                        else
-                        {
-                            visit( name, status, report );
-                        }
-                    }
+                    continue;
                 }
-                catch ( const fs::filesystem_error& e )
+
+                if ( entry._type == FileSystemEntryType::NONE || entry._type == FileSystemEntryType::UNKNOWN )
                 {
-                    report( e.what() );
+                    report( Utf8Name( name ) + ": cannot read the entry's type" );
+                }
+                else
+                {
+                    visit( name, entry._type, report );
                 }
             }
-            if ( ec )
+            if ( listError != FileError::NONE )
             {
-                report( "Cannot list " + Utf8Name( root ) + ": " + ec.message() );
+                report( "Cannot list " + Utf8Name( root ) + ": " + Names::fileError[to_base( listError )] );
             }
         }
     }
@@ -268,9 +261,9 @@ namespace Divide::StartupLaunch
     std::vector<std::string> ListFolderNames( const std::filesystem::path& root, std::string& errorOut )
     {
         std::vector<std::string> names;
-        VisitContent( root, errorOut, [&]( const auto& name, const auto status, const auto& )
+        VisitContent( root, errorOut, [&]( const auto& name, const FileSystemEntryType type, const auto& )
         {
-            if ( fs::is_directory( status ) )
+            if ( type == FileSystemEntryType::DIRECTORY )
             {
                 names.emplace_back( Utf8Name( name ) );
             }
@@ -281,15 +274,14 @@ namespace Divide::StartupLaunch
     SceneDiscovery DiscoverScenes( const std::filesystem::path& projectRoot )
     {
         SceneDiscovery result;
-        const fs::path scenesRoot = projectRoot / SCENES_FOLDER;
-        VisitContent( scenesRoot, result._error, [&]( const fs::path& folderName, const fs::file_status status, const auto& report )
+        const std::filesystem::path scenesRoot = projectRoot / SCENES_FOLDER;
+        VisitContent( scenesRoot, result._error, [&]( const std::filesystem::path& folderName, const FileSystemEntryType type, const auto& report )
         {
-            if ( !fs::is_directory( status ) )
+            if ( type != FileSystemEntryType::DIRECTORY )
             {
-                if ( fs::is_regular_file( status ) && folderName.extension() == ".xml" && folderName.stem() != Config::DELETED_FOLDER_NAME )
+                if ( type == FileSystemEntryType::FILE && folderName.extension() == ".xml" && folderName.stem() != Config::DELETED_FOLDER_NAME )
                 {
-                    std::error_code ec;
-                    if ( !fs::is_directory( scenesRoot / folderName.stem(), ec ) )
+                    if ( !pathExists( ResourcePath{ scenesRoot / folderName.stem() } ) )
                     {
                         report( "No matching scene folder for " + Utf8Name( folderName ) );
                     }
@@ -299,10 +291,11 @@ namespace Divide::StartupLaunch
             SceneCandidate scene;
             scene._name = Utf8Name( folderName );
 
-            fs::path xmlName = folderName;
+            std::filesystem::path xmlName = folderName;
             xmlName += ".xml";
-            std::error_code xmlEc;
-            const bool hasXml = fs::is_regular_file( scenesRoot / xmlName, xmlEc );
+            FileSystemEntryType xmlType = FileSystemEntryType::NONE;
+            const FileError xmlError = getEntryType( ResourcePath{ scenesRoot / xmlName }, xmlType );
+            const bool hasXml = xmlError == FileError::NONE && xmlType == FileSystemEntryType::FILE;
 
             if ( scene._name.size() > MAX_NAME_BYTES )
             {
@@ -310,7 +303,7 @@ namespace Divide::StartupLaunch
             }
             else if ( !hasXml )
             {
-                scene._issue = xmlEc ? "Cannot read " + Utf8Name( xmlName ) + ": " + xmlEc.message() : "Missing " + Utf8Name( xmlName );
+                scene._issue = xmlError != FileError::NONE ? "Cannot read " + Utf8Name( xmlName ) + ": " + Names::fileError[to_base( xmlError )] : "Missing " + Utf8Name( xmlName );
             }
             else
             {

@@ -376,11 +376,11 @@ namespace Divide
     TEST_CASE( "XML files save and load through the file system", "[xml][xml_node]" )
     {
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path file = std::filesystem::temp_directory_path() / Util::StringFormat( "divide-xml-node-{}.xml", suffix ).c_str();
+        const std::filesystem::path file = getTemporaryDirectory().fileSystemPath() / Util::StringFormat( "divide-xml-node-{}.xml", suffix ).c_str();
         SCOPE_EXIT
         {
-            std::error_code error;
-            std::filesystem::remove( file, error );
+            const FileError removeError = deleteFile( ResourcePath{ file } );
+            DIVIDE_UNUSED( removeError );
         };
 
         XML::Document document{};
@@ -402,28 +402,30 @@ namespace Divide
         size_t fileCount = 0u;
         vector<string> failures;
         ConsoleErrorCapture capture{};
-        for ( auto it = std::filesystem::recursive_directory_iterator{ std::filesystem::current_path() }; it != std::filesystem::recursive_directory_iterator{}; ++it )
+        // A recursive listing does not descend into directory symlinks
+        const ResourcePath root = getWorkingDirectory();
+        vector<DirectoryEntry> entries;
+        REQUIRE( listDirectory( root, true, entries ) == FileError::NONE );
+        for ( const DirectoryEntry& entry : entries )
         {
-            const string name{ it->path().filename().string().c_str() };
-            if ( it->is_directory() )
+            const std::filesystem::path& relativePath = entry._path.fileSystemPath();
+            const bool skipped = std::any_of( relativePath.begin(), relativePath.end(), [&skippedDirectories]( const std::filesystem::path& part )
             {
-                if ( std::find( skippedDirectories.begin(), skippedDirectories.end(), name ) != skippedDirectories.end() )
-                {
-                    it.disable_recursion_pending();
-                }
-                continue;
-            }
-            if ( it->path().extension() != ".xml" || name.starts_with( "malformed-" ) )
+                return std::find( skippedDirectories.begin(), skippedDirectories.end(), part.string() ) != skippedDirectories.end();
+            } );
+            const string name{ relativePath.filename().string().c_str() };
+            if ( skipped || entry._type != FileSystemEntryType::FILE || relativePath.extension() != ".xml" || name.starts_with( "malformed-" ) )
             {
                 continue;
             }
 
+            const ResourcePath entryPath = root / entry._path;
             ++fileCount;
             XML::Document document{};
-            if ( !document.load( ResourcePath{ it->path().string() }, XML::Whitespace::TRIM ) || document.root().children().begin() == document.root().children().end() )
+            if ( !document.load( entryPath, XML::Whitespace::TRIM ) || document.root().children().begin() == document.root().children().end() )
             {
                 Console::Flush();
-                failures.emplace_back( it->path().string().c_str() );
+                failures.emplace_back( entryPath.string() );
                 failures.back().append( capture._errors.empty() ? string{ " (no elements)" } : " " + capture._errors.back() );
             }
         }

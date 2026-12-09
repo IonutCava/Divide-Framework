@@ -146,29 +146,36 @@ namespace Divide {
 
     void ContentExplorerWindow::getDirectoryStructureForPath(const ResourcePath& directoryPath, Directory& directoryOut) const
     {
-        const std::filesystem::path p(directoryPath.string());
-        if ( std::filesystem::is_directory(p))
+        vector<DirectoryEntry> entries;
+        const FileError listError = listDirectory( directoryPath, false, entries );
+        if ( listError == FileError::FILE_NOT_FOUND )
         {
-            directoryOut._name = getTopLevelFolderName(directoryPath);
-            directoryOut._label = directoryOut._name.string();
-            directoryOut._path = directoryPath;
+            return;
+        }
 
-            for (auto&& x : std::filesystem::directory_iterator(p))
+        if ( listError != FileError::NONE )
+        {
+            Console::errorfn( "Content explorer: cannot fully list [ {} ]: {}", directoryPath.string().c_str(), Names::fileError[to_base( listError )] );
+        }
+
+        directoryOut._name = getTopLevelFolderName(directoryPath);
+        directoryOut._label = directoryOut._name.string();
+        directoryOut._path = directoryPath;
+
+        for (const DirectoryEntry& entry : entries)
+        {
+            const ResourcePath entryPath = directoryPath / entry._path;
+            if (entry._type == FileSystemEntryType::FILE)
             {
-                if (std::filesystem::is_regular_file(x.path()))
+                if (IsValidFile(entryPath))
                 {
-                    if (IsValidFile(ResourcePath { x.path().string() }))
-                    {
-                        const ResourcePath filename{ x.path().filename().string() };
-                        directoryOut._files.emplace_back(filename, getExtension(filename).substr(1).c_str());
-
-                    }
+                    directoryOut._files.emplace_back(entry._path, getExtension(entry._path).substr(1).c_str());
                 }
-                else if (std::filesystem::is_directory(x.path()))
-                {
-                    auto& childDirectory = directoryOut._children.emplace_back(std::make_unique<Directory>());
-                    getDirectoryStructureForPath(ResourcePath(x.path().string()), *childDirectory);
-                }
+            }
+            else if (entry._type == FileSystemEntryType::DIRECTORY)
+            {
+                auto& childDirectory = directoryOut._children.emplace_back(std::make_unique<Directory>());
+                getDirectoryStructureForPath(entryPath, *childDirectory);
             }
         }
     }

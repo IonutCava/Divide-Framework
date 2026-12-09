@@ -277,7 +277,7 @@ namespace Divide
 
             for ( size_t i = 0; i < a.size(); ++i )
             {
-                if ( tolower( a[i] ) != tolower( b[i] ) )
+                if ( tolower( static_cast<unsigned char>( a[i] ) ) != tolower( static_cast<unsigned char>( b[i] ) ) )
                 {
                     return false;
                 }
