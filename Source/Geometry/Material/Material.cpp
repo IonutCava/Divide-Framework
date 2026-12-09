@@ -2086,7 +2086,7 @@ namespace Divide
                     pt.put( textureNode + ".uvTransform.offset.<xmlattr>.v", texInfo._uvTransform._offset.y );
                     pt.put( textureNode + ".uvTransform.scale.<xmlattr>.u", texInfo._uvTransform._scale.x );
                     pt.put( textureNode + ".uvTransform.scale.<xmlattr>.v", texInfo._uvTransform._scale.y );
-                    pt.put( textureNode + ".uvTransform.rotationDegrees", to_F32( to_D64( texInfo._uvTransform._rotation ) * 180.0 / M_PI ) );
+                    pt.put( textureNode + ".uvTransform.rotationDegrees", RotationDegrees( texInfo._uvTransform ) );
                 }
             }
         }
@@ -2125,7 +2125,9 @@ namespace Divide
                     uvTransform._offset.y = pt.get<F32>( textureNode + ".uvTransform.offset.<xmlattr>.v", uvTransform._offset.y );
                     uvTransform._scale.x = pt.get<F32>( textureNode + ".uvTransform.scale.<xmlattr>.u", uvTransform._scale.x );
                     uvTransform._scale.y = pt.get<F32>( textureNode + ".uvTransform.scale.<xmlattr>.v", uvTransform._scale.y );
-                    if ( const auto rotationDegrees = pt.get_optional<F32>( textureNode + ".uvTransform.rotationDegrees" ) )
+                    // Degrees do not round-trip every radian value: keep the current rotation when the file holds its own degrees
+                    if ( const auto rotationDegrees = pt.get_optional<F32>( textureNode + ".uvTransform.rotationDegrees" );
+                         rotationDegrees && *rotationDegrees != RotationDegrees( uvTransform ) )
                     {
                         uvTransform._rotation = to_F32( to_D64( *rotationDegrees ) * M_PI / 180.0 );
                     }
