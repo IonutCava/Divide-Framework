@@ -181,16 +181,6 @@ bool NormalizeScene( const aiScene& scene, const float3& rotationDegrees, const 
 
 namespace detail
 {
-    static hashMap<U32, TextureWrap> fillTextureWrapMap()
-    {
-        hashMap<U32, TextureWrap> wrapMap;
-        wrapMap[aiTextureMapMode_Wrap] = TextureWrap::REPEAT;
-        wrapMap[aiTextureMapMode_Clamp] = TextureWrap::CLAMP_TO_EDGE;
-        wrapMap[aiTextureMapMode_Mirror] = TextureWrap::MIRROR_REPEAT;
-        wrapMap[aiTextureMapMode_Decal] = TextureWrap::CLAMP_TO_EDGE; //With transparent border!
-        return wrapMap;
-    }
-
     static hashMap<U32, ShadingMode> fillShadingModeMap()
     {
         hashMap<U32, ShadingMode> shadingMap;
@@ -222,7 +212,6 @@ namespace detail
         return operationMap;
     }
 
-    NO_DESTROY static hashMap<U32, TextureWrap> aiTextureMapModeTable = fillTextureWrapMap();
     NO_DESTROY static hashMap<U32, ShadingMode> aiShadingModeInternalTable = fillShadingModeMap();
     NO_DESTROY static hashMap<U32, TextureOperation> aiTextureOperationTable = fillTextureOperationMap();
 }; //namespace detail
@@ -576,6 +565,19 @@ bool Load(PlatformContext& context, Import::ImportData& target)
 
 namespace detail
 {
+
+bool WrapModeFromAssimp(const I32 mapMode, TextureWrap& wrapOut) noexcept
+{
+    switch (mapMode)
+    {
+        case aiTextureMapMode_Wrap:   wrapOut = TextureWrap::REPEAT;        return true;
+        case aiTextureMapMode_Clamp:  wrapOut = TextureWrap::CLAMP_TO_EDGE; return true;
+        case aiTextureMapMode_Mirror: wrapOut = TextureWrap::MIRROR_REPEAT; return true;
+        case aiTextureMapMode_Decal:  wrapOut = TextureWrap::CLAMP_TO_EDGE; return true; // Transparent border in Assimp's model
+        default: break;
+    }
+    return false;
+}
 
 void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
 {
@@ -1368,13 +1370,19 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         {
             Import::TextureEntry& texture = material._textures[to_base(usage)];
             // Load the texture resource
-            if (IS_IN_RANGE_INCLUSIVE(wrapMode[0], aiTextureMapMode_Wrap, aiTextureMapMode_Decal) &&
-                IS_IN_RANGE_INCLUSIVE(wrapMode[1], aiTextureMapMode_Wrap, aiTextureMapMode_Decal) &&
-                IS_IN_RANGE_INCLUSIVE(wrapMode[2], aiTextureMapMode_Wrap, aiTextureMapMode_Decal))
+            // Each axis on its own: aiMaterial::GetTexture fills U and V only, so W is never set for a 2D texture
+            TextureWrap wrap = TextureWrap::REPEAT;
+            if (detail::WrapModeFromAssimp(wrapMode[0], wrap))
             {
-                texture.wrapU(detail::aiTextureMapModeTable[wrapMode[0]]);
-                texture.wrapV(detail::aiTextureMapModeTable[wrapMode[1]]);
-                texture.wrapW(detail::aiTextureMapModeTable[wrapMode[2]]);
+                texture.wrapU(wrap);
+            }
+            if (detail::WrapModeFromAssimp(wrapMode[1], wrap))
+            {
+                texture.wrapV(wrap);
+            }
+            if (detail::WrapModeFromAssimp(wrapMode[2], wrap))
+            {
+                texture.wrapW(wrap);
             }
 
             texture.textureName(fileName);
@@ -1390,10 +1398,17 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     };
 
+    // GetTexture leaves an axis the material does not state untouched, so no texture may inherit the previous one's mode
+    const auto getTexture = [&](const aiTextureType type, const U32 index)
+    {
+        std::fill_n(mode, 3, _aiTextureMapMode_Force32Bit);
+        return mat->GetTexture(type, index, &tName, &mapping, &uvInd, &blend, &op, mode);
+    };
+
     // ------------------------------- Part 2: PBR or legacy material textures -------------------------------------
     { // Albedo map
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_BASE_COLOR, 0, &tName, &mapping, &uvInd, &blend, &op, mode) ||
-            AI_SUCCESS == mat->GetTexture(aiTextureType_DIFFUSE, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) 
+        if (AI_SUCCESS == getTexture(aiTextureType_BASE_COLOR, 0) ||
+            AI_SUCCESS == getTexture(aiTextureType_DIFFUSE, 0)) 
         {
             if (tName.length > 0) {
                 // The first texture operation defines how we should mix the diffuse colour with the texture itself
@@ -1404,8 +1419,8 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     }
     { // Detail map
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_BASE_COLOR, 1, &tName, &mapping, &uvInd, &blend, &op, mode) ||
-            AI_SUCCESS == mat->GetTexture(aiTextureType_DIFFUSE, 1, &tName, &mapping, &uvInd, &blend, &op, mode)) 
+        if (AI_SUCCESS == getTexture(aiTextureType_BASE_COLOR, 1) ||
+            AI_SUCCESS == getTexture(aiTextureType_DIFFUSE, 1)) 
         {
             if (tName.length > 0) {
                 // The second operation is how we mix the albedo generated from the diffuse and Tex0 with this texture
@@ -1416,15 +1431,15 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     }
     { // Validation
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_BASE_COLOR, 2, &tName, &mapping, &uvInd, &blend, &op, mode) ||
-            AI_SUCCESS == mat->GetTexture(aiTextureType_DIFFUSE, 2, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (AI_SUCCESS == getTexture(aiTextureType_BASE_COLOR, 2) ||
+            AI_SUCCESS == getTexture(aiTextureType_DIFFUSE, 2)) {
             Console::errorfn(LOCALE_STR("MATERIAL_EXTRA_DIFFUSE"), materialName.c_str());
         }
     }
     bool hasNormalMap = false;
     { // Normal map
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_NORMAL_CAMERA, 0, &tName, &mapping, &uvInd, &blend, &op, mode) ||
-            AI_SUCCESS == mat->GetTexture(aiTextureType_NORMALS, 0, &tName, &mapping, &uvInd, &blend, &op, mode))
+        if (AI_SUCCESS == getTexture(aiTextureType_NORMAL_CAMERA, 0) ||
+            AI_SUCCESS == getTexture(aiTextureType_NORMALS, 0))
         {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::NORMALMAP, detail::aiTextureOperationTable[op], tName, mode);
@@ -1436,7 +1451,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     }
     { // Height map or Displacement map. Just one here that acts as a parallax map. Height can act as a backup normalmap as well
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_HEIGHT, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (AI_SUCCESS == getTexture(aiTextureType_HEIGHT, 0)) {
             if (tName.length > 0) {
                 if (convertHeightToBumpMap && !hasNormalMap) {
                     loadTexture(TextureSlot::NORMALMAP, detail::aiTextureOperationTable[op], tName, mode);
@@ -1451,7 +1466,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             }
         }
 
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_DISPLACEMENT, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (AI_SUCCESS == getTexture(aiTextureType_DISPLACEMENT, 0)) {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::HEIGHTMAP, detail::aiTextureOperationTable[op], tName, mode);
                 material.bumpMethod(BumpMethod::PARALLAX);
@@ -1461,7 +1476,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     }
     { // Opacity map
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_OPACITY, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (AI_SUCCESS == getTexture(aiTextureType_OPACITY, 0)) {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::OPACITY, detail::aiTextureOperationTable[op], tName, mode);
             } else {
@@ -1470,7 +1485,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     }
     { // Specular map
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_SPECULAR, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (AI_SUCCESS == getTexture(aiTextureType_SPECULAR, 0)) {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::SPECULAR, detail::aiTextureOperationTable[op], tName, mode);
                 // Undo the spec colour and leave only the strength component in!
@@ -1481,8 +1496,8 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     }
     { // Emissive map
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_EMISSIVE, 0, &tName, &mapping, &uvInd, &blend, &op, mode) ||
-            AI_SUCCESS == mat->GetTexture(aiTextureType_EMISSION_COLOR, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (AI_SUCCESS == getTexture(aiTextureType_EMISSIVE, 0) ||
+            AI_SUCCESS == getTexture(aiTextureType_EMISSION_COLOR, 0)) {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::EMISSIVE, detail::aiTextureOperationTable[op], tName, mode, true);
             } else {
@@ -1501,21 +1516,21 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         const bool hasEmissiveTexture = !emissiveTexture.textureName().empty() && emissiveTexture.operation() != TextureOperation::NONE;
         material.emissive(Import::EmissiveFactor(material.emissive(), emissiveStrength, hasEmissiveTexture, isGLTFMaterial));
     }
-    if (AI_SUCCESS == mat->GetTexture(AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_METALLICROUGHNESS_TEXTURE, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+    if (AI_SUCCESS == getTexture(AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_METALLICROUGHNESS_TEXTURE)) {
         if (tName.length > 0) {
             loadTexture(TextureSlot::METALNESS, detail::aiTextureOperationTable[op], tName, mode);
         } else {
             Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "METALLIC_ROUGHNESS");
         }
     } else {
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_METALNESS, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (AI_SUCCESS == getTexture(aiTextureType_METALNESS, 0)) {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::METALNESS, detail::aiTextureOperationTable[op], tName, mode);
             } else {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "METALNESS");
             }
         }
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_DIFFUSE_ROUGHNESS, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (AI_SUCCESS == getTexture(aiTextureType_DIFFUSE_ROUGHNESS, 0)) {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::ROUGHNESS, detail::aiTextureOperationTable[op], tName, mode);
             } else {
@@ -1525,8 +1540,8 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
     }
     {
         // Assimp publishes a glTF occlusion texture as a lightmap. Other formats use that slot for real lightmaps.
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_AMBIENT_OCCLUSION, 0, &tName, &mapping, &uvInd, &blend, &op, mode) ||
-            (isGLTFMaterial && AI_SUCCESS == mat->GetTexture(aiTextureType_LIGHTMAP, 0, &tName, &mapping, &uvInd, &blend, &op, mode)))
+        if (AI_SUCCESS == getTexture(aiTextureType_AMBIENT_OCCLUSION, 0) ||
+            (isGLTFMaterial && AI_SUCCESS == getTexture(aiTextureType_LIGHTMAP, 0)))
         {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::OCCLUSION, detail::aiTextureOperationTable[op], tName, mode);
@@ -1535,22 +1550,22 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             }
         }
     }
-    if (AI_SUCCESS == mat->GetTexture(aiTextureType_SHEEN, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+    if (AI_SUCCESS == getTexture(aiTextureType_SHEEN, 0)) {
         if (tName.length > 0) {
             Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "SHEEN");
         }
     }
-    if (AI_SUCCESS == mat->GetTexture(aiTextureType_CLEARCOAT, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+    if (AI_SUCCESS == getTexture(aiTextureType_CLEARCOAT, 0)) {
         if (tName.length > 0) {
             Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "CLEARCOAT");
         }
     }
-    if (AI_SUCCESS == mat->GetTexture(aiTextureType_TRANSMISSION, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+    if (AI_SUCCESS == getTexture(aiTextureType_TRANSMISSION, 0)) {
         if (tName.length > 0) {
             Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "TRANSMISSION");
         }
     }
-    if (AI_SUCCESS == mat->GetTexture(aiTextureType_UNKNOWN, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+    if (AI_SUCCESS == getTexture(aiTextureType_UNKNOWN, 0)) {
         if (tName.length > 0) {
             Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "UNKNOWN");
         }

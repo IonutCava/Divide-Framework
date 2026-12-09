@@ -66,6 +66,10 @@ authored. What `DVDConverter` does for glTF, and what it cannot do yet:
   (`Import::AlphaMode`). `OPAQUE` switches transparency off, `MASK` makes a
   depth-writing cutout and `BLEND` blends. The alpha of the base colour factor
   is applied once: Assimp also reports it as the material's opacity.
+- **Wrap modes:** `wrapS` and `wrapT` set the sampler's U and V wrap, each
+  on its own (Assimp reports no W for a 2D texture, so W keeps the default).
+  The importer resets the map modes before every texture query, so a texture
+  never inherits the previous one's modes.
 - **Normals:** a primitive without normals is flat shaded, as glTF requires
   (`UseFlatNormals`). Other formats keep the smoothed normals, and so does a
   glTF scene with a skinned primitive that lacks normals: Assimp's flat-normal

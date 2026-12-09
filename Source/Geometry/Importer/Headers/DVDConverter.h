@@ -149,6 +149,9 @@ namespace DVDConverter {
         /// File extension, without the dot, for an image stored inside a model file. Empty when the format is not recognised.
         [[nodiscard]] string EmbeddedImageExtension(std::string_view formatHint, std::span<const Byte> data);
 
+        /// Maps an aiTextureMapMode value. Returns false, leaving wrapOut unchanged, for a value Assimp did not set.
+        [[nodiscard]] bool WrapModeFromAssimp(I32 mapMode, TextureWrap& wrapOut) noexcept;
+
         /// Finds the file behind a texture reference: an image stored inside the model, a file next to the model,
         /// or a file in the textures location. Returns false when no file exists.
         [[nodiscard]] bool FindTextureFile(const aiScene* source,
