@@ -27,16 +27,17 @@ float getSSRWeight(in float hitConfidence, in float roughness)
 // Fdez-Aguera 2019, "A Multiple-Scattering Microfacet Model for Real-Time Image-based Lighting".
 // Single scattering alone loses up to half the energy of a rough metal; the lost part comes back as diffuse-like light.
 //   diffuseColour     = the material diffuse colour, which already includes the (1 - metallic) attenuation
+//   F0, F90           = the reflectance at normal incidence and at grazing angles (1, or a glTF specular factor)
 //   fresnel           = the roughness-aware Fresnel term at the view angle
 //   envBRDF           = the split-sum scale and bias from the BRDF LUT
 //   reflectedRadiance = the radiance along the reflection, with specular occlusion or a screen-space hit already applied
 //   occlusion         = blocked indirect light. It scales the irradiance terms only
-vec3 combineIBL(in vec3 diffuseColour, in vec3 F0, in vec3 fresnel, in vec2 envBRDF,
+vec3 combineIBL(in vec3 diffuseColour, in vec3 F0, in float F90, in vec3 fresnel, in vec2 envBRDF,
                 in vec3 irradiance, in vec3 reflectedRadiance, in float occlusion)
 {
-    const vec3 singleScatter = fresnel * envBRDF.x + vec3(envBRDF.y);
+    const vec3 singleScatter = fresnel * envBRDF.x + vec3(F90 * envBRDF.y);
     const float multiScatterEnergy = 1.f - (envBRDF.x + envBRDF.y);
-    const vec3 averageFresnel = F0 + (vec3(1.f) - F0) / 21.f;
+    const vec3 averageFresnel = F0 + (vec3(F90) - F0) / 21.f;
     const vec3 multiScatter = singleScatter * averageFresnel * multiScatterEnergy / (vec3(1.f) - averageFresnel * multiScatterEnergy);
     const vec3 kD = diffuseColour * (vec3(1.f) - singleScatter - multiScatter);
 

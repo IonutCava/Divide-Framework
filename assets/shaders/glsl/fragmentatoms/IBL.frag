@@ -67,14 +67,15 @@ struct IBLGradients
 // A Fresnel term that dampens rough specular reflections.
 // https://seblagarde.wordpress.com/2011/08/17/hello-world/
 
-vec3 computeFresnelSchlickRoughness(in float cosTheta, in vec3 F0, in float roughness)
+// F90 is the reflectance at grazing angles: 1, or a glTF dielectric's specular factor
+vec3 computeFresnelSchlickRoughness(in float cosTheta, in vec3 F0, in float F90, in float roughness)
 {
-    return F0 + (max(vec3(1.f - roughness), F0) - F0) * pow(Saturate(1.f - cosTheta), 5.f);
+    return F0 + (max(vec3(F90 * (1.f - roughness)), F0) - F0) * pow(Saturate(1.f - cosTheta), 5.f);
 }
 
-vec3 computeFresnelSchlickRoughness(in vec3 H, in vec3 V, in vec3 F0, in float roughness)
+vec3 computeFresnelSchlickRoughness(in vec3 H, in vec3 V, in vec3 F0, in float F90, in float roughness)
 {
-    return computeFresnelSchlickRoughness( Saturate( dot( H, V ) ), F0, roughness);
+    return computeFresnelSchlickRoughness( Saturate( dot( H, V ) ), F0, F90, roughness);
 }
 
 //ref: https://github.com/urho3d/Urho3D/blob/master/bin/CoreData/Shaders/GLSL/IBL.glsl
@@ -182,8 +183,8 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
 
     const vec2 envBRDF = textureGrad(texBRDFLut, vec2(NdotV, material._roughness), gradients._brdfDx, gradients._brdfDy).rg;
 
-    const vec3 fresnel = computeFresnelSchlickRoughness(NdotV, material._F0, material._roughness);
-    return combineIBL(material._diffuseColour, material._F0, fresnel, envBRDF, irradiance, reflectedRadiance, occlusion);
+    const vec3 fresnel = computeFresnelSchlickRoughness(NdotV, material._F0, material._F90, material._roughness);
+    return combineIBL(material._diffuseColour, material._F0, material._F90, fresnel, envBRDF, irradiance, reflectedRadiance, occlusion);
 }
 
 #else //SHADING_MODE_PBR

@@ -67,7 +67,7 @@ These follow established practice and stand unless the user overrides them.
 | Material | `BumpMethod` packed into `_data.z` byte 0, `parallaxFactor` into `_emissiveAndParallax.a`. `_data.z` bytes 2 and 3 are written as 0. Shaders only test `BUMP_NONE`. | `Material::getData`, `nodeDataDefinition.cmn`, `getNormalWV` in `materialData.frag` |
 | Material | `COMPUTE_TBN` needs a normal texture and a `bumpMethod` other than `NONE` | `Material::computeAndAppendShaderDefines` |
 | Import | Assimp `DISPLACEMENT`, and `HEIGHT` when a normal map exists, load into `HEIGHTMAP` and set `PARALLAX`. `HEIGHT` without a normal map is loaded **as a normal map**. `AI_MATKEY_BUMPSCALING` is copied into `parallaxFactor`. | `DVDConverter.cpp` |
-| Import cache | Import data serialises `bumpMethod` and `parallaxFactor` | `MeshImporter.cpp`, `BYTE_BUFFER_VERSION` |
+| Import cache | Import data serialises `bumpMethod` and `parallaxFactor` | `MeshImporter.cpp`, `Import::GEOMETRY_CACHE_VERSION_HISTORY` |
 | Slot reuse | `HEIGHTMAP` (`texHeight`, `PER_DRAW` 3) holds the terrain heightfield and the sky's weather texture | `Terrain::load`, `Sky.cpp` |
 | Pre-pass | Normals target is RGBA16F, alpha documented as unused and written as 1 | `GFXDevice.cpp`, `prePass.frag` |
 | Main pass | Forced early fragment tests except in the alpha-tested pass; `EQUAL` test | `material.glsl`, `Material::getOrCreateRenderStateBlock` |
@@ -204,7 +204,7 @@ These follow established practice and stand unless the user overrides them.
   - `HEIGHT` is height only when a `NORMALS` or `NORMAL_CAMERA` texture also exists. Otherwise it stays the normal map, through the existing `convertHeightToBumpMap` path, because OBJ `map_bump` arrives as `HEIGHT`.
   - Set `PARALLAX_OCCLUSION` when height is found. Height without a normal map needs no generated normal.
   - Stop copying `AI_MATKEY_BUMPSCALING` into `parallaxFactor`.
-- [ ] If the import data in `MeshImporter.cpp` changes, bump `BYTE_BUFFER_VERSION`.
+- [ ] If the import data in `MeshImporter.cpp` changes, bump the geometry cache version (append to `Import::GEOMETRY_CACHE_VERSION_HISTORY`).
 - [ ] Material XML: height uses the existing `texture.HEIGHTMAP` entry; check `Material::saveTextureDataToXML` and `loadTextureDataFromXML` round-trip it with its channel mapping.
 - [ ] `PropertyWindow.cpp`: bump method combo and the three flags, each with the existing "apply to all" button.
 - [ ] Missing and broken height follows the contract: checker placeholder and one log line, or POM compiled out and one log line.
@@ -271,7 +271,7 @@ Lives in the [decals plan](clustered-decals-plan.md#pr-5-parallax-occlusion-mapp
 
 **Depends on.** PR-6.
 
-- [ ] Import always computes per-vertex normal curvature along the tangent and bitangent (Rusinkiewicz 2004, *Estimating Curvatures and Their Derivatives on Triangle Meshes*) and keeps it in the import cache (`BYTE_BUFFER_VERSION` bump). Import cannot know which materials will opt in, because material XML and the editor apply later.
+- [ ] Import always computes per-vertex normal curvature along the tangent and bitangent (Rusinkiewicz 2004, *Estimating Curvatures and Their Derivatives on Triangle Meshes*) and keeps it in the import cache (geometry cache version bump). Import cannot know which materials will opt in, because material XML and the editor apply later.
 - [ ] `VertexBuffer` gains an optional second stream. It stores one interleaved `Vertex` stream today, shared by all submeshes of a `Mesh`. The curvature stream holds two half floats at `AttribLocation::GENERIC` for the whole buffer.
 - [ ] Create the stream when any submesh's material has an active silhouette option, and free it when none does. Queue the change for frame start or end, never mid-frame.
 - [ ] `Sphere3D` supplies 1/r analytically. `Box3D` and `Quad3D` supply no stream and rely on UV bounds.

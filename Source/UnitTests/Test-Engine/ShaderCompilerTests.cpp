@@ -333,9 +333,13 @@ namespace
 
     namespace PBRTermsFixture
     {
+        using vec3 = float3;
         using std::max;
         using std::min;
         using std::sqrt;
+
+        // GLSL min works per component; std::min would pick one whole vector.
+        vec3 min( const vec3& a, const vec3& b ) { return vec3{ min( a.x, b.x ), min( a.y, b.y ), min( a.z, b.z ) }; }
 
         constexpr F32 INV_M_PI = 0.31830988618379067153f;
         constexpr F32 SPECULAR_AA_PIXEL_VARIANCE = Config::SPECULAR_AA_PIXEL_VARIANCE;
@@ -425,6 +429,43 @@ TEST_CASE( "Direct lighting terms use the squared roughness and never reflect mo
     }
 }
 
+TEST_CASE( "A glTF dielectric's F0 follows its IOR, specular colour and specular factor", "[shader][pbr]" )
+{
+    using namespace PBRTermsFixture;
+
+    const auto checkF0 = []( const float3& actual, const float3& expected )
+    {
+        CHECK( actual.r == Catch::Approx( expected.r ).margin( 1e-6f ) );
+        CHECK( actual.g == Catch::Approx( expected.g ).margin( 1e-6f ) );
+        CHECK( actual.b == Catch::Approx( expected.b ).margin( 1e-6f ) );
+    };
+    const float3 white{ 1.f };
+
+    SECTION( "The glTF defaults give the 0.04 every other material uses" )
+    {
+        checkF0( DielectricF0( 1.5f, white, 1.f ), float3{ 0.04f } );
+    }
+    SECTION( "The IOR sets the reflectance: none at 1, a diamond's at 2.42, all of it at 0" )
+    {
+        checkF0( DielectricF0( 1.f, white, 1.f ), float3{ 0.f } );
+        checkF0( DielectricF0( 1.33f, white, 1.f ), float3{ Squared( 0.33f / 2.33f ) } );
+        checkF0( DielectricF0( 2.42f, white, 1.f ), float3{ Squared( 1.42f / 3.42f ) } );
+        checkF0( DielectricF0( 0.f, white, 1.f ), float3{ 1.f } );
+    }
+    SECTION( "The colour tints the reflectance and may exceed 1; only the product is clamped" )
+    {
+        checkF0( DielectricF0( 1.5f, float3{ 1.f, 1.f, 0.f }, 1.f ), float3{ 0.04f, 0.04f, 0.f } );
+        checkF0( DielectricF0( 1.5f, float3{ 13.276f }, 1.f ), float3{ 0.04f * 13.276f } );
+        checkF0( DielectricF0( 1.5f, float3{ 25.f }, 1.f ), float3{ 1.f } );
+    }
+    SECTION( "The factor scales the clamped reflectance" )
+    {
+        checkF0( DielectricF0( 1.5f, white, 0.f ), float3{ 0.f } );
+        checkF0( DielectricF0( 1.5f, white, 0.25f ), float3{ 0.01f } );
+        checkF0( DielectricF0( 1.5f, float3{ 25.f }, 0.5f ), float3{ 0.5f } );
+    }
+}
+
 TEST_CASE( "Specular anti-aliasing widens roughness by how far the normal turns across a pixel", "[shader][pbr]" )
 {
     using namespace PBRTermsFixture;
@@ -490,14 +531,14 @@ TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected ra
 
     SECTION( "A white metal in a white furnace reflects everything at any roughness" )
     {
-        checkColour( combineIBL( black, white, white, smoothBRDF, white, white, 1.f ), white );
-        checkColour( combineIBL( black, white, white, roughBRDF, white, white, 1.f ), white );
+        checkColour( combineIBL( black, white, 1.f, white, smoothBRDF, white, white, 1.f ), white );
+        checkColour( combineIBL( black, white, 1.f, white, roughBRDF, white, white, 1.f ), white );
     }
     SECTION( "A white dielectric never reflects more than it receives, and a rough one gets its lost specular back" )
     {
         const float3 diffuse{ 0.96f };
         const float3 F0{ 0.04f };
-        const float3 result = combineIBL( diffuse, F0, F0, roughBRDF, white, white, 1.f );
+        const float3 result = combineIBL( diffuse, F0, 1.f, F0, roughBRDF, white, white, 1.f );
         const F32 singleScatterOnly = 0.04f * roughBRDF.x + roughBRDF.y;
         CHECK( result.r <= 1.f );
         CHECK( result.r > singleScatterOnly + 0.96f * ( 1.f - singleScatterOnly ) );
@@ -507,7 +548,22 @@ TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected ra
         const float3 reflected{ 10.f, 6.f, 2.f };
         const float3 F0{ 0.5f };
         const float3 singleScatter = F0 * roughBRDF.x + float3{ roughBRDF.y };
-        checkColour( combineIBL( float3{ 0.3f }, F0, F0, roughBRDF, white, reflected, 0.f ), singleScatter * reflected );
+        checkColour( combineIBL( float3{ 0.3f }, F0, 1.f, F0, roughBRDF, white, reflected, 0.f ), singleScatter * reflected );
+    }
+    SECTION( "A glTF dielectric with no specular sends everything it receives to its diffuse lobe" )
+    {
+        const float3 diffuse{ 0.5f };
+        checkColour( combineIBL( diffuse, black, 0.f, black, roughBRDF, white, white, 1.f ), diffuse );
+        checkColour( combineIBL( diffuse, black, 0.f, black, smoothBRDF, white, float3{ 8.f }, 1.f ), diffuse );
+    }
+    SECTION( "A lower grazing reflectance removes reflected light and never adds any" )
+    {
+        const float3 diffuse{ 0.96f };
+        const float3 F0{ 0.01f };
+        const float3 full = combineIBL( diffuse, F0, 1.f, F0, roughBRDF, black, white, 1.f );
+        const float3 quarter = combineIBL( diffuse, F0, 0.25f, F0, roughBRDF, black, white, 1.f );
+        CHECK( quarter.r < full.r );
+        CHECK( quarter.r == Catch::Approx( 0.01f * roughBRDF.x + 0.25f * roughBRDF.y ) );
     }
     SECTION( "Specular occlusion stays between none and all" )
     {

@@ -19,6 +19,7 @@ struct PBRMaterial
     vec4  _specular;
     vec3  _diffuseColour;
     vec3 _F0;
+    float _F90;
     vec3  _emissive;
     float _occlusion;
     float _metallic;
@@ -50,9 +51,7 @@ DESCRIPTOR_SET_RESOURCE(PER_PASS, 0) uniform sampler2D texSceneNormals;
 #include "utility.frag"
 #include "texturing.frag"
 
-#if defined(USE_SPECULAR_AA)
 #include "pbrTerms.cmn"
-#endif //USE_SPECULAR_AA
 
 #if defined(COMPUTE_TBN)
 #include "bumpMapping.frag"
@@ -238,11 +237,15 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     material._metallic = Saturate(DecalApply1(decalMetalness, material._metallic));
     const vec3 albedoIn = albedo + dvd_Ambient(matData);
 
-    const vec3 dielectricSpecular = vec3(0.04f);
+    const float dielectricSpecularFactor = 1.f;
+    const vec3 dielectricSpecular = DielectricF0(1.5f, vec3(1.f), dielectricSpecularFactor);
     const vec3 black = vec3(0.f);
 
-    material._diffuseColour = mix(albedoIn * (vec3(1.f) - dielectricSpecular), black, material._metallic);
+    // glTF weighs a dielectric's diffuse by the strongest channel of its specular reflectance
+    const float dielectricSpecularMax = max(dielectricSpecular.r, max(dielectricSpecular.g, dielectricSpecular.b));
+    material._diffuseColour = mix(albedoIn * (1.f - dielectricSpecularMax), black, material._metallic);
     material._F0 = mix(dielectricSpecular, albedoIn, material._metallic);
+    material._F90 = mix(dielectricSpecularFactor, 1.f, material._metallic);
 
     return material;
 }

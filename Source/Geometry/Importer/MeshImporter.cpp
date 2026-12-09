@@ -303,6 +303,9 @@ namespace Import
         dataOut << ambient();
         dataOut << specular();
         dataOut << specGloss();
+        dataOut << dielectricSpecularColour();
+        dataOut << dielectricSpecularFactor();
+        dataOut << ior();
         dataOut << CLAMPED_01(metallic());
         dataOut << CLAMPED_01(roughness());
         dataOut << CLAMPED_01(parallaxFactor());
@@ -341,6 +344,9 @@ namespace Import
         dataIn >> tempColourRGB;  ambient(tempColourRGB);
         dataIn >> tempColourRGBA; specular(tempColourRGBA);
         dataIn >> tempSG; specGloss(tempSG);
+        dataIn >> tempColourRGB;  dielectricSpecularColour(tempColourRGB);
+        dataIn >> temp2; dielectricSpecularFactor(temp2);
+        dataIn >> temp2; ior(temp2);
         dataIn >> temp2; metallic(temp2);
         dataIn >> temp2; roughness(temp2);
         dataIn >> temp2; parallaxFactor(temp2);

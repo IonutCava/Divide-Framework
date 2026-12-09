@@ -40,10 +40,16 @@ Geometry cache files sit directly in the geometry cache folder. A model in a
 sub-folder of `assets/models/` gets a flat cache name with its path separators
 replaced by underscores (`loadMeshDataFromFile`).
 
-The cache holds the imported materials as well as the geometry. Bump
-`BYTE_BUFFER_VERSION` in `MeshImporter.cpp` when a change to `DVDConverter`
-alters what an import produces, materials included, so existing caches are
-rebuilt from the source model.
+The cache holds the imported materials as well as the geometry. Bump the
+geometry cache version when a change to `DVDConverter` alters what an import
+produces, materials included, so existing caches are rebuilt from the source
+model. The version is the newest entry of
+`Import::GEOMETRY_CACHE_VERSION_HISTORY` in `MeshImporter.h`: bump it by
+appending an entry with the next number and the change. Two branches that bump
+in parallel append at the same line, so git reports a merge conflict, and a
+`static_assert` rejects a history whose versions do not strictly increase. The
+later branch therefore renumbers rather than shipping a second layout under a
+version that is already in use.
 
 Submesh and material resources carry the model's asset path in their
 descriptor (`MeshImporter::loadMesh`, `loadSubMeshMaterial`), and a material
@@ -118,6 +124,16 @@ authored. What `DVDConverter` does for glTF, and what it cannot do yet:
   these zero-area triangles, and a Draco file can import with slightly fewer
   triangles than its uncompressed source. An Assimp build without the feature
   fails the import with "Draco mesh compression not supported".
+- **Assimp patches:** the overlay port (`Source/CMakeHelpers/OverlayPorts/assimp/`)
+  patches two Assimp 6.0.5 behaviours that break `KHR_materials_specular`.
+  `validate-sparse-texture-slots.patch` lets `aiProcess_ValidateDataStructure`,
+  which Debug builds run, accept a texture type whose slots have a gap: the glTF
+  importer always puts the specular colour texture in slot 1 and the strength
+  texture in slot 0, so a material with only the colour texture failed
+  validation and the import was rejected (`SpecularTest`). Only a slot used
+  twice is still an error. `gltf-specular-keep-zero-factor.patch` keeps the
+  extension when its `specularFactor` is 0 and its colour is white; Assimp
+  dropped it, so the material got the default specular instead of none.
 
 Known gaps. A model that needs one of these is drawn without it:
 
