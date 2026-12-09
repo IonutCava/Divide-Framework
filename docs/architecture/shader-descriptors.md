@@ -394,35 +394,62 @@ reference to.
   program loaded before the scene), and which would otherwise never free a slot
   and stall every cold run at the 60 s cap. The in-flight count is an atomic that
   replay alone updates, from loader threads, never from a main-thread callback.
-- **Own references.** Each `CreateResource` call returns a reference the
-  request owns, and on a failed load the main-thread callback releases that
-  reference with `deallocate`, which frees the program when it was the last
-  one. Right after `CreateResource` returns, replay therefore takes its own
-  reference with `GetResourceRef`, and it reads a program's state only through a
-  handle it holds a reference to. `GetResourceRef` returns the handle unchanged
-  even when the program is already gone, so replay checks that `Get( handle )` is
-  not null after taking the reference and counts a null as failed; the window
-  between the two calls cannot be closed with this API and the check makes it
-  harmless. A failed program's own reference is released at once (and the request
-  reference too when no callback will release it, as for a cache hit of an
-  already failed program); the others are released at the reveal plus a few
-  frames.
+- **Request reference and own reference.** Replay calls the overload
+  `CreateResource( descriptor, wasInCache, taskCounter )`, because the ownership
+  rule below depends on `wasInCache`. Each call returns a reference that the
+  request owns, and right after it returns replay takes a second reference of its
+  own with `GetResourceRef`. Replay's own reference is separate and replay always
+  releases it. What happens to the request reference depends on the case:
+  - **Cache miss, load succeeds.** No callback releases the request reference.
+    Replay releases it at the reveal plus a few frames.
+  - **Cache miss, load fails.** The main-thread completion callback releases it
+    (`deallocate` in `ResourceCache::LoadResource`'s callback). Replay must never
+    release it: releasing it twice frees the program before the queued callback
+    reads it.
+  - **Cache hit, in any state.** No callback ever releases the request reference,
+    even if another requester's build later fails. Replay always releases it
+    itself.
+  - **`Get( handle )` is null after `GetResourceRef`.** The program is already
+    gone and `GetResourceRef` took nothing, so replay releases nothing; it counts
+    the program as failed.
+
+  `GetResourceRef` is generation-checked, and it returns the handle unchanged
+  even when the program is gone, so replay reads a program's state only after the
+  null check above. The window before its reference exists is harmless for that
+  reason. A failed program's own reference is released at once, so that later
+  requests for the same hash stop receiving the failed object as a cache hit once
+  the release is processed. Releases use the default deferred
+  `DestroyResource` (`immediate = false`), which queues the handle and drains it
+  in `ResourceCache::OnFrameEnd` on the main thread. During master's synchronous
+  load no frame ends, so a failed program stays in the cache until the load
+  returns; under #194 the loading frames drain it.
 - **Load call.** Replay builds a `ResourceDescriptor<ShaderProgram>` with
-  `waitForReady( false )` and calls the `CreateResource( descriptor, taskCounter )`
-  overload, exactly as `ShaderComputeQueue::processLocked` does. The default
+  `waitForReady( false )`, like `ShaderComputeQueue::processLocked`. The default
   `waitForReady( true )` queues the load at `TaskPriority::REALTIME`, which
   builds inline under `ResourceLoadLock` on the calling thread, serialising replay
   and turning the in-flight limit into a no-op. The task counter is not the
   throttle, and it does not mean the programs are ready: a cache hit decrements
-  it at once while another requester may still be building that program. Zero
-  means only that every request has been issued and none is in flight.
-- **The gate checks every handle.** The main thread never waits on replay. The
-  reveal gate asks whether replay has issued everything and then checks every
-  held handle for `RES_LOADED` or a failed state, so a program that
-  `ShaderComputeQueue` requested first, or any other requester is still building,
-  keeps the gate closed until its `postLoad` has run. The per-handle check rescans
-  only handles not yet settled, so its cost shrinks as programs settle and it
-  stays inside the 1 ms per-frame bookkeeping budget.
+  it at once while another requester may still be building that program.
+- **All-issued flag.** The task counter is 0 before the first replay run and
+  again between runs after a batch of cache hits, so a gate on `taskCounter == 0`
+  would reveal with no warm-up. Replay therefore keeps an atomic "all requests
+  issued" flag. It stores the flag with release semantics after the last request
+  is issued, and the gate reads it with acquire semantics. The same store
+  publishes the held-handle list to the main thread: the list is fixed before the
+  flag is set and is not modified afterwards, so the gate may read it without a
+  lock. A record with no programs sets the flag at once. Only with the flag set
+  does a zero counter mean "none in flight".
+- **The gate reads state without a reference.** The main thread never waits on
+  replay. Once the flag is set, the reveal gate checks every held handle with
+  `ResourceCache::Inspect`, which reads the state under the pool's shared lock and
+  returns `RES_UNKNOWN` for a handle that has been freed. It never goes through
+  `Get`, because replay may release a failed program from a loader thread at any
+  time. A handle that `Inspect` reports as `RES_LOADED`, or in a failed state, or
+  as `RES_UNKNOWN` (freed or released) is settled; any other state keeps the gate
+  closed. A freed handle counts as settled and failed, so a failed program cannot
+  hold the gate until the 60 s cap. The check rescans only handles that are not
+  yet settled, so its cost shrinks as programs settle and it stays inside the 1 ms
+  per-frame bookkeeping budget.
 
 ### Reveal cap
 
