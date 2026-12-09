@@ -39,6 +39,8 @@ bool Configuration::fromXML(const ResourcePath& xmlFilePath, const char* fileNam
         GET_PARAM(runtime.enableEditor);
         GET_PARAM(runtime.targetDisplay);
         GET_PARAM(runtime.targetRenderingAPI);
+        GET_PARAM(runtime.preferredGPU);
+        GET_PARAM(runtime.preferredGPUName);
         GET_PARAM(runtime.maxWorkerThreads);
         GET_PARAM(runtime.assetLoaderThreads);
         GET_PARAM(runtime.windowedMode);
@@ -235,6 +237,8 @@ bool Configuration::toXML(const ResourcePath& xmlFilePath, const char* fileName 
     PUT_PARAM(runtime.enableEditor);
     PUT_PARAM(runtime.targetDisplay);
     PUT_PARAM(runtime.targetRenderingAPI);
+    PUT_PARAM(runtime.preferredGPU);
+    PUT_PARAM(runtime.preferredGPUName);
     PUT_PARAM(runtime.maxWorkerThreads);
     PUT_PARAM(runtime.assetLoaderThreads);
     PUT_PARAM(runtime.windowedMode);

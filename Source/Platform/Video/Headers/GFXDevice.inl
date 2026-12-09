@@ -165,6 +165,16 @@ inline void GFXDevice::OverrideDeviceInformation(const DeviceInformation& info) 
     s_deviceInformation = info;
 }
 
+inline const GPUSelectionState& GFXDevice::GetGPUSelection() noexcept
+{
+    return s_gpuSelection;
+}
+
+inline void GFXDevice::OverrideGPUSelection(const GPUSelectionState& state)
+{
+    s_gpuSelection = state;
+}
+
 inline bool GFXDevice::IsSubmitCommand(const GFX::CommandType type) noexcept
 {
     return type == GFX::CommandType::DISPATCH_SHADER_TASK ||
