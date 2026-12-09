@@ -1,5 +1,8 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/Material.h"
+#include "Headers/LegacyMaterialConversion.h"
+
+#include "Utility/Headers/ImageTools.h"
 
 namespace Divide {
 
@@ -166,7 +169,6 @@ void Material::Properties::saveToXML(const std::string& entryName, boost::proper
     pt.put(entryName + ".specular.<xmlattr>.r", specular().r);
     pt.put(entryName + ".specular.<xmlattr>.g", specular().g);
     pt.put(entryName + ".specular.<xmlattr>.b", specular().b);
-    pt.put(entryName + ".specular.<xmlattr>.a", shininess());
 
     pt.put(entryName + ".specular_factor", specGloss().x);
     pt.put(entryName + ".glossiness_factor", specGloss().y);
@@ -200,7 +202,9 @@ void Material::Properties::saveToXML(const std::string& entryName, boost::proper
 
 void Material::Properties::loadFromXML(const std::string& entryName, const boost::property_tree::ptree& pt)
 {
-    shadingMode(TypeUtil::StringToShadingMode(pt.get<std::string>(entryName + ".shadingMode", TypeUtil::ShadingModeToString(shadingMode()))));
+    const std::string shadingModeName = pt.get<std::string>(entryName + ".shadingMode", TypeUtil::ShadingModeToString(shadingMode()));
+    const bool legacyBlinnPhong = shadingModeName == LegacyMaterial::BLINN_PHONG_NAME;
+    shadingMode(legacyBlinnPhong ? ShadingMode::PBR_MR : TypeUtil::StringToShadingMode(shadingModeName));
     skinningMode(TypeUtil::StringToSkinningMode(pt.get<std::string>(entryName + ".skinningMode", TypeUtil::SkinningModeToString(skinningMode()))));
 
     baseColour(FColour4(pt.get<F32>(entryName + ".colour.<xmlattr>.r", baseColour().r),
@@ -220,14 +224,28 @@ void Material::Properties::loadFromXML(const std::string& entryName, const boost
                       pt.get<F32>(entryName + ".specular.<xmlattr>.g", specular().g),
                       pt.get<F32>(entryName + ".specular.<xmlattr>.b", specular().b)));
 
-    shininess(pt.get<F32>(entryName + ".specular.<xmlattr>.a", shininess()));
-
     specGloss(SpecularGlossiness(pt.get<F32>(entryName + ".specular_factor", specGloss().x),
                                  pt.get<F32>(entryName + ".glossiness_factor", specGloss().y)));
 
     metallic(pt.get<F32>(entryName + ".metallic", metallic()));
 
     roughness(pt.get<F32>(entryName + ".roughness", roughness()));
+
+    if (legacyBlinnPhong)
+    {
+        const F32 exponent = LegacyMaterial::SavedShininessToExponent(pt.get<F32>(entryName + ".specular.<xmlattr>.a", 0.f));
+        // Blinn-Phong scaled the highlight by the specular map. Material::loadTextureDataFromXML does not load it.
+        const std::string specularMapNode = entryName + ".texture." + TypeUtil::TextureSlotToString(TextureSlot::SPECULAR);
+        const std::string specularMapName = pt.get<std::string>(specularMapNode + ".name", "");
+        const std::string specularMapPath = pt.get<std::string>(specularMapNode + ".path", "");
+        FColour3 specularMapAverage{ 1.f };
+        if (!specularMapName.empty() && !ImageTools::AverageColour(ResourcePath{ specularMapPath }, specularMapName, specularMapAverage))
+        {
+            specularMapAverage.set(1.f);
+        }
+        metallic(0.f);
+        roughness(LegacyMaterial::Roughness(specular() * specularMapAverage, exponent));
+    }
 
     doubleSided(pt.get<bool>(entryName + ".doubleSided", doubleSided()));
 

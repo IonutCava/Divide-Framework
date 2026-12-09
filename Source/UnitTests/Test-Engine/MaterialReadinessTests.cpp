@@ -9,6 +9,7 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Geometry/Material/Headers/LegacyMaterialConversion.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Material/Headers/ShaderComputeQueue.h"
 #include "Managers/Headers/ProjectManager.h"
@@ -838,6 +839,129 @@ namespace Divide
 
         material.properties().specularAntiAliasing( false );
         CHECK( needsNewShader() );
+    }
+
+    TEST_CASE( "Blinn-Phong exponents convert to the GGX roughness of the same lobe width", "[materials][pbr]" )
+    {
+        using namespace LegacyMaterial;
+
+        CHECK( BlinnPhongExponentToRoughness( 0.f ) == Catch::Approx( 1.f ) );
+        CHECK( BlinnPhongExponentToRoughness( -5.f ) == Catch::Approx( 1.f ) );
+        CHECK( BlinnPhongExponentToRoughness( 1000.f ) == Catch::Approx( 0.2114f ).margin( 1e-4f ) );
+
+        F32 previous = 2.f;
+        for ( const F32 exponent : { 0.f, 1.f, 5.f, 20.f, 60.f, 150.f, 400.f, 1000.f, 8192.f } )
+        {
+            CAPTURE( exponent );
+            const F32 roughness = BlinnPhongExponentToRoughness( exponent );
+            CHECK( roughness < previous );
+            CHECK( roughness > 0.f );
+            CHECK( roughness <= 1.f );
+            // GGX alpha is roughness squared; a Blinn-Phong lobe of exponent n matches alpha^2 = 2 / (n + 2).
+            const F32 alpha = roughness * roughness;
+            CHECK( alpha * alpha * (exponent + 2.f) == Catch::Approx( 2.f ) );
+            previous = roughness;
+        }
+
+        CHECK( SavedShininessToExponent( 0.f ) == Catch::Approx( 0.f ) );
+        CHECK( SavedShininessToExponent( SAVED_SHININESS_RANGE ) == Catch::Approx( AUTHORED_SHININESS_RANGE ) );
+        CHECK( SavedShininessToExponent( -1.f ) == Catch::Approx( 0.f ) );
+
+        CHECK( Roughness( FColour3{ 0.f, 0.f, 0.f }, 1000.f ) == Catch::Approx( 1.f ) );
+        CHECK( Roughness( FColour3{ 0.5f / 255.f, 0.f, 0.f }, 1000.f ) == Catch::Approx( 1.f ) );
+        CHECK( Roughness( FColour3{ 1.f, 1.f, 1.f }, 98.f ) == Catch::Approx( BlinnPhongExponentToRoughness( 98.f ) ) );
+        CHECK( Roughness( FColour3{ 1.f, 1.f, 1.f }, 0.f ) == Catch::Approx( 1.f ) );
+    }
+
+    TEST_CASE( "A dimmer Blinn-Phong highlight converts to a rougher surface with the same peak", "[materials][pbr]" )
+    {
+        using namespace LegacyMaterial;
+
+        // The normalised Blinn-Phong peak is k (n + 8) / (8 pi): half the intensity at n = 92 peaks like white at n = 42.
+        CHECK( EffectiveExponent( FColour3{ 0.5f, 0.5f, 0.5f }, 92.f ) == Catch::Approx( 42.f ) );
+        CHECK( EffectiveExponent( FColour3{ 1.f, 1.f, 1.f }, 92.f ) == Catch::Approx( 92.f ) );
+        // The brightest channel sets the intensity.
+        CHECK( EffectiveExponent( FColour3{ 0.f, 0.f, 0.5f }, 92.f ) == Catch::Approx( 42.f ) );
+        // A highlight too dim to beat the widest lobe is fully rough; black specular is the limit.
+        CHECK( EffectiveExponent( FColour3{ 0.2f, 0.2f, 0.2f }, 20.f ) == Catch::Approx( 0.f ) );
+        CHECK( EffectiveExponent( FColour3{ 0.f, 0.f, 0.f }, 1000.f ) == Catch::Approx( 0.f ) );
+        CHECK( EffectiveExponent( FColour3{ 1.f, 1.f, 1.f }, -5.f ) == Catch::Approx( 0.f ) );
+
+        F32 previous = 2.f;
+        for ( const F32 intensity : { 0.f, 0.1f, 0.25f, 0.5f, 0.75f, 1.f } )
+        {
+            CAPTURE( intensity );
+            const F32 roughness = Roughness( FColour3{ intensity, intensity, intensity }, 150.f );
+            CHECK( roughness <= previous );
+            previous = roughness;
+        }
+        CHECK( Roughness( FColour3{ 0.5f, 0.5f, 0.5f }, 92.f ) == Catch::Approx( BlinnPhongExponentToRoughness( 42.f ) ) );
+    }
+
+    TEST_CASE( "Node XML saved with Blinn-Phong shading loads as metallic-roughness", "[materials]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "legacy-xml-test" } };
+        boost::property_tree::ptree tree;
+        material.saveToXML( "Material", tree );
+
+        tree.put( "Material.shadingMode", LegacyMaterial::BLINN_PHONG_NAME );
+        tree.put( "Material.specular.<xmlattr>.r", 1.f );
+        tree.put( "Material.specular.<xmlattr>.g", 1.f );
+        tree.put( "Material.specular.<xmlattr>.b", 1.f );
+        // The old 0-255 scale: 25.5 is the authored exponent 100.
+        tree.put( "Material.specular.<xmlattr>.a", 25.5f );
+        tree.put( "Material.metallic", 0.5f );
+        tree.put( "Material.roughness", 0.2f );
+
+        Material loaded{ ResourceDescriptor<Material>{ "legacy-xml-load-test" } };
+        loaded.loadFromXML( "Material", tree );
+        CHECK( loaded.properties().shadingMode() == ShadingMode::PBR_MR );
+        CHECK( loaded.properties().metallic() == Catch::Approx( 0.f ) );
+        CHECK( loaded.properties().roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 100.f ) ) );
+
+        // A black specular colour had no highlight.
+        tree.put( "Material.specular.<xmlattr>.r", 0.f );
+        tree.put( "Material.specular.<xmlattr>.g", 0.f );
+        tree.put( "Material.specular.<xmlattr>.b", 0.f );
+        Material matte{ ResourceDescriptor<Material>{ "legacy-xml-matte-test" } };
+        matte.loadFromXML( "Material", tree );
+        CHECK( matte.properties().shadingMode() == ShadingMode::PBR_MR );
+        CHECK( matte.properties().roughness() == Catch::Approx( 1.f ) );
+
+        // Saving writes the converted material and drops the shininess.
+        boost::property_tree::ptree saved;
+        loaded.saveToXML( "Material", saved );
+        CHECK( saved.get<std::string>( "Material.shadingMode" ) == "PBR_MR" );
+        CHECK_FALSE( saved.get_optional<F32>( "Material.specular.<xmlattr>.a" ).has_value() );
+
+        // A saved specular map scales the intensity by its mean and is not loaded. The stripes average 0.5,
+        // so white specular at exponent 100 converts to exponent 0.5 * 108 - 8 = 46.
+        tree.put( "Material.specular.<xmlattr>.r", 1.f );
+        tree.put( "Material.specular.<xmlattr>.g", 1.f );
+        tree.put( "Material.specular.<xmlattr>.b", 1.f );
+        tree.put( "Material.texture.SPECULAR.name", "legacy_specular_stripes.png" );
+        tree.put( "Material.texture.SPECULAR.path", "assets/textures/legacymaterials" );
+        Material mapped{ ResourceDescriptor<Material>{ "legacy-xml-specular-map-test" } };
+        mapped.loadFromXML( "Material", tree );
+        CHECK( mapped.properties().roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 46.f ) ) );
+        CHECK( mapped.getTexture( TextureSlot::SPECULAR ) == INVALID_HANDLE<Texture> );
+    }
+
+    TEST_CASE( "Specular-glossiness materials keep their specular colour and glossiness through XML", "[materials]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "spec-gloss-test" } };
+        material.properties().shadingMode( ShadingMode::PBR_SG );
+        material.properties().specular( FColour3{ 1.f, 0.71f, 0.29f } );
+        material.properties().specGloss( Material::SpecularGlossiness{ 1.f, 0.7f } );
+
+        boost::property_tree::ptree tree;
+        material.saveToXML( "Material", tree );
+
+        Material loaded{ ResourceDescriptor<Material>{ "spec-gloss-load-test" } };
+        loaded.loadFromXML( "Material", tree );
+        CHECK( loaded.properties().shadingMode() == ShadingMode::PBR_SG );
+        CHECK( loaded.properties().specular().g == Catch::Approx( 0.71f ) );
+        CHECK( loaded.properties().specGloss().y == Catch::Approx( 0.7f ) );
     }
 
     TEST_CASE( "Specular anti-aliasing compiles into the passes that compute roughness", "[materials][shader]" )

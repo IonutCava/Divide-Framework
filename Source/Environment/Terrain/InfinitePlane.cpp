@@ -51,7 +51,7 @@ namespace Divide
         Handle<Material> planeMaterial = CreateResource( planeMaterialDescriptor );
         ResourcePtr<Material> planeMaterialPtr = Get(planeMaterial);
 
-        planeMaterialPtr->properties().shadingMode( ShadingMode::BLINN_PHONG );
+        planeMaterialPtr->properties().shadingMode( ShadingMode::PBR_MR );
         planeMaterialPtr->properties().baseColour( FColour4( DefaultColours::WHITE.rgb * 0.5f, 1.0f ) );
         planeMaterialPtr->properties().roughness( 1.0f );
         planeMaterialPtr->properties().isStatic( true );

@@ -719,6 +719,19 @@ namespace Divide
         CHECK( invisible.hasTranslucency() );
     }
 
+    TEST_CASE( "Image averages are the mean of the stored RGB values", "[image_data][materials]" )
+    {
+        // Tools/GenerateLegacyMaterialScene.py writes 16-row white and black stripes over 256 rows.
+        const ResourcePath textures = ResourcePath{ "assets" } / "textures" / "legacymaterials";
+        FColour3 average{ -1.f };
+        REQUIRE( ImageTools::AverageColour( textures, "legacy_specular_stripes.png", average ) );
+        CHECK( average.r == Catch::Approx( 0.5f ) );
+        CHECK( average.g == Catch::Approx( 0.5f ) );
+        CHECK( average.b == Catch::Approx( 0.5f ) );
+
+        CHECK_FALSE( ImageTools::AverageColour( textures, "missing_texture.png", average ) );
+    }
+
     TEST_CASE( "Image layers require compatible, complete mip chains", "[image_data][render_smoke]" )
     {
         vector<ImageTools::ImageLayer> layers( 2u );

@@ -196,20 +196,13 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
         return getIBLAmbient(material);
     }
 
-    const float occlusion = getIndirectOcclusion(material);
-    const vec4 reflectionLookup = getReflectionLookup(material._roughness, viewDirectionWV, normalWV, positionW, probeID);
-    const vec3 prefiltered = textureLod(texEnvPrefiltered, reflectionLookup, (material._roughness * REFLECTION_PROBE_MIP_COUNT)).rgb;
-    const vec3 reflectedRadiance = ApplySSR(material._roughness, prefiltered * occlusion);
-
-    // Don't know. Shinnier => more reflective?
-    const float kD = material._specular.a / MAX_SHININESS;
-#if defined(SHADING_MODE_BLINN_PHONG)
+#if defined(SHADING_MODE_FLAT)
+    return vec3(0.f);
+#else //SHADING_MODE_FLAT
     const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
     const vec3 irradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
-    return irradiance * material._diffuseColour * occlusion + easeInQuint(kD) * reflectedRadiance;
-#else //SHADING_MODE_BLINN_PHONG
-    return easeInQuint(kD) * reflectedRadiance;
-#endif //SHADING_MODE_BLINN_PHONG
+    return irradiance * material._diffuseColour * getIndirectOcclusion(material);
+#endif //SHADING_MODE_FLAT
 }
 
 #endif //SHADING_MODE_PBR

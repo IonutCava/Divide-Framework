@@ -230,6 +230,10 @@ struct ImageData final : NonCopyable
     } _sourceDataType;
 };
 
+/// The mean of an 8-bit image's stored RGB values, in [0, 1] and not decoded from sRGB.
+/// Returns false for files stb_image cannot decode, DDS included.
+[[nodiscard]] bool AverageColour( const ResourcePath& path, std::string_view name, FColour3& averageOut );
+
 }  // namespace ImageTools
 }  // namespace Divide
 

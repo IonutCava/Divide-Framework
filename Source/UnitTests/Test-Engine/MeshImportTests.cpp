@@ -7,6 +7,8 @@
 #include "Geometry/Animations/Headers/Bone.h"
 #include "Geometry/Importer/Headers/DVDConverter.h"
 #include "Geometry/Importer/Headers/MeshImporter.h"
+#include "Geometry/Material/Headers/LegacyMaterialConversion.h"
+#include "UnitTests/Test-Engine/ConsoleScope.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
 #include "Graphs/Headers/SceneNode.h"
@@ -107,6 +109,87 @@ namespace Divide
             CHECK( Import::EmissiveFactor( tint, 4.f, true, true ) == FColour3{ 2.f, 1.f, 0.f } );
             CHECK( Import::EmissiveFactor( black, 3.f, true, false ) == FColour3{ 3.f } );
         }
+    }
+
+    TEST_CASE( "Legacy OBJ and Collada materials convert to metallic-roughness at import", "[mesh_import][materials]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ConsoleScope console{};
+
+        // Assertions only log in tests, so a failed one shows up as an error entry
+        string errors;
+        size_t callbackID = Console::BindConsoleOutput( [&errors]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::ERR )
+            {
+                errors.append( entry._text );
+                errors.append( "\n" );
+            }
+        } );
+        SCOPE_EXIT
+        {
+            auto unbound = Console::UnbindConsoleOutput( callbackID );
+            DIVIDE_UNUSED( unbound );
+        };
+
+        // The TestLegacyMaterials content (Tools/GenerateLegacyMaterialScene.py). Material names end in _Ns<exponent>.
+        for ( const auto& [fileName, expectedMaterials] : { std::pair{ "LegacySpheres.obj", 13u }, std::pair{ "LegacySpheres.dae", 7u } } )
+        {
+            CAPTURE( fileName );
+            Assimp::Importer importer;
+            const ResourcePath path = ResourcePath{ "assets" } / "models" / "legacymaterials" / fileName;
+            const aiScene* scene = importer.ReadFile( path.string().c_str(), DVDConverter::ConfigureImporter( importer ) );
+            REQUIRE( scene != nullptr );
+
+            U32 converted = 0u;
+            for ( U32 i = 0u; i < scene->mNumMaterials; ++i )
+            {
+                Import::MaterialData material;
+                DVDConverter::detail::LoadSubMeshMaterial( material, scene, ResourcePath{ "legacymaterials" }, to_U16( i ), Str<128>{ "legacy" }, true );
+                const string name{ material.name().c_str() };
+                const size_t exponentStart = name.rfind( "_Ns" );
+                if ( exponentStart == string::npos )
+                {
+                    // Assimp's OBJ default material
+                    continue;
+                }
+
+                CAPTURE( name.c_str() );
+                const F32 exponent = std::stof( name.substr( exponentStart + 3 ).c_str() );
+                // _Black_ spheres have specular 0 and _Dim_ spheres 0.25. The _Ks_ sphere is white with a specular map of
+                // half-white stripes, which scales its intensity to 0.5. The rest are white.
+                F32 specular = 1.f;
+                if ( name.find( "_Black_" ) != string::npos )
+                {
+                    specular = 0.f;
+                }
+                else if ( name.find( "_Dim_" ) != string::npos )
+                {
+                    specular = 0.25f;
+                }
+                else if ( name.find( "_Ks_" ) != string::npos )
+                {
+                    specular = 0.5f;
+                }
+                const F32 peakMatchedExponent = std::max( specular * (exponent + 8.f) - 8.f, 0.f );
+                CHECK( material.shadingMode() == ShadingMode::PBR_MR );
+                CHECK( material.metallic() == Catch::Approx( 0.f ) );
+                CHECK( material.roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( peakMatchedExponent ) ) );
+                // Conversion folds a specular map into roughness and never binds it.
+                CHECK( material._textures[to_base( TextureSlot::SPECULAR )].textureName().empty() );
+                if ( name.find( "Checker" ) != string::npos )
+                {
+                    CHECK_FALSE( material._textures[to_base( TextureSlot::UNIT0 )].textureName().empty() );
+                }
+                ++converted;
+            }
+            CHECK( converted == expectedMaterials );
+        }
+
+        Console::Flush();
+        INFO( errors.c_str() );
+        CHECK( errors.empty() );
     }
 
     TEST_CASE( "Character import normalization grounds bind and animated poses at the intended sizes", "[mesh_import][render_smoke]" )

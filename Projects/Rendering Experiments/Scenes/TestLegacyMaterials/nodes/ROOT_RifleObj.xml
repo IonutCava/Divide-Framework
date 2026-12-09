@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>rifle.obj</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="6.6" y="0.22" z="2"/>
+        <orientation x="0" y="90" z="0"/>
+        <scale x="0.01" y="0.01" z="0.01"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>

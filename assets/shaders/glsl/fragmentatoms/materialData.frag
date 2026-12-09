@@ -127,19 +127,17 @@ vec4 ApplyTexOperation(in vec4 a, in vec4 b, in uint texOperation) {
     return retColour;
 }
 
+// Specular-glossiness input: rgb is F0, alpha scales the glossiness factor (KHR_materials_pbrSpecularGlossiness texture layout)
 #if defined(USE_CUSTOM_SPECULAR)
 vec4 getSpecular(in NodeMaterialData matData, in vec3 uv);
 #else //USE_CUSTOM_SPECULAR
 vec4 getSpecular(in NodeMaterialData matData, in vec3 uv) {
-    vec4 specData = vec4(dvd_Specular(matData), dvd_SpecularStrength(matData));
+    vec4 specData = vec4(dvd_Specular(matData), 1.f);
 
-    // Specular strength is baked into the specular colour, so even if we use a texture, we still need to multiply the strength in
 #if defined(USE_SPECULAR_TEXTURE)
     const uint texOp = dvd_TexOpSpecular(matData);
     if (texOp != TEX_NONE) {
-        specData.rgb = ApplyTexOperation(vec4(specData.rgb, 1.f),
-                                         texture(texSpecular, uv),
-                                         texOp).rgb;
+        specData = ApplyTexOperation(specData, texture(texSpecular, uv), texOp);
     }
 #endif //USE_SPECULAR_TEXTURE
 
@@ -164,15 +162,11 @@ vec3 getEmissiveColour(in NodeMaterialData matData, in vec3 uv) {
 }
 #endif //USE_CUSTOM_EMISSIVE
 
-float SpecularToMetalness(in vec3 specular, in float power) {
-    return 0.f; //sqrt(power / MAX_SHININESS);
+#if defined(SHADING_MODE_PBR_SG)
+float SpecularGlossinessRoughness(in NodeMaterialData matData, in vec4 specular) {
+    return 1.f - Saturate(dvd_SpecularGloss(matData).y * specular.a);
 }
-
-float SpecularToRoughness(in vec3 specular, in float power) {
-    const float roughnessFactor = 1.f - sqrt(Saturate(power / MAX_SHININESS));
-    const float luminance = Saturate(Luminance(specular));
-    return mix(1.f, roughnessFactor * roughnessFactor, luminance);
-}
+#endif //SHADING_MODE_PBR_SG
 
 #if defined(USE_SPECULAR_AA)
 // Uses the interpolated vertex normal: the derivatives of a normal map change from pixel to pixel and show up as noise.
@@ -189,15 +183,14 @@ float applySpecularAA(in float roughness) {
 float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVariation) {
     float roughness = 0.f;
 
-#if defined(SHADING_MODE_BLINN_PHONG)
-    // Deduce a roughness factor from specular colour and shininess
-    const vec4 specular = getSpecular(matData, vec3(uv, 0));
-    roughness = SpecularToRoughness(specular.rgb, specular.a);
-#else  //SHADING_MODE_BLINN_PHONG
+#if defined(SHADING_MODE_PBR_SG)
+    roughness = SpecularGlossinessRoughness(matData, getSpecular(matData, vec3(uv, 0)));
+#else  //SHADING_MODE_PBR_SG
     vec3 OMR = dvd_OMR(matData);
     getTextureOMR(dvd_UsePackedOMR(matData), vec3(uv, 0), dvd_TexOperationsB(matData).xyz, OMR.rgb);
-    roughness = mix(OMR.b, 1.f, normalVariation);
-#endif //SHADING_MODE_BLINN_PHONG
+    roughness = OMR.b;
+#endif //SHADING_MODE_PBR_SG
+    roughness = mix(roughness, 1.f, normalVariation);
 
     return applySpecularAA(roughness);
 }
@@ -215,25 +208,28 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(ALPHA_TEST_PASS)
     material._roughness = sampleTexSceneNormals().b;
 #else
-#if defined(SHADING_MODE_BLINN_PHONG)
-    material._roughness = applySpecularAA(SpecularToRoughness(material._specular.rgb, material._specular.a));
-#else //SHADING_MODE_BLINN_PHONG
+#if defined(SHADING_MODE_PBR_SG)
+    material._roughness = applySpecularAA(SpecularGlossinessRoughness(matData, material._specular));
+#else //SHADING_MODE_PBR_SG
     material._roughness = applySpecularAA(OMR.b);
-#endif //SHADING_MODE_BLINN_PHONG
+#endif //SHADING_MODE_PBR_SG
 #endif
 
-#if defined(SHADING_MODE_BLINN_PHONG)
-    material._metallic = SpecularToMetalness(material._specular.rgb, material._specular.a);
-#else //SHADING_MODE_BLINN_PHONG
-    material._metallic = OMR.g;
-#endif //SHADING_MODE_BLINN_PHONG
     const vec3 albedoIn = albedo + dvd_Ambient(matData);
+
+#if defined(SHADING_MODE_PBR_SG)
+    material._metallic = 0.f;
+    material._F0 = material._specular.rgb;
+    material._diffuseColour = albedoIn * (1.f - max(material._F0.r, max(material._F0.g, material._F0.b)));
+#else //SHADING_MODE_PBR_SG
+    material._metallic = OMR.g;
 
     const vec3 dielectricSpecular = vec3(0.04f);
     const vec3 black = vec3(0.f);
 
     material._diffuseColour = mix(albedoIn * (vec3(1.f) - dielectricSpecular), black, material._metallic);
     material._F0 = mix(dielectricSpecular, albedoIn, material._metallic);
+#endif //SHADING_MODE_PBR_SG
 
     return material;
 }

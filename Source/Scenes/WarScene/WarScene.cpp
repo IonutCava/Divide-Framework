@@ -241,7 +241,7 @@ bool WarScene::load() {
 
     // Make the center cylinder reflective
     const Material_ptr& matInstance = cylinder[0]->getChild(0).get<RenderingComponent>()->getMaterialInstance();
-    matInstance->shininess(Material::MAX_SHININESS);
+    matInstance->roughness(0.f);
     */
     string currentName;
 #if 0

@@ -103,7 +103,8 @@ namespace Divide
         ResourcePtr<Material> waterMat = Get(waterMatHandle);
 
         waterMat->updatePriorirty( Material::UpdatePriority::Medium );
-        waterMat->properties().shadingMode( ShadingMode::BLINN_PHONG );
+        waterMat->properties().shadingMode( ShadingMode::PBR_MR );
+        waterMat->properties().roughness( 1.f );
         waterMat->properties().bumpMethod( BumpMethod::NORMAL );
         waterMat->properties().isStatic( true );
         waterMat->properties().reflectorType( ReflectorType::PLANAR );
@@ -280,7 +281,7 @@ namespace Divide
         specularShininessField._data = &_specularShininess;
         specularShininessField._type = EditorComponentFieldType::PUSH_TYPE;
         specularShininessField._readOnly = false;
-        specularShininessField._range = { 0.01f, Material::MAX_SHININESS };
+        specularShininessField._range = { 0.01f, Config::Water::MAX_SUN_HIGHLIGHT_EXPONENT };
         specularShininessField._basicType = PushConstantType::FLOAT;
 
         _editorComponent->registerField( MOV( specularShininessField ) );

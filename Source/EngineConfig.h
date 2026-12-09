@@ -194,6 +194,12 @@ namespace Terrain
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
 } // namespace Terrain
 
+namespace Water
+{
+    /// Upper bound of the editor slider for the exponent of the water's sun highlight
+    constexpr F32 MAX_SUN_HIGHLIGHT_EXPONENT = 255.f;
+} // namespace Water
+
 namespace AllocationTracking
 {
     constexpr U32 SMOKE_WARMUP_PRESENTS = 60u;

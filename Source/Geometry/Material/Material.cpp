@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/Material.h"
+#include "Headers/LegacyMaterialConversion.h"
 #include "Headers/ShaderComputeQueue.h"
 
 #include "Managers/Headers/ProjectManager.h"
@@ -980,7 +981,6 @@ namespace Divide
         {
             case ShadingMode::FLAT:        shaderDescriptor._globalDefines.emplace_back( "SHADING_MODE_FLAT", true );        break;
             case ShadingMode::TOON:        shaderDescriptor._globalDefines.emplace_back( "SHADING_MODE_TOON", true );        break;
-            case ShadingMode::BLINN_PHONG: shaderDescriptor._globalDefines.emplace_back( "SHADING_MODE_BLINN_PHONG", true ); break;
             case ShadingMode::PBR_MR:      shaderDescriptor._globalDefines.emplace_back( "SHADING_MODE_PBR_MR", true );      break;
             case ShadingMode::PBR_SG:      shaderDescriptor._globalDefines.emplace_back( "SHADING_MODE_PBR_SG", true );      break;
             default:                       DIVIDE_UNEXPECTED_CALL();
@@ -1219,7 +1219,8 @@ namespace Divide
                     } break;
                     case TextureSlot::SPECULAR:
                     {
-                        add = properties().shadingMode() != ShadingMode::PBR_MR && properties().shadingMode() != ShadingMode::PBR_SG;
+                        // Specular-glossiness roughness comes from the glossiness in the specular texture's alpha channel
+                        add = properties().shadingMode() == ShadingMode::PBR_SG;
                     } break;
                     case TextureSlot::METALNESS:
                     {
@@ -1595,15 +1596,14 @@ namespace Divide
 
     void Material::getData( const U32 bestProbeID, NodeMaterialData& dataOut )
     {
-        const FColour3& specColour = properties().specular(); ///< For PHONG_SPECULAR
-        const F32 shininess = CLAMPED( properties().shininess(), 0.f, MAX_SHININESS );
+        const FColour3& specColour = properties().specular();
 
         const bool useOpacityAlphaChannel = properties().translucencySource() == TranslucencySource::OPACITY_MAP_A;
         const bool useAlbedoTexAlphachannel = properties().translucencySource() == TranslucencySource::ALBEDO_TEX;
 
         //ToDo: Maybe store all of these material properties in an internal, cached, NodeMaterialData structure? -Ionut
         dataOut._albedo.set( properties().baseColour() );
-        dataOut._colourData.set( properties().ambient(), shininess );
+        dataOut._colourData.set( properties().ambient(), 0.f );
         dataOut._emissiveAndParallax.set( properties().emissive(), properties().parallaxFactor() );
         dataOut._data.x = Util::PACK_UNORM4x8( CLAMPED_01( properties().occlusion() ),
                                                CLAMPED_01( properties().metallic() ),
@@ -1944,10 +1944,16 @@ namespace Divide
     {
         hashMap<U32, SamplerDescriptor> previousSamplers;
         bool invalidateDescriptors = false;
+        // Properties::loadFromXML folded a legacy specular map into roughness
+        const bool legacyBlinnPhong = pt.get<std::string>( entryName + ".shadingMode", "" ) == LegacyMaterial::BLINN_PHONG_NAME;
 
         for ( U8 i = 0u; i < to_U8( TextureSlot::COUNT ); ++i )
         {
             const TextureSlot usage = static_cast<TextureSlot>(i);
+            if ( legacyBlinnPhong && usage == TextureSlot::SPECULAR )
+            {
+                continue;
+            }
 
             if ( pt.get_child_optional( entryName + ".texture." + TypeUtil::TextureSlotToString( usage ) + ".name" ) )
             {
