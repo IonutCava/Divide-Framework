@@ -16,6 +16,7 @@
 #include "Platform/Video/Shaders/Headers/GLSLToSPIRV.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Shaders/glsw/Headers/glsw.h"
+#include "Geometry/Material/Headers/MaterialExtensions.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 
 #include <glslang/Include/ResourceLimits.h>
@@ -440,6 +441,11 @@ TEST_CASE( "A glTF dielectric's F0 follows its IOR, specular colour and specular
         CHECK( actual.b == Catch::Approx( expected.b ).margin( 1e-6f ) );
     };
     const float3 white{ 1.f };
+    // The CPU computes the tinted reflectance into the material's extension block; the shader clamps and scales it
+    const auto DielectricF0 = []( const F32 ior, const float3& specularColour, const F32 specularFactor )
+    {
+        return PBRTermsFixture::DielectricF0( float3{ MaterialExtensions::IORReflectance( ior ) } * specularColour, specularFactor );
+    };
 
     SECTION( "The glTF defaults give the 0.04 every other material uses" )
     {

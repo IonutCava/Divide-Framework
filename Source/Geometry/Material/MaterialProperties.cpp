@@ -142,6 +142,21 @@ void Material::Properties::multipliesByVertexColour(const bool state) noexcept
     }
 }
 
+void Material::Properties::dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept
+{
+    if (_dielectricSpecular == value)
+    {
+        return;
+    }
+
+    if (_dielectricSpecular.isDefault() != value.isDefault())
+    {
+        _needsNewShader = true;
+    }
+    _dielectricSpecular = value;
+    _extensionsUpdated = true;
+}
+
 void Material::Properties::baseColour(const FColour4& colour) noexcept
 {
     _baseColour = colour;
@@ -238,6 +253,12 @@ void Material::Properties::saveToXML(const std::string& entryName, boost::proper
 
     pt.put(entryName + ".specularAntiAliasing", specularAntiAliasing());
 
+    pt.put(entryName + ".dielectricSpecular.<xmlattr>.r", dielectricSpecular()._colour.r);
+    pt.put(entryName + ".dielectricSpecular.<xmlattr>.g", dielectricSpecular()._colour.g);
+    pt.put(entryName + ".dielectricSpecular.<xmlattr>.b", dielectricSpecular()._colour.b);
+    pt.put(entryName + ".dielectricSpecular.<xmlattr>.factor", dielectricSpecular()._factor);
+    pt.put(entryName + ".dielectricSpecular.<xmlattr>.ior", dielectricSpecular()._ior);
+
     pt.put(entryName + ".reflectiveType", TypeUtil::ReflectorTypeToString(reflectorType()));
 
     pt.put(entryName + ".refractiveType", TypeUtil::RefractorTypeToString(refractorType()));
@@ -305,6 +326,15 @@ void Material::Properties::loadFromXML(const std::string& entryName, const boost
     alphaModeFromContent(savedAlphaModeFromContent);
 
     specularAntiAliasing(pt.get<bool>(entryName + ".specularAntiAliasing", specularAntiAliasing()));
+
+    dielectricSpecular(MaterialExtensions::DielectricSpecular
+    {
+        ._colour = FColour3(pt.get<F32>(entryName + ".dielectricSpecular.<xmlattr>.r", dielectricSpecular()._colour.r),
+                            pt.get<F32>(entryName + ".dielectricSpecular.<xmlattr>.g", dielectricSpecular()._colour.g),
+                            pt.get<F32>(entryName + ".dielectricSpecular.<xmlattr>.b", dielectricSpecular()._colour.b)),
+        ._factor = pt.get<F32>(entryName + ".dielectricSpecular.<xmlattr>.factor", dielectricSpecular()._factor),
+        ._ior = pt.get<F32>(entryName + ".dielectricSpecular.<xmlattr>.ior", dielectricSpecular()._ior)
+    });
 
     reflectorType(TypeUtil::StringToReflectorType(pt.get<std::string>(entryName + ".reflectiveType", TypeUtil::ReflectorTypeToString(reflectorType()))));
 

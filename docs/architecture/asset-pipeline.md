@@ -84,6 +84,22 @@ authored. What `DVDConverter` does for glTF, and what it cannot do yet:
   sampled normal and `occlusionTexture.strength` blends the occlusion texture
   towards 1. Both reach the shader unclamped, in `NodeMaterialData::_factors`
   with the alpha cutoff.
+- **Specular and IOR:** `KHR_materials_specular` (`specularFactor`,
+  `specularColorFactor`) and `KHR_materials_ior` (`ior`) set a
+  metallic-roughness material's dielectric reflectance:
+  F0 = `min(((ior - 1) / (ior + 1))^2 * colour, 1) * factor` and F90 =
+  `factor`, for direct light and image-based lighting alike, and the diffuse
+  is weighted by `1 - max(F0)`. The values are imported as authored
+  (`Import::MaterialData::dielectricSpecularColour`, `dielectricSpecularFactor`,
+  `ior`; `Material::Properties::dielectricSpecular`): the colour may exceed 1
+  and an IOR of 0 reflects everything. A material whose values give the
+  defaults (F0 0.04, F90 1) has no specular section and builds its shaders
+  without `USE_DIELECTRIC_SPECULAR`; the others store
+  `(reflectance(ior) * colour, factor)` in their extension block (see
+  [Material extension blocks](rendering.md#material-extension-blocks)). The
+  extension's strength texture, which Assimp reports in specular slot 0, is
+  not bound as a Blinn-Phong specular map. The editor's material panel edits
+  the three values, and a saved material keeps them under `dielectricSpecular`.
 - **UV sets:** each texture samples the set its `texCoord` names. A material
   keeps a set index per texture slot (`Material::setTextureUVMapping`) and the
   importer reads the second set (`TEXCOORD_1`) only when one of a submesh's
@@ -169,8 +185,9 @@ Known gaps. A model that needs one of these is drawn without it:
 | Point and line primitives | Removed at import (`g_removeLinesAndPoints`) | A topology per submesh through the geometry, culling and pipeline paths |
 | Morph targets, node animation, `KHR_animation_pointer` | Rest pose only | Blend shapes in the vertex pipeline; node tracks driving scene nodes |
 | Cameras, `KHR_lights_punctual` | Not imported | Create camera and light nodes from the Assimp scene |
-| `KHR_materials_transmission`, `volume`, `ior`, `dispersion`, `diffuse_transmission` | Drawn opaque or blended | A refraction pass that reads the scene colour, and the material inputs |
-| `KHR_materials_clearcoat`, `sheen`, `iridescence`, `anisotropy`, `specular` | The base material only | One BRDF term each, with its factors and textures |
+| `KHR_materials_transmission`, `volume`, `dispersion`, `diffuse_transmission` | Drawn opaque or blended. `ior` already sets the reflectance | A refraction pass that reads the scene colour, and the material inputs |
+| `KHR_materials_specular` textures (`specularTexture`, `specularColorTexture`) | Not sampled: the factors alone set F0 and F90 | Sample both in `initMaterialProperties`; each needs its own texture slot, since the strength texture is not a Blinn-Phong map |
+| `KHR_materials_clearcoat`, `sheen`, `iridescence`, `anisotropy` | The base material only | One BRDF term each, with its factors and textures |
 | `KHR_materials_variants`, `KHR_node_visibility` | The default variant, everything visible | Expose the choices on the mesh node |
 | `EXT_meshopt_compression`, KTX2/BasisU, WebP | No decoder | A meshopt decode before Assimp, which has none; a KTX2 and a WebP path in `ImageTools` |
 | Block compression | Textures are stored as BC7 in the DDS cache, which is close to the source but not identical | Nothing planned |

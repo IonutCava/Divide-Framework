@@ -24,7 +24,17 @@ namespace
 
 namespace MaterialExtensions
 {
-    void BuildBlock( const std::span<const UVTransform> slotTransforms, const std::span<const bool> slotHasTexture, vector<float4>& blockOut )
+    bool DielectricSpecular::isDefault() const noexcept
+    {
+        return *this == DielectricSpecular{};
+    }
+
+    F32 IORReflectance( const F32 ior ) noexcept
+    {
+        return SQUARED( (ior - 1.f) / (ior + 1.f) );
+    }
+
+    void BuildBlock( const std::span<const UVTransform> slotTransforms, const std::span<const bool> slotHasTexture, const DielectricSpecular& specular, vector<float4>& blockOut )
     {
         DIVIDE_ASSERT( slotTransforms.size() == slotHasTexture.size() && slotTransforms.size() <= MAX_TRANSFORM_SLOTS );
 
@@ -39,13 +49,24 @@ namespace MaterialExtensions
             }
         }
 
-        if ( transformMask == 0u )
+        U32 features = 0u;
+        if ( transformMask != 0u )
+        {
+            features |= to_base( Feature::TEXTURE_TRANSFORMS );
+        }
+        const bool hasSpecular = !specular.isDefault();
+        if ( hasSpecular )
+        {
+            features |= to_base( Feature::DIELECTRIC_SPECULAR );
+        }
+
+        if ( features == 0u )
         {
             return;
         }
 
-        blockOut.reserve( HEADER_SIZE + TRANSFORM_STRIDE * to_size( std::popcount( transformMask ) ) );
-        blockOut.emplace_back( AsFloat( to_base( Feature::TEXTURE_TRANSFORMS ) ), AsFloat( transformMask ), 0.f, 0.f );
+        blockOut.reserve( HEADER_SIZE + TRANSFORM_STRIDE * to_size( std::popcount( transformMask ) ) + (hasSpecular ? DIELECTRIC_SPECULAR_STRIDE : 0u) );
+        blockOut.emplace_back( AsFloat( features ), AsFloat( transformMask ), 0.f, 0.f );
 
         for ( size_t slot = 0u; slot < slotTransforms.size(); ++slot )
         {
@@ -57,6 +78,12 @@ namespace MaterialExtensions
             const UVAffine affine = ToAffine( slotTransforms[slot] );
             blockOut.emplace_back( affine._row0.x, affine._row0.y, affine._row0.z, 0.f );
             blockOut.emplace_back( affine._row1.x, affine._row1.y, affine._row1.z, 0.f );
+        }
+
+        if ( hasSpecular )
+        {
+            const F32 reflectance = IORReflectance( specular._ior );
+            blockOut.emplace_back( reflectance * specular._colour.r, reflectance * specular._colour.g, reflectance * specular._colour.b, specular._factor );
         }
     }
 } //namespace MaterialExtensions

@@ -735,6 +735,11 @@ namespace Import
         tempMaterial->properties().normalScale(importData.normalScale());
         tempMaterial->properties().occlusionStrength(importData.occlusionStrength());
         tempMaterial->properties().alphaCutoff(importData.alphaCutoff());
+        tempMaterial->properties().dielectricSpecular(MaterialExtensions::DielectricSpecular{
+            ._colour = importData.dielectricSpecularColour(),
+            ._factor = importData.dielectricSpecularFactor(),
+            ._ior = importData.ior()
+        });
 
         tempMaterial->properties().baseColour(importData.baseColour());
         tempMaterial->properties().ignoreTexDiffuseAlpha(importData.ignoreTexDiffuseAlpha());

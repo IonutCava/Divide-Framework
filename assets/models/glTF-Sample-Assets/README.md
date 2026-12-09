@@ -109,12 +109,12 @@ shown wrongly. Add a model here, with its node in the TestGLTF scene, when its r
 | `LightVisibility` | It requires `KHR_lights_punctual` and `KHR_node_visibility`: lights stored in a model are not imported; node visibility is not read. |
 | `NodePerformanceTest` | Its 10,000 mesh nodes are more than the engine can hold in one scene (`Config::MAX_VISIBLE_NODES` is 8,192); the load crashed while the nodes were being added. |
 | `PlaysetLightTest` | It requires `KHR_lights_punctual`: lights stored in a model are not imported. |
-| `PotOfCoalsAnimationPointer` | It requires `KHR_materials_specular` and `KHR_materials_transmission` and `KHR_materials_volume`: the specular strength and colour factors are not read; there is no transmission; there is no volume absorption. |
+| `PotOfCoalsAnimationPointer` | It requires `KHR_materials_transmission` and `KHR_materials_volume`: there is no transmission; there is no volume absorption. |
 | `RecursiveSkeletons` | Its skeleton has more nodes than one bone buffer holds (`Config::MAX_BONE_COUNT_PER_NODE` is 128), so the import is rejected. |
 | `ScatterAnemone` | It requires `KHR_lights_punctual` and `KHR_materials_transmission` and `KHR_materials_volume`: lights stored in a model are not imported; there is no transmission; there is no volume absorption. |
 | `SheenTestGrid` | It requires `KHR_materials_sheen`: there is no sheen lobe. |
 | `SheenWoodLeatherSofa` | Every texture is WebP (`EXT_texture_webp` is required) and the engine has no WebP decoder. |
-| `SpecularSilkPouf` | It requires `KHR_materials_sheen` and `KHR_materials_specular`: there is no sheen lobe; the specular strength and colour factors are not read. |
+| `SpecularSilkPouf` | It requires `KHR_materials_sheen`: there is no sheen lobe. |
 
 Included models can still use a feature the engine lacks; they are drawn without it (see the known
 gaps in `docs/architecture/asset-pipeline.md`, "glTF import"). `ChairDamaskPurplegold`,

@@ -2378,7 +2378,7 @@ namespace Divide
                                 } );
                 ImGui::Separator();
             }
-            { // Imported factors: glTF normal scale, occlusion strength and alpha cutoff
+            { // Imported factors: glTF normal scale, occlusion strength, alpha cutoff, specular and IOR
                 using Getter = F32 ( * )( const Material& );
                 using Setter = void ( * )( Material&, F32 );
                 const auto factorField = [&]( const char* name, const char* tooltip, const EditorComponentFieldType type, const float2 range, const Getter get, const Setter set )
@@ -2418,6 +2418,46 @@ namespace Divide
                              EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
                              []( const Material& mat ) { return mat.properties().alphaCutoff(); },
                              []( Material& mat, const F32 value ) { mat.properties().alphaCutoff( value ); } );
+                factorField( "Specular Factor", "Strength of a dielectric's specular reflection, and its F90 (glTF KHR_materials_specular specularFactor).",
+                             EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
+                             []( const Material& mat ) { return mat.properties().dielectricSpecular()._factor; },
+                             []( Material& mat, const F32 value )
+                             {
+                                 MaterialExtensions::DielectricSpecular specular = mat.properties().dielectricSpecular();
+                                 specular._factor = value;
+                                 mat.properties().dielectricSpecular( specular );
+                             } );
+                factorField( "IOR", "Index of refraction: sets a dielectric's reflectance at normal incidence, 0.04 at 1.5 (glTF KHR_materials_ior).",
+                             EditorComponentFieldType::PUSH_TYPE, { 0.f, 0.f },
+                             []( const Material& mat ) { return mat.properties().dielectricSpecular()._ior; },
+                             []( Material& mat, const F32 value )
+                             {
+                                 MaterialExtensions::DielectricSpecular specular = mat.properties().dielectricSpecular();
+                                 specular._ior = value;
+                                 mat.properties().dielectricSpecular( specular );
+                             } );
+                {
+                    ImGui::PushItemWidth( 250 );
+                    // The glTF specular colour may exceed one; the F0 it tints is clamped to one in the shader
+                    FColour3 specularColour = material->properties().dielectricSpecular()._colour;
+                    constexpr ImGuiColorEditFlags specularColourFlags = ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoPicker | ImGuiColorEditFlags_NoOptions;
+                    if ( Util::colourInput3( _parent, "[Specular Colour]", specularColour, readOnly, specularColourFlags, [&material]( const FColour3& col )
+                                             {
+                                                 MaterialExtensions::DielectricSpecular specular = material->properties().dielectricSpecular();
+                                                 specular._colour = col;
+                                                 material->properties().dielectricSpecular( specular );
+                                                 return true;
+                                             } ) )
+                    {
+                        ret = true;
+                    }
+                    ImGui::PopItemWidth();
+                    ImGui::SameLine();
+                    ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                    {
+                                        matInstance->properties().dielectricSpecular( baseMaterial.properties().dielectricSpecular() );
+                                    } );
+                }
                 ImGui::Separator();
             }
             { // Texture operations

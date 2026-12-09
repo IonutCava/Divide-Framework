@@ -263,8 +263,22 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     material._metallic = Saturate(DecalApply1(decalMetalness, material._metallic));
     const vec3 albedoIn = albedo + dvd_Ambient(matData);
 
+#if defined(USE_DIELECTRIC_SPECULAR)
+    // The section follows the header and the transforms (MaterialExtensions::BuildBlock). Until the block is built the
+    // material points at the empty header at offset 0, whose feature bits are clear
+    const uint blockOffset = dvd_ExtensionOffset(matData);
+    const uvec2 header = floatBitsToUint(dvd_MaterialExtensions[blockOffset].xy);
+    float dielectricSpecularFactor = 1.f;
+    vec3 dielectricSpecular = vec3(0.04f);
+    if ((header.x & MATERIAL_EXTENSION_DIELECTRIC_SPECULAR) != 0u) {
+        const vec4 specularSection = dvd_MaterialExtensions[blockOffset + 1u + 2u * uint(bitCount(header.y))];
+        dielectricSpecularFactor = specularSection.w;
+        dielectricSpecular = DielectricF0(specularSection.xyz, dielectricSpecularFactor);
+    }
+#else //USE_DIELECTRIC_SPECULAR
     const float dielectricSpecularFactor = 1.f;
-    const vec3 dielectricSpecular = DielectricF0(1.5f, vec3(1.f), dielectricSpecularFactor);
+    const vec3 dielectricSpecular = vec3(0.04f);
+#endif //USE_DIELECTRIC_SPECULAR
     const vec3 black = vec3(0.f);
 
     // glTF weighs a dielectric's diffuse by the strongest channel of its specular reflectance
