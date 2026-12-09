@@ -401,14 +401,17 @@ reference to.
   own with `GetResourceRef`. Replay's own reference is separate and replay always
   releases it. What happens to the request reference depends on the case:
   - **Cache miss, load succeeds.** No callback releases the request reference.
-    Replay releases it at the reveal plus a few frames.
+    Replay releases it at the reveal plus a few frames, once the program has
+    settled (see below).
   - **Cache miss, load fails.** The main-thread completion callback releases it
     (`deallocate` in `ResourceCache::LoadResource`'s callback). Replay must never
     release it: releasing it twice frees the program before the queued callback
-    reads it.
+    reads it. Replay releases only its own reference, at once.
   - **Cache hit, in any state.** No callback ever releases the request reference,
     even if another requester's build later fails. Replay always releases it
-    itself.
+    itself: at the reveal plus a few frames for a program that loaded, and at
+    once, together with its own reference, for a program that failed, so that
+    `ShaderComputeQueue` stops receiving the failed object as a cache hit.
   - **`Get( handle )` is null after `GetResourceRef`.** The program is already
     gone and `GetResourceRef` took nothing, so replay releases nothing; it counts
     the program as failed.
@@ -416,13 +419,30 @@ reference to.
   `GetResourceRef` is generation-checked, and it returns the handle unchanged
   even when the program is gone, so replay reads a program's state only after the
   null check above. The window before its reference exists is harmless for that
-  reason. A failed program's own reference is released at once, so that later
-  requests for the same hash stop receiving the failed object as a cache hit once
-  the release is processed. Releases use the default deferred
-  `DestroyResource` (`immediate = false`), which queues the handle and drains it
-  in `ResourceCache::OnFrameEnd` on the main thread. During master's synchronous
-  load no frame ends, so a failed program stays in the cache until the load
-  returns; under #194 the loading frames drain it.
+  reason.
+- **Release timing.** A failed program is released at once, so that later requests
+  for the same hash stop receiving the failed object. Every other program is
+  released at the reveal plus a few frames, but only once it has settled: at that
+  point any handle that `ResourceCache::Inspect` does not yet show as `RES_LOADED`,
+  failed, or `RES_UNKNOWN` stays held. The 60 s cap can reveal while a replay-only
+  cache miss is still `RES_LOADING` or `RES_THREAD_LOADED`; dropping both
+  references then would let the next drain free the program while
+  `ResourceCache::Build` still calls `setState` on it and the completion callback
+  still reads it. The main thread polls the unsettled handles every frame with the
+  same check the gate used, rescanning only those, applies the ownership cases
+  above to each as it settles, and stops polling when the last one has.
+- **Releases never write to the published list.** `DestroyResource( Handle<T>& )`
+  writes `INVALID_HANDLE` through the reference it is given, which would race
+  with the gate's `Inspect` reads of the frozen list. Every release goes through
+  a local copy of the handle. Replay keeps a separate per-entry atomic released
+  flag; whichever thread sets it first (the replay task on a loader thread for a
+  failure, the main thread afterwards) performs the release, so an entry is never
+  released twice. Releases use the default deferred `DestroyResource`
+  (`immediate = false`), which queues the handle and drains it in
+  `ResourceCache::OnFrameStart` on the main thread (called from
+  `Kernel::onLoop`). During master's synchronous load no frame starts, so a
+  failed program stays in the cache until the load returns; under #194 the loading
+  frames drain it.
 - **Load call.** Replay builds a `ResourceDescriptor<ShaderProgram>` with
   `waitForReady( false )`, like `ShaderComputeQueue::processLocked`. The default
   `waitForReady( true )` queues the load at `TaskPriority::REALTIME`, which
