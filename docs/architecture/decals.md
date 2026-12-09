@@ -159,7 +159,7 @@ Under screen MSAA the display opaque pass reads normals per sample, so it shades
 
 ### Parallax occlusion mapping
 
-Definitions with the height flag march the height channel in decal space with `textureGrad` (a linear search and one secant step, `ParallaxOcclusionUV` in `fragmentatoms/parallax.frag`). The step count scales with the view angle and falls to zero past the definition's parallax distance. A march that leaves the UV rectangle drops the decal for that fragment. Depth is not modified.
+Definitions with the height flag march the height channel in decal space with `textureGrad` (a linear search and one secant step, `ParallaxMarch` from `fragmentatoms/parallax.frag`, built on the shared core in [Parallax occlusion mapping](parallax.md#shared-core)). The step count scales with the view angle and falls to zero past the definition's parallax distance. A march that leaves the UV rectangle drops the decal for that fragment. Depth is not modified.
 
 ### Shader math
 
@@ -178,7 +178,7 @@ Status: implemented.
 | `DecalBuildTangentFrame`, `DecalBlendNormal` | Tangent frame from the projected X axis, and normal blending |
 | `DecalFold1`, `DecalFold3`, `DecalApply1`, `DecalApply3` and their identities | The affine channel fold, per blend mode (`DECAL_BLEND_ALPHA`, `DECAL_BLEND_MULTIPLY`, `DECAL_BLEND_ADD`) |
 
-`fragmentatoms/parallax.frag` holds `ParallaxOcclusionUV`. It takes a `sampler2DArray` and a layer, a channel mask that selects the height texel component, the UV, the caller's UV gradients, the tangent-space view vector, a height scale and a minimum and maximum step count. Its interface has no decal types, so materials can adopt it later. Height 1 is the surface.
+`fragmentatoms/parallax.frag` instantiates the shared parallax march (`common/parallaxMath.cmn` and `common/parallaxMarch.cmn`, described in [Parallax occlusion mapping](parallax.md#shared-core)) over one layer of the `sampler2DArray` that the including shader names with `PARALLAX_HEIGHT_ARRAY`. The caller sets `parallaxLayer` and `parallaxChannel`, the channel mask that selects the height texel component, builds a `ParallaxRay` and calls `ParallaxMarch`. Its interface has no decal types, so materials can adopt it. Height 1 is the surface.
 
 `ShaderCompilerTests.cpp` compiles a host fragment shader that includes both files and a host compute shader that includes `decalMath.cmn`, for the Vulkan and OpenGL backends.
 
