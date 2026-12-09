@@ -81,6 +81,10 @@ struct Configuration final : XML::IXMLSerializable {
     struct Runtime
     {
         string title = "DIVIDE Framework";
+        /// Device UUID of the GPU to render on; empty = automatic. See docs/architecture/gpu-resources.md#gpu-selection
+        string preferredGPU;
+        /// Name of that GPU, used when the UUID no longer matches (e.g. after moving the card to another slot)
+        string preferredGPUName;
         bool enableEditor = true;
         U8 targetDisplay = 0;
         U8 targetRenderingAPI = 0;

@@ -17,6 +17,10 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - `Source/Editor/Widgets/DockedWindows/OutputWindow.cpp` receives console
   entries through `OutputLogQueue`.
 - ImGui persists window positions and docking in `imgui.ini`.
+- `Source/Editor/Widgets/MenuBar.cpp` draws **File > Options**, including the
+  **Render GPU** list. It reads `GFXDevice::GetGPUSelection()` and saves through
+  `GFXDevice::SetPreferredGPU()`; see
+  [GPU selection](gpu-resources.md#gpu-selection).
 
 ## Teardown without a rendering API
 
