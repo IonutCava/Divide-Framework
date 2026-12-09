@@ -65,7 +65,7 @@ namespace Divide
         ResourceDescriptor<Texture> descriptor{ "descriptor-hash-texture" };
         descriptor.waitForReady( true );
 
-        bool firstWasInCache = true;
+        bool firstWasInCache = false;
         Handle<Texture> first = CreateResource( descriptor, firstWasInCache );
         SCOPE_EXIT { DestroyResource( first ); };
         REQUIRE( first != INVALID_HANDLE<Texture> );
