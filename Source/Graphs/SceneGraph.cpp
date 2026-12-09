@@ -1012,8 +1012,11 @@ namespace Divide
         // This is way faster than pre-declaring a std::function and capturing that or by using 2 separate
         // lambdas and capturing one.
         readNode( entityRoot, rootNode, readNode );
-        // This may not be needed;
-        DIVIDE_ASSERT( rootNode.typeHash == _ID( "TRANSFORM" ) );
+        if ( rootNode.typeHash != _ID( "TRANSFORM" ) )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), file, "the scene graph root node is not a TRANSFORM" );
+            return;
+        }
         Attorney::SceneGraph::addSceneGraphToLoad( &parentScene(), MOV( rootNode ) );
     }
 

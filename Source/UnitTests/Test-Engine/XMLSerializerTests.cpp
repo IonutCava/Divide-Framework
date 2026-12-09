@@ -136,14 +136,15 @@ namespace Divide
                     continue;
                 }
 
-                // A definition names a return type before the function; a call names an object or nothing
+                // A definition names a return type before the function, or a qualified name when the return type
+                // sits on the previous line; a call names an object or an unqualified function
                 const std::string_view head = TrimView( line.substr( 0u, open ) );
                 const size_t tokenStart = head.find_last_of( " \t*&" );
-                if ( tokenStart == std::string_view::npos )
+                if ( tokenStart == std::string_view::npos && head.find( "::" ) == std::string_view::npos )
                 {
                     continue;
                 }
-                const std::string_view token = head.substr( tokenStart + 1u );
+                const std::string_view token = tokenStart == std::string_view::npos ? head : head.substr( tokenStart + 1u );
                 if ( token.find( '.' ) != std::string_view::npos || token.find( "->" ) != std::string_view::npos )
                 {
                     continue;
