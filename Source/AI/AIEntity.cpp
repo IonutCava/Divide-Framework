@@ -18,6 +18,12 @@ constexpr F32 DESTINATION_RADIUS_SQ = DESTINATION_RADIUS *
                                       DESTINATION_RADIUS;
 constexpr F32 DESTINATION_RADIUS_F = to_F32(DESTINATION_RADIUS);
 
+namespace
+{
+    SharedMutex g_liveEntitiesLock;
+    NO_DESTROY hashMap<I64, AIEntity*> g_liveEntities;
+}
+
 AIEntity::AIEntity( NPC* parent, const float3& currentPosition, std::string_view name)
     : GUIDWrapper(),
       _name(MOV(name)),
@@ -34,10 +40,18 @@ AIEntity::AIEntity( NPC* parent, const float3& currentPosition, std::string_view
 {
     _currentPosition.set(currentPosition);
     _agentRadiusCategory = PresetAgentRadius::AGENT_RADIUS_SMALL;
+
+    LockGuard<SharedMutex> w_lock(g_liveEntitiesLock);
+    g_liveEntities.emplace(getGUID(), this);
 }
 
 AIEntity::~AIEntity()
 {
+    {
+        LockGuard<SharedMutex> w_lock(g_liveEntitiesLock);
+        g_liveEntities.erase(getGUID());
+    }
+
     unload();
 
     if (!setAndSurrenderAIProcessor( nullptr ))
@@ -91,15 +105,30 @@ void AIEntity::sendMessage(AIEntity& receiver,
 void AIEntity::receiveMessage(AIEntity& sender,
                               const AIMsg msg,
                               const std::any& msg_content) {
-    processMessage(sender, msg, msg_content);
+    _inbox.push(AIMessage{ ._content = msg_content, ._senderGUID = sender.getGUID(), ._type = msg });
 }
 
-void AIEntity::processMessage(AIEntity& sender,
-                              const AIMsg msg,
-                              const std::any& msg_content) {
-    DIVIDE_ASSERT(_processor);
-    SharedLock<SharedMutex> r_lock(_updateMutex);
-    _processor->processMessage(sender, msg, msg_content);
+void AIEntity::processMessages() {
+    _inbox.drain([this](const AIMessage& message)
+    {
+        if (_processor == nullptr)
+        {
+            return;
+        }
+
+        AIEntity* sender = FindLiveEntity(message._senderGUID);
+        if (sender != nullptr)
+        {
+            _processor->processMessage(*sender, message._type, message._content);
+        }
+    });
+}
+
+AIEntity* AIEntity::FindLiveEntity(const I64 entityGUID)
+{
+    SharedLock<SharedMutex> r_lock(g_liveEntitiesLock);
+    const auto it = g_liveEntities.find(entityGUID);
+    return it != std::cend(g_liveEntities) ? it->second : nullptr;
 }
 
 Sensor* AIEntity::getSensor(const SensorType type) {
@@ -151,6 +180,11 @@ bool AIEntity::setAndSurrenderAIProcessor( AIProcessor* processor )
 bool AIEntity::processInput(const U64 deltaTimeUS) {
     if (_processor) {
         _processor->init();
+    }
+
+    processMessages();
+
+    if (_processor) {
         if (!_processor->processInput(deltaTimeUS)) {
             return false;
         }
