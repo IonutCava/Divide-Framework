@@ -556,7 +556,7 @@ namespace Divide
             }
         }
 
-        SECTION( "Raw grey-plus-alpha loads keep opacity in the alpha channel" )
+        SECTION( "Raw grey-plus-alpha loads match their cached copy" )
         {
             constexpr U8 grey = 90u;
             std::vector<U8> bytes( 18u + 2u * 2u * 2u, 0u );
@@ -587,11 +587,40 @@ namespace Divide
             CHECK( opacity.getColour( 0, 1, 0u, 0u ).a == 255u );
             CHECK( opacity.getColour( 1, 0, 0u, 0u ).a == 0u );
 
-            ImageTools::ImportOptions dataOptions = options;
-            dataOptions._alphaChannelTransparency = false;
-            ImageTools::ImageData data;
-            REQUIRE( load( data, dataOptions, "mask.tga" ) );
-            CHECK( data.format() == GFXImageFormat::RG );
+            // Alpha that holds data loads with the same channels raw as from the cache
+            std::vector<U8> dataBytes( 18u + 4u * 4u * 2u, 0u );
+            std::copy_n( bytes.begin(), 18u, dataBytes.begin() );
+            dataBytes[12] = 4u;
+            dataBytes[14] = 4u;
+            for ( size_t i = 18u; i < dataBytes.size(); i += 2u )
+            {
+                dataBytes[i + 0u] = 64u;
+                dataBytes[i + 1u] = 192u;
+            }
+            REQUIRE( writeFile( path, "data.tga", dataBytes.data(), dataBytes.size(), FileType::BINARY ) == FileError::NONE );
+
+            ImageTools::ImportOptions rawOptions = options;
+            rawOptions._alphaChannelTransparency = false;
+            rawOptions._useDDSCache = false;
+            ImageTools::ImageData raw;
+            REQUIRE( load( raw, rawOptions, "data.tga" ) );
+            CHECK( raw.format() == GFXImageFormat::RGBA );
+
+            ImageTools::ImportOptions cachedOptions = options;
+            cachedOptions._alphaChannelTransparency = false;
+            cachedOptions._waitForDDSConversion = true;
+            ImageTools::ImageData cached;
+            REQUIRE( load( cached, cachedOptions, "data.tga" ) );
+            REQUIRE( fileExists( ResourcePath{ cacheDirectory / ImageTools::DDSCacheFileName( "data.tga", cachedOptions, false, true ).c_str() } ) );
+            CHECK( cached.format() == GFXImageFormat::BC7 );
+
+            const UColour4 rawTexel = raw.getColour( 1, 1, 0u, 0u );
+            const UColour4 cachedTexel = cached.getColour( 1, 1, 0u, 0u );
+            CHECK( rawTexel == UColour4( 64u, 64u, 64u, 192u ) );
+            CHECK( std::abs( to_I32( cachedTexel.r ) - to_I32( rawTexel.r ) ) <= 2 );
+            CHECK( std::abs( to_I32( cachedTexel.g ) - to_I32( rawTexel.g ) ) <= 2 );
+            CHECK( std::abs( to_I32( cachedTexel.b ) - to_I32( rawTexel.b ) ) <= 2 );
+            CHECK( std::abs( to_I32( cachedTexel.a ) - to_I32( rawTexel.a ) ) <= 2 );
         }
 
         SECTION( "Uncompressed grey-plus-alpha entries follow the alpha usage" )
