@@ -152,10 +152,13 @@ the gate and the counters do not change.
   handle with `ResourceCache::Inspect`, treating a freed handle as settled, rather
   than trusting the task counter. The replay task keeps polling after it has
   issued everything, so it can release failures as they settle, and it stops on a
-  cancel flag. Shutdown and abandoned starts set the flag, wait for the task and
-  for settling (bounded), release, and only then stop the resource cache; on
-  a timeout the references are left to the leak report rather than released under
-  a running build. See
+  cancel flag. Shutdown and abandoned starts set the flag (owned by the `Kernel`
+  instance and cleared when replay is enqueued, so an editor restart starts clean),
+  wait for the task and for settling (bounded, which only bounds that wait), and
+  release. They release again after the first `waitForAllTasks( true )` loop of
+  `Kernel::shutdown`, which finishes every running build, and before
+  `ResourceCache::Stop()`. Only a build that never finishes is left to the leak
+  report rather than released under a running build. See
   [Program replay](../architecture/shader-descriptors.md#program-replay).
   Materials still step through `ShaderComputeQueue`, which only
   advances from `GFXDevice::idle`, but their descriptor hashes now find the
