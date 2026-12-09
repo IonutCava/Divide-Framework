@@ -52,6 +52,55 @@ namespace Divide
         CHECK( laterCalls == 0u );
     }
 
+    TEST_CASE( "AI message inbox defers messages pushed by a handler until the next drain", "[ai]" )
+    {
+        AI::AIMessageInbox inbox;
+        // The sender stays alive until the drain ends, so the queue cannot hand its producer slot to the draining thread
+        std::promise<void> sent;
+        std::promise<void> drained;
+        std::thread otherSender( [&inbox, &sent, drainedFuture = drained.get_future()]()
+        {
+            inbox.push( MakeMessage( 1u, 0u ) );
+            inbox.push( MakeMessage( 1u, 1u ) );
+            sent.set_value();
+            drainedFuture.wait();
+        } );
+        sent.get_future().wait();
+        SCOPE_EXIT
+        {
+            if ( otherSender.joinable() )
+            {
+                drained.set_value();
+                otherSender.join();
+            }
+        };
+
+        vector<U32> handled;
+        inbox.drain( [&]( const AI::AIMessage& message )
+        {
+            const U32 content = std::any_cast<U32>( message._content );
+            handled.push_back( content );
+            if ( content == ((1u << 16u) | 0u) )
+            {
+                inbox.push( MakeMessage( 2u, 0u ) );
+                inbox.push( MakeMessage( 2u, 1u ) );
+            }
+        } );
+
+        REQUIRE( handled.size() == 2u );
+        CHECK( handled[0] == ((1u << 16u) | 0u) );
+        CHECK( handled[1] == ((1u << 16u) | 1u) );
+
+        handled.clear();
+        inbox.drain( [&handled]( const AI::AIMessage& message )
+        {
+            handled.push_back( std::any_cast<U32>( message._content ) );
+        } );
+        REQUIRE( handled.size() == 2u );
+        CHECK( handled[0] == ((2u << 16u) | 0u) );
+        CHECK( handled[1] == ((2u << 16u) | 1u) );
+    }
+
     TEST_CASE( "AI message inbox delivers every concurrent message once in per-sender order", "[ai]" )
     {
         AI::AIMessageInbox inbox;

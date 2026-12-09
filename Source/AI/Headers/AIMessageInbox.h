@@ -61,7 +61,8 @@ namespace Divide::AI
             DIVIDE_EXPECTED_CALL( _queue.enqueue( MOV( message ) ) );
         }
 
-        /// Messages pushed from inside the handler wait for the next drain.
+        /// Only the owning entity's task may call this. The batch is taken out of the queue before any handler runs,
+        /// so messages pushed from inside a handler wait for the next drain.
         template<typename Handler>
         void drain( Handler&& handler )
         {
@@ -69,8 +70,14 @@ namespace Divide::AI
             AIMessage message{};
             while ( remaining-- > 0u && _queue.try_dequeue( message ) )
             {
-                handler( message );
+                _batch.push_back( MOV( message ) );
             }
+
+            for ( const AIMessage& batched : _batch )
+            {
+                handler( batched );
+            }
+            _batch.clear();
         }
 
         [[nodiscard]] size_t sizeApprox() const noexcept
@@ -80,6 +87,8 @@ namespace Divide::AI
 
       private:
         moodycamel::ConcurrentQueue<AIMessage, AIMessageInboxTraits> _queue{ 0u };
+        /// Reused between drains so a steady message rate does not allocate every tick
+        vector<AIMessage> _batch;
     };
 
 } // namespace Divide::AI
