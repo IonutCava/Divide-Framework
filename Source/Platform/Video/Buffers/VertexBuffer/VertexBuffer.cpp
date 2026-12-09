@@ -573,8 +573,16 @@ bool VertexBuffer::commitData( GFX::MemoryBarrierCommand& memCmdInOut )
         }
         else
         {
-            _data.shrink_to_fit();
-            _colours.shrink_to_fit();
+            // EASTL's shrink_to_fit always reallocates, and kept CPU data is read by worker tasks (animated bounds) while
+            // the first upload runs, so only shrink a vector that has spare capacity
+            if ( _data.capacity() > _data.size() )
+            {
+                _data.shrink_to_fit();
+            }
+            if ( _colours.capacity() > _colours.size() )
+            {
+                _colours.shrink_to_fit();
+            }
         }
     }
 
