@@ -136,9 +136,12 @@ the gate and the counters do not change.
 - A stale record compiles programs a scene no longer uses; aging entries out
   after a number of runs bounds that cost.
 - Replay requests each recorded program directly through `CreateResource` from
-  a task on `ASSET_LOADER`, not through `ShaderComputeQueue`, with its own
-  in-flight limit (`Config::Shaders::WARMUP_MAX_PROGRAMS_IN_FLIGHT`, proposed,
-  default 15). Materials still step through `ShaderComputeQueue`, which only
+  a non-blocking `DONT_CARE_NO_IDLE` task on `ASSET_LOADER`, which a waiting
+  thread cannot steal and which never waits, not through `ShaderComputeQueue`,
+  with its own in-flight limit (`Config::Shaders::WARMUP_MAX_PROGRAMS_IN_FLIGHT`,
+  proposed, default 15) counted from loader-side completion, never from a
+  main-thread callback. See
+  [Program replay](../architecture/shader-descriptors.md#program-replay). Materials still step through `ShaderComputeQueue`, which only
   advances from `GFXDevice::idle`, but their descriptor hashes now find the
   replayed programs, so those steps become cache hits. PR-4 must measure the idle
   steps materials still need.

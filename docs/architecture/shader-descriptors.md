@@ -281,7 +281,7 @@ where it applies.
 | **Counters.** Count shader program loads and render-thread pipeline creations (hit, miss and summed milliseconds) from the splash reveal onwards, and the time the reveal waited. They are cheap atomics, work on both backends (pipeline counts stay zero on OpenGL), and print as a `WARMUP` smoke event and in `ShaderCache::LogStats`. | PR-1, **implemented** |
 | **Pure build.** Pipeline compilation becomes a function of `(const Pipeline&, const VKRenderingSignature&)` that does not read `VKStateTracker`. A program's `PER_DRAW` layout and dynamic bindings are created when the program loads. The dirty-cache signal is atomic. No behavior change: a warm run keeps every pipeline a cache hit. | PR-2 |
 | **Record.** Each scene keeps a warm-up record at `Cache/Warmup/<BuildType>/<Backend>/<project>/<scene>.dvdwarm` *(proposed)*, outside `Cache/Shaders/`; see [Where records live](#where-records-live). It lists every program descriptor and every non-wireframe pipeline key the scene bound, in first-use order, with the fields in [Record contents](#record-contents), stored as descriptors and never as handles. It is written through `FileManagement.h` with an atomic replace on scene unload and shutdown, and merged with the previous record. An entry unseen for `Config::Shaders::WARMUP_RECORD_MAX_AGE_RUNS` *(proposed)* runs is dropped. A record with a bad header, version, size or hash is ignored, never fatal. Records stay in the local cache and are never committed. | PR-3 |
-| **Program replay.** A replay task on `ASSET_LOADER`, enqueued just before the startup scene load is requested, requests each recorded program in first-use order through `CreateResource` on `ResourceCache`, the same path `ShaderComputeQueue` uses for materials. It does not go through `ShaderComputeQueue`. Because the task runs on the loader pool it works during the synchronous load on master and during #194's asynchronous load. At most `Config::Shaders::WARMUP_MAX_PROGRAMS_IN_FLIGHT` *(proposed, default 15, the value of the queue's own `MAX_SHADER_LOADS_IN_FLIGHT`)* replayed loads are in flight at once, counted separately from the queue's. When a material later steps through `ShaderComputeQueue` (requested, queued, computed, ready), its descriptor hash finds the program replay already loaded, so those steps become cache hits; the queue's cap and `ShaderProgramInfo` bookkeeping do not change. Replay holds the handles until the reveal plus a few frames, so replayed programs are not unloaded before the scene uses them. | PR-4 |
+| **Program replay.** A non-blocking, unstealable task on `ASSET_LOADER`, enqueued just before the startup scene load is requested, requests each recorded program in first-use order through `CreateResource` on `ResourceCache`, the path `ShaderComputeQueue` uses for materials but not through the queue itself, so it works during master's synchronous load and #194's asynchronous one. At most `Config::Shaders::WARMUP_MAX_PROGRAMS_IN_FLIGHT` *(proposed, default 15, the queue's `MAX_SHADER_LOADS_IN_FLIGHT`)* replayed loads are in flight, counted separately from the queue's. When a material later steps through `ShaderComputeQueue`, its descriptor hash finds the program replay already loaded, so those steps become cache hits; the queue's cap and `ShaderProgramInfo` bookkeeping do not change. Replay holds the handles until the reveal plus a few frames. The details are in [Program replay](#program-replay). | PR-4 |
 | **Reveal gate.** `Config::Startup::ShouldPresentSceneFrame` also requires that every recorded program is ready or failed, and (from PR-5) that every recorded pipeline is primed, or that `Config::Startup::WARMUP_REVEAL_TIMEOUT_MS` *(proposed, 60 s)* has passed; see [Reveal cap](#reveal-cap). A scene with no usable record reveals exactly as it does today. | PR-4, PR-5 |
 | **Pipeline priming.** Recorded pipelines are built with the PR-2 function on worker threads and destroyed at once, so the first real bind is a `VkPipelineCache` hit. On Vulkan priming never runs on the render thread or the `RENDERER` pool: during load it uses `ASSET_LOADER` with at most (workers - 1) builds in flight, never fewer than one, where workers is the size of that pool, and after the reveal `LOW_PRIORITY` with the same rule applied to its own size. OpenGL has no pipeline objects, so it links recorded programs on the GL thread, in `validatePreBind` slices inside splash frames; see [Budgets](#budgets). Priming builds bypass the `WARMUP` counters, which describe render-thread creations only: the builder carries a flag that worker priming clears. They still reach the `ShaderCache` binaries counts. Derived wireframe variants are not primed: they must be lazy first (#193, see above). | PR-5, after #193 |
 | **Result.** A warm run, or a cold run with a record, reports `postRevealPrograms=0` and `postRevealPsoMiss=0`. `postRevealPsoMiss` counts graphics and compute pipelines only, so wireframe pipelines never make it fail; with #193 merged they are zero anyway. | PR-4 (programs), PR-5 (pipelines) |
@@ -332,6 +332,9 @@ entry stores, in the order the scene first bound them:
 - fill mode;
 - tessellation control points;
 - alpha-to-coverage;
+- the pipeline's multisample count (`PipelineDescriptor::_multiSampleCount`,
+  which `GetVulkanPipelineHash` hashes; it is distinct from the
+  `VKRenderingSignature` sample count);
 - colour write mask;
 - the **full blend states, always**, even on a device with dynamic blend state.
   Records are keyed by `<BuildType>/<Backend>`, not by device, and GPU selection
@@ -350,6 +353,49 @@ PR-3 adds a coverage guard: a test that fails and names every field of
 `PipelineDescriptor`, of the non-dynamic part of `RenderStateBlock`, or of
 `VKRenderingSignature` that the record does not serialize, so a new field cannot
 be added without a decision about it.
+
+### Program replay
+
+Replay must never deadlock the main thread and never stall the scene load, so
+it is built around two rules: it never waits, and no other thread can run it
+inline.
+
+- **Unstealable.** A thread blocked in a `TaskPool` wait runs queued tasks
+  itself (`threadWaiting`), except `TaskPriority::DONT_CARE_NO_IDLE` ones. On
+  master the main thread's `Scene::load` wait could otherwise pick the replay up
+  and, if the replay then waited for an in-flight slot that only the main
+  thread's callback flush frees, deadlock. Under #194 a loader thread's wait in
+  `Scene.cpp` could pick it up and stall the load for the whole replay. The
+  replay task and every re-enqueue of it use `TaskPriority::DONT_CARE_NO_IDLE`
+  on `ASSET_LOADER`, as #194's own load task does.
+- **Never waits.** Each run issues requests until the in-flight limit is
+  reached, then returns. When work remains it re-enqueues itself, also
+  `DONT_CARE_NO_IDLE`, after sleeping `Config::Shaders::WARMUP_REPLAY_POLL_INTERVAL_US`
+  *(proposed, 500)*. A self re-enqueue needs no main-thread participation, which
+  completion-driven re-enqueue would, as explained below. The sleeping run holds
+  one loader thread, so PR-4 must measure its cost and may move the poll to a
+  lower-priority pool.
+- **In-flight accounting is loader-side.** `ResourceCache::LoadResource`
+  decrements a task counter from the pool's completion callback, which
+  `TaskPool::flushCallbackQueue` runs on the main thread; the same callback runs
+  `postLoad` and sets `RES_LOADED`. Master's synchronous load blocks the main
+  thread, so counting from those callbacks would stall replay. Replay instead
+  treats a request as complete as soon as `ResourceCache::Build` has set its
+  resource's state to `RES_THREAD_LOADED` or `RES_THREAD_LOAD_FAILED` on the
+  loader thread, which it reads from the handle (a handle the failure callback has already released reads as null and counts as complete). The in-flight count is
+  therefore an atomic that replay alone updates from loader threads, never from a
+  main-thread callback.
+- **Load call.** Replay builds a `ResourceDescriptor<ShaderProgram>` with
+  `waitForReady( false )` and calls the `CreateResource( descriptor, taskCounter )`
+  overload, exactly as `ShaderComputeQueue::processLocked` does. The default
+  `waitForReady( true )` queues the load at `TaskPriority::REALTIME`, which
+  builds inline under `ResourceLoadLock` on the calling thread, serialising replay
+  and turning the in-flight limit into a no-op. The task counter is not the
+  throttle: it is decremented from the main-thread callback, so it reaches zero
+  only once every replayed program is ready or failed, which is what the reveal
+  gate reads.
+- **The main thread never waits on replay.** Only the reveal gate polls the
+  counter and the replay's own settled flag.
 
 ### Reveal cap
 
