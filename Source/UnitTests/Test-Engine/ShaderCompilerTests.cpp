@@ -1854,7 +1854,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         original._sourceFingerprint = 0x0123456789ABCDEFull;
         REQUIRE( Reflection::SaveReflectionData( ResourcePath{ tempDir.string() }, ResourcePath{ "vertex.refl" },
                                                  original._reflectionData, original._uniforms, originalAtoms,
-                                                 original._sourceFingerprint ) );
+                                                 original._sourceFingerprint ) == FileError::NONE );
 
         ShaderProgram::LoadData restored{};
         eastl::vector_set<U64> restoredAtoms{};
@@ -2278,45 +2278,46 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         makeVariant( "header-yesterday", 24 );
         makeVariant( "header-last-week", 168 );
         makeVariant( "header-last-month", 720 );
-        makeVariant( "unrelated", 9000 );
+        makeVariant( "old-layout", 9000 );
         makeFile( "header-is-a-file" );
         makeFile( "pipeline_cache_1002_7550.dvd" );
         age( "header-is-a-file", 9000 );
 
         const U32 prunedBefore = ShaderCache::GetStats()._variantsPruned.load();
 
-        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-current", 4u, std::chrono::hours{ 1 } ) == 0u );
+        // Every folder is a variant, including ones left behind by an older cache layout
+        CHECK( ShaderCache::PruneVariants( directory, "header-current", 4u, std::chrono::hours{ 1 } ) == 1u );
+        CHECK_FALSE( exists( "old-layout" ) );
         I64 stamped = 0;
         REQUIRE( pathLastWriteTime( directory / "header-current", stamped ) == FileError::NONE );
         CHECK( stamped >= now );
 
-        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-current", 2u, std::chrono::hours{ 1 } ) == 2u );
+        CHECK( ShaderCache::PruneVariants( directory, "header-current", 2u, std::chrono::hours{ 1 } ) == 2u );
         CHECK( fileExists( directory / "header-current" / "preprocess-v3" / "Text", "stage.vert" ) );
         CHECK( exists( "header-yesterday" ) );
         CHECK_FALSE( exists( "header-last-week" ) );
         CHECK_FALSE( exists( "header-last-month" ) );
-        CHECK( exists( "unrelated" ) );
         CHECK( exists( "header-is-a-file" ) );
         CHECK( exists( "pipeline_cache_1002_7550.dvd" ) );
-        CHECK( ShaderCache::GetStats()._variantsPruned.load() == prunedBefore + 2u );
+        CHECK( ShaderCache::GetStats()._variantsPruned.load() == prunedBefore + 3u );
 
         // A later run on another variant keeps the one this run stamped ahead of the older folder
         makeVariant( "header-next", 0 );
-        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 2u, std::chrono::hours{ 1 } ) == 1u );
+        CHECK( ShaderCache::PruneVariants( directory, "header-next", 2u, std::chrono::hours{ 1 } ) == 1u );
         CHECK( exists( "header-current" ) );
         CHECK_FALSE( exists( "header-yesterday" ) );
 
         // Another instance that started within the grace period keeps its folder even past the kept count
         makeVariant( "header-other-instance", 2 );
-        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 1u, std::chrono::hours{ 3 } ) == 0u );
+        CHECK( ShaderCache::PruneVariants( directory, "header-next", 1u, std::chrono::hours{ 3 } ) == 0u );
         CHECK( exists( "header-other-instance" ) );
         CHECK( exists( "header-current" ) );
         // header-current was stamped by its own prune above, so it is still inside a one hour grace period
-        CHECK( ShaderCache::PruneVariants( directory, "header-", "header-next", 1u, std::chrono::hours{ 1 } ) == 1u );
+        CHECK( ShaderCache::PruneVariants( directory, "header-next", 1u, std::chrono::hours{ 1 } ) == 1u );
         CHECK_FALSE( exists( "header-other-instance" ) );
         CHECK( exists( "header-current" ) );
 
-        CHECK( ShaderCache::PruneVariants( directory / "missing", "header-", "header-current", 2u, std::chrono::hours{ 1 } ) == 0u );
+        CHECK( ShaderCache::PruneVariants( directory / "missing", "header-current", 2u, std::chrono::hours{ 1 } ) == 0u );
     }
 
     TEST_CASE( "Push constant detection preserves declarations and identifier boundaries", "[shader][push_constants][render_smoke]" )

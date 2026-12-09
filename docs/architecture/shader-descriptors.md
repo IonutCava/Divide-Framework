@@ -39,34 +39,43 @@ gives each render backend its own directory.
 
 | Path below the backend directory | Contents | Written by |
 |---|---|---|
-| `header-<hash>/preprocess-v3/Text/<stage>` | Preprocessed GLSL | `ShaderProgram::SaveToCache` |
-| `header-<hash>/preprocess-v3/SPV/target-env-v2/<stage>` | SPIR-V | `ShaderProgram::SaveToCache` |
-| `header-<hash>/preprocess-v3/Refl/target-env-v2/<stage>` | Reflection, atom list, source fingerprint | `Reflection::SaveReflectionData` |
-| `header-<hash>/preprocess-v3/Bin/<name hash>.glbin` | OpenGL program binary | `glShader::saveProgramBinary` |
+| `<variant>/Text/<stage>` | Preprocessed GLSL | `ShaderProgram::SaveToCache` |
+| `<variant>/SPV/<stage>.spv` | SPIR-V | `ShaderProgram::SaveToCache` |
+| `<variant>/Refl/<stage>.refl` | Reflection, atom list, source fingerprint | `Reflection::SaveReflectionData` |
+| `<variant>/Bin/<name hash>.glbin` | OpenGL program binary | `glShader::saveProgramBinary` |
 | `pipeline_cache_<vendor>_<device>.dvd` | Vulkan pipeline cache | `VK_API::savePipelineCache` |
 
-`header-<hash>` is the fingerprint of the generated shader header. Send each
+`<stage>` is `<source stem>.<Stage>[.<variant>][.<defines hash>][.p<preceding stages hash>]`,
+built in `ShaderProgram::loadInternal`. The `.p` part is left out for the first
+stage of a program, where that hash is zero. Cache paths can pass 260
+characters in deep checkouts such as T3 worktrees, so the Windows executables
+declare `longPathAware` in `Source/Executable/utf8.manifest`; that only takes
+effect where the system enables long paths. Keep new path parts short.
+
+`<variant>` is 16 hex digits: the fingerprint of the generated shader header
+combined with `s_shaderCacheVersion` in `ShaderProgram.cpp`. Send each
 generated line through `AppendToShaderHeader` so its stage and content
-contribute to it. Bump `s_shaderPreprocessCacheVersion`,
-`s_compiledShaderCacheVersion`, `Reflection`'s `BYTE_BUFFER_VERSION`, or
-`ShaderCache::BinaryHeader::VERSION` when preprocessing, compilation,
-reflection serialization, or the binary file layout change meaning.
+contribute to it. Bump `s_shaderCacheVersion` when preprocessing or
+compilation change meaning, `Reflection`'s `BYTE_BUFFER_VERSION` when
+reflection serialization does, and `ShaderCache::BinaryHeader::VERSION` when
+the binary file layout does.
 `Tools/CheckAssetPaths.mjs` reports malformed shader atom include directives
 with the source path and line number.
 
-A different GPU, a configuration change, or an engine change that alters the
-generated header starts a new `header-<hash>` folder, and a version bump starts
-a new `preprocess-*` or `target-env-*` folder. `GFXDevice::postInitRenderingAPI`
+A different GPU, a configuration change, an engine change that alters the
+generated header, or a version bump starts a new `<variant>` folder; nothing
+in an older folder is reused. `GFXDevice::postInitRenderingAPI`
 queues `ShaderCache::PruneStaleVariantsAsync`, which runs on the low priority
-task pool and, at each of those three levels of the active build type and
-backend, keeps the folder in use plus the most recently used others, up to
+task pool and, in the backend directory of the active build type, keeps the
+folder in use plus the most recently used others, up to
 `Config::Shaders::MAX_CACHE_VARIANTS`, and deletes the rest.
 `ShaderCache::PruneVariants` stamps the folder in use with the current time
 first, so recency means "last run that used it". The folder in use is never
 deleted, nor is any folder used within `Config::Shaders::CACHE_VARIANT_GRACE_HOURS`,
 so a second instance running another variant (another GPU, or an editor left
-open) keeps its folder. Only folders with those three prefixes are considered.
-Switching between a few GPUs or branches therefore keeps every one of them
+open) keeps its folder. Every folder in the backend directory counts as a
+variant, so keep anything else there a file. Switching between a few GPUs or
+branches therefore keeps every one of them
 warm. The
 pipeline cache files are not pruned: there is one per device and each is
 capped.
@@ -187,8 +196,8 @@ Budgets, verified with `Tools/FrameworkSmokeTest.ps1` runs of
   link keeps them). For WarScene that is about 3.6 MiB of preprocessed GLSL
   and 6 MiB of SPIR-V that no longer stay resident. Reloading a shader reads
   the stage cache again.
-- **Disk.** At most `Config::Shaders::MAX_CACHE_VARIANTS` folders per cache
-  level for each build type and backend, about 13 MiB per `header-<hash>`
+- **Disk.** At most `Config::Shaders::MAX_CACHE_VARIANTS` variant folders
+  for each build type and backend, about 13 MiB per `<variant>`
   folder for WarScene (21 MiB with OpenGL program binaries). The pipeline
   cache file is capped at `MAX_PIPELINE_CACHE_FILE_BYTES` and measured about
   3 MiB for WarScene.
