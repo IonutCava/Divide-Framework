@@ -24,15 +24,10 @@ repository's licence.
 - glTF 2.0 rebuild: Khronos glTF Sample Assets, `Models/DamagedHelmet`,
   https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/DamagedHelmet
 
-## Licensing notes
+## Licence
 
-These files are not covered by the repository's MIT licence. They keep the
-licences stated by the Khronos sample asset:
-
-- © 2018, ctxwing. [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/legalcode)
-  (CC-BY-4.0), for the rebuild and conversion to glTF.
-- © 2016, theblueturtle_. [Creative Commons Attribution Non Commercial 4.0 International](https://creativecommons.org/licenses/by-nc/4.0/legalcode)
-  (CC-BY-NC-4.0), for the earlier version of the model.
-
-The non-commercial term applies to the model and its textures: do not ship
-them in a commercial product.
+These files are not covered by the repository's MIT licence. They are
+CC-BY-NC-4.0 (the original model) and CC-BY-4.0 (the glTF rebuild): use them
+for non-commercial purposes only, with attribution. [LICENSE.md](LICENSE.md)
+lists the covered files, the credits and the terms, next to the full text of
+both licences.
