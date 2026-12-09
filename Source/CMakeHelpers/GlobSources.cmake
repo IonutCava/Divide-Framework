@@ -606,6 +606,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Headers/GenericDrawCommand.h
                              Platform/Video/Headers/GenericDrawCommand.inl
                              Platform/Video/Headers/GFXDevice.h
+                             Platform/Video/Headers/GPUAdapter.h
                              Platform/Video/Headers/GFXDevice.inl
                              Platform/Video/Headers/GFXRTPool.h
                              Platform/Video/Headers/GFXShaderData.h
@@ -656,6 +657,8 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/RenderBackend/Vulkan/Buffers/Headers/vkShaderBuffer.h
                              Platform/Video/RenderBackend/Vulkan/Headers/vkDescriptors.h
                              Platform/Video/RenderBackend/Vulkan/Headers/vkDevice.h
+                             Platform/Video/RenderBackend/Vulkan/Headers/vkDeviceSelection.h
+                             Platform/Video/RenderBackend/Vulkan/Headers/vkLoaderMessages.h
                              Platform/Video/RenderBackend/Vulkan/Headers/vkDescriptorState.h
                              Platform/Video/RenderBackend/Vulkan/Headers/vkIMPrimitive.h
                              Platform/Video/RenderBackend/Vulkan/Headers/vkInitializers.h
@@ -958,6 +961,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
                         UnitTests/Test-Engine/RenderSmokeTests.cpp
+                        UnitTests/Test-Engine/GPUSelectionTests.cpp
                         UnitTests/Test-Engine/RendererTests.cpp
                         UnitTests/Test-Engine/ResourceDescriptorHashTests.cpp
                         UnitTests/Test-Engine/ResourcePoolTests.cpp
