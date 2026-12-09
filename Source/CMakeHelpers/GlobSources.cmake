@@ -23,6 +23,7 @@ set( AI_SOURCE_HEADERS AI/ActionInterface/CustomGOAP/Action.h
                        AI/Sensors/Headers/AudioSensor.h
                        AI/Sensors/Headers/VisualSensor.h
                        AI/Headers/AIEntity.h
+                       AI/Headers/AIMessageInbox.h
                        AI/Headers/AIManager.h
 )
 
@@ -921,6 +922,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AllocationTrackerTestAccess.h
                         UnitTests/Test-Engine/ConsoleScope.h
                         UnitTests/Test-Engine/KernelTestAccess.h
+                        UnitTests/Test-Engine/AIMessageInboxTests.cpp
                         UnitTests/Test-Engine/AllocationTrackerTests.cpp
                         UnitTests/Test-Engine/AnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
