@@ -152,6 +152,7 @@ namespace Divide
     std::atomic<U64> GFXDevice::s_frameCount = 0u;
 
     DeviceInformation GFXDevice::s_deviceInformation{};
+    GPUSelectionState GFXDevice::s_gpuSelection{};
     GFXDevice::IMPrimitivePool GFXDevice::s_IMPrimitivePool{};
 
     DebugScope GFXDevice::s_debugScope[Config::MAX_DEBUG_SCOPE_DEPTH]{};
@@ -2139,6 +2140,23 @@ namespace Divide
 #pragma endregion
 
 #pragma region Resolution, viewport and window management
+
+    void GFXDevice::SetPreferredGPU( Configuration& config, const GPUAdapterInfo* adapter )
+    {
+        if ( adapter != nullptr && !adapter->supported() )
+        {
+            return;
+        }
+
+        const string uuid = adapter != nullptr ? string{ adapter->uuid().data(), adapter->uuid().size() } : string{};
+        const string name = adapter != nullptr ? adapter->_name : string{};
+        if ( config.runtime.preferredGPU != uuid || config.runtime.preferredGPUName != name )
+        {
+            config.runtime.preferredGPU = uuid;
+            config.runtime.preferredGPUName = name;
+            config.changed( true );
+        }
+    }
 
     void GFXDevice::setScreenMSAASampleCount( const U8 sampleCount )
     {
