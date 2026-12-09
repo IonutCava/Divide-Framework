@@ -107,6 +107,8 @@ namespace Divide {
             PROPERTY_RW(bool, ignoreTexDiffuseAlpha, false);
             PROPERTY_RW(bool, doubleSided, true);
             PROPERTY_RW(AlphaMode, alphaMode, AlphaMode::FROM_CONTENT);
+            /// Index of the material in its model: names repeat inside a model, indices do not
+            PROPERTY_RW(U16, index, 0u);
             PROPERTY_RW(Str<128>, name);
             PROPERTY_RW(ShadingMode, shadingMode, ShadingMode::FLAT);
             PROPERTY_RW(BumpMethod,  bumpMethod, BumpMethod::NONE);
@@ -199,6 +201,9 @@ namespace Divide {
             PROPERTY_RW(bool, fromFile, false);
             bool _useDualQuatAnimation{true};
         };
+
+        /// The alpha mode a glTF material states: "MASK", "BLEND", anything else is opaque
+        [[nodiscard]] AlphaMode AlphaModeFromGLTF( std::string_view alphaMode ) noexcept;
 
         /// Cache files sit directly in the geometry cache folder: a model path becomes one file name.
         [[nodiscard]] string FlatCacheName( std::string_view name );

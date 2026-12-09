@@ -9,15 +9,17 @@ the editor's Debug Objects menu) and `DamagedHelmet` is used by
 `Projects/Rendering Experiments/Scenes/TestPBR`.
 
 - Source commit: `e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea`.
-- 134 models, 609 files, 502 MB.
+- 134 models, 609 files, 526 MB.
 - Every file under `Models/` and `LICENSES/` is an unmodified copy of the upstream file.
 
 ## These files are not under the repository's MIT licence
 
-Each model keeps its own licence. `Models/<Name>/LICENSE.md` names the licences and the copyright
-holders of that model, and links to the full texts in `LICENSES/`. Keep both with any copy of a
-model. Files the engine derives from a model, such as cached geometry and compressed textures,
-carry the same terms.
+Each model keeps its own licence. `Models/<Name>/LICENSE.md` names the licences that apply to that
+model. The copyright holders and credits are in the "Legal" section of `Models/<Name>/README.md`.
+`LICENSES/` holds the full text of every licence used; a `LICENSE.md` links there for the
+non-Creative-Commons ones and to creativecommons.org for the others. Keep `LICENSE.md`, `README.md`
+and `LICENSES/` with any copy of a model: attribution depends on all three. Files the engine
+derives from a model, such as cached geometry and compressed textures, carry the same terms.
 
 The project uses these models for testing only, never commercially. A commercial project built on
 this repository has to check every model it keeps. Most are CC0 or CC-BY 4.0. These are not, or

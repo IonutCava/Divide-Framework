@@ -42,17 +42,26 @@ namespace Divide
             return values;
         }
 
-        /// The model paths the TestGLTF scene loads from the sample tree
+        /// The model paths the TestGLTF scene loads from the sample tree. A node file only counts when the scene's
+        /// assets.xml lists its node: an unlisted file is never loaded.
         [[nodiscard]] vector<string> SceneSampleModels()
         {
-            vector<ResourcePath> nodeFiles;
-            REQUIRE( getFilesInDirectory( SceneNodeDirectory(), nodeFiles ) );
+            const ResourcePath sceneDirectory = ResourcePath{ "Projects" } / "Rendering Experiments" / "Scenes" / "TestGLTF";
+            string sceneGraph;
+            REQUIRE( readFile( sceneDirectory, "assets.xml", FileType::TEXT, sceneGraph ) == FileError::NONE );
+            const vector<string> nodeNames = ValuesBetween( sceneGraph, "<node name=\"", "\"" );
 
             vector<string> models;
-            for ( const ResourcePath& nodeFile : nodeFiles )
+            for ( const string& nodeName : nodeNames )
             {
+                const string nodeFile = Util::StringFormat( "ROOT_{}.xml", nodeName );
+                if ( !fileExists( SceneNodeDirectory(), nodeFile ) )
+                {
+                    continue;
+                }
+
                 string content;
-                REQUIRE( readFile( SceneNodeDirectory(), nodeFile.string(), FileType::TEXT, content ) == FileError::NONE );
+                REQUIRE( readFile( SceneNodeDirectory(), nodeFile, FileType::TEXT, content ) == FileError::NONE );
                 for ( string& model : ValuesBetween( content, "<model>", "</model>" ) )
                 {
                     if ( model.starts_with( g_sampleModelPrefix.data() ) )
@@ -108,7 +117,11 @@ namespace Divide
                     }
                 }
             }
-            REQUIRE( modelFiles.size() == 1u );
+            CHECK( modelFiles.size() == 1u );
+            if ( modelFiles.size() != 1u )
+            {
+                continue;
+            }
             CHECK( eastl::find( sceneModels.begin(), sceneModels.end(), modelFiles.front() ) != sceneModels.end() );
         }
     }
