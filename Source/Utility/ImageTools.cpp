@@ -150,6 +150,16 @@ bool DDSCache::WritesCancelled() noexcept
     return s_cacheWritesCancelled.load( std::memory_order_acquire );
 }
 
+TaskPoolType DDSCache::ConversionPool() noexcept
+{
+    return TaskPoolType::LOW_PRIORITY;
+}
+
+TaskPriority DDSCache::ConversionPriority() noexcept
+{
+    return TaskPriority::DONT_CARE_NO_IDLE;
+}
+
 DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std::string_view cacheFileName,
                                       const std::function<bool( const ResourcePath& )>& generate, const bool overwrite )
 {
@@ -160,6 +170,11 @@ DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std:
 
     const ResourcePath cacheFilePath = cachePath / cacheFileName;
     const PathGuard guard( cacheFilePath );
+    // A writer that waited on the guard while shutdown started must not begin a conversion
+    if ( WritesCancelled() )
+    {
+        return { WriteStatus::CANCELLED, FileError::NONE };
+    }
 
     const string tempFileName = string{ cacheFileName } + ".tmp";
     bool removeTempFile = false;
@@ -287,7 +302,6 @@ bool ImageData::loadFromMemory( std::span<const Byte> data, const vec3<U16>& dim
     // A buffer holding one full image per layer is split across the layers; anything smaller is shared by every layer
     const size_t layerBytes = to_size( dimensions.x ) * dimensions.y * dimensions.z * numComponents;
     const bool perLayerData = layerCount > 1u && layerBytes > 0u && data.size() >= layerBytes * layerCount;
-
     for ( U16 i = 0u; i < layerCount; ++i )
     {
         const std::span<const Byte> layerData = perLayerData ? data.subspan( layerBytes * i, layerBytes ) : data;
@@ -377,7 +391,7 @@ string DDSCacheFileName( const std::string_view sourceName, const ImportOptions&
     return Util::StringFormat( "{}.{:016x}.{}", sourceName, _ID( identity.c_str() ), Paths::Textures::g_ddsExtension );
 }
 
-ImageData::CacheLoadResult ImageData::loadDDSCache( const ResourcePath& path, const std::string_view name, const U32 sourceWidth, const U32 sourceHeight )
+ImageData::CacheLoadResult ImageData::loadDDSCache( const ResourcePath& path, const std::string_view name, const BlockFormat expectedFormat, const U32 sourceWidth, const U32 sourceHeight )
 {
     vector<U8> fileData;
     if ( !ReadWholeFile( path, name, fileData ) )
@@ -403,8 +417,9 @@ ImageData::CacheLoadResult ImageData::loadDDSCache( const ResourcePath& path, co
     }
 
     const GFXImageFormat imageFormat = ToImageFormat( format );
-    // A cache entry written for another source size is stale
-    if ( sourceWidth != 0u && sourceHeight != 0u && (dds.get_width() != sourceWidth || dds.get_height() != sourceHeight) )
+    // A cache entry written for another encoding or source size is stale
+    if ( format != expectedFormat ||
+         (sourceWidth != 0u && sourceHeight != 0u && (dds.get_width() != sourceWidth || dds.get_height() != sourceHeight)) )
     {
         return CacheLoadResult::INVALID;
     }
@@ -985,12 +1000,13 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     const bool sourceHasAlpha = sourceComponents == 2 || sourceComponents == 4;
 
     // The first file decides the layout of every later layer. An image smaller than one 4x4 block gains nothing from block
-    // compression and basisu cannot read back its DDS. The probe reports a top-down BMP with a negative height.
+    // compression and basisu cannot read back its DDS, so it loads raw every time. The probe reports a top-down BMP with a
+    // negative height.
     constexpr I32 blockSize = 4;
     if ( _loadingData._fileIndex == 0u )
     {
+        _loadingData._raw = std::abs( sourceWidth ) < blockSize || std::abs( sourceHeight ) < blockSize;
         _loadingData._uncompressed = probedType != SourceDataType::BYTE ||
-                                     std::abs( sourceWidth ) < blockSize || std::abs( sourceHeight ) < blockSize ||
                                      options._outputFormat == ImageOutputFormat::UNCOMPRESSED ||
                                      (_requestedDataFormat != GFXDataFormat::COUNT && _requestedDataFormat != GFXDataFormat::UNSIGNED_BYTE);
     }
@@ -998,6 +1014,12 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     // With the cache switched off every load recooks, writes the entry and uses the result
     const bool forceCook = !Texture::UseTextureDDSCache();
     const ResourcePath cachePath = DDSCache::CacheDirectory( _path );
+
+    if ( _loadingData._raw )
+    {
+        const std::span<const U8> bytes = readSourceBytes();
+        return !bytes.empty() && decodeSource( bytes, options, srgb, FlipRows( options ), refWidth, refHeight );
+    }
 
     if ( _loadingData._uncompressed )
     {
@@ -1050,7 +1072,10 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
 
         const string cacheFileName = DDSCacheFileName( _name, options, srgb, sourceHasAlpha, sourceHash );
         const ResourcePath cacheFilePath = cachePath / cacheFileName;
+        bool cacheFormatFellBack = false;
+        const BlockFormat cacheFormat = ResolveBlockFormat( options._outputFormat, cacheFormatFellBack );
 
+        TaskPool& conversionPool = context.taskPool( DDSCache::ConversionPool() );
         Task* ddsConversionTask = nullptr;
         if ( forceCook || !fileExists(cacheFilePath) )
         {
@@ -1102,11 +1127,11 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                 ReportCacheWrite( result, fullPath, cacheFilePath );
             });
 
-            context.taskPool(TaskPoolType::HIGH_PRIORITY).enqueue
+            conversionPool.enqueue
             (
                 *ddsConversionTask,
                 waitForConversion ? TaskPriority::REALTIME
-                                  : TaskPriority::DONT_CARE 
+                                  : DDSCache::ConversionPriority()
             );
         }
 
@@ -1119,7 +1144,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                 // ... in which case, see if we need to wait for it
                 if ( waitForConversion || _loadingData._loadedDDSData )
                 {
-                    context.taskPool(TaskPoolType::HIGH_PRIORITY).wait( *ddsConversionTask );
+                    conversionPool.wait( *ddsConversionTask );
                     ddsConversionTask = nullptr;
                 }
             }
@@ -1128,7 +1153,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             {
                 const bool sizeMatches = refWidth == 0u || refHeight == 0u || (refWidth == sourceWidth && refHeight == sourceHeight);
                 // Try and load it normally...
-                const CacheLoadResult cacheLoad = sizeMatches ? loadDDSCache( cachePath, cacheFileName, to_U32( std::max( sourceWidth, 0 ) ), to_U32( std::max( sourceHeight, 0 ) ) )
+                const CacheLoadResult cacheLoad = sizeMatches ? loadDDSCache( cachePath, cacheFileName, cacheFormat, to_U32( std::abs( sourceWidth ) ), to_U32( std::abs( sourceHeight ) ) )
                                                               : CacheLoadResult::INVALID;
                 if ( cacheLoad == CacheLoadResult::LOADED )
                 {
@@ -1204,7 +1229,7 @@ bool ImageData::decodeSource( const std::span<const U8> source, const ImportOpti
     stbi_set_flip_vertically_on_load_thread(flipRows ? 1 : 0); //< If TRUE: flip the image vertically, so the first pixel in the output array is the bottom left
 
     _hasDummyAlphaChannel = false;
-    bool expandToRGBA = false;
+    bool expandGreyAlpha = false;
     {
         I32 x, y, n;
         if (stbi_info_from_memory( sourceData, sourceSize, &x, &y, &n ))
@@ -1213,23 +1238,20 @@ bool ImageData::decodeSource( const std::span<const U8> source, const ImportOpti
             {
                 _hasDummyAlphaChannel = true;
                 _ignoreAlphaChannelTransparency = true;
-                expandToRGBA = true;
                 Console::warnfn(LOCALE_STR("WARN_IMAGETOOLS_RGB_FORMAT"), fullPath);
             }
-            else if (srgb && (n == 1 || n == 2))
+            else if (srgb && n == 1)
             {
-                // There is no sRGB format with one or two channels: a greyscale colour image becomes RGBA.
-                expandToRGBA = true;
-                if (n == 1)
-                {
-                    _hasDummyAlphaChannel = true;
-                    _ignoreAlphaChannelTransparency = true;
-                }
+                // There is no single-channel sRGB format: a greyscale colour image becomes RGBA
+                _hasDummyAlphaChannel = true;
+                _ignoreAlphaChannelTransparency = true;
             }
+            // Grey-plus-alpha loads as grey, grey, grey, alpha: the layout of its DDS cache copy
+            expandGreyAlpha = n == 2;
         }
     }
 
-    const auto req_comp = expandToRGBA ? STBI_rgb_alpha : STBI_default;
+    const auto req_comp = (_hasDummyAlphaChannel || expandGreyAlpha) ? STBI_rgb_alpha : STBI_default;
     switch ( _sourceDataType )
     {
         case SourceDataType::FLOAT:
@@ -1256,7 +1278,7 @@ bool ImageData::decodeSource( const std::span<const U8> source, const ImportOpti
         return false;
     }
 
-    if (expandToRGBA)
+    if (_hasDummyAlphaChannel || expandGreyAlpha)
     {
         comp = req_comp;
     }
@@ -1414,6 +1436,12 @@ bool ImageData::decodeSource( const std::span<const U8> source, const ImportOpti
             case STBI_rgb        : pixelLayout = STBIR_RGB;      break;
             case STBI_rgb_alpha  : pixelLayout = STBIR_RGBA;     break;
         };
+
+        // Expanded grey-plus-alpha data filters each channel independently, as its two-channel source did
+        if ( expandGreyAlpha && !options._alphaChannelTransparency )
+        {
+            pixelLayout = STBIR_4CHANNEL;
+        }
 
         if ( data16Bit != nullptr)
         {

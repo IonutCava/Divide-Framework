@@ -222,6 +222,12 @@ namespace Import
                     }
                 }
 
+                // A cache that ends after its header (only the trailing format version byte is left) holds no geometry
+                if (tempBuffer.bufferSize() <= sizeof(ByteBuffer::BUFFER_FORMAT_VERSION))
+                {
+                    return false;
+                }
+
                 _animations.reserve(_animationCount);
 
                 // The descriptor is updated from the input file but the name isn't, so that's all that we have to set here

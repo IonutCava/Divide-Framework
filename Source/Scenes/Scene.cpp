@@ -21,7 +21,6 @@
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
-#include "Rendering/Decals/Headers/DecalPool.h"
 
 #include "Utility/Headers/XMLParser.h"
 
@@ -98,7 +97,6 @@ namespace Divide
         _input = std::make_unique<SceneInput>( *this );
         _aiManager = std::make_unique<AI::AIManager>( *this, _context.taskPool( TaskPoolType::HIGH_PRIORITY ) );
         _lightPool = std::make_unique<LightPool>( *this, _context );
-        _decalPool = std::make_unique<DecalPool>( *this, _context );
         _envProbePool = std::make_unique<SceneEnvironmentProbePool>( *this );
         _GUI = std::make_unique<SceneGUIElements>( *this, _context.gui() );
 

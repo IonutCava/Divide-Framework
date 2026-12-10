@@ -1701,7 +1701,7 @@ namespace Divide
         const CameraSnapshot& camSnapshot = camera->snapshot();
         if ( params._refreshLightData )
         {
-            _lightDataBinding = Attorney::ProjectManagerRenderPass::prepareLightData( _parent.parent().projectManager().get(), params._stagePass, camSnapshot, memCmdInOut );
+            _lightDataBinding = Attorney::ProjectManagerRenderPass::prepareLightData( _parent.parent().projectManager().get(), _stage, camSnapshot, memCmdInOut );
         }
         doCustomPass( playerIdx, camSnapshot, camera->getFrustum(), params, _lightDataBinding, bufferInOut, memCmdInOut, false );
     }

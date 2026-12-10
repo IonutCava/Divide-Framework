@@ -127,6 +127,35 @@ TEST_CASE( "Creating files preserves existing contents unless overwrite is reque
     CHECK_FALSE( createFile( directory / "blocker" / "file.txt", false ) );
 }
 
+TEST_CASE( "Buffer reads report the bytes actually read", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const ResourcePath directory = MakeUniqueTemporaryDirectory( "divide-read-buffer" );
+    SCOPE_EXIT
+    {
+        CHECK( removeDirectory( directory ) == FileError::NONE );
+    };
+
+    WriteText( directory, "data.bin", "abcdef" );
+
+    std::array<Byte, 16> buffer{};
+    size_t size = buffer.size();
+    REQUIRE( readFile( directory, "data.bin", FileType::BINARY, buffer.data(), size ) == FileError::NONE );
+    CHECK( size == 6u );
+    CHECK( std::memcmp( buffer.data(), "abcdef", 6u ) == 0 );
+    CHECK( buffer[6] == Byte{ 0 } );
+
+    size = 4u;
+    REQUIRE( readFile( directory, "data.bin", FileType::BINARY, buffer.data(), size ) == FileError::NONE );
+    CHECK( size == 4u );
+
+    REQUIRE( createFile( directory / "empty.bin", true ) );
+    size = buffer.size();
+    CHECK( readFile( directory, "empty.bin", FileType::BINARY, buffer.data(), size ) == FileError::FILE_EMPTY );
+    size = 0u;
+    CHECK( readFile( directory, "data.bin", FileType::BINARY, buffer.data(), size ) == FileError::FILE_TARGET_BUFFER_ERROR );
+}
+
 TEST_CASE( "Entry types, sizes, moves and deletes report error codes", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();
