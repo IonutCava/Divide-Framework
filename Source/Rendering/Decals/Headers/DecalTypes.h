@@ -139,6 +139,7 @@ namespace Decals
             case RenderStage::NODE_PREVIEW:
             case RenderStage::SHADOW:
             case RenderStage::COUNT:
+            default:
                 break;
         }
         return false;
