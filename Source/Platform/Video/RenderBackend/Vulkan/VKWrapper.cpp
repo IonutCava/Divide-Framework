@@ -578,12 +578,13 @@ namespace Divide
         return newPipeline;
     }
 
-    void VKDeletionQueue::push( QueuedItem&& function )
+    void VKDeletionQueue::push( QueuedItem&& function, const VKImmediateSerials& pendingSerials )
     {
         LockGuard<Mutex> w_lock( _deletionLock );
         _deletionQueue.push_back( Entry
         {
             ._callback = MOV( function ),
+            ._immediateSerials = pendingSerials,
             ._framesLeft = to_U8( (flags() & to_base( Flags::TREAT_AS_TRANSIENT )) ? Config::MAX_FRAMES_IN_FLIGHT + 1u : 0u )
         } );
     }
@@ -617,16 +618,35 @@ namespace Divide
         }
     }
 
-    void VKDeletionQueue::onFrameEnd()
+    VKDeletionQueue::Backlog VKDeletionQueue::onFrameEnd( const VKImmediateSerials& completedSerials )
     {
         LockGuard<Mutex> w_lock( _deletionLock );
+        Backlog backlog{};
+        backlog._pending = _deletionQueue.size();
         for ( Entry& it : _deletionQueue )
         {
-            if ( it._framesLeft > 0u )
+            if ( !ImmediateWorkCompleted( it._immediateSerials, completedSerials ) )
+            {
+                ++backlog._waitingOnImmediateWork;
+            }
+            else if ( it._framesLeft > 0u )
             {
                 it._framesLeft -= 1u;
             }
         }
+        return backlog;
+    }
+
+    bool VKDeletionQueue::ImmediateWorkCompleted( const VKImmediateSerials& recordedSerials, const VKImmediateSerials& completedSerials ) noexcept
+    {
+        for ( size_t i = 0u; i < recordedSerials.size(); ++i )
+        {
+            if ( completedSerials[i] < recordedSerials[i] )
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     bool VKDeletionQueue::empty() const
@@ -683,6 +703,11 @@ namespace Divide
             vkWaitForFences( _context.getVKDevice(), 1, &fence, true, 9999999999 );
             vkResetFences( _context.getVKDevice(), 1, &fence );
         }
+        _unobservedFenceMask &= to_U8( ~(1u << _bufferIndex) & 0xFFu );
+
+        const U64 serial = _submitSerial.load( std::memory_order_relaxed ) + 1u;
+        _bufferSerials[_bufferIndex] = serial;
+        _submitSerial.store( serial, std::memory_order_release );
 
         VkCommandBuffer cmd = _commandBuffers[_bufferIndex];
         VK_CHECK( vkBeginCommandBuffer( cmd, &cmdBeginInfo ) );
@@ -752,6 +777,11 @@ namespace Divide
 
         VK_API::PushPendingSubmitSemaphore(submitSemaphore);
 
+        if ( !waitForFinish )
+        {
+            _unobservedFenceMask |= to_U8( 1u << _bufferIndex );
+        }
+
         _bufferIndex = (_bufferIndex + 1u) % BUFFER_COUNT;
 
         if ( _bufferIndex == 0u )
@@ -764,6 +794,52 @@ namespace Divide
             vkWaitForFences(_context.getVKDevice(), 1, &fence, true, UINT64_MAX);
             vkResetFences(_context.getVKDevice(), 1, &fence);
         }
+
+        // Back-to-back uploads can hold _submitLock at every frame end, so the frame path's try_lock would keep
+        // missing; refresh here while the lock is already held.
+        refreshCompletedSerialLocked();
+    }
+
+    U64 VKImmediateCmdContext::CompletedSerial( const U64 submitSerial, const std::array<U64, BUFFER_COUNT>& bufferSerials, const U8 pendingMask ) noexcept
+    {
+        U64 completed = submitSerial;
+        for ( U8 i = 0u; i < BUFFER_COUNT; ++i )
+        {
+            if ( (pendingMask & to_U8( 1u << i )) != 0u )
+            {
+                completed = std::min( completed, bufferSerials[i] - 1u );
+            }
+        }
+        return completed;
+    }
+
+    U64 VKImmediateCmdContext::refreshCompletedSerialLocked()
+    {
+        for ( U8 i = 0u; i < BUFFER_COUNT; ++i )
+        {
+            const U8 bit = to_U8( 1u << i );
+            if ( (_unobservedFenceMask & bit) != 0u && vkGetFenceStatus( _context.getVKDevice(), _bufferFences[i] ) == VK_SUCCESS )
+            {
+                _unobservedFenceMask &= to_U8( ~to_U32( bit ) & 0xFFu );
+            }
+        }
+
+        const U64 completed = CompletedSerial( _submitSerial.load( std::memory_order_relaxed ), _bufferSerials, _unobservedFenceMask );
+        _completedSerial.store( completed, std::memory_order_release );
+        return completed;
+    }
+
+    U64 VKImmediateCmdContext::pollCompletedSerial()
+    {
+        // flushCommandBuffer holds _submitLock across fence waits, so the frame path never blocks on it. A stale
+        // answer is always lower than the true one and only delays deleting transient resources.
+        UniqueLock<Mutex> w_lock( _submitLock, std::try_to_lock );
+        if ( !w_lock.owns_lock() )
+        {
+            return _completedSerial.load( std::memory_order_acquire );
+        }
+
+        return refreshCompletedSerialLocked();
     }
 
     VKRenderingSignature VKRenderingSignature::From( const VkPipelineRenderingCreateInfo& info, const U8 sampleCount ) noexcept
@@ -852,6 +928,32 @@ namespace Divide
         return _cmdContexts[to_base( type )].get();
     }
 
+    VKImmediateSerials VKStateTracker::immediateSubmitSerials() const noexcept
+    {
+        VKImmediateSerials serials{};
+        for ( size_t i = 0u; i < _cmdContexts.size(); ++i )
+        {
+            if ( _cmdContexts[i] != nullptr )
+            {
+                serials[i] = _cmdContexts[i]->submitSerial();
+            }
+        }
+        return serials;
+    }
+
+    VKImmediateSerials VKStateTracker::pollImmediateCompletedSerials() const
+    {
+        VKImmediateSerials serials{};
+        for ( size_t i = 0u; i < _cmdContexts.size(); ++i )
+        {
+            if ( _cmdContexts[i] != nullptr )
+            {
+                serials[i] = _cmdContexts[i]->pollCompletedSerial();
+            }
+        }
+        return serials;
+    }
+
     void VK_API::EnqueueImageBarriers( const std::span<VkImageMemoryBarrier2> barriers )
     {
         if (barriers.empty())
@@ -890,7 +992,7 @@ namespace Divide
     {
         if ( isResourceTransient )
         {
-            s_transientDeleteQueue.push( MOV( cbk ) );
+            s_transientDeleteQueue.push( MOV( cbk ), s_stateTracker.immediateSubmitSerials() );
         }
         else
         {
@@ -1418,8 +1520,16 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        s_transientDeleteQueue.onFrameEnd();
+        // Frames can pass faster than the GPU finishes immediate uploads (loading frames), so a transient resource,
+        // such as an upload staging buffer, ages only once the immediate submissions it may be used by have completed.
+        const VKImmediateSerials completedSerials = s_stateTracker.pollImmediateCompletedSerials();
+        const VKDeletionQueue::Backlog backlog = s_transientDeleteQueue.onFrameEnd( completedSerials );
         s_deviceDeleteQueue.onFrameEnd();
+        if ( RenderSmokeTest::Enabled() )
+        {
+            const bool immediateWorkPending = !VKDeletionQueue::ImmediateWorkCompleted( s_stateTracker.immediateSubmitSerials(), completedSerials );
+            RenderSmokeTest::RecordDeferredDeletionBacklog( backlog._pending, backlog._waitingOnImmediateWork, immediateWorkPending );
+        }
 
         {
             LockGuard<Mutex> lock( s_reloadedShadersLock );

@@ -85,11 +85,6 @@ bool LightEngine::load()
 {
     const bool loadState = Scene::load();
 
-    Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->lookAt(float3(0.0f, 110.0f, 230.0f),
-                                                                     float3(0.0f, 0.0f, 0.0f),
-                                                                     WORLD_Y_AXIS);
-    Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setHorizontalFoV(110);
-
     SceneGraphNodeDescriptor lightParentNodeDescriptor;
     lightParentNodeDescriptor._serialize = false;
     lightParentNodeDescriptor._name = "Point Lights";
@@ -191,6 +186,12 @@ void LightEngine::loadLightAnimationScript()
 void LightEngine::postLoadMainThread()
 {
     Scene::postLoadMainThread();
+
+    // The DEFAULT camera is shared with the main thread, so it is positioned here rather than in load()
+    Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->lookAt(float3(0.0f, 110.0f, 230.0f),
+                                                                     float3(0.0f, 0.0f, 0.0f),
+                                                                     WORLD_Y_AXIS);
+    Camera::GetUtilityCamera(Camera::UtilityCamera::DEFAULT)->setHorizontalFoV(110);
 
     // Every scene node exists by now, so the script can resolve any of them
     loadLightAnimationScript();

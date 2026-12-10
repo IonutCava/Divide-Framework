@@ -95,10 +95,6 @@ namespace Divide
             template <typename T> requires std::is_base_of_v<CachedResource, T>
             [[nodiscard]] static Handle<T> RetainResource( const T* resource );
 
-        protected:
-            friend struct ResourcePoolBase;
-            static void RegisterPool( ResourcePoolBase* pool );
-
         private:
             template <typename T> requires std::is_base_of_v<CachedResource, T>
             [[nodiscard]] static Handle<T> RetrieveOrAllocateHandle( size_t descriptorHash, bool& wasInCache );
@@ -124,6 +120,7 @@ namespace Divide
         private:
             template<typename T>
             friend struct ResourcePool;
+            static void RegisterPool( ResourcePoolBase* pool );
             static std::atomic_bool s_deletionQueueDirty;
     };
 

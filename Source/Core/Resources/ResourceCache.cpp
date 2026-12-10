@@ -95,7 +95,6 @@ std::atomic_bool ResourceCache::s_deletionQueueDirty{ false };
 ResourcePoolBase::ResourcePoolBase(const RenderAPI api)
    : _api(api)
 {
-    ResourceCache::RegisterPool( this );
 }
 
 ResourcePoolBase::~ResourcePoolBase()
@@ -156,8 +155,18 @@ void ResourceCache::OnFrameStart()
     bool expected = true;
     if (s_deletionQueueDirty.compare_exchange_strong(expected, false))
     {
-        for ( ResourcePoolBase* pool : s_resourcePools )
+        // Pools register lazily from loader threads, so the vector can grow while this runs. Take the lock only to read an entry, never across a deletion.
+        for ( size_t i = 0u;; ++i )
         {
+            ResourcePoolBase* pool = nullptr;
+            {
+                LockGuard<Mutex> r_lock( s_poolLock );
+                if ( i >= s_resourcePools.size() )
+                {
+                    break;
+                }
+                pool = s_resourcePools[i];
+            }
             pool->processDeletionQueue();
         }
     }

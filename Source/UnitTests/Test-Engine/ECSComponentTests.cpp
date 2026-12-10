@@ -8,6 +8,8 @@
 #include <ECS/System.h>
 #include <ECS/SystemManager.h>
 
+#include "ECS/Systems/Headers/ECSSystem.h"
+
 namespace Divide
 {
     namespace
@@ -138,6 +140,41 @@ namespace Divide
 
             I32& _destroyedCount;
         };
+
+        struct CacheProbeSystem final : ECSSystem<CacheProbeSystem, ConstructionProbeComponent>
+        {
+            explicit CacheProbeSystem( ECS::ECSEngine& engine )
+                : ECSSystem( engine )
+            {
+            }
+
+            [[nodiscard]] size_t cachedCount() const noexcept { return _componentCache.size(); }
+        };
+    }
+
+    // A loading scene and the active scene each own an engine; neither one's frame start may hide a change from the other
+    TEST_CASE( "Every engine's system sees a component change, whichever engine runs frame start first", "[ecs]" )
+    {
+        ECS::ECSEngine activeEngine;
+        ECS::ECSEngine loadingEngine;
+        CacheProbeSystem activeSystem( activeEngine );
+        CacheProbeSystem loadingSystem( loadingEngine );
+        activeSystem.OnFrameStart();
+        loadingSystem.OnFrameStart();
+
+        const ECS::EntityId entityId = loadingEngine.GetEntityManager()->CreateEntity<ComponentTestEntity>();
+        loadingEngine.GetComponentManager()->AddComponent<ConstructionProbeComponent>( entityId, 7 );
+
+        activeSystem.OnFrameStart();
+        loadingSystem.OnFrameStart();
+
+        CHECK( activeSystem.cachedCount() == 0u );
+        CHECK( loadingSystem.cachedCount() == 1u );
+
+        loadingEngine.GetComponentManager()->RemoveComponent<ConstructionProbeComponent>( entityId );
+        activeSystem.OnFrameStart();
+        loadingSystem.OnFrameStart();
+        CHECK( loadingSystem.cachedCount() == 0u );
     }
 
     TEST_CASE( "Entity constructor can add components using its own id", "[ecs]" )

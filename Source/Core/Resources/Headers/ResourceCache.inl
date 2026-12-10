@@ -226,8 +226,9 @@ namespace Divide
     ResourcePool<T>::ResourcePool(const RenderAPI api)
         : ResourcePoolBase(api)
     {
-        
         resize( ResourcePoolSize );
+        // Publish only a fully constructed pool: the main thread walks the registry in OnFrameStart while loader threads create pools
+        ResourceCache::RegisterPool( this );
     }
 
     template<typename T>

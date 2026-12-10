@@ -55,7 +55,8 @@ ErrorCode Application::start(const string& entryPoint, const EngineCommandLine& 
 
     // On failure the caller still stops the application, after the profiler has
     // released the GPU objects it created on the render device
-    if (err == ErrorCode::NO_ERR)
+    // A shutdown or restart requested while the startup scene loaded leaves nothing to warm up or run; step() reports it
+    if (err == ErrorCode::NO_ERR && !ShutdownRequested() && !RestartRequested())
     {
         Attorney::KernelApplication::warmup(_kernel.get() );
         Console::printfn(LOCALE_STR("START_MAIN_LOOP"));

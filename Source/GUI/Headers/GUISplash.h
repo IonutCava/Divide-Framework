@@ -55,12 +55,19 @@ class GUISplash
     GUISplash(std::string_view splashImageName, vec2<U16> dimensions);
     ~GUISplash();
 
+    /// Called once for every frame the splash is presented, including every frame while a scene loads.
+    /// `elapsedAppTimeUS` is application time since the splash started (never game time, which is frozen
+    /// during warmup). It is stored for animation and does not change the drawn image yet.
     void render( GFXDevice& context,
                  const vec2<U16>& drawableSize,
                  bool fullscreen,
-                 const FColour4& backgroundColour );
+                 const FColour4& backgroundColour,
+                 U64 elapsedAppTimeUS );
+
+    [[nodiscard]] U64 elapsedAppTimeUS() const noexcept { return _elapsedAppTimeUS; }
 
    private:
+    U64 _elapsedAppTimeUS = 0u;
     vec2<U16> _dimensions;
     Handle<Texture> _splashImage = INVALID_HANDLE<Texture>;
     Handle<ShaderProgram> _splashShader = INVALID_HANDLE<ShaderProgram>;
