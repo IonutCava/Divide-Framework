@@ -9,8 +9,6 @@
 #include "Platform/Video/RenderBackend/Vulkan/Headers/VKWrapper.h"
 #include "Platform/Video/RenderBackend/Vulkan/Buffers/Headers/vkBufferImpl.h" //For staging buffers
 
-#include <numeric>
-#include <vector>
 #include <glm/gtc/packing.hpp>
 
 namespace Divide
@@ -19,6 +17,15 @@ namespace Divide
 
     namespace
     {
+        void FlushStagingBuffer( const VMABuffer& stagingBuffer, const size_t size )
+        {
+            LockGuard<Mutex> w_lock( VK_API::GetStateTracker()._allocatorInstance._allocatorLock );
+            if ( VK_API::GetStateTracker()._allocatorInstance._allocator != nullptr )
+            {
+                VK_CHECK( vmaFlushAllocation( *VK_API::GetStateTracker()._allocatorInstance._allocator, stagingBuffer._allocation, 0u, size ) );
+            }
+        }
+
         VkFlags GetFlagForUsage( const ImageUsage usage , const TextureDescriptor& descriptor) noexcept
         {
             DIVIDE_GPU_ASSERT(usage != ImageUsage::COUNT);
@@ -613,16 +620,10 @@ namespace Divide
         // Ensure _mipData is per-layer vector of per-mip entries
         _mipData.resize(numLayers);
 
-        // perlayerMipSize[layer][mip] = full bytes for that layer+mip (rowBytes * height * depth)
-        vector<vector<size_t>> perlayerMipSize(numLayers, vector<size_t>(totalMips));
-
         // Compute per-mip sizes including alignment
-        size_t totalSizeAll = 0u;
-        size_t maxMipLayerSize = 0u;
         for ( size_t layer = 0u; layer < numLayers; ++layer )
         {
             auto& mips = _mipData[layer];
-            auto& mipSizes = perlayerMipSize[layer];
             mips.resize(totalMips);
 
             for ( U16 m = 0u; m < totalMips; ++m )
@@ -638,30 +639,19 @@ namespace Divide
                 // full per-layer mip size = rowBytes * height * depthSlices (depth for 3D, 1 for 2D arrays)
                 const size_t mipLayerSize = mipRowBytes * to_size(mipH) * to_size(_depth);
 
-                // store full per-layer per-mip size (used to compute offsets into source 'data' and staging flush sizes)
-                mipSizes[m] = mipLayerSize;
-
                 // record per-mip metadata
                 mip._dimensions = { mipW, mipH, _depth };
                 mip._size = mipLayerSize;
-
-                totalSizeAll += mip._size;
-                maxMipLayerSize = std::max(maxMipLayerSize, mipLayerSize);
             }
         }
 
-        // Compute per-layer + total size for the target mip range only
-        vector<size_t> perLayerTargetSize(numLayers, 0u);
         size_t totalSizeTarget = 0u;
         for ( size_t layer = 0u; layer < numLayers; ++layer )
         {
-            size_t sum = 0u;
             for ( U16 m = mipStart; m < mipEnd; ++m )
             {
-                sum += perlayerMipSize[layer][m];
+                totalSizeTarget += _mipData[layer][m]._size;
             }
-            perLayerTargetSize[layer] = sum;
-            totalSizeTarget += sum;
         }
 
         if (data != nullptr)
@@ -684,23 +674,10 @@ namespace Divide
         // If we have full data for the selected mip(s) and it fits the device, use contiguous path
         if ( haveFullMipData && totalSizeTarget <= deviceMaxBufferSize )
         {
-            if ( _stagingBuffer == nullptr || _stagingBuffer->_allocInfo.size < totalSizeTarget )
-            {
-                _stagingBuffer = VKUtil::createStagingBuffer( totalSizeTarget, resourceName().c_str(), false );
-            }
-
-            // Copy full source into staging buffer (assume layer-major ordering for the selected mip range)
-            Byte* mappedData = reinterpret_cast<Byte*>( _stagingBuffer->_allocInfo.pMappedData );
-            memcpy( mappedData, data, totalSizeTarget );
-
-            // Flush mapped memory
-            {
-                LockGuard<Mutex> w_lock( VK_API::GetStateTracker()._allocatorInstance._allocatorLock );
-                if ( VK_API::GetStateTracker()._allocatorInstance._allocator != nullptr )
-                {
-                    vmaFlushAllocation( *VK_API::GetStateTracker()._allocatorInstance._allocator, _stagingBuffer->_allocation, 0u, totalSizeTarget );
-                }
-            }
+            // Selected mips are laid out layer-major in the source.
+            const auto stagingBuffer = VKUtil::createStagingBuffer( totalSizeTarget, resourceName().c_str(), false );
+            memcpy( stagingBuffer->_allocInfo.pMappedData, data, totalSizeTarget );
+            FlushStagingBuffer( *stagingBuffer, totalSizeTarget );
 
             // Upload selected mips/layers from staging buffer
             VK_API::GetStateTracker().IMCmdContext( QueueType::GRAPHICS )->flushCommandBuffer( [&]( VkCommandBuffer cmdBuffer, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const bool isDedicatedQueue )
@@ -752,7 +729,7 @@ namespace Divide
                         copyRegion.imageExtent.height = mips[m]._dimensions.height;
                         copyRegion.imageExtent.depth = mips[m]._dimensions.depth;
 
-                        VK_PROFILE( vkCmdCopyBufferToImage, cmdBuffer, _stagingBuffer->_buffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion );
+                        VK_PROFILE( vkCmdCopyBufferToImage, cmdBuffer, stagingBuffer->_buffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion );
 
                         dataOffset += mips[m]._size;
                     }
@@ -764,132 +741,141 @@ namespace Divide
             return;
         }
 
-        // Otherwise per-mip-per-layer: size staging to max single layer mip size (including alignment)
-        const size_t stagingSize = std::min(maxMipLayerSize, deviceMaxBufferSize);
-        if ( _stagingBuffer == nullptr || _stagingBuffer->_allocInfo.size < stagingSize )
+        // Otherwise upload per mip and layer. Each region gets its own staging bytes, packed into buffers no larger than the
+        // device limit, so no copy reads memory that a later region overwrote. Without source data, one zeroed buffer sized to
+        // the largest region serves every copy.
+        const size_t mipsPerLayer = to_size( mipEnd - mipStart );
+        vector<size_t> regionSizes;
+        regionSizes.reserve( numLayers * mipsPerLayer );
+        for ( size_t layer = 0u; layer < numLayers; ++layer )
         {
-            _stagingBuffer = VKUtil::createStagingBuffer( stagingSize, resourceName().c_str(), false );
-        }
-        Byte* stagingMapped = reinterpret_cast<Byte*>( _stagingBuffer->_allocInfo.pMappedData );
-
-        VK_API::GetStateTracker().IMCmdContext( QueueType::GRAPHICS )->flushCommandBuffer( [&]( VkCommandBuffer cmdBuffer, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const bool isDedicatedQueue )
-        {
-            PROFILE_VK_EVENT_AUTO_AND_CONTEXT(cmdBuffer);
-
-            if constexpr (ENABLED_DEBUG_PRINTING)
+            for ( U16 m = mipStart; m < mipEnd; ++m )
             {
-                Console::d_errorfn("vkTexture::loadDataInternal: IMCmdContext flush fallback [ {} ]!", resourceName().c_str());
+                regionSizes.push_back( _mipData[layer][m]._size );
+            }
+        }
+
+        StagingPlan plan;
+        if ( haveFullMipData )
+        {
+            plan = PlanStagingBatches( regionSizes, deviceMaxBufferSize, StagingOffsetAlignment( to_size( bpp_dest ) ) );
+        }
+        else
+        {
+            plan._regions.resize( regionSizes.size() );
+            plan._batchSizes.push_back( regionSizes.empty() ? 0u : *std::max_element( regionSizes.begin(), regionSizes.end() ) );
+        }
+
+        size_t regionBegin = 0u;
+        size_t sourceOffset = 0u;
+        bool firstSubmit = true;
+        for ( size_t batch = 0u; batch < plan._batchSizes.size(); ++batch )
+        {
+            size_t regionEnd = regionBegin;
+            while ( regionEnd < plan._regions.size() && plan._regions[regionEnd]._batch == batch )
+            {
+                ++regionEnd;
             }
 
-            const NamedVKImage namedImage{ image()->_image, resourceName().c_str(), false };
-
-            VkImageSubresourceRange range{};
-            range.aspectMask = GetAspectFlags( _descriptor );
-            range.levelCount = 1;
-            range.layerCount = 1;
-
-            // Transition whole image to TRANSFER_DST_OPTIMAL once
-            VkImageSubresourceRange fullRange{};
-            fullRange.aspectMask = GetAspectFlags(_descriptor);
-            fullRange.baseMipLevel = 0;
-            fullRange.levelCount = VK_REMAINING_MIP_LEVELS;
-            fullRange.baseArrayLayer = 0;
-            fullRange.layerCount = VK_REMAINING_ARRAY_LAYERS;
-
-            FlushPipelineBarrier(cmdBuffer, TransitionType::SHADER_READ_WRITE_TO_COPY_WRITE, fullRange, namedImage);
-
-            const size_t numLayersLocal = numLayers;
-
-            for ( size_t layer = 0u; layer < numLayersLocal; ++layer )
+            const size_t batchSize = plan._batchSizes[batch];
+            if ( batchSize == 0u )
             {
-                const auto& mips = _mipData[layer];
+                regionBegin = regionEnd;
+                continue;
+            }
+            DIVIDE_GPU_ASSERT( batchSize <= deviceMaxBufferSize, "vkTexture::loadDataInternal: a single mip level exceeds the device's maximum buffer size!" );
 
-                range.baseArrayLayer = to_I32(layer);
-
-                // Precompute per-layer totals for source offsets (layer-major: selected mips per layer)
-                const auto& layerMipSize = perlayerMipSize[layer];
-                const size_t totalBytesPerLayerSelected = perLayerTargetSize[layer];
-                const size_t layerDataBase = haveFullMipData ? (layer * totalBytesPerLayerSelected) : 0u;
-
-                for ( U16 m = mipStart; m < mipEnd; ++m )
+            const auto stagingBuffer = VKUtil::createStagingBuffer( batchSize, resourceName().c_str(), false );
+            Byte* stagingMapped = reinterpret_cast<Byte*>( stagingBuffer->_allocInfo.pMappedData );
+            if ( haveFullMipData )
+            {
+                for ( size_t region = regionBegin; region < regionEnd; ++region )
                 {
-                    range.baseMipLevel = m;
+                    const size_t layer = region / mipsPerLayer;
+                    const U16 m = to_U16( mipStart + region % mipsPerLayer );
+                    const vec3<U16>& mipDimensions = _mipData[layer][m]._dimensions;
 
-                    const size_t mipLayerSize = layerMipSize[m];
-                    const Byte* srcPtr = nullptr;
-                    if ( haveFullMipData )
+                    const size_t srcRowBytes = to_size( bpp_dest ) * to_size( mipDimensions.width ) * pixelUnpackAlignment._alignment;
+                    const size_t srcRowStride = pixelUnpackAlignment._rowLength == 0u ? srcRowBytes : pixelUnpackAlignment._rowLength;
+
+                    Byte* dst = stagingMapped + plan._regions[region]._offset;
+                    const Byte* src = data + sourceOffset;
+                    for ( U16 z = 0u; z < mipDimensions.depth; ++z )
                     {
-                        // offset within the selected-mip block for this layer
-                        const size_t offsetWithinSelected = std::accumulate(layerMipSize.begin() + mipStart, layerMipSize.begin() + m, to_size(0));
-                        srcPtr = data + layerDataBase + offsetWithinSelected;
-                    }
-
-                    if ( srcPtr != nullptr )
-                    {
-                        const U16 mipW = mips[m]._dimensions.width;
-                        const U16 mipH = mips[m]._dimensions.height;
-                        const U16 mipD = mips[m]._dimensions.depth;
-
-                        const size_t srcRowBytes = to_size(bpp_dest) * to_size(mipW) * pixelUnpackAlignment._alignment;
-                        const size_t srcRowStride = pixelUnpackAlignment._rowLength == 0u ? srcRowBytes : pixelUnpackAlignment._rowLength;
-
-                        Byte* dst = stagingMapped;
-                        const Byte* s = srcPtr;
-                        for (U16 z = 0u; z < mipD; ++z)
+                        for ( U16 row = 0u; row < mipDimensions.height; ++row )
                         {
-                            for ( U16 row = 0; row < mipH; ++row )
-                            {
-                                memcpy( dst, s, srcRowBytes );
-                                dst += srcRowBytes;
-                                s += srcRowStride;
-                            }
+                            memcpy( dst, src, srcRowBytes );
+                            dst += srcRowBytes;
+                            src += srcRowStride;
                         }
                     }
-                    else
-                    {
-                        // clear only the used region (mipLayerSize)
-                        memset( stagingMapped, 0, mipLayerSize );
-                    }
+                    sourceOffset += regionSizes[region];
+                }
+            }
+            else
+            {
+                memset( stagingMapped, 0, batchSize );
+            }
+            FlushStagingBuffer( *stagingBuffer, batchSize );
 
-                    // Flush the range we just wrote (size = full per-layer mip size)
-                    {
-                        LockGuard<Mutex> w_lock( VK_API::GetStateTracker()._allocatorInstance._allocatorLock );
-                        if ( VK_API::GetStateTracker()._allocatorInstance._allocator != nullptr )
-                        {
-                            vmaFlushAllocation( *VK_API::GetStateTracker()._allocatorInstance._allocator, _stagingBuffer->_allocation, 0u, mipLayerSize );
-                        }
-                    }
+            VK_API::GetStateTracker().IMCmdContext( QueueType::GRAPHICS )->flushCommandBuffer( [&]( VkCommandBuffer cmdBuffer, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const bool isDedicatedQueue )
+            {
+                PROFILE_VK_EVENT_AUTO_AND_CONTEXT(cmdBuffer);
 
-                    VkBufferImageCopy copyRegion{};
-                    copyRegion.bufferOffset = 0u;
-                    copyRegion.bufferRowLength = 0u;
-                    copyRegion.bufferImageHeight = 0u;
-                    copyRegion.imageSubresource.aspectMask = range.aspectMask;
-                    copyRegion.imageSubresource.mipLevel = m;
-                    copyRegion.imageSubresource.baseArrayLayer = range.baseArrayLayer;
-                    copyRegion.imageSubresource.layerCount = 1;
+                if constexpr (ENABLED_DEBUG_PRINTING)
+                {
+                    Console::d_errorfn("vkTexture::loadDataInternal: IMCmdContext flush fallback [ {} ]!", resourceName().c_str());
+                }
 
-                    const U16 mipW = mips[m]._dimensions.width;
-                    const U16 mipH = mips[m]._dimensions.height;
+                const NamedVKImage namedImage{ image()->_image, resourceName().c_str(), false };
+
+                VkImageSubresourceRange fullRange{};
+                fullRange.aspectMask = GetAspectFlags(_descriptor);
+                fullRange.baseMipLevel = 0;
+                fullRange.levelCount = VK_REMAINING_MIP_LEVELS;
+                fullRange.baseArrayLayer = 0;
+                fullRange.layerCount = VK_REMAINING_ARRAY_LAYERS;
+
+                // The first submit finds the image in GENERAL; later ones find it where the previous submit left it.
+                FlushPipelineBarrier( cmdBuffer, firstSubmit ? TransitionType::SHADER_READ_WRITE_TO_COPY_WRITE : TransitionType::SHADER_READ_TO_COPY_WRITE, fullRange, namedImage );
+
+                for ( size_t region = regionBegin; region < regionEnd; ++region )
+                {
+                    const size_t layer = region / mipsPerLayer;
+                    const U16 m = to_U16( mipStart + region % mipsPerLayer );
+                    const auto& mip = _mipData[layer][m];
+
+                    const U16 mipW = mip._dimensions.width;
+                    const U16 mipH = mip._dimensions.height;
                     const U32 mipTopLeftX = std::min<U32>( to_U32(topLeftX) >> m, mipW - 1u );
                     const U32 mipTopLeftY = std::min<U32>( to_U32(topLeftY) >> m, mipH - 1u );
                     const U32 mipSubW = std::min<U32>( std::max<U32>(1u, to_U32(subWidthBase) >> m), mipW - mipTopLeftX );
                     const U32 mipSubH = std::min<U32>( std::max<U32>(1u, to_U32(subHeightBase) >> m), mipH - mipTopLeftY );
 
+                    VkBufferImageCopy copyRegion{};
+                    copyRegion.bufferOffset = plan._regions[region]._offset;
+                    copyRegion.bufferRowLength = 0u;
+                    copyRegion.bufferImageHeight = 0u;
+                    copyRegion.imageSubresource.aspectMask = fullRange.aspectMask;
+                    copyRegion.imageSubresource.mipLevel = m;
+                    copyRegion.imageSubresource.baseArrayLayer = to_U32( layer );
+                    copyRegion.imageSubresource.layerCount = 1;
                     copyRegion.imageOffset.x = to_I32( mipTopLeftX );
                     copyRegion.imageOffset.y = to_I32( mipTopLeftY );
-                    copyRegion.imageOffset.z = 0u;
+                    copyRegion.imageOffset.z = 0;
                     copyRegion.imageExtent.width = mipSubW;
                     copyRegion.imageExtent.height = mipSubH;
-                    copyRegion.imageExtent.depth = mips[m]._dimensions.depth;
+                    copyRegion.imageExtent.depth = mip._dimensions.depth;
 
-                    VK_PROFILE( vkCmdCopyBufferToImage, cmdBuffer, _stagingBuffer->_buffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion );
+                    VK_PROFILE( vkCmdCopyBufferToImage, cmdBuffer, stagingBuffer->_buffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion );
                 }
-            }
 
-            FlushPipelineBarrier(cmdBuffer, TransitionType::COPY_WRITE_TO_SHADER_READ, fullRange, namedImage );
+                FlushPipelineBarrier( cmdBuffer, TransitionType::COPY_WRITE_TO_SHADER_READ, fullRange, namedImage );
+            }, "vkTexture::loadDataInternal" );
 
-        }, "vkTexture::loadDataInternal" );
+            firstSubmit = false;
+            regionBegin = regionEnd;
+        }
     }
 
     void vkTexture::loadDataInternal(const ImageTools::ImageData& imageData, const PixelAlignment& pixelUnpackAlignment)
@@ -922,12 +908,8 @@ namespace Divide
         }
         DIVIDE_GPU_ASSERT(_depth >= maxDepth);
 
-        if (_stagingBuffer == nullptr)
-        {
-            _stagingBuffer = VKUtil::createStagingBuffer(totalSize, resourceName().c_str(), false);
-        }
-
-        Byte* target = (Byte*)_stagingBuffer->_allocInfo.pMappedData;
+        const auto stagingBuffer = VKUtil::createStagingBuffer( totalSize, resourceName().c_str(), false );
+        Byte* target = reinterpret_cast<Byte*>( stagingBuffer->_allocInfo.pMappedData );
 
         size_t dataOffset = 0u;
         for (U32 l = 0u; l < numLayers; ++l)
@@ -941,11 +923,7 @@ namespace Divide
             }
         }
 
-        {
-            LockGuard<Mutex> w_lock( VK_API::GetStateTracker()._allocatorInstance._allocatorLock );
-            VK_CHECK( vmaFlushAllocation( *VK_API::GetStateTracker()._allocatorInstance._allocator,
-                                         _stagingBuffer->_allocation, 0u, totalSize ) );
-        }
+        FlushStagingBuffer( *stagingBuffer, totalSize );
 
         const bool needsMipMaps = _descriptor._mipMappingState == MipMappingState::AUTO && numMips < mipCount();
 
@@ -996,7 +974,7 @@ namespace Divide
                     copyRegion.imageExtent.depth = mip->_dimensions.depth;
 
                     //copy the buffer into the image
-                    VK_PROFILE(vkCmdCopyBufferToImage, cmdBuffer, _stagingBuffer->_buffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion);
+                    VK_PROFILE(vkCmdCopyBufferToImage, cmdBuffer, stagingBuffer->_buffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copyRegion);
                     dataOffset += mip->_size;
                 }
             }
@@ -1006,13 +984,41 @@ namespace Divide
             {
                 generateMipmaps(cmdBuffer, 0u, 0u, ALL_LAYERS, ImageUsage::SHADER_READ);
             }
-
-            if (!_descriptor._allowRegionUpdates)
-            {
-                _stagingBuffer.reset();
-            }
-
         }, "vkTexture::loadDataInternal");
+    }
+
+    /*static*/ vkTexture::StagingPlan vkTexture::PlanStagingBatches( const std::span<const size_t> regionSizes, const size_t maxBatchSize, const size_t offsetAlignment )
+    {
+        DIVIDE_ASSERT( offsetAlignment > 0u );
+
+        StagingPlan plan;
+        plan._regions.reserve( regionSizes.size() );
+
+        size_t batchSize = 0u;
+        for ( const size_t regionSize : regionSizes )
+        {
+            const size_t alignedOffset = (batchSize + offsetAlignment - 1u) / offsetAlignment * offsetAlignment;
+            if ( plan._batchSizes.empty() || (batchSize > 0u && alignedOffset + regionSize > maxBatchSize) )
+            {
+                plan._batchSizes.push_back( 0u );
+                batchSize = 0u;
+            }
+            const size_t offset = batchSize == 0u ? 0u : alignedOffset;
+            plan._regions.push_back( { plan._batchSizes.size() - 1u, offset } );
+            batchSize = offset + regionSize;
+            plan._batchSizes.back() = batchSize;
+        }
+
+        return plan;
+    }
+
+    /*static*/ size_t vkTexture::StagingOffsetAlignment( const size_t bytesPerTexel ) noexcept
+    {
+        if ( bytesPerTexel == 0u || bytesPerTexel % 4u == 0u )
+        {
+            return std::max<size_t>( bytesPerTexel, 4u );
+        }
+        return bytesPerTexel % 2u == 0u ? bytesPerTexel * 2u : bytesPerTexel * 4u;
     }
 
     /*static*/ ImageUsage vkTexture::InitialUsage( const TextureDescriptor& descriptor ) noexcept
