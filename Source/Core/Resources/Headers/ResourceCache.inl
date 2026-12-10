@@ -458,7 +458,8 @@ namespace Divide
             ++handle._index;
         }
 
-        return INVALID_HANDLE<T>;
+        handle = INVALID_HANDLE<T>;
+        return handle;
     }
 
     template <typename T> requires std::is_base_of_v<CachedResource, T>
