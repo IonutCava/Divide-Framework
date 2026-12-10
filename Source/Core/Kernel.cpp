@@ -31,6 +31,7 @@
 #include "Rendering/Camera/Headers/CameraAnimator.h"
 #include "Resources/Headers/ResourceCache.h"
 #include "Scripting/Headers/Script.h"
+#include "Utility/Headers/DDSCache.h"
 #include "Utility/Headers/XMLParser.h"
 
 namespace Divide
@@ -1053,10 +1054,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     {
         config.debug.renderer.assertOnRenderAPIError = false;
     }
-    if (_commandLine._flags._disableSPIRVForOpenGL)
-    {
-        config.debug.renderer.useSPIRVForOpenGL = false;
-    }
+    config.debug.renderer.useSPIRVForOpenGL = ResolveSPIRVForOpenGL( _commandLine._flags, config.debug.renderer.useSPIRVForOpenGL );
     std::string startupError;
     if ( !_commandLine._startupValid )
     {
@@ -1386,6 +1384,8 @@ void Kernel::shutdown()
         _platformContext.config().save();
     }
 
+    // Background cache conversions can take minutes; abandon them instead of draining the pools behind them.
+    ImageTools::DDSCache::CancelWrites();
     for (U8 i = 0u; i < to_U8(TaskPoolType::COUNT); ++i)
     {
         _platformContext.taskPool( static_cast<TaskPoolType>(i)).waitForAllTasks(true);
