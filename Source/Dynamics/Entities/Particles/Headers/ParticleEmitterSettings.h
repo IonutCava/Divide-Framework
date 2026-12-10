@@ -5,6 +5,11 @@
 
 namespace Divide
 {
+namespace XML
+{
+    class Node;
+}
+
 struct ParticleEmitterSettings
 {
     Str<256> _texture;
@@ -45,6 +50,6 @@ struct ParticleEmitterSettings
 [[nodiscard]] Str<256> ReserveParticleEmitterName(std::string_view nodeName, U64 identityHash, const DELEGATE<bool, std::string_view>& tryReserve);
 
 [[nodiscard]] bool ValidateParticleEmitterSettings(const ParticleEmitterSettings& settings) noexcept;
-[[nodiscard]] bool LoadParticleEmitterSettings(const boost::property_tree::ptree& tree, ParticleEmitterSettings& settings);
-void SaveParticleEmitterSettings(const ParticleEmitterSettings& settings, boost::property_tree::ptree& tree);
+[[nodiscard]] bool LoadParticleEmitterSettings(const XML::Node& tree, ParticleEmitterSettings& settings);
+void SaveParticleEmitterSettings(const ParticleEmitterSettings& settings, const XML::Node& tree);
 }
