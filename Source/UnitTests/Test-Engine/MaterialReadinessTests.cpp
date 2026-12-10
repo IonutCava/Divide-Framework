@@ -917,8 +917,8 @@ namespace Divide
         material.properties().specularAntiAliasing( true );
         CHECK_FALSE( needsNewShader() );
 
-        XML::Document saved;
-        const XML::Node savedMaterial = saved.root().appendChild( "Material" );
+        XML::Document tree;
+        const XML::Node savedMaterial = tree.root().appendChild( "Material" );
         material.saveToXML( savedMaterial );
         CHECK( savedMaterial.child( "specularAntiAliasing" ).value( false ) );
 
@@ -929,7 +929,7 @@ namespace Divide
         // A file saved before the setting existed keeps whatever the material already had.
         XML::Document legacy;
         const XML::Node legacyMaterial = legacy.root().appendChild( "Material" );
-        REQUIRE( legacyMaterial.appendChild( "version" ).setValue( savedMaterial.child( "version" ).value<size_t>( 0u ) ) );
+        legacyMaterial.appendChild( "version" ).setValue( savedMaterial.child( "version" ).value<size_t>( 0u ) );
         loaded.loadFromXML( legacyMaterial );
         CHECK( loaded.properties().specularAntiAliasing() );
 

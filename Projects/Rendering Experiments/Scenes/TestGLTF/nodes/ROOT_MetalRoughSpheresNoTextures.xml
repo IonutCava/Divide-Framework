@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/MetalRoughSpheresNoTextures/glTF-Binary/MetalRoughSpheresNoTextures.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="1.989122" y="6.82319" z="5.116704"/>
-        <orientation x="180" y="-49.070942" z="180"/>
-        <scale x="181.286381" y="181.286381" z="181.286381"/>
+        <position x="1.989122" y="6.82319" z="5.116704" />
+        <orientation x="180" y="-49.070942" z="180" />
+        <scale x="181.286381" y="181.286381" z="181.286381" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

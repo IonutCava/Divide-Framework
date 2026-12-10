@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/Cameras/glTF/Cameras.gltf</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="18.675538" y="-0.04" z="2.63405"/>
-        <orientation x="180" y="-85.989043" z="180"/>
-        <scale x="1.224464" y="1.224464" z="1.224464"/>
+        <position x="18.675538" y="-0.04" z="2.63405" />
+        <orientation x="180" y="-85.989043" z="180" />
+        <scale x="1.224464" y="1.224464" z="1.224464" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

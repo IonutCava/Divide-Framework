@@ -286,7 +286,7 @@ void Material::Properties::loadFromXML(const XML::Node& node)
     alphaTested(node.child("alphaTested").value<bool>(overrides().alphaTested()));
     alphaModeFromContent(savedAlphaModeFromContent);
 
-    specularAntiAliasing(node.child("specularAntiAliasing").value<bool>(specularAntiAliasing()));
+    specularAntiAliasing(node.child("specularAntiAliasing").value(specularAntiAliasing()));
 
     reflectorType(TypeUtil::StringToReflectorType(node.child("reflectiveType").textOr(TypeUtil::ReflectorTypeToString(reflectorType()))));
 

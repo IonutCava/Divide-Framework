@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>false</static>
 <model>glTF-Sample-Assets/Models/RiggedFigure/glTF-Binary/RiggedFigure.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="-4.099806" y="-0.04" z="-1.507749"/>
-        <orientation x="90" y="-64.086086" z="180"/>
-        <scale x="1.226355" y="1.226355" z="1.226355"/>
+        <position x="-4.099806" y="-0.04" z="-1.507749" />
+        <orientation x="90" y="-64.086086" z="180" />
+        <scale x="1.226355" y="1.226355" z="1.226355" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />
