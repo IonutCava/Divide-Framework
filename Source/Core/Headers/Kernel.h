@@ -150,6 +150,9 @@ class Kernel final : public Input::InputAggregatorInterface,
         void stopSplashScreen();
         void restoreMainWindowGeometry();
         void warmupSplashUntilSceneReady();
+        [[nodiscard]] ErrorCode loadStartupSceneBehindSplash();
+        bool presentLoadingFrame();
+        void renderSplash( const vec2<U16>& drawableSize );
         bool splashRevealReady() const;
         void onSplashScenePresented() noexcept;
         bool mainLoopScene(FrameEvent& evt);
@@ -192,6 +195,7 @@ class Kernel final : public Input::InputAggregatorInterface,
         std::atomic_bool _splashScreenUpdating{};
         std::atomic_bool _splashPresenting{};
         std::unique_ptr<GUISplash> _splashScreen;
+        D64 _splashStartUS = 0.0;
         vec2<U16> _splashLastDrawableSize{};
         U8 _splashStableFrames = 0u;
         bool _splashScenePresentationPending = false;
