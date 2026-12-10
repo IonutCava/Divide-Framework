@@ -72,8 +72,9 @@ SDL event arrives, a task pool queues a main-thread completion
 (`SDLEventManager::wakeWaitingThread`, called from `TaskPool`), or
 `Config::Window::MINIMIZED_EVENT_WAIT_MS` elapses. A wake request made while the loop
 is not waiting is kept, so the next wait returns at once. Each wake-up still runs the
-frame start and end events and `Kernel::idle`, but nothing is presented. The wait only
-stops the loop from spinning a core while nothing changes.
+frame start and end events, which can present an empty frame (OpenGL swaps every
+time), and `Kernel::idle`. The wait only stops the loop from spinning a core while
+nothing changes.
 
 ## Sizes and units
 

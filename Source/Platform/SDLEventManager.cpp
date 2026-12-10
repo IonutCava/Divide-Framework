@@ -66,7 +66,7 @@ namespace Divide {
         PROFILE_SCOPE_AUTO( Profiler::Category::IO );
 
         // The request is sticky, so a wake-up that arrives before the wait starts still skips it.
-        // Both sides store their own flag, then read the other's (seq_cst), so at least one of them sees the other.
+        // Each side sets its own flag (or finds it already set), then reads the other's (seq_cst), so at least one sees the other.
         s_waiting.store( true );
         if ( !s_wakeRequested.exchange( false ) )
         {
