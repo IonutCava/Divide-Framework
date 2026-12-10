@@ -149,6 +149,16 @@ bool DDSCache::WritesCancelled() noexcept
     return s_cacheWritesCancelled.load( std::memory_order_acquire );
 }
 
+TaskPoolType DDSCache::ConversionPool() noexcept
+{
+    return TaskPoolType::LOW_PRIORITY;
+}
+
+TaskPriority DDSCache::ConversionPriority() noexcept
+{
+    return TaskPriority::DONT_CARE_NO_IDLE;
+}
+
 DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std::string_view cacheFileName,
                                       const std::function<bool( const ResourcePath& )>& generate, const bool overwrite )
 {
@@ -1058,6 +1068,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         bool cacheFormatFellBack = false;
         const BlockFormat cacheFormat = ResolveBlockFormat( options._outputFormat, cacheFormatFellBack );
 
+        TaskPool& conversionPool = context.taskPool( DDSCache::ConversionPool() );
         Task* ddsConversionTask = nullptr;
         if ( forceCook || !fileExists(cacheFilePath) )
         {
@@ -1109,11 +1120,11 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                 ReportCacheWrite( result, fullPath, cacheFilePath );
             });
 
-            context.taskPool(TaskPoolType::HIGH_PRIORITY).enqueue
+            conversionPool.enqueue
             (
                 *ddsConversionTask,
                 waitForConversion ? TaskPriority::REALTIME
-                                  : TaskPriority::DONT_CARE 
+                                  : DDSCache::ConversionPriority()
             );
         }
 
@@ -1126,7 +1137,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                 // ... in which case, see if we need to wait for it
                 if ( waitForConversion || _loadingData._loadedDDSData )
                 {
-                    context.taskPool(TaskPoolType::HIGH_PRIORITY).wait( *ddsConversionTask );
+                    conversionPool.wait( *ddsConversionTask );
                     ddsConversionTask = nullptr;
                 }
             }
