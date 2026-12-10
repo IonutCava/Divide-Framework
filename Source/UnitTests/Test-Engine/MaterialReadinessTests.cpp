@@ -929,6 +929,8 @@ namespace Divide
         // The opaque display pass reads the roughness its pre-pass wrote. Alpha-tested geometry has no pre-pass.
         CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, false ) );
         CHECK( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, true ) );
+    }
+
     TEST_CASE( "Material render states round-trip through indexed State elements", "[materials][xml]" )
     {
         Material material{ ResourceDescriptor<Material>{ "render-state-xml-test" } };
