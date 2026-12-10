@@ -8,6 +8,7 @@
 
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Video/Shaders/Headers/WarmupCounters.h"
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
 
 #include <cstdarg>
@@ -93,6 +94,24 @@ namespace Divide::RenderSmokeTest
             bool _frameCaptureTruncated{ false };
             bool _normalStop{ false };
         };
+
+        struct LoadPresentStats
+        {
+            U64 _count{ 0u };
+            U64 _totalGapUS{ 0u };
+            U64 _maxGapUS{ 0u };
+            U64 _overBudget{ 0u };
+            U64 _peakDeferredDeletions{ 0u };
+            U64 _peakDeletionsWaitingOnUploads{ 0u };
+            U64 _uploadBusyFrameEnds{ 0u };
+            U64 _frameEnds{ 0u };
+        };
+
+        LoadPresentStats& LoadPresents() noexcept
+        {
+            static LoadPresentStats stats{};
+            return stats;
+        }
 
         Runtime& State() noexcept
         {
@@ -1565,6 +1584,59 @@ namespace Divide::RenderSmokeTest
         return written && closed;
     }
 
+    void RecordSceneLoadPresent( const U64 gapUS ) noexcept
+    {
+        if ( !Enabled() )
+        {
+            return;
+        }
+
+        LoadPresentStats& stats = LoadPresents();
+        ++stats._count;
+        stats._totalGapUS += gapUS;
+        stats._maxGapUS = std::max( stats._maxGapUS, gapUS );
+        if ( gapUS > to_U64( Config::Startup::LOADING_PRESENT_BUDGET_MS ) * 1000u )
+        {
+            ++stats._overBudget;
+        }
+    }
+
+    void ReportSceneLoad( const U64 loadUS, const bool success ) noexcept
+    {
+        if ( !Enabled() )
+        {
+            return;
+        }
+
+        const LoadPresentStats& stats = LoadPresents();
+        const U64 averageGapUS = stats._count == 0u ? 0u : stats._totalGapUS / stats._count;
+        Emit( "SCENE_LOAD_PRESENTS success=%u count=%" PRIu64 " loadMs=%" PRIu64 " avgGapMs=%" PRIu64 " maxGapMs=%" PRIu64 " budgetMs=%u overBudget=%" PRIu64,
+              success ? 1u : 0u, stats._count, loadUS / 1000u, averageGapUS / 1000u, stats._maxGapUS / 1000u,
+              Config::Startup::LOADING_PRESENT_BUDGET_MS, stats._overBudget );
+        if ( stats._frameEnds > 0u )
+        {
+            Emit( "SCENE_LOAD_DEFERRED_DELETES peak=%" PRIu64 " peakWaitingOnUploads=%" PRIu64 " uploadBusyFrameEnds=%" PRIu64 " frameEnds=%" PRIu64,
+                  stats._peakDeferredDeletions, stats._peakDeletionsWaitingOnUploads, stats._uploadBusyFrameEnds, stats._frameEnds );
+        }
+    }
+
+    void RecordDeferredDeletionBacklog( const U64 pending, const U64 waitingOnUploads, const bool uploadsPending ) noexcept
+    {
+        if ( !Enabled() )
+        {
+            return;
+        }
+
+        LoadPresentStats& stats = LoadPresents();
+        stats._peakDeferredDeletions = std::max( stats._peakDeferredDeletions, pending );
+        stats._peakDeletionsWaitingOnUploads = std::max( stats._peakDeletionsWaitingOnUploads, waitingOnUploads );
+        ++stats._frameEnds;
+        if ( uploadsPending )
+        {
+            ++stats._uploadBusyFrameEnds;
+        }
+    }
+
     void MarkSceneReady() noexcept
     {
         if ( Enabled() )
@@ -1861,6 +1933,10 @@ namespace Divide::RenderSmokeTest
               volumetric.marchWidth.load( std::memory_order_relaxed ),
               volumetric.marchHeight.load( std::memory_order_relaxed ),
               volumetric.lightCount.load( std::memory_order_relaxed ) );
+
+        std::array<char, 768> warmupLine{};
+        const std::string_view warmup = Warmup::FormatReport( Warmup::GetCounters().report(), warmupLine );
+        Emit( "%.*s", to_I32( warmup.size() ), warmup.data() );
 
         Emit( "RESULT status=%s presents=%u", success ? "success" : "failed", state._progress.presentCount() );
 

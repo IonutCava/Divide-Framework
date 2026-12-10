@@ -98,6 +98,69 @@ For scene startup, separate cold and warm resource loading from steady-state
 frame time. A resource load may include synchronous work and waits that do not
 appear in GPU timing.
 
+## Frame capture diagnosis with RenderDoc
+
+A screenshot shows what a frame looks like. A RenderDoc capture shows why: the
+exact draw parameters, index and vertex data, pipeline state, bound resources,
+and each render target after any event. Choose the tool by the question.
+
+- Use screenshots for quick visual checks, behaviour that changes across many
+  frames (animation, weather, input-driven UI), and after-the-fact confirmation.
+- Use a capture when a draw is missing, misplaced, or has the wrong geometry,
+  blend, depth, or target. Also switch to one once a screenshot loop needs more
+  than one or two rebuild-and-tweak rounds. One capture usually separates "bad
+  data" from "bad state" from "never drawn" without a rebuild.
+
+Captures work on both backends. The smoke harness injects RenderDoc only on
+Vulkan (`-RenderDocInjectExe`), so OpenGL captures go through RenderDoc
+directly.
+
+There are two ways to drive RenderDoc:
+
+- **Agentic RenderDoc MCP server.** The agentic-renderdoc project
+  (github.com/EdenLabs/agentic-renderdoc) provides `Eval`, `Get-Texture`,
+  `Instance`, and `Search-API` tools when the agent harness has the server
+  configured and its extension is enabled in `qrenderdoc`.
+- **Scripted `qrenderdoc`, no MCP.** `qrenderdoc.exe --python <script.py>` runs
+  a script in RenderDoc's embedded interpreter and needs no extra setup. The
+  Windows install has no standalone `renderdoc` Python module, so plain
+  `python` cannot import it.
+
+A capture script does the following:
+
+1. Launch the editor with
+   `rd.ExecuteAndInject(exe, workingDir, args, [], captureTemplate, rd.CaptureOptions(), False)`.
+   There is no `GetDefaultCaptureOptions`.
+2. Connect with `rd.CreateTargetControl('', ident, name, True)`.
+3. Keep calling `ReceiveMessage` until the scene has loaded, then call
+   `TriggerCapture(1)`.
+4. Wait for a `NewCapture` message, then end the target through `GetPID()`.
+
+An analysis script does the following:
+
+1. Open the capture with `rd.OpenCaptureFile().OpenFile(...)`, then `OpenCapture(rd.ReplayOptions(), None)`.
+2. Walk `GetRootActions()` by marker name. Render passes push their
+   `BeginRenderPassCommand` name, such as `DO_IN_SCENE_UI_PASS`. Objects push
+   their `BeginDebugScopeCommand` name, such as an `IMPrimitive`'s name.
+3. Call `SetFrameEvent` on the draw you are inspecting.
+4. Read `GetPipelineState()`: `GetIBuffer`, `GetVBuffers`, `GetVertexInputs`, and `GetOutputTargets`.
+5. Pull data with `GetBufferData` and `SaveTexture`.
+
+Script gotchas:
+
+- Write results to a file. Script stdout is not visible.
+- End the script with `os._exit(0)` so `qrenderdoc` closes.
+- Use forward slashes in `SaveTexture` paths.
+- Captures run to hundreds of megabytes, so keep them outside the checkout.
+- Know the scene's dynamic elements before you compare targets across captures.
+
+Example: the drag-selection box never showed on OpenGL. One capture showed
+correct vertex data, but the draw read indices `[4,1,5,6,7,5,7,8]` at
+`indexOffset` 36 when the batch's indices start at 18. That pointed straight at
+the doubled index offset described in
+[OpenGL resources](gpu-resources.md#opengl-resources). A capture after the fix
+confirmed both the indices and the scene geometry.
+
 ## Framework smoke diagnosis
 
 `Tools/FrameworkSmokeTest.ps1` runs a supervised local build, focused tests,
