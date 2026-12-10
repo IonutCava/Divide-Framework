@@ -170,6 +170,7 @@ namespace Divide
 
         const ImGuiContext& imguiContext = Attorney::EditorGeneralWidget::getImGuiContext( _context.editor(), Editor::ImGuiContextType::Editor );
         const bool modifierPressed = imguiContext.IO.KeyShift;
+        _titleDragArea = {};
 
         if ( readOnly )
         {
@@ -341,6 +342,11 @@ namespace Divide
 
             if ( _quitPopup )
             {
+                if ( readOnly )
+                {
+                    ImGui::EndDisabled();
+                }
+
                 Util::OpenCenteredPopup( "Confirm Quit" );
                 if ( ImGui::BeginPopupModal( "Confirm Quit", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
                 {
@@ -365,6 +371,11 @@ namespace Divide
                         context().app().RequestShutdown( clearCache );
                     }
                     ImGui::EndPopup();
+                }
+
+                if ( readOnly )
+                {
+                    ImGui::BeginDisabled();
                 }
             }
             if ( _restartPopup )
@@ -857,35 +868,44 @@ namespace Divide
 
         if ( customChrome )
         {
-            // The empty stretch between the menus and the quit button moves the window, unless a popup or a floating
-            // window covers part of it: the OS would take those clicks as a window drag before ImGui sees them.
-            const ImRect dragArea( menusEnd, bar.Min.y, std::max( controlsStart, menusEnd ), bar.Max.y );
-            bool dragAreaCovered = false;
-            for ( const ImGuiWindow* other : ImGui::GetCurrentContext()->Windows )
+            _titleDragArea = Rect<I32>{ to_I32( menusEnd - bar.Min.x ),
+                                        0,
+                                        to_I32( std::max( controlsStart - menusEnd, 0.f ) ),
+                                        to_I32( barHeight ) };
+        }
+    }
+
+    void MenuBar::updateTitleDragArea() const
+    {
+        DisplayWindow& mainWindow = _context.mainWindow();
+        if ( !_isMainMenu || !mainWindow.customChrome() )
+        {
+            return;
+        }
+
+        if ( _titleDragArea.z > 0 )
+        {
+            const ImGuiViewport* viewport = ImGui::GetMainViewport();
+            const ImGuiID menuBarId = ImHashStr( "##MainMenuBar" );
+            const ImRect dragArea( viewport->Pos.x + _titleDragArea.x,
+                                   viewport->Pos.y,
+                                   viewport->Pos.x + _titleDragArea.x + _titleDragArea.z,
+                                   viewport->Pos.y + _titleDragArea.w );
+            for ( const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows )
             {
-                if ( other == window || !other->Active || other->Hidden ||
-                     (other->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_NoBringToFrontOnFocus)) != 0 )
+                if ( window->Active && !window->Hidden && window->Viewport == viewport &&
+                     (window->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_NoBringToFrontOnFocus |
+                                       ImGuiWindowFlags_NoMouseInputs)) == 0 &&
+                     window->ID != menuBarId &&
+                     window->Rect().Overlaps( dragArea ) )
                 {
-                    continue;
-                }
-                if ( other->Rect().Overlaps( dragArea ) )
-                {
-                    dragAreaCovered = true;
-                    break;
+                    mainWindow.customChromeDragArea( {} );
+                    return;
                 }
             }
+        }
 
-            mainWindow.customChromeDragArea( dragAreaCovered
-                                             ? Rect<I32>{}
-                                             : Rect<I32>{ to_I32( dragArea.Min.x - bar.Min.x ),
-                                                          0,
-                                                          to_I32( dragArea.GetWidth() ),
-                                                          to_I32( barHeight ) } );
-        }
-        else if ( _isMainMenu )
-        {
-            mainWindow.customChromeDragArea( {} );
-        }
+        mainWindow.customChromeDragArea( _titleDragArea );
     }
 
     void MenuBar::drawAboutDialog()

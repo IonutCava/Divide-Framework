@@ -54,6 +54,7 @@ namespace Divide
         explicit MenuBar(PlatformContext& context, bool mainMenu);
         ~MenuBar();
         void draw(bool readOnly);
+        void updateTitleDragArea() const;
 
     protected:
         void drawFileMenu(bool modifierPressed);
@@ -88,6 +89,7 @@ namespace Divide
         vector<Handle<Texture>> _previewTextures;
         Handle<Texture> _logoIcon = INVALID_HANDLE<Texture>;
         F32 _menuBarClipBottom = 0.f;
+        Rect<I32> _titleDragArea{};
         
         ImGuiFs::Dialog _sceneOpenDialog;
         ImGuiFs::Dialog _sceneSaveDialog;

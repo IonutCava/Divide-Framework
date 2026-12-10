@@ -1466,6 +1466,7 @@ namespace Divide
         if ( render() ) [[likely]]
         {
             ImGui::Render();
+            _menuBar->updateTitleDragArea();
 
             ImDrawData* pDrawData = ImGui::GetDrawData();
             const I32 fb_width = to_I32( pDrawData->DisplaySize.x * ctx->IO.DisplayFramebufferScale.x );
