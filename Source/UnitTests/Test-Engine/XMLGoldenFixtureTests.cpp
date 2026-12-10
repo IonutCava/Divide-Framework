@@ -42,9 +42,9 @@ namespace Divide
             INFO( "valid golden fixture for XML shape '" << shape << "'" );
             REQUIRE( fileExists( ResourcePath{ fixture } ) );
 
-            boost::property_tree::ptree tree;
-            CHECK_NOTHROW( XML::readXML( ResourcePath{ fixture.string() }, tree ) );
-            CHECK_FALSE( tree.empty() );
+            XML::Document document;
+            CHECK( XML::readXML( ResourcePath{ fixture.string() }, document ) );
+            CHECK( document.root().firstChild().valid() );
         }
 
         for ( const std::string_view shape : malformedShapes )
@@ -53,8 +53,8 @@ namespace Divide
             INFO( "malformed golden fixture for XML shape '" << shape << "'" );
             REQUIRE( fileExists( ResourcePath{ fixture } ) );
 
-            boost::property_tree::ptree tree;
-            CHECK_NOTHROW( XML::readXML( ResourcePath{ fixture.string() }, tree ) );
+            XML::Document document;
+            CHECK_FALSE( XML::readXML( ResourcePath{ fixture.string() }, document ) );
         }
     }
 
@@ -66,10 +66,11 @@ namespace Divide
         const std::filesystem::path fixture = FixtureDirectory / "entities.xml";
         REQUIRE( fileExists( ResourcePath{ fixture } ) );
 
-        boost::property_tree::ptree tree;
-        XML::readXML( ResourcePath{ fixture.string() }, tree );
+        XML::Document document;
+        REQUIRE( XML::readXML( ResourcePath{ fixture.string() }, document ) );
 
-        CHECK( tree.get<std::string>( "entities.node.<xmlattr>.name" ) == "Rock & Moss" );
-        CHECK( tree.get<std::string>( "entities.node.note" ) == "a < b > c \"quoted\" 'single' A" );
+        const XML::Node node = document.root().child( "entities" ).child( "node" );
+        CHECK( node.attribute( "name" ) == "Rock & Moss" );
+        CHECK( node.child( "note" ).text() == "a < b > c \"quoted\" 'single' A" );
     }
 }
