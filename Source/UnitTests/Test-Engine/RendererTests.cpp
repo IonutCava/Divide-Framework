@@ -8,6 +8,7 @@
 #include "Core/Headers/WindowManager.h"
 #include "Core/Headers/RingBuffer.h"
 #include "GUI/Headers/FontVertexFormat.h"
+#include "Utility/Headers/TextLabel.h"
 #include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glDescriptorUpdate.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glResources.h"
@@ -2774,7 +2775,12 @@ namespace Divide
 
     namespace
     {
-        constexpr const char* FONT_TEST_FONT = "assets/GUI/fonts/DroidSerif-Regular.ttf";
+        // Built like GUI::getFont builds it; the tracked folder is lowercase, which only matters on case-sensitive file systems
+        string FontTestPath()
+        {
+            platformInitRunListener::PlatformInit();
+            return ( Paths::g_fontsPath / Font::DIVIDE_DEFAULT ).string();
+        }
 
         struct FontCapture
         {
@@ -2867,7 +2873,7 @@ namespace Divide
         FontCapture capture;
         FONScontext* context = CreateFontCaptureContext( capture, 64 );
         REQUIRE( context != nullptr );
-        const I32 font = fonsAddFont( context, "serif", FONT_TEST_FONT );
+        const I32 font = fonsAddFont( context, "serif", FontTestPath().c_str() );
         REQUIRE( font != FONS_INVALID );
 
         fonsClearState( context );
@@ -2906,7 +2912,7 @@ namespace Divide
         FontCapture capture;
         FONScontext* context = CreateFontCaptureContext( capture, Config::Font::ATLAS_INITIAL_SIZE );
         REQUIRE( context != nullptr );
-        const I32 font = fonsAddFont( context, "serif", FONT_TEST_FONT );
+        const I32 font = fonsAddFont( context, "serif", FontTestPath().c_str() );
         REQUIRE( font != FONS_INVALID );
 
         fonsClearState( context );
@@ -2947,39 +2953,73 @@ namespace Divide
         fonsDeleteInternal( context );
     }
 
-    TEST_CASE( "FontStash letter spacing widens text and never counts as blur", "[render_smoke][font]" )
+    TEST_CASE( "Label styles apply their spacing and blur to the matching fontstash settings", "[render_smoke][font]" )
     {
         FontCapture capture;
         FONScontext* context = CreateFontCaptureContext( capture, Config::Font::ATLAS_INITIAL_SIZE );
         REQUIRE( context != nullptr );
-        const I32 font = fonsAddFont( context, "serif", FONT_TEST_FONT );
+        const I32 font = fonsAddFont( context, "serif", FontTestPath().c_str() );
         REQUIRE( font != FONS_INVALID );
 
-        fonsClearState( context );
-        fonsSetFont( context, font );
-        fonsSetSize( context, 14.f );
-        fonsSetColour( context, 255u, 255u, 255u, 255u );
+        const TextLabelStyle plain( Font::DIVIDE_DEFAULT, UColour4( 255u, 255u, 255u, 255u ), 14u );
+        TextLabelStyle spaced = plain;
+        spaced.spacing( 3.f );
+        TextLabelStyle blurred = plain;
+        blurred.blurAmount( 3.f );
 
-        constexpr const char* text = "Spacing";
-        const F32 plainEnd = fonsDrawText( context, 0.f, 20.f, text, nullptr );
-        fonsSetSpacing( context, 3.f );
-        const F32 spacedEnd = fonsDrawText( context, 0.f, 20.f, text, nullptr );
+        const auto draw = [&]( const TextLabelStyle& style, const char* text, F32& endOut, F32& firstQuadWidthOut )
+        {
+            fonsClearState( context );
+            ApplyFontStyle( context, style, font );
+            capture._verts.clear();
+            endOut = fonsDrawText( context, 0.f, 20.f, text, nullptr );
+            REQUIRE( capture._verts.size() >= 6u );
+            firstQuadWidthOut = QuadWidth( capture._verts, 0u );
+        };
+
+        F32 plainEnd = 0.f;
+        F32 plainWidth = 0.f;
+        draw( plain, "Spacing", plainEnd, plainWidth );
+
+        F32 spacedEnd = 0.f;
+        F32 spacedWidth = 0.f;
+        draw( spaced, "Spacing", spacedEnd, spacedWidth );
+        // Spacing moves the glyphs apart and must not soften them
         CHECK( spacedEnd > plainEnd );
+        CHECK( spacedWidth == plainWidth );
 
-        // A glyph rasterised with blur zero is not the same glyph as one rasterised with blur
-        capture._verts.clear();
-        fonsSetSpacing( context, 0.f );
-        fonsSetBlur( context, 0.f );
-        fonsDrawText( context, 0.f, 20.f, "H", nullptr );
-        REQUIRE( capture._verts.size() == 6u );
-        const F32 sharpWidth = QuadWidth( capture._verts, 0u );
-        capture._verts.clear();
-        fonsSetBlur( context, 3.f );
-        fonsDrawText( context, 0.f, 20.f, "H", nullptr );
-        REQUIRE( capture._verts.size() == 6u );
-        CHECK( QuadWidth( capture._verts, 0u ) > sharpWidth );
+        F32 blurredEnd = 0.f;
+        F32 blurredWidth = 0.f;
+        draw( blurred, "Spacing", blurredEnd, blurredWidth );
+        // Blur pads each glyph and must not move them apart
+        CHECK( blurredWidth > plainWidth );
+        CHECK( blurredEnd == plainEnd );
 
         fonsDeleteInternal( context );
+    }
+
+    TEST_CASE( "Font vertex ring hands out every slot once per frame and stays exhausted until reset", "[render_smoke][font]" )
+    {
+        constexpr U32 slotCount = 8u;
+        FontVertexSlots slots;
+        U32 slot = 0u;
+
+        for ( U32 expected = 0u; expected < slotCount; ++expected )
+        {
+            REQUIRE( slots.take( slotCount, slot ) );
+            CHECK( slot == expected );
+        }
+
+        // A wrapped ring must not start writing slots that this frame's earlier draws still read
+        for ( U8 attempt = 0u; attempt < 2u * slotCount; ++attempt )
+        {
+            CHECK_FALSE( slots.take( slotCount, slot ) );
+        }
+        CHECK_FALSE( slots.take( slotCount * 2u, slot ) );
+
+        slots.reset();
+        REQUIRE( slots.take( slotCount, slot ) );
+        CHECK( slot == 0u );
     }
 
     TEST_CASE( "FontStash rasterises glyphs into the atlas with full coverage in the stems", "[render_smoke][font]" )
@@ -2987,7 +3027,7 @@ namespace Divide
         FontCapture capture;
         FONScontext* context = CreateFontCaptureContext( capture, Config::Font::ATLAS_INITIAL_SIZE );
         REQUIRE( context != nullptr );
-        const I32 font = fonsAddFont( context, "serif", FONT_TEST_FONT );
+        const I32 font = fonsAddFont( context, "serif", FontTestPath().c_str() );
         REQUIRE( font != FONS_INVALID );
 
         fonsClearState( context );

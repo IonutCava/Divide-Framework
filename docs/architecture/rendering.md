@@ -933,8 +933,9 @@ through `GUI::drawText`. Text goes into the back buffer after the scene,
 inside the "Backbuffer GUI overlays" pass of `RenderPassManager`. CEGUI and
 ImGui have their own font paths and are out of scope.
 
-- **Rasteriser:** FreeType. `GUI.cpp` defines `FONS_USE_FREETYPE` before
-  including `fontstash.h`. Glyphs load with `FT_LOAD_TARGET_LIGHT`, which
+- **Rasteriser:** FreeType, linked through `Freetype::Freetype` in
+  `EXTERNAL_LIBS` (`Source/CMakeHelpers/ImportPackages.cmake`). `GUI.cpp`
+  defines `FONS_USE_FREETYPE` before including `fontstash.h`. Glyphs load with `FT_LOAD_TARGET_LIGHT`, which
   hints vertically only. Advances and kerning stay unhinted font units and
   fontstash rounds each advance to a whole pixel. The size passed to
   `fonsSetSize` spans ascender to descender and is converted to a 26.6 em
@@ -972,8 +973,12 @@ ImGui have their own font paths and are out of scope.
   once on the GPU. The vertex buffer holds `Config::Font::VERTEX_SLOTS_INITIAL`
   (64) slots of `FONS_VERTEX_COUNT` (1024) vertices of 20 bytes, ringed over
   `MAX_FRAMES_IN_FLIGHT + 1` entries: 5 MiB at start, 80 MiB at the
-  `VERTEX_SLOTS_MAX` (1024) ceiling. A frame that runs out of slots drops the
-  remaining lines and the buffer doubles at the start of the next frame.
+  `VERTEX_SLOTS_MAX` (1024) ceiling. `FontVertexSlots` hands out each slot at
+  most once per frame, because the GPU still reads the slots of earlier draws
+  of that frame. A frame that runs out of slots therefore drops all its
+  remaining lines, and the buffer doubles at the start of the next frame. At
+  the ceiling `GUI` logs `WARN_FONT_VERTEX_RING_FULL` once and leaves the
+  buffer alone.
   Frame time: a cached 94-glyph line took 12 to 16 us in a Debug build
   (`Divide-Test-Engine`, measured while choosing the rasteriser; stb_truetype
   measured the same); rasterising a glyph for the first time took 15 to 20 us
@@ -982,7 +987,8 @@ ImGui have their own font paths and are out of scope.
   build.
 - **Verification:** the `[font]` tests in
   `Source/UnitTests/Test-Engine/RendererTests.cpp` cover atlas growth, whole-pixel
-  quads, spacing and coverage. For captures run `Tools/FrameworkSmokeTest.ps1`
+  quads, `ApplyFontStyle` (spacing versus blur), the vertex slot ring and
+  coverage. For captures run `Tools/FrameworkSmokeTest.ps1`
   on `-Project Games -Scene WarScene` (labels at the top left) and compare
   `scene.png`; the sky changes between runs, so compare only the label area.
   A label of `UColour4( 164, 50, 50 )` must reach exactly that colour in a

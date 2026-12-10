@@ -56,6 +56,21 @@ namespace Divide
         return format;
     }
 
+    void ApplyFontStyle( FONScontext* context, const TextLabelStyle& style, const I32 font )
+    {
+        // The font may be invalid, so keep the previous one
+        if ( font != FONS_INVALID )
+        {
+            fonsSetFont( context, font );
+        }
+        const UColour4& colour = style.colour();
+        fonsSetBlur( context, style.blurAmount() );
+        fonsSetSpacing( context, style.spacing() );
+        fonsSetAlign( context, style.alignFlag() );
+        fonsSetSize( context, to_F32( style.fontSize() ) );
+        fonsSetColour( context, colour.r, colour.g, colour.b, colour.a );
+    }
+
     struct DVDFONSContext final : private NonCopyable
     {
         DVDFONSContext() = default;
@@ -67,9 +82,10 @@ namespace Divide
             }
         }
 
-        U32  _writeOffset = 0u;
+        FontVertexSlots _slots;
         U32  _bufferSizeFactor = Config::Font::VERTEX_SLOTS_INITIAL;
         bool _bufferNeedsResize = false;
+        bool _vertexRingMaxWarned = false;
         bool _atlasFull = false;
         bool _atlasMaxWarned = false;
 
@@ -256,19 +272,8 @@ namespace Divide
             if ( previousStyle != entry.textLabelStyleHash() )
             {
                 const TextLabelStyle& textLabelStyle = TextLabelStyle::get( entry.textLabelStyleHash() );
-                const UColour4& colour = textLabelStyle.colour();
                 // Retrieve the font from the font cache
-                const I32 font = getFont( TextLabelStyle::fontName( textLabelStyle.font() ) );
-                // The font may be invalid, so skip this text label
-                if ( font != FONS_INVALID )
-                {
-                    fonsSetFont( _fonsContext->_impl, font );
-                }
-                fonsSetBlur( _fonsContext->_impl, textLabelStyle.blurAmount() );
-                fonsSetSpacing( _fonsContext->_impl, textLabelStyle.spacing() );
-                fonsSetAlign( _fonsContext->_impl, textLabelStyle.alignFlag() );
-                fonsSetSize( _fonsContext->_impl, to_F32( textLabelStyle.fontSize() ) );
-                fonsSetColour( _fonsContext->_impl, colour.r, colour.g, colour.b, colour.a );
+                ApplyFontStyle( _fonsContext->_impl, textLabelStyle, getFont( TextLabelStyle::fontName( textLabelStyle.font() ) ) );
                 previousStyle = entry.textLabelStyleHash();
             }
 
@@ -440,13 +445,24 @@ namespace Divide
                 _fonsContext->_fontRenderingBuffer->incQueue();
             }
 
-            _fonsContext->_writeOffset = 0u;
+            _fonsContext->_slots.reset();
 
             if ( _fonsContext->_bufferNeedsResize )
             {
-                _fonsContext->_bufferSizeFactor = std::min( _fonsContext->_bufferSizeFactor * 2u, Config::Font::VERTEX_SLOTS_MAX );
-                RefreshBufferSize( _fonsContext.get() );
                 _fonsContext->_bufferNeedsResize = false;
+                if ( _fonsContext->_bufferSizeFactor >= Config::Font::VERTEX_SLOTS_MAX )
+                {
+                    if ( !_fonsContext->_vertexRingMaxWarned )
+                    {
+                        _fonsContext->_vertexRingMaxWarned = true;
+                        Console::warnfn( LOCALE_STR( "WARN_FONT_VERTEX_RING_FULL" ), _fonsContext->_bufferSizeFactor );
+                    }
+                }
+                else
+                {
+                    _fonsContext->_bufferSizeFactor = std::min( _fonsContext->_bufferSizeFactor * 2u, Config::Font::VERTEX_SLOTS_MAX );
+                    RefreshBufferSize( _fonsContext.get() );
+                }
             }
 
             // Glyphs that did not fit were skipped last frame. Grow now, before any text of this frame is recorded.
@@ -545,15 +561,15 @@ namespace Divide
                 return;
             }
 
-            dvd->_writeOffset = (dvd->_writeOffset + 1u) % dvd->_bufferSizeFactor;
-            if ( dvd->_writeOffset == 0u )
+            U32 slot = 0u;
+            if ( !dvd->_slots.take( dvd->_bufferSizeFactor, slot ) )
             {
-                // Wrapped around. Dangerous to write data. Wait till next frame
+                // Earlier draws of this frame still read the slots, so drop the rest of the frame and grow next frame
                 dvd->_bufferNeedsResize = true;
                 return;
             }
 
-            const U32 elementOffset = dvd->_writeOffset * FONS_VERTEX_COUNT;
+            const U32 elementOffset = slot * FONS_VERTEX_COUNT;
 
             const BufferLock lock = dvd->_fontRenderingBuffer->updateBuffer( elementOffset, nverts, (Divide::bufferPtr)verts );
             dvd->_memCmd->_bufferLocks.emplace_back( lock );
