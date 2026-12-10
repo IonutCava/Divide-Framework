@@ -567,7 +567,8 @@ namespace Divide::RenderSmokeTest
                 {
                     trackOut.addLookAtKey( key._time, ToWorld( script, startPose, forward, right, key._target ), key._euler.roll, key._ease );
                 } break;
-                case CameraScriptRotation::NONE: break;
+                case CameraScriptRotation::NONE:
+                default: break;
             }
 
             if ( key._hasFoV )

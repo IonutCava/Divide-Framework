@@ -164,7 +164,8 @@ namespace Divide::Networking
                         return error;
                     }
                 }
-                return boost::asio::error::timed_out;
+                error = boost::asio::error::timed_out;
+                return error;
             }
 
             void closePeer()

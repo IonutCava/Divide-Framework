@@ -796,7 +796,6 @@ void WindowManager::toggleFullScreen() const
     if ( nextType == WindowType::COUNT )
     {
         DIVIDE_UNEXPECTED_CALL();
-        return;
     }
 
     mainWindow()->changeType( nextType );

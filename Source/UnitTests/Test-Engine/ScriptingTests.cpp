@@ -50,7 +50,10 @@ namespace
         ThrowingCopy() = default;
         ThrowingCopy( const ThrowingCopy& )
         {
-            throw std::runtime_error( "copy failed" );
+            if ( UnitTests::ThrowingDoublesEnabled() )
+            {
+                throw std::runtime_error( "copy failed" );
+            }
         }
         ThrowingCopy( ThrowingCopy&& ) noexcept = default;
 
@@ -292,7 +295,7 @@ TEST_CASE( "Script errors are reported, not thrown", "[scripting]" )
     SECTION( "C++ exception from a bound function" )
     {
         Script input( "function throws() fail() end" );
-        CHECK_TRUE( input.registerFunction( "fail", []() { throw std::runtime_error( "bound failure" ); } ) );
+        CHECK_TRUE( input.registerFunction( "fail", []() { if ( UnitTests::ThrowingDoublesEnabled() ) { throw std::runtime_error( "bound failure" ); } } ) );
         CHECK_TRUE( input.eval() );
         CHECK_FALSE( input.call( input.findFunction( "throws" ) ) );
     }
@@ -303,7 +306,7 @@ TEST_CASE( "Script errors are reported, not thrown", "[scripting]" )
             function throws() fail() end
             function works() end
         )" );
-        CHECK_TRUE( input.registerFunction( "fail", []() { throw 42; } ) );
+        CHECK_TRUE( input.registerFunction( "fail", []() { if ( UnitTests::ThrowingDoublesEnabled() ) { throw 42; } } ) );
         CHECK_TRUE( input.eval() );
         CHECK_FALSE( input.call( input.findFunction( "throws" ) ) );
         CHECK_TRUE( input.call( input.findFunction( "works" ) ) );

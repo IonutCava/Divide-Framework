@@ -295,7 +295,8 @@ namespace Divide
             case FilterType::FILTER_UNDERWATER:
             case FilterType::FILTER_NOISE:
             case FilterType::FILTER_VIGNETTE:
-            case FilterType::FILTER_COUNT: break;
+            case FilterType::FILTER_COUNT:
+            default: break;
         }
     }
 

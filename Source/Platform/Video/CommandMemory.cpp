@@ -70,11 +70,11 @@ namespace Divide::GFX
 
         BlockClass Classify( const size_t bytes ) noexcept
         {
-            if ( bytes > std::numeric_limits<size_t>::max() - headerBytes )
+            const size_t footprint = bytes + headerBytes;
+            if ( footprint < bytes )
             {
                 DIVIDE_UNEXPECTED_CALL_MSG( "Command memory size overflow" );
             }
-            const size_t footprint = bytes + headerBytes;
             const size_t shift = std::max( to_size( MIN_CLASS_SHIFT ), to_size( std::bit_width( footprint - 1u ) ) );
             if ( shift > MAX_CLASS_SHIFT )
             {

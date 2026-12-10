@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "../../../../assets/shaders/glsl/common/csmShadow.cmn"
+#include "../assets/shaders/glsl/common/csmShadow.cmn"
 
 #include <algorithm>
 

@@ -100,18 +100,6 @@ namespace Divide::AI::Navigation
         using CompactHeightfieldPtr = std::unique_ptr<rcCompactHeightfield, decltype( &rcFreeCompactHeightfield )>;
         using LayerSetPtr = std::unique_ptr<rcHeightfieldLayerSet, decltype( &rcFreeHeightfieldLayerSet )>;
 
-        struct FileCloser
-        {
-            void operator()( FILE* file ) const noexcept
-            {
-                if ( file != nullptr )
-                {
-                    std::fclose( file );
-                }
-            }
-        };
-        using FilePtr = std::unique_ptr<FILE, FileCloser>;
-
         /// Triangles bucketed by every tile of a range whose border-expanded bounds they overlap.
         class TileTriangleBins
         {
@@ -434,7 +422,7 @@ namespace Divide::AI::Navigation
         std::unique_ptr<DivideTileCache> cache( new DivideTileCache() );
         if ( !cache->init( config ) )
         {
-            return nullptr;
+            cache.reset();
         }
         return cache;
     }
@@ -510,9 +498,9 @@ namespace Divide::AI::Navigation
         params.maxTiles = _maxTiles;
         params.maxPolys = _maxPolysPerTile;
 
-        if ( !navMesh || dtStatusFailed( navMesh->init( &params ) ) )
+        if ( navMesh && dtStatusFailed( navMesh->init( &params ) ) )
         {
-            return NavMeshPtr( nullptr, &dtFreeNavMesh );
+            navMesh.reset();
         }
         return navMesh;
     }
@@ -874,65 +862,73 @@ namespace Divide::AI::Navigation
         rcConfig cacheConfig = config;
         rcVcopy( cacheConfig.bmin, header._origin );
         rcVcopy( cacheConfig.bmax, header._maxBound );
+        const auto readTiles = [&]( DivideTileCache* target ) -> bool
+        {
+            if ( target == nullptr ||
+                 target->_grid._tilesX != header._tilesX ||
+                 target->_grid._tilesY != header._tilesY ||
+                 target->_grid._tileSize != header._tileSize ||
+                 target->_grid._borderSize != header._borderSize ||
+                 target->_maxTiles != header._maxTiles ||
+                 std::abs( target->_grid._cellSize - header._cellSize ) > 0.f ||
+                 std::abs( target->_grid._cellHeight - header._cellHeight ) > 0.f )
+            {
+                Console::warnfn( "Navigation tile cache '{}' does not match the current tile grid; a full tiled rebuild is required.", filePath );
+                return false;
+            }
+
+            U64 checksum = TILE_CACHE_CHECKSUM_SEED;
+            U64 consumed = 0u;
+            for ( I32 i = 0; i < header._tileCount; ++i )
+            {
+                TileCacheTileRecord record{};
+                if ( header._payloadBytes - consumed < sizeof( record ) ||
+                     std::fread( &record, sizeof( record ), 1u, file.get() ) != 1u ||
+                     record._dataSize < to_I32( sizeof( dtTileCacheLayerHeader ) ) ||
+                     record._dataSize > MAX_TILE_DATA_BYTES ||
+                     to_U64( record._dataSize ) > header._payloadBytes - consumed - sizeof( record ) )
+                {
+                    Console::warnfn( "Navigation tile cache '{}' has a corrupt tile record; a full tiled rebuild is required.", filePath );
+                    return false;
+                }
+
+                TileDataPtr tileData( static_cast<U8*>(dtAlloc( to_size( record._dataSize ), DT_ALLOC_PERM )) );
+                if ( !tileData || std::fread( tileData.get(), to_size( record._dataSize ), 1u, file.get() ) != 1u )
+                {
+                    Console::warnfn( "Navigation tile cache '{}' is truncated; a full tiled rebuild is required.", filePath );
+                    return false;
+                }
+
+                checksum = UpdateTileCacheChecksum( checksum, &record, sizeof( record ) );
+                checksum = UpdateTileCacheChecksum( checksum, tileData.get(), to_size( record._dataSize ) );
+                consumed += sizeof( record ) + to_size( record._dataSize );
+
+                const dtTileCacheLayerHeader* layerHeader = reinterpret_cast<const dtTileCacheLayerHeader*>(tileData.get());
+                dtCompressedTileRef addedRef = 0u;
+                if ( layerHeader->tx < 0 || layerHeader->tx >= header._tilesX ||
+                     layerHeader->ty < 0 || layerHeader->ty >= header._tilesY ||
+                     layerHeader->tlayer < 0 || layerHeader->tlayer >= MAX_TILE_LAYERS ||
+                     dtStatusFailed( target->_cache->addTile( tileData.get(), record._dataSize, DT_COMPRESSEDTILE_FREE_DATA, &addedRef ) ) )
+                {
+                    Console::warnfn( "Navigation tile cache '{}' contains an invalid tile layer; a full tiled rebuild is required.", filePath );
+                    return false;
+                }
+                tileData.release();
+            }
+
+            if ( consumed != header._payloadBytes || checksum != header._payloadChecksum )
+            {
+                Console::warnfn( "Navigation tile cache '{}' failed its checksum; a full tiled rebuild is required.", filePath );
+                return false;
+            }
+            return true;
+        };
+
         std::unique_ptr<DivideTileCache> cache = Create( cacheConfig );
-        if ( !cache ||
-             cache->_grid._tilesX != header._tilesX ||
-             cache->_grid._tilesY != header._tilesY ||
-             cache->_grid._tileSize != header._tileSize ||
-             cache->_grid._borderSize != header._borderSize ||
-             cache->_maxTiles != header._maxTiles ||
-             std::abs( cache->_grid._cellSize - header._cellSize ) > 0.f ||
-             std::abs( cache->_grid._cellHeight - header._cellHeight ) > 0.f )
+        if ( !readTiles( cache.get() ) )
         {
-            Console::warnfn( "Navigation tile cache '{}' does not match the current tile grid; a full tiled rebuild is required.", filePath );
-            return nullptr;
+            cache.reset();
         }
-
-        U64 checksum = TILE_CACHE_CHECKSUM_SEED;
-        U64 consumed = 0u;
-        for ( I32 i = 0; i < header._tileCount; ++i )
-        {
-            TileCacheTileRecord record{};
-            if ( header._payloadBytes - consumed < sizeof( record ) ||
-                 std::fread( &record, sizeof( record ), 1u, file.get() ) != 1u ||
-                 record._dataSize < to_I32( sizeof( dtTileCacheLayerHeader ) ) ||
-                 record._dataSize > MAX_TILE_DATA_BYTES ||
-                 to_U64( record._dataSize ) > header._payloadBytes - consumed - sizeof( record ) )
-            {
-                Console::warnfn( "Navigation tile cache '{}' has a corrupt tile record; a full tiled rebuild is required.", filePath );
-                return nullptr;
-            }
-
-            TileDataPtr tileData( static_cast<U8*>(dtAlloc( to_size( record._dataSize ), DT_ALLOC_PERM )) );
-            if ( !tileData || std::fread( tileData.get(), to_size( record._dataSize ), 1u, file.get() ) != 1u )
-            {
-                Console::warnfn( "Navigation tile cache '{}' is truncated; a full tiled rebuild is required.", filePath );
-                return nullptr;
-            }
-
-            checksum = UpdateTileCacheChecksum( checksum, &record, sizeof( record ) );
-            checksum = UpdateTileCacheChecksum( checksum, tileData.get(), to_size( record._dataSize ) );
-            consumed += sizeof( record ) + to_size( record._dataSize );
-
-            const dtTileCacheLayerHeader* layerHeader = reinterpret_cast<const dtTileCacheLayerHeader*>(tileData.get());
-            dtCompressedTileRef addedRef = 0u;
-            if ( layerHeader->tx < 0 || layerHeader->tx >= header._tilesX ||
-                 layerHeader->ty < 0 || layerHeader->ty >= header._tilesY ||
-                 layerHeader->tlayer < 0 || layerHeader->tlayer >= MAX_TILE_LAYERS ||
-                 dtStatusFailed( cache->_cache->addTile( tileData.get(), record._dataSize, DT_COMPRESSEDTILE_FREE_DATA, &addedRef ) ) )
-            {
-                Console::warnfn( "Navigation tile cache '{}' contains an invalid tile layer; a full tiled rebuild is required.", filePath );
-                return nullptr;
-            }
-            tileData.release();
-        }
-
-        if ( consumed != header._payloadBytes || checksum != header._payloadChecksum )
-        {
-            Console::warnfn( "Navigation tile cache '{}' failed its checksum; a full tiled rebuild is required.", filePath );
-            return nullptr;
-        }
-
         return cache;
     }
 }  // namespace Divide::AI::Navigation
