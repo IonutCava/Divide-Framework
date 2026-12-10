@@ -163,6 +163,9 @@ namespace Divide
                                  UniformsSet& uniformsOut, eastl::vector_set<U64>& atomIDsOut, U64& sourceFingerprintOut );
         void PreProcessUniforms( string& sourceInOut, UniformsSet& foundUniforms );
 
+        /// True when the stage samples anything other than a single-sampled TEXTURE_2D. Storage images do not count.
+        [[nodiscard]] bool SamplesNon2DTexture( const Data& data ) noexcept;
+
         const Reflection::BufferEntry* FindUniformBlock( const Reflection::Data& data );
     }; //namespace Reflection
 
