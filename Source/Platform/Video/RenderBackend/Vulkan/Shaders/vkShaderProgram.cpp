@@ -44,21 +44,35 @@ namespace Divide {
             ._generation = targetGeneration
         };
         {
-            // If we loaded the source code successfully,  register it
-            LockGuard<SharedMutex> w_lock(ShaderModule::s_shaderNameLock);
-            auto& shader_ptr = s_shaderNameMap[ret._fileHash];
-            if (shader_ptr == nullptr || shader_ptr->generation() < ret._generation )
+            const auto isUpToDate = [&ret]( const ShaderModule_uptr& shader )
             {
-                shader_ptr.reset( new vkShader( context, data._shaderName, ret._generation ));
-                // At this stage, we have a valid Shader object, so load the source code
-                DIVIDE_EXPECTED_CALL( static_cast<vkShader*>(shader_ptr.get())->load(data) );
-            }
-            else
+                return shader != nullptr && shader->generation() >= ret._generation;
+            };
+
             {
-                Console::d_printfn(LOCALE_STR("SHADER_MANAGER_GET_INC"), shader_ptr->name().c_str());
+                SharedLock<SharedMutex> r_lock( ShaderModule::s_shaderNameLock );
+                const auto it = s_shaderNameMap.find( ret._fileHash );
+                if ( it != s_shaderNameMap.cend() && isUpToDate( it->second ) )
+                {
+                    ret._shader = static_cast<vkShader*>( it->second.get() );
+                }
             }
 
-            ret._shader = static_cast<vkShader*>(shader_ptr.get());
+            if ( ret._shader == nullptr )
+            {
+                // The SPIR-V scan and vkCreateShaderModule run outside the registry lock so independent modules are created concurrently.
+                // Two threads that miss on the same module each create one; the first to register wins and the other is destroyed.
+                auto candidate = std::make_unique<vkShader>( context, data._shaderName, ret._generation );
+                DIVIDE_EXPECTED_CALL( candidate->load( data ) );
+
+                LockGuard<SharedMutex> w_lock( ShaderModule::s_shaderNameLock );
+                ShaderModule_uptr& shader_ptr = s_shaderNameMap[ret._fileHash];
+                if ( !isUpToDate( shader_ptr ) )
+                {
+                    shader_ptr = MOV( candidate );
+                }
+                ret._shader = static_cast<vkShader*>( shader_ptr.get() );
+            }
         }
 
         ret._shader->registerParent( parent );
