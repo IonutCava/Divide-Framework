@@ -460,6 +460,7 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] const std::string& Scene() noexcept;
     [[nodiscard]] MaterialDebugFlag MaterialView() noexcept;
     void ReportGPU( const char* uuid, const char* name ) noexcept;
+    void ReportOpenGLSPIRVSupport( const char* level ) noexcept;
     void ReportGPUCandidate( size_t index, bool selected, bool supported, const char* type, U64 deviceLocalMiB, const char* apiVersion,
                              const char* reason, const char* uuid, const char* name ) noexcept;
     void ReportGPUPreference( const char* outcome, const char* uuid, const char* name ) noexcept;

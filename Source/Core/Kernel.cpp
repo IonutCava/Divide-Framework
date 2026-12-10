@@ -1132,10 +1132,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     {
         config.debug.renderer.assertOnRenderAPIError = false;
     }
-    if (_commandLine._flags._disableSPIRVForOpenGL)
-    {
-        config.debug.renderer.useSPIRVForOpenGL = false;
-    }
+    config.debug.renderer.useSPIRVForOpenGL = ResolveSPIRVForOpenGL( _commandLine._flags, config.debug.renderer.useSPIRVForOpenGL );
     std::string startupError;
     if ( !_commandLine._startupValid )
     {
