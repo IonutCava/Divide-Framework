@@ -36,6 +36,15 @@ Keep attribute-presence metadata, material layouts, indices, and LoD partitions
 consistent before publishing a new layout. CPU copies may be discarded when
 runtime updates do not need them.
 
+Geometry cache files sit directly in the geometry cache folder. A model in a
+sub-folder of `assets/models/` gets a flat cache name with its path separators
+replaced by underscores (`loadMeshDataFromFile`).
+
+The cache holds the imported materials as well as the geometry. Bump
+`BYTE_BUFFER_VERSION` in `MeshImporter.cpp` when a change to `DVDConverter`
+alters what an import produces, materials included, so existing caches are
+rebuilt from the source model.
+
 Render passes prepare nodes in parallel, and every submesh of a mesh reaches
 the same `VertexBuffer`, so `commitData()` can be called from several threads
 in one frame. One caller uploads under a per-buffer lock; the others wait on
@@ -46,6 +55,63 @@ queued; steady-state frames pay one atomic load per call.
 
 Before changing geometry import or upload, check cache compatibility,
 transforms, attribute layouts, index widths, partitions, and ownership.
+
+### Material textures
+
+`DVDConverter` (`LoadSubMeshMaterial`) maps Assimp texture types to material
+slots. Rules that are easy to get wrong:
+
+- **Texture folder:** a texture is looked up first at
+  `assets/textures/<path as the model authored it>`, then by file name alone in
+  `assets/textures/<model folder>/`, where the model folder is the folder that
+  holds the model file (`assets/models/damagedhelmet/` reads
+  `assets/textures/damagedhelmet/`). Each lookup also tries the `png`, `jpg`,
+  `jpeg`, `tga` and `dds` extensions. A same-named file directly in
+  `assets/textures/` therefore wins over the model folder.
+- **glTF metallic-roughness:** Assimp publishes the packed texture as
+  `aiTextureType_GLTF_METALLIC_ROUGHNESS`. It is bound to the metalness slot
+  and read by `getTextureOMR` (`fragmentatoms/materialData.frag`) with the glTF
+  layout: G is roughness, B is metallic. A packed texture with another channel
+  order has to be converted first.
+- **Packed or separate:** `Material::Properties::UsesPackedMetallicRoughness`
+  decides. The metalness texture is packed when it has three or more channels
+  (`Texture::numChannels()`, which counts block-compressed formats too) and no
+  roughness texture is bound. The channel count cannot decide alone: the DDS
+  cache stores every image in a colour block format, so a single-channel
+  metalness map reports one channel as a source image and four as its cached
+  copy. Known gap: a single-channel metalness map with no roughness texture is
+  read as packed once it is served from the cache. Closing it needs the source
+  channel count stored with the cached copy.
+- **Occlusion:** Assimp publishes a glTF occlusion texture as
+  `aiTextureType_LIGHTMAP`. It is accepted as occlusion only for glTF
+  materials, because other formats use that type for real lightmaps. The
+  shader reads the red channel, so the occlusion and metallic-roughness slots
+  may share one image.
+- **Emissive:** the material's emissive colour multiplies its emissive
+  texture (see [Material inputs](rendering.md#material-inputs)), so
+  `Import::EmissiveFactor`
+  (`Source/Geometry/Importer/Headers/MeshImporter.h`) turns the imported
+  colour into that factor.
+  - A glTF material keeps its `emissiveFactor` as authored, black included,
+    scaled by `KHR_materials_emissive_strength` when present.
+  - Other formats often pair an emissive texture with a black emissive colour
+    and expect the texture to glow, so black becomes white there. This applies
+    only when the texture is sampled: a slot whose blend operation maps to
+    `TextureOperation::NONE` keeps its colour.
+  - The strength is read for glTF only, because Assimp's classic FBX path
+    already multiplies its emissive factor into the colour. Known gap: a Maya
+    Stingray PBS material in an FBX file publishes its emissive intensity
+    separately, and that intensity is ignored.
+  - Submesh node XML saved before this rule stores the old colour and
+    overrides the import. A non-glTF material saved with a black emissive
+    colour and an emissive texture stays black: set its emissive colour to
+    white in the editor or remove the `<emissive>` entry from the node XML.
+    No scene in the repository is affected.
+- **Colour space:** base colour and emissive textures are sRGB. Normal,
+  metallic-roughness and occlusion textures are linear.
+
+See [Physically based shading](rendering.md#physically-based-shading) for how
+the shaders use these inputs.
 
 ## Texture flow
 

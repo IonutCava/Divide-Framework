@@ -17,6 +17,7 @@
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Graphs/Headers/SceneNodeRenderState.h"
+#include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "Environment/Sky/Headers/Sun.h"
 #include "../../../assets/shaders/glsl/common/shadowStrength.cmn"
@@ -27,6 +28,17 @@
 
 namespace Divide
 {
+    TEST_CASE("Probe roughness maps onto the mips large enough to hold a specular lobe", "[lighting][ibl]")
+    {
+        CHECK(SceneEnvironmentProbePool::RoughnessMipCount(256u) == 8u - Config::REFLECTION_PROBE_ROUGHNESS_TAIL_MIPS);
+        CHECK(SceneEnvironmentProbePool::RoughnessMipCount(128u) == 7u - Config::REFLECTION_PROBE_ROUGHNESS_TAIL_MIPS);
+
+        // A probe too small to spare the tail still needs one mip step, or every roughness would read mip 0.
+        CHECK(SceneEnvironmentProbePool::RoughnessMipCount(4u) == 1u);
+        CHECK(SceneEnvironmentProbePool::RoughnessMipCount(1u) == 1u);
+        CHECK(SceneEnvironmentProbePool::RoughnessMipCount(0u) == 1u);
+    }
+
     TEST_CASE("World AO reuses coverage until content or its retained footprint changes", "[lighting][shadows][worldAO]")
     {
         WorldAOCacheKey key

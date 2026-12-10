@@ -1,32 +1,15 @@
 #ifndef _PBR_FRAG_
 #define _PBR_FRAG_
 
+#include "pbrTerms.cmn"
+
 // AMAZING RESOURCE : http://www.frostbite.com/wp-content/uploads/2014/11/course_notes_moving_frostbite_to_pbr.pdf
 // Reference: https://github.com/urho3d/Urho3D/blob/master/bin/CoreData/Shaders/GLSL/PBR.glsl
 // Following BRDF methods are based upon research Frostbite EA
 // [Lagrade et al. 2014, "Moving Frostbite to Physically Based Rendering"]
 vec3 SchlickFresnel(in vec3 specular, in float VdotH);
 
-float SchlickFresnel(in float u) {
-    const float m = 1.f - u;
-    const float m2 = Squared(m);
-    return Squared(m2) * m; // pow(m,5)
-}
-
 //-------------------- VISIBILITY ---------------------------------------------------
-// Smith GGX corrected Visibility
-//   roughness    = the roughness of the pixel
-//   NdotV        = the dot product of the normal and the camera view direction
-//   NdotL        = the dot product of the normal and direction to the light
-float SmithGGXSchlickVisibility(in float roughness, in float NdotV, in float NdotL)
-{
-    const float rough2 = Squared(roughness);
-    const float lambdaV = NdotL  * sqrt((-NdotV * rough2 + NdotV) * NdotV + rough2);
-    const float lambdaL = NdotV  * sqrt((-NdotL * rough2 + NdotL) * NdotL + rough2);
-
-    return 0.5f / (lambdaV + lambdaL);
-}
-
 // Neumann Visibility
 //   NdotV        = the dot product of the normal and the camera view direction
 //   NdotL        = the dot product of the normal and direction to the light
@@ -60,14 +43,6 @@ float BeckmannDistribution(in float roughnessSq, in float NdotH)
     return roughnessA * exp(roughnessB / roughnessC);
 }
 
-// GGX Distribution
-//   roughness    = the roughness of the pixel
-//   NdotH        = the dot product of the normal and the half vector
-float GGXDistribution(in float roughnessSq, in float NdotH)
-{
-    const float tmp = (NdotH * roughnessSq - NdotH) * NdotH + 1.f;
-    return roughnessSq / Squared(tmp);
-}
 //----------------------------------------------------------------------------------
 
 
@@ -88,29 +63,6 @@ float CustomLambertianDiffuse(in float roughness, in float NdotV, in float NdotL
     return  INV_M_PI * pow(NdotV, 0.5f + 0.3f * roughness) * NdotL;
 }
 
-// Burley Diffuse
-//   roughness    = the roughness of the pixel
-//   NdotV        = the normal dot with the camera view direction
-//   NdotL        = the normal dot with the light direction
-//   VdotH        = the camera view direction dot with the half vector
-//   LdotH        = the dot product of the light direction and the half vector 
-float BurleyDiffuse(in float roughness, in float NdotV, in float NdotL, in float VdotH, in float LdotH)
-{
-#if 0
-    const float energyBias = mix(roughness, 0.0f, 0.5f);
-    const float energyFactor = mix(roughness, 1.f, 1.f / 1.51f);
-    const float fd90 = energyBias + 2.f * Squared(VdotH) * roughness;
-    const float f0 = 1.f;
-    const float lightScatter = f0 + (fd90 - f0) * pow(1.f - NdotL, 5.f);
-    const float viewScatter = f0 + (fd90 - f0) * pow(1.f - NdotV, 5.f);
-    return lightScatter * viewScatter * energyFactor;
-#else
-    const float INV_FD90 = 2.f * Squared(LdotH) * roughness - 0.5f;
-    const float FdV = 1.f + INV_FD90 * SchlickFresnel(NdotV);
-    const float FdL = 1.f + INV_FD90 * SchlickFresnel(NdotL);
-    return INV_M_PI * FdV * FdL * NdotL;
-#endif
-}
 //----------------------------------------------------------------------------------
 
 //-------------------- FRESNEL -----------------------------------------------------
@@ -186,26 +138,23 @@ vec3 GetBRDF(in vec3 L,
     const float VdotH = clamp((dot(V, H)), M_EPSILON, 1.f);
     const float NdotH = clamp((dot(N, H)), M_EPSILON, 1.f);
 
-#define Mat_A max(Squared(material._roughness), 0.01f)
 #if defined(SHADING_MODE_PBR_MR)
     const float LdotH = clamp((dot(L, H)), M_EPSILON, 1.f);
 
-    const vec3 diffuseFactor = material._diffuseColour * BurleyDiffuse(material._roughness, NdotV, NdotL, VdotH, LdotH);
-    const vec3 fresnelTerm = SchlickGaussianFresnel(material._F0, VdotH);
-    const float distTerm = GGXDistribution(Mat_A, NdotH);
-    const float visTerm = NeumannVisibility(NdotV, NdotL);
+    const vec3 diffuseFactor = material._diffuseColour * BurleyDiffuse(material._roughness, NdotV, NdotL, LdotH);
+    const vec3 specularFactor = SchlickGaussianFresnel(material._F0, VdotH) * SpecularGGX(material._roughness, NdotV, NdotL, NdotH);
 #else //SHADING_MODE_PBR_SG
     //WRONG / TEMP / WHATEVER!
     const vec3 diffuseFactor = material._diffuseColour * LambertianDiffuse(NdotL);
     //diffuseFactor = material._diffuseColour * CustomLambertianDiffuse(material._roughness, NdotV, NdotL);
     const vec3 fresnelTerm = SchlickFresnel(material._specular.rgb, VdotH);
-    const float distTerm = BlinnPhongDistribution(Mat_A, NdotH);
+    const float distTerm = BlinnPhongDistribution(max(Squared(material._roughness), 0.01f), NdotH);
     const float visTerm = SmithGGXSchlickVisibility(material._roughness, NdotV, NdotL);
+    const vec3 specularFactor = distTerm * visTerm * fresnelTerm * NdotL * INV_M_PI;
 #endif //SHADING_MODE_PBR_MR
 
-    const vec3 specularFactor = distTerm * visTerm * fresnelTerm * NdotL * INV_M_PI;
-
-    const vec3 brdf = (diffuseFactor * material._occlusion) + specularFactor;
+    // Material and screen-space occlusion describe blocked indirect light; shadow maps handle the direct visibility.
+    const vec3 brdf = diffuseFactor + specularFactor;
 
     return brdf * lightColour * lightAttenuation;
 }
