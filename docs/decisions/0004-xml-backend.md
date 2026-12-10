@@ -2,7 +2,7 @@
 
 # 0004. XML backend: replace Boost property_tree with pugixml
 
-Status: planned. Implementation lands in PR-1 through PR-3 of [the XML property_tree removal plan](../plans/xml-pugixml-port-plan.md).
+Status: accepted. PR-1 added the XML utility and PR-2 moves every caller to it. Implementation lands in PR-1 through PR-3 of [the XML property_tree removal plan](../plans/xml-pugixml-port-plan.md).
 
 ## Context
 
@@ -19,7 +19,9 @@ Status: planned. Implementation lands in PR-1 through PR-3 of [the XML property_
 ## Decision
 
 - **D1. Backend.** Use pugixml, available in the vcpkg tree with no runtime dependencies, for both reading and writing. The engine wraps it in `XML::Document` and `XML::Node`. Expat stays linked for CEGUI.
-- **D2. API shape.** `XML::Node` has a native, typed API: child lookup by name, iteration over same-named children, attribute lookup, and typed value reads with a default or an `std::optional` result. Reads never throw. `XML::Node` does not parse dotted paths and has no `<xmlattr>` or `<xmlcomment>` keys. If a dotted-path helper eases the migration of the ptree call sites, it lives in a separate migration-only header and is deleted before the series ends.
+- **D2. API shape.** `XML::Node` has a native, typed API: child lookup by name, iteration over same-named children, attribute lookup, and typed value reads with a default or an `std::optional` result. Reads never throw. `XML::Node` does not parse dotted paths and has no `<xmlattr>` or `<xmlcomment>` keys. Tagged scalars such as `Angle::DEGREES_F` read and write their underlying value.
+  - Amended in PR-2: the configuration serializer keeps its `GET_PARAM`, `GET_PARAM_ATTRIB`, `PUT_PARAM`, and `PUT_PARAM_ATTRIB` macros, which have about 340 call sites in `Source/Core/Configuration.cpp`. Each macro stringifies a member expression such as `runtime.targetDisplay`, and `XML::detail::FindMemberPath` and `EnsureMemberPath` in `Source/Utility/Headers/XMLParser.h` walk that member path from the document's root node. The walker splits on `.` only and has no attribute or comment syntax, so it maps C++ member names to element names rather than reintroducing the ptree key grammar. It is internal to `SerializerContext`.
+  - Unit tests may use `UnitTests::PutXML` and `UnitTests::GetXML` in `Source/UnitTests/Test-Engine/XMLTestHelpers.h`, which take a member path with an optional `@attribute` suffix, to build and check fixtures briefly. Engine code does not use them.
 - **D3. Output.** Saved files must keep their data, not their bytes. Indentation, empty-element form, and float formatting may differ from what Boost writes. Semantic round-trip tests check that save, load, and save again give the same data. One dedicated commit re-saves all repo XML through the new writer, so later diffs show only real edits.
 - **D4. Numbers.** Keep the digits Boost writes today. Changing numeric precision is a separate decision, because it changes saved values.
 - **D8. No Boost compatibility.** The new reader does not have to read files that only Boost accepts, and Boost does not have to read new files. Boost's behaviour is the baseline for choosing value and whitespace rules, not a contract. Names the engine wrote that are not valid XML change to valid names, and the repo files are converted once. Files outside the repo get no converter. The `XML::Node` API stays close to how callers use ptree today, with typed reads with a default and typed writes, where that does not cost performance or clarity.
@@ -33,8 +35,8 @@ Status: planned. Implementation lands in PR-1 through PR-3 of [the XML property_
 - Boost wrote element and attribute names that are not valid XML, such as `<0>` and `<Name__(m)>`, into 471 repo files. pugixml rejects them, so PR-2 changes those writers and converts the repo files once (D8).
 - The first save of each file after the switch may change its formatting. The re-save commit absorbs that change for every file in the repo at once.
 - Serializers move from ptree key strings to typed node calls. This changes more lines in PR-2 than a type rename, but it removes runtime path parsing and ptree's key quirks from every read.
-- No ptree adapter or dotted-path helper remains when the series ends. A shim that outlives the migration keeps two ways to address the same data, and every new caller would have to choose between them.
+- No ptree adapter remains when the series ends. Serializers outside the configuration address data through `XML::Node` calls only, so new callers have one way to reach the data. The configuration member-path walker and the test helpers in D2 are the only path-based access, and neither is a general API.
 - `XMLParser.cpp` keeps the trimming and non-trimming read modes that already exist. Both modes must survive the port.
 - The engine gains a pugixml dependency and loses the `boost-property-tree` dependency. `boost-asio` still needs `boost-headers` and `boost-system`, so the Boost tree shrinks without disappearing.
-- Serializer headers that take `XML::Node` include the pugixml-backed header directly. This raises compile-time cost for those translation units, and PR-2 measures it.
+- Serializer headers forward-declare `XML::Node` and take it by `const` reference. `Source/Utility/Headers/XMLNode.h` forward-declares the pugixml types, so the pugixml header stays inside `Source/Utility/XMLNode.cpp`. `XMLNode.h` itself reaches some broadly included headers, such as `Material.h` and `Scene.h`, through `Source/Utility/Headers/XMLParser.h`.
 - The migration edits serializers in terrain, vegetation, particles, and physics. PRs #106, #111, and #119 touch the same files, so PR-2 starts only after those three merge. PR-1 adds new files only, so it does not wait for them.

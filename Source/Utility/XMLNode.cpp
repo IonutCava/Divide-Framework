@@ -463,6 +463,17 @@ namespace Divide::XML
         return existing.valid() ? existing : appendChild( name );
     }
 
+    Node Node::appendCopy( const Node& source ) const
+    {
+        if ( !valid() || !source.valid() )
+        {
+            return {};
+        }
+
+        const pugi::xml_node copy = pugi::xml_node( _node ).append_copy( pugi::xml_node( source._node ) );
+        return copy ? Node{ copy.internal_object(), _keyCase } : Node{};
+    }
+
     bool Node::setText( const std::string_view text ) const
     {
         if ( !valid() || pugi::xml_node( _node ).type() != pugi::node_element )
@@ -524,11 +535,23 @@ namespace Divide::XML
         return _document ? Node{ _document->internal_object(), _keyCase } : Node{};
     }
 
-    bool Document::load( const ResourcePath& path, const Whitespace whitespace )
+    bool Document::load( const ResourcePath& path, const Whitespace whitespace, string* errorOut )
     {
+        const auto report = [&path, errorOut]( const std::string_view description )
+        {
+            if ( errorOut != nullptr )
+            {
+                *errorOut = string{ description };
+            }
+            else
+            {
+                Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), path, description );
+            }
+        };
+
         if ( !fileExists( path ) )
         {
-            Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), path, "not a regular file" );
+            report( "not a regular file" );
             return false;
         }
 
@@ -541,7 +564,7 @@ namespace Divide::XML
 
         if ( result.status == pugi::status_file_not_found || result.status == pugi::status_io_error || result.status == pugi::status_out_of_memory )
         {
-            Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), path, result.description() );
+            report( result.description() );
             return false;
         }
 
@@ -551,7 +574,7 @@ namespace Divide::XML
         {
             contents.clear();
         }
-        Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), path, DescribeParseError( result, contents ) );
+        report( DescribeParseError( result, contents ) );
         return false;
     }
 

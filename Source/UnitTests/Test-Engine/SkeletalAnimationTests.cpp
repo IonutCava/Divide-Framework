@@ -6,6 +6,8 @@
 #include "Geometry/Animations/Headers/JointBounds.h"
 #include "Geometry/Animations/Headers/PoseEvaluation.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
+#include "Utility/Headers/XMLNode.h"
+#include "Utility/Headers/XMLParser.h"
 
 namespace Divide
 {
@@ -509,6 +511,75 @@ namespace Divide
         {
             const string& name = skeleton.names()[skeleton.paletteJoints()[p]];
             CHECK( bounds._hitTags[p] == (name == "head" ? _ID( "head" ) : 0u) );
+        }
+    }
+
+    TEST_CASE( "Hit volume tables read from import settings", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        SECTION( "Default tag, entries, case-insensitive names and nameless entries" )
+        {
+            XML::Document document{ XML::KeyCase::INSENSITIVE };
+            REQUIRE( document.parse( "<import version=\"1\">"
+                                         "<HitVolumes Default=\"body\">"
+                                             "<bone name=\"head\" tag=\"head\"/>"
+                                             "<BONE NAME=\"spine_1\"/>"
+                                             "<bone tag=\"limb\"/>"
+                                             "<bone name=\"\" tag=\"limb\"/>"
+                                             "<socket name=\"hand_l\" tag=\"limb\"/>"
+                                             "<bone name=\"arm_l_0\" tag=\"limb\"/>"
+                                         "</HitVolumes>"
+                                     "</import>", XML::Whitespace::TRIM, "hitVolumes" ) );
+
+            HitVolumeTable table;
+            table._entries.push_back( { "stale", "stale" } );
+            const U32 namelessEntries = ReadHitVolumeTable( document.root().child( "import" ), table );
+
+            CHECK( namelessEntries == 2u );
+            CHECK( table._defaultTag == "body" );
+            REQUIRE( table._entries.size() == 3u );
+            CHECK( table._entries[0]._bone == "head" );
+            CHECK( table._entries[0]._tag == "head" );
+            CHECK( table._entries[1]._bone == "spine_1" );
+            CHECK( table._entries[1]._tag.empty() );
+            CHECK( table._entries[2]._bone == "arm_l_0" );
+            CHECK( table._entries[2]._tag == "limb" );
+        }
+
+        SECTION( "Settings without hitVolumes clear the table" )
+        {
+            XML::Document document{ XML::KeyCase::INSENSITIVE };
+            REQUIRE( document.parse( "<import version=\"1\"><scale>1</scale></import>", XML::Whitespace::TRIM, "noHitVolumes" ) );
+
+            HitVolumeTable table;
+            table._defaultTag = "stale";
+            table._entries.push_back( { "stale", "stale" } );
+            CHECK( ReadHitVolumeTable( document.root().child( "import" ), table ) == 0u );
+            CHECK( table._defaultTag.empty() );
+            CHECK( table._entries.empty() );
+        }
+
+        SECTION( "Bob's import settings tag the head and limbs" )
+        {
+            XML::detail::SerializerContext settings;
+            REQUIRE( settings.read( ResourcePath{ "assets" } / "models", "Bob.md5mesh.import.xml", "import" ) );
+
+            HitVolumeTable table;
+            CHECK( ReadHitVolumeTable( settings.rootNode(), table ) == 0u );
+            CHECK( table._defaultTag == "body" );
+            REQUIRE( table._entries.size() == 10u );
+
+            size_t headEntries = 0u;
+            size_t limbEntries = 0u;
+            for ( const HitVolumeTable::Entry& entry : table._entries )
+            {
+                headEntries += entry._tag == "head" ? 1u : 0u;
+                limbEntries += entry._tag == "limb" ? 1u : 0u;
+            }
+            CHECK( headEntries == 2u );
+            CHECK( limbEntries == 8u );
         }
     }
 
