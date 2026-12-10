@@ -36,6 +36,11 @@
 #include "Utility/Headers/Colours.h"
 
 namespace Divide {
+namespace XML
+{
+    class Node;
+}
+
 
 struct SamplerLOD
 {
@@ -79,8 +84,8 @@ struct SamplerDescriptor
 
 namespace XMLParser
 {
-    void saveToXML(const SamplerDescriptor& sampler, const std::string& entryName, boost::property_tree::ptree& pt);
-    [[nodiscard]] SamplerDescriptor loadFromXML(const std::string& entryName, const boost::property_tree::ptree& pt);
+    void saveToXML(const SamplerDescriptor& sampler, const XML::Node& node);
+    [[nodiscard]] SamplerDescriptor loadFromXML(const XML::Node& node);
 };
 
 } //namespace Divide 

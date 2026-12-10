@@ -88,7 +88,7 @@ public:
     void setBounds(const float3& min, const float3& max) noexcept;
     void setBounds(const float3& center, F32 radius) noexcept;
 
-    void loadFromXML(const boost::property_tree::ptree& pt) override;
+    void loadFromXML(const XML::Node& pt) override;
 
     [[nodiscard]] F32 distanceSqTo(const float3& pos) const noexcept;
 
