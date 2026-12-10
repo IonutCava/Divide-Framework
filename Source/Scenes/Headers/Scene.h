@@ -115,6 +115,20 @@ struct Selections
 
     std::array<I64, MAX_SELECTIONS> _selections = create_array<MAX_SELECTIONS, I64>(-1);
     U8 _selectionCount = 0u;
+
+    /// Removes every entry for guid; the last entry fills each gap, so order is not kept
+    void remove(const I64 guid) noexcept
+    {
+        for (size_t i = _selectionCount; i > 0u; --i)
+        {
+            if (_selections[i - 1u] == guid)
+            {
+                --_selectionCount;
+                _selections[i - 1u] = _selections[_selectionCount];
+                _selections[_selectionCount] = -1;
+            }
+        }
+    }
 };
 
 struct DragSelectData
@@ -341,6 +355,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] virtual bool load();
         [[nodiscard]] virtual bool unload();
         [[nodiscard]] virtual bool postLoad();
+        /// Gets called on the main thread before load() starts, on whichever thread load() then runs
+        void prepareLoadMainThread();
         /// Gets called on the main thread when the scene finishes loading (e.g. used by the GUI system)
         virtual void postLoadMainThread();
 #pragma endregion
@@ -394,6 +410,8 @@ class Scene : public Resource, public PlatformContextComponent {
         PlayerList _scenePlayers;
 
         std::atomic_uint _loadingTasks{0u};
+        /// DEFAULT camera far plane captured by prepareLoadMainThread() for loader-thread use
+        F32              _loadCameraFarPlane{ 0.f };
         XML::SceneNode   _xmlSceneGraphRootNode;
         IMPrimitive*     _linesPrimitive = nullptr;
         vector<size_t>   _selectionCallbackIndices;
@@ -480,6 +498,10 @@ class SceneProjectManager
 
     static bool unload(Scene* scene) { 
         return scene->unload();
+    }
+
+    static void prepareLoadMainThread(Scene* scene) {
+        scene->prepareLoadMainThread();
     }
 
     static void postLoadMainThread(Scene* scene) {

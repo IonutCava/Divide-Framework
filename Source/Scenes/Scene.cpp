@@ -112,6 +112,12 @@ namespace Divide
 
     Scene::~Scene()
     {
+        // A scene whose load was cancelled or failed before it started is deleted without unload(), and the project manager outlives it
+        for ( const size_t idx : _selectionCallbackIndices )
+        {
+            _parent.parent().removeSelectionCallback( idx );
+        }
+
         if (_linesPrimitive != nullptr && !_context.gfx().destroyIMP( _linesPrimitive ))
         {
             DebugBreak();
@@ -869,7 +875,7 @@ namespace Divide
         //skyDescriptor.ID(2);
 
         //ToDo: Double check that this diameter is correct, otherwise fall back to default of "2"
-        skyDescriptor.ID( to_U32( std::floor( Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT )->snapshot()._zPlanes.max * 2 ) ) );
+        skyDescriptor.ID( to_U32( std::floor( _loadCameraFarPlane * 2 ) ) );
 
         const Handle<Sky> handle = CreateResource( skyDescriptor, _loadingTasks );
         ResourcePtr<Sky> skyItem = Get(handle);
@@ -920,9 +926,7 @@ namespace Divide
     {
         ResourceDescriptor<InfinitePlane> planeDescriptor( ("InfPlane_" + nodeName).c_str() );
 
-        const Camera* baseCamera = Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
-
-        const U32 cameraFarPlane = to_U32( baseCamera->snapshot()._zPlanes.max );
+        const U32 cameraFarPlane = to_U32( _loadCameraFarPlane );
         planeDescriptor.data().set( cameraFarPlane, cameraFarPlane, 0u );
         Handle<InfinitePlane> planeItem = CreateResource( planeDescriptor, _loadingTasks );
         Get(planeItem)->loadFromXML( pt );
@@ -1375,14 +1379,6 @@ namespace Divide
 
         setState( ResourceState::RES_LOADING );
 
-        Camera* baseCamera = Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
-        const Angle::DEGREES_F hFoV = _context.config().runtime.horizontalFOV;
-        const Angle::DEGREES_F vFoV = Angle::to_VerticalFoV( hFoV, to_D64( baseCamera->snapshot()._aspectRatio ) );
-        baseCamera->setProjection( vFoV, { Camera::s_minNearZ, _context.config().runtime.cameraViewDistance } );
-        baseCamera->speedFactor().move = Camera::DEFAULT_CAMERA_MOVE_SPEED;
-        baseCamera->speedFactor().turn = Camera::DEFAULT_CAMERA_TURN_SPEED;
-        baseCamera->updateLookAt();
-
         SceneGraphNode* rootNode = _sceneGraph->getRoot();
         vector<XML::SceneNode>& rootChildren = _xmlSceneGraphRootNode.children;
         const size_t childCount = rootChildren.size();
@@ -1400,7 +1396,17 @@ namespace Divide
             }
         });
 
-        WAIT_FOR_CONDITION( _loadingTasks.load() == 0u );
+        // A loader thread runs queued tasks while it waits. The main thread services task completion callbacks instead.
+        TaskPool& assetLoaderPool = _context.taskPool( TaskPoolType::ASSET_LOADER );
+        while ( _loadingTasks.load() != 0u )
+        {
+            PlatformContextIdleCall();
+            if ( !Runtime::isMainThread() && assetLoaderPool.threadWaiting() )
+            {
+                continue;
+            }
+            std::this_thread::yield();
+        }
 
         // We always add a sky
         const auto& skies = sceneGraph()->getNodesByType( SceneNodeType::TYPE_SKY );
@@ -1498,6 +1504,21 @@ namespace Divide
         _sceneGraph->postLoad();
 
         return _context.pfx().initPhysicsScene( *this );
+    }
+
+    void Scene::prepareLoadMainThread()
+    {
+        DIVIDE_ASSERT( Runtime::isMainThread() );
+
+        // The main thread also changes this camera (resolution changes), so a loader thread must neither write nor read it
+        Camera* baseCamera = Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
+        const Angle::DEGREES_F hFoV = _context.config().runtime.horizontalFOV;
+        const Angle::DEGREES_F vFoV = Angle::to_VerticalFoV( hFoV, to_D64( baseCamera->snapshot()._aspectRatio ) );
+        baseCamera->setProjection( vFoV, { Camera::s_minNearZ, _context.config().runtime.cameraViewDistance } );
+        baseCamera->speedFactor().move = Camera::DEFAULT_CAMERA_MOVE_SPEED;
+        baseCamera->speedFactor().turn = Camera::DEFAULT_CAMERA_TURN_SPEED;
+        baseCamera->updateLookAt();
+        _loadCameraFarPlane = baseCamera->snapshot()._zPlanes.max;
     }
 
     void Scene::postLoadMainThread()
@@ -2432,17 +2453,7 @@ namespace Divide
 
         for ( Selections& playerSelections : _currentSelection )
         {
-            for ( I16 i = to_I16(playerSelections._selectionCount); i > 0; --i )
-            {
-                const size_t idx = to_size(i - 1);
-
-                const I64 crtGUID = playerSelections._selections[idx];
-                if ( crtGUID == guid )
-                {
-                    playerSelections._selections[idx] = -1;
-                    std::swap( playerSelections._selections[idx], playerSelections._selections[playerSelections._selectionCount--] );
-                }
-            }
+            playerSelections.remove( guid );
         }
 
         _parent.parent().onNodeDestroy( this, node );

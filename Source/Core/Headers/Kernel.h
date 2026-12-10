@@ -37,6 +37,7 @@
 #include "EngineCommandLine.h"
 #include "LoopTimingData.h"
 #include "Managers/Headers/FrameListenerManager.h"
+#include "InputConsumerLock.h"
 #include "Platform/Input/Headers/InputAggregatorInterface.h"
 
 namespace Divide {
@@ -88,16 +89,7 @@ class Kernel final : public Input::InputAggregatorInterface,
     friend class Attorney::KernelTestAccess;
 
     public:
-        /// Order is very important! This is the order in which input will be checked against
-        /// and all input consumers may modify the passed in event for later layers to use
-        /// (e.g. the editor may remap mouse positions to match the scene view)
-        enum class InputConsumerType : U8
-        {
-            Editor,
-            GUI,
-            Scene,
-            COUNT
-        };
+        using InputConsumerType = Divide::InputConsumerType;
 
     public:
 
@@ -150,6 +142,9 @@ class Kernel final : public Input::InputAggregatorInterface,
         void stopSplashScreen();
         void restoreMainWindowGeometry();
         void warmupSplashUntilSceneReady();
+        [[nodiscard]] ErrorCode loadStartupSceneBehindSplash();
+        bool presentLoadingFrame();
+        void renderSplash( const vec2<U16>& drawableSize );
         bool splashRevealReady() const;
         void onSplashScenePresented() noexcept;
         bool mainLoopScene(FrameEvent& evt);
@@ -172,7 +167,10 @@ class Kernel final : public Input::InputAggregatorInterface,
             InputConsumerType _type{ InputConsumerType::COUNT };
         };
 
+        [[nodiscard]] bool acceptsInput( const InputInterfacePair& consumer ) const noexcept;
+
         fixed_vector<InputInterfacePair, to_base(InputConsumerType::COUNT), true> _inputConsumers{};
+        InputConsumerLock _inputConsumerLock{};
 
         vector<Rect<I32>> _targetViewports{};
 
@@ -192,6 +190,7 @@ class Kernel final : public Input::InputAggregatorInterface,
         std::atomic_bool _splashScreenUpdating{};
         std::atomic_bool _splashPresenting{};
         std::unique_ptr<GUISplash> _splashScreen;
+        D64 _splashStartUS = 0.0;
         vec2<U16> _splashLastDrawableSize{};
         U8 _splashStableFrames = 0u;
         bool _splashScenePresentationPending = false;
