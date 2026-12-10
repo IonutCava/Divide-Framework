@@ -155,6 +155,8 @@ exactly once:
 
 - Direct draws: `GL_API::Draw` adds the suballocation and ring-slot offset to
   `firstIndex`. Callers such as `IMPrimitive` pass buffer-relative indices.
+  `GLUtil::SubmitRenderCommand` turns the result into a byte offset, and the
+  direct multi-draw path passes one pointer-sized byte offset per draw.
 - Indirect draws: the GPU reads `firstIndex` from the indirect buffer, so the
   command writer adds `firstIndexOffsetCount()` (`RenderingComponent` does this
   through `setIndexBufferElementOffset`).
