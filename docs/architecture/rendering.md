@@ -156,6 +156,15 @@ clamps the value to what the device supports, so on a device that supports at
 most 8 samples a 16-sample request renders at 8; check the device limit before
 comparing sample counts.
 
+`-OpenGLShaderInput GLSL|SPIRV` (with `-Backend OpenGL`) passes
+`--disableSPIRVForOpenGL` or `--enableSPIRVForOpenGL` to the renderer and
+records the choice as `openGLShaderInput` in the attempt's `environment.json`.
+Without it the run uses `debug.renderer.useSPIRVForOpenGL` from
+`XML/config.xml`. An output directory keeps the input it was created with. A
+`SPIRV` run is rejected unless `events.log` records a `GL_SPIRV_SUPPORT` level
+that lets at least some programs use SPIR-V. See
+[OpenGL SPIR-V input](shader-descriptors.md#opengl-spir-v-input).
+
 Use the runner's preflight mode before relying on local debugger or process
 supervision. See [GPU resources](gpu-resources.md#vulkan-smoke-readback-and-recovery)
 for readback and recovery behavior.

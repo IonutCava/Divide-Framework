@@ -45,6 +45,26 @@ struct PushConstantsStruct;
 class glShader;
 class glShaderProgram;
 
+/// How much of the SPIR-V shader input path (GL_ARB_gl_spirv) the active driver handles correctly
+enum class GLSPIRVSupport : U8
+{
+    /// Not probed, not advertised, or the probe program failed: every program is compiled from GLSL
+    NONE = 0,
+    /// The driver resolves every SPIR-V sampler against the GL_TEXTURE_2D target of its texture unit
+    SAMPLER_2D_ONLY,
+    FULL,
+    COUNT
+};
+
+namespace Names
+{
+    static constexpr const char* glSPIRVSupport[] = {
+        "NONE", "SAMPLER_2D_ONLY", "FULL", "UNKNOWN"
+    };
+};
+
+static_assert( std::size( Names::glSPIRVSupport ) == to_base( GLSPIRVSupport::COUNT ) + 1u, "GLSPIRVSupport name table mismatch" );
+
 struct glShaderEntry
 {
     glShader* _shader{ nullptr };
@@ -73,6 +93,13 @@ class glShader final : public ShaderModule
                                                   U32 targetGeneration,
                                                   ShaderProgram::ShaderLoadData& data);
 
+    /// Render thread only, with the context current and before the state tracker owns any binding.
+    /// Runs a SPIR-V compute program against known textures and records what the driver got right.
+    static void ProbeSPIRVSupport();
+    [[nodiscard]] static GLSPIRVSupport SPIRVSupport() noexcept;
+    /// One answer for all the stages of a program: GL cannot link SPIR-V and GLSL shaders together
+    [[nodiscard]] static bool UsesSPIRVInput( GLSPIRVSupport support, bool requested, const ShaderProgram::ShaderLoadData& stages ) noexcept;
+
     PROPERTY_R_IW( gl46core::UseProgramStageMask, stageMask, gl46core::UseProgramStageMask::GL_NONE_BIT);
     PROPERTY_R_IW( gl46core::GLuint, handle, GL_NULL_HANDLE);
 
@@ -98,7 +125,6 @@ class glShader final : public ShaderModule
     /// ShaderProgram::DriverInputKey of the linked stages. Zero: the program is not cacheable.
     U64 _binaryKey{ 0u };
     bool _linked = false;
-    bool _usingSPIRV = false;
     Reflection::PushConstantsState _pushConstantsState{ Reflection::PushConstantsState::NOT_CHECKED };
 };
 

@@ -46,6 +46,7 @@ namespace Divide
             result._flags._disableRenderAPIDebugging |= isFlag( argument, "disableRenderAPIDebugging" );
             result._flags._disableAssertOnRenderAPIError |= isFlag( argument, "disableAssertOnRenderAPIError" );
             result._flags._disableSPIRVForOpenGL |= isFlag( argument, "disableSPIRVForOpenGL" );
+            result._flags._enableSPIRVForOpenGL |= isFlag( argument, "enableSPIRVForOpenGL" );
             result._flags._disableEditor |= isFlag( argument, "disableEditor" );
         }
 
