@@ -82,9 +82,10 @@ namespace Divide {
     {
         PROFILE_SCOPE_AUTO( Divide::Profiler::Category::GameLogic );
 
-        bool expected = true;
-        if (ECS::ComponentMonitor<U>::s_ComponentsChanged.compare_exchange_strong(expected, false))
+        const U64 generation = ECS::ComponentMonitor<U>::s_ComponentsGeneration.load(std::memory_order_acquire);
+        if (generation != _componentsGeneration)
         {
+            _componentsGeneration = generation;
             const auto container = _engine.GetComponentManager()->template GetComponentContainer<U>();
             const size_t compCount = container->size();
             _componentCache.resize(compCount);
