@@ -74,8 +74,8 @@ DEFINE_NODE_TYPE( ParticleEmitter, SceneNodeType::TYPE_PARTICLE_EMITTER )
     [[nodiscard]] bool initData(const std::shared_ptr<ParticleData>& particleData);
     [[nodiscard]] bool applySettings(const ParticleEmitterSettings& settings);
     [[nodiscard]] const ParticleEmitterSettings& settings() const noexcept { return _settings; }
-    void saveToXML(boost::property_tree::ptree& tree) const override;
-    void loadFromXML(const boost::property_tree::ptree& tree) override;
+    void saveToXML(const XML::Node& tree) const override;
+    void loadFromXML(const XML::Node& tree) override;
     void registerParticleEditorFields(PlatformContext& context);
     [[nodiscard]] bool applyPendingSettings(SceneGraphNode* node = nullptr);
     void onParticleEditorChange(std::string_view fieldName);

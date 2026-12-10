@@ -13,7 +13,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/LoopTimingData.h"
 #include "Core/Headers/PlatformContext.h"
-#include "Utility/Headers/XMLParser.h"
+#include "UnitTests/Test-Engine/XMLTestHelpers.h"
 
 namespace Divide
 {
@@ -440,12 +440,12 @@ namespace Divide
     TEST_CASE( "Scene physics settings default when the XML has no physics values", "[physics][scene-settings]" )
     {
         platformInitRunListener::PlatformInit();
-        boost::property_tree::ptree tree;
-        tree.put( "options.visibility", 100.f );
-        CHECK( LoadPhysicsSceneSettings( tree ) == PhysicsSceneSettings{} );
+        XML::Document tree;
+        UnitTests::PutXML( tree.root(), "options.visibility", 100.f );
+        CHECK( LoadPhysicsSceneSettings( tree.root() ) == PhysicsSceneSettings{} );
 
-        tree.put( "physics.velocitySteps", 20 );
-        const PhysicsSceneSettings partial = LoadPhysicsSceneSettings( tree );
+        UnitTests::PutXML( tree.root(), "physics.velocitySteps", 20 );
+        const PhysicsSceneSettings partial = LoadPhysicsSceneSettings( tree.root() );
         CHECK( partial._velocitySteps == 20u );
         CHECK( partial._gravity == DEFAULT_GRAVITY );
         CHECK( partial._collisionStepsPerSecond == Config::Physics::DEFAULT_COLLISION_STEPS_PER_SECOND );
@@ -461,9 +461,9 @@ namespace Divide
         settings._velocitySteps = 16u;
         settings._positionSteps = 4u;
 
-        boost::property_tree::ptree tree;
-        SavePhysicsSceneSettings( tree, settings );
-        CHECK( LoadPhysicsSceneSettings( tree ) == settings );
+        XML::Document tree;
+        SavePhysicsSceneSettings( tree.root(), settings );
+        CHECK( LoadPhysicsSceneSettings( tree.root() ) == settings );
     }
 
     TEST_CASE( "Scene physics settings are sanitized before saving", "[physics][scene-settings]" )
@@ -475,9 +475,9 @@ namespace Divide
         invalid._velocitySteps = Config::Physics::MAX_VELOCITY_STEPS + 1u;
         invalid._positionSteps = 0u;
 
-        boost::property_tree::ptree tree;
-        SavePhysicsSceneSettings( tree, invalid );
-        const PhysicsSceneSettings saved = LoadPhysicsSceneSettings( tree );
+        XML::Document tree;
+        SavePhysicsSceneSettings( tree.root(), invalid );
+        const PhysicsSceneSettings saved = LoadPhysicsSceneSettings( tree.root() );
         CHECK( saved._gravity == DEFAULT_GRAVITY );
         CHECK( saved._collisionStepsPerSecond == Config::Physics::MIN_COLLISION_STEPS_PER_SECOND );
         CHECK( saved._velocitySteps == Config::Physics::MAX_VELOCITY_STEPS );
@@ -487,43 +487,43 @@ namespace Divide
     TEST_CASE( "Scene physics settings clamp counts and reject malformed values without wrapping", "[physics][scene-settings]" )
     {
         platformInitRunListener::PlatformInit();
-        boost::property_tree::ptree tree;
-        tree.put( "physics.collisionStepsPerSecond", -5 );
-        tree.put( "physics.velocitySteps", "999999999999999999999" );
-        tree.put( "physics.positionSteps", "abc" );
-        PhysicsSceneSettings loaded = LoadPhysicsSceneSettings( tree );
+        XML::Document tree;
+        UnitTests::PutXML( tree.root(), "physics.collisionStepsPerSecond", -5 );
+        UnitTests::PutXML( tree.root(), "physics.velocitySteps", "999999999999999999999" );
+        UnitTests::PutXML( tree.root(), "physics.positionSteps", "abc" );
+        PhysicsSceneSettings loaded = LoadPhysicsSceneSettings( tree.root() );
         CHECK( loaded._collisionStepsPerSecond == Config::Physics::MIN_COLLISION_STEPS_PER_SECOND );
         CHECK( loaded._velocitySteps == Config::Physics::MAX_VELOCITY_STEPS );
         CHECK( loaded._positionSteps == Config::Physics::DEFAULT_POSITION_STEPS );
 
-        tree.put( "physics.collisionStepsPerSecond", 100000 );
-        tree.put( "physics.velocitySteps", -1 );
-        tree.put( "physics.positionSteps", 0 );
-        loaded = LoadPhysicsSceneSettings( tree );
+        UnitTests::PutXML( tree.root(), "physics.collisionStepsPerSecond", 100000 );
+        UnitTests::PutXML( tree.root(), "physics.velocitySteps", -1 );
+        UnitTests::PutXML( tree.root(), "physics.positionSteps", 0 );
+        loaded = LoadPhysicsSceneSettings( tree.root() );
         CHECK( loaded._collisionStepsPerSecond == Config::Physics::MAX_COLLISION_STEPS_PER_SECOND );
         CHECK( loaded._velocitySteps == Config::Physics::MIN_VELOCITY_STEPS );
         CHECK( loaded._positionSteps == Config::Physics::MIN_POSITION_STEPS );
 
-        tree.put( "physics.collisionStepsPerSecond", "1.5" );
-        CHECK( LoadPhysicsSceneSettings( tree )._collisionStepsPerSecond == Config::Physics::DEFAULT_COLLISION_STEPS_PER_SECOND );
+        UnitTests::PutXML( tree.root(), "physics.collisionStepsPerSecond", "1.5" );
+        CHECK( LoadPhysicsSceneSettings( tree.root() )._collisionStepsPerSecond == Config::Physics::DEFAULT_COLLISION_STEPS_PER_SECOND );
     }
 
     TEST_CASE( "Scene physics gravity resets to the default when malformed or non-finite", "[physics][scene-settings]" )
     {
         platformInitRunListener::PlatformInit();
-        boost::property_tree::ptree tree;
-        tree.put( "physics.gravity.<xmlattr>.y", -2.f );
-        CHECK( LoadPhysicsSceneSettings( tree )._gravity == float3{ DEFAULT_GRAVITY.x, -2.f, DEFAULT_GRAVITY.z } );
+        XML::Document tree;
+        UnitTests::PutXML( tree.root(), "physics.gravity@y", -2.f );
+        CHECK( LoadPhysicsSceneSettings( tree.root() )._gravity == float3{ DEFAULT_GRAVITY.x, -2.f, DEFAULT_GRAVITY.z } );
 
-        tree.put( "physics.gravity.<xmlattr>.x", "nan" );
-        CHECK( LoadPhysicsSceneSettings( tree )._gravity == DEFAULT_GRAVITY );
+        UnitTests::PutXML( tree.root(), "physics.gravity@x", "nan" );
+        CHECK( LoadPhysicsSceneSettings( tree.root() )._gravity == DEFAULT_GRAVITY );
 
-        tree.put( "physics.gravity.<xmlattr>.x", "0" );
-        tree.put( "physics.gravity.<xmlattr>.z", "inf" );
-        CHECK( LoadPhysicsSceneSettings( tree )._gravity == DEFAULT_GRAVITY );
+        UnitTests::PutXML( tree.root(), "physics.gravity@x", "0" );
+        UnitTests::PutXML( tree.root(), "physics.gravity@z", "inf" );
+        CHECK( LoadPhysicsSceneSettings( tree.root() )._gravity == DEFAULT_GRAVITY );
 
-        tree.put( "physics.gravity.<xmlattr>.z", "oops" );
-        CHECK( LoadPhysicsSceneSettings( tree )._gravity == DEFAULT_GRAVITY );
+        UnitTests::PutXML( tree.root(), "physics.gravity@z", "oops" );
+        CHECK( LoadPhysicsSceneSettings( tree.root() )._gravity == DEFAULT_GRAVITY );
     }
 
     TEST_CASE( "Jolt applies each activated scene's settings and resets to defaults", "[physics][jolt][scene-settings]" )
@@ -734,10 +734,10 @@ namespace Divide
             invalid.physics.maxBodyPairs = Config::Physics::MAX_CAPACITY + 1u;
             REQUIRE( XML::saveToXML( invalid, path, fileName ) );
 
-            boost::property_tree::ptree tree;
-            XML::readXML( path / fileName, tree );
-            CHECK( tree.get<U32>( "config.physics.maxBodies" ) == 0u );
-            CHECK( tree.get<U32>( "config.physics.maxBodyPairs" ) == Config::Physics::MAX_CAPACITY + 1u );
+            XML::Document tree;
+            REQUIRE( XML::readXML( path / fileName, tree ) );
+            CHECK( UnitTests::GetXML<U32>( tree.root(), "config.physics.maxBodies" ) == 0u );
+            CHECK( UnitTests::GetXML<U32>( tree.root(), "config.physics.maxBodyPairs" ) == Config::Physics::MAX_CAPACITY + 1u );
         }
     }
 
