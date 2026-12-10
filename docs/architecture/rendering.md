@@ -139,9 +139,9 @@ A capture script does the following:
 An analysis script does the following:
 
 1. Open the capture with `rd.OpenCaptureFile().OpenFile(...)`, then `OpenCapture(rd.ReplayOptions(), None)`.
-2. Walk `GetRootActions()` by debug-scope name. Scopes come from
-   `BeginDebugScopeCommand`: pass names such as `DO_IN_SCENE_UI_PASS`, and
-   object names such as an `IMPrimitive`'s name.
+2. Walk `GetRootActions()` by marker name. Render passes push their
+   `BeginRenderPassCommand` name, such as `DO_IN_SCENE_UI_PASS`. Objects push
+   their `BeginDebugScopeCommand` name, such as an `IMPrimitive`'s name.
 3. Call `SetFrameEvent` on the draw you are inspecting.
 4. Read `GetPipelineState()`: `GetIBuffer`, `GetVBuffers`, `GetVertexInputs`, and `GetOutputTargets`.
 5. Pull data with `GetBufferData` and `SaveTexture`.

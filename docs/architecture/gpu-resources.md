@@ -147,9 +147,9 @@ usage and update pattern. `glLockManager` protects overlapping CPU/GPU access.
 Do not treat a mapped pointer as proof that a range is safe to write.
 
 OpenGL cannot bind an index buffer at an offset, so a suballocated index buffer
-carries its start in indices. Vulkan binds the index buffer at the suballocation
-and ring-slot offset, so `firstIndex` stays relative to the buffer's own data and
-`GPUBuffer::firstIndexOffsetCount()` is 0. In OpenGL it is
+carries its start in indices. In Vulkan each buffer owns its `VkBuffer` and is
+bound at its ring-slot offset, so `firstIndex` stays relative to the buffer's own
+data and `GPUBuffer::firstIndexOffsetCount()` is 0. In OpenGL it is
 `glBufferImpl::getDataOffset()` divided by the element size, and it is applied
 exactly once:
 
