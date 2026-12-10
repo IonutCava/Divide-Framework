@@ -50,7 +50,7 @@ FWD_DECLARE_MANAGED_CLASS(ShaderBuffer);
 /// TiledForwardShading
 class Renderer final : public PlatformContextComponent {
    public:
-    Renderer(PlatformContext& context);
+    Renderer(PlatformContext& context, std::atomic_uint& loadTasks);
     ~Renderer() override;
 
     void prepareLighting(RenderStage stage, const Rect<I32>& viewport, const CameraSnapshot& cameraSnapshot, const LightDataBinding& lightData, GFX::CommandBuffer& bufferInOut, bool independentView = false);

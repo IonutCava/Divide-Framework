@@ -262,8 +262,6 @@ SSAOPreRenderOperator::SSAOPreRenderOperator(GFXDevice& context, PreRenderBatch&
     _ssaoBlurConstants.set(_ID("blurSharpness"), PushConstantType::FLOAT, blurSharpness());
     _ssaoBlurConstants.set(_ID("blurKernelSize"), PushConstantType::INT, blurKernelSize());
 
-    WAIT_FOR_CONDITION(ready());
-
     PipelineDescriptor pipelineDescriptor = {};
     pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
     pipelineDescriptor._stateBlock = _context.get2DStateBlock();
