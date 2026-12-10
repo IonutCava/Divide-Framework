@@ -174,6 +174,8 @@ namespace Divide
             drawPostFXMenu( modifierPressed );
             drawDebugMenu( modifierPressed );
             drawHelpMenu( modifierPressed );
+            drawThemeSelector( ImGui::GetCursorScreenPos().x,
+                               ImGui::GetCurrentWindow()->MenuBarRect().Max.x - ImGui::GetStyle().ItemSpacing.x );
 
             ImGui::EndMainMenuBar();
 
@@ -594,6 +596,50 @@ namespace Divide
         {
             _errorMsg.append( "Error occurred while saving the current scene!\n Try again or check the logs for errors!\n" );
         }
+    }
+
+    F32 MenuBar::drawThemeSelector( const F32 leftLimit, const F32 rightLimit ) const
+    {
+        const ImVec2 size( ImGui::GetFontSize() * 1.85f, ImGui::GetFrameHeight() );
+        const F32 left = rightLimit - size.x * 3.f;
+        if ( !_isMainMenu || left < leftLimit )
+        {
+            return rightLimit;
+        }
+
+        const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
+        ImGui::SetCursorScreenPos( ImVec2( left, bar.GetCenter().y - size.y * 0.5f ) );
+
+        struct ThemeButton
+        {
+            I32 _selection;
+            const char* _label;
+            const char* _tooltip;
+        };
+        constexpr ThemeButton buttons[] = {
+            { EditorTheme::DIVIDE_LIGHT, ICON_FK_SUN_O "##ThemeLight", "Light" },
+            { EditorTheme::DIVIDE_DARK, ICON_FK_MOON_O "##ThemeDark", "Dark" },
+            { EditorTheme::SYSTEM, ICON_FK_DESKTOP "##ThemeSystem", "Follow system appearance" },
+        };
+
+        Editor& editor = _context.editor();
+        const I32 selection = Attorney::EditorMenuBar::getTheme( editor );
+        for ( const ThemeButton& theme : buttons )
+        {
+            if ( &theme != buttons )
+            {
+                ImGui::SameLine( 0.f, 0.f );
+            }
+            const bool selected = selection == theme._selection;
+            ImGui::PushStyleColor( ImGuiCol_Button, selected ? ImGui::GetStyleColorVec4( ImGuiCol_ButtonActive ) : ImVec4( 0.f, 0.f, 0.f, 0.f ) );
+            if ( ImGui::Button( theme._label, size ) )
+            {
+                Attorney::EditorMenuBar::setTheme( editor, theme._selection );
+            }
+            ImGui::PopStyleColor();
+            ImGui::SetItemTooltip( "%s", theme._tooltip );
+        }
+        return left;
     }
 
     void MenuBar::drawFileMenu( [[maybe_unused]] const bool modifierPressed )

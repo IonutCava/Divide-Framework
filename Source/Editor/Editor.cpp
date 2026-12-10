@@ -863,7 +863,9 @@ namespace Divide
         _nodePreviewRTHandle = _context.gfx().renderTargetPool().allocateRT( editorDesc );
 
         PushImGuiContext(editorContext);
-        Util::ApplyEditorTheme(_currentTheme);
+        _systemTheme.store( SDL_GetSystemTheme(), std::memory_order_relaxed );
+        _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
+        Util::ApplyEditorTheme( _appliedTheme );
         
         if ( loadFromXML() )
         {
@@ -1447,17 +1449,22 @@ namespace Divide
             }
         }
 
-        if ( _queuedDPIValue >= 0.f )
+        ScopedImGuiContext ctxSwitch(ctx);
+        const bool dpiChanged = _queuedDPIValue >= 0.f;
+        if ( dpiChanged )
         {
-            // Fonts are rasterised on demand at the scaled size, so only the style needs rebuilding.
-            ScopedImGuiContext dpiCtxSwitch(ctx);
             ctx->Style.FontScaleDpi = _queuedDPIValue;
-            Util::ApplyEditorTheme(_currentTheme);
             _imguiContexts[to_base( ImGuiContextType::Gizmo )]->Style.FontScaleDpi = _queuedDPIValue;
             _queuedDPIValue = -1.f;
         }
 
-        ScopedImGuiContext ctxSwitch(ctx);
+        const I32 resolvedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
+        if ( dpiChanged || resolvedTheme != _appliedTheme )
+        {
+            Util::ApplyEditorTheme( resolvedTheme );
+            _appliedTheme = resolvedTheme;
+        }
+
         ImGui::NewFrame();
 
         if ( render() ) [[likely]]
@@ -3058,7 +3065,8 @@ namespace Divide
             _showSampleWindow = pt.child("editor").child("showSampleWindow").value(false);
             const I32 savedTheme = pt.child("editor").child("themeIndex").value( _currentTheme );
             _currentTheme = savedTheme >= 0 && savedTheme < EditorTheme::COUNT ? savedTheme : EditorTheme::DIVIDE_DARK;
-            Util::ApplyEditorTheme( _currentTheme );
+            _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
+            Util::ApplyEditorTheme( _appliedTheme );
             _externalTextEditorPath = ResourcePath { pt.child("editor").child("textEditor").textOr("notepad") };
             if ( _lastOpenSceneName == string{ pt.child("editor").child("lastOpenSceneName").textOr("") } )
             {

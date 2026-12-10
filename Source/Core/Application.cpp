@@ -9,6 +9,7 @@
 #include "Headers/RenderSmokeTest.h"
 
 #include "Core/Time/Headers/ApplicationTimer.h"
+#include "Editor/Headers/Editor.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Utility/Headers/Localization.h"
 
@@ -198,6 +199,13 @@ bool Application::onSDLEvent(const SDL_Event event) noexcept
         {
             Console::errorfn( LOCALE_STR("ERROR_APPLICATION_RENDER_DEVICE_RESET") );
             RequestShutdown( false );
+        } break;
+        case SDL_EVENT_SYSTEM_THEME_CHANGED:
+        {
+            if ( _kernel != nullptr && _kernel->platformContext().hasEditor() )
+            {
+                Attorney::EditorApplication::systemTheme( _kernel->platformContext().editor(), SDL_GetSystemTheme() );
+            }
         } break;
         case SDL_EVENT_LOW_MEMORY:
         {

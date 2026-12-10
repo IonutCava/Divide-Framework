@@ -24,17 +24,22 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Theme and DPI scaling
 
-- `Util::ApplyEditorTheme` (`Source/Editor/Utils.cpp`) applies the theme picked in
-  Editor Options. The list is the vendored `ImGuiStyleEnum` styles followed by the
-  engine's own "Divide Dark" (`EditorTheme::DIVIDE_DARK`), which is the default when
-  `Editor.xml` has no saved `themeIndex` or an out-of-range one.
+- The menu bar's sun, moon and monitor buttons select Divide Light, Divide Dark
+  and System. Editor Options offers the same choices and the vendored ImGui styles.
+  `Editor.xml` saves the selected `themeIndex`, including System. Existing indices
+  keep their meaning, and missing or invalid indices default to Divide Dark.
+- `Editor::init` reads `SDL_GetSystemTheme` on the main thread after SDL video starts.
+  `Application::onSDLEvent` refreshes it on `SDL_EVENT_SYSTEM_THEME_CHANGED`.
+  System resolves to Divide Light for a light preference and Divide Dark for dark
+  or unknown. The editor applies the resolved palette before its next ImGui frame
+  through `Util::ApplyEditorTheme`, with no per-frame SDL queries.
 - Monitor scale comes from `SDL_GetDisplayContentScale` (`WindowManager`). The editor
   sets `ImGuiStyle::FontScaleDpi` to it and scales style sizes from the unscaled
   theme, so changing theme or monitor never compounds the scale. Fonts load at their
   base size; Dear ImGui rasterises them on demand at the scaled size. The gizmo context
   shares the font atlas and gets the same `FontScaleDpi`.
-- `Util::ThemeColours` holds the semantic colours shared across themes: `Accent`,
-  `Playing` (green), `Paused` (amber) and `Danger` (red).
+- `Util::ThemeColours` provides accent, playing (green), paused (amber) and
+  danger (red) colours with separate shades for light and dark surfaces.
 - Dialog buttons use `Util::CancelButton` (red: Cancel, No) and `Util::ConfirmButton`
   (green: Yes, OK, Save, Create, Done) from `Source/Editor/Headers/Utils.h`.
   Single-button information dialogs keep the neutral button.
