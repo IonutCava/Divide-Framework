@@ -9,13 +9,42 @@ this record holds the context and the decisions.
 
 ## Context
 
+### PR-1 baseline (counters, implemented)
+
+Measured with the counters of PR-1 (#202) on WarScene: Debug
+editor-instrumentation build, RX 9070 XT, 120 presents
+(`-DiagnosticPresents 120`), on master `06f9abe2e8` (after #158 and #170) plus
+PR-1. Wireframe pipelines are still built eagerly on this master (#193 is open)
+and are counted separately; the `PSO` columns below are graphics and compute
+only. "Driver cache" is the AMD driver's own on-disk shader cache, which this
+repository cannot clear from a run.
+
+| Run | Programs pre / post reveal | PSO miss pre / post | MissMS pre / post | Wireframe miss pre / post | `revealWaitMS` |
+|---|---|---|---|---|---|
+| Vulkan warm (shader cache and driver cache warm) | 148 / **18** | 0 / 0 | 0 / 0 | 0 / 0 | 14482 |
+| Vulkan cold (`Cache/Shaders/Debug/Vulkan` deleted, driver cache warm) | 91 / 75 | 56 / 52 (2 compute) | 20.0 / 17.0 | 36 / 48 | 24173 |
+| Vulkan cold, driver cache also cold (earlier head, before #158 and #170, so not directly comparable) | 101 / 65 | 64 / 44 | 4011 / 11371 | 42 / 42 | 84486 |
+| OpenGL warm | 148 / 18 | no pipeline counters | n/a | n/a | 17059 |
+
+Every run loads 166 programs in total. **A warm Vulkan run still loads 18
+programs after the reveal**, so the contract's `postRevealPrograms=0` target is
+not met yet; PR-4 and PR-5 check against this figure. Pre-reveal pipeline hits on
+a warm run are 182 graphics and compute plus 139 wireframe. The 17 to 20 ms of
+miss time in the second row is the warm driver cache serving the misses; the
+third row, on a cold driver cache, cost 4.0 s before the reveal and 11.4 s
+after it. A cold figure on the current head with the driver cache cleared has
+not been measured.
+
+### Earlier measurement (before the counters)
+
 Measured on WarScene (Debug editor-instrumentation build, RX 9070 XT, MSAA 4,
 300 presents, `--smokePipelineTrace`). **The pipeline rows come from a binary
 that still built wireframe pipelines eagerly, so the cold miss counts and times
 are upper bounds**, not figures for a build with lazy wireframe (#193, open).
 Master builds wireframe pipelines eagerly: a warm run creates 190 of them next
-to 212 graphics and 21 compute pipelines, and with #193 it creates none. The PR-1 baseline
-replaces these figures.
+to 212 graphics and 21 compute pipelines, and with #193 it creates none. The
+PR-1 baseline above supersedes the pipeline rows; the stage-cache rows are not
+re-measured.
 
 | | cold (`Cache/Shaders` deleted) | warm |
 |---|---|---|

@@ -123,6 +123,8 @@ void Kernel::startSplashScreen()
         return;
     }
 
+    Warmup::GetCounters().splashShown( to_U64( Time::App::ElapsedMicroseconds() ) );
+
     _platformContext.sfx().setMusicPlaybackReady( false );
 
     DisplayWindow& window = _platformContext.mainWindow();
@@ -144,8 +146,6 @@ void Kernel::startSplashScreen()
                            window.fullscreen(),
                            SplashBackgroundColour( _platformContext ) );
     _platformContext.app().windowManager().flushWindow();
-
-    Warmup::GetCounters().splashShown( to_U64( Time::App::ElapsedMicroseconds() ) );
 
     _splashLastDrawableSize = {};
     _splashStableFrames = 0u;

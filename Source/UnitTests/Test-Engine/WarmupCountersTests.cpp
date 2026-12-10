@@ -165,6 +165,40 @@ namespace Divide
         CHECK( line.find( " preRevealPsoMiss=1 preRevealPsoMissMS=1.0 " ) != std::string_view::npos );
     }
 
+    TEST_CASE( "Warm-up report lists every documented field in order", "[warmup][counters]" )
+    {
+        constexpr std::array<std::string_view, 18> DOCUMENTED_FIELDS
+        {
+            "postRevealPrograms", "postRevealPsoHit", "postRevealPsoMiss", "postRevealPsoMissMS", "revealWaitMS",
+            "revealed", "postRevealPsoHitMS", "postRevealComputePsoHit", "postRevealComputePsoMiss",
+            "postRevealWireframePsoHit", "postRevealWireframePsoMiss", "postRevealWireframePsoMissMS",
+            "preRevealPrograms", "preRevealPsoHit", "preRevealPsoMiss", "preRevealPsoMissMS",
+            "preRevealWireframePsoHit", "preRevealWireframePsoMiss"
+        };
+
+        Warmup::Counters counters;
+        std::array<char, 768> buffer{};
+        const std::string_view line = Warmup::FormatReport( counters.report(), buffer );
+
+        CHECK( line.starts_with( "WARMUP " ) );
+
+        size_t expectedPosition = std::string_view{ "WARMUP " }.size();
+        for ( const std::string_view field : DOCUMENTED_FIELDS )
+        {
+            INFO( "field " << field );
+            const std::string_view rest = line.substr( expectedPosition );
+            REQUIRE( rest.starts_with( field ) );
+            REQUIRE( rest.size() > field.size() );
+            REQUIRE( rest[field.size()] == '=' );
+
+            const size_t valueEnd = rest.find( ' ' );
+            expectedPosition += valueEnd == std::string_view::npos ? rest.size() : valueEnd + 1u;
+        }
+
+        CHECK( expectedPosition >= line.size() );
+        CHECK( std::count( line.begin(), line.end(), '=' ) == to_I64( DOCUMENTED_FIELDS.size() ) );
+    }
+
     TEST_CASE( "Warm-up report formatting truncates to the buffer", "[warmup][counters]" )
     {
         Warmup::Counters counters;
