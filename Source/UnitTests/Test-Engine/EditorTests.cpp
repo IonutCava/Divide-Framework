@@ -19,9 +19,17 @@ namespace Divide
         CHECK( EditorTheme::Resolve( EditorTheme::SYSTEM, SDL_SYSTEM_THEME_UNKNOWN ) == EditorTheme::DIVIDE_DARK );
         CHECK( EditorTheme::Resolve( EditorTheme::DIVIDE_DARK, SDL_SYSTEM_THEME_LIGHT ) == EditorTheme::DIVIDE_DARK );
         CHECK( EditorTheme::Resolve( EditorTheme::DIVIDE_LIGHT, SDL_SYSTEM_THEME_DARK ) == EditorTheme::DIVIDE_LIGHT );
-        CHECK( EditorTheme::Resolve( 0, SDL_SYSTEM_THEME_DARK ) == 0 );
         CHECK( EditorTheme::Resolve( -1, SDL_SYSTEM_THEME_LIGHT ) == EditorTheme::DIVIDE_DARK );
         CHECK( EditorTheme::Resolve( EditorTheme::COUNT, SDL_SYSTEM_THEME_LIGHT ) == EditorTheme::DIVIDE_DARK );
+    }
+
+    TEST_CASE( "Editor settings recognise only Light, Dark and System", "[editor][render_smoke]" )
+    {
+        CHECK( EditorTheme::FromName( "Light" ) == EditorTheme::DIVIDE_LIGHT );
+        CHECK( EditorTheme::FromName( "Dark" ) == EditorTheme::DIVIDE_DARK );
+        CHECK( EditorTheme::FromName( "System" ) == EditorTheme::SYSTEM );
+        CHECK( EditorTheme::FromName( "Dracula" ) == EditorTheme::DIVIDE_DARK );
+        CHECK( EditorTheme::FromName( "" ) == EditorTheme::DIVIDE_DARK );
     }
 
     TEST_CASE( "Spatial changes coalesce until the gizmo is idle", "[editor][threading][render_smoke]" )

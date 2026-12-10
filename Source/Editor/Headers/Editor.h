@@ -53,8 +53,6 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Platform/Video/Buffers/VertexBuffer/Headers/GPUBuffer.h"
 #include "Platform/Video/Buffers/RenderTarget/Headers/RenderTarget.h"
 
-#include <ImGuiMisc/imguistyleserializer/imguistyleserializer.h>
-
 struct ImDrawData;
 struct ImTextureData;
 
@@ -69,10 +67,23 @@ namespace Divide
 {
     namespace EditorTheme
     {
-        constexpr I32 DIVIDE_DARK = ImGuiStyle_Count;
-        constexpr I32 DIVIDE_LIGHT = DIVIDE_DARK + 1;
-        constexpr I32 SYSTEM = DIVIDE_LIGHT + 1;
-        constexpr I32 COUNT = SYSTEM + 1;
+        constexpr I32 DIVIDE_LIGHT = 0;
+        constexpr I32 DIVIDE_DARK = 1;
+        constexpr I32 SYSTEM = 2;
+        constexpr I32 COUNT = 3;
+        constexpr std::array<const char*, COUNT> NAMES{ "Light", "Dark", "System" };
+
+        [[nodiscard]] constexpr I32 FromName( const std::string_view name ) noexcept
+        {
+            for ( I32 index = 0; index < COUNT; ++index )
+            {
+                if ( name == NAMES[index] )
+                {
+                    return index;
+                }
+            }
+            return DIVIDE_DARK;
+        }
 
         [[nodiscard]] constexpr I32 Resolve( const I32 selection, const SDL_SystemTheme systemTheme ) noexcept
         {

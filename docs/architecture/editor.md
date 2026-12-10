@@ -25,11 +25,12 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 ## Theme and DPI scaling
 
 - The menu bar's sun, moon and monitor buttons select Divide Light, Divide Dark
-  and System. Editor Options offers the same choices and the vendored ImGui styles.
-  `Editor.xml` saves the selected `themeIndex`, including System. Existing indices
-  keep their meaning, and missing or invalid indices default to Divide Dark.
+  and System. Editor Options offers the same three choices.
+  `Editor.xml` saves the selected `theme` by name, including System. Old numeric
+  settings and missing or unrecognised names default to Divide Dark.
 - `Editor::init` reads `SDL_GetSystemTheme` on the main thread after SDL video starts.
-  `Application::onSDLEvent` refreshes it on `SDL_EVENT_SYSTEM_THEME_CHANGED`.
+  `Application::onSDLEvent` queues a refresh on `SDL_EVENT_SYSTEM_THEME_CHANGED`.
+  `Application::step` reads SDL's preference on the main thread.
   System resolves to Divide Light for a light preference and Divide Dark for dark
   or unknown. The editor applies the resolved palette before its next ImGui frame
   through `Util::ApplyEditorTheme`, with no per-frame SDL queries.

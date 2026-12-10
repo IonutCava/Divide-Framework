@@ -2999,7 +2999,7 @@ namespace Divide
 
         pt.ensureChild("editor").ensureChild("showMemEditor").setValue(_showMemoryEditor);
         pt.ensureChild("editor").ensureChild("showSampleWindow").setValue(_showSampleWindow);
-        pt.ensureChild("editor").ensureChild("themeIndex").setValue( _currentTheme );
+        pt.ensureChild("editor").ensureChild("theme").setText( EditorTheme::NAMES[_currentTheme] );
         pt.ensureChild("editor").ensureChild("textEditor").setText(_externalTextEditorPath.string());
         pt.ensureChild("editor").ensureChild("lastOpenSceneName").setText(_lastOpenSceneName);
         pt.ensureChild("editor").ensureChild("grid").setAttribute("enabled_scene", infiniteGridEnabledScene());
@@ -3063,8 +3063,7 @@ namespace Divide
             const XML::Node pt = document.root();
             _showMemoryEditor = pt.child("editor").child("showMemEditor").value(false);
             _showSampleWindow = pt.child("editor").child("showSampleWindow").value(false);
-            const I32 savedTheme = pt.child("editor").child("themeIndex").value( _currentTheme );
-            _currentTheme = savedTheme >= 0 && savedTheme < EditorTheme::COUNT ? savedTheme : EditorTheme::DIVIDE_DARK;
+            _currentTheme = EditorTheme::FromName( pt.child("editor").child("theme").textOr( EditorTheme::NAMES[_currentTheme] ) );
             _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
             Util::ApplyEditorTheme( _appliedTheme );
             _externalTextEditorPath = ResourcePath { pt.child("editor").child("textEditor").textOr("notepad") };

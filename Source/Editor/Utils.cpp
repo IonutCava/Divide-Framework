@@ -362,12 +362,6 @@ namespace Divide
 
         void ApplyUnscaledEditorTheme( const I32 themeIndex )
         {
-            if ( themeIndex >= 0 && themeIndex < ImGuiStyle_Count )
-            {
-                ImGui::ResetStyle( themeIndex );
-                return;
-            }
-
             ImGuiStyle& style = ImGui::GetStyle();
             style = ImGuiStyle();
             const bool light = themeIndex == EditorTheme::DIVIDE_LIGHT;
@@ -516,24 +510,6 @@ namespace Divide
             colours[ImGuiCol_DragDropTarget]            = DARK_THEME_COLOURS._paused;
             colours[ImGuiCol_NavCursor]                 = DARK_THEME_COLOURS._accent;
             colours[ImGuiCol_ModalWindowDimBg]          = rgb( 0x000000, 0.55f );
-        }
-
-        const char* const* EditorThemeNames()
-        {
-            static const std::array<const char*, EditorTheme::COUNT> names = []()
-            {
-                std::array<const char*, EditorTheme::COUNT> ret{};
-                const char** vendored = ImGui::GetDefaultStyleNames();
-                for ( I32 i = 0; i < ImGuiStyle_Count; ++i )
-                {
-                    ret[i] = vendored[i];
-                }
-                ret[EditorTheme::DIVIDE_DARK] = "Divide Dark";
-                ret[EditorTheme::DIVIDE_LIGHT] = "Divide Light";
-                ret[EditorTheme::SYSTEM] = "System";
-                return ret;
-            }();
-            return names.data();
         }
 
         static bool ColouredButton( const char* label, const ImVec2& size, const ImVec4& colour )
