@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>false</static>
 <model>glTF-Sample-Assets/Models/Fox/glTF-Binary/Fox.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="18.978551" y="6.641165" z="-3.069217"/>
-        <orientation x="0" y="-57.16597" z="0"/>
-        <scale x="0.009569" y="0.009569" z="0.009569"/>
+        <position x="18.978551" y="6.641165" z="-3.069217" />
+        <orientation x="0" y="-57.16597" z="0" />
+        <scale x="0.009569" y="0.009569" z="0.009569" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

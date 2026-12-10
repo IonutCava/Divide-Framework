@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/MultiUVTest/glTF-Binary/MultiUVTest.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="-13.335136" y="0.49033" z="-2.324915"/>
-        <orientation x="0" y="-73.641683" z="0"/>
-        <scale x="0.53033" y="0.53033" z="0.53033"/>
+        <position x="-13.335136" y="0.49033" z="-2.324915" />
+        <orientation x="0" y="-73.641683" z="0" />
+        <scale x="0.53033" y="0.53033" z="0.53033" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

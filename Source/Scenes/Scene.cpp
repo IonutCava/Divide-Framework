@@ -21,7 +21,6 @@
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
-#include "Rendering/Decals/Headers/DecalPool.h"
 
 #include "Utility/Headers/XMLParser.h"
 
@@ -98,7 +97,6 @@ namespace Divide
         _input = std::make_unique<SceneInput>( *this );
         _aiManager = std::make_unique<AI::AIManager>( *this, _context.taskPool( TaskPoolType::HIGH_PRIORITY ) );
         _lightPool = std::make_unique<LightPool>( *this, _context );
-        _decalPool = std::make_unique<DecalPool>( *this, _context );
         _envProbePool = std::make_unique<SceneEnvironmentProbePool>( *this );
         _GUI = std::make_unique<SceneGUIElements>( *this, _context.gui() );
 
@@ -267,18 +265,18 @@ namespace Divide
             file._backup = XML::FileSnapshot::Backup::IF_PRESENT;
             file._progressMessage = "Saving scene settings ...";
 
-            boost::property_tree::ptree& pt = file._tree;
-            pt.put( "assets", assetsFile.string() );
-            pt.put( "musicPlaylist", "musicPlaylist.xml" );
+            const XML::Node pt = file._document.root();
+            pt.ensureChild("assets").setText(assetsFile.string());
+            pt.ensureChild("musicPlaylist").setText("musicPlaylist.xml");
 
-            pt.put( "vegetation.grassVisibility", state()->renderState().grassVisibility() );
-            pt.put( "vegetation.treeVisibility", state()->renderState().treeVisibility() );
+            pt.ensureChild("vegetation").ensureChild("grassVisibility").setValue(state()->renderState().grassVisibility());
+            pt.ensureChild("vegetation").ensureChild("treeVisibility").setValue(state()->renderState().treeVisibility());
 
-            pt.put( "wind.windDirX", state()->windDirX() );
-            pt.put( "wind.windDirZ", state()->windDirZ() );
-            pt.put( "wind.windSpeed", state()->windSpeed() );
+            pt.ensureChild("wind").ensureChild("windDirX").setValue(state()->windDirX());
+            pt.ensureChild("wind").ensureChild("windDirZ").setValue(state()->windDirZ());
+            pt.ensureChild("wind").ensureChild("windSpeed").setValue(state()->windSpeed());
 
-            pt.put( "options.visibility", state()->renderState().generalVisibility() );
+            pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
 
             SavePhysicsSceneSettings( pt, state()->physicsSettings() );
             for ( U8 i = 0u; i < playerCount(); ++i )
@@ -308,28 +306,28 @@ namespace Divide
                 }
             }
 
-            pt.put( "fog.fogDensity", state()->renderState().fogDetails()._colourAndDensity.a );
-            pt.put( "fog.fogScatter", state()->renderState().fogDetails()._colourSunScatter.a );
-            pt.put( "fog.fogColour.<xmlattr>.r", state()->renderState().fogDetails()._colourAndDensity.r );
-            pt.put( "fog.fogColour.<xmlattr>.g", state()->renderState().fogDetails()._colourAndDensity.g );
-            pt.put( "fog.fogColour.<xmlattr>.b", state()->renderState().fogDetails()._colourAndDensity.b );
+            pt.ensureChild("fog").ensureChild("fogDensity").setValue(state()->renderState().fogDetails()._colourAndDensity.a);
+            pt.ensureChild("fog").ensureChild("fogScatter").setValue(state()->renderState().fogDetails()._colourSunScatter.a);
+            pt.ensureChild("fog").ensureChild("fogColour").setAttribute("r", state()->renderState().fogDetails()._colourAndDensity.r);
+            pt.ensureChild("fog").ensureChild("fogColour").setAttribute("g", state()->renderState().fogDetails()._colourAndDensity.g);
+            pt.ensureChild("fog").ensureChild("fogColour").setAttribute("b", state()->renderState().fogDetails()._colourAndDensity.b);
 
-            pt.put( "lod.lodThresholds.<xmlattr>.x", state()->renderState().lodThresholds().x );
-            pt.put( "lod.lodThresholds.<xmlattr>.y", state()->renderState().lodThresholds().y );
-            pt.put( "lod.lodThresholds.<xmlattr>.z", state()->renderState().lodThresholds().z );
-            pt.put( "lod.lodThresholds.<xmlattr>.w", state()->renderState().lodThresholds().w );
+            pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("x", state()->renderState().lodThresholds().x);
+            pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("y", state()->renderState().lodThresholds().y);
+            pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("z", state()->renderState().lodThresholds().z);
+            pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("w", state()->renderState().lodThresholds().w);
 
-            pt.put( "shadowing.<xmlattr>.lightBleedBias", state()->lightBleedBias() );
-            pt.put( "shadowing.<xmlattr>.minShadowVariance", state()->minShadowVariance() );
+            pt.ensureChild("shadowing").setAttribute("lightBleedBias", state()->lightBleedBias());
+            pt.ensureChild("shadowing").setAttribute("minShadowVariance", state()->minShadowVariance());
 
-            pt.put( "dayNight.<xmlattr>.enabled", dayNightCycleEnabled() );
-            pt.put( "dayNight.timeOfDay.<xmlattr>.hour", _dayNightData._time._hour );
-            pt.put( "dayNight.timeOfDay.<xmlattr>.minute", _dayNightData._time._minutes );
-            pt.put( "dayNight.timeOfDay.<xmlattr>.day", _dayNightData._date._day );
-            pt.put( "dayNight.timeOfDay.<xmlattr>.month", _dayNightData._date._month );
-            pt.put( "dayNight.location.<xmlattr>.latitude", _dayNightData._location._latitude );
-            pt.put( "dayNight.location.<xmlattr>.longitude", _dayNightData._location._longitude );
-            pt.put( "dayNight.timeOfDay.<xmlattr>.timeFactor", _dayNightData._speedFactor );
+            pt.ensureChild("dayNight").setAttribute("enabled", dayNightCycleEnabled());
+            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("hour", _dayNightData._time._hour);
+            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("minute", _dayNightData._time._minutes);
+            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("day", _dayNightData._date._day);
+            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("month", _dayNightData._date._month);
+            pt.ensureChild("dayNight").ensureChild("location").setAttribute("latitude", _dayNightData._location._latitude);
+            pt.ensureChild("dayNight").ensureChild("location").setAttribute("longitude", _dayNightData._location._longitude);
+            pt.ensureChild("dayNight").ensureChild("timeOfDay").setAttribute("timeFactor", _dayNightData._speedFactor);
         }
 
         sceneGraph()->saveToXML( assetsFile, snapshotOut );
@@ -368,68 +366,70 @@ namespace Divide
             return true;
         }
 
-        boost::property_tree::ptree pt;
-        XML::readXML( sceneDataFile, pt );
+        XML::Document document;
+        const bool sceneDataRead = XML::readXML( sceneDataFile, document );
+        DIVIDE_UNUSED( sceneDataRead );
+        const XML::Node pt = document.root();
 
-        state()->renderState().grassVisibility( pt.get( "vegetation.grassVisibility", state()->renderState().grassVisibility() ) );
-        state()->renderState().treeVisibility( pt.get( "vegetation.treeVisibility", state()->renderState().treeVisibility() ) );
-        state()->renderState().generalVisibility( pt.get( "options.visibility", state()->renderState().generalVisibility() ) );
+        state()->renderState().grassVisibility( pt.child("vegetation").child("grassVisibility").value(state()->renderState().grassVisibility()) );
+        state()->renderState().treeVisibility( pt.child("vegetation").child("treeVisibility").value(state()->renderState().treeVisibility()) );
+        state()->renderState().generalVisibility( pt.child("options").child("visibility").value(state()->renderState().generalVisibility()) );
 
-        state()->windDirX( pt.get( "wind.windDirX", state()->windDirX() ) );
-        state()->windDirZ( pt.get( "wind.windDirZ", state()->windDirZ() ) );
-        state()->windSpeed( pt.get( "wind.windSpeed", state()->windSpeed() ) );
+        state()->windDirX( pt.child("wind").child("windDirX").value(state()->windDirX()) );
+        state()->windDirZ( pt.child("wind").child("windDirZ").value(state()->windDirZ()) );
+        state()->windSpeed( pt.child("wind").child("windSpeed").value(state()->windSpeed()) );
 
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
-        state()->lightBleedBias( pt.get( "shadowing.<xmlattr>.lightBleedBias", state()->lightBleedBias() ) );
-        state()->minShadowVariance( pt.get( "shadowing.<xmlattr>.minShadowVariance", state()->minShadowVariance() ) );
+        state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
+        state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
 
-        dayNightCycleEnabled( pt.get( "dayNight.<xmlattr>.enabled", false ) );
-        _dayNightData._time._hour = pt.get<U8>( "dayNight.timeOfDay.<xmlattr>.hour", _dayNightData._time._hour );
-        _dayNightData._time._minutes = pt.get<U8>( "dayNight.timeOfDay.<xmlattr>.minute", _dayNightData._time._minutes );
-        _dayNightData._date._day = pt.get<U8>( "dayNight.timeOfDay.<xmlattr>.day", Config::DayNight::DEFAULT_SUN_DAY );
-        _dayNightData._date._month = pt.get<U8>( "dayNight.timeOfDay.<xmlattr>.month", Config::DayNight::DEFAULT_SUN_MONTH );
-        _dayNightData._location._latitude = pt.get<F32>( "dayNight.location.<xmlattr>.latitude", _dayNightData._location._latitude );
-        _dayNightData._location._longitude = pt.get<F32>( "dayNight.location.<xmlattr>.longitude", _dayNightData._location._longitude );
-        _dayNightData._speedFactor = pt.get( "dayNight.timeOfDay.<xmlattr>.timeFactor", _dayNightData._speedFactor );
+        dayNightCycleEnabled( pt.child("dayNight").attribute("enabled", false) );
+        _dayNightData._time._hour = pt.child("dayNight").child("timeOfDay").attribute<U8>("hour", _dayNightData._time._hour);
+        _dayNightData._time._minutes = pt.child("dayNight").child("timeOfDay").attribute<U8>("minute", _dayNightData._time._minutes);
+        _dayNightData._date._day = pt.child("dayNight").child("timeOfDay").attribute<U8>("day", Config::DayNight::DEFAULT_SUN_DAY);
+        _dayNightData._date._month = pt.child("dayNight").child("timeOfDay").attribute<U8>("month", Config::DayNight::DEFAULT_SUN_MONTH);
+        _dayNightData._location._latitude = pt.child("dayNight").child("location").attribute<F32>("latitude", _dayNightData._location._latitude);
+        _dayNightData._location._longitude = pt.child("dayNight").child("location").attribute<F32>("longitude", _dayNightData._location._longitude);
+        _dayNightData._speedFactor = pt.child("dayNight").child("timeOfDay").attribute("timeFactor", _dayNightData._speedFactor);
         _dayNightData._resetTime = true;
 
         FogDetails details = {};
         details._colourAndDensity.set( config.rendering.fogColour, config.rendering.fogDensity );
         details._colourSunScatter.a = config.rendering.fogScatter;
 
-        if ( pt.get_child_optional( "fog" ) )
+        if ( pt.child( "fog" ).valid() )
         {
             details._colourAndDensity = {
-                pt.get<F32>( "fog.fogColour.<xmlattr>.r", details._colourAndDensity.r ),
-                pt.get<F32>( "fog.fogColour.<xmlattr>.g", details._colourAndDensity.g ),
-                pt.get<F32>( "fog.fogColour.<xmlattr>.b", details._colourAndDensity.b ),
-                pt.get( "fog.fogDensity", details._colourAndDensity.a )
+                pt.child("fog").child("fogColour").attribute<F32>("r", details._colourAndDensity.r),
+                pt.child("fog").child("fogColour").attribute<F32>("g", details._colourAndDensity.g),
+                pt.child("fog").child("fogColour").attribute<F32>("b", details._colourAndDensity.b),
+                pt.child("fog").child("fogDensity").value(details._colourAndDensity.a)
             };
-            details._colourSunScatter.a = pt.get( "fog.fogScatter", details._colourSunScatter.a );
+            details._colourSunScatter.a = pt.child("fog").child("fogScatter").value(details._colourSunScatter.a);
         }
 
         state()->renderState().fogDetails( details );
 
         vec4<U16> lodThresholds( config.rendering.lodThresholds );
 
-        if ( pt.get_child_optional( "lod" ) )
+        if ( pt.child( "lod" ).valid() )
         {
-            lodThresholds.set( pt.get<U16>( "lod.lodThresholds.<xmlattr>.x", lodThresholds.x ),
-                              pt.get<U16>( "lod.lodThresholds.<xmlattr>.y", lodThresholds.y ),
-                              pt.get<U16>( "lod.lodThresholds.<xmlattr>.z", lodThresholds.z ),
-                              pt.get<U16>( "lod.lodThresholds.<xmlattr>.w", lodThresholds.w ) );
+            lodThresholds.set( pt.child("lod").child("lodThresholds").attribute<U16>("x", lodThresholds.x),
+                              pt.child("lod").child("lodThresholds").attribute<U16>("y", lodThresholds.y),
+                              pt.child("lod").child("lodThresholds").attribute<U16>("z", lodThresholds.z),
+                              pt.child("lod").child("lodThresholds").attribute<U16>("w", lodThresholds.w) );
         }
 
         state()->renderState().lodThresholds().set( lodThresholds );
-        sceneGraph()->loadFromXML( ResourcePath{ pt.get( "assets", "assets.xml" ).c_str() } );
-        loadMusicPlaylist( sceneLocation, pt.get( "musicPlaylist", "" ).c_str(), this, config );
+        sceneGraph()->loadFromXML( ResourcePath{ pt.child( "assets" ).textOr( "assets.xml" ) } );
+        loadMusicPlaylist( sceneLocation, pt.child( "musicPlaylist" ).text(), this, config );
 
         return true;
     }
 
 
     template<typename T>
-    SceneGraphNode* addSGN( SceneGraphNode* parent, const std::string_view name, const U32 componentMask, const Handle<T> handle, const bool nodeStatic, boost::property_tree::ptree& nodeTree)
+    SceneGraphNode* addSGN( SceneGraphNode* parent, const std::string_view name, const U32 componentMask, const Handle<T> handle, const bool nodeStatic, const XML::Node& nodeTree)
     {
         SceneGraphNodeDescriptor nodeDescriptor = {};
         nodeDescriptor._name = name;
@@ -441,7 +441,7 @@ namespace Divide
         {
             const U32 componentBit = 1u << i;
             const ComponentType type = static_cast<ComponentType>(componentBit);
-            if ( nodeTree.count( TypeUtil::ComponentTypeToString( type ) ) != 0 )
+            if ( nodeTree.child( TypeUtil::ComponentTypeToString( type ) ).valid() )
             {
                 nodeDescriptor._componentMask |= componentBit;
             }
@@ -458,8 +458,8 @@ namespace Divide
     {
         DIVIDE_ASSERT( parent != nullptr );
 
-        const ResourcePath targetFile = ResourcePath{ Util::StringFormat("{}_{}", savedParentName != nullptr ? savedParentName : parent->name().c_str(), sceneNode.name.c_str()) };
-        const ResourcePath nodePath = GetSceneFullPath( *this ) / Paths::g_nodesSaveLocation / (Util::MakeXMLSafe( targetFile ).string() + ".xml");
+        const string targetFile = Util::MakeFileNameSafe( Util::StringFormat( "{}_{}", savedParentName != nullptr ? savedParentName : parent->name().c_str(), sceneNode.name.c_str() ) );
+        const ResourcePath nodePath = GetSceneFullPath( *this ) / Paths::g_nodesSaveLocation / (targetFile + ".xml");
 
         SceneGraphNode* crtNode = parent;
         if ( sceneNode.generated )
@@ -496,9 +496,11 @@ namespace Divide
                 crtNode = generatedNode;
                 if ( fileExists( nodePath ) )
                 {
-                    boost::property_tree::ptree nodeTree = {};
-                    XML::readXML( nodePath, nodeTree );
-                    crtNode->loadFromXML( nodeTree );
+                    XML::Document nodeDocument;
+                    if ( XML::readXML( nodePath, nodeDocument ) )
+                    {
+                        crtNode->loadFromXML( nodeDocument.root() );
+                    }
                 }
             }
         }
@@ -510,8 +512,10 @@ namespace Divide
                              to_base( ComponentType::NETWORKING );
 
 
-            boost::property_tree::ptree nodeTree = {};
-            XML::readXML( nodePath, nodeTree );
+            XML::Document nodeDocument;
+            const bool nodeRead = XML::readXML( nodePath, nodeDocument );
+            DIVIDE_UNUSED( nodeRead );
+            const XML::Node nodeTree = nodeDocument.root();
 
             const auto IsPrimitive = []( const U64 nameHash )
             {
@@ -533,7 +537,7 @@ namespace Divide
                 return false;
             };
 
-            const std::string modelName = nodeTree.get( "model", "" );
+            const std::string modelName{ nodeTree.child( "model" ).text() };
 
             bool nodeStatic = true;
 
@@ -824,7 +828,7 @@ namespace Divide
         return addParticleEmitter(name, std::shared_ptr<ParticleData>{}, parentNode, &settings, nodeDescriptor, xmlLoadPath);
     }
 
-    void Scene::addTerrain( SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName )
+    void Scene::addTerrain( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
     {
         Console::printfn( LOCALE_STR( "XML_LOAD_TERRAIN" ), nodeName.c_str() );
 
@@ -904,7 +908,7 @@ namespace Divide
         flashLight->get<SpotLightComponent>()->toggleEnabled();
     }
 
-    SceneGraphNode* Scene::addSky( SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName )
+    SceneGraphNode* Scene::addSky( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
     {
         ResourceDescriptor<Sky> skyDescriptor( ("DefaultSky_" + nodeName).c_str() );
         //skyDescriptor.ID(2);
@@ -933,7 +937,7 @@ namespace Divide
         return skyNode;
     }
 
-    SceneGraphNode* Scene::addWater( SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName )
+    SceneGraphNode* Scene::addWater( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
     {
 
         ResourceDescriptor<WaterPlane> waterDescriptor( Util::StringFormat( "Water_{}_{}_{}", resourceName().c_str(), parentNode->getGUID(), nodeName.c_str() ) );
@@ -957,7 +961,7 @@ namespace Divide
         return waterNode;
     }
 
-    SceneGraphNode* Scene::addInfPlane( SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName )
+    SceneGraphNode* Scene::addInfPlane( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
     {
         ResourceDescriptor<InfinitePlane> planeDescriptor( ("InfPlane_" + nodeName).c_str() );
 

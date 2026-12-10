@@ -99,14 +99,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, 11, std430)  COMP_ONLY_W buffer lightGr
 #define _offset x
 #define _countPoint y
 #define _countSpot z
-// Decal count of the cluster, with DECAL_OVERFLOW_BIT set when more decals overlapped than its slice holds
-#define _decals w
-
-#define DECAL_OVERFLOW_BIT 0x80000000u
-#define DecalCount(G)      ((G)._decals & ~DECAL_OVERFLOW_BIT)
-#define DecalOverflowed(G) (((G)._decals & DECAL_OVERFLOW_BIT) != 0u)
-// Each cluster's decal slice follows the light index region of the stage's index buffer
-#define DecalSliceStart(CLUSTER) ((CLUSTERS_X * CLUSTERS_Y * CLUSTERS_Z) * MAX_LIGHTS_PER_CLUSTER + (CLUSTER) * MAX_DECALS_PER_CLUSTER)
+#define _unused w
 
 struct VolumeTileAABB
 {

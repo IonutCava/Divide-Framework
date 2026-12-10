@@ -7,11 +7,8 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Scenes/Headers/SceneInput.h"
 #include "Utility/Headers/Localization.h"
-#include <boost/property_tree/xml_parser.hpp>
 
 namespace Divide::XML {
-
-using boost::property_tree::ptree;
 
 bool loadFromXML(IXMLSerializable& object, const ResourcePath& filePath, const char* fileName )
 {
@@ -23,18 +20,42 @@ bool saveToXML(const IXMLSerializable& object, const ResourcePath& filePath, con
     return object.toXML(filePath, fileName);
 }
 
-namespace
-{
-    ptree g_emptyPtree;
-}
-
 namespace detail
 {
-    bool SerializerContext::read(const ResourcePath& filePath, const char* fileName, const std::string& rootNode)
+    Node FindMemberPath( const Node& parent, std::string_view memberPath ) noexcept
+    {
+        Node node = parent;
+        while ( node.valid() && !memberPath.empty() )
+        {
+            const size_t separator = memberPath.find( '.' );
+            node = node.child( memberPath.substr( 0u, separator ) );
+            memberPath = separator == std::string_view::npos ? std::string_view{} : memberPath.substr( separator + 1u );
+        }
+        return node;
+    }
+
+    Node EnsureMemberPath( const Node& parent, std::string_view memberPath )
+    {
+        Node node = parent;
+        while ( node.valid() && !memberPath.empty() )
+        {
+            const size_t separator = memberPath.find( '.' );
+            node = node.ensureChild( memberPath.substr( 0u, separator ) );
+            memberPath = separator == std::string_view::npos ? std::string_view{} : memberPath.substr( separator + 1u );
+        }
+        return node;
+    }
+
+    Node SerializerContext::rootNode() const noexcept
+    {
+        return _document.root().child( _rootNodeName );
+    }
+
+    bool SerializerContext::read(const ResourcePath& filePath, const char* fileName, const std::string_view rootNodeName)
     {
         _filePath = filePath;
         _fileName = fileName;
-        _rootNodePath = rootNode;
+        _rootNodeName.assign( rootNodeName.data(), rootNodeName.size() );
 
         const ResourcePath loadPath = filePath / fileName;
 
@@ -50,35 +71,7 @@ namespace detail
             }
         }
 
-        // Some C++ runtimes (e.g. libc++) open directories as empty streams, which Boost parses as an empty document.
-        if (!fileExists(loadPath))
-        {
-            Console::errorfn("Failed to read XML file '{}': not a regular file", loadPath);
-            return false;
-        }
-
-        try
-        {
-            read_xml(loadPath.string().c_str(),
-                     XmlTree,
-                     boost::property_tree::xml_parser::trim_whitespace);
-
-            return !XmlTree.empty();
-        }
-        catch ( const boost::property_tree::xml_parser_error& error )
-        {
-            Console::errorfn( "{}", error.what() );
-        }
-        catch ( const std::ios_base::failure& error )
-        {
-            Console::errorfn( "Failed to read XML file '{}': {}", loadPath, error.what() );
-        }
-        catch(...)
-        {
-            DIVIDE_UNEXPECTED_CALL();
-        }
-
-        return false;
+        return _document.load( loadPath, Whitespace::TRIM ) && rootNode().valid();
     }
 
     bool SerializerContext::write( const ResourcePath& filePath, const char* fileName ) const
@@ -102,33 +95,11 @@ namespace detail
             return false;
         }
 
-        try
-        {
-            write_xml(savePath.string().c_str(),
-                      XmlTree,
-                      std::locale(),
-                      boost::property_tree::xml_writer_make_settings<boost::property_tree::iptree::key_type>('\t', 1));
-
-            return true;
-        }
-        catch(const boost::property_tree::xml_parser_error& error)
-        {
-            Console::errorfn("{}", error.what());
-        }
-        catch(const std::ios_base::failure& error)
-        {
-            Console::errorfn("Failed to write XML file '{}': {}", savePath, error.what());
-        }
-        catch(...)
-        {
-            DIVIDE_UNEXPECTED_CALL();
-        }
-
-        return false;
+        return _document.save( savePath, Indent::TAB );
     }
 }
 
-static void PopulatePressRelease(const ptree & attributes, PressReleaseActions::Entry& entryOut)
+static void PopulatePressRelease(const Node& binding, PressReleaseActions::Entry& entryOut)
 {
     static vector<std::string> modifiersOut, actionsUpOut, actionsDownOut;
 
@@ -139,12 +110,16 @@ static void PopulatePressRelease(const ptree & attributes, PressReleaseActions::
 
     U16 id = 0;
 
-    const std::string modifiers = attributes.get<std::string>("modifier", "");
-    if (!modifiers.empty()) {
+    const std::string modifiers{ binding.attribute("modifier").value_or("") };
+    if (!modifiers.empty())
+    {
         Util::Split<vector<std::string>, std::string>(modifiers.c_str(), ',', modifiersOut);
-        for (const auto& it : modifiersOut) {
-            for (U8 i = 0; i < to_base(PressReleaseActions::Modifier::COUNT); ++i) {
-                if (it == PressReleaseActions::s_modifierNames[i]) {
+        for (const auto& it : modifiersOut)
+        {
+            for (U8 i = 0; i < to_base(PressReleaseActions::Modifier::COUNT); ++i)
+            {
+                if (it == PressReleaseActions::s_modifierNames[i])
+                {
                     entryOut.modifiers().insert(PressReleaseActions::s_modifierMappings[i]);
                     break;
                 }
@@ -152,90 +127,75 @@ static void PopulatePressRelease(const ptree & attributes, PressReleaseActions::
         }
     }
 
-    const std::string actionsUp = attributes.get<std::string>("actionUp", "");
-    if (!actionsUp.empty()) {
+    const std::string actionsUp{ binding.attribute("actionUp").value_or("") };
+    if (!actionsUp.empty())
+    {
         Util::Split<vector<std::string>, std::string>(actionsUp.c_str(), ',', actionsUpOut);
-        for (const auto& it : actionsUpOut) {
-            if (!it.empty()) {
-                std::stringstream ss(Util::Trim(it));
-                ss >> id;
-                if (!ss.fail()) {
-                    entryOut.releaseIDs().insert(id);
-                }
+        for (const auto& it : actionsUpOut)
+        {
+            if (!it.empty() && ParseValue(it, id))
+            {
+                entryOut.releaseIDs().insert(id);
             }
         }
     }
 
-    const std::string actionsDown = attributes.get<std::string>("actionDown", "");
-    if (!actionsDown.empty()) {
+    const std::string actionsDown{ binding.attribute("actionDown").value_or("") };
+    if (!actionsDown.empty())
+    {
         Util::Split<vector<std::string>, std::string>(actionsDown.c_str(), ',', actionsDownOut);
-        for (const auto& it : actionsDownOut) {
-            if (!it.empty()) {
-                std::stringstream ss(Util::Trim(it));
-                ss >> id;
-                if (!ss.fail()) {
-                    entryOut.pressIDs().insert(id);
-                }
+        for (const auto& it : actionsDownOut)
+        {
+            if (!it.empty() && ParseValue(it, id))
+            {
+                entryOut.pressIDs().insert(id);
             }
         }
     }
 }
 
 void loadDefaultKeyBindings(const ResourcePath& file, const Scene* scene) {
-    ptree pt;
+    Document document;
     Console::printfn(LOCALE_STR("XML_LOAD_DEFAULT_KEY_BINDINGS"), file);
-    read_xml(file.string().c_str(), pt);
-
-    for(const auto & [tag, data] : pt.get_child("actions", g_emptyPtree))
+    if (!readXML(file, document))
     {
-        const ptree & attributes = data.get_child("<xmlattr>", g_emptyPtree);
-        scene->input()->actionList().getInputAction(attributes.get<U16>("id", 0)).displayName(attributes.get<string>("name", "").c_str());
+        return;
+    }
+
+    const Node root = document.root();
+    for (const Node action : root.child("actions").children())
+    {
+        scene->input()->actionList().getInputAction(action.attribute<U16>("id", 0)).displayName(string{ action.attribute("name").value_or("") }.c_str());
     }
 
     PressReleaseActions::Entry entry = {};
-    for (const auto & [tag, data] : pt.get_child("keys", g_emptyPtree))
+    for (const Node key : root.child("keys").children())
     {
-        if (tag == "<xmlcomment>") {
-            continue;
-        }
+        PopulatePressRelease(key, entry);
 
-        const ptree & attributes = data.get_child("<xmlattr>", g_emptyPtree);
-        PopulatePressRelease(attributes, entry);
-
-        const Input::KeyCode key = Input::KeyCodeByName(Util::Trim(data.data()).c_str());
-        scene->input()->addKeyMapping(key, entry);
+        const Input::KeyCode keyCode = Input::KeyCodeByName(Util::Trim(std::string{ key.text() }).c_str());
+        scene->input()->addKeyMapping(keyCode, entry);
     }
 
-    for (const auto & [tag, data] : pt.get_child("mouseButtons", g_emptyPtree))
+    for (const Node button : root.child("mouseButtons").children())
     {
-        if (tag.compare("<xmlcomment>") == 0)
-        {
-            continue;
-        }
+        PopulatePressRelease(button, entry);
 
-        const ptree & attributes = data.get_child("<xmlattr>", g_emptyPtree);
-        PopulatePressRelease(attributes, entry);
-
-        const Input::MouseButton btn = Input::mouseButtonByName(Util::Trim(data.data()).c_str());
+        const Input::MouseButton btn = Input::mouseButtonByName(Util::Trim(std::string{ button.text() }).c_str());
 
         scene->input()->addMouseMapping(btn, entry);
     }
 
-    const std::string label("joystickButtons.joystick");
+    const Node joystickButtons = root.child("joystickButtons");
     for (U32 i = 0 ; i < to_base(Input::Joystick::COUNT); ++i) {
         const Input::Joystick joystick = static_cast<Input::Joystick>(i);
-        
-        for (const auto & [tag, value] : pt.get_child(label + std::to_string(i + 1), g_emptyPtree))
+        const std::string joystickName = "joystick" + std::to_string(i + 1);
+
+        for (const Node button : joystickButtons.child(joystickName).children())
         {
-            if ( tag.compare( "<xmlcomment>" ) == 0 )
-            {
-                continue;
-            }
+            PopulatePressRelease(button, entry);
 
-            const ptree & attributes = value.get_child("<xmlattr>", g_emptyPtree);
-            PopulatePressRelease(attributes, entry);
-
-            const auto[element, index] = Input::joystickElementByName(Util::Trim(value.data()).c_str());
+            const auto[element, index] = Input::joystickElementByName(Util::Trim(std::string{ button.text() }).c_str());
 
             scene->input()->addJoystickMapping(joystick, element, index, entry);
         }
@@ -253,23 +213,23 @@ void loadMusicPlaylist(const ResourcePath& scenePath, const Str<64>& fileName, S
 
     Console::printfn(LOCALE_STR("XML_LOAD_MUSIC"), file);
 
-    ptree pt;
-    read_xml(file.string().c_str(), pt);
-
-    for (const auto & [tag, data] : pt.get_child("backgroundThemes", g_emptyPtree))
+    Document document;
+    if (!readXML(file, document))
     {
-        const ptree & attributes = data.get_child("<xmlattr>", g_emptyPtree);
+        return;
+    }
+
+    for (const Node theme : document.root().child("backgroundThemes").children())
+    {
         scene->addMusic(MusicType::TYPE_BACKGROUND,
-                        attributes.get<string>("name", "").c_str(),
-                        Paths::g_musicLocation / attributes.get<string>("src", "") );
+                        string{ theme.attribute("name").value_or("") }.c_str(),
+                        Paths::g_musicLocation / string{ theme.attribute("src").value_or("") } );
     }
 }
 
-void writeXML(const ResourcePath& path, const ptree& tree)
+bool writeXML(const ResourcePath& path, const Document& document)
 {
-    static boost::property_tree::xml_writer_settings<std::string> settings(' ', 4);
-
-    write_xml(path.string().c_str(), tree, std::locale(), settings);
+    return document.save(path, Indent::FOUR_SPACES);
 }
 
 bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::string_view>& msgCallback )
@@ -308,61 +268,36 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
             }
         }
 
-        writeXML( file._folder / file._fileName, file._tree );
+        if ( !writeXML( file._folder / file._fileName, file._document ) )
+        {
+            ret = false;
+        }
     }
 
     return ret;
 }
 
-void readXML(const ResourcePath& path, ptree& tree)
+bool readXML(const ResourcePath& path, Document& documentOut)
 {
-    if (!fileExists(path))
-    {
-        Console::errorfn(LOCALE_STR("ERROR_XML_INVALID_FILE"), path, "not a regular file");
-        return;
-    }
-
-    try
-    {
-        read_xml(path.string().c_str(), tree);
-    }
-    catch (const boost::property_tree::xml_parser_error& e)
-    {
-        Console::errorfn(LOCALE_STR("ERROR_XML_INVALID_FILE"), path, e.what());
-    }
-    catch (const std::ios_base::failure& e)
-    {
-        Console::errorfn(LOCALE_STR("ERROR_XML_INVALID_FILE"), path, e.what());
-    }
+    return documentOut.load(path, Whitespace::KEEP);
 }
 
-void ReadSceneNode( const ptree& nodeTree, SceneNode& nodeOut )
+void ReadSceneNode( const Node& node, SceneNode& nodeOut )
 {
-    for ( const auto& [name, value] : nodeTree.get_child( "<xmlattr>", g_emptyPtree ) )
+    if ( const std::optional<std::string_view> name = node.attribute( "name" ) )
     {
-        if ( name == "name" )
-        {
-            nodeOut.name = value.data().c_str();
-        }
-        else if ( name == "type" )
-        {
-            nodeOut.typeHash = _ID( value.data().c_str() );
-        }
-        else if ( name == "generated" )
-        {
-            nodeOut.generated = value.get_value<bool>( false );
-        }
+        nodeOut.name = *name;
     }
-
-    for ( const auto& [name, childTree] : nodeTree )
+    if ( const std::optional<std::string_view> type = node.attribute( "type" ) )
     {
-        if ( name != "node" )
-        {
-            continue;
-        }
+        nodeOut.typeHash = _ID( *type );
+    }
+    nodeOut.generated = node.attribute<bool>( "generated", false );
 
+    for ( const Node childNode : node.children( "node" ) )
+    {
         SceneNode& child = nodeOut.children.emplace_back();
-        ReadSceneNode( childTree, child );
+        ReadSceneNode( childNode, child );
 
         for ( size_t i = 0u; i + 1u < nodeOut.children.size(); ++i )
         {

@@ -2,145 +2,145 @@
 <version>1</version>
 <entities>
     <node name="ROOT" type="TRANSFORM">
-        <node name="DefaultSky" type="SKY"/>
-        <node name="DefaultLight" type="TRANSFORM"/>
-        <node name="ABeautifulGame" type="MESH"/>
-        <node name="AlphaBlendModeTest" type="MESH"/>
-        <node name="AnimatedColorsCube" type="MESH"/>
-        <node name="AnimatedCube" type="MESH"/>
-        <node name="AnimatedMorphCube" type="MESH"/>
-        <node name="AnimatedTriangle" type="MESH"/>
-        <node name="AnisotropyBarnLamp" type="MESH"/>
-        <node name="AnisotropyDiscTest" type="MESH"/>
-        <node name="AnisotropyRotationTest" type="MESH"/>
-        <node name="AnisotropyStrengthTest" type="MESH"/>
-        <node name="AntiqueCamera" type="MESH"/>
-        <node name="AttenuationTest" type="MESH"/>
-        <node name="Avocado" type="MESH"/>
-        <node name="BarramundiFish" type="MESH"/>
-        <node name="BoomBox" type="MESH"/>
-        <node name="BoomBoxWithAxes" type="MESH"/>
-        <node name="Box" type="MESH"/>
-        <node name="BoxAnimated" type="MESH"/>
-        <node name="BoxInterleaved" type="MESH"/>
-        <node name="BoxTextured" type="MESH"/>
-        <node name="BoxTexturedNonPowerOfTwo" type="MESH"/>
-        <node name="BoxVertexColors" type="MESH"/>
-        <node name="Box_With_Spaces" type="MESH"/>
-        <node name="BrainStem" type="MESH"/>
-        <node name="Cameras" type="MESH"/>
-        <node name="CarConcept" type="MESH"/>
-        <node name="CarbonFibre" type="MESH"/>
-        <node name="CesiumMan" type="MESH"/>
-        <node name="CesiumMilkTruck" type="MESH"/>
-        <node name="ChairDamaskPurplegold" type="MESH"/>
-        <node name="ChronographWatch" type="MESH"/>
-        <node name="ClearCoatTest" type="MESH"/>
-        <node name="ClearcoatWicker" type="MESH"/>
-        <node name="CompareAlphaCoverage" type="MESH"/>
-        <node name="CompareAmbientOcclusion" type="MESH"/>
-        <node name="CompareAnisotropy" type="MESH"/>
-        <node name="CompareBaseColor" type="MESH"/>
-        <node name="CompareClearcoat" type="MESH"/>
-        <node name="CompareDispersion" type="MESH"/>
-        <node name="CompareEmissiveStrength" type="MESH"/>
-        <node name="CompareIor" type="MESH"/>
-        <node name="CompareIridescence" type="MESH"/>
-        <node name="CompareMetallic" type="MESH"/>
-        <node name="CompareNormal" type="MESH"/>
-        <node name="CompareRoughness" type="MESH"/>
-        <node name="CompareSheen" type="MESH"/>
-        <node name="CompareSpecular" type="MESH"/>
-        <node name="CompareTransmission" type="MESH"/>
-        <node name="CompareVolume" type="MESH"/>
-        <node name="Corset" type="MESH"/>
-        <node name="Cube" type="MESH"/>
-        <node name="DamagedHelmet" type="MESH"/>
-        <node name="DiffuseTransmissionPlant" type="MESH"/>
-        <node name="DiffuseTransmissionTeacup" type="MESH"/>
-        <node name="DispersionTest" type="MESH"/>
-        <node name="DragonAttenuation" type="MESH"/>
-        <node name="DragonDispersion" type="MESH"/>
-        <node name="Duck" type="MESH"/>
-        <node name="EmissiveStrengthTest" type="MESH"/>
-        <node name="EnvironmentTest" type="MESH"/>
-        <node name="FlightHelmet" type="MESH"/>
-        <node name="Fox" type="MESH"/>
-        <node name="GlamVelvetSofa" type="MESH"/>
-        <node name="GlassBrokenWindow" type="MESH"/>
-        <node name="GlassHurricaneCandleHolder" type="MESH"/>
-        <node name="GlassVaseFlowers" type="MESH"/>
-        <node name="IORTestGrid" type="MESH"/>
-        <node name="InterpolationTest" type="MESH"/>
-        <node name="IridescenceAbalone" type="MESH"/>
-        <node name="IridescenceDielectricSpheres" type="MESH"/>
-        <node name="IridescenceLamp" type="MESH"/>
-        <node name="IridescenceMetallicSpheres" type="MESH"/>
-        <node name="IridescenceSuzanne" type="MESH"/>
-        <node name="IridescentDishWithOlives" type="MESH"/>
-        <node name="Lantern" type="MESH"/>
-        <node name="LightsPunctualLamp" type="MESH"/>
-        <node name="MandarinOrange" type="MESH"/>
-        <node name="MaterialsVariantsShoe" type="MESH"/>
-        <node name="MeshPrimitiveModes" type="MESH"/>
-        <node name="MeshoptCubeTest" type="MESH"/>
-        <node name="MetalRoughSpheres" type="MESH"/>
-        <node name="MetalRoughSpheresNoTextures" type="MESH"/>
-        <node name="MorphPrimitivesTest" type="MESH"/>
-        <node name="MorphStressTest" type="MESH"/>
-        <node name="MosquitoInAmber" type="MESH"/>
-        <node name="MultiUVTest" type="MESH"/>
-        <node name="MultipleScenes" type="MESH"/>
-        <node name="NegativeScaleTest" type="MESH"/>
-        <node name="NodeVisibilityTest" type="MESH"/>
-        <node name="NormalTangentMirrorTest" type="MESH"/>
-        <node name="NormalTangentTest" type="MESH"/>
-        <node name="OrientationTest" type="MESH"/>
-        <node name="PointLightIntensityTest" type="MESH"/>
-        <node name="PotOfCoals" type="MESH"/>
-        <node name="PrimitiveModeNormalsTest" type="MESH"/>
-        <node name="RiggedFigure" type="MESH"/>
-        <node name="RiggedSimple" type="MESH"/>
-        <node name="ScatterPlant" type="MESH"/>
-        <node name="ScatterTest" type="MESH"/>
-        <node name="ScatteringSkull" type="MESH"/>
-        <node name="SciFiHelmet" type="MESH"/>
-        <node name="SheenChair" type="MESH"/>
-        <node name="SheenCloth" type="MESH"/>
-        <node name="SimpleInstancing" type="MESH"/>
-        <node name="SimpleMaterial" type="MESH"/>
-        <node name="SimpleMeshes" type="MESH"/>
-        <node name="SimpleMorph" type="MESH"/>
-        <node name="SimpleSkin" type="MESH"/>
-        <node name="SimpleSparseAccessor" type="MESH"/>
-        <node name="SimpleTexture" type="MESH"/>
-        <node name="SpecGlossVsMetalRough" type="MESH"/>
-        <node name="SpecularTest" type="MESH"/>
-        <node name="Sponza" type="MESH"/>
-        <node name="StainedGlassLamp" type="MESH"/>
-        <node name="SunglassesKhronos" type="MESH"/>
-        <node name="Suzanne" type="MESH"/>
-        <node name="TextureCoordinateTest" type="MESH"/>
-        <node name="TextureEncodingTest" type="MESH"/>
-        <node name="TextureLinearInterpolationTest" type="MESH"/>
-        <node name="TextureSettingsTest" type="MESH"/>
-        <node name="TextureTransformMultiTest" type="MESH"/>
-        <node name="TextureTransformTest" type="MESH"/>
-        <node name="ToyCar" type="MESH"/>
-        <node name="TrafficCone" type="MESH"/>
-        <node name="TransmissionOrderTest" type="MESH"/>
-        <node name="TransmissionRoughnessTest" type="MESH"/>
-        <node name="TransmissionTest" type="MESH"/>
-        <node name="TransmissionThinwallTestGrid" type="MESH"/>
-        <node name="Triangle" type="MESH"/>
-        <node name="TriangleWithoutIndices" type="MESH"/>
-        <node name="TwoSidedPlane" type="MESH"/>
-        <node name="USDShaderBallForGltf" type="MESH"/>
-        <node name="Unicode_Test" type="MESH"/>
-        <node name="UnlitTest" type="MESH"/>
-        <node name="VertexColorTest" type="MESH"/>
-        <node name="VirtualCity" type="MESH"/>
-        <node name="WaterBottle" type="MESH"/>
-        <node name="XmpMetadataRoundedCube" type="MESH"/>
+        <node name="DefaultSky" type="SKY" />
+        <node name="DefaultLight" type="TRANSFORM" />
+        <node name="ABeautifulGame" type="MESH" />
+        <node name="AlphaBlendModeTest" type="MESH" />
+        <node name="AnimatedColorsCube" type="MESH" />
+        <node name="AnimatedCube" type="MESH" />
+        <node name="AnimatedMorphCube" type="MESH" />
+        <node name="AnimatedTriangle" type="MESH" />
+        <node name="AnisotropyBarnLamp" type="MESH" />
+        <node name="AnisotropyDiscTest" type="MESH" />
+        <node name="AnisotropyRotationTest" type="MESH" />
+        <node name="AnisotropyStrengthTest" type="MESH" />
+        <node name="AntiqueCamera" type="MESH" />
+        <node name="AttenuationTest" type="MESH" />
+        <node name="Avocado" type="MESH" />
+        <node name="BarramundiFish" type="MESH" />
+        <node name="BoomBox" type="MESH" />
+        <node name="BoomBoxWithAxes" type="MESH" />
+        <node name="Box" type="MESH" />
+        <node name="BoxAnimated" type="MESH" />
+        <node name="BoxInterleaved" type="MESH" />
+        <node name="BoxTextured" type="MESH" />
+        <node name="BoxTexturedNonPowerOfTwo" type="MESH" />
+        <node name="BoxVertexColors" type="MESH" />
+        <node name="Box_With_Spaces" type="MESH" />
+        <node name="BrainStem" type="MESH" />
+        <node name="Cameras" type="MESH" />
+        <node name="CarConcept" type="MESH" />
+        <node name="CarbonFibre" type="MESH" />
+        <node name="CesiumMan" type="MESH" />
+        <node name="CesiumMilkTruck" type="MESH" />
+        <node name="ChairDamaskPurplegold" type="MESH" />
+        <node name="ChronographWatch" type="MESH" />
+        <node name="ClearCoatTest" type="MESH" />
+        <node name="ClearcoatWicker" type="MESH" />
+        <node name="CompareAlphaCoverage" type="MESH" />
+        <node name="CompareAmbientOcclusion" type="MESH" />
+        <node name="CompareAnisotropy" type="MESH" />
+        <node name="CompareBaseColor" type="MESH" />
+        <node name="CompareClearcoat" type="MESH" />
+        <node name="CompareDispersion" type="MESH" />
+        <node name="CompareEmissiveStrength" type="MESH" />
+        <node name="CompareIor" type="MESH" />
+        <node name="CompareIridescence" type="MESH" />
+        <node name="CompareMetallic" type="MESH" />
+        <node name="CompareNormal" type="MESH" />
+        <node name="CompareRoughness" type="MESH" />
+        <node name="CompareSheen" type="MESH" />
+        <node name="CompareSpecular" type="MESH" />
+        <node name="CompareTransmission" type="MESH" />
+        <node name="CompareVolume" type="MESH" />
+        <node name="Corset" type="MESH" />
+        <node name="Cube" type="MESH" />
+        <node name="DamagedHelmet" type="MESH" />
+        <node name="DiffuseTransmissionPlant" type="MESH" />
+        <node name="DiffuseTransmissionTeacup" type="MESH" />
+        <node name="DispersionTest" type="MESH" />
+        <node name="DragonAttenuation" type="MESH" />
+        <node name="DragonDispersion" type="MESH" />
+        <node name="Duck" type="MESH" />
+        <node name="EmissiveStrengthTest" type="MESH" />
+        <node name="EnvironmentTest" type="MESH" />
+        <node name="FlightHelmet" type="MESH" />
+        <node name="Fox" type="MESH" />
+        <node name="GlamVelvetSofa" type="MESH" />
+        <node name="GlassBrokenWindow" type="MESH" />
+        <node name="GlassHurricaneCandleHolder" type="MESH" />
+        <node name="GlassVaseFlowers" type="MESH" />
+        <node name="IORTestGrid" type="MESH" />
+        <node name="InterpolationTest" type="MESH" />
+        <node name="IridescenceAbalone" type="MESH" />
+        <node name="IridescenceDielectricSpheres" type="MESH" />
+        <node name="IridescenceLamp" type="MESH" />
+        <node name="IridescenceMetallicSpheres" type="MESH" />
+        <node name="IridescenceSuzanne" type="MESH" />
+        <node name="IridescentDishWithOlives" type="MESH" />
+        <node name="Lantern" type="MESH" />
+        <node name="LightsPunctualLamp" type="MESH" />
+        <node name="MandarinOrange" type="MESH" />
+        <node name="MaterialsVariantsShoe" type="MESH" />
+        <node name="MeshPrimitiveModes" type="MESH" />
+        <node name="MeshoptCubeTest" type="MESH" />
+        <node name="MetalRoughSpheres" type="MESH" />
+        <node name="MetalRoughSpheresNoTextures" type="MESH" />
+        <node name="MorphPrimitivesTest" type="MESH" />
+        <node name="MorphStressTest" type="MESH" />
+        <node name="MosquitoInAmber" type="MESH" />
+        <node name="MultiUVTest" type="MESH" />
+        <node name="MultipleScenes" type="MESH" />
+        <node name="NegativeScaleTest" type="MESH" />
+        <node name="NodeVisibilityTest" type="MESH" />
+        <node name="NormalTangentMirrorTest" type="MESH" />
+        <node name="NormalTangentTest" type="MESH" />
+        <node name="OrientationTest" type="MESH" />
+        <node name="PointLightIntensityTest" type="MESH" />
+        <node name="PotOfCoals" type="MESH" />
+        <node name="PrimitiveModeNormalsTest" type="MESH" />
+        <node name="RiggedFigure" type="MESH" />
+        <node name="RiggedSimple" type="MESH" />
+        <node name="ScatterPlant" type="MESH" />
+        <node name="ScatterTest" type="MESH" />
+        <node name="ScatteringSkull" type="MESH" />
+        <node name="SciFiHelmet" type="MESH" />
+        <node name="SheenChair" type="MESH" />
+        <node name="SheenCloth" type="MESH" />
+        <node name="SimpleInstancing" type="MESH" />
+        <node name="SimpleMaterial" type="MESH" />
+        <node name="SimpleMeshes" type="MESH" />
+        <node name="SimpleMorph" type="MESH" />
+        <node name="SimpleSkin" type="MESH" />
+        <node name="SimpleSparseAccessor" type="MESH" />
+        <node name="SimpleTexture" type="MESH" />
+        <node name="SpecGlossVsMetalRough" type="MESH" />
+        <node name="SpecularTest" type="MESH" />
+        <node name="Sponza" type="MESH" />
+        <node name="StainedGlassLamp" type="MESH" />
+        <node name="SunglassesKhronos" type="MESH" />
+        <node name="Suzanne" type="MESH" />
+        <node name="TextureCoordinateTest" type="MESH" />
+        <node name="TextureEncodingTest" type="MESH" />
+        <node name="TextureLinearInterpolationTest" type="MESH" />
+        <node name="TextureSettingsTest" type="MESH" />
+        <node name="TextureTransformMultiTest" type="MESH" />
+        <node name="TextureTransformTest" type="MESH" />
+        <node name="ToyCar" type="MESH" />
+        <node name="TrafficCone" type="MESH" />
+        <node name="TransmissionOrderTest" type="MESH" />
+        <node name="TransmissionRoughnessTest" type="MESH" />
+        <node name="TransmissionTest" type="MESH" />
+        <node name="TransmissionThinwallTestGrid" type="MESH" />
+        <node name="Triangle" type="MESH" />
+        <node name="TriangleWithoutIndices" type="MESH" />
+        <node name="TwoSidedPlane" type="MESH" />
+        <node name="USDShaderBallForGltf" type="MESH" />
+        <node name="Unicode_Test" type="MESH" />
+        <node name="UnlitTest" type="MESH" />
+        <node name="VertexColorTest" type="MESH" />
+        <node name="VirtualCity" type="MESH" />
+        <node name="WaterBottle" type="MESH" />
+        <node name="XmpMetadataRoundedCube" type="MESH" />
     </node>
 </entities>

@@ -2,6 +2,7 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "Dynamics/Entities/Particles/Headers/ParticleEmitterSettings.h"
+#include "UnitTests/Test-Engine/XMLTestHelpers.h"
 
 namespace Divide
 {
@@ -48,13 +49,13 @@ TEST_CASE("Particle authoring defaults and versioned XML round trip", "[particle
                 settings._restitution = 0.25f;
                 settings._softDistance = 1.5f;
                 settings._texture = "particle.dds";
-                boost::property_tree::ptree saved;
-                SaveParticleEmitterSettings(settings, saved);
+                XML::Document saved;
+                SaveParticleEmitterSettings(settings, saved.root());
                 ParticleEmitterSettings reopened;
-                REQUIRE(LoadParticleEmitterSettings(saved, reopened));
-                boost::property_tree::ptree resaved;
-                SaveParticleEmitterSettings(reopened, resaved);
-                CHECK(saved == resaved);
+                REQUIRE(LoadParticleEmitterSettings(saved.root(), reopened));
+                XML::Document resaved;
+                SaveParticleEmitterSettings(reopened, resaved.root());
+                CHECK(saved.toString(XML::Indent::TAB) == resaved.toString(XML::Indent::TAB));
                 CHECK_FALSE(reopened._enabled);
                 CHECK(reopened._shape == shape);
                 CHECK(reopened._velocityMode == velocity);
@@ -73,19 +74,34 @@ TEST_CASE("Particle XML covers every supported authoring field", "[particles][au
         "halfExtent", "radius", "velocityMode", "velocityMin", "velocityMax", "speed", "lifetime", "size",
         "colourStart", "colourEnd", "gravityScale", "acceleration", "collision", "floorHeight", "restitution", "softDistance", "texture"
     };
-    boost::property_tree::ptree saved;
-    SaveParticleEmitterSettings({}, saved);
-    const auto& particles = saved.get_child("particles");
-    CHECK(particles.size() == std::size(fields) + 2u);
+    XML::Document saved;
+    SaveParticleEmitterSettings({}, saved.root());
+    const XML::Node particles = saved.root().child("particles");
+    CHECK(particles.tryAttribute<U32>("version") == 1u);
+    const auto countChildren = [](const XML::Node& parent, const std::string_view name)
+    {
+        size_t count = 0u;
+        for ([[maybe_unused]] const XML::Node child : name.empty() ? parent.children() : parent.children(name))
+        {
+            ++count;
+        }
+        return count;
+    };
+    CHECK(countChildren(particles, {}) == std::size(fields) + 1u);
     for (const char* field : fields)
     {
         INFO(field);
-        CHECK(particles.count(field) == 1u);
+        CHECK(countChildren(particles, field) == 1u);
     }
-    const auto& operations = particles.get_child("operations");
-    REQUIRE(operations.size() == 7u);
-    CHECK(operations.begin()->second.get_value<std::string>() == "shape");
-    CHECK(operations.back().second.get_value<std::string>() == "colourOverLifetime");
+    const XML::Node operations = particles.child("operations");
+    REQUIRE(countChildren(operations, {}) == 7u);
+    CHECK(operations.firstChild().text() == "shape");
+    XML::Node lastOperation;
+    for (const XML::Node operation : operations.children())
+    {
+        lastOperation = operation;
+    }
+    CHECK(lastOperation.text() == "colourOverLifetime");
 }
 
 TEST_CASE("Particle authored capacity round-trips at the maximum and rejects above it", "[particles][authoring]")
@@ -93,19 +109,19 @@ TEST_CASE("Particle authored capacity round-trips at the maximum and rejects abo
     ParticleEmitterSettings settings;
     settings._capacity = Config::Particles::MAX_AUTHORED_CAPACITY;
     REQUIRE(ValidateParticleEmitterSettings(settings));
-    boost::property_tree::ptree saved;
-    SaveParticleEmitterSettings(settings, saved);
+    XML::Document saved;
+    SaveParticleEmitterSettings(settings, saved.root());
     ParticleEmitterSettings reopened;
-    REQUIRE(LoadParticleEmitterSettings(saved, reopened));
+    REQUIRE(LoadParticleEmitterSettings(saved.root(), reopened));
     CHECK(reopened._capacity == Config::Particles::MAX_AUTHORED_CAPACITY);
 
     settings._capacity = Config::Particles::MAX_AUTHORED_CAPACITY + 1u;
     CHECK_FALSE(ValidateParticleEmitterSettings(settings));
-    boost::property_tree::ptree oversize;
-    oversize.put("particles.capacity", Config::Particles::MAX_AUTHORED_CAPACITY + 1u);
+    XML::Document oversize;
+    UnitTests::PutXML(oversize.root(), "particles.capacity", Config::Particles::MAX_AUTHORED_CAPACITY + 1u);
     ParticleEmitterSettings previous;
     previous._seed = 7u;
-    CHECK_FALSE(LoadParticleEmitterSettings(oversize, previous));
+    CHECK_FALSE(LoadParticleEmitterSettings(oversize.root(), previous));
     CHECK(previous._seed == 7u);
     CHECK(previous._capacity == 1024u);
 }
@@ -116,14 +132,14 @@ TEST_CASE("Particle XML rejects malformed settings without changing the descript
     previous._seed = 19u;
     const auto checkRejected = [&previous](const char* path, const char* value)
     {
-        boost::property_tree::ptree tree;
-        tree.put(path, value);
-        CHECK_FALSE(LoadParticleEmitterSettings(tree, previous));
+        XML::Document tree;
+        UnitTests::PutXML(tree.root(), path, value);
+        CHECK_FALSE(LoadParticleEmitterSettings(tree.root(), previous));
         CHECK(previous._seed == 19u);
         CHECK(previous._capacity == 1024u);
     };
-    checkRejected("particles.<xmlattr>.version", "2");
-    checkRejected("particles.<xmlattr>.version", "bad");
+    checkRejected("particles@version", "2");
+    checkRejected("particles@version", "bad");
     checkRejected("particles.capacity", "0");
     {
         ParticleEmitterSettings tooLong;
@@ -138,11 +154,11 @@ TEST_CASE("Particle XML rejects malformed settings without changing the descript
     checkRejected("particles.shape", "2");
     checkRejected("particles.velocityMode", "3");
     checkRejected("particles.collision", "2");
-    checkRejected("particles.position.<xmlattr>.x", "broken");
-    checkRejected("particles.halfExtent.<xmlattr>.z", "-1");
-    checkRejected("particles.lifetime.<xmlattr>.x", "0");
-    checkRejected("particles.size.<xmlattr>.x", "1");
-    checkRejected("particles.colourStart.<xmlattr>.a", "2");
+    checkRejected("particles.position@x", "broken");
+    checkRejected("particles.halfExtent@z", "-1");
+    checkRejected("particles.lifetime@x", "0");
+    checkRejected("particles.size@x", "1");
+    checkRejected("particles.colourStart@a", "2");
     checkRejected("particles.restitution", "1.1");
     checkRejected("particles.softDistance", "-0.1");
     checkRejected("particles.softDistance", "inf");
@@ -150,11 +166,10 @@ TEST_CASE("Particle XML rejects malformed settings without changing the descript
     checkRejected("particles.texture", std::string(256u, 'x').c_str());
     checkRejected("particles.operations.operation", "velocity");
 
-    boost::property_tree::ptree ordered;
-    SaveParticleEmitterSettings({}, ordered);
-    auto& operations = ordered.get_child("particles.operations");
-    operations.front().second.put_value("unknownGenerator");
-    CHECK_FALSE(LoadParticleEmitterSettings(ordered, previous));
+    XML::Document ordered;
+    SaveParticleEmitterSettings({}, ordered.root());
+    ordered.root().child("particles").child("operations").firstChild().setText("unknownGenerator");
+    CHECK_FALSE(LoadParticleEmitterSettings(ordered.root(), previous));
 }
 
 namespace

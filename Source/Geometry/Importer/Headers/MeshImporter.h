@@ -90,7 +90,8 @@ namespace Divide {
             { 11u, "#183: merge of #180" },
             { 12u, "#183: per-axis glTF texture wrap modes" },
             { 13u, "glTF second UV set and per-texture transforms" },
-            { 14u, "glTF KHR_materials_specular and KHR_materials_ior factors" },
+            { 14u, "#184: merge of #183" },
+            { 16u, "glTF KHR_materials_specular and KHR_materials_ior factors (15 is #191's transmission)" },
         };
 
         /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.

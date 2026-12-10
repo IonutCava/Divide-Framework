@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/VertexColorTest/glTF-Binary/VertexColorTest.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="-7.717997" y="0.709485" z="5.281272"/>
-        <orientation x="180" y="-70.152878" z="180"/>
-        <scale x="0.749485" y="0.749485" z="0.749485"/>
+        <position x="-7.717997" y="0.709485" z="5.281272" />
+        <orientation x="180" y="-70.152878" z="180" />
+        <scale x="0.749485" y="0.749485" z="0.749485" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/SheenChair/glTF-Binary/SheenChair.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="-20.931075" y="6.640104" z="-2.336851"/>
-        <orientation x="0" y="-13.739447" z="0"/>
-        <scale x="1.493739" y="1.493739" z="1.493739"/>
+        <position x="-20.931075" y="6.640104" z="-2.336851" />
+        <orientation x="0" y="-13.739447" z="0" />
+        <scale x="1.493739" y="1.493739" z="1.493739" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

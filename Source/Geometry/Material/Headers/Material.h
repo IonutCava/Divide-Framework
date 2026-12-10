@@ -197,8 +197,6 @@ class Material final : public CachedResource {
         PROPERTY_R(BumpMethod, bumpMethod, BumpMethod::NONE);
 
         PROPERTY_R(bool, receivesShadows, true);
-        /// Decal layers this material accepts (docs/architecture/decals.md, "Receiver mask"). Skinned materials default to none.
-        PROPERTY_R(U8, decalLayerMask, Config::Decals::DEFAULT_LAYER_MASK);
         PROPERTY_R(bool, isStatic, false);
         PROPERTY_R(bool, isInstanced, false);
         PROPERTY_R(bool, texturesInFragmentStageOnly, true);
@@ -250,7 +248,6 @@ class Material final : public CachedResource {
         void skinningMode(SkinningMode mode) noexcept;
         void doubleSided(bool state) noexcept;
         void receivesShadows(bool state) noexcept;
-        void decalLayerMask(U8 mask) noexcept;
         void reflectorType(ReflectorType state) noexcept;
         void refractorType(RefractorType state) noexcept;
         void isStatic(bool state) noexcept;
@@ -267,15 +264,12 @@ class Material final : public CachedResource {
         void baseColour(const FColour4& colour) noexcept;
 
     protected:
-        void saveToXML(const std::string& entryName, boost::property_tree::ptree& pt) const;
-        void loadFromXML(const std::string& entryName, const boost::property_tree::ptree& pt);
+        void saveToXML( const XML::Node& node ) const;
+        void loadFromXML( const XML::Node& node );
 
     private:
         /// The alpha mode derived from texture content; unlike alphaTested() it keeps alphaModeFromContent on
         void contentAlphaTested(bool state) noexcept;
-
-        /// Once set explicitly, the decal mask no longer follows the skinning mode
-        bool _decalLayerMaskSet{ false };
     };
 
     struct TextureInfo 
@@ -385,8 +379,8 @@ class Material final : public CachedResource {
     void addShaderDefine(const string& define, bool addPrefix = true);
     /// Adds or removes an extra define (ShaderType::COUNT = all stages). Requests new shaders only if the set changed.
     bool setShaderDefine(ShaderType type, const string& define, bool enabled, bool addPrefix = true);
-    void saveToXML( const std::string& entryName, boost::property_tree::ptree& pt) const;
-    void loadFromXML( const std::string& entryName, const boost::property_tree::ptree& pt);
+    void saveToXML( const XML::Node& node ) const;
+    void loadFromXML( const XML::Node& node );
 
     PROPERTY_RW(Properties, properties);
     PROPERTY_RW(ShaderData, baseShaderData);
@@ -461,11 +455,11 @@ class Material final : public CachedResource {
 
     [[nodiscard]] const ShaderProgramInfo& shaderInfo(RenderStagePass renderStagePass) const;
 
-    void saveRenderStatesToXML(const std::string& entryName, boost::property_tree::ptree& pt) const;
-    void loadRenderStatesFromXML(const std::string& entryName, const boost::property_tree::ptree& pt);
+    void saveRenderStatesToXML( const XML::Node& node ) const;
+    void loadRenderStatesFromXML( const XML::Node& node );
 
-    void saveTextureDataToXML(const std::string& entryName, boost::property_tree::ptree& pt) const;
-    void loadTextureDataFromXML(const std::string& entryName, const boost::property_tree::ptree& pt);
+    void saveTextureDataToXML( const XML::Node& node ) const;
+    void loadTextureDataFromXML( const XML::Node& node );
 
     bool setTextureLocked(TextureSlot textureUsageSlot,
                           Handle<Texture> texture,

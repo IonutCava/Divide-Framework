@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/Duck/glTF-Draco/Duck.gltf</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="11.805329" y="-0.11317" z="-6.809642"/>
-        <orientation x="0" y="-70.255777" z="0"/>
-        <scale x="0.007429" y="0.007429" z="0.007429"/>
+        <position x="11.805329" y="-0.11317" z="-6.809642" />
+        <orientation x="0" y="-70.255777" z="0" />
+        <scale x="0.007429" y="0.007429" z="0.007429" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

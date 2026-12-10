@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/PrimitiveModeNormalsTest/glTF/PrimitiveModeNormalsTest.gltf</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="19.008812" y="6.64" z="3.055685"/>
-        <orientation x="180" y="-84.067487" z="180"/>
-        <scale x="0.07417" y="0.07417" z="0.07417"/>
+        <position x="19.008812" y="6.64" z="3.055685" />
+        <orientation x="180" y="-84.067487" z="180" />
+        <scale x="0.07417" y="0.07417" z="0.07417" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

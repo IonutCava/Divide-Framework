@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/NormalTangentTest/glTF-Binary/NormalTangentTest.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="8.287248" y="0.770138" z="0.467006"/>
-        <orientation x="0" y="-70.153646" z="0"/>
-        <scale x="0.675115" y="0.675115" z="0.675115"/>
+        <position x="8.287248" y="0.770138" z="0.467006" />
+        <orientation x="0" y="-70.153646" z="0" />
+        <scale x="0.675115" y="0.675115" z="0.675115" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

@@ -5,8 +5,6 @@
 #include "Core/Headers/Configuration.h"
 #include "Utility/Headers/XMLParser.h"
 
-#include <boost/property_tree/xml_parser.hpp>
-
 namespace Divide
 {
     TEST_CASE( "XML configuration loading reports errors and restores backups", "[configuration][xml]" )
@@ -59,13 +57,13 @@ namespace Divide
             CHECK( pathExists( ResourcePath{ file } ) );
         }
 
-        SECTION( "a direct XML tree read preserves the tree on an I/O failure" )
+        SECTION( "a direct XML read reports an I/O failure and keeps the document" )
         {
             REQUIRE( createDirectory( ResourcePath{ file } ) == FileError::NONE );
-            boost::property_tree::ptree tree;
-            tree.put( "existing.value", 11 );
-            CHECK_NOTHROW( XML::readXML( ResourcePath{ file.string() }, tree ) );
-            CHECK( tree.get<int>( "existing.value" ) == 11 );
+            XML::Document document;
+            document.root().appendChild( "existing" ).setValue( 11 );
+            CHECK_FALSE( XML::readXML( ResourcePath{ file.string() }, document ) );
+            CHECK( document.root().child( "existing" ).value( 0 ) == 11 );
         }
 
         SECTION( "a missing file is restored from its backup" )
@@ -114,9 +112,12 @@ namespace Divide
         };
         const auto readValue = [&]( const char* name )
         {
-            boost::property_tree::ptree tree;
-            XML::readXML( folder / name, tree );
-            return tree.get<int>( "value", -1 );
+            XML::Document document;
+            if ( !XML::readXML( folder / name, document ) )
+            {
+                return -1;
+            }
+            return document.root().child( "value" ).value( -1 );
         };
 
         writeText( "existing.xml", "<value>1</value>" );
@@ -130,7 +131,7 @@ namespace Divide
             file._backupSource = file._fileName;
             file._backup = XML::FileSnapshot::Backup::IF_PRESENT;
             file._progressMessage = "existing";
-            file._tree.put( "value", 2 );
+            file._document.root().appendChild( "value" ).setValue( 2 );
         }
         {
             XML::FileSnapshot& file = snapshot._files.emplace_back();
@@ -138,14 +139,14 @@ namespace Divide
             file._fileName = "new.xml";
             file._backupSource = file._fileName;
             file._backup = XML::FileSnapshot::Backup::IF_PRESENT;
-            file._tree.put( "value", 3 );
+            file._document.root().appendChild( "value" ).setValue( 3 );
         }
         {
             XML::FileSnapshot& file = snapshot._files.emplace_back();
             file._folder = folder / "nested";
             file._fileName = "node.xml";
             file._progressMessage = "node";
-            file._tree.put( "value", 4 );
+            file._document.root().appendChild( "value" ).setValue( 4 );
         }
         {
             XML::FileSnapshot& file = snapshot._files.emplace_back();
@@ -153,7 +154,7 @@ namespace Divide
             file._fileName = "needsBackup.xml";
             file._backupSource = "missingSource.xml";
             file._backup = XML::FileSnapshot::Backup::REQUIRED_TO_WRITE;
-            file._tree.put( "value", 5 );
+            file._document.root().appendChild( "value" ).setValue( 5 );
         }
 
         CHECK( readValue( "existing.xml" ) == 1 );
@@ -181,7 +182,7 @@ namespace Divide
 
     TEST_CASE( "Scene asset entries read generated marks and count repeated sibling names", "[xml][scene_load]" )
     {
-        std::istringstream assets{ R"(<node name="Root" type="TRANSFORM">
+        const std::string_view assets{ R"(<node name="Root" type="TRANSFORM">
             <node name="Soldier" type="MESH">
                 <node name="Soldier_0" type="SUBMESH"/>
                 <node name="spine" type="TRANSFORM" generated="true">
@@ -191,11 +192,11 @@ namespace Divide
                 <node name="Probe" type="TRANSFORM"/>
             </node>
         </node>)" };
-        boost::property_tree::ptree tree;
-        boost::property_tree::read_xml( assets, tree );
+        XML::Document document;
+        REQUIRE( document.parse( assets, XML::Whitespace::TRIM, "assets" ) );
 
         XML::SceneNode root{};
-        XML::ReadSceneNode( tree.get_child( "node" ), root );
+        XML::ReadSceneNode( document.root().child( "node" ), root );
 
         CHECK( root.name == "Root" );
         CHECK( root.typeHash == _ID( "TRANSFORM" ) );

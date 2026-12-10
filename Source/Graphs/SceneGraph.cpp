@@ -915,14 +915,13 @@ namespace Divide
         /// 2: nodes a model generates carry generated="true", restore that node on load and are never created
         constexpr size_t g_sceneGraphVersion = 2;
 
-        boost::property_tree::ptree dumpSGNtoAssets( SceneGraphNode* node )
+        void dumpSGNtoAssets( SceneGraphNode* node, const XML::Node& entry )
         {
-            boost::property_tree::ptree entry;
-            entry.put( "<xmlattr>.name", node->name().c_str() );
-            entry.put( "<xmlattr>.type", Names::sceneNodeType[to_base( node->getNode().type() )] );
+            entry.setAttribute( "name", node->name().c_str() );
+            entry.setAttribute( "type", Names::sceneNodeType[to_base( node->getNode().type() )] );
             if ( node->generated() )
             {
-                entry.put( "<xmlattr>.generated", true );
+                entry.setAttribute( "generated", true );
             }
 
             const SceneGraphNode::ChildContainer& children = node->getChildren();
@@ -932,11 +931,9 @@ namespace Divide
             {
                 if ( children._data[i]->serialize() )
                 {
-                    entry.add_child( "node", dumpSGNtoAssets( children._data[i] ) );
+                    dumpSGNtoAssets( children._data[i], entry.appendChild( "node" ) );
                 }
             }
-
-            return entry;
         }
     };
 
@@ -951,8 +948,9 @@ namespace Divide
             file._backupSource = file._fileName;
             file._backup = XML::FileSnapshot::Backup::IF_PRESENT;
             file._progressMessage = "Saving scene graph data ...";
-            file._tree.put( "version", g_sceneGraphVersion );
-            file._tree.add_child( "entities.node", dumpSGNtoAssets( _root ) );
+            const XML::Node root = file._document.root();
+            root.appendChild( "version" ).setValue( g_sceneGraphVersion );
+            dumpSGNtoAssets( _root, root.appendChild( "entities" ).appendChild( "node" ) );
         }
 
         const SceneGraphNode::ChildContainer& children = _root->getChildren();
@@ -964,15 +962,8 @@ namespace Divide
         }
     }
 
-    namespace
-    {
-        boost::property_tree::ptree g_emptyPtree;
-    }
-
     void SceneGraph::loadFromXML( const ResourcePath& assetsFile )
     {
-        using boost::property_tree::ptree;
-
         const ResourcePath sceneLocation = Scene::GetSceneFullPath( parentScene() );
 
         const ResourcePath file = sceneLocation / assetsFile;
@@ -984,19 +975,33 @@ namespace Divide
 
         Console::printfn( LOCALE_STR( "XML_LOAD_GEOMETRY" ), file );
 
-        ptree pt = {};
-        XML::readXML( file, pt );
-        if ( pt.get( "version", g_sceneGraphVersion ) != g_sceneGraphVersion )
+        XML::Document document;
+        if ( !XML::readXML( file, document ) )
+        {
+            return;
+        }
+
+        const XML::Node root = document.root();
+        if ( root.child( "version" ).value( g_sceneGraphVersion ) != g_sceneGraphVersion )
         {
             // ToDo: Scene graph version mismatch. Handle condition - Ionut
             NOP();
         }
 
+        const XML::Node entityRoot = root.child( "entities" ).child( "node" );
+        if ( !entityRoot.valid() )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), file, "no <entities><node> scene graph root" );
+            return;
+        }
+
         XML::SceneNode rootNode = {};
-        const auto& [name, node_pt] = pt.get_child( "entities", g_emptyPtree ).front();
-        XML::ReadSceneNode( node_pt, rootNode );
-        // This may not be needed;
-        DIVIDE_ASSERT( rootNode.typeHash == _ID( "TRANSFORM" ) );
+        XML::ReadSceneNode( entityRoot, rootNode );
+        if ( rootNode.typeHash != _ID( "TRANSFORM" ) )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), file, "the scene graph root node is not a TRANSFORM" );
+            return;
+        }
         Attorney::SceneGraph::addSceneGraphToLoad( &parentScene(), MOV( rootNode ) );
     }
 

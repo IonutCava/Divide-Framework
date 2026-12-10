@@ -25,7 +25,6 @@
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
-#include "Rendering/Decals/Headers/DecalPool.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 
@@ -289,7 +288,6 @@ void RenderPassManager::render(const RenderParams& params)
         {
             PROFILE_SCOPE("RenderPassManager::update sky light", Profiler::Category::Scene );
             gfx.updateSceneDescriptorSet(*skyLightRenderBuffer, memCmd );
-            Attorney::ProjectManagerRenderPass::decalPool( projectManager ).prepareFrame( *skyLightRenderBuffer, memCmd );
             SceneEnvironmentProbePool::UpdateSkyLight(gfx, *skyLightRenderBuffer, memCmd );
             projectManager->getEnvProbes()->prepareDebugData();
         }
@@ -611,7 +609,7 @@ void RenderPassManager::doCustomPass(Camera* const camera, const RenderPassParam
             view._params._pendingShaderOut = &view._pendingShader;
         }
         view._lightData = params._refreshLightData
-            ? Attorney::ProjectManagerRenderPass::prepareLightData( _parent.projectManager().get(), params._stagePass, view._camera, memCmdInOut )
+            ? Attorney::ProjectManagerRenderPass::prepareLightData( _parent.projectManager().get(), stage, view._camera, memCmdInOut )
             : LightDataBinding{};
         batch._schedule.add( IndexForStage( params._stagePass ) );
         return;
