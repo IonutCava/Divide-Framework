@@ -14,7 +14,7 @@ namespace Divide
         struct glVertexDataIndexContainer
         {
             vector<gl46core::GLsizei> _countData;
-            vector<gl46core::GLuint>  _indexOffsetData;
+            vector<bufferPtr>         _indexOffsetData; ///< Byte offsets into the bound index buffer
             vector<gl46core::GLint>   _baseVertexData;
         };
         NO_DESTROY static glVertexDataIndexContainer s_multiDrawIndexData;
@@ -220,7 +220,7 @@ namespace Divide
             glQueryTypeTable[to_U8(log2(to_base(QueryType::ANY_SAMPLE_RENDERED))) - 1] = gl46core::GL_ANY_SAMPLES_PASSED_CONSERVATIVE;
 
             s_multiDrawIndexData._countData.resize(256, 0u);
-            s_multiDrawIndexData._indexOffsetData.resize(256, 0u);
+            s_multiDrawIndexData._indexOffsetData.resize(256, nullptr);
             s_multiDrawIndexData._baseVertexData.resize(256, 0);
         }
 
@@ -537,15 +537,15 @@ namespace Divide
                             s_multiDrawIndexData._baseVertexData.resize( drawCommand._drawCount * 2 );
                         }
                         eastl::fill( begin( s_multiDrawIndexData._countData ), begin( s_multiDrawIndexData._countData ) + drawCommand._drawCount, drawCommand._cmd.indexCount );
-                        eastl::fill( begin( s_multiDrawIndexData._indexOffsetData ), begin( s_multiDrawIndexData._indexOffsetData ) + drawCommand._drawCount, drawCommand._cmd.firstIndex );
+                        eastl::fill( begin( s_multiDrawIndexData._indexOffsetData ), begin( s_multiDrawIndexData._indexOffsetData ) + drawCommand._drawCount, offset );
                         if ( drawCommand._cmd.baseVertex > 0u )
                         {
                             eastl::fill( begin( s_multiDrawIndexData._baseVertexData ), begin( s_multiDrawIndexData._baseVertexData ) + drawCommand._drawCount, drawCommand._cmd.baseVertex );
-                            glMultiDrawElementsBaseVertex( primitiveType, s_multiDrawIndexData._countData.data(), internalFormat, (const void* const*)s_multiDrawIndexData._indexOffsetData.data(), drawCommand._drawCount, s_multiDrawIndexData._baseVertexData.data() );
+                            glMultiDrawElementsBaseVertex( primitiveType, s_multiDrawIndexData._countData.data(), internalFormat, s_multiDrawIndexData._indexOffsetData.data(), drawCommand._drawCount, s_multiDrawIndexData._baseVertexData.data() );
                         }
                         else
                         {
-                            glMultiDrawElements( primitiveType, s_multiDrawIndexData._countData.data(), internalFormat, (const void* const*)s_multiDrawIndexData._indexOffsetData.data(), drawCommand._drawCount );
+                            glMultiDrawElements( primitiveType, s_multiDrawIndexData._countData.data(), internalFormat, s_multiDrawIndexData._indexOffsetData.data(), drawCommand._drawCount );
                         }
                     }
                     else

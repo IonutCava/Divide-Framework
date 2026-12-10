@@ -52,7 +52,7 @@ namespace Divide
 
     public:
         explicit MenuBar(PlatformContext& context, bool mainMenu);
-        void draw(bool readOnly);
+        void draw(bool readOnly, bool optionsOpen);
 
     protected:
         void drawFileMenu(bool modifierPressed);

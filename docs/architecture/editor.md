@@ -25,8 +25,9 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 ## Theme and DPI scaling
 
 - The menu bar's sun, moon and monitor buttons select Divide Light, Divide Dark
-  and System. They stay available while the viewport is focused. Editor Options
-  offers the same three choices.
+  and System. They stay available while the viewport is focused, but are disabled
+  while Editor Options is open to avoid changing the theme behind that dialog.
+  Editor Options offers the same three choices.
   `Editor.xml` saves the selected `theme` by name, including System. A saved
   `themeIndex`, a numeric name, and a missing or unrecognised name default to System.
 - `Editor::init` reads `SDL_GetSystemTheme` on the main thread after SDL video starts.
@@ -89,6 +90,16 @@ Reset actions remain separate, and unchanged values do not enter history.
 and invokes field notifications after applying an undo or redo. Removing a
 component removes its callbacks from both stacks. Preserve the field's full
 value, setter, and notifications when adding undo support.
+
+## Viewport picking (planned)
+
+Today viewport clicks in edit mode pick any node type that is not ignored, but
+drag selection only picks nodes with an enabled `SelectionComponent`.
+[Decision 0015](../decisions/0015-selection-picking.md)
+plans to let the editor pick every 3D node except the types excluded by a
+pick-filter popover on the `SceneViewWindow` toolbar (terrain, water, sky,
+vegetation, and infinite planes by default), saved with the editor settings.
+Excluded nodes stay selectable in the Solution Explorer.
 
 ## Gizmo and console updates
 
