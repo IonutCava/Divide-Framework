@@ -66,11 +66,13 @@ outside the engine.
 
 ## Minimised windows
 
-While the main window is minimised nothing is simulated or drawn.
-`Kernel::mainLoopScene` then calls `SDLEventManager::waitForEvents`, which blocks
-until a window event arrives or `Config::Window::MINIMIZED_EVENT_WAIT_MS` elapses, so
-the main loop does not spin a core and the frame index does not race ahead. Idle
-work (`Kernel::idle`) still runs once per wake-up.
+While the main window is minimised `Kernel::mainLoopScene` skips the scene update
+and render passes and calls `SDLEventManager::waitForEvents`. That blocks until an
+SDL event arrives, a task pool queues a main-thread completion
+(`SDLEventManager::wakeWaitingThread`, called from `TaskPool`), or
+`Config::Window::MINIMIZED_EVENT_WAIT_MS` elapses. The rest of the loop still runs on
+each wake-up: frame start and end events, `Kernel::idle` and the present of an empty
+frame. The wait only stops the loop from spinning a core while nothing changes.
 
 ## Sizes and units
 

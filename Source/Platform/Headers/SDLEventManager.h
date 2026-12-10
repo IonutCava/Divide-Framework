@@ -43,10 +43,13 @@ namespace Divide {
         static void registerListener(SDLEventListener& listener);
         static void unregisterListener(const SDLEventListener& listener);
         static void pollEvents();
-        /// Blocks until an event arrives or the timeout elapses, then dispatches everything pending
+        /// Blocks until an event arrives, wakeWaitingThread() is called or the timeout elapses, then dispatches everything pending
         static void waitForEvents( I32 timeoutMS );
+        /// Ends a waitForEvents() call early. Cheap when nothing is waiting; safe from any thread
+        static void wakeWaitingThread() noexcept;
 
     private:
+        static std::atomic_bool s_waiting;
         static SharedMutex s_eventListenerLock;
         static vector<SDLEventListener*> s_eventListeners;
     };

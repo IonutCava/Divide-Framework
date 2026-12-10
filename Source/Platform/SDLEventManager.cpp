@@ -5,6 +5,7 @@
 
 namespace Divide {
 
+    std::atomic_bool SDLEventManager::s_waiting{ false };
     SharedMutex SDLEventManager::s_eventListenerLock;
     NO_DESTROY vector<SDLEventListener*> SDLEventManager::s_eventListeners;
 
@@ -63,9 +64,22 @@ namespace Divide {
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::IO );
 
+        s_waiting.store( true, std::memory_order_release );
         auto ret = SDL_WaitEventTimeout( nullptr, timeoutMS );
         DIVIDE_UNUSED( ret );
+        s_waiting.store( false, std::memory_order_release );
 
         pollEvents();
+    }
+
+    void SDLEventManager::wakeWaitingThread() noexcept
+    {
+        if ( s_waiting.load( std::memory_order_relaxed ) && s_waiting.exchange( false, std::memory_order_acq_rel ) )
+        {
+            SDL_Event wakeEvent{};
+            wakeEvent.type = SDL_EVENT_USER;
+            auto ret = SDL_PushEvent( &wakeEvent );
+            DIVIDE_UNUSED( ret );
+        }
     }
 }; //namespace Divide
