@@ -339,7 +339,7 @@ namespace Divide
 
         void ApplyUnscaledEditorTheme( const I32 themeIndex )
         {
-            if ( themeIndex != EditorTheme::DIVIDE_DARK )
+            if ( themeIndex >= 0 && themeIndex < ImGuiStyle_Count )
             {
                 ImGui::ResetStyle( themeIndex );
                 return;
@@ -369,7 +369,6 @@ namespace Divide
             style.GrabRounding = 4.f;
             style.TabRounding = 4.f;
             style.DisabledAlpha = 0.4f;
-            style.WindowMenuButtonPosition = ImGuiDir_Right;
 
             const auto rgb = []( const U32 hex, const F32 alpha = 1.f )
             {

@@ -774,6 +774,7 @@ namespace Divide
 
         ImGuiContext*& gizmoContext = _imguiContexts[to_base( ImGuiContextType::Gizmo )];
         gizmoContext = ImGui::CreateContext( io.Fonts );
+        gizmoContext->Style.FontScaleDpi = editorContext->Style.FontScaleDpi;
         if ( RenderSmokeTest::Enabled() )
         {
             gizmoContext->IO.IniFilename = nullptr;
@@ -1452,8 +1453,8 @@ namespace Divide
             ScopedImGuiContext dpiCtxSwitch(ctx);
             ctx->Style.FontScaleDpi = _queuedDPIValue;
             Util::ApplyEditorTheme(_currentTheme);
+            _imguiContexts[to_base( ImGuiContextType::Gizmo )]->Style.FontScaleDpi = _queuedDPIValue;
             _queuedDPIValue = -1.f;
-
         }
 
         ScopedImGuiContext ctxSwitch(ctx);
@@ -3027,7 +3028,8 @@ namespace Divide
             const XML::Node pt = document.root();
             _showMemoryEditor = pt.child("editor").child("showMemEditor").value(false);
             _showSampleWindow = pt.child("editor").child("showSampleWindow").value(false);
-            _currentTheme = pt.child("editor").child("themeIndex").value( _currentTheme );
+            const I32 savedTheme = pt.child("editor").child("themeIndex").value( _currentTheme );
+            _currentTheme = savedTheme >= 0 && savedTheme < EditorTheme::COUNT ? savedTheme : EditorTheme::DIVIDE_DARK;
             Util::ApplyEditorTheme( _currentTheme );
             _externalTextEditorPath = ResourcePath { pt.child("editor").child("textEditor").textOr("notepad") };
             if ( _lastOpenSceneName == string{ pt.child("editor").child("lastOpenSceneName").textOr("") } )
