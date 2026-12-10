@@ -646,12 +646,12 @@ namespace Divide
         CHECK_FALSE( IsSamePose( position, rotation, position, rotated, positionTolerance, rotationTolerance ) );
     }
 
-    TEST_CASE( "Physics capacities default to the existing values", "[physics][configuration]" )
+    TEST_CASE( "Physics capacities default to 4096", "[physics][configuration]" )
     {
         const Configuration config{};
-        CHECK( config.physics.maxBodies == 1024u );
-        CHECK( config.physics.maxBodyPairs == 1024u );
-        CHECK( config.physics.maxContactConstraints == 1024u );
+        CHECK( config.physics.maxBodies == 4096u );
+        CHECK( config.physics.maxBodyPairs == 4096u );
+        CHECK( config.physics.maxContactConstraints == 4096u );
     }
 
     TEST_CASE( "Physics capacities round-trip through the global configuration XML", "[physics][configuration][xml]" )
@@ -762,9 +762,9 @@ namespace Divide
             };
             REQUIRE( initResult == ErrorCode::NO_ERR );
             const PhysicsBodyCounts counts = jolt.bodyCounts();
-            CHECK( counts._bodyCap == 1024u );
-            CHECK( counts._pairCap == 1024u );
-            CHECK( counts._contactCap == 1024u );
+            CHECK( counts._bodyCap == 4096u );
+            CHECK( counts._pairCap == 4096u );
+            CHECK( counts._contactCap == 4096u );
             CHECK( counts._bodies == 0u );
         }
 

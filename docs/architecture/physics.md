@@ -223,7 +223,7 @@ to dynamic makes it fall under gravity.
   `QUAD_3D`), terrain and water in `Source/Scenes/Scene.cpp`, on every submesh in
   `Mesh::addSubMeshNode` (`Source/Geometry/Shapes/Mesh.cpp`), and on WarScene units.
   Nodes the backend does not support keep the component but get no body.
-- Once `GetMaxBodies()` (the configured body capacity, 1024 by default) is reached, `createRigidActor` returns before building a
+- Once `GetMaxBodies()` (the configured body capacity, 4096 by default) is reached, `createRigidActor` returns before building a
   shape and logs one warning; the remaining nodes get no collider until bodies are freed.
   The warning re-arms once a body can be created again, so the next time the capacity is
   reached is logged too.
@@ -235,13 +235,13 @@ yet fails a run when they are missed.
 
 - **Frame time (aspirational):** at most 1.0 ms mean and 2.0 ms max of physics CPU
   time per present (`stepMS`, `syncMS`, and `writeBackMS`, summed across Kernel ticks)
-  with up to 1024 bodies. This bound has not been measured under a 1024-body load. The
+  with up to 4096 bodies. This bound has not been measured under a 4096-body load. The
   harnessed scene today is `TestPhysics` (about 35 rigid bodies with the colliding
   stacks). Sync and write-back scale with body count times hierarchy depth; no fail
   threshold is wired yet.
 - **Memory:** a fixed 10 MiB `JPH::TempAllocatorImpl`, plus Jolt's body, pair and
   contact storage sized from `Configuration::Physics` (`maxBodies`, `maxBodyPairs`,
-  `maxContactConstraints`, 1024 each by default) at `PhysicsSystem::Init`. Contact constraints share
+  `maxContactConstraints`, 4096 each by default) at `PhysicsSystem::Init`. Contact constraints share
   that cap: a dense
   pile can drop contacts and bodies fall through even when step time looks fine. Nothing
   grows per frame: the active-body, write-back and wake arrays are reused members of
@@ -289,8 +289,9 @@ planned.
   (`Configuration::Physics` in `Source/Core/Headers/Configuration.h`, XML `physics.maxBodies`,
   `physics.maxBodyPairs`, `physics.maxContactConstraints` in the global config file), read
   once in `PhysicsJolt::initPhysicsAPI`. They are never scene settings and stay out of scene
-  XML, because one world cannot be resized per scene. Defaults stay at 1024 each until a
-  measured budget justifies more. At Jolt initialization, each configured value is clamped
+  XML, because one world cannot be resized per scene. Defaults are 4096 each, raised from 1024 so the
+  play-mode tools can fill a scene with thousands of spawned bodies; the frame-time budget at
+  that load is not measured yet. At Jolt initialization, each configured value is clamped
   to `[Config::Physics::MIN_CAPACITY, Config::Physics::MAX_CAPACITY]` (1 to 1,048,576) in the configuration itself and
   logged when out of range. XML serialization otherwise reads and writes these fields directly.
 - **Per-scene physics settings (implemented).** `PhysicsSceneSettings`
@@ -748,7 +749,7 @@ contact.
 
 At most `PLAY_TOOL_MAX_SPAWNED_NODES` (2048) spawned nodes exist per scene; the oldest is
 removed to make room. A spawn is skipped while the physics world is at its body capacity
-(`physics.maxBodies` in `config.xml`, 1024 by default), so filling the scene past that needs
+(`physics.maxBodies` in `config.xml`, 4096 by default), so filling the scene past that needs
 a higher capacity. Spawned nodes are never saved with the scene.
 
 **On-screen text.** A white `GUIText` at the top left of the screen always shows whether the
@@ -872,10 +873,10 @@ should avoid one body per instance.
   bodies are always static. The editor shows the terrain group read-only; a non-static
   group set from code or XML is ignored, the component keeps reporting `GROUP_STATIC`, and
   `RigidBodyComponent` logs one warning per terrain node.
-- Body capacities default to 1024 bodies/pairs/contacts and are configurable through the
+- Body capacities default to 4096 bodies/pairs/contacts and are configurable through the
   global `physics.*` config values. Contacts past the contact capacity are dropped, so
-  crowded stacks can fall through even under the body count limit. Raising defaults needs
-  measured budget evidence.
+  crowded stacks can fall through even under the body count limit. The 4096 defaults have
+  no measured frame-time budget yet.
 - The Solution Explorer's `Physics colliders` toggle is off by default and is not
   persisted. It draws Jolt collision shapes as depth-tested wireframes in the display
   pass, with Jolt's sleep colors (static grey, kinematic green, active dynamic yellow,

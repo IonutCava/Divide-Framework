@@ -140,7 +140,7 @@ namespace Physics
     constexpr U32 TERRAIN_HEIGHTFIELD_BLOCK_SIZE = 4u;
     constexpr U32 TERRAIN_HEIGHTFIELD_SAMPLE_BITS = 16u;
     constexpr F32 TERRAIN_HEIGHTFIELD_GRID_TOLERANCE = 0.001f;
-    constexpr U32 DEFAULT_CAPACITY = 1024u;
+    constexpr U32 DEFAULT_CAPACITY = 4096u;
     constexpr U32 MIN_CAPACITY = 1u;
     constexpr U32 MAX_CAPACITY = 1u << 20;
 
