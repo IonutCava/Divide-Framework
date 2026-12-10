@@ -3,6 +3,7 @@
 #include "Headers/ShaderProgram.h"
 #include "Headers/GLSLToSPIRV.h"
 #include "Headers/SampledImageResolver.h"
+#include "Headers/WarmupCounters.h"
 
 #include "Managers/Headers/ProjectManager.h"
 
@@ -657,6 +658,10 @@ namespace Divide
                           toMS( stats._binaryHitUS ),
                           toMS( stats._binaryMissUS ),
                           stats._variantsPruned.load( std::memory_order_relaxed ) );
+
+        std::array<char, 768> warmupLine{};
+        const std::string_view warmup = Warmup::FormatReport( Warmup::GetCounters().report(), warmupLine );
+        Console::printfn( "[ShaderCache] {}", warmup );
     }
 
     bool ShaderProgram::RefreshSourceHash( const ResourcePath& directory, const std::string_view fileName )
@@ -1309,6 +1314,7 @@ namespace Divide
         hashMap<U64, PerFileShaderData> loadDataByFile{};
         if ( loadInternal( loadDataByFile, false ))
         {
+            Warmup::GetCounters().programLoaded();
             return CachedResource::load( context );
         }
 
