@@ -133,7 +133,10 @@ namespace Divide
         {
             ThrowingConstructed()
             {
-                throw std::runtime_error( "constructor failure" );
+                if ( UnitTests::ThrowingDoublesEnabled() )
+                {
+                    throw std::runtime_error( "constructor failure" );
+                }
             }
 
             U32 _value{ 0u };

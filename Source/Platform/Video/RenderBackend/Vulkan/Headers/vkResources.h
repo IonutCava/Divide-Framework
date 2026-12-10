@@ -94,6 +94,9 @@ enum class QueueType : U8
     COUNT
 };
 
+/// One submit serial per immediate command context, indexed by QueueType
+using VKImmediateSerials = std::array<U64, to_base( QueueType::COUNT )>;
+
 struct VKQueue {
     VkQueue _queue{};
     VkCommandPool _pool{ VK_NULL_HANDLE };
@@ -240,7 +243,20 @@ struct VKImmediateCmdContext
 
     void flushCommandBuffer( FlushCallback&& function, const char* scopeName, bool waitForFinish = false );
 
+    /// Serial of the newest flushCommandBuffer call. It advances before the callback records, so resources
+    /// retired from inside the callback are covered by the submission that uses them.
+    [[nodiscard]] U64 submitSerial() const noexcept { return _submitSerial.load( std::memory_order_acquire ); }
+
+    /// Polls the fences of submissions made without waiting (vkGetFenceStatus) and returns the newest serial
+    /// at or below which every submission is complete. Never blocks: while another thread is inside
+    /// flushCommandBuffer (possibly waiting on a fence) it returns the last value it computed.
+    [[nodiscard]] U64 pollCompletedSerial();
+
+    /// Newest serial at or below which every submission is complete, given the slots whose fences are still pending.
+    [[nodiscard]] static U64 CompletedSerial( U64 submitSerial, const std::array<U64, BUFFER_COUNT>& bufferSerials, U8 pendingMask ) noexcept;
+
   private:
+    U64 refreshCompletedSerialLocked();
 
     VKDevice& _context;
     const Configuration& _config;
@@ -253,8 +269,12 @@ struct VKImmediateCmdContext
 
     std::array<VkFence, BUFFER_COUNT> _bufferFences;
     std::array<VkCommandBuffer, BUFFER_COUNT> _commandBuffers;
+    std::array<U64, BUFFER_COUNT> _bufferSerials{};
+    std::atomic<U64> _submitSerial{ 0u };
+    std::atomic<U64> _completedSerial{ 0u };
     U64 _wrapCounter{ 0u };
     U8 _bufferIndex{ 0u };
+    U8 _unobservedFenceMask{ 0u };
 };
 
 FWD_DECLARE_MANAGED_STRUCT( VKImmediateCmdContext );
@@ -362,6 +382,8 @@ struct VKStateTracker
     void setDefaultState();
 
     VKImmediateCmdContext* IMCmdContext( QueueType type ) const;
+    [[nodiscard]] VKImmediateSerials immediateSubmitSerials() const noexcept;
+    [[nodiscard]] VKImmediateSerials pollImmediateCompletedSerials() const;
 
     VKDevice* _device{ nullptr };
     VKImmediateSubmitStatus _immediateSubmitStatus{};
@@ -418,15 +440,27 @@ struct VKDeletionQueue
         COUNT = 1
     };
 
-    void push( QueuedItem&& function );
+    /// pendingSerials: the submit serial of every immediate command context that may still reference the resource
+    void push( QueuedItem&& function, const VKImmediateSerials& pendingSerials = {} );
     void flush( VkDevice device, bool force = false );
-    void onFrameEnd();
+    struct Backlog
+    {
+        size_t _pending{ 0u };
+        size_t _waitingOnImmediateWork{ 0u };
+    };
+
+    /// Counts one frame down for every entry whose recorded immediate submissions have all completed.
+    /// Entries still waiting on immediate work keep their frame count.
+    Backlog onFrameEnd( const VKImmediateSerials& completedSerials = {} );
 
     [[nodiscard]] bool empty() const;
+
+    [[nodiscard]] static bool ImmediateWorkCompleted( const VKImmediateSerials& recordedSerials, const VKImmediateSerials& completedSerials ) noexcept;
 
     struct Entry
     {
         QueuedItem _callback;
+        VKImmediateSerials _immediateSerials{};
         U8 _framesLeft{ 0u };
     };
 
