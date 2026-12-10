@@ -1284,28 +1284,35 @@ namespace Divide
             }
         };
 
-        const auto physicsToolsHold = [this]( const InputParams params )
+        const auto physicsToolsToggle = [this]( const InputParams params )
         {
             if constexpr ( Config::Build::ENABLE_EDITOR )
             {
-                _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).hold( true );
+                _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).toggleEnabled();
             }
-        };
-        const auto physicsToolsRelease = [this]( const InputParams params )
-        {
-            _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).hold( false );
         };
         const auto physicsToolsToggleMode = [this]( const InputParams params )
         {
             _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).toggleMode();
         };
-        const auto physicsToolsSpawnBox = [this]( const InputParams params )
+        const auto physicsToolsSpawn = [this]( const InputParams params, const PhysicsPlayTools::SpawnShape shape )
         {
-            _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).requestSpawn( PhysicsPlayTools::SpawnShape::BOX );
+            if ( physicsToolsCanSpawn() )
+            {
+                _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).requestSpawn( shape );
+            }
         };
-        const auto physicsToolsSpawnBall = [this]( const InputParams params )
+        const auto physicsToolsSpawnBox = [physicsToolsSpawn]( const InputParams params )
         {
-            _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).requestSpawn( PhysicsPlayTools::SpawnShape::BALL );
+            physicsToolsSpawn( params, PhysicsPlayTools::SpawnShape::BOX );
+        };
+        const auto physicsToolsSpawnBall = [physicsToolsSpawn]( const InputParams params )
+        {
+            physicsToolsSpawn( params, PhysicsPlayTools::SpawnShape::BALL );
+        };
+        const auto physicsToolsSpawnGrenade = [physicsToolsSpawn]( const InputParams params )
+        {
+            physicsToolsSpawn( params, PhysicsPlayTools::SpawnShape::GRENADE );
         };
 
         InputActionList& actions = _input->actionList();
@@ -1347,11 +1354,11 @@ namespace Divide
         ret = actions.registerInputAction( actionID++, toggleConsole ) && ret;          // 33
         ret = actions.registerInputAction( actionID++, dragSelectBegin ) && ret;        // 34
         ret = actions.registerInputAction( actionID++, dragSelectEnd ) && ret;          // 35
-        ret = actions.registerInputAction( actionID++, physicsToolsHold ) && ret;       // 36
-        ret = actions.registerInputAction( actionID++, physicsToolsRelease ) && ret;    // 37
-        ret = actions.registerInputAction( actionID++, physicsToolsToggleMode ) && ret; // 38
-        ret = actions.registerInputAction( actionID++, physicsToolsSpawnBox ) && ret;   // 39
-        ret = actions.registerInputAction( actionID++, physicsToolsSpawnBall ) && ret;  // 40
+        ret = actions.registerInputAction( actionID++, physicsToolsToggle ) && ret;       // 36
+        ret = actions.registerInputAction( actionID++, physicsToolsToggleMode ) && ret;   // 37
+        ret = actions.registerInputAction( actionID++, physicsToolsSpawnBox ) && ret;     // 38
+        ret = actions.registerInputAction( actionID++, physicsToolsSpawnBall ) && ret;    // 39
+        ret = actions.registerInputAction( actionID++, physicsToolsSpawnGrenade ) && ret; // 40
 
         DIVIDE_ASSERT( ret );
 
@@ -1715,7 +1722,7 @@ namespace Divide
         const PlayerIndex idx = player->index();
 
         lockCameraToPlayerMouse( idx, false, CameraUnlockCursor::LEAVE_IN_PLACE );
-        _physicsPlayTools->player( idx ).hold( false );
+        _physicsPlayTools->player( idx ).enable( false );
         _physicsPlayTools->endPlayer( idx );
 
         input()->onPlayerRemove( idx );
@@ -2034,7 +2041,7 @@ namespace Divide
                 {
                     state()->playerState( player->index() ).resetMoveDirections();
                     endDragSelection( player->index(), false );
-                    _physicsPlayTools->player( player->index() ).hold( false );
+                    _physicsPlayTools->player( player->index() ).releaseGrab();
                     _physicsPlayTools->endPlayer( player->index() );
                 }
             }
@@ -2606,6 +2613,19 @@ namespace Divide
             }
             const Editor& editor = _context.editor();
             return !editor.running() || !editor.isHovered();
+        }
+        else
+        {
+            return false;
+        }
+    }
+
+    bool Scene::physicsToolsCanSpawn() const
+    {
+        if constexpr( Config::Build::ENABLE_EDITOR )
+        {
+            const Editor& editor = _context.editor();
+            return !editor.running() || editor.windowFocusState()._hoveredScenePreview;
         }
         else
         {

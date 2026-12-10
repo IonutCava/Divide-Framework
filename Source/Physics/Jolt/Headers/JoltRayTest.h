@@ -125,6 +125,21 @@ namespace Divide
         };
         [[nodiscard]] static DragProbe probePlayToolDrags(PhysicsJolt& backend);
 
+        struct RadialImpulseProbe
+        {
+            /// Speeds after one 8 m blast of 20000 N*s at 2 m, 6 m and 12 m from 1000 kg boxes
+            F32 _nearSpeed = 0.f;
+            F32 _farSpeed = 0.f;
+            F32 _outsideSpeed = F32_MAX;
+            /// Speed of the near box after a second blast capped at 1 m/s
+            F32 _cappedSpeed = F32_MAX;
+            /// Bodies the first blast pushed; the static box in range is not one
+            U32 _bodiesPushed = 0u;
+            bool _pushesOutward = false;
+            bool _valid = false;
+        };
+        [[nodiscard]] static RadialImpulseProbe probeRadialImpulse(PhysicsJolt& backend);
+
         static constexpr size_t SHAPE_CACHE_HEADER_SIZE = 48u;
         static constexpr size_t SHAPE_CACHE_VERSION_OFFSET = 4u;
         static constexpr size_t SHAPE_CACHE_CHECKSUM_OFFSET = 40u;

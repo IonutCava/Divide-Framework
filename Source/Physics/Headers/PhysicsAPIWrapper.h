@@ -205,6 +205,9 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 
     /// Impulse (N*s) at a world point on the node's dynamic body. False when the node has no dynamic body in the world.
     [[nodiscard]] virtual bool applyImpulse(const SceneGraphNode& node, const float3& impulse, const float3& worldPoint);
+    /// Pushes every dynamic body and character within radius of centre away from it, with peakImpulse (N*s) at the
+    /// centre falling off linearly to 0 at the radius, and at most maxSpeedChange (m/s) per body. Returns how many it pushed.
+    virtual U32 applyRadialImpulse(const float3& centre, F32 radius, F32 peakImpulse, F32 maxSpeedChange);
     /// False when the node has no dynamic body in the world
     [[nodiscard]] virtual bool setLinearVelocity(const SceneGraphNode& node, const float3& velocity);
     /// Starts dragging the node's dynamic body by worldPoint in a slot below Config::Physics::PLAY_TOOL_MAX_DRAGS,

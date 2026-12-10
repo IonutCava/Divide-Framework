@@ -74,6 +74,7 @@ public:
     [[nodiscard]] PhysicsCharacter* createCharacter(SceneGraphNode* node, CharacterControllerComponent& parentComp) override;
     [[nodiscard]] PhysicsBodyCounts bodyCounts() const override;
     [[nodiscard]] bool applyImpulse(const SceneGraphNode& node, const float3& impulse, const float3& worldPoint) override;
+    U32 applyRadialImpulse(const float3& centre, F32 radius, F32 peakImpulse, F32 maxSpeedChange) override;
     [[nodiscard]] bool setLinearVelocity(const SceneGraphNode& node, const float3& velocity) override;
     [[nodiscard]] bool beginDrag(U8 slot, const SceneGraphNode& node, const float3& worldPoint) override;
     void dragTarget(U8 slot, const float3& target, PhysicsDragMode mode) override;

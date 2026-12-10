@@ -217,6 +217,7 @@ class Scene : public Resource, public PlatformContextComponent {
         void beginDragSelection(PlayerIndex idx, int2 mousePos);
         /// True while the player's physics play tool takes mouse presses, and the cursor is not over an editor window
         [[nodiscard]] bool physicsToolsOwnMouse(PlayerIndex idx) const;
+        [[nodiscard]] bool physicsToolsCanSpawn() const;
         /// Returns true if the gesture left the player with a selection it made or confirmed.
         bool endDragSelection(PlayerIndex idx, bool clearSelection);
         /// Called only when a drag-select input gesture ends with a selection it made.

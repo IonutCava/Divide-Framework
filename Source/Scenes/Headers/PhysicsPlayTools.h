@@ -50,6 +50,7 @@ namespace Divide
         {
             BOX = 0,
             BALL,
+            GRENADE,
             COUNT
         };
 
@@ -65,16 +66,17 @@ namespace Divide
             I32 _pendingWheel = 0;
             PhysicsDragMode _mode = PhysicsDragMode::SPRING;
             SpawnShape _pendingSpawn = SpawnShape::COUNT;
-            bool _held = false;
+            bool _enabled = false;
             bool _grabRequested = false;
             bool _pokeRequested = false;
             bool _grabbingCharacter = false;
 
             [[nodiscard]] bool grabbing() const noexcept { return _grabbedNode != -1; }
             /// While true, mouse buttons and the wheel drive the tool instead of selection, camera look and zoom
-            [[nodiscard]] bool ownsMouse() const noexcept { return _held || grabbing() || _grabRequested; }
+            [[nodiscard]] bool ownsMouse() const noexcept { return _enabled || grabbing() || _grabRequested; }
 
-            void hold(bool state) noexcept;
+            void enable(bool state) noexcept;
+            void toggleEnabled() noexcept { enable(!_enabled); }
             /// Left button press: a grab is attempted at the next fixed step
             void pressGrab(int2 cursor) noexcept;
             /// Left button release: ends the grab, or cancels one not attempted yet
@@ -109,12 +111,19 @@ namespace Divide
         void endPlayer(PlayerIndex idx);
         void endAll();
 
+        /// Spawned nodes that still exist, including live grenades
+        [[nodiscard]] U32 spawnedCount() const noexcept { return _spawnedCount; }
+
     private:
         struct SpawnedNode
         {
             float3 _launchVelocity{ 0.f, 0.f, 0.f };
             I64 _guid = -1;
+            /// Simulated time left before a grenade explodes; 0 for boxes and balls
+            U64 _fuseUS = 0u;
             bool _launched = false;
+            bool _grenade = false;
+            bool _exploded = false;
         };
 
         [[nodiscard]] SceneGraphNode* pick(PlayerIndex idx, int2 cursor, float3& hitPointOut, float3& rayDirectionOut);
@@ -124,6 +133,10 @@ namespace Divide
         void updateGrab(PlayerIndex idx, PlayerState& state, F32 deltaTimeSec);
         void spawn(PlayerIndex idx, SpawnShape shape);
         void launchSpawned();
+        void tickGrenades(U64 deltaTimeUS);
+        /// Removes exploded grenades; structural, so it runs at frame start
+        void removeExploded();
+        void releaseSpawnSlot(SpawnedNode& slot);
         void refreshHud();
 
         Scene& _parentScene;
@@ -136,8 +149,10 @@ namespace Divide
             I64 _grabbedNode = -1;
             I32 _holdDecimetres = 0;
             I32 _impulse = 0;
+            U32 _spawned = 0u;
+            U32 _lastExplosionBodies = U32_MAX;
             PhysicsDragMode _mode = PhysicsDragMode::COUNT;
-            bool _visible = false;
+            bool _enabled = false;
 
             [[nodiscard]] bool operator==(const HudKey&) const noexcept = default;
         };
@@ -145,6 +160,9 @@ namespace Divide
         HudKey _hudKey{};
         U32 _nextSpawnSlot = 0u;
         U32 _spawnCounter = 0u;
+        U32 _spawnedCount = 0u;
+        /// Bodies and characters the last grenade pushed; U32_MAX before the first explosion
+        U32 _lastExplosionBodies = U32_MAX;
         bool _hudCreated = false;
     };
 

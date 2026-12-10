@@ -34,6 +34,11 @@ namespace Divide
         return false;
     }
 
+    U32 PhysicsAPIWrapper::applyRadialImpulse([[maybe_unused]] const float3& centre, [[maybe_unused]] const F32 radius, [[maybe_unused]] const F32 peakImpulse, [[maybe_unused]] const F32 maxSpeedChange)
+    {
+        return 0u;
+    }
+
     bool PhysicsAPIWrapper::setLinearVelocity([[maybe_unused]] const SceneGraphNode& node, [[maybe_unused]] const float3& velocity)
     {
         return false;

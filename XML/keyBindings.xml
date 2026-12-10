@@ -40,11 +40,11 @@
 <action id="33" name="toggle console" />
 <action id="34" name="drag select begin" />
 <action id="35" name="drag select end" />
-<action id="36" name="physics tools hold" />
-<action id="37" name="physics tools release" />
-<action id="38" name="physics tools toggle drag mode" />
-<action id="39" name="physics tools spawn box" />
-<action id="40" name="physics tools spawn ball" />
+<action id="36" name="physics tools toggle" />
+<action id="37" name="physics tools toggle drag mode" />
+<action id="38" name="physics tools spawn box" />
+<action id="39" name="physics tools spawn ball" />
+<action id="40" name="physics tools spawn grenade" />
 </actions>
 
 <!--
@@ -81,10 +81,11 @@ e.g.: <key actionDown="1,3,4,5" actionUp="2" modifier="LCtrl">KEY</key> =? actio
 <key actionUp="31">F11</key>
 <key actionUp="32" modifier="LCtrl,LShift">F11</key>
 <key actionUp="33">`</key>
-<key actionDown="36" actionUp="37">G</key>
-<key actionUp="38">T</key>
-<key actionUp="39">B</key>
-<key actionUp="40">N</key>
+<key actionUp="36">G</key>
+<key actionUp="37">T</key>
+<key actionUp="38">B</key>
+<key actionUp="39">N</key>
+<key actionUp="40">H</key>
 </keys>
 
 <!-- Only a single mouse is supported (and a maximum of 8 buttons)! -->

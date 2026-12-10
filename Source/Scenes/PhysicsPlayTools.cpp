@@ -4,6 +4,7 @@
 
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Editor/Headers/Editor.h"
 #include "ECS/Components/Headers/CharacterControllerComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
@@ -41,9 +42,9 @@ namespace Divide
         }
     }
 
-    void PhysicsPlayTools::PlayerState::hold(const bool state) noexcept
+    void PhysicsPlayTools::PlayerState::enable(const bool state) noexcept
     {
-        _held = state;
+        _enabled = state;
         if (!state)
         {
             releaseGrab();
@@ -55,7 +56,7 @@ namespace Divide
 
     void PhysicsPlayTools::PlayerState::pressGrab(const int2 cursor) noexcept
     {
-        if (_held)
+        if (_enabled)
         {
             _cursor = cursor;
             _grabRequested = true;
@@ -70,7 +71,7 @@ namespace Divide
 
     void PhysicsPlayTools::PlayerState::poke(const int2 cursor) noexcept
     {
-        if (_held)
+        if (_enabled)
         {
             _cursor = cursor;
             _pokeRequested = true;
@@ -79,7 +80,7 @@ namespace Divide
 
     void PhysicsPlayTools::PlayerState::wheel(const I32 ticks) noexcept
     {
-        if (_held || grabbing())
+        if (_enabled || grabbing())
         {
             _pendingWheel += ticks;
         }
@@ -87,7 +88,7 @@ namespace Divide
 
     void PhysicsPlayTools::PlayerState::toggleMode() noexcept
     {
-        if (_held)
+        if (_enabled)
         {
             _mode = _mode == PhysicsDragMode::SPRING ? PhysicsDragMode::CARRY : PhysicsDragMode::SPRING;
         }
@@ -95,7 +96,7 @@ namespace Divide
 
     void PhysicsPlayTools::PlayerState::requestSpawn(const SpawnShape shape) noexcept
     {
-        if (_held)
+        if (_enabled)
         {
             _pendingSpawn = shape;
         }
@@ -212,7 +213,7 @@ namespace Divide
         }
 
         hitPointOut = origin + rayDirectionOut * nearest->dist;
-        return _parentScene.sceneGraph()->findNode(nearest->sgnGUID);
+        return _parentScene.sceneGraph()->findNodeByGUID(nearest->sgnGUID);
     }
 
     void PhysicsPlayTools::beginGrab(const PlayerIndex idx, PlayerState& state)
@@ -269,7 +270,7 @@ namespace Divide
 
     void PhysicsPlayTools::updateGrab(const PlayerIndex idx, PlayerState& state, const F32 deltaTimeSec)
     {
-        SceneGraphNode* node = _parentScene.sceneGraph()->findNode(state._grabbedNode);
+        SceneGraphNode* node = _parentScene.sceneGraph()->findNodeByGUID(state._grabbedNode);
         float3 origin, direction;
         if (node == nullptr || !cursorRay(idx, state._cursor, origin, direction))
         {
@@ -332,6 +333,7 @@ namespace Divide
         }
 
         launchSpawned();
+        tickGrenades(deltaTimeUS);
     }
 
     void PhysicsPlayTools::launchSpawned()
@@ -343,15 +345,65 @@ namespace Divide
                 continue;
             }
 
-            const SceneGraphNode* node = _parentScene.sceneGraph()->findNode(spawned._guid);
+            const SceneGraphNode* node = _parentScene.sceneGraph()->findNodeByGUID(spawned._guid);
             if (node == nullptr)
             {
                 spawned = {};
+                --_spawnedCount;
                 continue;
             }
 
             spawned._launched = _parentScene.context().pfx().setLinearVelocity(*node, spawned._launchVelocity);
         }
+    }
+
+    void PhysicsPlayTools::tickGrenades(const U64 deltaTimeUS)
+    {
+        for (SpawnedNode& spawned : _spawned)
+        {
+            if (!spawned._grenade || spawned._exploded || spawned._guid == -1)
+            {
+                continue;
+            }
+
+            if (spawned._fuseUS > deltaTimeUS)
+            {
+                spawned._fuseUS -= deltaTimeUS;
+                continue;
+            }
+
+            spawned._fuseUS = 0u;
+            spawned._exploded = true;
+            const SceneGraphNode* node = _parentScene.sceneGraph()->findNodeByGUID(spawned._guid);
+            if (node != nullptr)
+            {
+                _lastExplosionBodies = _parentScene.context().pfx().applyRadialImpulse(FeetOf(*node),
+                                                                                         Config::Physics::PLAY_TOOL_EXPLOSION_RADIUS,
+                                                                                         Config::Physics::PLAY_TOOL_EXPLOSION_IMPULSE,
+                                                                                         Config::Physics::PLAY_TOOL_EXPLOSION_MAX_SPEED_CHANGE);
+            }
+        }
+    }
+
+    void PhysicsPlayTools::removeExploded()
+    {
+        for (SpawnedNode& spawned : _spawned)
+        {
+            if (spawned._exploded)
+            {
+                releaseSpawnSlot(spawned);
+            }
+        }
+    }
+
+    void PhysicsPlayTools::releaseSpawnSlot(SpawnedNode& slot)
+    {
+        if (slot._guid != -1)
+        {
+            DIVIDE_UNUSED(_parentScene.sceneGraph()->removeNode(slot._guid));
+            --_spawnedCount;
+        }
+        slot = {};
     }
 
     void PhysicsPlayTools::spawn(const PlayerIndex idx, const SpawnShape shape)
@@ -362,27 +414,29 @@ namespace Divide
             return;
         }
 
-        SpawnedNode& slot = _spawned[_nextSpawnSlot];
-        _nextSpawnSlot = (_nextSpawnSlot + 1u) % Config::Physics::PLAY_TOOL_MAX_SPAWNED_NODES;
-        if (slot._guid != -1)
+        bool simulationPaused = false;
+        if constexpr (Config::Build::ENABLE_EDITOR)
         {
-            DIVIDE_UNUSED(_parentScene.sceneGraph()->removeNode(slot._guid));
-            slot = {};
+            const Editor& editor = _parentScene.context().editor();
+            simulationPaused = editor.running() && editor.simulationPaused();
         }
 
-        const string nodeName = Util::StringFormat("PhysicsToolSpawn_{}", _spawnCounter++);
+        const PhysicsBodyCounts bodies = _parentScene.context().pfx().bodyCounts();
+        if (bodies._bodyCap > 0u && bodies._bodies >= bodies._bodyCap)
+        {
+            return;
+        }
+
+        SpawnedNode& slot = _spawned[_nextSpawnSlot];
+        _nextSpawnSlot = (_nextSpawnSlot + 1u) % Config::Physics::PLAY_TOOL_MAX_SPAWNED_NODES;
+        releaseSpawnSlot(slot);
+
+        const string nodeName = Util::StringFormat(shape == SpawnShape::GRENADE ? "PhysicsToolGrenade_{}" : "PhysicsToolSpawn_{}", _spawnCounter++);
 
         SceneNodeHandle handle{};
         Handle<Material> materialHandle = INVALID_HANDLE<Material>;
-        if (shape == SpawnShape::BALL)
-        {
-            ResourceDescriptor<Sphere3D> descriptor((nodeName + "_n").c_str());
-            descriptor.enumValue(Util::FLOAT_TO_UINT(Config::Physics::PLAY_TOOL_SPAWN_BALL_RADIUS));
-            const Handle<Sphere3D> sphere = CreateResource(descriptor);
-            materialHandle = Get(sphere)->getMaterialTemplate();
-            handle = FromHandle(sphere);
-        }
-        else
+        F32 boundingRadius = 0.f;
+        if (shape == SpawnShape::BOX)
         {
             constexpr F32 side = Config::Physics::PLAY_TOOL_SPAWN_BOX_SIZE;
             ResourceDescriptor<Box3D> descriptor((nodeName + "_n").c_str());
@@ -390,11 +444,22 @@ namespace Divide
             const Handle<Box3D> box = CreateResource(descriptor);
             materialHandle = Get(box)->getMaterialTemplate();
             handle = FromHandle(box);
+            boundingRadius = side * 0.5f * std::sqrt(3.f);
+        }
+        else
+        {
+            const F32 radius = shape == SpawnShape::GRENADE ? Config::Physics::PLAY_TOOL_GRENADE_RADIUS : Config::Physics::PLAY_TOOL_SPAWN_BALL_RADIUS;
+            ResourceDescriptor<Sphere3D> descriptor((nodeName + "_n").c_str());
+            descriptor.enumValue(Util::FLOAT_TO_UINT(radius));
+            const Handle<Sphere3D> sphere = CreateResource(descriptor);
+            materialHandle = Get(sphere)->getMaterialTemplate();
+            handle = FromHandle(sphere);
+            boundingRadius = radius;
         }
 
         ResourcePtr<Material> material = Get(materialHandle);
         material->properties().shadingMode(ShadingMode::PBR_MR);
-        material->properties().baseColour(FColour4(0.55f, 0.55f, 0.55f, 1.f));
+        material->properties().baseColour(shape == SpawnShape::GRENADE ? FColour4(0.85f, 0.1f, 0.05f, 1.f) : FColour4(0.55f, 0.55f, 0.55f, 1.f));
         material->properties().roughness(0.7f);
         material->properties().metallic(0.f);
 
@@ -408,22 +473,37 @@ namespace Divide
                                         to_base(ComponentType::RIGID_BODY) |
                                         to_base(ComponentType::RENDERING);
 
+        // Paused, the spawn rests against what the cursor points at so it can be stacked; running, it is thrown
+        float3 position = origin + direction * Config::Physics::PLAY_TOOL_SPAWN_DISTANCE;
+        if (simulationPaused)
+        {
+            float3 hitPoint, hitDirection;
+            position = pick(idx, _players[idx]._cursor, hitPoint, hitDirection) != nullptr
+                     ? hitPoint - direction * (boundingRadius + 0.01f)
+                     : origin + direction * Config::Physics::PLAY_TOOL_PLACE_DISTANCE;
+        }
+
         SceneGraphNode* node = _parentScene.sceneGraph()->getRoot()->addChildNode(nodeDescriptor);
         if (node == nullptr)
         {
             return;
         }
 
-        node->get<TransformComponent>()->setPosition(origin + direction * Config::Physics::PLAY_TOOL_SPAWN_DISTANCE);
+        node->get<TransformComponent>()->setPosition(position);
         node->get<RigidBodyComponent>()->physicsCollisionGroup(PhysicsGroup::GROUP_DYNAMIC);
 
+        ++_spawnedCount;
         slot._guid = node->getGUID();
-        slot._launchVelocity = direction * Config::Physics::PLAY_TOOL_SPAWN_SPEED;
-        slot._launched = false;
+        slot._launchVelocity = simulationPaused ? VECTOR3_ZERO : direction * Config::Physics::PLAY_TOOL_SPAWN_SPEED;
+        slot._launched = simulationPaused;
+        slot._grenade = shape == SpawnShape::GRENADE;
+        slot._fuseUS = slot._grenade ? Time::SecondsToMicroseconds<U64>(Config::Physics::PLAY_TOOL_GRENADE_FUSE_SECONDS) : 0u;
     }
 
     void PhysicsPlayTools::frameStarted()
     {
+        removeExploded();
+
         for (U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i)
         {
             PlayerState& state = _players[i];
@@ -446,8 +526,10 @@ namespace Divide
             ._grabbedNode = state._grabbedNode,
             ._holdDecimetres = to_I32(std::round(state._holdDistance * 10.f)),
             ._impulse = to_I32(std::round(state._impulse)),
+            ._spawned = _spawnedCount,
+            ._lastExplosionBodies = _lastExplosionBodies,
             ._mode = state._mode,
-            ._visible = state._held || state.grabbing()
+            ._enabled = state._enabled
         };
         if (_hudCreated && key == _hudKey)
         {
@@ -455,20 +537,20 @@ namespace Divide
         }
         _hudKey = key;
 
-        constexpr const char* bindings = "G + left mouse: grab and throw | G + right mouse: push | G + wheel: strength or distance | G + T: drag mode | G + B: box | G + N: ball";
-        string text;
+        string status;
         if (state.grabbing())
         {
-            const SceneGraphNode* node = _parentScene.sceneGraph()->findNode(state._grabbedNode);
-            text = Util::StringFormat("Physics tools (hold G) | Drag: {} | Impulse: {:.0f} N*s\n{}\nHolding [ {} ] at {:.1f} m",
-                                      ModeName(state._mode), state._impulse, bindings,
-                                      node != nullptr ? node->name().c_str() : "?", state._holdDistance);
+            const SceneGraphNode* node = _parentScene.sceneGraph()->findNodeByGUID(state._grabbedNode);
+            status = Util::StringFormat("Holding [ {} ] at {:.1f} m", node != nullptr ? node->name().c_str() : "?", state._holdDistance);
         }
-        else
+        else if (_lastExplosionBodies != U32_MAX)
         {
-            text = Util::StringFormat("Physics tools (hold G) | Drag: {} | Impulse: {:.0f} N*s\n{}\n{}",
-                                      ModeName(state._mode), state._impulse, bindings, key._visible ? "Tool active" : "");
+            status = Util::StringFormat("Last grenade pushed {} bodies", _lastExplosionBodies);
         }
+
+        const string text = Util::StringFormat("Physics tools: {} (G toggles) | Drag: {} | Impulse: {:.0f} N*s | Spawned: {}\n"
+                                               "Left mouse: grab and throw | Right mouse: push | Wheel: strength or distance | T: drag mode | B: box | N: ball | H: grenade\n{}",
+                                               state._enabled ? "ON" : "OFF", ModeName(state._mode), state._impulse, _spawnedCount, status);
 
         SceneGUIElements* gui = _parentScene.GUI().get();
         if (gui == nullptr)
@@ -496,7 +578,7 @@ namespace Divide
     {
         for (U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i)
         {
-            _players[i].hold(false);
+            _players[i].enable(false);
             endPlayer(i);
         }
     }

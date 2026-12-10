@@ -2673,6 +2673,24 @@ namespace Divide
 #endif
 
         [[nodiscard]] bool isSupported() const noexcept { return _character->IsSupported(); }
+
+        /// Explosion push: the speed change an impulse at the character's centre gives it, capped at maxSpeedChange
+        [[nodiscard]] bool applyRadialImpulse(const JPH::RVec3Arg centre, const F32 radius, const F32 peakImpulse, const F32 maxSpeedChange)
+        {
+            const JPH::RVec3 bodyCentre = _character->GetPosition() + JPH::Vec3(0.f, _settings._height * 0.5f, 0.f);
+            const JPH::Vec3 offset = JPH::Vec3(bodyCentre - centre);
+            const F32 distance = offset.Length();
+            if (distance >= radius)
+            {
+                return false;
+            }
+
+            const JPH::Vec3 direction = distance > 1e-4f ? offset / distance : JPH::Vec3::sAxisY();
+            const F32 speedChange = std::min(peakImpulse * (1.f - distance / radius) / _settings._mass, maxSpeedChange);
+            CharacterControllerComponent& component = getParent();
+            component.velocity(component.velocity() + fromJoltVec3(JPH::RVec3(direction * speedChange)));
+            return true;
+        }
         [[nodiscard]] JPH::BodyID innerBodyID() const noexcept { return _character->GetInnerBodyID(); }
         [[nodiscard]] const float3& position() const noexcept { return _lastPosition; }
 
@@ -2979,6 +2997,66 @@ namespace Divide
 
         bodyInterface.AddImpulse(bodyID, JPH::Vec3(toJoltVec3(impulse)), toJoltVec3(worldPoint));
         return true;
+    }
+
+    U32 PhysicsJolt::applyRadialImpulse(const float3& centre, const F32 radius, const F32 peakImpulse, const F32 maxSpeedChange)
+    {
+        if (_physicsSystem == nullptr || radius <= 0.f)
+        {
+            return 0u;
+        }
+
+        const JPH::RVec3 joltCentre = toJoltVec3(centre);
+        JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> collector;
+        _physicsSystem->GetBroadPhaseQuery().CollideSphere(JPH::Vec3(joltCentre), radius, collector,
+                                                           _physicsSystem->GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
+                                                           _physicsSystem->GetDefaultLayerFilter(Layers::MOVING));
+
+        U32 pushed = 0u;
+        JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
+        for (const JPH::BodyID bodyID : collector.mHits)
+        {
+            if (!IsDynamicInWorld(bodyInterface, bodyID))
+            {
+                continue;
+            }
+
+            const JPH::Vec3 offset = JPH::Vec3(bodyInterface.GetCenterOfMassPosition(bodyID) - joltCentre);
+            const F32 distance = offset.Length();
+            if (distance >= radius)
+            {
+                continue;
+            }
+
+            F32 inverseMass = 0.f;
+            {
+                const JPH::BodyLockRead lock(_physicsSystem->GetBodyLockInterface(), bodyID);
+                if (!lock.Succeeded())
+                {
+                    continue;
+                }
+                inverseMass = lock.GetBody().GetMotionProperties()->GetInverseMass();
+            }
+
+            const JPH::Vec3 direction = distance > 1e-4f ? offset / distance : JPH::Vec3::sAxisY();
+            F32 impulse = peakImpulse * (1.f - distance / radius);
+            if (inverseMass > 0.f)
+            {
+                impulse = std::min(impulse, maxSpeedChange / inverseMass);
+            }
+            bodyInterface.AddImpulse(bodyID, direction * impulse);
+            ++pushed;
+        }
+
+        for (PhysicsCharacterJolt* character : _characters)
+        {
+            if (character->applyRadialImpulse(joltCentre, radius, peakImpulse, maxSpeedChange))
+            {
+                ++pushed;
+            }
+        }
+
+        return pushed;
     }
 
     bool PhysicsJolt::setLinearVelocity(const SceneGraphNode& node, const float3& velocity)
@@ -4452,6 +4530,56 @@ namespace Divide
             float3 point{};
             result._endsWhenRemoved = !backend.dragGrabPoint(1u, point) && backend._drags[1]._bodyID.IsInvalid();
         }
+
+        result._valid = true;
+        return result;
+    }
+
+    PhysicsJoltRayTestAccess::RadialImpulseProbe PhysicsJoltRayTestAccess::probeRadialImpulse(PhysicsJolt& backend)
+    {
+        const JPH::ShapeRefC box = new JPH::BoxShape(JPH::Vec3::sReplicate(0.5f), 0.f);
+        auto& bodies = backend._physicsSystem->GetBodyInterface();
+
+        const auto createBody = [&](const JPH::EMotionType motion, const JPH::RVec3 position)
+        {
+            JPH::BodyCreationSettings settings(box.GetPtr(), position, JPH::Quat::sIdentity(), motion,
+                                               motion == JPH::EMotionType::Static ? Layers::NON_MOVING : Layers::MOVING);
+            settings.mLinearDamping = 0.f;
+            return bodies.CreateAndAddBody(settings, JPH::EActivation::Activate);
+        };
+
+        RadialImpulseProbe result{};
+        const JPH::BodyID nearID = createBody(JPH::EMotionType::Dynamic, JPH::RVec3(2.f, 0.f, 0.f));
+        const JPH::BodyID farID = createBody(JPH::EMotionType::Dynamic, JPH::RVec3(0.f, 0.f, 6.f));
+        const JPH::BodyID outsideID = createBody(JPH::EMotionType::Dynamic, JPH::RVec3(-12.f, 0.f, 0.f));
+        const JPH::BodyID staticID = createBody(JPH::EMotionType::Static, JPH::RVec3(0.f, 0.f, -3.f));
+        SCOPE_EXIT
+        {
+            for (const JPH::BodyID id : { nearID, farID, outsideID, staticID })
+            {
+                if (!id.IsInvalid())
+                {
+                    bodies.RemoveBody(id);
+                    bodies.DestroyBody(id);
+                }
+            }
+        };
+        if (nearID.IsInvalid() || farID.IsInvalid() || outsideID.IsInvalid() || staticID.IsInvalid())
+        {
+            return result;
+        }
+
+        result._bodiesPushed = backend.applyRadialImpulse(VECTOR3_ZERO, 8.f, 20000.f, 40.f);
+        const JPH::Vec3 nearVelocity = bodies.GetLinearVelocity(nearID);
+        result._nearSpeed = nearVelocity.Length();
+        result._pushesOutward = nearVelocity.GetX() > 0.f;
+        result._farSpeed = bodies.GetLinearVelocity(farID).Length();
+        result._outsideSpeed = bodies.GetLinearVelocity(outsideID).Length();
+
+        bodies.SetLinearVelocity(nearID, JPH::Vec3::sZero());
+        const U32 cappedBodies = backend.applyRadialImpulse(VECTOR3_ZERO, 8.f, 20000.f, 1.f);
+        DIVIDE_UNUSED(cappedBodies);
+        result._cappedSpeed = bodies.GetLinearVelocity(nearID).Length();
 
         result._valid = true;
         return result;

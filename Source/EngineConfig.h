@@ -202,13 +202,23 @@ namespace Physics
     constexpr F32 PLAY_TOOL_HOLD_DISTANCE_STEP = 1.1f;
     constexpr F32 PLAY_TOOL_DEFAULT_IMPULSE = 50.f;
     constexpr F32 PLAY_TOOL_MIN_IMPULSE = 1.f;
-    constexpr F32 PLAY_TOOL_MAX_IMPULSE = 10000.f;
+    constexpr F32 PLAY_TOOL_MAX_IMPULSE = 100000.f;
     constexpr F32 PLAY_TOOL_IMPULSE_STEP = 1.25f;
     constexpr F32 PLAY_TOOL_SPAWN_BOX_SIZE = 0.5f;
     constexpr F32 PLAY_TOOL_SPAWN_BALL_RADIUS = 0.25f;
     constexpr F32 PLAY_TOOL_SPAWN_SPEED = 15.f;
-    constexpr F32 PLAY_TOOL_SPAWN_DISTANCE = 1.f;
-    constexpr U32 PLAY_TOOL_MAX_SPAWNED_NODES = 32u;
+    /// Distance from the camera a thrown spawn starts at
+    constexpr F32 PLAY_TOOL_SPAWN_DISTANCE = 2.f;
+    /// Distance along the cursor ray a spawn is placed at, paused, when the ray hits nothing
+    constexpr F32 PLAY_TOOL_PLACE_DISTANCE = 10.f;
+    constexpr U32 PLAY_TOOL_MAX_SPAWNED_NODES = 2048u;
+    constexpr F32 PLAY_TOOL_GRENADE_RADIUS = 0.15f;
+    constexpr F32 PLAY_TOOL_GRENADE_FUSE_SECONDS = 3.f;
+    constexpr F32 PLAY_TOOL_EXPLOSION_RADIUS = 8.f;
+    /// Impulse at the centre of an explosion; falls off linearly to 0 at the radius (N*s)
+    constexpr F32 PLAY_TOOL_EXPLOSION_IMPULSE = 20000.f;
+    /// Largest speed change an explosion gives one body or character (m/s)
+    constexpr F32 PLAY_TOOL_EXPLOSION_MAX_SPEED_CHANGE = 40.f;
 } // namespace Physics
 
 namespace Particles

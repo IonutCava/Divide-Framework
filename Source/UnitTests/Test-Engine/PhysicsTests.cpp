@@ -1878,12 +1878,31 @@ namespace Divide
         });
     }
 
+    TEST_CASE( "Play-mode grenade blasts push dynamic bodies away with distance falloff", "[physics][jolt][physics_tools]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            const auto result = PhysicsJoltRayTestAccess::probeRadialImpulse(jolt);
+            REQUIRE(result._valid);
+            CHECK(result._bodiesPushed == 2u);
+            CHECK(result._pushesOutward);
+            // 20000 N*s * (1 - 2/8) and * (1 - 6/8) on 1000 kg
+            CHECK(result._nearSpeed == Catch::Approx(15.f).margin(0.1f));
+            CHECK(result._farSpeed == Catch::Approx(5.f).margin(0.1f));
+            CHECK(result._outsideSpeed == 0.f);
+            CHECK(result._cappedSpeed == Catch::Approx(1.f).margin(0.01f));
+        });
+    }
+
     TEST_CASE( "Play-mode physics tool input rules", "[physics][physics_tools]" )
     {
         using State = PhysicsPlayTools::PlayerState;
         using Shape = PhysicsPlayTools::SpawnShape;
 
-        SECTION("Nothing happens while the tool key is up")
+        SECTION("Nothing happens while the tools are off")
         {
             State state{};
             state.pressGrab(int2(1, 2));
@@ -1898,10 +1917,18 @@ namespace Divide
             CHECK(state._pendingSpawn == Shape::COUNT);
             CHECK_FALSE(state.ownsMouse());
         }
-        SECTION("Holding the tool key routes the mouse and keys to the tool")
+        SECTION("The toggle turns the tools on and off")
         {
             State state{};
-            state.hold(true);
+            state.toggleEnabled();
+            CHECK(state.ownsMouse());
+            state.toggleEnabled();
+            CHECK_FALSE(state.ownsMouse());
+        }
+        SECTION("Enabled tools take the mouse and keys")
+        {
+            State state{};
+            state.enable(true);
             CHECK(state.ownsMouse());
             state.pressGrab(int2(3, 4));
             CHECK(state._grabRequested);
@@ -1912,13 +1939,13 @@ namespace Divide
             CHECK(state._mode == PhysicsDragMode::CARRY);
             state.toggleMode();
             CHECK(state._mode == PhysicsDragMode::SPRING);
-            state.requestSpawn(Shape::BALL);
-            CHECK(state._pendingSpawn == Shape::BALL);
+            state.requestSpawn(Shape::GRENADE);
+            CHECK(state._pendingSpawn == Shape::GRENADE);
         }
         SECTION("The wheel steps the impulse when idle and the hold distance while grabbing")
         {
             State state{};
-            state.hold(true);
+            state.enable(true);
             state.wheel(2);
             state.consumeWheel();
             CHECK(state._impulse == Catch::Approx(Config::Physics::PLAY_TOOL_DEFAULT_IMPULSE * 1.25f * 1.25f));
@@ -1939,16 +1966,16 @@ namespace Divide
             CHECK(PhysicsPlayTools::StepHoldDistance(1.f, 1000) == Config::Physics::PLAY_TOOL_MAX_HOLD_DISTANCE);
             CHECK(PhysicsPlayTools::StepHoldDistance(1.f, -1000) == Config::Physics::PLAY_TOOL_MIN_HOLD_DISTANCE);
         }
-        SECTION("Releasing the tool key ends the grab and drops pending requests")
+        SECTION("Turning the tools off ends the grab and drops pending requests")
         {
             State state{};
-            state.hold(true);
+            state.enable(true);
             state._grabbedNode = 5;
             state._grabbingCharacter = true;
             state.poke(int2(0, 0));
             state.requestSpawn(Shape::BOX);
             state.wheel(1);
-            state.hold(false);
+            state.toggleEnabled();
             CHECK_FALSE(state.grabbing());
             CHECK_FALSE(state._grabbingCharacter);
             CHECK_FALSE(state._pokeRequested);
@@ -1959,7 +1986,7 @@ namespace Divide
         SECTION("Releasing the button ends a grab or cancels one not attempted yet")
         {
             State state{};
-            state.hold(true);
+            state.enable(true);
             state.pressGrab(int2(0, 0));
             state.releaseGrab();
             CHECK_FALSE(state._grabRequested);

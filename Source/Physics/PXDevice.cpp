@@ -157,6 +157,11 @@ namespace Divide
         return _api != nullptr && _api->applyImpulse( node, impulse, worldPoint );
     }
 
+    U32 PXDevice::applyRadialImpulse( const float3& centre, const F32 radius, const F32 peakImpulse, const F32 maxSpeedChange )
+    {
+        return _api != nullptr ? _api->applyRadialImpulse( centre, radius, peakImpulse, maxSpeedChange ) : 0u;
+    }
+
     bool PXDevice::setLinearVelocity( const SceneGraphNode& node, const float3& velocity )
     {
         return _api != nullptr && _api->setLinearVelocity( node, velocity );

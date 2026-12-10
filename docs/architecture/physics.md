@@ -657,7 +657,7 @@ character's node is parented to it.
 ## Play-mode physics tools
 
 A debug tool for poking at a running simulation: grab and drag bodies, push them with an
-impulse, and throw greybox boxes and balls. It works in every scene that has physics, in
+impulse, throw greybox boxes and balls, and set off timed grenades. It works in every scene that has physics, in
 builds with `Config::Build::ENABLE_EDITOR`, and needs no scene code. The editor gizmo only
 moves nodes while the simulation is paused; this tool acts on the simulation while it runs.
 
@@ -672,24 +672,31 @@ fixed simulation step, before `SceneGraph::tickPhysics`) and spawns nodes in
   dynamic body. It returns false when the node has no dynamic body in the world.
 - `setLinearVelocity(node, velocity)`: sets the velocity of the node's dynamic body. Used to
   launch spawned bodies.
+- `applyRadialImpulse(centre, radius, peakImpulse, maxSpeedChange)`: an explosion. Every
+  dynamic body whose centre of mass is within `radius` gets an impulse at its centre of mass,
+  away from `centre`, of `peakImpulse × (1 − distance / radius)`, capped so that its speed
+  changes by at most `maxSpeedChange`. Characters in range get the same speed change added to
+  their velocity (impulse / Mass, measured from the middle of the character). It returns the
+  number of bodies and characters pushed.
 - `beginDrag(slot, node, worldPoint)`, `dragTarget(slot, target, mode)`, `endDrag(slot)`: a
   drag per slot (`Config::Physics::PLAY_TOOL_MAX_DRAGS`, one per local player). The grab
   point is stored in the body's local space. `beginDrag` fails for anything that is not a
   dynamic body in the world. A drag ends by itself when its body leaves the world or stops
   being dynamic.
 
-**Bindings.** Hold `G` (`XML/keyBindings.xml`, actions 36 and 37) to use the tool. While `G`
-is held, the mouse buttons and wheel drive the tool instead of drag selection, camera look
-and zoom. Releasing `G` ends any drag. With `G` up, nothing changes.
+**Bindings.** Press `G` (`XML/keyBindings.xml`, action 36) to turn the tool on, and again to
+turn it off. While it is on, the mouse buttons and wheel drive the tool instead of drag
+selection, camera look and zoom. Turning it off ends any drag and drops pending requests.
+While it is off, nothing changes.
 
-| Input while `G` is held | Effect |
+| Input while the tool is on | Effect |
 |---|---|
 | Hold left mouse button | Grab the dynamic body or character under the cursor and drag it; releasing keeps its velocity, so it can be thrown |
 | Right mouse button | Impulse at the point under the cursor, along the view ray |
 | Wheel while dragging | Hold distance, ×1.1 per notch, 0.5 m to 200 m |
-| Wheel otherwise | Impulse strength, ×1.25 per notch, 1 to 10,000 N·s, default 50 N·s |
+| Wheel otherwise | Impulse strength, ×1.25 per notch, 1 to 100,000 N·s, default 50 N·s |
 | `T` | Toggle the drag mode between Spring (default) and Carry |
-| `B` / `N` | Throw a 0.5 m greybox box / a 0.25 m radius greybox ball from the camera toward the cursor at 15 m/s |
+| `B` / `N` / `H` | Spawn a 0.5 m greybox box / a 0.25 m radius greybox ball / a 0.15 m radius red grenade (see Spawning) |
 
 Picking casts the cursor ray through `PXDevice::intersect`, so it hits exactly what the
 simulation collides with, including a character's inner body. The nearest hit that is not
@@ -721,19 +728,37 @@ velocity, with gravity × Gravity scale compensated. Carry sets the velocity tha
 the target in one tick. An impulse adds `impulse / Mass` to the velocity. The controller
 then moves and collides as usual, so a dragged character still stops at walls.
 
-**Spawning.** `B` and `N` queue a spawn. At the next frame start the tool adds a
-non-serialized dynamic `Box3D` or `Sphere3D` node with a grey PBR material under the scene
-root, 1 m from the camera along the cursor ray. Once its body is in the world, the next fixed
-step sets its velocity to 15 m/s along that ray. At most
-`PLAY_TOOL_MAX_SPAWNED_NODES` (32) spawned nodes exist per scene; the oldest is removed to
-make room. Spawned nodes are never saved with the scene.
+**Spawning.** `B`, `N` and `H` queue a spawn. In editor builds the key is ignored unless the
+cursor is over the scene view (`FocusedWindowState::_hoveredScenePreview`) or the editor is
+closed. At the next frame start the tool adds a non-serialized dynamic `Box3D` or `Sphere3D`
+node with a PBR material under the scene root. Where it goes depends on the simulation:
 
-**On-screen text.** A white `GUIText` at the top left of the screen always shows the drag
-mode, the impulse strength and the bindings, plus the held node and its hold distance while
-dragging. The text is rewritten only when a shown value changes.
+- **Running:** `PLAY_TOOL_SPAWN_DISTANCE` (2 m) from the camera along the cursor ray. Once its
+  body is in the world, the next fixed step sets its velocity to 15 m/s along that ray.
+- **Paused in the editor:** against the surface under the cursor, backed off along the ray by
+  the shape's bounding radius, with no velocity, so shapes can be stacked before the
+  simulation starts. With nothing under the cursor, it goes `PLAY_TOOL_PLACE_DISTANCE` (10 m)
+  along the ray.
 
-**Edits and lifecycle.** Losing focus (`Scene::onChangeFocus(false)`), removing the scene
-from the active set, and removing the player all end the player's drag. While the cursor is
+A grenade's fuse (`PLAY_TOOL_GRENADE_FUSE_SECONDS`, 3 s) counts down in the fixed step, so it
+only burns while the simulation runs. When it runs out, the grenade calls
+`applyRadialImpulse` with an 8 m radius, 20,000 N·s peak and a 40 m/s cap
+(`PLAY_TOOL_EXPLOSION_*`), and is removed at the next frame start. It does not explode on
+contact.
+
+At most `PLAY_TOOL_MAX_SPAWNED_NODES` (2048) spawned nodes exist per scene; the oldest is
+removed to make room. A spawn is skipped while the physics world is at its body capacity
+(`physics.maxBodies` in `config.xml`, 1024 by default), so filling the scene past that needs
+a higher capacity. Spawned nodes are never saved with the scene.
+
+**On-screen text.** A white `GUIText` at the top left of the screen always shows whether the
+tool is on, the drag mode, the impulse strength, the spawned node count and the bindings, plus
+the held node and its hold distance while dragging, or how many bodies the last grenade
+pushed. The text is rewritten only when a shown value changes.
+
+**Edits and lifecycle.** Losing focus (`Scene::onChangeFocus(false)`) ends the player's drag
+but leaves the tool on. Removing the scene from the active set and removing the player end
+the drag and turn the tool off. While the cursor is
 over an editor window, mouse presses go to the editor, not the tool, as with drag selection.
 
 **Determinism.** Input is recorded as intents and applied only in the fixed step, so a
@@ -742,14 +767,19 @@ replayed input stream gives the same drags and impulses.
 **Budget.** Per fixed step, O(local players) work with no allocation: one ray query per
 grab or impulse, and one body lock and impulse per active drag. Memory is a fixed array of
 drag slots in the backend and a fixed per-player state in the tool. Spawning allocates the
-node and its resources, but only on a key press, and the node count is capped.
+node and its resources, but only on a key press, and the node count is capped. The spawn
+table is a fixed array of `PLAY_TOOL_MAX_SPAWNED_NODES` entries, walked once per fixed step
+for launches and fuses. A grenade costs one broad-phase sphere query and one body lock per
+body in range when it goes off.
 
 **Tests.** `[physics_tools]` in `PhysicsTests.cpp`: the impulse changes a body's velocity by
 impulse / mass; a spring drag brings the grab point to the target and holds it there without
 oscillating; a carry drag reaches the target in one tick and keeps its velocity on release;
 a drag ends when its body leaves the world; `beginDrag` refuses static and kinematic bodies;
-the tool's state machine (hold, mode toggle, wheel clamps, release ending the drag) and the
-character spring and carry velocities.
+a grenade blast pushes near bodies harder than far ones, away from the centre, leaves bodies
+outside its radius and static bodies alone, and respects its speed cap; the tool's state
+machine (toggle, mode toggle, wheel clamps, turning off ending the drag) and the character
+spring and carry velocities.
 
 ## Remaining work
 
