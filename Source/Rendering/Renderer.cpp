@@ -133,6 +133,9 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
     if (config.rendering.postFX.ssao.enable) {
         _postFX->pushFilter(FilterType::FILTER_SS_AMBIENT_OCCLUSION);
     }
+    if (config.rendering.postFX.volumetricScattering.enabled) {
+        _postFX->pushFilter(FilterType::FILTER_VOLUMETRIC_SCATTERING);
+    }
     if (config.rendering.postFX.dof.enabled) {
         _postFX->pushFilter(FilterType::FILTER_DEPTH_OF_FIELD);
     }

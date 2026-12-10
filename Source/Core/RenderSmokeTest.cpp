@@ -8,6 +8,7 @@
 
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Rendering/Lighting/Headers/VolumetricScattering.h"
 
 #include <cstdarg>
 #include <cinttypes>
@@ -1473,6 +1474,14 @@ namespace Divide::RenderSmokeTest
         }
     }
 
+    void ReportOpenGLSPIRVSupport( const char* level ) noexcept
+    {
+        if ( Enabled() )
+        {
+            Emit( "GL_SPIRV_SUPPORT level=%s", level );
+        }
+    }
+
     void ReportGPUCandidate( const size_t index, const bool selected, const bool supported, const char* type, const U64 deviceLocalMiB,
                              const char* apiVersion, const char* reason, const char* uuid, const char* name ) noexcept
     {
@@ -1843,6 +1852,15 @@ namespace Divide::RenderSmokeTest
             success = renderSuccess && allocSuccess;
             extraResultFields = FormatMidFrameAllocRecord( state._options, summary, true );
         }
+
+        const VolumetricScattering::Counters& volumetric = VolumetricScattering::GetCounters();
+        Emit( "VOLUMETRIC_SCATTERING marched=%" PRIu64 " skipped=%" PRIu64 " history_resets=%" PRIu64 " march=%ux%u lights=%u",
+              volumetric.marchedFrames.load( std::memory_order_relaxed ),
+              volumetric.skippedFrames.load( std::memory_order_relaxed ),
+              volumetric.historyResets.load( std::memory_order_relaxed ),
+              volumetric.marchWidth.load( std::memory_order_relaxed ),
+              volumetric.marchHeight.load( std::memory_order_relaxed ),
+              volumetric.lightCount.load( std::memory_order_relaxed ) );
 
         Emit( "RESULT status=%s presents=%u", success ? "success" : "failed", state._progress.presentCount() );
 
