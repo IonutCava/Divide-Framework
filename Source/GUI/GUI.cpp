@@ -802,6 +802,16 @@ namespace Divide
         return _ceguiInput.onMouseButton(argInOut);
     }
 
+    void GUI::onLockedOutMouseButton( Input::MouseButtonEvent& argInOut )
+    {
+        // CEGUI saw the press before the lock started; without the release the button stays held after it ends.
+        if ( argInOut.pressedState() == Input::InputState::RELEASED )
+        {
+            auto ret = _ceguiInput.onMouseButton( argInOut );
+            DIVIDE_UNUSED( ret );
+        }
+    }
+
     bool GUI::onJoystickButtonInternal( Input::JoystickEvent& argInOut)
     {
         return _ceguiInput.onJoystickButton(argInOut);
