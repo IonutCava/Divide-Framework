@@ -188,6 +188,27 @@ namespace Physics
     constexpr F32 CHARACTER_INNER_BODY_FRACTION = 0.9f;
     /// Vertical speed relative to the ground above which a grounded character counts as moving away from it (m/s)
     constexpr F32 CHARACTER_LEAVE_GROUND_SPEED = 0.1f;
+
+    /// Play-mode physics tools (editor builds): one drag slot per local player
+    constexpr U8 PLAY_TOOL_MAX_DRAGS = 4u;
+    constexpr F32 PLAY_TOOL_SPRING_FREQUENCY_HZ = 4.f;
+    /// Largest change of the grab point's velocity per second a spring drag applies (m/s²)
+    constexpr F32 PLAY_TOOL_MAX_ACCELERATION = 200.f;
+    /// Fraction of a held body's angular velocity removed per second
+    constexpr F32 PLAY_TOOL_ANGULAR_DAMPING = 2.f;
+    constexpr F32 PLAY_TOOL_MAX_CARRY_SPEED = 40.f;
+    constexpr F32 PLAY_TOOL_MIN_HOLD_DISTANCE = 0.5f;
+    constexpr F32 PLAY_TOOL_MAX_HOLD_DISTANCE = 200.f;
+    constexpr F32 PLAY_TOOL_HOLD_DISTANCE_STEP = 1.1f;
+    constexpr F32 PLAY_TOOL_DEFAULT_IMPULSE = 50.f;
+    constexpr F32 PLAY_TOOL_MIN_IMPULSE = 1.f;
+    constexpr F32 PLAY_TOOL_MAX_IMPULSE = 10000.f;
+    constexpr F32 PLAY_TOOL_IMPULSE_STEP = 1.25f;
+    constexpr F32 PLAY_TOOL_SPAWN_BOX_SIZE = 0.5f;
+    constexpr F32 PLAY_TOOL_SPAWN_BALL_RADIUS = 0.25f;
+    constexpr F32 PLAY_TOOL_SPAWN_SPEED = 15.f;
+    constexpr F32 PLAY_TOOL_SPAWN_DISTANCE = 1.f;
+    constexpr U32 PLAY_TOOL_MAX_SPAWNED_NODES = 32u;
 } // namespace Physics
 
 namespace Particles

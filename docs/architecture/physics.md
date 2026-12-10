@@ -654,6 +654,104 @@ shape changes, the node write-back round trip (no teleport from the controller's
 write-back), and a moving kinematic platform carrying the character once, whether or not the
 character's node is parented to it.
 
+## Play-mode physics tools
+
+A debug tool for poking at a running simulation: grab and drag bodies, push them with an
+impulse, and throw greybox boxes and balls. It works in every scene that has physics, in
+builds with `Config::Build::ENABLE_EDITOR`, and needs no scene code. The editor gizmo only
+moves nodes while the simulation is paused; this tool acts on the simulation while it runs.
+
+**Ownership.** `PhysicsPlayTools` (`Source/Scenes/Headers/PhysicsPlayTools.h`) is owned by
+`Scene` and keeps one state per local player (`Config::MAX_LOCAL_PLAYER_COUNT`). Input
+handlers only record what the player did. The tool acts in `Scene::updateSceneState` (the
+fixed simulation step, before `SceneGraph::tickPhysics`) and spawns nodes in
+`Scene::frameStarted`. The backend side is part of `PhysicsAPIWrapper`, forwarded by
+`PXDevice`, implemented by `PhysicsJolt` and a no-op on the None backend:
+
+- `applyImpulse(node, impulse, worldPoint)`: an impulse (N·s) at a world point on the node's
+  dynamic body. It returns false when the node has no dynamic body in the world.
+- `setLinearVelocity(node, velocity)`: sets the velocity of the node's dynamic body. Used to
+  launch spawned bodies.
+- `beginDrag(slot, node, worldPoint)`, `dragTarget(slot, target, mode)`, `endDrag(slot)`: a
+  drag per slot (`Config::Physics::PLAY_TOOL_MAX_DRAGS`, one per local player). The grab
+  point is stored in the body's local space. `beginDrag` fails for anything that is not a
+  dynamic body in the world. A drag ends by itself when its body leaves the world or stops
+  being dynamic.
+
+**Bindings.** Hold `G` (`XML/keyBindings.xml`, actions 36 and 37) to use the tool. While `G`
+is held, the mouse buttons and wheel drive the tool instead of drag selection, camera look
+and zoom. Releasing `G` ends any drag. With `G` up, nothing changes.
+
+| Input while `G` is held | Effect |
+|---|---|
+| Hold left mouse button | Grab the dynamic body or character under the cursor and drag it; releasing keeps its velocity, so it can be thrown |
+| Right mouse button | Impulse at the point under the cursor, along the view ray |
+| Wheel while dragging | Hold distance, ×1.1 per notch, 0.5 m to 200 m |
+| Wheel otherwise | Impulse strength, ×1.25 per notch, 1 to 10,000 N·s, default 50 N·s |
+| `T` | Toggle the drag mode between Spring (default) and Carry |
+| `B` / `N` | Throw a 0.5 m greybox box / a 0.25 m radius greybox ball from the camera toward the cursor at 15 m/s |
+
+Picking casts the cursor ray through `PXDevice::intersect`, so it hits exactly what the
+simulation collides with, including a character's inner body. The nearest hit that is not
+`inside` wins. The grab starts at the hit distance; the drag target is the point at the
+hold distance along the current cursor ray, recomputed every fixed step from the last
+cursor position and the player's camera.
+
+**Drag modes.** Both modes keep the body dynamic, so it still collides with the world and
+pushes other bodies. The grab point is driven, not the centre of mass, so a body held by a
+corner hangs from it.
+
+- **Spring:** a critically damped spring (`PLAY_TOOL_SPRING_FREQUENCY_HZ` = 4 Hz, damping
+  ratio 1) pulls the grab point toward the target, with gravity compensated at the grab
+  point. Each tick the backend computes the wanted change of the grab point's velocity,
+  `(ω²·error − 2ω·pointVelocity − gravity)·dt`, clamps it to
+  `PLAY_TOOL_MAX_ACCELERATION` (200 m/s²) times the tick, and applies the impulse that
+  produces it through the body's effective mass at that point, as a soft point constraint
+  does. Angular velocity decays by `PLAY_TOOL_ANGULAR_DAMPING` (2 per second) while held,
+  so a dangling body settles.
+- **Carry:** the body follows the target rigidly. Each tick its angular velocity is zeroed
+  and its linear velocity set so that the grab point reaches the target in one tick, with
+  gravity compensated and the speed clamped to `PLAY_TOOL_MAX_CARRY_SPEED` (40 m/s). It
+  still stops at walls; it does not pass through them.
+
+**Characters.** A hit on a character's inner body resolves to the character's node, and
+the tool drives `CharacterControllerComponent::velocity` instead of a body. The grab point
+is kept as an offset from the feet. Spring adds the same clamped spring change to the
+velocity, with gravity × Gravity scale compensated. Carry sets the velocity that reaches
+the target in one tick. An impulse adds `impulse / Mass` to the velocity. The controller
+then moves and collides as usual, so a dragged character still stops at walls.
+
+**Spawning.** `B` and `N` queue a spawn. At the next frame start the tool adds a
+non-serialized dynamic `Box3D` or `Sphere3D` node with a grey PBR material under the scene
+root, 1 m from the camera along the cursor ray. Once its body is in the world, the next fixed
+step sets its velocity to 15 m/s along that ray. At most
+`PLAY_TOOL_MAX_SPAWNED_NODES` (32) spawned nodes exist per scene; the oldest is removed to
+make room. Spawned nodes are never saved with the scene.
+
+**On-screen text.** While `G` is held or a drag is active, a `GUIText` at the top left of
+the screen shows the drag mode, the impulse strength, and either the held node and its hold
+distance or a hint line with the bindings. The text is rewritten only when a shown value
+changes, and cleared when the tool goes idle.
+
+**Edits and lifecycle.** Losing focus (`Scene::onChangeFocus(false)`), removing the scene
+from the active set, and removing the player all end the player's drag. While the cursor is
+over an editor window, mouse presses go to the editor, not the tool, as with drag selection.
+
+**Determinism.** Input is recorded as intents and applied only in the fixed step, so a
+replayed input stream gives the same drags and impulses.
+
+**Budget.** Per fixed step, O(local players) work with no allocation: one ray query per
+grab or impulse, and one body lock and impulse per active drag. Memory is a fixed array of
+drag slots in the backend and a fixed per-player state in the tool. Spawning allocates the
+node and its resources, but only on a key press, and the node count is capped.
+
+**Tests.** `[physics_tools]` in `PhysicsTests.cpp`: the impulse changes a body's velocity by
+impulse / mass; a spring drag brings the grab point to the target and holds it there without
+oscillating; a carry drag reaches the target in one tick and keeps its velocity on release;
+a drag ends when its body leaves the world; `beginDrag` refuses static and kinematic bodies;
+the tool's state machine (hold, mode toggle, wheel clamps, release ending the drag) and the
+character spring and carry velocities.
+
 ## Remaining work
 
 - Per-body buoyancy (density relative to the fluid) and non-axis-aligned or wave-driven
