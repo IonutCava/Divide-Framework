@@ -2525,6 +2525,27 @@ namespace Divide
         CHECK_FALSE( tracker.needsGraphicsPipelineRebind() );
     }
 
+    TEST_CASE( "Vulkan wireframe pipelines are built on demand for triangle topologies only", "[render_smoke][pipeline]" )
+    {
+        const CompiledPipeline fresh{};
+        CHECK( fresh._vkPipelineWireframe == VK_NULL_HANDLE );
+        CHECK_FALSE( fresh._wireframeBuildFailed );
+
+        for ( U8 i = 0u; i < to_base( PrimitiveTopology::COUNT ); ++i )
+        {
+            const PrimitiveTopology topology = static_cast<PrimitiveTopology>(i);
+            const bool isTriangleTopology = topology == PrimitiveTopology::TRIANGLES ||
+                                            topology == PrimitiveTopology::TRIANGLE_STRIP ||
+                                            topology == PrimitiveTopology::TRIANGLE_FAN ||
+                                            topology == PrimitiveTopology::TRIANGLES_ADJACENCY ||
+                                            topology == PrimitiveTopology::TRIANGLE_STRIP_ADJACENCY;
+
+            INFO( "Topology " << to_U32( i ) );
+            CHECK( SupportsWireframeVariant( VK_PIPELINE_BIND_POINT_GRAPHICS, topology ) == isTriangleTopology );
+            CHECK_FALSE( SupportsWireframeVariant( VK_PIPELINE_BIND_POINT_COMPUTE, topology ) );
+        }
+    }
+
     TEST_CASE( "Vulkan buffer bindings track each recording and window independently", "[render_smoke][vulkan_bindings]" )
     {
         const VkBuffer bufferA = std::bit_cast<VkBuffer>( U64{ 1u } );

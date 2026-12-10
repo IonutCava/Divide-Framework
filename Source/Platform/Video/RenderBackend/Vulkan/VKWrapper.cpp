@@ -312,15 +312,6 @@ namespace Divide
             return VK_API::GetStateTracker()._activeRenderTargetID == SCREEN_TARGET_ID;
         }
 
-        [[nodiscard]] FORCE_INLINE bool IsTriangles( const PrimitiveTopology topology )
-        {
-            return topology == PrimitiveTopology::TRIANGLES ||
-                   topology == PrimitiveTopology::TRIANGLE_STRIP ||
-                   topology == PrimitiveTopology::TRIANGLE_FAN ||
-                   topology == PrimitiveTopology::TRIANGLES_ADJACENCY ||
-                   topology == PrimitiveTopology::TRIANGLE_STRIP_ADJACENCY;
-        }
-
         [[nodiscard]] VkShaderStageFlags GetFlagsForStageVisibility( const BaseType<ShaderStageVisibility> mask ) noexcept
         {
             VkShaderStageFlags ret = 0u;
@@ -2132,6 +2123,7 @@ namespace Divide
         pipeline._vkPipelineWireframe = VK_NULL_HANDLE;
         pipeline._program = nullptr;
         pipeline._programGUID = I64_LOWEST;
+        pipeline._wireframeBuildFailed = false;
         pipeline._isValid = false;
     }
 
@@ -3183,6 +3175,199 @@ namespace Divide
         }
     }
 
+    namespace
+    {
+        void ConfigurePipelineBuilder( PipelineBuilder& builder,
+                                       const PipelineDescriptor& descriptor,
+                                       const CompiledPipeline& compiled,
+                                       const VertexInputDescription& vertexDescription )
+        {
+            thread_local RenderStateBlock defaultState{};
+
+            const RenderStateBlock& currentState = descriptor._stateBlock;
+
+            for ( const auto& stage : compiled._program->shaderStages() )
+            {
+                builder._shaderStages.push_back( vk::pipelineShaderStageCreateInfo( stage._shader->stageMask(), stage._shader->handle() ) );
+            }
+
+            builder._vertexInputInfo = vk::pipelineVertexInputStateCreateInfo();
+            builder._vertexInputInfo.pVertexAttributeDescriptions = vertexDescription.attributes.data();
+            builder._vertexInputInfo.vertexAttributeDescriptionCount = to_U32( vertexDescription.attributes.size() );
+            builder._vertexInputInfo.pVertexBindingDescriptions = vertexDescription.bindings.data();
+            builder._vertexInputInfo.vertexBindingDescriptionCount = to_U32( vertexDescription.bindings.size() );
+
+            builder._inputAssembly = vk::pipelineInputAssemblyStateCreateInfo( vkPrimitiveTypeTable[to_base( descriptor._primitiveTopology )], 0u, defaultState._primitiveRestartEnabled );
+            builder._rasterizer = vk::pipelineRasterizationStateCreateInfo(
+                vkFillModeTable[to_base( currentState._fillMode )],
+                vkCullModeTable[to_base( defaultState._cullMode)],
+                defaultState._frontFaceCCW ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE);
+            builder._rasterizer.rasterizerDiscardEnable = !defaultState._rasterizationEnabled;
+
+            VkSampleCountFlagBits msaaSampleFlags = VK_SAMPLE_COUNT_1_BIT;
+            const U8 msaaSamples = VK_API::GetStateTracker()._activeMSAASamples;
+            if ( msaaSamples > 0u )
+            {
+                DIVIDE_ASSERT( isPowerOfTwo( msaaSamples ) );
+                msaaSampleFlags = static_cast<VkSampleCountFlagBits>(msaaSamples);
+            }
+            // The initializer disables forced per-sample shading, matching OpenGL. Sample-qualified shaders still run per sample.
+            builder._multisampling = vk::pipelineMultisampleStateCreateInfo( msaaSampleFlags );
+            builder._multisampling.alphaToCoverageEnable = descriptor._alphaToCoverage ? VK_TRUE : VK_FALSE;
+            VkStencilOpState stencilOpState{};
+            stencilOpState.failOp = vkStencilOpTable[to_base( defaultState._stencilFailOp )];
+            stencilOpState.passOp = vkStencilOpTable[to_base( defaultState._stencilPassOp )];
+            stencilOpState.depthFailOp = vkStencilOpTable[to_base( defaultState._stencilZFailOp )];
+            stencilOpState.compareOp = vkCompareFuncTable[to_base( defaultState._stencilFunc )];
+            stencilOpState.compareMask = defaultState._stencilMask;
+            stencilOpState.writeMask = defaultState._stencilWriteMask;
+            stencilOpState.reference = defaultState._stencilRef;
+
+            builder._depthStencil = vk::pipelineDepthStencilStateCreateInfo( defaultState._depthTestEnabled, defaultState._depthWriteEnabled, vkCompareFuncTable[to_base(defaultState._zFunc)]);
+            builder._depthStencil.stencilTestEnable = defaultState._stencilEnabled;
+            builder._depthStencil.front = stencilOpState;
+            builder._depthStencil.back = stencilOpState;
+            builder._rasterizer.depthBiasEnable = !IS_ZERO(defaultState._zBias);
+            builder._rasterizer.depthBiasConstantFactor = defaultState._zUnits;
+            builder._rasterizer.depthBiasClamp = defaultState._zUnits;
+            builder._rasterizer.depthBiasSlopeFactor = defaultState._zBias;
+
+            if ( !VK_API::s_hasDynamicBlendStateSupport )
+            {
+                const P32 cWrite = currentState._colourWrite;
+                VkPipelineColorBlendAttachmentState blend = vk::pipelineColorBlendAttachmentState(
+                    (cWrite.b[0] == 1 ? VK_COLOR_COMPONENT_R_BIT : 0) |
+                    (cWrite.b[1] == 1 ? VK_COLOR_COMPONENT_G_BIT : 0) |
+                    (cWrite.b[2] == 1 ? VK_COLOR_COMPONENT_B_BIT : 0) |
+                    (cWrite.b[3] == 1 ? VK_COLOR_COMPONENT_A_BIT : 0),
+                    VK_FALSE );
+
+                const size_t attCount = std::min<size_t>(VK_API::GetStateTracker()._activeRenderTargetColourAttachmentCount, to_base(RTColourAttachmentSlot::COUNT));
+                for ( U8 i = 0u; i < attCount; ++i )
+                {
+                    const BlendingSettings& blendState = descriptor._blendStates._settings[i];
+
+                    blend.blendEnable = blendState.enabled() ? VK_TRUE : VK_FALSE;
+                    blend.colorBlendOp = vkBlendOpTable[to_base( blendState.blendOp() )];
+                    blend.srcColorBlendFactor = vkBlendTable[to_base( blendState.blendSrc() )];
+                    blend.dstColorBlendFactor = vkBlendTable[to_base( blendState.blendDest() )];
+                    if ( blendState.blendOpAlpha() != BlendOperation::COUNT )
+                    {
+                        blend.alphaBlendOp = vkBlendOpTable[to_base( blendState.blendOpAlpha() )];
+                        blend.dstAlphaBlendFactor = vkBlendTable[to_base( blendState.blendDestAlpha() )];
+                        blend.srcAlphaBlendFactor = vkBlendTable[to_base( blendState.blendSrcAlpha() )];
+                    }
+                    else
+                    {
+                        blend.srcAlphaBlendFactor = blend.srcColorBlendFactor;
+                        blend.dstAlphaBlendFactor = blend.dstColorBlendFactor;
+                        blend.alphaBlendOp = blend.colorBlendOp;
+                    }
+
+                    builder._colorBlendAttachments.emplace_back( blend );
+                }
+            }
+
+            builder._pipelineLayout = compiled._vkPipelineLayout;
+            builder._tessellation = vk::pipelineTessellationStateCreateInfo( currentState._tessControlPoints );
+        }
+
+        void TracePipeline( const vkShaderProgram& program, const bool graphics, const bool wireframe )
+        {
+            std::array<RenderSmokeTest::PipelineTraceStage, to_base( ShaderType::COUNT )> traceStages{};
+            size_t traceStageCount = 0u;
+            for ( const auto& stage : program.shaderStages() )
+            {
+                traceStages[traceStageCount++] =
+                {
+                    ._name = stage._shader->name().c_str(),
+                    ._module = ShaderModuleHandleBits( stage._shader->handle() ),
+                    ._stage = to_U32( stage._shader->stageMask() ),
+                    ._generation = stage._shader->generation()
+                };
+            }
+
+            RenderSmokeTest::ReportPipelineTrace( program.resourceName().c_str(), program.getGUID(), graphics, wireframe,
+                                                 std::span<const RenderSmokeTest::PipelineTraceStage>{ traceStages.data(), traceStageCount } );
+        }
+    }
+
+    void VK_API::notePipelineCacheMisses( const U32 misses )
+    {
+        if ( misses > 0u && _pipelineCache != VK_NULL_HANDLE )
+        {
+            _pipelineCacheGrew = true;
+            _pipelineCacheLastMissUS = to_U64( Time::App::ElapsedMicroseconds() );
+            if ( !_pipelineCacheDirty )
+            {
+                _pipelineCacheDirty = true;
+                _pipelineCacheFirstMissUS = _pipelineCacheLastMissUS;
+            }
+        }
+    }
+
+    VkPipeline VK_API::ensureWireframePipeline( VKStateTracker& stateTracker )
+    {
+        CompiledPipeline& bound = stateTracker._pipeline;
+        if ( bound._vkPipelineWireframe != VK_NULL_HANDLE ||
+             bound._wireframeBuildFailed ||
+             stateTracker._logicalPipeline == nullptr ||
+             stateTracker.needsGraphicsPipelineRebind() ||
+             !SupportsWireframeVariant( bound._bindPoint, bound._topology ) )
+        {
+            return bound._vkPipelineWireframe;
+        }
+
+        const Pipeline& logicalPipeline = *stateTracker._logicalPipeline;
+        const VKPipelineCacheKey key = VKPipelineCacheKey::From( logicalPipeline, stateTracker._boundRenderingSignature, s_hasDynamicBlendStateSupport );
+        const auto it = _compiledPipelines.find( key );
+        if ( it == _compiledPipelines.end() || !it->second._isValid || it->second._vkPipeline != bound._vkPipeline )
+        {
+            return VK_NULL_HANDLE;
+        }
+
+        CompiledPipeline& compiledPipeline = it->second;
+        {
+            // A reloaded program already holds its new stages, but this entry keeps the old layout until the reload is processed.
+            LockGuard<Mutex> lock( s_reloadedShadersLock );
+            if ( std::find( s_reloadedShaders.cbegin(), s_reloadedShaders.cend(), compiledPipeline._programGUID ) != s_reloadedShaders.cend() )
+            {
+                return VK_NULL_HANDLE;
+            }
+        }
+
+        PROFILE_SCOPE( "Compile wireframe PSO", Profiler::Category::Graphics );
+
+        const PipelineDescriptor& pipelineDescriptor = logicalPipeline.descriptor();
+        const VertexInputDescription vertexDescription = getVertexDescription( pipelineDescriptor._vertexFormat,
+                                                                               compiledPipeline._program->vertexInputs() );
+        PipelineBuilder pipelineBuilder;
+        ConfigurePipelineBuilder( pipelineBuilder, pipelineDescriptor, compiledPipeline, vertexDescription );
+        pipelineBuilder._rasterizer.polygonMode = VK_POLYGON_MODE_LINE;
+        pipelineBuilder._derivedWireframeVariant = true;
+
+        if ( RenderSmokeTest::PipelineTraceRequested() )
+        {
+            TracePipeline( *compiledPipeline._program, true, true );
+        }
+
+        compiledPipeline._vkPipelineWireframe = pipelineBuilder.build_pipeline( _device->getVKDevice(), _pipelineCache, true );
+        notePipelineCacheMisses( pipelineBuilder._pipelineCacheMisses );
+
+        if ( compiledPipeline._vkPipelineWireframe == VK_NULL_HANDLE )
+        {
+            compiledPipeline._wireframeBuildFailed = true;
+        }
+        else
+        {
+            Debug::SetObjectName( _device->getVKDevice(), (uint64_t)compiledPipeline._vkPipelineWireframe, VK_OBJECT_TYPE_PIPELINE, Util::StringFormat( "{}_wireframe", compiledPipeline._program->resourceName().c_str() ).c_str() );
+        }
+
+        bound._vkPipelineWireframe = compiledPipeline._vkPipelineWireframe;
+        bound._wireframeBuildFailed = compiledPipeline._wireframeBuildFailed;
+        return bound._vkPipelineWireframe;
+    }
+
     ShaderResult VK_API::bindPipeline( const Pipeline& pipeline, VkCommandBuffer cmdBuffer )
     {
         PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
@@ -3193,8 +3378,6 @@ namespace Divide
         if ( !compiledPipeline._isValid )
         {
             PROFILE_SCOPE( "Compile PSO", Profiler::Category::Graphics);
-
-            thread_local RenderStateBlock defaultState{};
 
             const PipelineDescriptor& pipelineDescriptor = pipeline.descriptor();
             ShaderProgram* program = Get( pipelineDescriptor._shaderProgramHandle );
@@ -3208,7 +3391,6 @@ namespace Divide
             compiledPipeline._program = static_cast<vkShaderProgram*>(program);
             compiledPipeline._programGUID = program->getGUID();
             compiledPipeline._topology = pipelineDescriptor._primitiveTopology;
-            const RenderStateBlock& currentState = pipelineDescriptor._stateBlock;
 
             VkPushConstantRange push_constant;
             push_constant.offset = 0u;
@@ -3242,151 +3424,30 @@ namespace Divide
             //build the stage-create-info for both vertex and fragment stages. This lets the pipeline know the shader modules per stage
             const auto& shaderStages = compiledPipeline._program->shaderStages();
 
-            PipelineBuilder pipelineBuilder;
-
             bool isGraphicsPipeline = false;
             bool hasVertexStage = false;
             bool multiDrawCompatible = true;
-            const bool tracePipeline = RenderSmokeTest::PipelineTraceRequested();
-            std::array<RenderSmokeTest::PipelineTraceStage, to_base( ShaderType::COUNT )> traceStages{};
-            size_t traceStageCount = 0u;
             for ( const auto& stage : shaderStages )
             {
-                pipelineBuilder._shaderStages.push_back( vk::pipelineShaderStageCreateInfo( stage._shader->stageMask(), stage._shader->handle() ) );
                 isGraphicsPipeline = isGraphicsPipeline || stage._shader->stageMask() != VK_SHADER_STAGE_COMPUTE_BIT;
                 hasVertexStage = hasVertexStage || stage._shader->stageMask() == VK_SHADER_STAGE_VERTEX_BIT;
                 multiDrawCompatible = multiDrawCompatible && stage._shader->multiDrawCompatible();
-                if ( tracePipeline )
-                {
-                    traceStages[traceStageCount++] =
-                    {
-                        ._name = stage._shader->name().c_str(),
-                        ._module = ShaderModuleHandleBits( stage._shader->handle() ),
-                        ._stage = to_U32( stage._shader->stageMask() ),
-                        ._generation = stage._shader->generation()
-                    };
-                }
             }
             compiledPipeline._bindPoint = isGraphicsPipeline ? VK_PIPELINE_BIND_POINT_GRAPHICS : VK_PIPELINE_BIND_POINT_COMPUTE;
             compiledPipeline._multiDrawCompatible = isGraphicsPipeline && hasVertexStage && multiDrawCompatible;
 
-            pipelineBuilder._vertexInputInfo = vk::pipelineVertexInputStateCreateInfo();
             const VertexInputDescription vertexDescription = getVertexDescription( pipelineDescriptor._vertexFormat,
                                                                                    compiledPipeline._program->vertexInputs() );
-            pipelineBuilder._vertexInputInfo.pVertexAttributeDescriptions = vertexDescription.attributes.data();
-            pipelineBuilder._vertexInputInfo.vertexAttributeDescriptionCount = to_U32( vertexDescription.attributes.size() );
-            pipelineBuilder._vertexInputInfo.pVertexBindingDescriptions = vertexDescription.bindings.data();
-            pipelineBuilder._vertexInputInfo.vertexBindingDescriptionCount = to_U32( vertexDescription.bindings.size() );
+            PipelineBuilder pipelineBuilder;
+            ConfigurePipelineBuilder( pipelineBuilder, pipelineDescriptor, compiledPipeline, vertexDescription );
 
-            //input assembly is the configuration for drawing triangle lists, strips, or individual points.
-            //we are just going to draw triangle list
-            pipelineBuilder._inputAssembly = vk::pipelineInputAssemblyStateCreateInfo( vkPrimitiveTypeTable[to_base( pipelineDescriptor._primitiveTopology )], 0u, defaultState._primitiveRestartEnabled );
-            //configure the rasterizer to draw filled triangles
-            pipelineBuilder._rasterizer = vk::pipelineRasterizationStateCreateInfo(
-                vkFillModeTable[to_base( currentState._fillMode )],
-                vkCullModeTable[to_base( defaultState._cullMode)],
-                defaultState._frontFaceCCW ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE);
-            pipelineBuilder._rasterizer.rasterizerDiscardEnable = !defaultState._rasterizationEnabled;
-
-            VkSampleCountFlagBits msaaSampleFlags = VK_SAMPLE_COUNT_1_BIT;
-            const U8 msaaSamples = GetStateTracker()._activeMSAASamples;
-            if ( msaaSamples > 0u )
+            if ( RenderSmokeTest::PipelineTraceRequested() )
             {
-                DIVIDE_ASSERT( isPowerOfTwo( msaaSamples ) );
-                msaaSampleFlags = static_cast<VkSampleCountFlagBits>(msaaSamples);
-            }
-            // The initializer disables forced per-sample shading, matching OpenGL. Sample-qualified shaders still run per sample.
-            pipelineBuilder._multisampling = vk::pipelineMultisampleStateCreateInfo( msaaSampleFlags );
-            pipelineBuilder._multisampling.alphaToCoverageEnable = pipelineDescriptor._alphaToCoverage ? VK_TRUE : VK_FALSE;
-            VkStencilOpState stencilOpState{};
-            stencilOpState.failOp = vkStencilOpTable[to_base( defaultState._stencilFailOp )];
-            stencilOpState.passOp = vkStencilOpTable[to_base( defaultState._stencilPassOp )];
-            stencilOpState.depthFailOp = vkStencilOpTable[to_base( defaultState._stencilZFailOp )];
-            stencilOpState.compareOp = vkCompareFuncTable[to_base( defaultState._stencilFunc )];
-            stencilOpState.compareMask = defaultState._stencilMask;
-            stencilOpState.writeMask = defaultState._stencilWriteMask;
-            stencilOpState.reference = defaultState._stencilRef;
-
-            pipelineBuilder._depthStencil = vk::pipelineDepthStencilStateCreateInfo( defaultState._depthTestEnabled, defaultState._depthWriteEnabled, vkCompareFuncTable[to_base(defaultState._zFunc)]);
-            pipelineBuilder._depthStencil.stencilTestEnable = defaultState._stencilEnabled;
-            pipelineBuilder._depthStencil.front = stencilOpState;
-            pipelineBuilder._depthStencil.back = stencilOpState;
-            pipelineBuilder._rasterizer.depthBiasEnable = !IS_ZERO(defaultState._zBias);
-            pipelineBuilder._rasterizer.depthBiasConstantFactor = defaultState._zUnits;
-            pipelineBuilder._rasterizer.depthBiasClamp = defaultState._zUnits;
-            pipelineBuilder._rasterizer.depthBiasSlopeFactor = defaultState._zBias;
-
-            if ( !s_hasDynamicBlendStateSupport )
-            {
-                const P32 cWrite = currentState._colourWrite;
-                VkPipelineColorBlendAttachmentState blend = vk::pipelineColorBlendAttachmentState(
-                    (cWrite.b[0] == 1 ? VK_COLOR_COMPONENT_R_BIT : 0) |
-                    (cWrite.b[1] == 1 ? VK_COLOR_COMPONENT_G_BIT : 0) |
-                    (cWrite.b[2] == 1 ? VK_COLOR_COMPONENT_B_BIT : 0) |
-                    (cWrite.b[3] == 1 ? VK_COLOR_COMPONENT_A_BIT : 0),
-                    VK_FALSE );
-
-                const size_t attCount = std::min<size_t>(GetStateTracker()._activeRenderTargetColourAttachmentCount, to_base(RTColourAttachmentSlot::COUNT));
-                for ( U8 i = 0u; i < attCount; ++i )
-                {
-                    const BlendingSettings& blendState = pipelineDescriptor._blendStates._settings[i];
-
-                    blend.blendEnable = blendState.enabled() ? VK_TRUE : VK_FALSE;
-                    blend.colorBlendOp = vkBlendOpTable[to_base( blendState.blendOp() )];
-                    blend.srcColorBlendFactor = vkBlendTable[to_base( blendState.blendSrc() )];
-                    blend.dstColorBlendFactor = vkBlendTable[to_base( blendState.blendDest() )];
-                    if ( blendState.blendOpAlpha() != BlendOperation::COUNT )
-                    {
-                        blend.alphaBlendOp = vkBlendOpTable[to_base( blendState.blendOpAlpha() )];
-                        blend.dstAlphaBlendFactor = vkBlendTable[to_base( blendState.blendDestAlpha() )];
-                        blend.srcAlphaBlendFactor = vkBlendTable[to_base( blendState.blendSrcAlpha() )];
-                    }
-                    else
-                    {
-                        blend.srcAlphaBlendFactor = blend.srcColorBlendFactor;
-                        blend.dstAlphaBlendFactor = blend.dstColorBlendFactor;
-                        blend.alphaBlendOp = blend.colorBlendOp;
-                    }
-
-                    pipelineBuilder._colorBlendAttachments.emplace_back( blend );
-                }
-            }
-
-            //use the triangle layout we created
-            pipelineBuilder._pipelineLayout = compiledPipeline._vkPipelineLayout;
-            pipelineBuilder._tessellation = vk::pipelineTessellationStateCreateInfo( currentState._tessControlPoints );
-
-            const std::span<const RenderSmokeTest::PipelineTraceStage> pipelineTrace{ traceStages.data(), traceStageCount };
-            if ( tracePipeline )
-            {
-                RenderSmokeTest::ReportPipelineTrace( program->resourceName().c_str(), program->getGUID(), isGraphicsPipeline, false,
-                                                     pipelineTrace );
+                TracePipeline( *compiledPipeline._program, isGraphicsPipeline, false );
             }
             compiledPipeline._vkPipeline = pipelineBuilder.build_pipeline( _device->getVKDevice(), _pipelineCache, isGraphicsPipeline );
 
-            if ( isGraphicsPipeline && IsTriangles( pipelineDescriptor._primitiveTopology ) )
-            {
-                pipelineBuilder._rasterizer.polygonMode = VK_POLYGON_MODE_LINE;
-                pipelineBuilder._derivedWireframeVariant = true;
-                if ( tracePipeline )
-                {
-                    RenderSmokeTest::ReportPipelineTrace( program->resourceName().c_str(), program->getGUID(), true, true, pipelineTrace );
-                }
-                compiledPipeline._vkPipelineWireframe = pipelineBuilder.build_pipeline( _device->getVKDevice(), _pipelineCache, true );
-
-                Debug::SetObjectName( _device->getVKDevice(), (uint64_t)compiledPipeline._vkPipelineWireframe, VK_OBJECT_TYPE_PIPELINE, Util::StringFormat("{}_wireframe", program->resourceName().c_str()).c_str());
-            }
-
-            if ( pipelineBuilder._pipelineCacheMisses > 0u && _pipelineCache != VK_NULL_HANDLE )
-            {
-                _pipelineCacheGrew = true;
-                _pipelineCacheLastMissUS = to_U64( Time::App::ElapsedMicroseconds() );
-                if ( !_pipelineCacheDirty )
-                {
-                    _pipelineCacheDirty = true;
-                    _pipelineCacheFirstMissUS = _pipelineCacheLastMissUS;
-                }
-            }
+            notePipelineCacheMisses( pipelineBuilder._pipelineCacheMisses );
 
             Debug::SetObjectName( _device->getVKDevice(), (uint64_t)compiledPipeline._vkPipelineLayout, VK_OBJECT_TYPE_PIPELINE_LAYOUT, program->resourceName().c_str() );
             Debug::SetObjectName( _device->getVKDevice(), (uint64_t)compiledPipeline._vkPipeline, VK_OBJECT_TYPE_PIPELINE, program->resourceName().c_str() );
@@ -3855,13 +3916,17 @@ namespace Divide
 
                         if ( isEnabledOption( currentDrawCommand, CmdRenderOptions::RENDER_WIREFRAME ) )
                         {
-                            PrimitiveTopology oldTopology = stateTracker._pipeline._topology;
-                            stateTracker._pipeline._topology = PrimitiveTopology::LINES;
-                            VK_PROFILE( vkCmdBindPipeline, cmdBuffer, stateTracker._pipeline._bindPoint, stateTracker._pipeline._vkPipelineWireframe );
-                            drawSubmitted = Draw( currentDrawCommand, cmdBuffer ) || drawSubmitted;
-                            ++drawCount;
-                            VK_PROFILE( vkCmdBindPipeline, cmdBuffer, stateTracker._pipeline._bindPoint, stateTracker._pipeline._vkPipeline );
-                            stateTracker._pipeline._topology = oldTopology;
+                            const VkPipeline wireframePipeline = ensureWireframePipeline( stateTracker );
+                            if ( wireframePipeline != VK_NULL_HANDLE )
+                            {
+                                PrimitiveTopology oldTopology = stateTracker._pipeline._topology;
+                                stateTracker._pipeline._topology = PrimitiveTopology::LINES;
+                                VK_PROFILE( vkCmdBindPipeline, cmdBuffer, stateTracker._pipeline._bindPoint, wireframePipeline );
+                                drawSubmitted = Draw( currentDrawCommand, cmdBuffer ) || drawSubmitted;
+                                ++drawCount;
+                                VK_PROFILE( vkCmdBindPipeline, cmdBuffer, stateTracker._pipeline._bindPoint, stateTracker._pipeline._vkPipeline );
+                                stateTracker._pipeline._topology = oldTopology;
+                            }
                         }
                     }
 
