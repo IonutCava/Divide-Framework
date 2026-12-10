@@ -647,11 +647,18 @@ namespace Divide
         const F32 fontSize = ImGui::GetFontSize();
         ImDrawList* drawList = window->DrawList;
 
-        const ImVec4& stateColour = _context.editor().simulationPaused() ? Util::ThemeColours::Current()._paused : Util::ThemeColours::Current()._playing;
+        const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
+        const bool sceneStopped = _context.kernel().projectManager()->activeProject()->getActiveScene() == nullptr;
         const ImVec4 background = ImGui::GetStyleColorVec4( ImGuiCol_WindowBg );
         const F32 backgroundLuminance = background.x * 0.2126f + background.y * 0.7152f + background.z * 0.0722f;
         const bool lightTheme = backgroundLuminance >= 0.5f;
-        const F32 gradientAlpha = lightTheme ? 0.38f : 0.14f;
+        const ImVec4 lightGradientPlaying( 0.247f, 0.749f, 0.416f, 1.f );
+        const ImVec4 lightGradientPaused( 1.f, 0.82f, 0.1f, 1.f );
+        const ImVec4 lightGradientStopped( 0.878f, 0.302f, 0.302f, 1.f );
+        const ImVec4 stateColour = sceneStopped ? (lightTheme ? lightGradientStopped : palette._danger) :
+                                   _context.editor().simulationPaused() ? (lightTheme ? lightGradientPaused : palette._paused) :
+                                                                         (lightTheme ? lightGradientPlaying : palette._playing);
+        const F32 gradientAlpha = lightTheme ? 0.55f : 0.14f;
         const ImU32 gradientStart = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, gradientAlpha ) );
         const ImU32 gradientEnd = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, 0.f ) );
         const F32 gradientWidth = std::max( fontSize * 30.f, bar.GetWidth() * 0.45f );
