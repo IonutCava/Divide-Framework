@@ -1365,8 +1365,8 @@ namespace Divide
                 DIVIDE_GPU_ASSERT(!hasIndexBuffer, "GL_API::Draw - Multiple index buffers bound!");
                 hasIndexBuffer = true;
 
+                // _offset already holds the sub-allocation offset that firstIndexOffsetCount() repeats for indirect command writers.
                 firstIndex += to_U32(activeConfig._offset / elementSizeInBytes);
-                firstIndex += activeConfig._buffer->firstIndexOffsetCount();
                 indexFormat = elementSizeInBytes == sizeof(U16) ? gl46core::GL_UNSIGNED_SHORT : gl46core::GL_UNSIGNED_INT;
 
                 DIVIDE_EXPECTED_CALL
