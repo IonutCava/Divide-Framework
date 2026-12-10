@@ -16,39 +16,39 @@
 <camera>
     <Player_Cam_0>
         <reflectionPlane>
-            <normal x="0" y="0" z="0"/>
+            <normal x="0" y="0" z="0" />
             <distance>0</distance>
             <active>false</active>
         </reflectionPlane>
         <frustumLocked>false</frustumLocked>
-        <euler x="0" y="0" z="0"/>
-        <eye x="0" y="3.4" z="17.5"/>
-        <orientation x="0" y="0" z="0" w="1"/>
+        <euler x="0" y="0" z="0" />
+        <eye x="0" y="3.4" z="17.5" />
+        <orientation x="0" y="0" z="0" w="1" />
         <aspectRatio>1.76999998</aspectRatio>
-        <zPlanes min="0.100000001" max="1000"/>
+        <zPlanes min="0.100000001" max="1000" />
         <FoV>35</FoV>
-        <speedFactor turn="50" move="40" zoom="35"/>
-        <fixedYawAxis x="0" y="1" z="0"/>
+        <speedFactor turn="50" move="40" zoom="35" />
+        <fixedYawAxis x="0" y="1" z="0" />
         <yawFixed>true</yawFixed>
         <rotationLocked>false</rotationLocked>
         <movementLocked>false</movementLocked>
         <maxRadius>10</maxRadius>
         <minRadius>0.100000001</minRadius>
         <curRadius>8</curRadius>
-        <cameraRotation x="0" y="0" z="0"/>
-        <offsetDir x="0" y="0" z="1"/>
+        <cameraRotation x="0" y="0" z="0" />
+        <offsetDir x="0" y="0" z="1" />
     </Player_Cam_0>
 </camera>
 <fog>
     <fogDensity>0</fogDensity>
     <fogScatter>0.00700000022</fogScatter>
-    <fogColour r="0.5" g="0.5" b="0.550000012"/>
+    <fogColour r="0.5" g="0.5" b="0.550000012" />
 </fog>
 <lod>
-    <lodThresholds x="25" y="45" z="85" w="165"/>
+    <lodThresholds x="25" y="45" z="85" w="165" />
 </lod>
-<shadowing lightBleedBias="0.200000003" minShadowVariance="1.00000001e-07"/>
+<shadowing lightBleedBias="0.200000003" minShadowVariance="1.00000001e-07" />
 <dayNight enabled="false">
-    <timeOfDay hour="13" minute="20" day="21" month="6" timeFactor="1"/>
-    <location latitude="-20" longitude="0"/>
+    <timeOfDay hour="13" minute="20" day="21" month="6" timeFactor="1" />
+    <location latitude="-20" longitude="0" />
 </dayNight>

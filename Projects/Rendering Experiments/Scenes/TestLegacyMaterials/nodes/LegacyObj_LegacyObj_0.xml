@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
-<SUBMESH/>
+<SUBMESH />
 <RENDERING>
     <World__AO__Participation>2</World__AO__Participation>
 </RENDERING>

@@ -66,9 +66,10 @@ trees and terrain), so no exposure or light intensity suited both.
      distinct map once per run) and never binds the map. Foliage
      whose map is nearly black (WarScene's `tree_mango_*.fbx` leaves average
      0.036) converts to roughness 1, as its highlight was nearly invisible. A
-     map stb_image cannot decode (DDS) is ignored and logged
-     (`MATERIAL_LEGACY_SPECULAR_MAP_UNREADABLE`): once per imported material,
-     and once per distinct map per run on XML load;
+     map stb_image cannot decode (DDS) is ignored and logged: once per imported
+     material (`MATERIAL_LEGACY_SPECULAR_MAP_UNREADABLE`), and once per
+     distinct map per run on XML load
+     (`MATERIAL_LEGACY_SAVED_SPECULAR_MAP_UNREADABLE`);
    - the specular colour, shininess maps and the ambient colour are not kept.
 3. **Saved scenes.** Node XML saved before this decision stores
    `<shadingMode>BLINN_PHONG</shadingMode>` and the old 0–255 shininess in

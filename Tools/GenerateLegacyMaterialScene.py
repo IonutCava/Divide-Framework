@@ -248,8 +248,8 @@ def write_dae(points, uvs, faces):
 
 
 def transform(x, y):
-    return ["<TRANSFORM>", "    <Transform>", f'        <position x="{fmt(x)}" y="{fmt(y)}" z="0"/>',
-            '        <orientation x="0" y="0" z="0"/>', '        <scale x="1" y="1" z="1"/>', "    </Transform>", "</TRANSFORM>"]
+    return ["<TRANSFORM>", "    <Transform>", f'        <position x="{fmt(x)}" y="{fmt(y)}" z="0" />',
+            '        <orientation x="0" y="0" z="0" />', '        <scale x="1" y="1" z="1" />', "    </Transform>", "</TRANSFORM>"]
 
 
 def write_node(name, lines):
@@ -259,17 +259,17 @@ def write_node(name, lines):
 
 def sphere_node(name, x, y, material):
     write_node(f"ROOT_{name}", ["<static>true</static>", f"<radius>{fmt(RADIUS)}</radius>", "<resolution>48</resolution>",
-                                "<model>SPHERE_3D</model>", "<SPHERE_3D/>"] + transform(x, y) +
-               ["<BOUNDS/>", "<RENDERING>", "    <World__AO__Participation>2</World__AO__Participation>", "    <Material>",
+                                "<model>SPHERE_3D</model>", "<SPHERE_3D />"] + transform(x, y) +
+               ["<BOUNDS />", "<RENDERING>", "    <World__AO__Participation>2</World__AO__Participation>", "    <Material>",
                 "        <version>1</version>"] + [f"        {line}" for line in material] +
-               ["        <emissive r=\"0\" g=\"0\" b=\"0\"/>", "        <ambient r=\"0\" g=\"0\" b=\"0\"/>",
+               ["        <emissive r=\"0\" g=\"0\" b=\"0\" />", "        <ambient r=\"0\" g=\"0\" b=\"0\" />",
                 "        <doubleSided>false</doubleSided>", "        <receivesShadows>true</receivesShadows>",
                 "        <bumpMethod>NONE</bumpMethod>", "        <transparencyEnabled>false</transparencyEnabled>",
                 "        <useAlphaDiscard>false</useAlphaDiscard>", "    </Material>", "</RENDERING>"])
 
 
 def colour(rgb):
-    return f'<colour r="{fmt(rgb[0])}" g="{fmt(rgb[1])}" b="{fmt(rgb[2])}" a="1"/>'
+    return f'<colour r="{fmt(rgb[0])}" g="{fmt(rgb[1])}" b="{fmt(rgb[2])}" a="1" />'
 
 
 def metallic_roughness(rgb, metallic, roughness):
@@ -278,15 +278,15 @@ def metallic_roughness(rgb, metallic, roughness):
 
 def specular_glossiness(rgb, specular, glossiness):
     return ["<shadingMode>PBR_SG</shadingMode>", colour(rgb),
-            f'<specular r="{fmt(specular[0])}" g="{fmt(specular[1])}" b="{fmt(specular[2])}"/>',
+            f'<specular r="{fmt(specular[0])}" g="{fmt(specular[1])}" b="{fmt(specular[2])}" />',
             "<specular_factor>1</specular_factor>", f"<glossiness_factor>{fmt(glossiness)}</glossiness_factor>"]
 
 
 def mesh_nodes(name, model, submesh_count):
-    write_node(f"ROOT_{name}", ["<static>true</static>", f"<model>legacymaterials/{model}</model>", "<MESH/>"] + transform(0, 0) + ["<BOUNDS/>"])
+    write_node(f"ROOT_{name}", ["<static>true</static>", f"<model>legacymaterials/{model}</model>", "<MESH />"] + transform(0, 0) + ["<BOUNDS />"])
     for index in range(submesh_count):
         # Submesh XML carries no material, so the imported (converted) material is what renders.
-        write_node(f"{name}_{name}_{index}", ["<static>true</static>", "<SUBMESH/>", "<RENDERING>",
+        write_node(f"{name}_{name}_{index}", ["<static>true</static>", "<SUBMESH />", "<RENDERING>",
                                               "    <World__AO__Participation>2</World__AO__Participation>", "</RENDERING>"])
 
 
@@ -304,11 +304,11 @@ EXISTING_MODELS = [
 
 def existing_model_node(name, model, animated, position, yaw, scale):
     x, y, z = position
-    write_node(f"ROOT_{name}", [f"<static>{'false' if animated else 'true'}</static>", f"<model>{model}</model>", "<MESH/>",
-                                "<TRANSFORM>", "    <Transform>", f'        <position x="{fmt(x)}" y="{fmt(y)}" z="{fmt(z)}"/>',
-                                f'        <orientation x="0" y="{fmt(yaw)}" z="0"/>',
-                                f'        <scale x="{fmt(scale)}" y="{fmt(scale)}" z="{fmt(scale)}"/>', "    </Transform>",
-                                "</TRANSFORM>", "<BOUNDS/>"])
+    write_node(f"ROOT_{name}", [f"<static>{'false' if animated else 'true'}</static>", f"<model>{model}</model>", "<MESH />",
+                                "<TRANSFORM>", "    <Transform>", f'        <position x="{fmt(x)}" y="{fmt(y)}" z="{fmt(z)}" />',
+                                f'        <orientation x="0" y="{fmt(yaw)}" z="0" />',
+                                f'        <scale x="{fmt(scale)}" y="{fmt(scale)}" z="{fmt(scale)}" />', "    </Transform>",
+                                "</TRANSFORM>", "<BOUNDS />"])
 
 
 def write_scene(obj_count, dae_count):
@@ -340,23 +340,23 @@ def write_scene(obj_count, dae_count):
 
     assets = ['<?xml version="1.0" encoding="utf-8"?>', COPYRIGHT_XML, "<version>1</version>", "<entities>",
               '    <node name="ROOT" type="TRANSFORM">',
-              '        <node name="DefaultSky" type="SKY"/>',
-              '        <node name="DefaultLight" type="TRANSFORM"/>',
-              '        <node name="Floor" type="BOX_3D"/>']
+              '        <node name="DefaultSky" type="SKY" />',
+              '        <node name="DefaultLight" type="TRANSFORM" />',
+              '        <node name="Floor" type="BOX_3D" />']
     for mesh, count in (("LegacyObj", obj_count), ("LegacyDae", dae_count)):
         assets.append(f'        <node name="{mesh}" type="MESH">')
-        assets += [f'            <node name="{mesh}_{index}" type="SUBMESH"/>' for index in range(count)]
+        assets += [f'            <node name="{mesh}_{index}" type="SUBMESH" />' for index in range(count)]
         assets.append("        </node>")
-    assets += [f'        <node name="{name}" type="SPHERE_3D"/>' for name, *_ in spheres]
+    assets += [f'        <node name="{name}" type="SPHERE_3D" />' for name, *_ in spheres]
     # No SUBMESH children: the imported, converted materials render unchanged.
-    assets += [f'        <node name="{name}" type="MESH"/>' for name, *_ in EXISTING_MODELS]
+    assets += [f'        <node name="{name}" type="MESH" />' for name, *_ in EXISTING_MODELS]
     assets += ["    </node>", "</entities>", ""]
     (SCENE / "assets.xml").write_text("\n".join(assets), encoding="utf-8", newline="\n")
 
     scene = (SCENES / "TestPBR.xml").read_text(encoding="utf-8")
-    eye = '<eye x="0" y="3.9" z="17.5"/>'
+    eye = '<eye x="0" y="3.9" z="17.5" />'
     assert eye in scene, "TestPBR.xml camera changed; update the generator"
-    (SCENES / "TestLegacyMaterials.xml").write_text(scene.replace(eye, '<eye x="0" y="3.4" z="17.5"/>'), encoding="utf-8", newline="\n")
+    (SCENES / "TestLegacyMaterials.xml").write_text(scene.replace(eye, '<eye x="0" y="3.4" z="17.5" />'), encoding="utf-8", newline="\n")
 
 
 def main():

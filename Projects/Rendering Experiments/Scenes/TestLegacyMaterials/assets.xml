@@ -3,56 +3,56 @@
 <version>1</version>
 <entities>
     <node name="ROOT" type="TRANSFORM">
-        <node name="DefaultSky" type="SKY"/>
-        <node name="DefaultLight" type="TRANSFORM"/>
-        <node name="Floor" type="BOX_3D"/>
+        <node name="DefaultSky" type="SKY" />
+        <node name="DefaultLight" type="TRANSFORM" />
+        <node name="Floor" type="BOX_3D" />
         <node name="LegacyObj" type="MESH">
-            <node name="LegacyObj_0" type="SUBMESH"/>
-            <node name="LegacyObj_1" type="SUBMESH"/>
-            <node name="LegacyObj_2" type="SUBMESH"/>
-            <node name="LegacyObj_3" type="SUBMESH"/>
-            <node name="LegacyObj_4" type="SUBMESH"/>
-            <node name="LegacyObj_5" type="SUBMESH"/>
-            <node name="LegacyObj_6" type="SUBMESH"/>
-            <node name="LegacyObj_7" type="SUBMESH"/>
-            <node name="LegacyObj_8" type="SUBMESH"/>
-            <node name="LegacyObj_9" type="SUBMESH"/>
-            <node name="LegacyObj_10" type="SUBMESH"/>
-            <node name="LegacyObj_11" type="SUBMESH"/>
-            <node name="LegacyObj_12" type="SUBMESH"/>
+            <node name="LegacyObj_0" type="SUBMESH" />
+            <node name="LegacyObj_1" type="SUBMESH" />
+            <node name="LegacyObj_2" type="SUBMESH" />
+            <node name="LegacyObj_3" type="SUBMESH" />
+            <node name="LegacyObj_4" type="SUBMESH" />
+            <node name="LegacyObj_5" type="SUBMESH" />
+            <node name="LegacyObj_6" type="SUBMESH" />
+            <node name="LegacyObj_7" type="SUBMESH" />
+            <node name="LegacyObj_8" type="SUBMESH" />
+            <node name="LegacyObj_9" type="SUBMESH" />
+            <node name="LegacyObj_10" type="SUBMESH" />
+            <node name="LegacyObj_11" type="SUBMESH" />
+            <node name="LegacyObj_12" type="SUBMESH" />
         </node>
         <node name="LegacyDae" type="MESH">
-            <node name="LegacyDae_0" type="SUBMESH"/>
-            <node name="LegacyDae_1" type="SUBMESH"/>
-            <node name="LegacyDae_2" type="SUBMESH"/>
-            <node name="LegacyDae_3" type="SUBMESH"/>
-            <node name="LegacyDae_4" type="SUBMESH"/>
-            <node name="LegacyDae_5" type="SUBMESH"/>
-            <node name="LegacyDae_6" type="SUBMESH"/>
+            <node name="LegacyDae_0" type="SUBMESH" />
+            <node name="LegacyDae_1" type="SUBMESH" />
+            <node name="LegacyDae_2" type="SUBMESH" />
+            <node name="LegacyDae_3" type="SUBMESH" />
+            <node name="LegacyDae_4" type="SUBMESH" />
+            <node name="LegacyDae_5" type="SUBMESH" />
+            <node name="LegacyDae_6" type="SUBMESH" />
         </node>
-        <node name="Ref_MR_0" type="SPHERE_3D"/>
-        <node name="SG_0" type="SPHERE_3D"/>
-        <node name="Ref_MR_1" type="SPHERE_3D"/>
-        <node name="SG_1" type="SPHERE_3D"/>
-        <node name="Ref_MR_2" type="SPHERE_3D"/>
-        <node name="SG_2" type="SPHERE_3D"/>
-        <node name="Ref_MR_3" type="SPHERE_3D"/>
-        <node name="SG_3" type="SPHERE_3D"/>
-        <node name="Ref_MR_4" type="SPHERE_3D"/>
-        <node name="SG_4" type="SPHERE_3D"/>
-        <node name="Ref_MR_5" type="SPHERE_3D"/>
-        <node name="SG_5" type="SPHERE_3D"/>
-        <node name="Ref_MR_6" type="SPHERE_3D"/>
-        <node name="SG_6" type="SPHERE_3D"/>
-        <node name="Ref_MR_Matte" type="SPHERE_3D"/>
-        <node name="SG_Gold" type="SPHERE_3D"/>
-        <node name="MR_Gold" type="SPHERE_3D"/>
-        <node name="Ref_MR_Dim" type="SPHERE_3D"/>
-        <node name="Ref_MR_SpecularMap" type="SPHERE_3D"/>
-        <node name="Dwarf" type="MESH"/>
-        <node name="Bob" type="MESH"/>
-        <node name="Teapot" type="MESH"/>
-        <node name="RifleObj" type="MESH"/>
-        <node name="RifleAse" type="MESH"/>
+        <node name="Ref_MR_0" type="SPHERE_3D" />
+        <node name="SG_0" type="SPHERE_3D" />
+        <node name="Ref_MR_1" type="SPHERE_3D" />
+        <node name="SG_1" type="SPHERE_3D" />
+        <node name="Ref_MR_2" type="SPHERE_3D" />
+        <node name="SG_2" type="SPHERE_3D" />
+        <node name="Ref_MR_3" type="SPHERE_3D" />
+        <node name="SG_3" type="SPHERE_3D" />
+        <node name="Ref_MR_4" type="SPHERE_3D" />
+        <node name="SG_4" type="SPHERE_3D" />
+        <node name="Ref_MR_5" type="SPHERE_3D" />
+        <node name="SG_5" type="SPHERE_3D" />
+        <node name="Ref_MR_6" type="SPHERE_3D" />
+        <node name="SG_6" type="SPHERE_3D" />
+        <node name="Ref_MR_Matte" type="SPHERE_3D" />
+        <node name="SG_Gold" type="SPHERE_3D" />
+        <node name="MR_Gold" type="SPHERE_3D" />
+        <node name="Ref_MR_Dim" type="SPHERE_3D" />
+        <node name="Ref_MR_SpecularMap" type="SPHERE_3D" />
+        <node name="Dwarf" type="MESH" />
+        <node name="Bob" type="MESH" />
+        <node name="Teapot" type="MESH" />
+        <node name="RifleObj" type="MESH" />
+        <node name="RifleAse" type="MESH" />
     </node>
 </entities>

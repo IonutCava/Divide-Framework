@@ -6,7 +6,12 @@ namespace Divide::ThreadPoolSizing
 {
     constexpr U32 MIN_TOTAL_WORKERS = 16u;
     constexpr U32 RENDER_WORKERS = 6u;
-    constexpr U32 LOW_PRIORITY_WORKERS = 2u;
+    /// The low-priority pool runs DDS cache conversions. Every conversion holds its source, filtered mips and encoded
+    /// blocks, up to about 37 bytes per texel (about 150 MB for 2048 x 2048), so the pool is capped to bound peak memory.
+    constexpr U32 MIN_LOW_PRIORITY_WORKERS = 2u;
+    constexpr U32 MAX_LOW_PRIORITY_WORKERS = 4u;
+    /// One more conversion worker for every this many hardware threads above MIN_TOTAL_WORKERS
+    constexpr U32 LOW_PRIORITY_WORKER_THREAD_STEP = 8u;
     constexpr U32 RENDER_THREAD = 1u;
     constexpr U32 MIN_HIGH_PRIORITY_WORKERS = 4u;
     constexpr U32 MIN_ASSET_WORKERS = 4u;
@@ -20,15 +25,24 @@ namespace Divide::ThreadPoolSizing
         U32 _highPriority;
     };
 
+    [[nodiscard]] constexpr U32 LowPriorityWorkers( const U32 requestedTotal ) noexcept
+    {
+        const U32 extraThreads = requestedTotal > MIN_TOTAL_WORKERS ? requestedTotal - MIN_TOTAL_WORKERS : 0u;
+        return std::min( MAX_LOW_PRIORITY_WORKERS, MIN_LOW_PRIORITY_WORKERS + extraThreads / LOW_PRIORITY_WORKER_THREAD_STEP );
+    }
+
+    /// Conversion workers above MIN_LOW_PRIORITY_WORKERS come out of the high-priority share, above its floor, so the
+    /// thread count the frame pools compete with stays the same and no OS thread priority is needed.
     [[nodiscard]] constexpr Counts Calculate( const U32 requestedTotal, const U32 requestedAssetWorkers = 0u ) noexcept
     {
         const U32 total = std::max( requestedTotal, MIN_TOTAL_WORKERS );
-        constexpr U32 reserved = RENDER_WORKERS + LOW_PRIORITY_WORKERS + RENDER_THREAD;
+        const U32 lowPriority = LowPriorityWorkers( requestedTotal );
+        constexpr U32 reserved = RENDER_WORKERS + MIN_LOW_PRIORITY_WORKERS + RENDER_THREAD;
         const U32 availableForAssets = std::max( MIN_ASSET_WORKERS, total - reserved - MIN_HIGH_PRIORITY_WORKERS );
         const U32 desiredAssets = requestedAssetWorkers == 0u ? MAX_ASSET_WORKERS : requestedAssetWorkers;
         const U32 assets = std::min( availableForAssets, std::clamp( desiredAssets, MIN_ASSET_WORKERS, MAX_ASSET_WORKERS ) );
 
-        return { assets, RENDER_WORKERS, LOW_PRIORITY_WORKERS,
-                 std::max( total - reserved - assets, MIN_HIGH_PRIORITY_WORKERS ) };
+        return { assets, RENDER_WORKERS, lowPriority,
+                 std::max( total - reserved - assets - ( lowPriority - MIN_LOW_PRIORITY_WORKERS ), MIN_HIGH_PRIORITY_WORKERS ) };
     }
 }

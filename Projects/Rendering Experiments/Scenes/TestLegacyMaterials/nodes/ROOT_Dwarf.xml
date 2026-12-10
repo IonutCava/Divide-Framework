@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>false</static>
 <model>dwarf.x</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="-5" y="0" z="1"/>
-        <orientation x="0" y="180" z="0"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="-5" y="0" z="1" />
+        <orientation x="0" y="180" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

@@ -4,11 +4,11 @@
     <Cloud__Ray__Count>128</Cloud__Ray__Count>
     <Sun__Disk__Size>1</Sun__Disk__Size>
     <Exposure>0.100000001</Exposure>
-    <Planet__Radius__(m)>6371000</Planet__Radius__(m)>
-    <Cloud__height__range__(m) x="1500" y="4000"/>
-    <Rayleigh__Colour r="0.25999999" g="0.409999996" b="0.579999983"/>
+    <Planet__Radius____m__>6371000</Planet__Radius____m__>
+    <Cloud__height__range____m__ x="1500" y="4000" />
+    <Rayleigh__Colour r="0.25999999" g="0.409999996" b="0.579999983" />
     <Rayleigh__Factor>2</Rayleigh__Factor>
-    <Mie__Colour r="0.629999995" g="0.769999981" b="0.920000017"/>
+    <Mie__Colour r="0.629999995" g="0.769999981" b="0.920000017" />
     <Mie__Factor>0.00499999989</Mie__Factor>
     <Mie__Eccentricity__Factor>0.800000012</Mie__Eccentricity__Factor>
     <Turbidity__Factor>10</Turbidity__Factor>
@@ -17,27 +17,27 @@
     <Use__Day__Skybox>true</Use__Day__Skybox>
     <Use__Night__Skybox>true</Use__Night__Skybox>
     <Enable__Procedural__Clouds>true</Enable__Procedural__Clouds>
-    <Ground__Colour r="1" g="1" b="1" a="1"/>
-    <Night__Colour r="0.0500000007" g="0.0599999987" b="0.100000001" a="1"/>
-    <Moon__Colour r="1" g="1" b="0.800000012" a="1"/>
+    <Ground__Colour r="1" g="1" b="1" a="1" />
+    <Night__Colour r="0.0500000007" g="0.0599999987" b="0.100000001" a="1" />
+    <Moon__Colour r="1" g="1" b="0.800000012" a="1" />
     <Moon__Scale>0.5</Moon__Scale>
 </SKY>
 <TRANSFORM>
     <Transform>
-        <position x="0" y="0" z="0"/>
-        <orientation x="-179.999985" y="3.68578744" z="-179.999985"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="0" y="0" z="0" />
+        <orientation x="-179.999985" y="3.68578744" z="-179.999985" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />
 <RENDERING>
     <Material>
         <version>1</version>
         <shadingMode>PBR_MR</shadingMode>
-        <colour r="1" g="1" b="1" a="1"/>
-        <emissive r="0" g="0" b="0"/>
-        <ambient r="0" g="0" b="0"/>
-        <specular r="0" g="0" b="0" a="0"/>
+        <colour r="1" g="1" b="1" a="1" />
+        <emissive r="0" g="0" b="0" />
+        <ambient r="0" g="0" b="0" />
+        <specular r="0" g="0" b="0" a="0" />
         <specular_factor>0</specular_factor>
         <glossiness_factor>0</glossiness_factor>
         <metallic>0</metallic>
@@ -51,8 +51,8 @@
         <useAlphaDiscard>true</useAlphaDiscard>
         <isRefractive>false</isRefractive>
         <RenderStates>
-            <0>
-                <colourWrite r="true" g="true" b="true" a="true"/>
+            <State index="0">
+                <colourWrite r="true" g="true" b="true" a="true" />
                 <zBias>0</zBias>
                 <zUnits>0</zUnits>
                 <zFunc>LEQUAL</zFunc>
@@ -71,9 +71,9 @@
                 <stencilRef>0</stencilRef>
                 <stencilMask>4294967295</stencilMask>
                 <stencilWriteMask>4294967295</stencilWriteMask>
-            </0>
-            <1>
-                <colourWrite r="true" g="true" b="true" a="true"/>
+            </State>
+            <State index="1">
+                <colourWrite r="true" g="true" b="true" a="true" />
                 <zBias>0</zBias>
                 <zUnits>0</zUnits>
                 <zFunc>EQUAL</zFunc>
@@ -92,9 +92,9 @@
                 <stencilRef>0</stencilRef>
                 <stencilMask>4294967295</stencilMask>
                 <stencilWriteMask>4294967295</stencilWriteMask>
-            </1>
-            <2>
-                <colourWrite r="false" g="false" b="false" a="false"/>
+            </State>
+            <State index="2">
+                <colourWrite r="false" g="false" b="false" a="false" />
                 <zBias>0</zBias>
                 <zUnits>0</zUnits>
                 <zFunc>LEQUAL</zFunc>
@@ -113,14 +113,14 @@
                 <stencilRef>0</stencilRef>
                 <stencilMask>4294967295</stencilMask>
                 <stencilWriteMask>4294967295</stencilWriteMask>
-            </2>
+            </State>
         </RenderStates>
         <RenderStateIndex>
-            <PerStagePass index="0" stage="0" pass="0" variant="0"/>
-            <PerStagePass index="1" stage="0" pass="1" variant="0"/>
-            <PerStagePass index="1" stage="0" pass="2" variant="0"/>
-            <PerStagePass index="2" stage="1" pass="0" variant="1"/>
-            <PerStagePass index="1" stage="1" pass="1" variant="1"/>
+            <PerStagePass index="0" stage="0" pass="0" variant="0" />
+            <PerStagePass index="1" stage="0" pass="1" variant="0" />
+            <PerStagePass index="1" stage="0" pass="2" variant="0" />
+            <PerStagePass index="2" stage="1" pass="0" variant="1" />
+            <PerStagePass index="1" stage="1" pass="1" variant="1" />
         </RenderStateIndex>
         <texture>
             <UNIT0>
@@ -134,8 +134,8 @@
                 <UseForGeometry>false</UseForGeometry>
             </UNIT0>
             <NORMALMAP>
-                <name/>
-                <path/>
+                <name />
+                <path />
                 <usage>NONE</usage>
                 <srgb>false</srgb>
                 <Sampler>
@@ -154,8 +154,8 @@
                 <UseForGeometry>false</UseForGeometry>
             </HEIGHTMAP>
             <SPECULAR>
-                <name/>
-                <path/>
+                <name />
+                <path />
                 <usage>NONE</usage>
                 <srgb>false</srgb>
                 <Sampler>
@@ -175,51 +175,42 @@
             </UNIT1>
         </texture>
         <SamplerDescriptors>
-            <1>
-                <Sampler>
-                    <Filter min="LINEAR" mag="LINEAR" sampling="NONE"/>
-                    <Map U="CLAMP_TO_EDGE" V="CLAMP_TO_EDGE" W="CLAMP_TO_EDGE"/>
-                    <useRefCompare>false</useRefCompare>
-                    <comparisonFunction>LEQUAL</comparisonFunction>
-                    <anisotropy>0</anisotropy>
-                    <minLOD>-1000</minLOD>
-                    <maxLOD>1000</maxLOD>
-                    <biasLOD>0</biasLOD>
-                    <customBorderColour r="0" g="0" b="0" a="255"/>
-                </Sampler>
-                <borderColour>TRANSPARENT_BLACK_INT</borderColour>
-            </1>
-            <2>
-                <Sampler>
-                    <Filter min="LINEAR" mag="LINEAR" sampling="LINEAR"/>
-                    <Map U="REPEAT" V="REPEAT" W="REPEAT"/>
-                    <useRefCompare>false</useRefCompare>
-                    <comparisonFunction>LEQUAL</comparisonFunction>
-                    <anisotropy>8</anisotropy>
-                    <minLOD>-1000</minLOD>
-                    <maxLOD>1000</maxLOD>
-                    <biasLOD>0</biasLOD>
-                    <customBorderColour r="0" g="0" b="0" a="255"/>
-                </Sampler>
-                <borderColour>TRANSPARENT_BLACK_INT</borderColour>
-            </2>
-            <3>
-                <Sampler>
-                    <Filter min="LINEAR" mag="LINEAR" sampling="NONE"/>
-                    <Map U="REPEAT" V="REPEAT" W="REPEAT"/>
-                    <useRefCompare>false</useRefCompare>
-                    <comparisonFunction>LEQUAL</comparisonFunction>
-                    <anisotropy>0</anisotropy>
-                    <minLOD>-1000</minLOD>
-                    <maxLOD>1000</maxLOD>
-                    <biasLOD>0</biasLOD>
-                    <customBorderColour r="0" g="0" b="0" a="255"/>
-                </Sampler>
-                <borderColour>TRANSPARENT_BLACK_INT</borderColour>
-            </3>
+            <Sampler index="1">
+                <Filter min="LINEAR" mag="LINEAR" sampling="NONE" />
+                <Map U="CLAMP_TO_EDGE" V="CLAMP_TO_EDGE" W="CLAMP_TO_EDGE" />
+                <useRefCompare>false</useRefCompare>
+                <comparisonFunction>LEQUAL</comparisonFunction>
+                <anisotropy>0</anisotropy>
+                <minLOD>-1000</minLOD>
+                <maxLOD>1000</maxLOD>
+                <biasLOD>0</biasLOD>
+                <customBorderColour r="0" g="0" b="0" a="255" />
+            </Sampler>
+            <Sampler index="2">
+                <Filter min="LINEAR" mag="LINEAR" sampling="LINEAR" />
+                <Map U="REPEAT" V="REPEAT" W="REPEAT" />
+                <useRefCompare>false</useRefCompare>
+                <comparisonFunction>LEQUAL</comparisonFunction>
+                <anisotropy>8</anisotropy>
+                <minLOD>-1000</minLOD>
+                <maxLOD>1000</maxLOD>
+                <biasLOD>0</biasLOD>
+                <customBorderColour r="0" g="0" b="0" a="255" />
+            </Sampler>
+            <Sampler index="3">
+                <Filter min="LINEAR" mag="LINEAR" sampling="NONE" />
+                <Map U="REPEAT" V="REPEAT" W="REPEAT" />
+                <useRefCompare>false</useRefCompare>
+                <comparisonFunction>LEQUAL</comparisonFunction>
+                <anisotropy>0</anisotropy>
+                <minLOD>-1000</minLOD>
+                <maxLOD>1000</maxLOD>
+                <biasLOD>0</biasLOD>
+                <customBorderColour r="0" g="0" b="0" a="255" />
+            </Sampler>
         </SamplerDescriptors>
     </Material>
     <Lock__LoD__Level>0</Lock__LoD__Level>
 </RENDERING>
-<NETWORKING/>
-<SCRIPT/>
+<NETWORKING />
+<SCRIPT />

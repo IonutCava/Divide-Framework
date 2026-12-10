@@ -660,20 +660,20 @@ namespace Divide
                                 float3( halfWidth, 0.f, halfLength ) ) );
     }
 
-    void WaterPlane::saveToXML( boost::property_tree::ptree& pt ) const
+    void WaterPlane::saveToXML( const XML::Node& pt ) const
     {
-        pt.put( "dimensions.<xmlattr>.width", _dimensions.width );
-        pt.put( "dimensions.<xmlattr>.length", _dimensions.height );
-        pt.put( "dimensions.<xmlattr>.depth", _dimensions.depth );
+        pt.ensureChild("dimensions").setAttribute("width", _dimensions.width);
+        pt.ensureChild("dimensions").setAttribute("length", _dimensions.height);
+        pt.ensureChild("dimensions").setAttribute("depth", _dimensions.depth);
 
         SceneNode::saveToXML( pt );
     }
 
-    void WaterPlane::loadFromXML( const boost::property_tree::ptree& pt )
+    void WaterPlane::loadFromXML( const XML::Node& pt )
     {
-        _dimensions.width = pt.get<U32>( "dimensions.<xmlattr>.width", _dimensions.width );
-        _dimensions.height = pt.get<U32>( "dimensions.<xmlattr>.length", _dimensions.height );
-        _dimensions.depth = pt.get<U32>( "dimensions.<xmlattr>.depth", _dimensions.depth );
+        _dimensions.width = pt.child("dimensions").attribute<U32>("width", _dimensions.width);
+        _dimensions.height = pt.child("dimensions").attribute<U32>("length", _dimensions.height);
+        _dimensions.depth = pt.child("dimensions").attribute<U32>("depth", _dimensions.depth);
 
         SceneNode::loadFromXML( pt );
     }

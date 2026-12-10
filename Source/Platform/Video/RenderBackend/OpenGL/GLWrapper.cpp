@@ -26,6 +26,7 @@
 #include "Platform/Video/Shaders/Headers/SampledImageResolver.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 
+#include "Platform/Video/RenderBackend/OpenGL/Shaders/Headers/glShader.h"
 #include "Platform/Video/RenderBackend/OpenGL/Shaders/Headers/glShaderProgram.h"
 
 #include "Platform/Video/RenderBackend/OpenGL/Textures/Headers/glTexture.h"
@@ -751,6 +752,15 @@ namespace Divide
             GLUtil::SetObjectLabel( gl46core::GL_VERTEX_ARRAY, _dummyVAO, "GENERIC_VAO" );
         }
 
+        s_stateTracker._enabledAPIDebugging = &config.debug.renderer.enableRenderAPIDebugging;
+        s_stateTracker._assertOnAPIError = &config.debug.renderer.assertOnRenderAPIError;
+
+        if ( config.debug.renderer.useSPIRVForOpenGL )
+        {
+            glShader::ProbeSPIRVSupport();
+            RenderSmokeTest::ReportOpenGLSPIRVSupport( Names::glSPIRVSupport[to_base( glShader::SPIRVSupport() )] );
+        }
+
         gl46core::glBindVertexArray( _dummyVAO );
         s_stateTracker.setDefaultState();
         s_stateTracker.applyDefaultRenderState();
@@ -762,9 +772,6 @@ namespace Divide
         _performanceQueries[to_base( GlobalQueryTypes::TESSELLATION_PATCHES )]          = std::make_unique<glHardwareQueryRing>( _context, gl46core::GL_TESS_CONTROL_SHADER_PATCHES,        ringLength );
         _performanceQueries[to_base( GlobalQueryTypes::TESSELLATION_EVAL_INVOCATIONS )] = std::make_unique<glHardwareQueryRing>( _context, gl46core::GL_TESS_EVALUATION_SHADER_INVOCATIONS, ringLength );
         _performanceQueries[to_base( GlobalQueryTypes::GPU_TIME )]                      = std::make_unique<glHardwareQueryRing>( _context, gl46core::GL_TIME_ELAPSED,                       ringLength );
-
-        s_stateTracker._enabledAPIDebugging = &config.debug.renderer.enableRenderAPIDebugging;
-        s_stateTracker._assertOnAPIError = &config.debug.renderer.assertOnRenderAPIError;
 
         _deviceInitialized = true;
         // That's it. Everything should be ready for draw calls

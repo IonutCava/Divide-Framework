@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>teapot.obj</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="4.8" y="0" z="1"/>
-        <orientation x="0" y="0" z="0"/>
-        <scale x="0.008" y="0.008" z="0.008"/>
+        <position x="4.8" y="0" z="1" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="0.008" y="0.008" z="0.008" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />
