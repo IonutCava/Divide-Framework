@@ -20,6 +20,7 @@
 #include "Rendering/PostFX/CustomOperators/Headers/MotionBlurPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/PostAAPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/SSAOPreRenderOperator.h"
+#include "Rendering/PostFX/CustomOperators/Headers/VolumetricScatterPreRenderOperator.h"
 
 namespace Divide {
 
@@ -233,6 +234,9 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
                 break;
 
             // HDR
+            case FilterType::FILTER_VOLUMETRIC_SCATTERING:
+                batch.emplace_back(std::make_unique<VolumetricScatterPreRenderOperator>(_context, *this, loadTasks));
+                break;
             case FilterType::FILTER_DEPTH_OF_FIELD:
                 batch.emplace_back(std::make_unique<DoFPreRenderOperator>(_context, *this, loadTasks));
                 break;
