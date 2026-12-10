@@ -1609,7 +1609,7 @@ bool Kernel::onMouseMovedInternal( Input::MouseMoveEvent& argInOut )
         {
             if ( inputConsumer._ptr->processInput() )
             {
-                inputConsumer._ptr->onLockedOutMouseEvent( argInOut );
+                inputConsumer._ptr->onLockedOutMouseMoved( argInOut );
             }
             continue;
         }
@@ -1631,7 +1631,7 @@ bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
         {
             if ( inputConsumer._ptr->processInput() )
             {
-                inputConsumer._ptr->onLockedOutMouseEvent( argInOut );
+                inputConsumer._ptr->onLockedOutMouseButton( argInOut );
             }
             continue;
         }
