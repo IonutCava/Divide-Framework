@@ -10,6 +10,17 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - `SceneInput::getPlayerIndexForDevice` maps a device to a local player. `SceneInput::onDeviceAddOrRemoveInternal` gives each added device the first free player slot, so several mice can drive different players.
 - Camera look is `Scene::lockCameraToPlayerMouse` (`Source/Scenes/Scene.cpp`), bound to the `lockCameraToMouse` / `releaseCameraFromMouse` input actions.
 
+## Input consumer order and lock
+
+- `Kernel` offers each input event to its consumers in `InputConsumerType` order (`Source/Core/Headers/InputConsumerLock.h`): the editor, the GUI, then the scene (`ProjectManager`). The first consumer that returns `true` consumes the event.
+- A consumer receives events only while its own `processInput()` flag is set and the kernel lock does not shut it out (`Kernel::acceptsInput`). The flag belongs to the consumer's owner: the editor clears it while closed, and `ProjectManager` clears it until a scene is loaded.
+- `Kernel::lockInputToConsumer( owner )` shuts out every consumer except `owner`; `COUNT` shuts out all of them. `Kernel::unlockInputFromConsumer( owner )` lets back in every consumer that the matching lock shut out. Locking again while locked changes nothing, so one unlock always releases a lock that was repeated every frame.
+- The lock lives in `InputConsumerLock`, never in `processInput()`. A release therefore cannot re-enable a consumer whose owner turned it off, and a lock cannot leave a consumer off after its release.
+- A locked-out consumer still sees mouse events through `InputAggregatorInterface::onLockedOutMouseEvent`, which may not react to or consume them. The editor uses it to keep converting window coordinates to scene-view coordinates (`Editor::remapAbsolutePosition`), so a scene that locks input still receives positions in its own space.
+- Scene drag selection is the current user: `Scene::updateSelectionData` locks input to the scene every frame of a drag, and `Scene::endDragSelection` unlocks it. Its line-of-sight check (`ProjectManager::getNodesInScreenRect`) ignores ray hits flagged `inside`. A ray that starts inside a volume, such as the sky dome or a neighbour's bounds, is not blocked by it. Hover picking (`Scene::findHoverTarget`) skips the same hits.
+- Budget: lock, unlock and the per-event check are O(1) bit operations on one byte, with no allocation.
+- `Source/UnitTests/Test-Engine/InputConsumerLockTests.cpp` covers every lock owner, including `COUNT`.
+
 ## Mouse capture ownership
 
 Two SDL mouse states have separate owners. Neither owner saves or restores the other's state.

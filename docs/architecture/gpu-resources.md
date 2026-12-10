@@ -146,6 +146,23 @@ ranges. `glBufferImpl` selects alignment and allocation based on the buffer's
 usage and update pattern. `glLockManager` protects overlapping CPU/GPU access.
 Do not treat a mapped pointer as proof that a range is safe to write.
 
+OpenGL cannot bind an index buffer at an offset, so a suballocated index buffer
+carries its start in indices. Vulkan binds the index buffer at the suballocation
+and ring-slot offset, so `firstIndex` stays relative to the buffer's own data and
+`GPUBuffer::firstIndexOffsetCount()` is 0. In OpenGL it is
+`glBufferImpl::getDataOffset()` divided by the element size, and it is applied
+exactly once:
+
+- Direct draws: `GL_API::Draw` adds the suballocation and ring-slot offset to
+  `firstIndex`. Callers such as `IMPrimitive` pass buffer-relative indices.
+- Indirect draws: the GPU reads `firstIndex` from the indirect buffer, so the
+  command writer adds `firstIndexOffsetCount()` (`RenderingComponent` does this
+  through `setIndexBufferElementOffset`).
+
+Adding it in both places draws the wrong indices whenever the suballocation
+offset is not 0, which is the usual case for small buffers such as `IMPrimitive`
+batches.
+
 OpenGL fence objects belong to the fence pool and must be destroyed before the
 shared GL context pool. `GL_API::closeRenderingAPI()` clears `glLockManager`
 first; `glSyncObject::reset()` and destruction destroy a live fence only when

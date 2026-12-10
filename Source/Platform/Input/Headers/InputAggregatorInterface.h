@@ -202,6 +202,10 @@ struct InputAggregatorInterface
     virtual bool onTextEdit(TextEditEvent& argInOut);
     virtual bool onDeviceAddOrRemove(InputEvent& argInOut);
 
+    /// Called instead of onMouseMoved or onMouseButton while a kernel input lock shuts this consumer out.
+    /// The consumer must not react to or consume the event, but it still applies changes that later layers rely on.
+    virtual void onLockedOutMouseEvent([[maybe_unused]] MouseEvent& argInOut) {}
+
 protected:
     /// Keyboard: return true if input was consumed
     virtual bool onKeyInternal(KeyEvent &argInOut) = 0;

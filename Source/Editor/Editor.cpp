@@ -2028,6 +2028,11 @@ namespace Divide
         return true;
     }
 
+    void Editor::onLockedOutMouseEvent(Input::MouseEvent& argInOut)
+    {
+        remapAbsolutePosition(argInOut);
+    }
+
     bool Editor::onMouseMovedInternal( Input::MouseMoveEvent& argInOut)
     {
         if ( !argInOut._wheelEvent )

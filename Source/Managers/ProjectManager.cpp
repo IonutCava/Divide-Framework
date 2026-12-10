@@ -689,7 +689,9 @@ namespace Divide
                     continue;
                 }
 
-                if ( result.inside || result.dist < distanceToPoint )
+                // A ray that starts inside a volume (the sky dome, a neighbour's bounds) is not occluded by it.
+                // Hover picking skips these hits for the same reason.
+                if ( !result.inside && result.dist < distanceToPoint )
                 {
                     return false;
                 }
