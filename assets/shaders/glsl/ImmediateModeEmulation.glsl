@@ -79,6 +79,8 @@ void main() {
 
 -- Fragment.GUI
 
+#include "utility.frag"
+
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texDiffuse0;
 
 layout(location = ATTRIB_FREE_START + 0) in  vec4 _colour;
@@ -86,7 +88,9 @@ layout(location = ATTRIB_FREE_START + 0) in  vec4 _colour;
 layout(location = 0) out vec4 _colourOut;
 
 void main(){
-    _colourOut = vec4(_colour.rgb, texture(texDiffuse0, VAR._texCoord).r);
+    // Text colours are authored in sRGB, but the back buffer is an sRGB target that encodes on write
+    const float coverage = texture(texDiffuse0, VAR._texCoord).r;
+    _colourOut = vec4(ToLinearAccurate(_colour.rgb), coverage * _colour.a);
 }
 
 

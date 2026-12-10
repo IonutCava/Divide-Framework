@@ -987,6 +987,76 @@ history and scratch resources scoped to the views that produce them. Bounds
 that cross the near plane or viewport remain visible unless the full projected
 footprint can be tested conservatively.
 
+## Text rendering (fontstash)
+
+Implemented. `GUI` (`Source/GUI/GUI.cpp`) owns a fontstash context
+(`Source/Platform/Video/Headers/fontstash.h`) that draws `GUIText`,
+`SceneGUIElements` labels and the debug view labels from `GFXDevice`
+through `GUI::drawText`. Text goes into the back buffer after the scene,
+inside the "Backbuffer GUI overlays" pass of `RenderPassManager`. CEGUI and
+ImGui have their own font paths and are out of scope.
+
+- **Rasteriser:** FreeType, linked through `Freetype::Freetype` in
+  `EXTERNAL_LIBS` (`Source/CMakeHelpers/ImportPackages.cmake`). `GUI.cpp`
+  defines `FONS_USE_FREETYPE` before including `fontstash.h`. Glyphs load with `FT_LOAD_TARGET_LIGHT`, which
+  hints vertically only. Advances and kerning stay unhinted font units and
+  fontstash rounds each advance to a whole pixel. The size passed to
+  `fonsSetSize` spans ascender to descender and is converted to a 26.6 em
+  size. The stb_truetype branch in `fontstash.h` stays as the fallback
+  (remove the define); only that branch generates SDF glyphs.
+- **Atlas:** one `R8` texture without mips, created with region updates,
+  `Config::Font::ATLAS_INITIAL_SIZE` square (512) and doubling up to
+  `Config::Font::ATLAS_MAX_SIZE` (2048). `fonsExpandAtlas` is never called
+  while text is recorded: fontstash skips a glyph that does not fit and reports
+  `FONS_ATLAS_FULL`, `GUI` raises a flag, and `GUI::frameStarted` grows the
+  atlas before the next frame records any text (`NextFontAtlasSize`). A
+  glyph can therefore be missing for one frame. At the maximum size
+  `GUI` logs `WARN_FONT_ATLAS_FULL` once and keeps dropping glyphs. A grown
+  atlas re-creates the texture; `vkTexture::loadDataInternal` re-creates its
+  persistent staging buffer when the new texture needs a larger one.
+- **Pixel snapping:** `fons__getQuad` truncates every glyph origin to a whole
+  pixel, quads have integer size and their UVs sit on texel edges, so each
+  atlas texel lands on one pixel of the 2D utility camera. Only the label
+  start (`textX`, `textY` in `GUI::drawText`) is fractional. Do not scale text
+  by a non-integer factor; request another font size instead.
+- **Sampler:** `LINEAR` min and mag, no mip sampling, `CLAMP_TO_EDGE`, no
+  anisotropy. With the 1:1 mapping this equals point sampling. Linear is kept
+  so an unexpected scale degrades softly. Each glyph has a pad of
+  `blur + 2` texels and quads are inset by one, so neighbours never bleed.
+- **Colour space:** `TextLabelStyle` colours are authored in sRGB. The back
+  buffer is an `NORMALIZED_SRGB` target (see
+  [Render targets](#render-targets-and-feature-insertion-points)), which
+  encodes on write and blends in linear space. `Fragment.GUI` in
+  `ImmediateModeEmulation.glsl` therefore converts the colour with
+  `ToLinearAccurate` and outputs `coverage * colour.a`. Coverage is stored
+  linearly in the atlas and is never decoded.
+- **Budget:** text must not allocate per frame. The atlas and the vertex ring
+  persist; a frame writes one vertex slot per label line (one draw each).
+  Memory: the atlas is 0.25 MiB at start and 4 MiB at most, once on the CPU and
+  once on the GPU. The vertex buffer holds `Config::Font::VERTEX_SLOTS_INITIAL`
+  (64) slots of `FONS_VERTEX_COUNT` (1024) vertices of 20 bytes, ringed over
+  `MAX_FRAMES_IN_FLIGHT + 1` entries: 5 MiB at start, 80 MiB at the
+  `VERTEX_SLOTS_MAX` (1024) ceiling. `FontVertexSlots` hands out each slot at
+  most once per frame, because the GPU still reads the slots of earlier draws
+  of that frame. A frame that runs out of slots therefore drops all its
+  remaining lines, and the buffer doubles at the start of the next frame. At
+  the ceiling `GUI` logs `WARN_FONT_VERTEX_RING_FULL` once and leaves the
+  buffer alone.
+  Frame time: a cached 94-glyph line took 12 to 16 us in a Debug build
+  (`Divide-Test-Engine`, measured while choosing the rasteriser; stb_truetype
+  measured the same); rasterising a glyph for the first time took 15 to 20 us
+  with either rasteriser. The target is at most 0.1 ms of CPU per frame for 64
+  lines on a Release build; that figure has not been measured in a Release
+  build.
+- **Verification:** the `[font]` tests in
+  `Source/UnitTests/Test-Engine/RendererTests.cpp` cover atlas growth, whole-pixel
+  quads, `ApplyFontStyle` (spacing versus blur), the vertex slot ring and
+  coverage. For captures run `Tools/FrameworkSmokeTest.ps1`
+  on `-Project Games -Scene WarScene` (labels at the top left) and compare
+  `scene.png`; the sky changes between runs, so compare only the label area.
+  A label of `UColour4( 164, 50, 50 )` must reach exactly that colour in a
+  fully covered pixel.
+
 ## Render targets and feature insertion points
 
 `GFXDevice` owns targets shared across rendering stages. `PreRenderBatch` and
