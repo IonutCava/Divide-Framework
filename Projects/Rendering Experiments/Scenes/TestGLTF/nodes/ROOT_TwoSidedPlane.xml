@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/TwoSidedPlane/glTF/TwoSidedPlane.gltf</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="-12.135136" y="-0.04" z="1.275085" />
+        <orientation x="180" y="-89.694215" z="180" />
+        <scale x="0.53033" y="0.53033" z="0.53033" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

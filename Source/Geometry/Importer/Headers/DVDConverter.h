@@ -119,9 +119,50 @@ namespace DVDConverter {
                                      vector<Import::SubMeshVertex>& vertices,
                                      Import::SubMeshData& subMeshData);
 
+        /// Where the textures of one model are looked up during an import
+        struct TextureSearch
+        {
+            ResourcePath _modelDirectory;    ///< Folder that holds the model file
+            ResourcePath _textureFolderName; ///< Name of that folder, looked up under the textures location
+            ResourcePath _embeddedDirectory; ///< Images stored inside the model file are written here
+            vector<U8> _embeddedWritten;     ///< One flag per embedded image, set once this import wrote it
+        };
+
+        /// The unit vector along source, or the fallback when source has no usable length. Normals and tangents are stored
+        /// signed-normalised, so every component has to stay in [-1, 1].
+        [[nodiscard]] float3 UnitOrFallback( const float3& source, const float3& fallback ) noexcept;
+
+        /// -1 when the bitangent is the mirror of normal x tangent (the w of a glTF tangent), 1 otherwise
+        [[nodiscard]] F32 TangentHandedness( const float3& normal, const float3& tangent, const float3& bitangent ) noexcept;
+
+        /// glTF: a primitive without normals is flat shaded. Assimp's flat-normal step splits vertices without copying
+        /// their bone weights, so a scene with a skinned primitive that lacks normals keeps smooth normals.
+        [[nodiscard]] bool UseFlatNormals( const aiScene& scene, bool isGLTF ) noexcept;
+
+        /// Where the images stored inside a model file are written: the model's file name plus a hash of its path under
+        /// the models location, so two models with the same file name do not share a folder and the path stays short.
+        [[nodiscard]] ResourcePath EmbeddedImageDirectory( std::string_view modelName, std::string_view modelFileName );
+
+        /// Replaces every valid %XX escape of a URI with the byte it names
+        [[nodiscard]] string DecodeURI(std::string_view uri);
+
+        /// File extension, without the dot, for an image stored inside a model file. Empty when the format is not recognised.
+        [[nodiscard]] string EmbeddedImageExtension(std::string_view formatHint, std::span<const Byte> data);
+
+        /// Maps an aiTextureMapMode value. Returns false, leaving wrapOut unchanged, for a value Assimp did not set.
+        [[nodiscard]] bool WrapModeFromAssimp(I32 mapMode, TextureWrap& wrapOut) noexcept;
+
+        /// Finds the file behind a texture reference: an image stored inside the model, a file next to the model,
+        /// or a file in the textures location. Returns false when no file exists.
+        [[nodiscard]] bool FindTextureFile(const aiScene* source,
+                                           TextureSearch& search,
+                                           std::string_view authoredName,
+                                           ResourcePath& pathOut,
+                                           string& nameOut);
+
         void LoadSubMeshMaterial(Import::MaterialData& material,
                                  const aiScene* source,
-                                 const ResourcePath& modelDirectoryName,
+                                 TextureSearch& textureSearch,
                                  U16 materialIndex,
                                  const Str<128>& materialName,
                                  GeometryFormat format,

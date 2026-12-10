@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/CompareIridescence/glTF-Binary/CompareIridescence.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="-20.935136" y="6.96245" z="-5.524915" />
+        <orientation x="0" y="-21.351065" z="0" />
+        <scale x="0.6449" y="0.6449" z="0.6449" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

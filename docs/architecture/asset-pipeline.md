@@ -6,7 +6,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Entry points
 
-Engine-owned asset paths under `assets/` use lowercase directory names and extensions. Asset filename stems preserve their authored case. References use the same spelling on every platform. Logical resource names, scene node names and shader section names retain their own case. Run `node Tools/CheckAssetPaths.mjs` to check tracked asset names, import sidecars, scene model and texture references, C++ shader-asset includes, engine shader filenames, and shader atom includes against the Git index.
+Engine-owned asset paths under `assets/` use lowercase directory names and extensions. Third-party trees listed in `vendoredTrees` in `Tools/CheckAssetPaths.mjs` (`assets/models/glTF-Sample-Assets/`) keep their upstream spelling, so their licence links stay valid; references to them use that exact spelling. Asset filename stems preserve their authored case. References use the same spelling on every platform. Logical resource names, scene node names and shader section names retain their own case. Run `node Tools/CheckAssetPaths.mjs` to check tracked asset names, import sidecars, scene model and texture references, C++ shader-asset includes, engine shader filenames, and shader atom includes against the Git index.
 
 - `Source/Geometry/Importer/MeshImporter.cpp` loads and caches geometry and animation.
 - `Source/Geometry/Importer/DVDConverter.cpp` converts imported scene data.
@@ -45,6 +45,13 @@ The cache holds the imported materials as well as the geometry. Bump
 alters what an import produces, materials included, so existing caches are
 rebuilt from the source model.
 
+Submesh and material resources carry the model's asset path in their
+descriptor (`MeshImporter::loadMesh`, `loadSubMeshMaterial`), and a material
+also carries its index in the model (`Import::MaterialData::index`). Two
+models, or two materials of one model, may therefore use the same name without
+sharing the resource, while submeshes that use the same material still share
+it.
+
 Render passes prepare nodes in parallel, and every submesh of a mesh reaches
 the same `VertexBuffer`, so `commitData()` can be called from several threads
 in one frame. One caller uploads under a per-buffer lock; the others wait on
@@ -56,18 +63,98 @@ queued; steady-state frames pay one atomic load per call.
 Before changing geometry import or upload, check cache compatibility,
 transforms, attribute layouts, index widths, partitions, and ownership.
 
+### glTF import
+
+glTF is the reference format ([TestGLTF](rendering.md#testgltf-test-scene)
+loads the Khronos sample set). The target is to draw a model as its authoring
+tool does, so the importer does not clamp or replace a value the model
+authored. What `DVDConverter` does for glTF, and what it cannot do yet:
+
+- **Alpha:** `alphaMode` decides, nothing is guessed from the textures
+  (`Import::AlphaMode`). `OPAQUE` switches transparency off, `MASK` makes a
+  depth-writing cutout and `BLEND` blends. The alpha of the base colour factor
+  is applied once: Assimp also reports it as the material's opacity.
+- **Wrap modes:** `wrapS` and `wrapT` set the sampler's U and V wrap, each
+  on its own (Assimp reports no W for a 2D texture, so W keeps the default).
+  The importer resets the map modes before every texture query, so a texture
+  never inherits the previous one's modes.
+- **Normals:** a primitive without normals is flat shaded, as glTF requires
+  (`UseFlatNormals`). Other formats keep the smoothed normals, and so does a
+  glTF scene with a skinned primitive that lacks normals: Assimp's flat-normal
+  step splits vertices without copying their bone weights. Normals and
+  tangents are normalised on import, because they are stored
+  signed-normalised.
+- **Tangent sign:** the handedness of the tangent frame (the `w` of a glTF
+  tangent) is kept. Assimp carries it as the bitangent's direction,
+  `LoadSubMeshGeometry` reads it back, `VertexBuffer::modifyTangentValue`
+  stores it in the sign bit of the packed tangent, and `computeTBN`
+  (`vertexatoms/lightingDefaults.vert`) flips the bitangent with it. Mirrored
+  texture layouts, and most of Sponza, need it.
+- **Triangles:** only triangles that repeat a vertex are removed as
+  degenerate. Assimp's area test is off (`AI_CONFIG_PP_FD_CHECKAREA`): it
+  deleted every triangle of small, dense meshes.
+- **Greyscale colour images:** a one or two channel image used as an sRGB
+  texture is expanded to RGBA, because no sRGB format has fewer channels.
+- **Animation:** only skeletal animation plays. A model that animates nodes
+  or morph targets without a skin loads in its rest pose and logs
+  `WARN_IMPORTER_ANIMATION_WITHOUT_SKIN`. Every node of a skinned model becomes
+  a bone, so a model with more than `Config::MAX_BONE_COUNT_PER_NODE` nodes is
+  rejected with `ERROR_IMPORTER_BONE_LIMIT`.
+- **Failed imports:** a model that cannot be imported logs the reason and
+  `ERROR_SCENE_MODEL_NOT_LOADED`; the scene loads without that node.
+- **Draco:** Assimp is built with the overlay port's `draco` feature, so
+  `KHR_draco_mesh_compression` primitives decode during import with no extra
+  importer setting. Draco quantises positions, so some triangles of a
+  compressed file repeat a corner position; `aiProcess_FindDegenerates` drops
+  these zero-area triangles, and a Draco file can import with slightly fewer
+  triangles than its uncompressed source. An Assimp build without the feature
+  fails the import with "Draco mesh compression not supported".
+
+Known gaps. A model that needs one of these is drawn without it:
+
+| Feature | State | What closing it takes |
+|---|---|---|
+| `alphaCutoff` | Cutouts use `Config::ALPHA_DISCARD_THRESHOLD` for every material | A cutoff per material in `NodeMaterialData`, read by `alphaTest.frag` and the depth pass, and used for mip coverage in the texture cache |
+| Texture filters | The sampler's wrap modes are read, its filters are not | Map `minFilter` and `magFilter` in `loadTexture` |
+| Normal scale, occlusion strength | Not read | Two material factors and their use in `materialData.frag` |
+| Vertex colours (`COLOR_0`) | Not imported | Read the colours in `LoadSubMeshGeometry` and multiply the base colour by them |
+| Second UV set (`TEXCOORD_1`) | Every texture uses the first set | A second UV attribute and a set index per texture slot |
+| `KHR_texture_transform` | Baked into the UVs by Assimp, so textures that share a UV set must share one transform | A transform per texture slot |
+| Point and line primitives | Removed at import (`g_removeLinesAndPoints`) | A topology per submesh through the geometry, culling and pipeline paths |
+| Morph targets, node animation, `KHR_animation_pointer` | Rest pose only | Blend shapes in the vertex pipeline; node tracks driving scene nodes |
+| Cameras, `KHR_lights_punctual` | Not imported | Create camera and light nodes from the Assimp scene |
+| `KHR_materials_transmission`, `volume`, `ior`, `dispersion`, `diffuse_transmission` | Drawn opaque or blended | A refraction pass that reads the scene colour, and the material inputs |
+| `KHR_materials_clearcoat`, `sheen`, `iridescence`, `anisotropy`, `specular` | The base material only | One BRDF term each, with its factors and textures |
+| `KHR_materials_variants`, `KHR_node_visibility` | The default variant, everything visible | Expose the choices on the mesh node |
+| `EXT_meshopt_compression`, KTX2/BasisU, WebP | No decoder | A meshopt decode before Assimp, which has none; a KTX2 and a WebP path in `ImageTools` |
+| Block compression | Textures are stored as BC7 in the DDS cache, which is close to the source but not identical | Nothing planned |
+
+
 ### Material textures
 
 `DVDConverter` (`LoadSubMeshMaterial`) maps Assimp texture types to material
 slots. Rules that are easy to get wrong:
 
-- **Texture folder:** a texture is looked up first at
-  `assets/textures/<path as the model authored it>`, then by file name alone in
-  `assets/textures/<model folder>/`, where the model folder is the folder that
-  holds the model file (`assets/models/damagedhelmet/` reads
-  `assets/textures/damagedhelmet/`). Each lookup also tries the `png`, `jpg`,
-  `jpeg`, `tga` and `dds` extensions. A same-named file directly in
-  `assets/textures/` therefore wins over the model folder.
+- **Texture lookup** (`DVDConverter::detail::FindTextureFile`), in this order:
+  1. An image stored inside the model file (glTF binary, FBX). It is written
+     to `Cache/Geometry/embedded/<model file name>-<hash of the model path>/<index>.<type>`
+     (`EmbeddedImageDirectory`; short, because the texture cache mirrors
+     the path and Windows limits its length) so the
+     texture loader and the DDS cache read an ordinary file. The type comes
+     from the image bytes (`png`, `jpg`, `ktx2`, `webp`), then from the
+     model's label. An uncompressed or unrecognised embedded image is skipped
+     and the lookup carries on with the steps below.
+  2. Next to the model file, at the relative path the model authored, with
+     `%XX` escapes decoded when the literal name does not exist. This is the
+     glTF rule and keeps a model folder self-contained
+     (`assets/models/glTF-Sample-Assets/Models/<Name>/glTF/`).
+  3. `assets/textures/<path as the model authored it>`.
+  4. By file name alone in `assets/textures/<model folder>/`, where the model
+     folder is the folder that holds the model file.
+
+  Steps 3 and 4 also try the `png`, `jpg`, `jpeg`, `tga` and `dds` extensions.
+  A texture that no step finds leaves its slot empty and logs
+  `MATERIAL_TEXTURE_NOT_FOUND`.
 - **glTF metallic-roughness:** Assimp publishes the packed texture as
   `aiTextureType_GLTF_METALLIC_ROUGHNESS`. It is bound to the metalness slot
   and read by `getTextureOMR` (`fragmentatoms/materialData.frag`) with the glTF
@@ -156,12 +243,16 @@ every platform. `Utility/Headers/TextureCompression.h` wraps it:
   must match the first one's format, size and mip count. The first level is
   decoded for CPU inspection, as for cached files.
 
-`ImageData::loadFromFile` converts source images through the cache when
-`ImportOptions::_useDDSCache` is set:
+`ImageData::loadFromFile` always converts source images through the cache. The
+runtime never reads a source image directly, except as the first-load stand-in
+described below. `ImageData::loadUncooked` decodes a source as authored; the
+cook, tools and tests use it.
 
 - The cache file is `<source name>.<key>.dds` in the folder that
-  `DDSCache::CacheDirectory` returns. The key hashes the output format, colour space, normal-map flag, alpha mode, mip settings
-  and image origin, so a change to any of them writes a new file.
+  `DDSCache::CacheDirectory` returns. The key hashes the output format, colour space, normal-map flag, alpha mode, mip settings,
+  image origin, `Config::TextureCache::PROFILE_VERSION` and the content hash of
+  the source, so a change to any of them writes a new file. Replaced entries
+  stay on disk until the cache folder version changes.
 - The writer decodes the source with STB in upload row order, compresses it and
   writes a DX10 DDS with `basisu::write_dds_file`, through `DDSCache::Write`.
 - The reader parses cache files with `basist::dds_transcoder` and uploads the
@@ -173,10 +264,62 @@ every platform. `Utility/Headers/TextureCompression.h` wraps it:
   whose format or size differs from the layers already loaded is kept, and the
   layer load fails with an error, because converting again would produce the
   same file.
-- Sources that are not 8 bits per channel skip the cache, as before.
-- Sources narrower or shorter than one 4x4 block skip the cache and load raw every time. Block compression saves nothing at that size, and basisu cannot read back the DDS it writes for a one-texel-tall image. The probe reports a top-down BMP with a negative height, so the check uses the absolute extent.
+- Sources narrower or shorter than one 4x4 block skip the cache and load raw
+  every time. Block compression saves nothing at that size, and basisu cannot
+  read back the DDS it writes for a one-texel-tall image. The probe reports a
+  top-down BMP with a negative height, so the check uses the absolute extent.
+- Sources that are not 8 bits per channel, textures that request a non-byte
+  `GFXDataFormat`, and textures that set `ImageOutputFormat::UNCOMPRESSED` cook
+  to `<source name>.<key>.dvdtex` instead. It holds the decoded, converted and
+  resized texels at the requested precision, with no block compression and a
+  single mip level (the terrain heightfield, weather, curl and noise-volume
+  textures, HDR sources). The first layer of a texture decides the layout of
+  every later layer.
+- `ImportOptions::_applyImageOrigin = false` keeps the file's row order, for
+  data that is not an image, such as the Sky noise volumes stored as one strip
+  of slices.
+- With `debug.cache.enabled` or `debug.cache.textureDDS` off, every load skips
+  the cache read, cooks again, replaces the entry and loads the written result.
+  A compressed load waits for its cook; it never uploads the source.
+- When a compressed cook is not yet cached and the load does not wait for it,
+  the texture uses the decoded, uncompressed source until the cooked file
+  exists. A failed cook is logged and falls back to the same data.
 
-Images loaded without the cache (cache off, or a conversion still running on
+### Cache identity
+
+`SourceIndex::ContentHash` (`Utility/Headers/SourceIndex.h`) returns the content
+hash of a source file. `Cache/SourceIndex_v<N>.bin` maps each source path
+(relative to the working directory when it lies under it) to its size,
+modification time and hash. When the size and time still match, the stored hash
+is used without reading the file; otherwise the file is read once, hashed
+and recorded, and the texture cook decodes from those same bytes. Each entry
+stores its path and a lookup whose path differs is a miss. The index is written
+every `Config::SourceIndex::FLUSH_INTERVAL` new entries and at shutdown
+(`Texture::OnShutdown` calls `SourceIndex::Flush`, which does nothing when
+nothing is unsaved), through a per-process temporary file and a rename.
+`Config::SourceIndex::VERSION` names its layout. `SourceIndex::HashBytes` is a
+local splitmix64-style 64-bit hash. A file replaced by one of the same size with
+its modification time preserved keeps its old hash until the index entry is
+dropped; this is a known blind spot of the size and time check.
+
+- Geometry (`Import::ImportData`, `.DVDGeom`) and animation (`.DVDAnim`) caches
+  store a combined hash of every file Assimp opened during the import
+  (`RecordingIOSystem` in `DVDConverter.cpp`: the model, an OBJ's `.mtl`, a
+  glTF's buffers). The geometry header lists those files relative to the model
+  directory, and `ImportData::hashSourceFiles` hashes exactly that list on load.
+  A different hash, or a file that cannot be read, is a cache miss. Geometry
+  that has animations loads from its cache only when the animation cache exists
+  with the same hash; that validated buffer is handed to the animator, so the
+  file is read once. Otherwise the model is imported again, geometry included.
+- Vegetation placement caches store the hash of the terrain heightfield and the
+  grass and tree density maps.
+- Content explorer previews cook through the same cache, so browsing a large
+  folder adds an entry per image to `Cache/TextureData_v<N>`.
+- `debug.cache.geometry` and `debug.cache.vegetation` off: the model or the
+  placement is built again and its cache entry replaced. Shaders already work
+  this way: `ShaderProgram::SaveToCache` writes whether or not the switch is on.
+
+Images uploaded before their cook finishes (a conversion still running on
 first load) must render like their cached copy. When an 8-bit RGBA image's
 alpha is opacity (`ImportOptions::_alphaChannelTransparency`, not a normal
 map), `loadFromFile` builds levels 1 and below with
@@ -192,7 +335,7 @@ cost is CPU filtering on the loading thread for those images only; see the
 hidden `[perf]` test "Mip generation time for one 2048 x 2048 alpha-tested
 layer" for a measurement.
 
-Authored `.dds` files bypass the cache. `ImageData::loadDDS` reads them with
+Authored `.dds` files bypass the cache until profiles land (plan PR-2). `ImageData::loadDDS` reads them with
 `basist::dds_transcoder` and brings them to the engine's lower-left origin:
 
 - BC1 to BC5 files keep their stored blocks and levels. Block rows are
@@ -296,6 +439,8 @@ background cache work.
 Status: **planned**. This section is the contract for [the cooked assets plan](../plans/cooked-assets-plan.md). The decisions are [ADR 0010](../decisions/0010-cooked-assets.md) (cooked assets) and [ADR 0011](../decisions/0011-gltf-asset-conventions.md) (glTF conventions). Each part is marked implemented as its PR lands.
 
 ### Rules
+
+Status: **implemented** by [plan PR-1](../plans/cooked-assets-plan.md#pr-1-cache-identity-and-cache-off-means-recook), except that authored `.dds` files still load as authored and bad sources have no placeholder yet.
 
 - The runtime uses only cooked data. A source image, mesh or shader file is only ever an input to a cook.
 - A `debug.cache` switch that is off (`enabled`, `geometry`, `vegetation`, `shaders`, `textureDDS`) means **recook on every load**: cook, write the cache, use the result. It never means "use the source".

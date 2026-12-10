@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/GlassBrokenWindow/glTF-Binary/GlassBrokenWindow.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="4.265819" y="-0.040447" z="-6.330846" />
+        <orientation x="0" y="-81.153452" z="0" />
+        <scale x="2.944492" y="2.944492" z="2.944492" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

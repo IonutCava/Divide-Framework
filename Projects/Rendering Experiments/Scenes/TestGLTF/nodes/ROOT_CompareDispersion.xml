@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/CompareDispersion/glTF-Binary/CompareDispersion.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="-0.199663" y="0.307095" z="-2.692544" />
+        <orientation x="0" y="-63.359046" z="0" />
+        <scale x="0.457922" y="0.457922" z="0.457922" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

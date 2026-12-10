@@ -33,6 +33,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_MESH_IMPORTER_H_
 #define DVD_MESH_IMPORTER_H_
 
+#include "Core/Headers/ByteBuffer.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
@@ -66,6 +67,18 @@ namespace Divide {
     class VertexBuffer;
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
+        /// Bump when the geometry cache layout changes
+        constexpr U16 GEOMETRY_CACHE_VERSION = 10u;
+
+        /// How a material's alpha is drawn. Formats that do not say leave it to the material, which reads its colour and textures.
+        enum class AlphaMode : U8
+        {
+            FROM_CONTENT = 0, ///< The model does not say
+            SOLID,            ///< glTF OPAQUE: alpha is ignored
+            CUTOUT,           ///< glTF MASK: a depth-writing cutout
+            BLENDED,          ///< glTF BLEND: blended over what is behind it
+            COUNT
+        };
 
         struct TextureEntry {
             bool serialize(ByteBuffer& dataOut) const;
@@ -77,7 +90,6 @@ namespace Divide {
             // Only Albedo/Diffuse should be sRGB
             // Normals, specular, etc should be in linear space
             PROPERTY_RW(bool, srgb, false);
-            PROPERTY_RW(bool, useDDSCache, false);
             PROPERTY_RW(bool, isNormalMap, false);
             PROPERTY_RW(bool, alphaForTransparency, false);
             PROPERTY_RW(TextureWrap, wrapU, TextureWrap::REPEAT);
@@ -94,6 +106,9 @@ namespace Divide {
 
             PROPERTY_RW(bool, ignoreTexDiffuseAlpha, false);
             PROPERTY_RW(bool, doubleSided, true);
+            PROPERTY_RW(AlphaMode, alphaMode, AlphaMode::FROM_CONTENT);
+            /// Index of the material in its model: names repeat inside a model, indices do not
+            PROPERTY_RW(U16, index, 0u);
             PROPERTY_RW(Str<128>, name);
             PROPERTY_RW(ShadingMode, shadingMode, ShadingMode::FLAT);
             PROPERTY_RW(BumpMethod,  bumpMethod, BumpMethod::NONE);
@@ -162,16 +177,23 @@ namespace Divide {
 
             bool saveToFile(PlatformContext& context, const ResourcePath& path, std::string_view fileName);
             bool loadFromFile(PlatformContext& context, const ResourcePath& path, std::string_view fileName);
+            /// Combined content hash of every file the importer opened. False when any of them cannot be read
+            [[nodiscard]] bool hashSourceFiles( U64& hashOut ) const;
 
             PROPERTY_RW(Str<256>, modelName);
             Divide::MeshNodeData _nodeData;
             PROPERTY_RW(ResourcePath, modelPath);
             string _cacheName;
             vector<SubMeshData> _subMeshData;
+            /// Every file the importer opened, relative to the model directory
+            vector<string> _sourceFiles;
+            /// Animation cache that matched the geometry cache, positioned after its header
+            ByteBuffer _animationCache;
             vector<std::unique_ptr<AnimEvaluator>> _animations;
             Bone_uptr _skeleton = nullptr;
             VertexBuffer_uptr _vertexBuffer = nullptr;
             size_t _animationCount{0u};
+            U64 _sourceHash{0u};
             float3 _importRotationDegrees{0.f};
             F32 _importScale{1.f};
             // Was it loaded from file, or just created?
@@ -179,6 +201,12 @@ namespace Divide {
             PROPERTY_RW(bool, fromFile, false);
             bool _useDualQuatAnimation{true};
         };
+
+        /// The alpha mode a glTF material states: "MASK", "BLEND", anything else is opaque
+        [[nodiscard]] AlphaMode AlphaModeFromGLTF( std::string_view alphaMode ) noexcept;
+
+        /// Cache files sit directly in the geometry cache folder: a model path becomes one file name.
+        [[nodiscard]] string FlatCacheName( std::string_view name );
     };
 
     FWD_DECLARE_MANAGED_CLASS(Material);
@@ -190,7 +218,7 @@ namespace Divide {
 
         protected:
             static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut);
-            static Handle<Material> loadSubMeshMaterial(const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
+            static Handle<Material> loadSubMeshMaterial(const Mesh& mesh, const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
     };
 
 };  // namespace Divide

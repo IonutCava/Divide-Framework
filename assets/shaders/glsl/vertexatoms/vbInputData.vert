@@ -34,9 +34,12 @@ NodeTransformData fetchInputData()
 
 #if defined(ENABLE_TBN)
 #if defined(HAS_TANGENT_ATTRIBUTE)
-    dvd_Tangent = UnpackVec3(inTangentData);
+    // The magnitude is the packed tangent. The sign bit is the bitangent handedness (VertexBuffer::modifyTangentValue).
+    dvd_Tangent = UnpackVec3(abs(inTangentData));
+    dvd_TangentSign = floatBitsToInt(inTangentData) < 0 ? -1.f : 1.f;
 #else //HAS_TANGENT_ATTRIBUTE
     dvd_Tangent = vec3(1.f, 0.f, 0.f);
+    dvd_TangentSign = 1.f;
 #endif //HAS_TANGENT_ATTRIBUTE
 #endif //ENABLE_TBN
 #if !defined(DEPTH_PASS)

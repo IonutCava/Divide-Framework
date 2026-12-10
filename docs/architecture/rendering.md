@@ -1214,10 +1214,12 @@ material test scene. Its contract:
   1 m pitch, linear base colour (0.6, 0.02, 0.02). Metallic rises with the row
   from 0 at the bottom to 1 at the top; roughness rises with the column from 0
   on the left to 1 on the right.
-- **Helmet:** `DamagedHelmet` (`assets/models/damagedhelmet/`), the glTF
+- **Helmet:** `DamagedHelmet`
+  (`assets/models/glTF-Sample-Assets/Models/DamagedHelmet/`), the glTF
   reference model for base colour, normal, packed metallic-roughness, occlusion
-  and emissive textures. Its import sidecar stands it upright. It is not
-  under the repository's MIT licence: see its `LICENSE.md` (non-commercial
+  and emissive textures. Its node rotates it 90 degrees about X, which is the
+  rotation of the model's own root node: a node transform replaces it. It is
+  not under the repository's MIT licence: see its `LICENSE.md` (non-commercial
   use only). The model authors an emissive factor of one, which stays below
   the bloom threshold, so the submesh node
   (`nodes/DamagedHelmet_DamagedHelmet_0.xml`) overrides the material's
@@ -1271,6 +1273,75 @@ Validate with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments"
 -Scene TestPBR -DiagnosticPresents 120`, and inspect single terms with
 `-MaterialDebugView` (`IBL`, `LIGHTING`, `SSR`, `SSAO`, `ROUGHNESS`,
 `METALNESS`, `EMISSIVE`).
+
+### TestGLTF test scene
+
+`TestGLTF` (`Projects/Rendering Experiments/Scenes/TestGLTF`) loads every model
+of the Khronos glTF Sample Assets that the engine can show
+(`assets/models/glTF-Sample-Assets/`, see its `README.md` for the licences, the
+stored variants and the models left out). It is the import and shading
+regression scene for glTF, and a load test: 134 models, about 525 MB of source
+files. `BrainStem`, `CesiumMan` and `Duck` are stored Draco-compressed, so the
+scene fails if a build loses the Draco decoder. Its contract:
+
+- **Sponza:** the hall, drawn at twice its authored size (node scale 0.016) so
+  the other models fit on its floors with room between them.
+- **Models:** the 133 other models stand on Sponza's ground floor (75) and
+  first gallery (58). Each is scaled to fit a cylinder 1.5 m wide and 2.4 m
+  tall, stands on the floor and is turned towards the camera, within 30
+  degrees. Positions and turns come from a fixed seed, so the scene looks
+  scattered and is the same on every run. Slots keep 1.8 m between centres and
+  stay clear of walls, columns and props.
+- **Node files:** one `nodes/ROOT_<Name>.xml` per model, written by a generator
+  script that is not in the repository. The node transform replaces the
+  transform of the model's root node (`Mesh::postLoad` applies the root
+  transform, then `Scene::loadAsset` loads the XML over it), so each file folds
+  the root node's own translation, rotation and scale into its values.
+- **Level of detail:** the scene's LoD distances are far beyond the hall, so
+  every model shows its full-detail geometry.
+- **Lighting:** the sun and procedural sky of `TestPBR`. Most of the hall is
+  lit by the sky; the sun reaches the floor through the open roof.
+- **Camera:** eye height at one end of the ground floor, looking down the
+  hall, 70 degree field of view.
+- **No fog.**
+
+What moves: the skinned models play their animation (`BrainStem`, `CesiumMan`,
+`Fox`, `RiggedFigure`, `RiggedSimple`, `SimpleSkin`), and the procedural clouds
+drift. Everything else is static. Models that animate nodes or morph targets
+stand in their rest pose (see
+[glTF import](asset-pipeline.md#gltf-import)). Mask the skinned models and the
+sky when comparing captures.
+
+Budgets, measured on a Radeon RX 9070 XT with the Debug editor build and warm
+caches (`Tools/FrameworkSmokeTest.ps1 -DiagnosticPresents 120`). The machine
+was running other builds, so treat them as upper bounds:
+
+- Load to first scene frame: 30 to 40 s. A cold geometry cache adds about
+  15 s.
+- Frame time: 130 to 320 ms, against 60 to 110 ms for `WarScene` in the same
+  build and under the same load. Release timings are not recorded yet.
+- Peak process memory: 5 GB.
+- A cold texture cache does not block the run: the scene draws from the
+  source images while about 600 textures compress in the background, and
+  conversions still pending at shutdown are cancelled and resume on the next
+  run. A cold run took 90 s from start to exit.
+
+Expected results:
+
+- `errors.log` is empty and nothing in the hall is missing: a model that fails
+  to load logs `ERROR_SCENE_MODEL_NOT_LOADED` and its node is left out.
+- Sponza's plants and chains are cutouts with clean edges, its curtains keep
+  their colours, and the relief of its walls and floor is lit from the correct
+  side (the tangent sign, see [glTF import](asset-pipeline.md#gltf-import)).
+- Text and logos on the test models read the right way round.
+- Models that test a feature the engine lacks are drawn with the fallback the
+  format defines, for example opaque spheres in the transmission and IOR
+  grids. [glTF import](asset-pipeline.md#gltf-import) lists those features.
+
+Validate with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments"
+-Scene TestGLTF -DiagnosticPresents 120`. The unit tests tagged
+`[gltf_samples]` fail and name the model when a sample model has no licence
+file, is stored in two variants, or has no node in this scene.
 
 ## Render targets and feature insertion points
 

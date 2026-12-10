@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/WaterBottle/glTF-Binary/WaterBottle.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="17.464864" y="7.84" z="-0.724915" />
+        <orientation x="180" y="75.714458" z="180" />
+        <scale x="9.21515" y="9.21515" z="9.21515" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

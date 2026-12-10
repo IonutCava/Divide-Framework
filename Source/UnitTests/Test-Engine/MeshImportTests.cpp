@@ -2,6 +2,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Core/Headers/Application.h"
+#include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
@@ -12,9 +13,12 @@
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
+#include <assimp/texture.h>
 
 namespace Divide
 {
@@ -108,6 +112,24 @@ namespace Divide
             CHECK( Import::EmissiveFactor( tint, 4.f, true, true ) == FColour3{ 2.f, 1.f, 0.f } );
             CHECK( Import::EmissiveFactor( black, 3.f, true, false ) == FColour3{ 3.f } );
         }
+    }
+
+    TEST_CASE( "Texture wrap modes map per axis and leave an unset axis alone", "[mesh_import][materials]" )
+    {
+        TextureWrap wrap = TextureWrap::COUNT;
+        REQUIRE( DVDConverter::detail::WrapModeFromAssimp( aiTextureMapMode_Wrap, wrap ) );
+        CHECK( wrap == TextureWrap::REPEAT );
+        REQUIRE( DVDConverter::detail::WrapModeFromAssimp( aiTextureMapMode_Clamp, wrap ) );
+        CHECK( wrap == TextureWrap::CLAMP_TO_EDGE );
+        REQUIRE( DVDConverter::detail::WrapModeFromAssimp( aiTextureMapMode_Mirror, wrap ) );
+        CHECK( wrap == TextureWrap::MIRROR_REPEAT );
+        REQUIRE( DVDConverter::detail::WrapModeFromAssimp( aiTextureMapMode_Decal, wrap ) );
+        CHECK( wrap == TextureWrap::CLAMP_TO_EDGE );
+
+        // aiMaterial::GetTexture leaves W untouched for a 2D texture: the importer's sentinel must not reset the other axes
+        CHECK_FALSE( DVDConverter::detail::WrapModeFromAssimp( _aiTextureMapMode_Force32Bit, wrap ) );
+        CHECK_FALSE( DVDConverter::detail::WrapModeFromAssimp( -1, wrap ) );
+        CHECK( wrap == TextureWrap::CLAMP_TO_EDGE );
     }
 
     TEST_CASE( "Character import normalization grounds bind and animated poses at the intended sizes", "[mesh_import][render_smoke]" )
@@ -315,6 +337,144 @@ namespace Divide
         CHECK_FALSE( DVDConverter::NormalizeScene( scene, {0.f, 0.f, 0.f}, -1.f ) );
         CHECK_FALSE( DVDConverter::NormalizeScene( scene, {0.f, 0.f, 0.f}, std::numeric_limits<F32>::infinity() ) );
         CHECK( scene.mRootNode->mTransformation == original );
+    }
+
+    TEST_CASE( "Model source hashes follow every recorded file", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() / ("divide-model-hash-" + std::to_string( suffix ));
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
+        };
+        const auto write = [&]( const char* name, const std::string_view text )
+        {
+            std::ofstream output{ directory / name, std::ios::binary };
+            output.write( text.data(), to_I64( text.size() ) );
+        };
+
+        Import::ImportData data( ResourcePath{ directory.string() }, "model.obj" );
+        data._sourceFiles = { "model.obj" };
+
+        write( "model.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n" );
+        U64 original = 0u;
+        REQUIRE( data.hashSourceFiles( original ) );
+        CHECK( original != 0u );
+        U64 repeated = 0u;
+        REQUIRE( data.hashSourceFiles( repeated ) );
+        CHECK( repeated == original );
+
+        write( "model.obj", "v 0 0 0\nv 2 0 0\nv 0 1 0\nf 1 2 3\n" );
+        U64 editedGeometry = 0u;
+        REQUIRE( data.hashSourceFiles( editedGeometry ) );
+        CHECK( editedGeometry != original );
+
+        write( "model.mtl", "newmtl red\nKd 1 0 0\n" );
+        data._sourceFiles = { "model.obj", "model.mtl" };
+        U64 withMaterials = 0u;
+        REQUIRE( data.hashSourceFiles( withMaterials ) );
+        CHECK( withMaterials != editedGeometry );
+        write( "model.mtl", "newmtl red\nKd 0 1 0\n" );
+        U64 editedMaterials = 0u;
+        REQUIRE( data.hashSourceFiles( editedMaterials ) );
+        CHECK( editedMaterials != withMaterials );
+
+        data._sourceFiles = { "model.obj", "missing.bin" };
+        U64 unreadable = 1u;
+        CHECK_FALSE( data.hashSourceFiles( unreadable ) );
+        CHECK( unreadable == 0u );
+        data._sourceFiles.clear();
+        CHECK_FALSE( data.hashSourceFiles( unreadable ) );
+    }
+
+    TEST_CASE( "A geometry cache is rejected when its sources changed or its animation cache is missing", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() / ("divide-geometry-cache-" + std::to_string( suffix ));
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
+        };
+        const auto write = [&]( const char* name, const std::string_view text )
+        {
+            std::ofstream output{ directory / name, std::ios::binary };
+            output.write( text.data(), to_I64( text.size() ) );
+        };
+
+        Application app;
+        PlatformContext context{ app };
+        const ResourcePath path{ directory.string() };
+        write( "model.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n" );
+        write( "model.mtl", "newmtl red\nKd 1 0 0\n" );
+
+        const vector<string> sourceFiles{ "model.obj", "model.mtl" };
+        U64 cachedHash = 0u;
+        {
+            Import::ImportData hashing( path, "model.obj" );
+            hashing._sourceFiles = sourceFiles;
+            REQUIRE( hashing.hashSourceFiles( cachedHash ) );
+        }
+
+        const auto writeCache = [&]( const size_t animationCount )
+        {
+            ByteBuffer buffer;
+            buffer << Import::GEOMETRY_CACHE_VERSION;
+            buffer << _ID( "BufferEntryPoint" );
+            buffer << to_U32( sourceFiles.size() );
+            for ( const string& file : sourceFiles )
+            {
+                buffer << file;
+            }
+            buffer << cachedHash;
+            buffer << Str<256>{ "model.obj" };
+            buffer << path;
+            buffer << true;
+            buffer << animationCount;
+            REQUIRE( buffer.dumpToFile( path, "model.obj.DVDGeom" ) );
+        };
+
+        SECTION( "A cache with matching sources but no geometry is a cache miss" )
+        {
+            writeCache( 0u );
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+        }
+
+        SECTION( "A changed companion file is a cache miss" )
+        {
+            writeCache( 0u );
+            write( "model.mtl", "newmtl red\nKd 0 0 1\n" );
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+        }
+
+        SECTION( "A recorded file that cannot be read is a cache miss" )
+        {
+            writeCache( 0u );
+            const FileError removeError = deleteFile( ResourcePath{ directory / "model.mtl" } );
+            DIVIDE_UNUSED( removeError );
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+        }
+
+        SECTION( "Animated geometry without a matching animation cache is a cache miss" )
+        {
+            writeCache( 2u );
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+
+            ByteBuffer animations;
+            animations << to_U16( 1u );
+            animations << cachedHash + 1u;
+            REQUIRE( animations.dumpToFile( path, "model.obj.DVDAnim" ) );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+        }
     }
 
     TEST_CASE( "Shared scene node handles keep independent resource references", "[mesh_import][vegetation][render_smoke]" )
@@ -653,5 +813,266 @@ namespace Divide
         CHECK( subMesh._indices[0].size() == 8u * 8u * 6u );
         CHECK( subMesh._indices[1].empty() );
         CHECK( subMesh._vertices.size() == 9u * 9u );
+    }
+
+    namespace
+    {
+        /// A uniquely named folder under the system temp directory, removed with everything in it
+        struct ScopedImportDirectory
+        {
+            ScopedImportDirectory()
+                : _path( getTemporaryDirectory() / Util::StringFormat( "divide-mesh-import-{}", std::chrono::steady_clock::now().time_since_epoch().count() ) )
+            {
+                REQUIRE( createDirectory( _path ) == FileError::NONE );
+            }
+
+            ~ScopedImportDirectory()
+            {
+                CHECK( removeDirectory( _path ) == FileError::NONE );
+            }
+
+            ScopedImportDirectory( const ScopedImportDirectory& ) = delete;
+            ScopedImportDirectory& operator=( const ScopedImportDirectory& ) = delete;
+
+            ResourcePath _path;
+        };
+
+        void WriteTestFile( const ResourcePath& directory, const std::string_view name, const std::span<const Byte> content )
+        {
+            REQUIRE( createDirectory( directory ) == FileError::NONE );
+            const std::span<const Byte> parts[]{ content };
+            REQUIRE( writeFileReplacing( directory, name, parts ) == FileError::NONE );
+        }
+
+        constexpr Byte g_pngBytes[]{ Byte{ 0x89 }, Byte{ 'P' }, Byte{ 'N' }, Byte{ 'G' }, Byte{ 0x0D }, Byte{ 0x0A }, Byte{ 0x1A }, Byte{ 0x0A }, Byte{ 1 }, Byte{ 2 }, Byte{ 3 } };
+    }
+
+    TEST_CASE( "Texture URIs are percent-decoded and malformed escapes are kept", "[mesh_import][materials]" )
+    {
+        using DVDConverter::detail::DecodeURI;
+
+        CHECK( DecodeURI( "glTF%20Logo%20With%20Spaces.png" ) == "glTF Logo With Spaces.png" );
+        CHECK( DecodeURI( "%41%6a.png" ) == "Aj.png" );
+        CHECK( DecodeURI( "plain/path.png" ) == "plain/path.png" );
+        CHECK( DecodeURI( "100%.png" ) == "100%.png" );
+        CHECK( DecodeURI( "bad%zzescape%2" ) == "bad%zzescape%2" );
+        CHECK( DecodeURI( "" ).empty() );
+    }
+
+    TEST_CASE( "An embedded image is named after its bytes before its label", "[mesh_import][materials]" )
+    {
+        using DVDConverter::detail::EmbeddedImageExtension;
+
+        constexpr Byte jpg[]{ Byte{ 0xFF }, Byte{ 0xD8 }, Byte{ 0xFF }, Byte{ 0xE0 } };
+        constexpr Byte ktx2[]{ Byte{ 0xAB }, Byte{ 'K' }, Byte{ 'T' }, Byte{ 'X' }, Byte{ ' ' }, Byte{ '2' }, Byte{ '0' }, Byte{ 0xBB } };
+        constexpr Byte webp[]{ Byte{ 'R' }, Byte{ 'I' }, Byte{ 'F' }, Byte{ 'F' }, Byte{ 0 }, Byte{ 0 }, Byte{ 0 }, Byte{ 0 }, Byte{ 'W' }, Byte{ 'E' }, Byte{ 'B' }, Byte{ 'P' } };
+        constexpr Byte unknown[]{ Byte{ 1 }, Byte{ 2 }, Byte{ 3 }, Byte{ 4 } };
+
+        CHECK( EmbeddedImageExtension( "jpg", g_pngBytes ) == "png" );
+        CHECK( EmbeddedImageExtension( "", jpg ) == "jpg" );
+        CHECK( EmbeddedImageExtension( "png", ktx2 ) == "ktx2" );
+        CHECK( EmbeddedImageExtension( "", webp ) == "webp" );
+        CHECK( EmbeddedImageExtension( "TGA", unknown ) == "tga" );
+        CHECK( EmbeddedImageExtension( "", unknown ).empty() );
+        CHECK( EmbeddedImageExtension( "../x", unknown ).empty() );
+    }
+
+    TEST_CASE( "A model's textures are found next to the model file at the authored path", "[mesh_import][materials]" )
+    {
+        using namespace DVDConverter::detail;
+
+        const ScopedImportDirectory directory;
+        const ResourcePath modelDirectory = directory._path / "Model" / "glTF";
+        WriteTestFile( modelDirectory, "base.png", g_pngBytes );
+        WriteTestFile( modelDirectory / "images", "with space.png", g_pngBytes );
+
+        TextureSearch search
+        {
+            ._modelDirectory = modelDirectory,
+            ._textureFolderName = ResourcePath{ "glTF" },
+            ._embeddedDirectory = directory._path / "embedded"
+        };
+
+        ResourcePath path;
+        string name;
+
+        SECTION( "A file beside the model" )
+        {
+            REQUIRE( FindTextureFile( nullptr, search, "base.png", path, name ) );
+            CHECK( path == modelDirectory );
+            CHECK( name == "base.png" );
+        }
+
+        SECTION( "A sub-folder and an escaped name keep the case the model authored" )
+        {
+            REQUIRE( FindTextureFile( nullptr, search, "images/with%20space.png", path, name ) );
+            CHECK( path == modelDirectory / "images" );
+            CHECK( name == "with space.png" );
+
+            REQUIRE( FindTextureFile( nullptr, search, "images\\with space.png", path, name ) );
+            CHECK( path == modelDirectory / "images" );
+            CHECK( name == "with space.png" );
+        }
+
+        SECTION( "A missing file is reported, not invented" )
+        {
+            CHECK_FALSE( FindTextureFile( nullptr, search, "divide-test-missing-texture.png", path, name ) );
+            CHECK( name.empty() );
+        }
+    }
+
+    TEST_CASE( "Embedded image folders are short and unique per model path", "[mesh_import][materials]" )
+    {
+        using DVDConverter::detail::EmbeddedImageDirectory;
+
+        const ResourcePath first = EmbeddedImageDirectory( "set/A/glTF-Binary/Model.glb", "Model.glb" );
+        const ResourcePath second = EmbeddedImageDirectory( "set/B/glTF-Binary/Model.glb", "Model.glb" );
+
+        CHECK( first != second );
+        CHECK( first == EmbeddedImageDirectory( "set/A/glTF-Binary/Model.glb", "Model.glb" ) );
+        CHECK( splitPathToNameAndLocation( first )._fileName.length() == std::string_view{ "Model.glb-" }.size() + 16u );
+    }
+
+    TEST_CASE( "An image stored inside a model file is written once to the embedded folder", "[mesh_import][materials]" )
+    {
+        using namespace DVDConverter::detail;
+
+        const ScopedImportDirectory directory;
+
+        aiScene scene;
+        scene.mNumTextures = 2u;
+        scene.mTextures = new aiTexture*[2u];
+        for ( U32 i = 0u; i < 2u; ++i )
+        {
+            aiTexture* texture = new aiTexture();
+            texture->mHeight = 0u;
+            texture->mWidth = to_U32( std::size( g_pngBytes ) );
+            texture->pcData = new aiTexel[( std::size( g_pngBytes ) + sizeof( aiTexel ) - 1u ) / sizeof( aiTexel )];
+            std::memcpy( texture->pcData, g_pngBytes, std::size( g_pngBytes ) );
+            scene.mTextures[i] = texture;
+        }
+
+        TextureSearch search
+        {
+            ._modelDirectory = directory._path,
+            ._textureFolderName = ResourcePath{ "unused" },
+            ._embeddedDirectory = directory._path / "Model.glb.embedded"
+        };
+
+        ResourcePath path;
+        string name;
+        REQUIRE( FindTextureFile( &scene, search, "*1", path, name ) );
+        CHECK( path == search._embeddedDirectory );
+        CHECK( name == "1.png" );
+        REQUIRE( fileExists( path, name ) );
+        CHECK_FALSE( fileExists( path, "0.png" ) );
+
+        Byte content[std::size( g_pngBytes )]{};
+        size_t contentSize = std::size( content );
+        REQUIRE( readFile( path, name, FileType::BINARY, content, contentSize ) == FileError::NONE );
+        CHECK( contentSize == std::size( g_pngBytes ) );
+        CHECK( std::equal( std::begin( content ), std::end( content ), std::begin( g_pngBytes ) ) );
+
+        // A second reference in the same import reuses the file: removing it shows nothing writes it again.
+        REQUIRE( deleteFile( path, name ) == FileError::NONE );
+        REQUIRE( FindTextureFile( &scene, search, "*1", path, name ) );
+        CHECK_FALSE( fileExists( path, name ) );
+
+        SECTION( "An uncompressed embedded image is not supported" )
+        {
+            scene.mTextures[0]->mHeight = 1u;
+            CHECK_FALSE( FindTextureFile( &scene, search, "*0", path, name ) );
+        }
+    }
+
+    TEST_CASE( "Normals and tangents are imported as unit vectors with a fallback for degenerate input", "[mesh_import]" )
+    {
+        using DVDConverter::detail::UnitOrFallback;
+
+        const float3 scaled = UnitOrFallback( float3{ 0.f, 3.f, 4.f }, WORLD_Y_AXIS );
+        CHECK( COMPARE( scaled.x, 0.f ) );
+        CHECK( COMPARE( scaled.y, 0.6f ) );
+        CHECK( COMPARE( scaled.z, 0.8f ) );
+
+        CHECK( UnitOrFallback( float3{ 0.f, 0.f, 0.f }, WORLD_Y_AXIS ) == WORLD_Y_AXIS );
+        CHECK( UnitOrFallback( float3{ std::numeric_limits<F32>::quiet_NaN(), 0.f, 0.f }, WORLD_X_AXIS ) == WORLD_X_AXIS );
+        CHECK( UnitOrFallback( float3{ std::numeric_limits<F32>::infinity(), 0.f, 0.f }, WORLD_X_AXIS ) == WORLD_X_AXIS );
+
+        const float3 nearlyUnit = UnitOrFallback( float3{ 1.0001f, 0.f, 0.f }, WORLD_Y_AXIS );
+        CHECK( nearlyUnit.x <= 1.f );
+    }
+
+    TEST_CASE( "The tangent frame's handedness survives the import and the vertex packing", "[mesh_import]" )
+    {
+        using DVDConverter::detail::TangentHandedness;
+
+        const float3 normal = WORLD_Z_AXIS;
+        const float3 tangent = WORLD_X_AXIS;
+        const float3 bitangent = Cross( normal, tangent );
+
+        CHECK( TangentHandedness( normal, tangent, bitangent ) == 1.f );
+        CHECK( TangentHandedness( normal, tangent, bitangent * -1.f ) == -1.f );
+
+        for ( const F32 handedness : { 1.f, -1.f } )
+        {
+            const F32 packed = VertexBuffer::PackTangent( tangent, handedness );
+            float3 unpacked;
+            CHECK( VertexBuffer::UnpackTangent( packed, unpacked ) == handedness );
+            CHECK( unpacked.x > 0.98f );
+            CHECK( std::abs( unpacked.y ) < 0.02f );
+            CHECK( std::abs( unpacked.z ) < 0.02f );
+        }
+
+        // A tangent pointing along -X packs to a small magnitude: the sign bit must still carry the handedness.
+        float3 unpacked;
+        CHECK( VertexBuffer::UnpackTangent( VertexBuffer::PackTangent( float3{ -1.f, 0.f, 0.f }, -1.f ), unpacked ) == -1.f );
+        CHECK( unpacked.x < -0.98f );
+    }
+
+    TEST_CASE( "Only glTF primitives without bones get flat normals", "[mesh_import]" )
+    {
+        using DVDConverter::detail::UseFlatNormals;
+
+        aiScene scene;
+        scene.mNumMeshes = 2u;
+        scene.mMeshes = new aiMesh*[2u];
+        scene.mMeshes[0] = new aiMesh();
+        scene.mMeshes[1] = new aiMesh();
+
+        CHECK( UseFlatNormals( scene, true ) );
+        CHECK_FALSE( UseFlatNormals( scene, false ) );
+
+        // Assimp's flat-normal step would drop the weights of this skinned primitive.
+        scene.mMeshes[1]->mNumBones = 1u;
+        scene.mMeshes[1]->mBones = new aiBone*[1u];
+        scene.mMeshes[1]->mBones[0] = new aiBone();
+        CHECK_FALSE( UseFlatNormals( scene, true ) );
+
+        // With authored normals nothing is generated, so the skin does not matter.
+        scene.mMeshes[1]->mNumVertices = 1u;
+        scene.mMeshes[1]->mNormals = new aiVector3D[1u];
+        CHECK( UseFlatNormals( scene, true ) );
+    }
+
+    TEST_CASE( "An imported material keeps its alpha mode and its index through the geometry cache", "[mesh_import][materials]" )
+    {
+        CHECK( Import::AlphaModeFromGLTF( "OPAQUE" ) == Import::AlphaMode::SOLID );
+        CHECK( Import::AlphaModeFromGLTF( "MASK" ) == Import::AlphaMode::CUTOUT );
+        CHECK( Import::AlphaModeFromGLTF( "BLEND" ) == Import::AlphaMode::BLENDED );
+        CHECK( Import::AlphaModeFromGLTF( "" ) == Import::AlphaMode::SOLID );
+
+        Import::MaterialData saved;
+        saved.name( "DielectricSpheresMat" );
+        saved.alphaMode( Import::AlphaMode::CUTOUT );
+        saved.index( 2u );
+
+        ByteBuffer buffer;
+        REQUIRE( saved.serialize( buffer ) );
+
+        Import::MaterialData loaded;
+        REQUIRE( loaded.deserialize( buffer ) );
+        CHECK( loaded.alphaMode() == Import::AlphaMode::CUTOUT );
+        CHECK( loaded.index() == 2u );
+        CHECK( loaded.name() == saved.name() );
     }
 }

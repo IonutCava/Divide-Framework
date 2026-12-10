@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/NegativeScaleTest/glTF-Binary/NegativeScaleTest.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="17.864864" y="7.284092" z="4.875085" />
+        <orientation x="0" y="-88.076628" z="0" />
+        <scale x="0.144625" y="0.144625" z="0.144625" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>glTF-Sample-Assets/Models/InterpolationTest/glTF-Binary/InterpolationTest.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="14.265121" y="6.998904" z="6.87525" />
+        <orientation x="180" y="-57.222135" z="180" />
+        <scale x="0.166201" y="0.166201" z="0.166201" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

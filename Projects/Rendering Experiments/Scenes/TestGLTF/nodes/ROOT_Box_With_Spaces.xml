@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/Box With Spaces/glTF/Box With Spaces.gltf</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="17.864864" y="0.49033" z="1.675085" />
+        <orientation x="0" y="-85.188089" z="0" />
+        <scale x="0.53033" y="0.53033" z="0.53033" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

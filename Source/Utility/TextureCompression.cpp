@@ -289,6 +289,7 @@ namespace Divide::ImageTools
             case ImageOutputFormat::BC2:
             case ImageOutputFormat::BC6:
             case ImageOutputFormat::BC3_RGBM:
+            case ImageOutputFormat::UNCOMPRESSED:
             case ImageOutputFormat::COUNT:
             default: break;
         }

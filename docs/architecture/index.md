@@ -8,11 +8,11 @@ Source paths below and in the guides are relative to the repository root.
 
 | Guide | Scope and starting points |
 |---|---|
-| [Rendering](rendering.md) | `Kernel`, `GFXDevice`, `RenderPassExecutor`, `Renderer`, PostFX; stage dependencies, view pass order and transparency, clustered lighting, the LightEngine test scene, physically based shading and the TestPBR test scene, profiling, RenderDoc frame capture and smoke diagnosis |
+| [Rendering](rendering.md) | `Kernel`, `GFXDevice`, `RenderPassExecutor`, `Renderer`, PostFX; stage dependencies, view pass order and transparency, clustered lighting, the LightEngine test scene, physically based shading, the TestPBR and TestGLTF test scenes, profiling, RenderDoc frame capture and smoke diagnosis |
 | [Decals](decals.md) | Planned: `DecalPool`, decal cull in `lightCull.glsl`, `decals.frag`; clustered decal storage, channel order, spawning and budgets |
 | [Shaders and descriptors](shader-descriptors.md) | `ShaderProgram`, `ShaderDataUploader`, `GLSLToSPIRV`, backend shader programs; bindings, cache compatibility, and the planned shader and pipeline warm-up |
 | [GPU resources](gpu-resources.md) | `vkDevice`, `VKWrapper`, GL/Vulkan buffer and texture implementations; allocation, capabilities, coordinate/colour conventions |
-| [Asset pipeline](asset-pipeline.md) | `MeshImporter`, `DVDConverter`, `VertexBuffer`, `Texture`, `ImageTools`; import, cache, and upload |
+| [Asset pipeline](asset-pipeline.md) | `MeshImporter`, `DVDConverter`, `VertexBuffer`, `Texture`, `ImageTools`; import, texture lookup, glTF import rules and gaps, cache, and upload |
 | [Physics](physics.md) | `PXDevice`, `PhysicsAPIWrapper`, `PhysicsJolt`, `RigidBodyComponent`/`RigidBodySystem`, `PhysicsAsset`; body creation, collision groups, per-scene settings |
 | [Cameras and camera tracks](cameras.md) | `Camera`, `CameraTrack`, `CameraAnimator`, easing; rotation convention, keyframe playback, pause rules and depth of field |
 | [Navigation meshes](navigation-meshes.md) | `NavigationMesh`, `DivideTileCache`, `AIManager`; tiled generation, cache validity, local geometry rebuilds |
