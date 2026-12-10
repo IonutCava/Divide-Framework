@@ -85,11 +85,7 @@ namespace Divide::VolumetricScattering
         std::atomic<U32> lightCount{ 0u };
     };
 
-    [[nodiscard]] inline Counters& GetCounters() noexcept
-    {
-        static Counters s_counters;
-        return s_counters;
-    }
+    [[nodiscard]] Counters& GetCounters() noexcept;
 
 } // namespace Divide::VolumetricScattering
 
