@@ -466,6 +466,35 @@ namespace Divide
         CHECK( changed != current );
     }
 
+    TEST_CASE( "Material shader changes invalidate descriptor and binding caches", "[materials][bindings][shader]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "shader-binding-invalidation-test" } };
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+
+        const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        const ShaderProgramDescriptor custom{};
+        DescriptorSet& cachedDescriptor = MaterialTestAccess::CachedMainDescriptor( material );
+        ImageView placeholder{};
+        placeholder._targetType = TextureType::TEXTURE_2D_ARRAY;
+        Set( AddBinding( cachedDescriptor, 4u, ShaderStageVisibility::FRAGMENT )._data, placeholder, SamplerDescriptor{} );
+
+        ResourceBindingHandle initialBindings;
+        REQUIRE( material.refreshResourceBindings( pass, custom, initialBindings ) );
+        REQUIRE( initialBindings != nullptr );
+        const ResourceBindingHandle previousBindings = initialBindings;
+
+        material.properties().shadingMode( ShadingMode::PBR_SG );
+        ret = material.update( 0u );
+        CHECK( ( ret & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u );
+        CHECK( cachedDescriptor._bindingCount == 0u );
+
+        ResourceBindingHandle updatedBindings;
+        REQUIRE( material.refreshResourceBindings( pass, custom, updatedBindings ) );
+        CHECK( updatedBindings != previousBindings );
+        CHECK( updatedBindings->_revision != previousBindings->_revision );
+    }
+
     TEST_CASE( "Failed material binding refresh releases the package revision", "[materials][bindings]" )
     {
         platformInitRunListener::PlatformInit();

@@ -718,6 +718,11 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
 
         {
+            LockGuard<SharedMutex> lock( _textureLock );
+            invalidateDescriptorSets();
+        }
+
+        {
             LockGuard<Mutex> lock( _shaderBuildLock );
             for ( auto& stage : _shaderInfo )
             {
