@@ -37,6 +37,7 @@
 #include "EngineCommandLine.h"
 #include "LoopTimingData.h"
 #include "Managers/Headers/FrameListenerManager.h"
+#include "InputConsumerLock.h"
 #include "Platform/Input/Headers/InputAggregatorInterface.h"
 
 namespace Divide {
@@ -88,16 +89,7 @@ class Kernel final : public Input::InputAggregatorInterface,
     friend class Attorney::KernelTestAccess;
 
     public:
-        /// Order is very important! This is the order in which input will be checked against
-        /// and all input consumers may modify the passed in event for later layers to use
-        /// (e.g. the editor may remap mouse positions to match the scene view)
-        enum class InputConsumerType : U8
-        {
-            Editor,
-            GUI,
-            Scene,
-            COUNT
-        };
+        using InputConsumerType = Divide::InputConsumerType;
 
     public:
 
@@ -177,7 +169,10 @@ class Kernel final : public Input::InputAggregatorInterface,
             InputConsumerType _type{ InputConsumerType::COUNT };
         };
 
+        [[nodiscard]] bool acceptsInput( const InputInterfacePair& consumer ) const noexcept;
+
         fixed_vector<InputInterfacePair, to_base(InputConsumerType::COUNT), true> _inputConsumers{};
+        InputConsumerLock _inputConsumerLock{};
 
         vector<Rect<I32>> _targetViewports{};
 
