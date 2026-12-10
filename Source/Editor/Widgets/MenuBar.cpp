@@ -174,8 +174,17 @@ namespace Divide
             drawPostFXMenu( modifierPressed );
             drawDebugMenu( modifierPressed );
             drawHelpMenu( modifierPressed );
+            // Appearance stays available while the viewport has focus, same as the window controls.
+            if ( readOnly )
+            {
+                ImGui::EndDisabled();
+            }
             drawThemeSelector( ImGui::GetCursorScreenPos().x,
                                ImGui::GetCurrentWindow()->MenuBarRect().Max.x - ImGui::GetStyle().ItemSpacing.x );
+            if ( readOnly )
+            {
+                ImGui::BeginDisabled();
+            }
 
             ImGui::EndMainMenuBar();
 
