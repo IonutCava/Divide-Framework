@@ -532,6 +532,8 @@ namespace Divide
             const U8 activeAxis = ActiveAxis(settings, snapTool);
             const ImGuiInputTextFlags flags = Util::GetDefaultFlagsForSettings(transformLocked, false, false);
             ImGui::PushItemWidth(ImGui::GetFontSize() * 5.f);
+            // The snap fields' reset buttons share the axis buttons' X/Y/Z labels
+            ImGui::PushID("##Snap");
             for (U8 i = 0u; i < 3u; ++i)
             {
                 if (activeAxis != 0u && activeAxis != i + 1u)
@@ -552,6 +554,7 @@ namespace Divide
                                                    Util::Colours[i],
                                                    flags);
             }
+            ImGui::PopID();
             ImGui::PopItemWidth();
         }
         if (transformLocked)

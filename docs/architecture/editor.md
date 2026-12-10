@@ -43,7 +43,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 - `SceneViewWindow` (`Source/Editor/Widgets/DockedWindows/SceneViewWindow.cpp`) draws
   one toolbar above the viewport and one below it.
-- Above: the step buttons (`+1 frame`, `+1 s`) on the left, enabled while paused; the
+- Above: the STEP buttons (`+1 frame`, `+1 s`) on the left, enabled while paused; the
   Play/Pause toggle and a state chip (`Playing` green, `Paused` amber) in the centre.
 - Below: labelled TOOLS, SPACE, AXIS and VIEW sections, plus the grid toggle.
 - The viewport has a border in the state colour (`Util::ThemeColours::Playing` or

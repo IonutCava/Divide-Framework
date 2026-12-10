@@ -116,6 +116,9 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
+        // Stays empty unless the image is added this frame, so nothing is drawn around last frame's bounds
+        _imageMin = _imageMax = ImVec2( 0.f, 0.f );
+
         static IMGUICallbackData defaultData{}, noAlphaBlendData{};
 
         defaultData._flip = false;
