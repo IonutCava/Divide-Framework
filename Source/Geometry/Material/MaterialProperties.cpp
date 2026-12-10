@@ -147,114 +147,114 @@ void Material::Properties::skinningMode(const SkinningMode mode) noexcept
     }
 }
 
-void Material::Properties::saveToXML(const std::string& entryName, boost::property_tree::ptree& pt) const
+void Material::Properties::saveToXML(const XML::Node& node) const
 {
-    pt.put(entryName + ".shadingMode", TypeUtil::ShadingModeToString(shadingMode()));
-    pt.put(entryName + ".skinningMode", TypeUtil::SkinningModeToString(skinningMode()));
+    node.ensureChild("shadingMode").setText(TypeUtil::ShadingModeToString(shadingMode()));
+    node.ensureChild("skinningMode").setText(TypeUtil::SkinningModeToString(skinningMode()));
 
-    pt.put(entryName + ".colour.<xmlattr>.r", baseColour().r);
-    pt.put(entryName + ".colour.<xmlattr>.g", baseColour().g);
-    pt.put(entryName + ".colour.<xmlattr>.b", baseColour().b);
-    pt.put(entryName + ".colour.<xmlattr>.a", baseColour().a);
+    node.ensureChild("colour").setAttribute("r", baseColour().r);
+    node.ensureChild("colour").setAttribute("g", baseColour().g);
+    node.ensureChild("colour").setAttribute("b", baseColour().b);
+    node.ensureChild("colour").setAttribute("a", baseColour().a);
 
-    pt.put(entryName + ".emissive.<xmlattr>.r", emissive().r);
-    pt.put(entryName + ".emissive.<xmlattr>.g", emissive().g);
-    pt.put(entryName + ".emissive.<xmlattr>.b", emissive().b);
+    node.ensureChild("emissive").setAttribute("r", emissive().r);
+    node.ensureChild("emissive").setAttribute("g", emissive().g);
+    node.ensureChild("emissive").setAttribute("b", emissive().b);
 
-    pt.put(entryName + ".ambient.<xmlattr>.r", ambient().r);
-    pt.put(entryName + ".ambient.<xmlattr>.g", ambient().g);
-    pt.put(entryName + ".ambient.<xmlattr>.b", ambient().b);
+    node.ensureChild("ambient").setAttribute("r", ambient().r);
+    node.ensureChild("ambient").setAttribute("g", ambient().g);
+    node.ensureChild("ambient").setAttribute("b", ambient().b);
 
-    pt.put(entryName + ".specular.<xmlattr>.r", specular().r);
-    pt.put(entryName + ".specular.<xmlattr>.g", specular().g);
-    pt.put(entryName + ".specular.<xmlattr>.b", specular().b);
-    pt.put(entryName + ".specular.<xmlattr>.a", shininess());
+    node.ensureChild("specular").setAttribute("r", specular().r);
+    node.ensureChild("specular").setAttribute("g", specular().g);
+    node.ensureChild("specular").setAttribute("b", specular().b);
+    node.ensureChild("specular").setAttribute("a", shininess());
 
-    pt.put(entryName + ".specular_factor", specGloss().x);
-    pt.put(entryName + ".glossiness_factor", specGloss().y);
+    node.ensureChild("specular_factor").setValue(specGloss().x);
+    node.ensureChild("glossiness_factor").setValue(specGloss().y);
 
-    pt.put(entryName + ".metallic", metallic());
+    node.ensureChild("metallic").setValue(metallic());
 
-    pt.put(entryName + ".roughness", roughness());
+    node.ensureChild("roughness").setValue(roughness());
 
-    pt.put(entryName + ".doubleSided", doubleSided());
+    node.ensureChild("doubleSided").setValue(doubleSided());
 
-    pt.put(entryName + ".receivesShadows", receivesShadows());
+    node.ensureChild("receivesShadows").setValue(receivesShadows());
 
-    pt.put(entryName + ".decalLayerMask", to_U32(decalLayerMask()));
+    node.ensureChild("decalLayerMask").setValue(to_U32(decalLayerMask()));
 
-    pt.put(entryName + ".ignoreTexDiffuseAlpha", overrides().ignoreTexDiffuseAlpha());
+    node.ensureChild("ignoreTexDiffuseAlpha").setValue(overrides().ignoreTexDiffuseAlpha());
 
-    pt.put(entryName + ".bumpMethod", TypeUtil::BumpMethodToString(bumpMethod()));
+    node.ensureChild("bumpMethod").setText(TypeUtil::BumpMethodToString(bumpMethod()));
 
-    pt.put(entryName + ".parallaxFactor", parallaxFactor());
+    node.ensureChild("parallaxFactor").setValue(parallaxFactor());
 
-    pt.put(entryName + ".transparencyEnabled", overrides().transparencyEnabled());
+    node.ensureChild("transparencyEnabled").setValue(overrides().transparencyEnabled());
 
-    pt.put(entryName + ".useAlphaDiscard", overrides().useAlphaDiscard());
+    node.ensureChild("useAlphaDiscard").setValue(overrides().useAlphaDiscard());
 
-    pt.put(entryName + ".alphaTested", overrides().alphaTested());
+    node.ensureChild("alphaTested").setValue(overrides().alphaTested());
 
-    pt.put(entryName + ".reflectiveType", TypeUtil::ReflectorTypeToString(reflectorType()));
+    node.ensureChild("reflectiveType").setText(TypeUtil::ReflectorTypeToString(reflectorType()));
 
-    pt.put(entryName + ".refractiveType", TypeUtil::RefractorTypeToString(refractorType()));
+    node.ensureChild("refractiveType").setText(TypeUtil::RefractorTypeToString(refractorType()));
 }
 
-void Material::Properties::loadFromXML(const std::string& entryName, const boost::property_tree::ptree& pt)
+void Material::Properties::loadFromXML(const XML::Node& node)
 {
-    shadingMode(TypeUtil::StringToShadingMode(pt.get<std::string>(entryName + ".shadingMode", TypeUtil::ShadingModeToString(shadingMode()))));
-    skinningMode(TypeUtil::StringToSkinningMode(pt.get<std::string>(entryName + ".skinningMode", TypeUtil::SkinningModeToString(skinningMode()))));
+    shadingMode(TypeUtil::StringToShadingMode(node.child("shadingMode").textOr(TypeUtil::ShadingModeToString(shadingMode()))));
+    skinningMode(TypeUtil::StringToSkinningMode(node.child("skinningMode").textOr(TypeUtil::SkinningModeToString(skinningMode()))));
 
-    baseColour(FColour4(pt.get<F32>(entryName + ".colour.<xmlattr>.r", baseColour().r),
-                        pt.get<F32>(entryName + ".colour.<xmlattr>.g", baseColour().g),
-                        pt.get<F32>(entryName + ".colour.<xmlattr>.b", baseColour().b),
-                        pt.get<F32>(entryName + ".colour.<xmlattr>.a", baseColour().a)));
+    baseColour(FColour4(node.child("colour").attribute<F32>("r", baseColour().r),
+                        node.child("colour").attribute<F32>("g", baseColour().g),
+                        node.child("colour").attribute<F32>("b", baseColour().b),
+                        node.child("colour").attribute<F32>("a", baseColour().a)));
 
-    emissive(FColour3(pt.get<F32>(entryName + ".emissive.<xmlattr>.r", emissive().r),
-                      pt.get<F32>(entryName + ".emissive.<xmlattr>.g", emissive().g),
-                      pt.get<F32>(entryName + ".emissive.<xmlattr>.b", emissive().b)));
+    emissive(FColour3(node.child("emissive").attribute<F32>("r", emissive().r),
+                      node.child("emissive").attribute<F32>("g", emissive().g),
+                      node.child("emissive").attribute<F32>("b", emissive().b)));
     
-    ambient(FColour3(pt.get<F32>(entryName + ".ambient.<xmlattr>.r", ambient().r),
-                     pt.get<F32>(entryName + ".ambient.<xmlattr>.g", ambient().g),
-                     pt.get<F32>(entryName + ".ambient.<xmlattr>.b", ambient().b)));
+    ambient(FColour3(node.child("ambient").attribute<F32>("r", ambient().r),
+                     node.child("ambient").attribute<F32>("g", ambient().g),
+                     node.child("ambient").attribute<F32>("b", ambient().b)));
 
-    specular(FColour3(pt.get<F32>(entryName + ".specular.<xmlattr>.r", specular().r),
-                      pt.get<F32>(entryName + ".specular.<xmlattr>.g", specular().g),
-                      pt.get<F32>(entryName + ".specular.<xmlattr>.b", specular().b)));
+    specular(FColour3(node.child("specular").attribute<F32>("r", specular().r),
+                      node.child("specular").attribute<F32>("g", specular().g),
+                      node.child("specular").attribute<F32>("b", specular().b)));
 
-    shininess(pt.get<F32>(entryName + ".specular.<xmlattr>.a", shininess()));
+    shininess(node.child("specular").attribute<F32>("a", shininess()));
 
-    specGloss(SpecularGlossiness(pt.get<F32>(entryName + ".specular_factor", specGloss().x),
-                                 pt.get<F32>(entryName + ".glossiness_factor", specGloss().y)));
+    specGloss(SpecularGlossiness(node.child("specular_factor").value<F32>(specGloss().x),
+                                 node.child("glossiness_factor").value<F32>(specGloss().y)));
 
-    metallic(pt.get<F32>(entryName + ".metallic", metallic()));
+    metallic(node.child("metallic").value<F32>(metallic()));
 
-    roughness(pt.get<F32>(entryName + ".roughness", roughness()));
+    roughness(node.child("roughness").value<F32>(roughness()));
 
-    doubleSided(pt.get<bool>(entryName + ".doubleSided", doubleSided()));
+    doubleSided(node.child("doubleSided").value<bool>(doubleSided()));
 
-    receivesShadows(pt.get<bool>(entryName + ".receivesShadows", receivesShadows()));
+    receivesShadows(node.child("receivesShadows").value<bool>(receivesShadows()));
 
-    if (const auto mask = pt.get_optional<U32>(entryName + ".decalLayerMask"))
+    if (const XML::Node maskNode = node.child("decalLayerMask"))
     {
-        decalLayerMask(to_U8(std::min(*mask, U32{ U8_MAX })));
+        decalLayerMask(to_U8(std::min(maskNode.value<U32>(to_U32(decalLayerMask())), U32{ U8_MAX })));
     }
 
-    ignoreTexDiffuseAlpha(pt.get<bool>(entryName + ".ignoreTexDiffuseAlpha", overrides().ignoreTexDiffuseAlpha()));
+    ignoreTexDiffuseAlpha(node.child("ignoreTexDiffuseAlpha").value<bool>(overrides().ignoreTexDiffuseAlpha()));
 
-    bumpMethod(TypeUtil::StringToBumpMethod(pt.get<std::string>(entryName + ".bumpMethod", TypeUtil::BumpMethodToString(bumpMethod()))));
+    bumpMethod(TypeUtil::StringToBumpMethod(node.child("bumpMethod").textOr(TypeUtil::BumpMethodToString(bumpMethod()))));
 
-    parallaxFactor(pt.get<F32>(entryName + ".parallaxFactor", parallaxFactor()));
+    parallaxFactor(node.child("parallaxFactor").value<F32>(parallaxFactor()));
 
-    toggleTransparency(pt.get<bool>(entryName + ".transparencyEnabled", overrides().transparencyEnabled()));
+    toggleTransparency(node.child("transparencyEnabled").value<bool>(overrides().transparencyEnabled()));
     
-    useAlphaDiscard(pt.get<bool>(entryName + ".useAlphaDiscard", overrides().useAlphaDiscard()));
+    useAlphaDiscard(node.child("useAlphaDiscard").value<bool>(overrides().useAlphaDiscard()));
 
-    alphaTested(pt.get<bool>(entryName + ".alphaTested", overrides().alphaTested()));
+    alphaTested(node.child("alphaTested").value<bool>(overrides().alphaTested()));
 
-    reflectorType(TypeUtil::StringToReflectorType(pt.get<std::string>(entryName + ".reflectiveType", TypeUtil::ReflectorTypeToString(reflectorType()))));
+    reflectorType(TypeUtil::StringToReflectorType(node.child("reflectiveType").textOr(TypeUtil::ReflectorTypeToString(reflectorType()))));
 
-    refractorType(TypeUtil::StringToRefractorType(pt.get<std::string>(entryName + ".refractiveType", TypeUtil::RefractorTypeToString(refractorType()))));
+    refractorType(TypeUtil::StringToRefractorType(node.child("refractiveType").textOr(TypeUtil::RefractorTypeToString(refractorType()))));
 
     //Clear this flag when loading from XML as it will conflict with our custom RenderStateBlock when loading it from XML!!
     //doubleSided calls set this flag to true thus invalidating our recently loaded render state.

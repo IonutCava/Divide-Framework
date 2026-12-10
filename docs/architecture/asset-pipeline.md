@@ -36,6 +36,14 @@ Keep attribute-presence metadata, material layouts, indices, and LoD partitions
 consistent before publishing a new layout. CPU copies may be discarded when
 runtime updates do not need them.
 
+Render passes prepare nodes in parallel, and every submesh of a mesh reaches
+the same `VertexBuffer`, so `commitData()` can be called from several threads
+in one frame. One caller uploads under a per-buffer lock; the others wait on
+that lock and return without uploading. The queued-refresh flag is cleared
+only after both GPU buffers exist, so a caller that sees it clear never reads a
+buffer that is still being replaced. The lock is taken only while a refresh is
+queued; steady-state frames pay one atomic load per call.
+
 Before changing geometry import or upload, check cache compatibility,
 transforms, attribute layouts, index widths, partitions, and ownership.
 
@@ -51,17 +59,147 @@ normal and other data maps use linear values. Keep decoded CPU pixels in the
 same row orientation as the uploaded image so tools that inspect texture data
 sample the intended texels.
 
-STB handles standard image formats and DevIL handles DDS. NVTT can generate DDS
-caches. Cache readers must reject incompatible data, and writers publish a
-completed file only after conversion succeeds. Keep cache keys tied to their
-inputs and encoding so stale data is not reused after a format change.
+STB decodes standard image formats; authored `.dds` assets are read with
+Basis Universal, as described below. Cache readers must reject
+incompatible data, and writers publish a completed file only after conversion
+succeeds. Keep cache keys tied to their inputs and encoding so stale data is not
+reused after a format change.
 
-NVTT 2.1 rebuilds process-wide BC1 lookup tables in place whenever an
-`nvtt::Context` is constructed, so a context created during another conversion
-corrupts that conversion's flat-colour blocks. Create and use contexts only
-through `ImageTools::DDSCache::NVTTContextScope` (`Source/Utility/Headers/DDSCache.h`).
-Each thread creates one context under an exclusive lock and reuses it, so the
-tables are rebuilt at most once per thread; compression holds a shared lock.
+### Block compression and the DDS cache
+
+Basis Universal (`basisu`, vcpkg) is the only block-compression library, on
+every platform. `Utility/Headers/TextureCompression.h` wraps it:
+
+- `ImageTools::CompressMipChain` takes RGBA8 texels in upload row order and
+  returns a full mip chain of BC1, BC3, BC4, BC5 or BC7 blocks. Mips are
+  resampled with the requested `MipMapFilter`, in linear space for sRGB
+  images. Normal maps are renormalised per level. When alpha is opacity, linear
+  colour is weighted by alpha while filtering, and alpha-tested images keep
+  their coverage on every level. Coverage counts the texels the alpha test
+  keeps: alpha bytes at or above `ImageTools::AlphaTestThreshold`, the smallest
+  byte whose value reaches `Config::ALPHA_DISCARD_THRESHOLD`. A level whose
+  coverage already matches keeps its alpha; otherwise alpha is scaled only as
+  far as the match needs.
+- `ImageOutputFormat::AUTO` selects BC7 for colour, data and normal maps,
+  including single-channel sources. Request BC4 explicitly to halve their size.
+  Normal maps stay three-channel because `getNormalMap` reads `.rgb` and uses
+  the vector length. BC2, BC6 and BC3_RGBM have no encoder and fall back to
+  BC7 with a warning; BC1a falls back to BC3.
+- `ImageData::appendCompressedLayer` appends a compressed layer built from
+  memory, for textures generated at load such as the decal arrays. Every layer
+  must match the first one's format, size and mip count. The first level is
+  decoded for CPU inspection, as for cached files.
+
+`ImageData::loadFromFile` converts source images through the cache when
+`ImportOptions::_useDDSCache` is set:
+
+- The cache file is `<source name>.<key>.dds` in the folder that
+  `DDSCache::CacheDirectory` returns. The key hashes the output format, colour space, normal-map flag, alpha mode, mip settings
+  and image origin, so a change to any of them writes a new file.
+- The writer decodes the source with STB in upload row order, compresses it and
+  writes a DX10 DDS with `basisu::write_dds_file`, through `DDSCache::Write`.
+- The reader parses cache files with `basist::dds_transcoder` and uploads the
+  stored blocks without flipping. It also keeps a decoded RGBA8 copy of the
+  first level for CPU inspection (`ImageData::getColour`).
+- The reader rejects a cache file whose size differs from the source image, or
+  whose block format differs from the one the import options resolve to. The
+  loader then deletes the file and converts the source again. A valid file
+  whose format or size differs from the layers already loaded is kept, and the
+  layer load fails with an error, because converting again would produce the
+  same file.
+- Sources that are not 8 bits per channel skip the cache, as before.
+- Sources narrower or shorter than one 4x4 block skip the cache and load raw every time. Block compression saves nothing at that size, and basisu cannot read back the DDS it writes for a one-texel-tall image. The probe reports a top-down BMP with a negative height, so the check uses the absolute extent.
+
+Images loaded without the cache (cache off, or a conversion still running on
+first load) must render like their cached copy. When an 8-bit RGBA image's
+alpha is opacity (`ImportOptions::_alphaChannelTransparency`, not a normal
+map), `loadFromFile` builds levels 1 and below with
+`ImageTools::GenerateLowerMips`, which filters exactly as `CompressMipChain`
+does, including the alpha-coverage step. Later layers of an array follow the
+first layer, so every layer has the same mip count. A grey-plus-alpha source
+loads as grey, grey, grey, alpha, the layout of its cached copy. Both GPU backends generate only the levels an
+upload leaves missing and keep a supplied full chain, so alpha-tested foliage
+keeps its coverage at a distance on every load path. The
+cost is CPU filtering on the loading thread for those images only; see the
+hidden `[perf]` test "Mip generation time for one 2048 x 2048 alpha-tested
+layer" for a measurement.
+
+Authored `.dds` files bypass the cache. `ImageData::loadDDS` reads them with
+`basist::dds_transcoder` and brings them to the engine's lower-left origin:
+
+- BC1 to BC5 files keep their stored blocks and levels. Block rows are
+  reordered and the rows inside each block are flipped, which is lossless when
+  every level is a whole number of blocks tall or shorter than one block.
+- BC7 blocks cannot be flipped in place, so each level is decoded, flipped and
+  re-encoded to BC7 with the fast preset.
+- Uncompressed files, BC1 to BC5 levels that end in a partial block row, and
+  files resized to a reference size (the first level only) decode to RGBA8.
+  The resize weights colour by alpha only when alpha is transparency
+  (`ImportOptions::_alphaChannelTransparency`); alpha that holds data is
+  resized as an independent channel.
+- BC1 always uploads as BC1 with alpha, so opaque and punch-through files can
+  share an array. A file is treated as opaque when no block of its first level
+  uses punch-through transparency; headers do not flag it reliably.
+- Cubemap faces and array layers keep their file order: +X, -X, +Y, -Y, +Z,
+  -Z, the DDS and graphics API face order. No face is swapped on load.
+
+The encoder keeps no per-context state: `TextureCompression` initialises
+basisu's tables once per process, so conversions run in parallel without locks.
+
+Background DDS conversions can take minutes for large textures in Debug builds,
+so they never share a pool with frame work. `ImageData::loadFromFile` queues
+them on the pool `DDSCache::ConversionPool()` returns (`LOW_PRIORITY`) with
+`DDSCache::ConversionPriority()` (`TaskPriority::DONT_CARE_NO_IDLE`). Nothing
+else changes what that pool offers the frame:
+
+- `SceneGraph::sceneUpdate` and the other frame `Parallel_For` loops run on
+  `HIGH_PRIORITY`. Conversions never occupy its workers, so those loops keep
+  their helpers, and `Project::onFrameStart`'s `waitForAllTasks` after a scene
+  switch no longer waits behind a backlog of encodes.
+- `DONT_CARE_NO_IDLE` keeps a task wait on the conversion pool from starting an
+  encode on the waiting thread. `ProjectManager` queues deferred scene saves at
+  `TaskPriority::HIGH` on that pool, which jumps the conversion backlog, so a
+  manual save that waits for an autosave never waits for encodes. Shader cache
+  driver-binary writes also queue at `TaskPriority::HIGH`, so their payloads do
+  not sit in memory behind the backlog. Variant pruning queues at the default
+  priority and runs after the backlog drains.
+- A load that needs the converted file at once (`ImportOptions::_waitForDDSConversion`,
+  and later layers of an array whose first layer came from the cache) runs the
+  conversion inline on the loading thread with `TaskPriority::REALTIME`, and
+  waits on the same pool object.
+- The conversion pool scales with the hardware (`ThreadPoolSizing::LowPriorityWorkers`):
+  2 workers up to 23 hardware threads, then one more per 8 threads, capped at 4
+  (3 at 24 to 31 threads, 4 from 32). Workers above the minimum of 2 come out of
+  the `HIGH_PRIORITY` share, above its floor of 4, so the thread count the frame
+  pools compete with does not grow and no OS thread priority is changed. (The
+  Unix `SetThreadPriority` uses `SCHED_FIFO`, so it cannot lower a thread's
+  priority portably.)
+- The cap bounds peak RAM. One conversion holds the decoded source, the basisu
+  copies, the filtered mip and, when alpha is opacity, a float premultiplied
+  copy, plus the block scratch and encoded chain: about 17 bytes per texel for an
+  opaque image and up to about 37 for an alpha-weighted one. A 2048 x 2048
+  texture takes about 70 MB, or up to 155 MB. Four of them at once stay under
+  650 MB. Four 4096 x 4096 conversions take about 1.1 GB, or up to 2.5 GB when
+  all are alpha-weighted. Memory is not scaled up with the core count.
+- A conversion that has not finished when the process stops is redone on a later
+  run. Textures that are not cooked yet load raw, so a cold cache is filled over
+  the first runs; Release builds cook several times faster than Debug.
+
+`Kernel::shutdown` calls `ImageTools::DDSCache::CancelWrites()` before it
+drains the task pools. `DDSCache::Write` then returns `WriteStatus::CANCELLED`
+without generating, or discards the temporary file of a running conversion, so
+a cancelled entry is never published, no `.tmp` file is left behind, and the
+entry is converted again on a later run. Conversions set
+`CompressionSettings::_stop` to `DDSCache::WritesCancelled`, and
+`CompressMipChain` polls it before each level and between batches of
+`Config::TextureCache::ENCODE_BATCH_BLOCKS` blocks, so a running encode stops
+within one batch. Conversions that are still queued return `CANCELLED` as soon
+as a worker takes them. The shutdown budget is therefore at most one in-flight
+conversion step per conversion worker: an STB decode, one mip level, one encode
+batch or the file write. It does not depend on how many conversions are queued.
+A scene switch does not cancel anything: queued conversions keep filling the
+cache for later loads, and nothing waits for them.
+`ImageTools::OnStartup` re-enables writes.
 
 Texture caches live in `Cache/TextureData_v<N>`, where `N` is
 `Config::TextureCache::VERSION` in `Source/EngineConfig.h`. Bump it when cached
@@ -84,6 +222,76 @@ never upload texels, so `Texture::createWithData()` creates and transitions
 them without building a CPU `ImageData` of the full image. See [GPU resources](gpu-resources.md)
 for backend memory and lifetime rules, and [Threading](threading.md) for
 background cache work.
+
+## Cooking (planned)
+
+Status: **planned**. This section is the contract for [the cooked assets plan](../plans/cooked-assets-plan.md). The decisions are [ADR 0010](../decisions/0010-cooked-assets.md) (cooked assets) and [ADR 0011](../decisions/0011-gltf-asset-conventions.md) (glTF conventions). Each part is marked implemented as its PR lands.
+
+### Rules
+
+- The runtime uses only cooked data. A source image, mesh or shader file is only ever an input to a cook.
+- A `debug.cache` switch that is off (`enabled`, `geometry`, `vegetation`, `shaders`, `textureDDS`) means **recook on every load**: cook, write the cache, use the result. It never means "use the source".
+- A cache key covers the cook settings, the profile version and the identity of every source the entry was built from (path and content hash). `DDSCacheFileName` gains the source hash and the profile; the geometry, animation and vegetation caches gain a source hash in their headers.
+- Missing or broken sources, and mappings that do not fit, cook to an obvious placeholder and log once.
+
+### Texture profiles
+
+A profile names the engine's internal layout for one texture role. Shaders read that layout without checking it. The profile carries a version that is part of the cache key.
+
+The profile belongs to the texture descriptor, not to the `TextureSlot`, because slots are reused with other layouts: terrain keeps its splat map in `OPACITY`, albedo with roughness in alpha in `UNIT0` and height in `METALNESS`, and Sky reads `.r` and `.b` of the weather texture in `HEIGHTMAP`. `ImageTools::ImportOptions` has no default profile, so every place that creates a texture must name one.
+
+| Profile | Channels | Colour space | Format |
+|---|---|---|---|
+| Base colour | RGB colour, A opacity | sRGB | BC7 |
+| Normal | RGB tangent-space normal, +Y up; A unused | Linear | BC7 |
+| Occlusion, roughness, metalness (packed) | R occlusion, G roughness, B metalness (glTF order) | Linear | BC7 |
+| Single channel (occlusion, roughness, metalness, opacity, height) | R | Linear | BC4 |
+| Emissive | RGB | sRGB | BC7 |
+| Data | As authored | Linear | BC7 |
+| Uncompressed data (heightfields, weather and noise volumes, HDR) | As authored, at the source's precision, for example R16 or R16F | Linear | Uncompressed; mips as the descriptor declares |
+
+The packed layout swaps G and B relative to today's `getTextureOMR`, which reads G as metalness and B as roughness. The shader and the profile change in the same PR.
+
+### Channel mappings
+
+- A mapping fills each output channel of a profile from a source file, a source channel and an optional inversion (`1 - x`). Inversion turns gloss into roughness and DirectX-convention normal maps (-Y up) into the profile's +Y up.
+- Several output channels may come from one source file; it is decoded once per cook.
+- A source that already has the profile's layout and format is copied through without re-encoding. This covers authored `.dds` files that match.
+- Default mappings come from the Assimp texture role in `DVDConverter.cpp`, using glTF's definitions:
+
+| Assimp source | Default mapping |
+|---|---|
+| `AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_METALLICROUGHNESS_TEXTURE` | Packed profile: G roughness from G, B metalness from B. glTF leaves R of this texture undefined, so R occlusion comes from R of the glTF `occlusionTexture` when present, otherwise 1. |
+| `aiTextureType_LIGHTMAP` (Assimp's role for the glTF `occlusionTexture`) | Feeds R of the packed profile for glTF sources; single-channel occlusion otherwise |
+| `aiTextureType_METALNESS`, `DIFFUSE_ROUGHNESS`, `AMBIENT_OCCLUSION` as separate files | Single-channel profiles from R. When all three exist, they can be cooked into the packed profile instead. |
+| `aiTextureType_NORMALS`, `NORMAL_CAMERA` | Normal profile, +Y up |
+| `aiTextureType_BASE_COLOR`, `DIFFUSE` | Base colour profile |
+| `aiTextureType_EMISSIVE` | Emissive profile |
+| `aiTextureType_OPACITY` | Single channel from R |
+| `aiTextureType_SPECULAR` | Data profile, as today |
+| `aiTextureType_DISPLACEMENT` | Single channel (height) from R |
+| `aiTextureType_HEIGHT` | Single channel (height) from R when a `NORMALS` or `NORMAL_CAMERA` texture also exists. Otherwise it is the normal map and uses the normal profile, because OBJ `map_bump` arrives as `HEIGHT` (`assets/models/sponza.mtl`, `cylinder.mtl`). |
+
+- Material XML and the editor can override any mapping, for custom packs from other tools.
+
+### Source bit depth and DDS
+
+- 16-bit and HDR sources are converted to the profile's format. Sources that need their precision, such as the terrain heightfield, use the uncompressed data profile.
+- Single-channel 16-bit sources such as height cook to BC4 from their 16-bit values. Today the cook decodes to 8-bit RGBA (`stbi_load` with `STBI_rgb_alpha`) and `CompressMipChain` takes RGBA8 only, so the cooker gains a 16-bit single-channel input path.
+- Authored `.dds` files go through the same rules: copied through when they match the profile, decoded and recooked otherwise.
+
+### Background cooking and recooks
+
+- A first load that needs a cook starts it on the task pool. Until the compressed result is ready, the texture uses the **processed** but uncompressed data, with the profile's layout already applied. It never uses the raw source.
+- Loaded textures and meshes register their source files with `FileWatcherManager`, as shaders and scripts already do. A change queues a background recook. The cooked result replaces the live resource at frame start or frame end, never during the scene update ([Scene loading](scene-loading.md#frame-phases)).
+- Watching runs only in editor builds (`Config::Build::IS_EDITOR_BUILD`), for assets and for the existing shader, script and locale watchers.
+- Shipping builds load cooked entries only and never cook. A headless cook mode builds those entries offline ([plan PR-4](../plans/cooked-assets-plan.md#pr-4-offline-cooking)).
+
+### Budgets
+
+- No per-frame CPU or GPU cost. Cooking runs on the task pool.
+- Memory: a texture uses the uncompressed processed data only until its cook finishes, then the BC7 or BC4 result. The interim is freed after the swap.
+- A watcher costs one `FileWatcherManager` registration per source directory, not per file.
 
 ## Terrain material data
 

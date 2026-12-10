@@ -330,7 +330,7 @@ void EnvironmentProbeComponent::OnData(const ECS::CustomEvent& data)
     }
 }
 
-void EnvironmentProbeComponent::loadFromXML(const boost::property_tree::ptree& pt)
+void EnvironmentProbeComponent::loadFromXML(const XML::Node& pt)
 {
     SGNComponent::loadFromXML(pt);
     updateProbeData();

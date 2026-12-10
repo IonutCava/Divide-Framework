@@ -5,13 +5,13 @@
 </options>
 <camera>
     <Player_Cam_0>
-        <eye x="0" y="6" z="20"/>
-        <orientation x="0.104528463" y="0" z="0" w="0.994521895"/>
-        <euler x="12" y="0" z="0"/>
-        <zPlanes min="0.1" max="250"/>
+        <eye x="0" y="6" z="20" />
+        <orientation x="0.104528463" y="0" z="0" w="0.994521895" />
+        <euler x="12" y="0" z="0" />
+        <zPlanes min="0.1" max="250" />
         <FoV>55</FoV>
     </Player_Cam_0>
 </camera>
 <dayNight enabled="false">
-    <timeOfDay hour="14" minute="30" timeFactor="1"/>
+    <timeOfDay hour="14" minute="30" timeFactor="1" />
 </dayNight>
