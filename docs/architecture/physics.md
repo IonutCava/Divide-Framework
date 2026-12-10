@@ -736,7 +736,7 @@ node with a PBR material under the scene root. Where it goes depends on the simu
 
 - **Running:** `PLAY_TOOL_SPAWN_DISTANCE` (2 m) from the camera along the cursor ray. Once its
   body is in the world, the next fixed step sets its velocity to 15 m/s along that ray.
-- **Paused in the editor:** against the surface under the cursor, backed off along the ray by
+- **Paused in the editor, or at Simulation speed 0:** against the surface under the cursor, backed off along the ray by
   the shape's bounding radius, with no velocity, so shapes can be stacked before the
   simulation starts. With nothing under the cursor, it goes `PLAY_TOOL_PLACE_DISTANCE` (10 m)
   along the ray.

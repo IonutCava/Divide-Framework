@@ -445,11 +445,11 @@ namespace Divide
             return;
         }
 
-        bool simulationPaused = false;
+        bool simulationPaused = _parentScene.context().pfx().simulationSpeed() <= 0.f;
         if constexpr (Config::Build::ENABLE_EDITOR)
         {
             const Editor& editor = _parentScene.context().editor();
-            simulationPaused = editor.running() && editor.simulationPaused();
+            simulationPaused = simulationPaused || (editor.running() && editor.simulationPaused());
         }
 
         const PhysicsBodyCounts bodies = _parentScene.context().pfx().bodyCounts();
