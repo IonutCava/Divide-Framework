@@ -117,7 +117,8 @@ namespace Divide::Decals
                 case PlaceholderLayer::SPLAT: return Splat( u, v );
                 case PlaceholderLayer::BULLET_HOLE: return BulletHole( u, v );
                 case PlaceholderLayer::CHECKER: return Checker( u, v );
-                case PlaceholderLayer::COUNT: break;
+                case PlaceholderLayer::COUNT:
+                default: break;
             }
             return {};
         }
