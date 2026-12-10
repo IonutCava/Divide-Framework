@@ -25,6 +25,34 @@ namespace Divide
         TransformCache g_transformCache;
         NodeCache g_selectedNodesCache;
         UndoEntry<std::pair<TransformCache, NodeCache>> g_undoEntry;
+
+        [[nodiscard]] U32 TransformPartsFor( const ImGuizmo::OPERATION operation ) noexcept
+        {
+            switch ( operation )
+            {
+                case ImGuizmo::TRANSLATE:
+                case ImGuizmo::TRANSLATE_X:
+                case ImGuizmo::TRANSLATE_Y:
+                case ImGuizmo::TRANSLATE_Z:
+                    return to_base( TransformType::TRANSLATION );
+                case ImGuizmo::SCALE:
+                case ImGuizmo::SCALE_XU:
+                case ImGuizmo::SCALE_X:
+                case ImGuizmo::SCALE_YU:
+                case ImGuizmo::SCALE_Y:
+                case ImGuizmo::SCALE_ZU:
+                case ImGuizmo::SCALE_Z:
+                    return to_base( TransformType::SCALE );
+                case ImGuizmo::ROTATE:
+                case ImGuizmo::ROTATE_X:
+                case ImGuizmo::ROTATE_Y:
+                case ImGuizmo::ROTATE_Z:
+                    return to_base( TransformType::ROTATION );
+                default: break;
+            }
+
+            return 0u;
+        }
     }
 
     Gizmo::Gizmo( Editor& parent, ImGuiContext* targetContext, const F32 clipSpaceSize )
@@ -175,6 +203,12 @@ namespace Divide
             case ImGuizmo::ROTATE_SCREEN: break;
         }
 
+        const U32 changedParts = TransformPartsFor( _transformSettings.currentGizmoOperation );
+        if ( changedParts != 0u )
+        {
+            Attorney::EditorGizmo::onNodeTransformEdited( _parent, *node.tComp->parentSGN(), changedParts );
+        }
+
         if (updateGridMatrix)
         {
             _gridMatrix.set(node.tComp->getWorldPosition(), VECTOR3_UNIT, node.tComp->getWorldOrientation().getConjugate());
@@ -202,12 +236,13 @@ namespace Divide
         _wasUsed = true;
 
         g_undoEntry._newVal = { g_transformCache, g_selectedNodesCache };
-        g_undoEntry._dataSetter = []( const std::pair<TransformCache, NodeCache>& data )
+        g_undoEntry._dataSetter = [this]( const std::pair<TransformCache, NodeCache>& data )
         {
             const SceneGraphNode* node = data.second.back();
             DIVIDE_ASSERT( node != nullptr );
             TransformComponent* tComp = node->get<TransformComponent>();
             tComp->setTransform( data.first.back() );
+            Attorney::EditorGizmo::onNodeTransformEdited( _parent, *node, to_base( TransformType::ALL ) );
         };
     }
 
@@ -251,7 +286,7 @@ namespace Divide
 
 
         g_undoEntry._newVal = { g_transformCache, g_selectedNodesCache };
-        g_undoEntry._dataSetter = []( const std::pair<TransformCache, NodeCache>& data )
+        g_undoEntry._dataSetter = [this]( const std::pair<TransformCache, NodeCache>& data )
         {
             for ( U32 i = 0u; i < g_maxSelectedNodes; ++i )
             {
@@ -262,6 +297,7 @@ namespace Divide
                     if ( tComp != nullptr )
                     {
                         tComp->setTransform( data.first[i] );
+                        Attorney::EditorGizmo::onNodeTransformEdited( _parent, *node, to_base( TransformType::ALL ) );
                     }
                 }
             }

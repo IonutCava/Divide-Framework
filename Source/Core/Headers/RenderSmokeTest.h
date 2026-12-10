@@ -103,6 +103,8 @@ namespace Divide::RenderSmokeTest
         U64 _cameraStepUS{ Config::SmokeCapture::DEFAULT_CAMERA_STEP_US };
         FrameCaptureRange _frameCapture{};
         U32 _targetPresents{ 300u };
+        /// Present at which the active scene is reset to its simulation defaults; 0 when no reset was requested
+        U32 _resetSimulationAtPresent{ 0u };
         Backend _backend{ Backend::VULKAN };
         U8 _msaaSamples{ MSAA_SAMPLES_FROM_CONFIG };
         bool _debugger{ false };
@@ -494,6 +496,7 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] bool SceneReady() noexcept;
     [[nodiscard]] const std::string& CameraScriptSource() noexcept;
     [[nodiscard]] U64 CameraStepUS() noexcept;
+    [[nodiscard]] U32 ResetSimulationAtPresent() noexcept;
     void ReportCameraScriptStart( size_t keyCount, U64 durationUS ) noexcept;
     void ReportCameraScriptEnd( U32 present ) noexcept;
     /// True if the counted present should be saved to frames/ and the byte limit has not been reached

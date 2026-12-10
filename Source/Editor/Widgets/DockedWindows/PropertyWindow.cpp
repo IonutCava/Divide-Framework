@@ -1226,11 +1226,13 @@ namespace Divide
                                             transformValues._translation,
                                             pos,
                                             "Transform position",
-                                            [transform]( const float3& val )
+                                            [this, transform]( const float3& val )
                                             {
                                                 transform->setPosition( val );
+                                                Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, *transform->parentSGN(), to_base( TransformType::TRANSLATION ) );
                                             } );
             transform->setPosition( pos );
+            Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, *transform->parentSGN(), to_base( TransformType::TRANSLATION ) );
         }
         if ( Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Rotation", &rot.x.value, rotationReadOnly ).wasChanged )
         {
@@ -1240,11 +1242,13 @@ namespace Divide
                                                          oldRot,
                                                          rot,
                                                          "Transform rotation",
-                                                         [transform]( const vec3<Angle::DEGREES_F>& val )
+                                                         [this, transform]( const vec3<Angle::DEGREES_F>& val )
                                                          {
                                                              transform->setRotationEuler( val );
+                                                             Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, *transform->parentSGN(), to_base( TransformType::ROTATION ) );
                                                          } );
             transform->setRotationEuler( rot );
+            Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, *transform->parentSGN(), to_base( TransformType::ROTATION ) );
         }
         TransformComponent::ScalingMode scalingMode = transform->scalingMode();
         bool nonUniformScalingEnabled = scalingMode != TransformComponent::ScalingMode::UNIFORM;
@@ -1276,11 +1280,13 @@ namespace Divide
                                             transformValues._scale,
                                             scale,
                                             "Transform scale",
-                                            [transform]( const float3& val )
+                                            [this, transform]( const float3& val )
                                             {
                                                 transform->setScale( val );
+                                                Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, *transform->parentSGN(), to_base( TransformType::SCALE ) );
                                             } );
             transform->setScale( scale );
+            Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, *transform->parentSGN(), to_base( TransformType::SCALE ) );
         }
 
         if ( ImGui::Checkbox( "Non-uniform scaling", &nonUniformScalingEnabled ) )
@@ -1337,11 +1343,13 @@ namespace Divide
                                                   transformValues,
                                                   newTransformValues,
                                                   "Transform Reset",
-                                                  [transform]( const TransformValues& oldVal ) noexcept
+                                                  [this, transform]( const TransformValues& oldVal )
                                                   {
                                                       transform->setTransform(oldVal);
+                                                      Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, *transform->parentSGN(), to_base( TransformType::ALL ) );
                                                   } );
 
+            Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, *transform->parentSGN(), to_base( TransformType::ALL ) );
             ret = true;
         }
         Util::PopNarrowLabelWidth();

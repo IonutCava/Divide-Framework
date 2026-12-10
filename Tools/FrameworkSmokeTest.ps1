@@ -48,6 +48,8 @@ param(
     [int] $CameraStepUS = 0,
     [switch] $FreezeSimulation,
     [ValidateRange(0, 1000000)]
+    [int] $ResetSimulationAt = 0,
+    [ValidateRange(0, 1000000)]
     [int] $CaptureEvery = 0,
     [ValidatePattern('^$|^[1-9][0-9]{0,6}-[1-9][0-9]{0,6}$')]
     [string] $CaptureRange = '',
@@ -113,6 +115,10 @@ if ($DiagnosticPresents -gt 0 -and $PSBoundParameters.ContainsKey('MinimumPresen
 if (($CameraScript -or $FreezeSimulation -or $CaptureEvery -gt 0 -or $CaptureRange) -and $DiagnosticPresents -eq 0)
 {
     throw '-CameraScript, -FreezeSimulation, -CaptureEvery and -CaptureRange are restricted to diagnostic runs; full acceptance uses the scene camera.'
+}
+if ($ResetSimulationAt -gt 0 -and $DiagnosticPresents -eq 0)
+{
+    throw '-ResetSimulationAt is restricted to diagnostic runs; full acceptance runs the simulation uninterrupted.'
 }
 if ($CameraStepUS -gt 0 -and -not $CameraScript)
 {
@@ -2621,6 +2627,7 @@ int main(int argc, char** argv)
         cameraScript = if ($CameraScript) { $CameraScript } else { $null }
         cameraStepUS = if ($CameraStepUS -gt 0) { $CameraStepUS } else { $null }
         freezeSimulation = [bool]$FreezeSimulation
+        resetSimulationAt = if ($ResetSimulationAt -gt 0) { $ResetSimulationAt } else { $null }
         captureEvery = if ($CaptureEvery -gt 0) { $CaptureEvery } else { $null }
         captureRange = if ($CaptureRange) { $CaptureRange } else { $null }
         music = [bool]$Music
@@ -2680,6 +2687,7 @@ int main(int argc, char** argv)
     if ($CameraScript) { $arguments += "--smokeCameraScript=$CameraScript" }
     if ($CameraStepUS -gt 0) { $arguments += "--smokeCameraStepUS=$CameraStepUS" }
     if ($FreezeSimulation) { $arguments += '--smokeFreezeSimulation' }
+    if ($ResetSimulationAt -gt 0) { $arguments += "--smokeResetSimulationAt=$ResetSimulationAt" }
     if ($CaptureEvery -gt 0) { $arguments += "--smokeCaptureEvery=$CaptureEvery" }
     if ($CaptureRange) { $arguments += "--smokeCaptureRange=$CaptureRange" }
     $program = $engine.Executable

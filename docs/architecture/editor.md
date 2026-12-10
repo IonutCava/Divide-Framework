@@ -36,7 +36,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - `Util::ThemeColours` holds the semantic colours shared across themes: `Accent`,
   `Playing` (green), `Paused` (amber) and `Danger` (red).
 - Dialog buttons use `Util::CancelButton` (red: Cancel, No) and `Util::ConfirmButton`
-  (green: Yes, OK, Save, Create, Done) from `Source/Editor/Headers/Utils.h`.
+  (green: Yes, OK, Save, Create, Done, Reset) from `Source/Editor/Headers/Utils.h`.
   Single-button information dialogs keep the neutral button.
 
 ## Teardown without a rendering API

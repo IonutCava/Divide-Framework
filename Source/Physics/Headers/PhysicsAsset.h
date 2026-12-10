@@ -59,6 +59,9 @@ public:
     [[nodiscard]] virtual bool isInWorld() const noexcept { return false; }
     /// Bodies of an inactive (retained) scene leave the world until the scene is active again
     virtual void sceneActive(bool state);
+    /// The scene restored its nodes' default transforms. Puts the body on its node's pending pose with zero velocity,
+    /// awake when dynamic, and with the same sync bookkeeping as a body created there.
+    virtual void resetSimulationState();
 
     [[nodiscard]] RigidBodyComponent& getParent() const noexcept { return _parentComponent; }
 

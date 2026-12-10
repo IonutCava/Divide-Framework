@@ -141,4 +141,28 @@ void ECSManager::sceneActive(const bool state)
     }
 }
 
+void ECSManager::onSimulationBegin()
+{
+    if (AnimationSystem* animation = _ecsEngine.GetSystemManager()->GetSystem<AnimationSystem>())
+    {
+        animation->onSimulationBegin();
+    }
+}
+
+void ECSManager::onSimulationReset()
+{
+    if (RigidBodySystem* rigidBodies = _ecsEngine.GetSystemManager()->GetSystem<RigidBodySystem>())
+    {
+        rigidBodies->onSimulationReset();
+    }
+    if (CharacterControllerSystem* characters = _ecsEngine.GetSystemManager()->GetSystem<CharacterControllerSystem>())
+    {
+        characters->onSimulationReset();
+    }
+    if (AnimationSystem* animation = _ecsEngine.GetSystemManager()->GetSystem<AnimationSystem>())
+    {
+        animation->onSimulationReset();
+    }
+}
+
 } //namespace Divide

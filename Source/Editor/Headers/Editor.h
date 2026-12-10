@@ -46,6 +46,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Editor/Widgets/Headers/DockedWindow.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
+#include "Scenes/Headers/SimulationBaseline.h"
 
 #include "Platform/Video/Headers/Pipeline.h"
 #include "Platform/Headers/DisplayWindow.h"
@@ -241,6 +242,8 @@ namespace Divide
 
         [[nodiscard]] inline bool inEditMode() const noexcept;
         [[nodiscard]] inline bool simulationPaused() const noexcept;
+        [[nodiscard]] inline SimulationState simulationState() const noexcept;
+        void setSimulationState( SimulationState state );
         [[nodiscard]] inline U32  stepQueue() const noexcept;
         [[nodiscard]] inline const TransformSettings& getTransformSettings() const noexcept;
         inline void setTransformSettings( const TransformSettings& settings ) const noexcept;
@@ -289,6 +292,9 @@ namespace Divide
 
         void toggleInternal(bool state);
         void setSimulationPaused( bool paused );
+        void queueSimulationSteps( U32 steps );
+        void onNodeTransformEdited( const SceneGraphNode& node, U32 partsMask ) const;
+        [[nodiscard]] Scene* activeSceneOrNull() const noexcept;
 
         BoundingSphere teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const;
         void saveNode( const SceneGraphNode* sgn ) const;
@@ -406,8 +412,9 @@ namespace Divide
         string         _lastOpenSceneName{ "" };
         U32            _stepQueue = 1u;
         F32            _queuedDPIValue = -1.f;
-        bool           _simulationPaused = true;
         I32            _currentTheme = EditorTheme::DIVIDE_DARK;
+        SimulationState _simulationState = SimulationState::STOPPED;
+        bool           _simulationStopStatusPending = false;
         bool           _showSampleWindow = false;
         bool           _showOptionsWindow = false;
         bool           _showMemoryEditor = false;
@@ -440,6 +447,11 @@ namespace Divide
                 editor.renderDrawList( pDrawData, windowGUID, targetViewport, false, bufferInOut, memCmdInOut );
             }
 
+            static void onNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
+            {
+                editor.onNodeTransformEdited( node, partsMask );
+            }
+
             friend class Divide::Gizmo;
         };
 
@@ -470,14 +482,9 @@ namespace Divide
                 editor.setEditorCameraSpeed( speed );
             }
 
-            static void editorStepQueue( Editor& editor, const U32 steps ) noexcept
+            static void editorStepQueue( Editor& editor, const U32 steps )
             {
-                editor._stepQueue = steps;
-            }
-
-            static void simulationPaused( Editor& editor, const bool state ) noexcept
-            {
-                editor.setSimulationPaused( state );
+                editor.queueSimulationSteps( steps );
             }
 
             static FColour3& nodePreviewBGColour( Editor& editor ) noexcept
@@ -563,6 +570,11 @@ namespace Divide
             static void saveNode( const Editor& editor, const SceneGraphNode* targetNode )
             {
                 editor.saveNode( targetNode );
+            }
+
+            static void onNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
+            {
+                editor.onNodeTransformEdited( node, partsMask );
             }
 
             friend class Divide::PropertyWindow;

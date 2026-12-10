@@ -48,6 +48,11 @@ namespace Divide {
             /// Called when the owning scene becomes active or is switched away from while being retained
             void sceneActive(bool state);
 
+            /// The scene's simulation starts: systems record the runtime state a reset returns to
+            void onSimulationBegin();
+            /// Returns rigid bodies, character controllers and animation to the state they had at onSimulationBegin()
+            void onSimulationReset();
+
             REFERENCE_R(ECS::ECSEngine, ecsEngine);
     };
 

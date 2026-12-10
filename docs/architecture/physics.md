@@ -682,6 +682,35 @@ shape changes, the node write-back round trip (no teleport from the controller's
 write-back), and a moving kinematic platform carrying the character once, whether or not the
 character's node is parented to it.
 
+## Simulation reset
+
+The editor's Stop, or `Scene::requestSimulationReset()`, returns physics to its
+start state without recreating bodies. The order and the scene side are in
+[Simulation reset](simulation-reset.md#reset-order). The scene restores the
+nodes' default transforms first, then:
+
+- `RigidBodySystem::onSimulationReset` calls
+  `PhysicsAsset::resetSimulationState` for every body. `PhysicsAssetJolt` puts
+  the body on the node's pending world pose, zeroes the velocities of dynamic
+  and kinematic bodies, wakes a dynamic body that is in the world, and records
+  the sync state as if the body had just been created there: the move
+  generation returns to 0 and the seen generation becomes the current
+  write-back generation. The next sync therefore reads "poses agree", and a
+  restored child is not re-based onto its body. Terrain colliders are skipped.
+  Motion type, group, shape and world membership do not change.
+- `CharacterControllerSystem::onSimulationReset` calls
+  `PhysicsCharacter::resetSimulationState`. `PhysicsCharacterJolt` takes the
+  node's pending pose, zeroes its velocity and refreshes its contacts. It
+  records the new position as already written, so write-back does not rewrite
+  the node. The component publishes zero velocity and `IN_AIR` until the next
+  tick publishes the real ground state.
+- `PXDevice::resetSimulationState` then clears `PhysicsJolt`'s active-body,
+  previous-active and write-back lists, so no body is owed a final write-back
+  from before the reset.
+
+Not covered yet: Jolt's contact cache is kept, so two Plays from Stopped are
+not guaranteed to produce identical poses.
+
 ## Remaining work
 
 - Per-body buoyancy (density relative to the fluid) and non-axis-aligned or wave-driven

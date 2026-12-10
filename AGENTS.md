@@ -108,6 +108,7 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | Selection, hover and drag picking, the selection layer, and editor pick filters (planned) | [Selection picking](docs/architecture/physics.md#selection-picking-planned), [decision 0015](docs/decisions/0015-selection-picking.md) |
 | Navigation mesh generation, tile caching, and local geometry rebuilds | [Navigation meshes](docs/architecture/navigation-meshes.md) |
 | Scene loading, transforms, bounds, XML, and saves | [Scene loading](docs/architecture/scene-loading.md) |
+| Play/Pause/Stop, scene defaults, simulation reset, and reset policies | [Simulation reset](docs/architecture/simulation-reset.md), [decision 0016](docs/decisions/0016-simulation-reset.md) |
 | Input routing, camera look, and mouse capture ownership | [Input and mouse capture](docs/architecture/input.md) |
 | Window modes, fullscreen toggling, display modes, and drawable size | [Window modes](docs/architecture/window-modes.md) |
 | Cameras, keyframe tracks, easing, and scripted camera motion | [Cameras](docs/architecture/cameras.md) |
