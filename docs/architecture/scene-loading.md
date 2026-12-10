@@ -308,18 +308,18 @@ may cost (`Source/Graphs/Headers/SceneNodeNotifications.h`):
 
 ## XML backend
 
-Implemented today: scene, config, key binding, and editor XML go through `boost::property_tree`. `XML::loadFromXML`, `XML::saveToXML`, `XML::readXML`, and `XML::writeSnapshot` in `Source/Utility/XMLParser.cpp` take and return ptrees, and `SerializerContext` in `Source/Utility/Headers/XMLParser.h` holds the tree per serializable object.
+Implemented: scene, config, key binding, project manager, and editor XML go through `XML::Document` and `XML::Node` in `Source/Utility/Headers/XMLNode.h`, backed by pugixml, per [ADR 0004](../decisions/0004-xml-backend.md). Serializers take a `const XML::Node&` and write into it or read from it; headers forward-declare `XML::Node`.
 
-Implemented, not yet used by serializers: `XML::Document` and `XML::Node` in `Source/Utility/Headers/XMLNode.h`, backed by pugixml, per [ADR 0004](../decisions/0004-xml-backend.md).
+- `XML::readXML` and `XML::writeXML` in `Source/Utility/XMLParser.cpp` load and save a whole document. `readXML` returns `false` on a failed read and leaves the document unchanged. `FileSnapshot::_document` holds each file of a `SaveSnapshot`, and `writeSnapshot` writes them off-thread in order.
+- `SerializerContext` in `Source/Utility/Headers/XMLParser.h` holds the case-insensitive configuration document. Its `GET_PARAM` and `PUT_PARAM` macros map member expressions to element paths (ADR D2).
+- Element names come from `Util::MakeXMLSafe` where they derive from editor field or resource names, so names with spaces, brackets, or a leading digit stay valid XML. Indexed lists use an `index` attribute: `<RenderStates><State index="N">` and `<SamplerDescriptors><Sampler index="N">` in materials. Matrix fields write attributes `m00` through `m33`.
 
-- `XML::Document` owns one parsed document. `load` and `parse` read into a new document and replace the old one only on success; a failure leaves the document unchanged and logs `ERROR_XML_INVALID_FILE` once with the line and column. `save` and `toString` write with a tab or four-space indent.
+- `XML::Document` owns one parsed document. `load` and `parse` read into a new document and replace the old one only on success; a failure leaves the document unchanged and logs `ERROR_XML_INVALID_FILE` once with the line and column. `load` takes an optional error string; when one is given, the error goes there instead of the log, for callers such as the project manager that have no localisation loaded. `save` and `toString` write with a tab or four-space indent.
 - `XML::Whitespace::TRIM` trims text and collapses inner whitespace runs to one space, as Boost's `trim_whitespace` does. `XML::Whitespace::KEEP` keeps text as written. Attribute values are never changed in either mode, including tabs and line breaks.
-- `XML::KeyCase::INSENSITIVE`, chosen when the document is constructed, makes every element and attribute lookup through its nodes ignore ASCII case, as `iptree` does today.
-- `XML::Node` is a non-owning handle with typed reads: `child`, `children`, `attribute`, `value(fallback)`, and `tryValue`/`tryAttribute` returning `std::optional`. Reads never throw. Writes are `appendChild`, `ensureChild`, `setText`, `setValue`, `setAttribute`, `appendComment`, and `removeChild`.
+- `XML::KeyCase::INSENSITIVE`, chosen when the document is constructed, makes every element and attribute lookup through its nodes ignore ASCII case, as Boost's `iptree` did.
+- `XML::Node` is a non-owning handle with typed reads: `child`, `firstChild`, `children`, `attribute`, `text`, `textOr(fallback)`, `value(fallback)`, and `tryValue`/`tryAttribute` returning `std::optional`. Reads never throw. Writes are `appendChild`, `ensureChild`, `appendCopy`, `setText`, `setValue`, `setAttribute`, `appendComment`, and `removeChild`. Tagged scalars such as `Angle::DEGREES_F` read and write their underlying value.
 - `XML::InstallAllocator` routes pugixml's allocations through the engine allocator. `PlatformInit` calls it before any thread starts, because the allocation functions are global and assimp shares the library.
 - `XML::ParseValue` and `XML::FormatValue` convert values without the locale. Bools read `1`, `0`, `true`, and `false` and write `true`/`false`. `F32` writes 9 and `D64` 17 significant digits, matching Boost.
-
-Planned: PR-2 moves every serializer from ptree to `XML::Node`. Until then, every serializer keeps its ptree signature.
 
 ## Sun date and time
 

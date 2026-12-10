@@ -45,6 +45,7 @@ namespace Divide
 {
     namespace XML
     {
+        class Node;
         struct SaveSnapshot;
     }
 
@@ -266,8 +267,8 @@ namespace Divide
         /// Serialization: adds this node's XML file and those of its children to snapshotOut
         void saveToXML( const ResourcePath& sceneLocation, XML::SaveSnapshot& snapshotOut ) const;
         void loadFromXML( const ResourcePath& sceneLocation );
-        /// Serialization: load from XML file (expressed as a boost property_tree)
-        void loadFromXML( const boost::property_tree::ptree& pt );
+        /// Serialization: load from the root of the node's XML file
+        void loadFromXML( const XML::Node& pt );
 
     protected:
         /// Returns the number of nodes visited by the walk
