@@ -45,7 +45,9 @@ Callbacks:
 
 - `DELEGATE` is `std::function`. Its inline buffer size differs between
   standard libraries, so a capture that stays inline on Windows can allocate on
-  Linux or macOS, where the Windows-first allocation `Gate` cannot see it.
+  Linux or macOS. The allocation observer records those allocations there, but
+  the `Gate` is accepted on Windows first, so a smoke run there does not fail
+  on them.
 - A callback that is built or copied on a per-frame path must not rely on that
   buffer. Use `eastl::fixed_function`, a template parameter for a callable that
   is invoked before the function returns, or the task pool's own
