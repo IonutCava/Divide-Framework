@@ -64,6 +64,7 @@ namespace Divide
         void drawPostFXMenu(bool modifierPressed) const;
         void drawDebugMenu(bool modifierPressed);
         void drawHelpMenu(bool modifierPressed) const;
+        F32 drawThemeSelector( F32 leftLimit, F32 rightLimit ) const;
         void spawnDebugObject(DebugObject object, bool modifierPressed) const;
 
         void saveAndDrawModalPopup( const SceneEntry& targetScene );

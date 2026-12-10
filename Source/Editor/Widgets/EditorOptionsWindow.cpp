@@ -61,9 +61,8 @@ namespace Divide {
         static UndoEntry<I32> undo = {};
         const I32 crtThemeIdx = Attorney::EditorOptionsWindow::getTheme(_context.editor());
         I32 selection = crtThemeIdx;
-        if (ImGui::Combo("Editor Theme", &selection, Util::EditorThemeNames(), EditorTheme::COUNT))
+        if (ImGui::Combo("Editor Theme", &selection, EditorTheme::NAMES.data(), EditorTheme::COUNT))
         {
-            Util::ApplyEditorTheme(selection);
             Attorney::EditorOptionsWindow::setTheme(_context.editor(), selection);
 
             undo._type = PushConstantType::INT;
@@ -72,7 +71,6 @@ namespace Divide {
             undo._newVal = selection;
             undo._dataSetter = [this](const I32& data)
             {
-                Util::ApplyEditorTheme(data);
                 Attorney::EditorOptionsWindow::setTheme(_context.editor(), data);
             };
             _context.editor().registerUndoEntry(undo);
@@ -127,8 +125,7 @@ namespace Divide {
         if (ImGui::Button("Defaults", ImVec2(120, 0)))
         {
             _changeCount = 0u;
-            Attorney::EditorOptionsWindow::setTheme(_context.editor(), EditorTheme::DIVIDE_DARK);
-            Util::ApplyEditorTheme(EditorTheme::DIVIDE_DARK);
+            Attorney::EditorOptionsWindow::setTheme(_context.editor(), EditorTheme::SYSTEM);
         }
         ImGui::End();
 
