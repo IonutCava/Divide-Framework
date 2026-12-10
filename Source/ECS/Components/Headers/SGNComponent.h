@@ -73,6 +73,11 @@ namespace ECS
 
 namespace Divide
 {
+namespace XML
+{
+    class Node;
+}
+
 
 class SGNComponent : protected PlatformContextComponent,
                      public Factory<SGNComponent>
@@ -82,8 +87,8 @@ class SGNComponent : protected PlatformContextComponent,
 
         virtual void OnData(const ECS::CustomEvent& data);
 
-        virtual void saveToXML(boost::property_tree::ptree& pt) const;
-        virtual void loadFromXML(const boost::property_tree::ptree& pt);
+        virtual void saveToXML(const XML::Node& pt) const;
+        virtual void loadFromXML(const XML::Node& pt);
 
         virtual bool saveCache(ByteBuffer& outputBuffer) const;
         virtual bool loadCache(ByteBuffer& inputBuffer);
