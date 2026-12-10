@@ -1,0 +1,167 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#include "Headers/DecalPool.h"
+
+#include "Core/Headers/Configuration.h"
+#include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/RenderSmokeTest.h"
+#include "Platform/Video/Headers/GFXDevice.h"
+#include "Platform/Video/Headers/CommandBuffer.h"
+#include "Platform/Video/Buffers/ShaderBuffer/Headers/ShaderBuffer.h"
+#include "Rendering/Camera/Headers/CameraSnapshot.h"
+
+namespace Divide
+{
+    namespace
+    {
+        constexpr U32 RECORD_RING_LENGTH = Config::MAX_FRAMES_IN_FLIGHT + 1u;
+        constexpr U32 RECORD_BUFFER_ELEMENT_SIZE = sizeof( float4 );
+        static_assert(Decals::DecalStore::BUFFER_BYTES % RECORD_BUFFER_ELEMENT_SIZE == 0u);
+    }
+
+    DecalPool::StageViews::StageViews() = default;
+    DecalPool::StageViews::~StageViews() = default;
+
+    DecalPool::DecalPool( Scene& parentScene, PlatformContext& context )
+        : SceneComponent( parentScene )
+        , PlatformContextComponent( context )
+    {
+        const Configuration::Rendering::Decals& settings = context.config().rendering.decals;
+        if ( !settings.enabled )
+        {
+            return;
+        }
+
+        _visibleCap = Decals::ResolveVisibleCap( settings.visibleCap );
+        _store = std::make_unique<Decals::DecalStore>();
+
+        ShaderBufferDescriptor descriptor{};
+        descriptor._ringBufferLength = RECORD_RING_LENGTH;
+        descriptor._usageType = BufferUsageType::UNBOUND_BUFFER;
+        descriptor._updateFrequency = BufferUpdateFrequency::OCCASIONAL;
+        descriptor._elementCount = to_U32( Decals::DecalStore::BUFFER_BYTES / RECORD_BUFFER_ELEMENT_SIZE );
+        descriptor._elementSize = RECORD_BUFFER_ELEMENT_SIZE;
+        descriptor._name = "DECAL_RECORDS";
+        _recordBuffer = context.gfx().newShaderBuffer( descriptor );
+
+        for ( U8 i = 0u; i < to_base( RenderStage::COUNT ); ++i )
+        {
+            const RenderStage stage = static_cast<RenderStage>( i );
+            if ( !Decals::StageHasDecalSlices( stage ) )
+            {
+                continue;
+            }
+            StageViews& views = _stageViews[i];
+            views._visibleLists.resize( TotalPassCountForStage( stage ) );
+            views._scratch.resize( Config::Decals::MAX_ACTIVE_DECALS );
+            views._visible.resize( Config::Decals::MAX_VISIBLE_DECALS_PER_VIEW );
+        }
+    }
+
+    DecalPool::~DecalPool() = default;
+
+    void DecalPool::prepareFrame( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    {
+        if ( !enabled() )
+        {
+            return;
+        }
+
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        const U64 frame = GFXDevice::FrameCount();
+        if ( frame != _lastUploadFrame )
+        {
+            _lastUploadFrame = frame;
+
+            _lastFrameMetrics = {};
+            for ( StageViews& views : _stageViews )
+            {
+                _lastFrameMetrics._visible += views._visibleTotal;
+                _lastFrameMetrics._capped += views._cappedTotal;
+                _lastFrameMetrics._views += to_U32( views._used );
+                views._visibleTotal = 0u;
+                views._cappedTotal = 0u;
+            }
+
+            if ( RenderSmokeTest::PerfModeRequested() ) [[unlikely]]
+            {
+                const U32 present = RenderSmokeTest::PresentCount();
+                if ( present > 0u && present % Config::Decals::PERF_LOG_INTERVAL_PRESENTS == 0u && present != _lastPerfLogPresent )
+                {
+                    _lastPerfLogPresent = present;
+                    Console::printfn( "[DecalMetrics] frame={} active={} transient={} visible={} capped={} spawned={} evicted={}",
+                                      frame, _store->liveCount(), 0u, _lastFrameMetrics._visible, _lastFrameMetrics._capped, 0u, 0u );
+                }
+            }
+
+            _recordBuffer->incQueue();
+            const U32 rangeCount = _store->collectUploadRanges( RECORD_RING_LENGTH, ShaderBuffer::AlignmentRequirement( BufferUsageType::UNBOUND_BUFFER ), _uploadRanges );
+            const Byte* const source = static_cast<const Byte*>( _store->gpuData() );
+            for ( U32 i = 0u; i < rangeCount; ++i )
+            {
+                const Decals::UploadRange& range = _uploadRanges[i];
+                memCmdInOut._bufferLocks.push_back( _recordBuffer->writeBytes( { range._offset, range._size }, const_cast<Byte*>( source + range._offset ) ) );
+            }
+        }
+
+        for ( StageViews& views : _stageViews )
+        {
+            views._used = 0u;
+            for ( ShaderBuffer_uptr& buffer : views._visibleLists )
+            {
+                if ( buffer != nullptr )
+                {
+                    buffer->incQueue();
+                }
+            }
+        }
+
+        auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+        cmd->_usage = DescriptorSetUsage::PER_FRAME;
+        DescriptorSetBinding& binding = AddBinding( cmd->_set, 10u, ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
+        Set( binding._data, _recordBuffer.get() );
+    }
+
+    Decals::ViewBinding DecalPool::prepareView( const RenderStage stage, const RenderStagePass::VariantType variant, const CameraSnapshot& camera, GFX::MemoryBarrierCommand& memCmdInOut )
+    {
+        if ( !enabled() || !Decals::StageReceivesDecals( stage, variant ) || _store->liveCount() == 0u )
+        {
+            return {};
+        }
+
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        StageViews& views = _stageViews[to_base( stage )];
+        if ( views._used >= views._visibleLists.size() )
+        {
+            DIVIDE_UNEXPECTED_CALL_MSG( "Decal views exceed their configured stage capacity" );
+        }
+        const size_t viewIndex = views._used++;
+
+        const Decals::ViewCullResult result = _store->cullView( camera, _visibleCap, views._scratch, views._visible );
+        views._visibleTotal += result._visible;
+        views._cappedTotal += result._capped;
+        if ( result._visible == 0u )
+        {
+            return {};
+        }
+
+        ShaderBuffer_uptr& buffer = views._visibleLists[viewIndex];
+        if ( buffer == nullptr )
+        {
+            ShaderBufferDescriptor descriptor{};
+            descriptor._ringBufferLength = ( Config::MAX_FRAMES_IN_FLIGHT + 1u ) * Config::MAX_LOCAL_PLAYER_COUNT;
+            descriptor._usageType = BufferUsageType::UNBOUND_BUFFER;
+            descriptor._updateFrequency = BufferUpdateFrequency::OCCASIONAL;
+            descriptor._elementCount = Config::Decals::MAX_VISIBLE_DECALS_PER_VIEW;
+            descriptor._elementSize = sizeof( U32 );
+            Util::StringFormatTo( descriptor._name, "DECAL_VISIBLE_{}_VIEW_{}", to_base( stage ), viewIndex );
+            buffer = _context.gfx().newShaderBuffer( descriptor );
+        }
+
+        memCmdInOut._bufferLocks.push_back( buffer->writeData( { 0u, result._visible }, views._visible.data() ) );
+        return { buffer.get(), result._visible };
+    }
+
+} // namespace Divide

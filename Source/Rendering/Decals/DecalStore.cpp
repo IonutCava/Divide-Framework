@@ -1,0 +1,313 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#include "Headers/DecalStore.h"
+
+#include "Rendering/Camera/Headers/CameraSnapshot.h"
+
+namespace Divide::Decals
+{
+    namespace
+    {
+        constexpr U32 SLOT_BITS = 12u;
+        constexpr U32 SEQUENCE_BITS = 32u;
+        static_assert(Config::Decals::MAX_ACTIVE_DECALS <= 1u << SLOT_BITS, "Cull sort keys hold the slot in SLOT_BITS bits");
+
+        [[nodiscard]] U32 QuantizeUnit( const F32 value ) noexcept
+        {
+            const F32 clamped = CLAMPED( value, 0.f, 1.f );
+            return to_U32( clamped * 255.f + 0.5f );
+        }
+
+        [[nodiscard]] U64 SortKey( const U8 priority, const U32 sequence, const U32 slot ) noexcept
+        {
+            return ( to_U64( priority ) << ( SEQUENCE_BITS + SLOT_BITS ) ) | ( to_U64( sequence ) << SLOT_BITS ) | to_U64( slot );
+        }
+
+        [[nodiscard]] bool SphereInFrustum( const CameraSnapshot& camera, const float3& centre, const F32 radius ) noexcept
+        {
+            for ( const Plane<F32>& plane : camera._frustumPlanes )
+            {
+                if ( plane.signedDistanceToPoint( centre ) < -radius )
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    RecordGPU PackRecord( const Placement& placement, const U8 projectsOntoMask ) noexcept
+    {
+        RecordGPU record{};
+        const std::array<float3, 3> axes{ placement._axisX, placement._axisY, placement._axisZ };
+        for ( U8 i = 0u; i < 3u; ++i )
+        {
+            const float3 row = axes[i] / placement._size[i];
+            record._worldToDecal[i].set( row, -Dot( row, placement._position ) );
+        }
+        record._uvScaleOffset = placement._uvScaleOffset;
+        record._tintOpacity.set( placement._tint, placement._opacity );
+        record._packed.set( std::bit_cast<U32>( placement._spawnTimeMS ),
+                            std::bit_cast<U32>( placement._lifetimeMS ),
+                            to_U32( placement._definition ) | ( to_U32( placement._flags ) << 16u ) | ( to_U32( projectsOntoMask ) << 24u ),
+                            std::bit_cast<U32>( placement._fadeOutMS ) );
+        return record;
+    }
+
+    DefinitionGPU PackDefinition( const Definition& definition ) noexcept
+    {
+        DefinitionGPU entry{};
+        entry._fades.set( std::cos( Angle::to_RADIANS( definition._angleFadeStart ).value ),
+                          std::cos( Angle::to_RADIANS( definition._angleFadeEnd ).value ),
+                          definition._fadeStartDistance,
+                          definition._fadeEndDistance );
+        entry._parallax.set( definition._parallaxScale,
+                             definition._parallaxDistance,
+                             to_F32( definition._parallaxMinSteps ),
+                             to_F32( definition._parallaxMaxSteps ) );
+
+        const auto strength = [&definition]( const Channel channel ) noexcept
+        {
+            return QuantizeUnit( definition._strengths[to_base( channel )] );
+        };
+        entry._strengths.set( strength( Channel::ALBEDO ) |
+                              ( strength( Channel::NORMAL ) << 8u ) |
+                              ( strength( Channel::ROUGHNESS ) << 16u ) |
+                              ( strength( Channel::METALNESS ) << 24u ),
+                              strength( Channel::OCCLUSION ) |
+                              ( strength( Channel::EMISSIVE ) << 8u ) );
+
+        for ( U8 i = 0u; i < to_base( Channel::COUNT ); ++i )
+        {
+            entry._blendModes |= ( to_U32( to_base( definition._blendModes[i] ) ) & 0xFu ) << ( 4u * i );
+        }
+        entry._layers = to_U32( definition._colourLayer ) |
+                        ( to_U32( definition._normalLayer ) << 8u ) |
+                        ( to_U32( definition._surfaceLayer ) << 16u ) |
+                        ( to_U32( definition._flags ) << 24u );
+        return entry;
+    }
+
+    F32 BoundingRadius( const float3& size ) noexcept
+    {
+        return 0.5f * size.length();
+    }
+
+    DecalStore::DecalStore() noexcept
+    {
+        for ( U32 i = 0u; i < AUTHORED_SLOT_COUNT; ++i )
+        {
+            _freeAuthored[i] = AUTHORED_SLOT_COUNT - 1u - i;
+        }
+        _freeAuthoredCount = AUTHORED_SLOT_COUNT;
+        _livePosition.fill( INVALID_SLOT );
+        for ( RecordGPU& record : _gpu._records )
+        {
+            record._tintOpacity.a = 0.f;
+        }
+    }
+
+    U16 DecalStore::addDefinition( const Definition& definition ) noexcept
+    {
+        if ( _definitionCount >= Config::Decals::MAX_DECAL_DEFINITIONS )
+        {
+            return INVALID_DEFINITION;
+        }
+        const U16 index = to_U16( _definitionCount++ );
+        _definitions[index] = definition;
+        _gpu._definitions[index] = PackDefinition( definition );
+        markDefinitionDirty( index );
+        return index;
+    }
+
+    bool DecalStore::updateDefinition( const U16 index, const Definition& definition ) noexcept
+    {
+        if ( index >= _definitionCount )
+        {
+            return false;
+        }
+        const bool maskChanged = _definitions[index]._projectsOntoMask != definition._projectsOntoMask;
+        _definitions[index] = definition;
+        _gpu._definitions[index] = PackDefinition( definition );
+        markDefinitionDirty( index );
+        if ( maskChanged )
+        {
+            for ( U32 i = 0u; i < _liveCount; ++i )
+            {
+                const U32 slot = _live[i];
+                if ( _placements[slot]._definition == index )
+                {
+                    writeSlot( slot, _placements[slot] );
+                }
+            }
+        }
+        return true;
+    }
+
+    U32 DecalStore::addAuthored( const Placement& placement ) noexcept
+    {
+        if ( _freeAuthoredCount == 0u || placement._definition >= _definitionCount )
+        {
+            return INVALID_SLOT;
+        }
+        const U32 slot = _freeAuthored[--_freeAuthoredCount];
+        _livePosition[slot] = _liveCount;
+        _live[_liveCount++] = slot;
+        _sequence[slot] = _nextSequence++;
+        writeSlot( slot, placement );
+        return slot;
+    }
+
+    bool DecalStore::update( const U32 slot, const Placement& placement ) noexcept
+    {
+        if ( !isLive( slot ) || placement._definition >= _definitionCount )
+        {
+            return false;
+        }
+        writeSlot( slot, placement );
+        return true;
+    }
+
+    bool DecalStore::remove( const U32 slot ) noexcept
+    {
+        if ( !isLive( slot ) )
+        {
+            return false;
+        }
+        const U32 position = _livePosition[slot];
+        const U32 last = _live[--_liveCount];
+        _live[position] = last;
+        _livePosition[last] = position;
+        _livePosition[slot] = INVALID_SLOT;
+        if ( slot < AUTHORED_SLOT_COUNT )
+        {
+            _freeAuthored[_freeAuthoredCount++] = slot;
+        }
+        _gpu._records[slot] = {};
+        _gpu._records[slot]._tintOpacity.a = 0.f;
+        markRecordDirty( slot );
+        return true;
+    }
+
+    bool DecalStore::isLive( const U32 slot ) const noexcept
+    {
+        return slot < Config::Decals::MAX_ACTIVE_DECALS && _livePosition[slot] != INVALID_SLOT;
+    }
+
+    void DecalStore::writeSlot( const U32 slot, const Placement& placement ) noexcept
+    {
+        _placements[slot] = placement;
+        _gpu._records[slot] = PackRecord( placement, _definitions[placement._definition]._projectsOntoMask );
+        _radius[slot] = BoundingRadius( placement._size );
+        markRecordDirty( slot );
+    }
+
+    void DecalStore::markRecordDirty( const U32 slot ) noexcept
+    {
+        _recordChanged[slot] = _uploadCount;
+        _lastChange = _uploadCount;
+    }
+
+    void DecalStore::markDefinitionDirty( const U16 index ) noexcept
+    {
+        _definitionChanged[index] = _uploadCount;
+        _lastChange = _uploadCount;
+    }
+
+    U32 DecalStore::collectUploadRanges( const U32 ringLength, const size_t offsetAlignment, const std::span<UploadRange> rangesOut ) noexcept
+    {
+        const U64 upload = _uploadCount++;
+        if ( ringLength == 0u || upload - _lastChange >= ringLength || rangesOut.empty() )
+        {
+            return 0u;
+        }
+
+        U32 rangeCount = 0u;
+        bool overflow = false;
+        const auto collect = [&]( const auto& changed, const size_t baseOffset, const size_t elementSize ) noexcept
+        {
+            size_t runStart = SIZE_MAX;
+            for ( size_t i = 0u; i <= changed.size(); ++i )
+            {
+                const bool dirty = i < changed.size() && upload - changed[i] < ringLength;
+                if ( dirty && runStart == SIZE_MAX )
+                {
+                    runStart = i;
+                }
+                else if ( !dirty && runStart != SIZE_MAX )
+                {
+                    if ( rangeCount == rangesOut.size() )
+                    {
+                        overflow = true;
+                        return;
+                    }
+                    rangesOut[rangeCount++] = { baseOffset + runStart * elementSize, ( i - runStart ) * elementSize };
+                    runStart = SIZE_MAX;
+                }
+            }
+        };
+        collect( _recordChanged, 0u, sizeof( RecordGPU ) );
+        if ( !overflow )
+        {
+            collect( _definitionChanged, RECORDS_BYTES, sizeof( DefinitionGPU ) );
+        }
+        if ( overflow )
+        {
+            rangesOut[0] = { 0u, BUFFER_BYTES };
+            return 1u;
+        }
+
+        // Buffer writes must start on the buffer's offset alignment, so widen each range to it and merge any overlap
+        const size_t alignment = offsetAlignment > 1u ? offsetAlignment : 1u;
+        U32 mergedCount = 0u;
+        for ( U32 i = 0u; i < rangeCount; ++i )
+        {
+            const size_t start = rangesOut[i]._offset / alignment * alignment;
+            const size_t end = std::min( ( rangesOut[i]._offset + rangesOut[i]._size + alignment - 1u ) / alignment * alignment, BUFFER_BYTES );
+            if ( mergedCount > 0u && start <= rangesOut[mergedCount - 1u]._offset + rangesOut[mergedCount - 1u]._size )
+            {
+                UploadRange& previous = rangesOut[mergedCount - 1u];
+                previous._size = std::max( previous._offset + previous._size, end ) - previous._offset;
+            }
+            else
+            {
+                rangesOut[mergedCount++] = { start, end - start };
+            }
+        }
+        return mergedCount;
+    }
+
+    ViewCullResult DecalStore::cullView( const CameraSnapshot& camera, const U32 visibleCap, const std::span<U64> scratch, const std::span<U32> visibleOut ) const noexcept
+    {
+        DIVIDE_ASSERT( scratch.size() >= _liveCount, "DecalStore::cullView: scratch must hold every live decal" );
+
+        U32 passed = 0u;
+        for ( U32 i = 0u; i < _liveCount && passed < scratch.size(); ++i )
+        {
+            const U32 slot = _live[i];
+            const Placement& placement = _placements[slot];
+            const F32 radius = _radius[slot];
+            if ( !SphereInFrustum( camera, placement._position, radius ) )
+            {
+                continue;
+            }
+            const Definition& definition = _definitions[placement._definition];
+            if ( definition._fadeEndDistance > 0.f && placement._position.distance( camera._eye ) - radius > definition._fadeEndDistance )
+            {
+                continue;
+            }
+            scratch[passed++] = SortKey( definition._sortPriority, _sequence[slot], slot );
+        }
+
+        std::sort( scratch.begin(), scratch.begin() + passed );
+
+        const U32 kept = std::min( { passed, visibleCap, to_U32( visibleOut.size() ) } );
+        const U32 first = passed - kept;
+        for ( U32 i = 0u; i < kept; ++i )
+        {
+            visibleOut[i] = to_U32( scratch[first + i] & ( ( 1u << SLOT_BITS ) - 1u ) );
+        }
+        return { kept, passed - kept };
+    }
+
+} // namespace Divide::Decals
