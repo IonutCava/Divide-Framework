@@ -114,6 +114,20 @@ struct Selections
 
     std::array<I64, MAX_SELECTIONS> _selections = create_array<MAX_SELECTIONS, I64>(-1);
     U8 _selectionCount = 0u;
+
+    /// Removes every entry for guid; the last entry fills each gap, so order is not kept
+    void remove(const I64 guid) noexcept
+    {
+        for (size_t i = _selectionCount; i > 0u; --i)
+        {
+            if (_selections[i - 1u] == guid)
+            {
+                --_selectionCount;
+                _selections[i - 1u] = _selections[_selectionCount];
+                _selections[_selectionCount] = -1;
+            }
+        }
+    }
 };
 
 struct DragSelectData

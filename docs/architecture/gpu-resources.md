@@ -260,6 +260,33 @@ WarScene load recorded `peak=203 peakWaitingOnUploads=3 uploadBusyFrameEnds=4
 frameEnds=1980`. The 203-entry peak is a burst within the frame grace, not
 upload retention.
 
+### Texture upload staging lifetime
+
+Every `vkTexture::loadDataInternal` upload writes its pixels into staging
+memory that nothing else writes until the GPU copy that reads it has
+completed. Each upload creates its own `VMABuffer` with
+`VKUtil::createStagingBuffer`, records its copies, and lets the buffer go out of
+scope after `flushCommandBuffer` returns; `VMABuffer::~VMABuffer` retires it
+through the transient deletion queue above. Textures keep no staging buffer
+between uploads.
+
+- The contiguous path (all selected mips fit under
+  `DeviceInformation::_maxBufferSizeBytes`) and the `ImageTools::ImageData`
+  path copy the payload into one buffer of exactly its size.
+- The per-mip fallback (full data larger than the device limit) gives every
+  mip and layer its own byte range. `vkTexture::PlanStagingBatches` packs the
+  ranges, aligned to the texel size and to 4 bytes, into buffers no larger than
+  the device limit, and each buffer gets its own submission. With no source
+  data, one zeroed buffer sized to the largest mip and layer serves every copy.
+- Region updates (`_allowRegionUpdates`) stage only the updated region.
+
+Budget, the same on every hardware tier: an upload's transient staging peak is
+its payload size (plus at most one texel-alignment pad per mip and layer in the
+fallback; the largest mip and layer for a cleared image). The memory stays
+allocated until the upload's submissions complete plus the frame grace, so
+concurrent loads hold the sum of their in-flight payloads. Uploads add no
+frame-time cost beyond the copy itself.
+
 Descriptor and pipeline caches may hold non-owning native handles. Their keys
 must identify the resource revision they describe, and they must be cleared or
 invalidated before the underlying resources are destroyed.

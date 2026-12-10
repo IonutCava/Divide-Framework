@@ -106,6 +106,7 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | Mesh import, LoD, vertex layout, and texture caching | [Asset pipeline](docs/architecture/asset-pipeline.md) |
 | Skeletal animation, clip sampling, skinning, animated bounds, and hit volumes | [Skeletal animation](docs/architecture/animation.md) |
 | Rigid bodies, collision shapes, and physics simulation | [Physics](docs/architecture/physics.md) |
+| Selection, hover and drag picking, the selection layer, and editor pick filters (planned) | [Selection picking](docs/architecture/physics.md#selection-picking-planned), [decision 0015](docs/decisions/0015-selection-picking.md) |
 | Navigation mesh generation, tile caching, and local geometry rebuilds | [Navigation meshes](docs/architecture/navigation-meshes.md) |
 | Scene loading, transforms, bounds, XML, and saves | [Scene loading](docs/architecture/scene-loading.md) |
 | Input routing, camera look, and mouse capture ownership | [Input and mouse capture](docs/architecture/input.md) |

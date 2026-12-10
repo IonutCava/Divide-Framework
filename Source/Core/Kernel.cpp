@@ -25,6 +25,7 @@
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Platform/Video/Shaders/Headers/WarmupCounters.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Camera/Headers/CameraAnimator.h"
@@ -121,6 +122,8 @@ void Kernel::startSplashScreen()
     {
         return;
     }
+
+    Warmup::GetCounters().splashShown( to_U64( Time::App::ElapsedMicroseconds() ) );
 
     _platformContext.sfx().setMusicPlaybackReady( false );
 
@@ -1076,6 +1079,7 @@ void Kernel::onSplashScenePresented() noexcept
 {
     _splashScenePresented = true;
     _splashScenePresentationPending = false;
+    Warmup::GetCounters().splashRevealed( to_U64( Time::App::ElapsedMicroseconds() ) );
     _platformContext.sfx().setMusicPlaybackReady( true );
 
     if ( _splashRevealTimedOut && RenderSmokeTest::Enabled() && keepAlive() && _projectManager->loadComplete() )
