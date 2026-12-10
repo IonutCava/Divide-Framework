@@ -53,7 +53,7 @@ namespace Divide
     public:
         explicit MenuBar(PlatformContext& context, bool mainMenu);
         ~MenuBar();
-        void draw(bool readOnly);
+        void draw(bool readOnly, bool optionsOpen);
         void updateTitleDragArea() const;
 
     protected:
@@ -67,7 +67,8 @@ namespace Divide
         void drawDebugMenu(bool modifierPressed);
         void drawHelpMenu(bool modifierPressed);
         void drawTitleBand();
-        void drawTitleBandControls( bool readOnly );
+        void drawTitleBandControls( bool readOnly, bool optionsOpen );
+        F32 drawThemeSelector( F32 leftLimit, F32 rightLimit ) const;
         void drawAboutDialog();
         void spawnDebugObject(DebugObject object, bool modifierPressed) const;
 

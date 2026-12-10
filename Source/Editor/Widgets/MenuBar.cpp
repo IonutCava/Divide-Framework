@@ -78,14 +78,14 @@ namespace Divide
                                                  selection._preferredName == config.runtime.preferredGPUName;
             if ( startupChoiceStillSaved && !GPUPreferenceHonoured( selection._outcome ) )
             {
-                ImGui::TextColored( ImVec4( 1.f, 0.4f, 0.4f, 1.f ),
+                ImGui::TextColored( Util::ThemeColours::Current()._danger,
                                     "Saved GPU \"%s\" was not used (%s); running on the automatic choice.",
                                     selection._preferredName.empty() ? selection._preferredUUID.c_str() : selection._preferredName.c_str(),
                                     Names::gpuPreferenceOutcome[to_base( selection._outcome )] );
             }
             if ( saved._index != selection._activeIndex )
             {
-                ImGui::TextColored( ImVec4( 1.f, 0.8f, 0.3f, 1.f ), "Restart to switch GPU." );
+                ImGui::TextColored( Util::ThemeColours::Current()._paused, "Restart to switch GPU." );
             }
             ImGui::Separator();
 
@@ -164,7 +164,7 @@ namespace Divide
         DestroyResource( _logoIcon );
     }
 
-    void MenuBar::draw( const bool readOnly )
+    void MenuBar::draw( const bool readOnly, const bool optionsOpen )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
@@ -193,7 +193,7 @@ namespace Divide
             drawPostFXMenu( modifierPressed );
             drawDebugMenu( modifierPressed );
             drawHelpMenu( modifierPressed );
-            drawTitleBandControls( readOnly );
+            drawTitleBandControls( readOnly, optionsOpen );
 
             ImGui::EndMainMenuBar();
 
@@ -628,6 +628,7 @@ namespace Divide
         }
     }
 
+
     // Draws the state-coloured gradient and the logo (an About shortcut), then places the menu labels on the band's top row.
     void MenuBar::drawTitleBand()
     {
@@ -646,7 +647,7 @@ namespace Divide
         const F32 fontSize = ImGui::GetFontSize();
         ImDrawList* drawList = window->DrawList;
 
-        const ImVec4& stateColour = _context.editor().simulationPaused() ? Util::ThemeColours::Paused : Util::ThemeColours::Playing;
+        const ImVec4& stateColour = _context.editor().simulationPaused() ? Util::ThemeColours::Current()._paused : Util::ThemeColours::Current()._playing;
         const ImU32 gradientStart = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, 0.14f ) );
         const ImU32 gradientEnd = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, 0.f ) );
         const ImVec2 gradientMax( std::min( bar.Min.x + fontSize * 30.f, bar.Max.x ), bar.Max.y );
@@ -697,7 +698,7 @@ namespace Divide
     }
 
     // Drawn after the menus: the status text centred on the top row, and on a borderless window the quit button and the drag area.
-    void MenuBar::drawTitleBandControls( const bool readOnly )
+    void MenuBar::drawTitleBandControls( const bool readOnly, const bool optionsOpen )
     {
         ImGuiWindow* window = ImGui::GetCurrentWindow();
         const ImRect bar = window->MenuBarRect();
@@ -711,32 +712,35 @@ namespace Divide
         const bool customChrome = _isMainMenu && mainWindow.customChrome() && mainWindow.type() == WindowType::WINDOW;
 
         F32 controlsStart = bar.Max.x;
+
+        if ( readOnly )
+        {
+            ImGui::EndDisabled();
+        }
+
         if ( customChrome )
         {
-            // Without an OS title bar these are the only window controls, so they stay usable while the editor is read-only.
-            if ( readOnly )
-            {
-                ImGui::EndDisabled();
-            }
-
             const ImVec2 buttonSize( fontSize * 2.8f, barHeight );
-            const auto chromeButton = [&]( const char* id, const char* glyph, const char* tooltip, const ImVec4& hoverColour )
+            const auto chromeButton = [&]( const char* id, const char* glyph, const char* tooltip, const ImVec4& hoverColour, const bool danger = false )
             {
                 controlsStart -= buttonSize.x;
                 const ImVec2 buttonPos( controlsStart, bar.Min.y );
                 ImGui::SetCursorScreenPos( buttonPos );
                 const bool pressed = ImGui::InvisibleButton( id, buttonSize );
-                if ( ImGui::IsItemHovered() )
+                const bool hovered = ImGui::IsItemHovered();
+                if ( hovered )
                 {
                     drawList->AddRectFilled( buttonPos, buttonPos + buttonSize, ImGui::GetColorU32( hoverColour ) );
                     ImGui::SetTooltip( "%s", tooltip );
                 }
+                // White on the danger fill keeps contrast in the light theme, where the text colour is dark.
+                const ImU32 glyphColour = (hovered && danger) ? IM_COL32_WHITE : ImGui::GetColorU32( ImGuiCol_Text );
                 const ImVec2 glyphSize = ImGui::CalcTextSize( glyph );
-                drawList->AddText( buttonPos + (buttonSize - glyphSize) * 0.5f, ImGui::GetColorU32( ImGuiCol_Text ), glyph );
+                drawList->AddText( buttonPos + (buttonSize - glyphSize) * 0.5f, glyphColour, glyph );
                 return pressed;
             };
 
-            if ( chromeButton( "##QuitButton", ICON_FK_TIMES, "Quit", Util::ThemeColours::Danger ) )
+            if ( chromeButton( "##QuitButton", ICON_FK_TIMES, "Quit", Util::ThemeColours::Current()._danger, true ) )
             {
                 _quitPopup = true;
             }
@@ -754,11 +758,14 @@ namespace Divide
             {
                 mainWindow.minimized( true );
             }
+        }
 
-            if ( readOnly )
-            {
-                ImGui::BeginDisabled();
-            }
+        ImGui::BeginDisabled( optionsOpen );
+        controlsStart = drawThemeSelector( menusEnd, controlsStart );
+        ImGui::EndDisabled();
+        if ( readOnly )
+        {
+            ImGui::BeginDisabled();
         }
 
         const FrameStatus& status = _context.kernel().frameStatus();
@@ -952,6 +959,51 @@ namespace Divide
             }
             ImGui::EndPopup();
         }
+    }
+
+    // Draws the Light/Dark/System buttons ending at rightLimit. Returns the left edge of the buttons, or rightLimit if they don't fit.
+    F32 MenuBar::drawThemeSelector( const F32 leftLimit, const F32 rightLimit ) const
+    {
+        const ImVec2 size( ImGui::GetFontSize() * 1.85f, ImGui::GetFrameHeight() );
+        const F32 left = rightLimit - size.x * 3.f;
+        if ( !_isMainMenu || left < leftLimit )
+        {
+            return rightLimit;
+        }
+
+        const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
+        ImGui::SetCursorScreenPos( ImVec2( left, bar.GetCenter().y - size.y * 0.5f ) );
+
+        struct ThemeButton
+        {
+            I32 _selection;
+            const char* _label;
+            const char* _tooltip;
+        };
+        constexpr ThemeButton buttons[] = {
+            { EditorTheme::DIVIDE_LIGHT, ICON_FK_SUN_O "##ThemeLight", "Light" },
+            { EditorTheme::DIVIDE_DARK, ICON_FK_MOON_O "##ThemeDark", "Dark" },
+            { EditorTheme::SYSTEM, ICON_FK_DESKTOP "##ThemeSystem", "Follow system appearance" },
+        };
+
+        Editor& editor = _context.editor();
+        const I32 selection = Attorney::EditorMenuBar::getTheme( editor );
+        for ( const ThemeButton& theme : buttons )
+        {
+            if ( &theme != buttons )
+            {
+                ImGui::SameLine( 0.f, 0.f );
+            }
+            const bool selected = selection == theme._selection;
+            ImGui::PushStyleColor( ImGuiCol_Button, selected ? ImGui::GetStyleColorVec4( ImGuiCol_ButtonActive ) : ImVec4( 0.f, 0.f, 0.f, 0.f ) );
+            if ( ImGui::Button( theme._label, size ) )
+            {
+                Attorney::EditorMenuBar::setTheme( editor, theme._selection );
+            }
+            ImGui::PopStyleColor();
+            ImGui::SetItemTooltip( "%s", theme._tooltip );
+        }
+        return left;
     }
 
     void MenuBar::drawFileMenu( [[maybe_unused]] const bool modifierPressed )

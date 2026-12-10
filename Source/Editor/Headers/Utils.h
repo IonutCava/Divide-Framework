@@ -154,15 +154,19 @@ namespace Util {
     // Semantic colours shared by editor widgets that show simulation state or destructive actions.
     namespace ThemeColours
     {
-        constexpr ImVec4 Accent{ 0.298f, 0.553f, 0.965f, 1.f };
-        constexpr ImVec4 Playing{ 0.247f, 0.749f, 0.416f, 1.f };
-        constexpr ImVec4 Paused{ 0.878f, 0.639f, 0.227f, 1.f };
-        constexpr ImVec4 Danger{ 0.878f, 0.302f, 0.302f, 1.f };
+        struct Palette
+        {
+            ImVec4 _accent;
+            ImVec4 _playing;
+            ImVec4 _paused;
+            ImVec4 _danger;
+        };
+
+        [[nodiscard]] const Palette& Current() noexcept;
     }
 
-    // themeIndex is an ImGuiStyleEnum value or EditorTheme::DIVIDE_DARK.
+    // themeIndex is a resolved style index.
     void ApplyEditorTheme( I32 themeIndex );
-    [[nodiscard]] const char* const* EditorThemeNames();
 
     // Green while `used` is at most half of `budget`, amber at three quarters, red once the budget is spent.
     [[nodiscard]] ImVec4 BudgetColour( F32 used, F32 budget );

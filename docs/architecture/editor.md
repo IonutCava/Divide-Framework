@@ -40,12 +40,19 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   measurements cross the budget. CPU elapsed time alone cannot distinguish CPU work
   from a wait. Each number is right-aligned in a slot sized from the widest digit.
 - When the main window is windowed without an operating system title bar it also
-  draws the minimise, maximise/restore and quit buttons on the right, enabled even
-  while the editor is read-only, and reports the empty stretch between the menus and
+  draws the minimise, maximise/restore and quit buttons on the right (the quit glyph
+  turns white on its danger-coloured hover fill so it reads in the light theme), and reports the empty stretch between the menus and
   those buttons as the window's drag area (see
   [Window modes](window-modes.md#title-bar-and-custom-chrome)). While a popup or a
   floating editor window overlaps that stretch the drag area is empty, so clicks on
   them reach Dear ImGui. Quit asks the same question as File > Quit.
+- The Light/Dark/System theme selector sits at the right end of the band, directly left
+  of the minimise button (or at the band's right edge with a native title bar or
+  fullscreen). Its bounds are reserved from the status text and drag area, and it is
+  hidden when the window is too narrow to fit it beside the menus. The window buttons
+  and the selector stay usable while the viewport has focus (the editor is read-only).
+  The selector is disabled while the options dialog is open so a theme change cannot
+  race with the dialog's cancel rollback. `Editor` passes that state to `MenuBar::draw`.
 - Dear ImGui opens a menu's dropdown just below the menu bar's clip rectangle, which
   would be under the whole band. `MenuBar::drawTitleBand` ends that rectangle under the
   label row while the menus are submitted, and `MenuBar::drawTitleBandControls` restores
@@ -54,17 +61,24 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Theme and DPI scaling
 
-- `Util::ApplyEditorTheme` (`Source/Editor/Utils.cpp`) applies the theme picked in
-  Editor Options. The list is the vendored `ImGuiStyleEnum` styles followed by the
-  engine's own "Divide Dark" (`EditorTheme::DIVIDE_DARK`), which is the default when
-  `Editor.xml` has no saved `themeIndex` or an out-of-range one.
+- The menu bar's sun, moon and monitor buttons select Divide Light, Divide Dark
+  and System. They stay available while the viewport is focused. Editor Options
+  offers the same three choices.
+  `Editor.xml` saves the selected `theme` by name, including System. A saved
+  `themeIndex`, a numeric name, and a missing or unrecognised name default to System.
+- `Editor::init` reads `SDL_GetSystemTheme` on the main thread after SDL video starts.
+  `Application::onSDLEvent` queues a refresh on `SDL_EVENT_SYSTEM_THEME_CHANGED`.
+  `Application::step` reads SDL's preference on the main thread.
+  System resolves to Divide Light for a light preference and Divide Dark for dark
+  or unknown. The editor applies the resolved palette before its next ImGui frame
+  through `Util::ApplyEditorTheme`, with no per-frame SDL queries.
 - Monitor scale comes from `SDL_GetDisplayContentScale` (`WindowManager`). The editor
   sets `ImGuiStyle::FontScaleDpi` to it and scales style sizes from the unscaled
   theme, so changing theme or monitor never compounds the scale. Fonts load at their
   base size; Dear ImGui rasterises them on demand at the scaled size. The gizmo context
   shares the font atlas and gets the same `FontScaleDpi`.
-- `Util::ThemeColours` holds the semantic colours shared across themes: `Accent`,
-  `Playing` (green), `Paused` (amber) and `Danger` (red).
+- `Util::ThemeColours` provides accent, playing (green), paused (amber) and
+  danger (red) colours with separate shades for light and dark surfaces.
 - Dialog buttons use `Util::CancelButton` (red: Cancel, No) and `Util::ConfirmButton`
   (green: Yes, OK, Save, Create, Done) from `Source/Editor/Headers/Utils.h`.
   Single-button information dialogs keep the neutral button.
