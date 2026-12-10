@@ -216,6 +216,13 @@ Current state of the hot paths:
 - `CommandBufferPool` takes an exclusive lock per allocation and release, a few
   times per render stage per frame.
 
+Startup shader programs load on the `ASSET_LOADER` pool through
+`ResourceCache::LoadResource` with `waitForReady( false )`, never inline on the
+main thread and never on `HIGH_PRIORITY`. Their creators share one counter and
+wait for it once, so independent compiles overlap. See
+[Startup programs](shader-descriptors.md#startup-programs) for the contract and
+the locks involved.
+
 Known contention risks:
 
 - The transform and indirection free lists are scanned linearly under the
