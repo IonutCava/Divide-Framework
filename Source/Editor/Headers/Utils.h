@@ -167,7 +167,6 @@ namespace Util {
 
     // themeIndex is a resolved style index.
     void ApplyEditorTheme( I32 themeIndex );
-    [[nodiscard]] const char* const* EditorThemeNames();
 
     // Dialog buttons share two colours: red declines (Cancel, No), green accepts (Yes, OK, Save, ...).
     bool CancelButton( const char* label, const ImVec2& size = ImVec2( 0.f, 0.f ) );

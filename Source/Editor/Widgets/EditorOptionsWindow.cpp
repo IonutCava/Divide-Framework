@@ -61,7 +61,7 @@ namespace Divide {
         static UndoEntry<I32> undo = {};
         const I32 crtThemeIdx = Attorney::EditorOptionsWindow::getTheme(_context.editor());
         I32 selection = crtThemeIdx;
-        if (ImGui::Combo("Editor Theme", &selection, Util::EditorThemeNames(), EditorTheme::COUNT))
+        if (ImGui::Combo("Editor Theme", &selection, EditorTheme::NAMES.data(), EditorTheme::COUNT))
         {
             Attorney::EditorOptionsWindow::setTheme(_context.editor(), selection);
 
