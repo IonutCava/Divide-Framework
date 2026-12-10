@@ -239,7 +239,11 @@ struct VKImmediateCmdContext
     /// flushCommandBuffer (possibly waiting on a fence) it returns the last value it computed.
     [[nodiscard]] U64 pollCompletedSerial();
 
+    /// Newest serial at or below which every submission is complete, given the slots whose fences are still pending.
+    [[nodiscard]] static U64 CompletedSerial( U64 submitSerial, const std::array<U64, BUFFER_COUNT>& bufferSerials, U8 pendingMask ) noexcept;
+
   private:
+    U64 refreshCompletedSerialLocked();
 
     VKDevice& _context;
     const Configuration& _config;

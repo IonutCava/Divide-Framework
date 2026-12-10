@@ -794,6 +794,39 @@ namespace Divide
             vkWaitForFences(_context.getVKDevice(), 1, &fence, true, UINT64_MAX);
             vkResetFences(_context.getVKDevice(), 1, &fence);
         }
+
+        // Back-to-back uploads can hold _submitLock at every frame end, so the frame path's try_lock would keep
+        // missing; refresh here while the lock is already held.
+        refreshCompletedSerialLocked();
+    }
+
+    U64 VKImmediateCmdContext::CompletedSerial( const U64 submitSerial, const std::array<U64, BUFFER_COUNT>& bufferSerials, const U8 pendingMask ) noexcept
+    {
+        U64 completed = submitSerial;
+        for ( U8 i = 0u; i < BUFFER_COUNT; ++i )
+        {
+            if ( (pendingMask & to_U8( 1u << i )) != 0u )
+            {
+                completed = std::min( completed, bufferSerials[i] - 1u );
+            }
+        }
+        return completed;
+    }
+
+    U64 VKImmediateCmdContext::refreshCompletedSerialLocked()
+    {
+        for ( U8 i = 0u; i < BUFFER_COUNT; ++i )
+        {
+            const U8 bit = to_U8( 1u << i );
+            if ( (_unobservedFenceMask & bit) != 0u && vkGetFenceStatus( _context.getVKDevice(), _bufferFences[i] ) == VK_SUCCESS )
+            {
+                _unobservedFenceMask &= to_U8( ~to_U32( bit ) & 0xFFu );
+            }
+        }
+
+        const U64 completed = CompletedSerial( _submitSerial.load( std::memory_order_relaxed ), _bufferSerials, _unobservedFenceMask );
+        _completedSerial.store( completed, std::memory_order_release );
+        return completed;
     }
 
     U64 VKImmediateCmdContext::pollCompletedSerial()
@@ -806,27 +839,7 @@ namespace Divide
             return _completedSerial.load( std::memory_order_acquire );
         }
 
-        U64 completed = _submitSerial.load( std::memory_order_relaxed );
-        for ( U8 i = 0u; i < BUFFER_COUNT; ++i )
-        {
-            const U8 bit = to_U8( 1u << i );
-            if ( (_unobservedFenceMask & bit) == 0u )
-            {
-                continue;
-            }
-
-            if ( vkGetFenceStatus( _context.getVKDevice(), _bufferFences[i] ) == VK_SUCCESS )
-            {
-                _unobservedFenceMask &= to_U8( ~to_U32( bit ) & 0xFFu );
-            }
-            else
-            {
-                completed = std::min( completed, _bufferSerials[i] - 1u );
-            }
-        }
-
-        _completedSerial.store( completed, std::memory_order_release );
-        return completed;
+        return refreshCompletedSerialLocked();
     }
 
     VKRenderingSignature VKRenderingSignature::From( const VkPipelineRenderingCreateInfo& info, const U8 sampleCount ) noexcept

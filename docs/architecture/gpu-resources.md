@@ -211,18 +211,26 @@ destroys entries whose count reached zero.
 
 The frame path never blocks on `_submitLock`: `pollCompletedSerial()` uses
 `try_lock` and returns the last completed serial it computed while another
-thread is inside `flushCommandBuffer`. A stale value is always lower than the
-true one, so it only delays deletions. Loader threads push entries under
+thread is inside `flushCommandBuffer`. `flushCommandBuffer` also refreshes the
+completed serial before it releases the lock, so back-to-back uploads that hold
+the lock at every frame end still advance it. A stale value is always lower
+than the true one, so it only delays deletions.
+`VKImmediateCmdContext::CompletedSerial` holds the pure computation (the
+smallest pending slot serial minus one, capped at the submit serial). Loader threads push entries under
 `VKDeletionQueue::_deletionLock`, and the serials are atomics.
 
 Budget, the same on every hardware tier:
 
 - Memory: each entry carries one `U64` serial per queue type (24 bytes) and
-  the contexts add no allocations. Staging memory is held for the frame grace
-  after its own upload completes, never for the whole load.
+  the contexts add no allocations. Staging memory is held until the submissions
+  recorded when it was retired complete, plus the frame grace. A buffer retired
+  after `flushCommandBuffer` returns records the newest serials at that point,
+  so it can also wait for later uploads from other threads; it is never held
+  for the whole load.
 - Frame time: frame end polls at most `VKImmediateCmdContext::BUFFER_COUNT`
-  fences per context and compares three serials per queued entry. It must stay
-  under 0.05 ms for the few hundred entries a WarScene load queues.
+  fences per context and compares three serials per queued entry. The target is
+  under 0.05 ms for the few hundred entries a WarScene load queues; it is not
+  measured by the smoke yet.
 
 Smoke runs log `SCENE_LOAD_DEFERRED_DELETES` in `events.log` at the end of a
 scene load: `peak` (largest transient backlog), `peakWaitingOnUploads` (largest

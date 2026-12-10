@@ -101,6 +101,24 @@ namespace Divide
         CHECK( VKDeletionQueue::ImmediateWorkCompleted( {}, {} ) );
     }
 
+    TEST_CASE( "Vulkan immediate context completes up to just before its oldest pending submission", "[vulkan][memory]" )
+    {
+        // Slots hold serials 5, 6, 7 and 8; serial 8 is the newest submission.
+        const std::array<U64, VKImmediateCmdContext::BUFFER_COUNT> slots{ 5u, 6u, 7u, 8u };
+
+        CHECK( VKImmediateCmdContext::CompletedSerial( 8u, slots, 0b0000u ) == 8u );
+        CHECK( VKImmediateCmdContext::CompletedSerial( 8u, slots, 0b1000u ) == 7u );
+        CHECK( VKImmediateCmdContext::CompletedSerial( 8u, slots, 0b0001u ) == 4u );
+
+        // Out-of-order completion: 6 and 8 still pending while 5 and 7 finished; nothing past 5 counts as complete.
+        CHECK( VKImmediateCmdContext::CompletedSerial( 8u, slots, 0b1010u ) == 5u );
+
+        // A wrapped ring: slot 0 was reused for serial 9 and is pending while the older slots finished.
+        const std::array<U64, VKImmediateCmdContext::BUFFER_COUNT> wrapped{ 9u, 6u, 7u, 8u };
+        CHECK( VKImmediateCmdContext::CompletedSerial( 9u, wrapped, 0b0001u ) == 8u );
+        CHECK( VKImmediateCmdContext::CompletedSerial( 0u, {}, 0b0000u ) == 0u );
+    }
+
     TEST_CASE( "Vulkan deletion queue holds a transient deletion while its immediate submission is pending", "[vulkan][memory]" )
     {
         VKDeletionQueue queue;
