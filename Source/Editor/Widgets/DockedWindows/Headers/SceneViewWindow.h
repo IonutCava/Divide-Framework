@@ -47,6 +47,22 @@ namespace Divide {
 
         [[nodiscard]] static RenderTargetID GameViewRenderTarget() noexcept;
         void drawInternal() override;
+
+    private:
+        enum class Section : U8
+        {
+            SIMULATION_CENTRE = 0,
+            TRANSFORM_CENTRE,
+            TRANSFORM_RIGHT,
+            COUNT
+        };
+
+        void drawSimulationToolbar( bool play );
+        void drawTransformToolbar( bool play );
+        void drawViewportStateBorder( bool play ) const;
+
+        std::array<F32, to_base( Section::COUNT )> _sectionWidths{};
+        F32 _transformToolbarHeight{ 0.f };
     };
 } //namespace Divide
 
