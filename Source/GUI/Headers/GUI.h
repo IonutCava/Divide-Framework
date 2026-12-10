@@ -138,6 +138,7 @@ class GUI final : public GUIInterface,
          [[nodiscard]] bool onKeyInternal(Input::KeyEvent& argInOut) override;
          [[nodiscard]] bool onMouseMovedInternal(Input::MouseMoveEvent& argInOut) override;
          [[nodiscard]] bool onMouseButtonInternal(Input::MouseButtonEvent& argInOut) override;
+         void onLockedOutMouseButton(Input::MouseButtonEvent& argInOut) override;
          [[nodiscard]] bool onJoystickButtonInternal(Input::JoystickEvent& argInOut) override;
          [[nodiscard]] bool onJoystickAxisMovedInternal(Input::JoystickEvent& argInOut) override;
          [[nodiscard]] bool onJoystickPovMovedInternal(Input::JoystickEvent& argInOut) override;
