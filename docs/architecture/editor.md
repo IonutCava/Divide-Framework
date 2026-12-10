@@ -22,6 +22,34 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   `GFXDevice::SetPreferredGPU()`; see
   [GPU selection](gpu-resources.md#gpu-selection).
 
+## Menu bar
+
+- `MenuBar::draw` (`Source/Editor/Widgets/MenuBar.cpp`) draws the main menu bar as a
+  title band about 3.4 font heights tall. `MenuBar::drawTitleBand` paints a faint
+  gradient in the simulation state colour (amber Paused, green Playing) and the logo
+  on the left, then puts the menu labels on the top row.
+- The logo is a button that opens the About dialog (`MenuBar::drawAboutDialog`), also
+  reachable from Help > About.
+- `MenuBar::drawTitleBandControls` centres `Kernel::frameStatus()` on the top row as
+  `[Project / Scene] - [Build] - [Render API] - [FPS | CPU | GPU] - [Frame Index | Runtime] - [Alpha | Updates]`.
+  FPS, CPU and GPU are coloured with `Util::BudgetColour` against the
+  `Config::TARGET_FRAME_RATE` frame budget: green up to half of it, amber at three
+  quarters, red once it is spent. `CPU` is the wall-clock time of the whole frame, so
+  it includes any wait on a frame cap or on the GPU; `GPU` is the render backend's
+  measured GPU frame time. A red `CPU` beside a green `GPU` means the CPU limits the
+  frame. Each number is right-aligned in a slot sized from the widest digit, so the
+  line does not change width as the values change.
+- When the main window has no operating system title bar it also draws the minimise,
+  maximise/restore and quit buttons on the right and reports the empty stretch
+  between the menus and those buttons as the window's drag area (see
+  [Window modes](window-modes.md#title-bar-and-custom-chrome)). Quit asks the same
+  question as File > Quit.
+- Dear ImGui opens a menu's dropdown just below the menu bar's clip rectangle, which
+  would be under the whole band. `MenuBar::drawTitleBand` ends that rectangle under the
+  label row while the menus are submitted, and `MenuBar::drawTitleBandControls` restores
+  it, so dropdowns open directly under their labels. This relies on
+  `ImGuiWindow::ClipRect` (`imgui_internal.h`); recheck it when Dear ImGui is updated.
+
 ## Theme and DPI scaling
 
 - `Util::ApplyEditorTheme` (`Source/Editor/Utils.cpp`) applies the theme picked in

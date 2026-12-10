@@ -64,6 +64,25 @@ and `SDL_EVENT_WINDOW_LEAVE_FULLSCREEN` handlers re-read SDL's state. The window
 type therefore follows what the window system applied, including changes made
 outside the engine.
 
+## Title bar and custom chrome
+
+- `runtime.windowTitleBar` in `config.xml` (default `false`) decides whether the
+  main window keeps the operating system title bar in windowed mode.
+  `Kernel::restoreMainWindowGeometry` applies it after the splash screen.
+- Without the title bar the window is borderless and `DisplayWindow::customChrome`
+  is on. `CustomChromeHitTest` (`Source/Platform/DisplayWindow.cpp`), installed with
+  `SDL_SetWindowHitTest`, then gives a resizable, non-maximised window resize grips
+  `Config::Window::CUSTOM_CHROME_RESIZE_BORDER` wide along its edges, and moves the
+  window when the area set with `DisplayWindow::customChromeDragArea` is dragged.
+- The editor's menu bar owns that drag area and the minimise, maximise/restore and
+  quit buttons (see [Editor windows](editor.md#menu-bar)). With the editor closed
+  there is no drag area: the game window can be resized but not moved by mouse.
+- The window title is always the framework name. Build, renderer, scene and frame
+  statistics go to `Kernel::frameStatus()`, which the editor shows in its menu bar.
+- `DisplayWindow::maximized()` follows `SDL_EVENT_WINDOW_MAXIMIZED` and
+  `SDL_EVENT_WINDOW_RESTORED`, so it stays correct when the operating system
+  maximises or restores the window.
+
 ## Sizes and units
 
 - `DisplayWindow::getDrawableSize()` is in pixels and drives swapchains and
@@ -108,6 +127,14 @@ entry per mode. Nothing is allocated per frame.
   the window may open on a different display than the one used to pick the
   exclusive mode. Entering `FULLSCREEN` re-resolves the mode for the window's
   current display.
+- The hit test compares window coordinates with a drag area the editor measures in
+  Dear ImGui units. They match on Windows; a platform where they differ needs a
+  conversion in `MenuBar::drawTitleBandControls`.
+- While the operating system runs a window move or resize, the thread that pumps
+  events is blocked, so no frame is presented until the mouse is released. On Vulkan
+  the present that follows a resize reports `VK_SUBOPTIMAL_KHR` once, a validation
+  performance warning, before the swapchain is recreated. A supervised smoke run
+  treats that warning as a failure, so do not resize the window during one.
 - Only Windows has been tested at runtime. The X11, Wayland and macOS paths
   follow SDL's documented asynchronous behavior and are covered by the type
   reconciliation above.

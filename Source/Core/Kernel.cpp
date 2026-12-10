@@ -177,7 +177,9 @@ void Kernel::restoreMainWindowGeometry()
 
     // Restore the windowed geometry while still windowed: setDimensions would otherwise
     // replace the exclusive mode or drop borderless fullscreen back to a window.
-    window.decorated(true);
+    const bool titleBar = _platformContext.config().runtime.windowTitleBar;
+    window.decorated(titleBar);
+    window.customChrome(!titleBar);
     auto ret = window.setDimensions(previousDimensions);
     DIVIDE_UNUSED(ret);
     window.setPosition(int2(-1));
@@ -510,25 +512,25 @@ void Kernel::onLoop()
         {
             if (GFXDevice::FrameCount() % (Config::TARGET_FRAME_RATE / 8) == 0u)
             {
-                DisplayWindow& window = _platformContext.mainWindow();
-                NO_DESTROY static string originalTitle = window.title();
-
                 F32 fps = 0.f, frameTime = 0.f;
                 _platformContext.app().timer().getFrameRateAndTime(fps, frameTime);
-                const Str<256>& activeSceneName = _projectManager->activeProject()->getActiveScene()->resourceName();
+                const Project& activeProject = *_projectManager->activeProject();
+                const Str<256>& activeSceneName = activeProject.getActiveScene()->resourceName();
                 constexpr const char* buildType = Config::Build::IS_DEBUG_BUILD ? "DEBUG" : Config::Build::IS_PROFILE_BUILD ? "PROFILE" : "RELEASE";
-                constexpr const char* titleString = "[{} - {}] - {} - {} - {:5.2f} FPS - {:3.2f} ms - FrameIndex: {} - Update Calls : {} - Alpha : {:1.2f} - Runtime (sec): {}";
-                window.title(titleString,
-                             buildType,
-                             Names::renderAPI[to_base(_platformContext.gfx().renderAPI())],
-                             originalTitle.c_str(),
-                             activeSceneName.c_str(),
-                             fps,
-                             frameTime,
-                             GFXDevice::FrameCount(),
-                             _timingData.updateLoops(),
-                             _timingData.alpha(),
-                             to_U32(std::round(Time::App::ElapsedSeconds())));
+                // The window title stays the framework name; the editor shows this status in its menu bar.
+                _frameStatus._frameIndex = GFXDevice::FrameCount();
+                _frameStatus._fps = fps;
+                _frameStatus._frameTimeMS = frameTime;
+                _frameStatus._gpuTimeMS = _platformContext.gfx().getPerformanceMetrics()._gpuTimeInMS;
+                _frameStatus._alpha = _timingData.alpha();
+                _frameStatus._runtimeSeconds = to_U32(std::round(Time::App::ElapsedSeconds()));
+                _frameStatus._updateLoops = _timingData.updateLoops();
+                Util::StringFormatTo(_frameStatus._prefix,
+                                     "[{} / {}] - [{}] - [{}]",
+                                     activeProject.id()._name.c_str(),
+                                     activeSceneName.c_str(),
+                                     buildType,
+                                     Names::renderAPI[to_base(_platformContext.gfx().renderAPI())]);
             }
         }
 

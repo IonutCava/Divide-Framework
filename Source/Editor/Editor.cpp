@@ -985,6 +985,9 @@ namespace Divide
         SceneStatePerPlayer& playerState = activeScene->state()->playerState( sMgr->playerPass() );
         if ( !state )
         {
+            // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
+            _context.mainWindow().customChromeDragArea( {} );
+
             _context.config().save();
             playerState.overrideCamera( nullptr );
             sceneGizmoEnabled( false );

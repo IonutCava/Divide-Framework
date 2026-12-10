@@ -446,6 +446,20 @@ namespace Divide
             return names.data();
         }
 
+        ImVec4 BudgetColour( const F32 used, const F32 budget )
+        {
+            constexpr F32 greenUntil = 0.5f;
+
+            if ( budget <= 0.f )
+            {
+                return ThemeColours::Danger;
+            }
+
+            const F32 spent = std::clamp( (used / budget - greenUntil) / (1.f - greenUntil), 0.f, 1.f );
+            return spent < 0.5f ? ImLerp( ThemeColours::Playing, ThemeColours::Paused, spent * 2.f )
+                                : ImLerp( ThemeColours::Paused, ThemeColours::Danger, spent * 2.f - 1.f );
+        }
+
         static bool ColouredButton( const char* label, const ImVec2& size, const ImVec4& colour )
         {
             ImGui::PushStyleColor( ImGuiCol_Button, ImVec4( colour.x * 0.72f, colour.y * 0.72f, colour.z * 0.72f, colour.w ) );

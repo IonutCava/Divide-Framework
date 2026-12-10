@@ -200,6 +200,12 @@ namespace Terrain
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
 } // namespace Terrain
 
+namespace Window
+{
+    /// Width, in window coordinates, of the resize grips along the edges of a borderless resizable window
+    constexpr I32 CUSTOM_CHROME_RESIZE_BORDER = 6;
+} // namespace Window
+
 namespace Camera
 {
     /// Eye positions kept per local player for effects that react to recent camera motion. See CameraTrail.

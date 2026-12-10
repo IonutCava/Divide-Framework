@@ -52,6 +52,7 @@ namespace Divide
 
     public:
         explicit MenuBar(PlatformContext& context, bool mainMenu);
+        ~MenuBar();
         void draw(bool readOnly);
 
     protected:
@@ -63,7 +64,10 @@ namespace Divide
         void drawWindowsMenu(bool modifierPressed) const;
         void drawPostFXMenu(bool modifierPressed) const;
         void drawDebugMenu(bool modifierPressed);
-        void drawHelpMenu(bool modifierPressed) const;
+        void drawHelpMenu(bool modifierPressed);
+        void drawTitleBand();
+        void drawTitleBandControls();
+        void drawAboutDialog();
         void spawnDebugObject(DebugObject object, bool modifierPressed) const;
 
         void saveAndDrawModalPopup( const SceneEntry& targetScene );
@@ -76,11 +80,14 @@ namespace Divide
         bool _saveSceneAsPopup = false;
         bool _closePopup = false;
         bool _savePopup = false;
+        bool _aboutPopup = false;
         SceneNodeType _newPrimitiveType = SceneNodeType::COUNT;
         DebugObject _debugObject = DebugObject::COUNT;
         
         string _errorMsg = "";
         vector<Handle<Texture>> _previewTextures;
+        Handle<Texture> _logoIcon = INVALID_HANDLE<Texture>;
+        F32 _menuBarClipBottom = 0.f;
         
         ImGuiFs::Dialog _sceneOpenDialog;
         ImGuiFs::Dialog _sceneSaveDialog;
