@@ -385,7 +385,7 @@ void RenderPassManager::render(const RenderParams& params)
 
         if ( RenderSmokeTest::PerfModeRequested() ) [[unlikely]]
         {
-            // GL only resolves GPU timer queries while stats are requested; VK timestamps are always on.
+            // Per-pass GPU timings and GL pipeline statistics only run while stats are requested; frame GPU time is always measured.
             _context.queryPerformanceStats( true );
             _context.queryGPUScopeTimings( RenderSmokeTest::GPUScopeTimingsRequested() );
             ++_stageRecordingFrames;

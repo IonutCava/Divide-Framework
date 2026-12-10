@@ -200,6 +200,12 @@ namespace Terrain
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
 } // namespace Terrain
 
+namespace Window
+{
+    /// Longest wait, in milliseconds, for a window event between two main loop iterations while the main window is minimised
+    constexpr I32 MINIMIZED_EVENT_WAIT_MS = 50;
+} // namespace Window
+
 namespace Camera
 {
     /// Eye positions kept per local player for effects that react to recent camera motion. See CameraTrail.

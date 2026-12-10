@@ -64,6 +64,14 @@ and `SDL_EVENT_WINDOW_LEAVE_FULLSCREEN` handlers re-read SDL's state. The window
 type therefore follows what the window system applied, including changes made
 outside the engine.
 
+## Minimised windows
+
+While the main window is minimised nothing is simulated or drawn.
+`Kernel::mainLoopScene` then calls `SDLEventManager::waitForEvents`, which blocks
+until a window event arrives or `Config::Window::MINIMIZED_EVENT_WAIT_MS` elapses, so
+the main loop does not spin a core and the frame index does not race ahead. Idle
+work (`Kernel::idle`) still runs once per wake-up.
+
 ## Sizes and units
 
 - `DisplayWindow::getDrawableSize()` is in pixels and drives swapchains and

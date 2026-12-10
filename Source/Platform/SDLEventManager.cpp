@@ -58,4 +58,14 @@ namespace Divide {
             }
         }
     }
+
+    void SDLEventManager::waitForEvents( const I32 timeoutMS )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::IO );
+
+        auto ret = SDL_WaitEventTimeout( nullptr, timeoutMS );
+        DIVIDE_UNUSED( ret );
+
+        pollEvents();
+    }
 }; //namespace Divide

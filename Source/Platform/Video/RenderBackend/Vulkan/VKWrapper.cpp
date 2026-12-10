@@ -3574,7 +3574,8 @@ namespace Divide
                     renderingInfo.renderArea = 
                     {
                         .offset = {0, 0},
-                        .extent = swapChain->surfaceExtent()
+                        // The images' own extent: after an OS resize the surface clamps the swapchain before the window reports its new size.
+                        .extent = swapChain->getSwapChain().extent
                     };
                     renderingInfo.layerCount = 1u;
                     renderingInfo.colorAttachmentCount = 1u;
