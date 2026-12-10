@@ -27,8 +27,8 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - `MenuBar::draw` (`Source/Editor/Widgets/MenuBar.cpp`) draws the main menu bar as a
   title band about 3.4 font heights tall. `MenuBar::drawTitleBand` paints a gradient
   in the simulation state colour (amber Paused, green Playing). On light surfaces it
-  keeps a subtle tint across the full band so the gradient remains visible at the
-  right edge. The logo is on the left, with menu labels on the top row.
+  uses a stronger start alpha and fades to transparent over the same upper-left span
+  as the dark theme. The logo is on the left, with menu labels on the top row.
 - The logo is a button that opens the About dialog (`MenuBar::drawAboutDialog`), also
   reachable from Help > About.
 - `MenuBar::drawTitleBandControls` centres `Kernel::frameStatus()` on the top row as

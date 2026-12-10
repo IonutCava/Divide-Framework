@@ -651,11 +651,10 @@ namespace Divide
         const ImVec4 background = ImGui::GetStyleColorVec4( ImGuiCol_WindowBg );
         const F32 backgroundLuminance = background.x * 0.2126f + background.y * 0.7152f + background.z * 0.0722f;
         const bool lightTheme = backgroundLuminance >= 0.5f;
-        const F32 gradientAlpha = lightTheme ? 0.26f : 0.14f;
-        const F32 gradientEndAlpha = lightTheme ? 0.14f : 0.f;
+        const F32 gradientAlpha = lightTheme ? 0.38f : 0.14f;
         const ImU32 gradientStart = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, gradientAlpha ) );
-        const ImU32 gradientEnd = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, gradientEndAlpha ) );
-        const F32 gradientWidth = lightTheme ? bar.GetWidth() : std::max( fontSize * 30.f, bar.GetWidth() * 0.45f );
+        const ImU32 gradientEnd = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, 0.f ) );
+        const F32 gradientWidth = std::max( fontSize * 30.f, bar.GetWidth() * 0.45f );
         const ImVec2 gradientMax( std::min( bar.Min.x + gradientWidth, bar.Max.x ), bar.Max.y );
         drawList->AddRectFilledMultiColor( bar.Min, gradientMax, gradientStart, gradientEnd, gradientEnd, gradientStart );
 
