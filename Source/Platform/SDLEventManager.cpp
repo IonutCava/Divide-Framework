@@ -6,6 +6,7 @@
 namespace Divide {
 
     std::atomic_bool SDLEventManager::s_waiting{ false };
+    std::atomic_bool SDLEventManager::s_wakeRequested{ false };
     SharedMutex SDLEventManager::s_eventListenerLock;
     NO_DESTROY vector<SDLEventListener*> SDLEventManager::s_eventListeners;
 
@@ -64,17 +65,27 @@ namespace Divide {
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::IO );
 
-        s_waiting.store( true, std::memory_order_release );
-        auto ret = SDL_WaitEventTimeout( nullptr, timeoutMS );
-        DIVIDE_UNUSED( ret );
-        s_waiting.store( false, std::memory_order_release );
+        // The request is sticky, so a wake-up that arrives before the wait starts still skips it.
+        // Both sides store their own flag, then read the other's (seq_cst), so at least one of them sees the other.
+        s_waiting.store( true );
+        if ( !s_wakeRequested.exchange( false ) )
+        {
+            auto ret = SDL_WaitEventTimeout( nullptr, timeoutMS );
+            DIVIDE_UNUSED( ret );
+        }
+        s_waiting.store( false );
 
         pollEvents();
     }
 
     void SDLEventManager::wakeWaitingThread() noexcept
     {
-        if ( s_waiting.load( std::memory_order_relaxed ) && s_waiting.exchange( false, std::memory_order_acq_rel ) )
+        if ( !s_wakeRequested.load( std::memory_order_relaxed ) )
+        {
+            s_wakeRequested.store( true );
+        }
+
+        if ( s_waiting.load() && s_waiting.exchange( false ) )
         {
             SDL_Event wakeEvent{};
             wakeEvent.type = SDL_EVENT_USER;

@@ -50,6 +50,7 @@ namespace Divide {
 
     private:
         static std::atomic_bool s_waiting;
+        static std::atomic_bool s_wakeRequested;
         static SharedMutex s_eventListenerLock;
         static vector<SDLEventListener*> s_eventListeners;
     };

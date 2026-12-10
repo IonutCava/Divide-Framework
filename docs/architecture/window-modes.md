@@ -70,9 +70,10 @@ While the main window is minimised `Kernel::mainLoopScene` skips the scene updat
 and render passes and calls `SDLEventManager::waitForEvents`. That blocks until an
 SDL event arrives, a task pool queues a main-thread completion
 (`SDLEventManager::wakeWaitingThread`, called from `TaskPool`), or
-`Config::Window::MINIMIZED_EVENT_WAIT_MS` elapses. The rest of the loop still runs on
-each wake-up: frame start and end events, `Kernel::idle` and the present of an empty
-frame. The wait only stops the loop from spinning a core while nothing changes.
+`Config::Window::MINIMIZED_EVENT_WAIT_MS` elapses. A wake request made while the loop
+is not waiting is kept, so the next wait returns at once. Each wake-up still runs the
+frame start and end events and `Kernel::idle`, but nothing is presented. The wait only
+stops the loop from spinning a core while nothing changes.
 
 ## Sizes and units
 
