@@ -59,6 +59,8 @@ list(APPEND CLANG_DIVIDE_COMPILE_OPTIONS -Wno-macro-redefined         -Wno-clang
                                          -Wno-old-style-cast          -Wno-format-nonliteral
                                          -Wno-c++98-compat            -Wno-c++98-compat-pedantic
                                          -Wno-global-constructors #Really now?
+                                         # Every switch carries a default label (-Wswitch-default), including switches that already cover every enumerator
+                                         -Wno-covered-switch-default
                                          $<$<NOT:$<PLATFORM_ID:Darwin>>:-Wno-cast-function-type-strict>
                                          $<$<COMPILE_LANGUAGE:C,CXX>:-Wno-unknown-argument>
                                          $<$<COMPILE_LANGUAGE:C,CXX>:-Wno-undefined-func-template>
@@ -71,7 +73,7 @@ list(APPEND CLANG_THIRD_PARTY_COMPILE_OPTIONS -Wno-reserved-macro-identifier    
                                               -Wno-sign-conversion                   -Wno-float-conversion                         -Wno-string-conversion
                                               -Wno-string-plus-int                   -Wno-double-promotion                         -Wno-unused-member-function
                                               -Wno-conditional-uninitialized         -Wno-implicit-int-conversion                  -Wno-implicit-float-conversion
-                                              -Wno-unsafe-buffer-usage               -Wno-covered-switch-default                   -Wno-unused-private-field
+                                              -Wno-unsafe-buffer-usage                                                             -Wno-unused-private-field
                                               -Wno-missing-braces                    -Wno-gnu-zero-variadic-macro-arguments        -Wno-float-equal
                                               -Wno-extra-semi                        -Wno-switch-enum -Wno-shadow-uncaptured-local -Wno-disabled-macro-expansion
                                               -Wno-nullability-extension             -Wno-zero-as-null-pointer-constant            -Wno-suggest-override
@@ -87,7 +89,13 @@ list(APPEND CLANG_THIRD_PARTY_COMPILE_OPTIONS -Wno-reserved-macro-identifier    
                                               -Wno-padded                            -Wno-unused-but-set-variable
                                               -Wno-unused-function )
 
-list(APPEND GNU_DIVIDE_COMPILE_OPTIONS -Warray-bounds=0)
+list(APPEND GNU_DIVIDE_COMPILE_OPTIONS -Warray-bounds=0
+                                       # GCC's optimiser-driven checks follow impossible paths through inlined EASTL fixed containers
+                                       # (overflow branches of fixed_string/fixed_vector copies) and report reads/writes/null pointers that never happen.
+                                       # Debug builds keep -Wnonnull's front-end checks.
+                                       $<$<NOT:$<CONFIG:Debug>>:-Wno-stringop-overread>
+                                       $<$<NOT:$<CONFIG:Debug>>:-Wno-stringop-overflow>
+                                       $<$<NOT:$<CONFIG:Debug>>:-Wno-nonnull>)
 
 list(APPEND GNU_THIRD_PARTY_COMPILE_OPTIONS -Wno-format-overflow
                                             -Wno-unused-result

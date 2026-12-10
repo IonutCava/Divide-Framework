@@ -72,7 +72,7 @@ namespace Divide::Networking
                 }
 
                 {
-                    std::lock_guard lock(_shutdownMutex);
+                    LockGuard<Mutex> lock(_shutdownMutex);
                     _shutdownStarted = true;
                 }
                 _shutdownCv.notify_one();
@@ -80,7 +80,7 @@ namespace Divide::Networking
 
             bool completed = false;
             {
-                std::unique_lock lock(_shutdownMutex);
+                UniqueLock<Mutex> lock(_shutdownMutex);
                 completed = _shutdownCv.wait_until(lock, deadline, [this]() { return _shutdownStarted; });
             }
             if (completed)

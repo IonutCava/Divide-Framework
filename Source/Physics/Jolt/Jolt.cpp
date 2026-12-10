@@ -623,7 +623,7 @@ namespace Divide
                 return rejectFile(path, "shape data could not be restored");
             }
 
-            JPH::ShapeRefC shape(result.Get().GetPtr());
+            const JPH::Shape* shape = result.Get().GetPtr();
             if (shape == nullptr || shape->GetSubType() != expectedSubType)
             {
                 return rejectFile(path, "restored shape has an unexpected type");
@@ -631,7 +631,7 @@ namespace Divide
 
             if (heightfieldSide != 0u)
             {
-                const auto& field = static_cast<const JPH::HeightFieldShape&>(*shape.GetPtr());
+                const auto& field = static_cast<const JPH::HeightFieldShape&>(*shape);
                 if (field.GetSampleCount() != heightfieldSide || field.GetBlockSize() != Config::Physics::TERRAIN_HEIGHTFIELD_BLOCK_SIZE)
                 {
                     return rejectFile(path, "restored heightfield has unexpected dimensions");
@@ -646,7 +646,7 @@ namespace Divide
                 return rejectFile(path, "restored shape has invalid bounds");
             }
 
-            return shape;
+            return JPH::ShapeRefC(shape);
         }
 
         void saveToDisk(const Key& key, const JPH::Shape& shape)
@@ -1441,15 +1441,16 @@ namespace Divide
             }
 
             const float3 halfExtent = localBounds.getHalfExtent();
+            const bool isSphere = nodeType == SceneNodeType::TYPE_SPHERE_3D;
+            const F32 radius = isSphere ? ScaledSphereRadius(halfExtent, scale) : 0.f;
+            if (isSphere && radius <= 0.001f)
+            {
+                return nullptr;
+            }
 
             JPH::ShapeRefC shape;
-            if (nodeType == SceneNodeType::TYPE_SPHERE_3D)
+            if (isSphere)
             {
-                const F32 radius = ScaledSphereRadius(halfExtent, scale);
-                if (radius <= 0.001f)
-                {
-                    return nullptr;
-                }
                 shape = new JPH::SphereShape(radius);
             }
             else
@@ -1707,6 +1708,7 @@ namespace Divide
                             pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate, world);
                         }
                     } break;
+                    default: DIVIDE_UNEXPECTED_CALL();
                 }
             }
             else

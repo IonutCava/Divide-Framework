@@ -55,7 +55,10 @@ namespace Divide
         {
             ThrowingEntity()
             {
-                throw 1;
+                if ( UnitTests::ThrowingDoublesEnabled() )
+                {
+                    throw 1;
+                }
             }
         };
 
@@ -64,7 +67,10 @@ namespace Divide
             ThrowAfterComponentEntity()
             {
                 AddComponent<ConstructionProbeComponent>( 1 );
-                throw 1;
+                if ( UnitTests::ThrowingDoublesEnabled() )
+                {
+                    throw 1;
+                }
             }
         };
 

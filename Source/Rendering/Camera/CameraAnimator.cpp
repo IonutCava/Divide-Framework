@@ -360,6 +360,7 @@ namespace Divide
                         }
                     }
                 } break;
+                default: DIVIDE_UNEXPECTED_CALL();
             }
         }
 
@@ -491,6 +492,7 @@ namespace Divide
             } break;
             case CameraPlayMode::ONCE:
             case CameraPlayMode::COUNT:
+            default:
             {
                 if ( elapsed >= playDuration )
                 {

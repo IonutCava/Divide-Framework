@@ -52,6 +52,7 @@ namespace Divide
                 case PushConstantType::UMAT3:
                 case PushConstantType::UMAT4:
                 case PushConstantType::COUNT:
+                default:
                     break;
             }
 
