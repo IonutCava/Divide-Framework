@@ -357,7 +357,8 @@ records the submit serials of the immediate command contexts when it is retired,
 deletion as soon as those submissions have completed, even while newer uploads are still pending.
 See [Transient deletion and immediate submit serials](gpu-resources.md#transient-deletion-and-immediate-submit-serials)
 for the contract and its budget. Smoke runs log `SCENE_LOAD_DEFERRED_DELETES` after
-`SCENE_LOAD_PRESENTS`, with the Vulkan transient deletion backlog peaks up to the end of the load. OpenGL runs report zeros.
+`SCENE_LOAD_PRESENTS`, with the Vulkan transient deletion backlog peaks up to the end of the load. Backends that record no backlog
+(OpenGL) omit the line.
 
 ### Known limits
 - The startup path is covered by the smoke harness. The runtime switch path (editor scene switch with
