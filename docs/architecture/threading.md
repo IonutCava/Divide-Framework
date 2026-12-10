@@ -68,6 +68,29 @@ completion callbacks. Queue background work that must never be stolen by a
 task wait (such as navmesh generation and region rebuilds) with
 `TaskPriority::DONT_CARE_NO_IDLE`.
 
+Long background work gets its own lane. DDS cache conversions
+(`ImageTools::DDSCache::ConversionPool()`) run on the `LOW_PRIORITY` pool, which
+has 2 to 4 workers depending on the hardware (`ThreadPoolSizing::LowPriorityWorkers`;
+the extra workers come out of the `HIGH_PRIORITY` share, and the memory bound
+is in [Asset pipeline](asset-pipeline.md#block-compression-and-the-dds-cache)), at
+`TaskPriority::DONT_CARE_NO_IDLE`, never on `HIGH_PRIORITY`: that pool runs the
+scene-graph update `Parallel_For` loops, and a frame-thread wait on it would
+otherwise pick up a whole texture encode, or wait for the backlog to drain after
+a scene switch. Work that must not queue behind conversions on `LOW_PRIORITY`
+(deferred scene saves and shader cache driver-binary writes) uses `TaskPriority::HIGH`, which workers and waits take
+before the normal queue. Shutdown calls `ImageTools::DDSCache::CancelWrites()`
+before it drains the pools, so queued conversions finish at once and each
+conversion worker stops within one in-flight step. See
+[Asset pipeline](asset-pipeline.md#block-compression-and-the-dds-cache).
+
+The extra conversion workers cost the frame nothing measurable. On the 32-thread
+development machine (13 `HIGH_PRIORITY` workers against 15 without the extra
+conversion workers) a warm-cache Release WarScene A/B with `-PerfMode`, five
+alternating runs each, gave a median 64-frame-block frame time of 14.56 ms against
+14.58 ms and a median summed `cpuStageMS` of 4.42 ms against 4.36 ms (per-run range
+3.94 to 4.93 ms against 3.92 to 6.41 ms). The reference camera is GPU-bound at
+about 14.5 ms, so the stage CPU time is the sensitive number.
+
 A thread that holds an exclusive resource calls
 `TaskPool::PushParallelForHelperBlock()` and
 `TaskPool::PopParallelForHelperBlock()` around it. While the block is held,

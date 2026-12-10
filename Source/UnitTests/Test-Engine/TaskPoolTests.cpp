@@ -463,19 +463,23 @@ namespace Divide
             U32 _requested;
             U32 _asset;
             U32 _high;
+            U32 _low;
         };
         constexpr std::array cases{
-            TestCase{ 0u,  0u, 4u,  4u },
-            TestCase{ 16u, 0u, 4u,  4u },
-            TestCase{ 17u, 0u, 4u,  4u },
-            TestCase{ 18u, 0u, 5u,  4u },
-            TestCase{ 20u, 0u, 7u,  4u },
-            TestCase{ 21u, 0u, 8u,  4u },
-            TestCase{ 32u, 0u, 8u, 15u },
-            TestCase{ 32u, 4u, 4u, 19u },
-            TestCase{ 32u, 1u, 4u, 19u },
-            TestCase{ 32u, 9u, 8u, 15u },
-            TestCase{ 18u, 8u, 5u,  4u }
+            TestCase{ 0u,  0u, 4u,  4u, 2u },
+            TestCase{ 16u, 0u, 4u,  4u, 2u },
+            TestCase{ 17u, 0u, 4u,  4u, 2u },
+            TestCase{ 18u, 0u, 5u,  4u, 2u },
+            TestCase{ 20u, 0u, 7u,  4u, 2u },
+            TestCase{ 21u, 0u, 8u,  4u, 2u },
+            TestCase{ 24u, 0u, 8u,  6u, 3u },
+            TestCase{ 32u, 0u, 8u, 13u, 4u },
+            TestCase{ 32u, 4u, 4u, 17u, 4u },
+            TestCase{ 32u, 1u, 4u, 17u, 4u },
+            TestCase{ 32u, 9u, 8u, 13u, 4u },
+            TestCase{ 40u, 0u, 8u, 21u, 4u },
+            TestCase{ 128u, 0u, 8u, 109u, 4u },
+            TestCase{ 18u, 8u, 5u,  4u, 2u }
         };
 
         for ( const TestCase& test : cases )
@@ -485,7 +489,9 @@ namespace Divide
             CHECK( counts._asset == test._asset );
             CHECK( counts._highPriority == test._high );
             CHECK( counts._render == RENDER_WORKERS );
-            CHECK( counts._lowPriority == LOW_PRIORITY_WORKERS );
+            CHECK( counts._lowPriority == test._low );
+            CHECK( counts._lowPriority >= MIN_LOW_PRIORITY_WORKERS );
+            CHECK( counts._lowPriority <= MAX_LOW_PRIORITY_WORKERS );
         }
     }
 
