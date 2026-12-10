@@ -1630,7 +1630,12 @@ namespace Divide
 
             ImageTools::ImportOptions options{};
             options._alphaChannelTransparency = false;
-            options._useDDSCache = false;
+            const bool useDDSCache = Texture::UseTextureDDSCache();
+            Attorney::TextureCacheTestAccess::UseTextureDDSCache( false );
+            SCOPE_EXIT
+            {
+                Attorney::TextureCacheTestAccess::UseTextureDDSCache( useDDSCache );
+            };
             ImageTools::ImageData data;
             constexpr U16 halfSize = size / 2u;
             REQUIRE( data.loadFromFile( context, true, halfSize, halfSize, path, "grey_alpha_data.tga", options ) );
