@@ -26,7 +26,7 @@ namespace Divide {
         constexpr bool g_rebuildLightGridEachFrame = false;
     }
 
-Renderer::Renderer(PlatformContext& context)
+Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
     : PlatformContextComponent(context)
 {
     const Configuration& config = context.config();
@@ -43,7 +43,8 @@ Renderer::Renderer(PlatformContext& context)
         cullDescritpor._modules.push_back(computeDescriptor);
 
         ResourceDescriptor<ShaderProgram> cullShaderDesc("lightCull", cullDescritpor );
-        _lightCullComputeShader = CreateResource(cullShaderDesc);
+        cullShaderDesc.waitForReady(false);
+        _lightCullComputeShader = CreateResource(cullShaderDesc, loadTasks);
 
         PipelineDescriptor pipelineDescriptor = {};
         pipelineDescriptor._shaderProgramHandle = _lightCullComputeShader;
@@ -56,7 +57,8 @@ Renderer::Renderer(PlatformContext& context)
         cullDescritpor._modules.push_back(computeDescriptor);
 
         ResourceDescriptor<ShaderProgram> cullShaderDesc("lightCounterReset", cullDescritpor );
-        _lightCounterResetComputeShader = CreateResource(cullShaderDesc);
+        cullShaderDesc.waitForReady(false);
+        _lightCounterResetComputeShader = CreateResource(cullShaderDesc, loadTasks);
 
         PipelineDescriptor pipelineDescriptor = {};
         pipelineDescriptor._shaderProgramHandle = _lightCounterResetComputeShader;
@@ -85,7 +87,9 @@ Renderer::Renderer(PlatformContext& context)
         buildDescritpor._globalDefines.emplace_back( "inverseProjectionMatrix PushData0" );
         buildDescritpor._globalDefines.emplace_back( "viewport ivec4(PushData1[0])" );
         buildDescritpor._globalDefines.emplace_back( "_zPlanes PushData1[1].xy" );
-        _lightBuildClusteredAABBsComputeShader = CreateResource( ResourceDescriptor<ShaderProgram>( "lightBuildClusteredAABBs", buildDescritpor ) );
+        ResourceDescriptor<ShaderProgram> buildShaderDesc( "lightBuildClusteredAABBs", buildDescritpor );
+        buildShaderDesc.waitForReady( false );
+        _lightBuildClusteredAABBsComputeShader = CreateResource( buildShaderDesc, loadTasks );
 
         PipelineDescriptor pipelineDescriptor = {};
         pipelineDescriptor._shaderProgramHandle = _lightBuildClusteredAABBsComputeShader;

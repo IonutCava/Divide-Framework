@@ -80,6 +80,16 @@ queries do not allocate:
   `Jolt.cpp`). Jolt collects all ray and origin-point hits into the scratch
   before taking any body lock, then resolves bodies.
 
+### Selection picking (planned)
+
+[Decision 0015](../decisions/0015-selection-picking.md) replaces the separate
+hover and drag-selection paths with one pick service shared by the editor and
+gameplay. It adds a query-only Jolt selection layer, decides occlusion from
+collision shapes (visible-only by default, no GPU readback), keeps
+`SelectionComponent` for gameplay only, and gives the editor a user-editable
+node-type pick filter. None of it is implemented yet; the behavior above
+remains current.
+
 ## Current state
 
 The Jolt backend now simulates: primitives get real bodies, and flipping a body
@@ -244,6 +254,11 @@ yet fails a run when they are missed.
   grows per frame: the active-body, write-back and wake arrays are reused members of
   `PhysicsJolt`. Caps and temp-allocator size are logged on the PerfMetrics line
   (`bodyCap`, `pairCap`, `contactCap`, `tempAllocatorMiB`).
+- **Scene-graph collision walks:** `SceneGraph::onNodeSpatialChange` walks the graph
+  (`SceneGraphNode::updateCollisions`) only for a node with a rigid body and collisions enabled,
+  at most once per node per fixed step. Shader readiness never reaches it; see
+  [Node event notifications](scene-loading.md#node-event-notifications) and the
+  `[PerfMetrics] sceneGraph` line (`collisionWalks`, `collisionNodesVisited`).
 - **Counters:** with `RenderSmokeTest::PerfModeRequested()`,
   `PhysicsAPIWrapper::presentEnded` logs `[PerfMetrics] physics frames= steps= stepMS
   mean= max= syncMS mean= max= writeBackMS mean= max= bodies= activeBodies= bodyCap=

@@ -182,7 +182,7 @@ namespace Divide
     std::array<RenderTargetID, Config::MAX_REFRACTIVE_PLANAR_NODES_IN_VIEW> RenderTargetNames::REFRACT::PLANAR_OIT = create_array<Config::MAX_REFRACTIVE_PLANAR_NODES_IN_VIEW, RenderTargetID>(INVALID_RENDER_TARGET_ID);
     std::array<RenderTargetID, Config::MAX_REFRACTIVE_CUBE_NODES_IN_VIEW>   RenderTargetNames::REFRACT::CUBE       = create_array<Config::MAX_REFRACTIVE_CUBE_NODES_IN_VIEW, RenderTargetID>(INVALID_RENDER_TARGET_ID);
 
-    ImShaders::ImShaders()
+    ImShaders::ImShaders( std::atomic_uint& loadTasks )
     {
         ShaderModuleDescriptor vertModule = {};
         vertModule._moduleType = ShaderType::VERTEX;
@@ -197,27 +197,27 @@ namespace Divide
         shaderDescriptor._modules.push_back( fragModule );
         {
             ResourceDescriptor<ShaderProgram> immediateModeShader( "ImmediateModeEmulation", shaderDescriptor );
-            immediateModeShader.waitForReady( true );
-            _imShader = CreateResource( immediateModeShader );
+            immediateModeShader.waitForReady( false );
+            _imShader = CreateResource( immediateModeShader, loadTasks );
         }
         {
             shaderDescriptor._globalDefines.emplace_back( "NO_TEXTURE" );
             ResourceDescriptor<ShaderProgram> immediateModeShader( "ImmediateModeEmulation-NoTexture", shaderDescriptor );
-            immediateModeShader.waitForReady( true );
-            _imShaderNoTexture = CreateResource( immediateModeShader );
+            immediateModeShader.waitForReady( false );
+            _imShaderNoTexture = CreateResource( immediateModeShader, loadTasks );
         }
         {
             shaderDescriptor._globalDefines.clear();
             shaderDescriptor._modules.back()._defines.emplace_back( "WORLD_PASS" );
             ResourceDescriptor<ShaderProgram> immediateModeShader( "ImmediateModeEmulation-World", shaderDescriptor );
-            immediateModeShader.waitForReady( true );
-            _imWorldShader = CreateResource( immediateModeShader );
+            immediateModeShader.waitForReady( false );
+            _imWorldShader = CreateResource( immediateModeShader, loadTasks );
         }
         {
             shaderDescriptor._globalDefines.emplace_back( "NO_TEXTURE" );
             ResourceDescriptor<ShaderProgram> immediateModeShader( "ImmediateModeEmulation-World-NoTexture", shaderDescriptor );
-            immediateModeShader.waitForReady( true );
-            _imWorldShaderNoTexture = CreateResource( immediateModeShader );
+            immediateModeShader.waitForReady( false );
+            _imWorldShaderNoTexture = CreateResource( immediateModeShader, loadTasks );
         }
 
 
@@ -225,14 +225,14 @@ namespace Divide
             shaderDescriptor._globalDefines.clear();
             shaderDescriptor._modules.back()._defines.emplace_back( "OIT_PASS" );
             ResourceDescriptor<ShaderProgram> immediateModeShader( "ImmediateModeEmulation-OIT", shaderDescriptor );
-            immediateModeShader.waitForReady( true );
-            _imWorldOITShader = CreateResource( immediateModeShader );
+            immediateModeShader.waitForReady( false );
+            _imWorldOITShader = CreateResource( immediateModeShader, loadTasks );
         }
         {
             shaderDescriptor._modules.back()._defines.emplace_back( "NO_TEXTURE" );
             ResourceDescriptor<ShaderProgram> immediateModeShader( "ImmediateModeEmulation-OIT-NoTexture", shaderDescriptor );
-            immediateModeShader.waitForReady( true );
-            _imWorldOITShaderNoTexture = CreateResource( immediateModeShader );
+            immediateModeShader.waitForReady( false );
+            _imWorldOITShaderNoTexture = CreateResource( immediateModeShader, loadTasks );
         }
     }
 
@@ -1188,6 +1188,7 @@ namespace Divide
                 }
             }
         }
+        const D64 startupShadersBeginUS = Time::App::ElapsedMicroseconds();
         {
             ShaderModuleDescriptor compModule = {};
             compModule._moduleType = ShaderType::COMPUTE;
@@ -1264,7 +1265,7 @@ namespace Divide
             shaderDescriptor._modules.push_back( fragModule );
 
             ResourceDescriptor<ShaderProgram> previewRTShader( "fbPreview", shaderDescriptor );
-            previewRTShader.waitForReady( true );
+            previewRTShader.waitForReady( false );
 
             _renderTargetDraw = CreateResource( previewRTShader, loadTasks );
             _previewRenderTargetColour = _renderTargetDraw;
@@ -1312,6 +1313,7 @@ namespace Divide
                 shaderDescriptorSingle._modules.push_back( fragModule );
 
                 ResourceDescriptor<ShaderProgram> blur( "BoxBlur_Single", shaderDescriptorSingle );
+                blur.waitForReady( false );
                 _blurBoxShaderSingle = CreateResource( blur, loadTasks );
 
                 PipelineDescriptor pipelineDescriptor;
@@ -1328,6 +1330,7 @@ namespace Divide
                 shaderDescriptorLayered._modules.back()._defines.emplace_back( "LAYERED" );
 
                 ResourceDescriptor<ShaderProgram> blur( "BoxBlur_Layered", shaderDescriptorLayered );
+                blur.waitForReady( false );
                 _blurBoxShaderLayered = CreateResource( blur, loadTasks );
 
                 PipelineDescriptor pipelineDescriptor;
@@ -1362,6 +1365,7 @@ namespace Divide
                     shaderDescriptorSingle._globalDefines.emplace_back( "GS_MAX_INVOCATIONS 1" );
 
                     ResourceDescriptor<ShaderProgram> blur( "GaussBlur_Single", shaderDescriptorSingle );
+                    blur.waitForReady( false );
                     _blurGaussianShaderSingle = CreateResource( blur, loadTasks );
 
                     PipelineDescriptor pipelineDescriptor;
@@ -1380,6 +1384,7 @@ namespace Divide
                     shaderDescriptorLayered._globalDefines.emplace_back( Util::StringFormat( "GS_MAX_INVOCATIONS {}", MAX_INVOCATIONS_BLUR_SHADER_LAYERED ) );
 
                     ResourceDescriptor<ShaderProgram> blur( "GaussBlur_Layered", shaderDescriptorLayered );
+                    blur.waitForReady( false );
                     _blurGaussianShaderLayered = CreateResource( blur, loadTasks );
 
                     PipelineDescriptor pipelineDescriptor;
@@ -1391,7 +1396,7 @@ namespace Divide
                 }
             }
             // Create an immediate mode rendering shader that simulates the fixed function pipeline
-            _imShaders = std::make_unique<ImShaders>();
+            _imShaders = std::make_unique<ImShaders>( loadTasks );
         }
         {
             ShaderModuleDescriptor vertModule = {};
@@ -1410,6 +1415,7 @@ namespace Divide
 
             {
                 ResourceDescriptor<ShaderProgram> descriptor3( "display", shaderDescriptor );
+                descriptor3.waitForReady( false );
                 _displayShader = CreateResource( descriptor3, loadTasks );
             
                 PipelineDescriptor pipelineDescriptor = {};
@@ -1428,6 +1434,7 @@ namespace Divide
             {
                 shaderDescriptor._modules.back()._defines.emplace_back( "DEPTH_ONLY" );
                 ResourceDescriptor<ShaderProgram> descriptor3( "display_depth", shaderDescriptor );
+                descriptor3.waitForReady( false );
 
                 _depthShader = CreateResource( descriptor3, loadTasks );
                 PipelineDescriptor pipelineDescriptor = {};
@@ -1464,9 +1471,15 @@ namespace Divide
             _debugGizmoPipelineNoCull = pipelineDesc;
         }
 
-        _renderer = std::make_unique<Renderer>( context() );
+        _renderer = std::make_unique<Renderer>( context(), loadTasks );
 
+        const D64 startupShadersQueuedUS = Time::App::ElapsedMicroseconds();
         WAIT_FOR_CONDITION( loadTasks.load() == 0 );
+        const D64 startupShadersEndUS = Time::App::ElapsedMicroseconds();
+        Console::printfn( "Startup shaders: queued in {:.2f} ms, waited {:.2f} ms, total {:.2f} ms",
+                          ( startupShadersQueuedUS - startupShadersBeginUS ) / 1000.,
+                          ( startupShadersEndUS - startupShadersQueuedUS ) / 1000.,
+                          ( startupShadersEndUS - startupShadersBeginUS ) / 1000. );
         if ( ResourceCache::Inspect( _previewDepthMapShader )._state != ResourceState::RES_LOADED )
         {
             Console::errorfn( LOCALE_STR( "ERROR_STARTUP_SHADER_LOAD_FAILED" ), "fbPreviewLinearDepth" );
