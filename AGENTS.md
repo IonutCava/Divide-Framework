@@ -97,6 +97,7 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | Rendering stages, command submission, lighting, and feature integration | [Rendering](docs/architecture/rendering.md) |
 | View pass order, alpha-tested cutouts, and transparency | [Rendering](docs/architecture/rendering.md#view-pass-order-and-transparency) |
 | Renderer profiling and frame-time investigations | [Performance diagnosis](docs/architecture/rendering.md#performance-diagnosis) |
+| RenderDoc frame captures, scripted capture analysis, and choosing captures over screenshots | [Frame capture diagnosis](docs/architecture/rendering.md#frame-capture-diagnosis-with-renderdoc) |
 | Supervised graphics smoke tests and GPU recovery | [Rendering smoke diagnosis](docs/architecture/rendering.md#framework-smoke-diagnosis), [GPU resources](docs/architecture/gpu-resources.md#vulkan-smoke-readback-and-recovery) |
 | Clustered decals, decal culling, channel blending, and runtime spawning (planned) | [Decals](docs/architecture/decals.md) |
 | Parallax occlusion mapping, height data, silhouettes, and pixel depth offset (planned) | [Parallax occlusion mapping](docs/architecture/parallax.md) |

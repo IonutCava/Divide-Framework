@@ -464,7 +464,7 @@ namespace Divide
         }
 
         formatOut = header._format;
-        return payload;
+        return file.subspan( sizeof( BinaryHeader ) );
     }
 
     bool ShaderCache::ReadBinary( const ResourcePath& directory, const std::string_view fileName, vector<Byte>& fileOut )
@@ -1443,11 +1443,10 @@ namespace Divide
         {
             // Unloading unregisters the program under the exclusive lock, so it stays alive while this shared lock is held
             SharedLock<SharedMutex> lock( s_programLock );
-            if ( eastl::find( s_shaderPrograms.begin(), s_shaderPrograms.end(), program ) == s_shaderPrograms.end() )
+            if ( eastl::find( s_shaderPrograms.begin(), s_shaderPrograms.end(), program ) != s_shaderPrograms.end() )
             {
-                return INVALID_HANDLE<ShaderProgram>;
+                programRef = ResourceCache::RetainResource<ShaderProgram>( program );
             }
-            programRef = ResourceCache::RetainResource<ShaderProgram>( program );
         }
 
         return programRef;

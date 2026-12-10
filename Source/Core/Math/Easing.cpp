@@ -108,7 +108,8 @@ namespace Divide
                 const EaseCurve defaultCurve{};
                 return CubicBezierEase( defaultCurve._controlPoint1, defaultCurve._controlPoint2, x );
             }
-            case EaseType::COUNT: break;
+            case EaseType::COUNT:
+            default: break;
         }
 
         return x;

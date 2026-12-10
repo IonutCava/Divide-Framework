@@ -8,31 +8,22 @@
 
 #include "Platform/File/Headers/FileManagement.h"
 
-#include <cstdio>
-#include <atomic>
-#include <cstdint>
-#include <string>
-
-#if defined(_WIN32)
-#include <process.h>
-#else
-#include <unistd.h>
-#endif
-
 namespace Divide::AI::Navigation
 {
-    inline ResourcePath MakeTemporaryFilePath( const ResourcePath& finalPath )
+    struct FileCloser
     {
-        static std::atomic_uint64_t sequence = 0u;
-#if defined(_WIN32)
-        const std::uint64_t processId = static_cast<std::uint64_t>( _getpid() );
-#else
-        const std::uint64_t processId = static_cast<std::uint64_t>( getpid() );
-#endif
-        const std::uint64_t writeId = sequence.fetch_add( 1u, std::memory_order_relaxed );
+        void operator()( FILE* file ) const noexcept
+        {
+            if ( file != nullptr )
+            {
+                std::fclose( file );
+            }
+        }
+    };
+    using FilePtr = std::unique_ptr<FILE, FileCloser>;
 
-        return finalPath + ( ".tmp." + std::to_string( processId ) + "." + std::to_string( writeId ) );
-    }
+    /// Returns a sibling of `finalPath` that is unique to this process and call.
+    [[nodiscard]] ResourcePath MakeTemporaryFilePath( const ResourcePath& finalPath );
 
     /// Writes `finalPath` through a temporary sibling file. The final file is only replaced after
     /// `writeFn(FILE*)` returned true and the temporary file was flushed and closed successfully.
