@@ -27,7 +27,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - The menu bar's sun, moon and monitor buttons select Divide Light, Divide Dark
   and System. Editor Options offers the same three choices.
   `Editor.xml` saves the selected `theme` by name, including System. Old numeric
-  settings and missing or unrecognised names default to Divide Dark.
+  settings and missing or unrecognised names default to System.
 - `Editor::init` reads `SDL_GetSystemTheme` on the main thread after SDL video starts.
   `Application::onSDLEvent` queues a refresh on `SDL_EVENT_SYSTEM_THEME_CHANGED`.
   `Application::step` reads SDL's preference on the main thread.

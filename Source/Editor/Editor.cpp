@@ -193,7 +193,7 @@ namespace Divide
         , FrameListener( "Editor", context.kernel().frameListenerMgr(), 9999 )
         , _editorUpdateTimer( Time::ADD_TIMER( "Editor Update Timer" ) )
         , _editorRenderTimer( Time::ADD_TIMER( "Editor Render Timer" ) )
-        , _currentTheme( theme )
+        , _currentTheme( theme >= 0 && theme < EditorTheme::COUNT ? theme : EditorTheme::SYSTEM )
     {
 #if defined(ENABLE_MIMALLOC)
         ImGui::SetAllocatorFunctions( ImGuiCustom::g_ImAllocatorAllocFunc,

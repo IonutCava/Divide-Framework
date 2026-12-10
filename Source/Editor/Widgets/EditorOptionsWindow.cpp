@@ -125,7 +125,7 @@ namespace Divide {
         if (ImGui::Button("Defaults", ImVec2(120, 0)))
         {
             _changeCount = 0u;
-            Attorney::EditorOptionsWindow::setTheme(_context.editor(), EditorTheme::DIVIDE_DARK);
+            Attorney::EditorOptionsWindow::setTheme(_context.editor(), EditorTheme::SYSTEM);
         }
         ImGui::End();
 

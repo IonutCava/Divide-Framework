@@ -82,16 +82,16 @@ namespace Divide
                     return index;
                 }
             }
-            return DIVIDE_DARK;
+            return SYSTEM;
         }
 
         [[nodiscard]] constexpr I32 Resolve( const I32 selection, const SDL_SystemTheme systemTheme ) noexcept
         {
-            if ( selection == SYSTEM )
+            if ( selection != DIVIDE_LIGHT && selection != DIVIDE_DARK )
             {
                 return systemTheme == SDL_SYSTEM_THEME_LIGHT ? DIVIDE_LIGHT : DIVIDE_DARK;
             }
-            return selection >= 0 && selection < COUNT ? selection : DIVIDE_DARK;
+            return selection;
         }
     }
 
@@ -232,7 +232,7 @@ namespace Divide
         };
 
     public:
-        explicit Editor( PlatformContext& context, I32 theme = EditorTheme::DIVIDE_DARK );
+        explicit Editor( PlatformContext& context, I32 theme = EditorTheme::SYSTEM );
         ~Editor() override;
 
         [[nodiscard]] bool init( const vec2<U16> renderResolution );
@@ -431,7 +431,7 @@ namespace Divide
         U32            _stepQueue = 1u;
         F32            _queuedDPIValue = -1.f;
         bool           _simulationPaused = true;
-        I32            _currentTheme = EditorTheme::DIVIDE_DARK;
+        I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;
         std::atomic<SDL_SystemTheme> _systemTheme{ SDL_SYSTEM_THEME_UNKNOWN };
         bool           _showSampleWindow = false;
