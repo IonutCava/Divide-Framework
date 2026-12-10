@@ -907,6 +907,7 @@ set ( UTILITY_SOURCE_HEADERS Utility/Headers/Colours.h
                              Utility/Headers/ImageTools.h
                              Utility/Headers/ImageToolsFwd.h
                              Utility/Headers/Localization.h
+                             Utility/Headers/SourceIndex.h
                              Utility/Headers/StateTracker.h
                              Utility/Headers/TextLabel.h
                              Utility/Headers/TextureCompression.h
@@ -920,6 +921,7 @@ set( UTILITY_SOURCE Utility/Colours.cpp
                     Utility/EASTLImport.cpp
                     Utility/ImageTools.cpp
                     Utility/Localization.cpp
+                    Utility/SourceIndex.cpp
                     Utility/TextLabel.cpp
                     Utility/TextureCompression.cpp
                     Utility/XMLNode.cpp

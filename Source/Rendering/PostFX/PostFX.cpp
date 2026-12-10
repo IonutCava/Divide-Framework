@@ -63,7 +63,6 @@ namespace Divide
 
         TextureDescriptor texDescriptor{};
         texDescriptor._textureOptions._isNormalMap = true;
-        texDescriptor._textureOptions._useDDSCache = true;
         texDescriptor._textureOptions._outputSRGB = false;
         texDescriptor._textureOptions._alphaChannelTransparency = false;
 

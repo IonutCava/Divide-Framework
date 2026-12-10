@@ -33,6 +33,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_MESH_IMPORTER_H_
 #define DVD_MESH_IMPORTER_H_
 
+#include "Core/Headers/ByteBuffer.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
@@ -66,6 +67,8 @@ namespace Divide {
     class VertexBuffer;
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
+        /// Bump when the geometry cache layout changes
+        constexpr U16 GEOMETRY_CACHE_VERSION = 7u;
 
         struct TextureEntry {
             bool serialize(ByteBuffer& dataOut) const;
@@ -77,7 +80,6 @@ namespace Divide {
             // Only Albedo/Diffuse should be sRGB
             // Normals, specular, etc should be in linear space
             PROPERTY_RW(bool, srgb, false);
-            PROPERTY_RW(bool, useDDSCache, false);
             PROPERTY_RW(bool, isNormalMap, false);
             PROPERTY_RW(bool, alphaForTransparency, false);
             PROPERTY_RW(TextureWrap, wrapU, TextureWrap::REPEAT);
@@ -152,16 +154,23 @@ namespace Divide {
 
             bool saveToFile(PlatformContext& context, const ResourcePath& path, std::string_view fileName);
             bool loadFromFile(PlatformContext& context, const ResourcePath& path, std::string_view fileName);
+            /// Combined content hash of every file the importer opened. False when any of them cannot be read
+            [[nodiscard]] bool hashSourceFiles( U64& hashOut ) const;
 
             PROPERTY_RW(Str<256>, modelName);
             Divide::MeshNodeData _nodeData;
             PROPERTY_RW(ResourcePath, modelPath);
             string _cacheName;
             vector<SubMeshData> _subMeshData;
+            /// Every file the importer opened, relative to the model directory
+            vector<string> _sourceFiles;
+            /// Animation cache that matched the geometry cache, positioned after its header
+            ByteBuffer _animationCache;
             vector<std::unique_ptr<AnimEvaluator>> _animations;
             Bone_uptr _skeleton = nullptr;
             VertexBuffer_uptr _vertexBuffer = nullptr;
             size_t _animationCount{0u};
+            U64 _sourceHash{0u};
             float3 _importRotationDegrees{0.f};
             F32 _importScale{1.f};
             // Was it loaded from file, or just created?
