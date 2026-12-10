@@ -64,7 +64,6 @@ namespace Divide {
         WORLD_AO,
         SHADOW_PENUMBRA,
         VOLUMETRIC_SCATTERING,
-        DECAL_HEATMAP,
         COUNT
     };
     namespace Names {
@@ -98,7 +97,6 @@ namespace Divide {
             "WORLD_AO",
             "SHADOW_PENUMBRA",
             "VOLUMETRIC_SCATTERING",
-            "DECAL_HEATMAP",
             "NONE"
         };
     };
