@@ -719,29 +719,38 @@ void SceneGraphNode::getAllNodes(vector<SceneGraphNode*>& nodeList)
 
 void SceneGraphNode::destroyChild(const I64 guid)
 {
-    bool removed = false;
+    SceneGraphNode* child = nullptr;
     {
         LockGuard<SharedMutex> w_lock(_children._lock);
         for (auto it = _children._data.begin(); it != _children._data.end(); ++it)
         {
             if ((*it)->getGUID() == guid)
             {
-                _sceneGraph->destroySceneGraphNode(*it);
-                if (*it == nullptr)
-                {
-                    _children._data.erase(it);
-                    _children._count = to_U32(_children._data.size());
-                    removed = true;
-                }
+                child = *it;
+                _children._data.erase(it);
+                _children._count = to_U32(_children._data.size());
                 break;
             }
         }
     }
-    if (removed)
+    if (child == nullptr)
     {
-        invalidateAggregateBounds();
-        invalidateRelationshipCache();
+        return;
     }
+
+    // Destroyed outside the lock: destruction callbacks, such as the selection reset, read this node's children
+    SceneGraphNode* const detached = child;
+    _sceneGraph->destroySceneGraphNode(child);
+    if (child != nullptr)
+    {
+        LockGuard<SharedMutex> w_lock(_children._lock);
+        _children._data.push_back(detached);
+        _children._count = to_U32(_children._data.size());
+        return;
+    }
+
+    invalidateAggregateBounds();
+    invalidateRelationshipCache();
 }
 
 void SceneGraphNode::invalidateAggregateBounds()
