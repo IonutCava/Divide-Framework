@@ -1747,6 +1747,8 @@ namespace Divide
         {
             set.clear();
         }
+        // The camera block binding was just cleared. A frame that never sets a camera (loading frames) still draws with it.
+        _gpuBlock._camNeedsUpload = true;
 
         if ( _queuedScreenSampleChange != s_invalidQueueSampleCount )
         {
@@ -1790,6 +1792,7 @@ namespace Divide
 
         bool splashScenePresented = false;
         bool presentSucceeded = false;
+        lastFramePresented( false );
         {
             Attorney::AllocationTrackerGFX::ScopedPresentationResume allocPresentResume{};
             const Memory::ScopedAllocationTag presentTag{ Memory::AllocationPhase::PRESENTATION };
@@ -1825,6 +1828,7 @@ namespace Divide
 
             Memory::EndFrameRingSlot( to_U8( FrameCount() % Config::MAX_FRAMES_IN_FLIGHT ) );
             presentSucceeded = context().app().windowManager().flushWindow();
+            lastFramePresented( presentSucceeded );
         }
         _debugViews.releaseRetired();
 

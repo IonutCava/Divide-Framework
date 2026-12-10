@@ -70,7 +70,7 @@ namespace Divide::Networking
 
     bool Connection::waitUntilClosed(const std::chrono::steady_clock::time_point deadline)
     {
-        std::unique_lock lock(_closeMutex);
+        UniqueLock<Mutex> lock(_closeMutex);
         return _closeCv.wait_until(lock, deadline, [this]() { return _closed; });
     }
 
@@ -84,7 +84,7 @@ namespace Divide::Networking
         boost::system::error_code ignored;
         _socket.close(ignored);
         {
-            std::lock_guard lock(_closeMutex);
+            LockGuard<Mutex> lock(_closeMutex);
             _closed = true;
         }
         _closeCv.notify_all();

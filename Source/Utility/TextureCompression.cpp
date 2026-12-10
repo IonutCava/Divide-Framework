@@ -34,7 +34,8 @@ namespace Divide::ImageTools
                 case BlockFormat::BC4: return basisu::texture_format::cBC4;
                 case BlockFormat::BC5: return basisu::texture_format::cBC5;
                 case BlockFormat::BC7: return basisu::texture_format::cBC7;
-                case BlockFormat::COUNT: break;
+                case BlockFormat::COUNT:
+                default: break;
             }
             return basisu::texture_format::cInvalidTextureFormat;
         }
@@ -46,7 +47,8 @@ namespace Divide::ImageTools
                 case MipMapFilter::BOX: return "box";
                 case MipMapFilter::TRIANGLE: return "tent";
                 case MipMapFilter::KAISER:
-                case MipMapFilter::COUNT: break;
+                case MipMapFilter::COUNT:
+                default: break;
             }
             return "kaiser";
         }
@@ -232,7 +234,8 @@ namespace Divide::ImageTools
                         bc7e_scalar::bc7e_compress_blocks( count, bc7Blocks.data(), reinterpret_cast<const uint32_t*>(texels), &params );
                         std::memcpy( destination, bc7Blocks.data(), to_size( count ) * blockBytes );
                     } break;
-                    case BlockFormat::COUNT: DIVIDE_UNEXPECTED_CALL(); break;
+                    case BlockFormat::COUNT:
+                    default: DIVIDE_UNEXPECTED_CALL();
                 }
             }
             return true;
@@ -263,7 +266,8 @@ namespace Divide::ImageTools
             case BlockFormat::BC4: return GFXImageFormat::BC4u;
             case BlockFormat::BC5: return GFXImageFormat::BC5u;
             case BlockFormat::BC7:
-            case BlockFormat::COUNT: break;
+            case BlockFormat::COUNT:
+            default: break;
         }
         return GFXImageFormat::BC7;
     }
@@ -285,7 +289,8 @@ namespace Divide::ImageTools
             case ImageOutputFormat::BC2:
             case ImageOutputFormat::BC6:
             case ImageOutputFormat::BC3_RGBM:
-            case ImageOutputFormat::COUNT: break;
+            case ImageOutputFormat::COUNT:
+            default: break;
         }
         fellBackOut = true;
         return BlockFormat::BC7;

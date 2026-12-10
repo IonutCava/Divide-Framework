@@ -21,8 +21,27 @@
 
 #include <SimpleIni.h>
 
+#if defined(IS_WINDOWS_BUILD)
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
 namespace Divide::AI::Navigation
 {
+    ResourcePath MakeTemporaryFilePath( const ResourcePath& finalPath )
+    {
+        static std::atomic<U64> s_sequence{ 0u };
+#if defined(IS_WINDOWS_BUILD)
+        const U64 processId = to_U64( _getpid() );
+#else
+        const U64 processId = to_U64( getpid() );
+#endif
+        const U64 writeId = s_sequence.fetch_add( 1u, std::memory_order_relaxed );
+
+        return finalPath + ( ".tmp." + std::to_string( processId ) + "." + std::to_string( writeId ) );
+    }
+
     namespace
     {
         template<typename T>
@@ -1137,7 +1156,7 @@ namespace Divide::AI::Navigation
 
         // The .nm file is an optimisation: reuse it when valid, otherwise rebuild Detour tiles from the layers.
         const string sourceFile = getCacheFilePath(nodeName, "nm").string();
-        std::unique_ptr<FILE, decltype(&std::fclose)> fp(std::fopen(sourceFile.c_str(), "rb"), &std::fclose);
+        FilePtr fp(std::fopen(sourceFile.c_str(), "rb"));
         if (fp)
         {
             NavMeshSetHeader header{};
