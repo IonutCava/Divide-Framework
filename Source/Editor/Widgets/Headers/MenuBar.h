@@ -66,7 +66,7 @@ namespace Divide
         void drawDebugMenu(bool modifierPressed);
         void drawHelpMenu(bool modifierPressed);
         void drawTitleBand();
-        void drawTitleBandControls();
+        void drawTitleBandControls( bool readOnly );
         void drawAboutDialog();
         void spawnDebugObject(DebugObject object, bool modifierPressed) const;
 

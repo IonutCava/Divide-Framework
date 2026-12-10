@@ -75,8 +75,11 @@ outside the engine.
   `Config::Window::CUSTOM_CHROME_RESIZE_BORDER` wide along its edges, and moves the
   window when the area set with `DisplayWindow::customChromeDragArea` is dragged.
 - The editor's menu bar owns that drag area and the minimise, maximise/restore and
-  quit buttons (see [Editor windows](editor.md#menu-bar)). With the editor closed
-  there is no drag area: the game window can be resized but not moved by mouse.
+  quit buttons (see [Editor windows](editor.md#menu-bar)). With the editor closed,
+  or in builds without the editor, there is no drag area and there are no window
+  buttons: the window can be resized by its edges, but moving, minimising and closing
+  it is left to the keyboard, the operating system or the game's own UI. Set
+  `windowTitleBar` to keep the operating system controls.
 - The window title is always the framework name. Build, renderer, scene and frame
   statistics go to `Kernel::frameStatus()`, which the editor shows in its menu bar.
 - `DisplayWindow::maximized()` follows `SDL_EVENT_WINDOW_MAXIMIZED` and

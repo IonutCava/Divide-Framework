@@ -192,7 +192,7 @@ namespace Divide
             drawPostFXMenu( modifierPressed );
             drawDebugMenu( modifierPressed );
             drawHelpMenu( modifierPressed );
-            drawTitleBandControls();
+            drawTitleBandControls( readOnly );
 
             ImGui::EndMainMenuBar();
 
@@ -686,7 +686,7 @@ namespace Divide
     }
 
     // Drawn after the menus: the status text centred on the top row, and on a borderless window the quit button and the drag area.
-    void MenuBar::drawTitleBandControls()
+    void MenuBar::drawTitleBandControls( const bool readOnly )
     {
         ImGuiWindow* window = ImGui::GetCurrentWindow();
         const ImRect bar = window->MenuBarRect();
@@ -697,11 +697,17 @@ namespace Divide
         window->ClipRect.Max.y = _menuBarClipBottom;
 
         DisplayWindow& mainWindow = _context.mainWindow();
-        const bool customChrome = _isMainMenu && mainWindow.customChrome();
+        const bool customChrome = _isMainMenu && mainWindow.customChrome() && mainWindow.type() == WindowType::WINDOW;
 
         F32 controlsStart = bar.Max.x;
         if ( customChrome )
         {
+            // Without an OS title bar these are the only window controls, so they stay usable while the editor is read-only.
+            if ( readOnly )
+            {
+                ImGui::EndDisabled();
+            }
+
             const ImVec2 buttonSize( fontSize * 2.8f, barHeight );
             const auto chromeButton = [&]( const char* id, const char* glyph, const char* tooltip, const ImVec4& hoverColour )
             {
@@ -736,6 +742,11 @@ namespace Divide
             if ( chromeButton( "##MinimizeButton", ICON_FK_WINDOW_MINIMIZE, "Minimise", ImGui::GetStyleColorVec4( ImGuiCol_ButtonHovered ) ) )
             {
                 mainWindow.minimized( true );
+            }
+
+            if ( readOnly )
+            {
+                ImGui::BeginDisabled();
             }
         }
 
@@ -846,11 +857,34 @@ namespace Divide
 
         if ( customChrome )
         {
-            // The empty stretch between the menus and the quit button moves the window.
-            mainWindow.customChromeDragArea( Rect<I32>{ to_I32( menusEnd - bar.Min.x ),
-                                                       0,
-                                                       to_I32( std::max( controlsStart - menusEnd, 0.f ) ),
-                                                       to_I32( barHeight ) } );
+            // The empty stretch between the menus and the quit button moves the window, unless a popup or a floating
+            // window covers part of it: the OS would take those clicks as a window drag before ImGui sees them.
+            const ImRect dragArea( menusEnd, bar.Min.y, std::max( controlsStart, menusEnd ), bar.Max.y );
+            bool dragAreaCovered = false;
+            for ( const ImGuiWindow* other : ImGui::GetCurrentContext()->Windows )
+            {
+                if ( other == window || !other->Active || other->Hidden ||
+                     (other->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_NoBringToFrontOnFocus)) != 0 )
+                {
+                    continue;
+                }
+                if ( other->Rect().Overlaps( dragArea ) )
+                {
+                    dragAreaCovered = true;
+                    break;
+                }
+            }
+
+            mainWindow.customChromeDragArea( dragAreaCovered
+                                             ? Rect<I32>{}
+                                             : Rect<I32>{ to_I32( dragArea.Min.x - bar.Min.x ),
+                                                          0,
+                                                          to_I32( dragArea.GetWidth() ),
+                                                          to_I32( barHeight ) } );
+        }
+        else if ( _isMainMenu )
+        {
+            mainWindow.customChromeDragArea( {} );
         }
     }
 

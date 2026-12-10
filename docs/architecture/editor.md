@@ -39,11 +39,13 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   measured GPU frame time. A red `CPU` beside a green `GPU` means the CPU limits the
   frame. Each number is right-aligned in a slot sized from the widest digit, so the
   line does not change width as the values change.
-- When the main window has no operating system title bar it also draws the minimise,
-  maximise/restore and quit buttons on the right and reports the empty stretch
-  between the menus and those buttons as the window's drag area (see
-  [Window modes](window-modes.md#title-bar-and-custom-chrome)). Quit asks the same
-  question as File > Quit.
+- When the main window is windowed without an operating system title bar it also
+  draws the minimise, maximise/restore and quit buttons on the right, enabled even
+  while the editor is read-only, and reports the empty stretch between the menus and
+  those buttons as the window's drag area (see
+  [Window modes](window-modes.md#title-bar-and-custom-chrome)). While a popup or a
+  floating editor window overlaps that stretch the drag area is empty, so clicks on
+  them reach Dear ImGui. Quit asks the same question as File > Quit.
 - Dear ImGui opens a menu's dropdown just below the menu bar's clip rectangle, which
   would be under the whole band. `MenuBar::drawTitleBand` ends that rectangle under the
   label row while the menus are submitted, and `MenuBar::drawTitleBandControls` restores
