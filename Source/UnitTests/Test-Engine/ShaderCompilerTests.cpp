@@ -2154,8 +2154,9 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         // Host shaders that call every function in both atoms, so none of them can be compiled away unchecked.
         constexpr char fragmentHost[] = R"(
             #include "decalMath.cmn"
-            #include "parallax.frag"
             layout(binding = 0) uniform sampler2DArray decalTextures;
+            #define PARALLAX_HEIGHT_ARRAY decalTextures
+            #include "parallax.frag"
             layout(location = 0) in vec4 row0;
             layout(location = 1) in vec4 row1;
             layout(location = 2) in vec4 row2;
@@ -2176,8 +2177,26 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 const vec3 normal = normalize(normalAndTime.xyz);
                 const DecalTangentFrame frame = DecalBuildTangentFrame(normal, DecalAxis(row0), DecalAxis(row1));
                 const vec3 viewTS = normalize(vec3(dot(frame._tangent, -positionW), dot(frame._bitangent, -positionW), dot(normal, -positionW)));
-                const vec2 uv = ParallaxOcclusionUV(decalTextures, positionAndLayer.w, vec4(0.f, 0.f, 0.f, 1.f),
-                                                    DecalSubRectUV(DecalBoxUV(local), sheetCell), dUVdx, dUVdy, viewTS, 0.05f, 4, 16);
+                parallaxLayer = positionAndLayer.w;
+                parallaxChannel = vec4(0.f, 0.f, 0.f, 1.f);
+                ParallaxRay ray;
+                ray._uvBounds = vec4(sheetCell.z, sheetCell.w, sheetCell.z + sheetCell.x, sheetCell.w + sheetCell.y);
+                ray._uv = DecalSubRectUV(DecalBoxUV(local), sheetCell);
+                ray._dUVdx = dUVdx;
+                ray._dUVdy = dUVdy;
+                ray._shift = ParallaxShiftUV(viewTS, vec2(4.f, 1.f), 0.05f);
+                ray._curvature = ParallaxCurvatureToRay(vec2(1.f), vec2(1.f), 0.05f);
+                const float fade = ParallaxDistanceFade(length(positionW), 15.f, 25.f);
+                ray._steps = ParallaxStepCount(abs(viewTS.z), fade, 4, 16);
+                ray._flags = PARALLAX_FLAG_CLIP_UV | PARALLAX_FLAG_CURVED;
+                const ParallaxHit hit = ParallaxMarch(ray);
+                if (hit._clipped)
+                {
+                    discard;
+                }
+                const float shadow = ParallaxShadow(ray, hit, ParallaxShiftUV(normalize(vec3(0.3f, 0.2f, 0.9f)), vec2(1.f), 0.05f), 8);
+                const vec2 uv = ParallaxReconstructUV(ray._uv, ray._shift, hit._t);
+                const float depthOffset = ParallaxDepthOffsetView(hit._t, 0.05f, viewTS);
                 const vec4 texel = textureGrad(decalTextures, vec3(uv, positionAndLayer.w), dUVdx, dUVdy);
                 const float weight = texel.a * DecalAngleFade(normal, DecalAxis(row2), 0.8f, 0.2f) *
                                      DecalRangeFade(length(positionW), 20.f, 40.f) *
@@ -2185,7 +2204,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 const vec3 blendedNormal = DecalBlendNormal(frame, normalize(texel.xyz * 2.f - 1.f), weight);
                 const DecalChannel3 albedo = DecalFold3(DecalChannel3Identity(), texel.rgb, weight, DECAL_BLEND_MULTIPLY);
                 const DecalChannel1 roughness = DecalFold1(DecalChannel1Identity(), texel.b, weight, DECAL_BLEND_ALPHA);
-                colourOut = vec4(DecalApply3(albedo, blendedNormal), DecalApply1(roughness, 0.5f));
+                colourOut = vec4(DecalApply3(albedo, blendedNormal) * shadow, DecalApply1(roughness, 0.5f) + depthOffset);
             }
         )";
         constexpr char computeHost[] = R"(
@@ -2228,6 +2247,98 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 REQUIRE( compiled );
                 CHECK_FALSE( spirv.empty() );
             }
+        }
+    }
+
+    TEST_CASE( "The parallax march template include instantiates twice with different hooks for both rendering backends", "[shader][parallax][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+
+        string diagnostics;
+        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::ERR )
+            {
+                diagnostics.append( entry._text );
+            }
+        } );
+        SCOPE_EXIT
+        {
+            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
+            CHECK( unbound );
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+        };
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+
+        // The standard instantiation reads one array layer. The second reads a procedural field blended with a plain
+        // texture, the shape a terrain hook takes, and keeps its state in file-scope variables.
+        constexpr char fragmentHost[] = R"(
+            layout(binding = 0) uniform sampler2DArray heightTextures;
+            layout(binding = 1) uniform sampler2D blendTexture;
+            #define PARALLAX_HEIGHT_ARRAY heightTextures
+            #include "parallax.frag"
+
+            float blendWeight = 0.5f;
+            #define PARALLAX_MARCH_NAME BlendedMarch
+            #define PARALLAX_SHADOW_NAME BlendedShadow
+            #define PARALLAX_SAMPLE_HEIGHT(UV, DX, DY) mix(textureGrad(blendTexture, UV, DX, DY).r, 0.5f + 0.5f * sin(UV.x * 40.f), blendWeight)
+            #include "parallaxMarch.cmn"
+
+            layout(location = 0) in vec4 uvAndGradient;
+            layout(location = 1) in vec4 viewAndLight;
+            layout(location = 0) out vec4 colourOut;
+            void main()
+            {
+                const vec3 viewTS = normalize(viewAndLight.xyz);
+                ParallaxRay ray;
+                ray._uvBounds = vec4(0.f, 0.f, 1.f, 1.f);
+                ray._uv = uvAndGradient.xy;
+                ray._dUVdx = dFdx(uvAndGradient.xy);
+                ray._dUVdy = dFdy(uvAndGradient.xy);
+                ray._shift = ParallaxShiftUV(viewTS, vec2(1.f), 0.05f);
+                ray._curvature = vec2(0.f);
+                ray._steps = 12;
+                ray._flags = 0u;
+                const vec2 lightShift = ParallaxShiftUV(normalize(vec3(viewAndLight.w, 0.2f, 0.9f)), vec2(1.f), 0.05f);
+
+                parallaxLayer = uvAndGradient.z;
+                parallaxChannel = vec4(1.f, 0.f, 0.f, 0.f);
+                const ParallaxHit meshHit = ParallaxMarch(ray);
+                const float meshShadow = ParallaxShadow(ray, meshHit, lightShift, 4);
+
+                blendWeight = uvAndGradient.w;
+                const ParallaxHit blendedHit = BlendedMarch(ray);
+                const float blendedShadow = BlendedShadow(ray, blendedHit, lightShift, 4);
+                colourOut = vec4(meshHit._uv * meshShadow, blendedHit._uv * blendedShadow);
+            }
+        )";
+
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            CAPTURE( api );
+            string source = fragmentHost;
+            eastl::vector_set<U64> atoms;
+            diagnostics.clear();
+            Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
+            INFO( diagnostics.c_str() );
+            REQUIRE_FALSE( source.empty() );
+            CHECK( atoms.contains( _ID( "parallax.frag" ) ) );
+            CHECK( atoms.contains( _ID( "parallaxMarch.cmn" ) ) );
+            CHECK( atoms.contains( _ID( "parallaxMath.cmn" ) ) );
+
+            source.insert( 0, "#version 460 core\n" );
+            std::vector<unsigned int> spirv;
+            diagnostics.clear();
+            const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, source.c_str(), spirv, api );
+            INFO( diagnostics.c_str() );
+            REQUIRE( compiled );
+            CHECK_FALSE( spirv.empty() );
         }
     }
 

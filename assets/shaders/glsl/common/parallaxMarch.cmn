@@ -1,0 +1,129 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+// Template include with no include guard: every include generates one march and one shadow march. Define these before
+// each include; the include undefines them at its end.
+//
+//   PARALLAX_MARCH_NAME                  name of the generated march function
+//   PARALLAX_SHADOW_NAME                 name of the generated shadow function
+//   PARALLAX_SAMPLE_HEIGHT(UV, DX, DY)   the height at UV (1 is the surface), with textureGrad-style gradients
+//
+// Written in the subset of GLSL that is also valid C++, like parallaxMath.cmn.
+
+#ifndef _PARALLAX_MARCH_TYPES_CMN_
+#define _PARALLAX_MARCH_TYPES_CMN_
+
+#include "parallaxMath.cmn"
+
+#define PARALLAX_FLAG_CLIP_UV 1u
+#define PARALLAX_FLAG_CURVED 2u
+
+struct ParallaxRay
+{
+    vec4 _uvBounds;
+    vec2 _uv;
+    vec2 _dUVdx;
+    vec2 _dUVdy;
+    vec2 _shift;
+    vec2 _curvature;
+    int _steps;
+    uint _flags;
+};
+
+struct ParallaxHit
+{
+    vec2 _uv;
+    float _t;
+    bool _clipped;
+};
+
+// How far the quadric z = cu * du^2 + cv * dv^2 lies below the tangent plane at a UV offset from the ray start.
+float ParallaxSurfaceDropAtOffset(const ParallaxRay ray, const vec2 uvOffset)
+{
+    return ray._curvature.x * uvOffset.x * uvOffset.x + ray._curvature.y * uvOffset.y * uvOffset.y;
+}
+
+float ParallaxSurfaceDrop(const ParallaxRay ray, const float depth)
+{
+    return ParallaxSurfaceDropAtOffset(ray, vec2(ray._shift.x * depth, ray._shift.y * depth));
+}
+
+#endif //_PARALLAX_MARCH_TYPES_CMN_
+
+ParallaxHit PARALLAX_MARCH_NAME(const ParallaxRay ray)
+{
+    ParallaxHit hit;
+    hit._uv = ray._uv;
+    hit._t = 0.f;
+    hit._clipped = false;
+    if (ray._steps <= 0)
+    {
+        return hit;
+    }
+
+    const bool clipUV = (ray._flags & PARALLAX_FLAG_CLIP_UV) != 0u;
+    const bool curved = (ray._flags & PARALLAX_FLAG_CURVED) != 0u;
+    const float layerStep = 1.f / float(ray._steps);
+
+    // The surface depth is where the relief starts: its carved depth, plus the curved surface's drop when curved.
+    float currentLayer = 0.f;
+    float currentSurface = 1.f - PARALLAX_SAMPLE_HEIGHT(ray._uv, ray._dUVdx, ray._dUVdy);
+    float previousLayer = currentLayer;
+    float previousSurface = currentSurface;
+
+    for (int i = 0; i < ray._steps && currentLayer < currentSurface; ++i)
+    {
+        previousLayer = currentLayer;
+        previousSurface = currentSurface;
+
+        currentLayer += layerStep;
+        const vec2 currentUV = ParallaxReconstructUV(ray._uv, ray._shift, currentLayer);
+        const float drop = curved ? ParallaxSurfaceDrop(ray, currentLayer) : 0.f;
+        if ((clipUV && !ParallaxInsideUVBounds(currentUV, ray._uvBounds)) || (curved && currentLayer < drop))
+        {
+            hit._uv = currentUV;
+            hit._t = currentLayer;
+            hit._clipped = true;
+            return hit;
+        }
+        currentSurface = 1.f - PARALLAX_SAMPLE_HEIGHT(currentUV, ray._dUVdx, ray._dUVdy) + drop;
+    }
+
+    // Intersect the ray with the straight line between the last two surface samples.
+    const float before = previousSurface - previousLayer;
+    const float after = currentSurface - currentLayer;
+    const float span = before - after;
+    const float fraction = span > 1e-6f ? clamp(before / span, 0.f, 1.f) : 0.f;
+    hit._t = mix(previousLayer, currentLayer, fraction);
+    hit._uv = ParallaxReconstructUV(ray._uv, ray._shift, hit._t);
+    return hit;
+}
+
+// lightShift is ParallaxShiftUV for the tangent-space direction to the light. The march rises from the hit towards the
+// light, moving the UV by -lightShift per unit of depth. Visibility is 1 - the largest penetration of the height field
+// above the ray, weighted down towards the top of the relief (Tatarchuk 2006).
+float PARALLAX_SHADOW_NAME(const ParallaxRay ray, const ParallaxHit hit, const vec2 lightShift, const int steps)
+{
+    if (steps <= 0 || hit._t <= 0.f)
+    {
+        return 1.f;
+    }
+
+    const bool curved = (ray._flags & PARALLAX_FLAG_CURVED) != 0u;
+    const float riseStep = hit._t / float(steps);
+    float occlusion = 0.f;
+    for (int i = 1; i <= steps; ++i)
+    {
+        const float rise = riseStep * float(i);
+        const vec2 uv = vec2(hit._uv.x - lightShift.x * rise, hit._uv.y - lightShift.y * rise);
+        const float drop = curved ? ParallaxSurfaceDropAtOffset(ray, vec2(uv.x - ray._uv.x, uv.y - ray._uv.y)) : 0.f;
+        const float surfaceDepth = 1.f - PARALLAX_SAMPLE_HEIGHT(uv, ray._dUVdx, ray._dUVdy) + drop;
+        const float penetration = (hit._t - rise) - surfaceDepth;
+        const float weight = 1.f - float(i) / float(steps + 1);
+        occlusion = max(occlusion, penetration * weight);
+    }
+    return 1.f - clamp(occlusion * PARALLAX_SHADOW_SHARPNESS, 0.f, 1.f);
+}
+
+#undef PARALLAX_MARCH_NAME
+#undef PARALLAX_SHADOW_NAME
+#undef PARALLAX_SAMPLE_HEIGHT
