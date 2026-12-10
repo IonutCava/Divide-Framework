@@ -944,6 +944,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/CommandLineOptionsTests.cpp
                         UnitTests/Test-Engine/CullCounterReadbackTests.cpp
                         UnitTests/Test-Engine/DecalMathTests.cpp
+                        UnitTests/Test-Engine/DDSConversionSchedulingTests.cpp
                         UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
                         UnitTests/Test-Engine/EasingTests.cpp
@@ -990,6 +991,8 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/XMLParserTests.cpp
                         UnitTests/Test-Engine/XMLGoldenFixtureTests.cpp
                         UnitTests/Test-Engine/XMLNodeTests.cpp
+                        UnitTests/Test-Engine/XMLTestHelpers.h
+                        UnitTests/Test-Engine/XMLSerializerTests.cpp
 )
 
 set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
