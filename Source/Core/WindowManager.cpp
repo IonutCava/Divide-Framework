@@ -173,7 +173,8 @@ ErrorCode WindowManager::init(PlatformContext& context,
             SDL_GetDisplayUsableBounds(instance_id, &r);
             data.drawableArea.xy = { to_I16(r.x), to_I16(r.y) };
             data.drawableArea.zw = { to_I16(r.w), to_I16(r.h) };
-            data.dpi = PlatformDefaultDPI();
+            const F32 contentScale = SDL_GetDisplayContentScale(instance_id);
+            data.dpi = PlatformDefaultDPI() * (contentScale > 0.f ? contentScale : 1.f);
         }
     }
     else
