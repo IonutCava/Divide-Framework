@@ -258,10 +258,10 @@ namespace Startup
     /// task callback or window event blocked the loop; the smoke harness reports it as SCENE_LOAD_PRESENTS overBudget.
     constexpr U32 LOADING_PRESENT_BUDGET_MS = 250u;
 
-    /// The splash brightness pulses once per period. Brightness stays between (1 - amplitude) and 1, starting at 1, so the logo is never
-    /// brighter than the image itself. A zero period or amplitude keeps the splash static.
-    constexpr U32 SPLASH_PULSE_PERIOD_MS = 1200u;
-    constexpr F32 SPLASH_PULSE_AMPLITUDE = 0.5f;
+    /// Scales the splash flame effect (heat warp, flicker and colour trade on the image's colourful regions). 0 draws the image unchanged.
+    constexpr F32 SPLASH_FLAME_STRENGTH = 1.f;
+    /// The splash animation clock wraps after this many seconds so the shader's float time stays precise.
+    constexpr U32 SPLASH_ANIMATION_WRAP_S = 600u;
 
     /// A scene frame may be presented once the drawable size has been stable for at least
     /// `stableFrames` consecutive frames and a real scene draw was submitted at that size.

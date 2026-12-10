@@ -81,36 +81,26 @@ namespace Divide
         CHECK( Config::Startup::ShouldCompleteSplashHandoff( true, true, true ) );
     }
 
-    TEST_CASE( "Splash pulse follows a raised cosine bounded by the amplitude", "[splash][pulse]" )
+    TEST_CASE( "Splash animation time counts seconds and wraps", "[splash][animation]" )
     {
-        constexpr U32 periodMS = 2000u;
-        constexpr U64 periodUS = 2000000u;
-        constexpr F32 amplitude = 0.25f;
+        CHECK( SplashAnimationSeconds( 0u, 600u ) == 0.f );
+        CHECK( SplashAnimationSeconds( 1500000u, 600u ) == Catch::Approx( 1.5f ) );
+        CHECK( SplashAnimationSeconds( 599500000u, 600u ) == Catch::Approx( 599.5f ) );
+        CHECK( SplashAnimationSeconds( 600000000u, 600u ) == 0.f );
+        CHECK( SplashAnimationSeconds( 601250000u, 600u ) == Catch::Approx( 1.25f ) );
+        CHECK( SplashAnimationSeconds( 123456789u, 0u ) == 0.f );
 
-        CHECK( SplashPulseMultiplier( 0u, periodMS, amplitude, true ) == Catch::Approx( 1.f ) );
-        CHECK( SplashPulseMultiplier( periodUS / 2u, periodMS, amplitude, true ) == Catch::Approx( 1.f - amplitude ) );
-        CHECK( SplashPulseMultiplier( periodUS, periodMS, amplitude, true ) == Catch::Approx( 1.f ) );
-        CHECK( SplashPulseMultiplier( 7u * periodUS + periodUS / 2u, periodMS, amplitude, true ) == Catch::Approx( 1.f - amplitude ) );
-
-        for ( U64 t = 0u; t < 3u * periodUS; t += 12345u )
+        F32 previous = -1.f;
+        for ( U64 t = 0u; t < 600000000u; t += 7777777u )
         {
-            const F32 value = SplashPulseMultiplier( t, periodMS, amplitude, true );
-            CHECK( value <= 1.f );
-            CHECK( value >= 1.f - amplitude - 1e-5f );
+            const F32 seconds = SplashAnimationSeconds( t, 600u );
+            CHECK( seconds > previous );
+            CHECK( seconds < 600.f );
+            previous = seconds;
         }
 
-        CHECK( SplashPulseMultiplier( periodUS / 2u, 0u, amplitude, true ) == 1.f );
-        CHECK( SplashPulseMultiplier( periodUS / 2u, periodMS, 0.f, true ) == 1.f );
-        CHECK( SplashPulseMultiplier( periodUS / 2u, periodMS, 5.f, true ) == Catch::Approx( 0.f ) );
-
-        // An encoded (non-sRGB) screen scales sRGB values, so the multiplier is raised to 1/2.2 to match the linear depth
-        CHECK( SplashPulseMultiplier( periodUS / 2u, periodMS, amplitude, false ) == Catch::Approx( std::pow( 1.f - amplitude, 1.f / 2.2f ) ) );
-        CHECK( SplashPulseMultiplier( 0u, periodMS, amplitude, false ) == Catch::Approx( 1.f ) );
-        CHECK( SplashPulseMultiplier( periodUS / 2u, 0u, amplitude, false ) == 1.f );
-        CHECK( SplashPulseMultiplier( periodUS / 2u, periodMS, 0.f, false ) == 1.f );
-
-        CHECK( Config::Startup::SPLASH_PULSE_AMPLITUDE >= 0.f );
-        CHECK( Config::Startup::SPLASH_PULSE_AMPLITUDE <= 0.5f );
-        CHECK( ( Config::Startup::SPLASH_PULSE_PERIOD_MS == 0u || Config::Startup::SPLASH_PULSE_PERIOD_MS >= 1000u ) );
+        CHECK( Config::Startup::SPLASH_FLAME_STRENGTH >= 0.f );
+        CHECK( Config::Startup::SPLASH_FLAME_STRENGTH <= 1.f );
+        CHECK( Config::Startup::SPLASH_ANIMATION_WRAP_S >= 60u );
     }
 } // namespace Divide
