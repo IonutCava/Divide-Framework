@@ -207,7 +207,7 @@ struct DebugPrimitiveHandler
 
 struct ImShaders
 {
-    explicit ImShaders();
+    explicit ImShaders( std::atomic_uint& loadTasks );
     ~ImShaders();
 
     PROPERTY_R_IW( Handle<ShaderProgram>, imShader, INVALID_HANDLE<ShaderProgram> );
