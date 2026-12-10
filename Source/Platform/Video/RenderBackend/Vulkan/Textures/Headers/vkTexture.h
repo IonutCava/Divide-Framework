@@ -228,6 +228,22 @@ namespace Divide
 
         static void Copy( VkCommandBuffer cmdBuffer, const vkTexture* source, const U8 sourceSamples, const vkTexture* destination, const U8 destinationSamples, CopyTexParams params );
 
+        struct StagingRegion
+        {
+            size_t _batch{ 0u };
+            size_t _offset{ 0u };
+        };
+
+        struct StagingPlan
+        {
+            vector<StagingRegion> _regions;
+            vector<size_t> _batchSizes;
+        };
+
+        /// Gives every region its own aligned byte range in a staging batch, starting a new batch when the next region would
+        /// push the current one past maxBatchSize. A region larger than maxBatchSize gets a batch of its own.
+        [[nodiscard]] static StagingPlan PlanStagingBatches( std::span<const size_t> regionSizes, size_t maxBatchSize, size_t offsetAlignment );
+
         struct NamedVKImage
         {
             VkImage _image{VK_NULL_HANDLE};
@@ -256,8 +272,6 @@ namespace Divide
         };
 
         mutable hashMap<size_t, CachedImageView> _imageViewCache;
-        VMABuffer_uptr _stagingBuffer;
-        VkDeviceSize _stagingBufferSize{ 0u };
         vector<vector<Mip>> _mipData;
         VkImageUsageFlags _createdImageUsageMask{ VK_IMAGE_USAGE_FLAG_BITS_MAX_ENUM };
         U8 _testRefreshCounter { 0u };
