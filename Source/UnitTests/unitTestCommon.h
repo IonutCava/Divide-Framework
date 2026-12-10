@@ -50,6 +50,10 @@ namespace Divide::Time
 namespace Divide::UnitTests
 {
     extern const char* g_testExecutablePath;
+
+    // Always true, but opaque to the optimiser: test doubles that throw on purpose keep a reachable
+    // return path, so Clang's -Wmissing-noreturn and MSVC's LTCG C4702 stay quiet on the code calling them.
+    [[nodiscard]] bool ThrowingDoublesEnabled() noexcept;
 }
 
 class platformInitRunListener : public Catch::EventListenerBase
