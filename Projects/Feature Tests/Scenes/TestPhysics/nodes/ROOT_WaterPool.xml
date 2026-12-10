@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <static>true</static>
-<dimensions width="8" length="8" depth="3"/>
+<dimensions width="8" length="8" depth="3" />
 <WATER>
     <Buoyancy>1.1</Buoyancy>
     <Linear__drag>3</Linear__drag>
     <Angular__drag>0.01</Angular__drag>
-    <Flow__velocity x="0" y="0" z="0"/>
+    <Flow__velocity x="0" y="0" z="0" />
 </WATER>
 <TRANSFORM>
     <Transform>
-        <position x="12" y="-10" z="-10"/>
-        <orientation x="0" y="0" z="0"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="12" y="-10" z="-10" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
-<NAVIGATION/>
-<BOUNDS/>
-<NETWORKING/>
-<RIGID_BODY/>
+<NAVIGATION />
+<BOUNDS />
+<NETWORKING />
+<RIGID_BODY />

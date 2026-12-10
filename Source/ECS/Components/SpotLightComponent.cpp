@@ -101,7 +101,7 @@ void SpotLightComponent::outerConeCutoffAngle(const Angle::DEGREES_F angle) noex
     }
 }
 
-void SpotLightComponent::loadFromXML(const boost::property_tree::ptree& pt)
+void SpotLightComponent::loadFromXML(const XML::Node& pt)
 {
     SGNComponent::loadFromXML(pt);
     _coneAngles.normalize();

@@ -542,7 +542,7 @@ namespace Divide
                 Console::warnfn( "[ShaderCache] Unable to save driver binary [ {} ]", pending->_fileName.c_str() );
             }
         } );
-        context.taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *task );
+        context.taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *task, TaskPriority::HIGH );
     }
 
     vector<string> ShaderCache::SelectStaleVariants( const std::span<const Variant> variants, const std::string_view current, const size_t keepCount, const I64 protectedSince )
