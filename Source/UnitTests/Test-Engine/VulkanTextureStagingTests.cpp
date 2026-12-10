@@ -13,6 +13,10 @@ namespace Divide
             for ( size_t a = 0u; a < sizes.size(); ++a )
             {
                 const vkTexture::StagingRegion& regionA = plan._regions[a];
+                // The upload walks batches in order and expects each batch's regions to be contiguous.
+                const size_t previousBatch = a == 0u ? 0u : plan._regions[a - 1u]._batch;
+                CHECK( regionA._batch >= previousBatch );
+                CHECK( regionA._batch <= previousBatch + 1u );
                 REQUIRE( regionA._batch < plan._batchSizes.size() );
                 CHECK( regionA._offset + sizes[a] <= plan._batchSizes[regionA._batch] );
                 for ( size_t b = a + 1u; b < sizes.size(); ++b )
@@ -85,5 +89,18 @@ namespace Divide
         const vkTexture::StagingPlan plan = vkTexture::PlanStagingBatches( {}, 1000u, 4u );
         CHECK( plan._regions.empty() );
         CHECK( plan._batchSizes.empty() );
+    }
+
+    TEST_CASE( "Vulkan texture staging offsets are a multiple of the texel size and 4 bytes", "[vulkan][textures]" )
+    {
+        CHECK( vkTexture::StagingOffsetAlignment( 0u ) == 4u );
+        CHECK( vkTexture::StagingOffsetAlignment( 1u ) == 4u );
+        CHECK( vkTexture::StagingOffsetAlignment( 2u ) == 4u );
+        CHECK( vkTexture::StagingOffsetAlignment( 3u ) == 12u );
+        CHECK( vkTexture::StagingOffsetAlignment( 4u ) == 4u );
+        CHECK( vkTexture::StagingOffsetAlignment( 6u ) == 12u );
+        CHECK( vkTexture::StagingOffsetAlignment( 8u ) == 8u );
+        CHECK( vkTexture::StagingOffsetAlignment( 12u ) == 12u );
+        CHECK( vkTexture::StagingOffsetAlignment( 16u ) == 16u );
     }
 }

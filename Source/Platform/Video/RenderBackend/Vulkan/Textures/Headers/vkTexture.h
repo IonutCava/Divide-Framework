@@ -244,6 +244,9 @@ namespace Divide
         /// push the current one past maxBatchSize. A region larger than maxBatchSize gets a batch of its own.
         [[nodiscard]] static StagingPlan PlanStagingBatches( std::span<const size_t> regionSizes, size_t maxBatchSize, size_t offsetAlignment );
 
+        /// Staging offset alignment for vkCmdCopyBufferToImage: a multiple of both the texel size and 4 bytes.
+        [[nodiscard]] static size_t StagingOffsetAlignment( size_t bytesPerTexel ) noexcept;
+
         struct NamedVKImage
         {
             VkImage _image{VK_NULL_HANDLE};

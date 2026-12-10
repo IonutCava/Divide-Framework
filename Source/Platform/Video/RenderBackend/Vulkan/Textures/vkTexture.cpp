@@ -9,8 +9,6 @@
 #include "Platform/Video/RenderBackend/Vulkan/Headers/VKWrapper.h"
 #include "Platform/Video/RenderBackend/Vulkan/Buffers/Headers/vkBufferImpl.h" //For staging buffers
 
-#include <numeric>
-#include <vector>
 #include <glm/gtc/packing.hpp>
 
 namespace Divide
@@ -749,8 +747,7 @@ namespace Divide
         StagingPlan plan;
         if ( haveFullMipData )
         {
-            const size_t offsetAlignment = std::lcm( std::max<size_t>( to_size( bpp_dest ), 1u ), to_size( 4u ) );
-            plan = PlanStagingBatches( regionSizes, deviceMaxBufferSize, offsetAlignment );
+            plan = PlanStagingBatches( regionSizes, deviceMaxBufferSize, StagingOffsetAlignment( to_size( bpp_dest ) ) );
         }
         else
         {
@@ -1002,6 +999,15 @@ namespace Divide
         }
 
         return plan;
+    }
+
+    /*static*/ size_t vkTexture::StagingOffsetAlignment( const size_t bytesPerTexel ) noexcept
+    {
+        if ( bytesPerTexel == 0u || bytesPerTexel % 4u == 0u )
+        {
+            return std::max<size_t>( bytesPerTexel, 4u );
+        }
+        return bytesPerTexel % 2u == 0u ? bytesPerTexel * 2u : bytesPerTexel * 4u;
     }
 
     /*static*/ ImageUsage vkTexture::InitialUsage( const TextureDescriptor& descriptor ) noexcept
