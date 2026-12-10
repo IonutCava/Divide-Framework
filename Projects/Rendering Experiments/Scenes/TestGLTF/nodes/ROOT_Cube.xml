@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/Cube/glTF/Cube.gltf</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="-18.535136" y="7.17033" z="-1.524915"/>
-        <orientation x="0" y="-57.02776" z="0"/>
-        <scale x="0.53033" y="0.53033" z="0.53033"/>
+        <position x="-18.535136" y="7.17033" z="-1.524915" />
+        <orientation x="0" y="-57.02776" z="0" />
+        <scale x="0.53033" y="0.53033" z="0.53033" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

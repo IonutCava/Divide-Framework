@@ -27,7 +27,6 @@
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
-#include "Rendering/Decals/Headers/DecalPool.h"
 
 #include "Scenes/Headers/ScenePool.h"
 #include "Scenes/Headers/SceneInput.h"
@@ -153,9 +152,9 @@ namespace Divide
 
         const ResourcePath projectPath = Paths::g_projectsLocation / projectID._name;
         XML::detail::SerializerContext SerializerContext;
-        if (SerializerContext.read( projectPath, Config::PROJECT_CONFIG_FILE_NAME, "config." ) )
+        if (SerializerContext.read( projectPath, Config::PROJECT_CONFIG_FILE_NAME, "config" ) )
         {
-            GET_TEMP_PARAM(startupScene, _startupSceneConfig.startupScene);
+            SerializerContext.get( "startupScene", _startupSceneConfig.startupScene );
         }
     }
 
@@ -593,11 +592,12 @@ namespace Divide
             players[i]->camera()->setGlobalAxis(true, false, false);
 
             {
-                boost::property_tree::ptree pt;
-
                 const ResourcePath sceneDataFile = Scene::GetSceneRootFolder( parentScene->parent() ) / (parentScene->resourceName() + ".xml");
-                XML::readXML( sceneDataFile, pt );
-                players[i]->camera()->loadFromXML( pt );
+                XML::Document document;
+                if ( XML::readXML( sceneDataFile, document ) )
+                {
+                    players[i]->camera()->loadFromXML( document.root() );
+                }
             }
 
             playerNode->get<UnitComponent>()->setUnit( players[i] );
@@ -1208,25 +1208,15 @@ namespace Divide
         }
     }
 
-    LightDataBinding ProjectManager::prepareLightData( const RenderStagePass stagePass, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut )
+    LightDataBinding ProjectManager::prepareLightData( const RenderStage stage, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        const RenderStage stage = stagePass._stage;
         if ( stage != RenderStage::SHADOW )
         {
-            Scene* scene = activeProject()->getActiveScene();
-            LightPool* pool = scene->lightPool().get();
+            LightPool* pool = activeProject()->getActiveScene()->lightPool().get();
             pool->sortLightData( stage, cameraSnapshot );
-            LightDataBinding binding = pool->uploadLightData( stage, cameraSnapshot, memCmdInOut );
-            // With the filter off the decal cull is skipped, so every cluster keeps a decal count of 0
-            if ( platformContext().config().debug.renderFilter.decals )
-            {
-                const Decals::ViewBinding decals = scene->decalPool()->prepareView( stage, stagePass._variant, cameraSnapshot, memCmdInOut );
-                binding._decals = decals._visibleList;
-                binding._decalCount = decals._visibleCount;
-            }
-            return binding;
+            return pool->uploadLightData( stage, cameraSnapshot, memCmdInOut );
         }
         return {};
     }
@@ -1550,7 +1540,7 @@ namespace Divide
                 }
             });
         }
-        pool.enqueue( *_saveTask, deferred ? TaskPriority::DONT_CARE_NO_IDLE : TaskPriority::REALTIME );
+        pool.enqueue( *_saveTask, deferred ? TaskPriority::HIGH : TaskPriority::REALTIME );
 
         return true;
     }

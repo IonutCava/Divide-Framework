@@ -12,11 +12,11 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
+#include "Platform/Video/RenderBackend/OpenGL/Shaders/Headers/glShader.h"
 #include "Platform/Video/RenderBackend/Vulkan/Headers/vkResources.h"
 #include "Platform/Video/Shaders/Headers/GLSLToSPIRV.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Shaders/glsw/Headers/glsw.h"
-#include "Rendering/Lighting/Headers/ClusteredLighting.h"
 
 #include <glslang/Include/ResourceLimits.h>
 #include <glslang/Public/ShaderLang.h>
@@ -2438,112 +2438,6 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         }
     }
 
-    TEST_CASE( "Light and decal cluster cull shaders compile for both rendering backends", "[shader][decals][render_smoke]" )
-    {
-        const NonInteractiveAssertions nonInteractive{};
-        REQUIRE( nonInteractive._ready );
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ShaderCompilerLifetime compilerLifetime{};
-        const ConsoleScope console{};
-        REQUIRE( glswGetCurrentContext() == nullptr );
-
-        string diagnostics;
-        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
-        {
-            if ( entry._type == Console::EntryType::ERR )
-            {
-                diagnostics.append( entry._text );
-            }
-        } );
-        SCOPE_EXIT
-        {
-            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
-            CHECK( unbound );
-        };
-
-        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
-        SCOPE_EXIT
-        {
-            if ( glswGetCurrentContext() != nullptr )
-            {
-                glswShutdown();
-            }
-            Attorney::ShaderProgramTestAccess::ClearAtoms();
-            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
-        };
-
-        Attorney::ShaderProgramTestAccess::InitAtomLocations();
-        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
-        {
-            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
-            {
-                auto& binding = Attorney::ShaderProgramTestAccess::Bindings()[set][slot];
-                binding._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
-                binding._type = DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER;
-                if ( set == to_base( DescriptorSetUsage::PER_PASS ) && slot >= 8u )
-                {
-                    binding._type = slot == 8u ? DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC :
-                                                 DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC;
-                }
-                else if ( set == to_base( DescriptorSetUsage::PER_FRAME ) && slot >= 7u )
-                {
-                    binding._type = slot < 9u ? DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC :
-                                                DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC;
-                }
-                else if ( set == to_base( DescriptorSetUsage::PER_DRAW ) && slot == 13u )
-                {
-                    binding._type = DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC;
-                }
-            }
-        }
-
-        Configuration config{};
-        config.rendering.numLightsPerCluster = ClusteredLighting::ResolveLightsPerCluster( config.rendering.numLightsPerCluster );
-        REQUIRE( config.rendering.decals.enabled );
-        bool firstAPI = true;
-        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
-        {
-            CAPTURE( api );
-            if ( firstAPI )
-            {
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
-                firstAPI = false;
-            }
-            else
-            {
-                REQUIRE( glswShutdown() == 1 );
-                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
-            }
-            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
-            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
-
-            for ( const char* variant : { "lightCull.Compute", "lightCull.Compute.Decals" } )
-            {
-                CAPTURE( variant );
-                ModuleDefines defines;
-                ShaderProgram::LoadData data{};
-                data._type = ShaderType::COMPUTE;
-                data._sourceFile = "lightCull.glsl";
-                data._sourceName = variant;
-                data._shaderName = data._sourceName;
-                eastl::vector_set<U64> atoms{};
-                diagnostics.clear();
-                Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
-                INFO( diagnostics.c_str() );
-                REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
-                CHECK( atoms.contains( _ID( "lightInput.cmn" ) ) );
-
-                std::vector<unsigned int> spirv;
-                diagnostics.clear();
-                const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::COMPUTE, data._sourceCodeGLSL.c_str(), spirv, api );
-                INFO( diagnostics.c_str() );
-                REQUIRE( compiled );
-                CHECK_FALSE( spirv.empty() );
-            }
-        }
-    }
-
     TEST_CASE( "Decal math and parallax atoms compile in fragment and compute shaders for both rendering backends", "[shader][decals][render_smoke]" )
     {
         const NonInteractiveAssertions nonInteractive{};
@@ -2573,9 +2467,8 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         // Host shaders that call every function in both atoms, so none of them can be compiled away unchecked.
         constexpr char fragmentHost[] = R"(
             #include "decalMath.cmn"
-            layout(binding = 0) uniform sampler2DArray decalTextures;
-            #define PARALLAX_HEIGHT_ARRAY decalTextures
             #include "parallax.frag"
+            layout(binding = 0) uniform sampler2DArray decalTextures;
             layout(location = 0) in vec4 row0;
             layout(location = 1) in vec4 row1;
             layout(location = 2) in vec4 row2;
@@ -2596,26 +2489,8 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 const vec3 normal = normalize(normalAndTime.xyz);
                 const DecalTangentFrame frame = DecalBuildTangentFrame(normal, DecalAxis(row0), DecalAxis(row1));
                 const vec3 viewTS = normalize(vec3(dot(frame._tangent, -positionW), dot(frame._bitangent, -positionW), dot(normal, -positionW)));
-                parallaxLayer = positionAndLayer.w;
-                parallaxChannel = vec4(0.f, 0.f, 0.f, 1.f);
-                ParallaxRay ray;
-                ray._uvBounds = vec4(sheetCell.z, sheetCell.w, sheetCell.z + sheetCell.x, sheetCell.w + sheetCell.y);
-                ray._uv = DecalSubRectUV(DecalBoxUV(local), sheetCell);
-                ray._dUVdx = dUVdx;
-                ray._dUVdy = dUVdy;
-                ray._shift = ParallaxShiftUV(viewTS, vec2(4.f, 1.f), 0.05f);
-                ray._curvature = ParallaxCurvatureToRay(vec2(1.f), vec2(1.f), 0.05f);
-                const float fade = ParallaxDistanceFade(length(positionW), 15.f, 25.f);
-                ray._steps = ParallaxStepCount(abs(viewTS.z), fade, 4, 16);
-                ray._flags = PARALLAX_FLAG_CLIP_UV | PARALLAX_FLAG_CURVED;
-                const ParallaxHit hit = ParallaxMarch(ray);
-                if (hit._clipped)
-                {
-                    discard;
-                }
-                const float shadow = ParallaxShadow(ray, hit, ParallaxShiftUV(normalize(vec3(0.3f, 0.2f, 0.9f)), vec2(1.f), 0.05f), 8);
-                const vec2 uv = ParallaxReconstructUV(ray._uv, ray._shift, hit._t);
-                const float depthOffset = ParallaxDepthOffsetView(hit._t, 0.05f, viewTS);
+                const vec2 uv = ParallaxOcclusionUV(decalTextures, positionAndLayer.w, vec4(0.f, 0.f, 0.f, 1.f),
+                                                    DecalSubRectUV(DecalBoxUV(local), sheetCell), dUVdx, dUVdy, viewTS, 0.05f, 4, 16);
                 const vec4 texel = textureGrad(decalTextures, vec3(uv, positionAndLayer.w), dUVdx, dUVdy);
                 const float weight = texel.a * DecalAngleFade(normal, DecalAxis(row2), 0.8f, 0.2f) *
                                      DecalRangeFade(length(positionW), 20.f, 40.f) *
@@ -2623,7 +2498,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 const vec3 blendedNormal = DecalBlendNormal(frame, normalize(texel.xyz * 2.f - 1.f), weight);
                 const DecalChannel3 albedo = DecalFold3(DecalChannel3Identity(), texel.rgb, weight, DECAL_BLEND_MULTIPLY);
                 const DecalChannel1 roughness = DecalFold1(DecalChannel1Identity(), texel.b, weight, DECAL_BLEND_ALPHA);
-                colourOut = vec4(DecalApply3(albedo, blendedNormal) * shadow, DecalApply1(roughness, 0.5f) + depthOffset);
+                colourOut = vec4(DecalApply3(albedo, blendedNormal), DecalApply1(roughness, 0.5f));
             }
         )";
         constexpr char computeHost[] = R"(
@@ -2666,98 +2541,6 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 REQUIRE( compiled );
                 CHECK_FALSE( spirv.empty() );
             }
-        }
-    }
-
-    TEST_CASE( "The parallax march template include instantiates twice with different hooks for both rendering backends", "[shader][parallax][render_smoke]" )
-    {
-        const NonInteractiveAssertions nonInteractive{};
-        REQUIRE( nonInteractive._ready );
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ShaderCompilerLifetime compilerLifetime{};
-        const ConsoleScope console{};
-
-        string diagnostics;
-        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
-        {
-            if ( entry._type == Console::EntryType::ERR )
-            {
-                diagnostics.append( entry._text );
-            }
-        } );
-        SCOPE_EXIT
-        {
-            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
-            CHECK( unbound );
-            Attorney::ShaderProgramTestAccess::ClearAtoms();
-        };
-
-        Attorney::ShaderProgramTestAccess::InitAtomLocations();
-
-        // The standard instantiation reads one array layer. The second reads a procedural field blended with a plain
-        // texture, the shape a terrain hook takes, and keeps its state in file-scope variables.
-        constexpr char fragmentHost[] = R"(
-            layout(binding = 0) uniform sampler2DArray heightTextures;
-            layout(binding = 1) uniform sampler2D blendTexture;
-            #define PARALLAX_HEIGHT_ARRAY heightTextures
-            #include "parallax.frag"
-
-            float blendWeight = 0.5f;
-            #define PARALLAX_MARCH_NAME BlendedMarch
-            #define PARALLAX_SHADOW_NAME BlendedShadow
-            #define PARALLAX_SAMPLE_HEIGHT(UV, DX, DY) mix(textureGrad(blendTexture, UV, DX, DY).r, 0.5f + 0.5f * sin(UV.x * 40.f), blendWeight)
-            #include "parallaxMarch.cmn"
-
-            layout(location = 0) in vec4 uvAndGradient;
-            layout(location = 1) in vec4 viewAndLight;
-            layout(location = 0) out vec4 colourOut;
-            void main()
-            {
-                const vec3 viewTS = normalize(viewAndLight.xyz);
-                ParallaxRay ray;
-                ray._uvBounds = vec4(0.f, 0.f, 1.f, 1.f);
-                ray._uv = uvAndGradient.xy;
-                ray._dUVdx = dFdx(uvAndGradient.xy);
-                ray._dUVdy = dFdy(uvAndGradient.xy);
-                ray._shift = ParallaxShiftUV(viewTS, vec2(1.f), 0.05f);
-                ray._curvature = vec2(0.f);
-                ray._steps = 12;
-                ray._flags = 0u;
-                const vec2 lightShift = ParallaxShiftUV(normalize(vec3(viewAndLight.w, 0.2f, 0.9f)), vec2(1.f), 0.05f);
-
-                parallaxLayer = uvAndGradient.z;
-                parallaxChannel = vec4(1.f, 0.f, 0.f, 0.f);
-                const ParallaxHit meshHit = ParallaxMarch(ray);
-                const float meshShadow = ParallaxShadow(ray, meshHit, lightShift, 4);
-
-                blendWeight = uvAndGradient.w;
-                const ParallaxHit blendedHit = BlendedMarch(ray);
-                const float blendedShadow = BlendedShadow(ray, blendedHit, lightShift, 4);
-                colourOut = vec4(meshHit._uv * meshShadow, blendedHit._uv * blendedShadow);
-            }
-        )";
-
-        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
-        {
-            CAPTURE( api );
-            string source = fragmentHost;
-            eastl::vector_set<U64> atoms;
-            diagnostics.clear();
-            Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
-            INFO( diagnostics.c_str() );
-            REQUIRE_FALSE( source.empty() );
-            CHECK( atoms.contains( _ID( "parallax.frag" ) ) );
-            CHECK( atoms.contains( _ID( "parallaxMarch.cmn" ) ) );
-            CHECK( atoms.contains( _ID( "parallaxMath.cmn" ) ) );
-
-            source.insert( 0, "#version 460 core\n" );
-            std::vector<unsigned int> spirv;
-            diagnostics.clear();
-            const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, source.c_str(), spirv, api );
-            INFO( diagnostics.c_str() );
-            REQUIRE( compiled );
-            CHECK_FALSE( spirv.empty() );
         }
     }
 
@@ -3170,6 +2953,93 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         uncacheable[to_base( ShaderType::FRAGMENT )]._sourceFingerprint = 0u;
         CHECK( ShaderProgram::DriverInputKey( uncacheable, false ) == 0u );
         CHECK( ShaderProgram::DriverInputKey( uncacheable, true ) == 0u );
+    }
+
+    TEST_CASE( "Only single-sampled 2D samplers are exempt from the 2D-only SPIR-V sampler fallback", "[shader][opengl_spirv]" )
+    {
+        Reflection::Data stage{};
+        CHECK_FALSE( Reflection::SamplesNon2DTexture( stage ) );
+
+        for ( U8 type = 0u; type < to_base( TextureType::COUNT ); ++type )
+        {
+            for ( const bool multiSampled : { false, true } )
+            {
+                const TextureType textureType = static_cast<TextureType>( type );
+                CAPTURE( Names::textureType[type], multiSampled );
+
+                Reflection::Data sampled{};
+                Reflection::ImageEntry& sampler = sampled._images.emplace_back();
+                sampler._combinedImageSampler = true;
+                sampler._textureType = textureType;
+                sampler._isMultiSampled = multiSampled;
+                CHECK( Reflection::SamplesNon2DTexture( sampled ) == (textureType != TextureType::TEXTURE_2D || multiSampled) );
+
+                // Storage images keep their real target under SPIR-V
+                Reflection::Data stored{};
+                Reflection::ImageEntry& image = stored._images.emplace_back();
+                image._combinedImageSampler = false;
+                image._isWriteTarget = true;
+                image._textureType = textureType;
+                image._isMultiSampled = multiSampled;
+                CHECK_FALSE( Reflection::SamplesNon2DTexture( stored ) );
+            }
+        }
+
+        Reflection::ImageEntry& planar = stage._images.emplace_back();
+        planar._combinedImageSampler = true;
+        planar._textureType = TextureType::TEXTURE_2D;
+        CHECK_FALSE( Reflection::SamplesNon2DTexture( stage ) );
+        Reflection::ImageEntry& cube = stage._images.emplace_back();
+        cube._combinedImageSampler = true;
+        cube._textureType = TextureType::TEXTURE_CUBE_MAP;
+        CHECK( Reflection::SamplesNon2DTexture( stage ) );
+    }
+
+    TEST_CASE( "OpenGL programs hand all their stages to the driver as SPIR-V or none of them", "[shader][opengl_spirv]" )
+    {
+        const auto addSampler = []( ShaderProgram::LoadData& stage, const TextureType type )
+        {
+            Reflection::ImageEntry& sampler = stage._reflectionData._images.emplace_back();
+            sampler._combinedImageSampler = true;
+            sampler._textureType = type;
+        };
+
+        ShaderProgram::ShaderLoadData stages{};
+        for ( U8 support = 0u; support <= to_base( GLSPIRVSupport::COUNT ); ++support )
+        {
+            CHECK_FALSE( glShader::UsesSPIRVInput( static_cast<GLSPIRVSupport>( support ), true, stages ) );
+        }
+
+        ShaderProgram::LoadData& vertex = stages[to_base( ShaderType::VERTEX )];
+        vertex._type = ShaderType::VERTEX;
+        vertex._sourceCodeGLSL = "void main() { gl_Position = vec4( 0.0 ); }";
+        vertex._sourceCodeSpirV = { 0x07230203u, 1u, 2u };
+        ShaderProgram::LoadData& fragment = stages[to_base( ShaderType::FRAGMENT )];
+        fragment._type = ShaderType::FRAGMENT;
+        fragment._sourceCodeGLSL = "void main() {}";
+        fragment._sourceCodeSpirV = { 0x07230203u, 3u, 4u };
+        addSampler( fragment, TextureType::TEXTURE_2D );
+
+        for ( U8 support = 0u; support <= to_base( GLSPIRVSupport::COUNT ); ++support )
+        {
+            CAPTURE( support );
+            const GLSPIRVSupport driver = static_cast<GLSPIRVSupport>( support );
+            const bool driverTakesSPIRV = driver == GLSPIRVSupport::SAMPLER_2D_ONLY || driver == GLSPIRVSupport::FULL;
+            CHECK( glShader::UsesSPIRVInput( driver, true, stages ) == driverTakesSPIRV );
+            CHECK_FALSE( glShader::UsesSPIRVInput( driver, false, stages ) );
+        }
+
+        // One stage sampling a non-2D texture moves the whole program to GLSL on a 2D-only driver
+        ShaderProgram::ShaderLoadData shadowed = stages;
+        addSampler( shadowed[to_base( ShaderType::FRAGMENT )], TextureType::TEXTURE_2D_ARRAY );
+        CHECK( glShader::UsesSPIRVInput( GLSPIRVSupport::FULL, true, shadowed ) );
+        CHECK_FALSE( glShader::UsesSPIRVInput( GLSPIRVSupport::SAMPLER_2D_ONLY, true, shadowed ) );
+
+        // GL cannot link a SPIR-V shader with a GLSL one
+        ShaderProgram::ShaderLoadData textOnly = stages;
+        textOnly[to_base( ShaderType::FRAGMENT )]._sourceCodeSpirV.clear();
+        CHECK_FALSE( glShader::UsesSPIRVInput( GLSPIRVSupport::FULL, true, textOnly ) );
+        CHECK_FALSE( glShader::UsesSPIRVInput( GLSPIRVSupport::SAMPLER_2D_ONLY, true, textOnly ) );
     }
 
     TEST_CASE( "Pipeline cache saves wait for compilation to settle but never indefinitely", "[shader][cache]" )

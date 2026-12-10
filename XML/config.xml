@@ -117,13 +117,6 @@
 			<includeDynamicObjects>false</includeDynamicObjects>
 		</reflection>
 		<numLightsPerCluster>100</numLightsPerCluster>
-		<!-- Clustered decals. decalsPerCluster is clamped to 1..32 and visibleCap to 1..1024. parallaxQuality: 0 off, 1 low, 2 high. -->
-		<decals>
-			<enabled>true</enabled>
-			<decalsPerCluster>32</decalsPerCluster>
-			<visibleCap>1024</visibleCap>
-			<parallaxQuality>2</parallaxQuality>
-		</decals>
 		<enableFog>true</enableFog>
 		<fogDensity>0.0700000003</fogDensity>
 		<fogScatter>0.00700000022</fogScatter>

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/JointBounds.h"
+#include "Utility/Headers/XMLNode.h"
 
 namespace Divide::Animation
 {
@@ -133,6 +134,39 @@ namespace Divide::Animation
         }
 
         return report;
+    }
+
+    U32 ReadHitVolumeTable( const XML::Node& importSettings, HitVolumeTable& tableOut )
+    {
+        tableOut = {};
+        const XML::Node hitVolumes = importSettings.child( "hitVolumes" );
+        if ( !hitVolumes )
+        {
+            return 0u;
+        }
+
+        const std::string_view defaultTag = hitVolumes.attribute( "default" ).value_or( "" );
+        tableOut._defaultTag = string( defaultTag.data(), defaultTag.size() );
+
+        U32 namelessEntries = 0u;
+        for ( const XML::Node entry : hitVolumes.children( "bone" ) )
+        {
+            const std::string_view bone = entry.attribute( "name" ).value_or( "" );
+            if ( bone.empty() )
+            {
+                ++namelessEntries;
+                continue;
+            }
+
+            const std::string_view tag = entry.attribute( "tag" ).value_or( "" );
+            tableOut._entries.push_back(
+            {
+                ._bone = string( bone.data(), bone.size() ),
+                ._tag = string( tag.data(), tag.size() )
+            } );
+        }
+
+        return namelessEntries;
     }
 
 } // namespace Divide::Animation

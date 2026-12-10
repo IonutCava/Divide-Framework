@@ -717,12 +717,12 @@ namespace Divide
         return SceneNode::load(context);
     }
 
-    void Vegetation::saveSettingsToXML( boost::property_tree::ptree& pt ) const
+    void Vegetation::saveSettingsToXML( const XML::Node& pt ) const
     {
         _cameraPush.saveToXML( pt );
     }
 
-    void Vegetation::loadSettingsFromXML( const boost::property_tree::ptree& pt )
+    void Vegetation::loadSettingsFromXML( const XML::Node& pt )
     {
         _cameraPush.loadFromXML( pt );
     }
@@ -928,9 +928,6 @@ namespace Divide
         shaderData._colourShaderVertVariant = "";
         material->baseShaderData( shaderData );
         material->addShaderDefine( Util::StringFormat( "MAX_TREE_INSTANCES {}", _maxTreeInstances ) );
-        // Wind-animated leaf cards would swim through world-space decal boxes
-        material->addShaderDefine( "NO_DECALS" );
-        material->properties().decalLayerMask( 0u );
         if ( !_appliedWindAnimation.load( std::memory_order_relaxed ) )
         {
             material->addShaderDefine( g_windDisabledDefine );

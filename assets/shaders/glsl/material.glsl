@@ -9,7 +9,6 @@ layout(early_fragment_tests) in;
 
 #include "output.frag"
 #include "BRDF.frag"
-#include "decals.frag"
 #include "transparentCoverage.cmn"
 #if defined(ALPHA_TEST_PASS)
 #include "alphaTest.frag"
@@ -37,13 +36,10 @@ void main (void) {
     }
 #endif
 
-    const DecalResult decals = evaluateDecals( data, VAR._vertexW.xyz, getNormalWV( data, texCoord ), positionDx.xyz, positionDy.xyz );
-    albedo.rgb = DecalApply3( decals._albedo, albedo.rgb );
-    const vec3 normalWV = decals._normalWV;
+    const vec3 normalWV = getNormalWV( data, texCoord );
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
-    PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV,
-                                                  decals._roughness, decals._metalness, decals._occlusion, decals._emissive);
+    PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV);
 #if defined(USE_TRANSMISSION)
     // KHR_materials_transmission: the transmitted share of a dielectric does not scatter diffusely, and the background
     // shows through it tinted by the base colour. Specular reflection is unchanged

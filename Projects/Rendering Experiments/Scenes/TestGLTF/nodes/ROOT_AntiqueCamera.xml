@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/AntiqueCamera/glTF-Binary/AntiqueCamera.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="-10.183976" y="-0.039732" z="-0.207372"/>
-        <orientation x="0" y="-81.432259" z="0"/>
-        <scale x="0.332924" y="0.332924" z="0.332924"/>
+        <position x="-10.183976" y="-0.039732" z="-0.207372" />
+        <orientation x="0" y="-81.432259" z="0" />
+        <scale x="0.332924" y="0.332924" z="0.332924" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

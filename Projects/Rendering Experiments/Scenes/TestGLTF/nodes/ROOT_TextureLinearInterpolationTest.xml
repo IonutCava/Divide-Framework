@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/TextureLinearInterpolationTest/glTF-Binary/TextureLinearInterpolationTest.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="1.064864" y="7.114342" z="-8.724915"/>
-        <orientation x="180" y="-83.464968" z="180"/>
-        <scale x="0.237171" y="0.237171" z="0.237171"/>
+        <position x="1.064864" y="7.114342" z="-8.724915" />
+        <orientation x="180" y="-83.464968" z="180" />
+        <scale x="0.237171" y="0.237171" z="0.237171" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

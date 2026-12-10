@@ -804,10 +804,6 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Headers/ClipRegion.h
                               Rendering/Headers/Renderer.h
                               Rendering/Lighting/Headers/ClusteredLighting.h
-                              Rendering/Decals/Headers/DecalPlaceholders.h
-                              Rendering/Decals/Headers/DecalPool.h
-                              Rendering/Decals/Headers/DecalStore.h
-                              Rendering/Decals/Headers/DecalTypes.h
                               Rendering/Lighting/Headers/Light.h
                               Rendering/Lighting/Headers/Light.inl
                               Rendering/Lighting/Headers/LightPool.h
@@ -845,9 +841,6 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/Camera/CameraAnimator.cpp
                       Rendering/Camera/CameraTrack.cpp
                       Rendering/Camera/Frustum.cpp
-                      Rendering/Decals/DecalPlaceholders.cpp
-                      Rendering/Decals/DecalPool.cpp
-                      Rendering/Decals/DecalStore.cpp
                       Rendering/Lighting/Light.cpp
                       Rendering/Lighting/LightPool.cpp
                       Rendering/Lighting/ShadowMapping/CascadedShadowMapsGenerator.cpp
@@ -875,7 +868,6 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
 
 set( SCENES_SOURCE_HEADERS Scenes/DefaultScene/Headers/DefaultScene.h
 Scenes/LightEngine/Headers/LightEngine.h
-Scenes/TestDecals/Headers/TestDecals.h
 Scenes/TestNavigation/Headers/TestNavigation.h
 Scenes/TestNavigation/Headers/TestNavigationRoute.h
                            Scenes/Headers/CameraLookLock.h
@@ -901,7 +893,6 @@ set( SCENES_SOURCE Scenes/Scene.cpp
                    Scenes/SceneState.cpp
                    Scenes/DefaultScene/DefaultScene.cpp
                    Scenes/LightEngine/LightEngine.cpp
-                   Scenes/TestDecals/TestDecals.cpp
                    Scenes/TestNavigation/TestNavigation.cpp
                    Scenes/WarScene/WarScene.cpp
                    Scenes/WarScene/WarSceneAI.cpp
@@ -969,7 +960,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/CommandLineOptionsTests.cpp
                         UnitTests/Test-Engine/CullCounterReadbackTests.cpp
                         UnitTests/Test-Engine/DecalMathTests.cpp
-                        UnitTests/Test-Engine/DecalTests.cpp
+                        UnitTests/Test-Engine/DDSConversionSchedulingTests.cpp
                         UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
                         UnitTests/Test-Engine/EasingTests.cpp
@@ -991,7 +982,6 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/NavigationSetupTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
-                        UnitTests/Test-Engine/ParallaxMathTests.cpp
                         UnitTests/Test-Engine/ParticleTests.cpp
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
@@ -1018,6 +1008,8 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/XMLParserTests.cpp
                         UnitTests/Test-Engine/XMLGoldenFixtureTests.cpp
                         UnitTests/Test-Engine/XMLNodeTests.cpp
+                        UnitTests/Test-Engine/XMLTestHelpers.h
+                        UnitTests/Test-Engine/XMLSerializerTests.cpp
 )
 
 set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h

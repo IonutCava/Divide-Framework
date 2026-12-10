@@ -221,7 +221,9 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
     GPUBuffer_uptr _internalVB;
     GPUBuffer_uptr _internalIB;
     Handles _handles;
-    bool _refreshQueued = false;
+    /// Render passes prepare their nodes in parallel, so several can reach commitData for the same buffer in one frame
+    Mutex _commitLock;
+    std::atomic_bool _refreshQueued{ false };
     bool _dataLayoutChanged = false;
     bool _indicesChanged = true;
 };

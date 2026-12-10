@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/MorphPrimitivesTest/glTF-Binary/MorphPrimitivesTest.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="11.464864" y="-0.04" z="-2.724915"/>
-        <orientation x="0" y="-64.654685" z="0"/>
-        <scale x="1.06066" y="1.06066" z="1.06066"/>
+        <position x="11.464864" y="-0.04" z="-2.724915" />
+        <orientation x="0" y="-64.654685" z="0" />
+        <scale x="1.06066" y="1.06066" z="1.06066" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

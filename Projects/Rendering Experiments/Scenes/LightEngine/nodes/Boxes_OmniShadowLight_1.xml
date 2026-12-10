@@ -3,15 +3,15 @@
 <static>true</static>
 <TRANSFORM>
     <Transform>
-        <position x="32" y="8" z="40"/>
-        <orientation x="0" y="0" z="0"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="32" y="8" z="40" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
-<NETWORKING/>
+<NETWORKING />
 <POINT_LIGHT>
     <Range>15</Range>
     <Intensity>1</Intensity>
-    <Colour r="1" g="0.55" b="0.2"/>
+    <Colour r="1" g="0.55" b="0.2" />
     <Is__Shadow__Caster>true</Is__Shadow__Caster>
 </POINT_LIGHT>

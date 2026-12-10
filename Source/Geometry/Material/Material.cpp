@@ -22,6 +22,18 @@ namespace Divide
     {
         constexpr size_t g_materialXMLVersion = 1u;
 
+        [[nodiscard]] XML::Node FindIndexed( const XML::Node& parent, const std::string_view name, const U32 index )
+        {
+            for ( const XML::Node child : parent.children( name ) )
+            {
+                if ( child.attribute<U32>( "index", U32_MAX ) == index )
+                {
+                    return child;
+                }
+            }
+            return {};
+        }
+
         constexpr std::array<const char*, to_base( TextureSlot::COUNT )> g_textureUseDefines
         {
             "USE_UNIT0_TEXTURE",
@@ -1776,10 +1788,7 @@ namespace Divide
         {
             uvSetMask |= (_textures[i]._uvSet == 1u ? 1u : 0u) << i;
         }
-        dataOut._textureOperations.w = Util::PACK_UNORM4x8( properties().receivesShadows() ? 1.f : 0.f,
-                                                            to_F32( properties().decalLayerMask() ) / 255.f,
-                                                            0.f,
-                                                            0.f ) | (uvSetMask << 16u);
+        dataOut._textureOperations.w = Util::PACK_UNORM4x8( properties().receivesShadows() ? 1.f : 0.f, 0.f, 0.f, 0.f ) | (uvSetMask << 16u);
     }
 
     void Material::AddMissingCommonMaterialBindings( DescriptorSet& descriptor, const ImageView& fallback, const SamplerDescriptor sampler )
@@ -1942,42 +1951,42 @@ namespace Divide
         }
     }
 
-    void Material::saveToXML( const std::string& entryName, boost::property_tree::ptree& pt ) const
+    void Material::saveToXML( const XML::Node& node ) const
     {
-        pt.put( entryName + ".version", g_materialXMLVersion );
+        node.ensureChild( "version" ).setValue( g_materialXMLVersion );
 
-        properties().saveToXML( entryName, pt );
-        saveRenderStatesToXML( entryName, pt );
-        saveTextureDataToXML( entryName, pt );
+        properties().saveToXML( node );
+        saveRenderStatesToXML( node );
+        saveTextureDataToXML( node );
     }
 
-    void Material::loadFromXML( const std::string& entryName, const boost::property_tree::ptree& pt )
+    void Material::loadFromXML( const XML::Node& node )
     {
         if ( ignoreXMLData() )
         {
             return;
         }
 
-        const size_t detectedVersion = pt.get<size_t>( entryName + ".version", 0 );
+        const size_t detectedVersion = node.child( "version" ).value<size_t>( 0u );
         if ( detectedVersion != g_materialXMLVersion )
         {
             Console::printfn( LOCALE_STR( "MATERIAL_WRONG_VERSION" ), assetName(), detectedVersion, g_materialXMLVersion );
             return;
         }
 
-        properties().loadFromXML( entryName, pt );
-        loadRenderStatesFromXML( entryName, pt );
-        loadTextureDataFromXML( entryName, pt );
+        properties().loadFromXML( node );
+        loadRenderStatesFromXML( node );
+        loadTextureDataFromXML( node );
     }
 
-    void Material::saveRenderStatesToXML( const std::string& entryName, boost::property_tree::ptree& pt ) const
+    void Material::saveRenderStatesToXML( const XML::Node& node ) const
     {
         hashMap<size_t, U32> previousHashValues;
 
         U32 blockIndex = 0u;
 
-        const std::string stateNode = Util::StringFormat( "{}.RenderStates", entryName).c_str();
-        const std::string blockNode = Util::StringFormat( "{}.RenderStateIndex.PerStagePass", entryName).c_str();
+        const XML::Node stateNode = node.ensureChild( "RenderStates" );
+        const XML::Node blockNode = node.ensureChild( "RenderStateIndex" );
 
         for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
         {
@@ -1995,40 +2004,33 @@ namespace Divide
                     const size_t stateHash = GetHash(block);
                     if ( previousHashValues.find( stateHash ) == std::cend( previousHashValues ) )
                     {
-                        SaveToXML(
-                            block,
-                            Util::StringFormat( "{}.{}", stateNode, blockIndex ).c_str(),
-                            pt );
+                        const XML::Node state = stateNode.appendChild( "State" );
+                        state.setAttribute( "index", blockIndex );
+                        SaveToXML( block, state );
                         previousHashValues[stateHash] = blockIndex++;
                     }
 
-                    boost::property_tree::ptree stateTree;
-                    stateTree.put( "StagePass.<xmlattr>.index", previousHashValues[stateHash] );
-                    stateTree.put( "StagePass.<xmlattr>.stage", s );
-                    stateTree.put( "StagePass.<xmlattr>.pass", p );
-                    stateTree.put( "StagePass.<xmlattr>.variant", v );
-
-                    pt.add_child( blockNode, stateTree.get_child( "StagePass" ) );
+                    const XML::Node stagePass = blockNode.appendChild( "PerStagePass" );
+                    stagePass.setAttribute( "index", previousHashValues[stateHash] );
+                    stagePass.setAttribute( "stage", s );
+                    stagePass.setAttribute( "pass", p );
+                    stagePass.setAttribute( "variant", v );
                 }
             }
         }
     }
 
-    void Material::loadRenderStatesFromXML( const std::string& entryName, const boost::property_tree::ptree& pt )
+    void Material::loadRenderStatesFromXML( const XML::Node& node )
     {
         hashMap<U32, RenderStateBlock> previousBlocks;
 
-        static boost::property_tree::ptree g_emptyPtree;
-        const std::string stateNode = Util::StringFormat( "{}.RenderStates", entryName).c_str();
-        const std::string blockNode = Util::StringFormat( "{}.RenderStateIndex", entryName).c_str();
-        for ( const auto& [tag, data] : pt.get_child( blockNode, g_emptyPtree ) )
+        const XML::Node stateNode = node.child( "RenderStates" );
+        for ( const XML::Node data : node.child( "RenderStateIndex" ).children( "PerStagePass" ) )
         {
-            DIVIDE_ASSERT( tag == "PerStagePass" );
-
-            const U32 b = data.get<U32>( "<xmlattr>.index", U32_MAX );                                    DIVIDE_ASSERT( b != U32_MAX );
-            const U8  s = data.get<U8>( "<xmlattr>.stage", to_U8( RenderStage::COUNT ) );                  DIVIDE_ASSERT( s != to_U8( RenderStage::COUNT ) );
-            const U8  p = data.get<U8>( "<xmlattr>.pass", to_U8( RenderPassType::COUNT ) );               DIVIDE_ASSERT( p != to_U8( RenderPassType::COUNT ) );
-            const U8  v = data.get<U8>( "<xmlattr>.variant", to_U8( RenderStagePass::VariantType::COUNT ) ); DIVIDE_ASSERT( v != to_U8( RenderStagePass::VariantType::COUNT ) );
+            const U32 b = data.attribute<U32>( "index", U32_MAX );                                    DIVIDE_ASSERT( b != U32_MAX );
+            const U8  s = data.attribute<U8>( "stage", to_U8( RenderStage::COUNT ) );                  DIVIDE_ASSERT( s != to_U8( RenderStage::COUNT ) );
+            const U8  p = data.attribute<U8>( "pass", to_U8( RenderPassType::COUNT ) );               DIVIDE_ASSERT( p != to_U8( RenderPassType::COUNT ) );
+            const U8  v = data.attribute<U8>( "variant", to_U8( RenderStagePass::VariantType::COUNT ) ); DIVIDE_ASSERT( v != to_U8( RenderStagePass::VariantType::COUNT ) );
 
             const auto& it = previousBlocks.find( b );
             if ( it != cend( previousBlocks ) )
@@ -2038,7 +2040,7 @@ namespace Divide
             else
             {
                 RenderStateBlock block{};
-                LoadFromXML( Util::StringFormat( "{}.{}", stateNode, b ).c_str(), pt, block );
+                LoadFromXML( FindIndexed( stateNode, "State", b ), block );
 
                 _defaultRenderStates[s][p][v] = { block, true };
                 previousBlocks[b] = block;
@@ -2046,7 +2048,7 @@ namespace Divide
         }
     }
 
-    void Material::saveTextureDataToXML( const std::string& entryName, boost::property_tree::ptree& pt ) const
+    void Material::saveTextureDataToXML( const XML::Node& node ) const
     {
         hashMap<size_t, U32> previousHashValues;
 
@@ -2061,12 +2063,12 @@ namespace Divide
                 const Texture* texture = Get(tex);
 
 
-                const std::string textureNode = entryName + ".texture." + TypeUtil::TextureSlotToString( usage );
+                const XML::Node textureNode = node.ensureChild( "texture" ).ensureChild( TypeUtil::TextureSlotToString( usage ) );
 
-                pt.put( textureNode + ".name", texture->assetName().c_str() );
-                pt.put( textureNode + ".path", texture->assetLocation().string() );
-                pt.put( textureNode + ".usage", TypeUtil::TextureOperationToString( _textures[to_base( usage )]._operation ) );
-                pt.put( textureNode + ".srgb", _textures[to_base( usage )]._srgb );
+                textureNode.ensureChild("name").setText(texture->assetName().c_str());
+                textureNode.ensureChild("path").setText(texture->assetLocation().string());
+                textureNode.ensureChild("usage").setText(TypeUtil::TextureOperationToString( _textures[to_base( usage )]._operation ));
+                textureNode.ensureChild("srgb").setValue(_textures[to_base( usage )]._srgb);
 
                 const SamplerDescriptor sampler = _textures[to_base( usage )]._sampler;
                 const size_t samplerHash = GetHash(sampler);
@@ -2074,30 +2076,35 @@ namespace Divide
                 if ( previousHashValues.find( samplerHash ) == std::cend( previousHashValues ) )
                 {
                     samplerCount++;
-                    XMLParser::saveToXML( sampler, Util::StringFormat( "{}.SamplerDescriptors.{}", entryName, samplerCount ).c_str(), pt );
+                    const XML::Node samplerNode = node.ensureChild( "SamplerDescriptors" ).appendChild( "Sampler" );
+                    samplerNode.setAttribute( "index", samplerCount );
+                    XMLParser::saveToXML( sampler, samplerNode );
                     previousHashValues[samplerHash] = samplerCount;
                 }
-                pt.put( textureNode + ".Sampler.id", previousHashValues[samplerHash] );
-                pt.put( textureNode + ".UseForGeometry", _textures[to_base( usage )]._useInGeometryPasses );
+                textureNode.ensureChild("Sampler").ensureChild("id").setValue(previousHashValues[samplerHash]);
+                textureNode.ensureChild("UseForGeometry").setValue(_textures[to_base( usage )]._useInGeometryPasses);
 
                 const TextureInfo& texInfo = _textures[to_base( usage )];
                 if ( texInfo._uvSet != 0u )
                 {
-                    pt.put( textureNode + ".uvSet", texInfo._uvSet );
+                    textureNode.ensureChild( "uvSet" ).setValue( texInfo._uvSet );
                 }
                 if ( !texInfo._uvTransform.isIdentity() )
                 {
-                    pt.put( textureNode + ".uvTransform.offset.<xmlattr>.u", texInfo._uvTransform._offset.x );
-                    pt.put( textureNode + ".uvTransform.offset.<xmlattr>.v", texInfo._uvTransform._offset.y );
-                    pt.put( textureNode + ".uvTransform.scale.<xmlattr>.u", texInfo._uvTransform._scale.x );
-                    pt.put( textureNode + ".uvTransform.scale.<xmlattr>.v", texInfo._uvTransform._scale.y );
-                    pt.put( textureNode + ".uvTransform.rotationDegrees", RotationDegrees( texInfo._uvTransform ) );
+                    const XML::Node transformNode = textureNode.ensureChild( "uvTransform" );
+                    const XML::Node offsetNode = transformNode.ensureChild( "offset" );
+                    offsetNode.setAttribute( "u", texInfo._uvTransform._offset.x );
+                    offsetNode.setAttribute( "v", texInfo._uvTransform._offset.y );
+                    const XML::Node scaleNode = transformNode.ensureChild( "scale" );
+                    scaleNode.setAttribute( "u", texInfo._uvTransform._scale.x );
+                    scaleNode.setAttribute( "v", texInfo._uvTransform._scale.y );
+                    transformNode.ensureChild( "rotationDegrees" ).setValue( RotationDegrees( texInfo._uvTransform ) );
                 }
             }
         }
     }
 
-    void Material::loadTextureDataFromXML( const std::string& entryName, const boost::property_tree::ptree& pt )
+    void Material::loadTextureDataFromXML( const XML::Node& node )
     {
         hashMap<U32, SamplerDescriptor> previousSamplers;
         bool invalidateDescriptors = false;
@@ -2106,12 +2113,11 @@ namespace Divide
         {
             const TextureSlot usage = static_cast<TextureSlot>(i);
 
-            if ( pt.get_child_optional( entryName + ".texture." + TypeUtil::TextureSlotToString( usage ) + ".name" ) )
+            if ( const XML::Node textureNode = node.child( "texture" ).child( TypeUtil::TextureSlotToString( usage ) ); textureNode.child( "name" ).valid() )
             {
-                const std::string textureNode = entryName + ".texture." + TypeUtil::TextureSlotToString( usage );
 
-                const std::string texName = pt.get<std::string>( textureNode + ".name", "" );
-                const ResourcePath texPath = ResourcePath( pt.get<std::string>( textureNode + ".path", "" ).c_str() );
+                const std::string texName{ textureNode.child("name").text() };
+                const ResourcePath texPath{ textureNode.child("path").text() };
                 // May be a procedural texture
                 if ( texPath.empty() )
                 {
@@ -2122,22 +2128,25 @@ namespace Divide
                 {
                     LockGuard<SharedMutex> w_lock( _textureLock );
 
-                    const bool useInGeometryPasses = pt.get<bool>( textureNode + ".UseForGeometry", _textures[to_base( usage )]._useInGeometryPasses );
+                    const bool useInGeometryPasses = textureNode.child("UseForGeometry").value<bool>(_textures[to_base( usage )]._useInGeometryPasses);
 
                     // Absent values keep what the material has, so an imported transform is not rounded through degrees
                     UVTransform uvTransform = _textures[to_base( usage )]._uvTransform;
-                    uvTransform._offset.x = pt.get<F32>( textureNode + ".uvTransform.offset.<xmlattr>.u", uvTransform._offset.x );
-                    uvTransform._offset.y = pt.get<F32>( textureNode + ".uvTransform.offset.<xmlattr>.v", uvTransform._offset.y );
-                    uvTransform._scale.x = pt.get<F32>( textureNode + ".uvTransform.scale.<xmlattr>.u", uvTransform._scale.x );
-                    uvTransform._scale.y = pt.get<F32>( textureNode + ".uvTransform.scale.<xmlattr>.v", uvTransform._scale.y );
+                    const XML::Node transformNode = textureNode.child( "uvTransform" );
+                    const XML::Node offsetNode = transformNode.child( "offset" );
+                    const XML::Node scaleNode = transformNode.child( "scale" );
+                    uvTransform._offset.x = offsetNode.attribute<F32>( "u", uvTransform._offset.x );
+                    uvTransform._offset.y = offsetNode.attribute<F32>( "v", uvTransform._offset.y );
+                    uvTransform._scale.x = scaleNode.attribute<F32>( "u", uvTransform._scale.x );
+                    uvTransform._scale.y = scaleNode.attribute<F32>( "v", uvTransform._scale.y );
                     // Degrees do not round-trip every radian value: keep the current rotation when the file holds its own degrees
-                    if ( const auto rotationDegrees = pt.get_optional<F32>( textureNode + ".uvTransform.rotationDegrees" );
+                    if ( const std::optional<F32> rotationDegrees = transformNode.child( "rotationDegrees" ).tryValue<F32>();
                          rotationDegrees && *rotationDegrees != RotationDegrees( uvTransform ) )
                     {
                         uvTransform._rotation = to_F32( to_D64( *rotationDegrees ) * M_PI / 180.0 );
                     }
-                    setTextureUVMappingLocked( usage, pt.get<U8>( textureNode + ".uvSet", _textures[to_base( usage )]._uvSet ), uvTransform );
-                    const U32 index = pt.get<U32>( textureNode + ".Sampler.id", 0 );
+                    setTextureUVMappingLocked( usage, textureNode.child( "uvSet" ).value<U8>( _textures[to_base( usage )]._uvSet ), uvTransform );
+                    const U32 index = textureNode.child("Sampler").child("id").value<U32>(0);
                     const auto& it = previousSamplers.find( index );
 
                     SamplerDescriptor sampler;
@@ -2147,7 +2156,7 @@ namespace Divide
                     }
                     else
                     {
-                        sampler = XMLParser::loadFromXML( Util::StringFormat( "{}.SamplerDescriptors.{}", entryName, index ).c_str(), pt );
+                        sampler = XMLParser::loadFromXML( FindIndexed( node.child( "SamplerDescriptors" ), "Sampler", index ) );
                         previousSamplers[index] = sampler;
                     }
 
@@ -2157,8 +2166,8 @@ namespace Divide
                     TextureOperation& op = _textures[to_base( usage )]._operation;
                     bool& srgb = _textures[to_base(usage)]._srgb;
 
-                    op = TypeUtil::StringToTextureOperation( pt.get<std::string>( textureNode + ".usage", TypeUtil::TextureOperationToString( op ) ) );
-                    srgb = pt.get<bool>( textureNode + ".srgb", srgb);
+                    op = TypeUtil::StringToTextureOperation( textureNode.child( "usage" ).textOr( TypeUtil::TextureOperationToString( op ) ) );
+                    srgb = textureNode.child("srgb").value<bool>(srgb);
 
                     Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
                     if ( crtTex == INVALID_HANDLE<Texture> )

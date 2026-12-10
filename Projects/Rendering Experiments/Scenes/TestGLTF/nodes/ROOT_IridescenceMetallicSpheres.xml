@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/IridescenceMetallicSpheres/glTF/IridescenceMetallicSpheres.gltf</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="0.664864" y="0.438176" z="5.675085"/>
-        <orientation x="180" y="-63.709915" z="180"/>
-        <scale x="0.039848" y="0.039848" z="0.039848"/>
+        <position x="0.664864" y="0.438176" z="5.675085" />
+        <orientation x="180" y="-63.709915" z="180" />
+        <scale x="0.039848" y="0.039848" z="0.039848" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />
