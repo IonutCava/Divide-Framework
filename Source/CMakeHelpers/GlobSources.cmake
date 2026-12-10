@@ -998,6 +998,8 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/XMLParserTests.cpp
                         UnitTests/Test-Engine/XMLGoldenFixtureTests.cpp
                         UnitTests/Test-Engine/XMLNodeTests.cpp
+                        UnitTests/Test-Engine/XMLTestHelpers.h
+                        UnitTests/Test-Engine/XMLSerializerTests.cpp
 )
 
 set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h

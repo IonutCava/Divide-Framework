@@ -2,9 +2,9 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>TestPhysicsMeshPad.obj</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="-10" y="-3" z="-8"/>
+        <position x="-10" y="-3" z="-8" />
     </Transform>
 </TRANSFORM>
