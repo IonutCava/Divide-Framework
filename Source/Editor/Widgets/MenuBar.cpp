@@ -887,6 +887,7 @@ namespace Divide
         {
             const ImGuiViewport* viewport = ImGui::GetMainViewport();
             const ImGuiID menuBarId = ImHashStr( "##MainMenuBar" );
+            const ImGuiID dockspaceHostId = ImHashStr( "Editor" );
             const ImRect dragArea( viewport->Pos.x + _titleDragArea.x,
                                    viewport->Pos.y,
                                    viewport->Pos.x + _titleDragArea.x + _titleDragArea.z,
@@ -894,10 +895,10 @@ namespace Divide
             for ( const ImGuiWindow* window : ImGui::GetCurrentContext()->Windows )
             {
                 if ( window->Active && !window->Hidden && window->Viewport == viewport &&
-                     (window->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_NoBringToFrontOnFocus |
-                                       ImGuiWindowFlags_NoMouseInputs)) == 0 &&
+                     (window->Flags & ImGuiWindowFlags_NoMouseInputs) == 0 &&
                      window->ID != menuBarId &&
-                     window->Rect().Overlaps( dragArea ) )
+                     ((window->Flags & ImGuiWindowFlags_Popup) != 0 || window->RootWindowDockTree->ID != dockspaceHostId) &&
+                     window->OuterRectClipped.Overlaps( dragArea ) )
                 {
                     mainWindow.customChromeDragArea( {} );
                     return;

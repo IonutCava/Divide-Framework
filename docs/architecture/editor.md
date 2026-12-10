@@ -35,10 +35,10 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   FPS, CPU and GPU are coloured with `Util::BudgetColour` against the
   `Config::TARGET_FRAME_RATE` frame budget: green up to half of it, amber at three
   quarters, red once it is spent. `CPU` is the wall-clock time of the whole frame, so
-  it includes any wait on a frame cap or on the GPU; `GPU` is the render backend's
-  measured GPU frame time. A red `CPU` beside a green `GPU` means the CPU limits the
-  frame. Each number is right-aligned in a slot sized from the widest digit, so the
-  line does not change width as the values change.
+  it includes waits for presentation, the frame cap and the GPU. `GPU` is the
+  render backend's most recent timestamp measurement. The colours show which
+  measurements cross the budget. CPU elapsed time alone cannot distinguish CPU work
+  from a wait. Each number is right-aligned in a slot sized from the widest digit.
 - When the main window is windowed without an operating system title bar it also
   draws the minimise, maximise/restore and quit buttons on the right, enabled even
   while the editor is read-only, and reports the empty stretch between the menus and
