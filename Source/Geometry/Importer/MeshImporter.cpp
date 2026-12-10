@@ -723,27 +723,24 @@ namespace Import
         tempMaterial->properties().doubleSided(importData.doubleSided());
         tempMaterial->properties().multipliesByVertexColour(true);
 
-        switch ( importData.alphaMode() )
+        const Import::AlphaMode alphaMode = importData.alphaMode();
+        if ( alphaMode == Import::AlphaMode::SOLID )
         {
-            case Import::AlphaMode::SOLID:
-            {
-                tempMaterial->properties().toggleTransparency( false );
-            } break;
-            case Import::AlphaMode::CUTOUT:
-            {
-                tempMaterial->properties().toggleTransparency( true );
-                tempMaterial->properties().alphaTested( true );
-            } break;
-            case Import::AlphaMode::BLENDED:
-            {
-                tempMaterial->properties().toggleTransparency( true );
-                tempMaterial->properties().alphaTested( false );
-            } break;
-            case Import::AlphaMode::FROM_CONTENT:
-            {
-                tempMaterial->properties().alphaModeFromContent( true );
-            } break;
-            case Import::AlphaMode::COUNT: break;
+            tempMaterial->properties().toggleTransparency( false );
+        }
+        else if ( alphaMode == Import::AlphaMode::CUTOUT )
+        {
+            tempMaterial->properties().toggleTransparency( true );
+            tempMaterial->properties().alphaTested( true );
+        }
+        else if ( alphaMode == Import::AlphaMode::BLENDED )
+        {
+            tempMaterial->properties().toggleTransparency( true );
+            tempMaterial->properties().alphaTested( false );
+        }
+        else if ( alphaMode == Import::AlphaMode::FROM_CONTENT )
+        {
+            tempMaterial->properties().alphaModeFromContent( true );
         }
 
         SamplerDescriptor textureSampler = {};

@@ -1076,7 +1076,8 @@ string EmbeddedImageExtension(const std::string_view formatHint, const std::span
         const bool isDigit = c >= '0' && c <= '9';
         if (!isLower && !isUpper && !isDigit)
         {
-            return {};
+            extension.clear();
+            break;
         }
         extension.push_back(isUpper ? std::bit_cast<char>(to_U8(c - 'A' + 'a')) : c);
     }
