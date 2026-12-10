@@ -341,26 +341,9 @@ namespace Import
                 std::bit_cast<U32>( dataOut._importRotationDegrees.z ),
                 std::bit_cast<U32>( dataOut._importScale ) );
 
-            if ( const XML::Node hitVolumes = settings.child( "hitVolumes" ) )
+            if ( const U32 namelessEntries = Animation::ReadHitVolumeTable( settings, dataOut._hitVolumes ); namelessEntries > 0u )
             {
-                const std::string_view defaultTag = hitVolumes.attribute( "default" ).value_or( "" );
-                dataOut._hitVolumes._defaultTag = string( defaultTag.data(), defaultTag.size() );
-                for ( const XML::Node entry : hitVolumes.children( "bone" ) )
-                {
-                    const std::string_view bone = entry.attribute( "name" ).value_or( "" );
-                    if ( bone.empty() )
-                    {
-                        Console::warnfn( "Mesh import settings '{}': a hitVolumes bone entry has no name and is ignored", settingsPath );
-                        continue;
-                    }
-
-                    const std::string_view tag = entry.attribute( "tag" ).value_or( "" );
-                    dataOut._hitVolumes._entries.push_back(
-                    {
-                        ._bone = string( bone.data(), bone.size() ),
-                        ._tag = string( tag.data(), tag.size() )
-                    } );
-                }
+                Console::warnfn( "Mesh import settings '{}': {} hitVolumes bone entries have no name and are ignored", settingsPath, namelessEntries );
             }
         }
         const std::string_view cacheName = dataOut._cacheName.empty() ? std::string_view{dataOut.modelName().c_str()}

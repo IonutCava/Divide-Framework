@@ -7,6 +7,11 @@
 #include "Skeleton.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 
+namespace Divide::XML
+{
+    class Node;
+} // namespace Divide::XML
+
 namespace Divide::Animation
 {
     /// Per palette entry, in joint space, built from the bind-pose vertices
@@ -58,6 +63,10 @@ namespace Divide::Animation
         /// Applies to joints without an entry. Empty leaves them untagged.
         string _defaultTag;
     };
+
+    /// Reads the optional <hitVolumes default="tag"> child of an import settings node, with one <bone name="" tag=""/> per entry.
+    /// Returns the number of bone entries skipped because they have no name; the caller reports them.
+    [[nodiscard]] U32 ReadHitVolumeTable( const XML::Node& importSettings, HitVolumeTable& tableOut );
 
     struct HitVolumeTagReport
     {
