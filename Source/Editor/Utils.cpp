@@ -326,6 +326,146 @@ namespace Divide
             ImGui::PopID();
         }
 
+        static void ApplyUnscaledEditorTheme( I32 themeIndex );
+
+        void ApplyEditorTheme( const I32 themeIndex )
+        {
+            ImGuiStyle& currentStyle = ImGui::GetStyle();
+            const F32 dpiScale = currentStyle.FontScaleDpi;
+            ApplyUnscaledEditorTheme( themeIndex );
+            currentStyle.ScaleAllSizes( dpiScale );
+            currentStyle.FontScaleDpi = dpiScale;
+        }
+
+        void ApplyUnscaledEditorTheme( const I32 themeIndex )
+        {
+            if ( themeIndex >= 0 && themeIndex < ImGuiStyle_Count )
+            {
+                ImGui::ResetStyle( themeIndex );
+                return;
+            }
+
+            ImGuiStyle& style = ImGui::GetStyle();
+            style = ImGuiStyle();
+            ImGui::StyleColorsDark( &style );
+
+            style.WindowPadding = ImVec2( 8.f, 8.f );
+            style.FramePadding = ImVec2( 8.f, 4.f );
+            style.ItemSpacing = ImVec2( 8.f, 6.f );
+            style.ItemInnerSpacing = ImVec2( 6.f, 4.f );
+            style.IndentSpacing = 18.f;
+            style.ScrollbarSize = 12.f;
+            style.GrabMinSize = 10.f;
+            style.WindowBorderSize = 1.f;
+            style.ChildBorderSize = 1.f;
+            style.PopupBorderSize = 1.f;
+            style.FrameBorderSize = 1.f;
+            style.TabBorderSize = 0.f;
+            style.WindowRounding = 4.f;
+            style.ChildRounding = 4.f;
+            style.FrameRounding = 4.f;
+            style.PopupRounding = 4.f;
+            style.ScrollbarRounding = 6.f;
+            style.GrabRounding = 4.f;
+            style.TabRounding = 4.f;
+            style.DisabledAlpha = 0.4f;
+
+            const auto rgb = []( const U32 hex, const F32 alpha = 1.f )
+            {
+                return ImVec4( to_F32( (hex >> 16) & 0xFFu ) / 255.f, to_F32( (hex >> 8) & 0xFFu ) / 255.f, to_F32( hex & 0xFFu ) / 255.f, alpha );
+            };
+
+            ImVec4* colours = style.Colors;
+            colours[ImGuiCol_Text]                      = rgb( 0xD8DBE2 );
+            colours[ImGuiCol_TextDisabled]              = rgb( 0x7A808C );
+            colours[ImGuiCol_WindowBg]                  = rgb( 0x1E2026 );
+            colours[ImGuiCol_ChildBg]                   = rgb( 0x1E2026, 0.f );
+            colours[ImGuiCol_PopupBg]                   = rgb( 0x23262D );
+            colours[ImGuiCol_Border]                    = rgb( 0x343842 );
+            colours[ImGuiCol_BorderShadow]              = rgb( 0x000000, 0.f );
+            colours[ImGuiCol_FrameBg]                   = rgb( 0x2A2E36 );
+            colours[ImGuiCol_FrameBgHovered]            = rgb( 0x333843 );
+            colours[ImGuiCol_FrameBgActive]             = rgb( 0x3A404C );
+            colours[ImGuiCol_TitleBg]                   = rgb( 0x16181C );
+            colours[ImGuiCol_TitleBgActive]             = rgb( 0x1B1D22 );
+            colours[ImGuiCol_TitleBgCollapsed]          = rgb( 0x16181C );
+            colours[ImGuiCol_MenuBarBg]                 = rgb( 0x16181C );
+            colours[ImGuiCol_ScrollbarBg]               = rgb( 0x1A1C21 );
+            colours[ImGuiCol_ScrollbarGrab]             = rgb( 0x3A3F4A );
+            colours[ImGuiCol_ScrollbarGrabHovered]      = rgb( 0x4A5060 );
+            colours[ImGuiCol_ScrollbarGrabActive]       = rgb( 0x566070 );
+            colours[ImGuiCol_CheckMark]                 = ThemeColours::Accent;
+            colours[ImGuiCol_SliderGrab]                = ThemeColours::Accent;
+            colours[ImGuiCol_SliderGrabActive]          = rgb( 0x6FA3FF );
+            colours[ImGuiCol_Button]                    = rgb( 0x2C3038 );
+            colours[ImGuiCol_ButtonHovered]             = rgb( 0x363B45 );
+            colours[ImGuiCol_ButtonActive]              = rgb( 0x2F5FA8 );
+            colours[ImGuiCol_Header]                    = rgb( 0x2B3A52 );
+            colours[ImGuiCol_HeaderHovered]             = rgb( 0x34496A );
+            colours[ImGuiCol_HeaderActive]              = rgb( 0x3C5680 );
+            colours[ImGuiCol_Separator]                 = rgb( 0x343842 );
+            colours[ImGuiCol_SeparatorHovered]          = ThemeColours::Accent;
+            colours[ImGuiCol_SeparatorActive]           = rgb( 0x6FA3FF );
+            colours[ImGuiCol_ResizeGrip]                = rgb( 0x4C8DF6, 0.2f );
+            colours[ImGuiCol_ResizeGripHovered]         = rgb( 0x4C8DF6, 0.6f );
+            colours[ImGuiCol_ResizeGripActive]          = rgb( 0x4C8DF6, 0.9f );
+            colours[ImGuiCol_InputTextCursor]           = colours[ImGuiCol_Text];
+            colours[ImGuiCol_Tab]                       = rgb( 0x1B1D22 );
+            colours[ImGuiCol_TabHovered]                = rgb( 0x2B3A52 );
+            colours[ImGuiCol_TabSelected]               = rgb( 0x262A31 );
+            colours[ImGuiCol_TabSelectedOverline]       = ThemeColours::Accent;
+            colours[ImGuiCol_TabDimmed]                 = rgb( 0x18191E );
+            colours[ImGuiCol_TabDimmedSelected]         = rgb( 0x22252B );
+            colours[ImGuiCol_TabDimmedSelectedOverline] = rgb( 0x4C8DF6, 0.f );
+            colours[ImGuiCol_DockingPreview]            = rgb( 0x4C8DF6, 0.5f );
+            colours[ImGuiCol_DockingEmptyBg]            = rgb( 0x16181C );
+            colours[ImGuiCol_TableHeaderBg]             = rgb( 0x262A31 );
+            colours[ImGuiCol_TableBorderStrong]         = rgb( 0x343842 );
+            colours[ImGuiCol_TableBorderLight]          = rgb( 0x2A2E36 );
+            colours[ImGuiCol_TableRowBgAlt]             = rgb( 0xFFFFFF, 0.03f );
+            colours[ImGuiCol_TextLink]                  = ThemeColours::Accent;
+            colours[ImGuiCol_TextSelectedBg]            = rgb( 0x4C8DF6, 0.35f );
+            colours[ImGuiCol_DragDropTarget]            = ThemeColours::Paused;
+            colours[ImGuiCol_NavCursor]                 = ThemeColours::Accent;
+            colours[ImGuiCol_ModalWindowDimBg]          = rgb( 0x000000, 0.55f );
+        }
+
+        const char* const* EditorThemeNames()
+        {
+            static const std::array<const char*, EditorTheme::COUNT> names = []()
+            {
+                std::array<const char*, EditorTheme::COUNT> ret{};
+                const char** vendored = ImGui::GetDefaultStyleNames();
+                for ( I32 i = 0; i < ImGuiStyle_Count; ++i )
+                {
+                    ret[i] = vendored[i];
+                }
+                ret[EditorTheme::DIVIDE_DARK] = "Divide Dark";
+                return ret;
+            }();
+            return names.data();
+        }
+
+        static bool ColouredButton( const char* label, const ImVec2& size, const ImVec4& colour )
+        {
+            ImGui::PushStyleColor( ImGuiCol_Button, ImVec4( colour.x * 0.72f, colour.y * 0.72f, colour.z * 0.72f, colour.w ) );
+            ImGui::PushStyleColor( ImGuiCol_ButtonHovered, colour );
+            ImGui::PushStyleColor( ImGuiCol_ButtonActive, ImVec4( colour.x * 0.58f, colour.y * 0.58f, colour.z * 0.58f, colour.w ) );
+            const bool pressed = ImGui::Button( label, size );
+            ImGui::PopStyleColor( 3 );
+            return pressed;
+        }
+
+        bool CancelButton( const char* label, const ImVec2& size )
+        {
+            return ColouredButton( label, size, ThemeColours::Danger );
+        }
+
+        bool ConfirmButton( const char* label, const ImVec2& size )
+        {
+            return ColouredButton( label, size, ThemeColours::Playing );
+        }
+
         void PushBoldFont()
         {
             if ( !g_isBoldButtonPushed )
