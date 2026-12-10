@@ -55,9 +55,8 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   `+1 s` advances exactly `TICKS_PER_SECOND` fixed simulation ticks.
 - Below: labelled TOOLS, SPACE, AXIS and VIEW sections, plus the grid toggle.
   Toolbar sections wrap onto a new line when there is insufficient horizontal space.
-- The viewport has a border in the state colour (`Util::ThemeColours::Playing` or
-  `Util::ThemeColours::Paused`), drawn over the image bounds that
-  `NodePreviewWindow::drawInternal` records.
+- The viewport has a border in the selected palette's playing or paused colour,
+  drawn over the image bounds that `NodePreviewWindow::drawInternal` records.
 
 ## Teardown without a rendering API
 

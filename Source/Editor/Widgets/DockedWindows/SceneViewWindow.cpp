@@ -154,7 +154,7 @@ namespace Divide
         {
             const ImVec4* colours = ImGui::GetStyle().Colors;
             ImGui::PushStyleColor( ImGuiCol_Button, selected ? colours[ImGuiCol_ButtonActive] : colours[ImGuiCol_Button] );
-            ImGui::PushStyleColor( ImGuiCol_Border, selected ? Util::ThemeColours::Accent : colours[ImGuiCol_Border] );
+            ImGui::PushStyleColor( ImGuiCol_Border, selected ? Util::ThemeColours::Current()._accent : colours[ImGuiCol_Border] );
         }
 
         void PopSelectedStyle()
@@ -304,7 +304,8 @@ namespace Divide
             const bool pressed = ImGui::InvisibleButton( "##SimulationPlayToggle", ImVec2( width, height ) );
             const ImVec2 min = ImGui::GetItemRectMin();
             const F32 radius = height * 0.5f;
-            ImVec4 track = playing ? Util::ThemeColours::Playing : Util::ThemeColours::Danger;
+            const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
+            ImVec4 track = playing ? palette._playing : palette._danger;
             if ( ImGui::IsItemHovered() )
             {
                 track = ImVec4( std::min( track.x * 1.15f, 1.f ), std::min( track.y * 1.15f, 1.f ), std::min( track.z * 1.15f, 1.f ), track.w );
@@ -343,7 +344,8 @@ namespace Divide
 
         [[nodiscard]] const ImVec4& StateColour( const bool play ) noexcept
         {
-            return play ? Util::ThemeColours::Playing : Util::ThemeColours::Paused;
+            const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
+            return play ? palette._playing : palette._paused;
         }
     }
 
@@ -484,7 +486,7 @@ namespace Divide
         {
             ImGui::SameLine(0.f, groupGap);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(Util::ThemeColours::Paused, ICON_FK_LOCK " Editing locked while playing");
+            ImGui::TextColored(Util::ThemeColours::Current()._paused, ICON_FK_LOCK " Editing locked while playing");
         }
         ImGui::EndGroup();
 
