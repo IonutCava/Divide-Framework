@@ -305,7 +305,10 @@ namespace Divide
 
     void PhysicsPlayTools::fixedUpdate(const U64 deltaTimeUS)
     {
-        const F32 deltaTimeSec = Time::MicrosecondsToSeconds<F32>(deltaTimeUS);
+        // The tool follows simulated time, so Simulation speed and pausing apply to drags, pokes and fuses alike
+        const U64 simulatedUS = _parentScene.context().pfx().simulatedTickUS(deltaTimeUS);
+        const F32 deltaTimeSec = Time::MicrosecondsToSeconds<F32>(simulatedUS);
+        const bool simulating = simulatedUS > 0u;
 
         for (U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i)
         {
@@ -313,6 +316,11 @@ namespace Divide
             PlayerState& state = _players[idx];
             state.consumeWheel();
 
+            if (!simulating)
+            {
+                state._pokeRequested = false;
+                continue;
+            }
             if (state._grabRequested)
             {
                 endPlayer(idx);
@@ -333,7 +341,7 @@ namespace Divide
         }
 
         launchSpawned();
-        tickGrenades(deltaTimeUS);
+        tickGrenades(simulatedUS);
     }
 
     void PhysicsPlayTools::launchSpawned()
@@ -353,7 +361,8 @@ namespace Divide
                 continue;
             }
 
-            spawned._launched = _parentScene.context().pfx().setLinearVelocity(*node, spawned._launchVelocity);
+            spawned._launched = _parentScene.context().pfx().setLinearVelocity(*node, spawned._launchVelocity) ||
+                                ++spawned._launchAttempts >= Config::Physics::PLAY_TOOL_MAX_LAUNCH_ATTEMPTS;
         }
     }
 
@@ -377,10 +386,13 @@ namespace Divide
             const SceneGraphNode* node = _parentScene.sceneGraph()->findNodeByGUID(spawned._guid);
             if (node != nullptr)
             {
-                _lastExplosionBodies = _parentScene.context().pfx().applyRadialImpulse(FeetOf(*node),
-                                                                                         Config::Physics::PLAY_TOOL_EXPLOSION_RADIUS,
-                                                                                         Config::Physics::PLAY_TOOL_EXPLOSION_IMPULSE,
-                                                                                         Config::Physics::PLAY_TOOL_EXPLOSION_MAX_SPEED_CHANGE);
+                const U32 pushed = _parentScene.context().pfx().applyRadialImpulse(FeetOf(*node),
+                                                                                  Config::Physics::PLAY_TOOL_EXPLOSION_RADIUS,
+                                                                                  Config::Physics::PLAY_TOOL_EXPLOSION_IMPULSE,
+                                                                                  Config::Physics::PLAY_TOOL_EXPLOSION_MAX_SPEED_CHANGE);
+                const RigidBodyComponent* rigidBody = node->get<RigidBodyComponent>();
+                const bool pushedItself = rigidBody != nullptr && rigidBody->dynamicBodyHandle() != U32_MAX;
+                _lastExplosionBodies = pushedItself && pushed > 0u ? pushed - 1u : pushed;
             }
         }
     }
@@ -406,6 +418,25 @@ namespace Divide
         slot = {};
     }
 
+    PhysicsPlayTools::SpawnedNode& PhysicsPlayTools::acquireSpawnSlot()
+    {
+        SpawnedNode* oldest = &_spawned.front();
+        for (SpawnedNode& slot : _spawned)
+        {
+            if (slot._guid == -1)
+            {
+                return slot;
+            }
+            if (slot._serial < oldest->_serial)
+            {
+                oldest = &slot;
+            }
+        }
+
+        releaseSpawnSlot(*oldest);
+        return *oldest;
+    }
+
     void PhysicsPlayTools::spawn(const PlayerIndex idx, const SpawnShape shape)
     {
         float3 origin, direction;
@@ -422,16 +453,14 @@ namespace Divide
         }
 
         const PhysicsBodyCounts bodies = _parentScene.context().pfx().bodyCounts();
-        if (bodies._bodyCap > 0u && bodies._bodies >= bodies._bodyCap)
+        if (bodies._bodies >= bodies._bodyCap)
         {
             return;
         }
 
-        SpawnedNode& slot = _spawned[_nextSpawnSlot];
-        _nextSpawnSlot = (_nextSpawnSlot + 1u) % Config::Physics::PLAY_TOOL_MAX_SPAWNED_NODES;
-        releaseSpawnSlot(slot);
-
-        const string nodeName = Util::StringFormat(shape == SpawnShape::GRENADE ? "PhysicsToolGrenade_{}" : "PhysicsToolSpawn_{}", _spawnCounter++);
+        SpawnedNode& slot = acquireSpawnSlot();
+        const U32 serial = _spawnCounter++;
+        const string nodeName = Util::StringFormat(shape == SpawnShape::GRENADE ? "PhysicsToolGrenade_{}" : "PhysicsToolSpawn_{}", serial);
 
         SceneNodeHandle handle{};
         Handle<Material> materialHandle = INVALID_HANDLE<Material>;
@@ -494,6 +523,7 @@ namespace Divide
 
         ++_spawnedCount;
         slot._guid = node->getGUID();
+        slot._serial = serial;
         slot._launchVelocity = simulationPaused ? VECTOR3_ZERO : direction * Config::Physics::PLAY_TOOL_SPAWN_SPEED;
         slot._launched = simulationPaused;
         slot._grenade = shape == SpawnShape::GRENADE;

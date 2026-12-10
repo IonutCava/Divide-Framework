@@ -741,16 +741,18 @@ node with a PBR material under the scene root. Where it goes depends on the simu
   simulation starts. With nothing under the cursor, it goes `PLAY_TOOL_PLACE_DISTANCE` (10 m)
   along the ray.
 
-A grenade's fuse (`PLAY_TOOL_GRENADE_FUSE_SECONDS`, 3 s) counts down in the fixed step, so it
-only burns while the simulation runs. When it runs out, the grenade calls
-`applyRadialImpulse` with an 8 m radius, 20,000 N·s peak and a 40 m/s cap
+A grenade's fuse (`PLAY_TOOL_GRENADE_FUSE_SECONDS`, 3 s) counts down in simulated time, so
+it only burns while the simulation runs and follows the Simulation speed. When it runs out,
+the grenade calls `applyRadialImpulse` with an 8 m radius, 20,000 N·s peak and a 40 m/s cap
 (`PLAY_TOOL_EXPLOSION_*`), and is removed at the next frame start. It does not explode on
-contact.
+contact. The count shown on screen leaves out the grenade's own body.
 
-At most `PLAY_TOOL_MAX_SPAWNED_NODES` (2048) spawned nodes exist per scene; the oldest is
-removed to make room. A spawn is skipped while the physics world is at its body capacity
-(`physics.maxBodies` in `config.xml`, 4096 by default), so filling the scene past that needs
-a higher capacity. Spawned nodes are never saved with the scene.
+At most `PLAY_TOOL_MAX_SPAWNED_NODES` (2048) spawned nodes exist per scene; when all are in
+use, the oldest is removed to make room. A spawn is skipped while the physics world is at its
+body capacity (`physics.maxBodies` in `config.xml`, 4096 by default), so filling the scene
+past that needs a higher capacity; the None backend reports no capacity, so it spawns
+nothing. A thrown spawn whose body never appears stops being retried after
+`PLAY_TOOL_MAX_LAUNCH_ATTEMPTS` fixed steps. Spawned nodes are never saved with the scene.
 
 **On-screen text.** A white `GUIText` at the top left of the screen always shows whether the
 tool is on, the drag mode, the impulse strength, the spawned node count and the bindings, plus
@@ -761,6 +763,10 @@ pushed. The text is rewritten only when a shown value changes.
 but leaves the tool on. Removing the scene from the active set and removing the player end
 the drag and turn the tool off. While the cursor is
 over an editor window, mouse presses go to the editor, not the tool, as with drag selection.
+
+**Simulated time.** Drags, pokes, character velocities and fuses use the simulated step
+(`PXDevice::simulatedTickUS`), so they follow the Simulation speed. While the simulation is
+paused or at speed 0, pokes are dropped, a pending grab waits, and held bodies stay put.
 
 **Determinism.** Input is recorded as intents and applied only in the fixed step, so a
 replayed input stream gives the same drags and impulses.

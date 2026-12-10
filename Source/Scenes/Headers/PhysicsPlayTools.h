@@ -121,6 +121,9 @@ namespace Divide
             I64 _guid = -1;
             /// Simulated time left before a grenade explodes; 0 for boxes and balls
             U64 _fuseUS = 0u;
+            /// Spawn order; the smallest is the oldest
+            U32 _serial = 0u;
+            U8 _launchAttempts = 0u;
             bool _launched = false;
             bool _grenade = false;
             bool _exploded = false;
@@ -137,6 +140,7 @@ namespace Divide
         /// Removes exploded grenades; structural, so it runs at frame start
         void removeExploded();
         void releaseSpawnSlot(SpawnedNode& slot);
+        [[nodiscard]] SpawnedNode& acquireSpawnSlot();
         void refreshHud();
 
         Scene& _parentScene;
@@ -158,7 +162,6 @@ namespace Divide
         };
 
         HudKey _hudKey{};
-        U32 _nextSpawnSlot = 0u;
         U32 _spawnCounter = 0u;
         U32 _spawnedCount = 0u;
         /// Bodies and characters the last grenade pushed; U32_MAX before the first explosion
