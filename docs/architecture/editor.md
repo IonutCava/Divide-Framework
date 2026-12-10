@@ -25,8 +25,9 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 ## Theme and DPI scaling
 
 - The menu bar's sun, moon and monitor buttons select Divide Light, Divide Dark
-  and System. They stay available while the viewport is focused. Editor Options
-  offers the same three choices.
+  and System. They stay available while the viewport is focused, but are disabled
+  while Editor Options is open to avoid changing the theme behind that dialog.
+  Editor Options offers the same three choices.
   `Editor.xml` saves the selected `theme` by name, including System. A saved
   `themeIndex`, a numeric name, and a missing or unrecognised name default to System.
 - `Editor::init` reads `SDL_GetSystemTheme` on the main thread after SDL video starts.

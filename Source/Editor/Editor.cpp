@@ -1273,7 +1273,7 @@ namespace Divide
 
         const bool readOnly = Focused( _windowFocusState ) || _showOptionsWindow;
 
-        _menuBar->draw( readOnly );
+        _menuBar->draw( readOnly, _showOptionsWindow );
         for ( auto& window : _dockedWindows )
         {
             window->draw( readOnly );
@@ -1306,7 +1306,6 @@ namespace Divide
             ImGui::ShowDemoWindow( &_showSampleWindow );
         }
 
-        _optionsWindow->draw( _showOptionsWindow );
         renderModelSpawnModal();
 
         if (readOnly)
@@ -1314,6 +1313,7 @@ namespace Divide
             ImGui::EndDisabled();
         }
 
+        _optionsWindow->draw( _showOptionsWindow );
         ImGui::End();
 
         return true;

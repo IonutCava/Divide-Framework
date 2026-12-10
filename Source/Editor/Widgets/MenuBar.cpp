@@ -70,14 +70,14 @@ namespace Divide
                                                  selection._preferredName == config.runtime.preferredGPUName;
             if ( startupChoiceStillSaved && !GPUPreferenceHonoured( selection._outcome ) )
             {
-                ImGui::TextColored( ImVec4( 1.f, 0.4f, 0.4f, 1.f ),
+                ImGui::TextColored( Util::ThemeColours::Current()._danger,
                                     "Saved GPU \"%s\" was not used (%s); running on the automatic choice.",
                                     selection._preferredName.empty() ? selection._preferredUUID.c_str() : selection._preferredName.c_str(),
                                     Names::gpuPreferenceOutcome[to_base( selection._outcome )] );
             }
             if ( saved._index != selection._activeIndex )
             {
-                ImGui::TextColored( ImVec4( 1.f, 0.8f, 0.3f, 1.f ), "Restart to switch GPU." );
+                ImGui::TextColored( Util::ThemeColours::Current()._paused, "Restart to switch GPU." );
             }
             ImGui::Separator();
 
@@ -151,7 +151,7 @@ namespace Divide
     {
     }
 
-    void MenuBar::draw( const bool readOnly )
+    void MenuBar::draw( const bool readOnly, const bool optionsOpen )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
@@ -174,13 +174,14 @@ namespace Divide
             drawPostFXMenu( modifierPressed );
             drawDebugMenu( modifierPressed );
             drawHelpMenu( modifierPressed );
-            // Appearance stays available while the viewport has focus, same as the window controls.
             if ( readOnly )
             {
                 ImGui::EndDisabled();
             }
+            ImGui::BeginDisabled( optionsOpen );
             drawThemeSelector( ImGui::GetCursorScreenPos().x,
                                ImGui::GetCurrentWindow()->MenuBarRect().Max.x - ImGui::GetStyle().ItemSpacing.x );
+            ImGui::EndDisabled();
             if ( readOnly )
             {
                 ImGui::BeginDisabled();
