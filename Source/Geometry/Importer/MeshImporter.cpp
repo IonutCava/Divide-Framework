@@ -661,7 +661,8 @@ namespace Import
                 tempMaterial->properties().alphaTested( false );
             } break;
             case Import::AlphaMode::FROM_CONTENT:
-            case Import::AlphaMode::COUNT: break;
+            case Import::AlphaMode::COUNT:
+            default: break;
         }
 
         SamplerDescriptor textureSampler = {};
