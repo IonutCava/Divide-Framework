@@ -16,6 +16,12 @@ gathers into a persistent `LightPool` array. Their first frames, or a frame
 that exceeds the previous high-water mark, grow that storage; later frames do
 not allocate. See [Threading](threading.md#tasks-and-callbacks).
 
+Containers sized by the number of nodes in a frame (visible nodes, render bins,
+indirect command pages, per-node slot tables) follow the same grow-only
+high-water policy through `HighWaterCapacity`. They grow before the parallel
+phase that fills them or at the start of the render phase, never while workers
+write into them. See [Node-count sizing](rendering.md#node-count-sizing).
+
 Smoke allocation reports include `tag_<phase>_count` and
 `tag_<phase>_bytes` for the measured frames. Each tracked engine request
 belongs to the innermost active phase, including on joined workers that

@@ -203,7 +203,10 @@ Current state of the hot paths:
 
 - `TaskPool` queues are `moodycamel` concurrent queues. `_taskFinishedMutex`
   and `_taskFinishedCV` only park waiting threads.
-- `RenderBin` appends through an atomic index, and `RenderQueue` takes no locks.
+- `RenderBin` appends through an atomic index into storage that was sized before
+  the parallel fill ([Node-count sizing](rendering.md#node-count-sizing)), and
+  `RenderQueue` takes no locks. `VisibleNodeList::append` is lock-free too and
+  only takes its spill lock when a culling bound was exceeded.
 - `RenderPassExecutor` material lookups use a read-only fast path and take
   `_freeListLock` only on a cache miss. The transform and indirection free
   lists take it only when a `RenderingComponent` is created or destroyed.
@@ -223,8 +226,10 @@ the locks involved.
 Known contention risks:
 
 - The transform and indirection free lists are scanned linearly under the
-  exclusive lock, and their `fixed_vector` storage may reallocate past
-  `Config::MAX_VISIBLE_NODES` while render workers write into it.
+  exclusive lock. Their `_gpuData` storage no longer reallocates while render
+  workers write into it: slot creation only extends the free list, and
+  `RenderPassExecutor::PrepareGPUBuffers` grows `_gpuData` at the start of the
+  render phase ([Node-count sizing](rendering.md#node-count-sizing)).
 - `CommandBufferPool` could replace its exclusive lock with a lock-free free list.
 
 ## Shared state and lifetime

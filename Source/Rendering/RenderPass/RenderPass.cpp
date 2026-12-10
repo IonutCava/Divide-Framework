@@ -65,11 +65,6 @@ namespace Divide
         , _name( TypeUtil::RenderStageToString( renderStage ) )
         , _stageFlag( renderStage )
     {
-        for ( U8 i = 0u; i < to_base( _stageFlag ); ++i )
-        {
-            const U8 passCountToSkip = TotalPassCountForStage( static_cast<RenderStage>(i) );
-            _transformIndexOffset += passCountToSkip * Config::MAX_VISIBLE_NODES;
-        }
     }
 
     RenderPass::PassData RenderPass::getPassData() const noexcept

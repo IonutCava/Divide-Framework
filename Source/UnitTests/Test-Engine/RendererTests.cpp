@@ -213,7 +213,7 @@ namespace Divide
 
     TEST_CASE( "Node preparation has no visible-node index capacity or recycled-slot state", "[renderer][threading][node_preparation]" )
     {
-        constexpr size_t nodeCount = Config::MAX_VISIBLE_NODES + 65u;
+        constexpr size_t nodeCount = 8192u + 65u;
         auto nodes = std::make_unique<std::array<NodePreparationState, nodeCount>>();
         for ( size_t i = 0u; i < nodeCount; ++i )
         {
@@ -2246,7 +2246,8 @@ namespace Divide
 
     TEST_CASE( "Only nodes with prepared main-pass draws reach later passes", "[renderer][render_queue][startup]" )
     {
-        VisibleNodeList<VisibleNode, 4u> nodes{};
+        VisibleNodeList<VisibleNode> nodes{};
+        nodes.reserveForAppend( 4u );
         for ( U32 i = 0u; i < 4u; ++i )
         {
             VisibleNode node{};
@@ -4299,11 +4300,11 @@ namespace Divide
                     continue;
                 }
                 Tracker& tracker = trackers[player];
-                tracker.beginFrame();
+                CHECK_FALSE( tracker.beginFrame() );
                 U16 frameSlot = U16_MAX;
                 for ( size_t i = 0u; i < passes.size(); ++i )
                 {
-                    const Tracker::Allocation allocation = tracker.acquire( passes[i], Config::MAX_VISIBLE_NODES );
+                    const Tracker::Allocation allocation = tracker.acquire( passes[i], tracker.passCapacity() );
                     CHECK( allocation._pageIndex == (i == passes.size() - 1u ? 1u : 0u) );
                     CHECK_FALSE( allocation._overflow );
                     REQUIRE( allocation._pageIndex < pageCount );
@@ -4341,7 +4342,7 @@ namespace Divide
         Tracker tracker;
         for ( size_t frame = 0u; frame < framePasses.size() * 3u; ++frame )
         {
-            tracker.beginFrame();
+            CHECK_FALSE( tracker.beginFrame() );
             std::array<size_t, 9u> passUses{};
             for ( const U16 pass : framePasses[frame % framePasses.size()] )
             {
@@ -4349,7 +4350,7 @@ namespace Divide
                 {
                     continue;
                 }
-                const Tracker::Allocation allocation = tracker.acquire( pass, Config::MAX_VISIBLE_NODES );
+                const Tracker::Allocation allocation = tracker.acquire( pass, tracker.passCapacity() );
                 CHECK( allocation._pageIndex == passUses[pass]++ );
                 CHECK_FALSE( allocation._overflow );
                 CHECK( allocation._queueIndex == (frame + 1u) % Tracker::QUEUE_LENGTH );
@@ -4367,13 +4368,17 @@ namespace Divide
             page.fill( -1 );
         }
 
+        const U32 capacity = tracker.passCapacity();
         for ( I32 frame = 0; frame < 20; ++frame )
         {
-            tracker.beginFrame();
-            const Tracker::Allocation normal = tracker.acquire( 2u, Config::MAX_VISIBLE_NODES );
-            const Tracker::Allocation firstOverflow = tracker.acquire( 2u, Config::MAX_VISIBLE_NODES + 1u );
+            // Oversized passes keep using overflow pages, so the demand they raise only takes effect from the next frame
+            const bool grew = tracker.beginFrame( capacity );
+            CHECK_FALSE( grew );
+            CHECK( tracker.passCapacity() == capacity );
+            const Tracker::Allocation normal = tracker.acquire( 2u, capacity );
+            const Tracker::Allocation firstOverflow = tracker.acquire( 2u, capacity + 1u );
             const Tracker::Allocation repeatedNormal = tracker.acquire( 2u, 1u );
-            const Tracker::Allocation secondOverflow = tracker.acquire( 8u, Config::MAX_VISIBLE_NODES + 2u );
+            const Tracker::Allocation secondOverflow = tracker.acquire( 8u, capacity + 2u );
             const Tracker::Allocation otherNormal = tracker.acquire( 8u, 0u );
 
             CHECK_FALSE( normal._overflow );
@@ -4405,16 +4410,17 @@ namespace Divide
     {
         using Tracker = RenderPassExecutor::IndirectCommandBufferTracker;
         constexpr U16 passIndex = 5u;
+        constexpr U32 passCapacity = 8192u;
         DrawCommandContainer commands{};
         std::array<RenderPackage, 3u> packages{};
 
         for ( const bool overflow : { false, true } )
         {
             const std::array<U32, 3u> perPassCounts{{
-                Config::MAX_VISIBLE_NODES - 2u, overflow ? 2u : 1u, 1u
+                passCapacity - 2u, overflow ? 2u : 1u, 1u
             }};
             U32 recordings = 0u;
-            const U32 startOffset = Tracker::CollectCommands( passIndex, commands, [&]( const U32 baseOffset )
+            const U32 startOffset = Tracker::CollectCommands( passCapacity, passIndex, commands, [&]( const U32 baseOffset )
             {
                 ++recordings;
                 for ( size_t pass = 0u; pass < packages.size(); ++pass )
@@ -4426,11 +4432,11 @@ namespace Divide
                         cmd.indexCount = to_U32( pass ) + 1u;
                     }
                 }
-            } );
+            }, [] { return size_t{ 0u }; } );
 
-            const U32 expectedCount = Config::MAX_VISIBLE_NODES + (overflow ? 1u : 0u);
+            const U32 expectedCount = passCapacity + (overflow ? 1u : 0u);
             CHECK( recordings == (overflow ? 2u : 1u) );
-            CHECK( startOffset == (overflow ? 0u : Config::MAX_VISIBLE_NODES * passIndex) );
+            CHECK( startOffset == (overflow ? 0u : passCapacity * passIndex) );
             REQUIRE( commands.size() == expectedCount );
             CHECK( packages[0].drawCmdOffset() == startOffset );
             CHECK( packages[1].drawCmdOffset() == startOffset + perPassCounts[0] );
@@ -4460,6 +4466,268 @@ namespace Divide
         CHECK_FALSE( Tracker::TryOverflowCapacity( requiredCount, 0u, SIZE_MAX, capacity ) );
         CHECK_FALSE( Tracker::TryOverflowCapacity( 0u, 256u, SIZE_MAX, capacity ) );
         CHECK_FALSE( Tracker::TryOverflowCapacity( U32_MAX, 256u, SIZE_MAX, capacity ) );
+    }
+
+    TEST_CASE( "Indirect command pass capacity follows the high-water demand", "[renderer][indirect][capacity]" )
+    {
+        using Tracker = RenderPassExecutor::IndirectCommandBufferTracker;
+        Tracker tracker;
+        const U32 initial = tracker.passCapacity();
+        CHECK( initial == Config::NodeCapacity::INITIAL_NODE_CAPACITY );
+        CHECK_FALSE( tracker.beginFrame() );
+
+        // Demand within the capacity never changes it
+        CHECK_FALSE( tracker.acquire( 0u, initial )._overflow );
+        CHECK_FALSE( tracker.beginFrame() );
+        CHECK( tracker.passCapacity() == initial );
+
+        // A frame past the old 8192 node limit overflows once, and the capacity only follows at the next frame start
+        constexpr U32 demand = 30000u;
+        CHECK( tracker.acquire( 1u, demand )._overflow );
+        CHECK( tracker.passCapacity() == initial );
+        REQUIRE( tracker.beginFrame() );
+        const U32 grown = tracker.passCapacity();
+        CHECK( grown >= demand );
+
+        // The same demand is now served by regular pages and the capacity stays put, including when the demand drops
+        for ( const U32 frameDemand : { demand, demand, U32{ 10u }, demand - 1u, U32{ 0u }, demand } )
+        {
+            CHECK_FALSE( tracker.beginFrame() );
+            CHECK( tracker.passCapacity() == grown );
+            CHECK_FALSE( tracker.acquire( 1u, frameDemand )._overflow );
+        }
+
+        // Past the grown capacity it grows again
+        CHECK( tracker.acquire( 1u, grown + 1u )._overflow );
+        REQUIRE( tracker.beginFrame() );
+        CHECK( tracker.passCapacity() > grown );
+    }
+
+    TEST_CASE( "Indirect command pass capacity respects the device limit", "[renderer][indirect][capacity]" )
+    {
+        using Tracker = RenderPassExecutor::IndirectCommandBufferTracker;
+        Tracker tracker;
+        const U32 initial = tracker.passCapacity();
+        constexpr U32 limit = 20000u;
+
+        CHECK_FALSE( tracker.beginFrame( limit ) );
+        CHECK( tracker.acquire( 0u, 50000u )._overflow );
+        REQUIRE( tracker.beginFrame( limit ) );
+        CHECK( tracker.passCapacity() == limit );
+
+        // Demand beyond the limit keeps using overflow pages without churning the regular ones
+        for ( I32 frame = 0; frame < 4; ++frame )
+        {
+            CHECK( tracker.acquire( 0u, 50000u )._overflow );
+            CHECK_FALSE( tracker.beginFrame( limit ) );
+            CHECK( tracker.passCapacity() == limit );
+        }
+
+        // A limit below the current capacity never shrinks it
+        CHECK( tracker.acquire( 0u, 50000u )._overflow );
+        CHECK_FALSE( tracker.beginFrame( initial / 2u ) );
+        CHECK( tracker.passCapacity() == limit );
+    }
+
+    TEST_CASE( "Indirect command collection counts patch records when choosing the page", "[renderer][indirect][capacity]" )
+    {
+        using Tracker = RenderPassExecutor::IndirectCommandBufferTracker;
+        constexpr U32 passCapacity = 1024u;
+        constexpr U16 passIndex = 3u;
+        DrawCommandContainer commands{};
+
+        for ( const U32 patchRecords : { 0u, 24u, 25u, 4096u } )
+        {
+            CAPTURE( patchRecords );
+            U32 recordings = 0u;
+            const U32 startOffset = Tracker::CollectCommands( passCapacity, passIndex, commands, [&]( const U32 )
+            {
+                ++recordings;
+                for ( U32 i = 0u; i < 1000u; ++i )
+                {
+                    commands.emplace_back();
+                }
+            }, [&] { return size_t{ patchRecords }; } );
+
+            const bool fits = 1000u + patchRecords <= passCapacity;
+            CHECK( recordings == (fits ? 1u : 2u) );
+            CHECK( startOffset == (fits ? passCapacity * passIndex : 0u) );
+            CHECK( commands.size() == 1000u );
+        }
+    }
+
+    TEST_CASE( "High-water capacity only grows and keeps headroom", "[renderer][capacity]" )
+    {
+        CHECK( HighWaterCapacity( 4096u, 0u ) == 4096u );
+        CHECK( HighWaterCapacity( 4096u, 4096u ) == 4096u );
+        CHECK( HighWaterCapacity( 0u, 0u ) == 0u );
+
+        constexpr size_t granularity = Config::NodeCapacity::GROWTH_GRANULARITY;
+        for ( const size_t demand : { size_t{ 1u }, size_t{ 1025u }, size_t{ 8192u }, size_t{ 8193u }, size_t{ 100000u }, size_t{ 1u } << 24u } )
+        {
+            CAPTURE( demand );
+            const size_t grown = HighWaterCapacity( 0u, demand );
+            CHECK( grown >= demand );
+            CHECK( grown >= Config::NodeCapacity::INITIAL_NODE_CAPACITY );
+            CHECK( grown % granularity == 0u );
+            // Steady demand never regrows
+            CHECK( HighWaterCapacity( grown, demand ) == grown );
+            CHECK( HighWaterCapacity( grown, grown ) == grown );
+        }
+
+        // Demand that wanders below a settled capacity does not reallocate. Demand above it grows again.
+        const size_t settled = HighWaterCapacity( 0u, 10000u );
+        for ( const size_t demand : { size_t{ 9000u }, size_t{ 9800u }, size_t{ 10000u }, size_t{ 9500u }, size_t{ 10000u } } )
+        {
+            CHECK( HighWaterCapacity( settled, demand ) == settled );
+        }
+        CHECK( HighWaterCapacity( settled, settled + 1u ) > settled );
+    }
+
+    TEST_CASE( "Render bins reserve past the legacy node limit and keep their capacity", "[renderer][render_bin][capacity]" )
+    {
+        RenderBin bin;
+        CHECK( bin.getBinSize() == 0u );
+        CHECK( bin.empty() );
+
+        constexpr U32 nodeCount = 20000u;
+        bin.reserveForAppend( nodeCount );
+        const U32 capacity = bin.capacity();
+        CHECK( capacity >= nodeCount );
+
+        // A steady scene refills the same storage every frame
+        for ( I32 frame = 0; frame < 5; ++frame )
+        {
+            bin.clear();
+            bin.reserveForAppend( nodeCount );
+            CHECK( bin.capacity() == capacity );
+            bin.reserveForAppend( 10u );
+            CHECK( bin.capacity() == capacity );
+        }
+
+        bin.clear();
+        bin.reserveForAppend( capacity + 1u );
+        CHECK( bin.capacity() > capacity );
+    }
+
+    TEST_CASE( "Visible node list grows past the legacy node limit and keeps its capacity", "[renderer][capacity]" )
+    {
+        constexpr size_t nodeCount = 8192u * 3u + 17u;
+        VisibleNodeList<> list;
+        CHECK( list.size() == 0u );
+
+        list.reserveForAppend( nodeCount );
+        const size_t capacity = list.capacity();
+        CHECK( capacity >= nodeCount );
+
+        for ( I32 frame = 0; frame < 3; ++frame )
+        {
+            list.reset();
+            list.reserveForAppend( nodeCount );
+            CHECK( list.capacity() == capacity );
+            for ( size_t i = 0u; i < nodeCount; ++i )
+            {
+                VisibleNode node{};
+                node._distanceToCameraSq = to_F32( i );
+                list.append( node );
+            }
+            list.settle();
+            REQUIRE( list.size() == nodeCount );
+            CHECK( list.capacity() == capacity );
+            CHECK( list.node( 0u )._distanceToCameraSq == 0.f );
+            CHECK( list.node( nodeCount - 1u )._distanceToCameraSq == to_F32( nodeCount - 1u ) );
+        }
+
+        VisibleNodeList<> copy;
+        copy = list;
+        REQUIRE( copy.size() == nodeCount );
+        CHECK( copy.node( nodeCount / 2u )._distanceToCameraSq == to_F32( nodeCount / 2u ) );
+    }
+
+    TEST_CASE( "Visible node list parallel appends within the reserved bound do not reallocate", "[renderer][capacity][threading]" )
+    {
+        constexpr size_t threadCount = 8u;
+        constexpr size_t perThread = 6000u;
+        constexpr size_t nodeCount = threadCount * perThread;
+
+        VisibleNodeList<> list;
+        list.reserveForAppend( nodeCount );
+        const size_t capacity = list.capacity();
+
+        std::vector<std::thread> threads;
+        for ( size_t t = 0u; t < threadCount; ++t )
+        {
+            threads.emplace_back( [&list, t]
+            {
+                for ( size_t i = 0u; i < perThread; ++i )
+                {
+                    VisibleNode node{};
+                    node._distanceToCameraSq = to_F32( t * perThread + i );
+                    list.append( node );
+                }
+            } );
+        }
+        for ( std::thread& thread : threads )
+        {
+            thread.join();
+        }
+        list.settle();
+
+        REQUIRE( list.size() == nodeCount );
+        CHECK( list.capacity() == capacity );
+        std::vector<U8> seen( nodeCount, 0u );
+        for ( size_t i = 0u; i < nodeCount; ++i )
+        {
+            ++seen[to_size( list.node( i )._distanceToCameraSq )];
+        }
+        CHECK( std::ranges::all_of( seen, []( const U8 count ) { return count == 1u; } ) );
+    }
+
+    TEST_CASE( "Visible node list never drops nodes appended past the reserved bound", "[renderer][capacity][threading]" )
+    {
+        constexpr size_t threadCount = 8u;
+        constexpr size_t perThread = 5000u;
+        constexpr size_t nodeCount = threadCount * perThread;
+
+        VisibleNodeList<> list;
+        // A bound that is far too small, as if nodes were added to the scene while it was culled
+        list.reserveForAppend( 100u );
+        const size_t reserved = list.capacity();
+        REQUIRE( reserved < nodeCount );
+
+        std::vector<std::thread> threads;
+        for ( size_t t = 0u; t < threadCount; ++t )
+        {
+            threads.emplace_back( [&list, t]
+            {
+                for ( size_t i = 0u; i < perThread; ++i )
+                {
+                    VisibleNode node{};
+                    node._distanceToCameraSq = to_F32( t * perThread + i );
+                    list.append( node );
+                }
+            } );
+        }
+        for ( std::thread& thread : threads )
+        {
+            thread.join();
+        }
+        list.settle();
+
+        REQUIRE( list.size() == nodeCount );
+        CHECK( list.capacity() >= nodeCount );
+        std::vector<U8> seen( nodeCount, 0u );
+        for ( size_t i = 0u; i < nodeCount; ++i )
+        {
+            ++seen[to_size( list.node( i )._distanceToCameraSq )];
+        }
+        CHECK( std::ranges::all_of( seen, []( const U8 count ) { return count == 1u; } ) );
+
+        // The next frame sizes itself from what was seen, so nothing spills again
+        const size_t grown = list.capacity();
+        list.reset();
+        list.reserveForAppend( nodeCount );
+        CHECK( list.capacity() == grown );
     }
 
     TEST_CASE( "Vulkan rendering attachments discard resolve state between passes", "[render_smoke][render_target]" )

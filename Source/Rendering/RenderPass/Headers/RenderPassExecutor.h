@@ -88,13 +88,29 @@ public:
     public:
         static constexpr U16 QUEUE_LENGTH = Config::MAX_FRAMES_IN_FLIGHT + U16_ONE;
 
-        template<typename RecordCommands>
-        [[nodiscard]] static U32 CollectCommands( const U16 passIndex, DrawCommandContainer& commands, RecordCommands&& record )
+        IndirectCommandBufferTracker() = default;
+        explicit IndirectCommandBufferTracker( const U32 initialPassCapacity ) noexcept
+            : _passCapacity( initialPassCapacity )
+        {
+        }
+
+        /// Entries each pass can record into its slice of a regular page. A pass that needs more uses an overflow page.
+        /// The capacity only changes in beginFrame(), so every pass of a frame sees the same value.
+        [[nodiscard]] U32 passCapacity() const noexcept { return _passCapacity; }
+
+        /// `extraRecordCount` returns the entries appended after the commands (instance count patch records) once `record` has run,
+        /// so the page decision covers everything that is written at the pass offset.
+        template<typename RecordCommands, typename ExtraRecordCount>
+        [[nodiscard]] static U32 CollectCommands( const U32 passCapacity,
+                                                  const U16 passIndex,
+                                                  DrawCommandContainer& commands,
+                                                  RecordCommands&& record,
+                                                  ExtraRecordCount&& extraRecordCount )
         {
             commands.clear();
-            const U32 regularOffset = Config::MAX_VISIBLE_NODES * passIndex;
+            const U32 regularOffset = passCapacity * passIndex;
             record( regularOffset );
-            if ( commands.size() <= Config::MAX_VISIBLE_NODES )
+            if ( commands.size() + extraRecordCount() <= passCapacity )
             {
                 return regularOffset;
             }
@@ -151,12 +167,28 @@ public:
             bool _overflow;
         };
 
-        void beginFrame() noexcept
+        /// Applies the pass capacity growth requested by earlier frames. Returns true when the capacity changed, which
+        /// means the regular pages sized for the old capacity must be replaced before they are used again.
+        /// `maxPassCapacity` caps the growth (the device's storage buffer size limit); demand beyond it keeps using overflow pages.
+        [[nodiscard]] bool beginFrame( const U32 maxPassCapacity = U32_MAX ) noexcept
         {
             _passUses.fill( 0u );
             _overflowUses = 0u;
             _slots.incQueue();
             _frameStarted = true;
+
+            if ( _demandedCapacity <= _passCapacity )
+            {
+                return false;
+            }
+
+            const U32 grown = std::min( to_U32( HighWaterCapacity( _passCapacity, _demandedCapacity ) ), std::max( maxPassCapacity, _passCapacity ) );
+            if ( grown == _passCapacity )
+            {
+                return false;
+            }
+            _passCapacity = grown;
+            return true;
         }
 
         [[nodiscard]] Allocation acquire( const U16 passIndex, const U32 commandCount ) noexcept
@@ -165,12 +197,18 @@ public:
             {
                 DIVIDE_UNEXPECTED_CALL_MSG( "Invalid indirect command pass or missing frame preparation" );
             }
-            const bool overflow = commandCount > Config::MAX_VISIBLE_NODES;
+            const bool overflow = commandCount > _passCapacity;
+            if ( overflow )
+            {
+                _demandedCapacity = std::max( _demandedCapacity, commandCount );
+            }
             return { overflow ? _overflowUses++ : _passUses[passIndex]++, _slots.queueIndex(), overflow };
         }
 
     private:
         RingBuffer _slots{ QUEUE_LENGTH };
+        U32 _passCapacity = Config::NodeCapacity::INITIAL_NODE_CAPACITY;
+        U32 _demandedCapacity = 0u;
         std::array<size_t, U8_MAX + 1u> _passUses{};
         size_t _overflowUses = 0u;
         bool _frameStarted = false;
@@ -185,19 +223,28 @@ public:
         size_t _framesSinceLastUsed{ MAX_FRAME_LIFETIME };
     };
 
-    template<typename T, size_t COUNT, typename FREE_LIST_TYPE, bool ALLOW_OVERFLOW = true>
+    template<typename DataContainer, typename FreeListContainer>
     struct PerNodeData
     {
-        using DataContainer = fixed_vector<T, COUNT, ALLOW_OVERFLOW>;
         DataContainer _gpuData{};
 
         SharedMutex _freeListLock;
-        fixed_vector<FREE_LIST_TYPE, COUNT, ALLOW_OVERFLOW> _freeList{};
+        FreeListContainer _freeList{};
     };
 
-    using BufferTransformData = PerNodeData<NodeTransformData, Config::MAX_VISIBLE_NODES, bool, true>;
-    using BufferIndirectionData = PerNodeData<NodeIndirectionData, Config::MAX_VISIBLE_NODES, bool, true>;
-    using BufferMaterialData = PerNodeData<NodeMaterialData, Config::MAX_CONCURRENT_MATERIALS, MaterialLookupInfo, false>;
+    /// One slot per live RenderingComponent. The free list is the source of truth for how many slots exist and only changes under
+    /// `_freeListLock`. `_gpuData` is what render workers write into, so it only grows in PrepareGPUBuffers, before any worker of the frame
+    /// starts. A slot handed out after that point is not backed by `_gpuData` until the next PrepareGPUBuffers.
+    using BufferTransformData = PerNodeData<vector<NodeTransformData>, vector<bool>>;
+
+    struct BufferIndirectionData : PerNodeData<vector<NodeIndirectionData>, vector<bool>>
+    {
+        /// (indirection slot, transform slot) links of slots that `_gpuData` did not back yet when they were created. Guarded by `_freeListLock`
+        vector<std::pair<U32, U32>> _pendingTransformLinks{};
+    };
+
+    using BufferMaterialData = PerNodeData<fixed_vector<NodeMaterialData, Config::MAX_CONCURRENT_MATERIALS, false>,
+                                           fixed_vector<MaterialLookupInfo, Config::MAX_CONCURRENT_MATERIALS, false>>;
 
     static constexpr U64 EMPTY_PACKED_UPDATE_RANGE = (to_U64( U32_MAX ) << 32u);
 
@@ -351,6 +398,7 @@ private:
 
     ParseResult processVisibleNodeTransform(RenderingComponent* rComp, D64 interpolationFactor, U32& transformIDXOut);
     [[nodiscard]] static bool NodeNeedsUpdate( RenderingComponent* rComp, U8 dataType );
+    [[nodiscard]] static bool HasBackedPerNodeSlots( RenderingComponent* rComp );
 
     // Returns true on a cache hit
     ParseResult processVisibleNodeMaterial( RenderingComponent* rComp, U32& materialIDXOut, U32& indirectionIDXOut );
@@ -379,6 +427,8 @@ private:
     void parseTransformRange(RenderBin::SortedQueue& queue, U32 start, U32 end, const PlayerIndex index, D64 interpolationFactor);
     void parseMaterialRange(RenderBin::SortedQueue& queue, U32 start, U32 end);
     [[nodiscard]] ShaderBuffer_uptr createCommandBuffer(PlayerIndex index, size_t pageIndex, U32 overflowCapacity = 0u) const;
+    /// Largest per-pass capacity whose regular page still fits a storage buffer on this device
+    [[nodiscard]] U32 maxPassCapacity() const;
     /// Appends instance-count patch records after the draw commands. Returns the total number of entries to upload.
     [[nodiscard]] U32 appendInstanceCountRecords(U32 cmdCount);
     /// Clamps the current pass's draw instance counts to the GPU-written counts of their sources.
@@ -426,7 +476,6 @@ private:
     };
     vector<InstanceCountPatch> _instanceCountPatches{};
     vector<InstanceCountPatchRange> _instanceCountPatchRanges{};
-    bool _instanceCountPatchOverflowLogged{ false };
 
     struct PlayerCommandBuffers
     {
@@ -444,7 +493,6 @@ private:
     VisibleNodeList<> _visibleNodesCache;
 
     static bool s_globalDataInit;
-    static bool s_resizeBufferQueued;
 
     static std::array<Pipeline*, to_base( OITCompositionVariant::COUNT )> s_OITCompositionPipelines;
     static Pipeline* s_ResolveGBufferPipeline;
