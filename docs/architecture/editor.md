@@ -39,6 +39,17 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   (green: Yes, OK, Save, Create, Done) from `Source/Editor/Headers/Utils.h`.
   Single-button information dialogs keep the neutral button.
 
+## Scene view toolbar
+
+- `SceneViewWindow` (`Source/Editor/Widgets/DockedWindows/SceneViewWindow.cpp`) draws
+  one toolbar above the viewport and one below it.
+- Above: the step buttons (`+1 frame`, `+1 s`) on the left, enabled while paused; the
+  Play/Pause toggle and a state chip (`Playing` green, `Paused` amber) in the centre.
+- Below: labelled TOOLS, SPACE, AXIS and VIEW sections, plus the grid toggle.
+- The viewport has a border in the state colour (`Util::ThemeColours::Playing` or
+  `Util::ThemeColours::Paused`), drawn over the image bounds that
+  `NodePreviewWindow::drawInternal` records.
+
 ## Teardown without a rendering API
 
 Headless contexts may create the editor without initializing a rendering API.

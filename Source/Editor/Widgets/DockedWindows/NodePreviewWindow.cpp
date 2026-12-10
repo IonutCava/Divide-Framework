@@ -112,7 +112,7 @@ namespace Divide
         return ret;
     }
 
-    void NodePreviewWindow::drawInternal( const Handle<Texture> tex )
+    void NodePreviewWindow::drawInternal( const Handle<Texture> tex, const F32 bottomReserve )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
@@ -135,7 +135,7 @@ namespace Divide
 
 
         const ImVec2 curPos = ImGui::GetCursorPos();
-        const ImVec2 wndSz( ImGui::GetWindowSize().x - curPos.x - 30.0f, ImGui::GetWindowSize().y - curPos.y - 30.0f );
+        const ImVec2 wndSz( ImGui::GetWindowSize().x - curPos.x - 30.0f, ImGui::GetWindowSize().y - curPos.y - bottomReserve );
 
         ImGuiWindow* window = ImGui::GetCurrentWindow();
         const ImRect bb( window->DC.CursorPos, ImVec2( window->DC.CursorPos.x + wndSz.x, window->DC.CursorPos.y + wndSz.y ) );
@@ -201,6 +201,8 @@ namespace Divide
             window->DrawList->AddImage( to_TexID(tex), startPos, endPos, uv0, uv1);
             window->DrawList->AddCallback( toggleAlphaBlend, &defaultData );
 
+            _imageMin = startPos;
+            _imageMax = endPos;
             updateBounds( { startPos.x, startPos.y, imageSz.x, imageSz.y } );
         }
     }
