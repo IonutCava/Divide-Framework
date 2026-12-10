@@ -59,12 +59,12 @@ namespace Divide {
         }
 
         static UndoEntry<I32> undo = {};
-        const I32 crtThemeIdx = to_I32(Attorney::EditorOptionsWindow::getTheme(_context.editor()));
+        const I32 crtThemeIdx = Attorney::EditorOptionsWindow::getTheme(_context.editor());
         I32 selection = crtThemeIdx;
-        if (ImGui::Combo("Editor Theme", &selection, ImGui::GetDefaultStyleNames(), ImGuiStyle_Count))
+        if (ImGui::Combo("Editor Theme", &selection, Util::EditorThemeNames(), EditorTheme::COUNT))
         {
-            ImGui::ResetStyle(static_cast<ImGuiStyleEnum>(selection));
-            Attorney::EditorOptionsWindow::setTheme(_context.editor(), static_cast<ImGuiStyleEnum>(selection));
+            Util::ApplyEditorTheme(selection);
+            Attorney::EditorOptionsWindow::setTheme(_context.editor(), selection);
 
             undo._type = PushConstantType::INT;
             undo._name = "Theme Selection";
@@ -72,9 +72,8 @@ namespace Divide {
             undo._newVal = selection;
             undo._dataSetter = [this](const I32& data)
             {
-                const ImGuiStyleEnum style = static_cast<ImGuiStyleEnum>(data);
-                ImGui::ResetStyle(style);
-                Attorney::EditorOptionsWindow::setTheme(_context.editor(), style);
+                Util::ApplyEditorTheme(data);
+                Attorney::EditorOptionsWindow::setTheme(_context.editor(), data);
             };
             _context.editor().registerUndoEntry(undo);
             ++_changeCount;
@@ -99,7 +98,7 @@ namespace Divide {
         ImGui::Separator();
 
         ImGui::Separator();
-        if (ImGui::Button("Cancel", ImVec2(120, 0)))
+        if (Util::CancelButton("Cancel", ImVec2(120, 0)))
         {
             open = false;
             DIVIDE_ASSERT(_changeCount <= _context.editor().UndoStackSize());
@@ -114,7 +113,7 @@ namespace Divide {
         }
         ImGui::SetItemDefaultFocus();
         ImGui::SameLine();
-        if (ImGui::Button(ICON_FK_FLOPPY_O" Save", ImVec2(120, 0)))
+        if (Util::ConfirmButton(ICON_FK_FLOPPY_O" Save", ImVec2(120, 0)))
         {
             open = false;
             _changeCount = 0u;
@@ -128,8 +127,8 @@ namespace Divide {
         if (ImGui::Button("Defaults", ImVec2(120, 0)))
         {
             _changeCount = 0u;
-            Attorney::EditorOptionsWindow::setTheme(_context.editor(), ImGuiStyle_DarkCodz01);
-            ImGui::ResetStyle(ImGuiStyle_DarkCodz01);
+            Attorney::EditorOptionsWindow::setTheme(_context.editor(), EditorTheme::DIVIDE_DARK);
+            Util::ApplyEditorTheme(EditorTheme::DIVIDE_DARK);
         }
         ImGui::End();
 
