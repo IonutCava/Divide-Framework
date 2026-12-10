@@ -199,6 +199,7 @@ class AIManager final : public SceneComponent
     bool processInput(U64 deltaTimeUS);    ///< sensors
     bool processData(U64 deltaTimeUS);     ///< think
     bool updateEntities(U64 deltaTimeUS);  ///< react
+    void postUpdateEntities();             ///< apply
 
   private:
     TaskPool& _parentPool;
