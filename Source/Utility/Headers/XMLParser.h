@@ -33,6 +33,7 @@
 #ifndef DVD_XML_PARSER_H_
 #define DVD_XML_PARSER_H_
 
+#include "Utility/Headers/XMLNode.h"
 
 namespace Divide
 {
@@ -50,36 +51,92 @@ namespace XML
 {
     namespace detail
     {
+        // Follows a dotted member path such as "debug.cache.enabled" from parent, one element per segment.
+        [[nodiscard]] Node FindMemberPath( const Node& parent, std::string_view memberPath ) noexcept;
+        [[nodiscard]] Node EnsureMemberPath( const Node& parent, std::string_view memberPath );
+
+        template<typename T>
+        void ReadText( const std::string_view text, T& valueInOut )
+        {
+            if constexpr ( ScalarValue<T> )
+            {
+                T value{};
+                if ( ParseValue( text, value ) )
+                {
+                    valueInOut = value;
+                }
+            }
+            else
+            {
+                valueInOut = T{ text.data(), text.size() };
+            }
+        }
+
+        template<typename T>
+        [[nodiscard]] std::string_view TextOf( const T& value, FormattedValue& buffer ) noexcept
+        {
+            if constexpr ( ScalarValue<T> )
+            {
+                return std::string_view{ buffer.data(), FormatValue( value, buffer ) };
+            }
+            else
+            {
+                return std::string_view{ value.data(), value.size() };
+            }
+        }
+
+        // Reads and writes a settings file whose element hierarchy mirrors a C++ member path under one root element.
+        // Lookups ignore case, and text is trimmed on read.
         struct SerializerContext
         {
-            mutable boost::property_tree::iptree XmlTree;
-            std::string _rootNodePath;
-            std::string _fileName;
+            mutable Document _document{ KeyCase::INSENSITIVE };
+            string _rootNodeName;
+            string _fileName;
             ResourcePath _filePath;
 
-            [[nodiscard]] bool read( const ResourcePath& filePath, const char* fileName, const std::string& rootNode );
+            [[nodiscard]] bool read( const ResourcePath& filePath, const char* fileName, std::string_view rootNodeName );
             [[nodiscard]] bool write( const ResourcePath& filePath, const char* fileName ) const;
+
+            [[nodiscard]] Node rootNode() const noexcept;
+
+            template<typename T>
+            void get( const std::string_view memberPath, T& valueInOut ) const
+            {
+                if ( const Node node = FindMemberPath( rootNode(), memberPath ) )
+                {
+                    ReadText( node.text(), valueInOut );
+                }
+            }
+
+            template<typename T>
+            void getAttribute( const std::string_view memberPath, const std::string_view attributeName, T& valueInOut ) const
+            {
+                if ( const std::optional<std::string_view> raw = FindMemberPath( rootNode(), memberPath ).attribute( attributeName ) )
+                {
+                    ReadText( *raw, valueInOut );
+                }
+            }
+
+            template<typename T>
+            void put( const std::string_view memberPath, const T& value ) const
+            {
+                FormattedValue buffer{};
+                EnsureMemberPath( _document.root().ensureChild( _rootNodeName ), memberPath ).setText( TextOf( value, buffer ) );
+            }
+
+            template<typename T>
+            void putAttribute( const std::string_view memberPath, const std::string_view attributeName, const T& value ) const
+            {
+                FormattedValue buffer{};
+                EnsureMemberPath( _document.root().ensureChild( _rootNodeName ), memberPath ).setAttribute( attributeName, TextOf( value, buffer ) );
+            }
         };
     }
 
-#ifndef GET_PARAM
-#define CONCAT(first, second) first second
-
-#define GET_PARAM(X) GET_TEMP_PARAM(X, X)
-
-#define GET_TEMP_PARAM(X, TEMP) \
-    TEMP = SerializerContext.XmlTree.get(SerializerContext._rootNodePath + TO_STRING(X), TEMP)
-
-#define GET_PARAM_ATTRIB(X, Y) \
-    X.Y = SerializerContext.XmlTree.get(CONCAT(CONCAT(SerializerContext._rootNodePath + TO_STRING(X), ".<xmlattr>."), TO_STRING(Y)), (X.Y))
-
-#define PUT_TEMP_PARAM(X, TEMP) \
-    SerializerContext.XmlTree.put(SerializerContext._rootNodePath + TO_STRING(X), TEMP)
-#define PUT_PARAM_ATTRIB(X, Y) \
-    SerializerContext.XmlTree.put(CONCAT(CONCAT(SerializerContext._rootNodePath + TO_STRING(X), ".<xmlattr>."), TO_STRING(Y)), (X.Y))
-#endif
-
-#define PUT_PARAM(X) PUT_TEMP_PARAM(X, X)
+#define GET_PARAM(X) SerializerContext.get( TO_STRING( X ), X )
+#define GET_PARAM_ATTRIB(X, Y) SerializerContext.getAttribute( TO_STRING( X ), TO_STRING( Y ), X.Y )
+#define PUT_PARAM(X) SerializerContext.put( TO_STRING( X ), X )
+#define PUT_PARAM_ATTRIB(X, Y) SerializerContext.putAttribute( TO_STRING( X ), TO_STRING( Y ), X.Y )
 
     class IXMLSerializable
     {
@@ -99,8 +156,9 @@ namespace XML
     bool loadFromXML( IXMLSerializable& object, const ResourcePath& filePath, const char* fileName );
     bool saveToXML( const IXMLSerializable& object, const ResourcePath& filePath, const char* fileName );
 
-    void writeXML( const ResourcePath& path, const boost::property_tree::ptree& tree );
-    void readXML( const ResourcePath& path, boost::property_tree::ptree& tree );
+    // Text is kept as written. On failure the error is logged once and the document is left unchanged.
+    [[nodiscard]] bool readXML( const ResourcePath& path, Document& documentOut );
+    [[nodiscard]] bool writeXML( const ResourcePath& path, const Document& document );
 
     // An XML file built in memory, to be written later (possibly on another thread).
     struct FileSnapshot
@@ -115,7 +173,7 @@ namespace XML
             REQUIRED_TO_WRITE
         };
 
-        boost::property_tree::ptree _tree;
+        Document _document;
         ResourcePath _folder;
         string _fileName;
         string _backupSource;
@@ -130,7 +188,8 @@ namespace XML
     };
 
     // File I/O only; safe on any thread. Creates the directories, then writes the files in order, reporting each
-    // non-empty progress message first. Returns false if a file was skipped because its backup failed.
+    // non-empty progress message first. A file whose required backup source is missing is skipped. Returns false if a
+    // backup copy fails for another reason or a file cannot be written.
     [[nodiscard]] bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::string_view>& msgCallback );
     /// Child Functions
     void loadDefaultKeyBindings( const ResourcePath& file, const Scene* scene );

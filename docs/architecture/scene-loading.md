@@ -215,11 +215,12 @@ commit records the reason. The code that remained shows what a non-inline run br
 | Step | Thread |
 |---|---|
 | `ScenePool::getOrCreateScene()` (scene constructor) | main |
+| `Scene::prepareLoadMainThread()`: DEFAULT camera projection and speeds, far plane captured for the loader | main |
 | `SceneLoadState::begin()`, queue the loader task | main |
 | `Scene::load()`: scene and graph XML, `loadAsset` fan-out, sky and sun setup, input actions, `postLoad()`, the owning scene's `load()` override | one `ASSET_LOADER` thread, queued as `TaskPriority::DONT_CARE_NO_IDLE` |
 | Per root child `loadAsset` partitions and resource `Build` | `ASSET_LOADER` workers, as before |
 | Resource completion callbacks (`postLoad`, counter decrement) | main, flushed by `PlatformContextIdleCall()` each loading frame or each fixed update |
-| `unloadScene(previous)`, `postLoadMainThread()` (GUI), `setActiveScene()`, `LoadSave::loadScene()` | main, in `Project::completeSceneLoad()` |
+| `unloadScene(previous)`, `postLoadMainThread()` (GUI, scene camera placement), `setActiveScene()`, `LoadSave::loadScene()` | main, in `Project::completeSceneLoad()` |
 
 The loader runs on `ASSET_LOADER` because those threads own graphics contexts
 and `Scene::load()` already fans out over that pool. `DONT_CARE_NO_IDLE` keeps a
@@ -228,6 +229,23 @@ While `Scene::load()` waits for `_loadingTasks` on a loader thread it calls
 `TaskPool::threadWaiting()`, so a pool whose other workers are busy still makes
 progress; on the main thread (synchronous load) it services callbacks instead.
 The loader never holds a `ResourceLoadLock` while it waits.
+
+While a scene loads, other main-thread work must not touch it:
+
+- `SceneGraph::frameStarted()` and `frameEnded()` return at once unless the owning scene is
+  `RES_LOADED`, which `postLoadMainThread()` sets on the main thread. The graph's frame listener is
+  registered when the scene is constructed, so without this the main thread would walk the node
+  list, run ECS frame start and drain parent-change and deletion queues while the loader builds them.
+- ECS systems rebuild their component caches from `ECS::ComponentMonitor<U>::s_ComponentsGeneration`,
+  a per-type counter that each system compares with the last value it saw. The loading scene's
+  components are therefore picked up by its own systems after activation, however many frame starts
+  the previous scene's systems ran in between.
+- The DEFAULT utility camera is shared with the main thread (`GFXDevice::onResolutionChange()`), so
+  neither `Scene::load()` nor a scene's `load()` override reads or writes it. Scene-specific camera
+  placement goes in `postLoadMainThread()`; the loader reads the far plane from
+  `Scene::_loadCameraFarPlane`.
+- `ResourcePool<T>` registers itself with `ResourceCache` only at the end of its constructor, so
+  `ResourceCache::OnFrameStart()` on the main thread never walks a pool a loader thread is still building.
 
 ### State machine
 
@@ -295,6 +313,9 @@ applied. A synchronous switch runs the same body on the calling thread and appli
 
 ### Failure, cancellation and shutdown
 
+- A scene that is deleted without `unload()`, because its load was cancelled before it started or
+  failed before `RES_LOADING`, still releases the selection callbacks its constructor registered:
+  `Scene::~Scene()` removes any left in `_selectionCallbackIndices`.
 - A failed load (`Scene::load()` returns false, or the scene cannot be found) logs
   `ERROR_SCENE_LOAD`, unloads and deletes the half-built scene, and keeps the previous scene
   active. At startup there is none, so initialize fails with `MISSING_SCENE_DATA`.
@@ -320,7 +341,9 @@ applied. A synchronous switch runs the same body on the calling thread and appli
 
 The main thread presents a loading frame at least every `Config::Startup::LOADING_PRESENT_BUDGET_MS`
 while a scene loads. Smoke runs log `SCENE_LOAD_PRESENTS` in `events.log` (presents, load time,
-average and maximum gap, frames over budget). Re-measure after changing what the main thread does
+average and maximum gap, frames over budget). A frame counts as presented only when
+`GFXDevice::lastFramePresented()` is true, so a present the swapchain rejected (for example
+`VK_ERROR_OUT_OF_DATE_KHR`) widens the gap instead of hiding it. Re-measure after changing what the main thread does
 in a task completion callback.
 
 Measured on the development machine (AMD GPU, warm shader and texture caches, Debug-instrumentation
@@ -337,11 +360,17 @@ load, so no events were pumped and no frame was presented; the longest gap equal
 The loop targets `Config::Startup::LOADING_FRAME_TARGET_MS` between presents. The 250 ms budget leaves
 room for one slow completion callback (for example a large texture upload) between presents.
 
-### Known limits
+### Upload staging retirement
 
-- The owning scene's `load()` override and `Scene::load()` change `Camera::GetUtilityCamera( DEFAULT )`.
-  During a runtime switch that camera is shared with the still-running previous scene's editor camera
-  paths; scenes should apply cameras in `onSetActive` rather than `load`.
+Texture uploads keep the GPU busy at most frame ends during a load. On Vulkan, each staging buffer
+records the submit serials of the immediate command contexts when it is retired, and ages towards
+deletion as soon as those submissions have completed, even while newer uploads are still pending.
+See [Transient deletion and immediate submit serials](gpu-resources.md#transient-deletion-and-immediate-submit-serials)
+for the contract and its budget. Smoke runs log `SCENE_LOAD_DEFERRED_DELETES` after
+`SCENE_LOAD_PRESENTS`, with the Vulkan transient deletion backlog peaks up to the end of the load. Backends that record no backlog
+(OpenGL) omit the line.
+
+### Known limits
 - The startup path is covered by the smoke harness. The runtime switch path (editor scene switch with
   `_loadInSeparateThread`) shares `runSceneLoad()` and `completeSceneLoad()` but has no smoke hook yet.
 - Project switches stay synchronous; `loadProjectInternal()` only requests an asynchronous scene load
@@ -445,18 +474,18 @@ Known exceptions to this rule:
 
 ## XML backend
 
-Implemented today: scene, config, key binding, and editor XML go through `boost::property_tree`. `XML::loadFromXML`, `XML::saveToXML`, `XML::readXML`, and `XML::writeSnapshot` in `Source/Utility/XMLParser.cpp` take and return ptrees, and `SerializerContext` in `Source/Utility/Headers/XMLParser.h` holds the tree per serializable object.
+Implemented: scene, config, key binding, project manager, and editor XML go through `XML::Document` and `XML::Node` in `Source/Utility/Headers/XMLNode.h`, backed by pugixml, per [ADR 0004](../decisions/0004-xml-backend.md). Serializers take a `const XML::Node&` and write into it or read from it; headers forward-declare `XML::Node`.
 
-Implemented, not yet used by serializers: `XML::Document` and `XML::Node` in `Source/Utility/Headers/XMLNode.h`, backed by pugixml, per [ADR 0004](../decisions/0004-xml-backend.md).
+- `XML::readXML` and `XML::writeXML` in `Source/Utility/XMLParser.cpp` load and save a whole document. `readXML` returns `false` on a failed read and leaves the document unchanged. `FileSnapshot::_document` holds each file of a `SaveSnapshot`, and `writeSnapshot` writes them off-thread in order.
+- `SerializerContext` in `Source/Utility/Headers/XMLParser.h` holds the case-insensitive configuration document. Its `GET_PARAM` and `PUT_PARAM` macros map member expressions to element paths (ADR D2).
+- Element names come from `Util::MakeXMLSafe` where they derive from editor field or resource names, so names with spaces, brackets, or a leading digit stay valid XML. Indexed lists use an `index` attribute: `<RenderStates><State index="N">` and `<SamplerDescriptors><Sampler index="N">` in materials. Matrix fields write attributes `m00` through `m33`.
 
-- `XML::Document` owns one parsed document. `load` and `parse` read into a new document and replace the old one only on success; a failure leaves the document unchanged and logs `ERROR_XML_INVALID_FILE` once with the line and column. `save` and `toString` write with a tab or four-space indent.
+- `XML::Document` owns one parsed document. `load` and `parse` read into a new document and replace the old one only on success; a failure leaves the document unchanged and logs `ERROR_XML_INVALID_FILE` once with the line and column. `load` takes an optional error string; when one is given, the error goes there instead of the log, for callers such as the project manager that have no localisation loaded. `save` and `toString` write with a tab or four-space indent.
 - `XML::Whitespace::TRIM` trims text and collapses inner whitespace runs to one space, as Boost's `trim_whitespace` does. `XML::Whitespace::KEEP` keeps text as written. Attribute values are never changed in either mode, including tabs and line breaks.
-- `XML::KeyCase::INSENSITIVE`, chosen when the document is constructed, makes every element and attribute lookup through its nodes ignore ASCII case, as `iptree` does today.
-- `XML::Node` is a non-owning handle with typed reads: `child`, `children`, `attribute`, `value(fallback)`, and `tryValue`/`tryAttribute` returning `std::optional`. Reads never throw. Writes are `appendChild`, `ensureChild`, `setText`, `setValue`, `setAttribute`, `appendComment`, and `removeChild`.
+- `XML::KeyCase::INSENSITIVE`, chosen when the document is constructed, makes every element and attribute lookup through its nodes ignore ASCII case, as Boost's `iptree` did.
+- `XML::Node` is a non-owning handle with typed reads: `child`, `firstChild`, `children`, `attribute`, `text`, `textOr(fallback)`, `value(fallback)`, and `tryValue`/`tryAttribute` returning `std::optional`. Reads never throw. Writes are `appendChild`, `ensureChild`, `appendCopy`, `setText`, `setValue`, `setAttribute`, `appendComment`, and `removeChild`. Tagged scalars such as `Angle::DEGREES_F` read and write their underlying value.
 - `XML::InstallAllocator` routes pugixml's allocations through the engine allocator. `PlatformInit` calls it before any thread starts, because the allocation functions are global and assimp shares the library.
 - `XML::ParseValue` and `XML::FormatValue` convert values without the locale. Bools read `1`, `0`, `true`, and `false` and write `true`/`false`. `F32` writes 9 and `D64` 17 significant digits, matching Boost.
-
-Planned: PR-2 moves every serializer from ptree to `XML::Node`. Until then, every serializer keeps its ptree signature.
 
 ## Sun date and time
 

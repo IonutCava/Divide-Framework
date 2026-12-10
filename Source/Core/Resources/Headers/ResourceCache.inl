@@ -226,8 +226,9 @@ namespace Divide
     ResourcePool<T>::ResourcePool(const RenderAPI api)
         : ResourcePoolBase(api)
     {
-        
         resize( ResourcePoolSize );
+        // Publish only a fully constructed pool: the main thread walks the registry in OnFrameStart while loader threads create pools
+        ResourceCache::RegisterPool( this );
     }
 
     template<typename T>
@@ -458,7 +459,8 @@ namespace Divide
             ++handle._index;
         }
 
-        return INVALID_HANDLE<T>;
+        handle = INVALID_HANDLE<T>;
+        return handle;
     }
 
     template <typename T> requires std::is_base_of_v<CachedResource, T>

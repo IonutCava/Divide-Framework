@@ -90,18 +90,20 @@ const float3& Box3D::getHalfExtent() const noexcept {
     return _halfExtent;
 }
 
-void Box3D::saveToXML(boost::property_tree::ptree& pt) const {
-    pt.put("halfExtent.<xmlattr>.x", _halfExtent.x);
-    pt.put("halfExtent.<xmlattr>.y", _halfExtent.y);
-    pt.put("halfExtent.<xmlattr>.z", _halfExtent.z);
+void Box3D::saveToXML(const XML::Node& pt) const
+{
+    pt.ensureChild("halfExtent").setAttribute("x", _halfExtent.x);
+    pt.ensureChild("halfExtent").setAttribute("y", _halfExtent.y);
+    pt.ensureChild("halfExtent").setAttribute("z", _halfExtent.z);
 
     Object3D::saveToXML(pt);
 }
 
-void Box3D::loadFromXML(const boost::property_tree::ptree& pt) {
-    setHalfExtent(float3(pt.get("halfExtent.<xmlattr>.x", 1.0f),
-                            pt.get("halfExtent.<xmlattr>.y", 1.0f),
-                            pt.get("halfExtent.<xmlattr>.z", 1.0f)));
+void Box3D::loadFromXML(const XML::Node& pt)
+{
+    setHalfExtent(float3(pt.child("halfExtent").attribute("x", 1.0f),
+                            pt.child("halfExtent").attribute("y", 1.0f),
+                            pt.child("halfExtent").attribute("z", 1.0f)));
 
     Object3D::loadFromXML(pt);
 }

@@ -1063,7 +1063,7 @@ bool Kernel::presentLoadingFrame()
         if ( gfx.frameStarted( evt ) )
         {
             renderSplash( window.getDrawableSize() );
-            presented = gfx.frameEnded( evt );
+            presented = gfx.frameEnded( evt ) && gfx.lastFramePresented();
         }
         ResourceCache::OnFrameEnd();
         Memory::OnFrameEnd();

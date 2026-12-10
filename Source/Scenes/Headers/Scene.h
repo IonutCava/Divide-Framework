@@ -222,10 +222,10 @@ class Scene : public Resource, public PlatformContextComponent {
 
 #pragma region Entity Management
                       void            addMusic(MusicType type, const std::string_view name, const ResourcePath& srcFile);
-        [[nodiscard]] SceneGraphNode* addSky(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
-        [[nodiscard]] SceneGraphNode* addInfPlane(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
-        [[nodiscard]] SceneGraphNode* addWater(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
-                      void            addTerrain(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
+        [[nodiscard]] SceneGraphNode* addSky(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
+        [[nodiscard]] SceneGraphNode* addInfPlane(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
+        [[nodiscard]] SceneGraphNode* addWater(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
+                      void            addTerrain(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addParticleEmitter(std::string_view name,
                                                          std::shared_ptr<ParticleData> data,
                                                          SceneGraphNode* parentNode,
@@ -339,6 +339,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] virtual bool load();
         [[nodiscard]] virtual bool unload();
         [[nodiscard]] virtual bool postLoad();
+        /// Gets called on the main thread before load() starts, on whichever thread load() then runs
+        void prepareLoadMainThread();
         /// Gets called on the main thread when the scene finishes loading (e.g. used by the GUI system)
         virtual void postLoadMainThread();
 #pragma endregion
@@ -392,6 +394,8 @@ class Scene : public Resource, public PlatformContextComponent {
         PlayerList _scenePlayers;
 
         std::atomic_uint _loadingTasks{0u};
+        /// DEFAULT camera far plane captured by prepareLoadMainThread() for loader-thread use
+        F32              _loadCameraFarPlane{ 0.f };
         XML::SceneNode   _xmlSceneGraphRootNode;
         IMPrimitive*     _linesPrimitive = nullptr;
         vector<size_t>   _selectionCallbackIndices;
@@ -478,6 +482,10 @@ class SceneProjectManager
 
     static bool unload(Scene* scene) { 
         return scene->unload();
+    }
+
+    static void prepareLoadMainThread(Scene* scene) {
+        scene->prepareLoadMainThread();
     }
 
     static void postLoadMainThread(Scene* scene) {

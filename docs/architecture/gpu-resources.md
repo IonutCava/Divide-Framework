@@ -181,14 +181,65 @@ write-time buffer locks.
 
 Immediate uploads go through `VKImmediateCmdContext::flushCommandBuffer`. It
 holds the context's `_submitLock` across its fence waits and does not wait for
-the GPU after submitting. The transient deletion queue ages by frames, not by
-GPU completion, so `VK_API::frameEnded` ages it only while
-`VKStateTracker::immediateWorkUnobserved()` is false, that is, once
-`vkGetFenceStatus` has reported every non-waiting submission complete. The
-frame path must never block on that lock: `hasUnobservedWork()` uses
-`try_lock` and reports "unobserved" when another thread is inside
-`flushCommandBuffer`, which only delays transient deletions. No caller passes
-`waitForFinish = true` today.
+the GPU after submitting. No caller passes `waitForFinish = true` today.
+
+### Transient deletion and immediate submit serials
+
+`VK_API::RegisterCustomAPIDelete(..., true)` queues a resource on the transient
+deletion queue (`VKDeletionQueue`). Each entry waits for two things before it
+is destroyed:
+
+- **Immediate work.** Each `VKImmediateCmdContext` keeps a submit serial that
+  `flushCommandBuffer` advances under `_submitLock` before its callback
+  records. An entry records every context's submit serial
+  (`VKStateTracker::immediateSubmitSerials()`) when it is pushed, so a resource
+  retired from inside a callback, such as a texture's staging buffer, is
+  covered by the submission that uses it. A resource must be retired only after
+  the last submission that uses it has been flushed.
+- **Frame grace.** The entry then counts down `Config::MAX_FRAMES_IN_FLIGHT + 1`
+  frame ends for graphics-queue use.
+
+At frame end, `VK_API::frameEnded` calls
+`VKStateTracker::pollImmediateCompletedSerials()`. Each context polls the
+fences of its submissions made without waiting with `vkGetFenceStatus` and
+reports the newest serial at or below which every submission is complete. An
+entry's frame count advances only when `VKDeletionQueue::ImmediateWorkCompleted`
+finds each context's completed serial at or above the recorded one. Entries
+whose uploads finished age while newer uploads are still pending; entries
+whose uploads are pending keep waiting. `VK_API::postFlushCommandBuffer`
+destroys entries whose count reached zero.
+
+The frame path never blocks on `_submitLock`: `pollCompletedSerial()` uses
+`try_lock` and returns the last completed serial it computed while another
+thread is inside `flushCommandBuffer`. `flushCommandBuffer` also refreshes the
+completed serial before it releases the lock, so back-to-back uploads that hold
+the lock at every frame end still advance it. A stale value is always lower
+than the true one, so it only delays deletions.
+`VKImmediateCmdContext::CompletedSerial` holds the pure computation (the
+smallest pending slot serial minus one, capped at the submit serial). Loader threads push entries under
+`VKDeletionQueue::_deletionLock`, and the serials are atomics.
+
+Budget, the same on every hardware tier:
+
+- Memory: each entry carries one `U64` serial per queue type (24 bytes) and
+  the contexts add no allocations. Staging memory is held until the submissions
+  recorded when it was retired complete, plus the frame grace. A buffer retired
+  after `flushCommandBuffer` returns records the newest serials at that point,
+  so it can also wait for later uploads from other threads; it is never held
+  for the whole load.
+- Frame time: frame end polls at most `VKImmediateCmdContext::BUFFER_COUNT`
+  fences per context and compares three serials per queued entry. The target is
+  under 0.05 ms for the few hundred entries a WarScene load queues; it is not
+  measured by the smoke yet.
+
+Smoke runs log `SCENE_LOAD_DEFERRED_DELETES` in `events.log` at the end of a
+scene load: `peak` (largest transient backlog), `peakWaitingOnUploads` (largest
+number of entries held by pending immediate submissions), `uploadBusyFrameEnds`
+(frame ends with an immediate submission still pending) and `frameEnds`. On the
+development machine (AMD GPU, Debug-instrumentation build) a cold texture cache
+WarScene load recorded `peak=203 peakWaitingOnUploads=3 uploadBusyFrameEnds=4
+frameEnds=1980`. The 203-entry peak is a burst within the frame grace, not
+upload retention.
 
 Descriptor and pipeline caches may hold non-owning native handles. Their keys
 must identify the resource revision they describe, and they must be cleared or

@@ -25,11 +25,10 @@
 #include <SDL3/SDL_main.h>
 #include <fmt/core.h>
 
-#include <boost/property_tree/xml_parser.hpp>
-#include <boost/algorithm/string/trim.hpp>
 
 #include "Core/Headers/StartupLaunch.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/XMLNode.h"
 
 #include <ImGuiMisc/imguistyleserializer/imguistyleserializer.h>
 #include <imgui_stdlib.h>
@@ -201,19 +200,16 @@ static std::weak_ptr<Image> loadImage( const std::filesystem::path& targetPath, 
     return imageDB.emplace_back( std::make_shared<Image>( targetPath, renderer ) );
 }
 
-static boost::property_tree::iptree GetXmlTree(std::filesystem::path filePath)
+static Divide::XML::Document GetXmlTree( const std::filesystem::path& filePath )
 {
-    boost::property_tree::iptree XmlTree;
-    try
+    Divide::XML::Document document{ Divide::XML::KeyCase::INSENSITIVE };
+    Divide::string error;
+    if ( !document.load( Divide::ResourcePath{ filePath }, Divide::XML::Whitespace::KEEP, &error ) )
     {
-        boost::property_tree::read_xml( filePath.string(), XmlTree );
-    }
-    catch ( boost::property_tree::xml_parser_error& e )
-    {
-        g_globalMessage = fmt::format( ERRORS[7], filePath.string(), e.what() );
+        g_globalMessage = fmt::format( ERRORS[7], filePath.string(), error.c_str() );
     }
 
-    return XmlTree;
+    return document;
 }
 
 static void populateProjects( ProjectDB& projects, SDL_Renderer* renderer, ImageDB& imageDB )
@@ -250,9 +246,10 @@ static void populateProjects( ProjectDB& projects, SDL_Renderer* renderer, Image
         const Divide::FileError configError = Divide::getEntryType( Divide::ResourcePath{ configPath }, configType );
         if ( configType == Divide::FileSystemEntryType::FILE )
         {
-            const auto tree = GetXmlTree( configPath );
-            entry._startupScene = tree.get( "config.startupScene", entry._startupScene );
-            const std::string logo = boost::algorithm::trim_copy( tree.get<std::string>( "config.logo", "" ) );
+            const Divide::XML::Document document = GetXmlTree( configPath );
+            const Divide::XML::Node config = document.root().child( "config" );
+            entry._startupScene = config.child( "startupScene" ).textOr( entry._startupScene );
+            const std::string logo = Divide::Util::Trim( std::string{ config.child( "logo" ).text() } );
             if ( !logo.empty() )
             {
                 try
@@ -335,12 +332,7 @@ static std::wstring GetWindowsEnvironmentValue( const wchar_t* name )
 
     std::wstring value( requiredLength, L'\0' );
     const DWORD copiedLength = GetEnvironmentVariableW( name, value.data(), requiredLength );
-    if ( copiedLength == 0 || copiedLength >= requiredLength )
-    {
-        return {};
-    }
-
-    value.resize( copiedLength );
+    value.resize( copiedLength == 0 || copiedLength >= requiredLength ? 0u : copiedLength );
     return value;
 }
 #endif
@@ -529,6 +521,8 @@ struct LaunchedProcess
 
 int main( int, char** )
 {
+    Divide::XML::InstallAllocator();
+
     const auto findRoot = []( std::filesystem::path path ) -> std::filesystem::path
     {
         while ( !path.empty() )

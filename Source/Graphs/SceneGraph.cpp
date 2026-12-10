@@ -450,6 +450,12 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
+        // A scene that is still loading on a loader thread owns its graph and ECS engine until the main thread activates it
+        if ( parentScene().getState() != ResourceState::RES_LOADED )
+        {
+            return true;
+        }
+
         // Gather all nodes at the start of the frame only if we added/removed any of them
         if ( _nodeListChanged.exchange( false ) )
         {
@@ -490,6 +496,11 @@ namespace Divide
     bool SceneGraph::frameEnded( [[maybe_unused]] const FrameEvent& evt )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        if ( parentScene().getState() != ResourceState::RES_LOADED )
+        {
+            return true;
+        }
 
         {
             PROFILE_SCOPE( "ECS::OnFrameEnd", Profiler::Category::Scene );
@@ -914,11 +925,10 @@ namespace Divide
     {
         constexpr size_t g_sceneGraphVersion = 1;
 
-        boost::property_tree::ptree dumpSGNtoAssets( SceneGraphNode* node )
+        void dumpSGNtoAssets( SceneGraphNode* node, const XML::Node& entry )
         {
-            boost::property_tree::ptree entry;
-            entry.put( "<xmlattr>.name", node->name().c_str() );
-            entry.put( "<xmlattr>.type", Names::sceneNodeType[to_base( node->getNode().type() )] );
+            entry.setAttribute( "name", node->name().c_str() );
+            entry.setAttribute( "type", Names::sceneNodeType[to_base( node->getNode().type() )] );
 
             const SceneGraphNode::ChildContainer& children = node->getChildren();
             SharedLock<SharedMutex> r_lock( children._lock );
@@ -927,11 +937,9 @@ namespace Divide
             {
                 if ( children._data[i]->serialize() )
                 {
-                    entry.add_child( "node", dumpSGNtoAssets( children._data[i] ) );
+                    dumpSGNtoAssets( children._data[i], entry.appendChild( "node" ) );
                 }
             }
-
-            return entry;
         }
     };
 
@@ -946,8 +954,9 @@ namespace Divide
             file._backupSource = file._fileName;
             file._backup = XML::FileSnapshot::Backup::IF_PRESENT;
             file._progressMessage = "Saving scene graph data ...";
-            file._tree.put( "version", g_sceneGraphVersion );
-            file._tree.add_child( "entities.node", dumpSGNtoAssets( _root ) );
+            const XML::Node root = file._document.root();
+            root.appendChild( "version" ).setValue( g_sceneGraphVersion );
+            dumpSGNtoAssets( _root, root.appendChild( "entities" ).appendChild( "node" ) );
         }
 
         const SceneGraphNode::ChildContainer& children = _root->getChildren();
@@ -959,15 +968,8 @@ namespace Divide
         }
     }
 
-    namespace
-    {
-        boost::property_tree::ptree g_emptyPtree;
-    }
-
     void SceneGraph::loadFromXML( const ResourcePath& assetsFile )
     {
-        using boost::property_tree::ptree;
-
         const ResourcePath sceneLocation = Scene::GetSceneFullPath( parentScene() );
 
         const ResourcePath file = sceneLocation / assetsFile;
@@ -979,52 +981,53 @@ namespace Divide
 
         Console::printfn( LOCALE_STR( "XML_LOAD_GEOMETRY" ), file );
 
-        ptree pt = {};
-        XML::readXML( file, pt );
-        if ( pt.get( "version", g_sceneGraphVersion ) != g_sceneGraphVersion )
+        XML::Document document;
+        if ( !XML::readXML( file, document ) )
+        {
+            return;
+        }
+
+        const XML::Node root = document.root();
+        if ( root.child( "version" ).value( g_sceneGraphVersion ) != g_sceneGraphVersion )
         {
             // ToDo: Scene graph version mismatch. Handle condition - Ionut
             NOP();
         }
 
-        const auto readNode = []( const ptree& rootNode, XML::SceneNode& graphOut, auto& readNodeRef ) -> void
+        const auto readNode = []( const XML::Node& rootNode, XML::SceneNode& graphOut, auto& readNodeRef ) -> void
         {
-            for ( const auto& [name, value] : rootNode.get_child( "<xmlattr>", g_emptyPtree ) )
+            if ( const std::optional<std::string_view> name = rootNode.attribute( "name" ) )
             {
-                if ( name.compare("name") == 0 )
-                {
-                    graphOut.name = value.data().c_str();
-                }
-                else if ( name.compare("type") == 0 )
-                {
-                    graphOut.typeHash = _ID( value.data().c_str() );
-                }
-                else
-                {
-                    //ToDo: Error handling -Ionut
-                    NOP();
-                }
+                graphOut.name = *name;
+            }
+            if ( const std::optional<std::string_view> type = rootNode.attribute( "type" ) )
+            {
+                graphOut.typeHash = _ID( *type );
             }
 
-            for ( const auto& [name, ptree] : rootNode.get_child( "" ) )
+            for ( const XML::Node child : rootNode.children( "node" ) )
             {
-                if ( name == "node" )
-                {
-                    graphOut.children.emplace_back();
-                    readNodeRef( ptree, graphOut.children.back(), readNodeRef );
-                }
+                graphOut.children.emplace_back();
+                readNodeRef( child, graphOut.children.back(), readNodeRef );
             }
         };
 
-
+        const XML::Node entityRoot = root.child( "entities" ).child( "node" );
+        if ( !entityRoot.valid() )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), file, "no <entities><node> scene graph root" );
+            return;
+        }
 
         XML::SceneNode rootNode = {};
-        const auto& [name, node_pt] = pt.get_child( "entities", g_emptyPtree ).front();
         // This is way faster than pre-declaring a std::function and capturing that or by using 2 separate
         // lambdas and capturing one.
-        readNode( node_pt, rootNode, readNode );
-        // This may not be needed;
-        DIVIDE_ASSERT( rootNode.typeHash == _ID( "TRANSFORM" ) );
+        readNode( entityRoot, rootNode, readNode );
+        if ( rootNode.typeHash != _ID( "TRANSFORM" ) )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), file, "the scene graph root node is not a TRANSFORM" );
+            return;
+        }
         Attorney::SceneGraph::addSceneGraphToLoad( &parentScene(), MOV( rootNode ) );
     }
 

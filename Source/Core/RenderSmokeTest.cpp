@@ -100,6 +100,10 @@ namespace Divide::RenderSmokeTest
             U64 _totalGapUS{ 0u };
             U64 _maxGapUS{ 0u };
             U64 _overBudget{ 0u };
+            U64 _peakDeferredDeletions{ 0u };
+            U64 _peakDeletionsWaitingOnUploads{ 0u };
+            U64 _uploadBusyFrameEnds{ 0u };
+            U64 _frameEnds{ 0u };
         };
 
         LoadPresentStats& LoadPresents() noexcept
@@ -1608,6 +1612,28 @@ namespace Divide::RenderSmokeTest
         Emit( "SCENE_LOAD_PRESENTS success=%u count=%" PRIu64 " loadMs=%" PRIu64 " avgGapMs=%" PRIu64 " maxGapMs=%" PRIu64 " budgetMs=%u overBudget=%" PRIu64,
               success ? 1u : 0u, stats._count, loadUS / 1000u, averageGapUS / 1000u, stats._maxGapUS / 1000u,
               Config::Startup::LOADING_PRESENT_BUDGET_MS, stats._overBudget );
+        if ( stats._frameEnds > 0u )
+        {
+            Emit( "SCENE_LOAD_DEFERRED_DELETES peak=%" PRIu64 " peakWaitingOnUploads=%" PRIu64 " uploadBusyFrameEnds=%" PRIu64 " frameEnds=%" PRIu64,
+                  stats._peakDeferredDeletions, stats._peakDeletionsWaitingOnUploads, stats._uploadBusyFrameEnds, stats._frameEnds );
+        }
+    }
+
+    void RecordDeferredDeletionBacklog( const U64 pending, const U64 waitingOnUploads, const bool uploadsPending ) noexcept
+    {
+        if ( !Enabled() )
+        {
+            return;
+        }
+
+        LoadPresentStats& stats = LoadPresents();
+        stats._peakDeferredDeletions = std::max( stats._peakDeferredDeletions, pending );
+        stats._peakDeletionsWaitingOnUploads = std::max( stats._peakDeletionsWaitingOnUploads, waitingOnUploads );
+        ++stats._frameEnds;
+        if ( uploadsPending )
+        {
+            ++stats._uploadBusyFrameEnds;
+        }
     }
 
     void MarkSceneReady() noexcept

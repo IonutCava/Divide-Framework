@@ -2954,26 +2954,31 @@ namespace Divide
 
     bool Editor::saveToXML() const
     {
-        boost::property_tree::ptree pt;
+        XML::Document document;
+        const XML::Node pt = document.root();
         const ResourcePath editorPath = Paths::g_xmlDataLocation / Paths::Editor::g_saveLocation;
 
-        pt.put( "editor.showMemEditor", _showMemoryEditor );
-        pt.put( "editor.showSampleWindow", _showSampleWindow );
-        pt.put( "editor.themeIndex", to_I32( _currentTheme ) );
-        pt.put( "editor.textEditor", _externalTextEditorPath.string() );
-        pt.put( "editor.lastOpenSceneName", _lastOpenSceneName );
-        pt.put( "editor.grid.<xmlattr>.enabled_scene", infiniteGridEnabledScene() );
-        pt.put( "editor.grid.<xmlattr>.enabled_node", infiniteGridEnabledNode() );
-        pt.put( "editor.grid.<xmlattr>.axisWidth", infiniteGridAxisWidth() );
-        pt.put( "editor.grid.<xmlattr>.scale", infiniteGridScale() );
-        pt.put( "editor.nodeBGColour.<xmlattr>.r", nodePreviewBGColour().r );
-        pt.put( "editor.nodeBGColour.<xmlattr>.g", nodePreviewBGColour().g );
-        pt.put( "editor.nodeBGColour.<xmlattr>.b", nodePreviewBGColour().b );
-        pt.put( "editor.nodePreviewSky.<xmlattr>.enabled", nodePreviewRenderSky() );
+        pt.ensureChild("editor").ensureChild("showMemEditor").setValue(_showMemoryEditor);
+        pt.ensureChild("editor").ensureChild("showSampleWindow").setValue(_showSampleWindow);
+        pt.ensureChild("editor").ensureChild("themeIndex").setValue(to_I32( _currentTheme ));
+        pt.ensureChild("editor").ensureChild("textEditor").setText(_externalTextEditorPath.string());
+        pt.ensureChild("editor").ensureChild("lastOpenSceneName").setText(_lastOpenSceneName);
+        pt.ensureChild("editor").ensureChild("grid").setAttribute("enabled_scene", infiniteGridEnabledScene());
+        pt.ensureChild("editor").ensureChild("grid").setAttribute("enabled_node", infiniteGridEnabledNode());
+        pt.ensureChild("editor").ensureChild("grid").setAttribute("axisWidth", infiniteGridAxisWidth());
+        pt.ensureChild("editor").ensureChild("grid").setAttribute("scale", infiniteGridScale());
+        pt.ensureChild("editor").ensureChild("nodeBGColour").setAttribute("r", nodePreviewBGColour().r);
+        pt.ensureChild("editor").ensureChild("nodeBGColour").setAttribute("g", nodePreviewBGColour().g);
+        pt.ensureChild("editor").ensureChild("nodeBGColour").setAttribute("b", nodePreviewBGColour().b);
+        pt.ensureChild("editor").ensureChild("nodePreviewSky").setAttribute("enabled", nodePreviewRenderSky());
 
-        for ( size_t i = 0u; i < _recentSceneList.size(); ++i )
+        if ( _recentSceneList.size() > 0u )
         {
-            pt.add( "editor.recentScene.entry", _recentSceneList.get( i )._name.c_str() );
+            const XML::Node recentScenes = pt.ensureChild( "editor" ).ensureChild( "recentScene" );
+            for ( size_t i = 0u; i < _recentSceneList.size(); ++i )
+            {
+                recentScenes.appendChild( "entry" ).setText( _recentSceneList.get( i )._name.c_str() );
+            }
         }
 
         if ( createDirectory( editorPath ) == FileError::NONE )
@@ -2985,8 +2990,7 @@ namespace Divide
                            true )
                  == FileError::NONE )
             {
-                XML::writeXML( editorPath / g_editorSaveFile, pt );
-                return true;
+                return XML::writeXML( editorPath / g_editorSaveFile, document );
             }
         }
 
@@ -2995,9 +2999,6 @@ namespace Divide
 
     bool Editor::loadFromXML()
     {
-        static boost::property_tree::ptree g_emptyPtree;
-
-        boost::property_tree::ptree pt;
         const ResourcePath editorPath = Paths::g_xmlDataLocation / Paths::Editor::g_saveLocation;
         if ( !fileExists( editorPath / g_editorSaveFile ) )
         {
@@ -3017,13 +3018,16 @@ namespace Divide
 
         if ( fileExists( editorPath / g_editorSaveFile ) )
         {
-            XML::readXML(editorPath / g_editorSaveFile, pt );
-            _showMemoryEditor = pt.get( "editor.showMemEditor", false );
-            _showSampleWindow = pt.get( "editor.showSampleWindow", false );
-            _currentTheme = static_cast<ImGuiStyleEnum>(pt.get( "themeIndex", to_I32( _currentTheme ) ));
+            XML::Document document;
+            const bool editorRead = XML::readXML( editorPath / g_editorSaveFile, document );
+            DIVIDE_UNUSED( editorRead );
+            const XML::Node pt = document.root();
+            _showMemoryEditor = pt.child("editor").child("showMemEditor").value(false);
+            _showSampleWindow = pt.child("editor").child("showSampleWindow").value(false);
+            _currentTheme = static_cast<ImGuiStyleEnum>(pt.child("editor").child("themeIndex").value(to_I32( _currentTheme )));
             ImGui::ResetStyle( _currentTheme );
-            _externalTextEditorPath = ResourcePath { pt.get<string>( "editor.textEditor", "notepad" ) };
-            if ( _lastOpenSceneName == pt.get<string>( "editor.lastOpenSceneName", "" ) )
+            _externalTextEditorPath = ResourcePath { pt.child("editor").child("textEditor").textOr("notepad") };
+            if ( _lastOpenSceneName == string{ pt.child("editor").child("lastOpenSceneName").textOr("") } )
             {
                 NOP();
             }
@@ -3031,30 +3035,23 @@ namespace Divide
             {
                 NOP();
             }
-            for ( const auto& [tag, data] :
-                  pt.get_child( "editor.recentScene", g_emptyPtree ) )
+            for ( const XML::Node entry : pt.child( "editor" ).child( "recentScene" ).children() )
             {
-                if ( tag == "<xmlcomment>" )
+                if ( const std::string_view name = entry.text(); !name.empty() )
                 {
-                    continue;
-                }
-                const std::string name = data.get_value<std::string>();
-                if ( !name.empty() )
-                {
-                    _recentSceneList.put( SceneEntry { ._name = name.c_str() } );
+                    _recentSceneList.put( SceneEntry { ._name = name } );
                 }
             }
 
-            infiniteGridEnabledScene( pt.get( "editor.grid.<xmlattr>.enabled_scene",
-                                              infiniteGridEnabledScene() ) );
-            infiniteGridEnabledNode( pt.get( "editor.grid.<xmlattr>.enabled_node", infiniteGridEnabledNode() ) );
-            infiniteGridAxisWidth( pt.get( "editor.grid.<xmlattr>.axisWidth", infiniteGridAxisWidth() ) );
-            infiniteGridScale( pt.get( "editor.grid.<xmlattr>.scale", infiniteGridScale() ) );
+            infiniteGridEnabledScene( pt.child("editor").child("grid").attribute("enabled_scene", infiniteGridEnabledScene()) );
+            infiniteGridEnabledNode( pt.child("editor").child("grid").attribute("enabled_node", infiniteGridEnabledNode()) );
+            infiniteGridAxisWidth( pt.child("editor").child("grid").attribute("axisWidth", infiniteGridAxisWidth()) );
+            infiniteGridScale( pt.child("editor").child("grid").attribute("scale", infiniteGridScale()) );
             _nodePreviewBGColour.set(
-                pt.get( "editor.nodeBGColour.<xmlattr>.r", nodePreviewBGColour().r ),
-                pt.get( "editor.nodeBGColour.<xmlattr>.g", nodePreviewBGColour().g ),
-                pt.get( "editor.nodeBGColour.<xmlattr>.b", nodePreviewBGColour().b ) );
-            _nodePreviewRenderSky = pt.get( "editor.nodePreviewSky.<xmlattr>.enabled", nodePreviewRenderSky() );
+                pt.child("editor").child("nodeBGColour").attribute("r", nodePreviewBGColour().r),
+                pt.child("editor").child("nodeBGColour").attribute("g", nodePreviewBGColour().g),
+                pt.child("editor").child("nodeBGColour").attribute("b", nodePreviewBGColour().b) );
+            _nodePreviewRenderSky = pt.child("editor").child("nodePreviewSky").attribute("enabled", nodePreviewRenderSky());
             return true;
         }
 
