@@ -102,10 +102,11 @@ builds a shared animated mesh's bone buffers and editor fields once, whichever
 attachment arrives first.
 
 Asynchronous resource loads finish in completion callbacks that run on the main
-thread (see [Threading](threading.md#tasks-and-callbacks)). The main thread runs
-root children itself and flushes callbacks only when it reaches a wait, so a
-worker waiting on a task counter can stall until then. Removing that dependency needs
-load completion off the main thread and is not implemented.
+thread (see [Threading](threading.md#tasks-and-callbacks)). A scene load that runs
+on a loader thread therefore depends on the main thread flushing those callbacks
+at a steady rate; see [Asynchronous scene loading](#asynchronous-scene-loading).
+Only a synchronous load (project switch) still has the main thread running root
+children itself and flushing callbacks when it reaches a wait.
 
 ### CPU particle authoring contract
 
@@ -181,6 +182,191 @@ node. So the load order contract is:
 Values a derived `loadFromXML()` reads outside that block, such as
 `WaterPlane`'s `<dimensions>`, still apply immediately. Particle emitters
 override `loadFromXML()` and keep their own settings path.
+
+## Asynchronous scene loading
+
+Implemented: the startup scene and editor scene switches load on a loader thread
+while the main thread keeps pumping window events and presenting. Project
+switches (`ProjectManager::loadProject`) still load synchronously at frame start
+(`SwitchSceneTarget::_loadInSeparateThread == false`): the old project and all its
+scenes are destroyed first, so no scene is left to update or render while the new
+one loads. Moving them needs a loading screen owned by the frame loop.
+
+### Why it was disabled
+
+The repository history starts with one squashed import (`02990076fe`), so no
+commit records the reason. The code that remained shows what a non-inline run broke:
+
+- `Project::switchSceneInternal()` captured `scene` and `sceneToUnload`, locals of the
+  calling function, by reference in the task and its completion. Only the inline
+  `REALTIME` run was safe.
+- The task ran on `HIGH_PRIORITY`, whose threads have no OpenGL context
+  (`PlatformContext::onThreadCreated` prepares only `ASSET_LOADER` and `RENDERER`).
+- Nothing could run while no scene was active: `Kernel::onLoop()`,
+  `ProjectManager::frameStarted()` and the render path dereference the active scene,
+  and `Kernel::initialize()` required `loadComplete()` straight after the load call.
+- Scene construction creates GUI elements (`GUIInterface::addElement` asserts the main
+  thread) and an `IMPrimitive`, and activation touches CEGUI.
+- Resource completion callbacks only run on the main thread, which was busy running
+  the load, so workers waiting on a task counter stalled until it reached a wait.
+
+### Threads and phases
+
+| Step | Thread |
+|---|---|
+| `ScenePool::getOrCreateScene()` (scene constructor) | main |
+| `Scene::prepareLoadMainThread()`: DEFAULT camera projection and speeds, far plane captured for the loader | main |
+| `SceneLoadState::begin()`, queue the loader task | main |
+| `Scene::load()`: scene and graph XML, `loadAsset` fan-out, sky and sun setup, input actions, `postLoad()`, the owning scene's `load()` override | one `ASSET_LOADER` thread, queued as `TaskPriority::DONT_CARE_NO_IDLE` |
+| Per root child `loadAsset` partitions and resource `Build` | `ASSET_LOADER` workers, as before |
+| Resource completion callbacks (`postLoad`, counter decrement) | main, flushed by `PlatformContextIdleCall()` each loading frame or each fixed update |
+| `unloadScene(previous)`, `postLoadMainThread()` (GUI, scene camera placement), `setActiveScene()`, `LoadSave::loadScene()` | main, in `Project::completeSceneLoad()` |
+
+The loader runs on `ASSET_LOADER` because those threads own graphics contexts
+and `Scene::load()` already fans out over that pool. `DONT_CARE_NO_IDLE` keeps a
+task wait from stealing the whole load and running it nested inside the wait.
+While `Scene::load()` waits for `_loadingTasks` on a loader thread it calls
+`TaskPool::threadWaiting()`, so a pool whose other workers are busy still makes
+progress; on the main thread (synchronous load) it services callbacks instead.
+The loader never holds a `ResourceLoadLock` while it waits.
+
+While a scene loads, other main-thread work must not touch it:
+
+- `SceneGraph::frameStarted()` and `frameEnded()` return at once unless the owning scene is
+  `RES_LOADED`, which `postLoadMainThread()` sets on the main thread. The graph's frame listener is
+  registered when the scene is constructed, so without this the main thread would walk the node
+  list, run ECS frame start and drain parent-change and deletion queues while the loader builds them.
+- ECS systems rebuild their component caches from `ECS::ComponentMonitor<U>::s_ComponentsGeneration`,
+  a per-type counter that each system compares with the last value it saw. The loading scene's
+  components are therefore picked up by its own systems after activation, however many frame starts
+  the previous scene's systems ran in between.
+- The DEFAULT utility camera is shared with the main thread (`GFXDevice::onResolutionChange()`), so
+  neither `Scene::load()` nor a scene's `load()` override reads or writes it. Scene-specific camera
+  placement goes in `postLoadMainThread()`; the loader reads the far plane from
+  `Scene::_loadCameraFarPlane`.
+- `ResourcePool<T>` registers itself with `ResourceCache` only at the end of its constructor, so
+  `ResourceCache::OnFrameStart()` on the main thread never walks a pool a loader thread is still building.
+
+### State machine
+
+`SceneLoadState` (`Source/Scenes/Headers/SceneLoadState.h`) is the contract between
+the threads: `IDLE -> LOADING` (`begin()`, main), `LOADING -> SUCCEEDED | FAILED`
+(`finish()`, loader, ignored in any other phase), `-> IDLE` (`consume()`, main,
+returns the outcome once). `begin()` fails while a result is unconsumed, so only
+one load per `Project` exists. Everything the loader needs (`Project::_pendingSceneLoad`)
+lives in the `Project`, not in captured locals.
+
+### Startup
+
+`Kernel::initialize()` starts the project with `ProjectManagerKernel::loadStartupProject()`
+(async) and calls `Kernel::loadStartupSceneBehindSplash()`. Each iteration of that loop
+(`Kernel::presentLoadingFrame()`):
+
+1. pumps SDL events,
+2. flushes main-thread task completions,
+3. presents one splash frame through `GFXDevice::frameStarted()` / `frameEnded()` with
+   `ResourceCache` and `Memory` frame hooks, and
+4. sleeps the rest of `Config::Startup::LOADING_FRAME_TARGET_MS`.
+
+No scene is updated or rendered. The loop ends when `Project::pollSceneLoad()` reports
+`ACTIVATED` (initialize continues) or `FAILED` (initialize returns `MISSING_SCENE_DATA`).
+Everything after the load, including `Kernel::warmup()`, the splash reveal gate and
+`RenderSmokeTest::MarkSceneReady()`, is unchanged, so readiness still means a scene
+frame was drawn and presented.
+
+### Splash frame contract
+
+`Kernel::renderSplash()` is the single place that draws the splash. `Kernel::startSplashScreen()` (the first
+draw), `Kernel::presentToScreen()` (warmup frames) and `Kernel::presentLoadingFrame()` (every frame while the startup
+scene loads) all call it, and it calls `GUISplash::render()` once per presented frame.
+
+- **Time base:** `GUISplash::render()` takes `elapsedAppTimeUS`, application time in microseconds since
+  `startSplashScreen()` (`Time::App::ElapsedMicroseconds()`, stored in `Kernel::_splashStartUS`). It is never game
+  time: `Kernel::warmup()` freezes game time (`_timingData.freezeGameTime`), so a game-time input would stop
+  advancing during exactly the frames where a loading animation must move. The splash window has no scene to
+  tick, so app time is the only clock available.
+- **Use:** `GUISplash` stores the value (`elapsedAppTimeUS()`), and the image is still static. An animation
+  needs only to feed that value to the draw or shader code in `GUISplash::render()`.
+- **Cost:** the call adds one clock read and one store per frame and allocates nothing.
+- **Progress:** not provided. `Scene::_loadingTasks` counts requests in flight, with no total, so a 0..1
+  fraction would be a guess. Add a progress argument next to `elapsedAppTimeUS` once a loader reports a real
+  total, and document its semantics (including "unknown") here.
+
+### Runtime scene switch
+
+`Project::onFrameStart()` starts a deferred switch with the existing fade-out, queues the
+load and returns. The previous scene keeps updating and rendering, faded, until
+`SceneLoadState` reports a result at some later frame start. Then `completeSceneLoad()`
+unloads the previous scene, runs `postLoadMainThread()`, activates the new scene and fades
+in. A further switch request waits in `_sceneSwitchTarget` until the running load has been
+applied. A synchronous switch runs the same body on the calling thread and applies it at once.
+
+### Failure, cancellation and shutdown
+
+- A scene that is deleted without `unload()`, because its load was cancelled before it started or
+  failed before `RES_LOADING`, still releases the selection callbacks its constructor registered:
+  `Scene::~Scene()` removes any left in `_selectionCallbackIndices`.
+- A failed load (`Scene::load()` returns false, or the scene cannot be found) logs
+  `ERROR_SCENE_LOAD`, unloads and deletes the half-built scene, and keeps the previous scene
+  active. At startup there is none, so initialize fails with `MISSING_SCENE_DATA`.
+- Shutdown or restart requested during the startup load calls `cancelSceneLoad()`. A load
+  that has not started its work returns failed at once. One already running cannot be
+  interrupted and finishes first; the loading loop keeps presenting until it does. A load
+  abandoned this way is a clean exit: `Kernel::initialize` returns `NO_ERR` without a scene,
+  `Application::start` skips warmup because the request is pending, and `Application::step`
+  reports stop or restart.
+- Window and input listeners run while a load is in flight, before the project has an active
+  scene. Everything reachable from the event pump (`ProjectManager::onChangeFocus`,
+  `onResolutionChange`, `mouseMovedExternally` and the input `*Internal` handlers) goes through
+  `ProjectManager::activeSceneOrNull()` and does nothing without a scene. New listeners that
+  touch the scene must do the same.
+- A project switch never replaces the `Project` under a running loader task. `ProjectManager::frameStarted`
+  keeps `_projectSwitchTarget` pending while `sceneLoadInFlight()` is true, and `loadProjectInternal`
+  calls `Project::drainSceneLoad()` (cancel, wait for the loader while flushing main-thread
+  completions, apply the result) before the old project is destroyed.
+- `Kernel::shutdown()` waits for all pools, which includes a runtime load, before tearing
+  down.
+
+### Budget
+
+The main thread presents a loading frame at least every `Config::Startup::LOADING_PRESENT_BUDGET_MS`
+while a scene loads. Smoke runs log `SCENE_LOAD_PRESENTS` in `events.log` (presents, load time,
+average and maximum gap, frames over budget). A frame counts as presented only when
+`GFXDevice::lastFramePresented()` is true, so a present the swapchain rejected (for example
+`VK_ERROR_OUT_OF_DATE_KHR`) widens the gap instead of hiding it. Re-measure after changing what the main thread does
+in a task completion callback.
+
+Measured on the development machine (AMD GPU, warm shader and texture caches, Debug-instrumentation
+build, 120-present smoke). Before this change the startup load blocked the main thread for the whole
+load, so no events were pumped and no frame was presented; the longest gap equalled the load time.
+
+| Scene | Backend | Load | Presents during load | Average gap | Maximum gap | Over budget |
+|---|---|---|---|---|---|---|
+| WarScene | Vulkan | 7672 ms | 474 | 16 ms | 40 ms | 0 |
+| WarScene | Vulkan, cold `Cache/Shaders` | 7176 ms | 446 | 15 ms | 40 ms | 0 |
+| WarScene | OpenGL | 8734 ms | 540 | 16 ms | 38 ms | 0 |
+| TestPBR | Vulkan | 760 ms | 43 | 16 ms | 49 ms | 0 |
+
+The loop targets `Config::Startup::LOADING_FRAME_TARGET_MS` between presents. The 250 ms budget leaves
+room for one slow completion callback (for example a large texture upload) between presents.
+
+### Upload staging retirement
+
+Texture uploads keep the GPU busy at most frame ends during a load. On Vulkan, each staging buffer
+records the submit serials of the immediate command contexts when it is retired, and ages towards
+deletion as soon as those submissions have completed, even while newer uploads are still pending.
+See [Transient deletion and immediate submit serials](gpu-resources.md#transient-deletion-and-immediate-submit-serials)
+for the contract and its budget. Smoke runs log `SCENE_LOAD_DEFERRED_DELETES` after
+`SCENE_LOAD_PRESENTS`, with the Vulkan transient deletion backlog peaks up to the end of the load. Backends that record no backlog
+(OpenGL) omit the line.
+
+### Known limits
+- The startup path is covered by the smoke harness. The runtime switch path (editor scene switch with
+  `_loadInSeparateThread`) shares `runSceneLoad()` and `completeSceneLoad()` but has no smoke hook yet.
+- Project switches stay synchronous; `loadProjectInternal()` only requests an asynchronous scene load
+  for the startup project.
+- `unloadScene(previous)` and the GUI creation in `postLoadMainThread()` run in one frame start, so a
+  switch can still hitch for that frame.
 
 ## Startup splash handoff
 
@@ -276,6 +462,12 @@ scene on the calling thread, into a `ByteBuffer` for the cache or an
 `XML::SaveSnapshot` for the editor's XML save, and its low-priority task only
 writes files. `ProjectManager::updateSceneState()` queues the periodic autosave;
 `ProjectManager::frameEnded()` serializes it.
+
+While a scene loads at startup (before any scene is active), the main thread does not run
+these phases. It runs the loading frames described in
+[Asynchronous scene loading](#asynchronous-scene-loading) instead. During a runtime switch
+the phases above run for the previous scene, and the switch result is applied in frame start
+(`Project::onFrameStart()`), never inside the fixed update.
 
 Known exceptions to this rule:
 
