@@ -332,12 +332,7 @@ static std::wstring GetWindowsEnvironmentValue( const wchar_t* name )
 
     std::wstring value( requiredLength, L'\0' );
     const DWORD copiedLength = GetEnvironmentVariableW( name, value.data(), requiredLength );
-    if ( copiedLength == 0 || copiedLength >= requiredLength )
-    {
-        return {};
-    }
-
-    value.resize( copiedLength );
+    value.resize( copiedLength == 0 || copiedLength >= requiredLength ? 0u : copiedLength );
     return value;
 }
 #endif

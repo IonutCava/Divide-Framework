@@ -1611,6 +1611,40 @@ namespace Divide
             CHECK( to_I32( colour.a ) == 0 );
         }
 
+        SECTION( "Resizing sRGB grey-plus-alpha data keeps alpha linear and unweighted" )
+        {
+            // Alternating columns: grey 200 with data alpha 0, grey 50 with data alpha 128
+            std::vector<U8> bytes( 18u + to_size( size ) * size * 2u, 0u );
+            bytes[2] = 3u;
+            bytes[12] = to_U8( size );
+            bytes[14] = to_U8( size );
+            bytes[16] = 16u;
+            bytes[17] = 0x28u;
+            for ( size_t i = 18u; i < bytes.size(); i += 2u )
+            {
+                const bool evenColumn = ((i - 18u) / 2u) % 2u == 0u;
+                bytes[i + 0u] = evenColumn ? 200u : 50u;
+                bytes[i + 1u] = evenColumn ? 0u : 128u;
+            }
+            REQUIRE( writeFile( path, "grey_alpha_data.tga", bytes.data(), bytes.size(), FileType::BINARY ) == FileError::NONE );
+
+            ImageTools::ImportOptions options{};
+            options._alphaChannelTransparency = false;
+            options._useDDSCache = false;
+            ImageTools::ImageData data;
+            constexpr U16 halfSize = size / 2u;
+            REQUIRE( data.loadFromFile( context, true, halfSize, halfSize, path, "grey_alpha_data.tga", options ) );
+            REQUIRE( data.format() == GFXImageFormat::RGBA );
+            REQUIRE( data.dimensions( 0u, 0u ).width == halfSize );
+            const UColour4 colour = data.getColour( 1, 1 );
+            // The linear mean of 0 and 128; an sRGB-filtered alpha would be about 92
+            CHECK( to_I32( colour.a ) == Catch::Approx( 64 ).margin( 4 ) );
+            // The sRGB-correct mean of 200 and 50, unweighted; weighting by alpha would give 50
+            CHECK( to_I32( colour.r ) == Catch::Approx( 150 ).margin( 8 ) );
+            CHECK( colour.g == colour.r );
+            CHECK( colour.b == colour.r );
+        }
+
         SECTION( "A reference size resizes the first level" )
         {
             ImageTools::ImportOptions options{};
