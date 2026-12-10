@@ -93,6 +93,7 @@ struct Configuration final : XML::IXMLSerializable {
         U8   windowedMode = 0;
         bool windowResizable = false;
         bool maximizeOnStart = true;
+        bool windowTitleBar = false;
         bool enableVSync = true;
         bool adaptiveSync = false;
         bool usePipelineCache = true;

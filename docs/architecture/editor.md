@@ -22,6 +22,46 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   `GFXDevice::SetPreferredGPU()`; see
   [GPU selection](gpu-resources.md#gpu-selection).
 
+## Menu bar
+
+- `MenuBar::draw` (`Source/Editor/Widgets/MenuBar.cpp`) draws the main menu bar as a
+  title band about 3.4 font heights tall. `MenuBar::drawTitleBand` paints a gradient
+  in the playback state colour (red with no active scene, amber Paused, green Playing).
+  On light surfaces it starts at full state colour and fades to transparent over the
+  same upper-left span as the dark theme. The logo is on the left, with menu labels on
+  the top row.
+- The logo is a button that opens the About dialog (`MenuBar::drawAboutDialog`), also
+  reachable from Help > About.
+- `MenuBar::drawTitleBandControls` centres `Kernel::frameStatus()` on the top row as
+  `[Project / Scene] - [Build] - [Render API] - [FPS | CPU | GPU] - [Frame Index | Runtime] - [Alpha | Updates]`.
+  FPS, CPU and GPU are coloured with `Util::BudgetColour` against the
+  `Config::TARGET_FRAME_RATE` frame budget: green up to half of it, amber at three
+  quarters, red once it is spent. `CPU` is the wall-clock time of the whole frame, so
+  it includes waits for presentation, the frame cap and the GPU. `GPU` is the
+  render backend's most recent timestamp measurement. The colours show which
+  measurements cross the budget. CPU elapsed time alone cannot distinguish CPU work
+  from a wait. Each number is right-aligned in a slot sized from the widest digit.
+- When the main window is windowed without an operating system title bar it also
+  draws the minimise, maximise/restore and quit buttons on the right (the quit glyph
+  turns white on its danger-coloured hover fill so it reads in the light theme), and reports the empty stretch between the menus and
+  those buttons as the window's drag area (see
+  [Window modes](window-modes.md#title-bar-and-custom-chrome)). While a popup or a
+  floating editor window overlaps that stretch the drag area is empty, so clicks on
+  them reach Dear ImGui. Quit asks the same question as File > Quit.
+- The Light/Dark/System theme selector sits at the right end of the band, directly left
+  of the minimise button with a visible gap (or with a matching inset from the band's
+  right edge with a native title bar or fullscreen). Its icons are centred in spaced
+  buttons. Its bounds are reserved from the status text and drag area, and it is hidden
+  when the window is too narrow to fit it beside the menus. The window buttons and the
+  selector stay usable while the viewport has focus (the editor is read-only).
+  The selector is disabled while the options dialog is open so a theme change cannot
+  race with the dialog's cancel rollback. `Editor` passes that state to `MenuBar::draw`.
+- Dear ImGui opens a menu's dropdown just below the menu bar's clip rectangle, which
+  would be under the whole band. `MenuBar::drawTitleBand` ends that rectangle under the
+  label row while the menus are submitted, and `MenuBar::drawTitleBandControls` restores
+  it, so dropdowns open directly under their labels. This relies on
+  `ImGuiWindow::ClipRect` (`imgui_internal.h`); recheck it when Dear ImGui is updated.
+
 ## Theme and DPI scaling
 
 - The menu bar's sun, moon and monitor buttons select Divide Light, Divide Dark
@@ -112,6 +152,8 @@ The output window's console callback queues complete entries in a bounded
 `OutputLogQueue`; the UI thread drains them into its display ring. Overflow
 retains the newest entries. Console callback locking and lifetime constraints are described in
 [Threading](threading.md#console-output).
+Displayed lines use the active theme's text, paused, danger, and accent colours;
+the scrolling region uses the theme's frame background for contrast.
 Queued and displayed lines are `OutputLogQueue::Entry` values with
 `Str<OutputLogQueue::TEXT_CAPACITY>` inline text. The console callback, the
 drain, and the 1024-entry display ring (about 0.5 MiB while the window exists)

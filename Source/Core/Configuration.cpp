@@ -46,6 +46,7 @@ bool Configuration::fromXML(const ResourcePath& xmlFilePath, const char* fileNam
         GET_PARAM(runtime.windowedMode);
         GET_PARAM(runtime.windowResizable);
         GET_PARAM(runtime.maximizeOnStart);
+        GET_PARAM(runtime.windowTitleBar);
         GET_PARAM(runtime.frameRateLimit);
         GET_PARAM(runtime.enableVSync);
         GET_PARAM(runtime.adaptiveSync);
@@ -244,6 +245,7 @@ bool Configuration::toXML(const ResourcePath& xmlFilePath, const char* fileName 
     PUT_PARAM(runtime.windowedMode);
     PUT_PARAM(runtime.windowResizable);
     PUT_PARAM(runtime.maximizeOnStart);
+    PUT_PARAM(runtime.windowTitleBar);
     PUT_PARAM(runtime.frameRateLimit);
     PUT_PARAM(runtime.enableVSync);
     PUT_PARAM(runtime.adaptiveSync);
