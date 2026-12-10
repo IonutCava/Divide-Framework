@@ -987,6 +987,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
+                        UnitTests/Test-Engine/VulkanTextureStagingTests.cpp
                         UnitTests/Test-Engine/SunTests.cpp
                         UnitTests/Test-Engine/SkyTests.cpp
                         UnitTests/Test-Engine/WaterTests.cpp
