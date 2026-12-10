@@ -1011,7 +1011,7 @@ namespace Divide {
             case SceneNodeType::TYPE_SKY:
             case SceneNodeType::TYPE_VEGETATION: return true;
             case SceneNodeType::COUNT:
-            default: DIVIDE_UNEXPECTED_CALL(); return false;
+            default: DIVIDE_UNEXPECTED_CALL();
         }
     }
 
