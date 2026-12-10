@@ -198,14 +198,14 @@ namespace Divide
                     ImGui::Text( "Are you sure you want to close the editor? You have unsaved items!" );
                     ImGui::Separator();
 
-                    if ( ImGui::Button( "Cancel", ImVec2( 120, 0 ) ) )
+                    if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _closePopup = false;
                     }
                     ImGui::SetItemDefaultFocus();
                     ImGui::SameLine();
-                    if ( ImGui::Button( "Yes", ImVec2( 120, 0 ) ) )
+                    if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
                     {
 
                         ImGui::CloseCurrentPopup();
@@ -244,14 +244,14 @@ namespace Divide
 
                     }
                     ImGui::Separator();
-                    if ( ImGui::Button( "Cancel", ImVec2( 120, 0 ) ) )
+                    if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _newScenePopup = false;
                     }
                     ImGui::SetItemDefaultFocus();
                     ImGui::SameLine();
-                    if ( ImGui::Button( "Create", ImVec2( 120, 0 ) ) )
+                    if ( Util::ConfirmButton( "Create", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _newScenePopup = false;
@@ -287,14 +287,14 @@ namespace Divide
 
                     }
                     ImGui::Separator();
-                    if ( ImGui::Button( "Cancel", ImVec2( 120, 0 ) ) )
+                    if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _saveSceneAsPopup = false;
                     }
                     ImGui::SetItemDefaultFocus();
                     ImGui::SameLine();
-                    if ( ImGui::Button( "Save", ImVec2( 120, 0 ) ) )
+                    if ( Util::ConfirmButton( "Save", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _saveSceneAsPopup = false;
@@ -330,14 +330,14 @@ namespace Divide
                     ImGui::NewLine();
                     ImGui::Separator();
 
-                    if ( ImGui::Button( "Cancel", ImVec2( 120, 0 ) ) )
+                    if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _quitPopup = false;
                     }
                     ImGui::SetItemDefaultFocus();
                     ImGui::SameLine();
-                    if ( ImGui::Button( "Yes", ImVec2( 120, 0 ) ) )
+                    if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _quitPopup = false;
@@ -358,14 +358,14 @@ namespace Divide
                     ImGui::NewLine();
                     ImGui::Separator();
 
-                    if ( ImGui::Button( "Cancel", ImVec2( 120, 0 ) ) )
+                    if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _restartPopup = false;
                     }
                     ImGui::SetItemDefaultFocus();
                     ImGui::SameLine();
-                    if ( ImGui::Button( "Yes", ImVec2( 120, 0 ) ) )
+                    if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _restartPopup = false;
@@ -527,7 +527,7 @@ namespace Divide
                                 break;
                             default: break;
                         }
-                        if ( ImGui::Button( "Cancel", ImVec2( 120, 0 ) ) )
+                        if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
                         {
                             ImGui::CloseCurrentPopup();
                             _newPrimitiveType = SceneNodeType::COUNT;
@@ -538,7 +538,7 @@ namespace Divide
                         {
                             ImGui::BeginDisabled();
                         }
-                        if ( ImGui::Button( "Create", ImVec2( 120, 0 ) ) )
+                        if ( Util::ConfirmButton( "Create", ImVec2( 120, 0 ) ) )
                         {
                             createPrimitive();
                             ImGui::CloseCurrentPopup();
