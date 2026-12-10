@@ -86,14 +86,11 @@ class Renderer final : public PlatformContextComponent {
     Handle<ShaderProgram> _lightCullComputeShader = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _lightCounterResetComputeShader = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _lightBuildClusteredAABBsComputeShader = INVALID_HANDLE<ShaderProgram>;
-    Handle<ShaderProgram> _decalCullComputeShader = INVALID_HANDLE<ShaderProgram>;
     PostFX_uptr _postFX;
 
     GFX::BindPipelineCommand _lightCullPipelineCmd;
     GFX::BindPipelineCommand _lightResetCounterPipelineCmd;
     GFX::BindPipelineCommand _lightBuildClusteredAABBsPipelineCmd;
-    GFX::BindPipelineCommand _decalCullPipelineCmd;
-    U32 _decalsPerCluster{ 0u };
 };
 
 

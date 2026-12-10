@@ -83,7 +83,6 @@ struct ResourceDescriptorBase;
 FWD_DECLARE_MANAGED_CLASS(Mesh);
 FWD_DECLARE_MANAGED_CLASS(Player);
 FWD_DECLARE_MANAGED_CLASS(LightPool);
-FWD_DECLARE_MANAGED_CLASS(DecalPool);
 FWD_DECLARE_MANAGED_CLASS(SceneGraph);
 FWD_DECLARE_MANAGED_CLASS(SceneInput);
 FWD_DECLARE_MANAGED_CLASS(SceneGUIElements);
@@ -223,10 +222,10 @@ class Scene : public Resource, public PlatformContextComponent {
 
 #pragma region Entity Management
                       void            addMusic(MusicType type, const std::string_view name, const ResourcePath& srcFile);
-        [[nodiscard]] SceneGraphNode* addSky(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
-        [[nodiscard]] SceneGraphNode* addInfPlane(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
-        [[nodiscard]] SceneGraphNode* addWater(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
-                      void            addTerrain(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
+        [[nodiscard]] SceneGraphNode* addSky(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
+        [[nodiscard]] SceneGraphNode* addInfPlane(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
+        [[nodiscard]] SceneGraphNode* addWater(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
+                      void            addTerrain(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addParticleEmitter(std::string_view name,
                                                          std::shared_ptr<ParticleData> data,
                                                          SceneGraphNode* parentNode,
@@ -287,7 +286,6 @@ class Scene : public Resource, public PlatformContextComponent {
         PROPERTY_R(AI::AIManager_uptr, aiManager);
         PROPERTY_R(SceneGUIElements_uptr, GUI);
         PROPERTY_R(LightPool_uptr, lightPool);
-        PROPERTY_R(DecalPool_uptr, decalPool);
         PROPERTY_R(SceneInput_uptr, input);
         PROPERTY_R(SceneEnvironmentProbePool_uptr, envProbePool);
         PROPERTY_R_IW(bool, loadComplete, false);

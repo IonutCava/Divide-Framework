@@ -69,7 +69,7 @@ struct NodeMaterialData
     //x = 4x8U: tex op Unit0, tex op Unit1, tex op Specular, Emissive
     //y = 4x8U: tex op Occlusion, tex op Metalness, tex op Roughness, tex op Opcaity
     //z = 4x8U: use albedo texture alpha channel, use opacity map alpha channel, specular Factor, gloss Factor
-    //w = 2x8u + 16u: receives shadows, decal layer mask, UV set mask (bit per texture slot: 1 = second UV set)
+    //w = 2x8u + 16u: receives shadows, reserved, UV set mask (bit per texture slot: 1 = second UV set)
     uvec4 _textureOperations;
     //x = normal scale, y = occlusion strength, z = alpha cutoff, w = extension block offset (uint bits, 0 = none)
     vec4 _factors;

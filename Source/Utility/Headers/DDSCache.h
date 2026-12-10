@@ -4,6 +4,8 @@
 namespace Divide
 {
     enum class FileError : U8;
+    enum class TaskPoolType : U8;
+    enum class TaskPriority : U8;
     struct ResourcePath;
 
     namespace ImageTools::DDSCache
@@ -45,6 +47,11 @@ namespace Divide
         // A cache entry that already exists is kept unless overwrite is set, which replaces it with the freshly generated one.
         [[nodiscard]] WriteResult Write( const ResourcePath& cachePath, std::string_view cacheFileName,
                                          const std::function<bool( const ResourcePath& )>& generate, bool overwrite = false );
+
+        // Background conversions run on a pool that no frame work waits on or runs Parallel_For partitions on, and with a
+        // priority that keeps task waits on that pool from starting an encode on the waiting thread.
+        [[nodiscard]] TaskPoolType ConversionPool() noexcept;
+        [[nodiscard]] TaskPriority ConversionPriority() noexcept;
 
         // Shutdown cancels cache writes before it drains the task pools. Writes that have not started return
         // CANCELLED at once; running conversions stop between block batches (CompressionSettings::_stop), delete

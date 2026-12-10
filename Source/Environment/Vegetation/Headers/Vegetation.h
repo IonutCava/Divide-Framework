@@ -297,8 +297,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
 
     void finalizeInstance(SceneGraphNode* sgn, const SceneState& sceneState);
 
-    void saveSettingsToXML( boost::property_tree::ptree& pt ) const;
-    void loadSettingsFromXML( const boost::property_tree::ptree& pt );
+    void saveSettingsToXML( const XML::Node& pt ) const;
+    void loadSettingsFromXML( const XML::Node& pt );
 
 
   protected:

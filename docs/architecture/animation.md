@@ -183,6 +183,7 @@ Implemented. The model's import settings file, `<model file>.import.xml`, can na
 </import>
 ```
 
+- `Animation::ReadHitVolumeTable` reads the block. Element and attribute names, such as `hitVolumes`, `bone` and `name`, ignore case like the rest of the import settings. A `bone` entry without a name is skipped and reported once per load.
 - Bone names are exact and case-sensitive.
 - A joint without an entry gets the `default` tag. An empty or missing default leaves it untagged, and it can still be hit.
 - A name that matches no node in the model is reported once per load. So is a name that matches a node pruning dropped because it is neither skinned nor animated, and a name that matches a kept joint that skins no vertices, because neither has a hit volume.
@@ -236,6 +237,7 @@ These budgets are targets until step 3 measures the test scene.
 - ModelToLocal inverts LocalToModel, and a partial LocalToModel from an edited joint matches a full one.
 - Hit boxes contain the vertices of their joint, and skinned vertices lie inside the posed cull bounds at every sample.
 - Tag resolution, including the default tag, unknown and pruned names, and names of joints without a palette entry.
+- Reading the tag table from import settings: the default tag, entries, case-insensitive element and attribute names, nameless entries, a missing block, and Bob's shipped settings.
 - Greybox determinism and counts.
 - A channel without scale keys keeps unit scale over a scaled bind pose.
 - `VertexBuffer::PackBoneWeights` sums to 255 and keeps unused influences at zero.

@@ -2541,39 +2541,6 @@ namespace Divide
                             {
                                 matInstance->properties().doubleSided( baseMaterial.properties().doubleSided() );
                             } );
-            {
-                const U32 decalMask = material->properties().decalLayerMask();
-                U32 newDecalMask = decalMask;
-                ImGui::Text( "[Decal layers]" );
-                for ( U8 layer = 0u; layer < 8u; ++layer )
-                {
-                    ImGui::SameLine();
-                    ImGui::PushID( layer );
-                    bool accepted = (newDecalMask & (1u << layer)) != 0u;
-                    if ( ImGui::Checkbox( "##decalLayer", &accepted ) )
-                    {
-                        newDecalMask = accepted ? (newDecalMask | (1u << layer)) : (newDecalMask & ~(1u << layer));
-                    }
-                    if ( ImGui::IsItemHovered() )
-                    {
-                        ImGui::SetTooltip( "Accept decals that project onto layer %d", to_I32( layer ) );
-                    }
-                    ImGui::PopID();
-                }
-                if ( newDecalMask != decalMask && !readOnly )
-                {
-                    RegisterUndo<U32, false>( _parent, PushConstantType::UINT, decalMask, newDecalMask, "Decal layers", [material]( const U32& oldVal )
-                                              {
-                                                  material->properties().decalLayerMask( to_U8( oldVal ) );
-                                              } );
-                    material->properties().decalLayerMask( to_U8( newDecalMask ) );
-                    ret = true;
-                }
-                ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
-                                {
-                                    matInstance->properties().decalLayerMask( baseMaterial.properties().decalLayerMask() );
-                                } );
-            }
             ImGui::Text( "[Ignore texture Alpha]" ); ImGui::SameLine();
             if ( ImGui::ToggleButton( "[Ignore texture Alpha]", &ignoreTexAlpha ) && !readOnly )
             {

@@ -222,6 +222,12 @@ namespace Import
                     }
                 }
 
+                // A cache that ends after its header (only the trailing format version byte is left) holds no geometry
+                if (tempBuffer.bufferSize() <= sizeof(ByteBuffer::BUFFER_FORMAT_VERSION))
+                {
+                    return false;
+                }
+
                 _animations.reserve(_animationCount);
 
                 // The descriptor is updated from the input file but the name isn't, so that's all that we have to set here
@@ -436,56 +442,36 @@ namespace Import
             {
                 return false;
             }
-            const auto& settings = settingsFile.XmlTree;
-            try
+            const XML::Node settings = settingsFile.rootNode();
+            const std::optional<U32> version = settings.tryAttribute<U32>( "version" );
+            if ( !version.has_value() )
             {
-                dataOut._importRotationDegrees = {
-                    settings.get<F32>( "import.rotation.<xmlattr>.x", 0.f ),
-                    settings.get<F32>( "import.rotation.<xmlattr>.y", 0.f ),
-                    settings.get<F32>( "import.rotation.<xmlattr>.z", 0.f )
-                };
-                dataOut._importScale = settings.get<F32>( "import.scale", 1.f );
-                if ( settings.get<U32>( "import.<xmlattr>.version" ) != 1u )
-                {
-                    Console::errorfn( "Unsupported mesh import settings version: {}", settingsPath );
-                    return false;
-                }
-
-                if ( const auto hitVolumes = settings.get_child_optional( "import.hitVolumes" ) )
-                {
-                    dataOut._hitVolumes._defaultTag = hitVolumes->get<std::string>( "<xmlattr>.default", "" ).c_str();
-                    for ( const auto& [key, entry] : *hitVolumes )
-                    {
-                        if ( !Util::CompareIgnoreCase( key, "bone" ) )
-                        {
-                            continue;
-                        }
-
-                        const std::string bone = entry.get<std::string>( "<xmlattr>.name", "" );
-                        if ( bone.empty() )
-                        {
-                            Console::warnfn( "Mesh import settings '{}': a hitVolumes bone entry has no name and is ignored", settingsPath );
-                            continue;
-                        }
-
-                        dataOut._hitVolumes._entries.push_back(
-                        {
-                            ._bone = bone.c_str(),
-                            ._tag = entry.get<std::string>( "<xmlattr>.tag", "" ).c_str()
-                        } );
-                    }
-                }
-            }
-            catch ( const boost::property_tree::ptree_error& error )
-            {
-                Console::errorfn( "Failed to read mesh import settings '{}': {}", settingsPath, error.what() );
+                Console::errorfn( "Failed to read mesh import settings '{}': missing or invalid version", settingsPath );
                 return false;
             }
+            if ( *version != 1u )
+            {
+                Console::errorfn( "Unsupported mesh import settings version: {}", settingsPath );
+                return false;
+            }
+
+            const XML::Node rotation = settings.child( "rotation" );
+            dataOut._importRotationDegrees = {
+                rotation.attribute( "x", 0.f ),
+                rotation.attribute( "y", 0.f ),
+                rotation.attribute( "z", 0.f )
+            };
+            dataOut._importScale = settings.child( "scale" ).value( 1.f );
             dataOut._cacheName = Util::StringFormat( "{}.normalized-v2-{:08x}-{:08x}-{:08x}-{:08x}",
                 dataOut.modelName(), std::bit_cast<U32>( dataOut._importRotationDegrees.x ),
                 std::bit_cast<U32>( dataOut._importRotationDegrees.y ),
                 std::bit_cast<U32>( dataOut._importRotationDegrees.z ),
                 std::bit_cast<U32>( dataOut._importScale ) );
+
+            if ( const U32 namelessEntries = Animation::ReadHitVolumeTable( settings, dataOut._hitVolumes ); namelessEntries > 0u )
+            {
+                Console::warnfn( "Mesh import settings '{}': {} hitVolumes bone entries have no name and are ignored", settingsPath, namelessEntries );
+            }
         }
         const string cacheFileName = FlatCacheFileName( dataOut );
         const std::string_view cacheName{ cacheFileName };
