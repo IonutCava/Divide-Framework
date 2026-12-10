@@ -154,9 +154,9 @@ namespace Divide
 
         const ResourcePath projectPath = Paths::g_projectsLocation / projectID._name;
         XML::detail::SerializerContext SerializerContext;
-        if (SerializerContext.read( projectPath, Config::PROJECT_CONFIG_FILE_NAME, "config." ) )
+        if (SerializerContext.read( projectPath, Config::PROJECT_CONFIG_FILE_NAME, "config" ) )
         {
-            GET_TEMP_PARAM(startupScene, _startupSceneConfig.startupScene);
+            SerializerContext.get( "startupScene", _startupSceneConfig.startupScene );
         }
     }
 
@@ -716,11 +716,12 @@ namespace Divide
             players[i]->camera()->setGlobalAxis(true, false, false);
 
             {
-                boost::property_tree::ptree pt;
-
                 const ResourcePath sceneDataFile = Scene::GetSceneRootFolder( parentScene->parent() ) / (parentScene->resourceName() + ".xml");
-                XML::readXML( sceneDataFile, pt );
-                players[i]->camera()->loadFromXML( pt );
+                XML::Document document;
+                if ( XML::readXML( sceneDataFile, document ) )
+                {
+                    players[i]->camera()->loadFromXML( document.root() );
+                }
             }
 
             playerNode->get<UnitComponent>()->setUnit( players[i] );

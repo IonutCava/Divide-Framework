@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/Camera.h"
+#include "Utility/Headers/XMLNode.h"
 
 #include "Utility/Headers/Localization.h"
 #include "Scenes/Headers/SceneState.h"
@@ -935,149 +936,147 @@ namespace Divide
         return ret;
     }
 
-    void Camera::saveToXML( boost::property_tree::ptree& pt, const std::string prefix ) const
+    void Camera::saveToXML( const XML::Node& pt ) const
     {
-        std::string savePath = (prefix.empty() ? "camera." : (prefix + ".camera."));
-        savePath.append(Util::MakeXMLSafe(resourceName()));
+        const XML::Node node = pt.ensureChild( "camera" ).ensureChild( Util::MakeXMLSafe( resourceName() ) );
 
-        pt.put( savePath + ".reflectionPlane.normal.<xmlattr>.x", _reflectionPlane._normal.x );
-        pt.put( savePath + ".reflectionPlane.normal.<xmlattr>.y", _reflectionPlane._normal.y );
-        pt.put( savePath + ".reflectionPlane.normal.<xmlattr>.z", _reflectionPlane._normal.z );
-        pt.put( savePath + ".reflectionPlane.distance", _reflectionPlane._distance );
-        pt.put( savePath + ".reflectionPlane.active", _reflectionActive );
-        pt.put( savePath + ".rotationAccumulator.<xmlattr>.yaw", _rotationAccumulator.yaw);
-        pt.put( savePath + ".rotationAccumulator.<xmlattr>.pitch", _rotationAccumulator.pitch);
-        pt.put( savePath + ".rotationAccumulator.<xmlattr>.roll", _rotationAccumulator.roll);
-        pt.put( savePath + ".translationAccumulator.<xmlattr>.forward", _translationAccumulator.forward);
-        pt.put( savePath + ".translationAccumulator.<xmlattr>.right", _translationAccumulator.right);
-        pt.put( savePath + ".translationAccumulator.<xmlattr>.up", _translationAccumulator.up);
-        pt.put( savePath + ".pitchLimits.<xmlattr>.enabled", _pitchLimits._enabled);
-        pt.put( savePath + ".pitchLimits.<xmlattr>.min", _pitchLimits._limits.min);
-        pt.put( savePath + ".pitchLimits.<xmlattr>.max", _pitchLimits._limits.max);
-        pt.put( savePath + ".yawLimits.<xmlattr>.enabled", _yawLimits._enabled);
-        pt.put( savePath + ".yawLimits.<xmlattr>.min", _yawLimits._limits.min);
-        pt.put( savePath + ".yawLimits.<xmlattr>.max", _yawLimits._limits.max);
-        pt.put( savePath + ".rollLimits.<xmlattr>.enabled", _rollLimits._enabled);
-        pt.put( savePath + ".rollLimits.<xmlattr>.min", _rollLimits._limits.min);
-        pt.put( savePath + ".rollLimits.<xmlattr>.max", _rollLimits._limits.max);
-        pt.put( savePath + ".frustumLocked", _frustumLocked );
-        pt.put( savePath + ".euler.<xmlattr>.x", _euler.x );
-        pt.put( savePath + ".euler.<xmlattr>.y", _euler.y );
-        pt.put( savePath + ".euler.<xmlattr>.z", _euler.z );
-        pt.put( savePath + ".eye.<xmlattr>.x", _data._eye.x );
-        pt.put( savePath + ".eye.<xmlattr>.y", _data._eye.y );
-        pt.put( savePath + ".eye.<xmlattr>.z", _data._eye.z );
-        pt.put( savePath + ".orientation.<xmlattr>.x", _data._orientation._elements.x );
-        pt.put( savePath + ".orientation.<xmlattr>.y", _data._orientation._elements.y );
-        pt.put( savePath + ".orientation.<xmlattr>.z", _data._orientation._elements.z );
-        pt.put( savePath + ".orientation.<xmlattr>.w", _data._orientation._elements.w );
-        pt.put( savePath + ".aspectRatio", _data._aspectRatio );
-        pt.put( savePath + ".zPlanes.<xmlattr>.min", _data._zPlanes.min );
-        pt.put( savePath + ".zPlanes.<xmlattr>.max", _data._zPlanes.max );
-        pt.put( savePath + ".FoV", _data._fov );
-        pt.put( savePath + ".speedFactor.<xmlattr>.turn", _speedFactor.turn );
-        pt.put( savePath + ".speedFactor.<xmlattr>.move", _speedFactor.move );
-        pt.put( savePath + ".speedFactor.<xmlattr>.zoom", _speedFactor.zoom );
-        pt.put( savePath + ".yawFixed", _yawFixed );
-        pt.put( savePath + ".pitchFixed", _pitchFixed);
-        pt.put( savePath + ".rollFixed", _rollFixed);
-        pt.put( savePath + ".rotationLocked", _rotationLocked );
-        pt.put( savePath + ".movementLocked", _movementLocked );
-        pt.put( savePath + ".maxRadius", maxRadius() );
-        pt.put( savePath + ".minRadius", minRadius() );
-        pt.put( savePath + ".curRadius", curRadius() );
-        pt.put( savePath + ".cameraRotation.<xmlattr>.x", _cameraRotation.x );
-        pt.put( savePath + ".cameraRotation.<xmlattr>.y", _cameraRotation.y );
-        pt.put( savePath + ".cameraRotation.<xmlattr>.z", _cameraRotation.z );
-        pt.put( savePath + ".offsetDir.<xmlattr>.x", _offsetDir.x );
-        pt.put( savePath + ".offsetDir.<xmlattr>.y", _offsetDir.y );
-        pt.put( savePath + ".offsetDir.<xmlattr>.z", _offsetDir.z );
+        node.ensureChild("reflectionPlane").ensureChild("normal").setAttribute("x", _reflectionPlane._normal.x);
+        node.ensureChild("reflectionPlane").ensureChild("normal").setAttribute("y", _reflectionPlane._normal.y);
+        node.ensureChild("reflectionPlane").ensureChild("normal").setAttribute("z", _reflectionPlane._normal.z);
+        node.ensureChild("reflectionPlane").ensureChild("distance").setValue(_reflectionPlane._distance);
+        node.ensureChild("reflectionPlane").ensureChild("active").setValue(_reflectionActive);
+        node.ensureChild("rotationAccumulator").setAttribute("yaw", _rotationAccumulator.yaw);
+        node.ensureChild("rotationAccumulator").setAttribute("pitch", _rotationAccumulator.pitch);
+        node.ensureChild("rotationAccumulator").setAttribute("roll", _rotationAccumulator.roll);
+        node.ensureChild("translationAccumulator").setAttribute("forward", _translationAccumulator.forward);
+        node.ensureChild("translationAccumulator").setAttribute("right", _translationAccumulator.right);
+        node.ensureChild("translationAccumulator").setAttribute("up", _translationAccumulator.up);
+        node.ensureChild("pitchLimits").setAttribute("enabled", _pitchLimits._enabled);
+        node.ensureChild("pitchLimits").setAttribute("min", _pitchLimits._limits.min);
+        node.ensureChild("pitchLimits").setAttribute("max", _pitchLimits._limits.max);
+        node.ensureChild("yawLimits").setAttribute("enabled", _yawLimits._enabled);
+        node.ensureChild("yawLimits").setAttribute("min", _yawLimits._limits.min);
+        node.ensureChild("yawLimits").setAttribute("max", _yawLimits._limits.max);
+        node.ensureChild("rollLimits").setAttribute("enabled", _rollLimits._enabled);
+        node.ensureChild("rollLimits").setAttribute("min", _rollLimits._limits.min);
+        node.ensureChild("rollLimits").setAttribute("max", _rollLimits._limits.max);
+        node.ensureChild("frustumLocked").setValue(_frustumLocked);
+        node.ensureChild("euler").setAttribute("x", _euler.x);
+        node.ensureChild("euler").setAttribute("y", _euler.y);
+        node.ensureChild("euler").setAttribute("z", _euler.z);
+        node.ensureChild("eye").setAttribute("x", _data._eye.x);
+        node.ensureChild("eye").setAttribute("y", _data._eye.y);
+        node.ensureChild("eye").setAttribute("z", _data._eye.z);
+        node.ensureChild("orientation").setAttribute("x", _data._orientation._elements.x);
+        node.ensureChild("orientation").setAttribute("y", _data._orientation._elements.y);
+        node.ensureChild("orientation").setAttribute("z", _data._orientation._elements.z);
+        node.ensureChild("orientation").setAttribute("w", _data._orientation._elements.w);
+        node.ensureChild("aspectRatio").setValue(_data._aspectRatio);
+        node.ensureChild("zPlanes").setAttribute("min", _data._zPlanes.min);
+        node.ensureChild("zPlanes").setAttribute("max", _data._zPlanes.max);
+        node.ensureChild("FoV").setValue(_data._fov);
+        node.ensureChild("speedFactor").setAttribute("turn", _speedFactor.turn);
+        node.ensureChild("speedFactor").setAttribute("move", _speedFactor.move);
+        node.ensureChild("speedFactor").setAttribute("zoom", _speedFactor.zoom);
+        node.ensureChild("yawFixed").setValue(_yawFixed);
+        node.ensureChild("pitchFixed").setValue(_pitchFixed);
+        node.ensureChild("rollFixed").setValue(_rollFixed);
+        node.ensureChild("rotationLocked").setValue(_rotationLocked);
+        node.ensureChild("movementLocked").setValue(_movementLocked);
+        node.ensureChild("maxRadius").setValue(maxRadius());
+        node.ensureChild("minRadius").setValue(minRadius());
+        node.ensureChild("curRadius").setValue(curRadius());
+        node.ensureChild("cameraRotation").setAttribute("x", _cameraRotation.x);
+        node.ensureChild("cameraRotation").setAttribute("y", _cameraRotation.y);
+        node.ensureChild("cameraRotation").setAttribute("z", _cameraRotation.z);
+        node.ensureChild("offsetDir").setAttribute("x", _offsetDir.x);
+        node.ensureChild("offsetDir").setAttribute("y", _offsetDir.y);
+        node.ensureChild("offsetDir").setAttribute("z", _offsetDir.z);
     }
 
-    void Camera::loadFromXML( const boost::property_tree::ptree& pt, const std::string prefix )
+    void Camera::loadFromXML( const XML::Node& pt )
     {
-        std::string savePath = (prefix.empty() ? "camera." : (prefix + ".camera."));
-        savePath.append(Util::MakeXMLSafe(resourceName()));
+        const XML::Node node = pt.child( "camera" ).child( Util::MakeXMLSafe( resourceName() ) );
 
         _reflectionPlane.set(
-            pt.get( savePath + ".reflectionPlane.normal.<xmlattr>.x", _reflectionPlane._normal.x ),
-            pt.get( savePath + ".reflectionPlane.normal.<xmlattr>.y", _reflectionPlane._normal.y ),
-            pt.get( savePath + ".reflectionPlane.normal.<xmlattr>.z", _reflectionPlane._normal.z ),
-            pt.get( savePath + ".reflectionPlane.distance", _reflectionPlane._distance )
+            node.child("reflectionPlane").child("normal").attribute("x", _reflectionPlane._normal.x),
+            node.child("reflectionPlane").child("normal").attribute("y", _reflectionPlane._normal.y),
+            node.child("reflectionPlane").child("normal").attribute("z", _reflectionPlane._normal.z),
+            node.child("reflectionPlane").child("distance").value(_reflectionPlane._distance)
         );
-        _reflectionActive = pt.get( savePath + ".reflectionPlane.active", _reflectionActive );
+        _reflectionActive = node.child("reflectionPlane").child("active").value(_reflectionActive);
 
         _rotationAccumulator.set(
-            pt.get(savePath + ".rotationAccumulator.<xmlattr>.yaw", _rotationAccumulator.yaw),
-            pt.get(savePath + ".rotationAccumulator.<xmlattr>.pitch", _rotationAccumulator.pitch),
-            pt.get(savePath + ".rotationAccumulator.<xmlattr>.roll", _rotationAccumulator.roll)
+            node.child("rotationAccumulator").attribute("yaw", _rotationAccumulator.yaw),
+            node.child("rotationAccumulator").attribute("pitch", _rotationAccumulator.pitch),
+            node.child("rotationAccumulator").attribute("roll", _rotationAccumulator.roll)
         );
         _translationAccumulator.set(
-            pt.get(savePath + ".translationAccumulator.<xmlattr>.forward", _translationAccumulator.forward),
-            pt.get(savePath + ".translationAccumulator.<xmlattr>.right", _translationAccumulator.right),
-            pt.get(savePath + ".translationAccumulator.<xmlattr>.up", _translationAccumulator.up)
+            node.child("translationAccumulator").attribute("forward", _translationAccumulator.forward),
+            node.child("translationAccumulator").attribute("right", _translationAccumulator.right),
+            node.child("translationAccumulator").attribute("up", _translationAccumulator.up)
         );
-        _pitchLimits._enabled = pt.get(savePath + ".pitchLimits.<xmlattr>.enabled", _pitchLimits._enabled);
+        _pitchLimits._enabled = node.child("pitchLimits").attribute("enabled", _pitchLimits._enabled);
         _pitchLimits._limits.set(
-            pt.get(savePath + ".pitchLimits.<xmlattr>.min", _pitchLimits._limits.min),
-            pt.get(savePath + ".pitchLimits.<xmlattr>.max", _pitchLimits._limits.max)
+            node.child("pitchLimits").attribute("min", _pitchLimits._limits.min),
+            node.child("pitchLimits").attribute("max", _pitchLimits._limits.max)
         );
-        _yawLimits._enabled = pt.get(savePath + ".yawLimits.<xmlattr>.enabled", _yawLimits._enabled);
+        _yawLimits._enabled = node.child("yawLimits").attribute("enabled", _yawLimits._enabled);
         _yawLimits._limits.set(
-            pt.get(savePath + ".yawLimits.<xmlattr>.min", _yawLimits._limits.min),
-            pt.get(savePath + ".yawLimits.<xmlattr>.max", _yawLimits._limits.max)
+            node.child("yawLimits").attribute("min", _yawLimits._limits.min),
+            node.child("yawLimits").attribute("max", _yawLimits._limits.max)
         );
-        _rollLimits._enabled = pt.get(savePath + ".rollLimits.<xmlattr>.enabled", _rollLimits._enabled);
+        _rollLimits._enabled = node.child("rollLimits").attribute("enabled", _rollLimits._enabled);
         _rollLimits._limits.set(
-            pt.get(savePath + ".rollLimits.<xmlattr>.min", _rollLimits._limits.min),
-            pt.get(savePath + ".rollLimits.<xmlattr>.max", _rollLimits._limits.max)
+            node.child("rollLimits").attribute("min", _rollLimits._limits.min),
+            node.child("rollLimits").attribute("max", _rollLimits._limits.max)
         );
 
-        _frustumLocked = pt.get( savePath + ".frustumLocked", _frustumLocked );
+        _frustumLocked = node.child("frustumLocked").value(_frustumLocked);
         _euler.set(
-            pt.get( savePath + ".euler.<xmlattr>.x", _euler.x ),
-            pt.get( savePath + ".euler.<xmlattr>.y", _euler.y ),
-            pt.get( savePath + ".euler.<xmlattr>.z", _euler.z )
+            node.child("euler").attribute("x", _euler.x),
+            node.child("euler").attribute("y", _euler.y),
+            node.child("euler").attribute("z", _euler.z)
         );
         _data._eye.set(
-            pt.get( savePath + ".eye.<xmlattr>.x", _data._eye.x ),
-            pt.get( savePath + ".eye.<xmlattr>.y", _data._eye.y ),
-            pt.get( savePath + ".eye.<xmlattr>.z", _data._eye.z )
+            node.child("eye").attribute("x", _data._eye.x),
+            node.child("eye").attribute("y", _data._eye.y),
+            node.child("eye").attribute("z", _data._eye.z)
         );
         _data._orientation.set(
-            pt.get( savePath + ".orientation.<xmlattr>.x", _data._orientation._elements.x ),
-            pt.get( savePath + ".orientation.<xmlattr>.y", _data._orientation._elements.y ),
-            pt.get( savePath + ".orientation.<xmlattr>.z", _data._orientation._elements.z ),
-            pt.get( savePath + ".orientation.<xmlattr>.w", _data._orientation._elements.w )
+            node.child("orientation").attribute("x", _data._orientation._elements.x),
+            node.child("orientation").attribute("y", _data._orientation._elements.y),
+            node.child("orientation").attribute("z", _data._orientation._elements.z),
+            node.child("orientation").attribute("w", _data._orientation._elements.w)
         );
         _data._zPlanes.set(
-            pt.get( savePath + ".zPlanes.<xmlattr>.min", _data._zPlanes.min ),
-            pt.get( savePath + ".zPlanes.<xmlattr>.max", _data._zPlanes.max )
+            node.child("zPlanes").attribute("min", _data._zPlanes.min),
+            node.child("zPlanes").attribute("max", _data._zPlanes.max)
         );
-        _data._aspectRatio = pt.get( savePath + ".aspectRatio", _data._aspectRatio );
-        _data._fov = pt.get( savePath + ".FoV", _data._fov );
+        _data._aspectRatio = node.child("aspectRatio").value(_data._aspectRatio);
+        _data._fov = node.child("FoV").value(_data._fov);
 
 
-        _speedFactor.turn = pt.get( savePath + ".speedFactor.<xmlattr>.turn", _speedFactor.turn );
-        _speedFactor.move = pt.get( savePath + ".speedFactor.<xmlattr>.move", _speedFactor.move );
-        _speedFactor.zoom = pt.get( savePath + ".speedFactor.<xmlattr>.zoom", _speedFactor.zoom );
-        _yawFixed = pt.get( savePath + ".yawFixed", _yawFixed );
-        _pitchFixed = pt.get( savePath + ".pitchFixed", _pitchFixed);
-        _rollFixed = pt.get( savePath + ".rollFixed", _rollFixed);
-        _rotationLocked = pt.get( savePath + ".rotationLocked", _rotationLocked );
-        _movementLocked = pt.get( savePath + ".movementLocked", _movementLocked );
-        maxRadius( pt.get( savePath + ".maxRadius", maxRadius() ) );
-        minRadius( pt.get( savePath + ".minRadius", minRadius() ) );
-        curRadius( pt.get( savePath + ".curRadius", curRadius() ) );
+        _speedFactor.turn = node.child("speedFactor").attribute("turn", _speedFactor.turn);
+        _speedFactor.move = node.child("speedFactor").attribute("move", _speedFactor.move);
+        _speedFactor.zoom = node.child("speedFactor").attribute("zoom", _speedFactor.zoom);
+        _yawFixed = node.child("yawFixed").value(_yawFixed);
+        _pitchFixed = node.child("pitchFixed").value(_pitchFixed);
+        _rollFixed = node.child("rollFixed").value(_rollFixed);
+        _rotationLocked = node.child("rotationLocked").value(_rotationLocked);
+        _movementLocked = node.child("movementLocked").value(_movementLocked);
+        maxRadius( node.child("maxRadius").value(maxRadius()) );
+        minRadius( node.child("minRadius").value(minRadius()) );
+        curRadius( node.child("curRadius").value(curRadius()) );
         _cameraRotation.set(
-            pt.get( savePath + ".cameraRotation.<xmlattr>.x", _cameraRotation.x ),
-            pt.get( savePath + ".cameraRotation.<xmlattr>.y", _cameraRotation.y ),
-            pt.get( savePath + ".cameraRotation.<xmlattr>.z", _cameraRotation.z )
+            node.child("cameraRotation").attribute("x", _cameraRotation.x),
+            node.child("cameraRotation").attribute("y", _cameraRotation.y),
+            node.child("cameraRotation").attribute("z", _cameraRotation.z)
         );
         _offsetDir.set(
-            pt.get( savePath + ".offsetDir.<xmlattr>.x", _offsetDir.x ),
-            pt.get( savePath + ".offsetDir.<xmlattr>.y", _offsetDir.y ),
-            pt.get( savePath + ".offsetDir.<xmlattr>.z", _offsetDir.z )
+            node.child("offsetDir").attribute("x", _offsetDir.x),
+            node.child("offsetDir").attribute("y", _offsetDir.y),
+            node.child("offsetDir").attribute("z", _offsetDir.z)
         );
         _viewMatrixDirty = _projectionDirty = _frustumDirty = true;
     }

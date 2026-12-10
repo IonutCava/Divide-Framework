@@ -7,6 +7,11 @@
 
 namespace Divide
 {
+namespace XML
+{
+    class Node;
+}
+
 
 /// Backend-agnostic simulation settings owned by a scene (scene XML <physics>) and applied to the shared
 /// physics world whenever that scene becomes active. Capacities, the Kernel tick and simulation speed stay global.
@@ -24,8 +29,8 @@ struct PhysicsSceneSettings
 [[nodiscard]] PhysicsSceneSettings SanitizePhysicsSceneSettings(const PhysicsSceneSettings& settings);
 
 /// Reads <physics> from a scene tree. Missing fields keep defaults; malformed or out-of-range fields are logged and corrected.
-[[nodiscard]] PhysicsSceneSettings LoadPhysicsSceneSettings(const boost::property_tree::ptree& sceneTree);
-void SavePhysicsSceneSettings(boost::property_tree::ptree& sceneTree, const PhysicsSceneSettings& settings);
+[[nodiscard]] PhysicsSceneSettings LoadPhysicsSceneSettings(const XML::Node& sceneTree);
+void SavePhysicsSceneSettings(const XML::Node& sceneTree, const PhysicsSceneSettings& settings);
 
 } // namespace Divide
 
