@@ -74,6 +74,9 @@ namespace Divide
         CHECK( cache.findKey( Input::KeyCode::KC_A ) == nullptr );
         CHECK( cache.retiredCount() == 1u );
 
+        cache.flush();
+        CHECK( cache.retiredCount() == 2u );
+
         Press( *running );
         CHECK( oldCalls == 1u );
 
