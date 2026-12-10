@@ -17,9 +17,16 @@ namespace Divide
         bool _disableRenderAPIDebugging{ false };
         bool _disableAssertOnRenderAPIError{ false };
         bool _disableSPIRVForOpenGL{ false };
+        bool _enableSPIRVForOpenGL{ false };
         // Keeps smoke incompatibility detection intact when startup parsing rejects duplicate editor flags.
         bool _disableEditor{ false };
     };
+
+    /// Disable wins when both flags are given
+    [[nodiscard]] constexpr bool ResolveSPIRVForOpenGL( const EngineCommandLineFlags& flags, const bool configured ) noexcept
+    {
+        return !flags._disableSPIRVForOpenGL && (flags._enableSPIRVForOpenGL || configured);
+    }
 
     struct EngineCommandLine
     {

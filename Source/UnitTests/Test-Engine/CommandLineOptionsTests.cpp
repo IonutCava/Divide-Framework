@@ -22,10 +22,11 @@ namespace Divide
         char renderDebug[] = "--disableRenderAPIDebugging";
         char renderAssert[] = "--disableAssertOnRenderAPIError";
         char spirv[] = "--disableSPIRVForOpenGL";
+        char spirvOn[] = "--enableSPIRVForOpenGL";
         char editor[] = "--disableEditor";
         char project[] = "--project=Games";
         char scene[] = "--scene=Main";
-        char* argv[] = { executable, copyright, renderDebug, renderAssert, spirv, editor, project, scene };
+        char* argv[] = { executable, copyright, renderDebug, renderAssert, spirv, spirvOn, editor, project, scene };
 
         REQUIRE( CollectCommandLineArguments( to_I32( std::size( argv ) ), argv, arguments ) );
         REQUIRE( arguments.size() == std::size( argv ) - 1u );
@@ -37,12 +38,50 @@ namespace Divide
         CHECK( options._flags._disableRenderAPIDebugging );
         CHECK( options._flags._disableAssertOnRenderAPIError );
         CHECK( options._flags._disableSPIRVForOpenGL );
+        CHECK( options._flags._enableSPIRVForOpenGL );
         CHECK( options._flags._disableEditor );
         CHECK( options._startup._project == "Games" );
         CHECK( options._startup._scene == "Main" );
         CHECK( options._startup._editor == StartupLaunch::EditorOverride::DISABLE );
         CHECK( options._startupValid );
         CHECK( options._startupParseError.empty() );
+    }
+
+    TEST_CASE( "OpenGL SPIR-V input flags are told apart and disable wins over enable", "[command_line][opengl_spirv]" )
+    {
+        char executable[] = "Divide-Framework";
+        char spirvOn[] = "--enableSPIRVForOpenGL";
+        char spirvOff[] = "--disableSPIRVForOpenGL";
+
+        const auto parse = []( std::span<char*> argv )
+        {
+            std::vector<std::string_view> arguments;
+            REQUIRE( CollectCommandLineArguments( to_I32( argv.size() ), argv.data(), arguments ) );
+            return ParseEngineCommandLine( to_I32( argv.size() ), argv.data(), arguments )._flags;
+        };
+
+        char* noneArgv[] = { executable };
+        char* enableArgv[] = { executable, spirvOn };
+        char* disableArgv[] = { executable, spirvOff };
+        char* bothArgv[] = { executable, spirvOn, spirvOff };
+        const EngineCommandLineFlags none = parse( noneArgv );
+        const EngineCommandLineFlags enable = parse( enableArgv );
+        const EngineCommandLineFlags disable = parse( disableArgv );
+        const EngineCommandLineFlags both = parse( bothArgv );
+
+        CHECK( enable._enableSPIRVForOpenGL );
+        CHECK_FALSE( enable._disableSPIRVForOpenGL );
+        CHECK( disable._disableSPIRVForOpenGL );
+        CHECK_FALSE( disable._enableSPIRVForOpenGL );
+
+        for ( const bool configured : { false, true } )
+        {
+            CAPTURE( configured );
+            CHECK( ResolveSPIRVForOpenGL( none, configured ) == configured );
+            CHECK( ResolveSPIRVForOpenGL( enable, configured ) );
+            CHECK_FALSE( ResolveSPIRVForOpenGL( disable, configured ) );
+            CHECK_FALSE( ResolveSPIRVForOpenGL( both, configured ) );
+        }
     }
 
     TEST_CASE( "Engine command-line flags preserve exact valueless and malformed startup behavior", "[command_line]" )
