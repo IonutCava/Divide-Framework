@@ -258,8 +258,8 @@ namespace Startup
 
     /// The splash brightness pulses once per period. Brightness stays between (1 - amplitude) and 1, starting at 1, so the logo is never
     /// brighter than the image itself. A zero period or amplitude keeps the splash static.
-    constexpr U32 SPLASH_PULSE_PERIOD_MS = 1800u;
-    constexpr F32 SPLASH_PULSE_AMPLITUDE = 0.25f;
+    constexpr U32 SPLASH_PULSE_PERIOD_MS = 1200u;
+    constexpr F32 SPLASH_PULSE_AMPLITUDE = 0.5f;
 
     /// A scene frame may be presented once the drawable size has been stable for at least
     /// `stableFrames` consecutive frames and a real scene draw was submitted at that size.
