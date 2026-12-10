@@ -21,6 +21,12 @@ namespace
 #endif
 }
 
+bool Divide::UnitTests::ThrowingDoublesEnabled() noexcept
+{
+    static volatile bool s_enabled = true;
+    return s_enabled;
+}
+
 bool platformInitRunListener::PLATFORM_INIT = false;
 
 platformInitRunListener::LocalizationScope::LocalizationScope()
