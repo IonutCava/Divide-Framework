@@ -226,7 +226,7 @@ saves a new one.
   work. Background saves are best effort, so shutdown writes the file again
   whenever the run compiled a pipeline, and leaves it untouched otherwise.
 
-  `VK_API::bindPipeline` compiles the filled pipeline only. The wireframe
+  `VK_API::bindPipeline` compiles the primary pipeline only. The debug wireframe
   variant of a triangle-topology graphics pipeline (`SupportsWireframeVariant`)
   is built by `VK_API::ensureWireframePipeline` the first time a draw with
   `CmdRenderOptions::RENDER_WIREFRAME` runs against that pipeline, from the
@@ -237,8 +237,7 @@ saves a new one.
   shader reloads. While a reload of the pipeline's program is still pending
   (`VK_API::s_reloadedShaders`), the wireframe draw is skipped rather than
   built from the new stages against the old layout. A failed build is logged
-  once and not retried. Both backends
-  draw wireframe geometry only through that option; OpenGL switches the
+  once and not retried. On OpenGL, the debug wireframe option switches the
   primitive topology and has no pipeline to build.
 
 ### Counters and budgets
@@ -294,8 +293,8 @@ Budgets, verified with `Tools/FrameworkSmokeTest.ps1` runs of
 
 ## Shader and pipeline warm-up
 
-**Status: planned; nothing is implemented yet.** Names marked *(proposed)* do
-not exist in the source, and the PR column says which change implements each
+**Status: the counters are implemented (PR-1); everything else is planned.**
+Names marked *(proposed)* do not exist in the source, and the PR column says which change implements each
 clause; update this section in that PR. The rationale and the measurements are
 in [decision 0014](../decisions/0014-shader-pipeline-warmup.md).
 
@@ -318,24 +317,20 @@ in [decision 0014](../decisions/0014-shader-pipeline-warmup.md).
   (`VK_API::s_hasDynamicBlendStateSupport`), and a `VKRenderingSignature`. Cull,
   depth and stencil state are dynamic and are not in the key. The key contains
   a runtime handle, so it cannot be saved as it is.
-- `bindPipeline` also builds a derived debug variant, `_vkPipelineWireframe`,
-  next to every triangle pipeline, eagerly, on the same render-thread call. It
-  is the pipeline the scene's wireframe render option uses. Lazy creation of
-  that variant is #193, which is not merged. A material whose own fill mode is
+- `VK_API::ensureWireframePipeline` builds the derived debug variant,
+  `_vkPipelineWireframe`, on the first wireframe draw for a triangle pipeline.
+  The warm-up counters classify it separately. A material whose own fill mode is
   wireframe (scene XML, or the Property window) is a different case: its
   primary pipeline is built with `VK_POLYGON_MODE_LINE` through
   `vkFillModeTable` and is an ordinary pipeline.
 - The persisted `VkPipelineCache` already serves warm runs; see
   [Driver binaries](#driver-binaries).
 
-### Dependencies on open pull requests
-
-These claims hold only once the named pull request lands. Each is repeated
-where it applies.
+### Dependencies
 
 | Pull request | Claim that depends on it | Needed before |
 |---|---|---|
-| #193, build Vulkan wireframe pipelines on first use | Wireframe pipelines are lazy and a plain scene creates none. On master they are eager: a warm WarScene run creates 190 wireframe pipelines next to 212 graphics and 21 compute ones, and 0 wireframe with #193. | PR-5. Until then eager wireframe misses cost cold time that priming does not remove. |
+| #193, build Vulkan wireframe pipelines on first use | A run without debug wireframe draws creates no derived variants. | PR-5 depends on lazy wireframe creation. |
 | #194, load the startup scene off the main thread behind the splash | The scene load no longer blocks `Kernel::initialize`; the reveal-cap clock below is defined so it means the same on both sides. | Nothing; the contract is written for both. |
 | #195, run background DDS cooking on the low-priority pool | Post-reveal pipeline priming and DDS cooking would share `LOW_PRIORITY`. | PR-5 measures its worker budget with both running. |
 
@@ -343,13 +338,13 @@ where it applies.
 
 | Clause | Implemented by |
 |---|---|
-| **Counters.** Count shader program loads and render-thread pipeline creations (hit, miss and summed milliseconds) from the splash reveal onwards, and the time the reveal waited. They are cheap atomics, work on both backends (pipeline counts stay zero on OpenGL), and print as a `WARMUP` smoke event and in `ShaderCache::LogStats`. | PR-1 |
+| **Counters.** Count shader program loads and render-thread pipeline creations (hit, miss and summed milliseconds) from the splash reveal onwards, and the time the reveal waited. They are cheap atomics, work on both backends (pipeline counts stay zero on OpenGL), and print as a `WARMUP` smoke event and in `ShaderCache::LogStats`. | PR-1, **implemented** |
 | **Pure build.** Pipeline compilation becomes a function of `(const Pipeline&, const VKRenderingSignature&)` that does not read `VKStateTracker`. A program's `PER_DRAW` layout and dynamic bindings are created when the program loads. The dirty-cache signal is atomic. No behavior change: a warm run keeps every pipeline a cache hit. | PR-2 |
 | **Record.** Each scene keeps a warm-up record at `Cache/Warmup/<BuildType>/<Backend>/<project>/<scene>.dvdwarm` *(proposed)*, outside `Cache/Shaders/`; see [Where records live](#where-records-live). It lists every program descriptor and every non-wireframe pipeline key the scene bound, in first-use order, with the fields in [Record contents](#record-contents), stored as descriptors and never as handles. It is written through `FileManagement.h` with an atomic replace on scene unload and shutdown, and merged with the previous record. An entry unseen for `Config::Shaders::WARMUP_RECORD_MAX_AGE_RUNS` *(proposed)* runs is dropped. A record with a bad header, version, size or hash is ignored, never fatal. Records stay in the local cache and are never committed. | PR-3 |
 | **Program replay.** A non-blocking, unstealable task on `ASSET_LOADER`, enqueued just before the startup scene load is requested, requests each recorded program in first-use order through `CreateResource` on `ResourceCache`, the path `ShaderComputeQueue` uses for materials but not through the queue itself, so it works during master's synchronous load and #194's asynchronous one. At most `Config::Shaders::WARMUP_MAX_PROGRAMS_IN_FLIGHT` *(proposed, default 15, the queue's `MAX_SHADER_LOADS_IN_FLIGHT`)* replayed loads are in flight, counted separately from the queue's. When a material later steps through `ShaderComputeQueue`, its descriptor hash finds the program replay already loaded, so those steps become cache hits; the queue's cap and `ShaderProgramInfo` bookkeeping do not change. Replay holds the handles until the reveal plus a few frames and until each program has settled. The details are in [Program replay](#program-replay). | PR-4 |
 | **Reveal gate.** `Config::Startup::ShouldPresentSceneFrame` also requires that every recorded program is ready or failed, and (from PR-5) that every recorded pipeline is primed, or that `Config::Startup::WARMUP_REVEAL_TIMEOUT_MS` *(proposed, 60 s)* has passed; see [Reveal cap](#reveal-cap). A scene with no usable record reveals exactly as it does today. | PR-4, PR-5 |
 | **Pipeline priming.** Recorded pipelines are built with the PR-2 function on worker threads and destroyed at once, so the first real bind is a `VkPipelineCache` hit. On Vulkan priming never runs on the render thread or the `RENDERER` pool: during load it uses `ASSET_LOADER` with at most (workers - 1) builds in flight, never fewer than one, where workers is the size of that pool, and after the reveal `LOW_PRIORITY` with the same rule applied to its own size. OpenGL has no pipeline objects, so it links recorded programs on the GL thread, in `validatePreBind` slices inside splash frames; see [Budgets](#budgets). Priming builds bypass the `WARMUP` counters, which describe render-thread creations only: the builder carries a flag that worker priming clears. They still reach the `ShaderCache` binaries counts. Derived wireframe variants are not primed: they must be lazy first (#193, see above). | PR-5, after #193 |
-| **Result.** A warm run, or a cold run with a record, reports `postRevealPrograms=0` and `postRevealPsoMiss=0`. `postRevealPsoMiss` counts graphics and compute pipelines only, so wireframe pipelines never make it fail; with #193 merged they are zero anyway. | PR-4 (programs), PR-5 (pipelines) |
+| **Result.** A warm run, or a cold run with a record, reports `postRevealPrograms=0` and `postRevealPsoMiss=0`. `postRevealPsoMiss` counts graphics and compute pipelines only, and derived wireframe variants are counted separately. Runs without debug wireframe draws create no derived variants. | PR-4 (programs), PR-5 (pipelines) |
 
 Warm-up never changes what is drawn, only when work happens. The derived
 wireframe debug variants are not recorded; a pipeline whose own fill mode is
@@ -646,14 +641,21 @@ clock:
 
 ### Counters
 
-*(Proposed names; PR-1 implements them.)* `Warmup::Counters` in
-`Source/Platform/Video/Shaders/Headers/WarmupCounters.h` keeps relaxed atomics,
-so loader threads and the render thread record without locks or allocation.
+Implemented by `Warmup::Counters` in
+`Source/Platform/Video/Shaders/Headers/WarmupCounters.h`, reached through
+`Warmup::GetCounters()`. It keeps relaxed atomics, so loader threads and the
+render thread record without locks or allocation. The hooks are
+`ShaderProgram::load`, `RecordPipelineCreation` in `VKWrapper.cpp`,
+`Kernel::startSplashScreen` and `Kernel::onSplashScenePresented`.
 `RenderSmokeTest::Complete` writes one event before `RESULT`, and
 `ShaderCache::LogStats` repeats the same text in the shutdown console line.
-`RecordPipelineCreation` feeds the counters only for builders whose warm-up
-flag is set, which the render-thread path in `VK_API::bindPipeline` does and
-PR-5's worker priming clears, so priming never inflates the post-reveal counts.
+`RecordPipelineCreation` feeds the counters only for builders whose
+`PipelineBuilder::_countWarmup` is set, which the render-thread path in
+`VK_API::bindPipeline` does and PR-5's worker priming will clear, so priming
+never inflates the post-reveal counts. `Warmup::ClassifyPipeline` decides the
+kind from "compute" and "derived wireframe variant" alone.
+`Source/UnitTests/Test-Engine/WarmupCountersTests.cpp` covers the reveal split,
+accumulation across threads, `reset`, the classification and the line format.
 "Post reveal" counts everything after `Kernel::onSplashScenePresented`, the
 frame at which the splash gives way to the scene; only the first reveal of a
 run counts, and the counters run in every run, not only in smoke runs. A pipeline is
