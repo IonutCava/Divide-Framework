@@ -648,9 +648,13 @@ namespace Divide
         ImDrawList* drawList = window->DrawList;
 
         const ImVec4& stateColour = _context.editor().simulationPaused() ? Util::ThemeColours::Current()._paused : Util::ThemeColours::Current()._playing;
-        const ImU32 gradientStart = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, 0.14f ) );
+        const ImVec4 background = ImGui::GetStyleColorVec4( ImGuiCol_WindowBg );
+        const F32 backgroundLuminance = background.x * 0.2126f + background.y * 0.7152f + background.z * 0.0722f;
+        const F32 gradientAlpha = backgroundLuminance >= 0.5f ? 0.26f : 0.14f;
+        const ImU32 gradientStart = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, gradientAlpha ) );
         const ImU32 gradientEnd = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, 0.f ) );
-        const ImVec2 gradientMax( std::min( bar.Min.x + fontSize * 30.f, bar.Max.x ), bar.Max.y );
+        const F32 gradientWidth = std::max( fontSize * 30.f, bar.GetWidth() * 0.45f );
+        const ImVec2 gradientMax( std::min( bar.Min.x + gradientWidth, bar.Max.x ), bar.Max.y );
         drawList->AddRectFilledMultiColor( bar.Min, gradientMax, gradientStart, gradientEnd, gradientEnd, gradientStart );
 
         F32 contentStart = window->DC.CursorPos.x;
@@ -961,47 +965,65 @@ namespace Divide
         }
     }
 
-    // Draws the Light/Dark/System buttons ending at rightLimit. Returns the left edge of the buttons, or rightLimit if they don't fit.
+    // Draws the Light/Dark/System buttons before rightLimit. Returns their left edge, or rightLimit if they don't fit.
     F32 MenuBar::drawThemeSelector( const F32 leftLimit, const F32 rightLimit ) const
     {
         const ImVec2 size( ImGui::GetFontSize() * 1.85f, ImGui::GetFrameHeight() );
-        const F32 left = rightLimit - size.x * 3.f;
+        const F32 buttonSpacing = ImGui::GetFontSize() * 0.24f;
+        const F32 controlsSpacing = ImGui::GetFontSize() * 0.8f;
+        const F32 left = rightLimit - controlsSpacing - size.x * 3.f - buttonSpacing * 2.f;
         if ( !_isMainMenu || left < leftLimit )
         {
             return rightLimit;
         }
 
         const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
-        ImGui::SetCursorScreenPos( ImVec2( left, bar.GetCenter().y - size.y * 0.5f ) );
+        const F32 top = bar.Min.y + (bar.GetHeight() - size.y) * 0.5f;
 
         struct ThemeButton
         {
             I32 _selection;
-            const char* _label;
+            const char* _icon;
+            const char* _id;
             const char* _tooltip;
         };
         constexpr ThemeButton buttons[] = {
-            { EditorTheme::DIVIDE_LIGHT, ICON_FK_SUN_O "##ThemeLight", "Light" },
-            { EditorTheme::DIVIDE_DARK, ICON_FK_MOON_O "##ThemeDark", "Dark" },
-            { EditorTheme::SYSTEM, ICON_FK_DESKTOP "##ThemeSystem", "Follow system appearance" },
+            { EditorTheme::DIVIDE_LIGHT, ICON_FK_SUN_O, "##ThemeLight", "Light" },
+            { EditorTheme::DIVIDE_DARK, ICON_FK_MOON_O, "##ThemeDark", "Dark" },
+            { EditorTheme::SYSTEM, ICON_FK_DESKTOP, "##ThemeSystem", "Follow system appearance" },
         };
 
         Editor& editor = _context.editor();
         const I32 selection = Attorney::EditorMenuBar::getTheme( editor );
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        F32 buttonX = left;
         for ( const ThemeButton& theme : buttons )
         {
-            if ( &theme != buttons )
-            {
-                ImGui::SameLine( 0.f, 0.f );
-            }
+            const ImVec2 buttonPos( buttonX, top );
+            ImGui::SetCursorScreenPos( buttonPos );
+            const bool pressed = ImGui::InvisibleButton( theme._id, size );
+            const bool hovered = ImGui::IsItemHovered();
             const bool selected = selection == theme._selection;
-            ImGui::PushStyleColor( ImGuiCol_Button, selected ? ImGui::GetStyleColorVec4( ImGuiCol_ButtonActive ) : ImVec4( 0.f, 0.f, 0.f, 0.f ) );
-            if ( ImGui::Button( theme._label, size ) )
+            const ImGuiCol buttonColour = selected ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered;
+            if ( selected || hovered )
+            {
+                drawList->AddRectFilled( buttonPos,
+                                         buttonPos + size,
+                                         ImGui::GetColorU32( buttonColour ),
+                                         ImGui::GetStyle().FrameRounding );
+            }
+
+            const ImVec2 iconSize = ImGui::CalcTextSize( theme._icon );
+            const ImVec2 iconPos( buttonPos.x + (size.x - iconSize.x) * 0.5f,
+                                  buttonPos.y + (size.y - iconSize.y) * 0.5f );
+            drawList->AddText( iconPos, ImGui::GetColorU32( ImGuiCol_Text ), theme._icon );
+
+            if ( pressed )
             {
                 Attorney::EditorMenuBar::setTheme( editor, theme._selection );
             }
-            ImGui::PopStyleColor();
             ImGui::SetItemTooltip( "%s", theme._tooltip );
+            buttonX += size.x + buttonSpacing;
         }
         return left;
     }
