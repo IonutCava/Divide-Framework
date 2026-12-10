@@ -112,7 +112,7 @@ namespace Divide
 
         Caches _live;
         vector<Caches> _retired;
-        U32 _dispatchDepth{ 0u };
+        size_t _dispatchDepth{ 0u };
     };
 
     class SceneInput final : public Input::InputAggregatorInterface
