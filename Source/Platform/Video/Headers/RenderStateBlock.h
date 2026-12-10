@@ -36,6 +36,11 @@
 #include "Core/Headers/Hashable.h"
 
 namespace Divide {
+namespace XML
+{
+    class Node;
+}
+
 
 namespace TypeUtil {
     [[nodiscard]] const char* ComparisonFunctionToString(ComparisonFunction func) noexcept;
@@ -81,8 +86,8 @@ struct RenderStateBlock
 
 
 size_t GetHash( const RenderStateBlock& block );
-void SaveToXML( const RenderStateBlock& block, const std::string& entryName, boost::property_tree::ptree& pt );
-void LoadFromXML( const std::string& entryName, const boost::property_tree::ptree& pt, RenderStateBlock& blockInOut );
+void SaveToXML( const RenderStateBlock& block, const XML::Node& node );
+void LoadFromXML( const XML::Node& node, RenderStateBlock& blockInOut );
 
 };  // namespace Divide
 #endif //DVD_RENDER_STATE_BLOCK_H_

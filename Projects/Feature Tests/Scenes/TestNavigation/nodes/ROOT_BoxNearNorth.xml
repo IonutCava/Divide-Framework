@@ -1,25 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <static>true</static>
-<halfExtent x="0.75" y="0.75" z="0.75"/>
+<halfExtent x="0.75" y="0.75" z="0.75" />
 <model>BOX_3D</model>
-<BOX_3D/>
+<BOX_3D />
 <TRANSFORM>
     <Transform>
-        <position x="12" y="2.937" z="10"/>
-        <orientation x="0" y="0" z="0"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="12" y="2.937" z="10" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
 <NAVIGATION>
     <Navigation__Context>0</Navigation__Context>
 </NAVIGATION>
-<BOUNDS/>
+<BOUNDS />
 <RENDERING>
     <Material>
         <version>1</version>
         <shadingMode>PBR_MR</shadingMode>
-        <colour r="0.30" g="0.38" b="0.42" a="1"/>
-        <emissive r="0" g="0" b="0"/>
+        <colour r="0.30" g="0.38" b="0.42" a="1" />
+        <emissive r="0" g="0" b="0" />
         <metallic>0</metallic>
         <roughness>1</roughness>
         <receivesShadows>true</receivesShadows>

@@ -687,12 +687,12 @@ namespace Divide
         return SceneNode::load(context);
     }
 
-    void Vegetation::saveSettingsToXML( boost::property_tree::ptree& pt ) const
+    void Vegetation::saveSettingsToXML( const XML::Node& pt ) const
     {
         _cameraPush.saveToXML( pt );
     }
 
-    void Vegetation::loadSettingsFromXML( const boost::property_tree::ptree& pt )
+    void Vegetation::loadSettingsFromXML( const XML::Node& pt )
     {
         _cameraPush.loadFromXML( pt );
     }

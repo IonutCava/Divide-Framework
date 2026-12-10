@@ -2,11 +2,11 @@
 <static>true</static>
 <TRANSFORM>
     <Transform>
-        <position x="4" y="1.099" z="4"/>
-        <orientation x="0" y="0" z="0"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="4" y="1.099" z="4" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
-<NAVIGATION/>
-<BOUNDS/>
-<RENDERING/>
+<NAVIGATION />
+<BOUNDS />
+<RENDERING />

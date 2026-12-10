@@ -46,12 +46,12 @@ namespace Divide {
         return Attorney::EditorComponentSceneGraphNode::loadCache(_editorComponent, inputBuffer);
     }
 
-    void SGNComponent::saveToXML(boost::property_tree::ptree& pt) const
+    void SGNComponent::saveToXML(const XML::Node& pt) const
     {
         Attorney::EditorComponentSceneGraphNode::saveToXML(_editorComponent, pt);
     }
 
-    void SGNComponent::loadFromXML(const boost::property_tree::ptree& pt)
+    void SGNComponent::loadFromXML(const XML::Node& pt)
     {
         Attorney::EditorComponentSceneGraphNode::loadFromXML(_editorComponent, pt);
     }

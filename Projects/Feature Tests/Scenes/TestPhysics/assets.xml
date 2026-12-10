@@ -2,52 +2,52 @@
 <version>1</version>
 <entities>
     <node name="ROOT" type="TRANSFORM">
-        <node name="DefaultSky" type="SKY"/>
-        <node name="DefaultLight" type="TRANSFORM"/>
-        <node name="Ground" type="BOX_3D"/>
-        <node name="PhysicsBasin" type="TERRAIN"/>
-        <node name="QuadPad" type="QUAD_3D"/>
-        <node name="QuadSphere" type="SPHERE_3D"/>
+        <node name="DefaultSky" type="SKY" />
+        <node name="DefaultLight" type="TRANSFORM" />
+        <node name="Ground" type="BOX_3D" />
+        <node name="PhysicsBasin" type="TERRAIN" />
+        <node name="QuadPad" type="QUAD_3D" />
+        <node name="QuadSphere" type="SPHERE_3D" />
         <node name="MeshPad" type="MESH">
-            <node name="MeshPad_0" type="SUBMESH"/>
+            <node name="MeshPad_0" type="SUBMESH" />
         </node>
-        <node name="MeshPadSphere" type="SPHERE_3D"/>
-        <node name="Platform" type="BOX_3D"/>
-        <node name="DropBox_0" type="BOX_3D"/>
-        <node name="DropBox_1" type="BOX_3D"/>
-        <node name="DropBox_2" type="BOX_3D"/>
-        <node name="IgnoredBox" type="BOX_3D"/>
-        <node name="DropSphere" type="SPHERE_3D"/>
-        <node name="MirroredBox" type="BOX_3D"/>
+        <node name="MeshPadSphere" type="SPHERE_3D" />
+        <node name="Platform" type="BOX_3D" />
+        <node name="DropBox_0" type="BOX_3D" />
+        <node name="DropBox_1" type="BOX_3D" />
+        <node name="DropBox_2" type="BOX_3D" />
+        <node name="IgnoredBox" type="BOX_3D" />
+        <node name="DropSphere" type="SPHERE_3D" />
+        <node name="MirroredBox" type="BOX_3D" />
         <node name="ParentBox" type="BOX_3D">
-            <node name="ChildSphere" type="SPHERE_3D"/>
+            <node name="ChildSphere" type="SPHERE_3D" />
         </node>
-        <node name="FastSphere" type="SPHERE_3D"/>
-        <node name="Tower_0" type="BOX_3D"/>
-        <node name="Tower_1" type="BOX_3D"/>
-        <node name="Tower_2" type="BOX_3D"/>
-        <node name="Tower_3" type="BOX_3D"/>
-        <node name="Tower_4" type="BOX_3D"/>
-        <node name="TowerBreaker" type="SPHERE_3D"/>
-        <node name="Pyramid_0" type="BOX_3D"/>
-        <node name="Pyramid_1" type="BOX_3D"/>
-        <node name="Pyramid_2" type="BOX_3D"/>
-        <node name="Pyramid_3" type="BOX_3D"/>
-        <node name="Pyramid_4" type="BOX_3D"/>
-        <node name="Pyramid_5" type="BOX_3D"/>
-        <node name="Domino_0" type="BOX_3D"/>
-        <node name="Domino_1" type="BOX_3D"/>
-        <node name="Domino_2" type="BOX_3D"/>
-        <node name="Domino_3" type="BOX_3D"/>
-        <node name="Domino_4" type="BOX_3D"/>
-        <node name="Cluster_0" type="BOX_3D"/>
-        <node name="Cluster_1" type="BOX_3D"/>
-        <node name="Cluster_2" type="BOX_3D"/>
-        <node name="ClusterBall_0" type="SPHERE_3D"/>
-        <node name="ClusterBall_1" type="SPHERE_3D"/>
-        <node name="WaterPool" type="WATER"/>
-        <node name="FloatBox_0" type="BOX_3D"/>
-        <node name="FloatBox_1" type="BOX_3D"/>
-        <node name="FloatSphere" type="SPHERE_3D"/>
+        <node name="FastSphere" type="SPHERE_3D" />
+        <node name="Tower_0" type="BOX_3D" />
+        <node name="Tower_1" type="BOX_3D" />
+        <node name="Tower_2" type="BOX_3D" />
+        <node name="Tower_3" type="BOX_3D" />
+        <node name="Tower_4" type="BOX_3D" />
+        <node name="TowerBreaker" type="SPHERE_3D" />
+        <node name="Pyramid_0" type="BOX_3D" />
+        <node name="Pyramid_1" type="BOX_3D" />
+        <node name="Pyramid_2" type="BOX_3D" />
+        <node name="Pyramid_3" type="BOX_3D" />
+        <node name="Pyramid_4" type="BOX_3D" />
+        <node name="Pyramid_5" type="BOX_3D" />
+        <node name="Domino_0" type="BOX_3D" />
+        <node name="Domino_1" type="BOX_3D" />
+        <node name="Domino_2" type="BOX_3D" />
+        <node name="Domino_3" type="BOX_3D" />
+        <node name="Domino_4" type="BOX_3D" />
+        <node name="Cluster_0" type="BOX_3D" />
+        <node name="Cluster_1" type="BOX_3D" />
+        <node name="Cluster_2" type="BOX_3D" />
+        <node name="ClusterBall_0" type="SPHERE_3D" />
+        <node name="ClusterBall_1" type="SPHERE_3D" />
+        <node name="WaterPool" type="WATER" />
+        <node name="FloatBox_0" type="BOX_3D" />
+        <node name="FloatBox_1" type="BOX_3D" />
+        <node name="FloatSphere" type="SPHERE_3D" />
     </node>
 </entities>

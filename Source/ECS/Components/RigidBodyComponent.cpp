@@ -4,6 +4,7 @@
 
 #include "Physics/Headers/PXDevice.h"
 #include "Headers/RigidBodyComponent.h"
+#include "Utility/Headers/XMLNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 
 namespace Divide {
@@ -88,7 +89,7 @@ namespace Divide {
     {
     }
 
-    void RigidBodyComponent::loadFromXML(const boost::property_tree::ptree& pt)
+    void RigidBodyComponent::loadFromXML(const XML::Node& pt)
     {
         Parent::loadFromXML(pt);
         if (parentSGN()->handle()._type != SceneNodeType::TYPE_SUBMESH)
@@ -96,16 +97,13 @@ namespace Divide {
             return;
         }
 
-        const std::string componentName{ editorComponent().name().c_str() };
-        const std::string colliderFieldName = componentName + "." + Util::MakeXMLSafe("Submesh Collider").c_str();
-        if (pt.get_child_optional(colliderFieldName))
+        const XML::Node component = pt.child(editorComponent().name().c_str());
+        if (component.child(Util::MakeXMLSafe("Submesh Collider")).valid())
         {
             return;
         }
 
-        const std::string legacyFieldName = componentName + "." + Util::MakeXMLSafe("Static Mesh Collider").c_str();
-        const auto legacyCollider = pt.get_optional<bool>(legacyFieldName);
-        if (legacyCollider && *legacyCollider)
+        if (component.child(Util::MakeXMLSafe("Static Mesh Collider")).value(false))
         {
             staticSubmeshCollider(StaticSubmeshCollider::TRIANGLE_MESH);
         }

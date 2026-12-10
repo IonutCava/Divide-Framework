@@ -44,6 +44,12 @@
 #include "Platform/Video/Headers/AttributeDescriptor.h"
 
 namespace Divide {
+namespace XML
+{
+    class Node;
+    class Document;
+}
+
 
 class Scene;
 class Camera;
@@ -152,9 +158,9 @@ class SceneNode : public CachedResource
     virtual void flushSceneData( SceneGraphNode* sgn, SceneState& sceneState );
     [[nodiscard]] virtual bool extractWaterBodyData( const SceneGraphNode* sgn, WaterBodyData& dataOut ) const;
 
-    virtual void saveToXML(boost::property_tree::ptree& pt) const;
+    virtual void saveToXML(const XML::Node& pt) const;
     /// Editor field values are kept until the node's postLoad(sgn) has registered its fields, then applied by finishPostLoad().
-    virtual void loadFromXML(const boost::property_tree::ptree& pt);
+    virtual void loadFromXML(const XML::Node& pt);
 
     EditorComponent* editorComponent() const noexcept { return _editorComponent.get(); }
 
@@ -198,10 +204,10 @@ class SceneNode : public CachedResource
     BoundsChangeCounter _boundsChanges;
 
 private:
-    void loadEditorFieldsFromXML(const boost::property_tree::ptree& pt);
+    void loadEditorFieldsFromXML(const XML::Node& pt);
 
     Mutex _editorXMLLock;
-    std::unique_ptr<boost::property_tree::ptree> _pendingEditorXML;
+    std::unique_ptr<XML::Document> _pendingEditorXML;
     U32 _requiredComponentMask = to_U32(ComponentType::TRANSFORM);
     bool _editorFieldsRegistered{ false };
 };

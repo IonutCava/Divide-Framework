@@ -2,18 +2,18 @@
 <static>true</static>
 <TRANSFORM>
     <Transform>
-        <position x="0" y="0" z="0"/>
-        <orientation x="0" y="-0" z="0"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="0" y="0" z="0" />
+        <orientation x="0" y="-0" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
-<NETWORKING/>
+<NETWORKING />
 <ENVIRONMENT_PROBE>
     <Is__Local>true</Is__Local>
     <Bounding__Box>
         <aabb>
-            <min x="-50" y="-15" z="-50"/>
-            <max x="50" y="15" z="50"/>
+            <min x="-50" y="-15" z="-50" />
+            <max x="50" y="15" z="50" />
         </aabb>
     </Bounding__Box>
     <Update__Rate>4</Update__Rate>

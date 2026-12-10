@@ -3,26 +3,26 @@
 <version>1</version>
 <entities>
     <node name="ROOT" type="TRANSFORM">
-        <node name="DefaultSky" type="SKY"/>
-        <node name="DefaultLight" type="TRANSFORM"/>
-        <node name="Ground" type="QUAD_3D"/>
+        <node name="DefaultSky" type="SKY" />
+        <node name="DefaultLight" type="TRANSFORM" />
+        <node name="Ground" type="QUAD_3D" />
         <node name="Boxes" type="TRANSFORM">
-            <node name="Box_1" type="BOX_3D"/>
-            <node name="Box_2" type="BOX_3D"/>
-            <node name="Box_3" type="BOX_3D"/>
-            <node name="OmniShadowLight_1" type="TRANSFORM"/>
-            <node name="OmniShadowLight_2" type="TRANSFORM"/>
-            <node name="SpotLight_1" type="TRANSFORM"/>
-            <node name="SpotLight_2" type="TRANSFORM"/>
-            <node name="SpotLight_3" type="TRANSFORM"/>
-            <node name="SpotLight_4" type="TRANSFORM"/>
+            <node name="Box_1" type="BOX_3D" />
+            <node name="Box_2" type="BOX_3D" />
+            <node name="Box_3" type="BOX_3D" />
+            <node name="OmniShadowLight_1" type="TRANSFORM" />
+            <node name="OmniShadowLight_2" type="TRANSFORM" />
+            <node name="SpotLight_1" type="TRANSFORM" />
+            <node name="SpotLight_2" type="TRANSFORM" />
+            <node name="SpotLight_3" type="TRANSFORM" />
+            <node name="SpotLight_4" type="TRANSFORM" />
         </node>
         <node name="Spheres" type="TRANSFORM">
-            <node name="Sphere_1" type="SPHERE_3D"/>
-            <node name="Sphere_2" type="SPHERE_3D"/>
-            <node name="Sphere_3" type="SPHERE_3D"/>
-            <node name="SpotShadowLight_1" type="TRANSFORM"/>
-            <node name="SpotShadowLight_2" type="TRANSFORM"/>
+            <node name="Sphere_1" type="SPHERE_3D" />
+            <node name="Sphere_2" type="SPHERE_3D" />
+            <node name="Sphere_3" type="SPHERE_3D" />
+            <node name="SpotShadowLight_1" type="TRANSFORM" />
+            <node name="SpotShadowLight_2" type="TRANSFORM" />
         </node>
     </node>
 </entities>

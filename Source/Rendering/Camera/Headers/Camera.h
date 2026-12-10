@@ -43,6 +43,11 @@
 
 namespace Divide
 {
+namespace XML
+{
+    class Node;
+}
+
     enum class FStops : U8
     {
         F_1_4,
@@ -204,8 +209,8 @@ namespace Divide
         void setTarget( TransformComponent* tComp, const float3& offsetDirection = VECTOR3_ZERO ) noexcept;
         bool moveFromPlayerState( const SceneStatePerPlayer& playerState );
 
-        void saveToXML( boost::property_tree::ptree& pt, std::string prefix = "" ) const;
-        void loadFromXML( const boost::property_tree::ptree& pt, std::string prefix = "" );
+        void saveToXML( const XML::Node& pt ) const;
+        void loadFromXML( const XML::Node& pt );
 
         /// Returns the world space direction for the specified winCoords for this camera
         /// Use snapshot()._eye + unProject(...) * distance for a world-space position

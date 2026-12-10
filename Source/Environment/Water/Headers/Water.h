@@ -71,8 +71,8 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     [[nodiscard]] U8 dirtyFlushMaskForEvent( U8 eventMask ) const noexcept override;
     [[nodiscard]] bool extractWaterBodyData( const SceneGraphNode* sgn, WaterBodyData& dataOut ) const override;
 
-    void saveToXML(boost::property_tree::ptree& pt) const override;
-    void loadFromXML(const boost::property_tree::ptree& pt)  override;
+    void saveToXML(const XML::Node& pt) const override;
+    void loadFromXML(const XML::Node& pt)  override;
 
     PROPERTY_RW(FColour3, refractionTint);
     PROPERTY_RW(FColour3, waterDistanceFogColour);

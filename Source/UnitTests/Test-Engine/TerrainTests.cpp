@@ -4,6 +4,7 @@
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "UnitTests/Test-Engine/XMLTestHelpers.h"
 #include "../../../assets/shaders/glsl/common/vegetationWind.cmn"
 #include "../../../assets/shaders/glsl/common/terrainTessellation.cmn"
 
@@ -105,11 +106,11 @@ namespace Divide
         settings._springFrequency = 3.f;
         settings._springDamping = 0.5f;
 
-        boost::property_tree::ptree tree;
-        settings.saveToXML( tree );
+        XML::Document tree;
+        settings.saveToXML( tree.root() );
 
         GrassCameraPushSettings loaded{};
-        loaded.loadFromXML( tree );
+        loaded.loadFromXML( tree.root() );
         CHECK_FALSE( loaded._enabled );
         CHECK( loaded._radius == Catch::Approx( settings._radius ) );
         CHECK( loaded._bendAngle == Catch::Approx( settings._bendAngle ) );
@@ -117,26 +118,26 @@ namespace Divide
         CHECK( loaded._springFrequency == Catch::Approx( settings._springFrequency ) );
         CHECK( loaded._springDamping == Catch::Approx( settings._springDamping ) );
 
-        tree.put( "vegetation.cameraPushRadius", -1.f );
-        tree.put( "vegetation.cameraPushBendAngle", 170.f );
-        tree.put( "vegetation.cameraPushSpringFrequency", 50.f );
-        tree.put( "vegetation.cameraPushSpringDamping", 0.f );
-        loaded.loadFromXML( tree );
+        UnitTests::PutXML( tree.root(), "vegetation.cameraPushRadius", -1.f );
+        UnitTests::PutXML( tree.root(), "vegetation.cameraPushBendAngle", 170.f );
+        UnitTests::PutXML( tree.root(), "vegetation.cameraPushSpringFrequency", 50.f );
+        UnitTests::PutXML( tree.root(), "vegetation.cameraPushSpringDamping", 0.f );
+        loaded.loadFromXML( tree.root() );
         CHECK( loaded._radius == Catch::Approx( 2.5f ) );
         CHECK( loaded._bendAngle == Catch::Approx( GrassCameraPushSettings::MAX_BEND_ANGLE ) );
         CHECK( loaded._springFrequency == Catch::Approx( GrassCameraPushSettings::MAX_SPRING_FREQUENCY ) );
         CHECK( loaded._springDamping == Catch::Approx( 0.5f ) );
 
-        tree.put( "vegetation.cameraPushHeight", "tall" );
-        loaded.loadFromXML( tree );
+        UnitTests::PutXML( tree.root(), "vegetation.cameraPushHeight", "tall" );
+        loaded.loadFromXML( tree.root() );
         CHECK( loaded._height == Catch::Approx( settings._height ) );
-        CHECK( ReadVegetationTuning( tree, "vegetation.cameraPushHeight", 3.f ) == Catch::Approx( 3.f ) );
-        CHECK( ReadVegetationTuning( tree, "vegetation.missingKey", 3.f ) == Catch::Approx( 3.f ) );
-        CHECK( ReadVegetationTuning( tree, "vegetation.cameraPushSpringDamping", 3.f ) == Catch::Approx( 0.f ) );
+        CHECK( ReadVegetationTuning( UnitTests::GetXML( tree.root(), "vegetation.cameraPushHeight" ), "cameraPushHeight", 3.f ) == Catch::Approx( 3.f ) );
+        CHECK( ReadVegetationTuning( UnitTests::GetXML( tree.root(), "vegetation.missingKey" ), "missingKey", 3.f ) == Catch::Approx( 3.f ) );
+        CHECK( ReadVegetationTuning( UnitTests::GetXML( tree.root(), "vegetation.cameraPushSpringDamping" ), "cameraPushSpringDamping", 3.f ) == Catch::Approx( 0.f ) );
 
-        tree.put( "vegetation.cameraPushRadius", 0.01f );
-        tree.put( "vegetation.cameraPushHeight", 0.1f );
-        loaded.loadFromXML( tree );
+        UnitTests::PutXML( tree.root(), "vegetation.cameraPushRadius", 0.01f );
+        UnitTests::PutXML( tree.root(), "vegetation.cameraPushHeight", 0.1f );
+        loaded.loadFromXML( tree.root() );
         CHECK( loaded._radius == Catch::Approx( GrassCameraPushSettings::MIN_RADIUS ) );
         CHECK( loaded._height == Catch::Approx( GrassCameraPushSettings::MIN_HEIGHT ) );
     }
@@ -156,29 +157,29 @@ namespace Divide
         edited._radius = 3.f;
         edited._bendAngle = 40.f;
         edited._enabled = false;
-        boost::property_tree::ptree nodeXML;
-        nodeXML.put( "descriptor", "main" );
-        nodeXML.put( "waterCaustics", "terrain_water_caustics.jpg" );
-        edited.saveToXML( nodeXML );
+        XML::Document nodeXML;
+        UnitTests::PutXML( nodeXML.root(), "descriptor", "main" );
+        UnitTests::PutXML( nodeXML.root(), "waterCaustics", "terrain_water_caustics.jpg" );
+        edited.saveToXML( nodeXML.root() );
 
         // Terrain::loadFromXML keeps only the vegetation part; Terrain::createVegetation applies it over the
         // descriptor values before and after the vegetation is created.
-        const boost::property_tree::ptree saved = VegetationSavedSettings( nodeXML );
-        CHECK_FALSE( saved.get_optional<string>( "descriptor" ) );
+        const XML::Document saved = VegetationSavedSettings( nodeXML.root() );
+        CHECK_FALSE( saved.root().child( "descriptor" ).valid() );
 
         GrassCameraPushSettings fromDescriptor{};
-        fromDescriptor.loadFromXML( saved );
+        fromDescriptor.loadFromXML( saved.root() );
         CHECK_FALSE( fromDescriptor._enabled );
         CHECK( fromDescriptor._radius == Catch::Approx( 3.f ) );
         CHECK( fromDescriptor._bendAngle == Catch::Approx( 40.f ) );
         CHECK( fromDescriptor._springFrequency == Catch::Approx( GrassCameraPushSettings{}._springFrequency ) );
 
         // A node saved before the vegetation had settings keeps the descriptor values.
-        boost::property_tree::ptree oldNodeXML;
-        oldNodeXML.put( "descriptor", "main" );
+        XML::Document oldNodeXML;
+        UnitTests::PutXML( oldNodeXML.root(), "descriptor", "main" );
         GrassCameraPushSettings untouched{};
         untouched._radius = 2.5f;
-        untouched.loadFromXML( VegetationSavedSettings( oldNodeXML ) );
+        untouched.loadFromXML( VegetationSavedSettings( oldNodeXML.root() ).root() );
         CHECK( untouched._radius == Catch::Approx( 2.5f ) );
     }
 
@@ -411,25 +412,25 @@ namespace Divide
         const platformInitRunListener::LocalizationScope localization{};
 
         {
-            boost::property_tree::ptree tree;
+            XML::Document tree;
             float2 range{};
-            REQUIRE( ReadTerrainAltitudeRange( tree, range, "missing-attrs" ) );
+            REQUIRE( ReadTerrainAltitudeRange( tree.root(), range, "missing-attrs" ) );
             CHECK( range.x == Catch::Approx( 0.f ) );
             CHECK( range.y == Catch::Approx( 255.f ) );
         }
         {
-            boost::property_tree::ptree tree;
-            tree.put( "altitudeRange.<xmlattr>.min", "bogus" );
-            tree.put( "altitudeRange.<xmlattr>.max", "100" );
+            XML::Document tree;
+            UnitTests::PutXML( tree.root(), "altitudeRange@min", "bogus" );
+            UnitTests::PutXML( tree.root(), "altitudeRange@max", "100" );
             float2 range{ -1.f, -1.f };
-            CHECK_FALSE( ReadTerrainAltitudeRange( tree, range, "bogus-min" ) );
+            CHECK_FALSE( ReadTerrainAltitudeRange( tree.root(), range, "bogus-min" ) );
         }
         {
-            boost::property_tree::ptree tree;
-            tree.put( "altitudeRange.<xmlattr>.min", "12.5" );
-            tree.put( "altitudeRange.<xmlattr>.max", "12.5" );
+            XML::Document tree;
+            UnitTests::PutXML( tree.root(), "altitudeRange@min", "12.5" );
+            UnitTests::PutXML( tree.root(), "altitudeRange@max", "12.5" );
             float2 range{};
-            REQUIRE( ReadTerrainAltitudeRange( tree, range, "flat" ) );
+            REQUIRE( ReadTerrainAltitudeRange( tree.root(), range, "flat" ) );
             CHECK( range.x == Catch::Approx( 12.5f ) );
             CHECK( range.y == Catch::Approx( 12.5f ) );
             CHECK( TerrainAltitudeRangeIsValid( range ) );
@@ -528,13 +529,13 @@ namespace Divide
     TEST_CASE( "Terrain descriptors load the vegetation billboard directory", "[terrain][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
-        boost::property_tree::ptree terrainNode;
-        terrainNode.put( "descriptor", "main" );
-        terrainNode.put( "waterCaustics", "terrain_water_caustics.jpg" );
+        XML::Document terrainNode;
+        UnitTests::PutXML( terrainNode.root(), "descriptor", "main" );
+        UnitTests::PutXML( terrainNode.root(), "waterCaustics", "terrain_water_caustics.jpg" );
 
         TerrainDescriptor descriptor{};
         Init( descriptor, "TerrainTest" );
-        REQUIRE( LoadFromXML( descriptor, terrainNode, "TerrainTest" ) );
+        REQUIRE( LoadFromXML( descriptor, terrainNode.root(), "TerrainTest" ) );
         CHECK( GetVariable( descriptor, "vegetationTextureLocation" ) == "assets/miscimages" );
         CHECK( GetVariable( descriptor, "grassBillboard1" ) == "billboardgrass0001.png" );
         CHECK( GetVariableF( descriptor, "grassCameraPush" ) == Catch::Approx( 1.0f ) );
@@ -548,13 +549,13 @@ namespace Divide
     TEST_CASE( "Terrain descriptors read boolean vegetation switches", "[terrain][vegetation][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
-        boost::property_tree::ptree terrainNode;
-        terrainNode.put( "descriptor", "featuretests" );
-        terrainNode.put( "waterCaustics", "terrain_water_caustics.jpg" );
+        XML::Document terrainNode;
+        UnitTests::PutXML( terrainNode.root(), "descriptor", "featuretests" );
+        UnitTests::PutXML( terrainNode.root(), "waterCaustics", "terrain_water_caustics.jpg" );
 
         TerrainDescriptor descriptor{};
         Init( descriptor, "TerrainSwitchTest" );
-        REQUIRE( LoadFromXML( descriptor, terrainNode, "TerrainSwitchTest" ) );
+        REQUIRE( LoadFromXML( descriptor, terrainNode.root(), "TerrainSwitchTest" ) );
         CHECK( GetVariableF( descriptor, "grassCameraPush" ) == Catch::Approx( 0.0f ) );
     }
 
@@ -610,13 +611,13 @@ namespace Divide
             const std::string folderName = entry._path.fileSystemPath().string();
             INFO( entryPath.string() );
 
-            boost::property_tree::ptree terrainNode;
-            terrainNode.put( "descriptor", folderName.c_str() );
-            terrainNode.put( "waterCaustics", "terrain_water_caustics.jpg" );
+            XML::Document terrainNode;
+            UnitTests::PutXML( terrainNode.root(), "descriptor", folderName.c_str() );
+            UnitTests::PutXML( terrainNode.root(), "waterCaustics", "terrain_water_caustics.jpg" );
 
             TerrainDescriptor descriptor{};
             Init( descriptor, "TerrainCasingTest" );
-            REQUIRE( LoadFromXML( descriptor, terrainNode, "TerrainCasingTest" ) );
+            REQUIRE( LoadFromXML( descriptor, terrainNode.root(), "TerrainCasingTest" ) );
             const string vegetationLocation = GetVariable( descriptor, "vegetationTextureLocation" );
             const bool vegetationLocationLowercase = std::none_of( vegetationLocation.cbegin(), vegetationLocation.cend(), []( const char c )
             {
@@ -633,44 +634,44 @@ namespace Divide
     TEST_CASE( "Terrain descriptors round-trip underwater blend tuning", "[terrain][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
-        boost::property_tree::ptree terrainNode;
-        terrainNode.put( "descriptor", "main" );
-        terrainNode.put( "waterCaustics", "terrain_water_caustics.jpg" );
+        XML::Document terrainNode;
+        UnitTests::PutXML( terrainNode.root(), "descriptor", "main" );
+        UnitTests::PutXML( terrainNode.root(), "waterCaustics", "terrain_water_caustics.jpg" );
 
         TerrainDescriptor defaults{};
         Init( defaults, "TerrainUnderwaterDefaults" );
-        REQUIRE( LoadFromXML( defaults, terrainNode, "TerrainUnderwaterDefaults" ) );
+        REQUIRE( LoadFromXML( defaults, terrainNode.root(), "TerrainUnderwaterDefaults" ) );
         CHECK( GetVariableF( defaults, "underwaterShorelineWidth" ) == Catch::Approx( 0.75f ) );
         CHECK( GetVariableF( defaults, "underwaterShallowFade" ) == Catch::Approx( 20.0f ) );
 
-        terrainNode.put( "underwaterShorelineWidth", 1.25f );
-        terrainNode.put( "underwaterShallowFade", 12.0f );
-        terrainNode.put( "underwaterTileScale", 80.0f );
+        UnitTests::PutXML( terrainNode.root(), "underwaterShorelineWidth", 1.25f );
+        UnitTests::PutXML( terrainNode.root(), "underwaterShallowFade", 12.0f );
+        UnitTests::PutXML( terrainNode.root(), "underwaterTileScale", 80.0f );
 
         TerrainDescriptor tuned{};
         Init( tuned, "TerrainUnderwaterTuned" );
-        REQUIRE( LoadFromXML( tuned, terrainNode, "TerrainUnderwaterTuned" ) );
+        REQUIRE( LoadFromXML( tuned, terrainNode.root(), "TerrainUnderwaterTuned" ) );
         CHECK( GetVariableF( tuned, "underwaterShorelineWidth" ) == Catch::Approx( 1.25f ) );
         CHECK( GetVariableF( tuned, "underwaterShallowFade" ) == Catch::Approx( 12.0f ) );
         CHECK( GetVariableF( tuned, "underwaterTileScale" ) == Catch::Approx( 80.0f ) );
 
-        boost::property_tree::ptree saved;
-        SaveToXML( tuned, saved );
-        CHECK( saved.get<F32>( "underwaterShorelineWidth" ) == Catch::Approx( 1.25f ) );
-        CHECK( saved.get<F32>( "underwaterShallowFade" ) == Catch::Approx( 12.0f ) );
-        CHECK( saved.get<F32>( "underwaterTileScale" ) == Catch::Approx( 80.0f ) );
+        XML::Document saved;
+        SaveToXML( tuned, saved.root() );
+        CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterShorelineWidth" ) == Catch::Approx( 1.25f ) );
+        CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterShallowFade" ) == Catch::Approx( 12.0f ) );
+        CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterTileScale" ) == Catch::Approx( 80.0f ) );
     }
 
     TEST_CASE( "Terrain descriptors load every grass map layer in order", "[terrain][vegetation][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
-        boost::property_tree::ptree terrainNode;
-        terrainNode.put( "descriptor", "main" );
-        terrainNode.put( "waterCaustics", "terrain_water_caustics.jpg" );
+        XML::Document terrainNode;
+        UnitTests::PutXML( terrainNode.root(), "descriptor", "main" );
+        UnitTests::PutXML( terrainNode.root(), "waterCaustics", "terrain_water_caustics.jpg" );
 
         TerrainDescriptor descriptor{};
         Init( descriptor, "TerrainTest" );
-        REQUIRE( LoadFromXML( descriptor, terrainNode, "TerrainTest" ) );
+        REQUIRE( LoadFromXML( descriptor, terrainNode.root(), "TerrainTest" ) );
         REQUIRE( descriptor._grassMaps.size() == 2u );
         CHECK( descriptor._grassMaps[0]._file == "alpha_maps_Alpha1.png" );
         CHECK( descriptor._grassMaps[0]._channelMask == 3u );
@@ -680,21 +681,22 @@ namespace Divide
 
     TEST_CASE( "Grass map parsing keeps its order, applies defaults and enforces the layer cap", "[terrain][vegetation]" )
     {
-        const auto addGrassMap = []( boost::property_tree::ptree& node, const std::string& file, const I32 mask )
+        const auto addGrassMap = []( const XML::Node& node, const std::string& file, const I32 mask )
         {
-            boost::property_tree::ptree& child = node.add( "grassMap", file );
+            const XML::Node child = node.appendChild( "grassMap" );
+            child.setText( file );
             if ( mask >= 0 )
             {
-                child.put( "<xmlattr>.channelMask", mask );
+                child.setAttribute( "channelMask", mask );
             }
         };
 
         TerrainDescriptor::GrassMaps maps;
         SECTION( "A single layer defaults to every channel" )
         {
-            boost::property_tree::ptree node;
-            addGrassMap( node, "only.png", -1 );
-            REQUIRE( ParseGrassMaps( node, maps, "test" ) );
+            XML::Document node;
+            addGrassMap( node.root(), "only.png", -1 );
+            REQUIRE( ParseGrassMaps( node.root(), maps, "test" ) );
             REQUIRE( maps.size() == 1u );
             CHECK( maps[0]._file == "only.png" );
             CHECK( maps[0]._channelMask == 15u );
@@ -702,12 +704,12 @@ namespace Divide
 
         SECTION( "Layers up to the cap load in document order" )
         {
-            boost::property_tree::ptree node;
+            XML::Document node;
             for ( U8 i = 0u; i < MAX_GRASS_MAP_LAYERS; ++i )
             {
-                addGrassMap( node, Util::StringFormat( "map{}.png", i ).c_str(), i );
+                addGrassMap( node.root(), Util::StringFormat( "map{}.png", i ).c_str(), i );
             }
-            REQUIRE( ParseGrassMaps( node, maps, "test" ) );
+            REQUIRE( ParseGrassMaps( node.root(), maps, "test" ) );
             REQUIRE( maps.size() == MAX_GRASS_MAP_LAYERS );
             for ( U8 i = 0u; i < MAX_GRASS_MAP_LAYERS; ++i )
             {
@@ -718,34 +720,34 @@ namespace Divide
 
         SECTION( "One layer over the cap is rejected" )
         {
-            boost::property_tree::ptree node;
+            XML::Document node;
             for ( U8 i = 0u; i <= MAX_GRASS_MAP_LAYERS; ++i )
             {
-                addGrassMap( node, "map.png", 1 );
+                addGrassMap( node.root(), "map.png", 1 );
             }
-            CHECK_FALSE( ParseGrassMaps( node, maps, "test" ) );
+            CHECK_FALSE( ParseGrassMaps( node.root(), maps, "test" ) );
         }
 
         SECTION( "A descriptor without any layer is rejected" )
         {
-            boost::property_tree::ptree node;
-            node.put( "treeMap", "trees.png" );
-            CHECK_FALSE( ParseGrassMaps( node, maps, "test" ) );
+            XML::Document node;
+            UnitTests::PutXML( node.root(), "treeMap", "trees.png" );
+            CHECK_FALSE( ParseGrassMaps( node.root(), maps, "test" ) );
         }
 
         SECTION( "Empty file names and out of range masks are rejected" )
         {
-            boost::property_tree::ptree emptyFile;
-            addGrassMap( emptyFile, "", 3 );
-            CHECK_FALSE( ParseGrassMaps( emptyFile, maps, "test" ) );
+            XML::Document emptyFile;
+            addGrassMap( emptyFile.root(), "", 3 );
+            CHECK_FALSE( ParseGrassMaps( emptyFile.root(), maps, "test" ) );
 
-            boost::property_tree::ptree badMask;
-            addGrassMap( badMask, "map.png", 16 );
-            CHECK_FALSE( ParseGrassMaps( badMask, maps, "test" ) );
+            XML::Document badMask;
+            addGrassMap( badMask.root(), "map.png", 16 );
+            CHECK_FALSE( ParseGrassMaps( badMask.root(), maps, "test" ) );
 
-            boost::property_tree::ptree edgeMask;
-            addGrassMap( edgeMask, "map.png", 15 );
-            CHECK( ParseGrassMaps( edgeMask, maps, "test" ) );
+            XML::Document edgeMask;
+            addGrassMap( edgeMask.root(), "map.png", 15 );
+            CHECK( ParseGrassMaps( edgeMask.root(), maps, "test" ) );
         }
     }
 

@@ -203,6 +203,41 @@ namespace Divide
         CHECK( elementCount == 7u );
     }
 
+    TEST_CASE( "XML nodes read and write tagged scalars through their value", "[xml][xml_node]" )
+    {
+        XML::Document document{};
+        const XML::Node camera = document.root().appendChild( "camera" );
+        REQUIRE( camera.setAttribute( "yaw", Angle::DEGREES_F{ 45.5f } ) );
+        REQUIRE( camera.appendChild( "fov" ).setValue( Angle::DEGREES_F{ 60.f } ) );
+
+        CHECK( camera.attribute( "yaw" ) == std::optional<std::string_view>{ "45.5" } );
+        CHECK( camera.attribute( "yaw", Angle::DEGREES_F{ 0.f } ).value == 45.5f );
+        CHECK( camera.attribute( "pitch", Angle::DEGREES_F{ 10.f } ).value == 10.f );
+        CHECK( camera.child( "fov" ).value( Angle::DEGREES_F{ 0.f } ).value == 60.f );
+        CHECK( camera.child( "missing" ).value( Angle::DEGREES_F{ 30.f } ).value == 30.f );
+    }
+
+    TEST_CASE( "XML nodes find the first child and copy subtrees", "[xml][xml_node]" )
+    {
+        XML::Document source{};
+        REQUIRE( source.parse( "<!-- note --><settings a=\"1\"><grass density=\"2\">tall</grass></settings>", XML::Whitespace::TRIM, "source" ) );
+        const XML::Node settings = source.root().firstChild();
+        REQUIRE( settings.valid() );
+        CHECK( settings.name() == "settings" );
+        CHECK_FALSE( settings.child( "grass" ).firstChild().valid() );
+        CHECK( settings.child( "grass" ).textOr( "short" ) == "tall" );
+        CHECK( settings.child( "missing" ).textOr( "short" ) == "short" );
+
+        XML::Document target{};
+        const XML::Node copy = target.root().appendCopy( settings );
+        REQUIRE( copy.valid() );
+        CHECK( copy.attribute( "a", 0 ) == 1 );
+        CHECK( copy.child( "grass" ).attribute( "density", 0 ) == 2 );
+        REQUIRE( settings.setAttribute( "a", 5 ) );
+        CHECK( copy.attribute( "a", 0 ) == 1 );
+        CHECK_FALSE( XML::Node{}.appendCopy( settings ).valid() );
+    }
+
     TEST_CASE( "XML whitespace modes match the Boost read modes", "[xml][xml_node]" )
     {
         constexpr std::string_view text = "<root a=\"  p   q  \" b=\"x\ty\nz\"><t>  x   y\n\tz  </t><w>   </w><n>one</n></root>";
@@ -393,7 +428,7 @@ namespace Divide
         CHECK( loaded.toString( XML::Indent::TAB ) == document.toString( XML::Indent::TAB ) );
     }
 
-    TEST_CASE( "XML documents read every XML file in the repository", "[.][xml_corpus]" )
+    TEST_CASE( "XML documents read every XML file in the repository", "[xml][xml_corpus]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};

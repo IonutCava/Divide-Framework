@@ -1,6 +1,7 @@
 
 
 #include "Headers/RenderStateBlock.h"
+#include "Utility/Headers/XMLNode.h"
 
 namespace Divide {
 
@@ -112,61 +113,61 @@ size_t GetHash( const RenderStateBlock& block )
     return hash;
 }
 
-void SaveToXML(const RenderStateBlock& block, const std::string& entryName, boost::property_tree::ptree& pt)
+void SaveToXML(const RenderStateBlock& block, const XML::Node& node)
 {
+    node.ensureChild("colourWrite").setAttribute("r", block._colourWrite.b[0] == 1);
+    node.ensureChild("colourWrite").setAttribute("g", block._colourWrite.b[1] == 1);
+    node.ensureChild("colourWrite").setAttribute("b", block._colourWrite.b[2] == 1);
+    node.ensureChild("colourWrite").setAttribute("a", block._colourWrite.b[3] == 1);
 
-    pt.put(entryName + ".colourWrite.<xmlattr>.r", block._colourWrite.b[0] == 1);
-    pt.put(entryName + ".colourWrite.<xmlattr>.g", block._colourWrite.b[1] == 1);
-    pt.put(entryName + ".colourWrite.<xmlattr>.b", block._colourWrite.b[2] == 1);
-    pt.put(entryName + ".colourWrite.<xmlattr>.a", block._colourWrite.b[3] == 1);
+    node.ensureChild("zBias").setValue(block._zBias);
+    node.ensureChild("zUnits").setValue(block._zUnits);
 
-    pt.put(entryName + ".zBias", block._zBias);
-    pt.put(entryName + ".zUnits", block._zUnits);
+    node.ensureChild("zFunc").setText(TypeUtil::ComparisonFunctionToString(block._zFunc));
+    node.ensureChild("tessControlPoints").setValue(block._tessControlPoints);
+    node.ensureChild("cullMode").setText(TypeUtil::CullModeToString(block._cullMode));
+    node.ensureChild("fillMode").setText(TypeUtil::FillModeToString(block._fillMode));
 
-    pt.put(entryName + ".zFunc", TypeUtil::ComparisonFunctionToString(block._zFunc));
-    pt.put(entryName + ".tessControlPoints", block._tessControlPoints);
-    pt.put(entryName + ".cullMode", TypeUtil::CullModeToString(block._cullMode));
-    pt.put(entryName + ".fillMode", TypeUtil::FillModeToString(block._fillMode));
+    node.ensureChild("frontFaceCCW").setValue(block._frontFaceCCW);
+    node.ensureChild("scissorTestEnabled").setValue(block._scissorTestEnabled);
+    node.ensureChild("depthTestEnabled").setValue(block._depthTestEnabled);
+    node.ensureChild("depthWriteEnabled").setValue(block._depthWriteEnabled);
 
-    pt.put(entryName + ".frontFaceCCW", block._frontFaceCCW);
-    pt.put(entryName + ".scissorTestEnabled", block._scissorTestEnabled);
-    pt.put(entryName + ".depthTestEnabled", block._depthTestEnabled);
-    pt.put(entryName + ".depthWriteEnabled", block._depthWriteEnabled);
-
-    pt.put(entryName + ".stencilEnable", block._stencilEnabled);
-    pt.put(entryName + ".stencilFailOp", TypeUtil::StencilOperationToString(block._stencilFailOp));
-    pt.put(entryName + ".stencilPassOp", TypeUtil::StencilOperationToString(block._stencilPassOp));
-    pt.put(entryName + ".stencilZFailOp", TypeUtil::StencilOperationToString(block._stencilZFailOp));
-    pt.put(entryName + ".stencilFunc", TypeUtil::ComparisonFunctionToString(block._stencilFunc));
-    pt.put(entryName + ".stencilRef", block._stencilRef);
-    pt.put(entryName + ".stencilMask", block._stencilMask);
-    pt.put(entryName + ".stencilWriteMask", block._stencilWriteMask);
+    node.ensureChild("stencilEnable").setValue(block._stencilEnabled);
+    node.ensureChild("stencilFailOp").setText(TypeUtil::StencilOperationToString(block._stencilFailOp));
+    node.ensureChild("stencilPassOp").setText(TypeUtil::StencilOperationToString(block._stencilPassOp));
+    node.ensureChild("stencilZFailOp").setText(TypeUtil::StencilOperationToString(block._stencilZFailOp));
+    node.ensureChild("stencilFunc").setText(TypeUtil::ComparisonFunctionToString(block._stencilFunc));
+    node.ensureChild("stencilRef").setValue(block._stencilRef);
+    node.ensureChild("stencilMask").setValue(block._stencilMask);
+    node.ensureChild("stencilWriteMask").setValue(block._stencilWriteMask);
 }
 
-void LoadFromXML(const std::string& entryName, const boost::property_tree::ptree& pt, RenderStateBlock& blockInOut)
+void LoadFromXML(const XML::Node& node, RenderStateBlock& blockInOut)
 {
-    blockInOut._colourWrite.b[0] = pt.get(entryName + ".colourWrite.<xmlattr>.r", blockInOut._colourWrite.b[0]);
-    blockInOut._colourWrite.b[1] = pt.get(entryName + ".colourWrite.<xmlattr>.g", blockInOut._colourWrite.b[1]);
-    blockInOut._colourWrite.b[2] = pt.get(entryName + ".colourWrite.<xmlattr>.b", blockInOut._colourWrite.b[2]);
-    blockInOut._colourWrite.b[3] = pt.get(entryName + ".colourWrite.<xmlattr>.a", blockInOut._colourWrite.b[3]);
-    blockInOut._zBias = pt.get(entryName + ".zBias", blockInOut._zBias);
-    blockInOut._zUnits = pt.get(entryName + ".zUnits", blockInOut._zUnits);
-    blockInOut._zFunc = TypeUtil::StringToComparisonFunction(pt.get(entryName + ".zFunc", TypeUtil::ComparisonFunctionToString( blockInOut._zFunc)).c_str());
-    blockInOut._tessControlPoints = pt.get(entryName + ".tessControlPoints", blockInOut._tessControlPoints);
-    blockInOut._cullMode = TypeUtil::StringToCullMode(pt.get(entryName + ".cullMode", TypeUtil::CullModeToString(blockInOut._cullMode)).c_str());
-    blockInOut._fillMode = TypeUtil::StringToFillMode(pt.get(entryName + ".fillMode", TypeUtil::FillModeToString(blockInOut._fillMode)).c_str());
-    blockInOut._frontFaceCCW = pt.get(entryName + ".frontFaceCCW", blockInOut._frontFaceCCW);
-    blockInOut._scissorTestEnabled = pt.get(entryName + ".scissorTestEnabled", blockInOut._scissorTestEnabled);
-    blockInOut._depthTestEnabled = pt.get(entryName + ".depthTestEnabled", blockInOut._depthTestEnabled);
-    blockInOut._depthWriteEnabled = pt.get(entryName + ".depthWriteEnabled", blockInOut._depthWriteEnabled);
-    blockInOut._stencilEnabled = pt.get(entryName + ".stencilEnable", blockInOut._stencilEnabled);
-    blockInOut._stencilRef = pt.get(entryName + ".stencilRef", blockInOut._stencilRef);
-    blockInOut._stencilFailOp = TypeUtil::StringToStencilOperation(pt.get(entryName + ".stencilFailOp", TypeUtil::StencilOperationToString(blockInOut._stencilFailOp)).c_str());
-    blockInOut._stencilZFailOp = TypeUtil::StringToStencilOperation(pt.get(entryName + ".stencilZFailOp", TypeUtil::StencilOperationToString(blockInOut._stencilZFailOp)).c_str());
-    blockInOut._stencilPassOp = TypeUtil::StringToStencilOperation(pt.get(entryName + ".stencilPassOp", TypeUtil::StencilOperationToString(blockInOut._stencilPassOp)).c_str());
-    blockInOut._stencilFunc = TypeUtil::StringToComparisonFunction(pt.get(entryName + ".stencilFunc", TypeUtil::ComparisonFunctionToString(blockInOut._stencilFunc)).c_str());
-    blockInOut._stencilMask = pt.get(entryName + ".stencilMask", blockInOut._stencilMask);
-    blockInOut._stencilWriteMask = pt.get(entryName + ".stencilWriteMask", blockInOut._stencilWriteMask);
+    const XML::Node colourWrite = node.child("colourWrite");
+    blockInOut._colourWrite.b[0] = colourWrite.attribute("r", blockInOut._colourWrite.b[0] == 1) ? U8_ONE : U8_ZERO;
+    blockInOut._colourWrite.b[1] = colourWrite.attribute("g", blockInOut._colourWrite.b[1] == 1) ? U8_ONE : U8_ZERO;
+    blockInOut._colourWrite.b[2] = colourWrite.attribute("b", blockInOut._colourWrite.b[2] == 1) ? U8_ONE : U8_ZERO;
+    blockInOut._colourWrite.b[3] = colourWrite.attribute("a", blockInOut._colourWrite.b[3] == 1) ? U8_ONE : U8_ZERO;
+    blockInOut._zBias = node.child("zBias").value(blockInOut._zBias);
+    blockInOut._zUnits = node.child("zUnits").value(blockInOut._zUnits);
+    blockInOut._zFunc = TypeUtil::StringToComparisonFunction(string{ node.child("zFunc").textOr(TypeUtil::ComparisonFunctionToString( blockInOut._zFunc)) }.c_str());
+    blockInOut._tessControlPoints = node.child("tessControlPoints").value(blockInOut._tessControlPoints);
+    blockInOut._cullMode = TypeUtil::StringToCullMode(string{ node.child("cullMode").textOr(TypeUtil::CullModeToString(blockInOut._cullMode)) }.c_str());
+    blockInOut._fillMode = TypeUtil::StringToFillMode(string{ node.child("fillMode").textOr(TypeUtil::FillModeToString(blockInOut._fillMode)) }.c_str());
+    blockInOut._frontFaceCCW = node.child("frontFaceCCW").value(blockInOut._frontFaceCCW);
+    blockInOut._scissorTestEnabled = node.child("scissorTestEnabled").value(blockInOut._scissorTestEnabled);
+    blockInOut._depthTestEnabled = node.child("depthTestEnabled").value(blockInOut._depthTestEnabled);
+    blockInOut._depthWriteEnabled = node.child("depthWriteEnabled").value(blockInOut._depthWriteEnabled);
+    blockInOut._stencilEnabled = node.child("stencilEnable").value(blockInOut._stencilEnabled);
+    blockInOut._stencilRef = node.child("stencilRef").value(blockInOut._stencilRef);
+    blockInOut._stencilFailOp = TypeUtil::StringToStencilOperation(string{ node.child("stencilFailOp").textOr(TypeUtil::StencilOperationToString(blockInOut._stencilFailOp)) }.c_str());
+    blockInOut._stencilZFailOp = TypeUtil::StringToStencilOperation(string{ node.child("stencilZFailOp").textOr(TypeUtil::StencilOperationToString(blockInOut._stencilZFailOp)) }.c_str());
+    blockInOut._stencilPassOp = TypeUtil::StringToStencilOperation(string{ node.child("stencilPassOp").textOr(TypeUtil::StencilOperationToString(blockInOut._stencilPassOp)) }.c_str());
+    blockInOut._stencilFunc = TypeUtil::StringToComparisonFunction(string{ node.child("stencilFunc").textOr(TypeUtil::ComparisonFunctionToString(blockInOut._stencilFunc)) }.c_str());
+    blockInOut._stencilMask = node.child("stencilMask").value(blockInOut._stencilMask);
+    blockInOut._stencilWriteMask = node.child("stencilWriteMask").value(blockInOut._stencilWriteMask);
 }
 
 };

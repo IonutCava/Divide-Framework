@@ -263,31 +263,31 @@ bool Object3D::loadCache(ByteBuffer& inputBuffer)
     return false;
 }
 
-void Object3D::saveToXML(boost::property_tree::ptree& pt) const
+void Object3D::saveToXML(const XML::Node& pt) const
 {
     if (IsPrimitive(type()))
     {
-        pt.put("model", Names::sceneNodeType[to_base(type())]);
+        pt.ensureChild("model").setText(Names::sceneNodeType[to_base(type())]);
     }
     else
     {
-        pt.put("model", resourceName().c_str());
+        pt.ensureChild("model").setText(resourceName().c_str());
     }
 
     SceneNode::saveToXML(pt);
 }
 
-void Object3D::loadFromXML(const boost::property_tree::ptree& pt)
+void Object3D::loadFromXML(const XML::Node& pt)
 {
     string temp;
     if (IsPrimitive(type()))
     {
-        temp = pt.get("model", Names::sceneNodeType[to_base( type() )]);
+        temp = string{ pt.child("model").textOr(Names::sceneNodeType[to_base( type() )]) };
         DIVIDE_ASSERT(temp == Names::sceneNodeType[to_base( type() )]);
     }
     else
     {
-        temp = pt.get("model", resourceName().c_str());
+        temp = string{ pt.child("model").textOr(resourceName().c_str()) };
         DIVIDE_ASSERT(temp == resourceName().c_str());
     }
 

@@ -2,14 +2,14 @@
 <static>true</static>
 <TRANSFORM>
     <Transform>
-        <position x="0" y="0" z="0"/>
-        <orientation x="0" y="0" z="0"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="0" y="0" z="0" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
 <DIRECTIONAL_LIGHT>
-    <Direction x="0.35" y="-0.86" z="-0.35"/>
-    <Colour r="1" g="1" b="1"/>
+    <Direction x="0.35" y="-0.86" z="-0.35" />
+    <Colour r="1" g="1" b="1" />
     <Range>250</Range>
     <Intensity>1</Intensity>
     <Is__Shadow__Caster>false</Is__Shadow__Caster>

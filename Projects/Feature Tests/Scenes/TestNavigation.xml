@@ -15,20 +15,20 @@
 <camera>
     <Player_Cam_0>
         <reflectionPlane>
-            <normal x="0" y="0" z="0"/>
+            <normal x="0" y="0" z="0" />
             <distance>0</distance>
             <active>false</active>
         </reflectionPlane>
         <accumPitchDegrees>22</accumPitchDegrees>
         <frustumLocked>false</frustumLocked>
-        <euler x="22" y="0" z="0"/>
-        <eye x="0" y="26" z="58"/>
-        <orientation x="0.190809" y="0" z="0" w="0.981627"/>
+        <euler x="22" y="0" z="0" />
+        <eye x="0" y="26" z="58" />
+        <orientation x="0.190809" y="0" z="0" w="0.981627" />
         <aspectRatio>1.76999998</aspectRatio>
-        <zPlanes min="0.100000001" max="1000"/>
+        <zPlanes min="0.100000001" max="1000" />
         <FoV>77.7975693</FoV>
-        <speedFactor turn="50" move="40" zoom="35"/>
-        <fixedYawAxis x="0" y="1" z="0"/>
+        <speedFactor turn="50" move="40" zoom="35" />
+        <fixedYawAxis x="0" y="1" z="0" />
         <yawFixed>true</yawFixed>
         <rotationLocked>false</rotationLocked>
         <movementLocked>false</movementLocked>
@@ -37,13 +37,13 @@
 <fog>
     <fogDensity>0.02</fogDensity>
     <fogScatter>0.00700000022</fogScatter>
-    <fogColour r="0.5" g="0.5" b="0.550000012"/>
+    <fogColour r="0.5" g="0.5" b="0.550000012" />
 </fog>
 <lod>
-    <lodThresholds x="25" y="45" z="85" w="165"/>
+    <lodThresholds x="25" y="45" z="85" w="165" />
 </lod>
-<shadowing lightBleedBias="0.200000003" minShadowVariance="1.00000001e-07"/>
+<shadowing lightBleedBias="0.200000003" minShadowVariance="1.00000001e-07" />
 <dayNight enabled="false">
-    <timeOfDay hour="14" minute="30" timeFactor="1"/>
-    <location latitude="51.4544983" longitude="-2.58789992"/>
+    <timeOfDay hour="14" minute="30" timeFactor="1" />
+    <location latitude="51.4544983" longitude="-2.58789992" />
 </dayNight>
