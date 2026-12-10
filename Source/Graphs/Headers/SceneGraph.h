@@ -64,6 +64,19 @@ struct SceneGraphNodeDescriptor;
 
 FWD_DECLARE_MANAGED_CLASS(ECSManager);
 
+/// Per-window node event work counters, read by the smoke harness through the [PerfMetrics] sceneGraph log line.
+/// Worker threads add with relaxed atomics; the main thread reads and resets once per window.
+struct SceneGraphUpdateStats
+{
+    std::atomic<U32> _eventNodes{ 0u };
+    std::atomic<U32> _shaderReadyEvents{ 0u };
+    /// Spatial-change requests raised by node events, before they are coalesced to one call per node per drain
+    std::atomic<U32> _spatialRequests{ 0u };
+    std::atomic<U32> _spatialProcessed{ 0u };
+    std::atomic<U32> _collisionWalks{ 0u };
+    std::atomic<U32> _collisionNodesVisited{ 0u };
+};
+
 class SceneGraph final : NonCopyable,
                          public FrameListener,
                          public SceneComponent
@@ -159,6 +172,9 @@ class SceneGraph final : NonCopyable,
     ECS::ECSEngine& GetECSEngine() noexcept { return _ecsEngine; }
     const ECS::ECSEngine& GetECSEngine() const noexcept { return _ecsEngine; }
 
+    [[nodiscard]] SceneGraphUpdateStats& updateStats() noexcept { return _updateStats; }
+    [[nodiscard]] bool measuringUpdateStats() const noexcept { return _measureUpdateStats; }
+
     /// One game tick of physics: sync existing bodies, then step and write back unless paused (gameTickUS 0).
     /// Runs before the ECS update so write-back resolves into transforms and bounds within the same tick.
     void tickPhysics(U64 gameTickUS);
@@ -172,6 +188,8 @@ class SceneGraph final : NonCopyable,
     void onNodeDestroy(SceneGraphNode* oldNode);
     void onNodeAdd(SceneGraphNode* newNode, bool reparented = false);
     void onNodeUpdated(const SceneGraphNode& node);
+    /// A shader finished compiling: probes, world AO and shadow maps may need to redraw the node. Nothing moved, so no collision or spatial work.
+    void onNodeShaderReady(const SceneGraphNode& node);
     /// poseInterpolates: the change moves the rendered pose on every frame until the next simulation tick
     void onNodeSpatialChange(const SceneGraphNode& node, bool poseInterpolates = false);
 
@@ -210,6 +228,16 @@ class SceneGraph final : NonCopyable,
     fixed_vector<SceneGraphNode*, 1024, true> _nodeEventQueue;
     fixed_vector<SceneGraphNode*, 1024, true> _processingNodeEvents;
     bool _processingNodeEventsActive = false;
+    /// Set once per update before the event drain; workers only read it
+    bool _measureUpdateStats = false;
+
+    SceneGraphUpdateStats _updateStats;
+    U64 _statsEventQueueUS = 0u;
+    U64 _statsEventQueueMaxUS = 0u;
+    U32 _statsUpdates = 0u;
+    U32 _statsPresents = 0u;
+
+    void logUpdateStats();
 
     mutable Mutex _nodeParentChangeLock;
     fixed_vector<SceneGraphNode*, 256, true> _nodeParentChangeQueue;
@@ -239,7 +267,7 @@ class SceneGraphSGN
 
     static void onNodeShaderReady(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node)
     {
-        sceneGraph->onNodeUpdated(node);
+        sceneGraph->onNodeShaderReady(node);
     }
 
     static void onNodeSpatialChange(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node, const bool poseInterpolates = false)
