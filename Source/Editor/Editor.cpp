@@ -2032,6 +2032,34 @@ namespace Divide
         return true;
     }
 
+    void Editor::onLockedOutMouseMoved(Input::MouseMoveEvent& argInOut)
+    {
+        remapAbsolutePosition(argInOut);
+    }
+
+    void Editor::onLockedOutMouseButton(Input::MouseButtonEvent& argInOut)
+    {
+        remapAbsolutePosition(argInOut);
+
+        // ImGui saw the press before the lock started; without the release it drops the next press as a duplicate.
+        if ( argInOut.pressedState() != Input::InputState::RELEASED )
+        {
+            return;
+        }
+
+        for ( size_t i = 0; i < g_editorButtons.size(); ++i )
+        {
+            if ( argInOut.button() == g_editorButtons[i] )
+            {
+                for ( ImGuiContext* ctx : _imguiContexts )
+                {
+                    ctx->IO.AddMouseButtonEvent( to_I32( i ), false );
+                }
+                break;
+            }
+        }
+    }
+
     bool Editor::onMouseMovedInternal( Input::MouseMoveEvent& argInOut)
     {
         if ( !argInOut._wheelEvent )
