@@ -146,6 +146,25 @@ ranges. `glBufferImpl` selects alignment and allocation based on the buffer's
 usage and update pattern. `glLockManager` protects overlapping CPU/GPU access.
 Do not treat a mapped pointer as proof that a range is safe to write.
 
+OpenGL cannot bind an index buffer at an offset, so a suballocated index buffer
+carries its start in indices. In Vulkan each buffer owns its `VkBuffer` and is
+bound at its ring-slot offset, so `firstIndex` stays relative to the buffer's own
+data and `GPUBuffer::firstIndexOffsetCount()` is 0. In OpenGL it is
+`glBufferImpl::getDataOffset()` divided by the element size, and it is applied
+exactly once:
+
+- Direct draws: `GL_API::Draw` adds the suballocation and ring-slot offset to
+  `firstIndex`. Callers such as `IMPrimitive` pass buffer-relative indices.
+  `GLUtil::SubmitRenderCommand` turns the result into a byte offset, and the
+  direct multi-draw path passes one pointer-sized byte offset per draw.
+- Indirect draws: the GPU reads `firstIndex` from the indirect buffer, so the
+  command writer adds `firstIndexOffsetCount()` (`RenderingComponent` does this
+  through `setIndexBufferElementOffset`).
+
+Adding it in both places draws the wrong indices whenever the suballocation
+offset is not 0, which is the usual case for small buffers such as `IMPrimitive`
+batches.
+
 OpenGL fence objects belong to the fence pool and must be destroyed before the
 shared GL context pool. `GL_API::closeRenderingAPI()` clears `glLockManager`
 first; `glSyncObject::reset()` and destruction destroy a live fence only when
@@ -240,6 +259,33 @@ development machine (AMD GPU, Debug-instrumentation build) a cold texture cache
 WarScene load recorded `peak=203 peakWaitingOnUploads=3 uploadBusyFrameEnds=4
 frameEnds=1980`. The 203-entry peak is a burst within the frame grace, not
 upload retention.
+
+### Texture upload staging lifetime
+
+Every `vkTexture::loadDataInternal` upload writes its pixels into staging
+memory that nothing else writes until the GPU copy that reads it has
+completed. Each upload creates its own `VMABuffer` with
+`VKUtil::createStagingBuffer`, records its copies, and lets the buffer go out of
+scope after `flushCommandBuffer` returns; `VMABuffer::~VMABuffer` retires it
+through the transient deletion queue above. Textures keep no staging buffer
+between uploads.
+
+- The contiguous path (all selected mips fit under
+  `DeviceInformation::_maxBufferSizeBytes`) and the `ImageTools::ImageData`
+  path copy the payload into one buffer of exactly its size.
+- The per-mip fallback (full data larger than the device limit) gives every
+  mip and layer its own byte range. `vkTexture::PlanStagingBatches` packs the
+  ranges, aligned to the texel size and to 4 bytes, into buffers no larger than
+  the device limit, and each buffer gets its own submission. With no source
+  data, one zeroed buffer sized to the largest mip and layer serves every copy.
+- Region updates (`_allowRegionUpdates`) stage only the updated region.
+
+Budget, the same on every hardware tier: an upload's transient staging peak is
+its payload size (plus at most one texel-alignment pad per mip and layer in the
+fallback; the largest mip and layer for a cleared image). The memory stays
+allocated until the upload's submissions complete plus the frame grace, so
+concurrent loads hold the sum of their in-flight payloads. Uploads add no
+frame-time cost beyond the copy itself.
 
 Descriptor and pipeline caches may hold non-owning native handles. Their keys
 must identify the resource revision they describe, and they must be cleared or

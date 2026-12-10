@@ -25,6 +25,7 @@
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Platform/Video/Shaders/Headers/WarmupCounters.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Camera/Headers/CameraAnimator.h"
@@ -121,6 +122,8 @@ void Kernel::startSplashScreen()
     {
         return;
     }
+
+    Warmup::GetCounters().splashShown( to_U64( Time::App::ElapsedMicroseconds() ) );
 
     _platformContext.sfx().setMusicPlaybackReady( false );
 
@@ -1078,6 +1081,7 @@ void Kernel::onSplashScenePresented() noexcept
 {
     _splashScenePresented = true;
     _splashScenePresentationPending = false;
+    Warmup::GetCounters().splashRevealed( to_U64( Time::App::ElapsedMicroseconds() ) );
     _platformContext.sfx().setMusicPlaybackReady( true );
 
     if ( _splashRevealTimedOut && RenderSmokeTest::Enabled() && keepAlive() && _projectManager->loadComplete() )
@@ -1594,7 +1598,7 @@ bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
 {
     for (auto& inputConsumer : _inputConsumers)
     {
-        if (inputConsumer._ptr->processInput() && inputConsumer._ptr->onKey(argInOut))
+        if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onKey(argInOut))
         {
             return true;
         }
@@ -1607,6 +1611,15 @@ bool Kernel::onMouseMovedInternal( Input::MouseMoveEvent& argInOut )
 {
     for (auto& inputConsumer : _inputConsumers)
     {
+        if ( _inputConsumerLock.isLockedOut( inputConsumer._type ) )
+        {
+            if ( inputConsumer._ptr->processInput() )
+            {
+                inputConsumer._ptr->onLockedOutMouseMoved( argInOut );
+            }
+            continue;
+        }
+
         if (inputConsumer._ptr->processInput() && inputConsumer._ptr->onMouseMoved(argInOut))
         {
             return true;
@@ -1620,6 +1633,15 @@ bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
 {
     for (auto& inputConsumer : _inputConsumers)
     {
+        if ( _inputConsumerLock.isLockedOut( inputConsumer._type ) )
+        {
+            if ( inputConsumer._ptr->processInput() )
+            {
+                inputConsumer._ptr->onLockedOutMouseButton( argInOut );
+            }
+            continue;
+        }
+
         if (inputConsumer._ptr->processInput() && inputConsumer._ptr->onMouseButton(argInOut))
         {
             return true;
@@ -1633,7 +1655,7 @@ bool Kernel::onJoystickButtonInternal(Input::JoystickEvent& argInOut)
 {
     for (auto& inputConsumer : _inputConsumers)
     {
-        if (inputConsumer._ptr->processInput() && inputConsumer._ptr->onJoystickButton(argInOut))
+        if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickButton(argInOut))
         {
             return true;
         }
@@ -1646,7 +1668,7 @@ bool Kernel::onJoystickAxisMovedInternal(Input::JoystickEvent& argInOut)
 {
     for (auto& inputConsumer : _inputConsumers)
     {
-        if (inputConsumer._ptr->processInput() && inputConsumer._ptr->onJoystickAxisMoved(argInOut))
+        if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickAxisMoved(argInOut))
         {
             return true;
         }
@@ -1659,7 +1681,7 @@ bool Kernel::onJoystickPovMovedInternal(Input::JoystickEvent& argInOut)
 {
     for (auto& inputConsumer : _inputConsumers)
     {
-        if (inputConsumer._ptr->processInput() && inputConsumer._ptr->onJoystickPovMoved(argInOut))
+        if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickPovMoved(argInOut))
         {
             return true;
         }
@@ -1672,7 +1694,7 @@ bool Kernel::onJoystickBallMovedInternal(Input::JoystickEvent& argInOut)
 {
     for (auto& inputConsumer : _inputConsumers)
     {
-        if (inputConsumer._ptr->processInput() && inputConsumer._ptr->onJoystickBallMoved(argInOut))
+        if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickBallMoved(argInOut))
         {
             return true;
         }
@@ -1685,7 +1707,7 @@ bool Kernel::onJoystickRemapInternal(Input::JoystickEvent& argInOut)
 {
     for (auto& inputConsumer : _inputConsumers)
     {
-        if (inputConsumer._ptr->processInput() && inputConsumer._ptr->onJoystickRemap(argInOut))
+        if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onJoystickRemap(argInOut))
         {
             return true;
         }
@@ -1698,7 +1720,7 @@ bool Kernel::onTextInputInternal(Input::TextInputEvent& argInOut)
 {
     for (auto& inputConsumer : _inputConsumers)
     {
-        if (inputConsumer._ptr->processInput() && inputConsumer._ptr->onTextInput(argInOut))
+        if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onTextInput(argInOut))
         {
             return true;
         }
@@ -1711,7 +1733,7 @@ bool Kernel::onTextEditInternal(Input::TextEditEvent& argInOut)
 {
     for (auto& inputConsumer : _inputConsumers)
     {
-        if (inputConsumer._ptr->processInput() && inputConsumer._ptr->onTextEdit(argInOut))
+        if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onTextEdit(argInOut))
         {
             return true;
         }
@@ -1724,7 +1746,7 @@ bool Kernel::onDeviceAddOrRemoveInternal(Input::InputEvent& argInOut)
 {
     for (auto& inputConsumer : _inputConsumers)
     {
-        if (inputConsumer._ptr->processInput() && inputConsumer._ptr->onDeviceAddOrRemove(argInOut))
+        if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onDeviceAddOrRemove(argInOut))
         {
             return true;
         }
@@ -1733,36 +1755,19 @@ bool Kernel::onDeviceAddOrRemoveInternal(Input::InputEvent& argInOut)
     return false;
 }
 
-void Kernel::lockInputToConsumer(const InputConsumerType type)
+bool Kernel::acceptsInput( const InputInterfacePair& consumer ) const noexcept
 {
-    for (auto& inputConsumer : _inputConsumers)
-    {
-        if ( !inputConsumer._ptr->processInput() )
-        {
-            continue;
-        }
-
-        if ( type == InputConsumerType::COUNT || inputConsumer._type != type )
-        {
-            inputConsumer._ptr->processInput(false);
-        }
-    }
+    return !_inputConsumerLock.isLockedOut( consumer._type ) && consumer._ptr->processInput();
 }
 
-void Kernel::unlockInputFromConsumer(const InputConsumerType type)
+void Kernel::lockInputToConsumer( const InputConsumerType type )
 {
-    for (auto& inputConsumer : _inputConsumers)
-    {
-        if ( !inputConsumer._ptr->processInput() )
-        {
-            continue;
-        }
+    _inputConsumerLock.lockTo( type );
+}
 
-        if (type == InputConsumerType::COUNT || inputConsumer._type != type)
-        {
-            inputConsumer._ptr->processInput(true);
-        }
-    }
+void Kernel::unlockInputFromConsumer( const InputConsumerType type )
+{
+    _inputConsumerLock.unlockFrom( type );
 }
 
 #pragma endregion
