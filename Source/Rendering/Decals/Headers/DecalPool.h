@@ -10,9 +10,11 @@
 #define DVD_DECAL_POOL_H_
 
 #include "DecalStore.h"
+#include "DecalPlaceholders.h"
 
 #include "Scenes/Headers/SceneComponent.h"
 #include "Core/Headers/PlatformContextComponent.h"
+#include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 
 namespace Divide
 {
@@ -24,6 +26,7 @@ namespace GFX
 }
 
 struct CameraSnapshot;
+class Texture;
 
 FWD_DECLARE_MANAGED_CLASS( ShaderBuffer );
 
@@ -58,7 +61,7 @@ public:
     [[nodiscard]] const Decals::DecalStore& store() const noexcept { return *_store; }
 
     /// Once per player pass, before any view is prepared: uploads changed records on the first call of a frame and
-    /// binds the record buffer (PER_FRAME 10).
+    /// binds the record buffer and the texture arrays (PER_FRAME 10 to 13).
     void prepareFrame( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
 
     /// Culls and uploads one view's visible list. Views the view policy excludes get an empty binding.
@@ -82,8 +85,20 @@ private:
         U32 _cappedTotal{ 0u };
     };
 
+    enum class TextureArray : U8
+    {
+        COLOUR = 0u,
+        NORMAL,
+        SURFACE,
+        COUNT
+    };
+
+    void createPlaceholderArrays();
+
     std::unique_ptr<Decals::DecalStore> _store;
     ShaderBuffer_uptr _recordBuffer;
+    std::array<Handle<Texture>, to_base( TextureArray::COUNT )> _textureArrays{};
+    SamplerDescriptor _textureSampler{};
     std::array<StageViews, to_base( RenderStage::COUNT )> _stageViews{};
     std::array<Decals::UploadRange, Decals::DecalStore::MAX_UPLOAD_RANGES> _uploadRanges{};
     Decals::FrameMetrics _lastFrameMetrics{};

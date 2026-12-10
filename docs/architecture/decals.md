@@ -4,9 +4,9 @@
 
 See the [index](index.md) for debugging routes and note-maintenance guidance.
 
-Status: **in progress**. Implemented so far: the shader math (`common/decalMath.cmn`, `fragmentatoms/parallax.frag`, see [Shader math](#shader-math)), and the decal pool, cluster culling, heat map and test scene (see [Implemented in PR-2](#implemented-in-pr-2)). Decals are culled into the clusters but not shaded yet. The rest of this guide is the contract that the PRs in [the clustered decals plan](../plans/clustered-decals-plan.md) build against, and the decisions behind it are in [ADR 0007](../decisions/0007-clustered-decals.md). Each section is marked implemented as its PR lands.
+Status: **in progress**. Implemented so far: the shader math (`common/decalMath.cmn`, `fragmentatoms/parallax.frag`, see [Shader math](#shader-math)), the decal pool, cluster culling, heat map and test scene (see [Implemented in PR-2](#implemented-in-pr-2)), and shading with built-in placeholder textures (see [Implemented in PR-3a](#implemented-in-pr-3a)). The rest of this guide is the contract that the PRs in [the clustered decals plan](../plans/clustered-decals-plan.md) build against, and the decisions behind it are in [ADR 0007](../decisions/0007-clustered-decals.md). Each section is marked implemented as its PR lands.
 
-Names that are still planned are marked *planned*: `fragmentatoms/decals.frag`, `evaluateDecals`, `DecalComponent`, `NO_DECALS`, the decal texture arrays and their slots, the receiver-mask byte and the spawning API. Every other path and symbol named here exists today.
+Names that are still planned are marked *planned*: `DecalComponent`, decal definition assets and the spawning API. Every other path and symbol named here exists today.
 
 ## Implemented in PR-2
 
@@ -20,7 +20,22 @@ Names that are still planned are marked *planned*: `fragmentatoms/decals.frag`, 
 | Shader structs | `common/decalInput.cmn` (`DecalRecord`, `DecalDefinition`, `dvd_DecalBlock`), `lightInput.cmn` (`DecalCount`, `DecalOverflowed`, `DecalSliceStart`) |
 | Heat map | `MaterialDebugFlag::DECAL_HEATMAP`, `fragmentatoms/debug.frag` |
 
-Authored decals are placed with the C++ API (`DecalStore::addDefinition`, `addAuthored`, `update`, `remove`). `DecalComponent` wraps it in PR-3.
+Authored decals are placed with the C++ API (`DecalStore::addDefinition`, `addAuthored`, `update`, `remove`). `DecalComponent` wraps it in PR-3b.
+
+## Implemented in PR-3a
+
+| Piece | Where |
+|---|---|
+| Per-fragment decal loop | `fragmentatoms/decals.frag` (`evaluateDecals`, `DecalResult`), hooked into `material.glsl` and `terrainTess.glsl` |
+| Channel pairs applied to the material | `initMaterialProperties` overload in `fragmentatoms/materialData.frag` |
+| Receiver mask | `Material::Properties::decalLayerMask`, packed in `Material.cpp`, read by `dvd_DecalReceiverMask` (`nodeDataDefinition.cmn`), saved as `.decalLayerMask` in material XML, edited in the property window's *Decal layers* row |
+| Tree opt-out | `Vegetation.cpp` adds `NO_DECALS` to tree materials and clears their mask |
+| Texture arrays and placeholder layers | `DecalPool::createPlaceholderArrays`, `Decals::GeneratePlaceholderLayer` (`DecalPlaceholders.h`) |
+| Render filter | `debug.renderFilter.decals` gates `DecalPool::prepareView` in `ProjectManager::prepareLightData` |
+
+Until definition assets land in PR-3b, the arrays hold only the procedural layers in `Decals::PlaceholderLayer`: `SPLAT` (layer 0), `BULLET_HOLE` (1) and `CHECKER` (2). They are generated at pool creation, `Config::Decals::PLACEHOLDER_LAYER_SIZE` (128) texels square, uncompressed RGBA8 with full mip chains. Definitions name these layers directly.
+
+A definition without a colour layer leaves albedo unchanged; its other channels apply over the whole box at the decal's opacity. The angle fade always tests the receiver's own normal, not one already bent by older decals.
 
 ## Scope and ownership
 
@@ -30,7 +45,7 @@ Authored decals are placed with the C++ API (`DecalStore::addDefinition`, `addAu
 | Cluster build and the decal cull dispatch | `Renderer::prepareLighting` (`Source/Rendering/Renderer.cpp`) |
 | Decal cull shader | `lightCull.glsl`, variant `Compute.Decals` |
 | Shader math | `common/decalMath.cmn` (implemented) |
-| Per-fragment loop | `fragmentatoms/decals.frag` (*planned*) |
+| Per-fragment loop | `fragmentatoms/decals.frag` (implemented) |
 | Authored decals | `DecalComponent` (*planned*), saved in scene XML |
 | Which gameplay event spawns which decal | The game's own scene code or scripts. Engine code owns only the mechanism. |
 
@@ -85,9 +100,9 @@ Each channel has its own strength, wherever its texels live. For example, roughn
 | Resource | Set and slot | Stages |
 |---|---|---|
 | Decal record and definition buffer | `PER_FRAME` 10 (registered in `GFXDevice`) | Compute, fragment |
-| Colour array (*planned*, PR-3) | `PER_FRAME` 11 | Fragment |
-| Normal array (*planned*, PR-3) | `PER_FRAME` 12 | Fragment |
-| Surface array (*planned*, PR-3) | `PER_FRAME` 13 | Fragment |
+| Colour array (`decalColourArray`) | `PER_FRAME` 11 | Fragment |
+| Normal array (`decalNormalArray`) | `PER_FRAME` 12 | Fragment |
+| Surface array (`decalSurfaceArray`) | `PER_FRAME` 13 | Fragment |
 | Per-view visible list | `PER_DRAW` 13 (existing compute SSBO slot) | Compute, bound only for the decal cull dispatch |
 
 ## Cluster storage and culling
@@ -108,14 +123,14 @@ Each channel has its own strength, wherever its texels live. For example, roughn
 |---|---|
 | `material.glsl` | Yes, unless `NO_DECALS` is defined |
 | `terrainTess.glsl` | Yes, unless `NO_DECALS` is defined |
-| Tree materials (the `material.glsl` fragment) | No: `Vegetation.cpp` will add the `NO_DECALS` define to them |
+| Tree materials (the `material.glsl` fragment) | No: `Vegetation.cpp` adds the `NO_DECALS` define to them |
 | `grass.glsl`, `water.glsl`, `particles.glsl`, `sky.glsl`, `terrainPlane.glsl` | No hook |
 
 Decals apply in the alpha-tested, opaque main, OIT and sorted translucent passes. They do not apply in depth, pre-pass or shadow passes.
 
 ### Receiver mask
 
-There are 8 decal layers. A definition names the layers it projects onto. A material names the layers it accepts in a reserved byte of `NodeMaterialData::_textureOperations.w` (`nodeDataDefinition.cmn`, packed in `Material.cpp`). A decal applies only when the two masks share a bit. Materials accept layer 0 by default. Skinned materials (`skinningMode() != SkinningMode::COUNT`) default to no layers, because a world-space projection would slide across an animated mesh. Vegetation, water, particle and sky materials also default to no layers.
+There are 8 decal layers. A definition names the layers it projects onto. A material names the layers it accepts in a reserved byte of `NodeMaterialData::_textureOperations.w` (`nodeDataDefinition.cmn`, packed in `Material.cpp`). A decal applies only when the two masks share a bit. Materials accept layer 0 by default (`Config::Decals::DEFAULT_LAYER_MASK`). Skinned materials (`skinningMode() != SkinningMode::COUNT`) default to no layers, because a world-space projection would slide across an animated mesh. Setting the mask explicitly, in code, XML or the editor, overrides the skinning default. Tree materials have no layers. Grass, water, particle and sky shaders have no decal hook, so their masks are never read.
 
 ### Channel order
 
@@ -214,14 +229,14 @@ The policy reads the stage and the pass variant (`Decals::StageReceivesDecals`).
 | `rendering.decals.parallaxQuality` | `XML/config.xml` | Off, low or high. Low tier: off. |
 | `debug.renderFilter.decals` | `XML/config.xml`, editor debug menu | Skips decal shading at runtime without freeing anything, for A/B comparison |
 
-Every setting in this table exists. `rendering.decals.parallaxQuality` is read but has no effect until PR-5, and `debug.renderFilter.decals` has no effect until decals are shaded in PR-3. `Config::Decals::PERF_LOG_INTERVAL_PRESENTS` sets how often the perf line is logged.
+Every setting in this table exists. `rendering.decals.parallaxQuality` is read but has no effect until PR-5. With `debug.renderFilter.decals` off, the decal cull is skipped, so every cluster keeps a count of 0 and the loop exits early. `Config::Decals::PERF_LOG_INTERVAL_PRESENTS` sets how often the perf line is logged.
 
 ## Inspection
 
 - The `DECAL_HEATMAP` material debug view (`debug.frag`) shows decals per cluster on a turbo scale against `MAX_DECALS_PER_CLUSTER`. Overflowed clusters are white, and clusters with no decals show the diffuse colour dimmed to a quarter. The cluster test is conservative, so clusters just past a decal's edge can count it; the per-fragment box test removes those in shading. Run it in the smoke harness with `-MaterialDebugView DECAL_HEATMAP`.
 - The editor draws the selected decal's box with the OBB debug primitive (`IMPrimitiveDescriptors.h`).
 - Perf mode logs `[DecalMetrics] frame= active= transient= visible= capped= spawned= evicted=` every `PERF_LOG_INTERVAL_PRESENTS` presents. `visible` and `capped` are summed over every view of the previous frame. `transient`, `spawned` and `evicted` stay 0 until spawning lands in PR-4.
-- `TestDecals` (`Projects/Rendering Experiments/Scenes/TestDecals`, scene class in `Source/Scenes/TestDecals/`) is the dedicated test scene. It places greybox decals in code: grids on two walls at different angles and on the floor, a stack of 40 overlapping decals that overflows the cluster cap, a decal on a sphere outside the default view, and one on top of a box that moves on the fixed step. The LightEngine lights overlap them. World transforms resolve only in the scene update, so the scene places its decals on its second fixed step.
+- `TestDecals` (`Projects/Rendering Experiments/Scenes/TestDecals`, scene class in `Source/Scenes/TestDecals/`) is the dedicated test scene. It places decals in code, using the placeholder layers: grids on two walls at different angles and on the floor, a stack of 40 overlapping decals that overflows the cluster cap, a decal on a sphere outside the default view, and one on top of a box that moves on the fixed step. The LightEngine lights overlap them. World transforms resolve only in the scene update, so the scene places its decals on its second fixed step.
 
 ## Budgets
 
@@ -232,7 +247,7 @@ These are targets until measured; measured values replace them as PRs land.
 | Records and definitions | 384 KiB of records plus 12 KiB of definitions per ring copy, about 1.55 MiB for 4 copies |
 | Cluster slices | 384 KiB per decal-receiving stage buffer at 32 per cluster, 1.125 MiB for display, reflection and refraction |
 | Visible lists | 4 KiB per ring copy; each view's list is a ring of `(MAX_FRAMES_IN_FLIGHT + 1) * MAX_LOCAL_PLAYER_COUNT` copies, 64 KiB per view, created the first time the view has visible decals |
-| Textures | About 1 MiB per definition that uses all three arrays at 512 x 512 |
+| Textures | About 1 MiB per definition that uses all three arrays at 512 x 512. The PR-3a placeholder arrays take about 0.75 MiB in total (3 layers of 128 x 128 RGBA8 with mips, in 3 arrays). |
 | CPU cull and sort, per view | 0.1 ms (high-end CPU), 0.3 ms (low-end CPU) for 4096 decals |
 | CPU lifetime update, per fixed step | 0.05 ms (high-end CPU), 0.15 ms (low-end CPU) for 4096 decals |
 | GPU, 1080p, 256 visible decals | 0.3 ms without MSAA and 0.6 ms at 4x on an RX 9070 XT; 1.0 ms without MSAA on the minimum Vulkan 1.4 GPU at low settings |
@@ -242,6 +257,6 @@ These are targets until measured; measured values replace them as PRs land.
 
 - SSAO and SSR do not see decal normals or roughness.
 - Decals do not cast shadows and do not change depth.
-- Skinned meshes are not decal receivers.
+- Skinned meshes are not decal receivers by default. An explicit mask makes them receivers, and decals then slide as the mesh animates.
 - Nodes that share a material share decal acceptance.
 - Game time is stored in a float, so lifetime fades lose millisecond precision after about 4.6 hours of game time. Fades stay smooth; only their timing is coarser.

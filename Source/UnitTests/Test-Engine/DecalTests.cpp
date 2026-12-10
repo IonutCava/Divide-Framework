@@ -2,6 +2,9 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Rendering/Decals/Headers/DecalStore.h"
+#include "Rendering/Decals/Headers/DecalPlaceholders.h"
+#include "Geometry/Material/Headers/Material.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/CameraSnapshot.h"
 
 namespace DecalTests
@@ -417,6 +420,121 @@ TEST_CASE( "Decal settings resolve into the supported ranges", "[decals]" )
     CHECK( ResolveVisibleCap( 0u ) == 1u );
     CHECK( ResolveVisibleCap( 300u ) == 300u );
     CHECK( ResolveVisibleCap( 100000u ) == Config::Decals::MAX_VISIBLE_DECALS_PER_VIEW );
+}
+
+namespace
+{
+    [[nodiscard]] std::string ReadShaderSource( const char* relativePath )
+    {
+        const FileNameAndPath file = splitPathToNameAndLocation( Paths::Shaders::GLSL::g_GLSLShaderLoc / relativePath );
+        std::string source;
+        if ( readFile( file._path, file._fileName.c_str(), FileType::BINARY, source ) != FileError::NONE )
+        {
+            source.clear();
+        }
+        return source;
+    }
+
+    /// Value of "#define NAME <n>u" in source, or -1 when the define is missing
+    [[nodiscard]] I64 ShaderDefineValue( const std::string& source, const std::string& name )
+    {
+        const std::string key = "#define " + name + " ";
+        const size_t start = source.find( key );
+        if ( start == std::string::npos )
+        {
+            return -1;
+        }
+        return std::strtoll( source.c_str() + start + key.size(), nullptr, 10 );
+    }
+}
+
+TEST_CASE( "Decal channel and blend enums match the shader defines", "[decals][shader]" )
+{
+    platformInitRunListener::PlatformInit();
+
+    const std::string math = ReadShaderSource( "common/decalMath.cmn" );
+    const std::string loop = ReadShaderSource( "fragmentatoms/decals.frag" );
+    REQUIRE_FALSE( math.empty() );
+    REQUIRE_FALSE( loop.empty() );
+
+    constexpr std::array<std::pair<const char*, Channel>, to_base( Channel::COUNT )> channels
+    {{
+        { "ALBEDO", Channel::ALBEDO }, { "NORMAL", Channel::NORMAL }, { "ROUGHNESS", Channel::ROUGHNESS },
+        { "METALNESS", Channel::METALNESS }, { "OCCLUSION", Channel::OCCLUSION }, { "EMISSIVE", Channel::EMISSIVE }
+    }};
+    for ( const auto& [name, channel] : channels )
+    {
+        const std::string define = std::string{ "DECAL_CHANNEL_" } + name;
+        INFO( define << " in fragmentatoms/decals.frag" );
+        CHECK( ShaderDefineValue( loop, define ) == to_base( channel ) );
+    }
+    CHECK( ShaderDefineValue( loop, "DECAL_CHANNEL_COUNT" ) == to_base( Channel::COUNT ) );
+
+    constexpr std::array<std::pair<const char*, BlendMode>, to_base( BlendMode::COUNT )> modes
+    {{
+        { "ALPHA", BlendMode::ALPHA }, { "MULTIPLY", BlendMode::MULTIPLY }, { "ADD", BlendMode::ADD }
+    }};
+    for ( const auto& [name, mode] : modes )
+    {
+        const std::string define = std::string{ "DECAL_BLEND_" } + name;
+        INFO( define << " in common/decalMath.cmn" );
+        CHECK( ShaderDefineValue( math, define ) == to_base( mode ) );
+    }
+    CHECK( ShaderDefineValue( math, "DECAL_BLEND_COUNT" ) == to_base( BlendMode::COUNT ) );
+    CHECK( ShaderDefineValue( loop, "DECAL_NO_LAYER" ) == NO_LAYER );
+}
+
+TEST_CASE( "Decal placeholder layers are deterministic, visible and well formed", "[decals]" )
+{
+    constexpr U16 size = 32u;
+    constexpr size_t bytes = to_size( size ) * size * 4u;
+
+    for ( U8 i = 0u; i < to_base( PlaceholderLayer::COUNT ); ++i )
+    {
+        const PlaceholderLayer layer = static_cast<PlaceholderLayer>( i );
+        INFO( "placeholder layer " << Decals::Names::placeholderLayer[i] );
+
+        std::vector<U8> colour( bytes ), normal( bytes ), surface( bytes );
+        REQUIRE( GeneratePlaceholderLayer( layer, size, { colour, normal, surface } ) );
+
+        std::vector<U8> colourAgain( bytes ), normalAgain( bytes ), surfaceAgain( bytes );
+        REQUIRE( GeneratePlaceholderLayer( layer, size, { colourAgain, normalAgain, surfaceAgain } ) );
+        CHECK( colour == colourAgain );
+        CHECK( normal == normalAgain );
+        CHECK( surface == surfaceAgain );
+
+        size_t opaqueTexels = 0u;
+        bool normalsFacingOut = true;
+        for ( size_t texel = 0u; texel < bytes; texel += 4u )
+        {
+            opaqueTexels += colour[texel + 3u] > 128u ? 1u : 0u;
+            const F32 x = normal[texel + 0u] / 127.5f - 1.f;
+            const F32 y = normal[texel + 1u] / 127.5f - 1.f;
+            normalsFacingOut = normalsFacingOut && x * x + y * y < 1.01f;
+        }
+        CHECK( opaqueTexels > 0u );
+        CHECK( normalsFacingOut );
+    }
+
+    std::vector<U8> small( 16u );
+    CHECK_FALSE( GeneratePlaceholderLayer( PlaceholderLayer::SPLAT, size, { small, small, small } ) );
+    std::vector<U8> enough( bytes );
+    CHECK_FALSE( GeneratePlaceholderLayer( PlaceholderLayer::COUNT, size, { enough, enough, enough } ) );
+}
+
+TEST_CASE( "Material decal masks default per skinning mode until set explicitly", "[decals]" )
+{
+    Material::Properties properties{};
+    CHECK( properties.decalLayerMask() == Config::Decals::DEFAULT_LAYER_MASK );
+
+    properties.skinningMode( SkinningMode::MATRIX );
+    CHECK( properties.decalLayerMask() == 0u );
+    properties.skinningMode( SkinningMode::COUNT );
+    CHECK( properties.decalLayerMask() == Config::Decals::DEFAULT_LAYER_MASK );
+
+    properties.decalLayerMask( 0x5u );
+    properties.skinningMode( SkinningMode::MATRIX );
+    CHECK( properties.decalLayerMask() == 0x5u );
 }
 
 } // namespace DecalTests

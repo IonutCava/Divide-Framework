@@ -1,0 +1,190 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _DECALS_FRAG_
+#define _DECALS_FRAG_
+
+// The per-fragment decal loop. See docs/architecture/decals.md, "Channel order".
+// Shaders opt out with NO_DECALS; decals are also compiled out when the feature is disabled (MAX_DECALS_PER_CLUSTER 0).
+
+#include "decalMath.cmn"
+
+struct DecalResult
+{
+    vec3 _normalWV;
+    DecalChannel3 _albedo;
+    DecalChannel3 _emissive;
+    DecalChannel1 _roughness;
+    DecalChannel1 _metalness;
+    DecalChannel1 _occlusion;
+};
+
+DecalResult DecalResultIdentity(in vec3 normalWV)
+{
+    DecalResult result;
+    result._normalWV = normalWV;
+    result._albedo = DecalChannel3Identity();
+    result._emissive = DecalChannel3Identity();
+    result._roughness = DecalChannel1Identity();
+    result._metalness = DecalChannel1Identity();
+    result._occlusion = DecalChannel1Identity();
+    return result;
+}
+
+#if !defined(NO_DECALS) && MAX_DECALS_PER_CLUSTER > 0
+#define HAS_DECALS
+#endif //!NO_DECALS && MAX_DECALS_PER_CLUSTER > 0
+
+#if defined(HAS_DECALS)
+
+#include "decalInput.cmn"
+
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, 11) uniform sampler2DArray decalColourArray;
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, 12) uniform sampler2DArray decalNormalArray;
+DESCRIPTOR_SET_RESOURCE(PER_FRAME, 13) uniform sampler2DArray decalSurfaceArray;
+
+#define DECAL_NO_LAYER 255u
+#define DECAL_CHANNEL_ALBEDO 0u
+#define DECAL_CHANNEL_NORMAL 1u
+#define DECAL_CHANNEL_ROUGHNESS 2u
+#define DECAL_CHANNEL_METALNESS 3u
+#define DECAL_CHANNEL_OCCLUSION 4u
+#define DECAL_CHANNEL_EMISSIVE 5u
+#define DECAL_CHANNEL_COUNT 6u
+
+float DecalChannelStrength(in DecalDefinition definition, in uint channel)
+{
+    const uint word = channel < 4u ? definition._strengths.x : definition._strengths.y;
+    return float((word >> (8u * (channel & 3u))) & 0xFFu) / 255.f;
+}
+
+uint DecalChannelBlendMode(in DecalDefinition definition, in uint channel)
+{
+    return (definition._blendModes >> (4u * channel)) & 0xFu;
+}
+
+// positionDx and positionDy are the fragment's world-position derivatives, taken in uniform control flow by the caller
+DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, in vec3 normalWV, in vec3 positionDx, in vec3 positionDy)
+{
+    DecalResult result = DecalResultIdentity(normalWV);
+
+    const uint receiverMask = dvd_DecalReceiverMask(materialData);
+    if (receiverMask == 0u)
+    {
+        return result;
+    }
+
+    const uint cluster = GetClusterIndex(gl_FragCoord);
+    const uvec4 grid = lightGrid[cluster];
+    const uint count = DecalCount(grid);
+    if (count == 0u)
+    {
+        return result;
+    }
+
+    const uint sliceStart = DecalSliceStart(cluster);
+    const float nowMS = float(dvd_GameTimeMS);
+    const float cameraDistance = distance(positionW, dvd_CameraPosition);
+    // The angle fade tests the receiver's surface; normalW accumulates the decal normals
+    const vec3 receiverNormalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
+    vec3 normalW = receiverNormalW;
+    bool normalChanged = false;
+
+    // The slice is stored newest first; blending runs oldest first so newer decals land on top
+    for (uint i = count; i > 0u; --i)
+    {
+        const DecalRecord record = dvd_Decals[globalLightIndexList[sliceStart + i - 1u]];
+        if ((DecalProjectsOntoMask(record) & receiverMask) == 0u)
+        {
+            continue;
+        }
+
+        const vec4 row0 = record._worldToDecal[0];
+        const vec4 row1 = record._worldToDecal[1];
+        const vec4 row2 = record._worldToDecal[2];
+        const vec3 local = DecalTransformPoint(row0, row1, row2, positionW);
+        if (!DecalInsideBox(local))
+        {
+            continue;
+        }
+
+        const DecalDefinition definition = dvd_DecalDefinitions[DecalDefinitionIndex(record)];
+        const float fade = record._tintOpacity.a *
+                           DecalAngleFade(receiverNormalW, DecalAxis(row2), definition._fades.x, definition._fades.y) *
+                           (definition._fades.w > 0.f ? DecalRangeFade(cameraDistance, definition._fades.z, definition._fades.w) : 1.f) *
+                           DecalLifetimeFade(nowMS, DecalSpawnTimeMS(record), DecalLifetimeMS(record), DecalFadeOutMS(record));
+        if (fade <= 0.f)
+        {
+            continue;
+        }
+
+        const vec2 uv = DecalSubRectUV(DecalBoxUV(local), record._uvScaleOffset);
+        const vec2 dUVdx = DecalUVGradient(row0, row1, row2, positionDx, record._uvScaleOffset);
+        const vec2 dUVdy = DecalUVGradient(row0, row1, row2, positionDy, record._uvScaleOffset);
+
+        const uint colourLayer = definition._layers & 0xFFu;
+        const uint normalLayer = (definition._layers >> 8u) & 0xFFu;
+        const uint surfaceLayer = (definition._layers >> 16u) & 0xFFu;
+
+        vec4 colour = vec4(1.f);
+        if (colourLayer != DECAL_NO_LAYER)
+        {
+            colour = textureGrad(decalColourArray, vec3(uv, float(colourLayer)), dUVdx, dUVdy);
+        }
+        const float opacity = fade * colour.a;
+        if (opacity <= 0.f)
+        {
+            continue;
+        }
+
+        const vec3 albedo = colour.rgb * record._tintOpacity.rgb;
+        if (colourLayer != DECAL_NO_LAYER)
+        {
+            result._albedo = DecalFold3(result._albedo, albedo, opacity * DecalChannelStrength(definition, DECAL_CHANNEL_ALBEDO),
+                                        DecalChannelBlendMode(definition, DECAL_CHANNEL_ALBEDO));
+        }
+
+        if (normalLayer != DECAL_NO_LAYER)
+        {
+            const vec4 normalTexel = textureGrad(decalNormalArray, vec3(uv, float(normalLayer)), dUVdx, dUVdy);
+            const vec2 normalXY = normalTexel.rg * 2.f - 1.f;
+            const vec3 tangentNormal = vec3(normalXY, sqrt(Saturate(1.f - dot(normalXY, normalXY))));
+            const float normalWeight = opacity * DecalChannelStrength(definition, DECAL_CHANNEL_NORMAL);
+            if (normalWeight > 0.f)
+            {
+                const DecalTangentFrame frame = DecalBuildTangentFrame(normalW, DecalAxis(row0), DecalAxis(row1));
+                normalW = DecalBlendNormal(frame, tangentNormal, normalWeight);
+                normalChanged = true;
+            }
+            result._roughness = DecalFold1(result._roughness, normalTexel.b, opacity * DecalChannelStrength(definition, DECAL_CHANNEL_ROUGHNESS),
+                                           DecalChannelBlendMode(definition, DECAL_CHANNEL_ROUGHNESS));
+        }
+
+        if (surfaceLayer != DECAL_NO_LAYER)
+        {
+            const vec4 surface = textureGrad(decalSurfaceArray, vec3(uv, float(surfaceLayer)), dUVdx, dUVdy);
+            result._occlusion = DecalFold1(result._occlusion, surface.r, opacity * DecalChannelStrength(definition, DECAL_CHANNEL_OCCLUSION),
+                                           DecalChannelBlendMode(definition, DECAL_CHANNEL_OCCLUSION));
+            result._metalness = DecalFold1(result._metalness, surface.g, opacity * DecalChannelStrength(definition, DECAL_CHANNEL_METALNESS),
+                                           DecalChannelBlendMode(definition, DECAL_CHANNEL_METALNESS));
+            result._emissive = DecalFold3(result._emissive, albedo * surface.b, opacity * DecalChannelStrength(definition, DECAL_CHANNEL_EMISSIVE),
+                                          DecalChannelBlendMode(definition, DECAL_CHANNEL_EMISSIVE));
+        }
+    }
+
+    if (normalChanged)
+    {
+        result._normalWV = normalize(mat3(dvd_ViewMatrix) * normalW);
+    }
+    return result;
+}
+
+#else //HAS_DECALS
+
+DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, in vec3 normalWV, in vec3 positionDx, in vec3 positionDy)
+{
+    return DecalResultIdentity(normalWV);
+}
+
+#endif //HAS_DECALS
+
+#endif //_DECALS_FRAG_

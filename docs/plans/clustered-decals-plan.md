@@ -273,7 +273,7 @@ Screen-space derivatives of the decal UV are wrong at box edges and inside the l
 - The view ray is taken into decal space and marched through the height channel with `textureGrad`: a linear search plus one secant refinement.
 - The step count scales with view angle and falls to zero past a per-definition distance. Only definitions with the height flag pay for it.
 - A march that leaves the decal's UV rectangle drops the decal for that fragment. This gives bullet holes a clean silhouette.
-- Depth is not modified, so parallax decals do not self-shadow or intersect other geometry. This is the usual limit for decal POM.
+- Depth is not modified, so parallax decals do not intersect other geometry. This is the usual limit for decal POM. Self-shadowing is a later per-definition opt-in ([POM plan PR-9](parallax-occlusion-mapping-plan.md#pr-9-decal-self-shadowing)).
 
 ### Runtime spawning
 
@@ -464,12 +464,21 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
 
 **Depends on.** PR-2.
 
+**Split (decided 2026-12-07).** PR-3 lands in two PRs so decals are visible sooner:
+
+- **PR-3a, shading.** Everything under *Shaders and materials* below, plus the three texture arrays at `PER_FRAME` 11 to 13 filled with built-in procedural placeholder layers (`Decals::PlaceholderLayer`), so TestDecals shows shaded greybox decals placed from code. The coverage-guard test lands here too.
+- **PR-3b, authoring.** Everything under *Assets and components*: definition XML assets and their loader replace the placeholder layers, `DecalComponent`, the editor and the TestDecals move to scene XML, with the XML round-trip test.
+
+The smoke checks below run in both PRs; PR-3a skips the items that need authored content.
+
+Landed in PR-3a: the shader and material items, the coverage guard, placeholder layers and their generation test, the material mask defaults test, and the `debug.renderFilter.decals` gate. It also fixes `ImageTools::ImageData::loadFromMemory`, which copied the first layer's texels into every layer of a texture array created from one buffer. TestDecals and LightEngine were smoked with `-DiagnosticPresents 120`; the camera-track, MSAA and OpenGL runs wait for #152 and PR-3b content.
+
 **Shaders and materials**
 
-- [ ] Create `assets/shaders/glsl/fragmentatoms/decals.frag`, which provides `evaluateDecals` and its result struct.
-- [ ] Hook it into `material.glsl` and `terrainTess.glsl` using the channel order in the contract. Add an `initMaterialProperties` overload that takes the channel pairs. The current signature stays as a wrapper with identity pairs, so `grass.glsl` and `water.glsl` are unchanged.
-- [ ] Add `NO_DECALS` to the tree material defines in `Vegetation.cpp`.
-- [ ] Add the receiver-mask byte to the `NodeMaterialData` packing in `Material.cpp` and `nodeDataDefinition.cmn`, with a material property and its XML field.
+- [x] Create `assets/shaders/glsl/fragmentatoms/decals.frag`, which provides `evaluateDecals` and its result struct.
+- [x] Hook it into `material.glsl` and `terrainTess.glsl` using the channel order in the contract. Add an `initMaterialProperties` overload that takes the channel pairs. The current signature stays as a wrapper with identity pairs, so `grass.glsl` and `water.glsl` are unchanged.
+- [x] Add `NO_DECALS` to the tree material defines in `Vegetation.cpp`.
+- [x] Add the receiver-mask byte to the `NodeMaterialData` packing in `Material.cpp` and `nodeDataDefinition.cmn`, with a material property and its XML field.
 
 **Assets and components**
 
@@ -485,7 +494,7 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
 
 **Tests**
 
-- [ ] A coverage guard that fails, and names the missing item, when the channel and blend enums disagree with the shader defines.
+- [x] A coverage guard that fails, and names the missing item, when the channel and blend enums disagree with the shader defines.
 - [ ] An XML round trip of every `DecalComponent` and definition field.
 
 **Smoke**
@@ -524,7 +533,7 @@ Low tier uses a per-cluster cap of 16 and POM off. Memory caps do not scale up w
 
 ## PR-5. Parallax occlusion mapping
 
-**Depends on.** PR-4.
+**Depends on.** PR-4, and PR-1 and PR-2 of the [parallax occlusion mapping plan](parallax-occlusion-mapping-plan.md#dependencies), which change this PR's core, settings and UV clip.
 
 - [ ] Use `parallax.frag` in `decals.frag` for definitions with the height flag. Apply the POM quality setting and the distance cut-off. `ParallaxOcclusionUV` expects the view vector's x and y in UV units, but the decal tangent frame is orthonormal, so scale them per axis by the box's UV-per-metre rates (the row lengths) for non-square decals.
 - [ ] Add a bullet-hole definition with height to `TestDecals`, and view it at grazing angles with the camera track.

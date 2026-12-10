@@ -100,6 +100,7 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | RenderDoc frame captures, scripted capture analysis, and choosing captures over screenshots | [Frame capture diagnosis](docs/architecture/rendering.md#frame-capture-diagnosis-with-renderdoc) |
 | Supervised graphics smoke tests and GPU recovery | [Rendering smoke diagnosis](docs/architecture/rendering.md#framework-smoke-diagnosis), [GPU resources](docs/architecture/gpu-resources.md#vulkan-smoke-readback-and-recovery) |
 | Clustered decals, decal culling, channel blending, and runtime spawning (planned) | [Decals](docs/architecture/decals.md) |
+| Parallax occlusion mapping, height data, silhouettes, and pixel depth offset (planned) | [Parallax occlusion mapping](docs/architecture/parallax.md) |
 | Shader bindings, reflection, and caches | [Shaders and descriptors](docs/architecture/shader-descriptors.md) |
 | Shader and pipeline warm-up, reveal gating, and cold-start PSO counters (planned) | [Shader and pipeline warm-up](docs/architecture/shader-descriptors.md#shader-and-pipeline-warm-up), [decision 0014](docs/decisions/0014-shader-pipeline-warmup.md) |
 | GPU allocation, uploads, and device capabilities | [GPU resources](docs/architecture/gpu-resources.md) |

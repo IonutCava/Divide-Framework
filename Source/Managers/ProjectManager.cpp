@@ -1351,9 +1351,13 @@ namespace Divide
             LightPool* pool = scene->lightPool().get();
             pool->sortLightData( stage, cameraSnapshot );
             LightDataBinding binding = pool->uploadLightData( stage, cameraSnapshot, memCmdInOut );
-            const Decals::ViewBinding decals = scene->decalPool()->prepareView( stage, stagePass._variant, cameraSnapshot, memCmdInOut );
-            binding._decals = decals._visibleList;
-            binding._decalCount = decals._visibleCount;
+            // With the filter off the decal cull is skipped, so every cluster keeps a decal count of 0
+            if ( platformContext().config().debug.renderFilter.decals )
+            {
+                const Decals::ViewBinding decals = scene->decalPool()->prepareView( stage, stagePass._variant, cameraSnapshot, memCmdInOut );
+                binding._decals = decals._visibleList;
+                binding._decalCount = decals._visibleCount;
+            }
             return binding;
         }
         return {};
