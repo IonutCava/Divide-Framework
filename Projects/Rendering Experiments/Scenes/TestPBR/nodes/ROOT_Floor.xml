@@ -1,24 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
-<halfExtent x="20" y="0.25" z="20"/>
+<halfExtent x="20" y="0.25" z="20" />
 <model>BOX_3D</model>
-<BOX_3D/>
+<BOX_3D />
 <TRANSFORM>
     <Transform>
-        <position x="0" y="-0.25" z="0"/>
-        <orientation x="0" y="0" z="0"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="0" y="-0.25" z="0" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />
 <RENDERING>
     <Material>
         <version>1</version>
         <shadingMode>PBR_MR</shadingMode>
-        <colour r="0.5" g="0.5" b="0.5" a="1"/>
-        <emissive r="0" g="0" b="0"/>
-        <ambient r="0" g="0" b="0"/>
+        <colour r="0.5" g="0.5" b="0.5" a="1" />
+        <emissive r="0" g="0" b="0" />
+        <ambient r="0" g="0" b="0" />
         <metallic>0</metallic>
         <roughness>0.9</roughness>
         <doubleSided>false</doubleSided>
