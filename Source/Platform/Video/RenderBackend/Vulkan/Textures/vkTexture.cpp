@@ -911,7 +911,7 @@ namespace Divide
         }
         DIVIDE_GPU_ASSERT(_depth >= maxDepth);
 
-        if (_stagingBuffer == nullptr)
+        if (_stagingBuffer == nullptr || _stagingBuffer->_allocInfo.size < totalSize)
         {
             _stagingBuffer = VKUtil::createStagingBuffer(totalSize, resourceName().c_str(), false);
         }

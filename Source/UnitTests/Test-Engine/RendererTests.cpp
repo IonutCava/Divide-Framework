@@ -2772,6 +2772,249 @@ namespace Divide
         }
     }
 
+    namespace
+    {
+        constexpr const char* FONT_TEST_FONT = "assets/GUI/fonts/DroidSerif-Regular.ttf";
+
+        struct FontCapture
+        {
+            vector<FONSvert> _verts;
+            vector<U8> _atlas;
+            I32 _atlasFullErrors = 0;
+            I32 _width = 0;
+            I32 _height = 0;
+        };
+
+        FONScontext* CreateFontCaptureContext( FontCapture& capture, const I32 size )
+        {
+            capture._width = size;
+            capture._height = size;
+            capture._atlas.assign( to_size( size ) * to_size( size ), 0u );
+
+            FONSparams params{};
+            params.width = size;
+            params.height = size;
+            params.userPtr = &capture;
+            params.renderCreate = []( void*, int, int ) { return 1; };
+            params.renderResize = []( void* userPtr, const int width, const int height )
+            {
+                FontCapture& state = *static_cast<FontCapture*>( userPtr );
+                state._width = width;
+                state._height = height;
+                state._atlas.assign( to_size( width ) * to_size( height ), 0u );
+                return 1;
+            };
+            params.renderUpdate = []( void* userPtr, int* rect, const unsigned char* data )
+            {
+                FontCapture& state = *static_cast<FontCapture*>( userPtr );
+                for ( I32 y = rect[1]; y < rect[3]; ++y )
+                {
+                    for ( I32 x = rect[0]; x < rect[2]; ++x )
+                    {
+                        const size_t index = to_size( y ) * to_size( state._width ) + to_size( x );
+                        state._atlas[index] = data[index];
+                    }
+                }
+            };
+            params.renderDraw = []( void* userPtr, const FONSvert* verts, const int count )
+            {
+                FontCapture& state = *static_cast<FontCapture*>( userPtr );
+                state._verts.insert( state._verts.end(), verts, verts + count );
+            };
+
+            FONScontext* context = fonsCreateInternal( &params );
+            if ( context != nullptr )
+            {
+                fonsSetErrorCallback( context,
+                                      []( void* userPtr, const int error, int )
+                                      {
+                                          if ( error == FONS_ATLAS_FULL )
+                                          {
+                                              ++static_cast<FontCapture*>( userPtr )->_atlasFullErrors;
+                                          }
+                                      },
+                                      &capture );
+            }
+            return context;
+        }
+
+        F32 QuadWidth( const vector<FONSvert>& verts, const size_t firstVertex )
+        {
+            return verts[firstVertex + 1u].pos[0] - verts[firstVertex].pos[0];
+        }
+    }
+
+    TEST_CASE( "FontStash atlas grows in doubling steps up to its configured maximum", "[render_smoke][font]" )
+    {
+        static_assert( NextFontAtlasSize( Config::Font::ATLAS_INITIAL_SIZE ) == Config::Font::ATLAS_INITIAL_SIZE * 2 );
+        static_assert( NextFontAtlasSize( Config::Font::ATLAS_MAX_SIZE ) == Config::Font::ATLAS_MAX_SIZE );
+        static_assert( Config::Font::ATLAS_INITIAL_SIZE <= Config::Font::ATLAS_MAX_SIZE );
+
+        I32 size = Config::Font::ATLAS_INITIAL_SIZE;
+        for ( U8 steps = 0u; steps < 16u && NextFontAtlasSize( size ) != size; ++steps )
+        {
+            const I32 next = NextFontAtlasSize( size );
+            CHECK( next > size );
+            CHECK( next <= Config::Font::ATLAS_MAX_SIZE );
+            size = next;
+        }
+        CHECK( size == Config::Font::ATLAS_MAX_SIZE );
+        CHECK( NextFontAtlasSize( Config::Font::ATLAS_MAX_SIZE - 1 ) == Config::Font::ATLAS_MAX_SIZE );
+    }
+
+    TEST_CASE( "FontStash reports a full atlas and draws the glyphs again after it grows", "[render_smoke][font]" )
+    {
+        FontCapture capture;
+        FONScontext* context = CreateFontCaptureContext( capture, 64 );
+        REQUIRE( context != nullptr );
+        const I32 font = fonsAddFont( context, "serif", FONT_TEST_FONT );
+        REQUIRE( font != FONS_INVALID );
+
+        fonsClearState( context );
+        fonsSetFont( context, font );
+        fonsSetSize( context, 48.f );
+        fonsSetColour( context, 255u, 255u, 255u, 255u );
+
+        constexpr const char* text = "Wqgy";
+        fonsDrawText( context, 4.f, 60.f, text, nullptr );
+        CHECK( capture._atlasFullErrors > 0 );
+        CHECK( capture._verts.size() < 6u * 4u );
+
+        I32 width = 0;
+        I32 height = 0;
+        fonsGetAtlasSize( context, &width, &height );
+        REQUIRE( width == 64 );
+        for ( I32 size = width; size < Config::Font::ATLAS_MAX_SIZE; size = NextFontAtlasSize( size ) )
+        {
+            REQUIRE( fonsExpandAtlas( context, NextFontAtlasSize( size ), NextFontAtlasSize( size ) ) == 1 );
+        }
+        fonsGetAtlasSize( context, &width, &height );
+        CHECK( width == Config::Font::ATLAS_MAX_SIZE );
+        CHECK( height == Config::Font::ATLAS_MAX_SIZE );
+
+        capture._verts.clear();
+        capture._atlasFullErrors = 0;
+        fonsDrawText( context, 4.f, 60.f, text, nullptr );
+        CHECK( capture._atlasFullErrors == 0 );
+        CHECK( capture._verts.size() == 6u * 4u );
+
+        fonsDeleteInternal( context );
+    }
+
+    TEST_CASE( "FontStash snaps every glyph quad to whole pixels", "[render_smoke][font]" )
+    {
+        FontCapture capture;
+        FONScontext* context = CreateFontCaptureContext( capture, Config::Font::ATLAS_INITIAL_SIZE );
+        REQUIRE( context != nullptr );
+        const I32 font = fonsAddFont( context, "serif", FONT_TEST_FONT );
+        REQUIRE( font != FONS_INVALID );
+
+        fonsClearState( context );
+        fonsSetFont( context, font );
+        fonsSetSize( context, 14.f );
+        fonsSetColour( context, 10u, 20u, 30u, 128u );
+
+        constexpr const char* text = "Score: A - 0 [Limit: 3]";
+        const size_t glyphCount = std::string_view{ text }.size();
+
+        vector<F32> firstQuadWidths;
+        for ( const F32 offset : { 0.f, 0.25f, 0.5f, 0.75f } )
+        {
+            capture._verts.clear();
+            fonsDrawText( context, 60.f + offset, 83.f + offset, text, nullptr );
+            REQUIRE( capture._verts.size() > 0u );
+            REQUIRE( capture._verts.size() % 6u == 0u );
+            CHECK( capture._verts.size() <= glyphCount * 6u );
+
+            for ( const FONSvert& vertex : capture._verts )
+            {
+                CAPTURE( offset );
+                CHECK( vertex.pos[0] == std::floor( vertex.pos[0] ) );
+                CHECK( vertex.pos[1] == std::floor( vertex.pos[1] ) );
+                CHECK( vertex.colours[0] == 10u );
+                CHECK( vertex.colours[1] == 20u );
+                CHECK( vertex.colours[2] == 30u );
+                CHECK( vertex.colours[3] == 128u );
+            }
+            firstQuadWidths.push_back( QuadWidth( capture._verts, 0u ) );
+        }
+
+        for ( const F32 width : firstQuadWidths )
+        {
+            CHECK( width == firstQuadWidths.front() );
+        }
+
+        fonsDeleteInternal( context );
+    }
+
+    TEST_CASE( "FontStash letter spacing widens text and never counts as blur", "[render_smoke][font]" )
+    {
+        FontCapture capture;
+        FONScontext* context = CreateFontCaptureContext( capture, Config::Font::ATLAS_INITIAL_SIZE );
+        REQUIRE( context != nullptr );
+        const I32 font = fonsAddFont( context, "serif", FONT_TEST_FONT );
+        REQUIRE( font != FONS_INVALID );
+
+        fonsClearState( context );
+        fonsSetFont( context, font );
+        fonsSetSize( context, 14.f );
+        fonsSetColour( context, 255u, 255u, 255u, 255u );
+
+        constexpr const char* text = "Spacing";
+        const F32 plainEnd = fonsDrawText( context, 0.f, 20.f, text, nullptr );
+        fonsSetSpacing( context, 3.f );
+        const F32 spacedEnd = fonsDrawText( context, 0.f, 20.f, text, nullptr );
+        CHECK( spacedEnd > plainEnd );
+
+        // A glyph rasterised with blur zero is not the same glyph as one rasterised with blur
+        capture._verts.clear();
+        fonsSetSpacing( context, 0.f );
+        fonsSetBlur( context, 0.f );
+        fonsDrawText( context, 0.f, 20.f, "H", nullptr );
+        REQUIRE( capture._verts.size() == 6u );
+        const F32 sharpWidth = QuadWidth( capture._verts, 0u );
+        capture._verts.clear();
+        fonsSetBlur( context, 3.f );
+        fonsDrawText( context, 0.f, 20.f, "H", nullptr );
+        REQUIRE( capture._verts.size() == 6u );
+        CHECK( QuadWidth( capture._verts, 0u ) > sharpWidth );
+
+        fonsDeleteInternal( context );
+    }
+
+    TEST_CASE( "FontStash rasterises glyphs into the atlas with full coverage in the stems", "[render_smoke][font]" )
+    {
+        FontCapture capture;
+        FONScontext* context = CreateFontCaptureContext( capture, Config::Font::ATLAS_INITIAL_SIZE );
+        REQUIRE( context != nullptr );
+        const I32 font = fonsAddFont( context, "serif", FONT_TEST_FONT );
+        REQUIRE( font != FONS_INVALID );
+
+        fonsClearState( context );
+        fonsSetFont( context, font );
+        fonsSetSize( context, 14.f );
+        fonsDrawText( context, 10.f, 30.f, "Hl", nullptr );
+
+        // The atlas starts with a 2x2 white rectangle in its corner for debug drawing; it is not a glyph
+        U32 inked = 0u;
+        U8 peak = 0u;
+        for ( size_t index = 0u; index < capture._atlas.size(); ++index )
+        {
+            const size_t x = index % to_size( capture._width );
+            const size_t y = index / to_size( capture._width );
+            if ( x < 2u && y < 2u )
+            {
+                continue;
+            }
+            inked += capture._atlas[index] > 0u ? 1u : 0u;
+            peak = std::max( peak, capture._atlas[index] );
+        }
+        CHECK( inked > 20u );
+        CHECK( peak >= 200u );
+
+        fonsDeleteInternal( context );
+    }
+
     TEST_CASE( "Immediate draws retain independent uniforms until their frame is flushed", "[render_smoke][uniforms][editor]" )
     {
         UniformDataSnapshots snapshots{ 2u };
