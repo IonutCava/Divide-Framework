@@ -250,16 +250,50 @@ task. So a message sent during a tick reaches its receiver one AI tick later.
   is skipped, so deleting a unit's node, for example with the editor's delete
   action, cannot leave a dangling sender. Entities are destroyed outside
   `AIManager::update`, through the scene graph's deferred node deletion.
-- Deleting a unit's node does not unregister its `AIEntity` from its team.
-  Scenes must unregister units before deleting them, as
-  `WarScene::removeUnits` does.
+- A destroyed entity removes itself from its team, so deleting a unit's node
+  also leaves the team's member map. A destroyed team clears the team pointer
+  of every live entity that still points at it, including entities that left
+  the team earlier, through `AIEntity::ReleaseTeam`.
 - An entity removed from its team stops running `processInput`, so messages
   queued to it after that are never handled. They are freed with the entity.
-- The inbox covers messages only. `WarSceneAIProcessor` still shares state
-  across entity tasks without synchronization: the static
-  `_globalWorkingMemory`, unit attributes written by attackers, the team member
-  maps iterated while `DIE` removes a member, and the flag node reparented in
-  `DIE`.
+
+After the three parallel phases, `AIManager::update` runs
+`AIProcessor::postUpdate` for every team member, one entity at a time, on the
+thread that called `AIManager::update`. Each phase runs every member once.
+During the parallel phases an entity may change only its own processor, its
+own unit and node, and its own agent in the team's crowd, and send messages.
+It may read other entities, their units and state shared between entities, but
+not change them. The per-agent `DivideDtCrowd::setMoveTarget` that
+`AIEntity::updateDestination` uses writes only that agent's crowd slot; the
+crowd-wide target is set only by the overload without an agent ID, which
+nothing calls today, so an agent that joins a crowd starts without a target
+until its processor sets one. Joining a crowd adds an agent to the team's
+shared crowd, so an entity without one calls `AIEntity::resetCrowd` in its
+`postUpdate`.
+Damage to another unit, deaths, team membership, shared counters and
+scene-graph changes such as reparenting a node are recorded on the processor
+and applied in `postUpdate`. `postUpdate` may remove its own entity from the
+team with `AITeam::removeTeamMember`. It must not call
+`AIManager::registerEntity` or `unregisterEntity`, which lock the manager's
+update mutex that `AIManager::update` holds.
+
+`WarSceneAIProcessor` follows this contract:
+
+- `WarScene` registers `WarSceneAIProcessor::BeginTick` as the manager's scene
+  callback. It runs before the parallel phases and publishes each team's alive
+  count, taken from its member count, and each flag's world position for the
+  tick. It also reports a wiped out team to the score callback. During the
+  parallel phases the static `_globalWorkingMemory` is read only.
+- Attacks, deaths, flag capture, scoring, flag return and flag retriever counts
+  are applied in `postUpdate`, in team and member order. Once a flag was
+  captured, scored, returned or dropped in a pass, later captures and returns
+  of that flag in the same pass are dropped. A flag the other team carries is
+  never returned.
+- `WarScene::onNodeDestroyInternal`, the scene's hook for a node that is being
+  destroyed, calls `WarSceneAIProcessor::OnUnitDestroyed` for a unit node. It
+  drops the flag the unit carries at its position and removes the unit from
+  every other unit's sensors, target and unit map, and from the flag carriers.
+  Deleting a flag node is not handled.
 
 For mapped buffers, uploads, resource retirement, or backend queue changes,
 also read [GPU resources](gpu-resources.md).

@@ -968,8 +968,8 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                 _ignoreAlphaChannelTransparency = true;
                 Console::warnfn(LOCALE_STR("WARN_IMAGETOOLS_RGB_FORMAT"), fullPath);
             }
-            // Grey-plus-alpha opacity keeps its alpha in the alpha channel, as in the DDS cache copy
-            expandGreyAlpha = n == 2 && options._alphaChannelTransparency && !options._isNormalMap;
+            // Grey-plus-alpha loads as grey, grey, grey, alpha: the layout of its DDS cache copy
+            expandGreyAlpha = n == 2;
         }
     }
 
@@ -1158,6 +1158,12 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             case STBI_rgb        : pixelLayout = STBIR_RGB;      break;
             case STBI_rgb_alpha  : pixelLayout = STBIR_RGBA;     break;
         };
+
+        // Expanded grey-plus-alpha data filters each channel independently, as its two-channel source did
+        if ( expandGreyAlpha && !options._alphaChannelTransparency )
+        {
+            pixelLayout = STBIR_4CHANNEL;
+        }
 
         if ( data16Bit != nullptr)
         {

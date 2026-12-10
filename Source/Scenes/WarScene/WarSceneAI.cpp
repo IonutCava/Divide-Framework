@@ -176,6 +176,14 @@ bool WarScene::initializeAI(bool /*continueOnErrors*/) {
     _faction[0]->addEnemyTeam(_faction[1]->teamID());
     _faction[1]->addEnemyTeam(_faction[0]->teamID());
 
+    _aiManager->setSceneCallback([this]()
+    {
+        if (_faction[0] != nullptr && _faction[1] != nullptr)
+        {
+            AI::WarSceneAIProcessor::BeginTick(*_faction[0], *_faction[1]);
+        }
+    });
+
     //if (addUnits()) 
     {
         //_sceneGraph->findNode("Soldier1")->setActive(false);
@@ -185,6 +193,28 @@ bool WarScene::initializeAI(bool /*continueOnErrors*/) {
     }
 
     //return false;
+}
+
+void WarScene::onNodeDestroyInternal(SceneGraphNode& node)
+{
+    for (vector<SceneGraphNode*>& army : _armyNPCs)
+    {
+        const auto it = eastl::find(army.begin(), army.end(), &node);
+        if (it == army.end())
+        {
+            continue;
+        }
+
+        army.erase(it);
+        const UnitComponent* unitComponent = node.get<UnitComponent>();
+        const std::shared_ptr<NPC> npc = unitComponent != nullptr ? unitComponent->getUnit<NPC>() : nullptr;
+        if (npc != nullptr && npc->getAIEntity() != nullptr)
+        {
+            DIVIDE_ASSERT(!_aiManager->updating(), "WarScene error: units must not be destroyed during the AI update");
+            AI::WarSceneAIProcessor::OnUnitDestroyed(*npc->getAIEntity());
+        }
+        return;
+    }
 }
 
 bool WarScene::removeUnits()
@@ -459,6 +489,7 @@ bool WarScene::resetUnits() {
 
 bool WarScene::deinitializeAI(bool /*continueOnErrors*/) {
     _aiManager->pauseUpdate(true);
+    _aiManager->setSceneCallback({});
     if (removeUnits())
     {
         for (U8 i = 0; i < 2; ++i)
