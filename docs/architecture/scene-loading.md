@@ -476,6 +476,42 @@ Known exceptions to this rule:
 - `Scene::flushDirtySceneData()` runs inside the update and performs one-time
   vegetation instance finalization (`Vegetation::finalizeInstance()`).
 
+## Node event notifications
+
+Components queue `ECS::CustomEvent`s on their node (`SceneGraphNode::SendEvent`), and
+`SceneGraph::sceneUpdate` drains each queued node once per fixed update step
+(`SceneGraphNode::processEvents`, a parallel pass). This is the contract for what a drained event
+may cost (`Source/Graphs/Headers/SceneNodeNotifications.h`):
+
+- `NotificationsForEvent` maps every event type to the notifications it raises:
+  `SPATIAL_CHANGED` (bounds, animation, and the `ACTIVE`/`LOADING` flags),
+  `POSE_INTERPOLATES` and `MOVED` (a transform change), and `SHADER_READY`
+  (`NewShaderReady`). Every event type is listed in the unit test, so a new type fails
+  `Every node event type has a declared notification` until its notifications are decided.
+- Notifications accumulate in `NodeNotifications` while the node's events drain and apply once
+  afterwards: `onNodeMoved`, `onNodeShaderReady`, then `onNodeSpatialChange`. A node therefore
+  gets at most one spatial change per step however many events asked, and
+  `POSE_INTERPOLATES` is the OR of its events. A frame that runs several fixed steps still
+  processes a node once per step, because each step is a distinct simulated pose.
+- A ready shader moves nothing. `SceneGraph::onNodeShaderReady` refreshes world AO, probes and
+  the shadow volume of a shadow caster (the node now draws into shadow maps built without it),
+  and nothing else: no collision walk (`SceneGraphNode::updateCollisions`), no
+  `Scene::onNodeSpatialChange` dirty-flush or editor gizmo refresh. Hundreds of shaders arriving
+  after load must not cost spatial work.
+- The pass changes no graph structure and loads nothing; it only records invalidations that
+  render, probes and the intersection pass consume later in the same frame.
+- Inspection: in smoke perf mode (`-PerfMode`, `RenderSmokeTest::PerfModeRequested()`),
+  `SceneGraph::frameEnded` logs `[PerfMetrics] sceneGraph presents= updates= eventNodes=
+  shaderReady= spatialRequests= spatialProcessed= collisionWalks= collisionNodesVisited=
+  eventQueueMS total= max=` every `Config::SmokeCapture::SCENE_GRAPH_STATS_INTERVAL_PRESENTS`
+  (8) presents that drained at least one node. Outside perf mode the counters are not
+  incremented at all, so ordinary runs pay nothing for them. `eventNodes` is
+  nodes drained, `shaderReady` the raw ready events, `spatialRequests` the events that asked
+  for a spatial change and `spatialProcessed` the calls made after coalescing;
+  `collisionWalks` and `collisionNodesVisited` are the rigid-body collision walks and the nodes
+  they touched; `eventQueueMS` is the wall time of the drain pass per update (`max` is the
+  slowest single update). Budget: a shader becoming ready adds no `collisionWalks`.
+
 ## XML backend
 
 Implemented: scene, config, key binding, project manager, and editor XML go through `XML::Document` and `XML::Node` in `Source/Utility/Headers/XMLNode.h`, backed by pugixml, per [ADR 0004](../decisions/0004-xml-backend.md). Serializers take a `const XML::Node&` and write into it or read from it; headers forward-declare `XML::Node`.
