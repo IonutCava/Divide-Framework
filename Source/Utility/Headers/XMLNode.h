@@ -83,6 +83,8 @@ namespace Divide::XML
         [[nodiscard]] std::string_view name() const noexcept;
         // The element's first text or CDATA child, or an empty view.
         [[nodiscard]] std::string_view text() const noexcept;
+        // The text when this node is valid, otherwise the fallback.
+        [[nodiscard]] std::string_view textOr( std::string_view fallback ) const noexcept { return valid() ? text() : fallback; }
 
         // The first child element with this name, or an invalid node.
         [[nodiscard]] Node child( std::string_view name ) const noexcept;
@@ -93,6 +95,8 @@ namespace Divide::XML
         // The range keeps a view of the name, so the name must outlive the loop.
         [[nodiscard]] ChildRange children() const noexcept;
         [[nodiscard]] ChildRange children( std::string_view name ) const noexcept;
+        // The first child element, or an invalid node when there is none.
+        [[nodiscard]] Node firstChild() const noexcept;
 
         [[nodiscard]] std::optional<std::string_view> attribute( std::string_view name ) const noexcept;
 
@@ -109,6 +113,8 @@ namespace Divide::XML
         Node appendChild( std::string_view name ) const;
         // The first child element with this name, appended if there is none.
         Node ensureChild( std::string_view name ) const;
+        // Appends a deep copy of source, which may belong to another document.
+        Node appendCopy( const Node& source ) const;
         bool setText( std::string_view text ) const;
         template<ScalarValue T>
         bool setValue( T value ) const;
@@ -116,6 +122,15 @@ namespace Divide::XML
         bool setAttribute( std::string_view name, std::string_view value ) const;
         template<ScalarValue T>
         bool setAttribute( std::string_view name, T value ) const;
+        // Tagged scalars, such as angles, read and write their underlying value.
+        template<ScalarValue T, typename Tag>
+        [[nodiscard]] primitiveWrapper<T, Tag> value( const primitiveWrapper<T, Tag> fallback ) const noexcept { return value( fallback.value ); }
+        template<ScalarValue T, typename Tag>
+        [[nodiscard]] primitiveWrapper<T, Tag> attribute( const std::string_view name, const primitiveWrapper<T, Tag> fallback ) const noexcept { return attribute( name, fallback.value ); }
+        template<ScalarValue T, typename Tag>
+        bool setValue( const primitiveWrapper<T, Tag> value ) const { return setValue( value.value ); }
+        template<ScalarValue T, typename Tag>
+        bool setAttribute( const std::string_view name, const primitiveWrapper<T, Tag> value ) const { return setAttribute( name, value.value ); }
         bool appendComment( std::string_view text ) const;
         bool removeChild( const Node& child ) const;
 
@@ -202,8 +217,9 @@ namespace Divide::XML
         [[nodiscard]] KeyCase keyCase() const noexcept { return _keyCase; }
 
         // Parse into a new document and replace this one only on success. On failure this document is unchanged,
-        // and the error is logged once with ERROR_XML_INVALID_FILE, naming the line and column.
-        [[nodiscard]] bool load( const ResourcePath& path, Whitespace whitespace );
+        // and the error is logged once with ERROR_XML_INVALID_FILE, naming the line and column. With errorOut, the
+        // error is written there instead of logged, for callers that run without the engine's localization.
+        [[nodiscard]] bool load( const ResourcePath& path, Whitespace whitespace, string* errorOut = nullptr );
         [[nodiscard]] bool parse( std::string_view text, Whitespace whitespace, std::string_view sourceName );
 
         [[nodiscard]] bool save( const ResourcePath& path, Indent indent ) const;
@@ -217,6 +233,11 @@ namespace Divide::XML
         std::unique_ptr<pugi::xml_document> _document;
         KeyCase _keyCase{ KeyCase::SENSITIVE };
     };
+
+    inline Node Node::firstChild() const noexcept
+    {
+        return *children().begin();
+    }
 
     template<typename T> requires std::is_integral_v<T> && ( !std::is_same_v<T, bool> )
     bool ParseValue( std::string_view text, T& valueOut ) noexcept

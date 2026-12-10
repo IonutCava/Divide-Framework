@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "Utility/Headers/XMLNode.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 
@@ -754,13 +755,15 @@ namespace Divide
         Material* instanceMaterial = Get( instance );
         REQUIRE( instanceMaterial->ignoreXMLData() == !allowXMLOverrides );
 
-        boost::property_tree::ptree overrides;
-        overrides.put( "Material.version", 1u );
-        overrides.put( "Material.specular.<xmlattr>.r", 0.f );
-        overrides.put( "Material.specular.<xmlattr>.g", 0.f );
-        overrides.put( "Material.specular.<xmlattr>.b", 0.f );
-        overrides.put( "Material.doubleSided", true );
-        instanceMaterial->loadFromXML( "Material", overrides );
+        XML::Document overrides;
+        const XML::Node overrideMaterial = overrides.root().appendChild( "Material" );
+        overrideMaterial.appendChild( "version" ).setValue( 1u );
+        const XML::Node specular = overrideMaterial.appendChild( "specular" );
+        specular.setAttribute( "r", 0.f );
+        specular.setAttribute( "g", 0.f );
+        specular.setAttribute( "b", 0.f );
+        overrideMaterial.appendChild( "doubleSided" ).setValue( true );
+        instanceMaterial->loadFromXML( overrideMaterial );
         CHECK( instanceMaterial->properties().specular() == float3{allowXMLOverrides ? 0.f : 1.f} );
         CHECK( instanceMaterial->properties().doubleSided() == allowXMLOverrides );
         CHECK( sourceMaterial->ignoreXMLData() );
@@ -842,17 +845,19 @@ namespace Divide
         Material material{ ResourceDescriptor<Material>{ "alpha-tested-xml-test" } };
         material.properties().alphaTested( true );
 
-        boost::property_tree::ptree tree;
-        material.saveToXML( "Material", tree );
-        CHECK( tree.get<bool>( "Material.alphaTested", false ) );
+        XML::Document tree;
+        const XML::Node savedMaterial = tree.root().appendChild( "Material" );
+        material.saveToXML( savedMaterial );
+        CHECK( savedMaterial.child( "alphaTested" ).value( false ) );
 
         Material loaded{ ResourceDescriptor<Material>{ "alpha-tested-xml-load-test" } };
-        loaded.loadFromXML( "Material", tree );
+        loaded.loadFromXML( savedMaterial );
         CHECK( loaded.properties().overrides().alphaTested() );
 
-        boost::property_tree::ptree legacy;
-        legacy.put( "Material.version", tree.get<size_t>( "Material.version" ) );
-        loaded.loadFromXML( "Material", legacy );
+        XML::Document legacy;
+        const XML::Node legacyMaterial = legacy.root().appendChild( "Material" );
+        legacyMaterial.appendChild( "version" ).setValue( savedMaterial.child( "version" ).value<size_t>( 0u ) );
+        loaded.loadFromXML( legacyMaterial );
         CHECK( loaded.properties().overrides().alphaTested() );
     }
 
@@ -873,18 +878,20 @@ namespace Divide
         material.properties().specularAntiAliasing( true );
         CHECK_FALSE( needsNewShader() );
 
-        boost::property_tree::ptree tree;
-        material.saveToXML( "Material", tree );
-        CHECK( tree.get<bool>( "Material.specularAntiAliasing", false ) );
+        XML::Document tree;
+        const XML::Node savedMaterial = tree.root().appendChild( "Material" );
+        material.saveToXML( savedMaterial );
+        CHECK( savedMaterial.child( "specularAntiAliasing" ).value( false ) );
 
         Material loaded{ ResourceDescriptor<Material>{ "specular-aa-load-test" } };
-        loaded.loadFromXML( "Material", tree );
+        loaded.loadFromXML( savedMaterial );
         CHECK( loaded.properties().specularAntiAliasing() );
 
         // A file saved before the setting existed keeps whatever the material already had.
-        boost::property_tree::ptree legacy;
-        legacy.put( "Material.version", tree.get<size_t>( "Material.version" ) );
-        loaded.loadFromXML( "Material", legacy );
+        XML::Document legacy;
+        const XML::Node legacyMaterial = legacy.root().appendChild( "Material" );
+        legacyMaterial.appendChild( "version" ).setValue( savedMaterial.child( "version" ).value<size_t>( 0u ) );
+        loaded.loadFromXML( legacyMaterial );
         CHECK( loaded.properties().specularAntiAliasing() );
 
         material.properties().specularAntiAliasing( false );
@@ -922,6 +929,35 @@ namespace Divide
         // The opaque display pass reads the roughness its pre-pass wrote. Alpha-tested geometry has no pre-pass.
         CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, false ) );
         CHECK( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, true ) );
+    TEST_CASE( "Material render states round-trip through indexed State elements", "[materials][xml]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "render-state-xml-test" } };
+        RenderStateBlock opaque{};
+        opaque._zBias = 1.5f;
+        RenderStateBlock masked{};
+        masked._zBias = -2.f;
+        masked._colourWrite.b[1] = U8_ZERO;
+        material.setRenderStateBlock( opaque, RenderStage::DISPLAY, RenderPassType::MAIN_PASS );
+        material.setRenderStateBlock( masked, RenderStage::SHADOW, RenderPassType::MAIN_PASS );
+        material.setRenderStateBlock( opaque, RenderStage::REFLECTION, RenderPassType::MAIN_PASS );
+
+        XML::Document saved;
+        const XML::Node savedMaterial = saved.root().appendChild( "Material" );
+        material.saveToXML( savedMaterial );
+
+        vector<U32> stateIndices;
+        for ( const XML::Node state : savedMaterial.child( "RenderStates" ).children( "State" ) )
+        {
+            stateIndices.push_back( state.attribute<U32>( "index", U32_MAX ) );
+        }
+        CHECK( stateIndices == vector<U32>{ 0u, 1u } );
+
+        Material loaded{ ResourceDescriptor<Material>{ "render-state-xml-test" } };
+        loaded.loadFromXML( savedMaterial );
+
+        XML::Document resaved;
+        loaded.saveToXML( resaved.root().appendChild( "Material" ) );
+        CHECK( resaved.toString( XML::Indent::TAB ) == saved.toString( XML::Indent::TAB ) );
     }
 
     TEST_CASE( "Alpha-to-coverage is limited to multisampled targets of alpha-tested passes", "[materials][alpha_test]" )

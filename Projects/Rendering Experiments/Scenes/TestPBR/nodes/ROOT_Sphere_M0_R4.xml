@@ -4,23 +4,23 @@
 <radius>0.42</radius>
 <resolution>48</resolution>
 <model>SPHERE_3D</model>
-<SPHERE_3D/>
+<SPHERE_3D />
 <TRANSFORM>
     <Transform>
-        <position x="3.4" y="0.9" z="0"/>
-        <orientation x="0" y="0" z="0"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="3.4" y="0.9" z="0" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />
 <RENDERING>
     <World__AO__Participation>2</World__AO__Participation>
     <Material>
         <version>1</version>
         <shadingMode>PBR_MR</shadingMode>
-        <colour r="0.6" g="0.02" b="0.02" a="1"/>
-        <emissive r="0" g="0" b="0"/>
-        <ambient r="0" g="0" b="0"/>
+        <colour r="0.6" g="0.02" b="0.02" a="1" />
+        <emissive r="0" g="0" b="0" />
+        <ambient r="0" g="0" b="0" />
         <metallic>0</metallic>
         <roughness>0.6667</roughness>
         <doubleSided>false</doubleSided>

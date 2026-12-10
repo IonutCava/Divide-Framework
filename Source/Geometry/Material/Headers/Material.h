@@ -247,8 +247,8 @@ class Material final : public CachedResource {
         void baseColour(const FColour4& colour) noexcept;
 
     protected:
-        void saveToXML(const std::string& entryName, boost::property_tree::ptree& pt) const;
-        void loadFromXML(const std::string& entryName, const boost::property_tree::ptree& pt);
+        void saveToXML( const XML::Node& node ) const;
+        void loadFromXML( const XML::Node& node );
     };
 
     struct TextureInfo 
@@ -348,8 +348,8 @@ class Material final : public CachedResource {
     void addShaderDefine(const string& define, bool addPrefix = true);
     /// Adds or removes an extra define (ShaderType::COUNT = all stages). Requests new shaders only if the set changed.
     bool setShaderDefine(ShaderType type, const string& define, bool enabled, bool addPrefix = true);
-    void saveToXML( const std::string& entryName, boost::property_tree::ptree& pt) const;
-    void loadFromXML( const std::string& entryName, const boost::property_tree::ptree& pt);
+    void saveToXML( const XML::Node& node ) const;
+    void loadFromXML( const XML::Node& node );
 
     PROPERTY_RW(Properties, properties);
     PROPERTY_RW(ShaderData, baseShaderData);
@@ -413,11 +413,11 @@ class Material final : public CachedResource {
 
     [[nodiscard]] const ShaderProgramInfo& shaderInfo(RenderStagePass renderStagePass) const;
 
-    void saveRenderStatesToXML(const std::string& entryName, boost::property_tree::ptree& pt) const;
-    void loadRenderStatesFromXML(const std::string& entryName, const boost::property_tree::ptree& pt);
+    void saveRenderStatesToXML( const XML::Node& node ) const;
+    void loadRenderStatesFromXML( const XML::Node& node );
 
-    void saveTextureDataToXML(const std::string& entryName, boost::property_tree::ptree& pt) const;
-    void loadTextureDataFromXML(const std::string& entryName, const boost::property_tree::ptree& pt);
+    void saveTextureDataToXML( const XML::Node& node ) const;
+    void loadTextureDataFromXML( const XML::Node& node );
 
     bool setTextureLocked(TextureSlot textureUsageSlot,
                           Handle<Texture> texture,
