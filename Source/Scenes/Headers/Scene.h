@@ -223,10 +223,10 @@ class Scene : public Resource, public PlatformContextComponent {
 
 #pragma region Entity Management
                       void            addMusic(MusicType type, const std::string_view name, const ResourcePath& srcFile);
-        [[nodiscard]] SceneGraphNode* addSky(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
-        [[nodiscard]] SceneGraphNode* addInfPlane(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
-        [[nodiscard]] SceneGraphNode* addWater(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
-                      void            addTerrain(SceneGraphNode* parentNode, const boost::property_tree::ptree& pt, const Str<64>& nodeName = "");
+        [[nodiscard]] SceneGraphNode* addSky(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
+        [[nodiscard]] SceneGraphNode* addInfPlane(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
+        [[nodiscard]] SceneGraphNode* addWater(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
+                      void            addTerrain(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addParticleEmitter(std::string_view name,
                                                          std::shared_ptr<ParticleData> data,
                                                          SceneGraphNode* parentNode,
@@ -315,6 +315,8 @@ class Scene : public Resource, public PlatformContextComponent {
         void       onNodeMoved(const SceneGraphNode& node);
         void       onNodeSpatialChange(const SceneGraphNode& node);
         void       onNodeDestroy(SceneGraphNode* node);
+        /// Runs on the thread destroying the node, before its components and children are destroyed
+        virtual void onNodeDestroyInternal(SceneGraphNode& node);
         void       loadAsset(const XML::SceneNode& sceneNode, SceneGraphNode* parent, U64 xmlLoadPath);
 
         /// Draw debug entities

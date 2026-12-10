@@ -424,4 +424,15 @@ TEST_CASE( "Stringstream Test", "[string_tests]" )
     CHECK_EQUAL(result1, string(input));
 }
 
+TEST_CASE( "Node file names keep parentheses and leading digits that element names replace", "[string_tests][xml]" )
+{
+    CHECK( Util::MakeFileNameSafe( "ROOT_Emitter(1)" ) == "ROOT_Emitter(1)" );
+    CHECK( Util::MakeFileNameSafe( "1st node_Box 2" ) == "1st__node_Box__2" );
+    CHECK( Util::MakeXMLSafe( "Emitter(1)" ) == "Emitter__1__" );
+    CHECK( Util::MakeXMLSafe( "1st" ) == "_1st" );
+
+    // Callers append ".xml" after sanitising, because the sanitiser replaces '.'.
+    CHECK( Util::MakeFileNameSafe( "ROOT_Emitter(1).xml" ) == "ROOT_Emitter(1)__xml" );
+}
+
 } //namespace Divide

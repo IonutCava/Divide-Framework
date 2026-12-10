@@ -90,6 +90,11 @@ namespace Divide
             template <typename T> requires std::is_base_of_v<CachedResource, T>
             [[nodiscard]] static Handle<T> RetrieveFromCache( Handle<T> handle );
 
+            /// Adds a reference to a resource the cache holds, or returns INVALID_HANDLE if it does not hold it.
+            /// The caller must know the resource is still alive.
+            template <typename T> requires std::is_base_of_v<CachedResource, T>
+            [[nodiscard]] static Handle<T> RetainResource( const T* resource );
+
         protected:
             friend struct ResourcePoolBase;
             static void RegisterPool( ResourcePoolBase* pool );
