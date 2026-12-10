@@ -61,11 +61,8 @@ namespace Divide {
         void drawTransformToolbar( bool play );
         void drawViewportStateBorder( bool play ) const;
 
-        string _stepSecondDetail;
-        string _stepSecondTooltip;
         std::array<F32, to_base( Section::COUNT )> _sectionWidths{};
         F32 _transformToolbarHeight{ 0.f };
-        U32 _stepSecondFrames{ 0u };
     };
 } //namespace Divide
 

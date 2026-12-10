@@ -6,7 +6,7 @@
 
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 
-#include "Core/Headers/Application.h"
+#include "Core/Headers/LoopTimingData.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
@@ -101,15 +101,19 @@ namespace Divide
             ImGui::Dummy( ImVec2( 0.f, fontSize * 0.35f ) );
         }
 
-        // Moves the cursor so a section of the given width sits at fraction 0.5 (centre) or 1 (right edge) of the row, never over the previous item.
-        void AlignSection( const F32 width, const F32 fraction )
+        [[nodiscard]] F32 AlignSection( const F32 width, const F32 fraction )
         {
             const ImGuiWindow* window = ImGui::GetCurrentWindow();
             const F32 inset = ToolbarInset();
             const F32 regionMin = window->ContentRegionRect.Min.x - window->Pos.x + inset;
             const F32 regionMax = window->ContentRegionRect.Max.x - window->Pos.x - inset;
             const F32 previousEnd = ImGui::GetItemRectMax().x - window->Pos.x + ImGui::GetStyle().ItemSpacing.x * 4.f;
-            ImGui::SameLine( std::max( regionMin + (regionMax - regionMin - width) * fraction, previousEnd ) );
+            const F32 start = std::max( regionMin + (regionMax - regionMin - width) * fraction, previousEnd );
+            if ( start + width <= regionMax )
+            {
+                ImGui::SameLine( start );
+            }
+            return ImGui::GetCursorPosY();
         }
 
         // Places the next item vertically centred on a row that starts at rowTop (window coordinates).
@@ -392,13 +396,7 @@ namespace Divide
         const F32 rowHeight = fontSize * 1.78f + style.FramePadding.y * 1.2f;
         const F32 frameHeight = ImGui::GetFrameHeight();
 
-        const U32 targetFrameRate = _parent.context().app().timer().targetFrameRate();
-        if (targetFrameRate != _stepSecondFrames)
-        {
-            _stepSecondFrames = targetFrameRate;
-            _stepSecondDetail = Util::StringFormat("{} frames", targetFrameRate);
-            _stepSecondTooltip = Util::StringFormat("Advance the simulation by one second ({} frames at the target frame rate). Available while paused.", targetFrameRate);
-        }
+        static const string stepSecondDetail = Util::StringFormat("{} ticks", TICKS_PER_SECOND);
 
         ImGui::BeginGroup();
         GroupLabel("STEP", rowHeight);
@@ -409,27 +407,27 @@ namespace Divide
         }
         ImGui::SameLine();
         CentreOnRow(rowTop, rowHeight, rowHeight);
-        if (TwoLineButton("##StepSecond", ICON_FK_FAST_FORWARD " +1 s", _stepSecondDetail.c_str(), !play, _stepSecondTooltip.c_str(), rowHeight))
+        if (TwoLineButton("##StepSecond", ICON_FK_FAST_FORWARD " +1 s", stepSecondDetail.c_str(), !play, "Advance by one second of fixed simulation ticks. Available while paused.", rowHeight))
         {
-            Attorney::EditorSceneViewWindow::editorStepQueue(_parent, targetFrameRate + 1);
+            Attorney::EditorSceneViewWindow::editorStepQueue(_parent, TICKS_PER_SECOND + 1u);
         }
         ImGui::EndGroup();
 
-        AlignSection(_sectionWidths[to_base(Section::SIMULATION_CENTRE)], 0.5f);
+        const F32 playbackRowTop = AlignSection(_sectionWidths[to_base(Section::SIMULATION_CENTRE)], 0.5f);
         ImGui::BeginGroup();
-        CentreOnRow(rowTop, rowHeight, frameHeight);
+        CentreOnRow(playbackRowTop, rowHeight, frameHeight);
         if (PlayToggle(play, frameHeight))
         {
             Attorney::EditorSceneViewWindow::simulationPaused(_parent, play);
         }
         ImGui::SameLine();
         const F32 chipHeight = fontSize * 1.6f;
-        CentreOnRow(rowTop, rowHeight, chipHeight);
+        CentreOnRow(playbackRowTop, rowHeight, chipHeight);
         StateChip(play ? "Playing" : "Paused", StateColour(play), chipHeight);
         ImGui::EndGroup();
         _sectionWidths[to_base(Section::SIMULATION_CENTRE)] = ImGui::GetItemRectSize().x;
 
-        ImGui::SetCursorPosY(rowTop + rowHeight + style.ItemSpacing.y);
+        ImGui::SetCursorPosY(playbackRowTop + rowHeight + style.ItemSpacing.y);
     }
 
     void SceneViewWindow::drawTransformToolbar( const bool play )
@@ -438,7 +436,6 @@ namespace Divide
         TransformSettings settings = _parent.getTransformSettings();
         const I32 activeTool = enableGizmo ? ActiveTool(settings) : -1;
         const bool transformLocked = play || !enableGizmo;
-        const F32 rowTop = ImGui::GetCursorPosY();
         const F32 rowHeight = ImGui::GetFrameHeight();
         const F32 groupGap = ImGui::GetFontSize();
 
@@ -491,7 +488,7 @@ namespace Divide
         }
         ImGui::EndGroup();
 
-        AlignSection(_sectionWidths[to_base(Section::TRANSFORM_CENTRE)], 0.5f);
+        const F32 axisRowTop = AlignSection(_sectionWidths[to_base(Section::TRANSFORM_CENTRE)], 0.5f);
         ImGui::BeginGroup();
         GroupLabel("AXIS", rowHeight);
         if (transformLocked)
@@ -522,7 +519,7 @@ namespace Divide
         }
         PopSelectedStyle();
 
-        SectionDivider(rowTop, rowHeight);
+        SectionDivider(axisRowTop, rowHeight);
         ImGui::Checkbox("Snap", &settings.useSnap);
         const I32 snapTool = ActiveTool(settings);
         if (settings.useSnap && snapTool >= 0)
@@ -566,7 +563,7 @@ namespace Divide
 
         _parent.setTransformSettings(settings);
 
-        AlignSection(_sectionWidths[to_base(Section::TRANSFORM_RIGHT)], 1.f);
+        const F32 viewRowTop = AlignSection(_sectionWidths[to_base(Section::TRANSFORM_RIGHT)], 1.f);
         ImGui::BeginGroup();
         GroupLabel("VIEW", rowHeight);
         if (button(!play, ICON_FK_CAMERA_RETRO, "Copy the player's camera snapshot to the editor camera"))
@@ -579,7 +576,7 @@ namespace Divide
             Attorney::EditorSceneViewWindow::setEditorCamLookAt(_parent, VECTOR3_ZERO, WORLD_Z_NEG_AXIS, WORLD_Y_AXIS);
         }
 
-        SectionDivider(rowTop, rowHeight);
+        SectionDivider(viewRowTop, rowHeight);
         const bool gridEnabled = _parent.infiniteGridEnabledScene();
         PushSelectedStyle(gridEnabled);
         if (button(true, ICON_FK_TH " Grid", "Toggle the editor XZ grid on/off.\nGrid sizing is controlled in the \"Editor options\" window (under \"File\" in the menu bar)"))
