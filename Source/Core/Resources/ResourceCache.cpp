@@ -95,7 +95,6 @@ std::atomic_bool ResourceCache::s_deletionQueueDirty{ false };
 ResourcePoolBase::ResourcePoolBase(const RenderAPI api)
    : _api(api)
 {
-    ResourceCache::RegisterPool( this );
 }
 
 ResourcePoolBase::~ResourcePoolBase()

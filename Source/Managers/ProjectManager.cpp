@@ -272,6 +272,11 @@ namespace Divide
             return false;
         }
 
+        if ( loadingScene->getState() != ResourceState::RES_LOADED )
+        {
+            Attorney::SceneProjectManager::prepareLoadMainThread( loadingScene );
+        }
+
         _pendingSceneLoad = PendingSceneLoad{ ._scene = loadingScene, ._previousScene = sceneToUnload, ._unloadPrevious = unloadPrevious };
         DIVIDE_EXPECTED_CALL( _sceneLoad.begin() );
 

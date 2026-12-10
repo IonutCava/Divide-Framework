@@ -215,11 +215,12 @@ commit records the reason. The code that remained shows what a non-inline run br
 | Step | Thread |
 |---|---|
 | `ScenePool::getOrCreateScene()` (scene constructor) | main |
+| `Scene::prepareLoadMainThread()`: DEFAULT camera projection and speeds, far plane captured for the loader | main |
 | `SceneLoadState::begin()`, queue the loader task | main |
 | `Scene::load()`: scene and graph XML, `loadAsset` fan-out, sky and sun setup, input actions, `postLoad()`, the owning scene's `load()` override | one `ASSET_LOADER` thread, queued as `TaskPriority::DONT_CARE_NO_IDLE` |
 | Per root child `loadAsset` partitions and resource `Build` | `ASSET_LOADER` workers, as before |
 | Resource completion callbacks (`postLoad`, counter decrement) | main, flushed by `PlatformContextIdleCall()` each loading frame or each fixed update |
-| `unloadScene(previous)`, `postLoadMainThread()` (GUI), `setActiveScene()`, `LoadSave::loadScene()` | main, in `Project::completeSceneLoad()` |
+| `unloadScene(previous)`, `postLoadMainThread()` (GUI, scene camera placement), `setActiveScene()`, `LoadSave::loadScene()` | main, in `Project::completeSceneLoad()` |
 
 The loader runs on `ASSET_LOADER` because those threads own graphics contexts
 and `Scene::load()` already fans out over that pool. `DONT_CARE_NO_IDLE` keeps a
@@ -228,6 +229,23 @@ While `Scene::load()` waits for `_loadingTasks` on a loader thread it calls
 `TaskPool::threadWaiting()`, so a pool whose other workers are busy still makes
 progress; on the main thread (synchronous load) it services callbacks instead.
 The loader never holds a `ResourceLoadLock` while it waits.
+
+While a scene loads, other main-thread work must not touch it:
+
+- `SceneGraph::frameStarted()` and `frameEnded()` return at once unless the owning scene is
+  `RES_LOADED`, which `postLoadMainThread()` sets on the main thread. The graph's frame listener is
+  registered when the scene is constructed, so without this the main thread would walk the node
+  list, run ECS frame start and drain parent-change and deletion queues while the loader builds them.
+- ECS systems rebuild their component caches from `ECS::ComponentMonitor<U>::s_ComponentsGeneration`,
+  a per-type counter that each system compares with the last value it saw. The loading scene's
+  components are therefore picked up by its own systems after activation, however many frame starts
+  the previous scene's systems ran in between.
+- The DEFAULT utility camera is shared with the main thread (`GFXDevice::onResolutionChange()`), so
+  neither `Scene::load()` nor a scene's `load()` override reads or writes it. Scene-specific camera
+  placement goes in `postLoadMainThread()`; the loader reads the far plane from
+  `Scene::_loadCameraFarPlane`.
+- `ResourcePool<T>` registers itself with `ResourceCache` only at the end of its constructor, so
+  `ResourceCache::OnFrameStart()` on the main thread never walks a pool a loader thread is still building.
 
 ### State machine
 
@@ -285,6 +303,9 @@ applied. A synchronous switch runs the same body on the calling thread and appli
 
 ### Failure, cancellation and shutdown
 
+- A scene that is deleted without `unload()`, because its load was cancelled before it started or
+  failed before `RES_LOADING`, still releases the selection callbacks its constructor registered:
+  `Scene::~Scene()` removes any left in `_selectionCallbackIndices`.
 - A failed load (`Scene::load()` returns false, or the scene cannot be found) logs
   `ERROR_SCENE_LOAD`, unloads and deletes the half-built scene, and keeps the previous scene
   active. At startup there is none, so initialize fails with `MISSING_SCENE_DATA`.
@@ -310,7 +331,9 @@ applied. A synchronous switch runs the same body on the calling thread and appli
 
 The main thread presents a loading frame at least every `Config::Startup::LOADING_PRESENT_BUDGET_MS`
 while a scene loads. Smoke runs log `SCENE_LOAD_PRESENTS` in `events.log` (presents, load time,
-average and maximum gap, frames over budget). Re-measure after changing what the main thread does
+average and maximum gap, frames over budget). A frame counts as presented only when
+`GFXDevice::lastFramePresented()` is true, so a present the swapchain rejected (for example
+`VK_ERROR_OUT_OF_DATE_KHR`) widens the gap instead of hiding it. Re-measure after changing what the main thread does
 in a task completion callback.
 
 Measured on the development machine (AMD GPU, warm shader and texture caches, Debug-instrumentation
@@ -329,9 +352,9 @@ room for one slow completion callback (for example a large texture upload) betwe
 
 ### Known limits
 
-- The owning scene's `load()` override and `Scene::load()` change `Camera::GetUtilityCamera( DEFAULT )`.
-  During a runtime switch that camera is shared with the still-running previous scene's editor camera
-  paths; scenes should apply cameras in `onSetActive` rather than `load`.
+- While immediate uploads keep overlapping frame ends, `VK_API::frameEnded()` stops aging the whole
+  transient deletion queue (see [GPU resources](gpu-resources.md)), so upload staging buffers are kept
+  until the uploads pause. Retiring each upload batch on its own fence is not implemented.
 - The startup path is covered by the smoke harness. The runtime switch path (editor scene switch with
   `_loadInSeparateThread`) shares `runSceneLoad()` and `completeSceneLoad()` but has no smoke hook yet.
 - Project switches stay synchronous; `loadProjectInternal()` only requests an asynchronous scene load
