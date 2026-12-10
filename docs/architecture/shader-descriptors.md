@@ -325,8 +325,8 @@ and the `PostFX` and `PreRenderBatch` operator programs.
 
 ## Shader and pipeline warm-up
 
-**Status: planned; nothing is implemented yet.** Names marked *(proposed)* do
-not exist in the source, and the PR column says which change implements each
+**Status: the counters are implemented (PR-1); everything else is planned.**
+Names marked *(proposed)* do not exist in the source, and the PR column says which change implements each
 clause; update this section in that PR. The rationale and the measurements are
 in [decision 0014](../decisions/0014-shader-pipeline-warmup.md).
 
@@ -374,7 +374,7 @@ where it applies.
 
 | Clause | Implemented by |
 |---|---|
-| **Counters.** Count shader program loads and render-thread pipeline creations (hit, miss and summed milliseconds) from the splash reveal onwards, and the time the reveal waited. They are cheap atomics, work on both backends (pipeline counts stay zero on OpenGL), and print as a `WARMUP` smoke event and in `ShaderCache::LogStats`. | PR-1 |
+| **Counters.** Count shader program loads and render-thread pipeline creations (hit, miss and summed milliseconds) from the splash reveal onwards, and the time the reveal waited. They are cheap atomics, work on both backends (pipeline counts stay zero on OpenGL), and print as a `WARMUP` smoke event and in `ShaderCache::LogStats`. | PR-1, **implemented** |
 | **Pure build.** Pipeline compilation becomes a function of `(const Pipeline&, const VKRenderingSignature&)` that does not read `VKStateTracker`. A program's `PER_DRAW` layout and dynamic bindings are created when the program loads. The dirty-cache signal is atomic. No behavior change: a warm run keeps every pipeline a cache hit. | PR-2 |
 | **Record.** Each scene keeps a warm-up record at `Cache/Warmup/<BuildType>/<Backend>/<project>/<scene>.dvdwarm` *(proposed)*, outside `Cache/Shaders/`; see [Where records live](#where-records-live). It lists every program descriptor and every non-wireframe pipeline key the scene bound, in first-use order, with the fields in [Record contents](#record-contents), stored as descriptors and never as handles. It is written through `FileManagement.h` with an atomic replace on scene unload and shutdown, and merged with the previous record. An entry unseen for `Config::Shaders::WARMUP_RECORD_MAX_AGE_RUNS` *(proposed)* runs is dropped. A record with a bad header, version, size or hash is ignored, never fatal. Records stay in the local cache and are never committed. | PR-3 |
 | **Program replay.** A non-blocking, unstealable task on `ASSET_LOADER`, enqueued just before the startup scene load is requested, requests each recorded program in first-use order through `CreateResource` on `ResourceCache`, the path `ShaderComputeQueue` uses for materials but not through the queue itself, so it works during master's synchronous load and #194's asynchronous one. At most `Config::Shaders::WARMUP_MAX_PROGRAMS_IN_FLIGHT` *(proposed, default 15, the queue's `MAX_SHADER_LOADS_IN_FLIGHT`)* replayed loads are in flight, counted separately from the queue's. When a material later steps through `ShaderComputeQueue`, its descriptor hash finds the program replay already loaded, so those steps become cache hits; the queue's cap and `ShaderProgramInfo` bookkeeping do not change. Replay holds the handles until the reveal plus a few frames and until each program has settled. The details are in [Program replay](#program-replay). | PR-4 |
@@ -677,14 +677,21 @@ clock:
 
 ### Counters
 
-*(Proposed names; PR-1 implements them.)* `Warmup::Counters` in
-`Source/Platform/Video/Shaders/Headers/WarmupCounters.h` keeps relaxed atomics,
-so loader threads and the render thread record without locks or allocation.
+Implemented by `Warmup::Counters` in
+`Source/Platform/Video/Shaders/Headers/WarmupCounters.h`, reached through
+`Warmup::GetCounters()`. It keeps relaxed atomics, so loader threads and the
+render thread record without locks or allocation. The hooks are
+`ShaderProgram::load`, `RecordPipelineCreation` in `VKWrapper.cpp`,
+`Kernel::startSplashScreen` and `Kernel::onSplashScenePresented`.
 `RenderSmokeTest::Complete` writes one event before `RESULT`, and
 `ShaderCache::LogStats` repeats the same text in the shutdown console line.
-`RecordPipelineCreation` feeds the counters only for builders whose warm-up
-flag is set, which the render-thread path in `VK_API::bindPipeline` does and
-PR-5's worker priming clears, so priming never inflates the post-reveal counts.
+`RecordPipelineCreation` feeds the counters only for builders whose
+`PipelineBuilder::_countWarmup` is set, which the render-thread path in
+`VK_API::bindPipeline` does and PR-5's worker priming will clear, so priming
+never inflates the post-reveal counts. `Warmup::ClassifyPipeline` decides the
+kind from "compute" and "derived wireframe variant" alone.
+`Source/UnitTests/Test-Engine/WarmupCountersTests.cpp` covers the reveal split,
+accumulation across threads, `reset`, the classification and the line format.
 "Post reveal" counts everything after `Kernel::onSplashScenePresented`, the
 frame at which the splash gives way to the scene; only the first reveal of a
 run counts, and the counters run in every run, not only in smoke runs. A pipeline is
