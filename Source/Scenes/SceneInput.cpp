@@ -36,6 +36,86 @@ namespace Divide
         }
     }
 
+    const PressReleaseActionCbks* InputBindingCache::findKey( const Input::KeyCode key ) const
+    {
+        const KeyCache::const_iterator it = _live._keys.find( key );
+        return it != std::cend( _live._keys ) ? &it->second : nullptr;
+    }
+
+    const PressReleaseActionCbks* InputBindingCache::findMouse( const Input::MouseButton button ) const
+    {
+        const MouseCache::const_iterator it = _live._mice.find( button );
+        return it != std::cend( _live._mice ) ? &it->second : nullptr;
+    }
+
+    const PressReleaseActionCbks* InputBindingCache::findJoystick( const Input::Joystick device, const JoystickMapKey& key ) const
+    {
+        const JoystickCache::const_iterator itDevice = _live._joysticks.find( to_base( device ) );
+        if ( itDevice == std::cend( _live._joysticks ) )
+        {
+            return nullptr;
+        }
+
+        const JoystickCacheEntry::const_iterator it = itDevice->second.find( key );
+        return it != std::cend( itDevice->second ) ? &it->second : nullptr;
+    }
+
+    // Each resolve builds the entry before it touches the cache, so a callback copy that flushes cannot leave a partial entry behind
+    const PressReleaseActionCbks* InputBindingCache::resolveKey( const Input::KeyCode key, const PressReleaseActions& actions, const InputActionList& actionList )
+    {
+        PressReleaseActionCbks cbks;
+        cbks.from( actions, actionList );
+        return &_live._keys.emplace( key, MOV( cbks ) ).first->second;
+    }
+
+    const PressReleaseActionCbks* InputBindingCache::resolveMouse( const Input::MouseButton button, const PressReleaseActions& actions, const InputActionList& actionList )
+    {
+        PressReleaseActionCbks cbks;
+        cbks.from( actions, actionList );
+        return &_live._mice.emplace( button, MOV( cbks ) ).first->second;
+    }
+
+    const PressReleaseActionCbks* InputBindingCache::resolveJoystick( const Input::Joystick device, const JoystickMapKey& key, const PressReleaseActions& actions, const InputActionList& actionList )
+    {
+        PressReleaseActionCbks cbks;
+        cbks.from( actions, actionList );
+        return &_live._joysticks[to_base( device )].emplace( key, MOV( cbks ) ).first->second;
+    }
+
+    void InputBindingCache::beginDispatch() noexcept
+    {
+        ++_dispatchDepth;
+    }
+
+    void InputBindingCache::endDispatch()
+    {
+        DIVIDE_ASSERT( _dispatchDepth > 0u );
+
+        if ( --_dispatchDepth == 0u )
+        {
+            _retired.clear();
+        }
+    }
+
+    void InputBindingCache::flush()
+    {
+        if ( _dispatchDepth > 0u )
+        {
+            _retired.push_back( MOV( _live ) );
+            _live = Caches{};
+            return;
+        }
+
+        _live._keys.clear();
+        _live._mice.clear();
+        _live._joysticks.clear();
+    }
+
+    size_t InputBindingCache::retiredCount() const noexcept
+    {
+        return _retired.size();
+    }
+
     SceneInput::SceneInput( Scene& parentScene )
         : _parentScene( parentScene )
     {
@@ -132,14 +212,10 @@ namespace Divide
             return false;
         }
 
-        // A callback may flush the cache; the flush waits until the entry is no longer in use
-        ++_dispatchDepth;
+        _bindingCache.beginDispatch();
         SCOPE_EXIT
         {
-            if ( --_dispatchDepth == 0u && _flushPending )
-            {
-                flushCache();
-            }
+            _bindingCache.endDispatch();
         };
 
         for ( const PressReleaseActionCbks::Entry& entry : cbks->_entries )
@@ -427,18 +503,15 @@ namespace Divide
 
     const PressReleaseActionCbks* SceneInput::getKeyMapping( const Input::KeyCode key )
     {
-        const KeyMapCache::const_iterator itCache = _keyMapCache.find( key );
-        if ( itCache != std::cend(_keyMapCache) )
+        if ( const PressReleaseActionCbks* cached = _bindingCache.findKey( key ); cached != nullptr )
         {
-            return &itCache->second;
+            return cached;
         }
 
         const KeyMap::const_iterator it = _keyMap.find( key );
         if ( it != std::cend( _keyMap ) )
         {
-            PressReleaseActionCbks& cbks = _keyMapCache[key];
-            cbks.from( it->second, _actionList );
-            return &cbks;
+            return _bindingCache.resolveKey( key, it->second, _actionList );
         }
 
         return nullptr;
@@ -463,18 +536,15 @@ namespace Divide
 
     const PressReleaseActionCbks* SceneInput::getMouseMapping( const Input::MouseButton button )
     {
-        const MouseMapCache::const_iterator itCache = _mouseMapCache.find( button );
-        if ( itCache != std::cend( _mouseMapCache ) )
+        if ( const PressReleaseActionCbks* cached = _bindingCache.findMouse( button ); cached != nullptr )
         {
-            return &itCache->second;
+            return cached;
         }
 
         const MouseMap::const_iterator it = _mouseMap.find( button );
         if ( it != std::cend( _mouseMap ) )
         {
-            PressReleaseActionCbks& cbks = _mouseMapCache[button];
-            cbks.from( it->second, _actionList );
-            return &cbks;
+            return _bindingCache.resolveMouse( button, it->second, _actionList );
         }
 
         return nullptr;
@@ -513,21 +583,21 @@ namespace Divide
     {
         const JoystickMapKey key{ ._id = id, ._element = elementType };
 
-        JoystickMapCacheEntry& entry = _joystickMapCache[to_base( device )];
-
-        const JoystickMapCacheEntry::const_iterator itCache = entry.find( key );
-        if ( itCache != std::cend( entry ) )
+        if ( const PressReleaseActionCbks* cached = _bindingCache.findJoystick( device, key ); cached != nullptr )
         {
-            return &itCache->second;
+            return cached;
         }
 
-        JoystickMapEntry& entry2 = _joystickMap[to_base( device )];
-        const JoystickMapEntry::const_iterator it = entry2.find( key );
-        if ( it != std::cend( entry2 ) )
+        const JoystickMap::const_iterator itDevice = _joystickMap.find( to_base( device ) );
+        if ( itDevice == std::cend( _joystickMap ) )
         {
-            PressReleaseActionCbks& cbks = entry[key];
-            cbks.from( it->second, _actionList );
-            return &cbks;
+            return nullptr;
+        }
+
+        const JoystickMapEntry::const_iterator it = itDevice->second.find( key );
+        if ( it != std::cend( itDevice->second ) )
+        {
+            return _bindingCache.resolveJoystick( device, key, it->second, _actionList );
         }
 
         return nullptr;
@@ -540,15 +610,6 @@ namespace Divide
 
     void SceneInput::flushCache()
     {
-        if ( _dispatchDepth > 0u )
-        {
-            _flushPending = true;
-            return;
-        }
-
-        _flushPending = false;
-        _keyMapCache.clear();
-        _mouseMapCache.clear();
-        _joystickMapCache.clear();
+        _bindingCache.flush();
     }
 } //namespace Divide

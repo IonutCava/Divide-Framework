@@ -2522,17 +2522,7 @@ namespace Divide
 
         for ( Selections& playerSelections : _currentSelection )
         {
-            for ( I16 i = to_I16(playerSelections._selectionCount); i > 0; --i )
-            {
-                const size_t idx = to_size(i - 1);
-
-                const I64 crtGUID = playerSelections._selections[idx];
-                if ( crtGUID == guid )
-                {
-                    playerSelections._selections[idx] = -1;
-                    std::swap( playerSelections._selections[idx], playerSelections._selections[playerSelections._selectionCount--] );
-                }
-            }
+            playerSelections.remove( guid );
         }
 
         _parent.parent().onNodeDestroy( this, node );

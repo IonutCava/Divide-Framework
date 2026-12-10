@@ -291,6 +291,8 @@ namespace SmokeCapture
     constexpr size_t MAX_CAMERA_SCRIPT_BYTES = 64u * 1024u;
     constexpr size_t MAX_CAMERA_SCRIPT_KEYS = 1024u;
     constexpr size_t MAX_CAMERA_SCRIPT_PATH = 1024u;
+    /// Presents per [PerfMetrics] sceneGraph line in perf mode
+    constexpr U32 SCENE_GRAPH_STATS_INTERVAL_PRESENTS = 8u;
 } // namespace SmokeCapture
 
 namespace Startup
