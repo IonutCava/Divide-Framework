@@ -914,6 +914,7 @@ set ( UTILITY_SOURCE_HEADERS Utility/Headers/Colours.h
                              Utility/Headers/Localization.h
                              Utility/Headers/StateTracker.h
                              Utility/Headers/TextLabel.h
+                             Utility/Headers/TextureCompression.h
                              Utility/Headers/XMLNode.h
                              Utility/Headers/XMLParser.h
 )
@@ -925,6 +926,7 @@ set( UTILITY_SOURCE Utility/Colours.cpp
                     Utility/ImageTools.cpp
                     Utility/Localization.cpp
                     Utility/TextLabel.cpp
+                    Utility/TextureCompression.cpp
                     Utility/XMLNode.cpp
                     Utility/XMLParser.cpp
 )

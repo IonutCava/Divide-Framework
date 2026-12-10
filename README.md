@@ -166,9 +166,8 @@ Vendored library revisions, licenses, and local patches are listed in
     * Open-Asset-Importer-Library: https://github.com/assimp/assimp
     * STB: https://github.com/nothings/stb
     * meshoptimizer: https://github.com/zeux/meshoptimizer
-    * nvtt: https://github.com/castano/nvidia-texture-tool
+    * Basis Universal (block compression and DDS reading): https://github.com/BinomialLLC/basis_universal
     * Frexx CPP (C Preprocessor): https://github.com/bagder/fcpp
-    * DevIL: https://openil.sourceforge.net
 * OpenAL-soft: https://github.com/kcat/openal-soft
 * OpenGL:
     * glbinding: https://github.com/cginternals/glbinding
