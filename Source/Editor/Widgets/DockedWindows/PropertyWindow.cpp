@@ -848,7 +848,7 @@ namespace Divide
                 ImGui::Text( "Add new %s component?", TypeUtil::ComponentTypeToString( selectedType ) );
                 ImGui::Separator();
 
-                if ( ImGui::Button( "OK", ImVec2( 120, 0 ) ) )
+                if ( Util::ConfirmButton( "OK", ImVec2( 120, 0 ) ) )
                 {
                     if ( Attorney::EditorGeneralWidget::addComponent( _context.editor(), crtSelections, selectedType ) )
                     {
@@ -860,7 +860,7 @@ namespace Divide
 
                 ImGui::SetItemDefaultFocus();
                 ImGui::SameLine();
-                if ( ImGui::Button( "Cancel", ImVec2( 120, 0 ) ) )
+                if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
                 {
                     selectedType = ComponentType::COUNT;
                     ImGui::CloseCurrentPopup();

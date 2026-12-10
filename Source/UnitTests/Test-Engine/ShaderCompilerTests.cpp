@@ -744,6 +744,60 @@ TEST_CASE( "Shader compilation uses the selected backend's SPIR-V environment", 
     CHECK( spirv[1] == 0x00010600u );
 }
 
+TEST_CASE( "Concurrent compiles match serial compiles so startup programs can load in parallel", "[shader][startup]" )
+{
+    const ShaderCompilerLifetime compilerLifetime{};
+
+    constexpr size_t sourceCount = 8u;
+    std::array<string, sourceCount> sources;
+    for ( size_t i = 0u; i < sourceCount; ++i )
+    {
+        sources[i] = Util::StringFormat( R"(
+            #version 460
+            layout(location = 0) out vec4 colour;
+            layout(location = 0) in vec2 uv;
+            void main()
+            {{
+                float value = 0.f;
+                for ( int i = 0; i < {}; ++i )
+                {{
+                    value += sin( uv.x * float( i ) ) * cos( uv.y * float( i ) );
+                }}
+                colour = vec4( value );
+            }}
+        )", 4 + to_I32( i ) );
+    }
+
+    std::array<std::vector<unsigned int>, sourceCount> serial;
+    for ( size_t i = 0u; i < sourceCount; ++i )
+    {
+        REQUIRE( SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, sources[i].c_str(), serial[i], RenderAPI::Vulkan ) );
+    }
+
+    std::array<std::vector<unsigned int>, sourceCount> concurrent;
+    std::array<std::atomic_bool, sourceCount> succeeded{};
+    {
+        std::vector<std::thread> workers;
+        for ( size_t i = 0u; i < sourceCount; ++i )
+        {
+            workers.emplace_back( [&, i]()
+            {
+                succeeded[i].store( SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, sources[i].c_str(), concurrent[i], RenderAPI::Vulkan ) );
+            } );
+        }
+        for ( std::thread& worker : workers )
+        {
+            worker.join();
+        }
+    }
+
+    for ( size_t i = 0u; i < sourceCount; ++i )
+    {
+        REQUIRE( succeeded[i].load() );
+        CHECK( concurrent[i] == serial[i] );
+    }
+}
+
 TEST_CASE( "SPIR-V draw-index detection inspects compiled shader modules", "[shader][indirect_batch]" )
 {
     const ShaderCompilerLifetime compilerLifetime{};
