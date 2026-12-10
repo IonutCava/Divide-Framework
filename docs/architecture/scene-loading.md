@@ -350,11 +350,16 @@ load, so no events were pumped and no frame was presented; the longest gap equal
 The loop targets `Config::Startup::LOADING_FRAME_TARGET_MS` between presents. The 250 ms budget leaves
 room for one slow completion callback (for example a large texture upload) between presents.
 
-### Known limits
+### Upload staging retirement
 
-- While immediate uploads keep overlapping frame ends, `VK_API::frameEnded()` stops aging the whole
-  transient deletion queue (see [GPU resources](gpu-resources.md)), so upload staging buffers are kept
-  until the uploads pause. Retiring each upload batch on its own fence is not implemented.
+Texture uploads keep the GPU busy at most frame ends during a load. On Vulkan, each staging buffer
+records the submit serials of the immediate command contexts when it is retired, and ages towards
+deletion as soon as those submissions have completed, even while newer uploads are still pending.
+See [Transient deletion and immediate submit serials](gpu-resources.md#transient-deletion-and-immediate-submit-serials)
+for the contract and its budget. Smoke runs log `SCENE_LOAD_DEFERRED_DELETES` after
+`SCENE_LOAD_PRESENTS`, with the Vulkan transient deletion backlog peaks up to the end of the load. OpenGL runs report zeros.
+
+### Known limits
 - The startup path is covered by the smoke harness. The runtime switch path (editor scene switch with
   `_loadInSeparateThread`) shares `runSceneLoad()` and `completeSceneLoad()` but has no smoke hook yet.
 - Project switches stay synchronous; `loadProjectInternal()` only requests an asynchronous scene load
