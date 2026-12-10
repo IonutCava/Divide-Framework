@@ -612,7 +612,8 @@ namespace Divide
                 case ECS::CustomEvent::Type::RelationshipCacheInvalidated:
                 case ECS::CustomEvent::Type::EntityPostLoad:
                 case ECS::CustomEvent::Type::EntityFlagChanged: return None;
-                case ECS::CustomEvent::Type::COUNT: break;
+                case ECS::CustomEvent::Type::COUNT:
+                default: break;
             }
             return 0xFFu;
         };
