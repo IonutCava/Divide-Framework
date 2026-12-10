@@ -26,13 +26,15 @@
 
 namespace ECS
 {
+	// Bumped whenever a component of type U is created or destroyed in any engine. Each consumer keeps the last value it saw,
+	// so one engine's system never consumes the change another engine's system still has to see.
 	template<class U>
 	struct ComponentMonitor {
-		static std::atomic_bool s_ComponentsChanged;
+		static std::atomic<uint64_t> s_ComponentsGeneration;
 	};
 
 	template<class U>
-	std::atomic_bool ComponentMonitor<U>::s_ComponentsChanged = false;
+	std::atomic<uint64_t> ComponentMonitor<U>::s_ComponentsGeneration = 0u;
 
 	class ECS_API ComponentManager : Memory::GlobalMemoryUser
 	{
@@ -83,7 +85,7 @@ namespace ECS
 
 				this->DestroyObject(object);
 
-				ComponentMonitor<T>::s_ComponentsChanged.store(true);
+				ComponentMonitor<T>::s_ComponentsGeneration.fetch_add(1u, std::memory_order_release);
 			}
 
 		}; // class ComponentContainer
@@ -161,7 +163,7 @@ namespace ECS
 			// create mapping from entity id its component id
 			MapEntityComponent(entityId, componentId, CTID);
 
-			ComponentMonitor<T>::s_ComponentsChanged.store(true);
+			ComponentMonitor<T>::s_ComponentsGeneration.fetch_add(1u, std::memory_order_release);
 
 			return component;
 		}
