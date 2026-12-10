@@ -260,10 +260,12 @@ and event queues, player queues) rather than apply it during the update.
 `SceneGraph::frameEnded()` drains the removal queue through
 `SceneGraphNode::destroyChild`, which detaches the child from its parent under
 the parent's child lock and destroys it after releasing that lock. Destruction
-callbacks (`Scene::onNodeDestroy`, the selection reset in
-`ProjectManager::onNodeDestroy`) walk the graph from the root and take each
-node's child lock, so destroying a node while its parent's lock is held
-deadlocks the main thread.
+callbacks reach the selection reset (`ProjectManager::onNodeDestroy` calls
+`Scene::resetSelection`, which looks nodes up through `SceneGraph::findNode`), and
+that lookup walks the graph from the root taking each node's child lock. A node
+must therefore be unreachable from the root, or no ancestor's child lock may be
+held, when it is destroyed. If destruction is refused, the child goes back to
+its old position among its siblings.
 
 Saves follow the same split. `ProjectManager::saveActiveScene()` serializes the
 scene on the calling thread, into a `ByteBuffer` for the cache or an

@@ -720,14 +720,16 @@ void SceneGraphNode::getAllNodes(vector<SceneGraphNode*>& nodeList)
 void SceneGraphNode::destroyChild(const I64 guid)
 {
     SceneGraphNode* child = nullptr;
+    size_t childIndex = 0u;
     {
         LockGuard<SharedMutex> w_lock(_children._lock);
-        for (auto it = _children._data.begin(); it != _children._data.end(); ++it)
+        for (size_t i = 0u; i < _children._data.size(); ++i)
         {
-            if ((*it)->getGUID() == guid)
+            if (_children._data[i]->getGUID() == guid)
             {
-                child = *it;
-                _children._data.erase(it);
+                child = _children._data[i];
+                childIndex = i;
+                _children._data.erase(_children._data.begin() + childIndex);
                 _children._count = to_U32(_children._data.size());
                 break;
             }
@@ -744,7 +746,7 @@ void SceneGraphNode::destroyChild(const I64 guid)
     if (child != nullptr)
     {
         LockGuard<SharedMutex> w_lock(_children._lock);
-        _children._data.push_back(detached);
+        _children._data.insert(_children._data.begin() + std::min(childIndex, _children._data.size()), detached);
         _children._count = to_U32(_children._data.size());
         return;
     }
