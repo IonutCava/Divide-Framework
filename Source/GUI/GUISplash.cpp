@@ -86,8 +86,11 @@ GUISplash::~GUISplash()
 void GUISplash::render( GFXDevice& context,
                         const vec2<U16>& drawableSize,
                         const bool fullscreen,
-                        const FColour4& backgroundColour )
+                        const FColour4& backgroundColour,
+                        const U64 elapsedAppTimeUS )
 {
+    _elapsedAppTimeUS = elapsedAppTimeUS;
+
     FColour4 clearColour{ backgroundColour.x, backgroundColour.y, backgroundColour.z, 1.f };
     if ( GFXDevice::GetDeviceInformation()._screenSRGB )
     {
