@@ -12,6 +12,7 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
+#include "Platform/Video/RenderBackend/OpenGL/Shaders/Headers/glShader.h"
 #include "Platform/Video/RenderBackend/Vulkan/Headers/vkResources.h"
 #include "Platform/Video/Shaders/Headers/GLSLToSPIRV.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
@@ -108,6 +109,10 @@ namespace Attorney
         static void QueueRecompile( ShaderProgram* program ) { ShaderProgram::QueueRecompile( program ); }
         static auto& RecompileQueue() { return ShaderProgram::s_recompileQueue.get_container(); }
         static auto& FailedRecompileQueue() { return ShaderProgram::s_recompileFailedQueue.get_container(); }
+        static void DropQueuedRecompiles( const ShaderProgram* program ) { ShaderProgram::DropQueuedRecompiles( program ); }
+        static void RebuildAllShaders() { ShaderProgram::RebuildAllShaders(); }
+        static auto& Programs() { return ShaderProgram::s_shaderPrograms; }
+        static Handle<ShaderProgram> RetainRegisteredProgram( const ShaderProgram* program ) { return ShaderProgram::RetainRegisteredProgram( program ); }
     };
 }
 
@@ -350,6 +355,84 @@ TEST_CASE( "Shader recompile requests queue each program once and replace its pe
     REQUIRE( queued.size() == 2u );
     CHECK( queued[1]._program == second );
     CHECK( queued[1]._queueDelay == 0u );
+}
+
+TEST_CASE( "Unregistering a shader program drops its queued recompile and pending retry", "[shader]" )
+{
+    auto& queued = Attorney::ShaderProgramTestAccess::RecompileQueue();
+    auto& failed = Attorney::ShaderProgramTestAccess::FailedRecompileQueue();
+    const auto previousQueued = queued;
+    const auto previousFailed = failed;
+    SCOPE_EXIT
+    {
+        queued = previousQueued;
+        failed = previousFailed;
+    };
+    queued.clear();
+    failed.clear();
+
+    std::array<std::byte, 2u> placeholders{};
+    ShaderProgram* const removed = reinterpret_cast<ShaderProgram*>( &placeholders[0] );
+    ShaderProgram* const kept = reinterpret_cast<ShaderProgram*>( &placeholders[1] );
+
+    Attorney::ShaderProgramTestAccess::QueueRecompile( removed );
+    Attorney::ShaderProgramTestAccess::QueueRecompile( kept );
+    failed.push_back( { ._program = removed, ._queueDelay = 5u, ._queueDelayHighWaterMark = 5u } );
+    failed.push_back( { ._program = kept, ._queueDelay = 5u, ._queueDelayHighWaterMark = 5u } );
+
+    Attorney::ShaderProgramTestAccess::DropQueuedRecompiles( removed );
+
+    REQUIRE( queued.size() == 1u );
+    CHECK( queued[0]._program == kept );
+    REQUIRE( failed.size() == 1u );
+    CHECK( failed[0]._program == kept );
+}
+
+TEST_CASE( "Rebuilding all shaders skips the slots of unregistered programs", "[shader]" )
+{
+    auto& queued = Attorney::ShaderProgramTestAccess::RecompileQueue();
+    auto& failed = Attorney::ShaderProgramTestAccess::FailedRecompileQueue();
+    auto& programs = Attorney::ShaderProgramTestAccess::Programs();
+    const auto previousQueued = queued;
+    const auto previousFailed = failed;
+    const vector<ShaderProgram*> previousPrograms( programs.begin(), programs.end() );
+    SCOPE_EXIT
+    {
+        queued = previousQueued;
+        failed = previousFailed;
+        programs.assign( previousPrograms.begin(), previousPrograms.end() );
+    };
+    queued.clear();
+    failed.clear();
+    programs.clear();
+
+    std::array<std::byte, 1u> placeholder{};
+    ShaderProgram* const live = reinterpret_cast<ShaderProgram*>( &placeholder[0] );
+    programs.push_back( nullptr );
+    programs.push_back( live );
+    programs.push_back( nullptr );
+
+    Attorney::ShaderProgramTestAccess::RebuildAllShaders();
+
+    REQUIRE( queued.size() == 1u );
+    CHECK( queued[0]._program == live );
+}
+
+TEST_CASE( "Shader recompiles skip programs that are no longer registered", "[shader]" )
+{
+    auto& programs = Attorney::ShaderProgramTestAccess::Programs();
+    const vector<ShaderProgram*> previousPrograms( programs.begin(), programs.end() );
+    SCOPE_EXIT
+    {
+        programs.assign( previousPrograms.begin(), previousPrograms.end() );
+    };
+    programs.clear();
+    programs.push_back( nullptr );
+
+    // Never dereferenced: an unregistered program may already be freed
+    std::array<std::byte, 1u> placeholder{};
+    const ShaderProgram* const unloaded = reinterpret_cast<const ShaderProgram*>( &placeholder[0] );
+    CHECK( Attorney::ShaderProgramTestAccess::RetainRegisteredProgram( unloaded ) == INVALID_HANDLE<ShaderProgram> );
 }
 
 TEST_CASE( "SSAO attenuates indirect lighting without dimming direct light, emission, reflections, or fog", "[shader][ssao]" )
@@ -2503,6 +2586,93 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         uncacheable[to_base( ShaderType::FRAGMENT )]._sourceFingerprint = 0u;
         CHECK( ShaderProgram::DriverInputKey( uncacheable, false ) == 0u );
         CHECK( ShaderProgram::DriverInputKey( uncacheable, true ) == 0u );
+    }
+
+    TEST_CASE( "Only single-sampled 2D samplers are exempt from the 2D-only SPIR-V sampler fallback", "[shader][opengl_spirv]" )
+    {
+        Reflection::Data stage{};
+        CHECK_FALSE( Reflection::SamplesNon2DTexture( stage ) );
+
+        for ( U8 type = 0u; type < to_base( TextureType::COUNT ); ++type )
+        {
+            for ( const bool multiSampled : { false, true } )
+            {
+                const TextureType textureType = static_cast<TextureType>( type );
+                CAPTURE( Names::textureType[type], multiSampled );
+
+                Reflection::Data sampled{};
+                Reflection::ImageEntry& sampler = sampled._images.emplace_back();
+                sampler._combinedImageSampler = true;
+                sampler._textureType = textureType;
+                sampler._isMultiSampled = multiSampled;
+                CHECK( Reflection::SamplesNon2DTexture( sampled ) == (textureType != TextureType::TEXTURE_2D || multiSampled) );
+
+                // Storage images keep their real target under SPIR-V
+                Reflection::Data stored{};
+                Reflection::ImageEntry& image = stored._images.emplace_back();
+                image._combinedImageSampler = false;
+                image._isWriteTarget = true;
+                image._textureType = textureType;
+                image._isMultiSampled = multiSampled;
+                CHECK_FALSE( Reflection::SamplesNon2DTexture( stored ) );
+            }
+        }
+
+        Reflection::ImageEntry& planar = stage._images.emplace_back();
+        planar._combinedImageSampler = true;
+        planar._textureType = TextureType::TEXTURE_2D;
+        CHECK_FALSE( Reflection::SamplesNon2DTexture( stage ) );
+        Reflection::ImageEntry& cube = stage._images.emplace_back();
+        cube._combinedImageSampler = true;
+        cube._textureType = TextureType::TEXTURE_CUBE_MAP;
+        CHECK( Reflection::SamplesNon2DTexture( stage ) );
+    }
+
+    TEST_CASE( "OpenGL programs hand all their stages to the driver as SPIR-V or none of them", "[shader][opengl_spirv]" )
+    {
+        const auto addSampler = []( ShaderProgram::LoadData& stage, const TextureType type )
+        {
+            Reflection::ImageEntry& sampler = stage._reflectionData._images.emplace_back();
+            sampler._combinedImageSampler = true;
+            sampler._textureType = type;
+        };
+
+        ShaderProgram::ShaderLoadData stages{};
+        for ( U8 support = 0u; support <= to_base( GLSPIRVSupport::COUNT ); ++support )
+        {
+            CHECK_FALSE( glShader::UsesSPIRVInput( static_cast<GLSPIRVSupport>( support ), true, stages ) );
+        }
+
+        ShaderProgram::LoadData& vertex = stages[to_base( ShaderType::VERTEX )];
+        vertex._type = ShaderType::VERTEX;
+        vertex._sourceCodeGLSL = "void main() { gl_Position = vec4( 0.0 ); }";
+        vertex._sourceCodeSpirV = { 0x07230203u, 1u, 2u };
+        ShaderProgram::LoadData& fragment = stages[to_base( ShaderType::FRAGMENT )];
+        fragment._type = ShaderType::FRAGMENT;
+        fragment._sourceCodeGLSL = "void main() {}";
+        fragment._sourceCodeSpirV = { 0x07230203u, 3u, 4u };
+        addSampler( fragment, TextureType::TEXTURE_2D );
+
+        for ( U8 support = 0u; support <= to_base( GLSPIRVSupport::COUNT ); ++support )
+        {
+            CAPTURE( support );
+            const GLSPIRVSupport driver = static_cast<GLSPIRVSupport>( support );
+            const bool driverTakesSPIRV = driver == GLSPIRVSupport::SAMPLER_2D_ONLY || driver == GLSPIRVSupport::FULL;
+            CHECK( glShader::UsesSPIRVInput( driver, true, stages ) == driverTakesSPIRV );
+            CHECK_FALSE( glShader::UsesSPIRVInput( driver, false, stages ) );
+        }
+
+        // One stage sampling a non-2D texture moves the whole program to GLSL on a 2D-only driver
+        ShaderProgram::ShaderLoadData shadowed = stages;
+        addSampler( shadowed[to_base( ShaderType::FRAGMENT )], TextureType::TEXTURE_2D_ARRAY );
+        CHECK( glShader::UsesSPIRVInput( GLSPIRVSupport::FULL, true, shadowed ) );
+        CHECK_FALSE( glShader::UsesSPIRVInput( GLSPIRVSupport::SAMPLER_2D_ONLY, true, shadowed ) );
+
+        // GL cannot link a SPIR-V shader with a GLSL one
+        ShaderProgram::ShaderLoadData textOnly = stages;
+        textOnly[to_base( ShaderType::FRAGMENT )]._sourceCodeSpirV.clear();
+        CHECK_FALSE( glShader::UsesSPIRVInput( GLSPIRVSupport::FULL, true, textOnly ) );
+        CHECK_FALSE( glShader::UsesSPIRVInput( GLSPIRVSupport::SAMPLER_2D_ONLY, true, textOnly ) );
     }
 
     TEST_CASE( "Pipeline cache saves wait for compilation to settle but never indefinitely", "[shader][cache]" )

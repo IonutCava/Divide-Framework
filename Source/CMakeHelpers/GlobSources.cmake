@@ -913,6 +913,7 @@ set ( UTILITY_SOURCE_HEADERS Utility/Headers/Colours.h
                              Utility/Headers/Localization.h
                              Utility/Headers/StateTracker.h
                              Utility/Headers/TextLabel.h
+                             Utility/Headers/TextureCompression.h
                              Utility/Headers/XMLNode.h
                              Utility/Headers/XMLParser.h
 )
@@ -924,6 +925,7 @@ set( UTILITY_SOURCE Utility/Colours.cpp
                     Utility/ImageTools.cpp
                     Utility/Localization.cpp
                     Utility/TextLabel.cpp
+                    Utility/TextureCompression.cpp
                     Utility/XMLNode.cpp
                     Utility/XMLParser.cpp
 )
@@ -934,6 +936,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AllocationTrackerTestAccess.h
                         UnitTests/Test-Engine/KernelTestAccess.h
                         UnitTests/Test-Engine/AIMessageInboxTests.cpp
+                        UnitTests/Test-Engine/AITeamTests.cpp
                         UnitTests/Test-Engine/AllocationTrackerTests.cpp
                         UnitTests/Test-Engine/AnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
@@ -948,6 +951,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/CullCounterReadbackTests.cpp
                         UnitTests/Test-Engine/DecalMathTests.cpp
                         UnitTests/Test-Engine/DecalTests.cpp
+                        UnitTests/Test-Engine/DDSConversionSchedulingTests.cpp
                         UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
                         UnitTests/Test-Engine/EasingTests.cpp

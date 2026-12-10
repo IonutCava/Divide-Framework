@@ -1546,7 +1546,7 @@ namespace Divide
                 }
             });
         }
-        pool.enqueue( *_saveTask, deferred ? TaskPriority::DONT_CARE_NO_IDLE : TaskPriority::REALTIME );
+        pool.enqueue( *_saveTask, deferred ? TaskPriority::HIGH : TaskPriority::REALTIME );
 
         return true;
     }

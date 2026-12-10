@@ -68,6 +68,29 @@ completion callbacks. Queue background work that must never be stolen by a
 task wait (such as navmesh generation and region rebuilds) with
 `TaskPriority::DONT_CARE_NO_IDLE`.
 
+Long background work gets its own lane. DDS cache conversions
+(`ImageTools::DDSCache::ConversionPool()`) run on the `LOW_PRIORITY` pool, which
+has 2 to 4 workers depending on the hardware (`ThreadPoolSizing::LowPriorityWorkers`;
+the extra workers come out of the `HIGH_PRIORITY` share, and the memory bound
+is in [Asset pipeline](asset-pipeline.md#block-compression-and-the-dds-cache)), at
+`TaskPriority::DONT_CARE_NO_IDLE`, never on `HIGH_PRIORITY`: that pool runs the
+scene-graph update `Parallel_For` loops, and a frame-thread wait on it would
+otherwise pick up a whole texture encode, or wait for the backlog to drain after
+a scene switch. Work that must not queue behind conversions on `LOW_PRIORITY`
+(deferred scene saves and shader cache driver-binary writes) uses `TaskPriority::HIGH`, which workers and waits take
+before the normal queue. Shutdown calls `ImageTools::DDSCache::CancelWrites()`
+before it drains the pools, so queued conversions finish at once and each
+conversion worker stops within one in-flight step. See
+[Asset pipeline](asset-pipeline.md#block-compression-and-the-dds-cache).
+
+The extra conversion workers cost the frame nothing measurable. On the 32-thread
+development machine (13 `HIGH_PRIORITY` workers against 15 without the extra
+conversion workers) a warm-cache Release WarScene A/B with `-PerfMode`, five
+alternating runs each, gave a median 64-frame-block frame time of 14.56 ms against
+14.58 ms and a median summed `cpuStageMS` of 4.42 ms against 4.36 ms (per-run range
+3.94 to 4.93 ms against 3.92 to 6.41 ms). The reference camera is GPU-bound at
+about 14.5 ms, so the stage CPU time is the sensitive number.
+
 A thread that holds an exclusive resource calls
 `TaskPool::PushParallelForHelperBlock()` and
 `TaskPool::PopParallelForHelperBlock()` around it. While the block is held,
@@ -227,16 +250,50 @@ task. So a message sent during a tick reaches its receiver one AI tick later.
   is skipped, so deleting a unit's node, for example with the editor's delete
   action, cannot leave a dangling sender. Entities are destroyed outside
   `AIManager::update`, through the scene graph's deferred node deletion.
-- Deleting a unit's node does not unregister its `AIEntity` from its team.
-  Scenes must unregister units before deleting them, as
-  `WarScene::removeUnits` does.
+- A destroyed entity removes itself from its team, so deleting a unit's node
+  also leaves the team's member map. A destroyed team clears the team pointer
+  of every live entity that still points at it, including entities that left
+  the team earlier, through `AIEntity::ReleaseTeam`.
 - An entity removed from its team stops running `processInput`, so messages
   queued to it after that are never handled. They are freed with the entity.
-- The inbox covers messages only. `WarSceneAIProcessor` still shares state
-  across entity tasks without synchronization: the static
-  `_globalWorkingMemory`, unit attributes written by attackers, the team member
-  maps iterated while `DIE` removes a member, and the flag node reparented in
-  `DIE`.
+
+After the three parallel phases, `AIManager::update` runs
+`AIProcessor::postUpdate` for every team member, one entity at a time, on the
+thread that called `AIManager::update`. Each phase runs every member once.
+During the parallel phases an entity may change only its own processor, its
+own unit and node, and its own agent in the team's crowd, and send messages.
+It may read other entities, their units and state shared between entities, but
+not change them. The per-agent `DivideDtCrowd::setMoveTarget` that
+`AIEntity::updateDestination` uses writes only that agent's crowd slot; the
+crowd-wide target is set only by the overload without an agent ID, which
+nothing calls today, so an agent that joins a crowd starts without a target
+until its processor sets one. Joining a crowd adds an agent to the team's
+shared crowd, so an entity without one calls `AIEntity::resetCrowd` in its
+`postUpdate`.
+Damage to another unit, deaths, team membership, shared counters and
+scene-graph changes such as reparenting a node are recorded on the processor
+and applied in `postUpdate`. `postUpdate` may remove its own entity from the
+team with `AITeam::removeTeamMember`. It must not call
+`AIManager::registerEntity` or `unregisterEntity`, which lock the manager's
+update mutex that `AIManager::update` holds.
+
+`WarSceneAIProcessor` follows this contract:
+
+- `WarScene` registers `WarSceneAIProcessor::BeginTick` as the manager's scene
+  callback. It runs before the parallel phases and publishes each team's alive
+  count, taken from its member count, and each flag's world position for the
+  tick. It also reports a wiped out team to the score callback. During the
+  parallel phases the static `_globalWorkingMemory` is read only.
+- Attacks, deaths, flag capture, scoring, flag return and flag retriever counts
+  are applied in `postUpdate`, in team and member order. Once a flag was
+  captured, scored, returned or dropped in a pass, later captures and returns
+  of that flag in the same pass are dropped. A flag the other team carries is
+  never returned.
+- `WarScene::onNodeDestroyInternal`, the scene's hook for a node that is being
+  destroyed, calls `WarSceneAIProcessor::OnUnitDestroyed` for a unit node. It
+  drops the flag the unit carries at its position and removes the unit from
+  every other unit's sensors, target and unit map, and from the flag carriers.
+  Deleting a flag node is not handled.
 
 For mapped buffers, uploads, resource retirement, or backend queue changes,
 also read [GPU resources](gpu-resources.md).

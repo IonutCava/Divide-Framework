@@ -1,16 +1,11 @@
 #pragma once
 // Copyright (c) 2026 DIVIDE-Studio
 
-#if !defined(IS_MACOS_BUILD)
-namespace nvtt
-{
-    struct Compressor;
-}
-#endif //!IS_MACOS_BUILD
-
 namespace Divide
 {
     enum class FileError : U8;
+    enum class TaskPoolType : U8;
+    enum class TaskPriority : U8;
     struct ResourcePath;
 
     namespace ImageTools::DDSCache
@@ -21,7 +16,8 @@ namespace Divide
             ALREADY_EXISTS,
             DIRECTORY_ERROR,
             CONVERSION_ERROR,
-            MOVE_ERROR
+            MOVE_ERROR,
+            CANCELLED
         };
 
         struct WriteResult
@@ -44,31 +40,23 @@ namespace Divide
             U64 _pathHash{ 0u };
         };
 
-#if !defined(IS_MACOS_BUILD)
-        // NVTT 2.1 rebuilds its process-wide BC1 lookup tables in place in every context constructor, so each
-        // thread creates one context, only while no other thread compresses, and reuses it. Compress only while
-        // the scope is alive, and hold at most one scope per thread.
-        class NVTTContextScope
-        {
-        public:
-            NVTTContextScope();
-            ~NVTTContextScope();
-
-            NVTTContextScope( const NVTTContextScope& ) = delete;
-            NVTTContextScope& operator=( const NVTTContextScope& ) = delete;
-
-            [[nodiscard]] nvtt::Compressor& context() const noexcept;
-
-        private:
-            SharedLock<SharedMutex> _compressionLock;
-        };
-#endif //!IS_MACOS_BUILD
-
         // Cache folder for textures loaded from sourceDirectory. Absolute and ".." paths map to keys inside the
         // versioned cache root, so every cache file is invalidated by Config::TextureCache::VERSION.
         [[nodiscard]] ResourcePath CacheDirectory( const ResourcePath& sourceDirectory );
 
         [[nodiscard]] WriteResult Write( const ResourcePath& cachePath, std::string_view cacheFileName,
                                          const std::function<bool( const ResourcePath& )>& generate );
+
+        // Background conversions run on a pool that no frame work waits on or runs Parallel_For partitions on, and with a
+        // priority that keeps task waits on that pool from starting an encode on the waiting thread.
+        [[nodiscard]] TaskPoolType ConversionPool() noexcept;
+        [[nodiscard]] TaskPriority ConversionPriority() noexcept;
+
+        // Shutdown cancels cache writes before it drains the task pools. Writes that have not started return
+        // CANCELLED at once; running conversions stop between block batches (CompressionSettings::_stop), delete
+        // their temporary file and return CANCELLED, so no partial entry is published. ImageTools::OnStartup resumes writing.
+        void CancelWrites() noexcept;
+        void ResumeWrites() noexcept;
+        [[nodiscard]] bool WritesCancelled() noexcept;
     }
 }

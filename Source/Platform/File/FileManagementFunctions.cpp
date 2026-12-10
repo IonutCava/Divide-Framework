@@ -123,9 +123,14 @@ FileError readFile(const ResourcePath& filePath, std::string_view fileName, File
     }
 
     std::memset(contentOut, 0, sizeInOut * sizeof(Byte));
-    sizeInOut = std::min(sizeInOut, fileSize);
-    streamIn.read(reinterpret_cast<char*>(contentOut), sizeInOut);
- 
+    streamIn.read(reinterpret_cast<char*>(contentOut), std::min(sizeInOut, fileSize));
+    // A file truncated after it was measured reads short: report the bytes actually read
+    sizeInOut = to_size(streamIn.gcount());
+    if (streamIn.bad() || sizeInOut == 0u)
+    {
+        return FileError::FILE_READ_ERROR;
+    }
+
     return FileError::NONE;
 }
 
