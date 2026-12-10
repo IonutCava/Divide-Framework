@@ -48,6 +48,10 @@ namespace Navigation {
     class NavigationMesh;
 }
 
+namespace Attorney {
+    class AITeamTestAccess;
+}
+
 class Order {
    public:
     virtual ~Order() = default;
@@ -63,6 +67,8 @@ class Order {
 };
 
 class AITeam final : public GUIDWrapper {
+    friend class Attorney::AITeamTestAccess;
+
    public:
     using CrowdPtr = std::unique_ptr<Navigation::DivideDtCrowd>;
     using AITeamCrowd = hashMap<AIEntity::PresetAgentRadius, CrowdPtr>;
@@ -133,6 +139,8 @@ class AITeam final : public GUIDWrapper {
     [[nodiscard]] bool processInput(TaskPool& parentPool, U64 deltaTimeUS);
     [[nodiscard]] bool processData(TaskPool& parentPool, U64 deltaTimeUS);
     [[nodiscard]] bool update(TaskPool& parentPool, U64 deltaTimeUS);
+    /// Serial, on the calling thread. A member may leave the team from its own postUpdate.
+    void postUpdate();
     void addCrowd(AIEntity::PresetAgentRadius radius, Navigation::NavigationMesh* navMesh);
     void removeCrowd(AIEntity::PresetAgentRadius radius);
 

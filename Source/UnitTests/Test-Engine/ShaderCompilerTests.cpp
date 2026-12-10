@@ -107,6 +107,10 @@ namespace Attorney
         static void QueueRecompile( ShaderProgram* program ) { ShaderProgram::QueueRecompile( program ); }
         static auto& RecompileQueue() { return ShaderProgram::s_recompileQueue.get_container(); }
         static auto& FailedRecompileQueue() { return ShaderProgram::s_recompileFailedQueue.get_container(); }
+        static void DropQueuedRecompiles( const ShaderProgram* program ) { ShaderProgram::DropQueuedRecompiles( program ); }
+        static void RebuildAllShaders() { ShaderProgram::RebuildAllShaders(); }
+        static auto& Programs() { return ShaderProgram::s_shaderPrograms; }
+        static Handle<ShaderProgram> RetainRegisteredProgram( const ShaderProgram* program ) { return ShaderProgram::RetainRegisteredProgram( program ); }
     };
 }
 
@@ -349,6 +353,84 @@ TEST_CASE( "Shader recompile requests queue each program once and replace its pe
     REQUIRE( queued.size() == 2u );
     CHECK( queued[1]._program == second );
     CHECK( queued[1]._queueDelay == 0u );
+}
+
+TEST_CASE( "Unregistering a shader program drops its queued recompile and pending retry", "[shader]" )
+{
+    auto& queued = Attorney::ShaderProgramTestAccess::RecompileQueue();
+    auto& failed = Attorney::ShaderProgramTestAccess::FailedRecompileQueue();
+    const auto previousQueued = queued;
+    const auto previousFailed = failed;
+    SCOPE_EXIT
+    {
+        queued = previousQueued;
+        failed = previousFailed;
+    };
+    queued.clear();
+    failed.clear();
+
+    std::array<std::byte, 2u> placeholders{};
+    ShaderProgram* const removed = reinterpret_cast<ShaderProgram*>( &placeholders[0] );
+    ShaderProgram* const kept = reinterpret_cast<ShaderProgram*>( &placeholders[1] );
+
+    Attorney::ShaderProgramTestAccess::QueueRecompile( removed );
+    Attorney::ShaderProgramTestAccess::QueueRecompile( kept );
+    failed.push_back( { ._program = removed, ._queueDelay = 5u, ._queueDelayHighWaterMark = 5u } );
+    failed.push_back( { ._program = kept, ._queueDelay = 5u, ._queueDelayHighWaterMark = 5u } );
+
+    Attorney::ShaderProgramTestAccess::DropQueuedRecompiles( removed );
+
+    REQUIRE( queued.size() == 1u );
+    CHECK( queued[0]._program == kept );
+    REQUIRE( failed.size() == 1u );
+    CHECK( failed[0]._program == kept );
+}
+
+TEST_CASE( "Rebuilding all shaders skips the slots of unregistered programs", "[shader]" )
+{
+    auto& queued = Attorney::ShaderProgramTestAccess::RecompileQueue();
+    auto& failed = Attorney::ShaderProgramTestAccess::FailedRecompileQueue();
+    auto& programs = Attorney::ShaderProgramTestAccess::Programs();
+    const auto previousQueued = queued;
+    const auto previousFailed = failed;
+    const vector<ShaderProgram*> previousPrograms( programs.begin(), programs.end() );
+    SCOPE_EXIT
+    {
+        queued = previousQueued;
+        failed = previousFailed;
+        programs.assign( previousPrograms.begin(), previousPrograms.end() );
+    };
+    queued.clear();
+    failed.clear();
+    programs.clear();
+
+    std::array<std::byte, 1u> placeholder{};
+    ShaderProgram* const live = reinterpret_cast<ShaderProgram*>( &placeholder[0] );
+    programs.push_back( nullptr );
+    programs.push_back( live );
+    programs.push_back( nullptr );
+
+    Attorney::ShaderProgramTestAccess::RebuildAllShaders();
+
+    REQUIRE( queued.size() == 1u );
+    CHECK( queued[0]._program == live );
+}
+
+TEST_CASE( "Shader recompiles skip programs that are no longer registered", "[shader]" )
+{
+    auto& programs = Attorney::ShaderProgramTestAccess::Programs();
+    const vector<ShaderProgram*> previousPrograms( programs.begin(), programs.end() );
+    SCOPE_EXIT
+    {
+        programs.assign( previousPrograms.begin(), previousPrograms.end() );
+    };
+    programs.clear();
+    programs.push_back( nullptr );
+
+    // Never dereferenced: an unregistered program may already be freed
+    std::array<std::byte, 1u> placeholder{};
+    const ShaderProgram* const unloaded = reinterpret_cast<const ShaderProgram*>( &placeholder[0] );
+    CHECK( Attorney::ShaderProgramTestAccess::RetainRegisteredProgram( unloaded ) == INVALID_HANDLE<ShaderProgram> );
 }
 
 TEST_CASE( "SSAO attenuates indirect lighting without dimming direct light, emission, reflections, or fog", "[shader][ssao]" )
