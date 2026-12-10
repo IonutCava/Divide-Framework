@@ -631,6 +631,57 @@ namespace Divide
         CHECK( CreateResourceBindings( bindings, stale ) == nullptr );
     }
 
+    TEST_CASE( "A retained reference keeps a cached resource loaded", "[resources][shader]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto directory = getTemporaryDirectory().fileSystemPath() / ("divide-retain-fixture-" + std::to_string( suffix ));
+        const auto editorDirectory = directory / "Editor";
+        REQUIRE( createDirectory( ResourcePath{ editorDirectory } ) == FileError::NONE );
+        const ResourcePath previousXML = Paths::g_xmlDataLocation;
+        Paths::g_xmlDataLocation = ResourcePath{ directory.string() };
+        SCOPE_EXIT
+        {
+            Paths::g_xmlDataLocation = previousXML;
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
+        };
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT { loader.shutdown(); };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT { ResourceCache::Stop(); };
+
+        ResourceDescriptor<Texture> descriptor{ "retained-reference-texture" };
+        descriptor.waitForReady( true );
+        Handle<Texture> texture = CreateResource( descriptor );
+        REQUIRE( texture != INVALID_HANDLE<Texture> );
+        const Handle<Texture> original = texture;
+
+        const Texture* resource = Get( texture );
+        REQUIRE( resource != nullptr );
+        Handle<Texture> retained = ResourceCache::RetainResource( resource );
+        CHECK( retained == original );
+
+        DestroyResource( texture );
+        ResourceCache::OnFrameStart();
+        CHECK( ResourceCache::Inspect( original )._state == ResourceState::RES_LOADED );
+
+        DestroyResource( retained );
+        ResourceCache::OnFrameStart();
+        CHECK( ResourceCache::Inspect( original )._state == ResourceState::RES_UNKNOWN );
+    }
+
     TEST_CASE( "Fresh imported material instances accept scene overrides without changing the template", "[mesh_import][materials][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
