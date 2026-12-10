@@ -36,9 +36,11 @@ after it. A cold figure on the current head with the driver cache cleared has
 not been measured.
 
 The `revealWaitMS` column was stamped after the first splash render; the counters now stamp it
-at the top of `Kernel::startSplashScreen`, as the contract says. A warm Vulkan re-run
-on master `349cfb2986` (after #188 and #195) plus PR-1 gave `revealWaitMS=8700.5`,
-`postRevealPrograms=18`, 0 post-reveal PSO misses and 182 pre-reveal PSO hits.
+at the top of `Kernel::startSplashScreen`, as the contract says, so the new stamp also includes the
+time before the first present. A warm Vulkan re-run on master `349cfb2986` (after #188 and #195)
+plus PR-1 gave `revealWaitMS=8700.5`, `postRevealPrograms=18`, 0 post-reveal PSO misses and 182
+pre-reveal PSO hits. The lower figure comes from the master merge (most likely #195 and #188) and
+run-to-run variation, not from the stamp move; no further split was measured.
 
 ### Earlier measurement (before the counters)
 
