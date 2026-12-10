@@ -17,9 +17,10 @@ Selection works today through two separate paths:
   eye.
 
 Both paths hard-code the same ignored node types (`s_ignoredNodes` in
-`Scene.cpp` and `ProjectManager.cpp`). Both require an enabled
-`SelectionComponent` (`Source/ECS/Components/Headers/SelectionComponent.h`)
-for a node to be eligible, in the editor and in play alike.
+`Scene.cpp` and `ProjectManager.cpp`). Editor clicks in edit mode take the
+first hit of any type that is not ignored. Drag selection, and every pick in
+play, also require an enabled `SelectionComponent`
+(`Source/ECS/Components/Headers/SelectionComponent.h`).
 
 This has several problems:
 
@@ -31,7 +32,8 @@ This has several problems:
 - Candidates come from the CPU frustum cull only. HiZ occlusion runs later on
   the GPU, so the candidate list includes nodes the user cannot see.
 - Editor and gameplay rules are mixed. The editor wants to pick almost
-  anything; a game wants only the objects it marked as selectable, with
+  anything, yet its drag selection needs a `SelectionComponent` while its
+  clicks do not. A game wants only the objects it marked as selectable, with
   its own filters and priorities.
 - The result depends on what was rendered last, so it cannot run headless and
   cannot be reproduced from a replay.
@@ -72,12 +74,21 @@ proposals; the implementing PR fixes them and updates this record.
   candidate: the projected bounds centre plus the projected bounds corners
   clipped to the rectangle, capped per candidate. A candidate is selected when
   at least one sample's first hit resolves to it or to its selection root.
-- A hit at distance 0 on a body that contains the camera does not occlude, the
-  same `inside` rule PR #206 adds to the `CheckPointLoS` lambda in
-  `ProjectManager::getNodesInScreenRect`.
-- Ineligible types still occlude. Terrain hides what is behind a hill even
-  though the editor cannot pick it in the viewport. Water, sky, vegetation,
-  and particle emitters do not occlude.
+- Rays run from the camera to the sample. A hit at distance 0 on a body that
+  contains the camera does not occlude. (Today's `CheckPointLoS` lambda in
+  `ProjectManager::getNodesInScreenRect` casts the other way, from the sample
+  to the eye, and PR #206 makes it skip bodies that contain the sample.)
+- Only collision shapes occlude: active rigid bodies (terrain heightfields
+  included) and selection-layer bodies. Bounds fallbacks are pickable but
+  never occlude, so a large OBB cannot hide what is inside it.
+- The occluder set is the same in every build for the same query mode.
+  Gameplay picks, including play inside the editor, ignore editor-only
+  selection bodies. A node with no collision shape therefore does not block
+  gameplay picks; a wall that must stop selection through it needs a
+  collider, such as a static submesh collider.
+- Ineligible types still occlude when they have a shape. Terrain hides what
+  is behind a hill even though the editor cannot pick it in the viewport.
+  Water, sky, vegetation, and particle emitters do not occlude.
 - A **None** mode (everything inside the rectangle, ignoring occlusion) is
   reserved for RTS-style box selection and will be added when a game needs it.
 
@@ -94,7 +105,12 @@ proposals; the implementing PR fixes them and updates this record.
   [Static submesh colliders](../architecture/physics.md#static-submesh-colliders)).
   Nodes whose hull cannot be cooked keep the current bounds fallback.
 - Query-only bodies that exist only for editor picking are created only in
-  editor builds, the way Godot builds its gizmo collision only in the editor.
+  editor builds, the way Godot builds its gizmo collision only in the editor,
+  and only edit-mode editor picks query them.
+- Selection bodies have their own capacity, reserved on top of `maxBodies`
+  in `Configuration::Physics`, so they never take slots from gameplay bodies.
+  When the reserve is full, further nodes use the bounds fallback and the
+  engine logs a warning once.
 - Shape creation and removal follow the frame-phase rule: queue the change
   and apply it at frame start, never inside the scene update.
 
@@ -135,22 +151,26 @@ through the smoke harness.
   one point pick per frame per local player.
 - **Memory:** picks reuse caller-owned `PhysicsRayQueryScratch` and retained
   result buffers, so a warmed pick does not allocate. Query-only bodies use one
-  body slot and one cooked hull each, counted against `maxBodies` in
-  `Configuration::Physics`, and are created only for eligible nodes without a
-  rigid body.
-- **Counters:** a per-present line with pick count, rays cast, candidates
-  tested, selection-layer body count, and pick time, added to the physics
-  `[PerfMetrics]` output.
+  slot from the selection reserve and one cooked hull each, and are created
+  only for eligible nodes without a rigid body. Working target: a reserve of
+  4096 bodies and at most 16 MiB of selection bodies and hulls in the editor;
+  game builds pay only for nodes the game marked selectable.
+- **Counters:** pick count, rays cast, candidates tested, selection-layer body
+  count, reserve high-water mark, and pick time, added as fields to the
+  existing physics `[PerfMetrics]` line that prints every 64 presents.
 
 ## Consequences
 
 - Rectangle picks become correct for partly hidden nodes, and the terrain
   basin no longer swallows hits, because selection uses real shapes rather
   than bounds wherever a shape exists.
-- Editor users can click any visible object without adding a component to
-  it; games keep explicit control over what players can select.
-- Selection-layer bodies add physics memory in the editor. Game builds pay
-  only for nodes the game marked selectable.
+- Editor drag selection works on any visible object without adding a
+  component to it, matching editor clicks; games keep explicit control over
+  what players can select.
+- Selection-layer bodies add physics memory in the editor, bounded by their
+  own reserve. Game builds pay only for nodes the game marked selectable.
+- Gameplay occlusion depends on authored colliders: geometry without one does
+  not block gameplay picks.
 - Picking accuracy is bounded by collision shapes. Thin, concave, or
   alpha-tested geometry can pick imprecisely until the GPU ID pass exists.
 - Validation scene: `Projects/Feature Tests/Scenes/TestPhysics`, which has

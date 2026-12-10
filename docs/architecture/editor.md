@@ -56,8 +56,9 @@ value, setter, and notifications when adding undo support.
 
 ## Viewport picking (planned)
 
-Today viewport clicks and drag selection only pick nodes with an enabled
-`SelectionComponent`. [Decision 0015](../decisions/0015-selection-picking.md)
+Today viewport clicks in edit mode pick any node type that is not ignored, but
+drag selection only picks nodes with an enabled `SelectionComponent`.
+[Decision 0015](../decisions/0015-selection-picking.md)
 plans to let the editor pick every 3D node except the types excluded by a
 pick-filter popover on the `SceneViewWindow` toolbar (terrain, water, sky,
 vegetation, and infinite planes by default), saved with the editor settings.
