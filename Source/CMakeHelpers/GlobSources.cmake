@@ -772,6 +772,7 @@ set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/Video/Shaders/GLSLToSPIRV.cpp
                      Platform/Video/Shaders/ShaderDataUploader.cpp
                      Platform/Video/Shaders/ShaderProgram.cpp
+                     Platform/Video/Shaders/WarmupCounters.cpp
                      Platform/Video/Shaders/glsw/bstrlib.c
                      Platform/Video/Shaders/glsw/glsw.c
                      Platform/Video/Textures/SamplerDescriptor.cpp

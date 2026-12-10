@@ -177,11 +177,7 @@ namespace Divide::Warmup
         std::atomic<bool> _revealed{ false };
     };
 
-    [[nodiscard]] inline Counters& GetCounters() noexcept
-    {
-        static Counters s_counters;
-        return s_counters;
-    }
+    [[nodiscard]] Counters& GetCounters() noexcept;
 
     /// Writes the one-line `WARMUP` record into the buffer and returns it, without allocating.
     /// The leading fields count graphics and compute pipelines; wireframe pipelines follow separately.
