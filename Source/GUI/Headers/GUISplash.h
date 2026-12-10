@@ -49,12 +49,9 @@ class ResourceCache;
 /// clear. Exposed as a free function so the geometry is unit-testable.
 [[nodiscard]] Rect<I32> ComputeSplashViewport( const vec2<U16>& image, const vec2<U16>& drawable );
 
-/// Brightness multiplier for the splash at `elapsedAppTimeUS` of application time. It follows a raised cosine of the given
-/// period: 1 at time zero, `1 - amplitude` at half a period, back to 1 after a full period. `amplitude` is clamped to [0, 1].
-/// A zero period or amplitude returns 1. When the screen does not encode to sRGB the shader multiplies sRGB-encoded values, so the
-/// multiplier is raised to 1/2.2 to give the same perceived depth as the linear multiply on an sRGB screen.
-/// Exposed as a free function so the curve is unit-testable.
-[[nodiscard]] F32 SplashPulseMultiplier( U64 elapsedAppTimeUS, U32 periodMS, F32 amplitude, bool screenIsSRGB ) noexcept;
+/// Seconds of splash animation for `elapsedAppTimeUS` of application time, wrapped every `wrapSeconds` so the shader's
+/// float time keeps its precision. A zero wrap returns 0. Exposed as a free function so the conversion is unit-testable.
+[[nodiscard]] F32 SplashAnimationSeconds( U64 elapsedAppTimeUS, U32 wrapSeconds ) noexcept;
 
 class GUISplash
 {
@@ -64,7 +61,7 @@ class GUISplash
 
     /// Called once for every frame the splash is presented, including every frame while a scene loads.
     /// `elapsedAppTimeUS` is application time since the splash started (never game time, which is frozen
-    /// during warmup). It drives the brightness pulse (`SplashPulseMultiplier`) through the shader's `multiplier` uniform.
+    /// during warmup). It drives the flame animation of `splash.glsl` through `SplashAnimationSeconds()`.
     void render( GFXDevice& context,
                  const vec2<U16>& drawableSize,
                  bool fullscreen,

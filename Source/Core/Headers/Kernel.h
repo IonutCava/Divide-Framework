@@ -149,6 +149,8 @@ class Kernel final : public Input::InputAggregatorInterface,
         void startSplashScreen();
         void stopSplashScreen();
         void restoreMainWindowGeometry();
+        void hideMainWindowForHandoff() noexcept;
+        void revealMainWindowAfterHandoff() noexcept;
         void warmupSplashUntilSceneReady();
         [[nodiscard]] ErrorCode loadStartupSceneBehindSplash();
         bool presentLoadingFrame();
@@ -198,9 +200,11 @@ class Kernel final : public Input::InputAggregatorInterface,
         D64 _splashStartUS = 0.0;
         vec2<U16> _splashLastDrawableSize{};
         U8 _splashStableFrames = 0u;
+        U8 _splashHandoffOpacity = U8_MAX;
         bool _splashScenePresentationPending = false;
         bool _splashScenePresented = false;
         bool _splashRevealTimedOut = false;
+        bool _splashHiddenForHandoff = false;
 
         EngineCommandLine _commandLine;
 

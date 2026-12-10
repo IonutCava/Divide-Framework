@@ -285,19 +285,43 @@ scene loads) all call it, and it calls `GUISplash::render()` once per presented 
   time: `Kernel::warmup()` freezes game time (`_timingData.freezeGameTime`), so a game-time input would stop
   advancing during exactly the frames where a loading animation must move. The splash window has no scene to
   tick, so app time is the only clock available.
-- **Use:** `GUISplash` stores the value (`elapsedAppTimeUS()`) and feeds it to `SplashPulseMultiplier()`.
-- **Pulse:** the splash brightness follows a raised cosine, 1 at time zero, `1 - amplitude` at half a period and
-  back to 1 after a full period, so the image is never brighter than the source and the pulse starts and ends
-  on the unmodified logo. The result goes to the `multiplier` push constant of the existing `fbPreview` fragment
-  shader (applied after linearisation); no shader changed. On a screen that does not encode to sRGB the shader skips
-  linearisation and the multiplier scales sRGB-encoded values, so `SplashPulseMultiplier()` raises it to 1/2.2 there
-  and both swapchain formats show the same depth. The conversion only runs while the pulse is active. Period and amplitude default to
-  `Config::Startup::SPLASH_PULSE_PERIOD_MS` (1200) and `SPLASH_PULSE_AMPLITUDE` (0.5) in `EngineConfig.h`; a zero
-  period or amplitude keeps the splash static. They are compile-time defaults; the configuration XML has no
-  splash section. The curve is covered by
-  `[splash][pulse]` in `SplashRevealTests.cpp`. A tint colour is not implemented: `fbPreview` has no per-channel
-  multiplier, so a tint needs a new uniform and shader change.
-- **Cost:** the call adds one clock read, one cosine and a push-constant store per frame and allocates nothing.
+- **Use:** `GUISplash` stores the value (`elapsedAppTimeUS()`) and turns it into animation seconds with
+  `SplashAnimationSeconds()`, which wraps at `Config::Startup::SPLASH_ANIMATION_WRAP_S` (600) so the float
+  stays precise. The wrap is a single visible jump after ten minutes of splash, far beyond the 60 s reveal cap.
+- **Flames:** the splash draws with its own fragment shader, `splash.glsl` (`-- Fragment`), not `fbPreview`. It
+  animates only the colourful parts of the image, so the logo's two wings (orange and yellow on the left, cyan and
+  blue on the right) move like flames while the white background and the grey title stay still:
+  - **Wing mask:** per pixel, the sRGB saturation (`max - min` of the channels) through a smoothstep. Neutral
+    pixels (white, grey, black) get no effect. The mask comes from the image itself, so any splash artwork with
+    coloured regions works without an authored mask.
+  - **Heat warp:** masked pixels sample the image at an offset taken from two octaves of value noise that scroll
+    upward over time, with a slower sideways sway. The offset is at most `0.012` of the image size times the
+    strength, so wing shapes waver and lick upward but keep their outline.
+  - **Burning pulse:** each masked pixel throbs between an ember colour and a hot flame colour in its own hue:
+    deep red-orange to hot yellow on warm pixels, deep blue to pale cyan on cool pixels. Warmth fades smoothly with
+    `red - blue`, so where the artwork blends the wings at the bottom the palettes blend too instead of flipping; the
+    shader adds no other colour mixing between the wings. The
+    heat comes from rising noise plus a slow beat that travels up the wings; the result keeps the source pixel's
+    brightness and replaces up to 60% of its colour.
+  - **Output:** the shader then linearises like `fbPreview` unless `skipLinearisation` is set (screen without sRGB
+    encoding), so both swapchain formats look the same.
+- **Strength:** `Config::Startup::SPLASH_FLAME_STRENGTH` (1) scales every effect; 0 draws the image unchanged. It is
+  a compile-time default; the configuration XML has no splash section. The splash has no brightness pulse; the flame
+  effect replaced it.
+- **Tests:** `[splash][animation]` in `SplashRevealTests.cpp` covers the time conversion and wrap. The effect itself
+  is verified by capturing the splash window during a load: the wing regions change over time and the centre
+  stays constant.
+- **Cost:** one clock read and two push-constant stores per frame on the CPU, no allocations. The shader does five
+  texture-free noise evaluations and two texture reads per pixel of the splash window (400 x 300 by default), well
+  under 0.1 ms on any Vulkan 1.4 GPU.
+- **Handoff:** `Kernel::warmup()` sets the main window's opacity to 0 (`Kernel::hideMainWindowForHandoff()`) before
+  `restoreMainWindowGeometry()` grows it from the splash size to its final geometry, and
+  `Kernel::onSplashScenePresented()` restores the previous opacity after the first settled scene frame is presented.
+  The user sees the splash, then the scene: never the old splash frame in a resized window or the splash scaled up to
+  the new size. Zero opacity is used instead of hiding because the window must stay shown for the maximize and the
+  swapchain resize to finish; a hidden window may defer the maximize until it is shown. A reveal timeout and
+  `stopSplashScreen()` also restore the opacity, so the window can never stay invisible. On a platform where SDL
+  cannot set window opacity the call fails and the handoff stays visible, as before.
 - **Progress:** not provided. `Scene::_loadingTasks` counts requests in flight, with no total, so a 0..1
   fraction would be a guess. Add a progress argument next to `elapsedAppTimeUS` once a loader reports a real
   total, and document its semantics (including "unknown") here.
