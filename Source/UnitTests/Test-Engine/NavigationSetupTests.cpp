@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Utility/Headers/XMLNode.h"
 
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshLoader.h"
 #include "Core/Headers/Application.h"
@@ -16,12 +17,12 @@ namespace Divide
         class EditorComponentTestAccess
         {
         public:
-            static void Save(const EditorComponent& component, boost::property_tree::ptree& tree)
+            static void Save(const EditorComponent& component, const XML::Node& tree)
             {
                 component.saveToXML(tree);
             }
 
-            static void Load(EditorComponent& component, const boost::property_tree::ptree& tree)
+            static void Load(EditorComponent& component, const XML::Node& tree)
             {
                 component.loadFromXML(tree);
             }
@@ -359,30 +360,30 @@ namespace Divide
 
         navContext = NavigationContext::NODE_OBSTACLE;
         detailOverride = true;
-        boost::property_tree::ptree tree;
-        Attorney::EditorComponentTestAccess::Save( component, tree );
-        CHECK( tree.get<U32>( "NAVIGATION.Navigation__Context" ) == 0u );
-        CHECK( tree.get<bool>( "NAVIGATION.Detail__Override" ) == true );
+        XML::Document tree;
+        Attorney::EditorComponentTestAccess::Save( component, tree.root() );
+        CHECK( tree.root().child( "NAVIGATION" ).child( "Navigation__Context" ).tryValue<U32>() == 0u );
+        CHECK( tree.root().child( "NAVIGATION" ).child( "Detail__Override" ).tryValue<bool>() == true );
 
         navContext = NavigationContext::NODE_IGNORE;
         detailOverride = false;
-        Attorney::EditorComponentTestAccess::Load( component, tree );
+        Attorney::EditorComponentTestAccess::Load( component, tree.root() );
         CHECK( navContext == NavigationContext::NODE_OBSTACLE );
         CHECK( detailOverride );
 
         // An element without these fields leaves the defaults alone
-        boost::property_tree::ptree missing;
-        missing.put( "NAVIGATION.Unrelated", 1 );
+        XML::Document missing;
+        missing.root().appendChild( "NAVIGATION" ).appendChild( "Unrelated" ).setValue( 1 );
         navContext = NavigationContext::NODE_IGNORE;
         detailOverride = false;
-        Attorney::EditorComponentTestAccess::Load( component, missing );
+        Attorney::EditorComponentTestAccess::Load( component, missing.root() );
         CHECK( navContext == NavigationContext::NODE_IGNORE );
         CHECK_FALSE( detailOverride );
 
         // Out of range context values are rejected
-        boost::property_tree::ptree invalid;
-        invalid.put( "NAVIGATION.Navigation__Context", 7u );
-        Attorney::EditorComponentTestAccess::Load( component, invalid );
+        XML::Document invalid;
+        invalid.root().appendChild( "NAVIGATION" ).appendChild( "Navigation__Context" ).setValue( 7u );
+        Attorney::EditorComponentTestAccess::Load( component, invalid.root() );
         CHECK( navContext == NavigationContext::NODE_IGNORE );
     }
 

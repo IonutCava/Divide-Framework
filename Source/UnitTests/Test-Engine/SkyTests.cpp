@@ -5,6 +5,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "Environment/Sky/Headers/Sky.h"
+#include "UnitTests/Test-Engine/XMLTestHelpers.h"
 
 namespace Divide
 {
@@ -24,17 +25,17 @@ namespace Divide
 
     namespace
     {
-        [[nodiscard]] boost::property_tree::ptree MakeTunedSkyXML()
+        [[nodiscard]] XML::Document MakeTunedSkyXML()
         {
-            boost::property_tree::ptree input;
-            input.put( "SKY.Cloud__Ray__Count", 64u );
-            input.put( "SKY.Turbidity__Factor", 42.f );
-            input.put( "SKY.Cloud__Coverage", 0.75f );
-            input.put( "SKY.Enable__Procedural__Clouds", false );
-            input.put( "SKY.Use__Day__Skybox", false );
-            input.put( "SKY.Moon__Scale", 0.25f );
-            input.put( "SKY.Cloud__height__range__(m).<xmlattr>.x", 1000.f );
-            input.put( "SKY.Cloud__height__range__(m).<xmlattr>.y", 2300.f );
+            XML::Document input;
+            UnitTests::PutXML( input.root(), "SKY.Cloud__Ray__Count", 64u );
+            UnitTests::PutXML( input.root(), "SKY.Turbidity__Factor", 42.f );
+            UnitTests::PutXML( input.root(), "SKY.Cloud__Coverage", 0.75f );
+            UnitTests::PutXML( input.root(), "SKY.Enable__Procedural__Clouds", false );
+            UnitTests::PutXML( input.root(), "SKY.Use__Day__Skybox", false );
+            UnitTests::PutXML( input.root(), "SKY.Moon__Scale", 0.25f );
+            UnitTests::PutXML( input.root(), "SKY.Cloud__height__range____m__@x", 1000.f );
+            UnitTests::PutXML( input.root(), "SKY.Cloud__height__range____m__@y", 2300.f );
             return input;
         }
 
@@ -59,7 +60,7 @@ namespace Divide
         Sky sky{ ResourceDescriptor<Sky>{ "sky_xml_load_order_test" } };
 
         // Scene::addSky order: the resource reads its XML before the node is inserted and post-loaded.
-        sky.loadFromXML( MakeTunedSkyXML() );
+        sky.loadFromXML( MakeTunedSkyXML().root() );
         Attorney::SkyTestAccess::PostLoad( sky, context );
 
         CheckTunedSky( sky );
@@ -75,7 +76,7 @@ namespace Divide
         Sky sky{ ResourceDescriptor<Sky>{ "sky_xml_reload_test" } };
 
         Attorney::SkyTestAccess::PostLoad( sky, context );
-        sky.loadFromXML( MakeTunedSkyXML() );
+        sky.loadFromXML( MakeTunedSkyXML().root() );
 
         CheckTunedSky( sky );
     }
@@ -86,11 +87,11 @@ namespace Divide
         Application app;
         PlatformContext context{ app };
         Sky source{ ResourceDescriptor<Sky>{ "sky_xml_save_source" } };
-        source.loadFromXML( MakeTunedSkyXML() );
+        source.loadFromXML( MakeTunedSkyXML().root() );
         Attorney::SkyTestAccess::PostLoad( source, context );
 
-        boost::property_tree::ptree saved;
-        source.saveToXML( saved );
+        XML::Document saved;
+        source.saveToXML( saved.root() );
 
         // Coverage guard: every serialised value field is written, so a field that misses the save path fails here by name.
         const EditorComponent* editorComponent = source.editorComponent();
@@ -100,20 +101,20 @@ namespace Divide
             if ( field._serialise &&
                  ( field._type == EditorComponentFieldType::PUSH_TYPE || field._type == EditorComponentFieldType::SLIDER_TYPE ) )
             {
-                const std::string entryName = std::string{ "SKY." } + Util::MakeXMLSafe( field._name ).c_str();
+                const std::string entryName{ Util::MakeXMLSafe( field._name ).c_str() };
                 CAPTURE( entryName );
-                CHECK( saved.get_child_optional( entryName ).has_value() );
+                CHECK( saved.root().child( "SKY" ).child( entryName ).valid() );
             }
         }
 
         Sky reloaded{ ResourceDescriptor<Sky>{ "sky_xml_save_reload" } };
-        reloaded.loadFromXML( saved );
+        reloaded.loadFromXML( saved.root() );
         Attorney::SkyTestAccess::PostLoad( reloaded, context );
         CheckTunedSky( reloaded );
 
-        boost::property_tree::ptree resaved;
-        reloaded.saveToXML( resaved );
-        CHECK( resaved == saved );
+        XML::Document resaved;
+        reloaded.saveToXML( resaved.root() );
+        CHECK( resaved.toString( XML::Indent::TAB ) == saved.toString( XML::Indent::TAB ) );
     }
 
 } //namespace Divide

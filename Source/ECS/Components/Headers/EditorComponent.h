@@ -36,6 +36,11 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 namespace Divide
 {
+namespace XML
+{
+    class Node;
+}
+
     class Editor;
     class SGNComponent;
     class ByteBuffer;
@@ -202,14 +207,14 @@ namespace Divide
 
       protected:
         void onChanged(const EditorComponentField& field) const;
-        void saveToXML(boost::property_tree::ptree& pt) const;
-        void loadFromXML(const boost::property_tree::ptree& pt);
+        void saveToXML(const XML::Node& pt) const;
+        void loadFromXML(const XML::Node& pt);
 
         bool saveCache(ByteBuffer& outputBuffer) const;
         bool loadCache(ByteBuffer& inputBuffer);
 
-        void saveFieldToXML(const EditorComponentField& field, boost::property_tree::ptree& pt) const;
-        void loadFieldFromXML(EditorComponentField& field, const boost::property_tree::ptree& pt);
+        void saveFieldToXML(const EditorComponentField& field, const XML::Node& pt) const;
+        void loadFieldFromXML(EditorComponentField& field, const XML::Node& pt);
 
       protected:
         DELEGATE<void, std::string_view> _onChangedCbk;
@@ -234,12 +239,12 @@ namespace Divide
         };
 
         class EditorComponentSceneGraphNode {
-            static void saveToXML(const EditorComponent& comp, boost::property_tree::ptree& pt)
+            static void saveToXML(const EditorComponent& comp, const XML::Node& pt)
             {
                 comp.saveToXML(pt);
             }
 
-            static void loadFromXML(EditorComponent& comp, const boost::property_tree::ptree& pt)
+            static void loadFromXML(EditorComponent& comp, const XML::Node& pt)
             {
                 comp.loadFromXML(pt);
             }

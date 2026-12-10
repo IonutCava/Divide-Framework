@@ -71,7 +71,7 @@ namespace Divide {
         ~RigidBodyComponent() override;
 
         void physicsCollisionGroup(PhysicsGroup group);
-        void loadFromXML(const boost::property_tree::ptree& pt) override;
+        void loadFromXML(const XML::Node& pt) override;
 
         /// Write-back generation in which the simulation last moved this node's body; 0 without a body
         [[nodiscard]] U64 simulationMoveGeneration() const noexcept;

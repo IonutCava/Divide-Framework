@@ -78,10 +78,10 @@ inline size_t GetHash( const TerrainDescriptor& descriptor ) noexcept;
 
 void Init( TerrainDescriptor& descriptor, std::string_view name );
 
-[[nodiscard]] bool LoadFromXML( TerrainDescriptor& descriptor, const boost::property_tree::ptree& pt, std::string_view name );
+[[nodiscard]] bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, std::string_view name );
 /// Reads every <grassMap channelMask="..">file</grassMap> child of the <vegetation> node, in order. Needs 1 to MAX_GRASS_MAP_LAYERS entries.
-[[nodiscard]] bool ParseGrassMaps( const boost::property_tree::ptree& vegetationNode, TerrainDescriptor::GrassMaps& mapsOut, std::string_view terrainDescriptorName );
-              void SaveToXML( const TerrainDescriptor& descriptor, boost::property_tree::ptree& pt);
+[[nodiscard]] bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMaps& mapsOut, std::string_view terrainDescriptorName );
+              void SaveToXML( const TerrainDescriptor& descriptor, const XML::Node& pt);
 
 void AddVariable( TerrainDescriptor& descriptor, std::string_view name, std::string_view value );
 [[nodiscard]] string GetVariable( const TerrainDescriptor& descriptor, std::string_view name );
@@ -97,7 +97,7 @@ void AddVariableF( TerrainDescriptor& descriptor, std::string_view name, F32 val
 [[nodiscard]] bool TerrainAltitudeRangeIsValid( float2 altitudeRange ) noexcept;
 
 /// Defaults min/max only when the attribute is absent. Present but unconvertible values fail and log descriptorPath.
-[[nodiscard]] bool ReadTerrainAltitudeRange( const boost::property_tree::ptree& descTree, float2& rangeOut, std::string_view descriptorPath );
+[[nodiscard]] bool ReadTerrainAltitudeRange( const XML::Node& descTree, float2& rangeOut, std::string_view descriptorPath );
 
 }  // namespace Divide
 

@@ -2,24 +2,24 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>Pattern2D_87062_3_flag_obj</model>
-<SUBMESH/>
+<SUBMESH />
 <TRANSFORM>
     <Transform>
-        <position x="0" y="0" z="0"/>
-        <orientation x="0" y="-0" z="0"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="0" y="0" z="0" />
+        <orientation x="0" y="-0" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
-<NAVIGATION/>
-<BOUNDS/>
+<NAVIGATION />
+<BOUNDS />
 <RENDERING>
     <Material>
         <version>1</version>
         <shadingMode>BLINN_PHONG</shadingMode>
-        <colour r="0.588235021" g="0.588235021" b="0.588235021" a="1"/>
-        <emissive r="0" g="0" b="0"/>
-        <ambient r="0" g="0" b="0"/>
-        <specular r="0" g="0" b="0" a="1.27999985"/>
+        <colour r="0.588235021" g="0.588235021" b="0.588235021" a="1" />
+        <emissive r="0" g="0" b="0" />
+        <ambient r="0" g="0" b="0" />
+        <specular r="0" g="0" b="0" a="1.27999985" />
         <specular_factor>0</specular_factor>
         <glossiness_factor>0</glossiness_factor>
         <metallic>0</metallic>
@@ -33,8 +33,8 @@
         <useAlphaDiscard>true</useAlphaDiscard>
         <isRefractive>false</isRefractive>
         <RenderStates>
-            <0>
-                <colourWrite r="true" g="true" b="false" a="false"/>
+            <State index="0">
+                <colourWrite r="true" g="true" b="false" a="false" />
                 <zBias>0</zBias>
                 <zUnits>0</zUnits>
                 <zFunc>LEQUAL</zFunc>
@@ -52,9 +52,9 @@
                 <stencilRef>0</stencilRef>
                 <stencilMask>4294967295</stencilMask>
                 <stencilWriteMask>4294967295</stencilWriteMask>
-            </0>
-            <1>
-                <colourWrite r="false" g="false" b="false" a="false"/>
+            </State>
+            <State index="1">
+                <colourWrite r="false" g="false" b="false" a="false" />
                 <zBias>0</zBias>
                 <zUnits>0</zUnits>
                 <zFunc>LEQUAL</zFunc>
@@ -72,9 +72,9 @@
                 <stencilRef>0</stencilRef>
                 <stencilMask>4294967295</stencilMask>
                 <stencilWriteMask>4294967295</stencilWriteMask>
-            </1>
-            <2>
-                <colourWrite r="true" g="true" b="true" a="true"/>
+            </State>
+            <State index="2">
+                <colourWrite r="true" g="true" b="true" a="true" />
                 <zBias>0</zBias>
                 <zUnits>0</zUnits>
                 <zFunc>EQUAL</zFunc>
@@ -92,9 +92,9 @@
                 <stencilRef>0</stencilRef>
                 <stencilMask>4294967295</stencilMask>
                 <stencilWriteMask>4294967295</stencilWriteMask>
-            </2>
-            <3>
-                <colourWrite r="true" g="true" b="true" a="true"/>
+            </State>
+            <State index="3">
+                <colourWrite r="true" g="true" b="true" a="true" />
                 <zBias>0</zBias>
                 <zUnits>0</zUnits>
                 <zFunc>LEQUAL</zFunc>
@@ -112,19 +112,19 @@
                 <stencilRef>0</stencilRef>
                 <stencilMask>4294967295</stencilMask>
                 <stencilWriteMask>4294967295</stencilWriteMask>
-            </3>
+            </State>
         </RenderStates>
         <RenderStateIndex>
-            <PerStagePass index="0" stage="0" pass="1" variant="0"/>
-            <PerStagePass index="0" stage="0" pass="1" variant="1"/>
-            <PerStagePass index="1" stage="1" pass="0" variant="0"/>
-            <PerStagePass index="2" stage="1" pass="1" variant="0"/>
-            <PerStagePass index="2" stage="1" pass="2" variant="0"/>
-            <PerStagePass index="3" stage="3" pass="0" variant="0"/>
-            <PerStagePass index="2" stage="3" pass="1" variant="0"/>
-            <PerStagePass index="2" stage="3" pass="2" variant="0"/>
+            <PerStagePass index="0" stage="0" pass="1" variant="0" />
+            <PerStagePass index="0" stage="0" pass="1" variant="1" />
+            <PerStagePass index="1" stage="1" pass="0" variant="0" />
+            <PerStagePass index="2" stage="1" pass="1" variant="0" />
+            <PerStagePass index="2" stage="1" pass="2" variant="0" />
+            <PerStagePass index="3" stage="3" pass="0" variant="0" />
+            <PerStagePass index="2" stage="3" pass="1" variant="0" />
+            <PerStagePass index="2" stage="3" pass="2" variant="0" />
         </RenderStateIndex>
     </Material>
     <Lock__LoD__Level>0</Lock__LoD__Level>
 </RENDERING>
-<RIGID_BODY/>
+<RIGID_BODY />

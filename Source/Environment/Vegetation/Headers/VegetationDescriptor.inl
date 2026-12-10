@@ -35,21 +35,20 @@
 
 namespace Divide
 {
-inline F32 ReadVegetationTuning( const boost::property_tree::ptree& pt, const char* key, const F32 fallback )
+inline F32 ReadVegetationTuning( const std::optional<std::string_view> text, const char* key, const F32 fallback )
 {
-    const boost::optional<string> text = pt.get_optional<string>( key );
     if ( !text )
     {
         return fallback;
     }
 
-    const boost::optional<F32> value = pt.get_optional<F32>( key );
-    if ( !value )
+    F32 value = fallback;
+    if ( !XML::ParseValue( *text, value ) )
     {
-        Console::warnfn( "Vegetation setting [ {} ] has value [ {} ], which is not a number. Using [ {} ] instead.", key, text->c_str(), fallback );
+        Console::warnfn( "Vegetation setting [ {} ] has value [ {} ], which is not a number. Using [ {} ] instead.", key, *text, fallback );
         return fallback;
     }
-    return *value;
+    return value;
 }
 
 /// Broken tuning is logged and replaced rather than rejected, so one bad value never stops a terrain from loading.
@@ -65,43 +64,50 @@ inline F32 ClampVegetationTuning( const char* name, const F32 value, const F32 f
     return clamped;
 }
 
-inline void GrassCameraPushSettings::saveToXML( boost::property_tree::ptree& pt ) const
+inline void GrassCameraPushSettings::saveToXML( const XML::Node& pt ) const
 {
-    pt.put( "vegetation.cameraPush", _enabled );
-    pt.put( "vegetation.cameraPushRadius", _radius );
-    pt.put( "vegetation.cameraPushBendAngle", _bendAngle );
-    pt.put( "vegetation.cameraPushHeight", _height );
-    pt.put( "vegetation.cameraPushSpringFrequency", _springFrequency );
-    pt.put( "vegetation.cameraPushSpringDamping", _springDamping );
+    const XML::Node vegetation = pt.ensureChild( "vegetation" );
+    vegetation.ensureChild( "cameraPush" ).setValue( _enabled );
+    vegetation.ensureChild( "cameraPushRadius" ).setValue( _radius );
+    vegetation.ensureChild( "cameraPushBendAngle" ).setValue( _bendAngle );
+    vegetation.ensureChild( "cameraPushHeight" ).setValue( _height );
+    vegetation.ensureChild( "cameraPushSpringFrequency" ).setValue( _springFrequency );
+    vegetation.ensureChild( "cameraPushSpringDamping" ).setValue( _springDamping );
 }
 
-inline void GrassCameraPushSettings::loadFromXML( const boost::property_tree::ptree& pt )
+inline void GrassCameraPushSettings::loadFromXML( const XML::Node& pt )
 {
-    const auto readPositive = [&pt]( const char* key, const F32 fallback )
+    const XML::Node vegetation = pt.child( "vegetation" );
+    const auto read = [&vegetation]( const char* key, const F32 fallback )
     {
-        const F32 value = ReadVegetationTuning( pt, key, fallback );
+        const XML::Node setting = vegetation.child( key );
+        return ReadVegetationTuning( setting ? std::optional<std::string_view>{ setting.text() } : std::nullopt, key, fallback );
+    };
+    const auto readPositive = [&read]( const char* key, const F32 fallback )
+    {
+        const F32 value = read( key, fallback );
         return std::isfinite( value ) && value > 0.f ? value : fallback;
     };
-    const auto readNonNegative = [&pt]( const char* key, const F32 fallback )
+    const auto readNonNegative = [&read]( const char* key, const F32 fallback )
     {
-        const F32 value = ReadVegetationTuning( pt, key, fallback );
+        const F32 value = read( key, fallback );
         return std::isfinite( value ) && value >= 0.f ? value : fallback;
     };
 
-    _enabled = pt.get<bool>( "vegetation.cameraPush", _enabled );
-    _radius = std::max( readPositive( "vegetation.cameraPushRadius", _radius ), MIN_RADIUS );
-    _bendAngle = std::min( readNonNegative( "vegetation.cameraPushBendAngle", _bendAngle ), MAX_BEND_ANGLE );
-    _height = std::max( readPositive( "vegetation.cameraPushHeight", _height ), MIN_HEIGHT );
-    _springFrequency = std::clamp( readPositive( "vegetation.cameraPushSpringFrequency", _springFrequency ), MIN_SPRING_FREQUENCY, MAX_SPRING_FREQUENCY );
-    _springDamping = std::clamp( readPositive( "vegetation.cameraPushSpringDamping", _springDamping ), MIN_SPRING_DAMPING, MAX_SPRING_DAMPING );
+    _enabled = vegetation.child( "cameraPush" ).value( _enabled );
+    _radius = std::max( readPositive( "cameraPushRadius", _radius ), MIN_RADIUS );
+    _bendAngle = std::min( readNonNegative( "cameraPushBendAngle", _bendAngle ), MAX_BEND_ANGLE );
+    _height = std::max( readPositive( "cameraPushHeight", _height ), MIN_HEIGHT );
+    _springFrequency = std::clamp( readPositive( "cameraPushSpringFrequency", _springFrequency ), MIN_SPRING_FREQUENCY, MAX_SPRING_FREQUENCY );
+    _springDamping = std::clamp( readPositive( "cameraPushSpringDamping", _springDamping ), MIN_SPRING_DAMPING, MAX_SPRING_DAMPING );
 }
 
-inline boost::property_tree::ptree VegetationSavedSettings( const boost::property_tree::ptree& nodeXML )
+inline XML::Document VegetationSavedSettings( const XML::Node& nodeXML )
 {
-    boost::property_tree::ptree settings;
-    if ( const auto vegetation = nodeXML.get_child_optional( "vegetation" ) )
+    XML::Document settings;
+    if ( const XML::Node vegetation = nodeXML.child( "vegetation" ) )
     {
-        settings.put_child( "vegetation", *vegetation );
+        settings.root().appendCopy( vegetation );
     }
     return settings;
 }

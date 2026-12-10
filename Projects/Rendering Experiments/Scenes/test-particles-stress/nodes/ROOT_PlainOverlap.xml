@@ -2,9 +2,9 @@
 <static>false</static>
 <TRANSFORM>
     <Transform>
-        <position x="5" y="1.6" z="0.6"/>
-        <orientation x="0" y="0" z="0"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="5" y="1.6" z="0.6" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
 <particles version="1">
@@ -16,19 +16,19 @@
     <burstPeriodUS>0</burstPeriodUS>
     <burstDelayUS>0</burstDelayUS>
     <shape>0</shape>
-    <halfExtent x="0.75" y="0.58" z="0.45"/>
-    <radius x="0.3" y="0.3"/>
+    <halfExtent x="0.75" y="0.58" z="0.45" />
+    <radius x="0.3" y="0.3" />
     <velocityMode>0</velocityMode>
-    <velocityMin x="-0.25" y="0.25" z="-0.2"/>
-    <velocityMax x="0.25" y="1" z="0.2"/>
-    <speed x="1.8" y="3.8"/>
-    <lifetime x="2.4" y="3.2"/>
-    <size x="0.05" y="0.1"/>
-    <colourStart r="0.25" g="1" b="0.38" a="0.25"/>
-    <colourEnd r="0.18" g="0.8" b="0.43" a="0.04"/>
+    <velocityMin x="-0.25" y="0.25" z="-0.2" />
+    <velocityMax x="0.25" y="1" z="0.2" />
+    <speed x="1.8" y="3.8" />
+    <lifetime x="2.4" y="3.2" />
+    <size x="0.05" y="0.1" />
+    <colourStart r="0.25" g="1" b="0.38" a="0.25" />
+    <colourEnd r="0.18" g="0.8" b="0.43" a="0.04" />
     <gravityScale>0</gravityScale>
     <collision>0</collision>
     <floorHeight>0</floorHeight>
     <restitution>0.6</restitution>
-    <texture></texture>
+    <texture />
 </particles>

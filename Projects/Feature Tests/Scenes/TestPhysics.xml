@@ -13,7 +13,7 @@
     <visibility>1000</visibility>
 </options>
 <physics>
-    <gravity x="0" y="-9.81" z="0"/>
+    <gravity x="0" y="-9.81" z="0" />
     <collisionStepsPerSecond>60</collisionStepsPerSecond>
     <velocitySteps>10</velocitySteps>
     <positionSteps>2</positionSteps>
@@ -21,20 +21,20 @@
 <camera>
     <Player_Cam_0>
         <reflectionPlane>
-            <normal x="0" y="0" z="0"/>
+            <normal x="0" y="0" z="0" />
             <distance>0</distance>
             <active>false</active>
         </reflectionPlane>
         <accumPitchDegrees>28</accumPitchDegrees>
         <frustumLocked>false</frustumLocked>
-        <euler x="28" y="0" z="0"/>
-        <eye x="-12" y="15" z="38"/>
-        <orientation x="0.241921896" y="0" z="0" w="0.970295726"/>
+        <euler x="28" y="0" z="0" />
+        <eye x="-12" y="15" z="38" />
+        <orientation x="0.241921896" y="0" z="0" w="0.970295726" />
         <aspectRatio>1.76999998</aspectRatio>
-        <zPlanes min="0.100000001" max="1000"/>
+        <zPlanes min="0.100000001" max="1000" />
         <FoV>77.7975693</FoV>
-        <speedFactor turn="50" move="40" zoom="35"/>
-        <fixedYawAxis x="0" y="1" z="0"/>
+        <speedFactor turn="50" move="40" zoom="35" />
+        <fixedYawAxis x="0" y="1" z="0" />
         <yawFixed>true</yawFixed>
         <rotationLocked>false</rotationLocked>
         <movementLocked>false</movementLocked>
@@ -43,13 +43,13 @@
 <fog>
     <fogDensity>0.0700000003</fogDensity>
     <fogScatter>0.00700000022</fogScatter>
-    <fogColour r="0.5" g="0.5" b="0.550000012"/>
+    <fogColour r="0.5" g="0.5" b="0.550000012" />
 </fog>
 <lod>
-    <lodThresholds x="25" y="45" z="85" w="165"/>
+    <lodThresholds x="25" y="45" z="85" w="165" />
 </lod>
-<shadowing lightBleedBias="0.200000003" minShadowVariance="1.00000001e-07"/>
+<shadowing lightBleedBias="0.200000003" minShadowVariance="1.00000001e-07" />
 <dayNight enabled="false">
-    <timeOfDay hour="14" minute="30" timeFactor="1"/>
-    <location latitude="51.4544983" longitude="-2.58789992"/>
+    <timeOfDay hour="14" minute="30" timeFactor="1" />
+    <location latitude="51.4544983" longitude="-2.58789992" />
 </dayNight>

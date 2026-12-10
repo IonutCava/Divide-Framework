@@ -57,8 +57,8 @@ struct GrassPlacementSample
 
 struct GrassCameraPushSettings
 {
-    void saveToXML( boost::property_tree::ptree& pt ) const;
-    void loadFromXML( const boost::property_tree::ptree& pt );
+    void saveToXML( const XML::Node& pt ) const;
+    void loadFromXML( const XML::Node& pt );
 
     static constexpr F32 MIN_RADIUS = 0.05f;
     static constexpr F32 MIN_HEIGHT = 0.5f;
@@ -83,7 +83,7 @@ struct GrassCameraPushSettings
 
 /// The vegetation settings in a terrain node's saved XML. The terrain reads its XML before its vegetation exists,
 /// so it keeps these until the vegetation is created.
-[[nodiscard]] boost::property_tree::ptree VegetationSavedSettings( const boost::property_tree::ptree& nodeXML );
+[[nodiscard]] XML::Document VegetationSavedSettings( const XML::Node& nodeXML );
 
 template<>
 struct PropertyDescriptor<Vegetation>

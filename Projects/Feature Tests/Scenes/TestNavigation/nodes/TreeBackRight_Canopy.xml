@@ -3,22 +3,22 @@
 <radius>1.8</radius>
 <resolution>16</resolution>
 <model>SPHERE_3D</model>
-<SPHERE_3D/>
+<SPHERE_3D />
 <TRANSFORM>
     <Transform>
-        <position x="0" y="3.2" z="0"/>
-        <orientation x="0" y="0" z="0"/>
-        <scale x="1.15" y="0.85" z="1.15"/>
+        <position x="0" y="3.2" z="0" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1.15" y="0.85" z="1.15" />
     </Transform>
 </TRANSFORM>
-<NAVIGATION/>
-<BOUNDS/>
+<NAVIGATION />
+<BOUNDS />
 <RENDERING>
     <Material>
         <version>1</version>
         <shadingMode>PBR_MR</shadingMode>
-        <colour r="0.16" g="0.42" b="0.10" a="1"/>
-        <emissive r="0" g="0" b="0"/>
+        <colour r="0.16" g="0.42" b="0.10" a="1" />
+        <emissive r="0" g="0" b="0" />
         <metallic>0</metallic>
         <roughness>1</roughness>
         <receivesShadows>true</receivesShadows>

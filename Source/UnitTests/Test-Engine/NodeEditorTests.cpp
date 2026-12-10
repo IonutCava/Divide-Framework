@@ -7,6 +7,7 @@
 #include "Editor/Headers/UndoManager.h"
 #include "Editor/Widgets/DockedWindows/Headers/SceneViewWindow.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Utility/Headers/XMLNode.h"
 
 #include <IconsForkAwesome.h>
 #include "imgui-node-editor/imgui_node_editor_internal.h"
@@ -18,12 +19,12 @@ namespace Divide
         class EditorComponentTestAccess
         {
         public:
-            static void Save(const EditorComponent& component, boost::property_tree::ptree& tree)
+            static void Save(const EditorComponent& component, const XML::Node& tree)
             {
                 component.saveToXML(tree);
             }
 
-            static void Load(EditorComponent& component, const boost::property_tree::ptree& tree)
+            static void Load(EditorComponent& component, const XML::Node& tree)
             {
                 component.loadFromXML(tree);
             }
@@ -50,27 +51,28 @@ namespace Divide
         for (const U32 saved : {0u, 1u, 2u})
         {
             value = saved;
-            boost::property_tree::ptree tree;
-            Attorney::EditorComponentTestAccess::Save(component, tree);
-            CHECK(tree.get<U32>("RENDERING.World__AO__Participation") == saved);
+            XML::Document tree;
+            Attorney::EditorComponentTestAccess::Save(component, tree.root());
+            CHECK(tree.root().child("RENDERING").child("World__AO__Participation").tryValue<U32>() == saved);
             value = (saved + 1u) % 3u;
-            Attorney::EditorComponentTestAccess::Load(component, tree);
+            Attorney::EditorComponentTestAccess::Load(component, tree.root());
             CHECK(value == saved);
         }
 
-        boost::property_tree::ptree missing;
-        missing.put("RENDERING.Unrelated", 0u);
+        XML::Document missing;
+        missing.root().appendChild("RENDERING").appendChild("Unrelated").setValue(0u);
         value = 0u;
-        Attorney::EditorComponentTestAccess::Load(component, missing);
+        Attorney::EditorComponentTestAccess::Load(component, missing.root());
         CHECK(value == 0u);
 
-        boost::property_tree::ptree invalid;
-        invalid.put("RENDERING.World__AO__Participation", 3u);
+        XML::Document invalid;
+        const XML::Node invalidValue = invalid.root().appendChild("RENDERING").appendChild("World__AO__Participation");
+        invalidValue.setValue(3u);
         value = 2u;
-        Attorney::EditorComponentTestAccess::Load(component, invalid);
+        Attorney::EditorComponentTestAccess::Load(component, invalid.root());
         CHECK(value == 2u);
-        invalid.put("RENDERING.World__AO__Participation", "not-an-index");
-        Attorney::EditorComponentTestAccess::Load(component, invalid);
+        invalidValue.setText("not-an-index");
+        Attorney::EditorComponentTestAccess::Load(component, invalid.root());
         CHECK(value == 2u);
 
         EditorComponentField& registered = component.fields().front();
@@ -103,6 +105,61 @@ namespace Divide
         RenderTargetNames::BACK_BUFFER = 73u;
         CHECK(SceneViewWindow::GameViewRenderTarget() == RenderTargetNames::BACK_BUFFER);
         CHECK(SceneViewWindow::GameViewRenderTarget() != RenderTargetNames::SCREEN);
+    }
+
+    TEST_CASE("Matrix and vector fields round-trip through XML element by element", "[editor][serialization]")
+    {
+        platformInitRunListener::PlatformInit();
+        Application app;
+        PlatformContext context{app};
+        EditorComponent component{context, ComponentType::RENDERING, "RENDERING"};
+
+        mat4<F32> matrix{};
+        for (U8 row = 0u; row < 4u; ++row)
+        {
+            for (U8 column = 0u; column < 4u; ++column)
+            {
+                matrix.m[row][column] = to_F32(row * 4u + column) + 0.5f;
+            }
+        }
+        float3 vector{1.25f, -2.5f, 3.75f};
+
+        EditorComponentField matrixField{};
+        matrixField._name = "Test Matrix";
+        matrixField._type = EditorComponentFieldType::PUSH_TYPE;
+        matrixField._basicType = PushConstantType::MAT4;
+        matrixField._data = &matrix;
+        component.registerField(MOV(matrixField));
+
+        EditorComponentField vectorField{};
+        vectorField._name = "Test Vector";
+        vectorField._type = EditorComponentFieldType::PUSH_TYPE;
+        vectorField._basicType = PushConstantType::VEC3;
+        vectorField._data = &vector;
+        component.registerField(MOV(vectorField));
+
+        XML::Document tree;
+        Attorney::EditorComponentTestAccess::Save(component, tree.root());
+        const XML::Node savedMatrix = tree.root().child("RENDERING").child("Test__Matrix");
+        CHECK(savedMatrix.attribute("m01", 0.f) == 1.5f);
+        CHECK(savedMatrix.attribute("m10", 0.f) == 4.5f);
+        CHECK(savedMatrix.attribute("m32", 0.f) == 14.5f);
+        CHECK(tree.root().child("RENDERING").child("Test__Vector").attribute("y", 0.f) == -2.5f);
+
+        const mat4<F32> expectedMatrix = matrix;
+        const float3 expectedVector = vector;
+        matrix = mat4<F32>{};
+        vector = float3{};
+        Attorney::EditorComponentTestAccess::Load(component, tree.root());
+        for (U8 row = 0u; row < 4u; ++row)
+        {
+            for (U8 column = 0u; column < 4u; ++column)
+            {
+                CAPTURE(row, column);
+                CHECK(matrix.m[row][column] == expectedMatrix.m[row][column]);
+            }
+        }
+        CHECK(vector == expectedVector);
     }
 
     TEST_CASE("Scene View keeps its saved dock when the playback title changes", "[editor][docking]")

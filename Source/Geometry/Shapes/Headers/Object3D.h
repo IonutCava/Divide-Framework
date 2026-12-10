@@ -100,8 +100,8 @@ DEFINE_NODE_BASE_TYPE(Object3D, SceneNodeType::COUNT)
     [[nodiscard]] bool saveCache(ByteBuffer& outputBuffer) const override;
     [[nodiscard]] bool loadCache(ByteBuffer& inputBuffer) override;
 
-    void saveToXML(boost::property_tree::ptree& pt) const override;
-    void loadFromXML(const boost::property_tree::ptree& pt)  override;
+    void saveToXML(const XML::Node& pt) const override;
+    void loadFromXML(const XML::Node& pt)  override;
 
     PROPERTY_R_IW(bool, playAnimationsOverride, false);
 

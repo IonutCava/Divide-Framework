@@ -9,7 +9,7 @@ namespace Divide {
 bool Configuration::fromXML(const ResourcePath& xmlFilePath, const char* fileName )
 {
     Console::printfn(LOCALE_STR("XML_LOAD_CONFIG"), (xmlFilePath.string() + fileName).c_str());
-    if (SerializerContext.read(xmlFilePath, fileName, "config."))
+    if (SerializerContext.read(xmlFilePath, fileName, "config"))
     {
         GET_PARAM(debug.enableAllocationTracking);
         GET_PARAM(debug.renderer.enableRenderAPIDebugging);

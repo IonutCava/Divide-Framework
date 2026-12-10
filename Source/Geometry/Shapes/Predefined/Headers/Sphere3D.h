@@ -42,8 +42,8 @@ DEFINE_3D_OBJECT_TYPE( Sphere3D, SceneNodeType::TYPE_SPHERE_3D )
    public:
     /// Change resolution to affect the spacing between vertices
     explicit Sphere3D( const ResourceDescriptor<Sphere3D>& descriptor );
-    void saveToXML(boost::property_tree::ptree& pt) const override;
-    void loadFromXML(const boost::property_tree::ptree& pt)  override;
+    void saveToXML(const XML::Node& pt) const override;
+    void loadFromXML(const XML::Node& pt)  override;
 
     void setRadius(F32 radius) noexcept;
     void setResolution(U32 resolution) noexcept;

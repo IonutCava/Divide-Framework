@@ -3,19 +3,19 @@
 <static>true</static>
 <TRANSFORM>
     <Transform>
-        <position x="-37" y="15" z="-39"/>
-        <orientation x="0" y="0" z="0"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="-37" y="15" z="-39" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
-<NETWORKING/>
+<NETWORKING />
 <SPOT_LIGHT>
     <Cutoff__Angle>25</Cutoff__Angle>
     <Outer__Cutoff__Angle>35</Outer__Cutoff__Angle>
-    <Direction x="0" y="-0.9" z="-0.44"/>
+    <Direction x="0" y="-0.9" z="-0.44" />
     <Show__direction__cone>false</Show__direction__cone>
     <Range>22</Range>
     <Intensity>1</Intensity>
-    <Colour r="0.4" g="0.7" b="1"/>
+    <Colour r="0.4" g="0.7" b="1" />
     <Is__Shadow__Caster>true</Is__Shadow__Caster>
 </SPOT_LIGHT>

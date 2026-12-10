@@ -47,7 +47,7 @@ BEGIN_COMPONENT_EXT1(SpotLight, ComponentType::SPOT_LIGHT, Light)
     [[nodiscard]] Angle::DEGREES_F outerConeCutoffAngle() const noexcept { return _coneAngles._outer; }
     void outerConeCutoffAngle(Angle::DEGREES_F angle) noexcept;
 
-    void loadFromXML(const boost::property_tree::ptree& pt) override;
+    void loadFromXML(const XML::Node& pt) override;
 
     /// If this is true, we render a cone narrow cone to approximate the light's direction
     PROPERTY_RW(bool, showDirectionCone, false);

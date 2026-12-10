@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <static>true</static>
 <model>sponza.obj</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="749" y="6.4000001" z="48"/>
-        <orientation x="0" y="-52.361042" z="0"/>
-        <scale x="0.0299999993" y="0.0299999993" z="0.0299999993"/>
+        <position x="749" y="6.4000001" z="48" />
+        <orientation x="0" y="-52.361042" z="0" />
+        <scale x="0.0299999993" y="0.0299999993" z="0.0299999993" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
-<RENDERING/>
-<NETWORKING/>
+<BOUNDS />
+<RENDERING />
+<NETWORKING />
