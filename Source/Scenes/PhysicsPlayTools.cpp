@@ -455,21 +455,19 @@ namespace Divide
         }
         _hudKey = key;
 
+        constexpr const char* bindings = "G + left mouse: grab and throw | G + right mouse: push | G + wheel: strength or distance | G + T: drag mode | G + B: box | G + N: ball";
         string text;
-        if (key._visible)
+        if (state.grabbing())
         {
-            if (state.grabbing())
-            {
-                const SceneGraphNode* node = _parentScene.sceneGraph()->findNode(state._grabbedNode);
-                text = Util::StringFormat("Physics tools | Drag: {} | Impulse: {:.0f} N*s\nHolding [ {} ] at {:.1f} m (wheel: distance)",
-                                          ModeName(state._mode), state._impulse,
-                                          node != nullptr ? node->name().c_str() : "?", state._holdDistance);
-            }
-            else
-            {
-                text = Util::StringFormat("Physics tools | Drag: {} | Impulse: {:.0f} N*s\nLMB grab | RMB poke | wheel strength | T mode | B box | N ball",
-                                          ModeName(state._mode), state._impulse);
-            }
+            const SceneGraphNode* node = _parentScene.sceneGraph()->findNode(state._grabbedNode);
+            text = Util::StringFormat("Physics tools (hold G) | Drag: {} | Impulse: {:.0f} N*s\n{}\nHolding [ {} ] at {:.1f} m",
+                                      ModeName(state._mode), state._impulse, bindings,
+                                      node != nullptr ? node->name().c_str() : "?", state._holdDistance);
+        }
+        else
+        {
+            text = Util::StringFormat("Physics tools (hold G) | Drag: {} | Impulse: {:.0f} N*s\n{}\n{}",
+                                      ModeName(state._mode), state._impulse, bindings, key._visible ? "Tool active" : "");
         }
 
         SceneGUIElements* gui = _parentScene.GUI().get();
@@ -480,7 +478,7 @@ namespace Divide
 
         if (!_hudCreated)
         {
-            DIVIDE_UNUSED(gui->addText(g_hudTextName, pixelPosition(20, 60), Font::DIVIDE_DEFAULT, UColour4(255, 220, 64, 255), text, true));
+            DIVIDE_UNUSED(gui->addText(g_hudTextName, pixelPosition(20, 60), Font::DIVIDE_DEFAULT, UColour4(255, 255, 255, 255), text, true, 18u));
             _hudCreated = true;
             return;
         }

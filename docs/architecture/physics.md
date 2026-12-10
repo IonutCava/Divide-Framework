@@ -728,10 +728,9 @@ step sets its velocity to 15 m/s along that ray. At most
 `PLAY_TOOL_MAX_SPAWNED_NODES` (32) spawned nodes exist per scene; the oldest is removed to
 make room. Spawned nodes are never saved with the scene.
 
-**On-screen text.** While `G` is held or a drag is active, a `GUIText` at the top left of
-the screen shows the drag mode, the impulse strength, and either the held node and its hold
-distance or a hint line with the bindings. The text is rewritten only when a shown value
-changes, and cleared when the tool goes idle.
+**On-screen text.** A white `GUIText` at the top left of the screen always shows the drag
+mode, the impulse strength and the bindings, plus the held node and its hold distance while
+dragging. The text is rewritten only when a shown value changes.
 
 **Edits and lifecycle.** Losing focus (`Scene::onChangeFocus(false)`), removing the scene
 from the active set, and removing the player all end the player's drag. While the cursor is
