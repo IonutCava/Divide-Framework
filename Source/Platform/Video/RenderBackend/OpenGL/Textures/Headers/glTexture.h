@@ -66,6 +66,7 @@ class glTexture final : public Texture {
    private:
     gl46core::GLenum _type{ gl46core::GL_NONE};
     gl46core::GLuint _loadingHandle{ GL_NULL_HANDLE };
+    U16 _uploadedMipCount{ 0u };
     bool _hasStorage{ false };
 };
 

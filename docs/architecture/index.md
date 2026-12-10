@@ -10,7 +10,7 @@ Source paths below and in the guides are relative to the repository root.
 |---|---|
 | [Rendering](rendering.md) | `Kernel`, `GFXDevice`, `RenderPassExecutor`, `Renderer`, PostFX; stage dependencies, view pass order and transparency, clustered lighting, the LightEngine test scene, profiling and smoke diagnosis |
 | [Decals](decals.md) | Planned: `DecalPool`, decal cull in `lightCull.glsl`, `decals.frag`; clustered decal storage, channel order, spawning and budgets |
-| [Shaders and descriptors](shader-descriptors.md) | `ShaderProgram`, `ShaderDataUploader`, `GLSLToSPIRV`, backend shader programs; bindings and cache compatibility |
+| [Shaders and descriptors](shader-descriptors.md) | `ShaderProgram`, `ShaderDataUploader`, `GLSLToSPIRV`, backend shader programs; bindings, cache compatibility, and the planned shader and pipeline warm-up |
 | [GPU resources](gpu-resources.md) | `vkDevice`, `VKWrapper`, GL/Vulkan buffer and texture implementations; allocation, capabilities, coordinate/colour conventions |
 | [Asset pipeline](asset-pipeline.md) | `MeshImporter`, `DVDConverter`, `VertexBuffer`, `Texture`, `ImageTools`; import, cache, and upload |
 | [Skeletal animation](animation.md) | `Animation::Skeleton`, `Animation::AnimationClip`, `PoseEvaluation.h`, `JointBounds.h`, `GreyboxCharacter.h`, `SceneAnimator`; pose pipeline, clip sampling, per-joint bounds, hit volume tags, planned compute skinning |

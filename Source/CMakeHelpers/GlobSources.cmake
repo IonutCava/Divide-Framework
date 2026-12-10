@@ -807,6 +807,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Lighting/Headers/ShadowCasterBounds.h
                               Rendering/Lighting/Headers/ShadowPassState.h
                               Rendering/Lighting/Headers/SpotLightGeometry.h
+                              Rendering/Lighting/Headers/VolumetricScattering.h
                               Rendering/Lighting/ShadowMapping/Headers/CascadedShadowMapsGenerator.h
                               Rendering/Lighting/ShadowMapping/Headers/CubeShadowMapGenerator.h
                               Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h
@@ -818,6 +819,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/CustomOperators/Headers/PostAAPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/SSAOPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/SSRPreRenderOperator.h
+                              Rendering/PostFX/CustomOperators/Headers/VolumetricScatterPreRenderOperator.h
                               Rendering/PostFX/Headers/PostFX.h
                               Rendering/PostFX/Headers/PreRenderBatch.h
                               Rendering/PostFX/Headers/PreRenderBatch.inl
@@ -851,6 +853,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/CustomOperators/PostAAPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/SSAOPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/SSRPreRenderOperator.cpp
+                      Rendering/PostFX/CustomOperators/VolumetricScatterPreRenderOperator.cpp
                       Rendering/RenderPass/NodeBufferedData.cpp
                       Rendering/RenderPass/RenderBin.cpp
                       Rendering/RenderPass/RenderPass.cpp
@@ -913,6 +916,7 @@ set ( UTILITY_SOURCE_HEADERS Utility/Headers/Colours.h
                              Utility/Headers/Localization.h
                              Utility/Headers/StateTracker.h
                              Utility/Headers/TextLabel.h
+                             Utility/Headers/TextureCompression.h
                              Utility/Headers/XMLNode.h
                              Utility/Headers/XMLParser.h
 )
@@ -924,6 +928,7 @@ set( UTILITY_SOURCE Utility/Colours.cpp
                     Utility/ImageTools.cpp
                     Utility/Localization.cpp
                     Utility/TextLabel.cpp
+                    Utility/TextureCompression.cpp
                     Utility/XMLNode.cpp
                     Utility/XMLParser.cpp
 )
@@ -934,6 +939,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AllocationTrackerTestAccess.h
                         UnitTests/Test-Engine/KernelTestAccess.h
                         UnitTests/Test-Engine/AIMessageInboxTests.cpp
+                        UnitTests/Test-Engine/AITeamTests.cpp
                         UnitTests/Test-Engine/AllocationTrackerTests.cpp
                         UnitTests/Test-Engine/AnimationTests.cpp
                         UnitTests/Test-Engine/SkeletalAnimationTests.cpp
