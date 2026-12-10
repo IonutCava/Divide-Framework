@@ -438,8 +438,8 @@ TEST_CASE( "Half precision hit fractions stay sub-texel head-on and a few texels
     CHECK( error <= 4.f * texelAt4K );
 
     // A back-facing z shifts like its mirror image, not by the maximum.
-    const vec2 backFacing = ParallaxShiftUV( float3( 0.3f, 0.2f, -0.9f ), vec2( 1.f, 1.f ), 0.05f );
-    const vec2 frontFacing = ParallaxShiftUV( float3( 0.3f, 0.2f, 0.9f ), vec2( 1.f, 1.f ), 0.05f );
+    const float2 backFacing = ParallaxShiftUV( float3( 0.3f, 0.2f, -0.9f ), float2( 1.f, 1.f ), 0.05f );
+    const float2 frontFacing = ParallaxShiftUV( float3( 0.3f, 0.2f, 0.9f ), float2( 1.f, 1.f ), 0.05f );
     CHECK( backFacing.x == Catch::Approx( frontFacing.x ).margin( g_tolerance ) );
     CHECK( backFacing.y == Catch::Approx( frontFacing.y ).margin( g_tolerance ) );
 
@@ -651,13 +651,13 @@ TEST_CASE( "The shadow march returns 1 for a flat field and 0 behind a wall", "[
     // A curved surface over a flat field has no occluder, so it stays fully lit.
     g_heightFunction = &FlatDepth0p4;
     {
-        ParallaxRay ray = MakeRay( vec2( 0.5f, 0.5f ), vec2( 0.5f, 0.f ), 32, PARALLAX_FLAG_CURVED );
-        ray._curvature = vec2( 2.f, 0.f );
+        ParallaxRay ray = MakeRay( float2( 0.5f, 0.5f ), float2( 0.5f, 0.f ), 32, PARALLAX_FLAG_CURVED );
+        ray._curvature = float2( 2.f, 0.f );
         const ParallaxHit hit = FieldMarch( ray );
         REQUIRE_FALSE( hit._clipped );
         REQUIRE( hit._t > 0.5f );
-        CHECK( FieldShadow( ray, hit, vec2( 0.5f, 0.f ), steps ) == 1.f );
-        CHECK( FieldShadow( ray, hit, vec2( -0.5f, 0.f ), steps ) == 1.f );
+        CHECK( FieldShadow( ray, hit, float2( 0.5f, 0.f ), steps ) == 1.f );
+        CHECK( FieldShadow( ray, hit, float2( -0.5f, 0.f ), steps ) == 1.f );
     }
 
     // A wall only 0.3 deep shadows partially.
