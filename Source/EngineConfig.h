@@ -176,30 +176,6 @@ namespace Particles
     constexpr F32 MAX_SOFT_DISTANCE = 100.f;
 } // namespace Particles
 
-namespace Decals
-{
-    /// Instance slots in the decal record buffer, authored and transient together
-    constexpr U32 MAX_ACTIVE_DECALS = 4096u;
-    /// Slots at the end of the record buffer reserved for the runtime-spawned ring
-    constexpr U32 MAX_TRANSIENT_DECALS = 1024u;
-    /// Visible-list capacity of one view
-    constexpr U32 MAX_VISIBLE_DECALS_PER_VIEW = 1024u;
-    /// Upper bound of the per-cluster decal slice
-    constexpr U32 MAX_DECALS_PER_CLUSTER = 32u;
-    /// Visible decals loaded into shared memory per step of the decal cull
-    constexpr U32 CULL_BATCH_SIZE = 128u;
-    /// Entries in the definitions table that follows the records
-    constexpr U32 MAX_DECAL_DEFINITIONS = 256u;
-    constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
-    /// Decal layers a definition projects onto and a material accepts unless set otherwise. There are 8 layers.
-    constexpr U8 DEFAULT_LAYER_MASK = 1u;
-    /// Width and height of the built-in placeholder layers in the decal texture arrays
-    constexpr U16 PLACEHOLDER_LAYER_SIZE = 128u;
-
-    static_assert(MAX_TRANSIENT_DECALS < MAX_ACTIVE_DECALS);
-    static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");
-} // namespace Decals
-
 namespace Navigation
 {
     /// Geometry capture with more vertices than this is spread over the high-priority task pool
@@ -224,6 +200,9 @@ namespace SourceIndex
     constexpr U32 VERSION = 1u;
     /// New index entries recorded before the index is written back to disk; it is also written at shutdown
     constexpr U32 FLUSH_INTERVAL = 64u;
+    /// A file written less than this many seconds before it is hashed is hashed again on every lookup: an edit within the
+    /// file system's timestamp resolution that keeps the size would otherwise reuse the old hash
+    constexpr I64 RACY_WINDOW_SECONDS = 2;
 } // namespace SourceIndex
 
 namespace Terrain

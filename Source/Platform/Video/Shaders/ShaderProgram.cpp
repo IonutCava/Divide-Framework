@@ -989,10 +989,6 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#define CLUSTERS_Z " + Util::to_string( Config::Lighting::ClusteredForward::CLUSTERS_Z ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define SKY_LIGHT_LAYER_IDX " + Util::to_string( SceneEnvironmentProbePool::SkyProbeLayerIndex() ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_LIGHTS_PER_CLUSTER " + Util::to_string( config.rendering.numLightsPerCluster ) );
-        AppendToShaderHeader( ShaderType::COUNT, "#define MAX_DECALS_PER_CLUSTER " + Util::to_string( config.rendering.decals.enabled ? to_U32( config.rendering.decals.decalsPerCluster ) : 0u ) );
-        AppendToShaderHeader( ShaderType::COUNT, "#define MAX_ACTIVE_DECALS " + Util::to_string( Config::Decals::MAX_ACTIVE_DECALS ) );
-        AppendToShaderHeader( ShaderType::COUNT, "#define MAX_DECAL_DEFINITIONS " + Util::to_string( Config::Decals::MAX_DECAL_DEFINITIONS ) );
-        AppendToShaderHeader( ShaderType::COUNT, "#define DECAL_CULL_BATCH_SIZE " + Util::to_string( Config::Decals::CULL_BATCH_SIZE ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define REFLECTION_PROBE_RESOLUTION " + Util::to_string( reflectionProbeRes ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define REFLECTION_PROBE_MIP_COUNT " + Util::to_string( SceneEnvironmentProbePool::RoughnessMipCount( reflectionProbeRes ) ) );
 

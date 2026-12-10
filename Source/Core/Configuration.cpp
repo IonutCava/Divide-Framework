@@ -82,10 +82,6 @@ bool Configuration::fromXML(const ResourcePath& xmlFilePath, const char* fileNam
         GET_PARAM(rendering.reflection.includeTrees);
         GET_PARAM(rendering.reflection.includeDynamicObjects);
         GET_PARAM(rendering.numLightsPerCluster);
-        GET_PARAM(rendering.decals.enabled);
-        GET_PARAM(rendering.decals.decalsPerCluster);
-        GET_PARAM(rendering.decals.visibleCap);
-        GET_PARAM(rendering.decals.parallaxQuality);
         GET_PARAM(rendering.enableFog);
         GET_PARAM(rendering.fogDensity);
         GET_PARAM(rendering.fogScatter);
@@ -283,10 +279,6 @@ bool Configuration::toXML(const ResourcePath& xmlFilePath, const char* fileName 
     PUT_PARAM(rendering.reflection.includeTrees);
     PUT_PARAM(rendering.reflection.includeDynamicObjects);
     PUT_PARAM(rendering.numLightsPerCluster);
-    PUT_PARAM(rendering.decals.enabled);
-    PUT_PARAM(rendering.decals.decalsPerCluster);
-    PUT_PARAM(rendering.decals.visibleCap);
-    PUT_PARAM(rendering.decals.parallaxQuality);
     PUT_PARAM(rendering.enableFog);
     PUT_PARAM(rendering.fogDensity);
     PUT_PARAM(rendering.fogScatter);

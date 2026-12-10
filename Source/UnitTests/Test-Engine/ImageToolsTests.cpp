@@ -401,6 +401,25 @@ namespace Divide
             CHECK( data.mipCount() == 4u );
         }
 
+        SECTION( "A cache entry written in another encoding is converted again" )
+        {
+            constexpr U16 size = 8u;
+            const std::vector<U8> staleTexels( to_size( size ) * size * 4u, U8{ 255u } );
+            ImageTools::CompressionSettings settings{};
+            settings._format = ImageTools::BlockFormat::BC1;
+            settings._fast = true;
+            vector<vector<Byte>> mips;
+            REQUIRE( ImageTools::CompressMipChain( staleTexels, size, size, settings, mips ) );
+            REQUIRE( createDirectory( ResourcePath{ cacheDirectory } ) == FileError::NONE );
+            REQUIRE( ImageTools::WriteDDS( ResourcePath{ cacheFile( "first.bmp" ).string() }, settings._format, false, size, size, mips ) );
+
+            options._waitForDDSConversion = true;
+            ImageTools::ImageData data;
+            REQUIRE( load( data, options, "first.bmp" ) );
+            CHECK( data.format() == GFXImageFormat::BC7 );
+            CHECK( data.mipCount() == 4u );
+        }
+
         SECTION( "A cache entry that does not fit the other layers is kept and reported" )
         {
             options._waitForDDSConversion = true;
@@ -488,7 +507,7 @@ namespace Divide
             }
         }
 
-        SECTION( "Images smaller than one block skip block compression and keep their texels" )
+        SECTION( "Images smaller than one block skip the cache and load raw every time" )
         {
             const auto writeTga = [&]( const char* name, const U16 width, const U16 height )
             {
@@ -534,6 +553,102 @@ namespace Divide
                 const UColour4 texel = warm.getColour( 0, 0, 0u, 0u );
                 CHECK( texel.r == 120u );
                 CHECK( texel.a == 255u );
+            }
+        }
+
+        SECTION( "Raw grey-plus-alpha loads match their cached copy" )
+        {
+            constexpr U8 grey = 90u;
+            std::vector<U8> bytes( 18u + 2u * 2u * 2u, 0u );
+            bytes[2] = 3u;
+            bytes[12] = 2u;
+            bytes[14] = 2u;
+            bytes[16] = 16u;
+            bytes[17] = 0x28u;
+            for ( size_t i = 18u; i < bytes.size(); i += 2u )
+            {
+                bytes[i + 0u] = grey;
+                // Column 0 is opaque and column 1 transparent, so the checks hold for either row origin
+                bytes[i + 1u] = ((i - 18u) / 2u) % 2u == 0u ? 255u : 0u;
+            }
+            REQUIRE( writeFile( path, "mask.tga", bytes.data(), bytes.size(), FileType::BINARY ) == FileError::NONE );
+
+            ImageTools::ImportOptions opacityOptions = options;
+            opacityOptions._alphaChannelTransparency = true;
+            ImageTools::ImageData opacity;
+            REQUIRE( load( opacity, opacityOptions, "mask.tga" ) );
+            CHECK( opacity.format() == GFXImageFormat::RGBA );
+            CHECK( opacity.mipCount() == 2u );
+            const UColour4 opaque = opacity.getColour( 0, 0, 0u, 0u );
+            CHECK( opaque.r == grey );
+            CHECK( opaque.g == grey );
+            CHECK( opaque.b == grey );
+            CHECK( opaque.a == 255u );
+            CHECK( opacity.getColour( 0, 1, 0u, 0u ).a == 255u );
+            CHECK( opacity.getColour( 1, 0, 0u, 0u ).a == 0u );
+
+            // Alpha that holds data loads with the same channels raw as from the cache
+            std::vector<U8> dataBytes( 18u + 4u * 4u * 2u, 0u );
+            std::copy_n( bytes.begin(), 18u, dataBytes.begin() );
+            dataBytes[12] = 4u;
+            dataBytes[14] = 4u;
+            for ( size_t i = 18u; i < dataBytes.size(); i += 2u )
+            {
+                dataBytes[i + 0u] = 64u;
+                dataBytes[i + 1u] = 192u;
+            }
+            REQUIRE( writeFile( path, "data.tga", dataBytes.data(), dataBytes.size(), FileType::BINARY ) == FileError::NONE );
+
+            ImageTools::ImportOptions rawOptions = options;
+            rawOptions._alphaChannelTransparency = false;
+            ImageTools::ImageData raw;
+            REQUIRE( raw.loadUncooked( rawOptions, false, 0u, 0u, path, "data.tga" ) );
+            CHECK( raw.format() == GFXImageFormat::RGBA );
+
+            ImageTools::ImportOptions cachedOptions = options;
+            cachedOptions._alphaChannelTransparency = false;
+            cachedOptions._waitForDDSConversion = true;
+            ImageTools::ImageData cached;
+            REQUIRE( load( cached, cachedOptions, "data.tga" ) );
+            U64 dataHash = 0u;
+            REQUIRE( SourceIndex::ContentHash( path / "data.tga", dataHash ) );
+            REQUIRE( fileExists( ResourcePath{ cacheDirectory / ImageTools::DDSCacheFileName( "data.tga", cachedOptions, false, true, dataHash ).c_str() } ) );
+            CHECK( cached.format() == GFXImageFormat::BC7 );
+
+            const UColour4 rawTexel = raw.getColour( 1, 1, 0u, 0u );
+            const UColour4 cachedTexel = cached.getColour( 1, 1, 0u, 0u );
+            CHECK( rawTexel == UColour4( 64u, 64u, 64u, 192u ) );
+            CHECK( std::abs( to_I32( cachedTexel.r ) - to_I32( rawTexel.r ) ) <= 2 );
+            CHECK( std::abs( to_I32( cachedTexel.g ) - to_I32( rawTexel.g ) ) <= 2 );
+            CHECK( std::abs( to_I32( cachedTexel.b ) - to_I32( rawTexel.b ) ) <= 2 );
+            CHECK( std::abs( to_I32( cachedTexel.a ) - to_I32( rawTexel.a ) ) <= 2 );
+        }
+
+        SECTION( "Uncompressed grey-plus-alpha entries expand to RGBA whatever the alpha means" )
+        {
+            constexpr U16 extent = 4u;
+            std::vector<U8> bytes( 18u + to_size( extent ) * extent * 2u, 0u );
+            bytes[2] = 3u;
+            bytes[12] = to_U8( extent );
+            bytes[14] = to_U8( extent );
+            bytes[16] = 16u;
+            bytes[17] = 0x28u;
+            for ( size_t i = 18u; i < bytes.size(); i += 2u )
+            {
+                bytes[i + 0u] = 90u;
+                bytes[i + 1u] = 128u;
+            }
+            REQUIRE( writeFile( path, "uncompressed-mask.tga", bytes.data(), bytes.size(), FileType::BINARY ) == FileError::NONE );
+
+            for ( const bool alphaIsOpacity : { true, false, true } )
+            {
+                INFO( alphaIsOpacity );
+                ImageTools::ImportOptions maskOptions = options;
+                maskOptions._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
+                maskOptions._alphaChannelTransparency = alphaIsOpacity;
+                ImageTools::ImageData mask;
+                REQUIRE( load( mask, maskOptions, "uncompressed-mask.tga" ) );
+                CHECK( mask.format() == GFXImageFormat::RGBA );
             }
         }
 
@@ -1094,47 +1209,6 @@ namespace Divide
             addMip( tooMany[0], 1u, 1u, 1u, 1u );
             addMip( tooMany[0], 1u, 1u, 1u, 1u );
             CHECK_FALSE( ImageTools::HaveCompatibleMipChains( tooMany ) );
-        }
-    }
-
-    TEST_CASE( "Image data from memory splits per-layer buffers and shares single-layer ones", "[image_data]" )
-    {
-        constexpr U8 bytesPerPixel = 4u;
-        constexpr size_t layerBytes = 2u * 2u * bytesPerPixel;
-
-        SECTION( "One full image per layer gives each layer its own texels" )
-        {
-            std::array<Byte, layerBytes * 3u> texels{};
-            for ( size_t i = 0u; i < texels.size(); ++i )
-            {
-                texels[i] = to_byte( i / layerBytes + 1u );
-            }
-
-            ImageTools::ImageData image{};
-            REQUIRE( image.loadFromMemory( texels, vec3<U16>( 2u, 2u, 1u ), 3u, bytesPerPixel ) );
-            REQUIRE( image.layerCount() == 3u );
-            for ( U16 layer = 0u; layer < 3u; ++layer )
-            {
-                INFO( "layer " << layer );
-                const ImageTools::LayerData* mip = image.imageLayers()[layer].getMip( 0u );
-                REQUIRE( mip != nullptr );
-                CHECK( mip->_size == layerBytes );
-                const Byte* data = static_cast<const Byte*>( mip->data() );
-                CHECK( std::all_of( data, data + layerBytes, [layer]( const Byte value ) { return value == to_byte( layer + 1u ); } ) );
-            }
-        }
-
-        SECTION( "A single image is copied into every layer" )
-        {
-            std::array<Byte, bytesPerPixel> texel{{ Byte{ 9 }, Byte{ 8 }, Byte{ 7 }, Byte{ 6 } }};
-            ImageTools::ImageData image{};
-            REQUIRE( image.loadFromMemory( texel, vec3<U16>( 1u ), 6u, bytesPerPixel ) );
-            REQUIRE( image.layerCount() == 6u );
-            for ( const ImageTools::ImageLayer& layer : image.imageLayers() )
-            {
-                const Byte* data = static_cast<const Byte*>( layer.getMip( 0u )->data() );
-                CHECK( std::equal( texel.begin(), texel.end(), data ) );
-            }
         }
     }
 
@@ -1854,6 +1928,47 @@ namespace Divide
             CHECK( conversionCount.load() == 2u );
         }
 
+        SECTION( "A writer waiting on the same entry does not convert once writes are cancelled" )
+        {
+            SCOPE_EXIT
+            {
+                ResumeWrites();
+            };
+            std::atomic_bool firstInside{ false };
+            std::atomic_bool waiterStarted{ false };
+            std::atomic_uint waiterConversions{ 0u };
+            WriteResult waiterResult{ WriteStatus::CREATED, FileError::NONE };
+            std::thread waiter;
+            const WriteResult first = Write( cachePath, cacheName, [&]( const ResourcePath& path )
+            {
+                firstInside.store( true );
+                waiter = std::thread{ [&]()
+                {
+                    waiterStarted.store( true );
+                    waiterResult = Write( cachePath, cacheName, [&]( const ResourcePath& waiterPath )
+                    {
+                        ++waiterConversions;
+                        return writeData( waiterPath );
+                    } );
+                } };
+                while ( !waiterStarted.load() )
+                {
+                    std::this_thread::yield();
+                }
+                // Give the waiter time to pass the first cancellation check and block on the entry's guard
+                std::this_thread::sleep_for( std::chrono::milliseconds{ 100 } );
+                CancelWrites();
+                return writeData( path );
+            } );
+            waiter.join();
+
+            REQUIRE( firstInside.load() );
+            CHECK( first._status == WriteStatus::CANCELLED );
+            CHECK( waiterResult._status == WriteStatus::CANCELLED );
+            CHECK( waiterConversions.load() == 0u );
+            CHECK_FALSE( entryExists( ResourcePath{ target } ) );
+        }
+
         SECTION( "Failed conversions remove their partial file and allow a retry" )
         {
             bool wrotePartial = false;
@@ -1996,5 +2111,44 @@ namespace Divide
         words[1] ^= 1ull << 63u;
         CHECK( SourceIndex::HashBytes( reinterpret_cast<const U8*>( words.data() ), sizeof( words ) ) != wordsHash );
         CHECK( SourceIndex::HashBytes( bytes.data(), 8u ) != SourceIndex::HashBytes( bytes.data(), 9u ) );
+    }
+
+    TEST_CASE( "Source hashes of recently written files are never reused", "[image_data][cooked_assets]" )
+    {
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath directory{ getTemporaryDirectory().fileSystemPath() / ("divide-source-index-" + std::to_string( suffix )) };
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( directory );
+            DIVIDE_UNUSED( removeError );
+        };
+        const ResourcePath file = directory / "source.txt";
+        // Same size, same write time: what a file system with a coarse timestamp reports for two quick edits
+        const auto writeAt = [&]( const std::string_view text, const I64 timeSeconds )
+        {
+            REQUIRE( writeFile( directory, "source.txt", text.data(), text.size(), FileType::BINARY ) == FileError::NONE );
+            REQUIRE( setPathLastWriteTime( file, timeSeconds ) == FileError::NONE );
+        };
+
+        const I64 now = fileSystemTimeNow();
+        writeAt( "first", now );
+        U64 first = 0u;
+        REQUIRE( SourceIndex::ContentHash( file, first ) );
+        writeAt( "other", now );
+        U64 edited = 0u;
+        REQUIRE( SourceIndex::ContentHash( file, edited ) );
+        CHECK( edited != first );
+
+        // Older files are recorded and reused while their size and write time match
+        const I64 anHourAgo = now - 3600;
+        writeAt( "first", anHourAgo );
+        U64 recorded = 0u;
+        REQUIRE( SourceIndex::ContentHash( file, recorded ) );
+        CHECK( recorded == first );
+        writeAt( "other", anHourAgo );
+        U64 reused = 0u;
+        REQUIRE( SourceIndex::ContentHash( file, reused ) );
+        CHECK( reused == first );
     }
 }

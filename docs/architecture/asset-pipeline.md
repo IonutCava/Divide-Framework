@@ -258,21 +258,22 @@ cook, tools and tests use it.
 - The reader parses cache files with `basist::dds_transcoder` and uploads the
   stored blocks without flipping. It also keeps a decoded RGBA8 copy of the
   first level for CPU inspection (`ImageData::getColour`).
-- The reader rejects a cache file whose size differs from the source image.
-  The loader then deletes the file and converts the source again. A valid file
+- The reader rejects a cache file whose size differs from the source image, or
+  whose block format differs from the one the import options resolve to. The
+  loader then deletes the file and converts the source again. A valid file
   whose format or size differs from the layers already loaded is kept, and the
   layer load fails with an error, because converting again would produce the
   same file.
-- Sources that are not 8 bits per channel, sources narrower or shorter than one
-  4x4 block, textures that request a non-byte `GFXDataFormat`, and textures that
-  set `ImageOutputFormat::UNCOMPRESSED` cook to `<source name>.<key>.dvdtex`
-  instead. It holds the decoded, converted and
+- Sources narrower or shorter than one 4x4 block skip the cache and load raw
+  every time. Block compression saves nothing at that size, and basisu cannot
+  read back the DDS it writes for a one-texel-tall image. The probe reports a
+  top-down BMP with a negative height, so the check uses the absolute extent.
+- Sources that are not 8 bits per channel, textures that request a non-byte
+  `GFXDataFormat`, and textures that set `ImageOutputFormat::UNCOMPRESSED` cook
+  to `<source name>.<key>.dvdtex` instead. It holds the decoded, converted and
   resized texels at the requested precision, with no block compression and a
   single mip level (the terrain heightfield, weather, curl and noise-volume
-  textures, HDR sources). Block compression saves nothing below one block, and
-  basisu cannot read back the DDS it writes for a one-texel-tall image; the
-  size check uses the absolute extent because the probe reports a top-down BMP
-  with a negative height. The first layer of a texture decides the layout of
+  textures, HDR sources). The first layer of a texture decides the layout of
   every later layer.
 - `ImportOptions::_applyImageOrigin = false` keeps the file's row order, for
   data that is not an image, such as the Sky noise volumes stored as one strip
@@ -324,9 +325,10 @@ alpha is opacity (`ImportOptions::_alphaChannelTransparency`, not a normal
 map), `loadFromFile` builds levels 1 and below with
 `ImageTools::GenerateLowerMips`, which filters exactly as `CompressMipChain`
 does, including the alpha-coverage step. Later layers of an array follow the
-first layer, so every layer has the same mip count. `Texture::createWithData`
-keeps a supplied full chain instead of regenerating it on the GPU, so
-alpha-tested foliage keeps its coverage at a distance on every load path. The
+first layer, so every layer has the same mip count. A grey-plus-alpha source
+loads as grey, grey, grey, alpha, the layout of its cached copy. Both GPU backends generate only the levels an
+upload leaves missing and keep a supplied full chain, so alpha-tested foliage
+keeps its coverage at a distance on every load path. The
 cost is CPU filtering on the loading thread for those images only; see the
 hidden `[perf]` test "Mip generation time for one 2048 x 2048 alpha-tested
 layer" for a measurement.
@@ -347,7 +349,8 @@ Authored `.dds` files bypass the cache until profiles land (plan PR-2). `ImageDa
 - BC1 always uploads as BC1 with alpha, so opaque and punch-through files can
   share an array. A file is treated as opaque when no block of its first level
   uses punch-through transparency; headers do not flag it reliably.
-- Cubemap faces and array layers keep their file order.
+- Cubemap faces and array layers keep their file order: +X, -X, +Y, -Y, +Z,
+  -Z, the DDS and graphics API face order. No face is swapped on load.
 
 The encoder keeps no per-context state: `TextureCompression` initialises
 basisu's tables once per process, so conversions run in parallel without locks.

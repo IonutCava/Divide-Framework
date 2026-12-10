@@ -251,6 +251,12 @@ bool ContentHash( const ResourcePath& file, U64& hashOut, vector<U8>* bytesOut )
 
     hashOut = HashBytes( bytes.data(), bytes.size() );
 
+    constexpr I64 MICROSECONDS_PER_SECOND = 1'000'000;
+    if ( fileSystemTimeNow() - modificationTime / MICROSECONDS_PER_SECOND <= Config::SourceIndex::RACY_WINDOW_SECONDS )
+    {
+        return true;
+    }
+
     LockGuard<Mutex> lock( s_indexLock );
     s_entries[key] = Entry{ indexPath, size, modificationTime, hashOut };
     if ( ++s_unsavedEntries >= Config::SourceIndex::FLUSH_INTERVAL )
