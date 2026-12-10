@@ -40,6 +40,8 @@
 
 namespace Divide
 {
+    class Scene;
+
     struct JoystickMapKey
     {
         U32 _id{ 0u };
