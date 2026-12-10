@@ -30,9 +30,10 @@ Two SDL mouse states have separate owners. Neither owner saves or restores the o
 
 ## Action dispatch
 
-- `SceneInput::getKeyMapping`, `getMouseMapping` and `getJoystickMapping` resolve a binding to its callbacks once and cache the result. They return a pointer into the cache, or `nullptr` for an unmapped element. An input event allocates nothing once its binding is cached.
+- `SceneInput::getKeyMapping`, `getMouseMapping` and `getJoystickMapping` resolve a binding to its callbacks once and cache the result in an `InputBindingCache`. They return a pointer into the cache, or `nullptr` for an unmapped element. Looking up a cached binding allocates nothing; the actions it runs may still allocate.
+- A binding's callbacks are built before they are added to the cache, so a callback copy that flushes the cache cannot leave a partial entry.
 - The pointer stays valid until `SceneInput::flushCache()`. The caches are node-based so that resolving another binding never moves an entry that is being dispatched.
-- `flushCache()` called from inside an input callback (for example `Scene::registerInputActions`) is deferred until the outermost dispatch returns.
+- `flushCache()` called from inside an input callback (for example `Scene::registerInputActions`) retires the current caches instead of freeing them. Running dispatches keep their callbacks, later lookups, including nested dispatches, resolve from the current mappings, and the retired caches are freed when the outermost dispatch returns.
 - Callers that add or remove mappings must call `flushCache()` afterwards; the cache is not invalidated per key.
 
 ## Determinism

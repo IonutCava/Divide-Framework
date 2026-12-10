@@ -73,15 +73,49 @@ namespace Divide
         void from( const PressReleaseActions& actions, const InputActionList& actionList );
     };
 
+    // Resolved callbacks for each mapped binding. A pointer returned by find or resolve stays valid
+    // until the next flush, or, if that flush runs during a dispatch, until the outermost dispatch returns
+    class InputBindingCache
+    {
+      public:
+        [[nodiscard]] const PressReleaseActionCbks* findKey( Input::KeyCode key ) const;
+        [[nodiscard]] const PressReleaseActionCbks* findMouse( Input::MouseButton button ) const;
+        [[nodiscard]] const PressReleaseActionCbks* findJoystick( Input::Joystick device, const JoystickMapKey& key ) const;
+
+        const PressReleaseActionCbks* resolveKey( Input::KeyCode key, const PressReleaseActions& actions, const InputActionList& actionList );
+        const PressReleaseActionCbks* resolveMouse( Input::MouseButton button, const PressReleaseActions& actions, const InputActionList& actionList );
+        const PressReleaseActionCbks* resolveJoystick( Input::Joystick device, const JoystickMapKey& key, const PressReleaseActions& actions, const InputActionList& actionList );
+
+        void beginDispatch() noexcept;
+        void endDispatch();
+
+        /// During a dispatch, retires the current entries instead of freeing them; later lookups resolve again
+        void flush();
+
+        [[nodiscard]] size_t retiredCount() const noexcept;
+
+      private:
+        using KeyCache = hashMap<Input::KeyCode, PressReleaseActionCbks>;
+        using MouseCache = hashMap<Input::MouseButton, PressReleaseActionCbks>;
+        // Node-based on purpose: moving or rehashing a map never moves an entry a dispatch is using
+        using JoystickCacheEntry = hashMap<JoystickMapKey, PressReleaseActionCbks, JoystickMapKeyHash>;
+        using JoystickCache = hashMap<BaseType<Input::Joystick>, JoystickCacheEntry>;
+
+        struct Caches
+        {
+            KeyCache _keys;
+            MouseCache _mice;
+            JoystickCache _joysticks;
+        };
+
+        Caches _live;
+        vector<Caches> _retired;
+        U32 _dispatchDepth{ 0u };
+    };
+
     class SceneInput final : public Input::InputAggregatorInterface
     {
       public:
-
-        using KeyMapCache = hashMap<Input::KeyCode, PressReleaseActionCbks>;
-        using MouseMapCache = hashMap<Input::MouseButton, PressReleaseActionCbks>;
-        // Node-based on purpose: a dispatch holds a pointer to its entry while callbacks run
-        using JoystickMapCacheEntry = hashMap<JoystickMapKey, PressReleaseActionCbks, JoystickMapKeyHash>;
-        using JoystickMapCache = hashMap<BaseType<Input::Joystick>, JoystickMapCacheEntry>;
 
         using KeyMap = hashMap<Input::KeyCode, PressReleaseActions>;
         using MouseMap = hashMap<Input::MouseButton, PressReleaseActions>;
@@ -159,7 +193,7 @@ namespace Divide
 
         U8 getPlayerIndexForDevice( Input::InputDeviceType deviceType, U32 deviceIndex ) const;
 
-        /// Deferred until the running dispatch returns if called from an input callback
+        /// Called from an input callback, running dispatches keep their callbacks and later lookups see the current mappings
         void flushCache();
 
         void onPlayerAdd( U8 index );
@@ -183,9 +217,7 @@ namespace Divide
         MouseMap _mouseMap;
         JoystickMap _joystickMap;
 
-        KeyMapCache _keyMapCache;
-        MouseMapCache _mouseMapCache;
-        JoystickMapCache _joystickMapCache;
+        InputBindingCache _bindingCache;
 
         InputActionList _actionList;
 
@@ -195,9 +227,6 @@ namespace Divide
         using PlayerIdMap = std::array<U32, Config::MAX_LOCAL_PLAYER_COUNT>;
         using DeviceIdMap = std::array<PlayerIdMap, to_base(Input::InputDeviceType::COUNT)>;
         DeviceIdMap _playerDeviceMap;
-
-        U8 _dispatchDepth{ 0u };
-        bool _flushPending{ false };
 
     };  // SceneInput
 
