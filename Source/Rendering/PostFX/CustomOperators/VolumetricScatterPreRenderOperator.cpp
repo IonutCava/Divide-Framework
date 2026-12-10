@@ -18,6 +18,15 @@
 
 namespace Divide {
 
+namespace VolumetricScattering
+{
+    Counters& GetCounters() noexcept
+    {
+        static Counters s_counters;
+        return s_counters;
+    }
+} // namespace VolumetricScattering
+
 namespace
 {
     constexpr F32 TEMPORAL_HISTORY_WEIGHT = 0.9f;

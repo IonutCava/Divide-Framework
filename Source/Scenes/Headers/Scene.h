@@ -345,6 +345,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] virtual bool load();
         [[nodiscard]] virtual bool unload();
         [[nodiscard]] virtual bool postLoad();
+        /// Gets called on the main thread before load() starts, on whichever thread load() then runs
+        void prepareLoadMainThread();
         /// Gets called on the main thread when the scene finishes loading (e.g. used by the GUI system)
         virtual void postLoadMainThread();
 #pragma endregion
@@ -398,6 +400,8 @@ class Scene : public Resource, public PlatformContextComponent {
         PlayerList _scenePlayers;
 
         std::atomic_uint _loadingTasks{0u};
+        /// DEFAULT camera far plane captured by prepareLoadMainThread() for loader-thread use
+        F32              _loadCameraFarPlane{ 0.f };
         XML::SceneNode   _xmlSceneGraphRootNode;
         IMPrimitive*     _linesPrimitive = nullptr;
         vector<size_t>   _selectionCallbackIndices;
@@ -484,6 +488,10 @@ class SceneProjectManager
 
     static bool unload(Scene* scene) { 
         return scene->unload();
+    }
+
+    static void prepareLoadMainThread(Scene* scene) {
+        scene->prepareLoadMainThread();
     }
 
     static void postLoadMainThread(Scene* scene) {

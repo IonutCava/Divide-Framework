@@ -63,7 +63,8 @@ namespace Divide::StartupLaunch
         {
             case EditorOverride::ENABLE:  return editorAvailable ? EditorStartup::OPEN : EditorStartup::UNAVAILABLE;
             case EditorOverride::DISABLE: return EditorStartup::CLOSED;
-            case EditorOverride::UNSPECIFIED: break;
+            case EditorOverride::UNSPECIFIED:
+            default: break;
         }
         return isEditorBuild ? EditorStartup::OPEN : EditorStartup::CLOSED;
     }

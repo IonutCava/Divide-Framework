@@ -1097,6 +1097,7 @@ namespace Divide
                     case Damage::EMPTY: bytes.clear(); break;
                     case Damage::EXTRA_BYTES: bytes.push_back( 0 ); break;
                     case Damage::GARBAGE: std::fill( bytes.begin(), bytes.end(), static_cast<char>( 0xA5 ) ); break;
+                    default: FAIL( "Unhandled damage kind" );
                 }
                 WriteAll( files[0], bytes );
 
