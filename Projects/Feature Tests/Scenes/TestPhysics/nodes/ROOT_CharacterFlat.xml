@@ -2,12 +2,12 @@
 <static>false</static>
 <TRANSFORM>
     <Transform>
-        <position x="18" y="4" z="0"/>
-        <orientation x="0" y="0" z="0"/>
-        <scale x="1" y="1" z="1"/>
+        <position x="18" y="4" z="0" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
     </Transform>
 </TRANSFORM>
-<NETWORKING/>
+<NETWORKING />
 <CHARACTER_CONTROLLER>
     <Shape>0</Shape>
     <Radius>0.3</Radius>
