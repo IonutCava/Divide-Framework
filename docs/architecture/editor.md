@@ -151,6 +151,8 @@ The output window's console callback queues complete entries in a bounded
 `OutputLogQueue`; the UI thread drains them into its display ring. Overflow
 retains the newest entries. Console callback locking and lifetime constraints are described in
 [Threading](threading.md#console-output).
+Displayed lines use the active theme's text, paused, danger, and accent colours;
+the scrolling region uses the theme's frame background for contrast.
 Queued and displayed lines are `OutputLogQueue::Entry` values with
 `Str<OutputLogQueue::TEXT_CAPACITY>` inline text. The console callback, the
 drain, and the 1024-entry display ring (about 0.5 MiB while the window exists)
