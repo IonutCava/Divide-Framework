@@ -48,6 +48,10 @@ DESCRIPTOR_SET_RESOURCE(PER_PASS, 0) uniform sampler2D texSceneNormals;
 #include "utility.frag"
 #include "texturing.frag"
 
+#if defined(USE_SPECULAR_AA)
+#include "pbrTerms.cmn"
+#endif //USE_SPECULAR_AA
+
 #if defined(COMPUTE_TBN)
 #include "bumpMapping.frag"
 #endif //COMPUTE_TBN
@@ -170,6 +174,18 @@ float SpecularToRoughness(in vec3 specular, in float power) {
     return mix(1.f, roughnessFactor * roughnessFactor, luminance);
 }
 
+#if defined(USE_SPECULAR_AA)
+// Uses the interpolated vertex normal: the derivatives of a normal map change from pixel to pixel and show up as noise.
+float applySpecularAA(in float roughness) {
+    const vec3 normalWV = normalize(VAR._normalWV);
+    const vec3 dNdx = dFdx(normalWV);
+    const vec3 dNdy = dFdy(normalWV);
+    return FilterRoughness(roughness, dot(dNdx, dNdx) + dot(dNdy, dNdy));
+}
+#else //USE_SPECULAR_AA
+#define applySpecularAA(roughness) roughness
+#endif //USE_SPECULAR_AA
+
 float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVariation) {
     float roughness = 0.f;
 
@@ -183,7 +199,7 @@ float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVaria
     roughness = mix(OMR.b, 1.f, normalVariation);
 #endif //SHADING_MODE_BLINN_PHONG
 
-    return roughness;
+    return applySpecularAA(roughness);
 }
 
 PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, in vec2 uv, in vec3 N, in float nDotV) {
@@ -200,9 +216,9 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     material._roughness = sampleTexSceneNormals().b;
 #else
 #if defined(SHADING_MODE_BLINN_PHONG)
-    material._roughness = SpecularToRoughness(material._specular.rgb, material._specular.a);
+    material._roughness = applySpecularAA(SpecularToRoughness(material._specular.rgb, material._specular.a));
 #else //SHADING_MODE_BLINN_PHONG
-    material._roughness = OMR.b;
+    material._roughness = applySpecularAA(OMR.b);
 #endif //SHADING_MODE_BLINN_PHONG
 #endif
 
@@ -228,28 +244,6 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
 #else //ENABLE_TBN
 #define getTBNWV() mat3(WORLD_X_AXIS, WORLD_Z_AXIS, WORLD_Y_AXIS)
 #endif //ENABLE_TBN
-
-#if !defined(PRE_PASS)
-// Reduce specular aliasing by producing a modified roughness value
-// Tokuyoshi et al. 2019. Improved Geometric Specular Antialiasing.
-// http://www.jp.square-enix.com/tech/library/pdf/ImprovedGeometricSpecularAA.pdf
-float specularAntiAliasing(in vec3 N, in float a) {
-    // normal-based isotropic filtering
-    // this is originally meant for deferred rendering but is a bit simpler to implement than the forward version
-    // saves us from calculating uv offsets and sampling textures for every light
-
-     // squared std dev of pixel filter kernel (in pixels)
-    #define SIGMA2 0.25f
-    // clamping threshold
-    #define KAPPA  0.18f
-
-    const vec3 dndu = dFdx(N);
-    const vec3 dndv = dFdy(N);
-    const float variance = SIGMA2 * (dot(dndu, dndu) + dot(dndv, dndv));
-    const float kernelRoughness2 = min(2.f * variance, KAPPA);
-    return Saturate(a + kernelRoughness2);
-}
-#endif //!PRE_PASS
 
 vec4 getTextureColour(in NodeMaterialData data, in vec3 uv) {
     vec4 colour = dvd_BaseColour(data);

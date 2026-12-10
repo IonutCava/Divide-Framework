@@ -2499,6 +2499,25 @@ namespace Divide
                             {
                                 matInstance->properties().alphaTested( baseMaterial.properties().overrides().alphaTested() );
                             } );
+            bool specularAntiAliasing = material->properties().specularAntiAliasing();
+            ImGui::Text( "[Specular Anti-Aliasing]" ); ImGui::SameLine();
+            if ( ImGui::ToggleButton( "[Specular Anti-Aliasing]", &specularAntiAliasing ) && !readOnly )
+            {
+                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !specularAntiAliasing, specularAntiAliasing, "SpecularAntiAliasing", [material]( const bool& oldVal )
+                                           {
+                                               material->properties().specularAntiAliasing( oldVal );
+                                           } );
+                material->properties().specularAntiAliasing( specularAntiAliasing );
+                ret = true;
+            }
+            if ( ImGui::IsItemHovered() )
+            {
+                ImGui::SetTooltip( "Widen roughness where the surface curves quickly across a pixel, so small highlights do not flicker.\nIt also softens mirror-like surfaces: use it for thin, small or distant shiny geometry." );
+            }
+            ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                            {
+                                matInstance->properties().specularAntiAliasing( baseMaterial.properties().specularAntiAliasing() );
+                            } );
 
             {
                 static UndoEntry<I32> reflectUndo = {};
