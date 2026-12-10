@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/StainedGlassLamp/glTF/StainedGlassLamp.gltf</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="15.864868" y="-0.04" z="-2.724916"/>
-        <orientation x="180" y="-88.204713" z="180"/>
-        <scale x="2.410944" y="2.410944" z="2.410944"/>
+        <position x="15.864868" y="-0.04" z="-2.724916" />
+        <orientation x="180" y="-88.204713" z="180" />
+        <scale x="2.410944" y="2.410944" z="2.410944" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

@@ -996,7 +996,7 @@ void Terrain::createVegetation( PlatformContext& context )
 
     {
         LockGuard<Mutex> lock( _vegetationLock );
-        vegDetails.grassCameraPush.loadFromXML( _savedVegetationSettings );
+        vegDetails.grassCameraPush.loadFromXML( _savedVegetationSettings.root() );
     }
 
     ResourceDescriptor<Vegetation> descriptor{ vegDetails.name, vegDetails };
@@ -1008,7 +1008,7 @@ void Terrain::createVegetation( PlatformContext& context )
     // The node XML may have arrived while the vegetation was being created.
     if ( Vegetation* vegetationPtr = Get( _vegetation ) )
     {
-        vegetationPtr->loadSettingsFromXML( _savedVegetationSettings );
+        vegetationPtr->loadSettingsFromXML( _savedVegetationSettings.root() );
     }
 }
 
@@ -1610,7 +1610,7 @@ float2 Terrain::getAltitudeRange() const noexcept
     return _descriptor._altitudeRange;
 }
 
-void Terrain::saveToXML(boost::property_tree::ptree& pt) const
+void Terrain::saveToXML(const XML::Node& pt) const
 {
     SaveToXML(_descriptor, pt);
     {
@@ -1626,7 +1626,7 @@ void Terrain::saveToXML(boost::property_tree::ptree& pt) const
     Object3D::saveToXML(pt);
 }
 
-void Terrain::loadFromXML(const boost::property_tree::ptree& pt)
+void Terrain::loadFromXML(const XML::Node& pt)
 {
     Object3D::loadFromXML(pt);
 
@@ -1636,7 +1636,7 @@ void Terrain::loadFromXML(const boost::property_tree::ptree& pt)
     {
         if ( Vegetation* vegetation = Get( _vegetation ) )
         {
-            vegetation->loadSettingsFromXML( _savedVegetationSettings );
+            vegetation->loadSettingsFromXML( _savedVegetationSettings.root() );
         }
     }
 }

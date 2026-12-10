@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/PhysicsSceneSettings.h"
+#include "Utility/Headers/XMLNode.h"
 
 #include <cerrno>
 #include <cmath>
@@ -58,31 +59,32 @@ namespace Divide
             return true;
         }
 
-        U32 ReadCount(const boost::property_tree::ptree& tree, const char* path, const char* name, const U32 defaultValue, const U32 minValue, const U32 maxValue)
+        U32 ReadCount(const XML::Node& physics, const char* name, const U32 defaultValue, const U32 minValue, const U32 maxValue)
         {
-            const auto text = tree.get_optional<std::string>(path);
-            if (!text)
+            const XML::Node setting = physics.child(name);
+            if (!setting)
             {
                 return defaultValue;
             }
 
+            const std::string text{ setting.text() };
             I64 value = 0;
-            if (!ParseInteger(*text, value))
+            if (!ParseInteger(text, value))
             {
-                Console::warnfn("PhysicsSceneSettings: {} [ '{}' ] is not an integer; using [ {} ]", name, *text, defaultValue);
+                Console::warnfn("PhysicsSceneSettings: {} [ '{}' ] is not an integer; using [ {} ]", name, text, defaultValue);
                 return defaultValue;
             }
             return ClampCount(name, value, minValue, maxValue);
         }
 
-        bool ReadGravityComponent(const boost::property_tree::ptree& tree, const char* path, F32& valueInOut)
+        bool ReadGravityComponent(const XML::Node& gravity, const char* axis, F32& valueInOut)
         {
-            const auto text = tree.get_optional<std::string>(path);
+            const std::optional<std::string_view> text = gravity.attribute(axis);
             if (!text)
             {
                 return true;
             }
-            return ParseFloat(*text, valueInOut);
+            return ParseFloat(std::string{ *text }, valueInOut);
         }
     }
 
@@ -105,14 +107,16 @@ namespace Divide
         return result;
     }
 
-    PhysicsSceneSettings LoadPhysicsSceneSettings(const boost::property_tree::ptree& sceneTree)
+    PhysicsSceneSettings LoadPhysicsSceneSettings(const XML::Node& sceneTree)
     {
         PhysicsSceneSettings result{};
 
+        const XML::Node physics = sceneTree.child("physics");
+        const XML::Node gravityNode = physics.child("gravity");
         float3 gravity = result._gravity;
-        const bool gravityValid = ReadGravityComponent(sceneTree, "physics.gravity.<xmlattr>.x", gravity.x) &&
-                                  ReadGravityComponent(sceneTree, "physics.gravity.<xmlattr>.y", gravity.y) &&
-                                  ReadGravityComponent(sceneTree, "physics.gravity.<xmlattr>.z", gravity.z);
+        const bool gravityValid = ReadGravityComponent(gravityNode, "x", gravity.x) &&
+                                  ReadGravityComponent(gravityNode, "y", gravity.y) &&
+                                  ReadGravityComponent(gravityNode, "z", gravity.z);
         if (gravityValid)
         {
             result._gravity = gravity;
@@ -122,25 +126,27 @@ namespace Divide
             Console::warnfn("PhysicsSceneSettings: gravity has a malformed component; using the default");
         }
 
-        result._collisionStepsPerSecond = ReadCount(sceneTree, "physics.collisionStepsPerSecond", "collisionStepsPerSecond",
+        result._collisionStepsPerSecond = ReadCount(physics, "collisionStepsPerSecond",
                                                     result._collisionStepsPerSecond,
                                                     Config::Physics::MIN_COLLISION_STEPS_PER_SECOND, Config::Physics::MAX_COLLISION_STEPS_PER_SECOND);
-        result._velocitySteps = ReadCount(sceneTree, "physics.velocitySteps", "velocitySteps", result._velocitySteps,
+        result._velocitySteps = ReadCount(physics, "velocitySteps", result._velocitySteps,
                                           Config::Physics::MIN_VELOCITY_STEPS, Config::Physics::MAX_VELOCITY_STEPS);
-        result._positionSteps = ReadCount(sceneTree, "physics.positionSteps", "positionSteps", result._positionSteps,
+        result._positionSteps = ReadCount(physics, "positionSteps", result._positionSteps,
                                           Config::Physics::MIN_POSITION_STEPS, Config::Physics::MAX_POSITION_STEPS);
 
         return SanitizePhysicsSceneSettings(result);
     }
 
-    void SavePhysicsSceneSettings(boost::property_tree::ptree& sceneTree, const PhysicsSceneSettings& settings)
+    void SavePhysicsSceneSettings(const XML::Node& sceneTree, const PhysicsSceneSettings& settings)
     {
         const PhysicsSceneSettings sanitized = SanitizePhysicsSceneSettings(settings);
-        sceneTree.put("physics.gravity.<xmlattr>.x", sanitized._gravity.x);
-        sceneTree.put("physics.gravity.<xmlattr>.y", sanitized._gravity.y);
-        sceneTree.put("physics.gravity.<xmlattr>.z", sanitized._gravity.z);
-        sceneTree.put("physics.collisionStepsPerSecond", sanitized._collisionStepsPerSecond);
-        sceneTree.put("physics.velocitySteps", sanitized._velocitySteps);
-        sceneTree.put("physics.positionSteps", sanitized._positionSteps);
+        const XML::Node physics = sceneTree.ensureChild("physics");
+        const XML::Node gravity = physics.ensureChild("gravity");
+        gravity.setAttribute("x", sanitized._gravity.x);
+        gravity.setAttribute("y", sanitized._gravity.y);
+        gravity.setAttribute("z", sanitized._gravity.z);
+        physics.ensureChild("collisionStepsPerSecond").setValue(sanitized._collisionStepsPerSecond);
+        physics.ensureChild("velocitySteps").setValue(sanitized._velocitySteps);
+        physics.ensureChild("positionSteps").setValue(sanitized._positionSteps);
     }
 }

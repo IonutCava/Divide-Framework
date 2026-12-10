@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>false</static>
 <model>glTF-Sample-Assets/Models/DiffuseTransmissionPlant/glTF-Binary/DiffuseTransmissionPlant.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="5.723851" y="-0.040083" z="7.750799"/>
-        <orientation x="0" y="-88.468144" z="0"/>
-        <scale x="1.560657" y="1.560657" z="1.560657"/>
+        <position x="5.723851" y="-0.040083" z="7.750799" />
+        <orientation x="0" y="-88.468144" z="0" />
+        <scale x="1.560657" y="1.560657" z="1.560657" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/TextureTransformTest/glTF/TextureTransformTest.gltf</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="10.666994" y="0.494967" z="-0.725892"/>
-        <orientation x="0" y="-65.369542" z="0"/>
-        <scale x="0.468748" y="0.468748" z="0.468748"/>
+        <position x="10.666994" y="0.494967" z="-0.725892" />
+        <orientation x="0" y="-65.369542" z="0" />
+        <scale x="0.468748" y="0.468748" z="0.468748" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

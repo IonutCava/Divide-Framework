@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/IridescenceLamp/glTF-Binary/IridescenceLamp.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="-2.935136" y="-0.04" z="0.075085"/>
-        <orientation x="180" y="-76.957349" z="180"/>
-        <scale x="3.540204" y="3.540204" z="3.540204"/>
+        <position x="-2.935136" y="-0.04" z="0.075085" />
+        <orientation x="180" y="-76.957349" z="180" />
+        <scale x="3.540204" y="3.540204" z="3.540204" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

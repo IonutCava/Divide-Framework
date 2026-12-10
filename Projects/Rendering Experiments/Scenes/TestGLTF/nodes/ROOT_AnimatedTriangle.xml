@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>false</static>
 <model>glTF-Sample-Assets/Models/AnimatedTriangle/glTF/AnimatedTriangle.gltf</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="-16.519598" y="6.64" z="5.050723"/>
-        <orientation x="180" y="-56.354609" z="180"/>
-        <scale x="1.5" y="1.5" z="1.5"/>
+        <position x="-16.519598" y="6.64" z="5.050723" />
+        <orientation x="180" y="-56.354609" z="180" />
+        <scale x="1.5" y="1.5" z="1.5" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

@@ -8,6 +8,7 @@
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 #include "Managers/Headers/ProjectManager.h"
+#include "Utility/Headers/XMLNode.h"
 
 #include "ECS/Components/Headers/BoundsComponent.h"
 
@@ -222,7 +223,7 @@ bool SceneNode::extractWaterBodyData( [[maybe_unused]] const SceneGraphNode* sgn
     return false;
 }
 
-void SceneNode::saveToXML(boost::property_tree::ptree& pt) const
+void SceneNode::saveToXML(const XML::Node& pt) const
 {
     if ( _editorComponent != nullptr )
     {
@@ -230,11 +231,10 @@ void SceneNode::saveToXML(boost::property_tree::ptree& pt) const
     }
 }
 
-void SceneNode::loadFromXML(const boost::property_tree::ptree& pt)
+void SceneNode::loadFromXML(const XML::Node& pt)
 {
-    const std::string blockName{ typeName().c_str() };
-    const auto block = pt.get_child_optional( blockName );
-    if ( !block || block->empty() )
+    const XML::Node block = pt.child( typeName().c_str() );
+    if ( !block.firstChild().valid() )
     {
         return;
     }
@@ -247,8 +247,8 @@ void SceneNode::loadFromXML(const boost::property_tree::ptree& pt)
         return;
     }
 
-    _pendingEditorXML = std::make_unique<boost::property_tree::ptree>();
-    _pendingEditorXML->add_child( blockName, *block );
+    _pendingEditorXML = std::make_unique<XML::Document>();
+    _pendingEditorXML->root().appendCopy( block );
 }
 
 void SceneNode::finishPostLoad()
@@ -257,12 +257,12 @@ void SceneNode::finishPostLoad()
     _editorFieldsRegistered = true;
     if ( _pendingEditorXML != nullptr )
     {
-        const std::unique_ptr<boost::property_tree::ptree> pendingXML = MOV( _pendingEditorXML );
-        loadEditorFieldsFromXML( *pendingXML );
+        const std::unique_ptr<XML::Document> pendingXML = MOV( _pendingEditorXML );
+        loadEditorFieldsFromXML( pendingXML->root() );
     }
 }
 
-void SceneNode::loadEditorFieldsFromXML(const boost::property_tree::ptree& pt)
+void SceneNode::loadEditorFieldsFromXML(const XML::Node& pt)
 {
     if ( _editorComponent != nullptr )
     {

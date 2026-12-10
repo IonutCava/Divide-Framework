@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Utility/Headers/XMLNode.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/PlatformContext.h"
@@ -144,12 +145,17 @@ namespace Divide
             XML::detail::SerializerContext settings;
             const string settingsName = Util::StringFormat( "{}.import.xml", name );
             REQUIRE( settings.read( ResourcePath{"assets"} / "models", settingsName.c_str(), "import" ) );
+            const XML::Node rotation = settings.rootNode().child( "rotation" );
+            REQUIRE( rotation.tryAttribute<F32>( "x" ).has_value() );
+            REQUIRE( rotation.tryAttribute<F32>( "y" ).has_value() );
+            REQUIRE( rotation.tryAttribute<F32>( "z" ).has_value() );
+            REQUIRE( settings.rootNode().child( "scale" ).tryValue<F32>().has_value() );
             const float3 angles{
-                settings.XmlTree.get<F32>( "import.rotation.<xmlattr>.x" ),
-                settings.XmlTree.get<F32>( "import.rotation.<xmlattr>.y" ),
-                settings.XmlTree.get<F32>( "import.rotation.<xmlattr>.z" )
+                *rotation.tryAttribute<F32>( "x" ),
+                *rotation.tryAttribute<F32>( "y" ),
+                *rotation.tryAttribute<F32>( "z" )
             };
-            const F32 scale = settings.XmlTree.get<F32>( "import.scale" );
+            const F32 scale = *settings.rootNode().child( "scale" ).tryValue<F32>();
             Assimp::Importer importer;
             const std::filesystem::path path = std::filesystem::path{"assets"} / "models" / name;
             const aiScene* scene = importer.ReadFile( path.string(), 0u );

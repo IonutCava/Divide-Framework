@@ -422,26 +422,26 @@ namespace Import
             {
                 return false;
             }
-            const auto& settings = settingsFile.XmlTree;
-            try
+            const XML::Node settings = settingsFile.rootNode();
+            const std::optional<U32> version = settings.tryAttribute<U32>( "version" );
+            if ( !version.has_value() )
             {
-                dataOut._importRotationDegrees = {
-                    settings.get<F32>( "import.rotation.<xmlattr>.x", 0.f ),
-                    settings.get<F32>( "import.rotation.<xmlattr>.y", 0.f ),
-                    settings.get<F32>( "import.rotation.<xmlattr>.z", 0.f )
-                };
-                dataOut._importScale = settings.get<F32>( "import.scale", 1.f );
-                if ( settings.get<U32>( "import.<xmlattr>.version" ) != 1u )
-                {
-                    Console::errorfn( "Unsupported mesh import settings version: {}", settingsPath );
-                    return false;
-                }
-            }
-            catch ( const boost::property_tree::ptree_error& error )
-            {
-                Console::errorfn( "Failed to read mesh import settings '{}': {}", settingsPath, error.what() );
+                Console::errorfn( "Failed to read mesh import settings '{}': missing or invalid version", settingsPath );
                 return false;
             }
+            if ( *version != 1u )
+            {
+                Console::errorfn( "Unsupported mesh import settings version: {}", settingsPath );
+                return false;
+            }
+
+            const XML::Node rotation = settings.child( "rotation" );
+            dataOut._importRotationDegrees = {
+                rotation.attribute( "x", 0.f ),
+                rotation.attribute( "y", 0.f ),
+                rotation.attribute( "z", 0.f )
+            };
+            dataOut._importScale = settings.child( "scale" ).value( 1.f );
             dataOut._cacheName = Util::StringFormat( "{}.normalized-v2-{:08x}-{:08x}-{:08x}-{:08x}",
                 dataOut.modelName(), std::bit_cast<U32>( dataOut._importRotationDegrees.x ),
                 std::bit_cast<U32>( dataOut._importRotationDegrees.y ),

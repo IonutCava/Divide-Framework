@@ -2,15 +2,15 @@
 <version>1</version>
 <entities>
     <node name="ROOT" type="TRANSFORM">
-        <node name="DefaultSky" type="SKY"/>
-        <node name="DefaultLight" type="TRANSFORM"/>
-        <node name="Platform" type="BOX_3D"/>
-        <node name="Occluder" type="BOX_3D"/>
-        <node name="Fountain" type="PARTICLE_EMITTER"/>
+        <node name="DefaultSky" type="SKY" />
+        <node name="DefaultLight" type="TRANSFORM" />
+        <node name="Platform" type="BOX_3D" />
+        <node name="Occluder" type="BOX_3D" />
+        <node name="Fountain" type="PARTICLE_EMITTER" />
         <node name="BurstParent" type="TRANSFORM">
-            <node name="RadialBurst" type="PARTICLE_EMITTER"/>
+            <node name="RadialBurst" type="PARTICLE_EMITTER" />
         </node>
-        <node name="TexturedOverlap" type="PARTICLE_EMITTER"/>
-        <node name="PlainOverlap" type="PARTICLE_EMITTER"/>
+        <node name="TexturedOverlap" type="PARTICLE_EMITTER" />
+        <node name="PlainOverlap" type="PARTICLE_EMITTER" />
     </node>
 </entities>

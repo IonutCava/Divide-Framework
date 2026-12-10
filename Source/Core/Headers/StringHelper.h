@@ -70,6 +70,8 @@ namespace Divide {
         
         [[nodiscard]] string MakeXMLSafe(std::string_view subject);
         [[nodiscard]] ResourcePath MakeXMLSafe(const ResourcePath& subject);
+        // Node save file names. Unlike MakeXMLSafe, keeps parentheses and leading digits so existing files are still found.
+        [[nodiscard]] string MakeFileNameSafe(std::string_view subject);
 
         template<typename T_str = string> requires valid_replace_string<T_str>
         void GetPermutations(std::string_view subject, vector<T_str>& permutationContainer);
