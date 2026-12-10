@@ -342,7 +342,7 @@ bool Sky::load( PlatformContext& context )
     noiseSamplerMipMap._mipSampling = TextureMipSampling::LINEAR;
     noiseSamplerMipMap._anisotropyLevel = 8u;
     {
-        STUBBED("ToDo: Investigate why weather textures don't work well with DDS conversion using NVTT + STB -Ionut");
+        STUBBED("ToDo: Investigate why weather textures don't work well with DDS conversion -Ionut");
         TextureDescriptor textureDescriptor{};
         textureDescriptor._texType = TextureType::TEXTURE_3D;
         textureDescriptor._textureOptions._alphaChannelTransparency = false;
