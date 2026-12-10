@@ -451,6 +451,12 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
+        // A scene that is still loading on a loader thread owns its graph and ECS engine until the main thread activates it
+        if ( parentScene().getState() != ResourceState::RES_LOADED )
+        {
+            return true;
+        }
+
         // Gather all nodes at the start of the frame only if we added/removed any of them
         if ( _nodeListChanged.exchange( false ) )
         {
@@ -501,6 +507,11 @@ namespace Divide
     bool SceneGraph::frameEnded( [[maybe_unused]] const FrameEvent& evt )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        if ( parentScene().getState() != ResourceState::RES_LOADED )
+        {
+            return true;
+        }
 
         {
             PROFILE_SCOPE( "ECS::OnFrameEnd", Profiler::Category::Scene );
