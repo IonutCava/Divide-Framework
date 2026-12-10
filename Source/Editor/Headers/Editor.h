@@ -67,6 +67,12 @@ namespace ImGui
 
 namespace Divide
 {
+    namespace EditorTheme
+    {
+        // The engine's own theme follows the vendored ImGuiStyleEnum entries in the editor theme list.
+        constexpr I32 DIVIDE_DARK = ImGuiStyle_Count;
+        constexpr I32 COUNT = ImGuiStyle_Count + 1;
+    }
 
     namespace Attorney
     {
@@ -202,7 +208,7 @@ namespace Divide
         };
 
     public:
-        explicit Editor( PlatformContext& context, ImGuiStyleEnum theme = ImGuiStyle_DarkCodz01 );
+        explicit Editor( PlatformContext& context, I32 theme = EditorTheme::DIVIDE_DARK );
         ~Editor() override;
 
         [[nodiscard]] bool init( const vec2<U16> renderResolution );
@@ -289,7 +295,7 @@ namespace Divide
         void updateEditorFocus();
         void updateFocusState( ImVec2 mousePos );
         /// Configures the font atlas for the current DPI scale
-        void createFontTexture( ImGuiIO& io, F32 DPIScaleFactor );
+        void createFontTexture( ImGuiIO& io );
         void updateFontTextures( ImDrawData* drawData );
         [[nodiscard]] static ImGuiViewport* FindViewportByPlatformHandle( ImGuiContext* context, const DisplayWindow* window );
 
@@ -399,7 +405,7 @@ namespace Divide
         U32            _stepQueue = 1u;
         F32            _queuedDPIValue = -1.f;
         bool           _simulationPaused = true;
-        ImGuiStyleEnum _currentTheme = ImGuiStyle_Count;
+        I32            _currentTheme = EditorTheme::DIVIDE_DARK;
         bool           _showSampleWindow = false;
         bool           _showOptionsWindow = false;
         bool           _showMemoryEditor = false;
@@ -563,12 +569,12 @@ namespace Divide
 
         class EditorOptionsWindow
         {
-            [[nodiscard]] static ImGuiStyleEnum getTheme( const Editor& editor ) noexcept
+            [[nodiscard]] static I32 getTheme( const Editor& editor ) noexcept
             {
                 return editor._currentTheme;
             }
 
-            static void setTheme( Editor& editor, const ImGuiStyleEnum newTheme ) noexcept
+            static void setTheme( Editor& editor, const I32 newTheme ) noexcept
             {
                 editor._currentTheme = newTheme;
             }
