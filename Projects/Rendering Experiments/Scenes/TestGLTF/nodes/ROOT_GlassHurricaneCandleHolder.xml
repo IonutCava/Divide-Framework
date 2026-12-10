@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/GlassHurricaneCandleHolder/glTF-Binary/GlassHurricaneCandleHolder.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="-15.735136" y="6.64" z="7.675085"/>
-        <orientation x="180" y="-54.972265" z="180"/>
-        <scale x="5.572596" y="5.572596" z="5.572596"/>
+        <position x="-15.735136" y="6.64" z="7.675085" />
+        <orientation x="180" y="-54.972265" z="180" />
+        <scale x="5.572596" y="5.572596" z="5.572596" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

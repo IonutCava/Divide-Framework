@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/EmissiveStrengthTest/glTF-Binary/EmissiveStrengthTest.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="16.264837" y="0.505691" z="-0.324836"/>
-        <orientation x="0" y="-73.399916" z="0"/>
-        <scale x="0.090932" y="0.090932" z="0.090932"/>
+        <position x="16.264837" y="0.505691" z="-0.324836" />
+        <orientation x="0" y="-73.399916" z="0" />
+        <scale x="0.090932" y="0.090932" z="0.090932" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

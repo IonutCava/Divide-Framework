@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/ChairDamaskPurplegold/glTF-Binary/ChairDamaskPurplegold.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="11.476096" y="-0.039393" z="7.681539"/>
-        <orientation x="180" y="-65.157417" z="180"/>
-        <scale x="1.48991" y="1.48991" z="1.48991"/>
+        <position x="11.476096" y="-0.039393" z="7.681539" />
+        <orientation x="180" y="-65.157417" z="180" />
+        <scale x="1.48991" y="1.48991" z="1.48991" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />

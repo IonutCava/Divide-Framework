@@ -2,12 +2,12 @@
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <static>true</static>
 <model>glTF-Sample-Assets/Models/USDShaderBallForGltf/glTF-Binary/USDShaderBallForGltf.glb</model>
-<MESH/>
+<MESH />
 <TRANSFORM>
     <Transform>
-        <position x="5.864833" y="6.64" z="5.675133"/>
-        <orientation x="0" y="-77.448321" z="0"/>
-        <scale x="11.886057" y="11.886057" z="11.886057"/>
+        <position x="5.864833" y="6.64" z="5.675133" />
+        <orientation x="0" y="-77.448321" z="0" />
+        <scale x="11.886057" y="11.886057" z="11.886057" />
     </Transform>
 </TRANSFORM>
-<BOUNDS/>
+<BOUNDS />
