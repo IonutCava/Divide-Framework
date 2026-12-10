@@ -257,6 +257,14 @@ drains, so that work overlaps GPU rendering instead of stretching the update.
 Scene code should request the change (`SceneGraph::removeNode()`, parent-change
 and event queues, player queues) rather than apply it during the update.
 
+`SceneGraph::frameEnded()` drains the removal queue through
+`SceneGraphNode::destroyChild`, which detaches the child from its parent under
+the parent's child lock and destroys it after releasing that lock. Destruction
+callbacks (`Scene::onNodeDestroy`, the selection reset in
+`ProjectManager::onNodeDestroy`) walk the graph from the root and take each
+node's child lock, so destroying a node while its parent's lock is held
+deadlocks the main thread.
+
 Saves follow the same split. `ProjectManager::saveActiveScene()` serializes the
 scene on the calling thread, into a `ByteBuffer` for the cache or an
 `XML::SaveSnapshot` for the editor's XML save, and its low-priority task only
