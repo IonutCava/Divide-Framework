@@ -30,6 +30,8 @@ namespace Divide
         CHECK( EditorTheme::FromName( "System" ) == EditorTheme::SYSTEM );
         CHECK( EditorTheme::FromName( "Dracula" ) == EditorTheme::SYSTEM );
         CHECK( EditorTheme::FromName( "" ) == EditorTheme::SYSTEM );
+        CHECK( EditorTheme::FromName( "2" ) == EditorTheme::SYSTEM );
+        CHECK( EditorTheme::FromName( "99" ) == EditorTheme::SYSTEM );
     }
 
     TEST_CASE( "Spatial changes coalesce until the gizmo is idle", "[editor][threading][render_smoke]" )
