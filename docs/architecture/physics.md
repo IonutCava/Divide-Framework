@@ -80,6 +80,16 @@ queries do not allocate:
   `Jolt.cpp`). Jolt collects all ray and origin-point hits into the scratch
   before taking any body lock, then resolves bodies.
 
+### Selection picking (planned)
+
+[Decision 0015](../decisions/0015-selection-picking.md) replaces the separate
+hover and drag-selection paths with one pick service shared by the editor and
+gameplay. It adds a query-only Jolt selection layer, decides occlusion from
+collision shapes (visible-only by default, no GPU readback), keeps
+`SelectionComponent` for gameplay only, and gives the editor a user-editable
+node-type pick filter. None of it is implemented yet; the behavior above
+remains current.
+
 ## Current state
 
 The Jolt backend now simulates: primitives get real bodies, and flipping a body
