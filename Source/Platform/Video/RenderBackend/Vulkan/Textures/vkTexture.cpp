@@ -213,6 +213,17 @@ namespace Divide
                         : VK_IMAGE_ASPECT_COLOR_BIT;
     }
 
+    VkImageAspectFlags vkTexture::GetViewAspectFlags( const TextureDescriptor& descriptor, const ImageUsage viewUsage ) noexcept
+    {
+        const VkImageAspectFlags aspect = GetAspectFlags( descriptor );
+        if ( (aspect & VK_IMAGE_ASPECT_STENCIL_BIT) != 0u && viewUsage != ImageUsage::RT_DEPTH_STENCIL_ATTACHMENT )
+        {
+            return VK_IMAGE_ASPECT_DEPTH_BIT;
+        }
+
+        return aspect;
+    }
+
     vkTexture::vkTexture( PlatformContext& context, const ResourceDescriptor<Texture>& descriptor )
         : Texture( context, descriptor )
     {
@@ -1534,9 +1545,7 @@ namespace Divide
             CachedImageView newView{};
             newView._descriptor = viewDescriptor;
 
-            const VkImageAspectFlags aspect = HasUsageFlagSet( _descriptor, ImageUsage::RT_DEPTH_STENCIL_ATTACHMENT )
-                                            ? VK_IMAGE_ASPECT_DEPTH_BIT
-                                            : GetAspectFlags( _descriptor );
+            const VkImageAspectFlags aspect = GetViewAspectFlags( _descriptor, viewDescriptor._usage );
             const VkImageSubresourceRange range = GetViewSubresourceRange( newView._descriptor._type, newView._descriptor._subRange, aspect );
 
             VkImageViewCreateInfo imageInfo = vk::imageViewCreateInfo();

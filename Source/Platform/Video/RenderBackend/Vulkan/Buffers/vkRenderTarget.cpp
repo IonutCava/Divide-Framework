@@ -22,6 +22,7 @@ namespace Divide
         }
 
         ResetAttachmentInfo( _depthAttachmentInfo );
+        ResetAttachmentInfo( _stencilAttachmentInfo );
     }
 
     bool vkRenderTarget::GetAttachmentLayerRange( const DrawLayerEntry& entry, const U16 layerCount, const bool isCube, SubRange& rangeOut ) noexcept
@@ -857,11 +858,26 @@ namespace Divide
 
             pipelineRenderingCreateInfoOut.depthAttachmentFormat = vkTexRender->vkFormat();
             _renderingInfo.pDepthAttachment = &_depthAttachmentInfo;
+
+            if ( hasStencil )
+            {
+                // Same view, load/store, clear and resolve as depth. SAMPLE_ZERO on both aspects is valid with or without independentResolve.
+                _stencilAttachmentInfo = _depthAttachmentInfo;
+                pipelineRenderingCreateInfoOut.stencilAttachmentFormat = vkTexRender->vkFormat();
+                _renderingInfo.pStencilAttachment = &_stencilAttachmentInfo;
+            }
+            else
+            {
+                pipelineRenderingCreateInfoOut.stencilAttachmentFormat = VK_FORMAT_UNDEFINED;
+                _renderingInfo.pStencilAttachment = nullptr;
+            }
         }
         else
         {
             pipelineRenderingCreateInfoOut.depthAttachmentFormat = VK_FORMAT_UNDEFINED;
+            pipelineRenderingCreateInfoOut.stencilAttachmentFormat = VK_FORMAT_UNDEFINED;
             _renderingInfo.pDepthAttachment = nullptr;
+            _renderingInfo.pStencilAttachment = nullptr;
         }
 
 
