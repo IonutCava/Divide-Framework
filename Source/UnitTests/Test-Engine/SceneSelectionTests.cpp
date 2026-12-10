@@ -45,6 +45,19 @@ namespace Divide
             CHECK( selections._selections[0] == 10 );
             CHECK( selections._selections[1] == 20 );
         }
+        SECTION( "Every entry for a GUID selected more than once is removed" )
+        {
+            Selections selections = MakeSelections( { 10, 20, 10, 10 } );
+            selections.remove( 10 );
+            REQUIRE( selections._selectionCount == 1u );
+            CHECK( selections._selections[0] == 20 );
+        }
+        SECTION( "An empty selection stays empty" )
+        {
+            Selections selections{};
+            selections.remove( 10 );
+            CHECK( selections._selectionCount == 0u );
+        }
         SECTION( "A stale entry past the count is never pulled back in" )
         {
             Selections selections = MakeSelections( { 10, 20, 30 } );
