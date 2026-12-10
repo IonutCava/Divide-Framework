@@ -52,6 +52,7 @@ namespace Divide
 namespace Attorney
 {
     class SceneAnimatorMeshImporter;
+    class SceneAnimatorTestAccess;
 };
 
 class Mesh;
@@ -64,6 +65,7 @@ FWD_DECLARE_MANAGED_CLASS( AnimEvaluator );
 class SceneAnimator
 {
     friend class Attorney::SceneAnimatorMeshImporter;
+    friend class Attorney::SceneAnimatorTestAccess;
 
   public:
     // index = frameIndex; entry = vectorIndex;

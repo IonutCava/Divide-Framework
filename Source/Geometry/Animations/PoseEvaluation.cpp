@@ -42,9 +42,10 @@ namespace Divide::Animation
         }
 
         const U32 lastSpan = clip.sampleCount() - 2u;
-        const D64 position = time / duration * (clip.sampleCount() - 1u);
-        const U32 index = std::min( to_U32( position ), lastSpan );
-        const F32 weight = to_F32( std::clamp( position - index, 0.0, 1.0 ) );
+        const U32 index = std::min( to_U32( time * clip.sampleRate() ), lastSpan );
+        const D64 spanStart = SampleTime( clip, index );
+        const D64 spanLength = SampleTime( clip, index + 1u ) - spanStart;
+        const F32 weight = spanLength > 0.0 ? to_F32( std::clamp( (time - spanStart) / spanLength, 0.0, 1.0 ) ) : 0.f;
 
         const std::span<const JointTransform> from = clip.sample( index );
         const std::span<const JointTransform> to = clip.sample( index + 1u );

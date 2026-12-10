@@ -19,12 +19,16 @@ namespace Divide::Animation
     [[nodiscard]] F32 DetectKeyGridRate( const AnimEvaluator& source ) noexcept;
     /// Applies the sample rate rule in docs/architecture/animation.md to a key grid rate (0 means no grid)
     [[nodiscard]] F32 ChooseSampleRate( F32 keyGridRateHz ) noexcept;
+    /// Samples sit at whole multiples of the sample period, plus a last sample at the duration when it falls between them
     [[nodiscard]] U32 SampleCountFor( D64 durationSeconds, F32 sampleRateHz ) noexcept;
+    /// Time of a sample: index / rate, except the last sample, which is at the duration
+    [[nodiscard]] D64 SampleTime( const AnimationClip& clip, U32 sampleIndex ) noexcept;
 
     /// Samples every joint of the skeleton from the source's channels. Joints without a channel hold their bind pose.
     [[nodiscard]] bool BuildClip( const Skeleton& skeleton, const AnimEvaluator& source, AnimationClip& out );
 
-    /// Parent-relative joint transforms on a uniform grid: sample 0 at time 0 and the last sample at the duration
+    /// Parent-relative joint transforms on a grid at the sample rate: sample 0 at time 0 and the last sample at the duration.
+    /// Only the last span can be shorter than the sample period, so samples stay on the source's key grid.
     class AnimationClip
     {
     public:

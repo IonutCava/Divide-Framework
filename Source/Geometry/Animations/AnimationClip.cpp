@@ -185,7 +185,24 @@ namespace Divide::Animation
             return 2u;
         }
 
-        return std::max( 2u, to_U32( std::ceil( durationSeconds * sampleRateHz - SAMPLE_COUNT_TOLERANCE ) ) + 1u );
+        const D64 periods = durationSeconds * sampleRateHz;
+        const D64 wholePeriods = std::round( periods );
+        if ( std::abs( periods - wholePeriods ) <= SAMPLE_COUNT_TOLERANCE )
+        {
+            return std::max( 2u, to_U32( wholePeriods ) + 1u );
+        }
+
+        return std::max( 2u, to_U32( std::floor( periods ) ) + 2u );
+    }
+
+    D64 SampleTime( const AnimationClip& clip, const U32 sampleIndex ) noexcept
+    {
+        if ( sampleIndex + 1u >= clip.sampleCount() || clip.sampleRate() <= 0.f )
+        {
+            return clip.duration();
+        }
+
+        return std::min( sampleIndex / to_D64( clip.sampleRate() ), clip.duration() );
     }
 
     bool BuildClip( const Skeleton& skeleton, const AnimEvaluator& source, AnimationClip& out )
@@ -203,8 +220,8 @@ namespace Divide::Animation
         out._nameHash = _ID( out._name.c_str() );
         out._duration = durationTicks / ticksPerSecond;
         out._jointCount = to_U32( skeleton.jointCount() );
-        out._sampleCount = SampleCountFor( out._duration, ChooseSampleRate( DetectKeyGridRate( source ) ) );
-        out._sampleRate = out._duration > 0.0 ? to_F32( (out._sampleCount - 1u) / out._duration ) : 0.f;
+        out._sampleRate = ChooseSampleRate( DetectKeyGridRate( source ) );
+        out._sampleCount = SampleCountFor( out._duration, out._sampleRate );
 
         const std::span<const JointTransform> bindPose = skeleton.bindPose();
         vector<const AnimationChannel*> jointChannels( skeleton.jointCount(), nullptr );
@@ -228,7 +245,7 @@ namespace Divide::Animation
         out._samples.resize( to_size( out._sampleCount ) * out._jointCount );
         for ( U32 s = 0u; s < out._sampleCount; ++s )
         {
-            const D64 ticks = durationTicks * s / (out._sampleCount - 1u);
+            const D64 ticks = out._duration > 0.0 ? SampleTime( out, s ) * ticksPerSecond : 0.0;
             JointTransform* sampleOut = out._samples.data() + to_size( s ) * out._jointCount;
             for ( U32 j = 0u; j < out._jointCount; ++j )
             {
@@ -246,6 +263,7 @@ namespace Divide::Animation
                 transform._translation = EvaluateVector( channel->_positionKeys, ticks, durationTicks, float3( 0.f ), cursor._position );
                 transform._rotation = EvaluateRotation( channel->_rotationKeys, ticks, durationTicks, cursor._rotation );
                 transform._scale = EvaluateVector( channel->_scalingKeys, ticks, durationTicks, float3( 1.f ), cursor._scale );
+                CanonicalizeReflection( transform );
                 out._hasScale = out._hasScale || !IsUnitScale( transform._scale );
             }
         }

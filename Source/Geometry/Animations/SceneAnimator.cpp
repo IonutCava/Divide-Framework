@@ -129,7 +129,8 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
 
     buildFlatAnimationData();
 
-    // The bake below evaluates clips into the bone tree, so put the bind pose back afterwards.
+    // The bake below evaluates clips into the bone tree. Each clip starts from the bind pose, so a joint one clip
+    // animates and the next does not keeps its bind transform, like the flat clips; the bind pose is restored afterwards too.
     vector<mat4<F32>> bindLocalTransforms;
     if (_skeleton != nullptr)
     {
@@ -145,6 +146,12 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
     // pre-calculate the animations
     for (U32 i = 0u; i < animationCount; ++i)
     {
+        if (_skeleton != nullptr)
+        {
+            size_t transformIndex = 0u;
+            RestoreLocalTransforms(*_skeleton, bindLocalTransforms, transformIndex);
+        }
+
         AnimEvaluator* crtAnimation = _animations[i].get();
         const D64 duration = crtAnimation->duration();
         const D64 tickStep = crtAnimation->ticksPerSecond() / ANIMATION_TICKS_PER_SECOND;

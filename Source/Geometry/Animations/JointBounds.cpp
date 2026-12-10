@@ -106,7 +106,7 @@ namespace Divide::Animation
 
     HitVolumeTagReport ResolveHitVolumeTags( const Skeleton& skeleton, const HitVolumeTable& table, JointBounds& bounds )
     {
-        DIVIDE_ASSERT( bounds._hitTags.size() == skeleton.paletteSize() );
+        DIVIDE_ASSERT( bounds._hitTags.size() == skeleton.paletteSize() && bounds._hit.size() == skeleton.paletteSize() );
 
         HitVolumeTagReport report;
         const std::span<const JointIndex> paletteJoints = skeleton.paletteJoints();
@@ -120,9 +120,14 @@ namespace Divide::Animation
                 continue;
             }
 
-            if ( std::find( paletteJoints.begin(), paletteJoints.end(), joint ) == paletteJoints.end() )
+            bool hasHitVolume = false;
+            for ( size_t p = 0u; p < paletteJoints.size() && !hasHitVolume; ++p )
             {
-                report._unskinnedBones.push_back( entry._bone );
+                hasHitVolume = paletteJoints[p] == joint && !IsEmpty( bounds._hit[p] );
+            }
+            if ( !hasHitVolume )
+            {
+                report._bonesWithoutHitVolume.push_back( entry._bone );
             }
 
             jointTags[joint] = entry._tag.empty() ? 0u : _ID( entry._tag.c_str() );

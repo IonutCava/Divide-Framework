@@ -72,11 +72,11 @@ namespace Divide::Animation
     {
         /// Table bone names that match no joint: missing from the model, or pruned because they are neither skinned nor animated
         vector<string> _unknownBones;
-        /// Table bone names that match a joint with no palette entry, so there is no volume to tag
-        vector<string> _unskinnedBones;
+        /// Table bone names that match a joint without a hit volume: it has no palette entry, or no vertex has it as its largest influence
+        vector<string> _bonesWithoutHitVolume;
     };
 
-    /// Writes JointBounds::_hitTags and returns the table entries the caller should report once
+    /// Writes JointBounds::_hitTags and returns the table entries the caller should report once. Reads JointBounds::_hit.
     [[nodiscard]] HitVolumeTagReport ResolveHitVolumeTags( const Skeleton& skeleton, const HitVolumeTable& table, JointBounds& bounds );
 
 } // namespace Divide::Animation

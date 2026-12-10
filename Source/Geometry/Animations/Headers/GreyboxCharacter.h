@@ -19,6 +19,8 @@ namespace Divide::Animation
         U8  _ringsPerJoint{ 3u };
         U8  _clipCount{ 2u };
         bool _animateScale{ false };
+        /// Odd-numbered clips leave every fourth bone without a channel, like an upper-body or additive source clip
+        bool _partialClips{ false };
 
         static constexpr U16 MIN_JOINTS = 7u;
     };

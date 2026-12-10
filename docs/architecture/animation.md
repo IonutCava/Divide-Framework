@@ -35,10 +35,10 @@ Implemented. This section describes what the new pipeline replaces.
 
 The new types below are built next to the old data at load and do not change rendering yet. Step 1 also fixed two problems in the old path:
 
-- `SceneAnimator::init` puts the bind pose back into the `Bone` tree after baking. Before, the tree kept the last baked frame, and `SceneAnimator::save` wrote that frame to the animation cache as the bind pose.
+- `SceneAnimator::init` puts the bind pose back into the `Bone` tree before baking each clip and after the last one. Before, the tree kept the last baked frame: `SceneAnimator::save` wrote it to the animation cache as the bind pose, and a joint one clip animated and the next did not kept the earlier clip's pose for the whole later clip.
 - The `AnimEvaluator` constructor keeps all of a channel's scale keys when any of them is not 1. Before, it dropped each unit key on its own, which stretched the neighbouring keys over its time.
 - `VertexBuffer::PackBoneWeights` renormalizes a vertex's weights and packs them to bytes that sum to exactly 255. Before, each weight was rounded on its own, so a vertex could skin to slightly more or less than its blended position.
-- The geometry cache version (`BYTE_BUFFER_VERSION` in `MeshImporter.cpp`) went up so cached vertices pick up the new weight packing, and the animation cache is only read when the geometry also came from its cache. A fresh geometry import therefore rebuilds the animation cache with the corrected bind pose and scale keys.
+- The geometry cache version (`BYTE_BUFFER_VERSION` in `MeshImporter.cpp`) went up so cached vertices pick up the new weight packing. The animation cache now starts with a signature and the geometry cache version it was written with. A geometry cache whose model has animations is used only when a matching animation cache exists; otherwise the model is imported again. A stale or missing animation cache, including one left by a write interrupted between the two files, therefore causes a reimport instead of loading old bind poses or failing.
 
 ## Pose pipeline
 
@@ -82,7 +82,7 @@ Planned for step 3, for both pose sources. Switching clips fades smoothly instea
 - A joint mask is a per-joint weight array built at load from bone names, for example "spine_01 and its descendants". Masks are shared by every character with the same skeleton, so a layer stores only a mask index.
 - Evaluation per layer: sample both slots, blend them by the fade weight with `BlendPoses`, then blend the layer over the pose below with its weight multiplied by its mask, using the per-joint `BlendPoses`.
 - Fade and layer weights advance only in the fixed simulation step, linearly, so replays reproduce them. Fade times and masks are game data, set from scene XML or scripts, not compiled constants.
-- Culling bounds for a baked character are the union of the per-clip bounds of every clip active in any layer.
+- Culling bounds come from the blended pose that is drawn, so they cover crossfades and layers; see [culling bounds](#culling-bounds).
 - The GPU source in step 5 evaluates the same stack: up to eight clip samples per character, with masks in a shared buffer.
 
 ### Morph targets
@@ -116,11 +116,13 @@ The skin palette is separate. Palette index p is the bone index stored in the ve
 
 `BuildSkeleton` converts an imported `Bone` tree. It keeps a node if it is skinned, animated by any clip, or an ancestor of a kept node. Other nodes are dropped, and their transforms do not affect any kept joint. The bind pose is decomposed from each node's local transform. A negative determinant is stored as a negative x scale. Shear cannot be stored, so it is reported once per model.
 
+Reflections have one stored form. `CanonicalizeReflection` rewrites any transform with a negative scale axis the way `DecomposeJointMatrix` would: an odd number of negative axes becomes a negative x scale, and an even number becomes positive scale with the matching rotation. Clip samples, bind poses and `ModelToLocal` results all use that form, so two transforms with the same matrix also blend to that matrix instead of collapsing an axis.
+
 ### Clips
 
 `Animation::AnimationClip` stores the local transform of every joint at every sample, sample-major: sample s of joint j is at `s * jointCount + j`. Joints a clip does not animate hold their bind pose. Clips do not store matrices.
 
-Samples are uniform in time. Sample 0 is at time 0 and sample N − 1 is at the clip duration, so a looping clip's last sample usually equals its first.
+Sample k is at k divided by the sample rate, and the last sample is at the clip duration. When the duration is a whole number of sample periods every span is one period long. Otherwise only the last span is shorter, so samples stay on the source's key grid. `SampleTime` gives a sample's time. A looping clip's last sample usually equals its first.
 
 ### Sample rate
 
@@ -130,13 +132,13 @@ The sample rate is chosen per clip from its keys. The constants are in `Config::
 2. If there is no grid, use `MIN_SAMPLE_RATE_HZ`.
 3. If g is at most `MAX_SAMPLE_RATE_HZ`, use the smallest multiple of g that is at least `MIN_SAMPLE_RATE_HZ`. A 24 Hz clip is sampled at 48 Hz, so every key is a sample.
 4. If g is above `MAX_SAMPLE_RATE_HZ`, divide it by the smallest whole number that brings it to `MAX_SAMPLE_RATE_HZ` or below.
-5. The sample count is the duration times the rate, rounded up, plus one, and at least 2.
+5. The sample count is the number of whole sample periods in the duration plus one, plus one more for the duration when it falls between periods, and at least 2.
 
 Values between keys come from the channel's own interpolation when the clip is built: lerp for position and scale, slerp for rotation. Before the first key a channel holds its first key. After the last key it blends towards the first key over the rest of the clip, like `AnimEvaluator::evaluate`. A channel replaces the whole local transform, like `AnimEvaluator::evaluate`: a key kind it has no keys for takes the identity value (zero translation, no rotation, unit scale). This matters for scale, because the importer drops a scale track whose keys are all 1. Joints without a channel hold their bind pose.
 
 ### Sampling at runtime
 
-`SampleClip(clip, time, loop, out)` wraps the time in `D64` when `loop` is set and clamps it otherwise. A clip with zero duration always gives its first sample. Between two samples it lerps translation and scale and uses normalized lerp on the shorter arc for rotation. Reverse playback is the caller's job: pass the mirrored time.
+`SampleClip(clip, time, loop, out)` wraps the time in `D64` when `loop` is set and clamps it otherwise. A clip with zero duration always gives its first sample. Between two samples, weighted by where the time falls in that span, it lerps translation and scale and uses normalized lerp on the shorter arc for rotation. Reverse playback is the caller's job: pass the mirrored time.
 
 ## Bounds and hit volumes
 
@@ -149,7 +151,12 @@ Implemented. `Animation::JointBounds` holds two boxes per palette entry, both in
 
 `JointBoundsBuilder` takes one vertex at a time (position, bone indices, packed weights), so it can read vertices straight from the vertex buffer. A vertex with no weights is counted and reported but adds to no box.
 
-A box posed with its joint's model transform holds every vertex that the joint fully owns. A skinned position is a weighted average of points that each lie in one of its joints' posed cull boxes, so it lies inside the single box that encloses all of them. It need not lie inside any one of those boxes. This needs the weights to sum to one, which `VertexBuffer::PackBoneWeights` guarantees. The box enclosing all posed cull boxes is therefore a valid culling bound for any pose.
+A box posed with its joint's model transform holds every vertex that the joint fully owns. Under linear blend skinning, a skinned position is a weighted average of points that each lie in one of its joints' posed cull boxes, so it lies inside the single box that encloses all of them. It need not lie inside any one of those boxes. This needs the weights to sum to one, which `VertexBuffer::PackBoneWeights` guarantees. For linear blend skinning, the box enclosing all posed cull boxes is therefore a valid culling bound for the exact pose being drawn.
+
+Two limits shape how the bounds are used:
+
+- **Linear blend skinning only.** `boneTransforms.vert` currently blends dual quaternions when a model uses them, and normalizes the blended rotation. A vertex between two joints rotating apart then keeps its distance from them instead of moving inward, so it can leave the enclosing box. For example, a vertex at x = 1 split evenly between joints rotated +30° and −30° about z reaches x ≈ 0.866 under linear blending but x ≈ 1 under dual quaternions. Decided (2026-12-10): the new skinning paths in steps 3 and 4 use linear blend skinning, so the bounds are exact. Dual quaternions may return later as a per-model opt-in that pads its bounds.
+- **Only the pose evaluated.** The guarantee holds for the pose `PoseBounds` is given. A box built from sampled poses does not cover the poses between them: interpolating between two samples, or crossfading two clips, rotates joints through orientations no sample holds. A vertex at x = 1 on a joint that one clip holds at 0° and another at 180° about z reaches |y| = 1 halfway through a crossfade, outside both clips' boxes. Culling bounds are therefore computed from the pose that is drawn, not from per-clip boxes.
 
 Hit boxes have no such guarantee. A blended vertex, for example on a bent elbow, can land outside every posed hit box, so a ray can pass through the skin and miss. Step 2 decides how much to pad hit boxes, or whether to test the cull box of the dominant joints as a fallback.
 
@@ -159,7 +166,8 @@ Hit boxes have no such guarantee. A blended vertex, for example on a bent elbow,
 
 Planned use:
 
-- **Baked characters.** At load, the union over all samples of a clip gives one box per clip. It replaces `SubMesh::buildBoundingBoxesForAnim`.
+- **Baked characters.** Decided (2026-12-10): the GPU pose pass computes each character's box from the pose it draws that frame, with the same posed-cull-box union as `PoseBounds`, and GPU culling reads it in the same frame. This covers interpolation, crossfades and layers. It replaces `SubMesh::buildBoundingBoxesForAnim`.
+- **CPU queries on baked characters.** The CPU does not read the GPU boxes back. Each character has a conservative sphere, built at load, that holds every vertex in any pose its clips can produce; step 2 defines how it is built. A ray that reaches the sphere evaluates that character's exact pose on the CPU with the same functions, then tests its posed boxes.
 - **Live characters.** `PoseBounds` runs on the current pose after the live stages, once per fixed step.
 
 ### Hit volumes
@@ -186,7 +194,7 @@ Implemented. The model's import settings file, `<model file>.import.xml`, can na
 - `Animation::ReadHitVolumeTable` reads the block. Element and attribute names, such as `hitVolumes`, `bone` and `name`, ignore case like the rest of the import settings. A `bone` entry without a name is skipped and reported once per load.
 - Bone names are exact and case-sensitive.
 - A joint without an entry gets the `default` tag. An empty or missing default leaves it untagged, and it can still be hit.
-- A name that matches no node in the model is reported once per load. So is a name that matches a node pruning dropped because it is neither skinned nor animated, and a name that matches a kept joint that skins no vertices, because neither has a hit volume.
+- A name that matches no node in the model is reported once per load. So is a name that matches a node pruning dropped because it is neither skinned nor animated, and a name that matches a kept joint without a hit volume: one with no palette entry, or one that is no vertex's largest influence, so its hit box is empty.
 - The engine stores the tag hash per palette entry. Games decide what a tag means, for example a damage multiplier.
 - Tags do not change geometry, so they are resolved at every load and are not part of the geometry cache name.
 
@@ -195,11 +203,11 @@ Implemented. The model's import settings file, `<model file>.import.xml`, can na
 Implemented. `BuildGreyboxCharacter(descriptor)` builds a skinned test character with no asset files:
 
 - A spine chain whose last joint is named `head`, two legs and two arms, above an unskinned scene root and with one unskinned helper leaf that pruning must drop.
-- A tessellated box around every bone. Each ring of four vertices is weighted between the bone and its parent, with packed weights that sum to 255.
-- Clips of sine-wave rotations with whole cycles, so they loop, and optionally animated scale.
+- A tessellated box around every bone, wound counter-clockwise seen from outside, the engine's default front face. Each ring of four vertices is weighted between the bone and its parent, with packed weights that sum to 255.
+- Clips of sine-wave rotations with whole cycles, so they loop, and optionally animated scale. With `_partialClips`, odd-numbered clips leave every fourth bone without a channel, like an upper-body clip.
 - Seeded randomness only, so the same descriptor gives the same character.
 
-The descriptor sets the seed, joint count, rings per joint, clip count, clip duration and key rate. The output holds the `Bone` tree, the `AnimEvaluator` clips and the vertex streams, so tests feed it through the same functions as imported models.
+The descriptor sets the seed, joint count, rings per joint, clip count, clip duration, key rate, animated scale and partial clips. The output holds the `Bone` tree, the `AnimEvaluator` clips and the vertex streams, so tests feed it through the same functions as imported models.
 
 The planned test scene places a few hundred of these characters with different clips and time offsets.
 
@@ -230,15 +238,17 @@ These budgets are targets until step 3 measures the test scene.
 
 - Parent-first order, pruning and the palette mapping.
 - `ToMatrix` and decomposition round trips, and agreement with the import path's matrix.
-- Clip samples equal the channel values at key times.
+- Clip samples equal the channel values at key times, and a duration between grid points keeps samples on the key grid.
+- A reflection stored with different negative axes blends with its decomposed form without collapsing.
+- Baking a clip in `SceneAnimator::init` gives the same frames whether or not another clip was baked before it.
 - The CPU palette equals the old `AnimEvaluator` path at sample times, and stays close between samples.
 - Looping clips wrap in both directions and other clips clamp.
 - Blend endpoints, per-joint weights and the shorter-arc rule.
 - ModelToLocal inverts LocalToModel, and a partial LocalToModel from an edited joint matches a full one.
 - Hit boxes contain the vertices of their joint, and skinned vertices lie inside the posed cull bounds at every sample.
-- Tag resolution, including the default tag, unknown and pruned names, and names of joints without a palette entry.
+- Tag resolution, including the default tag, unknown and pruned names, and names of joints without a hit volume.
 - Reading the tag table from import settings: the default tag, entries, case-insensitive element and attribute names, nameless entries, a missing block, and Bob's shipped settings.
-- Greybox determinism and counts.
+- Greybox determinism, counts and outward-facing triangles.
 - A channel without scale keys keeps unit scale over a scaled bind pose.
 - `VertexBuffer::PackBoneWeights` sums to 255 and keeps unused influences at zero.
 
@@ -248,7 +258,7 @@ These budgets are targets until step 3 measures the test scene.
 - Bounds are boxes in joint space, so a posed box can be larger than the vertices it covers, and a posed hit box can miss blended vertices of its joint.
 - Pruning drops nodes that are neither skinned nor animated, such as weapon sockets or IK targets placed as helper nodes. A keep list in the import settings is planned for when attachments or IK need them.
 - `JointTransform` is not laid out for GPU buffers: its scale sits at byte 28, where std430 would expect a `vec3` at 32. The GPU pose source in step 5 repacks clips into an explicit GPU layout instead of uploading samples directly.
-- Caches written before this change keep the old bind pose until their geometry is reimported; the geometry cache version bump forces that on the next load.
+- Caches written before this change are imported again on the next load: the geometry cache version changed, and their animation caches have no header.
 - Morph targets are not supported.
 
 ## Implementation steps

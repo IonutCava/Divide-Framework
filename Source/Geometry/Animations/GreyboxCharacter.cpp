@@ -109,6 +109,7 @@ namespace Divide::Animation
                 }
             }
 
+            // Counter-clockwise seen from outside, the engine's default front face
             for ( U8 ring = 0u; ring + 1u < rings; ++ring )
             {
                 const U32 base = firstVertex + ring * 4u;
@@ -116,13 +117,13 @@ namespace Divide::Animation
                 {
                     const U32 a = base + side;
                     const U32 b = base + (side + 1u) % 4u;
-                    character._indices.insert( character._indices.end(), { a, b, b + 4u, a, b + 4u, a + 4u } );
+                    character._indices.insert( character._indices.end(), { a, b + 4u, b, a, a + 4u, b + 4u } );
                 }
             }
 
             const U32 top = firstVertex + (rings - 1u) * 4u;
-            character._indices.insert( character._indices.end(), { firstVertex, firstVertex + 2u, firstVertex + 1u, firstVertex, firstVertex + 3u, firstVertex + 2u } );
-            character._indices.insert( character._indices.end(), { top, top + 1u, top + 2u, top, top + 2u, top + 3u } );
+            character._indices.insert( character._indices.end(), { firstVertex, firstVertex + 1u, firstVertex + 2u, firstVertex, firstVertex + 2u, firstVertex + 3u } );
+            character._indices.insert( character._indices.end(), { top, top + 2u, top + 1u, top, top + 3u, top + 2u } );
         }
 
         [[nodiscard]] aiQuaternion ToAssimp( const quatf& value ) noexcept
@@ -145,20 +146,35 @@ namespace Divide::Animation
             animation.mName = aiString( Util::StringFormat( "greybox_clip_{}", clipIndex ).c_str() );
             animation.mTicksPerSecond = descriptor._keyRateHz;
             animation.mDuration = to_D64( keyIntervals );
-            animation.mNumChannels = to_U32( specs.size() );
+            const auto hasChannel = [&]( const size_t bone ) noexcept
+            {
+                return !descriptor._partialClips || clipIndex % 2u == 0u || bone % 4u != 3u;
+            };
+
+            animation.mNumChannels = 0u;
+            for ( size_t b = 0u; b < specs.size(); ++b )
+            {
+                animation.mNumChannels += hasChannel( b ) ? 1u : 0u;
+            }
             animation.mChannels = new aiNodeAnim*[animation.mNumChannels];
 
+            U32 channelIndex = 0u;
             for ( size_t b = 0u; b < specs.size(); ++b )
             {
                 const BoneSpec& spec = specs[b];
                 const float3 axis = random.direction();
                 const F32 amplitude = random.range( 0.1f, 0.6f );
                 const F32 phase = random.range( 0.f, 2.f * PI );
+                if ( !hasChannel( b ) )
+                {
+                    continue;
+                }
+
                 const bool animateTranslation = b == 0u;
                 const bool animateScale = descriptor._animateScale && b % 3u == 1u;
 
                 aiNodeAnim* channel = new aiNodeAnim();
-                animation.mChannels[b] = channel;
+                animation.mChannels[channelIndex++] = channel;
                 channel->mNodeName = aiString( spec._name.c_str() );
 
                 channel->mNumRotationKeys = keyCount;

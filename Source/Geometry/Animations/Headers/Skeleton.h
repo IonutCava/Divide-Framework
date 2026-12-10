@@ -28,6 +28,10 @@ namespace Divide::Animation
     /// A negative determinant is stored as a negative x scale. Returns false if the matrix has shear or a zero scale axis.
     [[nodiscard]] bool DecomposeJointMatrix( const mat4<F32>& matrix, JointTransform& out ) noexcept;
 
+    /// Rewrites a transform with negative scale in DecomposeJointMatrix's form, so that equal matrices blend without collapsing:
+    /// an odd number of negative axes becomes a negative x scale, an even number becomes positive scale and a 180 degree rotation.
+    void CanonicalizeReflection( JointTransform& transform ) noexcept;
+
     struct SkeletonBuildStats
     {
         size_t _sourceNodeCount{ 0u };
