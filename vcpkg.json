@@ -12,10 +12,6 @@
     "stb",
     "freetype",
     "fmt",
-    {
-      "name": "devil",
-      "default-features": false
-    },
     "eastl",
     "glbinding",
     "glm",
@@ -29,6 +25,7 @@
     "assimp",
     "mimalloc",
     "meshoptimizer",
+    "basisu",
     "spirv-reflect",
     "luau",
     {
@@ -76,10 +73,6 @@
       "features": [
         "rtti"
       ]
-    },
-    {
-      "name": "nvtt",
-      "platform": "!osx"
     },
     {
       "name": "wayland",

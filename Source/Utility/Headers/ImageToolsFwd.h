@@ -39,7 +39,6 @@ namespace Divide
     {
 
         void OnStartup(bool upperLeftOrigin);
-        void OnShutdown();
 
         [[nodiscard]] bool UseUpperLeftOrigin() noexcept;
 

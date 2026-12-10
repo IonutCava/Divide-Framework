@@ -139,6 +139,7 @@ ImageUsage glTexture::prepareTextureData( const vec3<U16>& dimensions, const U16
 
     gl46core::glCreateTextures(_type, 1, &_loadingHandle);
     _hasStorage = false;
+    _uploadedMipCount = 0u;
 
     DIVIDE_ASSERT(_loadingHandle != 0, "glTexture error: failed to generate new texture handle!");
     if constexpr(Config::ENABLE_GPU_VALIDATION)
@@ -156,7 +157,8 @@ void glTexture::submitTextureData(ImageUsage& crtUsageInOut)
     gl46core::glTextureParameteri(_loadingHandle, gl46core::GL_TEXTURE_BASE_LEVEL, _descriptor._mipBaseLevel );
     gl46core::glTextureParameteri( _loadingHandle, gl46core::GL_TEXTURE_MAX_LEVEL, to_I32( mipCount() ) - 1 );
 
-    if ( _descriptor._mipMappingState == MipMappingState::AUTO)
+    // Like Vulkan, keep a supplied full chain (alpha-tested images carry coverage-preserving levels) and generate only missing levels
+    if ( _descriptor._mipMappingState == MipMappingState::AUTO && _uploadedMipCount < mipCount() )
     {
         gl46core::glGenerateTextureMipmap(_loadingHandle);
     }
@@ -202,6 +204,7 @@ void glTexture::loadDataInternal(const ImageTools::ImageData& imageData, const P
 {
     const U32 numLayers = imageData.layerCount();
     const U16 numMips = std::min<U16>( imageData.mipCount(), mipCount() );
+    _uploadedMipCount = numMips;
 
     for ( U32 l = 0u; l < numLayers; ++l )
     {
