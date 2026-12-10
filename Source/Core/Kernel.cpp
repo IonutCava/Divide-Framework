@@ -138,10 +138,8 @@ void Kernel::startSplashScreen()
                                                  _platformContext.config().runtime.splashScreenSize );
 
     _platformContext.app().windowManager().drawToWindow(window);
-    _splashScreen->render( _platformContext.gfx(),
-                           window.getDrawableSize(),
-                           window.fullscreen(),
-                           SplashBackgroundColour( _platformContext ) );
+    _splashStartUS = Time::App::ElapsedMicroseconds();
+    renderSplash( window.getDrawableSize() );
     _platformContext.app().windowManager().flushWindow();
 
     _splashLastDrawableSize = {};
@@ -916,10 +914,7 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         _splashScenePresentationPending = Config::Startup::ShouldPresentSceneFrame( _splashStableFrames, splashRevealReady() );
         if ( !_splashScenePresentationPending )
         {
-            _splashScreen->render( _platformContext.gfx(),
-                                   drawableSize,
-                                   _platformContext.mainWindow().fullscreen(),
-                                   SplashBackgroundColour( _platformContext ) );
+            renderSplash( drawableSize );
         }
     }
 
@@ -988,6 +983,93 @@ void Kernel::warmupSplashUntilSceneReady()
             return;
         }
     }
+}
+
+// The startup scene loads on a loader thread. Until it is ready the main thread keeps pumping window events, flushes the
+// main-thread task completions the loader waits on, and presents the splash, so the OS never sees an unresponsive window.
+ErrorCode Kernel::loadStartupSceneBehindSplash()
+{
+    const D64 loadStartUS = Time::App::ElapsedMicroseconds();
+    D64 lastPresentUS = loadStartUS;
+    U32 presentedFrames = 0u;
+    bool cancelRequested = false;
+
+    Project::SceneLoadPoll poll = Attorney::ProjectManagerKernel::pollSceneLoad( _projectManager.get() );
+    while ( poll == Project::SceneLoadPoll::RUNNING )
+    {
+        if ( !cancelRequested && ( _platformContext.app().ShutdownRequested() || _platformContext.app().RestartRequested() ) )
+        {
+            cancelRequested = true;
+            Attorney::ProjectManagerKernel::cancelSceneLoad( _projectManager.get() );
+        }
+
+        const D64 frameStartUS = Time::App::ElapsedMicroseconds();
+        if ( presentLoadingFrame() )
+        {
+            const D64 nowUS = Time::App::ElapsedMicroseconds();
+            RenderSmokeTest::RecordSceneLoadPresent( to_U64( nowUS - lastPresentUS ) );
+            lastPresentUS = nowUS;
+            ++presentedFrames;
+        }
+
+        const D64 frameMS = Time::MicrosecondsToMilliseconds( Time::App::ElapsedMicroseconds() - frameStartUS );
+        if ( frameMS < to_D64( Config::Startup::LOADING_FRAME_TARGET_MS ) )
+        {
+            std::this_thread::sleep_for( std::chrono::milliseconds( to_U32( to_D64( Config::Startup::LOADING_FRAME_TARGET_MS ) - frameMS ) ) );
+        }
+
+        poll = Attorney::ProjectManagerKernel::pollSceneLoad( _projectManager.get() );
+    }
+
+    const D64 loadMS = Time::MicrosecondsToMilliseconds( Time::App::ElapsedMicroseconds() - loadStartUS );
+    // The poll that ended the loop already applied the result, successful or not
+    const bool success = poll == Project::SceneLoadPoll::ACTIVATED;
+    RenderSmokeTest::ReportSceneLoad( to_U64( loadMS * 1000.0 ), success );
+    Console::printfn( "Startup scene {} after {:.0f} ms; {} loading frames presented.",
+                      success ? "loaded" : (cancelRequested ? "cancelled" : "failed"),
+                      loadMS,
+                      presentedFrames );
+
+    // A load given up because the user closed the window is a clean exit: the caller sees the pending request and stops
+    return (success || cancelRequested) ? ErrorCode::NO_ERR : ErrorCode::MISSING_SCENE_DATA;
+}
+
+// The one splash draw shared by startSplashScreen(), presentToScreen() warmup frames and loading frames
+void Kernel::renderSplash( const vec2<U16>& drawableSize )
+{
+    const U64 elapsedAppTimeUS = to_U64( Time::App::ElapsedMicroseconds() - _splashStartUS );
+    _splashScreen->render( _platformContext.gfx(),
+                           drawableSize,
+                           _platformContext.mainWindow().fullscreen(),
+                           SplashBackgroundColour( _platformContext ),
+                           elapsedAppTimeUS );
+}
+
+bool Kernel::presentLoadingFrame()
+{
+    PROFILE_SCOPE_AUTO( Profiler::Category::IO );
+
+    SDLEventManager::pollEvents();
+    // Completion callbacks of the loader's resource requests only run on the main thread
+    PlatformContextIdleCall();
+
+    bool presented = false;
+    DisplayWindow& window = _platformContext.mainWindow();
+    if ( _splashScreen != nullptr && !window.minimized() )
+    {
+        ResourceCache::OnFrameStart();
+        const FrameEvent evt{};
+        GFXDevice& gfx = _platformContext.gfx();
+        if ( gfx.frameStarted( evt ) )
+        {
+            renderSplash( window.getDrawableSize() );
+            presented = gfx.frameEnded( evt ) && gfx.lastFramePresented();
+        }
+        ResourceCache::OnFrameEnd();
+        Memory::OnFrameEnd();
+    }
+
+    return presented;
 }
 
 void Kernel::onSplashScenePresented() noexcept
@@ -1312,9 +1394,20 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     initError = Attorney::ProjectManagerKernel::loadStartupProject( _projectManager.get(), targetProject, startup._scene );
 
+    if ( initError == ErrorCode::NO_ERR )
+    {
+        initError = loadStartupSceneBehindSplash();
+    }
+
     if ( initError != ErrorCode::NO_ERR )
     {
         return initError;
+    }
+
+    if ( !_projectManager->loadComplete() &&
+         ( _platformContext.app().ShutdownRequested() || _platformContext.app().RestartRequested() ) )
+    {
+        return ErrorCode::NO_ERR;
     }
 
     idle(true, 0u, 0u);

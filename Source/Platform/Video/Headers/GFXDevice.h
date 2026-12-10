@@ -537,6 +537,8 @@ public:
     /// When set together with queryPerformanceStats, pass timings are split into exclusive time per (normalised) debug scope.
     PROPERTY_RW(bool, queryGPUScopeTimings, false);
     PROPERTY_RW(bool, enableOcclusionCulling, true);
+    /// Whether the last frameEnded() presented to the window. frameEnded()'s result reports frame success, not presentation.
+    PROPERTY_R_IW(bool, lastFramePresented, false);
     PROPERTY_R_IW(U32, frameDrawCalls, 0u);
     PROPERTY_R_IW(U32, frameDrawCallsPrev, 0u);
     PROPERTY_R_IW(uint4, lastCullCount, VECTOR4_ZERO);     ///< X = culled items HiZ, Y = culled items overflow, Z = baseInstance == 0 count, W = skipped cull count
