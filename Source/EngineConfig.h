@@ -233,6 +233,8 @@ namespace SmokeCapture
     constexpr size_t MAX_CAMERA_SCRIPT_BYTES = 64u * 1024u;
     constexpr size_t MAX_CAMERA_SCRIPT_KEYS = 1024u;
     constexpr size_t MAX_CAMERA_SCRIPT_PATH = 1024u;
+    /// Presents per [PerfMetrics] sceneGraph line in perf mode
+    constexpr U32 SCENE_GRAPH_STATS_INTERVAL_PRESENTS = 8u;
 } // namespace SmokeCapture
 
 namespace Startup
@@ -247,6 +249,14 @@ namespace Startup
     /// main loop. If the scene is still not ready, keep showing the splash and continue
     /// checking on subsequent frames instead of revealing a blank frame.
     constexpr U32 SPLASH_REVEAL_TIMEOUT_MS = 15000u;
+
+    /// While a scene loads on a loader thread, the main thread presents one splash frame per iteration.
+    /// Iterations that finish early sleep up to this long, so a no-vsync swapchain does not spin a core that the loader needs.
+    constexpr U32 LOADING_FRAME_TARGET_MS = 16u;
+
+    /// The main thread presents a loading frame at least this often while a scene loads. A longer gap means a main-thread
+    /// task callback or window event blocked the loop; the smoke harness reports it as SCENE_LOAD_PRESENTS overBudget.
+    constexpr U32 LOADING_PRESENT_BUDGET_MS = 250u;
 
     /// A scene frame may be presented once the drawable size has been stable for at least
     /// `stableFrames` consecutive frames and a real scene draw was submitted at that size.
