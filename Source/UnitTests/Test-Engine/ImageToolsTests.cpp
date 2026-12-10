@@ -1630,10 +1630,9 @@ namespace Divide
 
             ImageTools::ImportOptions options{};
             options._alphaChannelTransparency = false;
-            options._useDDSCache = false;
             ImageTools::ImageData data;
             constexpr U16 halfSize = size / 2u;
-            REQUIRE( data.loadFromFile( context, true, halfSize, halfSize, path, "grey_alpha_data.tga", options ) );
+            REQUIRE( data.loadUncooked( options, true, halfSize, halfSize, path, "grey_alpha_data.tga" ) );
             REQUIRE( data.format() == GFXImageFormat::RGBA );
             REQUIRE( data.dimensions( 0u, 0u ).width == halfSize );
             const UColour4 colour = data.getColour( 1, 1 );
