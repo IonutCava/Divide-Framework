@@ -219,7 +219,10 @@ void DivideDtCrowd::setMoveTarget(const I32 agentID, const float3& position, con
     const dtQueryFilter* filter = crowd->getFilter(0);
     const F32* ext = crowd->getQueryExtents();
     const F32* p = &position.x;
-    navquery.findNearestPoly(p, ext, filter, &_targetRef, _targetPos);
+    // Members of a team set their own targets in parallel, so the crowd-wide target stays untouched here
+    dtPolyRef targetRef = 0u;
+    F32 targetPos[3]{ 0.f, 0.f, 0.f };
+    navquery.findNearestPoly(p, ext, filter, &targetRef, targetPos);
     // ----
     if (adjust) {
         const dtCrowdAgent* ag = getAgent(agentID);
@@ -227,7 +230,7 @@ void DivideDtCrowd::setMoveTarget(const I32 agentID, const float3& position, con
         calcVel(vel, ag->npos, p, ag->params.maxSpeed);
         crowd->requestMoveVelocity(agentID, vel);
     } else {
-        _crowd->requestMoveTarget(agentID, _targetRef, _targetPos);
+        _crowd->requestMoveTarget(agentID, targetRef, targetPos);
     }
 }
 
