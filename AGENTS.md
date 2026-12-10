@@ -97,6 +97,7 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | Rendering stages, command submission, lighting, and feature integration | [Rendering](docs/architecture/rendering.md) |
 | View pass order, alpha-tested cutouts, and transparency | [Rendering](docs/architecture/rendering.md#view-pass-order-and-transparency) |
 | Renderer profiling and frame-time investigations | [Performance diagnosis](docs/architecture/rendering.md#performance-diagnosis) |
+| RenderDoc frame captures, scripted capture analysis, and choosing captures over screenshots | [Frame capture diagnosis](docs/architecture/rendering.md#frame-capture-diagnosis-with-renderdoc) |
 | Supervised graphics smoke tests and GPU recovery | [Rendering smoke diagnosis](docs/architecture/rendering.md#framework-smoke-diagnosis), [GPU resources](docs/architecture/gpu-resources.md#vulkan-smoke-readback-and-recovery) |
 | Clustered decals, decal culling, channel blending, and runtime spawning (planned) | [Decals](docs/architecture/decals.md) |
 | Parallax occlusion mapping, height data, silhouettes, and pixel depth offset (planned) | [Parallax occlusion mapping](docs/architecture/parallax.md) |
@@ -105,6 +106,7 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | GPU allocation, uploads, and device capabilities | [GPU resources](docs/architecture/gpu-resources.md) |
 | Mesh import, LoD, vertex layout, and texture caching | [Asset pipeline](docs/architecture/asset-pipeline.md) |
 | Rigid bodies, collision shapes, and physics simulation | [Physics](docs/architecture/physics.md) |
+| Selection, hover and drag picking, the selection layer, and editor pick filters (planned) | [Selection picking](docs/architecture/physics.md#selection-picking-planned), [decision 0015](docs/decisions/0015-selection-picking.md) |
 | Navigation mesh generation, tile caching, and local geometry rebuilds | [Navigation meshes](docs/architecture/navigation-meshes.md) |
 | Scene loading, transforms, bounds, XML, and saves | [Scene loading](docs/architecture/scene-loading.md) |
 | Input routing, camera look, and mouse capture ownership | [Input and mouse capture](docs/architecture/input.md) |
