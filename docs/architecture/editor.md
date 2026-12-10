@@ -22,6 +22,23 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   `GFXDevice::SetPreferredGPU()`; see
   [GPU selection](gpu-resources.md#gpu-selection).
 
+## Theme and DPI scaling
+
+- `Util::ApplyEditorTheme` (`Source/Editor/Utils.cpp`) applies the theme picked in
+  Editor Options. The list is the vendored `ImGuiStyleEnum` styles followed by the
+  engine's own "Divide Dark" (`EditorTheme::DIVIDE_DARK`), which is the default when
+  `Editor.xml` has no saved `themeIndex` or an out-of-range one.
+- Monitor scale comes from `SDL_GetDisplayContentScale` (`WindowManager`). The editor
+  sets `ImGuiStyle::FontScaleDpi` to it and scales style sizes from the unscaled
+  theme, so changing theme or monitor never compounds the scale. Fonts load at their
+  base size; Dear ImGui rasterises them on demand at the scaled size. The gizmo context
+  shares the font atlas and gets the same `FontScaleDpi`.
+- `Util::ThemeColours` holds the semantic colours shared across themes: `Accent`,
+  `Playing` (green), `Paused` (amber) and `Danger` (red).
+- Dialog buttons use `Util::CancelButton` (red: Cancel, No) and `Util::ConfirmButton`
+  (green: Yes, OK, Save, Create, Done) from `Source/Editor/Headers/Utils.h`.
+  Single-button information dialogs keep the neutral button.
+
 ## Teardown without a rendering API
 
 Headless contexts may create the editor without initializing a rendering API.
@@ -53,6 +70,16 @@ Reset actions remain separate, and unchanged values do not enter history.
 and invokes field notifications after applying an undo or redo. Removing a
 component removes its callbacks from both stacks. Preserve the field's full
 value, setter, and notifications when adding undo support.
+
+## Viewport picking (planned)
+
+Today viewport clicks in edit mode pick any node type that is not ignored, but
+drag selection only picks nodes with an enabled `SelectionComponent`.
+[Decision 0015](../decisions/0015-selection-picking.md)
+plans to let the editor pick every 3D node except the types excluded by a
+pick-filter popover on the `SceneViewWindow` toolbar (terrain, water, sky,
+vegetation, and infinite planes by default), saved with the editor settings.
+Excluded nodes stay selectable in the Solution Explorer.
 
 ## Gizmo and console updates
 
