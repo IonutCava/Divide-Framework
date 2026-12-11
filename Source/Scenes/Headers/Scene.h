@@ -329,7 +329,8 @@ class Scene : public Resource, public PlatformContextComponent {
         void       onNodeDestroy(SceneGraphNode* node);
         /// Runs on the thread destroying the node, before its components and children are destroyed
         virtual void onNodeDestroyInternal(SceneGraphNode& node);
-        void       loadAsset(const XML::SceneNode& sceneNode, SceneGraphNode* parent, U64 xmlLoadPath);
+        /// savedParentName: the parent the node file was saved under (<parent>_<name>.xml), when the node now loads under another one
+        void       loadAsset(const XML::SceneNode& sceneNode, SceneGraphNode* parent, U64 xmlLoadPath, const char* savedParentName = nullptr);
 
         /// Draw debug entities
         virtual void debugDraw(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );

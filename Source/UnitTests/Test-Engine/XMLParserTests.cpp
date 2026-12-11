@@ -179,4 +179,49 @@ namespace Divide
         CHECK( readValue( "needsBackup.xml" ) == 5 );
         CHECK( readValue( "missingSource.xml.bak" ) == 6 );
     }
+
+    TEST_CASE( "Scene asset entries read generated marks and count repeated sibling names", "[xml][scene_load]" )
+    {
+        const std::string_view assets{ R"(<node name="Root" type="TRANSFORM">
+            <node name="Soldier" type="MESH">
+                <node name="Soldier_0" type="SUBMESH"/>
+                <node name="spine" type="TRANSFORM" generated="true">
+                    <node name="neck" type="TRANSFORM" generated="true"/>
+                </node>
+                <node name="spine" type="TRANSFORM" generated="true"/>
+                <node name="Probe" type="TRANSFORM"/>
+            </node>
+        </node>)" };
+        XML::Document document;
+        REQUIRE( document.parse( assets, XML::Whitespace::TRIM, "assets" ) );
+
+        XML::SceneNode root{};
+        XML::ReadSceneNode( document.root().child( "node" ), root );
+
+        CHECK( root.name == "Root" );
+        CHECK( root.typeHash == _ID( "TRANSFORM" ) );
+        CHECK_FALSE( root.generated );
+        REQUIRE( root.children.size() == 1u );
+
+        const XML::SceneNode& mesh = root.children[0];
+        CHECK( mesh.typeHash == _ID( "MESH" ) );
+        REQUIRE( mesh.children.size() == 4u );
+
+        CHECK_FALSE( mesh.children[0].generated );
+        CHECK( mesh.children[0].typeHash == _ID( "SUBMESH" ) );
+
+        CHECK( mesh.children[1].generated );
+        CHECK( mesh.children[1].sameNameIndex == 0u );
+        REQUIRE( mesh.children[1].children.size() == 1u );
+        CHECK( mesh.children[1].children[0].name == "neck" );
+        CHECK( mesh.children[1].children[0].generated );
+
+        CHECK( mesh.children[2].name == "spine" );
+        CHECK( mesh.children[2].generated );
+        CHECK( mesh.children[2].sameNameIndex == 1u );
+
+        CHECK( mesh.children[3].name == "Probe" );
+        CHECK_FALSE( mesh.children[3].generated );
+        CHECK( mesh.children[3].sameNameIndex == 0u );
+    }
 }

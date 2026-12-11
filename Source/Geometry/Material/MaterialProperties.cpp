@@ -136,6 +136,21 @@ void Material::Properties::multipliesByVertexColour(const bool state) noexcept
     }
 }
 
+void Material::Properties::dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept
+{
+    if (_dielectricSpecular == value)
+    {
+        return;
+    }
+
+    if (_dielectricSpecular.isDefault() != value.isDefault())
+    {
+        _needsNewShader = true;
+    }
+    _dielectricSpecular = value;
+    _extensionsUpdated = true;
+}
+
 void Material::Properties::baseColour(const FColour4& colour) noexcept
 {
     _baseColour = colour;
@@ -227,6 +242,13 @@ void Material::Properties::saveToXML(const XML::Node& node) const
 
     node.ensureChild("reflectiveType").setText(TypeUtil::ReflectorTypeToString(reflectorType()));
 
+    XML::Node dielectricSpecularNode = node.ensureChild("dielectricSpecular");
+    dielectricSpecularNode.setAttribute("r", dielectricSpecular()._colour.r);
+    dielectricSpecularNode.setAttribute("g", dielectricSpecular()._colour.g);
+    dielectricSpecularNode.setAttribute("b", dielectricSpecular()._colour.b);
+    dielectricSpecularNode.setAttribute("factor", dielectricSpecular()._factor);
+    dielectricSpecularNode.setAttribute("ior", dielectricSpecular()._ior);
+
     node.ensureChild("refractiveType").setText(TypeUtil::RefractorTypeToString(refractorType()));
 }
 
@@ -287,6 +309,16 @@ void Material::Properties::loadFromXML(const XML::Node& node)
     alphaModeFromContent(savedAlphaModeFromContent);
 
     specularAntiAliasing(node.child("specularAntiAliasing").value(specularAntiAliasing()));
+
+    const XML::Node dielectricSpecularNode = node.child("dielectricSpecular");
+    dielectricSpecular(MaterialExtensions::DielectricSpecular
+    {
+        ._colour = FColour3(dielectricSpecularNode.attribute<F32>("r", dielectricSpecular()._colour.r),
+                            dielectricSpecularNode.attribute<F32>("g", dielectricSpecular()._colour.g),
+                            dielectricSpecularNode.attribute<F32>("b", dielectricSpecular()._colour.b)),
+        ._factor = dielectricSpecularNode.attribute<F32>("factor", dielectricSpecular()._factor),
+        ._ior = dielectricSpecularNode.attribute<F32>("ior", dielectricSpecular()._ior)
+    });
 
     reflectorType(TypeUtil::StringToReflectorType(node.child("reflectiveType").textOr(TypeUtil::ReflectorTypeToString(reflectorType()))));
 

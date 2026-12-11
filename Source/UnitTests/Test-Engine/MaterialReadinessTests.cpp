@@ -937,6 +937,57 @@ namespace Divide
         CHECK( needsNewShader() );
     }
 
+    TEST_CASE( "Dielectric specular terms build an extension block, rebuild the shader only when they leave the defaults and survive XML round trips", "[materials][shader]" )
+    {
+        using MaterialExtensions::DielectricSpecular;
+
+        const size_t blocksBefore = Material::ExtensionPool().blockCount();
+        {
+            Material material{ ResourceDescriptor<Material>{ "dielectric-specular-test" } };
+            auto ret = material.update( 0u );
+            DIVIDE_UNUSED( ret );
+            const auto needsNewShader = [&material]()
+            {
+                return ( material.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u;
+            };
+
+            CHECK( material.properties().dielectricSpecular().isDefault() );
+            CHECK( Material::ExtensionPool().blockCount() == blocksBefore );
+
+            const DielectricSpecular authored{ ._colour = { 2.f, 1.f, 0.5f }, ._factor = 0.f, ._ior = 1.33f };
+            material.properties().dielectricSpecular( authored );
+            CHECK( needsNewShader() );
+            CHECK( Material::ExtensionPool().blockCount() == blocksBefore + 1u );
+
+            // Another non-default value changes the block, not the shader
+            material.properties().dielectricSpecular( DielectricSpecular{ ._factor = 0.5f } );
+            CHECK_FALSE( needsNewShader() );
+            CHECK( Material::ExtensionPool().blockCount() == blocksBefore + 1u );
+            material.properties().dielectricSpecular( authored );
+            CHECK_FALSE( needsNewShader() );
+
+            XML::Document tree;
+            const XML::Node savedMaterial = tree.root().appendChild( "Material" );
+            material.saveToXML( savedMaterial );
+
+            Material loaded{ ResourceDescriptor<Material>{ "dielectric-specular-load-test" } };
+            loaded.loadFromXML( savedMaterial );
+            CHECK( loaded.properties().dielectricSpecular() == authored );
+
+            // A file saved before the values existed keeps what the material already had
+            XML::Document legacy;
+            const XML::Node legacyMaterial = legacy.root().appendChild( "Material" );
+            legacyMaterial.appendChild( "version" ).setValue( savedMaterial.child( "version" ).value<size_t>( 0u ) );
+            loaded.loadFromXML( legacyMaterial );
+            CHECK( loaded.properties().dielectricSpecular() == authored );
+
+            material.properties().dielectricSpecular( DielectricSpecular{} );
+            CHECK( needsNewShader() );
+            CHECK( Material::ExtensionPool().blockCount() == blocksBefore );
+        }
+        CHECK( Material::ExtensionPool().blockCount() == blocksBefore );
+    }
+
     TEST_CASE( "Specular anti-aliasing compiles into the passes that compute roughness", "[materials][shader]" )
     {
         for ( const bool alphaTested : { false, true } )

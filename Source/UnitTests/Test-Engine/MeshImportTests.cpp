@@ -16,6 +16,7 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 
+#include <assimp/GltfMaterial.h>
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
 #include <assimp/texture.h>
@@ -184,6 +185,9 @@ namespace Divide
         source.normalScale( -3.5f );
         source.occlusionStrength( 1.25f );
         source.alphaCutoff( 0.f );
+        source.dielectricSpecularColour( { 25.f, 13.276f, 0.f } );
+        source.dielectricSpecularFactor( 0.f );
+        source.ior( 2.42f );
         Import::TextureEntry& albedo = source._textures[to_base( TextureSlot::UNIT0 )];
         albedo.minFilter( TextureFilter::NEAREST );
         albedo.magFilter( TextureFilter::NEAREST );
@@ -197,6 +201,9 @@ namespace Divide
         CHECK( loaded.normalScale() == -3.5f );
         CHECK( loaded.occlusionStrength() == 1.25f );
         CHECK( loaded.alphaCutoff() == 0.f );
+        CHECK( loaded.dielectricSpecularColour() == FColour3{ 25.f, 13.276f, 0.f } );
+        CHECK( loaded.dielectricSpecularFactor() == 0.f );
+        CHECK( loaded.ior() == 2.42f );
         const Import::TextureEntry& loadedAlbedo = loaded._textures[to_base( TextureSlot::UNIT0 )];
         CHECK( loadedAlbedo.minFilter() == TextureFilter::NEAREST );
         CHECK( loadedAlbedo.magFilter() == TextureFilter::NEAREST );
@@ -683,6 +690,24 @@ namespace Divide
         secondOwned = false;
         ResourceCache::OnFrameStart();
         CHECK( Get( original ) == nullptr );
+    }
+
+    TEST_CASE( "Model transform nodes carry their own names", "[mesh_import]" )
+    {
+        MeshNodeData root{};
+        root._name = "RootNode";
+        root._children.resize( 2u );
+        root._children[1]._name = "Hand";
+
+        MeshNodeData& hips = root._children[0];
+        hips._name = "Hips";
+        hips._children.resize( 2u );
+        hips._children[0]._name = "Spine";
+
+        CHECK( TransformNodeName( root, 0u ) == "Hips" );
+        CHECK( TransformNodeName( root, 1u ) == "Hand" );
+        CHECK( TransformNodeName( hips, 0u ) == "Spine" );
+        CHECK( TransformNodeName( hips, 1u ) == "Hips_1" );
     }
 
     TEST_CASE( "Mesh roots leave geometry draws to their submeshes", "[mesh_import][render_smoke]" )
@@ -1205,6 +1230,63 @@ namespace Divide
         CHECK( UseFlatNormals( scene, true ) );
     }
 
+    TEST_CASE( "glTF specular and IOR factors import as authored and the specular-strength texture is not a Phong map", "[mesh_import][materials]" )
+    {
+        using namespace DVDConverter::detail;
+
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedImportDirectory directory;
+        WriteTestFile( directory._path, "strength.png", g_pngBytes );
+
+        aiScene scene{};
+        scene.mNumMaterials = 1u;
+        scene.mMaterials = new aiMaterial*[1u]{ new aiMaterial{} };
+        aiMaterial& source = *scene.mMaterials[0];
+
+        const aiString alphaMode{ "OPAQUE" };
+        source.AddProperty( &alphaMode, AI_MATKEY_GLTF_ALPHAMODE );
+        const I32 shadingModel = aiShadingMode_PBR_BRDF;
+        source.AddProperty( &shadingModel, 1, AI_MATKEY_SHADING_MODEL );
+        const F32 metallic = 0.f;
+        source.AddProperty( &metallic, 1, AI_MATKEY_METALLIC_FACTOR );
+
+        TextureSearch search
+        {
+            ._modelDirectory = directory._path,
+            ._textureFolderName = ResourcePath{ "glTF" },
+            ._embeddedDirectory = directory._path / "embedded"
+        };
+
+        SECTION( "A material without the extensions keeps the defaults that give an F0 of 0.04" )
+        {
+            Import::MaterialData material{};
+            LoadSubMeshMaterial( material, &scene, search, 0u, "plain", GeometryFormat::GLTF, false );
+            CHECK( material.dielectricSpecularColour() == FColour3{ 1.f, 1.f, 1.f } );
+            CHECK( material.dielectricSpecularFactor() == 1.f );
+            CHECK( material.ior() == 1.5f );
+        }
+        SECTION( "Colours above 1, a factor of 0 and a high IOR are kept unclamped" )
+        {
+            const aiColor4D specularColour{ 25.f, 5.441f, 0.f, 1.f };
+            source.AddProperty( &specularColour, 1, AI_MATKEY_COLOR_SPECULAR );
+            const F32 specularFactor = 0.f;
+            source.AddProperty( &specularFactor, 1, AI_MATKEY_SPECULAR_FACTOR );
+            const F32 ior = 2.42f;
+            source.AddProperty( &ior, 1, AI_MATKEY_REFRACTI );
+            const aiString strengthTexture{ "strength.png" };
+            source.AddProperty( &strengthTexture, AI_MATKEY_TEXTURE( aiTextureType_SPECULAR, 0 ) );
+
+            Import::MaterialData material{};
+            LoadSubMeshMaterial( material, &scene, search, 0u, "specular", GeometryFormat::GLTF, false );
+            CHECK( material.shadingMode() == ShadingMode::PBR_MR );
+            CHECK( material.dielectricSpecularColour() == FColour3{ 25.f, 5.441f, 0.f } );
+            CHECK( material.dielectricSpecularFactor() == 0.f );
+            CHECK( material.ior() == 2.42f );
+            CHECK( material._textures[to_base( TextureSlot::SPECULAR )].textureName().empty() );
+        }
+    }
+
     TEST_CASE( "An imported material keeps its alpha mode and its index through the geometry cache", "[mesh_import][materials]" )
     {
         CHECK( Import::AlphaModeFromGLTF( "OPAQUE" ) == Import::AlphaMode::SOLID );
@@ -1600,7 +1682,7 @@ namespace Divide
         SECTION( "Identity transforms and missing textures need no block" )
         {
             transforms[3]._offset = { 0.5f, 0.f }; // no texture in slot 3
-            BuildBlock( transforms, hasTexture, block );
+            BuildBlock( transforms, hasTexture, DielectricSpecular{}, block );
             CHECK( block.empty() );
         }
 
@@ -1608,7 +1690,7 @@ namespace Divide
         {
             transforms[1] = UVTransform{ ._offset = { 0.5f, 0.f }, ._scale = { 2.f, 1.f }, ._rotation = 0.25f };
             transforms[4] = UVTransform{ ._scale = { 30.f, -30.f } };
-            BuildBlock( transforms, hasTexture, block );
+            BuildBlock( transforms, hasTexture, DielectricSpecular{}, block );
 
             REQUIRE( block.size() == HEADER_SIZE + 2u * TRANSFORM_STRIDE );
             CHECK( std::bit_cast<U32>( block[0].x ) == to_base( Feature::TEXTURE_TRANSFORMS ) );
@@ -1623,6 +1705,58 @@ namespace Divide
             CHECK( block[3] == float4{ second._row0, 0.f } );
             CHECK( block[4] == float4{ second._row1, 0.f } );
         }
+
+        const DielectricSpecular specular{ ._colour = { 0.5f, 2.f, 1.f }, ._factor = 0.25f, ._ior = 1.5f };
+        const F32 reflectance = IORReflectance( specular._ior );
+        const float4 expectedSpecular{ reflectance * 0.5f, reflectance * 2.f, reflectance, 0.25f };
+
+        SECTION( "Dielectric specular terms alone make a block with an empty transform mask" )
+        {
+            BuildBlock( transforms, hasTexture, specular, block );
+
+            REQUIRE( block.size() == HEADER_SIZE + DIELECTRIC_SPECULAR_STRIDE );
+            CHECK( std::bit_cast<U32>( block[0].x ) == to_base( Feature::DIELECTRIC_SPECULAR ) );
+            CHECK( std::bit_cast<U32>( block[0].y ) == 0u );
+            CHECK( block[1] == expectedSpecular );
+        }
+
+        SECTION( "Dielectric specular terms follow the transforms" )
+        {
+            transforms[2] = UVTransform{ ._offset = { 0.f, 0.5f } };
+            transforms[5] = UVTransform{ ._rotation = 1.f };
+            BuildBlock( transforms, hasTexture, specular, block );
+
+            const U32 transformMask = (1u << 2u) | (1u << 5u);
+            REQUIRE( block.size() == HEADER_SIZE + 2u * TRANSFORM_STRIDE + DIELECTRIC_SPECULAR_STRIDE );
+            CHECK( std::bit_cast<U32>( block[0].x ) == (to_base( Feature::TEXTURE_TRANSFORMS ) | to_base( Feature::DIELECTRIC_SPECULAR )) );
+            CHECK( std::bit_cast<U32>( block[0].y ) == transformMask );
+            // Where the shader looks for the section
+            const size_t specularIndex = 1u + 2u * to_size( std::popcount( transformMask ) );
+            CHECK( specularIndex == block.size() - 1u );
+            CHECK( block[specularIndex] == expectedSpecular );
+        }
+
+        SECTION( "Authored values are stored without clamping" )
+        {
+            const DielectricSpecular unclamped{ ._colour = { 40.f, 0.f, 3.f }, ._factor = 0.f, ._ior = 0.f };
+            BuildBlock( transforms, hasTexture, unclamped, block );
+
+            REQUIRE( block.size() == HEADER_SIZE + DIELECTRIC_SPECULAR_STRIDE );
+            // An IOR of 0 reflects everything (KHR_materials_ior keeps it for backward compatibility)
+            CHECK( IORReflectance( 0.f ) == 1.f );
+            CHECK( block[1] == float4{ 40.f, 0.f, 3.f, 0.f } );
+        }
+    }
+
+    TEST_CASE( "The default dielectric specular terms are the shader's fallback", "[materials]" )
+    {
+        using namespace MaterialExtensions;
+
+        CHECK( DielectricSpecular{}.isDefault() );
+        CHECK( IORReflectance( 1.5f ) == Catch::Approx( 0.04f ) );
+        CHECK_FALSE( DielectricSpecular{ ._factor = 0.f }.isDefault() );
+        CHECK_FALSE( DielectricSpecular{ ._colour = { 1.f, 0.5f, 1.f } }.isDefault() );
+        CHECK_FALSE( DielectricSpecular{ ._ior = 1.f }.isDefault() );
     }
 
     TEST_CASE( "The material extension pool shares identical blocks and reuses released space", "[materials][uv_transform]" )

@@ -213,6 +213,8 @@ class Material final : public CachedResource {
         PROPERTY_R(bool, specularAntiAliasing, false);
         /// The vertex colour attribute multiplies the base colour (glTF COLOR_0). Off for geometry whose colour attribute holds other data
         PROPERTY_R(bool, multipliesByVertexColour, false);
+        /// glTF KHR_materials_specular and KHR_materials_ior factors, as authored. Stored in the material's extension block
+        PROPERTY_R(MaterialExtensions::DielectricSpecular, dielectricSpecular);
 
         /// A colour metalness texture without a separate roughness texture is a packed metallic-roughness map.
         /// The channel count alone cannot tell: the DDS cache stores a single-channel map in a colour block format.
@@ -238,6 +240,7 @@ class Material final : public CachedResource {
         PROPERTY_R_IW(bool, cullUpdated, false);
         PROPERTY_R_IW(bool, transparencyUpdated, false);
         PROPERTY_R_IW(bool, needsNewShader, true);
+        PROPERTY_R_IW(bool, extensionsUpdated, false);
 
     public:
         void texturesInFragmentStageOnly(bool state) noexcept;
@@ -257,6 +260,7 @@ class Material final : public CachedResource {
         void alphaModeFromContent(bool state) noexcept;
         void specularAntiAliasing(bool state) noexcept;
         void multipliesByVertexColour(bool state) noexcept;
+        void dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept;
         void baseColour(const FColour4& colour) noexcept;
 
     protected:

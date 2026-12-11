@@ -1032,19 +1032,21 @@ Optional per-material data that most materials do not need lives in one
 shared GPU buffer of `float4`, not in `NodeMaterialData`, so a material that
 uses none of it pays nothing per node. Texture transforms
 (`KHR_texture_transform`, see [glTF import](asset-pipeline.md#gltf-import))
-are the first section. Later glTF material extensions (sheen, clearcoat,
-specular) are planned as further sections of the same block.
+are the first section and dielectric specular (`KHR_materials_specular` and
+`KHR_materials_ior`) the second. Later glTF material extensions (sheen,
+clearcoat) are planned as further sections of the same block.
 
 - **Owner:** `MaterialExtensionPool` (`Material::ExtensionPool()`), filled by
-  `Material::updateExtensionBlock` when a material's textures, UV sets or
-  transforms change, never per frame. Identical blocks are shared and
+  `Material::updateExtensionBlock` when a material's textures, UV sets,
+  transforms or dielectric specular terms change, never per frame. Identical blocks are shared and
   reference counted; released space is reused first fit, and the tail
   shrinks.
 - **Offset:** `NodeMaterialData::_factors.w` holds the block's offset in
   `float4` units as uint bits (`dvd_ExtensionOffset`). 0 means no block:
   offset 0 of the buffer is a reserved zero header.
 - **Header** (one `float4`, uint bits): `x` = feature bits
-  (`MaterialExtensions::Feature`, `TEXTURE_TRANSFORMS` = 1), `y` = mask of
+  (`MaterialExtensions::Feature`, `TEXTURE_TRANSFORMS` = 1,
+  `DIELECTRIC_SPECULAR` = 2), `y` = mask of
   texture slots with a transform (one bit per `TextureSlot`), `z` and `w`
   reserved, 0.
 - **Transforms:** after the header, two `float4` per set bit of the mask, in
@@ -1053,6 +1055,15 @@ specular) are planned as further sections of the same block.
   `row1` for `v'`). A slot's pair is at `offset + 1 + 2 * bitCount(mask &
   ((1 << slot) - 1))`. Identity transforms and slots without a texture get
   no entry.
+- **Dielectric specular:** one `float4` after the transforms, at `offset + 1 +
+  2 * bitCount(mask)`, when the `DIELECTRIC_SPECULAR` bit is set:
+  `(((ior - 1) / (ior + 1))^2 * colour.rgb, factor)`
+  (`MaterialExtensions::DielectricSpecular`, `IORReflectance`), unclamped.
+  The shader's `DielectricF0` (`common/pbrTerms.cmn`) clamps the tinted
+  reflectance to 1 and scales it by the factor; the factor is also F90.
+  Default values (IOR 1.5, white, factor 1) get no section. The shader checks
+  the feature bit, so a material whose block is not built yet reads the empty
+  header at offset 0 and keeps F0 0.04.
 - **UV sets:** not in the block. One bit per texture slot in the top 16 bits
   of `NodeMaterialData::_textureOperations.w` (`dvd_UVSetMask`) selects the
   second set (`VAR._texCoord1`).
@@ -1063,10 +1074,13 @@ specular) are planned as further sections of the same block.
 - **Shaders:** `SLOT_UV(uv, slot)` (`fragmentatoms/materialData.frag`) picks
   the slot's set and applies its transform. It compiles to the plain UV unless
   the material defines `USE_SECOND_UV` (the mesh has a `TEXCOORD1` attribute)
-  or `USE_TEXTURE_TRANSFORM` (the material has a block), so other materials
-  keep their shaders and their cost.
+  or `USE_TEXTURE_TRANSFORM` (the material has a transform), so other
+  materials keep their shaders and their cost. `USE_DIELECTRIC_SPECULAR`
+  likewise reads the specular section only for materials that have one. The
+  buffer is declared when either define is set.
 - **Inspection:** the editor's material panel lists each texture slot's UV set
-  and transform under "Texture UV mapping".
+  and transform under "Texture UV mapping". It edits the dielectric specular
+  factor, IOR and colour with the other imported factors.
 
 Budget: no frame time or memory for scenes whose materials use neither
 feature. A transformed material costs 16 bytes of header plus 32 bytes per
@@ -1074,7 +1088,11 @@ transformed slot, shared between identical materials, and the buffer starts
 at 64 `float4` (1 KiB) per ring slot and doubles when it fills. A mesh that
 samples the second set stores 8 more bytes per vertex. In the shader, a
 transformed texture costs one storage buffer read pair and two dot products
-per sample; the second set costs one more interpolated `vec2`.
+per sample; the second set costs one more interpolated `vec2`. A material with
+non-default dielectric specular terms adds one 16-byte `float4` to its block,
+plus the 16-byte header when it has no transform; in the shader it costs two
+storage buffer reads per fragment and only materials built with
+`USE_DIELECTRIC_SPECULAR` pay it.
 
 ### Specular anti-aliasing
 
@@ -1332,13 +1350,13 @@ Validate with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments"
 of the Khronos glTF Sample Assets that the engine can show
 (`assets/models/glTF-Sample-Assets/`, see its `README.md` for the licences, the
 stored variants and the models left out). It is the import and shading
-regression scene for glTF, and a load test: 137 models, about 536 MB of source
+regression scene for glTF, and a load test: 138 models, about 536 MB of source
 files. `BrainStem`, `CesiumMan` and `Duck` are stored Draco-compressed, so the
 scene fails if a build loses the Draco decoder. Its contract:
 
 - **Sponza:** the hall, drawn at twice its authored size (node scale 0.016) so
   the other models fit on its floors with room between them.
-- **Models:** the 136 other models stand on Sponza's ground floor (76) and
+- **Models:** the 137 other models stand on Sponza's ground floor (77) and
   first gallery (60). Each is scaled to fit a cylinder 1.5 m wide and 2.4 m
   tall, stands on the floor and is turned towards the camera, within 30
   degrees. Positions and turns come from a fixed seed, so the scene looks

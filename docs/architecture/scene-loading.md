@@ -108,6 +108,41 @@ at a steady rate; see [Asynchronous scene loading](#asynchronous-scene-loading).
 Only a synchronous load (project switch) still has the main thread running root
 children itself and flushing callbacks when it reaches a wait.
 
+### Model hierarchies in saved scenes
+
+`Mesh::postLoad(SceneGraphNode*)` adds a model's node hierarchy under the mesh
+node itself: a `TransformNode` per child node of the model, named after that
+child (`TransformNodeName`, which names an unnamed child `<parent>_<index>`), and
+a submesh node per mesh (`<mesh>_<index>`). These transform nodes are created
+with `SceneGraphNodeDescriptor::_generated`, so `SceneGraphNode::generated()` is
+true for them.
+
+Saving writes them into the assets file like any other node. Since scene graph
+version 2 (`g_sceneGraphVersion` in `SceneGraph.cpp`), a generated node carries
+`generated="true"`. On load, `Scene::loadAsset` finds the node the model already
+created (`SceneGraphNode::findGeneratedChild`, by name and by its position among
+siblings of the same name, `XML::SceneNode::sameNameIndex`) and applies its saved
+node file to it. It never creates a node for such an entry. When the model no
+longer has that node, it logs `WARN_SCENE_GENERATED_NODE_MISSING` once, skips
+the entry and every generated entry below it, and loads the nodes that were
+added below it by hand under the parent, from the node files they were saved
+with (named after their saved parent). The next save writes them under their
+new parent. `SUBMESH` entries likewise restore the existing submesh node.
+
+Node files are named `<parent>_<name>.xml`, so siblings that share a name share
+one node file, and the last one saved sets the state all of them load. Two glTF
+nodes both named `Wheel` under `Car` are each found by their `sameNameIndex`
+but load one transform. A hand-added node moved up from a missing generated
+node joins its new parent's children, so it shares a file with a child of the
+same name already there.
+
+
+Version 1 files have no `generated` marks, so every `TRANSFORM` entry in them,
+including the copies of a model's hierarchy that old saves wrote, still creates a
+new, empty transform node. Loading them is unchanged. Before version 2, each
+save and load of a scene added one more such copy; the copies in WarScene's
+`assets.xml` were removed.
+
 ### CPU particle authoring contract
 
 An ordinary scene can save and load a `PARTICLE_EMITTER` node. Save authored

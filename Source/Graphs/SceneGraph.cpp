@@ -991,12 +991,17 @@ namespace Divide
 
     namespace
     {
-        constexpr size_t g_sceneGraphVersion = 1;
+        /// 2: nodes a model generates carry generated="true", restore that node on load and are never created
+        constexpr size_t g_sceneGraphVersion = 2;
 
         void dumpSGNtoAssets( SceneGraphNode* node, const XML::Node& entry )
         {
             entry.setAttribute( "name", node->name().c_str() );
             entry.setAttribute( "type", Names::sceneNodeType[to_base( node->getNode().type() )] );
+            if ( node->generated() )
+            {
+                entry.setAttribute( "generated", true );
+            }
 
             const SceneGraphNode::ChildContainer& children = node->getChildren();
             SharedLock<SharedMutex> r_lock( children._lock );
@@ -1062,24 +1067,6 @@ namespace Divide
             NOP();
         }
 
-        const auto readNode = []( const XML::Node& rootNode, XML::SceneNode& graphOut, auto& readNodeRef ) -> void
-        {
-            if ( const std::optional<std::string_view> name = rootNode.attribute( "name" ) )
-            {
-                graphOut.name = *name;
-            }
-            if ( const std::optional<std::string_view> type = rootNode.attribute( "type" ) )
-            {
-                graphOut.typeHash = _ID( *type );
-            }
-
-            for ( const XML::Node child : rootNode.children( "node" ) )
-            {
-                graphOut.children.emplace_back();
-                readNodeRef( child, graphOut.children.back(), readNodeRef );
-            }
-        };
-
         const XML::Node entityRoot = root.child( "entities" ).child( "node" );
         if ( !entityRoot.valid() )
         {
@@ -1088,9 +1075,7 @@ namespace Divide
         }
 
         XML::SceneNode rootNode = {};
-        // This is way faster than pre-declaring a std::function and capturing that or by using 2 separate
-        // lambdas and capturing one.
-        readNode( entityRoot, rootNode, readNode );
+        XML::ReadSceneNode( entityRoot, rootNode );
         if ( rootNode.typeHash != _ID( "TRANSFORM" ) )
         {
             Console::errorfn( LOCALE_STR( "ERROR_XML_INVALID_FILE" ), file, "the scene graph root node is not a TRANSFORM" );

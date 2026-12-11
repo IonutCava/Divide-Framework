@@ -201,7 +201,15 @@ namespace XML
         U64 typeHash = 0u;
 
         vector<SceneNode> children;
+        /// How many earlier siblings have the same name
+        U32 sameNameIndex = 0u;
+        /// Saved from a node its parent's scene node generates (a model's transform hierarchy): it restores that node
+        /// and never creates one
+        bool generated = false;
     };
+
+    /// Reads one `node` entry of a scene's assets file and its children
+    void ReadSceneNode( const Node& node, SceneNode& nodeOut );
 
 }  // namespace XML
 }  // namespace Divide

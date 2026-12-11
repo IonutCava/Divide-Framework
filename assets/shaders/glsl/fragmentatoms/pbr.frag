@@ -75,11 +75,12 @@ vec3 SchlickFresnel(in vec3 specular, in float VdotH) {
 }
 
 // Schlick Gaussian Fresnel
-//   specular  = the rgb specular color value of the pixel
+//   F0        = the rgb reflectance at normal incidence
+//   F90       = the reflectance at grazing angles: 1, or less for a glTF dielectric with a specular factor below 1
 //   VdotH     = the dot product of the camera view direction and the half vector 
-vec3 SchlickGaussianFresnel(in vec3 specular, in float VdotH) {
+vec3 SchlickGaussianFresnel(in vec3 F0, in float F90, in float VdotH) {
     const float sphericalGaussian = pow(2.f, (-5.55473f * VdotH - 6.98316f) * VdotH);
-    return specular + (vec3(1.f) - specular) * sphericalGaussian;
+    return F0 + (vec3(F90) - F0) * sphericalGaussian;
 }
 
 // Schlick Gaussian Fresnel
@@ -142,7 +143,7 @@ vec3 GetBRDF(in vec3 L,
     const float LdotH = clamp((dot(L, H)), M_EPSILON, 1.f);
 
     const vec3 diffuseFactor = material._diffuseColour * BurleyDiffuse(material._roughness, NdotV, NdotL, LdotH);
-    const vec3 specularFactor = SchlickGaussianFresnel(material._F0, VdotH) * SpecularGGX(material._roughness, NdotV, NdotL, NdotH);
+    const vec3 specularFactor = SchlickGaussianFresnel(material._F0, material._F90, VdotH) * SpecularGGX(material._roughness, NdotV, NdotL, NdotH);
 #else //SHADING_MODE_PBR_SG
     //WRONG / TEMP / WHATEVER!
     const vec3 diffuseFactor = material._diffuseColour * LambertianDiffuse(NdotL);

@@ -14,6 +14,15 @@ float SchlickFresnel(in float u)
     return Squared(m2) * m; // pow(m,5)
 }
 
+// A dielectric's reflectance at normal incidence, from glTF KHR_materials_ior and KHR_materials_specular.
+// tintedReflectance is ((ior - 1) / (ior + 1))^2 * specular colour (MaterialExtensions::BuildBlock). The colour may exceed 1
+// and the IOR is unbounded, so only the product is clamped. The factor also scales F90.
+// An IOR of 1.5 with a white colour and a factor of 1 gives the 0.04 every other material uses.
+vec3 DielectricF0(in vec3 tintedReflectance, in float specularFactor)
+{
+    return min(tintedReflectance, vec3(1.f)) * specularFactor;
+}
+
 // The GGX width is the perceptual roughness squared, matching the prefiltered probes and the BRDF LUT.
 // The floor (perceptual roughness 0.045) keeps the distribution finite for a perfectly smooth surface.
 float getGGXAlpha(in float roughness)

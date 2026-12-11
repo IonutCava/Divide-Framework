@@ -1086,6 +1086,7 @@ namespace Divide
         {
             AppendToShaderHeader( ShaderType::FRAGMENT, Util::StringFormat( "#define TEXTURE_SLOT_{} {}u", Names::textureSlot[slot], slot ) );
         }
+        AppendToShaderHeader( ShaderType::FRAGMENT, Util::StringFormat( "#define MATERIAL_EXTENSION_DIELECTRIC_SPECULAR {}u", to_base( MaterialExtensions::Feature::DIELECTRIC_SPECULAR ) ) );
         AppendToShaderHeader( ShaderType::FRAGMENT, "#define SPECULAR_AA_PIXEL_VARIANCE " + Util::to_string( Config::SPECULAR_AA_PIXEL_VARIANCE ) );
         AppendToShaderHeader( ShaderType::FRAGMENT, "#define SPECULAR_AA_MAX_KERNEL " + Util::to_string( Config::SPECULAR_AA_MAX_KERNEL ) );
 

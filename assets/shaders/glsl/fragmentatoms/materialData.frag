@@ -17,6 +17,7 @@ struct PBRMaterial
     vec4  _specular;
     vec3  _diffuseColour;
     vec3 _F0;
+    float _F90;
     vec3  _emissive;
     float _occlusion;
     float _metallic;
@@ -74,9 +75,7 @@ vec3 slotUV(in vec3 uv, in uint slot) {
 #define SLOT_UV(UV, SLOT) (UV)
 #endif //USE_SECOND_UV || USE_TEXTURE_TRANSFORM
 
-#if defined(USE_SPECULAR_AA)
 #include "pbrTerms.cmn"
-#endif //USE_SPECULAR_AA
 
 #if defined(COMPUTE_TBN)
 #include "bumpMapping.frag"
@@ -256,11 +255,29 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
 #endif //SHADING_MODE_BLINN_PHONG
     const vec3 albedoIn = albedo + dvd_Ambient(matData);
 
+#if defined(USE_DIELECTRIC_SPECULAR)
+    // The section follows the header and the transforms (MaterialExtensions::BuildBlock). Until the block is built the
+    // material points at the empty header at offset 0, whose feature bits are clear
+    const uint blockOffset = dvd_ExtensionOffset(matData);
+    const uvec2 header = floatBitsToUint(dvd_MaterialExtensions[blockOffset].xy);
+    float dielectricSpecularFactor = 1.f;
+    vec3 dielectricSpecular = vec3(0.04f);
+    if ((header.x & MATERIAL_EXTENSION_DIELECTRIC_SPECULAR) != 0u) {
+        const vec4 specularSection = dvd_MaterialExtensions[blockOffset + 1u + 2u * uint(bitCount(header.y))];
+        dielectricSpecularFactor = specularSection.w;
+        dielectricSpecular = DielectricF0(specularSection.xyz, dielectricSpecularFactor);
+    }
+#else //USE_DIELECTRIC_SPECULAR
+    const float dielectricSpecularFactor = 1.f;
     const vec3 dielectricSpecular = vec3(0.04f);
+#endif //USE_DIELECTRIC_SPECULAR
     const vec3 black = vec3(0.f);
 
-    material._diffuseColour = mix(albedoIn * (vec3(1.f) - dielectricSpecular), black, material._metallic);
+    // glTF weighs a dielectric's diffuse by the strongest channel of its specular reflectance
+    const float dielectricSpecularMax = max(dielectricSpecular.r, max(dielectricSpecular.g, dielectricSpecular.b));
+    material._diffuseColour = mix(albedoIn * (1.f - dielectricSpecularMax), black, material._metallic);
     material._F0 = mix(dielectricSpecular, albedoIn, material._metallic);
+    material._F90 = mix(dielectricSpecularFactor, 1.f, material._metallic);
 
     return material;
 }

@@ -547,6 +547,22 @@ SceneGraphNode* SceneGraphNode::findChild(const I64 GUID, const bool sceneNodeGu
                          : findChildByGraphNodeGUID(GUID, recursive);
 }
 
+SceneGraphNode* SceneGraphNode::findGeneratedChild( const U64 nameHash, const U32 occurrence ) const
+{
+    SharedLock<SharedMutex> r_lock( _children._lock );
+    U32 matches = 0u;
+    for ( U32 i = 0u; i < _children._count; ++i )
+    {
+        SceneGraphNode* child = _children._data[i];
+        if ( child->generated() && child->nameHash() == nameHash && matches++ == occurrence )
+        {
+            return child;
+        }
+    }
+
+    return nullptr;
+}
+
 SceneGraphNode* SceneGraphNode::findChildBySceneNodeName(const U64 nameHash, const bool recursive) const
 {
     if (nameHash != 0u)

@@ -40,10 +40,16 @@ Geometry cache files sit directly in the geometry cache folder. A model in a
 sub-folder of `assets/models/` gets a flat cache name with its path separators
 replaced by underscores (`loadMeshDataFromFile`).
 
-The cache holds the imported materials as well as the geometry. Bump
-`BYTE_BUFFER_VERSION` in `MeshImporter.cpp` when a change to `DVDConverter`
-alters what an import produces, materials included, so existing caches are
-rebuilt from the source model.
+The cache holds the imported materials as well as the geometry. Bump the
+geometry cache version when a change to `DVDConverter` alters what an import
+produces, materials included, so existing caches are rebuilt from the source
+model. The version is the newest entry of
+`Import::GEOMETRY_CACHE_VERSION_HISTORY` in `MeshImporter.h`: bump it by
+appending an entry with the next number and the change. Two branches that bump
+in parallel append at the same line, so git reports a merge conflict, and a
+`static_assert` rejects a history whose versions do not strictly increase. The
+later branch therefore renumbers rather than shipping a second layout under a
+version that is already in use.
 
 Submesh and material resources carry the model's asset path in their
 descriptor (`MeshImporter::loadMesh`, `loadSubMeshMaterial`), and a material
@@ -86,6 +92,22 @@ authored. What `DVDConverter` does for glTF, and what it cannot do yet:
   sampled normal and `occlusionTexture.strength` blends the occlusion texture
   towards 1. Both reach the shader unclamped, in `NodeMaterialData::_factors`
   with the alpha cutoff.
+- **Specular and IOR:** `KHR_materials_specular` (`specularFactor`,
+  `specularColorFactor`) and `KHR_materials_ior` (`ior`) set a
+  metallic-roughness material's dielectric reflectance:
+  F0 = `min(((ior - 1) / (ior + 1))^2 * colour, 1) * factor` and F90 =
+  `factor`, for direct light and image-based lighting alike, and the diffuse
+  is weighted by `1 - max(F0)`. The values are imported as authored
+  (`Import::MaterialData::dielectricSpecularColour`, `dielectricSpecularFactor`,
+  `ior`; `Material::Properties::dielectricSpecular`): the colour may exceed 1
+  and an IOR of 0 reflects everything. A material whose values give the
+  defaults (F0 0.04, F90 1) has no specular section and builds its shaders
+  without `USE_DIELECTRIC_SPECULAR`; the others store
+  `(reflectance(ior) * colour, factor)` in their extension block (see
+  [Material extension blocks](rendering.md#material-extension-blocks)). The
+  extension's strength texture, which Assimp reports in specular slot 0, is
+  not bound as a Blinn-Phong specular map. The editor's material panel edits
+  the three values, and a saved material keeps them under `dielectricSpecular`.
 - **UV sets:** each texture samples the set its `texCoord` names. A material
   keeps a set index per texture slot (`Material::setTextureUVMapping`) and the
   importer reads the second set (`TEXCOORD_1`) only when one of a submesh's
@@ -150,6 +172,16 @@ authored. What `DVDConverter` does for glTF, and what it cannot do yet:
   these zero-area triangles, and a Draco file can import with slightly fewer
   triangles than its uncompressed source. An Assimp build without the feature
   fails the import with "Draco mesh compression not supported".
+- **Assimp patches:** the overlay port (`Source/CMakeHelpers/OverlayPorts/assimp/`)
+  patches two Assimp 6.0.5 behaviours that break `KHR_materials_specular`.
+  `validate-sparse-texture-slots.patch` lets `aiProcess_ValidateDataStructure`,
+  which Debug builds run, accept a texture type whose slots have a gap: the glTF
+  importer always puts the specular colour texture in slot 1 and the strength
+  texture in slot 0, so a material with only the colour texture failed
+  validation and the import was rejected (`SpecularTest`). Only a slot used
+  twice is still an error. `gltf-specular-keep-zero-factor.patch` keeps the
+  extension when its `specularFactor` is 0 and its colour is white; Assimp
+  dropped it, so the material got the default specular instead of none.
 
 Known gaps. A model that needs one of these is drawn without it:
 
@@ -161,8 +193,9 @@ Known gaps. A model that needs one of these is drawn without it:
 | Point and line primitives | Removed at import (`g_removeLinesAndPoints`) | A topology per submesh through the geometry, culling and pipeline paths |
 | Morph targets, node animation, `KHR_animation_pointer` | Rest pose only | Blend shapes in the vertex pipeline; node tracks driving scene nodes |
 | Cameras, `KHR_lights_punctual` | Not imported | Create camera and light nodes from the Assimp scene |
-| `KHR_materials_transmission`, `volume`, `ior`, `dispersion`, `diffuse_transmission` | Drawn opaque or blended | A refraction pass that reads the scene colour, and the material inputs |
-| `KHR_materials_clearcoat`, `sheen`, `iridescence`, `anisotropy`, `specular` | The base material only | One BRDF term each, with its factors and textures |
+| `KHR_materials_transmission`, `volume`, `dispersion`, `diffuse_transmission` | Drawn opaque or blended. `ior` already sets the reflectance | A refraction pass that reads the scene colour, and the material inputs |
+| `KHR_materials_specular` textures (`specularTexture`, `specularColorTexture`) | Not sampled: the factors alone set F0 and F90 | Sample both in `initMaterialProperties`; each needs its own texture slot, since the strength texture is not a Blinn-Phong map |
+| `KHR_materials_clearcoat`, `sheen`, `iridescence`, `anisotropy` | The base material only | One BRDF term each, with its factors and textures |
 | `KHR_materials_variants`, `KHR_node_visibility` | The default variant, everything visible | Expose the choices on the mesh node |
 | `EXT_meshopt_compression`, KTX2/BasisU, WebP | No decoder | A meshopt decode before Assimp, which has none; a KTX2 and a WebP path in `ImageTools` |
 | Block compression | Textures are stored as BC7 in the DDS cache, which is close to the source but not identical | Nothing planned |
