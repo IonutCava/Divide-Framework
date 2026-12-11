@@ -510,7 +510,15 @@ uploading their writes.
    visible sample once and skips samples that alpha-tested geometry covers.
 5. Translucent pass: weighted, blended OIT, or sorted forward blending when the
    view has no OIT target. Weighted OIT weights fragments by linear view depth
-   (McGuire and Bavoil 2013, eq. 8) so nearer layers dominate.
+   (McGuire and Bavoil 2013, eq. 8) so nearer layers dominate. Accumulation
+   draws set the OIT coverage stencil bit on every sample they cover
+   (`RenderPassExecutor::ConfigureOITCoverageMark`), and the full-screen
+   composite runs only where that bit is set
+   (`RenderPassExecutor::ConfigureOITCompositeStencilTest`). The OIT pass owns
+   its stencil state, so material stencil settings do not apply to it.
+   `Projects/Rendering Experiments/Scenes/TestOIT` is the validation scene:
+   overlapping panels at staggered depths, a faint panel, a translucent sphere
+   cutting into an opaque block, and an opaque occluder in front of a panel.
 
 `RenderQueue::PopulateQueueParams::ForPass` maps each `RenderBinContent` to its
 bins. Shadow passes draw every bin in one depth pass. The alpha-tested and

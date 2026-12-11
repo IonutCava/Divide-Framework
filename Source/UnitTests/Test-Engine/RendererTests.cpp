@@ -2282,6 +2282,37 @@ namespace Divide
         CHECK( RenderPassExecutor::SelectOITCompositionVariant( true, true ) == Variant::COLOUR_NORMALS_MSAA );
     }
 
+    TEST_CASE( "Stencil bit ownership covers every bit exactly once", "[renderer][stencil]" )
+    {
+        using namespace Config::Stencil;
+        CHECK( GAME_BITS_MASK == 0x0Fu );
+        CHECK( (HIGHLIGHT_CHANNEL_MASK >> HIGHLIGHT_CHANNEL_SHIFT) == 0x07u );
+        CHECK( OIT_COVERAGE_BIT == 0x80u );
+        CHECK( std::popcount( to_U32( GAME_BITS_MASK ) ) + std::popcount( to_U32( HIGHLIGHT_CHANNEL_MASK ) ) + std::popcount( to_U32( OIT_COVERAGE_BIT ) ) == 8 );
+    }
+
+    TEST_CASE( "OIT accumulation marks covered samples and the composite tests only that bit", "[renderer][oit][stencil]" )
+    {
+        RenderStateBlock mark{};
+        RenderPassExecutor::ConfigureOITCoverageMark( mark );
+        CHECK( mark._stencilEnabled );
+        CHECK( mark._stencilFunc == ComparisonFunction::ALWAYS );
+        CHECK( mark._stencilPassOp == StencilOperation::REPLACE );
+        CHECK( mark._stencilZFailOp == StencilOperation::KEEP );
+        CHECK( mark._stencilFailOp == StencilOperation::KEEP );
+        CHECK( mark._stencilRef == Config::Stencil::OIT_COVERAGE_BIT );
+        CHECK( mark._stencilWriteMask == Config::Stencil::OIT_COVERAGE_BIT );
+
+        RenderStateBlock composite{};
+        RenderPassExecutor::ConfigureOITCompositeStencilTest( composite );
+        CHECK( composite._stencilEnabled );
+        CHECK( composite._stencilFunc == ComparisonFunction::EQUAL );
+        CHECK( composite._stencilRef == Config::Stencil::OIT_COVERAGE_BIT );
+        CHECK( composite._stencilMask == Config::Stencil::OIT_COVERAGE_BIT );
+        CHECK( composite._stencilWriteMask == 0u );
+        CHECK( composite._stencilPassOp == StencilOperation::KEEP );
+    }
+
     TEST_CASE( "Vulkan MSAA state defaults to per-pixel shading", "[render_smoke][pipeline][msaa]" )
     {
         constexpr std::array<VkSampleCountFlagBits, 4> sampleCounts{{ VK_SAMPLE_COUNT_1_BIT, VK_SAMPLE_COUNT_2_BIT,

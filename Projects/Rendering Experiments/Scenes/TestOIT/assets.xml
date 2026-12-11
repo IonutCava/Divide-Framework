@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<version>1</version>
+<entities>
+    <node name="ROOT" type="TRANSFORM">
+        <node name="DefaultSky" type="SKY"/>
+        <node name="DefaultLight" type="TRANSFORM"/>
+        <node name="Ground" type="BOX_3D"/>
+        <node name="OpaqueBlock" type="BOX_3D"/>
+        <node name="Occluder" type="BOX_3D"/>
+        <node name="PanelRed" type="BOX_3D"/>
+        <node name="PanelGreen" type="BOX_3D"/>
+        <node name="PanelBlue" type="BOX_3D"/>
+        <node name="PanelFaint" type="BOX_3D"/>
+        <node name="GlassSphere" type="SPHERE_3D"/>
+    </node>
+</entities>

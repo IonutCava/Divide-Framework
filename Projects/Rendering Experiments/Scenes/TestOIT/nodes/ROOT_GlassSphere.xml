@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<radius>1.4</radius>
+<resolution>32</resolution>
+<model>SPHERE_3D</model>
+<SPHERE_3D/>
+<TRANSFORM>
+    <Transform>
+        <position x="-2.4" y="1.8" z="-4.6"/>
+        <orientation x="0" y="0" z="0"/>
+        <scale x="1" y="1" z="1"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>
+<RENDERING>
+    <Material>
+        <version>1</version>
+        <shadingMode>PBR_MR</shadingMode>
+        <colour r="0.6" g="0.9" b="1.0" a="0.35"/>
+        <emissive r="0" g="0" b="0"/>
+        <metallic>0</metallic>
+        <roughness>0.6</roughness>
+        <doubleSided>true</doubleSided>
+        <receivesShadows>true</receivesShadows>
+        <bumpMethod>NONE</bumpMethod>
+        <transparencyEnabled>true</transparencyEnabled>
+        <useAlphaDiscard>false</useAlphaDiscard>
+        <alphaTested>false</alphaTested>
+        <isRefractive>false</isRefractive>
+    </Material>
+    <Lock__LoD__Level>0</Lock__LoD__Level>
+</RENDERING>
+<NETWORKING/>
+<SELECTION/>

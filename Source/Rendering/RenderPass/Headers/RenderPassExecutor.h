@@ -233,6 +233,31 @@ public:
         return useMSAA ? OITCompositionVariant::COLOUR_MSAA : OITCompositionVariant::COLOUR;
     }
 
+    /// OIT accumulation draws mark every sample they cover. Depth-only targets ignore the stencil state.
+    static constexpr void ConfigureOITCoverageMark( RenderStateBlock& state ) noexcept
+    {
+        state._stencilEnabled = true;
+        state._stencilFunc = ComparisonFunction::ALWAYS;
+        state._stencilRef = Config::Stencil::OIT_COVERAGE_BIT;
+        state._stencilWriteMask = Config::Stencil::OIT_COVERAGE_BIT;
+        state._stencilFailOp = StencilOperation::KEEP;
+        state._stencilZFailOp = StencilOperation::KEEP;
+        state._stencilPassOp = StencilOperation::REPLACE;
+    }
+
+    /// The OIT composite runs only on marked samples. Unmarked samples have full revealage, so the shader would discard them anyway.
+    static constexpr void ConfigureOITCompositeStencilTest( RenderStateBlock& state ) noexcept
+    {
+        state._stencilEnabled = true;
+        state._stencilFunc = ComparisonFunction::EQUAL;
+        state._stencilRef = Config::Stencil::OIT_COVERAGE_BIT;
+        state._stencilMask = Config::Stencil::OIT_COVERAGE_BIT;
+        state._stencilWriteMask = 0u;
+        state._stencilFailOp = StencilOperation::KEEP;
+        state._stencilZFailOp = StencilOperation::KEEP;
+        state._stencilPassOp = StencilOperation::KEEP;
+    }
+
     [[nodiscard]] static constexpr bool UsesScreenSpaceReflections( const RenderStage stage, const bool enabled ) noexcept
     {
         return stage == RenderStage::DISPLAY && enabled;
