@@ -65,6 +65,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/GUIDWrapper.h
                          Core/Headers/Hashable.h
                          Core/Headers/ImGUICustomConfig.h
+                         Core/Headers/InputConsumerLock.h
                          Core/Headers/Kernel.h
                          Core/Headers/KernelComponent.h
                          Core/Headers/LoopTimingData.h
@@ -690,6 +691,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Shaders/Headers/ShaderProgramFwd.h
                              Platform/Video/Shaders/Headers/ShaderProgramFwd.inl
                              Platform/Video/Shaders/Headers/UniformUploadPageCursor.h
+                             Platform/Video/Shaders/Headers/WarmupCounters.h
                              Platform/Video/Textures/Headers/SamplerDescriptor.h
                              Platform/Video/Textures/Headers/SamplerDescriptor.inl
                              Platform/Video/Textures/Headers/Texture.h
@@ -781,6 +783,7 @@ set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/Video/Shaders/GLSLToSPIRV.cpp
                      Platform/Video/Shaders/ShaderDataUploader.cpp
                      Platform/Video/Shaders/ShaderProgram.cpp
+                     Platform/Video/Shaders/WarmupCounters.cpp
                      Platform/Video/Shaders/glsw/bstrlib.c
                      Platform/Video/Shaders/glsw/glsw.c
                      Platform/Video/Textures/SamplerDescriptor.cpp
@@ -949,6 +952,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/BoundsTests.cpp
                         UnitTests/Test-Engine/ByteBufferTests.cpp
                         UnitTests/Test-Engine/CameraLookLockTests.cpp
+                        UnitTests/Test-Engine/SceneSelectionTests.cpp
                         UnitTests/Test-Engine/CameraTrackTests.cpp
                         UnitTests/Test-Engine/CameraTrailTests.cpp
                         UnitTests/Test-Engine/CameraUpdateListenerTests.cpp
@@ -967,6 +971,8 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/GeometryShapeTests.cpp
                         UnitTests/Test-Engine/GUIButtonTests.cpp
                         UnitTests/Test-Engine/ImageToolsTests.cpp
+                        UnitTests/Test-Engine/InputBindingCacheTests.cpp
+                        UnitTests/Test-Engine/InputConsumerLockTests.cpp
                         UnitTests/Test-Engine/LightingTests.cpp
                         UnitTests/Test-Engine/MaterialReadinessTests.cpp
                         UnitTests/Test-Engine/NavMeshTests.cpp
@@ -986,6 +992,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/RendererTests.cpp
                         UnitTests/Test-Engine/ResourceDescriptorHashTests.cpp
                         UnitTests/Test-Engine/ResourcePoolTests.cpp
+                        UnitTests/Test-Engine/SceneLoadStateTests.cpp
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
@@ -998,6 +1005,8 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
+                        UnitTests/Test-Engine/VulkanTextureStagingTests.cpp
+                        UnitTests/Test-Engine/WarmupCountersTests.cpp
                         UnitTests/Test-Engine/SunTests.cpp
                         UnitTests/Test-Engine/SkyTests.cpp
                         UnitTests/Test-Engine/WaterTests.cpp

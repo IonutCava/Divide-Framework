@@ -721,14 +721,14 @@ namespace Divide {
             ImGui::Text("Are you sure you want remove the selected node [ %zu ]?", _nodeToRemove);
             ImGui::Separator();
 
-            if (ImGui::Button("Cancel", ImVec2(120, 0)))
+            if (Util::CancelButton("Cancel", ImVec2(120, 0)))
             {
                 ImGui::CloseCurrentPopup();
                 _nodeToRemove = -1;
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
-            if (ImGui::Button("Yes", ImVec2(120, 0)))
+            if (Util::ConfirmButton("Yes", ImVec2(120, 0)))
             {
 
                 ImGui::CloseCurrentPopup();
@@ -754,14 +754,14 @@ namespace Divide {
             ImGui::Text("Old Parent [ %s ] | New Parent [ %s ]", _childNode->parent()->name().c_str(), _tempParent->name().c_str());
             ImGui::Separator();
 
-            if (ImGui::Button("Cancel", ImVec2(120, 0)))
+            if (Util::CancelButton("Cancel", ImVec2(120, 0)))
             {
                 ImGui::CloseCurrentPopup();
                 _reparentConfirmRequested = false;
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
-            if (ImGui::Button("Yes", ImVec2(120, 0)))
+            if (Util::ConfirmButton("Yes", ImVec2(120, 0)))
             {
                 _childNode->setParent(_tempParent, true);
                 _childNode = nullptr;
@@ -908,7 +908,7 @@ namespace Divide {
 
             drawNodeParametersChildWindow();
 
-            if (ImGui::Button("Cancel", ImVec2(120, 0)))
+            if (Util::CancelButton("Cancel", ImVec2(120, 0)))
             {
                 ImGui::CloseCurrentPopup();
                 _parentNode = nullptr;
@@ -922,7 +922,7 @@ namespace Divide {
             {
                 ImGui::BeginDisabled();
             }
-            if (ImGui::Button("Yes", ImVec2(120, 0)))
+            if (Util::ConfirmButton("Yes", ImVec2(120, 0)))
             {
                 if (createNode())
                 {
@@ -1011,7 +1011,7 @@ namespace Divide {
             case SceneNodeType::TYPE_SKY:
             case SceneNodeType::TYPE_VEGETATION: return true;
             case SceneNodeType::COUNT:
-            default: DIVIDE_UNEXPECTED_CALL(); return false;
+            default: DIVIDE_UNEXPECTED_CALL();
         }
     }
 
@@ -1037,7 +1037,7 @@ namespace Divide {
                     ImGui::EndChild();
                 }
 
-                if (ImGui::Button("Cancel", ImVec2(120, 0)))
+                if (Util::CancelButton("Cancel", ImVec2(120, 0)))
                 {
                     _childNode = nullptr;
                     _tempParent = nullptr;
@@ -1047,7 +1047,7 @@ namespace Divide {
                 }
 
                 ImGui::SameLine();
-                if (ImGui::Button("Done", ImVec2(120, 0)))
+                if (Util::ConfirmButton("Done", ImVec2(120, 0)))
                 {
                     _reparentConfirmRequested = true;
 

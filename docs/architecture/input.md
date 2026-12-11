@@ -10,6 +10,17 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - `SceneInput::getPlayerIndexForDevice` maps a device to a local player. `SceneInput::onDeviceAddOrRemoveInternal` gives each added device the first free player slot, so several mice can drive different players.
 - Camera look is `Scene::lockCameraToPlayerMouse` (`Source/Scenes/Scene.cpp`), bound to the `lockCameraToMouse` / `releaseCameraFromMouse` input actions.
 
+## Input consumer order and lock
+
+- `Kernel` offers each input event to its consumers in `InputConsumerType` order (`Source/Core/Headers/InputConsumerLock.h`): the editor, the GUI, then the scene (`ProjectManager`). The first consumer that returns `true` consumes the event.
+- A consumer receives events only while its own `processInput()` flag is set and the kernel lock does not shut it out (`Kernel::acceptsInput`). The flag belongs to the consumer's owner: the editor clears it while closed, and `ProjectManager` clears it until a scene is loaded.
+- `Kernel::lockInputToConsumer( owner )` shuts out every consumer except `owner`; `COUNT` shuts out all of them. `Kernel::unlockInputFromConsumer( owner )` lets back in every consumer that the matching lock shut out. Locking again while locked changes nothing, so one unlock always releases a lock that was repeated every frame.
+- The lock lives in `InputConsumerLock`, never in `processInput()`. A release therefore cannot re-enable a consumer whose owner turned it off, and a lock cannot leave a consumer off after its release.
+- A locked-out consumer still sees mouse events through `InputAggregatorInterface::onLockedOutMouseMoved` and `onLockedOutMouseButton`, which may not react to or consume them. The editor uses them to keep converting window coordinates to scene-view coordinates (`Editor::remapAbsolutePosition`), so a scene that locks input still receives positions in its own space. It also forwards button releases, never presses, to its ImGui contexts: ImGui saw the press that started a drag, and without the release it would drop the first press after the drag as a duplicate. `GUI::onLockedOutMouseButton` forwards releases to CEGUI for the same reason.
+- Scene drag selection is the current user: `Scene::updateSelectionData` locks input to the scene every frame of a drag, and `Scene::endDragSelection` unlocks it. Its line-of-sight check (`ProjectManager::getNodesInScreenRect`) ignores ray hits flagged `inside`. A ray that starts inside a volume, such as the sky dome or a neighbour's bounds, is not blocked by it. Hover picking (`Scene::findHoverTarget`) skips the same hits.
+- Budget: lock, unlock and the per-event check are O(1) bit operations on one byte, with no allocation.
+- `Source/UnitTests/Test-Engine/InputConsumerLockTests.cpp` covers every lock owner, including `COUNT`.
+
 ## Mouse capture ownership
 
 Two SDL mouse states have separate owners. Neither owner saves or restores the other's state.
@@ -30,9 +41,10 @@ Two SDL mouse states have separate owners. Neither owner saves or restores the o
 
 ## Action dispatch
 
-- `SceneInput::getKeyMapping`, `getMouseMapping` and `getJoystickMapping` resolve a binding to its callbacks once and cache the result. They return a pointer into the cache, or `nullptr` for an unmapped element. An input event allocates nothing once its binding is cached.
+- `SceneInput::getKeyMapping`, `getMouseMapping` and `getJoystickMapping` resolve a binding to its callbacks once and cache the result in an `InputBindingCache`. They return a pointer into the cache, or `nullptr` for an unmapped element. Looking up a cached binding allocates nothing; the actions it runs may still allocate.
+- A binding's callbacks are built before they are added to the cache, so a callback copy that flushes the cache cannot leave a partial entry.
 - The pointer stays valid until `SceneInput::flushCache()`. The caches are node-based so that resolving another binding never moves an entry that is being dispatched.
-- `flushCache()` called from inside an input callback (for example `Scene::registerInputActions`) is deferred until the outermost dispatch returns.
+- `flushCache()` called from inside an input callback (for example `Scene::registerInputActions`) retires the current caches instead of freeing them. Running dispatches keep their callbacks, later lookups, including nested dispatches, resolve from the current mappings, and the retired caches are freed when the outermost dispatch returns.
 - Callers that add or remove mappings must call `flushCache()` afterwards; the cache is not invalidated per key.
 
 ## Determinism
