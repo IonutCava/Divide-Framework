@@ -868,6 +868,7 @@ Scenes/LightEngine/Headers/LightEngine.h
 Scenes/TestNavigation/Headers/TestNavigation.h
 Scenes/TestNavigation/Headers/TestNavigationRoute.h
                            Scenes/Headers/CameraLookLock.h
+                           Scenes/Headers/PhysicsPlayTools.h
                            Scenes/Headers/Scene.h
                            Scenes/Headers/SceneComponent.h
                            Scenes/Headers/SceneEnvironmentProbePool.h
@@ -882,6 +883,7 @@ Scenes/TestNavigation/Headers/TestNavigationRoute.h
 )
 
 set( SCENES_SOURCE Scenes/Scene.cpp
+                   Scenes/PhysicsPlayTools.cpp
                    Scenes/SceneEnvironmentProbePool.cpp
                    Scenes/SceneInput.cpp
                    Scenes/SceneInputActions.cpp

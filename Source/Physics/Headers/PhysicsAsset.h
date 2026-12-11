@@ -57,6 +57,8 @@ public:
     /// Backend write-back generation in which the simulation last moved this node; 0 if it never has
     [[nodiscard]] virtual U64 simulationMoveGeneration() const noexcept;
     [[nodiscard]] virtual bool isInWorld() const noexcept { return false; }
+    /// Backend handle of a dynamic body, or U32_MAX for anything else (static, kinematic, trigger volumes, no body)
+    [[nodiscard]] virtual U32 dynamicBodyHandle() const noexcept { return U32_MAX; }
     /// Bodies of an inactive (retained) scene leave the world until the scene is active again
     virtual void sceneActive(bool state);
 

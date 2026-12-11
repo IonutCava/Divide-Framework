@@ -140,7 +140,7 @@ namespace Physics
     constexpr U32 TERRAIN_HEIGHTFIELD_BLOCK_SIZE = 4u;
     constexpr U32 TERRAIN_HEIGHTFIELD_SAMPLE_BITS = 16u;
     constexpr F32 TERRAIN_HEIGHTFIELD_GRID_TOLERANCE = 0.001f;
-    constexpr U32 DEFAULT_CAPACITY = 1024u;
+    constexpr U32 DEFAULT_CAPACITY = 4096u;
     constexpr U32 MIN_CAPACITY = 1u;
     constexpr U32 MAX_CAPACITY = 1u << 20;
 
@@ -188,6 +188,39 @@ namespace Physics
     constexpr F32 CHARACTER_INNER_BODY_FRACTION = 0.9f;
     /// Vertical speed relative to the ground above which a grounded character counts as moving away from it (m/s)
     constexpr F32 CHARACTER_LEAVE_GROUND_SPEED = 0.1f;
+
+    /// Play-mode physics tools (editor builds): one drag slot per local player
+    constexpr U8 PLAY_TOOL_MAX_DRAGS = 4u;
+    constexpr F32 PLAY_TOOL_SPRING_FREQUENCY_HZ = 4.f;
+    /// Largest change of the grab point's velocity per second a spring drag applies (m/s²)
+    constexpr F32 PLAY_TOOL_MAX_ACCELERATION = 200.f;
+    /// Fraction of a held body's angular velocity removed per second
+    constexpr F32 PLAY_TOOL_ANGULAR_DAMPING = 2.f;
+    constexpr F32 PLAY_TOOL_MAX_CARRY_SPEED = 40.f;
+    constexpr F32 PLAY_TOOL_MIN_HOLD_DISTANCE = 0.5f;
+    constexpr F32 PLAY_TOOL_MAX_HOLD_DISTANCE = 200.f;
+    constexpr F32 PLAY_TOOL_HOLD_DISTANCE_STEP = 1.1f;
+    constexpr F32 PLAY_TOOL_DEFAULT_IMPULSE = 50.f;
+    constexpr F32 PLAY_TOOL_MIN_IMPULSE = 1.f;
+    constexpr F32 PLAY_TOOL_MAX_IMPULSE = 100000.f;
+    constexpr F32 PLAY_TOOL_IMPULSE_STEP = 1.25f;
+    constexpr F32 PLAY_TOOL_SPAWN_BOX_SIZE = 0.5f;
+    constexpr F32 PLAY_TOOL_SPAWN_BALL_RADIUS = 0.25f;
+    constexpr F32 PLAY_TOOL_SPAWN_SPEED = 15.f;
+    /// Distance from the camera a thrown spawn starts at
+    constexpr F32 PLAY_TOOL_SPAWN_DISTANCE = 2.f;
+    /// Distance along the cursor ray a spawn is placed at, paused, when the ray hits nothing
+    constexpr F32 PLAY_TOOL_PLACE_DISTANCE = 10.f;
+    constexpr U32 PLAY_TOOL_MAX_SPAWNED_NODES = 2048u;
+    /// Fixed steps a spawned node may wait for its body before the tool stops trying to launch it
+    constexpr U8 PLAY_TOOL_MAX_LAUNCH_ATTEMPTS = 60u;
+    constexpr F32 PLAY_TOOL_GRENADE_RADIUS = 0.15f;
+    constexpr F32 PLAY_TOOL_GRENADE_FUSE_SECONDS = 3.f;
+    constexpr F32 PLAY_TOOL_EXPLOSION_RADIUS = 8.f;
+    /// Impulse at the centre of an explosion; falls off linearly to 0 at the radius (N*s)
+    constexpr F32 PLAY_TOOL_EXPLOSION_IMPULSE = 20000.f;
+    /// Largest speed change an explosion gives one body or character (m/s)
+    constexpr F32 PLAY_TOOL_EXPLOSION_MAX_SPEED_CHANGE = 40.f;
 } // namespace Physics
 
 namespace Particles

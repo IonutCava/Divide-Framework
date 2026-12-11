@@ -6,6 +6,7 @@
 #include "Physics/Jolt/Headers/Jolt.h"
 #include "Physics/Jolt/Headers/JoltRayTest.h"
 #include "Physics/None/Headers/None.h"
+#include "Scenes/Headers/PhysicsPlayTools.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 #include "Core/Math/Headers/Ray.h"
@@ -645,12 +646,12 @@ namespace Divide
         CHECK_FALSE( IsSamePose( position, rotation, position, rotated, positionTolerance, rotationTolerance ) );
     }
 
-    TEST_CASE( "Physics capacities default to the existing values", "[physics][configuration]" )
+    TEST_CASE( "Physics capacities default to 4096", "[physics][configuration]" )
     {
         const Configuration config{};
-        CHECK( config.physics.maxBodies == 1024u );
-        CHECK( config.physics.maxBodyPairs == 1024u );
-        CHECK( config.physics.maxContactConstraints == 1024u );
+        CHECK( config.physics.maxBodies == 4096u );
+        CHECK( config.physics.maxBodyPairs == 4096u );
+        CHECK( config.physics.maxContactConstraints == 4096u );
     }
 
     TEST_CASE( "Physics capacities round-trip through the global configuration XML", "[physics][configuration][xml]" )
@@ -761,9 +762,9 @@ namespace Divide
             };
             REQUIRE( initResult == ErrorCode::NO_ERR );
             const PhysicsBodyCounts counts = jolt.bodyCounts();
-            CHECK( counts._bodyCap == 1024u );
-            CHECK( counts._pairCap == 1024u );
-            CHECK( counts._contactCap == 1024u );
+            CHECK( counts._bodyCap == 4096u );
+            CHECK( counts._pairCap == 4096u );
+            CHECK( counts._contactCap == 4096u );
             CHECK( counts._bodies == 0u );
         }
 
@@ -2026,5 +2027,191 @@ namespace Divide
                 CHECK(result._finalPosition.y == Catch::Approx(0.f).margin(0.05f));
             }
         });
+    }
+
+    TEST_CASE( "Play-mode tool drags and impulses move Jolt bodies", "[physics][jolt][physics_tools]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            const auto result = PhysicsJoltRayTestAccess::probePlayToolDrags(jolt);
+            REQUIRE(result._valid);
+            // 2000 N*s on a 1000 kg box
+            CHECK(result._impulseVelocity.x == Catch::Approx(2.f).margin(0.01f));
+            CHECK(result._impulseVelocity.y == Catch::Approx(0.f).margin(0.01f));
+            // Without gravity compensation the grab point would sag g / w^2 = 1.5 cm
+            CHECK(result._springError < 0.01f);
+            CHECK(result._springOvershoot < 0.1f);
+            CHECK(result._carryError < 0.001f);
+            // 0.4 m in one 60 Hz tick is 24 m/s
+            CHECK(result._carryReleaseSpeed > 20.f);
+            CHECK(result._refusesStatic);
+            CHECK(result._refusesKinematic);
+            CHECK(result._endsWhenRemoved);
+        });
+    }
+
+    TEST_CASE( "Play-mode grenade blasts push dynamic bodies away with distance falloff", "[physics][jolt][physics_tools]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            const auto result = PhysicsJoltRayTestAccess::probeRadialImpulse(jolt);
+            REQUIRE(result._valid);
+            CHECK(result._bodiesPushed == 2u);
+            CHECK(result._pushesOutward);
+            // 20000 N*s * (1 - 2/8) and * (1 - 6/8) on 1000 kg
+            CHECK(result._nearSpeed == Catch::Approx(15.f).margin(0.1f));
+            CHECK(result._farSpeed == Catch::Approx(5.f).margin(0.1f));
+            CHECK(result._outsideSpeed == 0.f);
+            CHECK(result._cappedSpeed == Catch::Approx(1.f).margin(0.01f));
+        });
+    }
+
+    TEST_CASE( "Play-mode physics tool input rules", "[physics][physics_tools]" )
+    {
+        using State = PhysicsPlayTools::PlayerState;
+        using Shape = PhysicsPlayTools::SpawnShape;
+
+        SECTION("Nothing happens while the tools are off")
+        {
+            State state{};
+            state.pressGrab(int2(1, 2));
+            state.poke(int2(1, 2));
+            state.wheel(3);
+            state.toggleMode();
+            state.requestSpawn(Shape::BOX);
+            CHECK_FALSE(state._grabRequested);
+            CHECK_FALSE(state._pokeRequested);
+            CHECK(state._pendingWheel == 0);
+            CHECK(state._mode == PhysicsDragMode::SPRING);
+            CHECK(state._pendingSpawn == Shape::COUNT);
+            CHECK_FALSE(state.ownsMouse());
+        }
+        SECTION("The toggle turns the tools on and off")
+        {
+            State state{};
+            state.toggleEnabled();
+            CHECK(state.ownsMouse());
+            state.toggleEnabled();
+            CHECK_FALSE(state.ownsMouse());
+        }
+        SECTION("Enabled tools take the mouse and keys")
+        {
+            State state{};
+            state.enable(true);
+            CHECK(state.ownsMouse());
+            state.pressGrab(int2(3, 4));
+            CHECK(state._grabRequested);
+            CHECK(state._cursor == int2(3, 4));
+            state.poke(int2(5, 6));
+            CHECK(state._pokeRequested);
+            state.toggleMode();
+            CHECK(state._mode == PhysicsDragMode::CARRY);
+            state.toggleMode();
+            CHECK(state._mode == PhysicsDragMode::SPRING);
+            state.requestSpawn(Shape::GRENADE);
+            CHECK(state._pendingSpawn == Shape::GRENADE);
+        }
+        SECTION("The wheel steps the impulse when idle and the hold distance while grabbing")
+        {
+            State state{};
+            state.enable(true);
+            state.wheel(2);
+            state.consumeWheel();
+            CHECK(state._impulse == Catch::Approx(Config::Physics::PLAY_TOOL_DEFAULT_IMPULSE * 1.25f * 1.25f));
+            CHECK(state._pendingWheel == 0);
+
+            const F32 impulse = state._impulse;
+            state._grabbedNode = 7;
+            state._holdDistance = 10.f;
+            state.wheel(-1);
+            state.consumeWheel();
+            CHECK(state._holdDistance == Catch::Approx(10.f / 1.1f));
+            CHECK(state._impulse == impulse);
+        }
+        SECTION("Wheel steps are clamped to their ranges")
+        {
+            CHECK(PhysicsPlayTools::StepImpulse(50.f, 1000) == Config::Physics::PLAY_TOOL_MAX_IMPULSE);
+            CHECK(PhysicsPlayTools::StepImpulse(50.f, -1000) == Config::Physics::PLAY_TOOL_MIN_IMPULSE);
+            CHECK(PhysicsPlayTools::StepHoldDistance(1.f, 1000) == Config::Physics::PLAY_TOOL_MAX_HOLD_DISTANCE);
+            CHECK(PhysicsPlayTools::StepHoldDistance(1.f, -1000) == Config::Physics::PLAY_TOOL_MIN_HOLD_DISTANCE);
+        }
+        SECTION("Turning the tools off ends the grab and drops pending requests")
+        {
+            State state{};
+            state.enable(true);
+            state._grabbedNode = 5;
+            state._grabbingCharacter = true;
+            state.poke(int2(0, 0));
+            state.requestSpawn(Shape::BOX);
+            state.wheel(1);
+            state.toggleEnabled();
+            CHECK_FALSE(state.grabbing());
+            CHECK_FALSE(state._grabbingCharacter);
+            CHECK_FALSE(state._pokeRequested);
+            CHECK(state._pendingSpawn == Shape::COUNT);
+            CHECK(state._pendingWheel == 0);
+            CHECK_FALSE(state.ownsMouse());
+        }
+        SECTION("Releasing the button ends a grab or cancels one not attempted yet")
+        {
+            State state{};
+            state.enable(true);
+            state.pressGrab(int2(0, 0));
+            state.releaseGrab();
+            CHECK_FALSE(state._grabRequested);
+            state._grabbedNode = 9;
+            state.releaseGrab();
+            CHECK_FALSE(state.grabbing());
+            CHECK(state.ownsMouse());
+        }
+    }
+
+    TEST_CASE( "Character drags reach and hold their target", "[physics][physics_tools][character]" )
+    {
+        constexpr F32 dt = 1.f / 60.f;
+        const float3 gravityStep{ 0.f, -9.81f * dt, 0.f };
+
+        SECTION("Carry reaches the target in one controller tick")
+        {
+            const float3 error{ 0.3f, 0.2f, -0.1f };
+            const float3 velocity = PhysicsPlayTools::CharacterDragVelocity(float3{ 1.f, -2.f, 0.f }, error, gravityStep, PhysicsDragMode::CARRY, dt);
+            // The controller adds this tick's gravity before it moves
+            const float3 moved = (velocity + gravityStep) * dt;
+            CHECK(moved.x == Catch::Approx(error.x).margin(1e-4f));
+            CHECK(moved.y == Catch::Approx(error.y).margin(1e-4f));
+            CHECK(moved.z == Catch::Approx(error.z).margin(1e-4f));
+        }
+        SECTION("Carry speed is clamped")
+        {
+            const float3 velocity = PhysicsPlayTools::CharacterDragVelocity(VECTOR3_ZERO, float3{ 100.f, 0.f, 0.f }, gravityStep, PhysicsDragMode::CARRY, dt);
+            CHECK(velocity.length() <= Config::Physics::PLAY_TOOL_MAX_CARRY_SPEED + 1e-3f);
+        }
+        SECTION("A spring drag settles on the target without overshooting")
+        {
+            const float3 target{ 2.f, 1.f, 0.f };
+            float3 position = VECTOR3_ZERO;
+            float3 velocity = VECTOR3_ZERO;
+            F32 overshoot = 0.f;
+            for (U32 tick = 0u; tick < 180u; ++tick)
+            {
+                velocity = PhysicsPlayTools::CharacterDragVelocity(velocity, target - position, gravityStep, PhysicsDragMode::SPRING, dt);
+                velocity += gravityStep;
+                position += velocity * dt;
+                overshoot = std::max(overshoot, position.x - target.x);
+            }
+            CHECK(position.distance(target) < 0.005f);
+            CHECK(overshoot < 0.1f);
+        }
+        SECTION("A zero tick leaves the velocity unchanged")
+        {
+            const float3 velocity{ 1.f, 2.f, 3.f };
+            CHECK(PhysicsPlayTools::CharacterDragVelocity(velocity, float3{ 5.f, 0.f, 0.f }, VECTOR3_ZERO, PhysicsDragMode::SPRING, 0.f) == velocity);
+        }
     }
 } //namespace Divide

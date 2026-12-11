@@ -80,6 +80,14 @@ enum class ErrorCode : I8;
 enum class PhysicsGroup : U8;
 class RigidBodyComponent;
 
+/// How a play-mode drag moves its body toward the target
+enum class PhysicsDragMode : U8
+{
+    SPRING = 0,
+    CARRY,
+    COUNT
+};
+
 /// Sphere collider radius for local bounds scaled by a (possibly mirrored) world scale.
 [[nodiscard]] inline F32 ScaledSphereRadius(const float3& localHalfExtent, const float3& worldScale) noexcept
 {
@@ -194,6 +202,22 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 
     [[nodiscard]] virtual PhysicsBodyCounts bodyCounts() const = 0;
     virtual void debugDraw(const float3&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand&) {}
+
+    /// Impulse (N*s) at a world point on the node's dynamic body. False when the node has no dynamic body in the world.
+    [[nodiscard]] virtual bool applyImpulse(const SceneGraphNode& node, const float3& impulse, const float3& worldPoint);
+    /// Pushes every dynamic body and character within radius of centre away from it, with peakImpulse (N*s) at the
+    /// centre falling off linearly to 0 at the radius, and at most maxSpeedChange (m/s) per body. Returns how many it pushed.
+    virtual U32 applyRadialImpulse(const float3& centre, F32 radius, F32 peakImpulse, F32 maxSpeedChange);
+    /// False when the node has no dynamic body in the world
+    [[nodiscard]] virtual bool setLinearVelocity(const SceneGraphNode& node, const float3& velocity);
+    /// Starts dragging the node's dynamic body by worldPoint in a slot below Config::Physics::PLAY_TOOL_MAX_DRAGS,
+    /// replacing that slot's drag. False, with the slot empty, when the node has no dynamic body in the world.
+    [[nodiscard]] virtual bool beginDrag(U8 slot, const SceneGraphNode& node, const float3& worldPoint);
+    /// The target the grab point is pulled toward from the next tick on
+    virtual void dragTarget(U8 slot, const float3& target, PhysicsDragMode mode);
+    virtual void endDrag(U8 slot);
+    /// World position of the slot's grab point. False when the slot has no drag, including after its body left the world.
+    [[nodiscard]] virtual bool dragGrabPoint(U8 slot, float3& pointOut) const;
 
     void noteSyncMatched() noexcept { ++_perfSyncMatched; }
     void noteSyncTeleported() noexcept { ++_perfSyncTeleported; }

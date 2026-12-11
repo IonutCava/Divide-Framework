@@ -106,6 +106,40 @@ namespace Divide
         [[nodiscard]] static bool terrainMayRejoinBeforeFrameStart(bool terrainPoseSuspended, bool poseValid) noexcept;
         [[nodiscard]] static RampProbe dropSphereFromRamp(PhysicsJolt& backend);
 
+        /// Play-mode tool drags and impulses on a free-floating 1 m box (1000 kg), stepped at 60 Hz
+        struct DragProbe
+        {
+            float3 _impulseVelocity{ 0.f, 0.f, 0.f };
+            /// Distance from the grab point to the target after 3 s of spring drag
+            F32 _springError = F32_MAX;
+            /// Furthest the grab point went past the target along the pull
+            F32 _springOvershoot = F32_MAX;
+            /// Distance from the grab point to the target after one carry tick
+            F32 _carryError = F32_MAX;
+            /// Speed one tick after a carry drag ended
+            F32 _carryReleaseSpeed = 0.f;
+            bool _refusesStatic = false;
+            bool _refusesKinematic = false;
+            bool _endsWhenRemoved = false;
+            bool _valid = false;
+        };
+        [[nodiscard]] static DragProbe probePlayToolDrags(PhysicsJolt& backend);
+
+        struct RadialImpulseProbe
+        {
+            /// Speeds after one 8 m blast of 20000 N*s at 2 m, 6 m and 12 m from 1000 kg boxes
+            F32 _nearSpeed = 0.f;
+            F32 _farSpeed = 0.f;
+            F32 _outsideSpeed = F32_MAX;
+            /// Speed of the near box after a second blast capped at 1 m/s
+            F32 _cappedSpeed = F32_MAX;
+            /// Bodies the first blast pushed; the static box in range is not one
+            U32 _bodiesPushed = 0u;
+            bool _pushesOutward = false;
+            bool _valid = false;
+        };
+        [[nodiscard]] static RadialImpulseProbe probeRadialImpulse(PhysicsJolt& backend);
+
         static constexpr size_t SHAPE_CACHE_HEADER_SIZE = 48u;
         static constexpr size_t SHAPE_CACHE_VERSION_OFFSET = 4u;
         static constexpr size_t SHAPE_CACHE_CHECKSUM_OFFSET = 40u;

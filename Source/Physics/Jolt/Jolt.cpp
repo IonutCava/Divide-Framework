@@ -1852,6 +1852,10 @@ namespace Divide
 
         [[nodiscard]] bool isValid() const noexcept { return _physicsSystem != nullptr && !_bodyID.IsInvalid(); }
         [[nodiscard]] bool isInWorld() const noexcept override { return isValid() && _inWorld; }
+        [[nodiscard]] U32 dynamicBodyHandle() const noexcept override
+        {
+            return isInWorld() && _motionType == JPH::EMotionType::Dynamic ? _bodyID.GetIndexAndSequenceNumber() : U32_MAX;
+        }
 
     private:
         [[nodiscard]] TransformValues pendingParentWorld() const
@@ -2795,6 +2799,24 @@ namespace Divide
 #endif
 
         [[nodiscard]] bool isSupported() const noexcept { return _character->IsSupported(); }
+
+        /// Explosion push: the speed change an impulse at the character's centre gives it, capped at maxSpeedChange
+        [[nodiscard]] bool applyRadialImpulse(const JPH::RVec3Arg centre, const F32 radius, const F32 peakImpulse, const F32 maxSpeedChange)
+        {
+            const JPH::RVec3 bodyCentre = _character->GetPosition() + JPH::Vec3(0.f, _settings._height * 0.5f, 0.f);
+            const JPH::Vec3 offset = JPH::Vec3(bodyCentre - centre);
+            const F32 distance = offset.Length();
+            if (distance >= radius)
+            {
+                return false;
+            }
+
+            const JPH::Vec3 direction = distance > 1e-4f ? offset / distance : JPH::Vec3::sAxisY();
+            const F32 speedChange = std::min(peakImpulse * (1.f - distance / radius) / _settings._mass, maxSpeedChange);
+            CharacterControllerComponent& component = getParent();
+            component.velocity(component.velocity() + fromJoltVec3(JPH::RVec3(direction * speedChange)));
+            return true;
+        }
         [[nodiscard]] JPH::BodyID innerBodyID() const noexcept { return _character->GetInnerBodyID(); }
         [[nodiscard]] const float3& position() const noexcept { return _lastPosition; }
 
@@ -2915,6 +2937,7 @@ namespace Divide
 
     bool PhysicsJolt::closePhysicsAPI()
     {
+        _drags.fill({});
         _debugRenderer.reset();
         _shapeCache.reset();
         _physicsSystem.reset();
@@ -2962,6 +2985,8 @@ namespace Divide
         {
             character->update(deltaTimeSec, gravity);
         }
+
+        applyDrags(deltaTimeSec, gravity);
 
         _physicsSystem->Update(deltaTimeSec, collisionSteps, _allocator.get(), _threadPool.get());
     }
@@ -3045,6 +3070,7 @@ namespace Divide
 
     bool PhysicsJolt::destroyPhysicsScene([[maybe_unused]] const Scene& scene )
     {
+        _drags.fill({});
         _shapeCacheReleasePending = _shapeCache != nullptr;
         return true;
     }
@@ -3071,6 +3097,261 @@ namespace Divide
                 return character->isSupported();
             }))
         };
+    }
+
+    namespace
+    {
+        [[nodiscard]] JPH::BodyID DynamicBodyOf(const SceneGraphNode& node) noexcept
+        {
+            const RigidBodyComponent* rigidBody = node.get<RigidBodyComponent>();
+            return rigidBody != nullptr ? JPH::BodyID{ rigidBody->dynamicBodyHandle() } : JPH::BodyID{};
+        }
+
+        [[nodiscard]] bool IsDynamicInWorld(const JPH::BodyInterface& bodyInterface, const JPH::BodyID bodyID)
+        {
+            return !bodyID.IsInvalid() && bodyInterface.IsAdded(bodyID) && bodyInterface.GetMotionType(bodyID) == JPH::EMotionType::Dynamic;
+        }
+
+        [[nodiscard]] JPH::Vec3 ClampLength(const JPH::Vec3 value, const F32 maxLength)
+        {
+            const F32 lengthSq = value.LengthSq();
+            return lengthSq > maxLength * maxLength ? value * (maxLength / std::sqrt(lengthSq)) : value;
+        }
+    }
+
+    bool PhysicsJolt::applyImpulse(const SceneGraphNode& node, const float3& impulse, const float3& worldPoint)
+    {
+        if (_physicsSystem == nullptr)
+        {
+            return false;
+        }
+
+        return applyImpulse(DynamicBodyOf(node), impulse, worldPoint);
+    }
+
+    bool PhysicsJolt::applyImpulse(const JPH::BodyID bodyID, const float3& impulse, const float3& worldPoint)
+    {
+        JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
+        if (!IsDynamicInWorld(bodyInterface, bodyID))
+        {
+            return false;
+        }
+
+        bodyInterface.AddImpulse(bodyID, JPH::Vec3(toJoltVec3(impulse)), toJoltVec3(worldPoint));
+        return true;
+    }
+
+    U32 PhysicsJolt::applyRadialImpulse(const float3& centre, const F32 radius, const F32 peakImpulse, const F32 maxSpeedChange)
+    {
+        if (_physicsSystem == nullptr || radius <= 0.f)
+        {
+            return 0u;
+        }
+
+        const JPH::RVec3 joltCentre = toJoltVec3(centre);
+        JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> collector;
+        _physicsSystem->GetBroadPhaseQuery().CollideSphere(JPH::Vec3(joltCentre), radius, collector,
+                                                           _physicsSystem->GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
+                                                           _physicsSystem->GetDefaultLayerFilter(Layers::MOVING));
+
+        U32 pushed = 0u;
+        JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
+        for (const JPH::BodyID bodyID : collector.mHits)
+        {
+            if (!IsDynamicInWorld(bodyInterface, bodyID))
+            {
+                continue;
+            }
+
+            const JPH::Vec3 offset = JPH::Vec3(bodyInterface.GetCenterOfMassPosition(bodyID) - joltCentre);
+            const F32 distance = offset.Length();
+            if (distance >= radius)
+            {
+                continue;
+            }
+
+            F32 inverseMass = 0.f;
+            {
+                const JPH::BodyLockRead lock(_physicsSystem->GetBodyLockInterface(), bodyID);
+                if (!lock.Succeeded())
+                {
+                    continue;
+                }
+                inverseMass = lock.GetBody().GetMotionProperties()->GetInverseMass();
+            }
+
+            const JPH::Vec3 direction = distance > 1e-4f ? offset / distance : JPH::Vec3::sAxisY();
+            F32 impulse = peakImpulse * (1.f - distance / radius);
+            if (inverseMass > 0.f)
+            {
+                impulse = std::min(impulse, maxSpeedChange / inverseMass);
+            }
+            bodyInterface.AddImpulse(bodyID, direction * impulse);
+            ++pushed;
+        }
+
+        for (PhysicsCharacterJolt* character : _characters)
+        {
+            if (character->applyRadialImpulse(joltCentre, radius, peakImpulse, maxSpeedChange))
+            {
+                ++pushed;
+            }
+        }
+
+        return pushed;
+    }
+
+    bool PhysicsJolt::setLinearVelocity(const SceneGraphNode& node, const float3& velocity)
+    {
+        if (_physicsSystem == nullptr)
+        {
+            return false;
+        }
+
+        JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
+        const JPH::BodyID bodyID = DynamicBodyOf(node);
+        if (!IsDynamicInWorld(bodyInterface, bodyID))
+        {
+            return false;
+        }
+
+        bodyInterface.SetLinearVelocity(bodyID, JPH::Vec3(toJoltVec3(velocity)));
+        bodyInterface.ActivateBody(bodyID);
+        return true;
+    }
+
+    bool PhysicsJolt::beginDrag(const U8 slot, const SceneGraphNode& node, const float3& worldPoint)
+    {
+        return beginDrag(slot, DynamicBodyOf(node), worldPoint);
+    }
+
+    bool PhysicsJolt::beginDrag(const U8 slot, const JPH::BodyID bodyID, const float3& worldPoint)
+    {
+        if (slot >= _drags.size())
+        {
+            return false;
+        }
+
+        DragSlot& drag = _drags[slot];
+        drag = {};
+        if (_physicsSystem == nullptr)
+        {
+            return false;
+        }
+
+        const JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
+        if (!IsDynamicInWorld(bodyInterface, bodyID))
+        {
+            return false;
+        }
+
+        drag._bodyID = bodyID;
+        drag._localPoint = JPH::Vec3(bodyInterface.GetCenterOfMassTransform(bodyID).InversedRotationTranslation() * toJoltVec3(worldPoint));
+        drag._target = toJoltVec3(worldPoint);
+        return true;
+    }
+
+    void PhysicsJolt::dragTarget(const U8 slot, const float3& target, const PhysicsDragMode mode)
+    {
+        if (slot < _drags.size() && !_drags[slot]._bodyID.IsInvalid())
+        {
+            _drags[slot]._target = toJoltVec3(target);
+            _drags[slot]._mode = mode;
+            _drags[slot]._hasTarget = true;
+        }
+    }
+
+    void PhysicsJolt::endDrag(const U8 slot)
+    {
+        if (slot < _drags.size())
+        {
+            _drags[slot] = {};
+        }
+    }
+
+    bool PhysicsJolt::dragGrabPoint(const U8 slot, float3& pointOut) const
+    {
+        if (slot >= _drags.size() || _physicsSystem == nullptr)
+        {
+            return false;
+        }
+
+        const DragSlot& drag = _drags[slot];
+        const JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
+        if (!IsDynamicInWorld(bodyInterface, drag._bodyID))
+        {
+            return false;
+        }
+
+        pointOut = fromJoltVec3(bodyInterface.GetCenterOfMassTransform(drag._bodyID) * drag._localPoint);
+        return true;
+    }
+
+    void PhysicsJolt::applyDrags(const F32 deltaTimeSec, const JPH::Vec3Arg gravity)
+    {
+        if (deltaTimeSec <= 0.f)
+        {
+            return;
+        }
+
+        JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
+        for (DragSlot& drag : _drags)
+        {
+            if (drag._bodyID.IsInvalid())
+            {
+                continue;
+            }
+            if (!IsDynamicInWorld(bodyInterface, drag._bodyID))
+            {
+                drag = {};
+                continue;
+            }
+            if (!drag._hasTarget)
+            {
+                continue;
+            }
+
+            const JPH::BodyID bodyID = drag._bodyID;
+            const JPH::RMat44 comTransform = bodyInterface.GetCenterOfMassTransform(bodyID);
+            const JPH::RVec3 grabPoint = comTransform * drag._localPoint;
+            const JPH::Vec3 error = JPH::Vec3(drag._target - grabPoint);
+            const JPH::Vec3 gravityStep = gravity * bodyInterface.GetGravityFactor(bodyID) * deltaTimeSec;
+
+            if (drag._mode == PhysicsDragMode::CARRY)
+            {
+                // Without rotation the grab point moves with the centre of mass and reaches the target in one tick
+                const JPH::Vec3 velocity = ClampLength(error / deltaTimeSec - gravityStep, Config::Physics::PLAY_TOOL_MAX_CARRY_SPEED);
+                bodyInterface.SetLinearAndAngularVelocity(bodyID, velocity, JPH::Vec3::sZero());
+                bodyInterface.ActivateBody(bodyID);
+                continue;
+            }
+
+            // Critically damped spring on the grab point, applied through the body's effective mass there (a soft point constraint)
+            const F32 omega = 2.f * JPH::JPH_PI * Config::Physics::PLAY_TOOL_SPRING_FREQUENCY_HZ;
+            const JPH::Vec3 pointVelocity = bodyInterface.GetPointVelocity(bodyID, grabPoint);
+            const JPH::Vec3 wanted = ClampLength((error * (omega * omega) - pointVelocity * (2.f * omega)) * deltaTimeSec,
+                                                 Config::Physics::PLAY_TOOL_MAX_ACCELERATION * deltaTimeSec) - gravityStep;
+
+            const JPH::Vec3 arm = JPH::Vec3(grabPoint - comTransform.GetTranslation());
+            const JPH::Mat44 armCross = JPH::Mat44::sCrossProduct(arm);
+            F32 inverseMass = 0.f;
+            JPH::Mat44 inverseInertia = JPH::Mat44::sZero();
+            {
+                const JPH::BodyLockRead lock(_physicsSystem->GetBodyLockInterface(), bodyID);
+                if (!lock.Succeeded())
+                {
+                    continue;
+                }
+                inverseMass = lock.GetBody().GetMotionProperties()->GetInverseMass();
+                inverseInertia = lock.GetBody().GetInverseInertia();
+            }
+            const JPH::Mat44 effectiveMassInverse = JPH::Mat44::sScale(inverseMass) - armCross.Multiply3x3(inverseInertia).Multiply3x3(armCross);
+            const JPH::Vec3 impulse = effectiveMassInverse.Inversed3x3().Multiply3x3(wanted);
+
+            const JPH::Vec3 angular = bodyInterface.GetAngularVelocity(bodyID);
+            bodyInterface.SetAngularVelocity(bodyID, angular * std::max(0.f, 1.f - Config::Physics::PLAY_TOOL_ANGULAR_DAMPING * deltaTimeSec));
+            bodyInterface.AddImpulse(bodyID, impulse, grabPoint);
+        }
     }
 
     void PhysicsJolt::debugDraw(const float3& cameraPosition, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
@@ -4302,6 +4583,148 @@ namespace Divide
 
         engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
         return kept;
+    }
+
+    PhysicsJoltRayTestAccess::DragProbe PhysicsJoltRayTestAccess::probePlayToolDrags(PhysicsJolt& backend)
+    {
+        constexpr U64 tickUS = 16667u;
+        const JPH::ShapeRefC box = new JPH::BoxShape(JPH::Vec3::sReplicate(0.5f), 0.f);
+        auto& bodies = backend._physicsSystem->GetBodyInterface();
+
+        const auto createBody = [&](const JPH::EMotionType motion, const JPH::RVec3 position)
+        {
+            JPH::BodyCreationSettings settings(box.GetPtr(), position, JPH::Quat::sIdentity(), motion,
+                                               motion == JPH::EMotionType::Static ? Layers::NON_MOVING : Layers::MOVING);
+            settings.mLinearDamping = 0.f;
+            return bodies.CreateAndAddBody(settings, JPH::EActivation::Activate);
+        };
+        const auto grabPoint = [&](const U8 slot)
+        {
+            float3 point{};
+            return backend.dragGrabPoint(slot, point) ? point : float3{ F32_MAX, F32_MAX, F32_MAX };
+        };
+
+        DragProbe result{};
+        const JPH::BodyID dynamicID = createBody(JPH::EMotionType::Dynamic, JPH::RVec3(0.f, 10.f, 0.f));
+        const JPH::BodyID staticID = createBody(JPH::EMotionType::Static, JPH::RVec3(20.f, 0.f, 0.f));
+        const JPH::BodyID kinematicID = createBody(JPH::EMotionType::Kinematic, JPH::RVec3(-20.f, 0.f, 0.f));
+        SCOPE_EXIT
+        {
+            backend._drags.fill({});
+            for (const JPH::BodyID id : { dynamicID, staticID, kinematicID })
+            {
+                if (!id.IsInvalid())
+                {
+                    if (bodies.IsAdded(id))
+                    {
+                        bodies.RemoveBody(id);
+                    }
+                    bodies.DestroyBody(id);
+                }
+            }
+        };
+        if (dynamicID.IsInvalid() || staticID.IsInvalid() || kinematicID.IsInvalid())
+        {
+            return result;
+        }
+
+        result._refusesStatic = !backend.beginDrag(0u, staticID, float3{ 20.f, 0.5f, 0.f });
+        result._refusesKinematic = !backend.beginDrag(0u, kinematicID, float3{ -20.f, 0.5f, 0.f });
+
+        const JPH::Vec3 gravity = backend._physicsSystem->GetGravity();
+        backend._physicsSystem->SetGravity(JPH::Vec3::sZero());
+        if (backend.applyImpulse(dynamicID, float3{ 2000.f, 0.f, 0.f }, float3{ 0.f, 10.f, 0.f }))
+        {
+            result._impulseVelocity = fromJoltVec3(JPH::RVec3(bodies.GetLinearVelocity(dynamicID)));
+        }
+        bodies.SetLinearAndAngularVelocity(dynamicID, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+        bodies.SetPositionAndRotation(dynamicID, JPH::RVec3(0.f, 10.f, 0.f), JPH::Quat::sIdentity(), JPH::EActivation::Activate);
+        backend._physicsSystem->SetGravity(gravity);
+
+        // Spring: pull the top-face centre 2 m sideways and hold it there against gravity
+        const float3 springTarget{ 2.f, 10.5f, 0.f };
+        if (!backend.beginDrag(0u, dynamicID, float3{ 0.f, 10.5f, 0.f }))
+        {
+            return result;
+        }
+        result._springOvershoot = 0.f;
+        for (U32 tick = 0u; tick < 180u; ++tick)
+        {
+            backend.dragTarget(0u, springTarget, PhysicsDragMode::SPRING);
+            backend.frameStartedInternal(tickUS);
+            result._springOvershoot = std::max(result._springOvershoot, grabPoint(0u).x - springTarget.x);
+        }
+        result._springError = grabPoint(0u).distance(springTarget);
+
+        // Carry: the grab point reaches a target 0.4 m away in one tick, and the body keeps its velocity on release
+        const float3 carryTarget = grabPoint(0u) + float3{ 0.f, 0.f, 0.4f };
+        backend.dragTarget(0u, carryTarget, PhysicsDragMode::CARRY);
+        backend.frameStartedInternal(tickUS);
+        result._carryError = grabPoint(0u).distance(carryTarget);
+        backend.endDrag(0u);
+        backend.frameStartedInternal(tickUS);
+        result._carryReleaseSpeed = bodies.GetLinearVelocity(dynamicID).Length();
+
+        if (backend.beginDrag(1u, dynamicID, fromJoltVec3(bodies.GetCenterOfMassPosition(dynamicID))))
+        {
+            bodies.RemoveBody(dynamicID);
+            backend.frameStartedInternal(tickUS);
+            float3 point{};
+            result._endsWhenRemoved = !backend.dragGrabPoint(1u, point) && backend._drags[1]._bodyID.IsInvalid();
+        }
+
+        result._valid = true;
+        return result;
+    }
+
+    PhysicsJoltRayTestAccess::RadialImpulseProbe PhysicsJoltRayTestAccess::probeRadialImpulse(PhysicsJolt& backend)
+    {
+        const JPH::ShapeRefC box = new JPH::BoxShape(JPH::Vec3::sReplicate(0.5f), 0.f);
+        auto& bodies = backend._physicsSystem->GetBodyInterface();
+
+        const auto createBody = [&](const JPH::EMotionType motion, const JPH::RVec3 position)
+        {
+            JPH::BodyCreationSettings settings(box.GetPtr(), position, JPH::Quat::sIdentity(), motion,
+                                               motion == JPH::EMotionType::Static ? Layers::NON_MOVING : Layers::MOVING);
+            settings.mLinearDamping = 0.f;
+            return bodies.CreateAndAddBody(settings, JPH::EActivation::Activate);
+        };
+
+        RadialImpulseProbe result{};
+        const JPH::BodyID nearID = createBody(JPH::EMotionType::Dynamic, JPH::RVec3(2.f, 0.f, 0.f));
+        const JPH::BodyID farID = createBody(JPH::EMotionType::Dynamic, JPH::RVec3(0.f, 0.f, 6.f));
+        const JPH::BodyID outsideID = createBody(JPH::EMotionType::Dynamic, JPH::RVec3(-12.f, 0.f, 0.f));
+        const JPH::BodyID staticID = createBody(JPH::EMotionType::Static, JPH::RVec3(0.f, 0.f, -3.f));
+        SCOPE_EXIT
+        {
+            for (const JPH::BodyID id : { nearID, farID, outsideID, staticID })
+            {
+                if (!id.IsInvalid())
+                {
+                    bodies.RemoveBody(id);
+                    bodies.DestroyBody(id);
+                }
+            }
+        };
+        if (nearID.IsInvalid() || farID.IsInvalid() || outsideID.IsInvalid() || staticID.IsInvalid())
+        {
+            return result;
+        }
+
+        result._bodiesPushed = backend.applyRadialImpulse(VECTOR3_ZERO, 8.f, 20000.f, 40.f);
+        const JPH::Vec3 nearVelocity = bodies.GetLinearVelocity(nearID);
+        result._nearSpeed = nearVelocity.Length();
+        result._pushesOutward = nearVelocity.GetX() > 0.f;
+        result._farSpeed = bodies.GetLinearVelocity(farID).Length();
+        result._outsideSpeed = bodies.GetLinearVelocity(outsideID).Length();
+
+        bodies.SetLinearVelocity(nearID, JPH::Vec3::sZero());
+        const U32 cappedBodies = backend.applyRadialImpulse(VECTOR3_ZERO, 8.f, 20000.f, 1.f);
+        DIVIDE_UNUSED(cappedBodies);
+        result._cappedSpeed = bodies.GetLinearVelocity(nearID).Length();
+
+        result._valid = true;
+        return result;
     }
 
     PhysicsJoltRayTestAccess::RampProbe PhysicsJoltRayTestAccess::dropSphereFromRamp(PhysicsJolt& backend)

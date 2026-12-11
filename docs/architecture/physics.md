@@ -233,7 +233,7 @@ to dynamic makes it fall under gravity.
   `QUAD_3D`), terrain and water in `Source/Scenes/Scene.cpp`, on every submesh in
   `Mesh::addSubMeshNode` (`Source/Geometry/Shapes/Mesh.cpp`), and on WarScene units.
   Nodes the backend does not support keep the component but get no body.
-- Once `GetMaxBodies()` (the configured body capacity, 1024 by default) is reached, `createRigidActor` returns before building a
+- Once `GetMaxBodies()` (the configured body capacity, 4096 by default) is reached, `createRigidActor` returns before building a
   shape and logs one warning; the remaining nodes get no collider until bodies are freed.
   The warning re-arms once a body can be created again, so the next time the capacity is
   reached is logged too.
@@ -245,13 +245,13 @@ yet fails a run when they are missed.
 
 - **Frame time (aspirational):** at most 1.0 ms mean and 2.0 ms max of physics CPU
   time per present (`stepMS`, `syncMS`, and `writeBackMS`, summed across Kernel ticks)
-  with up to 1024 bodies. This bound has not been measured under a 1024-body load. The
+  with up to 4096 bodies. This bound has not been measured under a 4096-body load. The
   harnessed scene today is `TestPhysics` (about 35 rigid bodies with the colliding
   stacks). Sync and write-back scale with body count times hierarchy depth; no fail
   threshold is wired yet.
 - **Memory:** a fixed 10 MiB `JPH::TempAllocatorImpl`, plus Jolt's body, pair and
   contact storage sized from `Configuration::Physics` (`maxBodies`, `maxBodyPairs`,
-  `maxContactConstraints`, 1024 each by default) at `PhysicsSystem::Init`. Contact constraints share
+  `maxContactConstraints`, 4096 each by default) at `PhysicsSystem::Init`. Contact constraints share
   that cap: a dense
   pile can drop contacts and bodies fall through even when step time looks fine. Nothing
   grows per frame: the active-body, write-back and wake arrays are reused members of
@@ -304,8 +304,9 @@ planned.
   (`Configuration::Physics` in `Source/Core/Headers/Configuration.h`, XML `physics.maxBodies`,
   `physics.maxBodyPairs`, `physics.maxContactConstraints` in the global config file), read
   once in `PhysicsJolt::initPhysicsAPI`. They are never scene settings and stay out of scene
-  XML, because one world cannot be resized per scene. Defaults stay at 1024 each until a
-  measured budget justifies more. At Jolt initialization, each configured value is clamped
+  XML, because one world cannot be resized per scene. Defaults are 4096 each, raised from 1024 so the
+  play-mode tools can fill a scene with thousands of spawned bodies; the frame-time budget at
+  that load is not measured yet. At Jolt initialization, each configured value is clamped
   to `[Config::Physics::MIN_CAPACITY, Config::Physics::MAX_CAPACITY]` (1 to 1,048,576) in the configuration itself and
   logged when out of range. XML serialization otherwise reads and writes these fields directly.
 - **Per-scene physics settings (implemented).** `PhysicsSceneSettings`
@@ -682,6 +683,139 @@ shape changes, the node write-back round trip (no teleport from the controller's
 write-back), and a moving kinematic platform carrying the character once, whether or not the
 character's node is parented to it.
 
+## Play-mode physics tools
+
+A debug tool for poking at a running simulation: grab and drag bodies, push them with an
+impulse, throw greybox boxes and balls, and set off timed grenades. It works in every scene that has physics, in
+builds with `Config::Build::ENABLE_EDITOR`, and needs no scene code. The editor gizmo only
+moves nodes while the simulation is paused; this tool acts on the simulation while it runs.
+
+**Ownership.** `PhysicsPlayTools` (`Source/Scenes/Headers/PhysicsPlayTools.h`) is owned by
+`Scene` and keeps one state per local player (`Config::MAX_LOCAL_PLAYER_COUNT`). Input
+handlers only record what the player did. The tool acts in `Scene::updateSceneState` (the
+fixed simulation step, before `SceneGraph::tickPhysics`) and spawns nodes in
+`Scene::frameStarted`. The backend side is part of `PhysicsAPIWrapper`, forwarded by
+`PXDevice`, implemented by `PhysicsJolt` and a no-op on the None backend:
+
+- `applyImpulse(node, impulse, worldPoint)`: an impulse (N·s) at a world point on the node's
+  dynamic body. It returns false when the node has no dynamic body in the world.
+- `setLinearVelocity(node, velocity)`: sets the velocity of the node's dynamic body. Used to
+  launch spawned bodies.
+- `applyRadialImpulse(centre, radius, peakImpulse, maxSpeedChange)`: an explosion. Every
+  dynamic body whose centre of mass is within `radius` gets an impulse at its centre of mass,
+  away from `centre`, of `peakImpulse × (1 − distance / radius)`, capped so that its speed
+  changes by at most `maxSpeedChange`. Characters in range get the same speed change added to
+  their velocity (impulse / Mass, measured from the middle of the character). It returns the
+  number of bodies and characters pushed.
+- `beginDrag(slot, node, worldPoint)`, `dragTarget(slot, target, mode)`, `endDrag(slot)`: a
+  drag per slot (`Config::Physics::PLAY_TOOL_MAX_DRAGS`, one per local player). The grab
+  point is stored in the body's local space. `beginDrag` fails for anything that is not a
+  dynamic body in the world. A drag ends by itself when its body leaves the world or stops
+  being dynamic.
+
+**Bindings.** Press `G` (`XML/keyBindings.xml`, action 36) to turn the tool on, and again to
+turn it off. While it is on, the mouse buttons and wheel drive the tool instead of drag
+selection, camera look and zoom. Turning it off ends any drag and drops pending requests.
+While it is off, nothing changes.
+
+| Input while the tool is on | Effect |
+|---|---|
+| Hold left mouse button | Grab the dynamic body or character under the cursor and drag it; releasing keeps its velocity, so it can be thrown |
+| Right mouse button | Impulse at the point under the cursor, along the view ray |
+| Wheel while dragging | Hold distance, ×1.1 per notch, 0.5 m to 200 m |
+| Wheel otherwise | Impulse strength, ×1.25 per notch, 1 to 100,000 N·s, default 50 N·s |
+| `T` | Toggle the drag mode between Spring (default) and Carry |
+| `B` / `N` / `H` | Spawn a 0.5 m greybox box / a 0.25 m radius greybox ball / a 0.15 m radius red grenade (see Spawning) |
+
+Picking casts the cursor ray through `PXDevice::intersect`, so it hits exactly what the
+simulation collides with, including a character's inner body. The nearest hit that is not
+`inside` wins. The grab starts at the hit distance; the drag target is the point at the
+hold distance along the current cursor ray, recomputed every fixed step from the last
+cursor position and the player's camera.
+
+**Drag modes.** Both modes keep the body dynamic, so it still collides with the world and
+pushes other bodies. The grab point is driven, not the centre of mass, so a body held by a
+corner hangs from it.
+
+- **Spring:** a critically damped spring (`PLAY_TOOL_SPRING_FREQUENCY_HZ` = 4 Hz, damping
+  ratio 1) pulls the grab point toward the target, with gravity compensated at the grab
+  point. Each tick the backend computes the wanted change of the grab point's velocity,
+  `(ω²·error − 2ω·pointVelocity − gravity)·dt`, clamps it to
+  `PLAY_TOOL_MAX_ACCELERATION` (200 m/s²) times the tick, and applies the impulse that
+  produces it through the body's effective mass at that point, as a soft point constraint
+  does. Angular velocity decays by `PLAY_TOOL_ANGULAR_DAMPING` (2 per second) while held,
+  so a dangling body settles.
+- **Carry:** the body follows the target rigidly. Each tick its angular velocity is zeroed
+  and its linear velocity set so that the grab point reaches the target in one tick, with
+  gravity compensated and the speed clamped to `PLAY_TOOL_MAX_CARRY_SPEED` (40 m/s). It
+  still stops at walls; it does not pass through them.
+
+**Characters.** A hit on a character's inner body resolves to the character's node, and
+the tool drives `CharacterControllerComponent::velocity` instead of a body. The grab point
+is kept as an offset from the feet. Spring adds the same clamped spring change to the
+velocity, with gravity × Gravity scale compensated. Carry sets the velocity that reaches
+the target in one tick. An impulse adds `impulse / Mass` to the velocity. The controller
+then moves and collides as usual, so a dragged character still stops at walls.
+
+**Spawning.** `B`, `N` and `H` queue a spawn. In editor builds the key is ignored unless the
+cursor is over the scene view (`FocusedWindowState::_hoveredScenePreview`) or the editor is
+closed. At the next frame start the tool adds a non-serialized dynamic `Box3D` or `Sphere3D`
+node with a PBR material under the scene root. Where it goes depends on the simulation:
+
+- **Running:** `PLAY_TOOL_SPAWN_DISTANCE` (2 m) from the camera along the cursor ray. Once its
+  body is in the world, the next fixed step sets its velocity to 15 m/s along that ray.
+- **Paused in the editor, or at Simulation speed 0:** against the surface under the cursor, backed off along the ray by
+  the shape's bounding radius, with no velocity, so shapes can be stacked before the
+  simulation starts. With nothing under the cursor, it goes `PLAY_TOOL_PLACE_DISTANCE` (10 m)
+  along the ray.
+
+A grenade's fuse (`PLAY_TOOL_GRENADE_FUSE_SECONDS`, 3 s) counts down in simulated time, so
+it only burns while the simulation runs and follows the Simulation speed. When it runs out,
+the grenade calls `applyRadialImpulse` with an 8 m radius, 20,000 N·s peak and a 40 m/s cap
+(`PLAY_TOOL_EXPLOSION_*`), and is removed at the next frame start. It does not explode on
+contact. The count shown on screen leaves out the grenade's own body.
+
+At most `PLAY_TOOL_MAX_SPAWNED_NODES` (2048) spawned nodes exist per scene; when all are in
+use, the oldest is removed to make room. A spawn is skipped while the physics world is at its
+body capacity (`physics.maxBodies` in `config.xml`, 4096 by default), so filling the scene
+past that needs a higher capacity; the None backend reports no capacity, so it spawns
+nothing. A thrown spawn whose body never appears stops being retried after
+`PLAY_TOOL_MAX_LAUNCH_ATTEMPTS` fixed steps. Spawned nodes are never saved with the scene.
+
+**On-screen text.** A white `GUIText` at the top left of the screen always shows whether the
+tool is on, the drag mode, the impulse strength, the spawned node count and the bindings, plus
+the held node and its hold distance while dragging, or how many bodies the last grenade
+pushed. The text is rewritten only when a shown value changes.
+
+**Edits and lifecycle.** Losing focus (`Scene::onChangeFocus(false)`) ends the player's drag
+but leaves the tool on. Removing the scene from the active set and removing the player end
+the drag and turn the tool off. While the cursor is
+over an editor window, mouse presses go to the editor, not the tool, as with drag selection.
+
+**Simulated time.** Drags, pokes, character velocities and fuses use the simulated step
+(`PXDevice::simulatedTickUS`), so they follow the Simulation speed. While the simulation is
+paused or at speed 0, pokes are dropped, a pending grab waits, and held bodies stay put.
+
+**Determinism.** Input is recorded as intents and applied only in the fixed step, so a
+replayed input stream gives the same drags and impulses.
+
+**Budget.** Per fixed step, O(local players) work with no allocation: one ray query per
+grab or impulse, and one body lock and impulse per active drag. Memory is a fixed array of
+drag slots in the backend and a fixed per-player state in the tool. Spawning allocates the
+node and its resources, but only on a key press, and the node count is capped. The spawn
+table is a fixed array of `PLAY_TOOL_MAX_SPAWNED_NODES` entries, walked once per fixed step
+for launches and fuses. A grenade costs one broad-phase sphere query and one body lock per
+body in range when it goes off.
+
+**Tests.** `[physics_tools]` in `PhysicsTests.cpp`: the impulse changes a body's velocity by
+impulse / mass; a spring drag brings the grab point to the target and holds it there without
+oscillating; a carry drag reaches the target in one tick and keeps its velocity on release;
+a drag ends when its body leaves the world; `beginDrag` refuses static and kinematic bodies;
+a grenade blast pushes near bodies harder than far ones, away from the centre, leaves bodies
+outside its radius and static bodies alone, and respects its speed cap; the tool's state
+machine (toggle, mode toggle, wheel clamps, turning off ending the drag) and the character
+spring and carry velocities.
+
 ## Remaining work
 
 - Per-body buoyancy (density relative to the fluid) and non-axis-aligned or wave-driven
@@ -773,10 +907,10 @@ should avoid one body per instance.
   bodies are always static. The editor shows the terrain group read-only; a non-static
   group set from code or XML is ignored, the component keeps reporting `GROUP_STATIC`, and
   `RigidBodyComponent` logs one warning per terrain node.
-- Body capacities default to 1024 bodies/pairs/contacts and are configurable through the
+- Body capacities default to 4096 bodies/pairs/contacts and are configurable through the
   global `physics.*` config values. Contacts past the contact capacity are dropped, so
-  crowded stacks can fall through even under the body count limit. Raising defaults needs
-  measured budget evidence.
+  crowded stacks can fall through even under the body count limit. The 4096 defaults have
+  no measured frame-time budget yet.
 - The Solution Explorer's `Physics colliders` toggle is off by default and is not
   persisted. It draws Jolt collision shapes as depth-tested wireframes in the display
   pass, with Jolt's sleep colors (static grey, kinematic green, active dynamic yellow,
