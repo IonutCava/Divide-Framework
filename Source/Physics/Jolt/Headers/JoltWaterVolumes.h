@@ -34,6 +34,8 @@ public:
 
     /// Volumes that are in use, active and have a valid box
     [[nodiscard]] U32 activeCount() const noexcept;
+    /// Share of a height standing at feet that is below the surface of the highest active volume containing feet, 0 to 1
+    [[nodiscard]] F32 submergedFraction(const float3& feet, F32 height) const noexcept;
 
     template<typename Fn>
     void forEachActive(Fn&& fn) const

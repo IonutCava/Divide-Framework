@@ -83,6 +83,12 @@ namespace Divide {
     {
         PROFILE_SCOPE_AUTO( Divide::Profiler::Category::GameLogic );
 
+        refreshComponentCache();
+    }
+
+    template<class T, class U>
+    void ECSSystem<T, U>::refreshComponentCache()
+    {
         const U64 generation = ECS::ComponentMonitor<U>::s_ComponentsGeneration.load(std::memory_order_acquire);
         if (generation != _componentsGeneration)
         {

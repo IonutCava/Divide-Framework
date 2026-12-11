@@ -201,6 +201,27 @@ namespace Divide
         return buoyantBodies;
     }
 
+    F32 JoltWaterVolumes::submergedFraction(const float3& feet, const F32 height) const noexcept
+    {
+        if (!(height > 0.f))
+        {
+            return 0.f;
+        }
+
+        F32 fraction = 0.f;
+        for (const Volume& volume : _volumes)
+        {
+            if (volume.applies() &&
+                feet.x >= volume._min.x && feet.x <= volume._max.x &&
+                feet.y >= volume._min.y && feet.y <= volume._max.y &&
+                feet.z >= volume._min.z && feet.z <= volume._max.z)
+            {
+                fraction = std::max(fraction, std::min((volume._max.y - feet.y) / height, 1.f));
+            }
+        }
+        return fraction;
+    }
+
     U32 JoltWaterVolumes::activeCount() const noexcept
     {
         U32 count = 0u;

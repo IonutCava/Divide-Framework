@@ -71,7 +71,10 @@ void SceneGraphNode::AddSGNComponentInternal(SGNComponent* comp)
     Hacks._editorComponents.emplace_back(&comp->editorComponent());
 
     _componentMask |= to_U32(comp->type());
-    sceneGraph()->invalidateStructure();
+    if (_sceneGraph != nullptr)
+    {
+        _sceneGraph->invalidateStructure();
+    }
 
     if (comp->type() == ComponentType::TRANSFORM)
     {   //Ewww
@@ -87,7 +90,10 @@ void SceneGraphNode::AddSGNComponentInternal(SGNComponent* comp)
     }
     if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
     {
-        sceneGraph()->invalidateWorldAO();
+        if (_sceneGraph != nullptr)
+        {
+            _sceneGraph->invalidateWorldAO();
+        }
     }
 }
 
@@ -109,7 +115,10 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
                                   std::end(Hacks._editorComponents));
 
     _componentMask &= ~to_U32(comp->type());
-    sceneGraph()->invalidateStructure();
+    if (_sceneGraph != nullptr)
+    {
+        _sceneGraph->invalidateStructure();
+    }
 
     if (comp->type() == ComponentType::TRANSFORM)
     {
@@ -125,7 +134,10 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
     }
     if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
     {
-        sceneGraph()->invalidateWorldAO();
+        if (_sceneGraph != nullptr)
+        {
+            _sceneGraph->invalidateWorldAO();
+        }
     }
 }
 
@@ -1443,8 +1455,11 @@ void SceneGraphNode::clearFlag(const Flags flag, const bool recursive)
 
 void SceneGraphNode::SendEvent(ECS::CustomEvent&& event)
 {
-    _events.push(MOV(event));
-    Attorney::SceneGraphSGN::onNodeEvent(sceneGraph(), this);
+    if (_sceneGraph != nullptr)
+    {
+        _events.push(MOV(event));
+        Attorney::SceneGraphSGN::onNodeEvent(_sceneGraph, this);
+    }
 }
 
 U32 SceneGraphNode::updateCollisions( const SceneGraphNode& parentNode, IntersectionContainer& intersections, Mutex& intersectionsLock ) const
