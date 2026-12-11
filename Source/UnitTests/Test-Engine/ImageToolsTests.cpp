@@ -1419,7 +1419,7 @@ namespace Divide
         {
             ImageTools::ImportOptions options{};
             ImageTools::ImageData data;
-            REQUIRE( data.loadFromFile( context, false, 8u, 8u, path, "authored_BC3.dds", options ) );
+            REQUIRE( data.loadFromFile( context, true, 8u, 8u, path, "authored_BC3.dds", options ) );
             CHECK( data.format() == GFXImageFormat::RGBA );
             CHECK( data.mipCount() == 1u );
             CHECK( data.dimensions( 0u, 0u ).width == 8u );
