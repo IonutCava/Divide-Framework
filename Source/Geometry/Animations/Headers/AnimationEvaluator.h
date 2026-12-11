@@ -121,6 +121,7 @@ class AnimEvaluator
     PROPERTY_R(U32, frameCount, 0u);
 
     [[nodiscard]] inline ShaderBuffer* boneBuffer() const { return _boneBuffer.get(); }
+    [[nodiscard]] inline const vector<AnimationChannel>& channels() const noexcept { return _channels; }
 
    protected:
     /// Array to return transformations results inside.

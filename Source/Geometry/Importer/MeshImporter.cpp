@@ -23,10 +23,42 @@
 namespace Divide {
 
 namespace {
-    constexpr U16 BYTE_BUFFER_VERSION = 5u;
+    constexpr U16 BYTE_BUFFER_VERSION = 6u;
     static_assert(Import::MAX_LOD_LEVELS <= Object3D::MAX_GEOMETRY_PARTITIONS);
     const char* g_parsedAssetGeometryExt = "DVDGeom";
     const char* g_parsedAssetAnimationExt = "DVDAnim";
+
+    /// Animation caches open with the geometry cache version they were written with, so a geometry
+    /// cache only pairs with animations from the same import
+    void WriteAnimationCacheHeader( ByteBuffer& dataOut )
+    {
+        dataOut << _ID( "DVDAnimCache" );
+        dataOut << BYTE_BUFFER_VERSION;
+    }
+
+    [[nodiscard]] bool ReadAnimationCacheHeader( ByteBuffer& dataIn )
+    {
+        if ( dataIn.bufferSize() < sizeof( U64 ) + sizeof( BYTE_BUFFER_VERSION ) )
+        {
+            return false;
+        }
+
+        U64 signature = 0u;
+        dataIn >> signature;
+        auto version = decltype(BYTE_BUFFER_VERSION){0};
+        dataIn >> version;
+        return signature == _ID( "DVDAnimCache" ) && version == BYTE_BUFFER_VERSION;
+    }
+
+    [[nodiscard]] string AnimationCacheFileName( const Import::ImportData& data )
+    {
+        return Util::StringFormat( "{}.{}", data._cacheName.empty() ? data.modelName().c_str() : data._cacheName.c_str(), g_parsedAssetAnimationExt );
+    }
+
+    [[nodiscard]] bool LoadAnimationCache( const Import::ImportData& data, ByteBuffer& dataOut )
+    {
+        return dataOut.loadFromFile( Paths::g_geometryCacheLocation, AnimationCacheFileName( data ) ) && ReadAnimationCacheHeader( dataOut );
+    }
 };
 
 GeometryFormat GetGeometryFormatForExtension(const char* extension) noexcept
@@ -340,6 +372,11 @@ namespace Import
                 std::bit_cast<U32>( dataOut._importRotationDegrees.y ),
                 std::bit_cast<U32>( dataOut._importRotationDegrees.z ),
                 std::bit_cast<U32>( dataOut._importScale ) );
+
+            if ( const U32 namelessEntries = Animation::ReadHitVolumeTable( settings, dataOut._hitVolumes ); namelessEntries > 0u )
+            {
+                Console::warnfn( "Mesh import settings '{}': {} hitVolumes bone entries have no name and are ignored", settingsPath, namelessEntries );
+            }
         }
         const std::string_view cacheName = dataOut._cacheName.empty() ? std::string_view{dataOut.modelName().c_str()}
                                                                     : std::string_view{dataOut._cacheName.c_str()};
@@ -347,11 +384,36 @@ namespace Import
         importTimer.start();
 
         bool success = false;
-        if (!context.config().debug.cache.enabled ||
-            !context.config().debug.cache.geometry ||
-            !dataOut.loadFromFile( context, Paths::g_geometryCacheLocation, cacheName ) )
+        const bool loadedFromCache = context.config().debug.cache.enabled &&
+                                     context.config().debug.cache.geometry &&
+                                     dataOut.loadFromFile( context, Paths::g_geometryCacheLocation, cacheName );
+        ByteBuffer animationCache;
+        const bool animationCacheMissing = loadedFromCache && dataOut._animationCount > 0u && !LoadAnimationCache( dataOut, animationCache );
+        if ( animationCacheMissing )
+        {
+            // A geometry cache without a matching animation cache, for example after an interrupted write, is imported again
+            Import::ImportData freshData( dataOut.modelPath(), dataOut.modelName().c_str() );
+            freshData._cacheName = MOV( dataOut._cacheName );
+            freshData._hitVolumes = MOV( dataOut._hitVolumes );
+            freshData._importRotationDegrees = dataOut._importRotationDegrees;
+            freshData._importScale = dataOut._importScale;
+            dataOut = MOV( freshData );
+        }
+
+        if ( !loadedFromCache || animationCacheMissing )
         {
             Console::printfn(LOCALE_STR("MESH_NOT_LOADED_FROM_FILE"), dataOut.modelName());
+
+            const string animationCacheFileName = AnimationCacheFileName( dataOut );
+            const FileError animationCacheDeleteResult =
+                deleteFile( Paths::g_geometryCacheLocation, animationCacheFileName );
+            if ( animationCacheDeleteResult != FileError::NONE &&
+                 animationCacheDeleteResult != FileError::FILE_NOT_FOUND )
+            {
+                Console::errorfn( "Could not remove animation cache '{}' before saving reimported geometry.",
+                                  animationCacheFileName );
+                return false;
+            }
 
             if (DVDConverter::Load(context, dataOut))
             {
@@ -379,6 +441,54 @@ namespace Import
                            Time::MicrosecondsToMilliseconds<F32>(importTimer.get()));
 
         return success;
+    }
+
+    void MeshImporter::buildJointBounds( SceneAnimator& animator, const VertexBuffer& vertexBuffer, const Import::ImportData& importData )
+    {
+        const Animation::Skeleton& skeleton = animator.skeleton();
+        if ( skeleton.empty() )
+        {
+            return;
+        }
+
+        Animation::JointBoundsBuilder builder( skeleton.inverseBind() );
+        for ( const VertexBuffer::Vertex& vertex : vertexBuffer.getVertices() )
+        {
+            builder.add( vertex._position, vertex._indices, vertex._weights );
+        }
+
+        Animation::JointBounds bounds;
+        builder.finish( bounds );
+
+        const Animation::HitVolumeTagReport report = Animation::ResolveHitVolumeTags( skeleton, importData._hitVolumes, bounds );
+        for ( const string& bone : report._unknownBones )
+        {
+            if ( animator.boneByNameHash( _ID( bone.c_str() ) ) != nullptr )
+            {
+                Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is neither skinned nor animated, so it has no hit volume", importData.modelName(), bone );
+            }
+            else
+            {
+                Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is not in the model", importData.modelName(), bone );
+            }
+        }
+        for ( const string& bone : report._bonesWithoutHitVolume )
+        {
+            Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is no vertex's largest influence, so it has no hit volume", importData.modelName(), bone );
+        }
+
+        size_t sampleCount = 0u, clipBytes = 0u;
+        for ( const Animation::AnimationClip& clip : animator.clips() )
+        {
+            sampleCount += clip.sampleCount();
+            clipBytes += clip.byteSize();
+        }
+
+        Console::printfn( "Skeletal animation '{}': {} joints ({} before pruning), palette {}, {} clips, {} samples, {} clip bytes, {} hit volumes, {} unweighted vertices",
+                          importData.modelName(), skeleton.jointCount(), animator.skeletonSourceNodeCount(), skeleton.paletteSize(),
+                          animator.clips().size(), sampleCount, clipBytes, bounds.hitVolumeCount(), bounds._unweightedVertexCount );
+
+        Attorney::SceneAnimatorMeshImporter::jointBounds( animator, MOV( bounds ) );
     }
 
     bool MeshImporter::loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh )
@@ -454,14 +564,10 @@ namespace Import
             SceneAnimator* animator = mesh->getAnimator();
             DIVIDE_ASSERT(animator != nullptr);
 
-            // Animation versioning is handled internally.
             ByteBuffer tempBuffer;
 
-            const string saveFileName = Util::StringFormat( "{}.{}", tempMeshData._cacheName.empty()
-                ? tempMeshData.modelName().c_str() : tempMeshData._cacheName.c_str(), g_parsedAssetAnimationExt );
-            if (context.config().debug.cache.enabled  &&
-                context.config().debug.cache.geometry &&
-                tempBuffer.loadFromFile(Paths::g_geometryCacheLocation, saveFileName ))
+            // loadMeshDataFromFile imports again when the geometry cache has no matching animation cache, so a cached load always finds one here
+            if (tempMeshData.fromFile() && LoadAnimationCache( tempMeshData, tempBuffer ))
             {
                 animator->load(context, tempBuffer);
             }
@@ -475,8 +581,10 @@ namespace Import
 
                     DIVIDE_EXPECTED_CALL( animator->init(context, MOV(tempMeshData._skeleton)) );
 
+                    tempBuffer.clear();
+                    WriteAnimationCacheHeader( tempBuffer );
                     animator->save(context, tempBuffer);
-                    if (!tempBuffer.dumpToFile(Paths::g_geometryCacheLocation, saveFileName ))
+                    if (!tempBuffer.dumpToFile(Paths::g_geometryCacheLocation, AnimationCacheFileName( tempMeshData ) ))
                     {
                         //handle error
                         DIVIDE_UNEXPECTED_CALL();
@@ -488,6 +596,8 @@ namespace Import
                     DIVIDE_UNEXPECTED_CALL();
                 }
             }
+
+            buildJointBounds( *animator, *mesh->geometryBuffer(), tempMeshData );
         }
 
         WAIT_FOR_CONDITION(taskCounter.load() == 0);

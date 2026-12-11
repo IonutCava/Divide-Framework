@@ -157,6 +157,8 @@ namespace Divide {
             Divide::MeshNodeData _nodeData;
             PROPERTY_RW(ResourcePath, modelPath);
             string _cacheName;
+            /// Read from the import settings at every load; tags do not change geometry, so they are not cached
+            Animation::HitVolumeTable _hitVolumes;
             vector<SubMeshData> _subMeshData;
             vector<std::unique_ptr<AnimEvaluator>> _animations;
             Bone_uptr _skeleton = nullptr;
@@ -180,6 +182,7 @@ namespace Divide {
 
         protected:
             static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut);
+            static void buildJointBounds(SceneAnimator& animator, const VertexBuffer& vertexBuffer, const Import::ImportData& importData);
             static Handle<Material> loadSubMeshMaterial(const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
     };
 

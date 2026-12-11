@@ -38,6 +38,8 @@
 #define SCENE_ANIMATOR_H_
 
 #include "AnimationEvaluator.h"
+#include "AnimationClip.h"
+#include "JointBounds.h"
 #include "Core/Math/Headers/Line.h"
 
 struct aiMesh;
@@ -50,6 +52,7 @@ namespace Divide
 namespace Attorney
 {
     class SceneAnimatorMeshImporter;
+    class SceneAnimatorTestAccess;
 };
 
 class Mesh;
@@ -62,6 +65,7 @@ FWD_DECLARE_MANAGED_CLASS( AnimEvaluator );
 class SceneAnimator
 {
     friend class Attorney::SceneAnimatorMeshImporter;
+    friend class Attorney::SceneAnimatorTestAccess;
 
   public:
     // index = frameIndex; entry = vectorIndex;
@@ -136,6 +140,12 @@ class SceneAnimator
 
     [[nodiscard]] U8 boneCount() const noexcept;
 
+    /// The flat skeleton and sampled clips of docs/architecture/animation.md. Not used for rendering yet.
+    [[nodiscard]] const Animation::Skeleton& skeleton() const noexcept { return _flatSkeleton; }
+    [[nodiscard]] const vector<Animation::AnimationClip>& clips() const noexcept { return _clips; }
+    [[nodiscard]] const Animation::JointBounds& jointBounds() const noexcept { return _jointBounds; }
+    [[nodiscard]] size_t skeletonSourceNodeCount() const noexcept { return _skeletonBuildStats._sourceNodeCount; }
+
     PROPERTY_R(bool, useDualQuaternion, true);
 
    private:
@@ -147,8 +157,13 @@ class SceneAnimator
     [[nodiscard]] Bone* loadSkeleton(ByteBuffer& dataIn,  Bone* parentIn);
 
     void calculate(U32 animationIndex, D64 pTime);
+    void buildFlatAnimationData();
 
    private:
+    Animation::Skeleton _flatSkeleton;
+    Animation::JointBounds _jointBounds;
+    vector<Animation::AnimationClip> _clips;
+    Animation::SkeletonBuildStats _skeletonBuildStats;
     /// Frame count of the longest registered animation
     U32 _maximumAnimationFrames = 0u;
     /// Root node of the internal scene structure
@@ -183,6 +198,11 @@ namespace Attorney
         static void buildBuffers(Divide::SceneAnimator& animator, GFXDevice& gfxDevice)
         {
             animator.buildBuffers(gfxDevice);
+        }
+
+        static void jointBounds(Divide::SceneAnimator& animator, Animation::JointBounds&& bounds)
+        {
+            animator._jointBounds = MOV(bounds);
         }
 
         friend class Divide::Mesh;

@@ -13,6 +13,7 @@ Source paths below and in the guides are relative to the repository root.
 | [Shaders and descriptors](shader-descriptors.md) | `ShaderProgram`, `ShaderDataUploader`, `GLSLToSPIRV`, backend shader programs; bindings, cache compatibility, and the planned shader and pipeline warm-up |
 | [GPU resources](gpu-resources.md) | `vkDevice`, `VKWrapper`, GL/Vulkan buffer and texture implementations; allocation, capabilities, coordinate/colour conventions |
 | [Asset pipeline](asset-pipeline.md) | `MeshImporter`, `DVDConverter`, `VertexBuffer`, `Texture`, `ImageTools`; import, cache, and upload |
+| [Skeletal animation](animation.md) | `Animation::Skeleton`, `Animation::AnimationClip`, `PoseEvaluation.h`, `JointBounds.h`, `GreyboxCharacter.h`, `SceneAnimator`; pose pipeline, clip sampling, per-joint bounds, hit volume tags, planned compute skinning |
 | [Physics](physics.md) | `PXDevice`, `PhysicsAPIWrapper`, `PhysicsJolt`, `RigidBodyComponent`/`RigidBodySystem`, `PhysicsAsset`; body creation, collision groups, per-scene settings |
 | [Cameras and camera tracks](cameras.md) | `Camera`, `CameraTrack`, `CameraAnimator`, easing; rotation convention, keyframe playback, pause rules and depth of field |
 | [Navigation meshes](navigation-meshes.md) | `NavigationMesh`, `DivideTileCache`, `AIManager`; tiled generation, cache validity, local geometry rebuilds |

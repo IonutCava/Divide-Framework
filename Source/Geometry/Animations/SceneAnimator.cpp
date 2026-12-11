@@ -56,6 +56,24 @@ namespace
 
         return 1;
     }
+
+    void CollectLocalTransforms(const Bone& bone, vector<mat4<F32>>& transformsOut)
+    {
+        transformsOut.push_back(bone._localTransform);
+        for (const Bone_uptr& child : bone.children())
+        {
+            CollectLocalTransforms(*child, transformsOut);
+        }
+    }
+
+    void RestoreLocalTransforms(Bone& bone, const vector<mat4<F32>>& transforms, size_t& index)
+    {
+        bone._localTransform = transforms[index++];
+        for (const Bone_uptr& child : bone.children())
+        {
+            RestoreLocalTransforms(*child, transforms, index);
+        }
+    }
 }
 
 SceneAnimator::SceneAnimator(const bool useDualQuaternion)
@@ -76,6 +94,10 @@ void SceneAnimator::release(const bool releaseAnimations)
     _skeletonLines.clear();
     _skeletonLinesContainer.clear();
     _skeletonDepthCache = U8_ZERO;
+    _flatSkeleton.clear();
+    _clips.clear();
+    _jointBounds = {};
+    _skeletonBuildStats = {};
 
     if (releaseAnimations)
     {
@@ -105,6 +127,17 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
 {
     Console::d_printfn(LOCALE_STR("LOAD_ANIMATIONS_BEGIN"));
 
+    buildFlatAnimationData();
+
+    // The bake below evaluates clips into the bone tree. Each clip starts from the bind pose, so a joint one clip
+    // animates and the next does not keeps its bind transform, like the flat clips; the bind pose is restored afterwards too.
+    vector<mat4<F32>> bindLocalTransforms;
+    if (_skeleton != nullptr)
+    {
+        bindLocalTransforms.reserve(_skeleton->hierarchyDepth() + 1u);
+        CollectLocalTransforms(*_skeleton, bindLocalTransforms);
+    }
+
     constexpr D64 timeStep = 1. / ANIMATION_TICKS_PER_SECOND;
 
     const U32 animationCount = to_U32(_animations.size());
@@ -113,6 +146,12 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
     // pre-calculate the animations
     for (U32 i = 0u; i < animationCount; ++i)
     {
+        if (_skeleton != nullptr)
+        {
+            size_t transformIndex = 0u;
+            RestoreLocalTransforms(*_skeleton, bindLocalTransforms, transformIndex);
+        }
+
         AnimEvaluator* crtAnimation = _animations[i].get();
         const D64 duration = crtAnimation->duration();
         const D64 tickStep = crtAnimation->ticksPerSecond() / ANIMATION_TICKS_PER_SECOND;
@@ -153,9 +192,54 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
         Attorney::AnimEvaluatorSceneAnimator::frameCount(*crtAnimation, frameCount);
     }
 
+    if (_skeleton != nullptr)
+    {
+        size_t transformIndex = 0u;
+        RestoreLocalTransforms(*_skeleton, bindLocalTransforms, transformIndex);
+    }
+
     Console::d_printfn(LOCALE_STR("LOAD_ANIMATIONS_END"), _skeletonDepthCache);
 
     return _skeletonDepthCache > 0;
+}
+
+void SceneAnimator::buildFlatAnimationData()
+{
+    _flatSkeleton.clear();
+    _clips.clear();
+    _jointBounds = {};
+
+    if (_skeleton == nullptr)
+    {
+        return;
+    }
+
+    vector<U64> animatedNameHashes;
+    for (const AnimEvaluator_uptr& animation : _animations)
+    {
+        for (const AnimationChannel& channel : animation->channels())
+        {
+            animatedNameHashes.push_back(channel._nameKey);
+        }
+    }
+
+    if (!Animation::BuildSkeleton(*_skeleton, animatedNameHashes, _flatSkeleton, _skeletonBuildStats))
+    {
+        Console::errorfn("SceneAnimator: could not build a flat skeleton from '{}' ({} nodes)", _skeleton->name(), _skeleton->hierarchyDepth() + 1u);
+        return;
+    }
+
+    if (_skeletonBuildStats._shearedJointCount > 0u)
+    {
+        Console::warnfn("SceneAnimator: {} joints under '{}' have shear or a zero scale in their bind pose, which joint transforms cannot hold",
+                        _skeletonBuildStats._shearedJointCount, _skeleton->name());
+    }
+
+    _clips.resize(_animations.size());
+    for (size_t i = 0u; i < _animations.size(); ++i)
+    {
+        DIVIDE_EXPECTED_CALL(Animation::BuildClip(_flatSkeleton, *_animations[i], _clips[i]));
+    }
 }
 
 void SceneAnimator::buildBuffers(GFXDevice& gfxDevice)
