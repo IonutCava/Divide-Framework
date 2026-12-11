@@ -313,27 +313,33 @@ U32 ConfigureImporter(Assimp::Importer& importer)
     importer.SetPropertyInteger(AI_CONFIG_PP_LBW_MAX_WEIGHTS, 4);
     importer.SetPropertyFloat(AI_CONFIG_PP_GSN_MAX_SMOOTHING_ANGLE, 80.0f);
 
-    constexpr auto ppSteps = aiProcess_GlobalScale |
-                             aiProcess_CalcTangentSpace |
-                             aiProcess_JoinIdenticalVertices |
-                             aiProcess_ImproveCacheLocality |
-                             aiProcess_GenSmoothNormals |
-                             aiProcess_LimitBoneWeights |
-                             aiProcess_RemoveRedundantMaterials |
-                              //aiProcess_FixInfacingNormals | // Causes issues with backfaces inside the Sponza Atrium model
-                             aiProcess_SplitLargeMeshes |
-                             aiProcess_FindInstances |
-                             aiProcess_Triangulate |
-                             aiProcess_GenUVCoords |
-                             aiProcess_SortByPType |
-                             aiProcess_FindDegenerates |
-                             aiProcess_FindInvalidData |
-                             (Config::Build::IS_DEBUG_BUILD ? aiProcess_ValidateDataStructure : 0) |
-                             aiProcess_OptimizeMeshes |
-                             aiProcess_GenBoundingBoxes |
-                             aiProcess_TransformUVCoords;// Preprocess UV transformations (scaling, translation ...)
+    constexpr auto assimpFlag = []( const aiPostProcessSteps step ) noexcept -> U32
+    {
+        return static_cast<U32>( step );
+    };
 
-    return to_U32(ppSteps);
+    // GenBoundingBoxes sets bit 31, so convert each flag before combining to avoid a signed mask on MSVC.
+    constexpr U32 ppSteps = assimpFlag( aiProcess_GlobalScale ) |
+                            assimpFlag( aiProcess_CalcTangentSpace ) |
+                            assimpFlag( aiProcess_JoinIdenticalVertices ) |
+                            assimpFlag( aiProcess_ImproveCacheLocality ) |
+                            assimpFlag( aiProcess_GenSmoothNormals ) |
+                            assimpFlag( aiProcess_LimitBoneWeights ) |
+                            assimpFlag( aiProcess_RemoveRedundantMaterials ) |
+                             //assimpFlag( aiProcess_FixInfacingNormals ) | // Causes issues with backfaces inside the Sponza Atrium model
+                            assimpFlag( aiProcess_SplitLargeMeshes ) |
+                            assimpFlag( aiProcess_FindInstances ) |
+                            assimpFlag( aiProcess_Triangulate ) |
+                            assimpFlag( aiProcess_GenUVCoords ) |
+                            assimpFlag( aiProcess_SortByPType ) |
+                            assimpFlag( aiProcess_FindDegenerates ) |
+                            assimpFlag( aiProcess_FindInvalidData ) |
+                            ( Config::Build::IS_DEBUG_BUILD ? assimpFlag( aiProcess_ValidateDataStructure ) : 0u ) |
+                            assimpFlag( aiProcess_OptimizeMeshes ) |
+                            assimpFlag( aiProcess_GenBoundingBoxes ) |
+                            assimpFlag( aiProcess_TransformUVCoords );// Preprocess UV transformations (scaling, translation ...)
+
+    return ppSteps;
 }
 
 bool Load(PlatformContext& context, Import::ImportData& target)

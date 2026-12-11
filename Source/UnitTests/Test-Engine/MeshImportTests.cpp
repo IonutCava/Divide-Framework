@@ -16,10 +16,20 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 
 #include <assimp/Importer.hpp>
+#include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
 namespace Divide
 {
+    TEST_CASE( "Importer configuration preserves the high Assimp post-process flag", "[mesh_import]" )
+    {
+        Assimp::Importer importer;
+        const U32 steps = DVDConverter::ConfigureImporter( importer );
+        const U32 boundingBoxFlag = static_cast<U32>( aiProcess_GenBoundingBoxes );
+
+        CHECK( (steps & boundingBoxFlag) == boundingBoxFlag );
+    }
+
     TEST_CASE( "Triangle extraction respects partition offsets and triangle-list counts", "[mesh_import]" )
     {
         const vector<U32> indices{ 0u, 1u, 2u, 4u, 5u, 6u, 6u, 5u, 7u };
