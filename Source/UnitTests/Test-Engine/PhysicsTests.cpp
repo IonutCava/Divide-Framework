@@ -1541,12 +1541,16 @@ namespace Divide
                 CharacterSetup setup{};
                 setup._boxes = { CharacterGround() };
                 setup._ticks = 10u;
+                setup._nodeBackedQuery = true;
                 const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._bodiesAdded == 1);
                 CHECK(result._bodiesLeftBehind == 0);
                 CHECK(result._charactersCounted == 1u);
                 CHECK(result._rayHitsCharacter);
+                CHECK(result._publicRayQueryExecuted);
+                CHECK(result._queryNodeGUID != -1);
+                CHECK(result._queryHitGUID == result._queryNodeGUID);
                 // The inner body is the shape at 90% size about its centre, so its top is 95% of the height
                 CHECK(result._rayHitHeight == Catch::Approx(0.95f * Config::Physics::DEFAULT_CHARACTER_HEIGHT).margin(0.05f));
             }

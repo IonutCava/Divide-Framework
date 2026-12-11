@@ -248,6 +248,7 @@ namespace Divide
             bool _changeSettings = false;
             bool _teleport = false;
             bool _water = false;
+            bool _nodeBackedQuery = false;
             /// The character gets a stand-in scene node: pose sync before and write-back after every tick
             bool _sceneNode = false;
             /// With _sceneNode, the node is a child of the first kinematic box and moves with it
@@ -293,9 +294,12 @@ namespace Divide
             U32 _charactersCounted = 0u;
             /// Teleports caused by the stand-in scene node's pose
             U32 _nodeTeleports = 0u;
+            I64 _queryNodeGUID = -1;
+            I64 _queryHitGUID = -1;
             CharacterGroundState _groundState = CharacterGroundState::COUNT;
             /// The downward ray's first hit resolved to the character
             bool _rayHitsCharacter = false;
+            bool _publicRayQueryExecuted = false;
             bool _teleported = false;
             bool _shapeChangeRejected = false;
             bool _valid = false;

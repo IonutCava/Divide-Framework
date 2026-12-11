@@ -5054,8 +5054,28 @@ namespace Divide
         JPH::BodyInterface& bodies = backend._physicsSystem->GetBodyInterface();
         vector<JPH::BodyID> boxIDs;
         U32 waterSlot = U32_MAX;
+        std::unique_ptr<SceneNode> querySceneNode;
         ECS::ECSEngine engine;
-        const ECS::EntityId entityId = engine.GetEntityManager()->CreateEntity<TickPoseHarnessEntity>();
+        SceneGraphNodeDescriptor queryNodeDescriptor{};
+        SceneGraphNode* queryNode = nullptr;
+        if (setup._nodeBackedQuery)
+        {
+            ResourceDescriptorBase querySceneNodeDescriptor{ "CharacterRayQuerySceneNode" };
+            querySceneNode = std::make_unique<SceneNode>(querySceneNodeDescriptor, SceneNodeType::TYPE_TRANSFORM, 0u);
+            queryNodeDescriptor._name = "CharacterRayQueryNode";
+            queryNodeDescriptor._nodeHandle._handle = Handle<SceneNode>{ ._generation = 0u, ._index = 0u };
+            queryNodeDescriptor._nodeHandle._nodePtr = querySceneNode.get();
+            queryNodeDescriptor._nodeHandle._type = SceneNodeType::TYPE_TRANSFORM;
+            queryNodeDescriptor._nodeHandle._deleter = [] {};
+            queryNodeDescriptor._serialize = false;
+        }
+        const ECS::EntityId entityId = setup._nodeBackedQuery
+            ? engine.GetEntityManager()->CreateEntity<SceneGraphNode>(backend.context(), nullptr, queryNodeDescriptor)
+            : engine.GetEntityManager()->CreateEntity<TickPoseHarnessEntity>();
+        if (setup._nodeBackedQuery)
+        {
+            queryNode = static_cast<SceneGraphNode*>(engine.GetEntityManager()->GetEntity(entityId));
+        }
         std::unique_ptr<PhysicsCharacterJolt> character;
         SCOPE_EXIT
         {
@@ -5108,7 +5128,7 @@ namespace Divide
             backend._waterVolumes.setActive(waterSlot, true);
         }
 
-        auto* controller = engine.GetComponentManager()->AddComponent<CharacterControllerComponent>(entityId, nullptr, backend.context());
+        auto* controller = engine.GetComponentManager()->AddComponent<CharacterControllerComponent>(entityId, queryNode, backend.context());
         if (controller == nullptr)
         {
             return {};
@@ -5250,6 +5270,22 @@ namespace Divide
         {
             result._rayHitHeight = to_F32(ray.GetPointOnRay(hit.mFraction).GetY());
             result._rayHitsCharacter = CharacterFromUserData(bodies.GetUserData(hit.mBodyID)) == character.get();
+        }
+        if (queryNode != nullptr)
+        {
+            Ray sceneRay{};
+            sceneRay._origin = { feet.x, feet.y + 20.f, feet.z, 1.f };
+            sceneRay._direction = { 0.f, -1.f, 0.f, 0.f };
+            PhysicsRayQueryScratch scratch;
+            vector<SGNRayResult> sceneHits;
+            result._publicRayQueryExecuted = backend.intersect(sceneRay, { 0.f, 40.f }, sceneHits, scratch) == PhysicsQueryStatus::EXECUTED;
+            result._queryNodeGUID = queryNode->getGUID();
+            const auto nodeHit = std::find_if(sceneHits.begin(), sceneHits.end(),
+                                              [&](const SGNRayResult& sceneHit) { return sceneHit.sgnGUID == result._queryNodeGUID; });
+            if (nodeHit != sceneHits.end())
+            {
+                result._queryHitGUID = nodeHit->sgnGUID;
+            }
         }
 
         result._finalPosition = feet;
