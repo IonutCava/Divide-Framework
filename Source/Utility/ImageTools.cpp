@@ -1437,10 +1437,10 @@ bool ImageData::decodeSource( const std::span<const U8> source, const ImportOpti
             case STBI_rgb_alpha  : pixelLayout = STBIR_RGBA;     break;
         };
 
-        // Expanded grey-plus-alpha data filters each channel independently, as its two-channel source did
+        // Expanded grey-plus-alpha data filters without alpha weighting; unlike STBIR_4CHANNEL, sRGB resizes keep its alpha linear
         if ( expandGreyAlpha && !options._alphaChannelTransparency )
         {
-            pixelLayout = STBIR_4CHANNEL;
+            pixelLayout = STBIR_RGBA_NO_AW;
         }
 
         if ( data16Bit != nullptr)
