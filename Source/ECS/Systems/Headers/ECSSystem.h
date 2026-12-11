@@ -90,6 +90,7 @@ namespace Divide {
 
         ECSSerializer<T, U> _serializer;
         vector<U*> _componentCache;
+        U64 _componentsGeneration{ U64_MAX };
 
     };
 

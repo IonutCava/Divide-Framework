@@ -393,7 +393,9 @@ map), `loadFromFile` builds levels 1 and below with
 `ImageTools::GenerateLowerMips`, which filters exactly as `CompressMipChain`
 does, including the alpha-coverage step. Later layers of an array follow the
 first layer, so every layer has the same mip count. A grey-plus-alpha source
-loads as grey, grey, grey, alpha, the layout of its cached copy. Both GPU backends generate only the levels an
+loads as grey, grey, grey, alpha, the layout of its cached copy. When its alpha
+holds data, a reference-size resize filters it without alpha weighting and
+keeps alpha linear in sRGB images (`STBIR_RGBA_NO_AW`). Both GPU backends generate only the levels an
 upload leaves missing and keep a supplied full chain, so alpha-tested foliage
 keeps its coverage at a distance on every load path. The
 cost is CPU filtering on the loading thread for those images only; see the

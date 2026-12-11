@@ -188,7 +188,7 @@ namespace Divide
         return pushConstants;
     }
 
-    Editor::Editor( PlatformContext& context, const ImGuiStyleEnum theme )
+    Editor::Editor( PlatformContext& context, const I32 theme )
         : PlatformContextComponent( context )
         , FrameListener( "Editor", context.kernel().frameListenerMgr(), 9999 )
         , _editorUpdateTimer( Time::ADD_TIMER( "Editor Update Timer" ) )
@@ -229,7 +229,7 @@ namespace Divide
         }
     }
 
-    void Editor::createFontTexture(ImGuiIO& io, const F32 DPIScaleFactor )
+    void Editor::createFontTexture(ImGuiIO& io)
     {
         constexpr F32 fontSize = 13.f;
         constexpr F32 fontSizeBold = 16.f;
@@ -241,7 +241,7 @@ namespace Divide
         ImFontConfig font_cfg;
         font_cfg.OversampleH = font_cfg.OversampleV = 1;
         font_cfg.PixelSnapH = true;
-        font_cfg.SizePixels = fontSize * DPIScaleFactor;
+        font_cfg.SizePixels = fontSize;
         font_cfg.EllipsisChar = (ImWchar)0x0085;
         font_cfg.GlyphOffset.y = 1.0f * IM_TRUNC( font_cfg.SizePixels / fontSize ); // Add +1 offset per fontSize units
         ImFormatString( font_cfg.Name,
@@ -251,20 +251,20 @@ namespace Divide
                         (int)font_cfg.SizePixels );
 
         io.Fonts->Clear();
-        io.Fonts->AddFontFromFileTTF( textFontPath.c_str(), fontSize * DPIScaleFactor, &font_cfg );
+        io.Fonts->AddFontFromFileTTF( textFontPath.c_str(), fontSize, &font_cfg );
 
         font_cfg.MergeMode = true;
-        font_cfg.SizePixels = iconSize * DPIScaleFactor;
+        font_cfg.SizePixels = iconSize;
         font_cfg.GlyphOffset.y = 1.0f * IM_TRUNC( font_cfg.SizePixels / iconSize ); // Add +1 offset per 16 units
 
         static const ImWchar icons_ranges[] = { ICON_MIN_FK, ICON_MAX_FK, 0 };
-        io.Fonts->AddFontFromFileTTF( iconFontPath.c_str(), iconSize * DPIScaleFactor, &font_cfg, icons_ranges );
+        io.Fonts->AddFontFromFileTTF( iconFontPath.c_str(), iconSize, &font_cfg, icons_ranges );
 
         font_cfg.MergeMode = false;
-        font_cfg.SizePixels = fontSizeBold * DPIScaleFactor;
+        font_cfg.SizePixels = fontSizeBold;
         font_cfg.GlyphOffset.y = 0.f; // 1.0f * IM_TRUNC(font_cfg.SizePixels / fontSizeBold);  // Add +1
         // offset per fontSize units
-        io.Fonts->AddFontFromFileTTF( textFontBoldPath.c_str(), fontSizeBold * DPIScaleFactor, &font_cfg );
+        io.Fonts->AddFontFromFileTTF( textFontBoldPath.c_str(), fontSizeBold, &font_cfg );
 
         io.Fonts->TexDesiredFormat = ImTextureFormat_RGBA32;
     }
@@ -471,6 +471,7 @@ namespace Divide
 
         ImGuiContext*& editorContext = _imguiContexts[to_base(ImGuiContextType::Editor)];
         editorContext = ImGui::CreateContext();
+        editorContext->Style.FontScaleDpi = mainMonitor.dpi / PlatformDefaultDPI();
 
         ImGuiPlatformIO& platform_io = editorContext->PlatformIO;
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
@@ -482,7 +483,7 @@ namespace Divide
             }
             io.IniFilename = nullptr;
         }
-        createFontTexture(io, mainMonitor.dpi / PlatformDefaultDPI());
+        createFontTexture(io);
         initBasicImGUIState( io, platform_io, true, _imguiStringBuffers[to_base(ImGuiContextType::Editor)] );
         editorContext->Viewports[0]->PlatformHandle = _mainWindow;
 
@@ -773,6 +774,7 @@ namespace Divide
 
         ImGuiContext*& gizmoContext = _imguiContexts[to_base( ImGuiContextType::Gizmo )];
         gizmoContext = ImGui::CreateContext( io.Fonts );
+        gizmoContext->Style.FontScaleDpi = editorContext->Style.FontScaleDpi;
         if ( RenderSmokeTest::Enabled() )
         {
             gizmoContext->IO.IniFilename = nullptr;
@@ -861,7 +863,7 @@ namespace Divide
         _nodePreviewRTHandle = _context.gfx().renderTargetPool().allocateRT( editorDesc );
 
         PushImGuiContext(editorContext);
-        ImGui::ResetStyle(_currentTheme);
+        Util::ApplyEditorTheme(_currentTheme);
         
         if ( loadFromXML() )
         {
@@ -1447,10 +1449,12 @@ namespace Divide
 
         if ( _queuedDPIValue >= 0.f )
         {
-            createFontTexture(ctx->IO, _queuedDPIValue );
-            ctx->Style.ScaleAllSizes(_queuedDPIValue);
+            // Fonts are rasterised on demand at the scaled size, so only the style needs rebuilding.
+            ScopedImGuiContext dpiCtxSwitch(ctx);
+            ctx->Style.FontScaleDpi = _queuedDPIValue;
+            Util::ApplyEditorTheme(_currentTheme);
+            _imguiContexts[to_base( ImGuiContextType::Gizmo )]->Style.FontScaleDpi = _queuedDPIValue;
             _queuedDPIValue = -1.f;
-
         }
 
         ScopedImGuiContext ctxSwitch(ctx);
@@ -2026,6 +2030,34 @@ namespace Divide
         }
 
         return true;
+    }
+
+    void Editor::onLockedOutMouseMoved(Input::MouseMoveEvent& argInOut)
+    {
+        remapAbsolutePosition(argInOut);
+    }
+
+    void Editor::onLockedOutMouseButton(Input::MouseButtonEvent& argInOut)
+    {
+        remapAbsolutePosition(argInOut);
+
+        // ImGui saw the press before the lock started; without the release it drops the next press as a duplicate.
+        if ( argInOut.pressedState() != Input::InputState::RELEASED )
+        {
+            return;
+        }
+
+        for ( size_t i = 0; i < g_editorButtons.size(); ++i )
+        {
+            if ( argInOut.button() == g_editorButtons[i] )
+            {
+                for ( ImGuiContext* ctx : _imguiContexts )
+                {
+                    ctx->IO.AddMouseButtonEvent( to_I32( i ), false );
+                }
+                break;
+            }
+        }
     }
 
     bool Editor::onMouseMovedInternal( Input::MouseMoveEvent& argInOut)
@@ -2755,7 +2787,7 @@ namespace Divide
             }
 
             ImGui::Separator();
-            if ( ImGui::Button( "Cancel", ImVec2( 120, 0 ) ) )
+            if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
             {
                 ImGui::CloseCurrentPopup();
                 showModal = false;
@@ -2764,7 +2796,7 @@ namespace Divide
 
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
-            if ( ImGui::Button( "Yes", ImVec2( 120, 0 ) ) )
+            if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
             {
                 ImGui::CloseCurrentPopup();
                 showModal = false;
@@ -2960,7 +2992,7 @@ namespace Divide
 
         pt.ensureChild("editor").ensureChild("showMemEditor").setValue(_showMemoryEditor);
         pt.ensureChild("editor").ensureChild("showSampleWindow").setValue(_showSampleWindow);
-        pt.ensureChild("editor").ensureChild("themeIndex").setValue(to_I32( _currentTheme ));
+        pt.ensureChild("editor").ensureChild("themeIndex").setValue( _currentTheme );
         pt.ensureChild("editor").ensureChild("textEditor").setText(_externalTextEditorPath.string());
         pt.ensureChild("editor").ensureChild("lastOpenSceneName").setText(_lastOpenSceneName);
         pt.ensureChild("editor").ensureChild("grid").setAttribute("enabled_scene", infiniteGridEnabledScene());
@@ -3024,8 +3056,9 @@ namespace Divide
             const XML::Node pt = document.root();
             _showMemoryEditor = pt.child("editor").child("showMemEditor").value(false);
             _showSampleWindow = pt.child("editor").child("showSampleWindow").value(false);
-            _currentTheme = static_cast<ImGuiStyleEnum>(pt.child("editor").child("themeIndex").value(to_I32( _currentTheme )));
-            ImGui::ResetStyle( _currentTheme );
+            const I32 savedTheme = pt.child("editor").child("themeIndex").value( _currentTheme );
+            _currentTheme = savedTheme >= 0 && savedTheme < EditorTheme::COUNT ? savedTheme : EditorTheme::DIVIDE_DARK;
+            Util::ApplyEditorTheme( _currentTheme );
             _externalTextEditorPath = ResourcePath { pt.child("editor").child("textEditor").textOr("notepad") };
             if ( _lastOpenSceneName == string{ pt.child("editor").child("lastOpenSceneName").textOr("") } )
             {
