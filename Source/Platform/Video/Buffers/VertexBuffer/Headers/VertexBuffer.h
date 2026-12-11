@@ -134,6 +134,10 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
     void modifyColourValue(const U32 index, const Colour newValue);
     [[nodiscard]] const vector<Colour>& getColours() const noexcept;
 
+    /// The second UV set (glTF TEXCOORD_1). The first value gives every vertex one; the others start at zero
+    void modifyTexCoord1Value(const U32 index, const float2 newValue);
+    [[nodiscard]] const vector<float2>& getTexCoords1() const noexcept;
+
     void modifyNormalValue(const U32 index, const float3& newValue);
 
     void modifyNormalValue(const U32 index, const F32 x, const F32 y, const F32 z);
@@ -175,8 +179,10 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
     [[nodiscard]] AttributeMap generateAttributeMap() const;
     /// The interleaved layout of the given attributes, in a single vertex binding
     [[nodiscard]] static AttributeMap GenerateAttributeMap(const AttributeFlags& usedAttributes);
-    /// Interleaves the given attributes of every vertex into dataOut. When colours are used, coloursIn holds one per vertex
-    [[nodiscard]] static bool PackVertices(const vector<Vertex>& dataIn, const vector<Colour>& coloursIn, const AttributeFlags& usedAttributes, Byte* dataOut, size_t dataOutBufferLength);
+    /// Interleaves the given attributes of every vertex into dataOut. When colours or the second UV set are used, coloursIn
+    /// and texCoords1In hold one value per vertex
+    [[nodiscard]] static bool PackVertices(const vector<Vertex>& dataIn, const vector<Colour>& coloursIn, const vector<float2>& texCoords1In,
+                                           const AttributeFlags& usedAttributes, Byte* dataOut, size_t dataOutBufferLength);
 
     void reset();
 
@@ -206,6 +212,8 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
     vector<Vertex> _data;
     /// Empty, or one entry per vertex in _data
     vector<Colour> _colours;
+    /// Empty, or one entry per vertex in _data
+    vector<float2> _texCoords1;
     /// Used for creating an "IB". If it's empty, then an outside source should provide the indices
     vector<U32> _indices;
     vector<U16> _smallIndicesBuffer;

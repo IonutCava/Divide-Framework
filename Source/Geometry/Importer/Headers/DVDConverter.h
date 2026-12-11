@@ -110,6 +110,9 @@ namespace DVDConverter {
         [[nodiscard]] BoneBindingStatus RegisterBoneBinding( Bone& bone, const mat4<F32>& offset,
                                                              U16& nextBoneIndex ) noexcept;
 
+        /// Points a texture at the first UV set when the mesh lacks the set it samples or the engine does not support it
+        void ResolveUVSets(const aiMesh* source, Import::MaterialData& material);
+
         void LoadSubMeshGeometry(const aiMesh* source, 
                                  Import::SubMeshData& subMeshData,
                                  Import::ImportData& target);
