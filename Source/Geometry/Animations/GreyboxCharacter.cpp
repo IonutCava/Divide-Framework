@@ -10,8 +10,6 @@ namespace Divide::Animation
     namespace
     {
         constexpr F32 PI = 3.14159265358979f;
-        constexpr F32 BIND_JITTER_RADIANS = 0.08f;
-        constexpr F32 BONE_HALF_WIDTH = 0.04f;
         constexpr I32 SCENE_ROOT = -1;
 
         /// SplitMix64, so results do not depend on the standard library's distributions
@@ -61,7 +59,10 @@ namespace Divide::Animation
 
         [[nodiscard]] quatf Jitter( GreyboxRandom& random ) noexcept
         {
-            return AxisAngle( random.direction(), random.range( -BIND_JITTER_RADIANS, BIND_JITTER_RADIANS ) );
+            const float3 axis = random.direction();
+            const F32 radians = random.range( -Config::Animation::GREYBOX_BIND_JITTER_RADIANS,
+                                              Config::Animation::GREYBOX_BIND_JITTER_RADIANS );
+            return AxisAngle( axis, radians );
         }
 
         I32 AddChain( vector<BoneSpec>& specs, GreyboxRandom& random, const char* prefix, const I32 parent, const U16 count,
@@ -94,7 +95,9 @@ namespace Divide::Animation
                 constexpr F32 CORNERS[4][2] = { { -1.f, -1.f }, { 1.f, -1.f }, { 1.f, 1.f }, { -1.f, 1.f } };
                 for ( const auto& corner : CORNERS )
                 {
-                    const float3 local{ corner[0] * BONE_HALF_WIDTH, along * spec._length, corner[1] * BONE_HALF_WIDTH };
+                    const float3 local{ corner[0] * Config::Animation::GREYBOX_BONE_HALF_WIDTH,
+                                        along * spec._length,
+                                        corner[1] * Config::Animation::GREYBOX_BONE_HALF_WIDTH };
                     character._positions.push_back( bindGlobal * local );
                     if ( parentWeight > 0u )
                     {
@@ -138,14 +141,16 @@ namespace Divide::Animation
 
         [[nodiscard]] std::unique_ptr<AnimEvaluator> BuildGreyboxClip( const vector<BoneSpec>& specs, const GreyboxCharacterDescriptor& descriptor, const U8 clipIndex, GreyboxRandom& random )
         {
-            const U32 keyIntervals = std::max( 1u, to_U32( std::lround( descriptor._clipDurationSeconds * descriptor._keyRateHz ) ) );
-            const U32 keyCount = keyIntervals + 1u;
+            const D64 durationTicks = to_D64( descriptor._clipDurationSeconds ) * to_D64( descriptor._keyRateHz );
+            const U32 wholeKeyIntervals = to_U32( std::floor( durationTicks ) );
+            const bool durationEndsOnGrid = to_D64( wholeKeyIntervals ) == durationTicks;
+            const U32 keyCount = wholeKeyIntervals + 1u + (durationEndsOnGrid ? 0u : 1u);
             const F32 cycles = to_F32( 1u + clipIndex % 3u );
 
             aiAnimation animation;
             animation.mName = aiString( Util::StringFormat( "greybox_clip_{}", clipIndex ).c_str() );
             animation.mTicksPerSecond = descriptor._keyRateHz;
-            animation.mDuration = to_D64( keyIntervals );
+            animation.mDuration = durationTicks;
             const auto hasChannel = [&]( const size_t bone ) noexcept
             {
                 return !descriptor._partialClips || clipIndex % 2u == 0u || bone % 4u != 3u;
@@ -156,7 +161,7 @@ namespace Divide::Animation
             {
                 animation.mNumChannels += hasChannel( b ) ? 1u : 0u;
             }
-            animation.mChannels = new aiNodeAnim*[animation.mNumChannels];
+            animation.mChannels = new aiNodeAnim*[animation.mNumChannels]{};
 
             U32 channelIndex = 0u;
             for ( size_t b = 0u; b < specs.size(); ++b )
@@ -186,8 +191,9 @@ namespace Divide::Animation
 
                 for ( U32 k = 0u; k < keyCount; ++k )
                 {
-                    const D64 time = to_D64( k );
-                    const F32 wave = std::sin( 2.f * PI * cycles * to_F32( k ) / keyIntervals + phase );
+                    const D64 time = k == keyCount - 1u ? durationTicks : to_D64( k );
+                    const F32 progress = to_F32( time / durationTicks );
+                    const F32 wave = std::sin( 2.f * PI * cycles * progress + phase );
 
                     channel->mRotationKeys[k] = aiQuatKey( time, ToAssimp( NormalizedRotation( spec._bind._rotation * AxisAngle( axis, amplitude * wave ) ) ) );
                     if ( k < channel->mNumPositionKeys )
@@ -208,6 +214,26 @@ namespace Divide::Animation
 
     GreyboxCharacter BuildGreyboxCharacter( const GreyboxCharacterDescriptor& descriptor )
     {
+        if ( !std::isfinite( descriptor._clipDurationSeconds ) || descriptor._clipDurationSeconds <= 0.f )
+        {
+            Console::errorfn( "GreyboxCharacter: clip duration must be finite and positive." );
+            return {};
+        }
+        if ( !std::isfinite( descriptor._keyRateHz ) || descriptor._keyRateHz <= 0.f )
+        {
+            Console::errorfn( "GreyboxCharacter: key rate must be finite and positive." );
+            return {};
+        }
+
+        const D64 durationTicks = to_D64( descriptor._clipDurationSeconds ) * to_D64( descriptor._keyRateHz );
+        if ( !std::isfinite( durationTicks ) ||
+             durationTicks > to_D64( Config::Animation::MAX_GREYBOX_CLIP_KEY_COUNT - 1u ) )
+        {
+            Console::errorfn( "GreyboxCharacter: clip duration requires more than {} keys per channel.",
+                              Config::Animation::MAX_GREYBOX_CLIP_KEY_COUNT );
+            return {};
+        }
+
         GreyboxRandom random( descriptor._seed );
 
         const U16 jointCount = std::clamp( descriptor._jointCount, GreyboxCharacterDescriptor::MIN_JOINTS, to_U16( Config::MAX_BONE_COUNT_PER_NODE ) );

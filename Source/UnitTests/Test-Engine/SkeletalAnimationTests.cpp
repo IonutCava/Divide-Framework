@@ -258,6 +258,64 @@ namespace Divide
         CHECK( clip.duration() == descriptor._clipDurationSeconds );
     }
 
+    TEST_CASE( "Greybox clips validate descriptor limits and preserve their requested duration", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        GreyboxCharacterDescriptor descriptor{};
+        descriptor._clipCount = 1u;
+        const GreyboxCharacter alignedCharacter = BuildGreyboxCharacter( descriptor );
+        REQUIRE( alignedCharacter._clips.size() == 1u );
+        const AnimEvaluator& alignedClip = *alignedCharacter._clips.front();
+        REQUIRE( !alignedClip.channels().empty() );
+        const vector<aiQuatKey>& alignedKeys = alignedClip.channels().front()._rotationKeys;
+        REQUIRE( alignedKeys.size() == 61u );
+        CHECK( alignedKeys.back().mTime == 60.0 );
+
+        descriptor._keyRateHz = 0.f;
+        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
+        descriptor._keyRateHz = -1.f;
+        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
+        descriptor._keyRateHz = std::numeric_limits<F32>::quiet_NaN();
+        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
+        descriptor._keyRateHz = std::numeric_limits<F32>::infinity();
+        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
+
+        descriptor._keyRateHz = 30.f;
+        descriptor._clipDurationSeconds = 0.f;
+        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
+        descriptor._clipDurationSeconds = -1.f;
+        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
+        descriptor._clipDurationSeconds = std::numeric_limits<F32>::quiet_NaN();
+        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
+        descriptor._clipDurationSeconds = std::numeric_limits<F32>::infinity();
+        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
+
+        descriptor._keyRateHz = 1.f;
+        descriptor._clipDurationSeconds = to_F32( Config::Animation::MAX_GREYBOX_CLIP_KEY_COUNT );
+        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
+
+        descriptor._clipDurationSeconds = 1.02f;
+        descriptor._keyRateHz = 24.f;
+        const GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
+        REQUIRE( character._clips.size() == 1u );
+        const AnimEvaluator& clip = *character._clips.front();
+        REQUIRE( !clip.channels().empty() );
+        const vector<aiQuatKey>& rotationKeys = clip.channels().front()._rotationKeys;
+        REQUIRE( rotationKeys.size() == 26u );
+        CHECK( rotationKeys[24].mTime == 24.0 );
+        CHECK( rotationKeys.back().mTime == to_D64( descriptor._clipDurationSeconds ) * to_D64( descriptor._keyRateHz ) );
+        CHECK( clip.duration() == rotationKeys.back().mTime );
+        CHECK( DetectKeyGridRate( clip ) == descriptor._keyRateHz );
+
+        const Skeleton skeleton = BuildGreyboxSkeleton( character );
+        AnimationClip sampledClip;
+        REQUIRE( BuildClip( skeleton, clip, sampledClip ) );
+        CHECK( sampledClip.sampleRate() == 48.f );
+        CHECK( sampledClip.duration() == descriptor._clipDurationSeconds );
+    }
+
     TEST_CASE( "A duration between grid points keeps samples on the key grid", "[animation]" )
     {
         platformInitRunListener::PlatformInit();

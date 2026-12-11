@@ -206,6 +206,12 @@ namespace Animation
     constexpr F32 MIN_SAMPLE_RATE_HZ = 30.f;
     /// Highest clip sample rate; denser key grids are divided down to this or below
     constexpr F32 MAX_SAMPLE_RATE_HZ = 60.f;
+    /// Maximum bind-pose rotation perturbation for generated fixture characters
+    constexpr F32 GREYBOX_BIND_JITTER_RADIANS = 0.08f;
+    /// Half-width of generated fixture bones
+    constexpr F32 GREYBOX_BONE_HALF_WIDTH = 0.04f;
+    /// Maximum number of keys per generated greybox channel
+    constexpr U32 MAX_GREYBOX_CLIP_KEY_COUNT = 1024u;
 } // namespace Animation
 
 namespace Camera

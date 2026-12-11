@@ -37,8 +37,9 @@ namespace Divide::Animation
         U16 _skinnedJointCount{ 0u };
     };
 
-    /// Seeded, so the same descriptor gives the same character. The tree has an unskinned scene root above
-    /// "root", a spine whose last joint is "head", two legs, two arms and one unskinned, unanimated helper leaf.
+    /// Seeded, so the same descriptor gives the same character. Invalid duration, key rate, or key count is logged
+    /// and returns an empty character. The tree has an unskinned scene root above "root", a spine whose last joint
+    /// is "head", two legs, two arms and one unskinned, unanimated helper leaf.
     [[nodiscard]] GreyboxCharacter BuildGreyboxCharacter( const GreyboxCharacterDescriptor& descriptor );
 
 } // namespace Divide::Animation

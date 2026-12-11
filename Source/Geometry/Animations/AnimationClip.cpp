@@ -11,10 +11,18 @@ namespace Divide::Animation
         constexpr D64 SAMPLE_COUNT_TOLERANCE = 1e-4;
         constexpr F32 UNIT_SCALE_TOLERANCE = 1e-4f;
 
+        /// A shorter terminal span ends the clip; it does not change the regular key grid.
         template<typename Key>
-        void CollectSmallestGap( const vector<Key>& keys, D64& smallestGap )
+        [[nodiscard]] bool HasTerminalDurationKey( const vector<Key>& keys, const D64 durationTicks )
         {
-            for ( size_t i = 1u; i < keys.size(); ++i )
+            return keys.size() > 2u && std::abs( keys.back().mTime - durationTicks ) <= GRID_TOLERANCE;
+        }
+
+        template<typename Key>
+        void CollectSmallestGap( const vector<Key>& keys, const D64 durationTicks, D64& smallestGap )
+        {
+            const size_t keyCount = keys.size() - (HasTerminalDurationKey( keys, durationTicks ) ? 1u : 0u);
+            for ( size_t i = 1u; i < keyCount; ++i )
             {
                 const D64 gap = keys[i].mTime - keys[i - 1u].mTime;
                 if ( gap > 0.0 )
@@ -25,10 +33,12 @@ namespace Divide::Animation
         }
 
         template<typename Key>
-        [[nodiscard]] bool KeysOnGrid( const vector<Key>& keys, const D64 gridStep )
+        [[nodiscard]] bool KeysOnGrid( const vector<Key>& keys, const D64 gridStep, const D64 durationTicks )
         {
-            for ( const Key& key : keys )
+            const size_t keyCount = keys.size() - (HasTerminalDurationKey( keys, durationTicks ) ? 1u : 0u);
+            for ( size_t i = 0u; i < keyCount; ++i )
             {
+                const Key& key = keys[i];
                 const D64 steps = key.mTime / gridStep;
                 if ( std::abs( steps - std::round( steps ) ) > GRID_TOLERANCE )
                 {
@@ -122,6 +132,7 @@ namespace Divide::Animation
     F32 DetectKeyGridRate( const AnimEvaluator& source ) noexcept
     {
         const D64 ticksPerSecond = source.ticksPerSecond();
+        const D64 durationTicks = source.duration();
         if ( ticksPerSecond <= 0.0 )
         {
             return 0.f;
@@ -130,9 +141,9 @@ namespace Divide::Animation
         D64 smallestGap = std::numeric_limits<D64>::max();
         for ( const AnimationChannel& channel : source.channels() )
         {
-            CollectSmallestGap( channel._positionKeys, smallestGap );
-            CollectSmallestGap( channel._rotationKeys, smallestGap );
-            CollectSmallestGap( channel._scalingKeys, smallestGap );
+            CollectSmallestGap( channel._positionKeys, durationTicks, smallestGap );
+            CollectSmallestGap( channel._rotationKeys, durationTicks, smallestGap );
+            CollectSmallestGap( channel._scalingKeys, durationTicks, smallestGap );
         }
 
         if ( smallestGap == std::numeric_limits<D64>::max() )
@@ -142,9 +153,9 @@ namespace Divide::Animation
 
         for ( const AnimationChannel& channel : source.channels() )
         {
-            if ( !KeysOnGrid( channel._positionKeys, smallestGap ) ||
-                 !KeysOnGrid( channel._rotationKeys, smallestGap ) ||
-                 !KeysOnGrid( channel._scalingKeys, smallestGap ) )
+            if ( !KeysOnGrid( channel._positionKeys, smallestGap, durationTicks ) ||
+                 !KeysOnGrid( channel._rotationKeys, smallestGap, durationTicks ) ||
+                 !KeysOnGrid( channel._scalingKeys, smallestGap, durationTicks ) )
             {
                 return 0.f;
             }

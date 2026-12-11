@@ -15,7 +15,7 @@ namespace Divide::Animation
 {
     class AnimationClip;
 
-    /// Returns the rate of the regular grid every key lies on, or 0 if the keys lie on no grid
+    /// Returns the regular key grid rate; a terminal key at the clip duration may be off-grid. Returns 0 if no grid is found.
     [[nodiscard]] F32 DetectKeyGridRate( const AnimEvaluator& source ) noexcept;
     /// Applies the sample rate rule in docs/architecture/animation.md to a key grid rate (0 means no grid)
     [[nodiscard]] F32 ChooseSampleRate( F32 keyGridRateHz ) noexcept;

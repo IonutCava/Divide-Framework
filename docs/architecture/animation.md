@@ -38,7 +38,7 @@ The new types below are built next to the old data at load and do not change ren
 - `SceneAnimator::init` puts the bind pose back into the `Bone` tree before baking each clip and after the last one. Before, the tree kept the last baked frame: `SceneAnimator::save` wrote it to the animation cache as the bind pose, and a joint one clip animated and the next did not kept the earlier clip's pose for the whole later clip.
 - The `AnimEvaluator` constructor keeps all of a channel's scale keys when any of them is not 1. Before, it dropped each unit key on its own, which stretched the neighbouring keys over its time.
 - `VertexBuffer::PackBoneWeights` renormalizes a vertex's weights and packs them to bytes that sum to exactly 255. Before, each weight was rounded on its own, so a vertex could skin to slightly more or less than its blended position.
-- The geometry cache version (`BYTE_BUFFER_VERSION` in `MeshImporter.cpp`) went up so cached vertices pick up the new weight packing. The animation cache now starts with a signature and the geometry cache version it was written with. A geometry cache whose model has animations is used only when a matching animation cache exists; otherwise the model is imported again. A stale or missing animation cache, including one left by a write interrupted between the two files, therefore causes a reimport instead of loading old bind poses or failing.
+- The geometry cache version (`BYTE_BUFFER_VERSION` in `MeshImporter.cpp`) went up so cached vertices pick up the new weight packing. The animation cache now starts with a signature and the geometry cache version it was written with. A geometry cache whose model has animations is used only when a matching animation cache exists; otherwise the model is imported again. Before reimport saves geometry, it removes the previous animation cache, so an interrupted two-file write cannot pair new vertices with an old skeleton.
 
 ## Pose pipeline
 
@@ -128,7 +128,7 @@ Sample k is at k divided by the sample rate, and the last sample is at the clip 
 
 The sample rate is chosen per clip from its keys. The constants are in `Config::Animation` in `Source/EngineConfig.h`.
 
-1. Find the key grid rate g from the smallest gap between keys of any channel, and check that every key lies on that grid within a small tolerance.
+1. Find the key grid rate g from the smallest gap between keys of any channel, excluding a terminal key at the clip duration when earlier keys establish the regular grid. Check that all regular keys lie on that grid within a small tolerance.
 2. If there is no grid, use `MIN_SAMPLE_RATE_HZ`.
 3. If g is at most `MAX_SAMPLE_RATE_HZ`, use the smallest multiple of g that is at least `MIN_SAMPLE_RATE_HZ`. A 24 Hz clip is sampled at 48 Hz, so every key is a sample.
 4. If g is above `MAX_SAMPLE_RATE_HZ`, divide it by the smallest whole number that brings it to `MAX_SAMPLE_RATE_HZ` or below.
@@ -207,7 +207,7 @@ Implemented. `BuildGreyboxCharacter(descriptor)` builds a skinned test character
 - Clips of sine-wave rotations with whole cycles, so they loop, and optionally animated scale. With `_partialClips`, odd-numbered clips leave every fourth bone without a channel, like an upper-body clip.
 - Seeded randomness only, so the same descriptor gives the same character.
 
-The descriptor sets the seed, joint count, rings per joint, clip count, clip duration, key rate, animated scale and partial clips. The output holds the `Bone` tree, the `AnimEvaluator` clips and the vertex streams, so tests feed it through the same functions as imported models.
+The descriptor sets the seed, joint count, rings per joint, clip count, clip duration, key rate, animated scale and partial clips. Duration and key rate must be finite and positive; generated channels are limited to `Config::Animation::MAX_GREYBOX_CLIP_KEY_COUNT` keys. Invalid descriptors are logged and return an empty character. Regular keys stay on the configured tick grid, with a final key at the requested duration when it falls between ticks. The output holds the `Bone` tree, the `AnimEvaluator` clips and the vertex streams, so tests feed it through the same functions as imported models.
 
 The planned test scene places a few hundred of these characters with different clips and time offsets.
 
@@ -238,7 +238,7 @@ These budgets are targets until step 3 measures the test scene.
 
 - Parent-first order, pruning and the palette mapping.
 - `ToMatrix` and decomposition round trips, and agreement with the import path's matrix.
-- Clip samples equal the channel values at key times, and a duration between grid points keeps samples on the key grid.
+- Clip samples equal the channel values at key times, and off-grid duration endpoints preserve the regular key grid.
 - A reflection stored with different negative axes blends with its decomposed form without collapsing.
 - Baking a clip in `SceneAnimator::init` gives the same frames whether or not another clip was baked before it.
 - The CPU palette equals the old `AnimEvaluator` path at sample times, and stays close between samples.
@@ -249,6 +249,7 @@ These budgets are targets until step 3 measures the test scene.
 - Tag resolution, including the default tag, unknown and pruned names, and names of joints without a hit volume.
 - Reading the tag table from import settings: the default tag, entries, case-insensitive element and attribute names, nameless entries, a missing block, and Bob's shipped settings.
 - Greybox determinism, counts and outward-facing triangles.
+- Greybox descriptor validation, the per-channel key limit and off-grid duration endpoints.
 - A channel without scale keys keeps unit scale over a scaled bind pose.
 - `VertexBuffer::PackBoneWeights` sums to 255 and keeps unused influences at zero.
 

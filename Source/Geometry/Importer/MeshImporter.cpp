@@ -404,6 +404,17 @@ namespace Import
         {
             Console::printfn(LOCALE_STR("MESH_NOT_LOADED_FROM_FILE"), dataOut.modelName());
 
+            const string animationCacheFileName = AnimationCacheFileName( dataOut );
+            const FileError animationCacheDeleteResult =
+                deleteFile( Paths::g_geometryCacheLocation, animationCacheFileName );
+            if ( animationCacheDeleteResult != FileError::NONE &&
+                 animationCacheDeleteResult != FileError::FILE_NOT_FOUND )
+            {
+                Console::errorfn( "Could not remove animation cache '{}' before saving reimported geometry.",
+                                  animationCacheFileName );
+                return false;
+            }
+
             if (DVDConverter::Load(context, dataOut))
             {
                 if (dataOut.saveToFile(context, Paths::g_geometryCacheLocation, cacheName))
