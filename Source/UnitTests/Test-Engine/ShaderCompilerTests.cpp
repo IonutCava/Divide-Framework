@@ -9,6 +9,8 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Core/Headers/Configuration.h"
+#include "Geometry/Material/Headers/Material.h"
+#include "UnitTests/Test-Engine/ConsoleScope.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
@@ -206,52 +208,6 @@ namespace
         }
 
         bool _ownsInitialization;
-    };
-
-    struct ConsoleScope
-    {
-        ConsoleScope()
-            : _out( std::cout.rdbuf() )
-            , _err( std::cerr.rdbuf() )
-        {
-            for ( size_t i = 0u; i < _flags.size(); ++i )
-            {
-                _previousFlags[i] = Console::IsFlagSet( _flags[i] );
-            }
-#if defined(IS_WINDOWS_BUILD)
-            constexpr std::string_view nullDevice = "NUL";
-#else
-            constexpr std::string_view nullDevice = "/dev/null";
-#endif
-            Console::Start( ResourcePath{}, nullDevice, nullDevice, false );
-            std::cout.rdbuf( _out );
-            std::cerr.rdbuf( _err );
-            Console::ToggleFlag( Console::Flags::PRINT_IMMEDIATE, true );
-            Console::ToggleFlag( Console::Flags::PRINT_TO_STD_CONSOLE, false );
-        }
-
-        ~ConsoleScope()
-        {
-            Console::Flush();
-            Console::Stop();
-            std::cout.rdbuf( _out );
-            std::cerr.rdbuf( _err );
-            for ( size_t i = 0u; i < _flags.size(); ++i )
-            {
-                Console::ToggleFlag( _flags[i], _previousFlags[i] );
-            }
-        }
-
-        static constexpr std::array<Console::Flags, 9u> _flags{{
-            Console::Flags::DECORATE_TIMESTAMP, Console::Flags::DECORATE_THREAD_ID,
-            Console::Flags::DECORATE_SEVERITY, Console::Flags::DECORATE_FRAME,
-            Console::Flags::ENABLE_OUTPUT, Console::Flags::ENABLE_ERROR_STREAM,
-            Console::Flags::PRINT_IMMEDIATE, Console::Flags::FLUSH_ON_PRINT,
-            Console::Flags::PRINT_TO_STD_CONSOLE
-        }};
-        std::array<bool, _flags.size()> _previousFlags{};
-        std::streambuf* _out;
-        std::streambuf* _err;
     };
 }
 
@@ -1731,7 +1687,7 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
 
         ModuleDefines commonDefines;
         for ( const char* define : {
-                  "ENABLE_TBN", "SHADING_MODE_BLINN_PHONG", "GEOMETRY_TRIANGLES",
+                  "ENABLE_TBN", "SHADING_MODE_PBR_MR", "GEOMETRY_TRIANGLES",
                   "HAS_POSITION_ATTRIBUTE", "HAS_NORMAL_ATTRIBUTE", "HAS_TEXCOORD_ATTRIBUTE",
                   "USE_NORMALMAP_TEXTURE", "_refractionTint PushData0[0].xyz",
                   "_specularShininess PushData0[0].w", "_waterDistanceFogColour PushData0[1].xyz",
@@ -1903,13 +1859,13 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         };
         constexpr std::array variants{
             Variant{ "material.glsl", "material.Fragment", "SHADING_MODE_PBR_MR", true, true, false, true, false },
-            Variant{ "material.glsl", "material.Fragment", "SHADING_MODE_BLINN_PHONG", true, true, false, false, false },
+            Variant{ "material.glsl", "material.Fragment", "SHADING_MODE_PBR_SG", true, true, false, false, false },
             Variant{ "material.glsl", "material.Fragment", "SHADING_MODE_PBR_MR", false, true, false, false, false },
             Variant{ "material.glsl", "material.Fragment", "SHADING_MODE_PBR_MR", true, false, false, false, false },
-            Variant{ "grass.glsl", "grass.Fragment.Colour", "SHADING_MODE_BLINN_PHONG", true, true, false, true, false },
-            Variant{ "grass.glsl", "grass.Fragment.Colour", "SHADING_MODE_BLINN_PHONG", false, true, false, false, false },
-            Variant{ "grass.glsl", "grass.Fragment.Shadow.VSM", "SHADING_MODE_BLINN_PHONG", false, false, true, true, true },
-            Variant{ "grass.glsl", "grass.Fragment.Shadow.VSM", "SHADING_MODE_BLINN_PHONG", false, false, true, false, true },
+            Variant{ "grass.glsl", "grass.Fragment.Colour", "SHADING_MODE_PBR_MR", true, true, false, true, false },
+            Variant{ "grass.glsl", "grass.Fragment.Colour", "SHADING_MODE_PBR_MR", false, true, false, false, false },
+            Variant{ "grass.glsl", "grass.Fragment.Shadow.VSM", "SHADING_MODE_PBR_MR", false, false, true, true, true },
+            Variant{ "grass.glsl", "grass.Fragment.Shadow.VSM", "SHADING_MODE_PBR_MR", false, false, true, false, true },
             Variant{ "depthPass.glsl", "depthPass.Fragment.Shadow.VSM", "SHADING_MODE_PBR_MR", false, false, true, true, true },
             Variant{ "depthPass.glsl", "depthPass.Fragment.Shadow.VSM", "SHADING_MODE_PBR_MR", false, false, true, false, true },
             Variant{ "depthPass.glsl", "depthPass.Fragment.Shadow", "SHADING_MODE_PBR_MR", false, false, true, true, true }
@@ -2195,12 +2151,12 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         constexpr std::array variants{
             // The display pre-pass writes roughness to the G-buffer.
             Variant{ "depthPass.glsl", "depthPass.Fragment.PrePass", "SHADING_MODE_PBR_MR", true, true, false },
-            Variant{ "depthPass.glsl", "depthPass.Fragment.PrePass", "SHADING_MODE_BLINN_PHONG", true, true, false },
-            Variant{ "grass.glsl", "grass.Fragment.PrePass", "SHADING_MODE_BLINN_PHONG", true, true, false },
+            Variant{ "depthPass.glsl", "depthPass.Fragment.PrePass", "SHADING_MODE_PBR_SG", true, true, false },
+            Variant{ "grass.glsl", "grass.Fragment.PrePass", "SHADING_MODE_PBR_MR", true, true, false },
             // Colour passes without a G-buffer shade from the material.
             Variant{ "material.glsl", "material.Fragment", "SHADING_MODE_PBR_MR", true, false, true },
             Variant{ "material.glsl", "material.Fragment", "SHADING_MODE_PBR_MR", false, false, false },
-            Variant{ "material.glsl", "material.Fragment", "SHADING_MODE_BLINN_PHONG", false, false, false }
+            Variant{ "material.glsl", "material.Fragment", "SHADING_MODE_PBR_SG", false, false, false }
         };
 
         Configuration config{};
@@ -2260,6 +2216,123 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 INFO( diagnostics.c_str() );
                 REQUIRE( compiled );
                 CHECK_FALSE( spirv.empty() );
+            }
+        }
+    }
+
+    TEST_CASE( "Every shading mode compiles its colour and pre-pass shaders for both rendering backends", "[shader][pbr][materials][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+        REQUIRE( glswGetCurrentContext() == nullptr );
+        string diagnostics;
+        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::ERR )
+            {
+                diagnostics.append( entry._text );
+            }
+        } );
+        SCOPE_EXIT
+        {
+            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
+            CHECK( unbound );
+        };
+
+        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
+        SCOPE_EXIT
+        {
+            if ( glswGetCurrentContext() != nullptr )
+            {
+                glswShutdown();
+            }
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
+        };
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
+        {
+            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
+            {
+                Attorney::ShaderProgramTestAccess::Bindings()[set][slot]._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
+            }
+        }
+
+        ModuleDefines commonDefines;
+        for ( const char* define : {
+                  "GEOMETRY_TRIANGLES", "HAS_POSITION_ATTRIBUTE", "HAS_NORMAL_ATTRIBUTE", "HAS_TEXCOORD_ATTRIBUTE",
+                  "NODE_DYNAMIC", "USE_UNIT0_TEXTURE", "USE_SPECULAR_TEXTURE", "MAIN_DISPLAY_PASS", "HAS_VELOCITY" } )
+        {
+            commonDefines.emplace_back( define );
+        }
+
+        struct Variant
+        {
+            const char* _sourceFile;
+            const char* _sourceName;
+            bool _prePass;
+        };
+        constexpr std::array variants{
+            Variant{ "material.glsl", "material.Fragment", false },
+            Variant{ "depthPass.glsl", "depthPass.Fragment.PrePass", true }
+        };
+
+        Configuration config{};
+        bool firstAPI = true;
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            if ( firstAPI )
+            {
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
+                firstAPI = false;
+            }
+            else
+            {
+                REQUIRE( glswShutdown() == 1 );
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
+            }
+            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
+            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+
+            // Material::computeShader emits SHADING_MODE_<name> for every mode, so every name must compile.
+            for ( U8 mode = 0u; mode < to_base( ShadingMode::COUNT ); ++mode )
+            {
+                const ShadingMode shadingMode = static_cast<ShadingMode>( mode );
+                const string shadingDefine = string( "SHADING_MODE_" ) + TypeUtil::ShadingModeToString( shadingMode );
+                for ( const Variant& variant : variants )
+                {
+                    CAPTURE( api, variant._sourceName, shadingDefine.c_str() );
+                    ModuleDefines defines = commonDefines;
+                    defines.emplace_back( shadingDefine.c_str() );
+                    if ( variant._prePass )
+                    {
+                        defines.emplace_back( "PRE_PASS" );
+                        defines.emplace_back( "SKIP_REFLECT_REFRACT" );
+                    }
+
+                    ShaderProgram::LoadData data{};
+                    data._type = ShaderType::FRAGMENT;
+                    data._sourceFile = variant._sourceFile;
+                    data._sourceName = variant._sourceName;
+                    data._shaderName = data._sourceName;
+                    eastl::vector_set<U64> atoms;
+                    Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
+                    REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+                    // Specular-glossiness roughness comes from glossiness wherever roughness is computed.
+                    CHECK( (data._sourceCodeGLSL.find( "SpecularGlossinessRoughness" ) != string::npos) == (shadingMode == ShadingMode::PBR_SG) );
+
+                    std::vector<unsigned int> spirv;
+                    diagnostics.clear();
+                    const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, data._sourceCodeGLSL.c_str(), spirv, api );
+                    INFO( diagnostics.c_str() );
+                    REQUIRE( compiled );
+                    CHECK_FALSE( spirv.empty() );
+                }
             }
         }
     }

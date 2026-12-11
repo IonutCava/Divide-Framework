@@ -2195,32 +2195,34 @@ namespace Divide
                                          }
                                          ImGui::Separator();
             }
-            if ( material->properties().shadingMode() != ShadingMode::PBR_MR &&
-                 material->properties().shadingMode() != ShadingMode::PBR_SG )
+            if ( material->properties().shadingMode() == ShadingMode::PBR_SG )
             {
                 FColour3 specular = material->getSpecular( fromTexture, texture );
-                F32 shininess = material->properties().shininess();
+                F32 glossiness = material->properties().specGloss().y;
 
-                { //Specular power
+                { // Glossiness
                     EditorComponentField tempField = {};
-                    tempField._name = "Shininess";
+                    tempField._name = "Glossiness";
+                    tempField._tooltip = "Multiplies the alpha channel of the specular texture. Roughness is 1 - glossiness.";
                     tempField._basicType = PushConstantType::FLOAT;
                     tempField._type = EditorComponentFieldType::SLIDER_TYPE;
                     tempField._readOnly = readOnly;
-                    tempField._data = &shininess;
-                    tempField._range = { 0.0f, Material::MAX_SHININESS };
-                    tempField._dataSetter = [&material]( const void* s, [[maybe_unused]] void* user_data)
+                    tempField._data = &glossiness;
+                    tempField._range = { 0.0f, 1.0f };
+                    tempField._dataSetter = [material]( const void* g, [[maybe_unused]] void* user_data)
                     {
-                        material->properties().shininess( *static_cast<const F32*>(s) );
+                        Material::SpecularGlossiness specGloss = material->properties().specGloss();
+                        specGloss.y = *static_cast<const F32*>(g);
+                        material->properties().specGloss( specGloss );
                     };
 
                     ImGui::PushItemWidth( 175 );
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
-                                        matInstance->properties().shininess( baseMaterial.properties().shininess() );
+                                        matInstance->properties().specGloss( baseMaterial.properties().specGloss() );
                                     } );
                 }
                 { //Specular colour
@@ -2318,41 +2320,40 @@ namespace Divide
                     }
                     ImGui::Separator();
                 }
-
-                { // Occlusion
-                    ImGui::Separator();
-                    F32 occlusion = material->getOcclusion( fromTexture, texture );
-                    EditorComponentField tempField = {};
-                    tempField._name = "Occlusion";
-                    tempField._basicType = PushConstantType::FLOAT;
-                    tempField._type = EditorComponentFieldType::SLIDER_TYPE;
-                    tempField._readOnly = fromTexture || readOnly;
-                    if ( fromTexture )
-                    {
-                        tempField._tooltip = "Control managed by application (e.g. is overriden by a texture)";
-                    }
-                    tempField._data = &occlusion;
-                    tempField._range = { 0.0f, 1.0f };
-                    tempField._dataSetter = [material]( const void* m, [[maybe_unused]] void* user_data)
-                    {
-                        material->properties().occlusion( *static_cast<const F32*>(m) );
-                    };
-
-                    ImGui::PushItemWidth( 175 );
-                    ret = processBasicField( tempField ) || ret;
-                    ImGui::PopItemWidth();
-
-                    ImGui::SameLine();
-                    ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
-                                    {
-                                        matInstance->properties().occlusion( baseMaterial.properties().occlusion() );
-                                    } );
-                    if ( PreviewTextureButton( id, texture, !fromTexture ) )
-                    {
-                        _previewTexture = texture;
-                    }
-                    ImGui::Separator();
+            }
+            { // Occlusion
+                ImGui::Separator();
+                F32 occlusion = material->getOcclusion( fromTexture, texture );
+                EditorComponentField tempField = {};
+                tempField._name = "Occlusion";
+                tempField._basicType = PushConstantType::FLOAT;
+                tempField._type = EditorComponentFieldType::SLIDER_TYPE;
+                tempField._readOnly = fromTexture || readOnly;
+                if ( fromTexture )
+                {
+                    tempField._tooltip = "Control managed by application (e.g. is overriden by a texture)";
                 }
+                tempField._data = &occlusion;
+                tempField._range = { 0.0f, 1.0f };
+                tempField._dataSetter = [material]( const void* m, [[maybe_unused]] void* user_data)
+                {
+                    material->properties().occlusion( *static_cast<const F32*>(m) );
+                };
+
+                ImGui::PushItemWidth( 175 );
+                ret = processBasicField( tempField ) || ret;
+                ImGui::PopItemWidth();
+
+                ImGui::SameLine();
+                ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                {
+                                    matInstance->properties().occlusion( baseMaterial.properties().occlusion() );
+                                } );
+                if ( PreviewTextureButton( id, texture, !fromTexture ) )
+                {
+                    _previewTexture = texture;
+                }
+                ImGui::Separator();
             }
             { // Parallax
                 ImGui::Separator();

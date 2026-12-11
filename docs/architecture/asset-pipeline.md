@@ -107,8 +107,23 @@ slots. Rules that are easy to get wrong:
     colour and an emissive texture stays black: set its emissive colour to
     white in the editor or remove the `<emissive>` entry from the node XML.
     No scene in the repository is affected.
-- **Colour space:** base colour and emissive textures are sRGB. Normal,
-  metallic-roughness and occlusion textures are linear.
+- **Legacy materials:** Blinn-Phong materials (OBJ, Collada, 3DS, FBX, or a
+  material with no shading model) become metallic-roughness at import, with
+  roughness from the exponent `AI_MATKEY_SHININESS` and the specular
+  intensity. See
+  [Legacy materials](rendering.md#legacy-materials).
+- **Specular maps:** `aiTextureType_SPECULAR` is bound only to
+  specular-glossiness (`PBR_SG`) materials, as the specular-glossiness
+  texture: RGB is `F0`, alpha scales glossiness. A legacy (converted) material
+  folds the map's mean into its roughness instead (see
+  [Legacy materials](rendering.md#legacy-materials)). Other materials, and
+  maps that cannot be decoded, log the map as unsupported and drop it.
+- **Texture operation and wrap:** Assimp leaves the blend operation and wrap
+  modes untouched when a texture does not specify them, so `LoadSubMeshMaterial`
+  resets them before every lookup (`getTexture`). Without the reset one
+  texture's operation leaks into the next slot.
+- **Colour space:** base colour, emissive and specular-glossiness textures are
+  sRGB. Normal, metallic-roughness and occlusion textures are linear.
 
 See [Physically based shading](rendering.md#physically-based-shading) for how
 the shaders use these inputs.

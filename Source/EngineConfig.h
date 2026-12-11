@@ -200,6 +200,12 @@ namespace Terrain
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
 } // namespace Terrain
 
+namespace Water
+{
+    /// Upper bound of the editor slider for the exponent of the water's sun highlight
+    constexpr F32 MAX_SUN_HIGHLIGHT_EXPONENT = 255.f;
+} // namespace Water
+
 namespace Camera
 {
     /// Eye positions kept per local player for effects that react to recent camera motion. See CameraTrail.

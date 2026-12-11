@@ -1750,4 +1750,42 @@ bool SaveImageHDR(const ResourcePath& filename, const U16 width, const U16 heigh
 {
     return stbi_write_hdr(filename.string().c_str(), width, height, numberOfComponents, imageData) == 1;
 }
+
+bool AverageColour( const ResourcePath& path, const std::string_view name, FColour3& averageOut )
+{
+    string content;
+    if ( readFile( path, name, FileType::BINARY, content ) != FileError::NONE || content.empty() )
+    {
+        return false;
+    }
+
+    I32 width = 0, height = 0, components = 0;
+    stbi_uc* pixels = stbi_load_from_memory( reinterpret_cast<const stbi_uc*>(content.data()), to_I32( content.size() ), &width, &height, &components, 3 );
+    if ( pixels == nullptr )
+    {
+        return false;
+    }
+    SCOPE_EXIT
+    {
+        stbi_image_free( pixels );
+    };
+
+    const size_t pixelCount = to_size( width ) * to_size( height );
+    if ( pixelCount == 0u )
+    {
+        return false;
+    }
+
+    U64 sum[3] = { 0u, 0u, 0u };
+    for ( size_t i = 0u; i < pixelCount; ++i )
+    {
+        sum[0] += pixels[i * 3u + 0u];
+        sum[1] += pixels[i * 3u + 1u];
+        sum[2] += pixels[i * 3u + 2u];
+    }
+
+    const D64 scale = 1.0 / (255.0 * to_D64( pixelCount ));
+    averageOut.set( to_F32( to_D64( sum[0] ) * scale ), to_F32( to_D64( sum[1] ) * scale ), to_F32( to_D64( sum[2] ) * scale ) );
+    return true;
+}
 }  // namespace Divide::ImageTools

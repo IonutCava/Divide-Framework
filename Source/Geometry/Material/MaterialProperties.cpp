@@ -1,7 +1,53 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/Material.h"
+#include "Headers/LegacyMaterialConversion.h"
+
+#include "Utility/Headers/ImageTools.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
+
+namespace
+{
+    struct LegacySpecularMapAverage
+    {
+        FColour3 _average{ 1.f };
+        bool _readable = false;
+    };
+
+    /// Many saved materials share a specular map (WarScene's Sponza nodes reuse a handful), so decode each once.
+    [[nodiscard]] LegacySpecularMapAverage AverageLegacySpecularMap(const ResourcePath& path, const std::string_view name)
+    {
+        static Mutex s_lock;
+        static hashMap<U64, LegacySpecularMapAverage> s_averages;
+
+        const U64 key = _ID((path / name).string());
+        {
+            LockGuard<Mutex> lock(s_lock);
+            const auto it = s_averages.find(key);
+            if (it != s_averages.cend())
+            {
+                return it->second;
+            }
+        }
+
+        LegacySpecularMapAverage result{};
+        result._readable = ImageTools::AverageColour(path, name, result._average);
+        if (!result._readable)
+        {
+            result._average.set(1.f);
+        }
+
+        LockGuard<Mutex> lock(s_lock);
+        const bool firstDecode = s_averages.emplace(key, result).second;
+        if (firstDecode && !result._readable)
+        {
+            Console::warnfn(LOCALE_STR("MATERIAL_LEGACY_SAVED_SPECULAR_MAP_UNREADABLE"), (path / name).string());
+        }
+        return result;
+    }
+} //namespace
+
 
 void Material::Properties::doubleSided(const bool state) noexcept
 {
@@ -166,7 +212,6 @@ void Material::Properties::saveToXML(const XML::Node& node) const
     node.ensureChild("specular").setAttribute("r", specular().r);
     node.ensureChild("specular").setAttribute("g", specular().g);
     node.ensureChild("specular").setAttribute("b", specular().b);
-    node.ensureChild("specular").setAttribute("a", shininess());
 
     node.ensureChild("specular_factor").setValue(specGloss().x);
     node.ensureChild("glossiness_factor").setValue(specGloss().y);
@@ -200,7 +245,9 @@ void Material::Properties::saveToXML(const XML::Node& node) const
 
 void Material::Properties::loadFromXML(const XML::Node& node)
 {
-    shadingMode(TypeUtil::StringToShadingMode(node.child("shadingMode").textOr(TypeUtil::ShadingModeToString(shadingMode()))));
+    const std::string_view shadingModeName = node.child("shadingMode").textOr(TypeUtil::ShadingModeToString(shadingMode()));
+    const bool legacyBlinnPhong = shadingModeName == LegacyMaterial::BLINN_PHONG_NAME;
+    shadingMode(legacyBlinnPhong ? ShadingMode::PBR_MR : TypeUtil::StringToShadingMode(shadingModeName));
     skinningMode(TypeUtil::StringToSkinningMode(node.child("skinningMode").textOr(TypeUtil::SkinningModeToString(skinningMode()))));
 
     baseColour(FColour4(node.child("colour").attribute<F32>("r", baseColour().r),
@@ -220,14 +267,35 @@ void Material::Properties::loadFromXML(const XML::Node& node)
                       node.child("specular").attribute<F32>("g", specular().g),
                       node.child("specular").attribute<F32>("b", specular().b)));
 
-    shininess(node.child("specular").attribute<F32>("a", shininess()));
-
     specGloss(SpecularGlossiness(node.child("specular_factor").value<F32>(specGloss().x),
                                  node.child("glossiness_factor").value<F32>(specGloss().y)));
 
     metallic(node.child("metallic").value<F32>(metallic()));
 
     roughness(node.child("roughness").value<F32>(roughness()));
+
+    if (legacyBlinnPhong)
+    {
+        const F32 exponent = LegacyMaterial::SavedShininessToExponent(node.child("specular").attribute<F32>("a", 0.f));
+        // Blinn-Phong scaled the highlight by the specular map. Material::loadTextureDataFromXML does not load it.
+        const XML::Node specularMapNode = node.child("texture").child(TypeUtil::TextureSlotToString(TextureSlot::SPECULAR));
+        const std::string_view specularMapName = specularMapNode.child("name").text();
+        FColour3 specularIntensity = specular();
+        if (!specularMapName.empty())
+        {
+            // The old importer saved a black specular colour whenever a specular map was present; the map carried the intensity
+            if (specularIntensity == FColour3{ 0.f })
+            {
+                specularIntensity.set(1.f);
+            }
+
+            const ResourcePath specularMapPath{ specularMapNode.child("path").text() };
+            const LegacySpecularMapAverage mapAverage = AverageLegacySpecularMap(specularMapPath, specularMapName);
+            specularIntensity *= mapAverage._average;
+        }
+        metallic(0.f);
+        roughness(LegacyMaterial::Roughness(specularIntensity, exponent));
+    }
 
     doubleSided(node.child("doubleSided").value<bool>(doubleSided()));
 

@@ -563,7 +563,7 @@ namespace Divide
         _vegetationMaterial = CreateResource( vegetationMaterial );
         {
             ResourcePtr<Material> matPtr = Get( _vegetationMaterial );
-            matPtr->properties().shadingMode( ShadingMode::BLINN_PHONG );
+            matPtr->properties().shadingMode( ShadingMode::PBR_MR );
             matPtr->properties().baseColour( DefaultColours::WHITE );
             matPtr->properties().roughness( 0.9f );
             matPtr->properties().metallic( 0.02f );
