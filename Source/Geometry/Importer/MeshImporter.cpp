@@ -25,7 +25,7 @@ namespace Divide {
 
 namespace {
     constexpr U16 BYTE_BUFFER_VERSION = Import::GEOMETRY_CACHE_VERSION;
-    constexpr U16 ANIMATION_CACHE_VERSION = 1u;
+    constexpr U16 ANIMATION_CACHE_VERSION = 2u;
     static_assert(Import::MAX_LOD_LEVELS <= Object3D::MAX_GEOMETRY_PARTITIONS);
     const char* g_parsedAssetGeometryExt = "DVDGeom";
     const char* g_parsedAssetAnimationExt = "DVDAnim";
@@ -312,6 +312,9 @@ namespace Import
         dataOut << CLAMPED_01(metallic());
         dataOut << CLAMPED_01(roughness());
         dataOut << CLAMPED_01(parallaxFactor());
+        dataOut << normalScale();
+        dataOut << occlusionStrength();
+        dataOut << alphaCutoff();
         for (const TextureEntry& texture : _textures)
         {
             if (!texture.serialize(dataOut))
@@ -347,6 +350,9 @@ namespace Import
         dataIn >> temp2; metallic(temp2);
         dataIn >> temp2; roughness(temp2);
         dataIn >> temp2; parallaxFactor(temp2);
+        dataIn >> temp2; normalScale(temp2);
+        dataIn >> temp2; occlusionStrength(temp2);
+        dataIn >> temp2; alphaCutoff(temp2);
         for (TextureEntry& texture : _textures)
         {
             if (!texture.deserialize(dataIn))
@@ -369,6 +375,9 @@ namespace Import
         dataOut << to_U32(_wrapU);
         dataOut << to_U32(_wrapV);
         dataOut << to_U32(_wrapW);
+        dataOut << to_U32(_minFilter);
+        dataOut << to_U32(_magFilter);
+        dataOut << to_U32(_mipSampling);
         dataOut << to_U32(_operation);
         return true;
     }
@@ -384,6 +393,9 @@ namespace Import
         dataIn >> data; _wrapU = static_cast<TextureWrap>(data);
         dataIn >> data; _wrapV = static_cast<TextureWrap>(data);
         dataIn >> data; _wrapW = static_cast<TextureWrap>(data);
+        dataIn >> data; _minFilter = static_cast<TextureFilter>(data);
+        dataIn >> data; _magFilter = static_cast<TextureFilter>(data);
+        dataIn >> data; _mipSampling = static_cast<TextureMipSampling>(data);
         dataIn >> data; _operation = static_cast<TextureOperation>(data);
         return true;
     }
@@ -447,6 +459,11 @@ namespace Import
                 std::bit_cast<U32>( dataOut._importRotationDegrees.y ),
                 std::bit_cast<U32>( dataOut._importRotationDegrees.z ),
                 std::bit_cast<U32>( dataOut._importScale ) );
+
+            if ( const U32 namelessEntries = Animation::ReadHitVolumeTable( settings, dataOut._hitVolumes ); namelessEntries > 0u )
+            {
+                Console::warnfn( "Mesh import settings '{}': {} hitVolumes bone entries have no name and are ignored", settingsPath, namelessEntries );
+            }
         }
         const string cacheFileName = FlatCacheFileName( dataOut );
         const std::string_view cacheName{ cacheFileName };
@@ -491,6 +508,54 @@ namespace Import
                            Time::MicrosecondsToMilliseconds<F32>(importTimer.get()));
 
         return success;
+    }
+
+    void MeshImporter::buildJointBounds( SceneAnimator& animator, const VertexBuffer& vertexBuffer, const Import::ImportData& importData )
+    {
+        const Animation::Skeleton& skeleton = animator.skeleton();
+        if ( skeleton.empty() )
+        {
+            return;
+        }
+
+        Animation::JointBoundsBuilder builder( skeleton.inverseBind() );
+        for ( const VertexBuffer::Vertex& vertex : vertexBuffer.getVertices() )
+        {
+            builder.add( vertex._position, vertex._indices, vertex._weights );
+        }
+
+        Animation::JointBounds bounds;
+        builder.finish( bounds );
+
+        const Animation::HitVolumeTagReport report = Animation::ResolveHitVolumeTags( skeleton, importData._hitVolumes, bounds );
+        for ( const string& bone : report._unknownBones )
+        {
+            if ( animator.boneByNameHash( _ID( bone.c_str() ) ) != nullptr )
+            {
+                Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is neither skinned nor animated, so it has no hit volume", importData.modelName(), bone );
+            }
+            else
+            {
+                Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is not in the model", importData.modelName(), bone );
+            }
+        }
+        for ( const string& bone : report._unskinnedBones )
+        {
+            Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which skins no vertices, so it has no hit volume", importData.modelName(), bone );
+        }
+
+        size_t sampleCount = 0u, clipBytes = 0u;
+        for ( const Animation::AnimationClip& clip : animator.clips() )
+        {
+            sampleCount += clip.sampleCount();
+            clipBytes += clip.byteSize();
+        }
+
+        Console::printfn( "Skeletal animation '{}': {} joints ({} before pruning), palette {}, {} clips, {} samples, {} clip bytes, {} hit volumes, {} unweighted vertices",
+                          importData.modelName(), skeleton.jointCount(), animator.skeletonSourceNodeCount(), skeleton.paletteSize(),
+                          animator.clips().size(), sampleCount, clipBytes, bounds.hitVolumeCount(), bounds._unweightedVertexCount );
+
+        Attorney::SceneAnimatorMeshImporter::jointBounds( animator, MOV( bounds ) );
     }
 
     bool MeshImporter::loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh )
@@ -592,6 +657,8 @@ namespace Import
                     Console::errorfn(LOCALE_STR("MESH_NOT_SAVED_TO_FILE"), tempMeshData.modelName());
                 }
             }
+
+            buildJointBounds( *animator, *mesh->geometryBuffer(), tempMeshData );
         }
 
         WAIT_FOR_CONDITION(taskCounter.load() == 0);
@@ -637,12 +704,16 @@ namespace Import
         tempMaterial->properties().metallic(importData.metallic());
         tempMaterial->properties().roughness(importData.roughness());
         tempMaterial->properties().parallaxFactor(importData.parallaxFactor());
+        tempMaterial->properties().normalScale(importData.normalScale());
+        tempMaterial->properties().occlusionStrength(importData.occlusionStrength());
+        tempMaterial->properties().alphaCutoff(importData.alphaCutoff());
 
         tempMaterial->properties().baseColour(importData.baseColour());
         tempMaterial->properties().ignoreTexDiffuseAlpha(importData.ignoreTexDiffuseAlpha());
         tempMaterial->properties().shadingMode(importData.shadingMode());
         tempMaterial->properties().bumpMethod(importData.bumpMethod());
         tempMaterial->properties().doubleSided(importData.doubleSided());
+        tempMaterial->properties().multipliesByVertexColour(true);
 
         const Import::AlphaMode alphaMode = importData.alphaMode();
         if ( alphaMode == Import::AlphaMode::SOLID )
@@ -658,6 +729,10 @@ namespace Import
         {
             tempMaterial->properties().toggleTransparency( true );
             tempMaterial->properties().alphaTested( false );
+        }
+        else if ( alphaMode == Import::AlphaMode::FROM_CONTENT )
+        {
+            tempMaterial->properties().alphaModeFromContent( true );
         }
 
         SamplerDescriptor textureSampler = {};
@@ -675,12 +750,17 @@ namespace Import
                 textureSampler._wrapU = tex.wrapU();
                 textureSampler._wrapV = tex.wrapV();
                 textureSampler._wrapW = tex.wrapW();
+                textureSampler._minFilter = tex.minFilter();
+                textureSampler._magFilter = tex.magFilter();
+                textureSampler._mipSampling = tex.mipSampling();
+                textureSampler._anisotropyLevel = Import::UsesAnisotropy( tex.minFilter(), tex.magFilter() ) ? SamplerDescriptor{}._anisotropyLevel : 0u;
 
                 textureDescriptor._packing = tex.srgb() ? GFXImagePacking::NORMALIZED_SRGB
                                                       : GFXImagePacking::NORMALIZED;
 
                 textureDescriptor._textureOptions._isNormalMap = tex.isNormalMap();
                 textureDescriptor._textureOptions._alphaChannelTransparency = tex.alphaForTransparency();
+                textureDescriptor._textureOptions._alphaCutoff = tex.alphaForTransparency() ? importData.alphaCutoff() : Config::ALPHA_DISCARD_THRESHOLD;
 
                 ResourceDescriptor<Texture> texture(tex.textureName(), textureDescriptor );
                 texture.assetName(tex.textureName());

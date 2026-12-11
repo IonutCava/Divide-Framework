@@ -374,12 +374,17 @@ set( ENVIRONMENT_SOURCE Environment/Sky/Sky.cpp
 
 )
 
-set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationEvaluator.h
+set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
+                             Geometry/Animations/Headers/AnimationEvaluator.h
                              Geometry/Animations/Headers/AnimationEvaluator.inl
                              Geometry/Animations/Headers/AnimationUtils.h
                              Geometry/Animations/Headers/Bone.h
+                             Geometry/Animations/Headers/GreyboxCharacter.h
+                             Geometry/Animations/Headers/JointBounds.h
+                             Geometry/Animations/Headers/PoseEvaluation.h
                              Geometry/Animations/Headers/SceneAnimator.h
                              Geometry/Animations/Headers/SceneAnimator.inl
+                             Geometry/Animations/Headers/Skeleton.h
                              Geometry/Importer/Headers/DVDConverter.h
                              Geometry/Importer/Headers/MeshImporter.h
                              Geometry/Material/Headers/Material.h
@@ -397,9 +402,14 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationEvaluator.h
 )
 
 set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
+                     Geometry/Animations/AnimationClip.cpp
                      Geometry/Animations/AnimationEvaluator.cpp
                      Geometry/Animations/AnimationUtils.cpp
+                     Geometry/Animations/GreyboxCharacter.cpp
+                     Geometry/Animations/JointBounds.cpp
+                     Geometry/Animations/PoseEvaluation.cpp
                      Geometry/Animations/SceneAnimator.cpp
+                     Geometry/Animations/Skeleton.cpp
                      Geometry/Importer/DVDConverter.cpp
                      Geometry/Importer/MeshImporter.cpp
                      Geometry/Material/Material.cpp
@@ -937,6 +947,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AITeamTests.cpp
                         UnitTests/Test-Engine/AllocationTrackerTests.cpp
                         UnitTests/Test-Engine/AnimationTests.cpp
+                        UnitTests/Test-Engine/SkeletalAnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
                         UnitTests/Test-Engine/BoundsTests.cpp
                         UnitTests/Test-Engine/ByteBufferTests.cpp

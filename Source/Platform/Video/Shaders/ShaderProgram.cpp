@@ -867,6 +867,10 @@ namespace Divide
             passData.append( Util::StringFormat( baseString, "_tbnWV", "_tbnWV" ) );
             passData.append( "\n#endif //ENABLE_TBN\n" );
 
+            passData.append( "#if defined(USE_VERTEX_COLOUR)\n" );
+            passData.append( Util::StringFormat( baseString, "_vertexColour", "_vertexColour" ) );
+            passData.append( "\n#endif //USE_VERTEX_COLOUR\n" );
+
             passData.append( "}\n" );
 
             return passData;
@@ -885,6 +889,10 @@ namespace Divide
             AppendToShaderHeader( type, "#if defined(ENABLE_TBN)" );
             AppendToShaderHeader( type, "    mat3 _tbnWV;" );
             AppendToShaderHeader( type, "#endif //ENABLE_TBN" );
+
+            AppendToShaderHeader( type, "#if defined(USE_VERTEX_COLOUR)" );
+            AppendToShaderHeader( type, "    vec4 _vertexColour;" );
+            AppendToShaderHeader( type, "#endif //USE_VERTEX_COLOUR" );
         };
 
         // Initialize GLSW

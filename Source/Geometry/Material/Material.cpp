@@ -1052,6 +1052,11 @@ namespace Divide
                 shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "HAS_{}_ATTRIBUTE", Names::attribLocation[i] ).c_str(), true );
             }
         }
+        if ( properties().multipliesByVertexColour() &&
+             _shaderAttributes._attributes[to_base( AttribLocation::COLOR )]._dataType != GFXDataFormat::COUNT )
+        {
+            shaderDescriptor._globalDefines.emplace_back( "USE_VERTEX_COLOUR", true );
+        }
 
         if ( hasTransparency() )
         {
@@ -1375,6 +1380,17 @@ namespace Divide
         return source;
     }
 
+    bool Material::AlphaTestedFromContent( const TranslucencySource source, const TransparencyInputs& inputs ) noexcept
+    {
+        switch ( source )
+        {
+            case TranslucencySource::ALBEDO_TEX:    return !inputs._albedoHasTranslucency;
+            case TranslucencySource::OPACITY_MAP_A: return !inputs._opacityHasTranslucency;
+            default: break;
+        }
+        return false;
+    }
+
     void Material::updateTransparency()
     {
         const TranslucencySource oldSource = properties()._translucencySource;
@@ -1391,13 +1407,20 @@ namespace Divide
         inputs._ignoreAlbedoAlpha = properties().overrides().ignoreTexDiffuseAlpha();
         inputs._hasAlbedo = hasAlbedo;
         inputs._albedoHasTransparency = hasAlbedo && Get( albedo._ptr )->hasTransparency();
+        inputs._albedoHasTranslucency = hasAlbedo && Get( albedo._ptr )->hasTranslucency();
         inputs._hasOpacity = hasOpacity;
         inputs._opacityUsesAlpha = hasOpacity &&
                                    NumChannels( Get( opacity._ptr )->descriptor()._baseFormat ) == 4u &&
                                    Get( opacity._ptr )->hasTransparency();
+        inputs._opacityHasTranslucency = hasOpacity && Get( opacity._ptr )->hasTranslucency();
 
         properties()._translucencySource = SelectTranslucencySource( inputs );
         properties()._needsNewShader |= oldSource != properties().translucencySource();
+
+        if ( properties().overrides().alphaModeFromContent() )
+        {
+            properties().contentAlphaTested( AlphaTestedFromContent( properties().translucencySource(), inputs ) );
+        }
     }
 
     void Material::invalidateDescriptorSets() noexcept
@@ -1630,6 +1653,7 @@ namespace Divide
                                                0u,
                                                0u );
         dataOut._data.w = bestProbeID;
+        dataOut._factors.set( properties().normalScale(), properties().occlusionStrength(), properties().alphaCutoff(), 0.f );
 
         const TextureInfo& albedoTexture = _textures[to_base( TextureSlot::UNIT0 )];
         const TextureInfo& opacityTexture = _textures[to_base( TextureSlot::OPACITY )];

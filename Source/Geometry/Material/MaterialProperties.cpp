@@ -96,10 +96,25 @@ void Material::Properties::useAlphaDiscard(const bool state) noexcept
 
 void Material::Properties::alphaTested(const bool state) noexcept
 {
+    overrides()._alphaModeFromContent = false;
+    contentAlphaTested(state);
+}
+
+void Material::Properties::contentAlphaTested(const bool state) noexcept
+{
     if (overrides()._alphaTested != state)
     {
         overrides()._alphaTested = state;
         _needsNewShader = true;
+    }
+}
+
+void Material::Properties::alphaModeFromContent(const bool state) noexcept
+{
+    if (overrides()._alphaModeFromContent != state)
+    {
+        overrides()._alphaModeFromContent = state;
+        _transparencyUpdated = true;
     }
 }
 
@@ -108,6 +123,15 @@ void Material::Properties::specularAntiAliasing(const bool state) noexcept
     if (_specularAntiAliasing != state)
     {
         _specularAntiAliasing = state;
+        _needsNewShader = true;
+    }
+}
+
+void Material::Properties::multipliesByVertexColour(const bool state) noexcept
+{
+    if (_multipliesByVertexColour != state)
+    {
+        _multipliesByVertexColour = state;
         _needsNewShader = true;
     }
 }
@@ -185,11 +209,19 @@ void Material::Properties::saveToXML(const XML::Node& node) const
 
     node.ensureChild("parallaxFactor").setValue(parallaxFactor());
 
+    node.ensureChild("normalScale").setValue(normalScale());
+
+    node.ensureChild("occlusionStrength").setValue(occlusionStrength());
+
+    node.ensureChild("alphaCutoff").setValue(alphaCutoff());
+
     node.ensureChild("transparencyEnabled").setValue(overrides().transparencyEnabled());
 
     node.ensureChild("useAlphaDiscard").setValue(overrides().useAlphaDiscard());
 
     node.ensureChild("alphaTested").setValue(overrides().alphaTested());
+
+    node.ensureChild("alphaModeFromContent").setValue(overrides().alphaModeFromContent());
 
     node.ensureChild("specularAntiAliasing").setValue(specularAntiAliasing());
 
@@ -239,11 +271,20 @@ void Material::Properties::loadFromXML(const XML::Node& node)
 
     parallaxFactor(node.child("parallaxFactor").value<F32>(parallaxFactor()));
 
+    normalScale(node.child("normalScale").value<F32>(normalScale()));
+
+    occlusionStrength(node.child("occlusionStrength").value<F32>(occlusionStrength()));
+
+    alphaCutoff(node.child("alphaCutoff").value<F32>(alphaCutoff()));
+
     toggleTransparency(node.child("transparencyEnabled").value<bool>(overrides().transparencyEnabled()));
     
     useAlphaDiscard(node.child("useAlphaDiscard").value<bool>(overrides().useAlphaDiscard()));
 
+    // Read first: restoring alphaTested ends the content-driven mode, and a file saved before the key existed keeps the importer's choice
+    const bool savedAlphaModeFromContent = node.child("alphaModeFromContent").value<bool>(overrides().alphaModeFromContent());
     alphaTested(node.child("alphaTested").value<bool>(overrides().alphaTested()));
+    alphaModeFromContent(savedAlphaModeFromContent);
 
     specularAntiAliasing(node.child("specularAntiAliasing").value(specularAntiAliasing()));
 

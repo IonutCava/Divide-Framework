@@ -213,6 +213,14 @@ namespace Terrain
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
 } // namespace Terrain
 
+namespace Animation
+{
+    /// Lowest clip sample rate, and the rate used when a clip's keys lie on no regular grid
+    constexpr F32 MIN_SAMPLE_RATE_HZ = 30.f;
+    /// Highest clip sample rate; denser key grids are divided down to this or below
+    constexpr F32 MAX_SAMPLE_RATE_HZ = 60.f;
+} // namespace Animation
+
 namespace Camera
 {
     /// Eye positions kept per local player for effects that react to recent camera motion. See CameraTrail.

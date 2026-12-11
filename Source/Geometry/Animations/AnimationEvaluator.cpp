@@ -46,13 +46,19 @@ AnimEvaluator::AnimEvaluator(const aiAnimation* pAnim, U32 idx) noexcept
         {
             dstChannel._rotationKeys.push_back(srcChannel->mRotationKeys[i]);
         }
+        // Dropping only the unit keys would stretch the neighbouring keys over their time, so keep all or none.
+        bool hasNonUnitScale = false;
         for (U32 i(0); i < srcChannel->mNumScalingKeys; i++)
         {
-            const aiVectorKey scaling = srcChannel->mScalingKeys[i];
-            if ( !scaling.mValue.Equal(ANIM_UNIT, SCALING_TOLERANCE_VALUE) )
+            if ( !srcChannel->mScalingKeys[i].mValue.Equal(ANIM_UNIT, SCALING_TOLERANCE_VALUE) )
             {
-                dstChannel._scalingKeys.push_back(scaling);
+                hasNonUnitScale = true;
+                break;
             }
+        }
+        if ( hasNonUnitScale )
+        {
+            dstChannel._scalingKeys.assign(srcChannel->mScalingKeys, srcChannel->mScalingKeys + srcChannel->mNumScalingKeys);
         }
 
         if (!dstChannel._scalingKeys.empty())

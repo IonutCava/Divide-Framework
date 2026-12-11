@@ -72,12 +72,29 @@ authored. What `DVDConverter` does for glTF, and what it cannot do yet:
 
 - **Alpha:** `alphaMode` decides, nothing is guessed from the textures
   (`Import::AlphaMode`). `OPAQUE` switches transparency off, `MASK` makes a
-  depth-writing cutout and `BLEND` blends. The alpha of the base colour factor
+  depth-writing cutout at the material's `alphaCutoff` (0.5 when the model
+  leaves it out) and `BLEND` blends. The alpha of the base colour factor
   is applied once: Assimp also reports it as the material's opacity.
-- **Wrap modes:** `wrapS` and `wrapT` set the sampler's U and V wrap, each
-  on its own (Assimp reports no W for a 2D texture, so W keeps the default).
+- **Samplers:** `wrapS` and `wrapT` set the sampler's U and V wrap, each on
+  its own (Assimp reports no W for a 2D texture, so W keeps the default).
   The importer resets the map modes before every texture query, so a texture
-  never inherits the previous one's modes.
+  never inherits the previous one's modes. `minFilter` and `magFilter` set
+  its filters. A `minFilter` without a mipmap mode samples level 0 only.
+  Either filter set to nearest turns anisotropic filtering off. A sampler
+  without filters keeps the engine defaults (linear, trilinear, anisotropic).
+- **Material factors:** `normalTexture.scale` multiplies X and Y of the
+  sampled normal and `occlusionTexture.strength` blends the occlusion texture
+  towards 1. Both reach the shader unclamped, in `NodeMaterialData::_factors`
+  with the alpha cutoff.
+- **Vertex colours:** `COLOR_0` multiplies the base colour, alpha included.
+  Colours are stored as 16-bit unsigned normalised values
+  (`VertexBuffer::PackColour`): 8 and 16-bit colours are kept exactly and float
+  colours, which glTF limits to [0, 1], are rounded to the nearest 1/65535. They
+  live beside the vertices (`VertexBuffer::getColours`), so a mesh without
+  colours stores none, has no colour attribute and builds its shaders without
+  `USE_VERTEX_COLOUR`.
+  Vertex colours from other formats (FBX, OBJ, PLY) multiply the base colour
+  the same way.
 - **Normals:** a primitive without normals is flat shaded, as glTF requires
   (`UseFlatNormals`). Other formats keep the smoothed normals, and so does a
   glTF scene with a skinned primitive that lacks normals: Assimp's flat-normal
@@ -114,10 +131,6 @@ Known gaps. A model that needs one of these is drawn without it:
 
 | Feature | State | What closing it takes |
 |---|---|---|
-| `alphaCutoff` | Cutouts use `Config::ALPHA_DISCARD_THRESHOLD` for every material | A cutoff per material in `NodeMaterialData`, read by `alphaTest.frag` and the depth pass, and used for mip coverage in the texture cache |
-| Texture filters | The sampler's wrap modes are read, its filters are not | Map `minFilter` and `magFilter` in `loadTexture` |
-| Normal scale, occlusion strength | Not read | Two material factors and their use in `materialData.frag` |
-| Vertex colours (`COLOR_0`) | Not imported | Read the colours in `LoadSubMeshGeometry` and multiply the base colour by them |
 | Second UV set (`TEXCOORD_1`) | Every texture uses the first set | A second UV attribute and a set index per texture slot |
 | `KHR_texture_transform` | Baked into the UVs by Assimp, so textures that share a UV set must share one transform | A transform per texture slot |
 | Point and line primitives | Removed at import (`g_removeLinesAndPoints`) | A topology per submesh through the geometry, culling and pipeline paths |
@@ -129,6 +142,30 @@ Known gaps. A model that needs one of these is drawn without it:
 | `EXT_meshopt_compression`, KTX2/BasisU, WebP | No decoder | A meshopt decode before Assimp, which has none; a KTX2 and a WebP path in `ImageTools` |
 | Block compression | Textures are stored as BC7 in the DDS cache, which is close to the source but not identical | Nothing planned |
 
+
+### Alpha mode of other formats
+
+Formats other than glTF do not say how alpha is meant (`Import::AlphaMode::FROM_CONTENT`),
+so the material decides from its content (`Material::Properties::Overrides::alphaModeFromContent`,
+`Material::AlphaTestedFromContent`):
+
+- Transparency from the alpha of the base colour texture, or of an opacity
+  map read from its alpha, is a cutout when at most
+  `TextureTransparencyInfo::CUTOUT_PARTIAL_SHARE` (10%) of the visible texels
+  have partial alpha (bytes `PARTIAL_ALPHA_MIN` to `PARTIAL_ALPHA_MAX`, 26 to
+  229). That leaves room for the antialiased rim of a leaf or a fence. More
+  partial alpha than that blends.
+- A base colour alpha below 1, and an opacity map read from its red channel,
+  blend: the alpha scan does not see the red channel.
+- Cutouts from content use `Config::ALPHA_DISCARD_THRESHOLD` as their cutoff.
+  Setting the alpha-tested override (`Material::Properties::alphaTested`) turns
+  the detection off for that material, whether code sets it (vegetation marks
+  its leaf cards as cutouts) or the editor toggles it; undoing the toggle turns
+  it back on. Saved materials store both values, and a file without
+  `alphaModeFromContent` keeps what the importer chose.
+
+The alpha scan's counts are cached with the texture's metadata
+(`Texture.cpp`, `TRANSPARENCY_CACHE_VERSION`).
 
 ### Material textures
 
@@ -230,7 +267,9 @@ every platform. `Utility/Headers/TextureCompression.h` wraps it:
   colour is weighted by alpha while filtering, and alpha-tested images keep
   their coverage on every level. Coverage counts the texels the alpha test
   keeps: alpha bytes at or above `ImageTools::AlphaTestThreshold`, the smallest
-  byte whose value reaches `Config::ALPHA_DISCARD_THRESHOLD`. A level whose
+  byte whose value reaches the material's alpha cutoff
+  (`ImportOptions::_alphaCutoff`, `Config::ALPHA_DISCARD_THRESHOLD` unless a
+  glTF `MASK` material states another). A level whose
   coverage already matches keeps its alpha; otherwise alpha is scaled only as
   far as the match needs.
 - `ImageOutputFormat::AUTO` selects BC7 for colour, data and normal maps,
@@ -251,7 +290,9 @@ cook, tools and tests use it.
 - The cache file is `<source name>.<key>.dds` in the folder that
   `DDSCache::CacheDirectory` returns. The key hashes the output format, colour space, normal-map flag, alpha mode, mip settings,
   image origin, `Config::TextureCache::PROFILE_VERSION` and the content hash of
-  the source, so a change to any of them writes a new file. Replaced entries
+  the source, so a change to any of them writes a new file. An alpha-tested
+  image cooked for a cutoff other than `Config::ALPHA_DISCARD_THRESHOLD` also
+  hashes the cutoff, so one source used at two cutoffs gets two files. Replaced entries
   stay on disk until the cache folder version changes.
 - The writer decodes the source with STB in upload row order, compresses it and
   writes a DX10 DDS with `basisu::write_dds_file`, through `DDSCache::Write`.

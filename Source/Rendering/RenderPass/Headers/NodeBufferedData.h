@@ -112,6 +112,8 @@ namespace Divide {
         //z = 4x8U: use albedo texture alpha channel, use opacity map alpha channel, specular Factor, gloss Factor
         //w = 4x8u: receives shadows, reserved, reserved, reserved
         uint4 _textureOperations;
+        //x = normal scale, y = occlusion strength, z = alpha cutoff, w = reserved. Authored values, never clamped
+        float4 _factors;
     };
 
     struct NodeIndirectionData

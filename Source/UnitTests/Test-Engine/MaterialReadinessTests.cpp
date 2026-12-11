@@ -16,6 +16,7 @@
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Rendering/RenderPass/Headers/NodeBufferedData.h"
 
 namespace Divide
 {
@@ -160,6 +161,11 @@ namespace Divide
         [[nodiscard]] static TranslucencySource SelectTransparency( const TransparencyInputs& inputs )
         {
             return Material::SelectTranslucencySource( inputs );
+        }
+
+        [[nodiscard]] static bool AlphaTestedFromContent( const TranslucencySource source, const TransparencyInputs& inputs )
+        {
+            return Material::AlphaTestedFromContent( source, inputs );
         }
 
         [[nodiscard]] static bool AlphaToCoverageTarget( const RenderStagePass pass, const Configuration& config )
@@ -861,6 +867,39 @@ namespace Divide
         CHECK( loaded.properties().overrides().alphaTested() );
     }
 
+    TEST_CASE( "Saved materials keep or end the content-driven alpha mode as saved", "[materials][alpha_test]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "alpha-mode-xml-test" } };
+        material.properties().alphaModeFromContent( true );
+
+        XML::Document saved;
+        const XML::Node savedMaterial = saved.root().appendChild( "Material" );
+        material.saveToXML( savedMaterial );
+        CHECK( savedMaterial.child( "alphaModeFromContent" ).value( false ) );
+
+        Material loaded{ ResourceDescriptor<Material>{ "alpha-mode-xml-load-test" } };
+        loaded.loadFromXML( savedMaterial );
+        CHECK( loaded.properties().overrides().alphaModeFromContent() );
+
+        // Saved before the key existed: alphaTested is present, alphaModeFromContent is not
+        REQUIRE( savedMaterial.removeChild( savedMaterial.child( "alphaModeFromContent" ) ) );
+        Material imported{ ResourceDescriptor<Material>{ "alpha-mode-xml-legacy-test" } };
+        imported.properties().alphaModeFromContent( true );
+        imported.loadFromXML( savedMaterial );
+        CHECK( imported.properties().overrides().alphaModeFromContent() );
+
+        // An explicit choice saved as such stays explicit
+        material.properties().alphaTested( true );
+        XML::Document explicitSaved;
+        const XML::Node explicitMaterial = explicitSaved.root().appendChild( "Material" );
+        material.saveToXML( explicitMaterial );
+        Material reloaded{ ResourceDescriptor<Material>{ "alpha-mode-xml-explicit-test" } };
+        reloaded.properties().alphaModeFromContent( true );
+        reloaded.loadFromXML( explicitMaterial );
+        CHECK_FALSE( reloaded.properties().overrides().alphaModeFromContent() );
+        CHECK( reloaded.properties().overrides().alphaTested() );
+    }
+
     TEST_CASE( "Specular anti-aliasing is opt-in, rebuilds the shader when toggled and survives XML round trips", "[materials][shader]" )
     {
         Material material{ ResourceDescriptor<Material>{ "specular-aa-test" } };
@@ -1045,6 +1084,92 @@ namespace Divide
         material.getData( 0u, data );
         CHECK( Util::UNPACK_UNORM4x8_U8( data._textureOperations.x ).x == to_U8( TextureOperation::REPLACE ) );
         CHECK( Util::UNPACK_UNORM4x8_U8( data._textureOperations.y ).w == to_U8( TextureOperation::MULTIPLY ) );
+    }
+
+    TEST_CASE( "A material without a stated alpha mode cuts out binary texture alpha and blends the rest", "[materials][transparency][alpha_test]" )
+    {
+        MaterialTestAccess::TransparencyInputs inputs{};
+        inputs._albedoHasTransparency = true;
+        inputs._opacityUsesAlpha = true;
+
+        CHECK( MaterialTestAccess::AlphaTestedFromContent( TranslucencySource::ALBEDO_TEX, inputs ) );
+        CHECK( MaterialTestAccess::AlphaTestedFromContent( TranslucencySource::OPACITY_MAP_A, inputs ) );
+
+        inputs._albedoHasTranslucency = true;
+        CHECK_FALSE( MaterialTestAccess::AlphaTestedFromContent( TranslucencySource::ALBEDO_TEX, inputs ) );
+        CHECK( MaterialTestAccess::AlphaTestedFromContent( TranslucencySource::OPACITY_MAP_A, inputs ) );
+
+        inputs._opacityHasTranslucency = true;
+        CHECK_FALSE( MaterialTestAccess::AlphaTestedFromContent( TranslucencySource::OPACITY_MAP_A, inputs ) );
+
+        inputs = {};
+        for ( const TranslucencySource source : { TranslucencySource::ALBEDO_COLOUR, TranslucencySource::OPACITY_MAP_R, TranslucencySource::COUNT } )
+        {
+            CAPTURE( to_base( source ) );
+            CHECK_FALSE( MaterialTestAccess::AlphaTestedFromContent( source, inputs ) );
+        }
+    }
+
+    TEST_CASE( "Content-driven alpha mode replaces the alpha-tested override until it is turned off", "[materials][transparency][alpha_test]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "alpha-mode-from-content-test" } };
+        material.properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
+        material.properties().alphaTested( true );
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        REQUIRE( material.hasTransparency() );
+        CHECK( material.isAlphaTested() );
+
+        material.properties().alphaModeFromContent( true );
+        CHECK( material.properties().transparencyUpdated() );
+        ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        CHECK( material.properties().translucencySource() == TranslucencySource::ALBEDO_COLOUR );
+        CHECK_FALSE( material.isAlphaTested() );
+
+        // An explicit choice, such as vegetation marking leaf cards as cutouts, ends the content-driven mode
+        material.properties().alphaTested( true );
+        CHECK_FALSE( material.properties().overrides().alphaModeFromContent() );
+        material.properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.25f ) );
+        ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        CHECK( material.isAlphaTested() );
+    }
+
+    TEST_CASE( "Material factors reach the GPU unclamped", "[materials][render_smoke]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "material-factors-test" } };
+        NodeMaterialData data{};
+        material.getData( 0u, data );
+        CHECK( data._factors.x == 1.f );
+        CHECK( data._factors.y == 1.f );
+        CHECK( data._factors.z == Config::ALPHA_DISCARD_THRESHOLD );
+
+        material.properties().normalScale( -2.5f );
+        material.properties().occlusionStrength( 1.75f );
+        material.properties().alphaCutoff( 0.f );
+        material.getData( 7u, data );
+        CHECK( data._factors.x == -2.5f );
+        CHECK( data._factors.y == 1.75f );
+        CHECK( data._factors.z == 0.f );
+        CHECK( data._data.w == 7u );
+    }
+
+    TEST_CASE( "Materials that differ only in their factors get their own GPU slot", "[materials][render_smoke]" )
+    {
+        NodeMaterialData base{};
+        base._factors = { 1.f, 1.f, 0.5f, 0.f };
+        const size_t baseHash = HashMaterialData( base );
+
+        for ( U8 component = 0u; component < 3u; ++component )
+        {
+            NodeMaterialData changed = base;
+            // Smaller than the 1/255 step the colour members are hashed at
+            changed._factors[component] += 0.001f;
+            CHECK( HashMaterialData( changed ) != baseHash );
+        }
+
+        CHECK( HashMaterialData( base ) == baseHash );
     }
 
     TEST_CASE( "Material shader readiness distinguishes pending, ready and failed states", "[materials][resources][startup]" )

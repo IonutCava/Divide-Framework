@@ -114,6 +114,52 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "glTF sampler filters map to engine filters and mip sampling", "[mesh_import][materials]" )
+    {
+        struct MinCase
+        {
+            I32 _gl;
+            TextureFilter _filter;
+            TextureMipSampling _mips;
+        };
+        constexpr std::array<MinCase, 6> minCases
+        {
+            MinCase{ 9728, TextureFilter::NEAREST, TextureMipSampling::NONE },
+            MinCase{ 9729, TextureFilter::LINEAR,  TextureMipSampling::NONE },
+            MinCase{ 9984, TextureFilter::NEAREST, TextureMipSampling::NEAREST },
+            MinCase{ 9985, TextureFilter::LINEAR,  TextureMipSampling::NEAREST },
+            MinCase{ 9986, TextureFilter::NEAREST, TextureMipSampling::LINEAR },
+            MinCase{ 9987, TextureFilter::LINEAR,  TextureMipSampling::LINEAR },
+        };
+        for ( const MinCase& entry : minCases )
+        {
+            CAPTURE( entry._gl );
+            TextureFilter filter = TextureFilter::COUNT;
+            TextureMipSampling mips = TextureMipSampling::COUNT;
+            REQUIRE( Import::GLTFMinFilter( entry._gl, filter, mips ) );
+            CHECK( filter == entry._filter );
+            CHECK( mips == entry._mips );
+        }
+
+        TextureFilter filter = TextureFilter::LINEAR;
+        TextureMipSampling mips = TextureMipSampling::LINEAR;
+        CHECK_FALSE( Import::GLTFMinFilter( 0, filter, mips ) );
+        CHECK_FALSE( Import::GLTFMinFilter( 9730, filter, mips ) );
+        CHECK( filter == TextureFilter::LINEAR );
+        CHECK( mips == TextureMipSampling::LINEAR );
+
+        REQUIRE( Import::GLTFMagFilter( 9728, filter ) );
+        CHECK( filter == TextureFilter::NEAREST );
+        REQUIRE( Import::GLTFMagFilter( 9729, filter ) );
+        CHECK( filter == TextureFilter::LINEAR );
+        CHECK_FALSE( Import::GLTFMagFilter( 9984, filter ) );
+        CHECK( filter == TextureFilter::LINEAR );
+
+        CHECK( Import::UsesAnisotropy( TextureFilter::LINEAR, TextureFilter::LINEAR ) );
+        CHECK_FALSE( Import::UsesAnisotropy( TextureFilter::NEAREST, TextureFilter::LINEAR ) );
+        CHECK_FALSE( Import::UsesAnisotropy( TextureFilter::LINEAR, TextureFilter::NEAREST ) );
+    }
+
     TEST_CASE( "Texture wrap modes map per axis and leave an unset axis alone", "[mesh_import][materials]" )
     {
         TextureWrap wrap = TextureWrap::COUNT;
@@ -130,6 +176,111 @@ namespace Divide
         CHECK_FALSE( DVDConverter::detail::WrapModeFromAssimp( _aiTextureMapMode_Force32Bit, wrap ) );
         CHECK_FALSE( DVDConverter::detail::WrapModeFromAssimp( -1, wrap ) );
         CHECK( wrap == TextureWrap::CLAMP_TO_EDGE );
+    }
+
+    TEST_CASE( "Imported material factors and texture filters survive the geometry cache unchanged", "[mesh_import][materials][cooked_assets]" )
+    {
+        Import::MaterialData source{};
+        source.normalScale( -3.5f );
+        source.occlusionStrength( 1.25f );
+        source.alphaCutoff( 0.f );
+        Import::TextureEntry& albedo = source._textures[to_base( TextureSlot::UNIT0 )];
+        albedo.minFilter( TextureFilter::NEAREST );
+        albedo.magFilter( TextureFilter::NEAREST );
+        albedo.mipSampling( TextureMipSampling::NONE );
+
+        ByteBuffer buffer;
+        REQUIRE( source.serialize( buffer ) );
+        Import::MaterialData loaded{};
+        REQUIRE( loaded.deserialize( buffer ) );
+
+        CHECK( loaded.normalScale() == -3.5f );
+        CHECK( loaded.occlusionStrength() == 1.25f );
+        CHECK( loaded.alphaCutoff() == 0.f );
+        const Import::TextureEntry& loadedAlbedo = loaded._textures[to_base( TextureSlot::UNIT0 )];
+        CHECK( loadedAlbedo.minFilter() == TextureFilter::NEAREST );
+        CHECK( loadedAlbedo.magFilter() == TextureFilter::NEAREST );
+        CHECK( loadedAlbedo.mipSampling() == TextureMipSampling::NONE );
+        const Import::TextureEntry& loadedNormal = loaded._textures[to_base( TextureSlot::NORMALMAP )];
+        CHECK( loadedNormal.minFilter() == TextureFilter::LINEAR );
+        CHECK( loadedNormal.mipSampling() == TextureMipSampling::LINEAR );
+    }
+
+    TEST_CASE( "Vertex colours round to the nearest 16-bit value and clamp to the unit range", "[mesh_import]" )
+    {
+        using Colour = VertexBuffer::Colour;
+        CHECK( VertexBuffer::PackColour( float4( 1.f, 1.f, 1.f, 1.f ) ) == Colour( U16_MAX ) );
+        CHECK( VertexBuffer::PackColour( float4( 0.f, 0.5f, 0.25f, 0.75f ) ) == Colour( 0u, 32768u, 16384u, 49151u ) );
+        CHECK( VertexBuffer::PackColour( float4( -1.f, 2.f, 1.f / 65535.f, 0.499f / 65535.f ) ) == Colour( 0u, U16_MAX, 1u, 0u ) );
+        // 8-bit sources expand exactly
+        CHECK( VertexBuffer::PackColour( float4( 128.f / 255.f, 1.f / 255.f, 0.f, 1.f ) ) == Colour( 128u * 257u, 257u, 0u, U16_MAX ) );
+    }
+
+    TEST_CASE( "Vertex colours land at their attribute offset without overwriting neighbouring attributes", "[mesh_import]" )
+    {
+        using Colour = VertexBuffer::Colour;
+        using Vertex = VertexBuffer::Vertex;
+
+        AttributeFlags used{};
+        for ( const AttribLocation location : { AttribLocation::POSITION, AttribLocation::TEXCOORD, AttribLocation::NORMAL, AttribLocation::TANGENT,
+                                                AttribLocation::COLOR, AttribLocation::BONE_WEIGHT, AttribLocation::BONE_INDICE } )
+        {
+            used[to_base( location )] = true;
+        }
+
+        Vertex vertex{};
+        vertex._texcoord = { 0.25f, 0.75f };
+        vertex._normal = 0.5f;
+        vertex._tangent = -0.25f;
+        vertex._weights = { 255u, 0u, 0u, 0u };
+        vertex._indices = { 3u, 5u, 7u, 9u };
+        const vector<Vertex> vertices( 2u, vertex );
+        const vector<Colour> colours{ Colour{ 1u, 0x1234u, 0xABCDu, U16_MAX - 1u }, Colour{ U16_MAX } };
+
+        const AttributeMap map = VertexBuffer::GenerateAttributeMap( used );
+        const size_t stride = map._vertexBindings[0]._strideInBytes;
+        const AttributeDescriptor& colourDesc = map._attributes[to_base( AttribLocation::COLOR )];
+        CHECK( colourDesc._dataType == GFXDataFormat::UNSIGNED_SHORT );
+        CHECK( colourDesc._normalized );
+        CHECK( colourDesc._componentsPerElement == 4u );
+
+        vector<Byte> bytes( stride * vertices.size() );
+        REQUIRE( VertexBuffer::PackVertices( vertices, colours, used, bytes.data(), bytes.size() ) );
+
+        const auto readAt = [&bytes]<typename T>( const size_t offset, T& out )
+        {
+            REQUIRE( offset + sizeof( T ) <= bytes.size() );
+            std::memcpy( &out, bytes.data() + offset, sizeof( T ) );
+        };
+        const auto offsetOf = [&map]( const AttribLocation location )
+        {
+            return map._attributes[to_base( location )]._strideInBytes;
+        };
+
+        for ( size_t i = 0u; i < vertices.size(); ++i )
+        {
+            CAPTURE( i );
+            const size_t base = stride * i;
+            Colour colourOut{};
+            readAt( base + offsetOf( AttribLocation::COLOR ), colourOut );
+            CHECK( colourOut == colours[i] );
+
+            F32 tangentOut = 0.f;
+            readAt( base + offsetOf( AttribLocation::TANGENT ), tangentOut );
+            CHECK( tangentOut == vertex._tangent );
+
+            vec4<U8> weightsOut{};
+            readAt( base + offsetOf( AttribLocation::BONE_WEIGHT ), weightsOut );
+            CHECK( weightsOut == vertex._weights );
+
+            vec4<U8> indicesOut{};
+            readAt( base + offsetOf( AttribLocation::BONE_INDICE ), indicesOut );
+            CHECK( indicesOut == vertex._indices );
+        }
+
+        used[to_base( AttribLocation::COLOR )] = false;
+        const AttributeMap withoutColour = VertexBuffer::GenerateAttributeMap( used );
+        CHECK( withoutColour._vertexBindings[0]._strideInBytes + sizeof( Colour ) == stride );
     }
 
     TEST_CASE( "Character import normalization grounds bind and animated poses at the intended sizes", "[mesh_import][render_smoke]" )

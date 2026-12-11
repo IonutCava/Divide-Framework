@@ -186,6 +186,12 @@ class Material final : public CachedResource {
         PROPERTY_RW(F32, roughness, 0.5f);
         PROPERTY_RW(F32, occlusion, 1.0f);
         PROPERTY_RW(F32, parallaxFactor, 1.0f);
+        /// glTF normalTexture.scale: multiplies the X and Y of the sampled tangent-space normal
+        PROPERTY_RW(F32, normalScale, 1.0f);
+        /// glTF occlusionTexture.strength: occlusion = 1 + strength * (texture - 1)
+        PROPERTY_RW(F32, occlusionStrength, 1.0f);
+        /// Alpha below this is cut away by an alpha-tested material (glTF alphaCutoff)
+        PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
 
         PROPERTY_R(BumpMethod, bumpMethod, BumpMethod::NONE);
 
@@ -204,6 +210,8 @@ class Material final : public CachedResource {
         /// Widens roughness where the vertex normal turns quickly across a pixel, so small or distant highlights do not flicker.
         /// Opt-in: it also softens a surface that is meant to be a mirror.
         PROPERTY_R(bool, specularAntiAliasing, false);
+        /// The vertex colour attribute multiplies the base colour (glTF COLOR_0). Off for geometry whose colour attribute holds other data
+        PROPERTY_R(bool, multipliesByVertexColour, false);
 
         /// A colour metalness texture without a separate roughness texture is a packed metallic-roughness map.
         /// The channel count alone cannot tell: the DDS cache stores a single-channel map in a colour block format.
@@ -220,6 +228,8 @@ class Material final : public CachedResource {
             PROPERTY_R_IW(bool, useAlphaDiscard, true);
             /// Render transparency as a depth-writing cutout instead of blending it (e.g. foliage)
             PROPERTY_R_IW(bool, alphaTested, false);
+            /// The model did not state an alpha mode: alphaTested follows the alpha the textures hold
+            PROPERTY_R_IW(bool, alphaModeFromContent, false);
         };
 
         PROPERTY_RW(Overrides, overrides);
@@ -243,12 +253,18 @@ class Material final : public CachedResource {
         void toggleTransparency(bool state) noexcept;
         void useAlphaDiscard(bool state) noexcept;
         void alphaTested(bool state) noexcept;
+        void alphaModeFromContent(bool state) noexcept;
         void specularAntiAliasing(bool state) noexcept;
+        void multipliesByVertexColour(bool state) noexcept;
         void baseColour(const FColour4& colour) noexcept;
 
     protected:
         void saveToXML( const XML::Node& node ) const;
         void loadFromXML( const XML::Node& node );
+
+    private:
+        /// The alpha mode derived from texture content; unlike alphaTested() it keeps alphaModeFromContent on
+        void contentAlphaTested(bool state) noexcept;
     };
 
     struct TextureInfo 
@@ -376,14 +392,20 @@ class Material final : public CachedResource {
         bool _ignoreAlbedoAlpha{ false };
         bool _hasAlbedo{ false };
         bool _albedoHasTransparency{ false };
+        bool _albedoHasTranslucency{ false };
         bool _hasOpacity{ false };
         bool _opacityUsesAlpha{ false };
+        bool _opacityHasTranslucency{ false };
     };
 
     void getSortKeys(RenderStagePass renderStagePass, I64& shaderKey, I64& textureKey, bool& transparencyFlag) const;
     void addShaderDefineInternal(ShaderType type, const string& define, bool addPrefix);
 
     [[nodiscard]] static TranslucencySource SelectTranslucencySource(const TransparencyInputs& inputs) noexcept;
+    /// For a material whose model states no alpha mode: a texture alpha that is only opaque, cut away or an antialiased
+    /// edge between the two is a cutout. A uniform colour alpha, a partly transparent texture or an opacity map read from
+    /// its red channel (which the alpha scan does not see) blends.
+    [[nodiscard]] static bool AlphaTestedFromContent(TranslucencySource source, const TransparencyInputs& inputs) noexcept;
     void updateTransparency();
     void invalidateDescriptorSets() noexcept;
     void setTextureOperationLocked( TextureSlot slot, TextureOperation operation );

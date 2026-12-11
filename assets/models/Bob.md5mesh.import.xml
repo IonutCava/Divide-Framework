@@ -3,4 +3,16 @@
 <import version="1">
     <rotation x="0" y="180" z="0"/>
     <scale>0.04</scale>
+    <hitVolumes default="body">
+        <bone name="head" tag="head"/>
+        <bone name="neck" tag="head"/>
+        <bone name="upperarm.L" tag="limb"/>
+        <bone name="forearm.L" tag="limb"/>
+        <bone name="upperarm.R" tag="limb"/>
+        <bone name="forearm.R" tag="limb"/>
+        <bone name="thigh.L" tag="limb"/>
+        <bone name="shin.L" tag="limb"/>
+        <bone name="thigh.R" tag="limb"/>
+        <bone name="shin.R" tag="limb"/>
+    </hitVolumes>
 </import>
