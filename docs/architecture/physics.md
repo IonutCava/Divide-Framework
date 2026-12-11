@@ -578,7 +578,11 @@ values become valid again). Defaults and ranges live in `Config::Physics`
 A shape edit replaces the character's shape and inner-body shape at the next frame start.
 If the new shape would overlap geometry by more than the collision tolerance, for example
 standing up under a low ceiling, the old shape stays and the component reports the change
-as rejected until the settings change again.
+as rejected until the settings change again. The candidate box is fit-checked at the yaw the
+node will have, not the character's previous rotation. The last accepted shape survives
+deactivation: on reactivation the requested shape is fit-checked again, and the accepted
+shape stays (still rejected) while it is blocked, or the requested one is installed and the
+rejection cleared once it fits.
 
 **Velocity.** `CharacterControllerComponent::velocity` (m/s, world axes) is relative to the
 ground the character stands on, and world velocity while it stands on nothing. It persists
@@ -597,8 +601,14 @@ components are ignored. Each tick the controller then:
    where the character holds still.
 5. Moves with Jolt's `ExtendedUpdate`: the sweep, stair walking (Step height) and floor
    sticking (Floor stick distance).
-6. Stores the resulting velocity, after collisions and relative to the new ground, back into
-   the component. On ground, a downward vertical part is reported as zero.
+6. Stores the velocity the sweep actually achieved (displacement over the tick, less the
+   carried ground velocity) back into the component, so a character blocked by a wall or
+   ceiling reports no phantom velocity. While held on ground the vertical part is zero, so
+   stair steps and floor snaps are not reported as motion. A teleport is excluded because
+   the step starts from the teleported position.
+
+The ground velocity is refreshed (`UpdateGroundVelocity`) at the start of each step, after
+rigid-body pose sync. A character recreated without a step keeps the component's velocity.
 
 The tick is the same simulated step physics uses (the scaled Kernel tick), so a paused or
 `simSpeed` 0 world leaves characters still.
@@ -640,7 +650,10 @@ feet (`JoltWaterVolumes`), from 0 to 1. Swimming, wading speed and drowning are 
 rigid-body pose sync and character teleport sync → `PhysicsJolt::frameStartedInternal`:
 broad-phase optimisation, buoyancy, character updates (in creation order), then
 `PhysicsSystem::Update` → write-back of dynamic bodies, then of characters. Characters move
-before the rigid-body step, so bodies they push react in the same tick.
+before the rigid-body step, so bodies they push react in the same tick. Character write-back
+runs parent before child (scene depth, then creation order) without changing the update order.
+A stationary character is still written back when its node's world position drifted from the
+character, for example because a parent moved.
 
 **Budget.** Desktop tier, aspirational and not yet measured: at most 0.05 ms per character
 per Kernel tick, so 16 characters stay within 0.8 ms, counted inside `stepMS`. Memory per

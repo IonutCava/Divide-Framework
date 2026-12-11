@@ -218,6 +218,18 @@ namespace Divide
             bool _sceneNode = false;
             /// With _sceneNode, the node is a child of the first kinematic box and moves with it
             bool _parentedToKinematicBox = false;
+            /// Yaw of the character's node, given to the character when it is created and to the stand-in scene node
+            F32 _nodeYawDegrees = 0.f;
+            /// Kinematic boxes move only from this tick up to (excluding) _platformMoveUntilTick and are held still otherwise
+            U32 _platformMoveFromTick = 0u;
+            U32 _platformMoveUntilTick = U32_MAX;
+            /// After the settings change, destroys and recreates the character as a deactivated and reactivated scene would
+            bool _recreateAfterChange = false;
+            /// With _recreateAfterChange, removes the last box first
+            bool _removeLastBoxBeforeRecreate = false;
+            /// With _sceneNode, the parent is shifted by this between a step's start and its write-back on tick _parentShiftTick
+            float3 _parentShift{};
+            U32 _parentShiftTick = U32_MAX;
         };
 
         struct CharacterProbe
@@ -226,6 +238,10 @@ namespace Divide
             vector<string> _editorFieldNames;
             float3 _finalPosition{};
             float3 _finalVelocity{};
+            /// World position of the stand-in scene node at the end
+            float3 _nodeWorldPosition{};
+            /// Highest vertical velocity the controller published on any tick
+            F32 _maxPublishedVerticalVelocity = 0.f;
             /// The first dynamic box
             float3 _dynamicBoxStart{};
             float3 _dynamicBoxEnd{};
@@ -254,6 +270,19 @@ namespace Divide
         /// Adds static (or dynamic) boxes and an optional water volume, creates a character at _start through the backend's
         /// character path without a scene node, runs _ticks backend steps with the walk velocity, then removes everything
         [[nodiscard]] static CharacterProbe probeCharacter(PhysicsJolt& backend, const CharacterProbeSetup& setup);
+
+        struct CharacterHierarchyProbe
+        {
+            float3 _childFeet{};
+            float3 _childNodeWorld{};
+            float3 _parentFeet{};
+            U32 _childNodeTeleports = 0u;
+            bool _valid = false;
+        };
+
+        /// Two characters on flat ground whose stand-in nodes form a parent and child; the child is created first, so it is
+        /// updated first. The parent walks along +X and the child stands still under it.
+        [[nodiscard]] static CharacterHierarchyProbe probeCharacterHierarchy(PhysicsJolt& backend, U32 ticks);
 
     private:
         [[nodiscard]] static bool driveTerrainTickPose(PhysicsJolt& backend,

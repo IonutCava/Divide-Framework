@@ -21,7 +21,7 @@ namespace Divide
         void OnFrameStart() override;
         /// Before every physics tick: teleports characters whose nodes were moved by anything but the controller
         void syncExistingCharacters();
-        [[nodiscard]] bool hasComponents() const noexcept { return !_componentCache.empty(); }
+        [[nodiscard]] bool hasComponents();
 
         /// An inactive (retained) scene destroys its characters; they are created again once it is active
         void sceneActive(bool state);

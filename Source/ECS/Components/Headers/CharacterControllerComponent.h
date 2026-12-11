@@ -54,6 +54,15 @@ BEGIN_COMPONENT(CharacterController, ComponentType::CHARACTER_CONTROLLER)
             {
                 comp._shapeChangeRejected = rejected;
             }
+            [[nodiscard]] static const PhysicsCharacterSettings* acceptedShape(const CharacterControllerComponent& comp) noexcept
+            {
+                return comp._hasAcceptedShape ? &comp._acceptedShape : nullptr;
+            }
+            static void publishAcceptedShape(CharacterControllerComponent& comp, const PhysicsCharacterSettings& settings) noexcept
+            {
+                comp._acceptedShape = settings;
+                comp._hasAcceptedShape = true;
+            }
             [[nodiscard]] static PhysicsCharacter* character(const CharacterControllerComponent& comp) noexcept
             {
                 return comp._character.get();
@@ -68,6 +77,9 @@ BEGIN_COMPONENT(CharacterController, ComponentType::CHARACTER_CONTROLLER)
 
     private:
         PhysicsCharacterSettings _settings{};
+        /// Last shape and size the world accepted; kept while the character is destroyed with an inactive scene
+        PhysicsCharacterSettings _acceptedShape{};
+        bool _hasAcceptedShape = false;
         float3 _velocity = VECTOR3_ZERO;
         float3 _groundNormal = VECTOR3_ZERO;
         float3 _groundVelocity = VECTOR3_ZERO;

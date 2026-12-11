@@ -37,6 +37,12 @@ namespace Divide
         }
     }
 
+    bool CharacterControllerSystem::hasComponents()
+    {
+        refreshComponentCache();
+        return !_componentCache.empty();
+    }
+
     void CharacterControllerSystem::syncExistingCharacters()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
@@ -46,6 +52,7 @@ namespace Divide
             return;
         }
 
+        refreshComponentCache();
         for (CharacterControllerComponent* comp : _componentCache)
         {
             if (PhysicsCharacter* character = CharacterControllerComponent::Attorney::character(*comp))
@@ -65,6 +72,7 @@ namespace Divide
         _sceneActive = state;
         if (!state)
         {
+            refreshComponentCache();
             for (CharacterControllerComponent* comp : _componentCache)
             {
                 CharacterControllerComponent::Attorney::character(*comp, nullptr);

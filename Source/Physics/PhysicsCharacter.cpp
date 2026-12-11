@@ -27,6 +27,16 @@ namespace Divide
         CharacterControllerComponent::Attorney::publishShapeChangeRejected(_parent, rejected);
     }
 
+    const PhysicsCharacterSettings* PhysicsCharacter::acceptedShape() const noexcept
+    {
+        return CharacterControllerComponent::Attorney::acceptedShape(_parent);
+    }
+
+    void PhysicsCharacter::publishAcceptedShape(const PhysicsCharacterSettings& settings) const noexcept
+    {
+        CharacterControllerComponent::Attorney::publishAcceptedShape(_parent, settings);
+    }
+
     const float3& PhysicsCharacter::requestedVelocity() const noexcept
     {
         return _parent.velocity();
