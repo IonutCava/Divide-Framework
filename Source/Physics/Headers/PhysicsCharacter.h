@@ -34,6 +34,9 @@ protected:
     void publishState(const float3& velocity, CharacterGroundState groundState, const float3& groundNormal,
                       const float3& groundVelocity, F32 submergedFraction) const noexcept;
     void publishShapeChangeRejected(bool rejected) const noexcept;
+    /// Last shape and size accepted for this component, or null before any character existed
+    [[nodiscard]] const PhysicsCharacterSettings* acceptedShape() const noexcept;
+    void publishAcceptedShape(const PhysicsCharacterSettings& settings) const noexcept;
     /// The velocity the game requested for the coming tick
     [[nodiscard]] const float3& requestedVelocity() const noexcept;
 

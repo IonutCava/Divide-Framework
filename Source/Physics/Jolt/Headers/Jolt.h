@@ -119,6 +119,17 @@ private:
     };
 
     vector<WriteBackEntry> _writeBackOrder;
+
+    struct CharacterWriteBackEntry
+    {
+        PhysicsCharacterJolt* _character = nullptr;
+        /// Scene-graph depth; write-back runs parents first
+        U32 _depth = 0u;
+        /// Position in _characters, so equal depths keep a deterministic order
+        U32 _index = 0u;
+    };
+
+    vector<CharacterWriteBackEntry> _characterWriteBackOrder;
     JPH::BodyIDVector _activeBodies;
     JPH::BodyIDVector _previousActiveBodies;
     JPH::BodyIDVector _writeBackBodies;

@@ -1652,7 +1652,9 @@ namespace Divide
                 };
                 const auto sliding = standOnSteep(true);
                 REQUIRE(sliding._valid);
-                CHECK(sliding._finalPosition.y < RampHeightAt(60.f, startZ) - 2.f);
+                // The probe keeps only the published vertical velocity, which is now the slope-projected motion actually
+                // achieved rather than an unbounded gravity accumulation, so the slide settles at a terminal speed
+                CHECK(sliding._finalPosition.y < RampHeightAt(60.f, startZ) - 1.f);
 
                 const auto holding = standOnSteep(false);
                 REQUIRE(holding._valid);
@@ -1851,6 +1853,174 @@ namespace Divide
                 REQUIRE(open._valid);
                 CHECK_FALSE(open._shapeChangeRejected);
                 CHECK(open._rayHitHeight == Catch::Approx(0.95f * 1.8f).margin(0.05f));
+            }
+            SECTION("A box candidate is fit-checked at the node's yaw, not at the character's previous rotation")
+            {
+                // The wall's face is 0.38 m from the character: a 0.3 m half width box fits square on, but its corners reach 0.42 m at 45 degrees
+                const auto changeToBox = [&](const F32 yawDegrees)
+                {
+                    CharacterSetup setup{};
+                    setup._boxes = { CharacterGround(), CharacterBox{ ._center = { 0.88f, 1.5f, 0.f }, ._halfExtents = { 0.5f, 1.5f, 5.f } } };
+                    setup._settings._radius = 0.3f;
+                    setup._changedSettings = setup._settings;
+                    setup._changedSettings._shape = CharacterShape::BOX;
+                    setup._changeSettings = true;
+                    setup._sceneNode = true;
+                    setup._nodeYawDegrees = yawDegrees;
+                    setup._ticks = 10u;
+                    setup._ticksAfterChange = 5u;
+                    return PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                };
+                const auto square = changeToBox(0.f);
+                REQUIRE(square._valid);
+                CHECK_FALSE(square._shapeChangeRejected);
+
+                const auto yawed = changeToBox(45.f);
+                REQUIRE(yawed._valid);
+                CHECK(yawed._shapeChangeRejected);
+                CHECK(yawed._finalPosition.x == Catch::Approx(0.f).margin(0.02f));
+                CHECK(yawed._nodeTeleports == 0u);
+            }
+            SECTION("A rejected resize survives deactivation while blocked and is installed once the way is clear")
+            {
+                CharacterSetup setup{};
+                // A ledge beside the character's centre line: the short shape clears it, the tall one does not
+                setup._boxes = { CharacterGround(), CharacterBox{ ._center = { 0.6f, 1.7f, 0.f }, ._halfExtents = { 0.5f, 0.5f, 5.f } } };
+                setup._settings._height = 0.9f;
+                setup._changedSettings = setup._settings;
+                setup._changedSettings._height = 1.8f;
+                setup._changeSettings = true;
+                setup._recreateAfterChange = true;
+                setup._ticks = 10u;
+                setup._ticksAfterChange = 5u;
+
+                const auto blocked = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(blocked._valid);
+                CHECK(blocked._shapeChangeRejected);
+                CHECK(blocked._rayHitHeight == Catch::Approx(0.95f * 0.9f).margin(0.05f));
+                CHECK(blocked._finalPosition.y == Catch::Approx(0.f).margin(0.05f));
+
+                setup._removeLastBoxBeforeRecreate = true;
+                const auto cleared = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(cleared._valid);
+                CHECK_FALSE(cleared._shapeChangeRejected);
+                CHECK(cleared._rayHitHeight == Catch::Approx(0.95f * 1.8f).margin(0.05f));
+            }
+            SECTION("Recreating a character keeps the velocity the component already holds")
+            {
+                CharacterSetup setup{};
+                setup._start = { 0.f, 10.f, 0.f };
+                setup._ticks = 10u;
+                setup._recreateAfterChange = true;
+                const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._finalVelocity.y < -2.5f);
+            }
+            SECTION("A character that stops against a wall stops reporting velocity")
+            {
+                CharacterSetup setup{};
+                setup._boxes = { CharacterGround(), CharacterBox{ ._center = { 3.f, 1.5f, 0.f }, ._halfExtents = { 0.5f, 1.5f, 5.f } } };
+                setup._walkVelocity = { 2.f, 0.f, 0.f };
+                setup._ticks = 90u;
+                const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(std::abs(result._finalVelocity.x) < 0.1f);
+            }
+            SECTION("A jump that hits the ceiling stops reporting upward velocity")
+            {
+                CharacterSetup setup{};
+                setup._boxes = { CharacterGround(), CharacterBox{ ._center = { 0.f, 2.5f, 0.f }, ._halfExtents = { 5.f, 0.5f, 5.f } } };
+                setup._jumpSpeed = 5.f;
+                setup._ticks = 3u;
+                const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._finalVelocity.y < 1.f);
+                CHECK(result._maxHeight < 0.3f);
+            }
+            SECTION("Stair steps and floor snaps are not reported as movement")
+            {
+                CharacterSetup stairs{};
+                stairs._boxes = { CharacterGround(), CharacterBox{ ._center = { 4.f, -0.7f, 0.f }, ._halfExtents = { 3.f, 1.f, 5.f } } };
+                stairs._settings._stepHeight = 0.4f;
+                stairs._walkVelocity = { 2.f, 0.f, 0.f };
+                stairs._ticks = 60u;
+                const auto climbed = PhysicsJoltRayTestAccess::probeCharacter(jolt, stairs);
+                REQUIRE(climbed._valid);
+                CHECK(climbed._finalPosition.y == Catch::Approx(0.3f).margin(0.05f));
+                CHECK(climbed._maxPublishedVerticalVelocity < 0.1f);
+
+                const F32 startZ = 17.f;
+                CharacterSetup descent{};
+                descent._boxes = { CharacterGround(), CharacterRamp(30.f) };
+                descent._start = { 0.f, RampHeightAt(30.f, startZ) + 0.05f, startZ };
+                descent._walkVelocity = { 0.f, 0.f, -10.f };
+                descent._ticks = 30u;
+                const auto snapped = PhysicsJoltRayTestAccess::probeCharacter(jolt, descent);
+                REQUIRE(snapped._valid);
+                CHECK(snapped._ticksUnsupported <= 1u);
+                CHECK(std::abs(snapped._finalVelocity.y) < 0.05f);
+            }
+            SECTION("A platform that starts or stops moving carries the character with its current velocity, parented or not")
+            {
+                for (const bool parented : { false, true })
+                {
+                    CAPTURE(parented);
+                    CharacterSetup setup{};
+                    setup._boxes = { CharacterBox{ ._center = { 0.f, -0.25f, 0.f }, ._halfExtents = { 3.f, 0.25f, 3.f }, ._velocity = { 1.f, 0.f, 0.f } } };
+                    setup._sceneNode = parented;
+                    setup._parentedToKinematicBox = parented;
+                    setup._platformMoveFromTick = 10u;
+                    setup._platformMoveUntilTick = 20u;
+                    setup._ticks = 30u;
+                    const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                    REQUIRE(result._valid);
+                    CHECK(result._kinematicBoxEnd.x == Catch::Approx(10.f * 0.033333f).margin(0.001f));
+                    CHECK(result._finalPosition.x == Catch::Approx(result._kinematicBoxEnd.x).margin(0.01f));
+                    CHECK(result._groundState == CharacterGroundState::ON_GROUND);
+                    CHECK(std::abs(result._finalVelocity.x) < 0.05f);
+                }
+            }
+            SECTION("A node whose parent moved while the character stood still is written back")
+            {
+                CharacterSetup setup{};
+                setup._boxes = { CharacterGround() };
+                setup._sceneNode = true;
+                setup._parentShift = { 2.f, 0.f, 0.f };
+                setup._parentShiftTick = 20u;
+                setup._ticks = 40u;
+                const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._nodeTeleports == 0u);
+                CHECK(result._finalPosition.x == Catch::Approx(0.f).margin(0.01f));
+                CHECK(result._nodeWorldPosition.x == Catch::Approx(result._finalPosition.x).margin(0.01f));
+                CHECK(result._nodeWorldPosition.z == Catch::Approx(result._finalPosition.z).margin(0.01f));
+            }
+            SECTION("Characters write back parents before children whatever order they were created in")
+            {
+                const auto result = PhysicsJoltRayTestAccess::probeCharacterHierarchy(jolt, 30u);
+                REQUIRE(result._valid);
+                CHECK(result._parentFeet.x > 1.f);
+                CHECK(result._childNodeTeleports == 0u);
+                CHECK(result._childFeet.x == Catch::Approx(0.f).margin(0.01f));
+                CHECK(result._childNodeWorld.x == Catch::Approx(result._childFeet.x).margin(0.01f));
+                CHECK(result._childNodeWorld.z == Catch::Approx(result._childFeet.z).margin(0.01f));
+            }
+            SECTION("A teleport through a scene node survives the next ticks")
+            {
+                CharacterSetup setup{};
+                setup._boxes = { CharacterGround() };
+                setup._sceneNode = true;
+                setup._ticks = 10u;
+                setup._teleport = true;
+                setup._teleportTo = { 3.f, 0.5f, -2.f };
+                setup._ticksAfterChange = 20u;
+                const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                REQUIRE(result._valid);
+                CHECK(result._teleported);
+                CHECK(result._nodeTeleports == 1u);
+                CHECK(result._finalPosition.x == Catch::Approx(3.f).margin(0.01f));
+                CHECK(result._finalPosition.z == Catch::Approx(-2.f).margin(0.01f));
+                CHECK(result._finalPosition.y == Catch::Approx(0.f).margin(0.05f));
             }
         });
     }
