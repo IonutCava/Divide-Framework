@@ -69,7 +69,7 @@ namespace Divide {
     namespace Import {
         constexpr U8 MAX_LOD_LEVELS = 4;
         /// Bump when the geometry cache layout changes
-        constexpr U16 GEOMETRY_CACHE_VERSION = 14u;
+        constexpr U16 GEOMETRY_CACHE_VERSION = 15u;
         /// UV sets a texture can sample: glTF TEXCOORD_0 and TEXCOORD_1
         constexpr U8 MAX_UV_SETS = Material::MAX_UV_SETS;
 
@@ -166,6 +166,8 @@ namespace Divide {
             PROPERTY_RW(F32, normalScale, 1.0f);
             PROPERTY_RW(F32, occlusionStrength, 1.0f);
             PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
+            /// KHR_materials_transmission factor, as authored
+            PROPERTY_RW(F32, transmission, 0.f);
             std::array<TextureEntry, to_base(TextureSlot::COUNT)> _textures;
         };
 
@@ -264,6 +266,10 @@ namespace Divide {
 
         /// The alpha mode a glTF material states: "MASK", "BLEND", anything else is opaque
         [[nodiscard]] AlphaMode AlphaModeFromGLTF( std::string_view alphaMode ) noexcept;
+
+        /// The engine has no refraction yet, so an opaque material with transmission blends to show what is behind it.
+        /// Other alpha modes keep their own drawing: a cutout ignores transmission
+        [[nodiscard]] AlphaMode AlphaModeWithTransmission( AlphaMode alphaMode, F32 transmission ) noexcept;
 
         /// Cache files sit directly in the geometry cache folder: a model path becomes one file name.
         [[nodiscard]] string FlatCacheName( std::string_view name );

@@ -97,6 +97,8 @@ void Material::Properties::useAlphaDiscard(const bool state) noexcept
 void Material::Properties::alphaTested(const bool state) noexcept
 {
     overrides()._alphaModeFromContent = false;
+    // Transmission makes a material transparent only when it is not alpha tested
+    _transparencyUpdated |= overrides()._alphaTested != state;
     contentAlphaTested(state);
 }
 
@@ -140,6 +142,18 @@ void Material::Properties::baseColour(const FColour4& colour) noexcept
 {
     _baseColour = colour;
     _transparencyUpdated = true;
+}
+
+void Material::Properties::transmission(const F32 factor) noexcept
+{
+    const F32 clamped = CLAMPED_01(factor);
+    if (_transmission != clamped)
+    {
+        _needsNewShader |= (_transmission > 0.f) != (clamped > 0.f);
+        _transmission = clamped;
+        _transparencyUpdated = true;
+        _extensionsUpdated = true;
+    }
 }
 
 void Material::Properties::bumpMethod(const BumpMethod newBumpMethod) noexcept
@@ -215,6 +229,8 @@ void Material::Properties::saveToXML(const XML::Node& node) const
 
     node.ensureChild("alphaCutoff").setValue(alphaCutoff());
 
+    node.ensureChild("transmission").setValue(transmission());
+
     node.ensureChild("transparencyEnabled").setValue(overrides().transparencyEnabled());
 
     node.ensureChild("useAlphaDiscard").setValue(overrides().useAlphaDiscard());
@@ -276,6 +292,8 @@ void Material::Properties::loadFromXML(const XML::Node& node)
     occlusionStrength(node.child("occlusionStrength").value<F32>(occlusionStrength()));
 
     alphaCutoff(node.child("alphaCutoff").value<F32>(alphaCutoff()));
+
+    transmission(node.child("transmission").value<F32>(transmission()));
 
     toggleTransparency(node.child("transparencyEnabled").value<bool>(overrides().transparencyEnabled()));
     

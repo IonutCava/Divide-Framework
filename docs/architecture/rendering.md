@@ -1032,19 +1032,22 @@ Optional per-material data that most materials do not need lives in one
 shared GPU buffer of `float4`, not in `NodeMaterialData`, so a material that
 uses none of it pays nothing per node. Texture transforms
 (`KHR_texture_transform`, see [glTF import](asset-pipeline.md#gltf-import))
-are the first section. Later glTF material extensions (sheen, clearcoat,
-specular) are planned as further sections of the same block.
+are the first section and the transmission factor (see
+[Transmission fallback](#transmission-fallback)) the last. Later glTF
+material extensions (sheen, clearcoat, specular) are planned as further
+sections of the same block. Sections follow the order of their feature bits.
 
 - **Owner:** `MaterialExtensionPool` (`Material::ExtensionPool()`), filled by
-  `Material::updateExtensionBlock` when a material's textures, UV sets or
-  transforms change, never per frame. Identical blocks are shared and
+  `Material::updateExtensionBlock` when a material's textures, UV sets,
+  transforms or transmission change, never per frame. Identical blocks are shared and
   reference counted; released space is reused first fit, and the tail
   shrinks.
 - **Offset:** `NodeMaterialData::_factors.w` holds the block's offset in
   `float4` units as uint bits (`dvd_ExtensionOffset`). 0 means no block:
   offset 0 of the buffer is a reserved zero header.
 - **Header** (one `float4`, uint bits): `x` = feature bits
-  (`MaterialExtensions::Feature`, `TEXTURE_TRANSFORMS` = 1), `y` = mask of
+  (`MaterialExtensions::Feature`: `TEXTURE_TRANSFORMS` = 1, bit 1 reserved
+  for dielectric specular, `TRANSMISSION` = 4), `y` = mask of
   texture slots with a transform (one bit per `TextureSlot`), `z` and `w`
   reserved, 0.
 - **Transforms:** after the header, two `float4` per set bit of the mask, in
@@ -1053,6 +1056,10 @@ specular) are planned as further sections of the same block.
   `row1` for `v'`). A slot's pair is at `offset + 1 + 2 * bitCount(mask &
   ((1 << slot) - 1))`. Identity transforms and slots without a texture get
   no entry.
+- **Transmission:** one `float4`, `(factor, 0, 0, 0)`, after the transforms
+  and any section of a lower feature bit, at `offset + 1 + 2 * bitCount(mask)`
+  while no such section exists. A factor of 0 gets no section; `y`, `z` and
+  `w` are reserved.
 - **UV sets:** not in the block. One bit per texture slot in the top 16 bits
   of `NodeMaterialData::_textureOperations.w` (`dvd_UVSetMask`) selects the
   second set (`VAR._texCoord1`).
@@ -1075,6 +1082,57 @@ at 64 `float4` (1 KiB) per ring slot and doubles when it fills. A mesh that
 samples the second set stores 8 more bytes per vertex. In the shader, a
 transformed texture costs one storage buffer read pair and two dot products
 per sample; the second set costs one more interpolated `vec2`.
+
+### Transmission fallback
+
+The engine has no refraction pass yet. A material with a glTF
+`KHR_materials_transmission` factor above 0 (`Material::Properties::transmission`,
+`<transmission>` in its XML, "Transmission" in the editor's material panel)
+is drawn as a blend instead, which keeps the parts of the extension that do
+not bend light:
+
+- **Import:** `LoadSubMeshMaterial` reads the factor
+  (`Import::MaterialData::transmission`). `Import::AlphaModeWithTransmission`
+  turns an opaque material into a blended one; a `MASK` material stays a
+  cutout and ignores its transmission. Each transmissive material logs
+  `MATERIAL_TRANSMISSION_BLEND_FALLBACK` once when it is built.
+- **Transparency:** `Material::SelectTranslucencySource` gives an opaque
+  transmissive material the `ALBEDO_COLOUR` source, so it draws in the
+  translucent pass even though its alpha is 1. A material whose transparency
+  is turned off, or an alpha-tested one, gains no transparency from it.
+- **Shading:** only the translucent colour passes define `USE_TRANSMISSION`.
+  `material.glsl` reads the factor `t` from the
+  [extension block](#material-extension-blocks) (`getTransmission`), scales
+  the diffuse colour by `1 - t`, and passes
+  `t * (1 - metallic) * baseColour.rgb` as the transmission coefficient.
+  Reflections and highlights are unchanged.
+- **Weighted OIT:** `writePixel` (`fragmentatoms/output.frag`) multiplies the
+  background by `1 - alpha * (1 - coefficient)` through the modulate target,
+  so it shows through tinted by the base colour, and lowers the coverage by
+  the coefficient's average without dimming the reflected colour: the result
+  is premultiplied, `reflected + background * tint`. Coverage stops at
+  `MIN_TRANSMISSION_COVERAGE` (0.01) so the composition can still recover the
+  reflections of fully clear glass. Both paths divide the lit colour by the
+  coverage, so `material.glsl` first caps it at `MAX_LIT_RADIANCE * coverage`
+  to keep the result within half-float range.
+- **Sorted forward blending** (views without an OIT target): there is no
+  modulate target, so `writeScreenColour` outputs `rgb / coverage` with alpha
+  `alpha * coverage`, and the background shows through untinted, scaled by
+  the coefficient's average.
+
+Gaps: no refraction, thickness or volume attenuation; `transmissionTexture` is
+ignored (`MATERIAL_TEXTURE_NOT_SUPPORTED`), so the factor covers the whole
+surface; masked transmissive materials stay opaque cutouts; the specular
+reflection does not reduce the transmitted light (no Fresnel weighting);
+transmissive materials cast shadows like opaque ones; and weighted OIT blends
+overlapping transmissive layers regardless of depth. Behind or in front of
+another translucent layer, clear glass also loses most of its reflection: its
+low coverage gives it little weight in the OIT average.
+
+Budget: nothing for materials without transmission, which keep their shaders.
+A transmissive material costs one 16-byte section (32 bytes with its header
+when it has no transforms), one storage buffer read per fragment, and the
+translucent pass instead of the opaque one.
 
 ### Specular anti-aliasing
 
@@ -1392,9 +1450,14 @@ Expected results:
   `MultiUVTest` shows the glTF logo from its second UV set, and the fabric of
   `GlamVelvetSofa`, `SheenChair` and `SheenCloth` is tiled finely, not
   stretched. The sheen models are drawn without their sheen lobe.
+- Transmissive models show what is behind them, tinted by their base colour
+  and without refraction, for example the coloured panels of
+  `TransmissionTest`, the vase of `GlassVaseFlowers` and the dial glass of
+  `ChronographWatch`. Masked glass, such as `GlassBrokenWindow`, stays an
+  opaque cutout. See [Transmission fallback](#transmission-fallback).
 - Models that test a feature the engine lacks are drawn with the fallback the
-  format defines, for example opaque spheres in the transmission and IOR
-  grids. [glTF import](asset-pipeline.md#gltf-import) lists those features.
+  format defines, for example the IOR grid's spheres keep the default index.
+  [glTF import](asset-pipeline.md#gltf-import) lists those features.
 
 Validate with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments"
 -Scene TestGLTF -DiagnosticPresents 120`. The unit tests tagged

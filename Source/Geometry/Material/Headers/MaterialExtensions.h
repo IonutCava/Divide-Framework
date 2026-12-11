@@ -44,7 +44,9 @@ namespace Divide
     {
         enum class Feature : U32
         {
-            TEXTURE_TRANSFORMS = 1u << 0u
+            TEXTURE_TRANSFORMS = 1u << 0u,
+            /// Bit 1 is reserved for dielectric specular, whose section will sit between the transforms and this one
+            TRANSMISSION = 1u << 2u
         };
 
         /// Header (one float4, uint bits): x = feature bits, y = mask of texture slots with a transform, z and w reserved (0)
@@ -53,10 +55,13 @@ namespace Divide
         constexpr U32 TRANSFORM_STRIDE = 2u;
         /// Texture slots a transform mask can describe: one bit each in the header's y
         constexpr U32 MAX_TRANSFORM_SLOTS = 32u;
+        /// One float4 after the earlier sections: (KHR_materials_transmission factor, 0, 0, 0). y, z and w are reserved
+        constexpr U32 TRANSMISSION_STRIDE = 1u;
 
-        /// Builds a material's block from one transform per texture slot. Slots without a texture or with the identity
-        /// transform are skipped. Clears blockOut when the material needs no block.
-        void BuildBlock( std::span<const UVTransform> slotTransforms, std::span<const bool> slotHasTexture, vector<float4>& blockOut );
+        /// Builds a material's block from one transform per texture slot and its transmission factor. Slots without a
+        /// texture or with the identity transform are skipped, and so is a transmission of 0. Clears blockOut when the
+        /// material needs no block.
+        void BuildBlock( std::span<const UVTransform> slotTransforms, std::span<const bool> slotHasTexture, F32 transmission, vector<float4>& blockOut );
     } //namespace MaterialExtensions
 
     /// Shares identical blocks between materials and hands out their offsets. Blocks change when a material is edited or

@@ -804,6 +804,24 @@ namespace Divide
         CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
     }
 
+    TEST_CASE( "An opaque material with transmission blends through its base colour alpha", "[materials][transparency][transmission]" )
+    {
+        MaterialTestAccess::TransparencyInputs inputs{};
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
+
+        inputs._hasTransmission = true;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_COLOUR );
+
+        // A texture that holds alpha stays the source
+        inputs._hasAlbedo = true;
+        inputs._albedoOperation = TextureOperation::MULTIPLY;
+        inputs._albedoHasTransparency = true;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::ALBEDO_TEX );
+
+        inputs._enabled = false;
+        CHECK( MaterialTestAccess::SelectTransparency( inputs ) == TranslucencySource::COUNT );
+    }
+
     TEST_CASE( "Alpha-tested materials need transparency and write their own depth in the colour pass", "[materials][transparency][alpha_test]" )
     {
         Material material{ ResourceDescriptor<Material>{ "alpha-tested-state-test" } };
@@ -1038,6 +1056,29 @@ namespace Divide
         CHECK_FALSE( usesCoverage( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS } ) );
         CHECK_FALSE( usesCoverage( shadowPass( ShadowType::CSM ) ) );
         CHECK( usesCoverage( shadowPass( ShadowType::SINGLE ) ) );
+    }
+
+    TEST_CASE( "Transmission makes a material translucent unless it is alpha tested", "[materials][transparency][transmission]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "transmission-transparency-test" } };
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        CHECK( material.properties().translucencySource() == TranslucencySource::COUNT );
+
+        material.properties().transmission( 0.5f );
+        ret = material.update( 0u );
+        CHECK( material.properties().translucencySource() == TranslucencySource::ALBEDO_COLOUR );
+        CHECK( material.hasTransparency() );
+
+        material.properties().alphaTested( true );
+        ret = material.update( 0u );
+        CHECK( material.properties().translucencySource() == TranslucencySource::COUNT );
+
+        material.properties().alphaTested( false );
+        material.properties().transmission( 0.f );
+        ret = material.update( 0u );
+        CHECK( material.properties().translucencySource() == TranslucencySource::COUNT );
+        CHECK_FALSE( material.hasTransparency() );
     }
 
     TEST_CASE( "Material runtime alpha updates preserve pending shader changes", "[materials][transparency][render_smoke]" )

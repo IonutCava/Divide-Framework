@@ -161,7 +161,8 @@ Known gaps. A model that needs one of these is drawn without it:
 | Point and line primitives | Removed at import (`g_removeLinesAndPoints`) | A topology per submesh through the geometry, culling and pipeline paths |
 | Morph targets, node animation, `KHR_animation_pointer` | Rest pose only | Blend shapes in the vertex pipeline; node tracks driving scene nodes |
 | Cameras, `KHR_lights_punctual` | Not imported | Create camera and light nodes from the Assimp scene |
-| `KHR_materials_transmission`, `volume`, `ior`, `dispersion`, `diffuse_transmission` | Drawn opaque or blended | A refraction pass that reads the scene colour, and the material inputs |
+| `KHR_materials_transmission` | Blended without refraction ([Transmission fallback](rendering.md#transmission-fallback)); `transmissionTexture` is ignored, and a `MASK` material stays an opaque cutout | A refraction pass that reads the scene colour, and a transmission texture slot |
+| `KHR_materials_volume`, `ior`, `dispersion`, `diffuse_transmission` | Drawn opaque or blended | The refraction pass, and the material inputs |
 | `KHR_materials_clearcoat`, `sheen`, `iridescence`, `anisotropy`, `specular` | The base material only | One BRDF term each, with its factors and textures |
 | `KHR_materials_variants`, `KHR_node_visibility` | The default variant, everything visible | Expose the choices on the mesh node |
 | `EXT_meshopt_compression`, KTX2/BasisU, WebP | No decoder | A meshopt decode before Assimp, which has none; a KTX2 and a WebP path in `ImageTools` |
