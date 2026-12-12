@@ -200,7 +200,7 @@ slots. Rules that are easy to get wrong:
 
 - **Texture lookup** (`DVDConverter::detail::FindTextureFile`), in this order:
   1. An image stored inside the model file (glTF binary, FBX). It is written
-     to `Cache/Geometry/embedded/<model file name>-<hash of the model path>/<index>.<type>`
+     to `Cache/geometry/embedded/<lowercase model file name>-<hash of the model path>/<index>.<type>`
      (`EmbeddedImageDirectory`; short, because the texture cache mirrors
      the path and Windows limits its length) so the
      texture loader and the DDS cache read an ordinary file. The type comes
@@ -381,7 +381,7 @@ dropped; this is a known blind spot of the size and time check.
 - Vegetation placement caches store the hash of the terrain heightfield and the
   grass and tree density maps.
 - Content explorer previews cook through the same cache, so browsing a large
-  folder adds an entry per image to `Cache/TextureData_v<N>`.
+  folder adds an entry per image to `Cache/texturedata`.
 - `debug.cache.geometry` and `debug.cache.vegetation` off: the model or the
   placement is built again and its cache entry replaced. Shaders already work
   this way: `ShaderProgram::SaveToCache` writes whether or not the switch is on.
@@ -479,13 +479,17 @@ A scene switch does not cancel anything: queued conversions keep filling the
 cache for later loads, and nothing waits for them.
 `ImageTools::OnStartup` re-enables writes.
 
-Texture caches live in `Cache/TextureData_v<N>`, where `N` is
-`Config::TextureCache::VERSION` in `Source/EngineConfig.h`. Bump it when cached
-data changes encoding or existing caches must be regenerated. The engine never
-reads older `Cache/TextureData*` folders, so they can be deleted by hand.
+Texture caches live in the lowercase `Cache/texturedata` root.
+`cache.version` records `Config::TextureCache::VERSION` from
+`Source/EngineConfig.h`; startup clears cache files when the stamp is missing or
+stale, preserves `.keep` marker files, then writes the stamp atomically. DDS,
+uncompressed texture and alpha-metadata identities also include this version,
+so entries from an older version cannot be reused if cleanup fails. Bump it when
+cached data changes encoding or existing caches must be regenerated. Old
+`Cache/TextureData_v<N>` folders are not read and may be deleted by hand.
 Build cache folders with `ImageTools::DDSCache::CacheDirectory`: it maps
-absolute and `..` source directories to keys inside the versioned root, so no
-cache file is written beside its source.
+absolute and `..` source directories to lowercase keys inside the cache root,
+so no cache file is written beside its source.
 
 All layers in a file-backed texture must have compatible formats, dimensions,
 and mip chains. Read-only manual chains allocate only supplied levels.
