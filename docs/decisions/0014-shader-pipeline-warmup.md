@@ -14,8 +14,8 @@ this record holds the context and the decisions.
 Measured with the counters of PR-1 (#202) on WarScene: Debug
 editor-instrumentation build, RX 9070 XT, 120 presents
 (`-DiagnosticPresents 120`), on master `06f9abe2e8` (after #158 and #170) plus
-PR-1. Wireframe pipelines are still built eagerly on this master (#193 is open)
-and are counted separately; the `PSO` columns below are graphics and compute
+PR-1. That build created wireframe pipelines eagerly and counted them
+separately. The `PSO` columns below are graphics and compute
 only. "Driver cache" is the AMD driver's own on-disk shader cache, which this
 repository cannot clear from a run.
 
@@ -47,16 +47,16 @@ run-to-run variation, not from the stamp move; no further split was measured.
 Measured on WarScene (Debug editor-instrumentation build, RX 9070 XT, MSAA 4,
 300 presents, `--smokePipelineTrace`). **The pipeline rows come from a binary
 that still built wireframe pipelines eagerly, so the cold miss counts and times
-are upper bounds**, not figures for a build with lazy wireframe (#193, open).
-Master builds wireframe pipelines eagerly: a warm run creates 190 of them next
-to 212 graphics and 21 compute pipelines, and with #193 it creates none. The
-PR-1 baseline above supersedes the pipeline rows; the stage-cache rows are not
-re-measured.
+are upper bounds** for the primary pipelines. A later warm run before #193
+created 190 eager wireframe variants, 212 graphics pipelines and 21 compute
+pipelines. With lazy creation enabled by #193, a run without wireframe draws
+creates no derived variants. The PR-1 baseline above supersedes the pipeline
+rows. The stage-cache rows were not re-measured.
 
 | | cold (`Cache/Shaders` deleted) | warm |
 |---|---|---|
 | Stage cache | 62 hits, 259 misses, 95.3 s summed across loader threads | 321 hits, 0 misses, 222 ms |
-| Pipeline creations (include eager wireframe) | 287: 165 misses cost 15.17 s on the render thread (about 92 ms each), 122 hits | 380, all hits, 42 ms (0.11 ms each); from the older eager-wireframe binary, master today is 212 + 21 + 190 = 423 |
+| Pipeline creations (include eager wireframe) | 287: 165 misses cost 15.17 s on the render thread (about 92 ms each), 122 hits | 380, all hits, 42 ms (0.11 ms each) |
 | Pipelines created after `SCENE_READY` (include eager wireframe) | 158 (presents 1-30) | 99 (presents 1-5) |
 | Programs ready at the reveal | 115 of 166; 51 arrive later | 163 of 166 |
 
@@ -117,13 +117,12 @@ the first on-screen frames free of compilation.
    most (workers - 1) builds run at once, never fewer than one, where workers
    is the size of the pool doing the priming. Priming bypasses the `WARMUP`
    counters, which describe render-thread creations only.
-6. **Derived wireframe variants are excluded and counted apart.** On master
-   `VK_API::bindPipeline` builds a wireframe pipeline next to every triangle
-   pipeline as the derived `_vkPipelineWireframe` debug variant, eagerly. The
+6. **Derived wireframe variants are excluded and counted apart.**
+   `VK_API::ensureWireframePipeline` builds the derived `_vkPipelineWireframe`
+   debug variant on the first wireframe draw for a triangle pipeline. The
    variant is never recorded or primed. A material whose own fill mode is
    wireframe has an ordinary primary pipeline, which is recorded, primed and
-   counted like any other.
-   #193 (open) makes it lazy, and PR-5 depends on #193 landing first. The
+   counted like any other. PR-5 depends on lazy wireframe creation. The
    counters report wireframe pipelines in their own fields, and the
    `postRevealPso*` fields cover graphics and compute only.
 7. **Enumeration is deferred.** Deriving the program set from materials for
@@ -163,10 +162,9 @@ the gate and the counters do not change.
   any code depends on them. The names `.dvdwarm`, `WARMUP_RECORD_MAX_AGE_RUNS`,
   `WARMUP_GL_FRAME_BUDGET_US` and `WARMUP_REVEAL_TIMEOUT_MS` are proposals and
   do not exist in the source yet.
-- Three open pull requests touch these claims: #193 (lazy wireframe, needed
-  before PR-5), #194 (asynchronous scene load, which the cap's start point is
-  written to survive) and #195 (DDS cooking on `LOW_PRIORITY`, which post-reveal
-  priming would share). The architecture guide lists each dependency.
+- PR-5 depends on lazy wireframe creation (#193). The reveal cap includes
+  asynchronous scene loading (#194), and post-reveal priming would share the
+  low-priority pool used for DDS cooking (#195).
 - Cold splash time grows, bounded by the 60 s cap, in exchange for a first
   frame that does not stall on compilation.
 - A stale record compiles programs a scene no longer uses; aging entries out
