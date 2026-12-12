@@ -2718,6 +2718,8 @@ namespace Divide
         {
             I32 _createResult = 1;
             I32 _resizeResult = 1;
+            I32 _gpuWidth = 0;
+            I32 _gpuHeight = 0;
             U32 _creates = 0u;
             U32 _resizes = 0u;
             U32 _deletes = 0u;
@@ -2727,17 +2729,28 @@ namespace Divide
         params.width = 32;
         params.height = 32;
         params.userPtr = &state;
-        params.renderCreate = []( void* userPtr, int, int )
+        params.renderCreate = []( void* userPtr, const int width, const int height )
         {
             AtlasState& atlas = *static_cast<AtlasState*>( userPtr );
             ++atlas._creates;
+            if ( atlas._createResult != 0 )
+            {
+                atlas._gpuWidth = width;
+                atlas._gpuHeight = height;
+            }
             return atlas._createResult;
         };
-        params.renderResize = []( void* userPtr, int, int )
+        params.renderResize = []( void* userPtr, const int width, const int height )
         {
             AtlasState& atlas = *static_cast<AtlasState*>( userPtr );
             ++atlas._resizes;
-            return atlas._resizeResult;
+            if ( atlas._resizeResult == 0 )
+            {
+                return 0;
+            }
+            atlas._gpuWidth = width;
+            atlas._gpuHeight = height;
+            return 1;
         };
         params.renderDelete = []( void* userPtr )
         {
@@ -2760,8 +2773,42 @@ namespace Divide
             fonsGetAtlasSize( context, &width, &height );
             CHECK( width == 64 );
             CHECK( height == 64 );
+            CHECK( state._gpuWidth == width );
+            CHECK( state._gpuHeight == height );
             fonsDeleteInternal( context );
             CHECK( state._deletes == 1u );
+        }
+
+        SECTION( "A failed GPU resize leaves the CPU and GPU atlas sizes matching" )
+        {
+            FONScontext* context = fonsCreateInternal( &params );
+            REQUIRE( context != nullptr );
+            REQUIRE( fonsExpandAtlas( context, 64, 64 ) == 1 );
+            CHECK( state._gpuWidth == 64 );
+            CHECK( state._gpuHeight == 64 );
+
+            const U32 resizesBeforeFailure = state._resizes;
+            state._resizeResult = 0;
+            CHECK( fonsExpandAtlas( context, 128, 128 ) == 0 );
+            CHECK( state._resizes == resizesBeforeFailure + 1u );
+
+            int width = 0;
+            int height = 0;
+            fonsGetAtlasSize( context, &width, &height );
+            CHECK( width == 64 );
+            CHECK( height == 64 );
+            CHECK( state._gpuWidth == 64 );
+            CHECK( state._gpuHeight == 64 );
+
+            // A later dirty upload must keep using the matching size, not the failed target.
+            state._resizeResult = 1;
+            CHECK( fonsExpandAtlas( context, 128, 128 ) == 1 );
+            fonsGetAtlasSize( context, &width, &height );
+            CHECK( width == 128 );
+            CHECK( height == 128 );
+            CHECK( state._gpuWidth == width );
+            CHECK( state._gpuHeight == height );
+            fonsDeleteInternal( context );
         }
 
         SECTION( "A failed atlas creation returns no context and releases its resources" )

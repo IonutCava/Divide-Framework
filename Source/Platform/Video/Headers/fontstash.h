@@ -1796,15 +1796,20 @@ FONS_DEF int fonsExpandAtlas(FONScontext* stash, int width, int height)
 	// Flush pending glyphs.
 	fons__flush(stash);
 
-	// Create new texture
-	if (stash->params.renderResize != nullptr) {
-		if (stash->params.renderResize(stash->params.userPtr, width, height) == 0)
-			return 0;
-	}
-	// Copy old texture data over.
-	data = (unsigned char*)malloc(width * height);
+	// Grow the CPU atlas first so a failed allocation never leaves the GPU larger.
+	// GUI::renderUpdate sizes uploads from the GPU texture, so a divergent GPU size
+	// would read past the old texData on a later partial upload.
+	data = (unsigned char*)malloc((size_t)width * (size_t)height);
 	if (data == nullptr)
 		return 0;
+
+	if (stash->params.renderResize != nullptr) {
+		if (stash->params.renderResize(stash->params.userPtr, width, height) == 0) {
+			free(data);
+			return 0;
+		}
+	}
+
 	for (i = 0; i < stash->params.height; i++) {
 		unsigned char* dst = &data[i*width];
 		unsigned char* src = &stash->texData[i*stash->params.width];

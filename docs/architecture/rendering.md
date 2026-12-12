@@ -1014,6 +1014,9 @@ ImGui have their own font paths and are out of scope.
   `GUI` logs `WARN_FONT_ATLAS_FULL` once and keeps dropping glyphs. A grown
   atlas re-creates the texture; `vkTexture::loadDataInternal` re-creates its
   persistent staging buffer when the new texture needs a larger one.
+  `fonsExpandAtlas` allocates the new CPU atlas before calling `renderResize`,
+  so a failed allocation or GPU resize leaves both sides on the previous
+  matching size; `GUI` upload stride comes from the GPU texture.
 - **Pixel snapping:** `fons__getQuad` truncates every glyph origin to a whole
   pixel, quads have integer size and their UVs sit on texel edges, so each
   atlas texel lands on one pixel of the 2D utility camera. Only the label
