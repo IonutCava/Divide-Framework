@@ -28,6 +28,13 @@ namespace Divide {
         PXDevice& pfx = context().pfx();
         for (RigidBodyComponent* comp : _componentCache)
         {
+            // A character controller owns its node's collision through its inner body
+            if (comp->parentSGN()->HasComponents(ComponentType::CHARACTER_CONTROLLER))
+            {
+                comp->_rigidBody.reset();
+                continue;
+            }
+
             if (comp->_rigidBody != nullptr && comp->parentSGN()->handle()._type == SceneNodeType::TYPE_SUBMESH &&
                 (!pfx.supportsRigidActor(comp->parentSGN()) ||
                  comp->_appliedSubmeshCollider != comp->staticSubmeshCollider()))
