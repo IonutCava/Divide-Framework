@@ -1832,10 +1832,14 @@ namespace Divide
         DIVIDE_GPU_ASSERT( VK_API::s_maxPushDescriptors >= MAX_BINDINGS_PER_DESCRIPTOR_SET, "Device does not support enough push descriptors for a full PER_DRAW set!" );
 
         vkGetPhysicalDeviceFormatProperties2( physicalDevice, VK_FORMAT_D24_UNORM_S8_UINT, &properties );
-        s_depthFormatInformation._d24s8Supported = properties.formatProperties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        s_depthFormatInformation._d24s8Supported = DepthFormatInformation::SupportsSampledDepthStencil( properties.formatProperties.optimalTilingFeatures );
         vkGetPhysicalDeviceFormatProperties2( physicalDevice, VK_FORMAT_D32_SFLOAT_S8_UINT, &properties );
-        s_depthFormatInformation._d32s8Supported = properties.formatProperties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        s_depthFormatInformation._d32s8Supported = DepthFormatInformation::SupportsSampledDepthStencil( properties.formatProperties.optimalTilingFeatures );
         DIVIDE_GPU_ASSERT( s_depthFormatInformation._d24s8Supported || s_depthFormatInformation._d32s8Supported );
+        if ( !s_depthFormatInformation._d32s8Supported )
+        {
+            Console::warnfn( "D32_SFLOAT_S8_UINT does not support sampled depth-stencil attachments; the screen depth buffer falls back to D24_UNORM_S8_UINT with lower depth precision." );
+        }
 
 
         vkGetPhysicalDeviceFormatProperties2( physicalDevice, VK_FORMAT_X8_D24_UNORM_PACK32, &properties );
