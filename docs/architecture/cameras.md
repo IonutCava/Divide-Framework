@@ -21,8 +21,8 @@
 - Starting views: a player camera starts from the `DEFAULT` utility camera,
   which a scene may pose in its `load()`, then takes any `camera.Player_Cam_N`
   values from the scene XML (`ProjectManager::addPlayerInternal`). After a scene
-  switch, `Editor::update` copies the first player camera to the editor camera
-  once that player exists, so the editor opens on the scene's own view.
+  switch, `Editor::update` copies the first player's starting view once the
+  player exists and any track driving the editor camera has released it.
 
 - `Source/Core/Headers/SmokeCameraScript.h`: the smoke `-CameraScript` hook's
   `.camtrack` parser, built-in tracks and per-present timing; see

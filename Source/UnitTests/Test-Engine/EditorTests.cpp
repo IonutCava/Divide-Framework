@@ -37,6 +37,25 @@ namespace Divide
         CHECK( SceneViewCamera::CameraPair{}.access( true ) == SceneViewCamera::PoseAccess::NO_CAMERA );
     }
 
+    TEST_CASE( "Scene View retries the starting camera copy after editor playback releases it", "[editor][camera][render_smoke]" )
+    {
+        Camera editor( "Editor", Camera::Mode::SCRIPTED );
+        Camera player( "New scene", Camera::Mode::FREE_FLY );
+        editor.setEye( 1.f, 2.f, 3.f );
+        player.setEye( 4.f, 5.f, 6.f );
+        player.setOrientation( CameraOrientation( 45.f, 10.f, 0.f ) );
+        SceneViewCamera::CameraPair cameras{ &editor };
+        CHECK_FALSE( cameras.copy( true, true ) );
+        cameras._gameplay = &player;
+        CHECK_FALSE( cameras.copy( true, true ) );
+        CHECK( editor.snapshot()._eye == float3( 1.f, 2.f, 3.f ) );
+
+        editor.mode( Camera::Mode::FREE_FLY );
+        REQUIRE( cameras.copy( true, true ) );
+        CHECK( editor.snapshot()._eye == player.snapshot()._eye );
+        CHECK( editor.snapshot()._orientation._elements == player.snapshot()._orientation._elements );
+    }
+
     TEST_CASE( "Camera Link copies pose only and keeps the destination's control state", "[editor][camera][render_smoke]" )
     {
         Camera source( "Source", Camera::Mode::FREE_FLY );

@@ -1002,11 +1002,11 @@ namespace Divide
         return CameraAnimator::IsDriving( *destination ) ? PoseAccess::DRIVEN : PoseAccess::WRITABLE;
     }
 
-    void SceneViewCamera::CameraPair::copy( const bool toEditor, const bool includeLens ) const
+    bool SceneViewCamera::CameraPair::copy( const bool toEditor, const bool includeLens ) const
     {
         if ( access( toEditor ) != PoseAccess::WRITABLE )
         {
-            return;
+            return false;
         }
 
         const Camera& source = toEditor ? *_gameplay : *_editor;
@@ -1016,12 +1016,13 @@ namespace Divide
         const bool copyLens = includeLens && !from._isOrthoCamera && !to._isOrthoCamera;
         if ( !copyLens && from._eye == to._eye && from._orientation._elements == to._orientation._elements )
         {
-            return;
+            return true;
         }
 
         const auto channels = copyLens ? CameraTrackChannel::ALL : CameraTrackChannel::EYE | CameraTrackChannel::ROTATION;
         ApplyCameraPose( destination, CaptureCameraPose( source ), channels );
         destination.updateLookAt();
+        return true;
     }
 
     void SceneViewCamera::CameraPair::syncFrom( const Camera& view ) const
@@ -1321,11 +1322,8 @@ namespace Divide
         if ( _syncEditorCamToPlayerCam )
         {
             Camera* playerCam = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true );
-            if ( playerCam != nullptr )
-            {
-                SceneViewCamera::CameraPair{ _editorCamera, playerCam }.copy( true, true );
-                _syncEditorCamToPlayerCam = false;
-            }
+            const SceneViewCamera::CameraPair cameras{ _editorCamera, playerCam };
+            _syncEditorCamToPlayerCam = !cameras.copy( true, true );
         }
 
         for ( ImGuiContext* context : _imguiContexts )

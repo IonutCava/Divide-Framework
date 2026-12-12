@@ -146,7 +146,7 @@ namespace Divide
             bool _overridden = false;
 
             [[nodiscard]] PoseAccess access( bool toEditor ) const noexcept;
-            void copy( bool toEditor, bool includeLens ) const;
+            bool copy( bool toEditor, bool includeLens ) const;
             void syncFrom( const Camera& view ) const;
         };
 
