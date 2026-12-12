@@ -552,6 +552,154 @@ namespace Divide
             return ColouredButton( label, size, ThemeColours::Current()._playing );
         }
 
+        bool AnchoredSliderInt( const char* label,
+                                I32& value,
+                                const I32 minValue,
+                                const I32 maxValue,
+                                const char* format,
+                                AnchoredSliderState& state )
+        {
+            ImGuiWindow* window = ImGui::GetCurrentWindow();
+            if ( window->SkipItems )
+            {
+                state._dragging = false;
+                state._active = false;
+                return false;
+            }
+
+            ImGuiContext& g = *GImGui;
+            const ImGuiStyle& style = g.Style;
+            const ImGuiID id = window->GetID( label );
+            const F32 width = ImGui::CalcItemWidth();
+
+            const ImVec2 labelSize = ImGui::CalcTextSize( label, nullptr, true );
+            const ImRect frameBB( window->DC.CursorPos,
+                                  window->DC.CursorPos + ImVec2( width, labelSize.y + style.FramePadding.y * 2.f ) );
+            const ImRect totalBB( frameBB.Min,
+                                  frameBB.Max + ImVec2( labelSize.x > 0.f ? style.ItemInnerSpacing.x + labelSize.x : 0.f, 0.f ) );
+
+            ImGui::ItemSize( totalBB, style.FramePadding.y );
+            if ( !ImGui::ItemAdd( totalBB, id, &frameBB, ImGuiItemFlags_Inputable ) )
+            {
+                if ( g.ActiveId != id )
+                {
+                    state._dragging = false;
+                    state._active = false;
+                }
+                return false;
+            }
+
+            if ( format == nullptr )
+            {
+                format = ImGui::DataTypeGetInfo( ImGuiDataType_S32 )->PrintFmt;
+            }
+
+            const bool hovered = ImGui::ItemHoverable( frameBB, id, g.LastItemData.ItemFlags );
+            bool tempInputIsActive = ImGui::TempInputIsActive( id );
+            if ( !tempInputIsActive )
+            {
+                const bool clicked = hovered && ImGui::IsMouseClicked( ImGuiMouseButton_Left, ImGuiInputFlags_None, id );
+                const bool makeActive = clicked || g.NavActivateId == id;
+                if ( makeActive && clicked )
+                {
+                    ImGui::SetKeyOwner( ImGuiKey_MouseLeft, id );
+                }
+                if ( makeActive && (g.IO.KeyCtrl || (g.NavActivateId == id && (g.NavActivateFlags & ImGuiActivateFlags_PreferInput) != 0)) )
+                {
+                    tempInputIsActive = true;
+                }
+                if ( makeActive && !tempInputIsActive )
+                {
+                    ImGui::SetActiveID( id, window );
+                    ImGui::SetFocusID( id, window );
+                    ImGui::FocusWindow( window );
+                    g.ActiveIdUsingNavDirMask |= (1 << ImGuiDir_Left) | (1 << ImGuiDir_Right);
+                    g.ActiveIdSource = clicked ? ImGuiInputSource_Mouse : g.NavInputSource;
+                    if ( clicked )
+                    {
+                        state._dragTrackMinX = frameBB.Min.x;
+                        state._dragTrackMaxX = frameBB.Max.x;
+                        state._dragging = true;
+                    }
+                }
+            }
+
+            if ( tempInputIsActive )
+            {
+                state._dragging = false;
+                const bool changed = ImGui::TempInputScalar( frameBB, id, label, ImGuiDataType_S32, &value, format, &minValue, &maxValue );
+                state._active = (g.ActiveId == id) || ImGui::TempInputIsActive( id );
+                return changed;
+            }
+
+            if ( g.ActiveId != id || !ImGui::IsMouseDown( ImGuiMouseButton_Left ) )
+            {
+                state._dragging = false;
+            }
+
+            const ImRect behaviorBB = state._dragging
+                ? ImRect( state._dragTrackMinX, frameBB.Min.y, state._dragTrackMaxX, frameBB.Max.y )
+                : frameBB;
+
+            ImRect grabBB;
+            const bool valueChanged = ImGui::SliderBehavior( behaviorBB,
+                                                             id,
+                                                             ImGuiDataType_S32,
+                                                             &value,
+                                                             &minValue,
+                                                             &maxValue,
+                                                             format,
+                                                             ImGuiSliderFlags_AlwaysClamp,
+                                                             &grabBB );
+            if ( valueChanged )
+            {
+                ImGui::MarkItemEdited( id );
+            }
+            if ( g.ActiveId != id )
+            {
+                state._dragging = false;
+            }
+            state._active = (g.ActiveId == id);
+
+            const ImU32 frameCol = ImGui::GetColorU32( g.ActiveId == id ? ImGuiCol_FrameBgActive
+                                                     : hovered          ? ImGuiCol_FrameBgHovered
+                                                                        : ImGuiCol_FrameBg );
+            ImGui::RenderNavCursor( frameBB, id );
+            ImGui::RenderFrame( frameBB.Min, frameBB.Max, frameCol, true, style.FrameRounding );
+
+            if ( grabBB.Max.x > grabBB.Min.x )
+            {
+                ImRect visualGrab = grabBB;
+                if ( state._dragging && behaviorBB.GetWidth() > 0.f )
+                {
+                    const F32 grabPadding = 2.f;
+                    const F32 visualUsable = std::max( 0.f, frameBB.GetWidth() - grabPadding * 2.f );
+                    const F32 grabWidth = std::clamp( grabBB.GetWidth() * (frameBB.GetWidth() / behaviorBB.GetWidth()),
+                                                      std::min( style.GrabMinSize, visualUsable ),
+                                                      visualUsable );
+                    const F32 range = to_F32( std::max( 1, maxValue - minValue ) );
+                    const F32 t = std::clamp( to_F32( value - minValue ) / range, 0.f, 1.f );
+                    const F32 minX = frameBB.Min.x + grabPadding + t * (visualUsable - grabWidth);
+                    visualGrab = ImRect( minX, frameBB.Min.y + grabPadding, minX + grabWidth, frameBB.Max.y - grabPadding );
+                }
+                window->DrawList->AddRectFilled( visualGrab.Min,
+                                                 visualGrab.Max,
+                                                 ImGui::GetColorU32( g.ActiveId == id ? ImGuiCol_SliderGrabActive : ImGuiCol_SliderGrab ),
+                                                 style.GrabRounding );
+            }
+
+            char valueBuf[64];
+            const char* valueBufEnd = valueBuf + ImGui::DataTypeFormatString( valueBuf, IM_ARRAYSIZE( valueBuf ), ImGuiDataType_S32, &value, format );
+            ImGui::RenderTextClipped( frameBB.Min, frameBB.Max, valueBuf, valueBufEnd, nullptr, ImVec2( 0.5f, 0.5f ) );
+
+            if ( labelSize.x > 0.f )
+            {
+                ImGui::RenderText( ImVec2( frameBB.Max.x + style.ItemInnerSpacing.x, frameBB.Min.y + style.FramePadding.y ), label );
+            }
+
+            return valueChanged;
+        }
+
         void PushBoldFont()
         {
             if ( !g_isBoldButtonPushed )

@@ -99,6 +99,13 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - The viewport has a border in the selected palette's playing or paused colour,
   drawn over the image bounds that `NodePreviewWindow::drawInternal` records.
 
+## Sliders in a changing layout
+
+`Util::AnchoredSliderInt` keeps the mouse drag range fixed at the bounds
+where the drag began. The grab still draws inside the current frame. Keep
+one `Util::AnchoredSliderState` per slider across frames. Keyboard and text
+input use the current layout.
+
 ## Teardown without a rendering API
 
 Headless contexts may create the editor without initializing a rendering API.

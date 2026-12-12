@@ -5,6 +5,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "Editor/Headers/UndoManager.h"
+#include "Editor/Headers/Utils.h"
 #include "Editor/Widgets/DockedWindows/Headers/SceneViewWindow.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Utility/Headers/XMLNode.h"
@@ -160,6 +161,82 @@ namespace Divide
             }
         }
         CHECK(vector == expectedVector);
+    }
+
+    TEST_CASE("AnchoredSliderInt tracks mouse drag without feedback drift while rescaling", "[editor][scale]")
+    {
+        ImGuiContext* previousGui = ImGui::GetCurrentContext();
+        ImGuiContext* gui = ImGui::CreateContext();
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext(gui);
+            ImGui::SetCurrentContext(previousGui);
+        };
+        REQUIRE(gui != nullptr);
+        ImGui::SetCurrentContext(gui);
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize = ImVec2(1280.f, 720.f);
+        io.DeltaTime = 1.f / 60.f;
+
+        Util::AnchoredSliderState sliderState{};
+        I32 scalePercent = 100;
+        ImVec2 lastMin(0.f, 0.f);
+        ImVec2 lastMax(0.f, 0.f);
+
+        const auto runFrame = [&](const ImVec2 mousePos, const bool mouseDown) -> bool
+        {
+            io.AddMousePosEvent(mousePos.x, mousePos.y);
+            io.AddMouseButtonEvent(0, mouseDown);
+
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos(ImVec2(0.f, 0.f));
+            ImGui::SetNextWindowSize(ImVec2(1280.f, 120.f));
+            ImGui::Begin("ScaleBar", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
+
+            // Simulate a right-anchored slider whose width and left offset shift live as scale changes.
+            const F32 scaleFactor = static_cast<F32>(scalePercent) / 100.f;
+            const F32 rightEdge = 1200.f - 120.f * scaleFactor;
+            const F32 sliderWidth = 100.f * scaleFactor;
+            ImGui::SetCursorPos(ImVec2(rightEdge - sliderWidth, 20.f));
+            ImGui::SetNextItemWidth(sliderWidth);
+            const bool changed = Util::AnchoredSliderInt("##Scale", scalePercent, 75, 200, "%d%%", sliderState);
+            lastMin = ImGui::GetItemRectMin();
+            lastMax = ImGui::GetItemRectMax();
+
+            ImGui::End();
+            ImGui::Render();
+            return changed;
+        };
+
+        // Establish initial slider rect at 100%.
+        runFrame(ImVec2(0.f, 0.f), false);
+        const F32 initialMidX = (lastMin.x + lastMax.x) * 0.5f;
+        const F32 initialMidY = (lastMin.y + lastMax.y) * 0.5f;
+
+        // Press at midpoint -> should jump near the midpoint of [75, 200] (~137-138%), not slam to 200%.
+        CHECK(runFrame(ImVec2(initialMidX, initialMidY), true));
+        CHECK(sliderState._dragging);
+        const I32 afterPress = scalePercent;
+        CHECK(afterPress >= 130);
+        CHECK(afterPress <= 145);
+
+        // Hold pointer stationary across subsequent frames while the slider has shifted left & widened:
+        // value must stay rock solid (no positive-feedback drift).
+        CHECK_FALSE(runFrame(ImVec2(initialMidX, initialMidY), true));
+        CHECK(scalePercent == afterPress);
+        CHECK_FALSE(runFrame(ImVec2(initialMidX, initialMidY), true));
+        CHECK(scalePercent == afterPress);
+
+        // Drag slightly right (+12 px) -> monotonic increase, still nowhere near 200%.
+        CHECK(runFrame(ImVec2(initialMidX + 12.f, initialMidY), true));
+        CHECK(scalePercent > afterPress);
+        CHECK(scalePercent < 170);
+
+        // Release mouse -> dragging state clears.
+        runFrame(ImVec2(initialMidX + 12.f, initialMidY), false);
+        CHECK_FALSE(sliderState._dragging);
     }
 
     TEST_CASE("Scene View keeps its saved dock when the playback title changes", "[editor][docking]")
