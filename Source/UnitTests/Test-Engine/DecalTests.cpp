@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
 
+#include "Rendering/Decals/Headers/DecalPool.h"
 #include "Rendering/Decals/Headers/DecalStore.h"
 #include "Rendering/Decals/Headers/DecalPlaceholders.h"
 #include "Geometry/Material/Headers/Material.h"
@@ -517,6 +518,24 @@ TEST_CASE( "Decal settings resolve into the supported ranges", "[decals]" )
     CHECK( ResolveVisibleCap( 0u ) == 1u );
     CHECK( ResolveVisibleCap( 300u ) == 300u );
     CHECK( ResolveVisibleCap( 100000u ) == Config::Decals::MAX_VISIBLE_DECALS_PER_VIEW );
+}
+
+TEST_CASE( "Decal visible-list write failures skip the view binding", "[decals]" )
+{
+    LockableBuffer sentinel{};
+    ShaderBuffer* const list = reinterpret_cast<ShaderBuffer*>( static_cast<uintptr_t>( 0x1 ) );
+
+    const BufferLock failed{};
+    const ViewBinding skipped = BindingAfterVisibleWrite( list, 7u, failed );
+    CHECK( skipped._visibleList == nullptr );
+    CHECK( skipped._visibleCount == 0u );
+
+    BufferLock stagedSuccess{};
+    stagedSuccess._buffer = &sentinel;
+    stagedSuccess._range = {};
+    const ViewBinding bound = BindingAfterVisibleWrite( list, 7u, stagedSuccess );
+    CHECK( bound._visibleList == list );
+    CHECK( bound._visibleCount == 7u );
 }
 
 namespace

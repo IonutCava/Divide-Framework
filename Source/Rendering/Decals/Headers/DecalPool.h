@@ -15,6 +15,7 @@
 #include "Scenes/Headers/SceneComponent.h"
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
+#include "Platform/Video/Buffers/VertexBuffer/Headers/BufferLocks.h"
 
 namespace Divide
 {
@@ -38,6 +39,16 @@ namespace Decals
         ShaderBuffer* _visibleList{ nullptr };
         U32 _visibleCount{ 0u };
     };
+
+    /// A failed write returns an empty lock. A successful staged write can also have an empty range, so only the buffer identifies success
+    [[nodiscard]] inline ViewBinding BindingAfterVisibleWrite( ShaderBuffer* visibleList, const U32 visibleCount, const BufferLock& lock ) noexcept
+    {
+        if ( lock._buffer == nullptr )
+        {
+            return {};
+        }
+        return { visibleList, visibleCount };
+    }
 
     struct FrameMetrics
     {

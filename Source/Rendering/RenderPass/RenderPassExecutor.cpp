@@ -146,6 +146,55 @@ namespace Divide
             }
         }
 
+        struct ClaimedSlot
+        {
+            U32 _index;
+            /// False when `_gpuData` does not hold the slot yet. Only PrepareGPUBuffers grows it.
+            bool _backed;
+        };
+
+        /// Takes the first free slot of a per-node table, or adds slots when none is free. Added slots come from the high-water growth policy,
+        /// so creating components one by one only extends the free list now and then. `onClaimed` runs under the free list lock.
+        template<typename DataContainer, typename OnClaimed>
+        [[nodiscard]] ClaimedSlot ClaimSlot( ExecutorBuffer<DataContainer>& executorBuffer, OnClaimed&& onClaimed )
+        {
+            auto& data = executorBuffer._data;
+            LockGuard<SharedMutex> w_lock( data._freeListLock );
+
+            size_t slot = 0u;
+            while ( slot < data._freeList.size() && !data._freeList[slot] )
+            {
+                ++slot;
+            }
+            if ( slot == data._freeList.size() )
+            {
+                data._freeList.resize( HighWaterCapacity( slot, slot + 1u ), true );
+            }
+            data._freeList[slot] = false;
+
+            const ClaimedSlot claimed{ to_U32( slot ), slot < data._gpuData.size() };
+            onClaimed( claimed );
+            return claimed;
+        }
+
+        /// Frame start only, before any render worker of the frame runs: backs every slot the free list holds with `_gpuData`.
+        /// Returns true when the slot count changed, which means the GPU buffer needs resizing.
+        template<typename DataContainer, typename OnGrown>
+        [[nodiscard]] bool BackSlots( ExecutorBuffer<DataContainer>& executorBuffer, OnGrown&& onGrown )
+        {
+            auto& data = executorBuffer._data;
+            LockGuard<SharedMutex> w_lock( data._freeListLock );
+
+            if ( data._freeList.size() <= data._gpuData.size() )
+            {
+                return false;
+            }
+
+            data._gpuData.resize( data._freeList.size() );
+            onGrown();
+            return true;
+        }
+
         template<typename DataContainer>
         void Reset(ExecutorBuffer<DataContainer>& executorBuffer)
         {
@@ -161,7 +210,6 @@ namespace Divide
     }
 
     bool RenderPassExecutor::s_globalDataInit = false;
-    bool RenderPassExecutor::s_resizeBufferQueued = false;
 
     ExecutorBuffer<RenderPassExecutor::BufferMaterialData>    RenderPassExecutor::s_materialBuffer;
     ExecutorBuffer<RenderPassExecutor::BufferTransformData>   RenderPassExecutor::s_transformBuffer;
@@ -242,7 +290,7 @@ namespace Divide
         bufferDescriptor._updateFrequency = BufferUpdateFrequency::OCCASIONAL;
         bufferDescriptor._usageType = BufferUsageType::COMMAND_BUFFER;
         const U32 passCount = (TotalPassCountForStage( _stage ) + _laneCount - 1u) / _laneCount;
-        bufferDescriptor._elementCount = overflowCapacity > 0u ? overflowCapacity : Config::MAX_VISIBLE_NODES * passCount;
+        bufferDescriptor._elementCount = overflowCapacity > 0u ? overflowCapacity : _commandBuffers[index]._tracker.passCapacity() * passCount;
         bufferDescriptor._elementSize = sizeof( IndirectIndexedDrawCommand );
         bufferDescriptor._ringBufferLength = IndirectCommandBufferTracker::QUEUE_LENGTH;
         if ( overflowCapacity > 0u )
@@ -271,6 +319,26 @@ namespace Divide
         return buffer;
     }
 
+    U32 RenderPassExecutor::maxPassCapacity() const
+    {
+        const U32 passCount = std::max( (TotalPassCountForStage( _stage ) + _laneCount - 1u) / _laneCount, 1u );
+        const DeviceInformation& deviceInfo = GFXDevice::GetDeviceInformation();
+        const size_t maxCommands = deviceInfo._maxSizeBytesSSBO / sizeof( IndirectIndexedDrawCommand );
+        const size_t perPass = std::min( maxCommands, to_size( U32_MAX ) ) / passCount;
+
+        // Each pass starts at a multiple of the pass capacity, so the capacity must keep every pass offset aligned.
+        size_t common = std::max( deviceInfo._offsetAlignmentBytesSSBO, size_t{ 1u } );
+        size_t divisor = sizeof( IndirectIndexedDrawCommand );
+        while ( divisor != 0u )
+        {
+            const size_t remainder = common % divisor;
+            common = divisor;
+            divisor = remainder;
+        }
+        const size_t elementAlignment = std::max( deviceInfo._offsetAlignmentBytesSSBO, size_t{ 1u } ) / common;
+        return to_U32( perPass - perPass % elementAlignment );
+    }
+
     void RenderPassExecutor::prepareCommandBuffers( const PlayerIndex index )
     {
         _lightDataBinding = {};
@@ -279,21 +347,28 @@ namespace Divide
             DIVIDE_UNEXPECTED_CALL_MSG( "Invalid indirect command buffer player" );
         }
         PlayerCommandBuffers& buffers = _commandBuffers[index];
-        buffers._tracker.beginFrame();
+        if ( buffers._tracker.beginFrame( maxPassCapacity() ) )
+        {
+            // Regular pages are sized for the old pass capacity. The old buffers go through the usual deferred deletion.
+            buffers._pages.clear();
+            Console::printfn( "RenderPassExecutor: [ {} ] indirect command capacity per pass is now {}",
+                              TypeUtil::RenderStageToString( _stage ), buffers._tracker.passCapacity() );
+        }
     }
 
     void RenderPassExecutor::OnStartup( GFXDevice& gfx )
     {
         Material::OnStartup();
 
-        s_indirectionBuffer._data._gpuData.resize(Config::MAX_VISIBLE_NODES);
-        s_indirectionBuffer._data._freeList.resize(Config::MAX_VISIBLE_NODES, true);
-        s_transformBuffer._data._gpuData.resize(Config::MAX_VISIBLE_NODES);
-        s_transformBuffer._data._freeList.resize(Config::MAX_VISIBLE_NODES, true);
+        constexpr size_t initialSlotCount = Config::NodeCapacity::INITIAL_NODE_CAPACITY;
+        s_indirectionBuffer._data._gpuData.resize(initialSlotCount);
+        s_indirectionBuffer._data._freeList.resize(initialSlotCount, true);
+        s_transformBuffer._data._gpuData.resize(initialSlotCount);
+        s_transformBuffer._data._freeList.resize(initialSlotCount, true);
         s_materialBuffer._data._gpuData.resize(Config::MAX_CONCURRENT_MATERIALS);
         s_materialBuffer._data._freeList.resize(Config::MAX_CONCURRENT_MATERIALS);
         s_materialUsedSlotBound.store( 0u, std::memory_order_release );
-        ResizeGPUBuffers(gfx, Config::MAX_VISIBLE_NODES, Config::MAX_VISIBLE_NODES, Config::MAX_CONCURRENT_MATERIALS,
+        ResizeGPUBuffers(gfx, initialSlotCount, initialSlotCount, Config::MAX_CONCURRENT_MATERIALS,
                          BufferQueueLengthForPlayers( 1u ));
     }
 
@@ -306,6 +381,7 @@ namespace Divide
         Reset(s_materialBuffer);
         Reset(s_transformBuffer);
         Reset(s_indirectionBuffer);
+        s_indirectionBuffer._data._pendingTransformLinks.clear();
 
         Material::OnShutdown();
     }
@@ -320,16 +396,31 @@ namespace Divide
         }
         ++g_nodePreparationEpoch;
 
+        // No render worker of this frame has started yet, so the per-node tables can reallocate here.
+        const bool transformSlotsGrew = BackSlots( s_transformBuffer, [] {} );
+        const bool indirectionSlotsGrew = BackSlots( s_indirectionBuffer, []
+        {
+            auto& data = s_indirectionBuffer._data;
+            for ( const auto& [indirectionIDX, transformIDX] : data._pendingTransformLinks )
+            {
+                data._gpuData[indirectionIDX]._transformIDX = transformIDX;
+            }
+            data._pendingTransformLinks.clear();
+        } );
+
         const U16 requiredRingLength = BufferQueueLengthForPlayers( playerCount );
         const U16 ringLength = std::max( requiredRingLength, s_indirectionBuffer._gpuBuffer->queueLength() );
-        if (s_resizeBufferQueued || ringLength != s_indirectionBuffer._gpuBuffer->queueLength())
+        if (transformSlotsGrew || indirectionSlotsGrew || ringLength != s_indirectionBuffer._gpuBuffer->queueLength())
         {
             const size_t indirectionCount = s_indirectionBuffer._data._gpuData.size();
             const size_t transformCount = s_transformBuffer._data._gpuData.size();
             const size_t materialCount = s_materialBuffer._data._gpuData.size();
 
+            if ( transformSlotsGrew || indirectionSlotsGrew )
+            {
+                Console::printfn( "RenderPassExecutor: per-node slots grew to {} transform and {} indirection entries", transformCount, indirectionCount );
+            }
             ResizeGPUBuffers(context, indirectionCount, transformCount, materialCount, ringLength);
-            s_resizeBufferQueued = false;
         }
 
         s_materialBuffer._gpuBuffer->incQueue();
@@ -481,6 +572,14 @@ namespace Divide
         return Attorney::RenderingCompRenderPassExecutor::claimNodePreparation( rComp, dataType, g_nodePreparationEpoch );
     }
 
+    bool RenderPassExecutor::HasBackedPerNodeSlots( RenderingComponent* rComp )
+    {
+        // The two tables are backed one after the other in PrepareGPUBuffers, so a component created in between can own a backed
+        // slot in one table and an unbacked one in the other. Both must be backed before it may be drawn.
+        return Attorney::RenderingCompRenderPassExecutor::getIndirectionBufferEntry( rComp ) < s_indirectionBuffer._data._gpuData.size() &&
+               Attorney::RenderingCompRenderPassExecutor::getIndirectionNodeData( rComp )._transformIDX < s_transformBuffer._data._gpuData.size();
+    }
+
     RenderPassExecutor::ParseResult RenderPassExecutor::processVisibleNodeTransform(RenderingComponent* rComp, const D64 interpolationFactor, U32& transformIDXOut)
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
@@ -496,6 +595,12 @@ namespace Divide
 
         PROFILE_SCOPE( "Buffer idx update", Profiler::Category::Scene );
         DIVIDE_ASSERT(transformIDXOut != NodeIndirectionData::INVALID_IDX);
+        if ( transformIDXOut >= s_transformBuffer._data._gpuData.size() )
+        {
+            // Created after this frame's PrepareGPUBuffers: it is backed, and drawn with valid data, from the next frame
+            transformIDXOut = 0u;
+            return ret;
+        }
 
         // Should be thread safe at this point
         NodeTransformData& transformOut = s_transformBuffer._data._gpuData[transformIDXOut];
@@ -596,6 +701,11 @@ namespace Divide
 
         if ( !NodeNeedsUpdate( rComp, MATERIAL_IDX ) )
         {
+            return ret;
+        }
+        if ( indirectionIDXOut >= s_indirectionBuffer._data._gpuData.size() )
+        {
+            // Created after this frame's PrepareGPUBuffers: it is backed, and drawn with valid data, from the next frame
             return ret;
         }
         const NodeIndirectionData& nodeData = Attorney::RenderingCompRenderPassExecutor::getIndirectionNodeData( rComp );
@@ -788,7 +898,6 @@ namespace Divide
         for ( RenderBin::SortedQueue& sQueue : _sortedQueues )
         {
             sQueue.resize( 0 );
-            sQueue.reserve( Config::MAX_VISIBLE_NODES );
         }
 
         const size_t queueTotalSize = _renderQueue->getSortedQueues( {}, _sortedQueues );
@@ -834,7 +943,6 @@ namespace Divide
                 }
                 nodeCount += queueSize;
             }
-            DIVIDE_ASSERT( nodeCount < Config::MAX_VISIBLE_NODES );
         }
         {
             PROFILE_SCOPE( "buildDrawCommands - process nodes: Materials", Profiler::Category::Scene );
@@ -922,13 +1030,15 @@ namespace Divide
             }
             stagePass._passType = prevType;
         };
-        const U32 startOffset = IndirectCommandBufferTracker::CollectCommands( stageIndex, _drawCommands, retrieveAllCommands );
+        PlayerCommandBuffers& commandBuffers = _commandBuffers[index];
+        const U32 passCapacity = commandBuffers._tracker.passCapacity();
+        const U32 startOffset = IndirectCommandBufferTracker::CollectCommands( passCapacity, stageIndex, _drawCommands, retrieveAllCommands,
+                                                                               [this] { return _instanceCountPatches.size(); } );
 
         const U32 cmdCount = to_U32( _drawCommands.size() );
         *passData._lastCommandCount = cmdCount;
         const U32 totalCount = appendInstanceCountRecords( cmdCount );
 
-        PlayerCommandBuffers& commandBuffers = _commandBuffers[index];
         const IndirectCommandBufferTracker::Allocation allocation = commandBuffers._tracker.acquire( stageIndex, totalCount );
         vector<ShaderBuffer_uptr>& pages = allocation._overflow ? commandBuffers._overflowPages : commandBuffers._pages;
         U32 overflowCapacity = 0u;
@@ -952,7 +1062,7 @@ namespace Divide
             pages[allocation._pageIndex] = createCommandBuffer( index, allocation._pageIndex, overflowCapacity );
         }
         ShaderBuffer* const cmdBuffer = pages[allocation._pageIndex].get();
-        const U32 bindingCount = allocation._overflow ? totalCount : Config::MAX_VISIBLE_NODES;
+        const U32 bindingCount = allocation._overflow ? totalCount : passCapacity;
 
         if ( cmdCount > 0u )
         {
@@ -996,19 +1106,6 @@ namespace Divide
         _instanceCountPatchRanges.clear();
         if ( _instanceCountPatches.empty() )
         {
-            return cmdCount;
-        }
-
-        const size_t totalCount = to_size( cmdCount ) + _instanceCountPatches.size();
-        // Regular pages have a fixed size; overflow pages are sized for the commands and their patch records.
-        if ( cmdCount <= Config::MAX_VISIBLE_NODES && totalCount > Config::MAX_VISIBLE_NODES )
-        {
-            if ( !_instanceCountPatchOverflowLogged )
-            {
-                _instanceCountPatchOverflowLogged = true;
-                Console::warnfn( "RenderPassExecutor: Skipping GPU instance count patching because the indirect command page is full. Culled instances will still be drawn as degenerate geometry." );
-            }
-            _instanceCountPatches.clear();
             return cmdCount;
         }
 
@@ -1100,6 +1197,8 @@ namespace Divide
             _renderQueue->clear();
 
             const U32 iterCount = to_U32( _visibleNodesCache.size() );
+            // Any visible node can land in any bin, so the visible node count bounds every bin
+            _renderQueue->reserveForAppend( iterCount );
             const U32 partitionSize = std::min( g_nodesPerPrepareDrawPartition, std::max( iterCount, 1u ) );
             const U32 partitionCount = iterCount == 0u ? 0u : (iterCount + partitionSize - 1u) / partitionSize;
             if ( _partitionBufferLocks.size() < partitionCount )
@@ -1118,6 +1217,11 @@ namespace Divide
                 {
                     VisibleNode& node = _visibleNodesCache.node( i );
                     RenderingComponent* rComp = node._node->get<RenderingComponent>();
+                    if ( !HasBackedPerNodeSlots( rComp ) )
+                    {
+                        // Created after this frame's PrepareGPUBuffers: it joins no queue until the next frame
+                        continue;
+                    }
                     if ( node.prepareDraw( [&]
                          {
                              return Attorney::RenderingCompRenderPass::prepareDrawPackage( *rComp, cameraSnapshot, sceneRenderState, stagePass, postDrawMemCmd, true );
@@ -1227,6 +1331,8 @@ namespace Divide
 
         const U32 nodeCount = to_U32( _visibleNodesCache.size() );
         const RenderQueue::PopulateQueueParams queueParams = RenderQueue::PopulateQueueParams::ForPass( stagePass, content );
+        _renderQueue->reserveForAppend( nodeCount, targetBin == RenderBinType::COUNT ? queueParams._binMask
+                                                                                      : RenderQueue::PopulateQueueParams::BinBit( targetBin ) );
 
         const U32 partitionSize = std::min( g_nodesPerPrepareDrawPartition, std::max( nodeCount, 1u ) );
         const U32 partitionCount = nodeCount == 0u ? 0u : (nodeCount + partitionSize - 1u) / partitionSize;
@@ -1247,6 +1353,10 @@ namespace Divide
                 const VisibleNode& node = _visibleNodesCache.node( i );
                 SceneGraphNode* sgn = node._node;
                 RenderingComponent* rComp = sgn->get<RenderingComponent>();
+                if ( !HasBackedPerNodeSlots( rComp ) )
+                {
+                    continue;
+                }
                 const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance() );
                 DIVIDE_ASSERT( binType != RenderBinType::COUNT );
                 if ( !queueParams.includes( binType ) )
@@ -1951,67 +2061,34 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
 
-        bool resizeBuffers = false;
-        U32 indirectionIDX = Attorney::RenderingCompRenderPassExecutor::getIndirectionBufferEntry(rComp);
-        DIVIDE_ASSERT(indirectionIDX == NodeIndirectionData::INVALID_IDX);
+        DIVIDE_ASSERT( Attorney::RenderingCompRenderPassExecutor::getIndirectionBufferEntry( rComp ) == NodeIndirectionData::INVALID_IDX );
+        DIVIDE_ASSERT( Attorney::RenderingCompRenderPassExecutor::getIndirectionNodeData( rComp )._transformIDX == NodeIndirectionData::INVALID_IDX );
 
+        const ClaimedSlot transformSlot = ClaimSlot( s_transformBuffer, []( const ClaimedSlot& slot )
         {
-            LockGuard<SharedMutex> w_lock(s_indirectionBuffer._data._freeListLock);
-            for ( size_t i = 0u; i < s_indirectionBuffer._data._freeList.size(); ++i )
+            if ( slot._backed )
             {
-                if (s_indirectionBuffer._data._freeList[i] )
-                {
-                    s_indirectionBuffer._data._freeList[i] = false;
-                    indirectionIDX = to_U32(i);
-                    break;
-                }
+                UpdateBufferRange( s_transformBuffer._pendingUpdateRange, slot._index );
             }
-            // Cache miss
-            if (indirectionIDX == NodeIndirectionData::INVALID_IDX)
-            {
-                indirectionIDX = to_U32(s_indirectionBuffer._data._freeList.size());
-                s_indirectionBuffer._data._freeList.emplace_back(false);
-                s_indirectionBuffer._data._gpuData.emplace_back();
-                resizeBuffers = true;
-            }
-        }
+        } );
+        const U32 transformIDX = transformSlot._index;
 
-       Attorney::RenderingCompRenderPassExecutor::setIndirectionBufferEntry( rComp, indirectionIDX);
-
-       U32 transformIDX = Attorney::RenderingCompRenderPassExecutor::getIndirectionNodeData(rComp)._transformIDX;
-
-        DIVIDE_ASSERT(transformIDX == NodeIndirectionData::INVALID_IDX);
+        const ClaimedSlot indirectionSlot = ClaimSlot( s_indirectionBuffer, [transformIDX]( const ClaimedSlot& slot )
         {
-            LockGuard<SharedMutex> w_lock(s_transformBuffer._data._freeListLock);
-            for (size_t i = 0u; i < s_transformBuffer._data._freeList.size(); ++i)
+            auto& data = s_indirectionBuffer._data;
+            if ( slot._backed )
             {
-                if (s_transformBuffer._data._freeList[i])
-                {
-                    s_transformBuffer._data._freeList[i] = false;
-                    transformIDX = to_U32(i);
-                    break;
-                }
+                data._gpuData[slot._index]._transformIDX = transformIDX;
+                UpdateBufferRange( s_indirectionBuffer._pendingUpdateRange, slot._index );
             }
-            // Cache miss
-            if (transformIDX == NodeIndirectionData::INVALID_IDX)
+            else
             {
-                transformIDX = to_U32(s_transformBuffer._data._freeList.size());
-                s_transformBuffer._data._freeList.emplace_back(false);
-                s_transformBuffer._data._gpuData.emplace_back();
-                resizeBuffers = true;
+                data._pendingTransformLinks.emplace_back( slot._index, transformIDX );
             }
-        }
+        } );
 
-        s_indirectionBuffer._data._gpuData[indirectionIDX]._transformIDX = transformIDX;
-        UpdateBufferRange(s_indirectionBuffer._pendingUpdateRange, indirectionIDX);
-
-        Attorney::RenderingCompRenderPassExecutor::setTransformIDX(rComp, transformIDX);
-        UpdateBufferRange(s_transformBuffer._pendingUpdateRange, transformIDX);
-
-        if ( resizeBuffers )
-        {
-            s_resizeBufferQueued = true;
-        }
+        Attorney::RenderingCompRenderPassExecutor::setIndirectionBufferEntry( rComp, indirectionSlot._index );
+        Attorney::RenderingCompRenderPassExecutor::setTransformIDX( rComp, transformIDX );
     }
 
     void RenderPassExecutor::OnRenderingComponentDestruction( RenderingComponent* rComp )
@@ -2021,23 +2098,27 @@ namespace Divide
         const U32 indirectionIDX = Attorney::RenderingCompRenderPassExecutor::getIndirectionBufferEntry( rComp );
         DIVIDE_ASSERT (indirectionIDX != NodeIndirectionData::INVALID_IDX);
         {
-            UpdateBufferRange(s_indirectionBuffer._pendingUpdateRange, indirectionIDX);
-
             LockGuard<SharedMutex> w_lock(s_indirectionBuffer._data._freeListLock);
             DIVIDE_ASSERT( !s_indirectionBuffer._data._freeList[indirectionIDX] );
             s_indirectionBuffer._data._freeList[indirectionIDX] = true;
-            s_indirectionBuffer._data._gpuData[indirectionIDX] = {};
+            if ( indirectionIDX < s_indirectionBuffer._data._gpuData.size() )
+            {
+                UpdateBufferRange(s_indirectionBuffer._pendingUpdateRange, indirectionIDX);
+                s_indirectionBuffer._data._gpuData[indirectionIDX] = {};
+            }
         }
         Attorney::RenderingCompRenderPassExecutor::setIndirectionBufferEntry(rComp, NodeIndirectionData::INVALID_IDX);
 
         const NodeIndirectionData& data = Attorney::RenderingCompRenderPassExecutor::getIndirectionNodeData(rComp);
         DIVIDE_ASSERT( data._transformIDX != NodeIndirectionData::INVALID_IDX );
         {
-            UpdateBufferRange(s_transformBuffer._pendingUpdateRange, data._transformIDX);
-
             LockGuard<SharedMutex> w_lock(s_transformBuffer._data._freeListLock);
             s_transformBuffer._data._freeList[data._transformIDX] = true;
-            s_transformBuffer._data._gpuData[data._transformIDX] = {};
+            if ( data._transformIDX < s_transformBuffer._data._gpuData.size() )
+            {
+                UpdateBufferRange(s_transformBuffer._pendingUpdateRange, data._transformIDX);
+                s_transformBuffer._data._gpuData[data._transformIDX] = {};
+            }
             Attorney::RenderingCompRenderPassExecutor::setTransformIDX(rComp, NodeIndirectionData::INVALID_IDX);
         }
     }
