@@ -64,6 +64,28 @@ and `SDL_EVENT_WINDOW_LEAVE_FULLSCREEN` handlers re-read SDL's state. The window
 type therefore follows what the window system applied, including changes made
 outside the engine.
 
+## Title bar and custom chrome
+
+- `runtime.windowTitleBar` in `config.xml` (default `false`) decides whether the
+  main window keeps the operating system title bar in windowed mode.
+  `Kernel::restoreMainWindowGeometry` applies it after the splash screen.
+- Without the title bar the window is borderless and `DisplayWindow::customChrome`
+  is on. `CustomChromeHitTest` (`Source/Platform/DisplayWindow.cpp`), installed with
+  `SDL_SetWindowHitTest`, then gives a resizable, non-maximised window resize grips
+  `Config::Window::CUSTOM_CHROME_RESIZE_BORDER` wide along its edges, and moves the
+  window when the area set with `DisplayWindow::customChromeDragArea` is dragged.
+- The editor's menu bar owns that drag area and the minimise, maximise/restore and
+  quit buttons (see [Editor windows](editor.md#menu-bar)). With the editor closed,
+  or in builds without the editor, there is no drag area and there are no window
+  buttons: the window can be resized by its edges, but moving, minimising and closing
+  it is left to the keyboard, the operating system or the game's own UI. Set
+  `windowTitleBar` to keep the operating system controls.
+- The window title is always the framework name. Build, renderer, scene and frame
+  statistics go to `Kernel::frameStatus()`, which the editor shows in its menu bar.
+- `DisplayWindow::maximized()` follows `SDL_EVENT_WINDOW_MAXIMIZED` and
+  `SDL_EVENT_WINDOW_RESTORED`, so it stays correct when the operating system
+  maximises or restores the window.
+
 ## Sizes and units
 
 - `DisplayWindow::getDrawableSize()` is in pixels and drives swapchains and
@@ -108,6 +130,32 @@ entry per mode. Nothing is allocated per frame.
   the window may open on a different display than the one used to pick the
   exclusive mode. Entering `FULLSCREEN` re-resolves the mode for the window's
   current display.
+- The hit test compares window coordinates with a drag area the editor measures in
+  Dear ImGui units. They match on Windows; a platform where they differ needs a
+  conversion in `MenuBar::drawTitleBandControls`.
+- While the operating system runs a window move or resize, the thread that pumps
+  events is blocked, so no frame is presented until the mouse is released. On Vulkan
+  the present that follows a resize reports `VK_SUBOPTIMAL_KHR` once, a validation
+  performance warning, before the swapchain is recreated. A supervised smoke run
+  treats that warning as a failure, so do not resize the window during one.
 - Only Windows has been tested at runtime. The X11, Wayland and macOS paths
   follow SDL's documented asynchronous behavior and are covered by the type
   reconciliation above.
+
+## Render resolution changes
+
+Resolution steps select the adjacent distinct resolution by pixel count on the current display,
+breaking ties by width. Only advertised sizes participate. The first and last
+sizes do not wrap. Perspective cameras retain their horizontal field of view
+and clipping planes, including paused editor and node preview cameras.
+Orthographic bounds stay unchanged. The presentation viewport fits the render
+aspect inside the drawable in pixels, centred to within one pixel. Editor input
+maps directly from the displayed scene rectangle. These calculations allocate
+nothing and run on size changes or input events.
+
+On OpenGL, framebuffer recreation invalidates each attachment at its actual
+binding index and resets the cached draw policy to match the disabled draw
+buffers. The next pass must restore its colour writes even if it requests the
+same mask as before the resize. To check this, pause WarScene, step down and
+back up with Ctrl +/−, and verify that the scene remains visible at both sizes.
+Successful presents alone cannot detect a black scene texture.

@@ -206,6 +206,12 @@ namespace Water
     constexpr F32 MAX_SUN_HIGHLIGHT_EXPONENT = 255.f;
 } // namespace Water
 
+namespace Window
+{
+    /// Width, in window coordinates, of the resize grips along the edges of a borderless resizable window
+    constexpr I32 CUSTOM_CHROME_RESIZE_BORDER = 6;
+} // namespace Window
+
 namespace Camera
 {
     /// Eye positions kept per local player for effects that react to recent camera motion. See CameraTrail.

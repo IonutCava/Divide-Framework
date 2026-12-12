@@ -95,6 +95,9 @@ struct TextElement {
     PROPERTY_R(size_t, textLabelStyleHash, 0);
     PROPERTY_R(TextType, text);
     PROPERTY_RW(RelativePosition2D, position);
+    // Zero alpha leaves the label unbacked. Padding is in render-target pixels.
+    PROPERTY_RW(UColour4, backgroundColour, UColour4(0, 0, 0, 0));
+    PROPERTY_RW(F32, backgroundPadding, 0.f);
 };
 
 struct TextElementBatch {

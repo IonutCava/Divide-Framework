@@ -156,19 +156,43 @@ namespace Util {
     // Semantic colours shared by editor widgets that show simulation state or destructive actions.
     namespace ThemeColours
     {
-        constexpr ImVec4 Accent{ 0.298f, 0.553f, 0.965f, 1.f };
-        constexpr ImVec4 Playing{ 0.247f, 0.749f, 0.416f, 1.f };
-        constexpr ImVec4 Paused{ 0.878f, 0.639f, 0.227f, 1.f };
-        constexpr ImVec4 Danger{ 0.878f, 0.302f, 0.302f, 1.f };
+        struct Palette
+        {
+            ImVec4 _accent;
+            ImVec4 _playing;
+            ImVec4 _paused;
+            ImVec4 _danger;
+        };
+
+        [[nodiscard]] const Palette& Current() noexcept;
     }
 
-    // themeIndex is an ImGuiStyleEnum value or EditorTheme::DIVIDE_DARK.
+    // themeIndex is a resolved style index.
     void ApplyEditorTheme( I32 themeIndex );
-    [[nodiscard]] const char* const* EditorThemeNames();
+
+    // Green while `used` is at most half of `budget`, amber at three quarters, red once the budget is spent.
+    [[nodiscard]] ImVec4 BudgetColour( F32 used, F32 budget );
 
     // Dialog buttons share two colours: red declines (Cancel, No), green accepts (Yes, OK, Save, ...).
     bool CancelButton( const char* label, const ImVec2& size = ImVec2( 0.f, 0.f ) );
     bool ConfirmButton( const char* label, const ImVec2& size = ImVec2( 0.f, 0.f ) );
+
+    struct AnchoredSliderState
+    {
+        F32 _dragTrackMinX = 0.f;
+        F32 _dragTrackMaxX = 0.f;
+        bool _dragging = false;
+        bool _active = false;
+    };
+
+    // Int slider that anchors its horizontal mouse-drag track to its drag-start screen bounds so live UI
+    // rescaling can shift and resize the control without feeding back into the pointer position.
+    [[nodiscard]] bool AnchoredSliderInt( const char* label,
+                                          I32& value,
+                                          I32 minValue,
+                                          I32 maxValue,
+                                          const char* format,
+                                          AnchoredSliderState& state );
 
     void PushBoldFont();
     void PopBoldFont();

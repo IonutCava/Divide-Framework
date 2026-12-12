@@ -243,6 +243,60 @@ namespace Divide
         DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
         Set( binding._data, _fonsContext->_fontRenderingTexture, sampler );
 
+        FONScontext* const stash = _fonsContext->_impl;
+        const auto drawBackground = [stash]( const TextElement& entry, const F32 textX, const F32 textY, const F32 lineHeight )
+        {
+            const UColour4& backgroundColour = entry.backgroundColour();
+            std::array<F32, 4> bounds{};
+            bool hasText = false;
+            const TextElement::TextType& text = entry.text();
+            for ( size_t i = 0u; i < text.size(); ++i )
+            {
+                if ( text[i].empty() )
+                {
+                    continue;
+                }
+
+                std::array<F32, 4> lineBounds{};
+                fonsTextBounds( stash, textX, textY - lineHeight * to_F32( i ), text[i].c_str(), nullptr, lineBounds.data() );
+                if ( !hasText )
+                {
+                    bounds = lineBounds;
+                    hasText = true;
+                }
+                else
+                {
+                    bounds[0] = std::min( bounds[0], lineBounds[0] );
+                    bounds[1] = std::min( bounds[1], lineBounds[1] );
+                    bounds[2] = std::max( bounds[2], lineBounds[2] );
+                    bounds[3] = std::max( bounds[3], lineBounds[3] );
+                }
+            }
+
+            if ( !hasText )
+            {
+                return;
+            }
+
+            const F32 padding = std::max( entry.backgroundPadding(), 0.f );
+            const F32 x0 = bounds[0] - padding;
+            const F32 y0 = bounds[3] + padding;
+            const F32 x1 = bounds[2] + padding;
+            const F32 y1 = bounds[1] - padding;
+            // FontStash reserves a white 2x2 block at the atlas origin. The first
+            // fonsDrawText flushes the quad and glyphs together, in that order.
+            const auto vertex = [&]( const F32 x, const F32 y )
+            {
+                fons__vertex( stash, x, y, stash->itw, stash->ith, backgroundColour.r, backgroundColour.g, backgroundColour.b, backgroundColour.a );
+            };
+            vertex( x0, y0 );
+            vertex( x1, y1 );
+            vertex( x1, y0 );
+            vertex( x0, y0 );
+            vertex( x0, y1 );
+            vertex( x1, y1 );
+        };
+
         size_t drawCount = 0;
         size_t previousStyle = 0;
 
@@ -281,7 +335,10 @@ namespace Divide
             const TextElement::TextType& text = entry.text();
             const size_t lineCount = text.size();
 
-            
+            if ( entry.backgroundColour().a != 0u )
+            {
+                drawBackground( entry, textX, textY, lh );
+            }
             for ( size_t i = 0; i < lineCount; ++i )
             {
                 fonsDrawText( _fonsContext->_impl,
@@ -597,6 +654,7 @@ namespace Divide
             blend.blendOpAlpha( BlendOperation::COUNT );
 
             _textRenderPipeline = context.gfx().newPipeline( descriptor );
+
         }
         {
             ShaderModuleDescriptor vertModule = {};

@@ -37,6 +37,17 @@ void RTAttachment::setTexture( const Handle<Texture> renderTexture, const Handle
     changed(true);
 }
 
+void RTAttachment::reset( const RTAttachmentDescriptor& descriptor ) noexcept
+{
+    DestroyResource( _resolvedTexture );
+    DestroyResource( _renderTexture );
+    _descriptor = descriptor;
+    _renderUsage = {};
+    _resolveUsage = {};
+    _binding = 0u;
+    _changed = false;
+}
+
 RenderTarget& RTAttachment::parent() noexcept
 {
     return _parent;

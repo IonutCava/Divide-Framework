@@ -149,6 +149,7 @@ private:
     std::atomic_bool _mainLoopPaused{false};
     std::atomic_bool _mainLoopActive{false};
     std::atomic_bool _freezeRendering{false};
+    std::atomic_bool _systemThemeChanged{ false };
     ErrorCode _errorCode{ ErrorCode::NO_ERR };
     bool _clearCacheOnExit{ false };
 };

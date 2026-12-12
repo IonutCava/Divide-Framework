@@ -9,6 +9,7 @@
 #include "Headers/RenderSmokeTest.h"
 
 #include "Core/Time/Headers/ApplicationTimer.h"
+#include "Editor/Headers/Editor.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Utility/Headers/Localization.h"
 
@@ -149,6 +150,12 @@ AppStepResult Application::step()
     if ( mainLoopActive() )
     {
         PROFILE_FRAME( "Main Thread" );
+        if ( _systemThemeChanged.load( std::memory_order_relaxed ) &&
+             _systemThemeChanged.exchange( false, std::memory_order_relaxed ) &&
+             _kernel->platformContext().hasEditor() )
+        {
+            Attorney::EditorApplication::systemTheme( _kernel->platformContext().editor(), SDL_GetSystemTheme() );
+        }
         Attorney::KernelApplication::onLoop(_kernel.get() );
     }
     else
@@ -198,6 +205,10 @@ bool Application::onSDLEvent(const SDL_Event event) noexcept
         {
             Console::errorfn( LOCALE_STR("ERROR_APPLICATION_RENDER_DEVICE_RESET") );
             RequestShutdown( false );
+        } break;
+        case SDL_EVENT_SYSTEM_THEME_CHANGED:
+        {
+            _systemThemeChanged.store( true, std::memory_order_relaxed );
         } break;
         case SDL_EVENT_LOW_MEMORY:
         {
