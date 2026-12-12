@@ -590,7 +590,15 @@ namespace Divide
 
         if (!_hudCreated)
         {
-            DIVIDE_UNUSED(gui->addText(g_hudTextName, pixelPosition(20, 60), Font::DIVIDE_DEFAULT, UColour4(255, 255, 255, 255), text, true, 18u));
+            // Bottom-left: WarScene and DefaultScene put their diagnostics at the top left
+            DIVIDE_UNUSED(gui->addText(g_hudTextName,
+                                       RelativePosition2D{ ._x = RelativeValue{ ._offset = 20.f },
+                                                           ._y = RelativeValue{ ._scale = 1.f, ._offset = -80.f } },
+                                       Font::DIVIDE_DEFAULT,
+                                       UColour4(255, 255, 255, 255),
+                                       text,
+                                       true,
+                                       18u));
             _hudCreated = true;
             return;
         }

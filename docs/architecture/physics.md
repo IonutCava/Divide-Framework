@@ -782,10 +782,11 @@ past that needs a higher capacity; the None backend reports no capacity, so it s
 nothing. A thrown spawn whose body never appears stops being retried after
 `PLAY_TOOL_MAX_LAUNCH_ATTEMPTS` fixed steps. Spawned nodes are never saved with the scene.
 
-**On-screen text.** A white `GUIText` at the top left of the screen always shows whether the
+**On-screen text.** A white `GUIText` at the bottom left of the screen always shows whether the
 tool is on, the drag mode, the impulse strength, the spawned node count and the bindings, plus
 the held node and its hold distance while dragging, or how many bodies the last grenade
-pushed. The text is rewritten only when a shown value changes.
+pushed. It sits clear of scene diagnostic overlays that use the top left (WarScene,
+DefaultScene). The text is rewritten only when a shown value changes.
 
 **Edits and lifecycle.** Losing focus (`Scene::onChangeFocus(false)`) ends the player's drag
 but leaves the tool on. Removing the scene from the active set and removing the player end
