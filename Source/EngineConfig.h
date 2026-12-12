@@ -163,6 +163,31 @@ namespace Physics
     constexpr F32 DEFAULT_FLUID_LINEAR_DRAG = 0.5f;
     constexpr F32 DEFAULT_FLUID_ANGULAR_DRAG = 0.01f;
     constexpr F32 MAX_FLUID_DRAG = 10.f;
+
+    /// Character controller tuning (CharacterControllerComponent); lengths in metres, slope in degrees
+    constexpr F32 DEFAULT_CHARACTER_RADIUS = 0.3f;
+    constexpr F32 MIN_CHARACTER_RADIUS = 0.05f;
+    constexpr F32 MAX_CHARACTER_RADIUS = 5.f;
+    constexpr F32 DEFAULT_CHARACTER_HEIGHT = 1.8f;
+    constexpr F32 MIN_CHARACTER_HEIGHT = 0.1f;
+    constexpr F32 MAX_CHARACTER_HEIGHT = 10.f;
+    constexpr F32 DEFAULT_CHARACTER_MAX_SLOPE_DEGREES = 50.f;
+    constexpr F32 MAX_CHARACTER_MAX_SLOPE_DEGREES = 89.f;
+    constexpr F32 DEFAULT_CHARACTER_STEP_HEIGHT = 0.4f;
+    constexpr F32 MAX_CHARACTER_STEP_HEIGHT = 2.f;
+    constexpr F32 DEFAULT_CHARACTER_FLOOR_STICK_DISTANCE = 0.5f;
+    constexpr F32 MAX_CHARACTER_FLOOR_STICK_DISTANCE = 2.f;
+    constexpr F32 DEFAULT_CHARACTER_GRAVITY_SCALE = 1.f;
+    constexpr F32 MAX_CHARACTER_GRAVITY_SCALE = 10.f;
+    constexpr F32 DEFAULT_CHARACTER_MASS = 70.f;
+    constexpr F32 MIN_CHARACTER_MASS = 1.f;
+    constexpr F32 MAX_CHARACTER_MASS = 10000.f;
+    constexpr F32 DEFAULT_CHARACTER_PUSH_STRENGTH = 100.f;
+    constexpr F32 MAX_CHARACTER_PUSH_STRENGTH = 100000.f;
+    /// Inner body size relative to the character shape
+    constexpr F32 CHARACTER_INNER_BODY_FRACTION = 0.9f;
+    /// Vertical speed relative to the ground above which a grounded character counts as moving away from it (m/s)
+    constexpr F32 CHARACTER_LEAVE_GROUND_SPEED = 0.1f;
 } // namespace Physics
 
 namespace Particles
