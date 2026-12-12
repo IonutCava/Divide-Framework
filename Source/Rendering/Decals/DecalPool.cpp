@@ -29,6 +29,7 @@ namespace Divide
         : SceneComponent( parentScene )
         , PlatformContextComponent( context )
     {
+        _textureArrays.fill( INVALID_HANDLE<Texture> );
         const Configuration::Rendering::Decals& settings = context.config().rendering.decals;
         if ( !settings.enabled )
         {
