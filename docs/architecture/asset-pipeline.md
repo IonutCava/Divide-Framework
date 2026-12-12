@@ -37,8 +37,11 @@ consistent before publishing a new layout. CPU copies may be discarded when
 runtime updates do not need them.
 
 Geometry cache files sit directly in the geometry cache folder. A model in a
-sub-folder of `assets/models/` gets a flat cache name with its path separators
-replaced by underscores (`loadMeshDataFromFile`).
+sub-folder of `assets/models/` gets a flat cache name from
+`Import::FlatGeometryCacheFileName`: path separators become `_-` and each
+literal underscore becomes `__`, so `a/b.gltf` and `a_b.gltf` cannot share a
+`.DVDGeom` or `.DVDAnim` file (`loadMeshDataFromFile`). A warm load also
+refuses a cache whose stored model name or path does not match the request.
 
 The cache holds the imported materials as well as the geometry. Bump
 `BYTE_BUFFER_VERSION` in `MeshImporter.cpp` when a change to `DVDConverter`
