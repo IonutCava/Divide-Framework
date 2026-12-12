@@ -1,6 +1,8 @@
 --- a/stb_image_resize2.h
 +++ b/stb_image_resize2.h
-@@ -6675,1 +6675,1 @@
+@@ -6673,3 +6673,3 @@
+ static void stbir__free_internal_mem( stbir__info *info )
+ {
 -  #define STBIR__FREE_AND_CLEAR( ptr ) { if ( ptr ) { void * p = (ptr); (ptr) = 0; STBIR_FREE( p, info->user_data); } }
 +  #define STBIR__FREE_AND_CLEAR( ptr ) { if ( ptr ) { void * p = (ptr); void * user_data = info->user_data; (ptr) = 0; STBIR_FREE( p, user_data); } }
 @@ -6997,3 +6997,3 @@
