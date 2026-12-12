@@ -43,7 +43,6 @@ namespace Divide {
         : _engine(engine)
     {
         _serializer._parent = this;
-        _componentCache.reserve(Config::MAX_VISIBLE_NODES);
     }
 
     template<class T, class U>
