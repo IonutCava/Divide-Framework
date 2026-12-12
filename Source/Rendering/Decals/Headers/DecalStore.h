@@ -46,6 +46,10 @@ namespace Decals
         /// Worst case: every other record and every other definition dirty
         static constexpr size_t MAX_UPLOAD_RANGES = ( Config::Decals::MAX_ACTIVE_DECALS + Config::Decals::MAX_DECAL_DEFINITIONS ) / 2u + 2u;
 
+        /// Ring copies tracked per element, one dirty bit each
+        static constexpr U32 MAX_RING_SLOTS = 8u;
+        static constexpr U8 ALL_RING_SLOTS_DIRTY = 0xFFu;
+
         DecalStore() noexcept;
 
         [[nodiscard]] U16 addDefinition( const Definition& definition ) noexcept;
@@ -59,12 +63,16 @@ namespace Decals
         [[nodiscard]] bool isLive( U32 slot ) const noexcept;
         [[nodiscard]] U32 liveCount() const noexcept { return _liveCount; }
 
-        /// Ranges changed within the last ringLength uploads, merged. Every ring copy is written by one of the
-        /// ringLength consecutive uploads that follow a change, so each copy catches up before it is read.
+        /// Every change marks its record or definition dirty for every ring slot, and a slot stays dirty until
+        /// acknowledgeUploadRange confirms a write that fully covered it into that ring slot.
+        /// Returns the merged ranges that are still dirty for ringSlot, written to rangesOut. Does not clear anything.
         /// Each range starts on a multiple of offsetAlignment and is widened to it, so partial buffer writes stay legal.
-        /// Advances the upload counter. Returns how many ranges were written to rangesOut.
-        [[nodiscard]] U32 collectUploadRanges( U32 ringLength, size_t offsetAlignment, std::span<UploadRange> rangesOut ) noexcept;
-        [[nodiscard]] U64 uploadCount() const noexcept { return _uploadCount; }
+        /// When the ranges do not fit rangesOut, a single range covering the whole buffer is returned.
+        [[nodiscard]] U32 collectUploadRanges( U32 ringSlot, size_t offsetAlignment, std::span<UploadRange> rangesOut ) const noexcept;
+
+        /// Marks the records and definitions fully inside range as written to ringSlot. Elements the range only
+        /// partly covers stay dirty. Call it only for ranges the GPU write actually accepted.
+        void acknowledgeUploadRange( U32 ringSlot, const UploadRange& range ) noexcept;
 
         /// Frustum and distance cull for one view. Writes slot indices sorted lowest priority and oldest first; when
         /// more than visibleCap pass, the lowest-priority and oldest are dropped. scratch holds at least liveCount() entries.
@@ -93,9 +101,10 @@ namespace Decals
 
         std::array<Placement, Config::Decals::MAX_ACTIVE_DECALS> _placements{};
         std::array<Definition, Config::Decals::MAX_DECAL_DEFINITIONS> _definitions{};
-        /// Upload number at which each record and definition last changed
-        std::array<U64, Config::Decals::MAX_ACTIVE_DECALS> _recordChanged{};
-        std::array<U64, Config::Decals::MAX_DECAL_DEFINITIONS> _definitionChanged{};
+        /// One bit per ring slot: set while that ring copy lacks the record's or definition's latest value.
+        /// Everything starts dirty so the first write to each ring copy sends the whole image.
+        std::array<U8, Config::Decals::MAX_ACTIVE_DECALS> _recordDirtyRingSlots{};
+        std::array<U8, Config::Decals::MAX_DECAL_DEFINITIONS> _definitionDirtyRingSlots{};
         /// Spawn order, so ties in priority keep the newest
         std::array<U32, Config::Decals::MAX_ACTIVE_DECALS> _sequence{};
         std::array<F32, Config::Decals::MAX_ACTIVE_DECALS> _radius{};
@@ -104,8 +113,6 @@ namespace Decals
         std::array<U32, Config::Decals::MAX_ACTIVE_DECALS> _livePosition{};
         std::array<U32, AUTHORED_SLOT_COUNT> _freeAuthored{};
 
-        U64 _uploadCount{ 0u };
-        U64 _lastChange{ 0u };
         U32 _liveCount{ 0u };
         U32 _freeAuthoredCount{ 0u };
         U32 _nextSequence{ 0u };
