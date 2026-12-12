@@ -1763,6 +1763,7 @@ namespace Divide
             options._alphaChannelTransparency = false;
             ImageTools::ImageData data;
             constexpr U16 halfSize = size / 2u;
+            // Decode and resize only: cooking would need the conversion TaskPool, which this case does not start
             REQUIRE( data.loadUncooked( options, true, halfSize, halfSize, path, "grey_alpha_data.tga" ) );
             REQUIRE( data.format() == GFXImageFormat::RGBA );
             REQUIRE( data.dimensions( 0u, 0u ).width == halfSize );
