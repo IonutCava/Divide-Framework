@@ -70,6 +70,14 @@ namespace Divide {
         /// Bump when the geometry cache layout changes
         constexpr U16 GEOMETRY_CACHE_VERSION = 7u;
 
+        namespace detail
+        {
+            /// Smallest on-disk AnimEvaluator (empty name, zero channels)
+            [[nodiscard]] size_t MinimumAnimationRecordBytes();
+            /// True when animationCount empty clips, or each clip can fit in the remaining .DVDAnim payload
+            [[nodiscard]] bool AnimationCountFitsRemainingPayload( size_t animationCount, size_t payloadRemaining ) noexcept;
+        }
+
         struct TextureEntry {
             bool serialize(ByteBuffer& dataOut) const;
             bool deserialize(ByteBuffer& dataIn);

@@ -96,6 +96,12 @@ namespace Divide
         /// Save an HDR image to file of the desired format.
         bool SaveImageHDR(const ResourcePath& filename, U16 width, U16 height, U8 numberOfComponents, U8 bytesPerPixel, const bool sourceIsBGR, const F32* imageData);
 
+#if defined(ENABLE_UNIT_TESTING)
+        /// Bytes copied by full source-image reads during loadFromFile (not cache/DDS reads)
+        void ResetSourceWholeFileReadBytes() noexcept;
+        [[nodiscard]] size_t SourceWholeFileReadBytes() noexcept;
+#endif
+
     } //namespace ImageTools
 } //namespace Divide
 

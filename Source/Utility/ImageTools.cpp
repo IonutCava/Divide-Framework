@@ -32,6 +32,20 @@ DISABLE_NON_MSVC_WARNING_POP()
 namespace Divide::ImageTools
 {
 
+#if defined(ENABLE_UNIT_TESTING)
+    std::atomic_size_t s_sourceWholeFileBytes{ 0u };
+
+    void ResetSourceWholeFileReadBytes() noexcept
+    {
+        s_sourceWholeFileBytes.store( 0u, std::memory_order_relaxed );
+    }
+
+    size_t SourceWholeFileReadBytes() noexcept
+    {
+        return s_sourceWholeFileBytes.load( std::memory_order_relaxed );
+    }
+#endif
+
 namespace
 {
     Mutex s_imageCompressionMutex;
@@ -50,6 +64,19 @@ namespace
         dataOut.resize( to_size( size ) );
         size_t sizeRead = dataOut.size();
         return readFile( path, name, FileType::BINARY, reinterpret_cast<Byte*>(dataOut.data()), sizeRead ) == FileError::NONE && sizeRead == dataOut.size();
+    }
+
+    /// Full source image reads that warm cooked loads must avoid after an index hit
+    [[nodiscard]] bool ReadWholeSourceFile( const ResourcePath& path, const std::string_view name, vector<U8>& dataOut )
+    {
+        if ( !ReadWholeFile( path, name, dataOut ) )
+        {
+            return false;
+        }
+#if defined(ENABLE_UNIT_TESTING)
+        s_sourceWholeFileBytes.fetch_add( dataOut.size(), std::memory_order_relaxed );
+#endif
+        return true;
     }
 
     /// STB stream callbacks over a FileManagement-opened ifstream: probe headers without copying the whole source
@@ -972,7 +999,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     }
     const auto readSourceBytes = [&]() -> std::span<const U8>
     {
-        if ( sourceBytes->empty() && !ReadWholeFile( path, name, *sourceBytes ) )
+        if ( sourceBytes->empty() && !ReadWholeSourceFile( path, name, *sourceBytes ) )
         {
             return {};
         }

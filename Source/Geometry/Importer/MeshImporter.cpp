@@ -46,9 +46,11 @@ namespace {
         }();
         return bytes;
     }
+};
 
-    /// Smallest on-disk AnimEvaluator (empty name, zero channels)
-    [[nodiscard]] size_t MinimumAnimationRecordBytes()
+namespace Import::detail
+{
+    size_t MinimumAnimationRecordBytes()
     {
         static const size_t bytes = []
         {
@@ -58,7 +60,17 @@ namespace {
         }();
         return bytes;
     }
-};
+
+    bool AnimationCountFitsRemainingPayload( const size_t animationCount, const size_t payloadRemaining ) noexcept
+    {
+        if (animationCount == 0u)
+        {
+            return true;
+        }
+        const size_t minBytes = MinimumAnimationRecordBytes();
+        return minBytes > 0u && animationCount <= payloadRemaining / minBytes;
+    }
+}
 
 GeometryFormat GetGeometryFormatForExtension(const char* extension) noexcept
 {
@@ -272,8 +284,7 @@ namespace Import
                         return false;
                     }
                     // Reject before reserve/publish: a corrupt huge count with a tiny .DVDAnim must not allocate
-                    const size_t animationPayload = payloadRemaining( animationCache );
-                    if (animationCount > animationPayload / MinimumAnimationRecordBytes())
+                    if (!Import::detail::AnimationCountFitsRemainingPayload( animationCount, payloadRemaining( animationCache ) ))
                     {
                         return false;
                     }

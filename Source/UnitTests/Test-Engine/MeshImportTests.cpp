@@ -369,7 +369,7 @@ namespace Divide
             REQUIRE( hashing.hashSourceFiles( cachedHash ) );
         }
 
-        const auto writeCache = [&]( const size_t animationCount )
+        const auto writeCache = [&]( const size_t animationCount, const bool useDualQuat = true, const bool withGeometryPlaceholder = false )
         {
             ByteBuffer buffer;
             buffer << Import::GEOMETRY_CACHE_VERSION;
@@ -382,9 +382,23 @@ namespace Divide
             buffer << cachedHash;
             buffer << Str<256>{ "model.obj" };
             buffer << path;
-            buffer << true;
+            buffer << useDualQuat;
             buffer << animationCount;
+            // One payload byte past the header so the empty-geometry guard is not what rejects the fixture
+            if ( withGeometryPlaceholder )
+            {
+                buffer << U8{ 0xABu };
+            }
             REQUIRE( buffer.dumpToFile( path, "model.obj.DVDGeom" ) );
+        };
+
+        const auto writeMinAnimationRecord = [&]()
+        {
+            ByteBuffer animations;
+            animations << to_U16( 1u );
+            animations << cachedHash;
+            AnimEvaluator::save( AnimEvaluator{}, animations );
+            REQUIRE( animations.dumpToFile( path, "model.obj.DVDAnim" ) );
         };
 
         SECTION( "A cache with matching sources but no geometry is a cache miss" )
@@ -495,24 +509,30 @@ namespace Divide
             CHECK( data._animationCount == 0u );
         }
 
-        SECTION( "An impossible animationCount is a cache miss before reserve" )
+        SECTION( "AnimationCountFitsRemainingPayload accepts a fitting count and rejects a small impossible one" )
         {
-            writeCache( size_t{ 0x00FFFFFFu } );
-            ByteBuffer animations;
-            animations << to_U16( 1u );
-            animations << cachedHash;
-            // Valid header plus a tiny payload so the header-only guard passes
-            animations << to_U16( 1u );
-            animations << string{};
-            animations << D64{ 0.0 };
-            animations << D64{ 0.0 };
-            animations << to_U32( 0u );
-            REQUIRE( animations.dumpToFile( path, "model.obj.DVDAnim" ) );
+            const size_t minBytes = Import::detail::MinimumAnimationRecordBytes();
+            REQUIRE( minBytes > 0u );
+            CHECK( Import::detail::AnimationCountFitsRemainingPayload( 0u, 0u ) );
+            CHECK( Import::detail::AnimationCountFitsRemainingPayload( 1u, minBytes ) );
+            CHECK( Import::detail::AnimationCountFitsRemainingPayload( 2u, minBytes * 2u ) );
+            CHECK_FALSE( Import::detail::AnimationCountFitsRemainingPayload( 2u, minBytes ) );
+        }
+
+        SECTION( "An impossible animationCount with nonempty geometry is a miss before publish" )
+        {
+            // Count 2 cannot fit one min record; useDualQuat=false is a publish canary
+            writeCache( 2u, false, true );
+            writeMinAnimationRecord();
 
             Import::ImportData data( path, "model.obj" );
+            REQUIRE( data._useDualQuatAnimation );
             CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
             CHECK( data._animationCount == 0u );
             CHECK( data._animations.empty() );
+            // Count validation rejected before publish: dual-quat flag and VB stay untouched
+            CHECK( data._useDualQuatAnimation );
+            CHECK( data._vertexBuffer == nullptr );
         }
     }
 

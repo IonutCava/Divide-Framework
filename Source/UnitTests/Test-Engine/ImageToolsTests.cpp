@@ -885,7 +885,7 @@ namespace Divide
             CHECK( countEntries( ".dds" ) == 2u );
         }
 
-        SECTION( "A warm cache hit keeps the source unread after an index hit" )
+        SECTION( "A warm cooked load does not fully re-read the source image" )
         {
             REQUIRE( WriteBitmap( directory / "warm.bmp", MakeBitmap( 32u, false, 16u ) ) );
             REQUIRE( setPathLastWriteTime( path / "warm.bmp", fileSystemTimeNow() - 3600 ) == FileError::NONE );
@@ -902,17 +902,13 @@ namespace Divide
             CHECK( hash != 0u );
             CHECK( bytesOut.empty() );
 
+            ImageTools::ResetSourceWholeFileReadBytes();
             ImageTools::ImageData warm;
             REQUIRE( load( warm, "warm.bmp" ) );
             CHECK( warm.format() == GFXImageFormat::BC7 );
             CHECK( warm.dimensions( 0u, 0u ) == cold.dimensions( 0u, 0u ) );
-
-            // Still an index hit: warm load must not have forced a full source rehash into bytesOut
-            bytesOut.clear();
-            U64 warmHash = 0u;
-            REQUIRE( SourceIndex::ContentHash( path / "warm.bmp", warmHash, &bytesOut ) );
-            CHECK( warmHash == hash );
-            CHECK( bytesOut.empty() );
+            // Index hit + header probe only: loadFromFile must not call ReadWholeSourceFile
+            CHECK( ImageTools::SourceWholeFileReadBytes() == 0u );
         }
 
         SECTION( "With the cache switched off every load cooks again, writes the entry and uses it" )
