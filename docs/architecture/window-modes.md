@@ -86,6 +86,18 @@ outside the engine.
   `SDL_EVENT_WINDOW_RESTORED`, so it stays correct when the operating system
   maximises or restores the window.
 
+## Minimised windows
+
+While the main window is minimised `Kernel::mainLoopScene` skips the scene update
+and render passes and calls `SDLEventManager::waitForEvents`. That blocks until an
+SDL event arrives, a task pool queues a main-thread completion
+(`SDLEventManager::wakeWaitingThread`, called from `TaskPool`), or
+`Config::Window::MINIMIZED_EVENT_WAIT_MS` elapses. A wake request made while the loop
+is not waiting is kept, so the next wait returns at once. Each wake-up still runs the
+frame start and end events, which can present an empty frame (OpenGL swaps every
+time), and `Kernel::idle`. The wait only stops the loop from spinning a core while
+nothing changes.
+
 ## Sizes and units
 
 - `DisplayWindow::getDrawableSize()` is in pixels and drives swapchains and
