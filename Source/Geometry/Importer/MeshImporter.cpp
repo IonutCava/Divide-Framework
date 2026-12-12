@@ -162,20 +162,39 @@ namespace Import
                     return false;
                 }
 
+                constexpr size_t kTrailer = sizeof( ByteBuffer::BUFFER_FORMAT_VERSION );
+                const auto payloadRemaining = [&]( const ByteBuffer& buffer ) noexcept -> size_t
+                {
+                    const size_t remaining = buffer.bufferSize();
+                    return remaining > kTrailer ? remaining - kTrailer : 0u;
+                };
+
                 U32 sourceFileCount = 0u;
-                if (tempBuffer.bufferSize() < sizeof( sourceFileCount ))
+                if (payloadRemaining( tempBuffer ) < sizeof( sourceFileCount ))
                 {
                     return false;
                 }
                 tempBuffer >> sourceFileCount;
-                vector<string> sourceFiles( sourceFileCount );
-                for ( string& file : sourceFiles )
+                // Each recorded path is at least a null terminator; reject counts that cannot fit
+                if (sourceFileCount > payloadRemaining( tempBuffer ))
                 {
+                    return false;
+                }
+                vector<string> sourceFiles;
+                sourceFiles.reserve( sourceFileCount );
+                for ( U32 i = 0u; i < sourceFileCount; ++i )
+                {
+                    if (payloadRemaining( tempBuffer ) == 0u)
+                    {
+                        return false;
+                    }
+                    string file;
                     tempBuffer >> file;
+                    sourceFiles.emplace_back( MOV( file ) );
                 }
 
                 U64 storedHash = 0u;
-                if (tempBuffer.bufferSize() < sizeof( storedHash ))
+                if (payloadRemaining( tempBuffer ) < sizeof( storedHash ))
                 {
                     return false;
                 }
@@ -192,9 +211,17 @@ namespace Import
                 ResourcePath modelPath{};
                 bool useDualQuatAnimation = true;
                 size_t animationCount = 0u;
+                if (payloadRemaining( tempBuffer ) == 0u)
+                {
+                    return false;
+                }
                 tempBuffer >> modelName;
+                if (payloadRemaining( tempBuffer ) == 0u)
+                {
+                    return false;
+                }
                 tempBuffer >> modelPath;
-                if (tempBuffer.bufferSize() < sizeof( useDualQuatAnimation ) + sizeof( animationCount ))
+                if (payloadRemaining( tempBuffer ) < sizeof( useDualQuatAnimation ) + sizeof( animationCount ))
                 {
                     return false;
                 }
@@ -207,7 +234,7 @@ namespace Import
                 {
                     constexpr size_t animationHeaderBytes = sizeof( U16 ) + sizeof( U64 );
                     if (!animationCache.loadFromFile(path, Util::StringFormat( "{}.{}", fileName, g_parsedAssetAnimationExt )) ||
-                        animationCache.bufferSize() < animationHeaderBytes)
+                        payloadRemaining( animationCache ) < animationHeaderBytes + 1u)
                     {
                         return false;
                     }
@@ -215,14 +242,15 @@ namespace Import
                     U64 animationHash = 0u;
                     animationCache >> animationVersion;
                     animationCache >> animationHash;
-                    if (animationVersion != ANIMATION_CACHE_VERSION || animationHash != _sourceHash)
+                    if (animationVersion != ANIMATION_CACHE_VERSION || animationHash != _sourceHash ||
+                        payloadRemaining( animationCache ) == 0u)
                     {
                         return false;
                     }
                 }
 
                 // A cache that ends after its header (only the trailing format version byte is left) holds no geometry
-                if (tempBuffer.bufferSize() <= sizeof(ByteBuffer::BUFFER_FORMAT_VERSION))
+                if (payloadRemaining( tempBuffer ) == 0u)
                 {
                     return false;
                 }
@@ -240,7 +268,7 @@ namespace Import
                 if (_vertexBuffer->deserialize(tempBuffer))
                 {
                     U32 subMeshCount = 0;
-                    if (tempBuffer.bufferSize() < sizeof( subMeshCount ))
+                    if (payloadRemaining( tempBuffer ) < sizeof( subMeshCount ))
                     {
                         _vertexBuffer.reset();
                         _animationCount = 0u;
@@ -248,6 +276,13 @@ namespace Import
                         return false;
                     }
                     tempBuffer >> subMeshCount;
+                    if (subMeshCount > payloadRemaining( tempBuffer ))
+                    {
+                        _vertexBuffer.reset();
+                        _animationCount = 0u;
+                        _animationCache.clear();
+                        return false;
+                    }
                     _subMeshData.resize(subMeshCount);
                     for (SubMeshData& subMesh : _subMeshData)
                     {

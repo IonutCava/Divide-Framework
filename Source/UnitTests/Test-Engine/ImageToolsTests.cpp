@@ -2203,6 +2203,69 @@ namespace Divide
         CHECK( SourceIndex::HashBytes( bytes.data(), 8u ) != SourceIndex::HashBytes( bytes.data(), 9u ) );
     }
 
+    TEST_CASE( "Source index flush coordinates concurrent writers and reloads", "[image_data][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        SourceIndex::Reset();
+        SCOPE_EXIT
+        {
+            SourceIndex::Reset();
+        };
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath directory{ getTemporaryDirectory().fileSystemPath() / ("divide-source-index-flush-" + std::to_string( suffix )) };
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( directory );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        constexpr U32 fileCount = Config::SourceIndex::FLUSH_INTERVAL + 8u;
+        std::atomic_uint failures{ 0u };
+        std::vector<std::thread> threads;
+        threads.reserve( fileCount );
+        for ( U32 i = 0u; i < fileCount; ++i )
+        {
+            threads.emplace_back( [&, i]()
+            {
+                const string name = Util::StringFormat( "source-{}.txt", i );
+                const string body = Util::StringFormat( "body-{}", i );
+                if ( writeFile( directory, name, body.data(), body.size(), FileType::BINARY ) != FileError::NONE )
+                {
+                    ++failures;
+                    return;
+                }
+                // Old enough to be recorded
+                if ( setPathLastWriteTime( directory / name, fileSystemTimeNow() - 3600 ) != FileError::NONE )
+                {
+                    ++failures;
+                    return;
+                }
+                U64 hash = 0u;
+                if ( !SourceIndex::ContentHash( directory / name, hash ) || hash == 0u )
+                {
+                    ++failures;
+                }
+            } );
+        }
+        for ( std::thread& thread : threads )
+        {
+            thread.join();
+        }
+        CHECK( failures.load() == 0u );
+        SourceIndex::Flush();
+
+        SourceIndex::Reset();
+        for ( U32 i = 0u; i < fileCount; ++i )
+        {
+            const string name = Util::StringFormat( "source-{}.txt", i );
+            U64 hash = 0u;
+            REQUIRE( SourceIndex::ContentHash( directory / name, hash ) );
+            CHECK( hash != 0u );
+        }
+    }
+
     TEST_CASE( "Source hashes of recently written files are never reused", "[image_data][cooked_assets]" )
     {
         const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();

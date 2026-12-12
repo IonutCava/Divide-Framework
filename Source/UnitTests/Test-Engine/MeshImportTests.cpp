@@ -302,8 +302,7 @@ namespace Divide
         };
         const auto write = [&]( const char* name, const std::string_view text )
         {
-            std::ofstream output{ directory / name, std::ios::binary };
-            output.write( text.data(), to_I64( text.size() ) );
+            REQUIRE( writeFile( ResourcePath{ directory }, name, text.data(), text.size(), FileType::BINARY ) == FileError::NONE );
         };
 
         Import::ImportData data( ResourcePath{ directory.string() }, "model.obj" );
@@ -353,8 +352,7 @@ namespace Divide
         };
         const auto write = [&]( const char* name, const std::string_view text )
         {
-            std::ofstream output{ directory / name, std::ios::binary };
-            output.write( text.data(), to_I64( text.size() ) );
+            REQUIRE( writeFile( ResourcePath{ directory }, name, text.data(), text.size(), FileType::BINARY ) == FileError::NONE );
         };
 
         Application app;
@@ -450,6 +448,51 @@ namespace Divide
             // DVDConverter increments once per non-zero-length clip; a stale count of 1 would become 2
             ++data._animationCount;
             CHECK( data._animationCount == 1u );
+        }
+
+        SECTION( "An impossible source-file count is a cache miss" )
+        {
+            ByteBuffer buffer;
+            buffer << Import::GEOMETRY_CACHE_VERSION;
+            buffer << _ID( "BufferEntryPoint" );
+            buffer << to_U32( 0xFFFFFFFFu );
+            buffer << cachedHash;
+            buffer << Str<256>{ "model.obj" };
+            buffer << path;
+            buffer << true;
+            buffer << size_t{ 0u };
+            REQUIRE( buffer.dumpToFile( path, "model.obj.DVDGeom" ) );
+
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK( data._animationCount == 0u );
+        }
+
+        SECTION( "A truncated source-file list is a cache miss" )
+        {
+            ByteBuffer buffer;
+            buffer << Import::GEOMETRY_CACHE_VERSION;
+            buffer << _ID( "BufferEntryPoint" );
+            buffer << to_U32( 2u );
+            buffer << string{ "model.obj" };
+            // Second path and the rest of the header are missing
+            REQUIRE( buffer.dumpToFile( path, "model.obj.DVDGeom" ) );
+
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+        }
+
+        SECTION( "An animation header with no payload is a cache miss" )
+        {
+            writeCache( 1u );
+            ByteBuffer animations;
+            animations << to_U16( 1u );
+            animations << cachedHash;
+            REQUIRE( animations.dumpToFile( path, "model.obj.DVDAnim" ) );
+
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK( data._animationCount == 0u );
         }
     }
 

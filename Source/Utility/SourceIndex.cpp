@@ -4,6 +4,9 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/File/Headers/ResourcePath.h"
 
+#include <atomic>
+#include <condition_variable>
+
 namespace Divide::SourceIndex
 {
 
@@ -20,16 +23,21 @@ namespace
     };
 
     Mutex s_indexLock;
+    std::condition_variable s_flushCV;
     hashMap<U64, Entry> s_entries;
     bool s_loaded = false;
-    U32 s_unsavedEntries = 0u;
+    bool s_flushRunning = false;
+    /// Monotonic generation of recorded entries; a successful flush stores the generation it wrote
+    U64 s_entryGeneration = 0u;
+    U64 s_flushedGeneration = 0u;
+    std::atomic_uint64_t s_writeSerial{ 0u };
 
     [[nodiscard]] ResourcePath IndexFilePath()
     {
         return Paths::g_cacheLocation / Util::StringFormat( "SourceIndex_v{}.bin", Config::SourceIndex::VERSION );
     }
 
-    // Editors, project managers and tests can write the index at the same time; each writes its own temporary file
+    // Editors, project managers and tests can write the index at the same time; each write uses its own temporary file
     [[nodiscard]] U64 ProcessToken()
     {
         static const U64 token = []()
@@ -176,7 +184,14 @@ namespace
         }
 
         const ResourcePath indexPath = IndexFilePath();
-        const std::string tempName = std::string{ Util::StringFormat( "{}.{:016x}.tmp", indexPath.fileSystemPath().filename().string(), ProcessToken() ).c_str() };
+        const U64 serial = s_writeSerial.fetch_add( 1u, std::memory_order_relaxed );
+        const std::string tempName = std::string
+        {
+            Util::StringFormat( "{}.{:016x}.{:016x}.tmp",
+                                indexPath.fileSystemPath().filename().string(),
+                                ProcessToken(),
+                                serial ).c_str()
+        };
         const ResourcePath directory{ indexPath.fileSystemPath().parent_path().generic_string() };
         if ( createDirectory( directory ) != FileError::NONE )
         {
@@ -190,6 +205,52 @@ namespace
 
         const std::string finalName = indexPath.fileSystemPath().filename().string();
         return moveFile( directory, tempName, directory, finalName ) == FileError::NONE;
+    }
+
+    /// One writer at a time. Lookup lock is not held across disk I/O.
+    void RunFlush( const bool requireInterval )
+    {
+        hashMap<U64, Entry> snapshot;
+        U64 flushGeneration = 0u;
+        {
+            std::unique_lock<Mutex> lock( s_indexLock );
+            if ( requireInterval )
+            {
+                if ( s_flushRunning ||
+                     s_entryGeneration == s_flushedGeneration ||
+                     (s_entryGeneration - s_flushedGeneration) < Config::SourceIndex::FLUSH_INTERVAL )
+                {
+                    return;
+                }
+            }
+            else
+            {
+                s_flushCV.wait( lock, []() noexcept
+                {
+                    return !s_flushRunning;
+                } );
+                if ( s_entryGeneration == s_flushedGeneration )
+                {
+                    return;
+                }
+            }
+
+            s_flushRunning = true;
+            snapshot = s_entries;
+            flushGeneration = s_entryGeneration;
+        }
+
+        const bool wrote = WriteIndexSnapshot( snapshot );
+
+        {
+            LockGuard<Mutex> lock( s_indexLock );
+            s_flushRunning = false;
+            if ( wrote )
+            {
+                s_flushedGeneration = flushGeneration;
+            }
+        }
+        s_flushCV.notify_all();
     }
 }
 
@@ -270,74 +331,32 @@ bool ContentHash( const ResourcePath& file, U64& hashOut, vector<U8>* bytesOut )
         return true;
     }
 
-    U32 pendingFlush = 0u;
-    hashMap<U64, Entry> snapshot;
     {
         LockGuard<Mutex> lock( s_indexLock );
         s_entries[key] = Entry{ indexPath, size, modificationTime, hashOut };
-        if ( ++s_unsavedEntries >= Config::SourceIndex::FLUSH_INTERVAL )
-        {
-            pendingFlush = s_unsavedEntries;
-            snapshot = s_entries;
-        }
+        ++s_entryGeneration;
     }
 
-    if ( pendingFlush == 0u )
-    {
-        return true;
-    }
-
-    if ( WriteIndexSnapshot( snapshot ) )
-    {
-        LockGuard<Mutex> lock( s_indexLock );
-        if ( s_unsavedEntries >= pendingFlush )
-        {
-            s_unsavedEntries -= pendingFlush;
-        }
-        else
-        {
-            s_unsavedEntries = 0u;
-        }
-    }
+    RunFlush( true );
     return true;
 }
 
 void Flush()
 {
-    hashMap<U64, Entry> snapshot;
-    U32 pendingFlush = 0u;
-    {
-        LockGuard<Mutex> lock( s_indexLock );
-        if ( s_unsavedEntries == 0u )
-        {
-            return;
-        }
-        pendingFlush = s_unsavedEntries;
-        snapshot = s_entries;
-    }
-
-    if ( !WriteIndexSnapshot( snapshot ) )
-    {
-        return;
-    }
-
-    LockGuard<Mutex> lock( s_indexLock );
-    if ( s_unsavedEntries >= pendingFlush )
-    {
-        s_unsavedEntries -= pendingFlush;
-    }
-    else
-    {
-        s_unsavedEntries = 0u;
-    }
+    RunFlush( false );
 }
 
 void Reset()
 {
-    LockGuard<Mutex> lock( s_indexLock );
+    std::unique_lock<Mutex> lock( s_indexLock );
+    s_flushCV.wait( lock, []() noexcept
+    {
+        return !s_flushRunning;
+    } );
     s_entries.clear();
     s_loaded = false;
-    s_unsavedEntries = 0u;
+    s_entryGeneration = 0u;
+    s_flushedGeneration = 0u;
 }
 
 } //namespace Divide::SourceIndex

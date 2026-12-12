@@ -956,26 +956,23 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     I32 sourceWidth = 0, sourceHeight = 0, sourceComponents = 0;
     SourceDataType probedType = SourceDataType::BYTE;
     {
-        FILE* f = stbi__fopen( fullPath.c_str(), "rb" );
-        if ( !f )
+        // Prefer bytes already read for the content hash; otherwise load once through FileManagement
+        if ( sourceBytes->empty() && !ReadWholeFile( path, name, *sourceBytes ) )
         {
             return false;
         }
-        SCOPE_EXIT
-        {
-            fclose( f );
-        };
-
-        if ( stbi_is_hdr_from_file( f ) == 1 )
+        const int sourceSize = to_I32( sourceBytes->size() );
+        const U8* sourceData = sourceBytes->data();
+        if ( stbi_is_hdr_from_memory( sourceData, sourceSize ) == 1 )
         {
             probedType = SourceDataType::FLOAT;
         }
-        else if ( stbi_is_16_bit_from_file( f ) == 1 )
+        else if ( stbi_is_16_bit_from_memory( sourceData, sourceSize ) == 1 )
         {
             probedType = SourceDataType::SHORT;
         }
 
-        if ( stbi_info_from_file( f, &sourceWidth, &sourceHeight, &sourceComponents ) != 1 )
+        if ( stbi_info_from_memory( sourceData, sourceSize, &sourceWidth, &sourceHeight, &sourceComponents ) != 1 )
         {
             Console::errorfn( LOCALE_STR( "ERROR_IMAGETOOLS_INVALID_IMAGE_FILE" ), fullPath, stbi_failure_reason() );
             return false;
