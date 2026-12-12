@@ -30,13 +30,6 @@ namespace {
     const char* g_parsedAssetGeometryExt = "DVDGeom";
     const char* g_parsedAssetAnimationExt = "DVDAnim";
 
-    // Cache files sit directly in the geometry cache folder, so a model in a sub-folder needs a flat file name.
-    // ImportData::_cacheName stays empty for a model without import settings: DVDConverter::Load keys on that.
-    [[nodiscard]] string FlatCacheFileName( const Import::ImportData& data )
-    {
-        return Import::FlatCacheName( data._cacheName.empty() ? std::string_view{ data.modelName().c_str() } : std::string_view{ data._cacheName } );
-    }
-
     [[nodiscard]] ResourcePath SourceFilePath( const ResourcePath& modelPath, const string& relativeFile )
     {
         return ResourcePath{ (std::filesystem::path{ modelPath.string() } / relativeFile.c_str()).generic_string() };
@@ -63,12 +56,33 @@ namespace Import
         return alphaMode == AlphaMode::SOLID && transmission > 0.f ? AlphaMode::BLENDED : alphaMode;
     }
 
-    string FlatCacheName( const std::string_view name )
+    string FlatGeometryCacheFileName( const ImportData& data )
     {
-        string flatName{ name };
-        std::ranges::replace( flatName, '/', '_' );
-        std::ranges::replace( flatName, '\\', '_' );
-        return flatName;
+        // ImportData::_cacheName stays empty for a model without import settings: DVDConverter::Load keys on that.
+        const string name = data._cacheName.empty() ? string{ data.modelName().c_str() } : data._cacheName;
+        string flat;
+        flat.reserve( name.size() * 2u );
+        for ( const char c : name )
+        {
+            if ( c == '_' )
+            {
+                flat.append( "__" );
+            }
+            else if ( c == '/' || c == '\\' )
+            {
+                flat.append( "_-" );
+            }
+            else
+            {
+                flat.push_back( c );
+            }
+        }
+        return flat;
+    }
+
+    U16 GeometryCacheByteBufferVersion() noexcept
+    {
+        return BYTE_BUFFER_VERSION;
     }
 };
 
@@ -176,6 +190,9 @@ namespace Import
 
     bool ImportData::loadFromFile(PlatformContext& context, const ResourcePath& path, const std::string_view fileName)
     {
+        const Str<256> requestedName = _modelName;
+        const ResourcePath requestedPath = _modelPath;
+
         ByteBuffer tempBuffer;
         if (tempBuffer.loadFromFile(path, Util::StringFormat( "{}.{}", fileName, g_parsedAssetGeometryExt ) ))
         {
@@ -207,6 +224,15 @@ namespace Import
 
                 tempBuffer >> _modelName;
                 tempBuffer >> _modelPath;
+                if ( _modelName != requestedName || _modelPath != requestedPath )
+                {
+                    // Flat cache names used to collide (a/b.gltf vs a_b.gltf). Refuse a warm hit that is not the
+                    // mesh that was requested, and keep the caller's identity for the cold-path reimport.
+                    _modelName = requestedName;
+                    _modelPath = requestedPath;
+                    return false;
+                }
+
                 tempBuffer >> _useDualQuatAnimation;
                 tempBuffer >> _animationCount;
 
@@ -483,7 +509,7 @@ namespace Import
                 Console::warnfn( "Mesh import settings '{}': {} hitVolumes bone entries have no name and are ignored", settingsPath, namelessEntries );
             }
         }
-        const string cacheFileName = FlatCacheFileName( dataOut );
+        const string cacheFileName = FlatGeometryCacheFileName( dataOut );
         const std::string_view cacheName{ cacheFileName };
         Time::ProfileTimer importTimer = {};
         importTimer.start();
@@ -654,7 +680,7 @@ namespace Import
 
             ByteBuffer tempBuffer;
 
-            const string saveFileName = Util::StringFormat( "{}.{}", FlatCacheFileName( tempMeshData ), g_parsedAssetAnimationExt );
+            const string saveFileName = Util::StringFormat( "{}.{}", FlatGeometryCacheFileName( tempMeshData ), g_parsedAssetAnimationExt );
             if (tempMeshData.loadedFromFile())
             {
                 animator->load(context, tempMeshData._animationCache);
