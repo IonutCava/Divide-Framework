@@ -1,7 +1,10 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Core/Headers/Application.h"
+#include "Core/Headers/ByteBuffer.h"
+#include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
@@ -12,6 +15,7 @@
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
@@ -653,5 +657,81 @@ namespace Divide
         CHECK( subMesh._indices[0].size() == 8u * 8u * 6u );
         CHECK( subMesh._indices[1].empty() );
         CHECK( subMesh._vertices.size() == 9u * 9u );
+    }
+
+    TEST_CASE( "Flat geometry cache names keep nested paths and underscores distinct", "[mesh_import]" )
+    {
+        const ResourcePath modelPath{ "assets/models" };
+        Import::ImportData nested{ modelPath, "folder/mesh.gltf" };
+        Import::ImportData underscored{ modelPath, "folder_mesh.gltf" };
+        Import::ImportData nestedBackslash{ modelPath, "folder\\mesh.gltf" };
+
+        const string nestedFlat = Import::FlatGeometryCacheFileName( nested );
+        const string underscoredFlat = Import::FlatGeometryCacheFileName( underscored );
+        const string backslashFlat = Import::FlatGeometryCacheFileName( nestedBackslash );
+
+        CHECK( nestedFlat == "folder_-mesh.gltf" );
+        CHECK( underscoredFlat == "folder__mesh.gltf" );
+        CHECK( backslashFlat == "folder_-mesh.gltf" );
+        CHECK( nestedFlat != underscoredFlat );
+
+        nested._cacheName = "folder/mesh.gltf.normalized-v2-00000000-00000000-00000000-00000000";
+        underscored._cacheName = "folder_mesh.gltf.normalized-v2-00000000-00000000-00000000-00000000";
+        CHECK( Import::FlatGeometryCacheFileName( nested ) != Import::FlatGeometryCacheFileName( underscored ) );
+    }
+
+    TEST_CASE( "Geometry cache warm loads refuse a mismatched stored identity in either order", "[mesh_import]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath cacheDir = getTemporaryDirectory() /
+                                      Util::StringFormat( "divide-mesh-cache-identity-{}", suffix );
+        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( cacheDir );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+
+        constexpr U16 geometryCacheVersion = 6u;
+        const ResourcePath nestedPath{ "assets/models" };
+        const Str<256> nestedName{ "folder/mesh.gltf" };
+        const Str<256> underscoredName{ "folder_mesh.gltf" };
+
+        // Old flat-name scheme mapped both sources onto folder_mesh.gltf.DVDGeom and stored the first writer.
+        ByteBuffer collidingCache;
+        collidingCache << geometryCacheVersion;
+        collidingCache << _ID( "BufferEntryPoint" );
+        collidingCache << nestedName;
+        collidingCache << nestedPath;
+        collidingCache << true;
+        collidingCache << size_t{ 0u };
+        REQUIRE( collidingCache.dumpToFile( cacheDir, "folder_mesh.gltf.DVDGeom" ) );
+
+        const auto assertRejected = [&]( const Str<256>& requestedName, const ResourcePath& requestedPath )
+        {
+            Import::ImportData requested{ requestedPath, requestedName };
+            CHECK_FALSE( requested.loadFromFile( context, cacheDir, "folder_mesh.gltf" ) );
+            CHECK( requested.modelName() == requestedName );
+            CHECK( requested.modelPath() == requestedPath );
+            CHECK_FALSE( requested.loadedFromFile() );
+        };
+
+        // Underscored request against a nested-stored colliding file, then the reverse request order.
+        assertRejected( underscoredName, nestedPath );
+        assertRejected( nestedName, ResourcePath{ "assets/other" } );
+        assertRejected( nestedName, ResourcePath{ "assets/other" } );
+        assertRejected( underscoredName, nestedPath );
     }
 }

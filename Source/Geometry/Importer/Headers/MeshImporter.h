@@ -179,6 +179,10 @@ namespace Divide {
             PROPERTY_RW(bool, fromFile, false);
             bool _useDualQuatAnimation{true};
         };
+
+        /// Geometry and animation caches sit in one flat folder. Escape so a path separator and a literal
+        /// underscore in the source name cannot produce the same file name (a/b.gltf vs a_b.gltf).
+        [[nodiscard]] string FlatGeometryCacheFileName( const ImportData& data );
     };
 
     FWD_DECLARE_MANAGED_CLASS(Material);

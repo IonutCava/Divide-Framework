@@ -28,15 +28,6 @@ namespace {
     const char* g_parsedAssetGeometryExt = "DVDGeom";
     const char* g_parsedAssetAnimationExt = "DVDAnim";
 
-    // Cache files sit directly in the geometry cache folder, so a model in a sub-folder needs a flat file name.
-    // ImportData::_cacheName stays empty for a model without import settings: DVDConverter::Load keys on that.
-    [[nodiscard]] string FlatCacheFileName( const Import::ImportData& data )
-    {
-        string name = data._cacheName.empty() ? string{ data.modelName().c_str() } : data._cacheName;
-        std::ranges::replace( name, '/', '_' );
-        std::ranges::replace( name, '\\', '_' );
-        return name;
-    }
 };
 
 GeometryFormat GetGeometryFormatForExtension(const char* extension) noexcept
@@ -102,6 +93,30 @@ GeometryFormat GetGeometryFormatForExtension(const char* extension) noexcept
 
 namespace Import
 {
+    string FlatGeometryCacheFileName( const ImportData& data )
+    {
+        // ImportData::_cacheName stays empty for a model without import settings: DVDConverter::Load keys on that.
+        const string name = data._cacheName.empty() ? string{ data.modelName().c_str() } : data._cacheName;
+        string flat;
+        flat.reserve( name.size() * 2u );
+        for ( const char c : name )
+        {
+            if ( c == '_' )
+            {
+                flat.append( "__" );
+            }
+            else if ( c == '/' || c == '\\' )
+            {
+                flat.append( "_-" );
+            }
+            else
+            {
+                flat.push_back( c );
+            }
+        }
+        return flat;
+    }
+
     bool ImportData::saveToFile([[maybe_unused]] PlatformContext& context, const ResourcePath& path, const std::string_view fileName)
     {
         ByteBuffer tempBuffer;
@@ -137,6 +152,9 @@ namespace Import
 
     bool ImportData::loadFromFile(PlatformContext& context, const ResourcePath& path, const std::string_view fileName)
     {
+        const Str<256> requestedName = _modelName;
+        const ResourcePath requestedPath = _modelPath;
+
         ByteBuffer tempBuffer;
         if (tempBuffer.loadFromFile(path, Util::StringFormat( "{}.{}", fileName, g_parsedAssetGeometryExt ) ))
         {
@@ -150,9 +168,18 @@ namespace Import
                 {
                     return false;
                 }
-                
+
                 tempBuffer >> _modelName;
                 tempBuffer >> _modelPath;
+                if ( _modelName != requestedName || _modelPath != requestedPath )
+                {
+                    // Flat cache names used to collide (a/b.gltf vs a_b.gltf). Refuse a warm hit that is not the
+                    // mesh that was requested, and keep the caller's identity for the cold-path reimport.
+                    _modelName = requestedName;
+                    _modelPath = requestedPath;
+                    return false;
+                }
+
                 tempBuffer >> _useDualQuatAnimation;
                 tempBuffer >> _animationCount;
 
@@ -351,7 +378,7 @@ namespace Import
                 std::bit_cast<U32>( dataOut._importRotationDegrees.z ),
                 std::bit_cast<U32>( dataOut._importScale ) );
         }
-        const string cacheFileName = FlatCacheFileName( dataOut );
+        const string cacheFileName = FlatGeometryCacheFileName( dataOut );
         const std::string_view cacheName{ cacheFileName };
         Time::ProfileTimer importTimer = {};
         importTimer.start();
@@ -467,7 +494,7 @@ namespace Import
             // Animation versioning is handled internally.
             ByteBuffer tempBuffer;
 
-            const string saveFileName = Util::StringFormat( "{}.{}", FlatCacheFileName( tempMeshData ), g_parsedAssetAnimationExt );
+            const string saveFileName = Util::StringFormat( "{}.{}", FlatGeometryCacheFileName( tempMeshData ), g_parsedAssetAnimationExt );
             if (context.config().debug.cache.enabled  &&
                 context.config().debug.cache.geometry &&
                 tempBuffer.loadFromFile(Paths::g_geometryCacheLocation, saveFileName ))
