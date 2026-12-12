@@ -145,13 +145,13 @@ struct RenderQueuePackage {
     RenderPackage* _rPackage = nullptr;
 };
 
-using RenderQueuePackages = fixed_vector<RenderQueuePackage, Config::MAX_VISIBLE_NODES>;
+using RenderQueuePackages = vector<RenderQueuePackage>;
 
 /// This class contains a list of "RenderBinItem"'s and stores them sorted depending on designation
 class RenderBin {
    public:
-    using RenderBinStack = eastl::array<RenderBinItem, Config::MAX_VISIBLE_NODES>;
-    using SortedQueue = fixed_vector<RenderingComponent*, Config::MAX_VISIBLE_NODES>;
+    using RenderBinStack = vector<RenderBinItem>;
+    using SortedQueue = vector<RenderingComponent*>;
     using SortedQueues = std::array<SortedQueue, to_base(RenderBinType::COUNT)>;
 
     RenderBin() = default;
@@ -160,17 +160,22 @@ class RenderBin {
     void populateRenderQueue(RenderStagePass stagePass, RenderQueuePackages& queueInOut) const;
     void postRender(const SceneRenderState& renderState, RenderStagePass stagePass, GFX::CommandBuffer& bufferInOut);
 
+    /// Single threaded. Grows the bin's storage to hold `maxItems` more nodes, so a parallel fill through addNodeToBin never allocates or overflows.
+    /// The bound must hold for every thread that appends before the next clear (e.g. the number of visible nodes being distributed over the bins).
+    void reserveForAppend(U32 maxItems);
+    /// Thread safe once reserveForAppend has made room for the item
     void addNodeToBin(const SceneGraphNode* sgn, RenderStagePass renderStagePass, F32 minDistToCameraSq);
     void clear() noexcept;
 
-    [[nodiscard]]       U16            getSortedNodes(SortedQueue& nodes) const;
-    [[nodiscard]]       U16            getBinSize()                       const noexcept;
-    [[nodiscard]] const RenderBinItem& getItem(const U16 index)           const;
+    [[nodiscard]]       U32            getSortedNodes(SortedQueue& nodes) const;
+    [[nodiscard]]       U32            getBinSize()                       const noexcept;
+    [[nodiscard]]       U32            capacity()                         const noexcept { return to_U32( _renderBinStack.size() ); }
+    [[nodiscard]] const RenderBinItem& getItem(const U32 index)           const;
 
     [[nodiscard]] inline bool          empty()                  const noexcept { return getBinSize() == 0; }
 
    private:
-    std::atomic_ushort _renderBinIndex;
+    std::atomic_uint _renderBinIndex{ 0u };
     RenderBinStack _renderBinStack;
     vector<RenderBinItem> _sortScratch;
 };

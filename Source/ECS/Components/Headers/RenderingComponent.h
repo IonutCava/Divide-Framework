@@ -125,7 +125,7 @@ struct RenderCbkParams
 
 using RenderCallback = DELEGATE<bool, RenderCbkParams&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand&>;
 
-using DrawCommandContainer = fixed_vector<IndirectIndexedDrawCommand, Config::MAX_VISIBLE_NODES, true>;
+using DrawCommandContainer = vector<IndirectIndexedDrawCommand>;
 
 BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     friend class Attorney::RenderingCompRenderPass;

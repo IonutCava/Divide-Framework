@@ -33,6 +33,7 @@
 #ifndef DVD_RENDER_PASS_CULLER_H_
 #define DVD_RENDER_PASS_CULLER_H_
 
+#include "Core/Headers/HighWaterCapacity.h"
 #include "Platform/Video/Headers/ClipPlanes.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
 
@@ -110,22 +111,63 @@ struct VisibleNode {
     }
 };
 
-template<typename T = VisibleNode, size_t N = Config::MAX_VISIBLE_NODES>
+/// Visible node storage that grows to the high-water mark of the nodes appended so far.
+/// append() is safe from any thread. Call reserveForAppend() on one thread before a parallel fill with an upper bound on the nodes it appends,
+/// so that nothing allocates while workers write. A node appended beyond the reserved capacity (the bound was wrong) is never dropped:
+/// it goes to a locked spill list that settle() merges into the main storage once the appends have joined.
+template<typename T = VisibleNode>
 struct VisibleNodeList
 {
-    using Container = std::array<T, N>;
-
-    void append(const VisibleNodeList& other) noexcept
+    /// Single threaded. Makes room for `count` more appends without spilling
+    void reserveForAppend(const size_t count)
     {
-        DIVIDE_ASSERT(_index + other._index < _nodes.size());
-
-        std::memcpy(_nodes.data() + _index, other._nodes.data(), other._index * sizeof(T));
-        _index += other._index;
+        const size_t needed = _index.load(std::memory_order_relaxed) + count;
+        if (needed > _nodes.size())
+        {
+            _nodes.resize(HighWaterCapacity(_nodes.size(), needed));
+        }
     }
 
-    void append(const T& node) noexcept
+    void append(const VisibleNodeList& other)
     {
-        _nodes[_index.fetch_add(1)] = node;
+        const size_t otherCount = other._index.load();
+        DIVIDE_ASSERT(other._spill.empty() && otherCount <= other._nodes.size());
+
+        reserveForAppend(otherCount);
+        const size_t first = _index.fetch_add(otherCount);
+        if (otherCount > 0u)
+        {
+            std::memcpy(_nodes.data() + first, other._nodes.data(), otherCount * sizeof(T));
+        }
+    }
+
+    void append(const T& node)
+    {
+        const size_t idx = _index.fetch_add(1);
+        if (idx < _nodes.size())
+        {
+            _nodes[idx] = node;
+            return;
+        }
+
+        LockGuard<Mutex> w_lock(_spillLock);
+        _spill.emplace_back(idx, node);
+    }
+
+    /// Single threaded, after every append has joined
+    void settle()
+    {
+        if (_spill.empty())
+        {
+            return;
+        }
+
+        _nodes.resize(HighWaterCapacity(_nodes.size(), _index.load()));
+        for (const auto& [idx, node] : _spill)
+        {
+            _nodes[idx] = node;
+        }
+        _spill.clear();
     }
 
     void remove(const size_t idx)
@@ -148,20 +190,20 @@ struct VisibleNodeList
         }
     }
 
-                  void      reset()       noexcept { _index.store(0); }
+                  void      reset()       noexcept { _index.store(0); _spill.clear(); }
     [[nodiscard]] size_t    size()  const noexcept { return _index.load(); }
-    [[nodiscard]] static constexpr size_t capacity() noexcept { return N; }
+    [[nodiscard]] size_t    capacity() const noexcept { return _nodes.size(); }
     [[nodiscard]] bufferPtr data()  const noexcept { return (bufferPtr)_nodes.data(); }
 
     [[nodiscard]] const T& node(const size_t idx) const noexcept
     { 
-        DIVIDE_ASSERT(idx < _index.load());
+        DIVIDE_ASSERT(idx < _index.load() && idx < _nodes.size());
         return _nodes[idx]; 
     }
 
     [[nodiscard]] T& node(const size_t idx) noexcept
     {
-        DIVIDE_ASSERT(idx < _index.load());
+        DIVIDE_ASSERT(idx < _index.load() && idx < _nodes.size());
         return _nodes[idx];
     }
 
@@ -173,7 +215,9 @@ struct VisibleNodeList
     }
 
 private:
-    Container _nodes;
+    vector<T> _nodes;
+    vector<std::pair<size_t, T>> _spill;
+    Mutex _spillLock;
     std::atomic_size_t _index = 0;
 };
 

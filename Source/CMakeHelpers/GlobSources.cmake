@@ -73,6 +73,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/NonMovable.h
                          Core/Headers/ObjectPool.h
                          Core/Headers/ObjectPool.inl
+                         Core/Headers/HighWaterCapacity.h
                          Core/Headers/ParallelSort.h
                          Core/Headers/PlatformContext.h
                          Core/Headers/PlatformContextComponent.h
