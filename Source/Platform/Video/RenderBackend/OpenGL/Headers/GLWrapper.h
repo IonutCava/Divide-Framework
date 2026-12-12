@@ -244,8 +244,10 @@ private:
     std::array<glHardwareQueryRing_uptr, to_base(GlobalQueryTypes::COUNT)> _performanceQueries;
     // OpenGL rendering is not thread-safe anyway, so this works
     eastl::stack<HardwareQueryContext> _queryContext;
-    bool _runQueries{false};
+    U8 _firstActivePerformanceQuery{0u};
     bool _runPipelineStatQueries{false};
+    bool _performanceQueriesActive{false};
+    bool _performanceQueriesEnded{false};
     /// Per-command-buffer GL_TIMESTAMP queries, ring-buffered over frames so results are read several frames after issue.
     static constexpr U8 GL_PASS_TIMESTAMP_FRAMES = 6u;
     std::array<std::array<gl46core::GLuint, GPU_PASS_TIMESTAMP_CAPACITY>, GL_PASS_TIMESTAMP_FRAMES> _passTimestampQueries{};

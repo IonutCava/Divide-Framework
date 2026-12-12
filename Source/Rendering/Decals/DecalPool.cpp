@@ -249,8 +249,12 @@ namespace Divide
             buffer = _context.gfx().newShaderBuffer( descriptor );
         }
 
-        memCmdInOut._bufferLocks.push_back( buffer->writeData( { 0u, result._visible }, views._visible.data() ) );
-        return { buffer.get(), result._visible };
+        const BufferLock lock = buffer->writeData( { 0u, result._visible }, views._visible.data() );
+        if ( lock._buffer != nullptr )
+        {
+            memCmdInOut._bufferLocks.push_back( lock );
+        }
+        return Decals::BindingAfterVisibleWrite( buffer.get(), result._visible, lock );
     }
 
 } // namespace Divide
