@@ -94,7 +94,9 @@ namespace
         {
             if ( entry._type == FileSystemEntryType::FILE )
             {
-                if ( hasExtension( entry._path, "keep" ) )
+                // path::extension() is empty for a file named exactly ".keep"
+                if ( hasExtension( entry._path, "keep" ) ||
+                     splitPathToNameAndLocation( entry._path )._fileName == ".keep" )
                 {
                     continue;
                 }

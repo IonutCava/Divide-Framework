@@ -346,7 +346,6 @@ bool Load(PlatformContext& context, Import::ImportData& target)
     importer.SetPropertyFloat(AI_CONFIG_PP_GSN_MAX_SMOOTHING_ANGLE, 80.0f);
 
     constexpr auto ppSteps = aiProcess_GlobalScale |
-                             aiProcess_CalcTangentSpace |
                              aiProcess_JoinIdenticalVertices |
                              aiProcess_ImproveCacheLocality |
                              aiProcess_LimitBoneWeights |
@@ -362,6 +361,9 @@ bool Load(PlatformContext& context, Import::ImportData& target)
                              (Config::Build::IS_DEBUG_BUILD ? aiProcess_ValidateDataStructure : 0) |
                              aiProcess_OptimizeMeshes |
                              aiProcess_GenBoundingBoxes;
+                             // No aiProcess_CalcTangentSpace: missing tangents are generated from the normal map's UV set
+                             // in LoadSubMeshGeometry so a normalTexture.texCoord of 1 does not light in the UV0 frame.
+                             // Authored tangents are kept as Assimp left them.
                              // No aiProcess_TransformUVCoords: each texture keeps its own UV transform (see LoadSubMeshMaterial).
                              // The step bakes one UV channel per distinct transform, drops positive glTF rotations and applies glTF offsets in the wrong order.
 
@@ -707,6 +709,55 @@ void ResolveUVSets(const aiMesh* source, Import::MaterialData& material)
     }
 }
 
+void GenerateTangents( vector<Import::SubMeshVertex>& vertices, const std::span<const U32> indices, const U8 uvSet )
+{
+    float3 deltaPos1, deltaPos2;
+    float2 deltaUV1, deltaUV2;
+    float3 tangent;
+
+    for ( size_t i = 0u; i + 2u < indices.size(); i += 3u )
+    {
+        const U32 idx0 = indices[i + 0u];
+        const U32 idx1 = indices[i + 1u];
+        const U32 idx2 = indices[i + 2u];
+
+        const float3& v0 = vertices[idx0].position;
+        const float3& v1 = vertices[idx1].position;
+        const float3& v2 = vertices[idx2].position;
+
+        const float2 uv0 = uvSet == 0u ? float2{ vertices[idx0].texcoord.x, vertices[idx0].texcoord.y }
+                                       : vertices[idx0].texcoord1;
+        const float2 uv1 = uvSet == 0u ? float2{ vertices[idx1].texcoord.x, vertices[idx1].texcoord.y }
+                                       : vertices[idx1].texcoord1;
+        const float2 uv2 = uvSet == 0u ? float2{ vertices[idx2].texcoord.x, vertices[idx2].texcoord.y }
+                                       : vertices[idx2].texcoord1;
+
+        deltaPos1.set( v1 - v0 );
+        deltaPos2.set( v2 - v0 );
+        deltaUV1.set( uv1 - uv0 );
+        deltaUV2.set( uv2 - uv0 );
+
+        const F32 denom = deltaUV1.x * deltaUV2.y - deltaUV1.y * deltaUV2.x;
+        if ( std::abs( denom ) < EPSILON_F32 )
+        {
+            continue;
+        }
+
+        const F32 r = 1.0f / denom;
+        tangent.set( (deltaPos1 * deltaUV2.y - deltaPos2 * deltaUV1.y) * r );
+        tangent = UnitOrFallback( tangent, WORLD_X_AXIS );
+
+        const float3 bitangent = (deltaPos2 * deltaUV1.x - deltaPos1 * deltaUV2.x) * r;
+        const F32 handedness0 = TangentHandedness( vertices[idx0].normal, tangent, bitangent );
+        const F32 handedness1 = TangentHandedness( vertices[idx1].normal, tangent, bitangent );
+        const F32 handedness2 = TangentHandedness( vertices[idx2].normal, tangent, bitangent );
+
+        vertices[idx0].tangent.set( tangent.x, tangent.y, tangent.z, handedness0 );
+        vertices[idx1].tangent.set( tangent.x, tangent.y, tangent.z, handedness1 );
+        vertices[idx2].tangent.set( tangent.x, tangent.y, tangent.z, handedness2 );
+    }
+}
+
 void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData, Import::ImportData& target)
 {
     subMeshData._maxPos = { source->mAABB.mMax.x, source->mAABB.mMax.y, source->mAABB.mMax.z };
@@ -782,7 +833,21 @@ void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData,
     }
     else
     {
-        Console::d_printfn(LOCALE_STR("SUBMESH_NO_TANGENT"), subMeshData.name().c_str());
+        const Import::TextureEntry& normalMap = subMeshData._material._textures[to_base( TextureSlot::NORMALMAP )];
+        const U8 tangentUVSet = (!normalMap.textureName().empty() && normalMap.uvSet() == 1u &&
+                                 subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD1 )])
+                                    ? 1u
+                                    : 0u;
+        if ( (tangentUVSet == 0u && subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD )]) ||
+             (tangentUVSet == 1u && subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD1 )]) )
+        {
+            GenerateTangents( vertices, input_indices, tangentUVSet );
+            subMeshData._useAttribute[to_base( AttribLocation::TANGENT )] = true;
+        }
+        else
+        {
+            Console::d_printfn(LOCALE_STR("SUBMESH_NO_TANGENT"), subMeshData.name().c_str());
+        }
     }
 
     if (source->mNumBones > 0u && target._skeleton != nullptr)

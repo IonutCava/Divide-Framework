@@ -1267,6 +1267,7 @@ namespace Divide
             CHECK( lhs._scale.x == rhs._scale.x );
             CHECK( lhs._scale.y == rhs._scale.y );
             CHECK( lhs._rotation == Catch::Approx( rhs._rotation ).margin( 1e-7 ) );
+            CHECK( lhs._space == rhs._space );
         }
     }
 
@@ -1401,10 +1402,7 @@ namespace Divide
             CAPTURE( translation.x, translation.y, scaling.x, scaling.y, rotation );
             UVTransform transform{};
             CHECK( UVTransformFromAssimp( translation, scaling, rotation, transform ) == exact );
-            if ( !exact )
-            {
-                continue;
-            }
+            CHECK( transform._space == UVTransformSpace::AssimpBake );
             for ( const float2& uv : uvs )
             {
                 const float2 expected = bake( translation, scaling, rotation, uv );
@@ -1412,6 +1410,15 @@ namespace Divide
                 CHECK( result.x == Catch::Approx( expected.x ).margin( 1e-5 ) );
                 CHECK( result.y == Catch::Approx( expected.y ).margin( 1e-5 ) );
             }
+        }
+
+        SECTION( "Non-uniform scale with rotation matches Assimp's S*R bake, not glTF R*S" )
+        {
+            UVTransform transform{};
+            REQUIRE_FALSE( UVTransformFromAssimp( float2{ 0.f, 0.f }, float2{ 2.f, 1.f }, to_F32( M_PI_DIV_2 ), transform ) );
+            const float2 result = ApplyAffine( ToAffine( transform ), float2{ 0.25f, 0.75f } );
+            CHECK( result.x == Catch::Approx( 0.f ).margin( 1e-5 ) );
+            CHECK( result.y == Catch::Approx( 0.25f ).margin( 1e-5 ) );
         }
     }
 
@@ -1421,7 +1428,7 @@ namespace Divide
         Import::TextureEntry& emissive = saved._textures[to_base( TextureSlot::EMISSIVE )];
         emissive.textureName( "emissive.png" );
         emissive.uvSet( 1u );
-        emissive.uvTransform( UVTransform{ ._offset = { -0.8635584f, 1.12502563f }, ._scale = { 30.f, -30.f }, ._rotation = 0.08726647f } );
+        emissive.uvTransform( UVTransform{ ._offset = { -0.8635584f, 1.12502563f }, ._scale = { 30.f, -30.f }, ._rotation = 0.08726647f, ._space = UVTransformSpace::AssimpBake } );
 
         ByteBuffer buffer;
         REQUIRE( saved.serialize( buffer ) );
@@ -1431,6 +1438,7 @@ namespace Divide
         const Import::TextureEntry& loadedEmissive = loaded._textures[to_base( TextureSlot::EMISSIVE )];
         CHECK( loadedEmissive.uvSet() == 1u );
         CHECK( loadedEmissive.uvTransform() == emissive.uvTransform() );
+        CHECK( loadedEmissive.uvTransform()._space == UVTransformSpace::AssimpBake );
         CHECK( Import::SamplesUVSet( loaded, 1u ) );
         CHECK( Import::SamplesUVSet( loaded, 0u ) == false );
         CHECK( loaded._textures[to_base( TextureSlot::UNIT0 )].uvTransform().isIdentity() );
@@ -1515,6 +1523,14 @@ namespace Divide
             const AttributeMap without = VertexBuffer::GenerateAttributeMap( used );
             CHECK( without._vertexBindings[0]._strideInBytes + sizeof( float2 ) == stride );
             CHECK( without._attributes[to_base( AttribLocation::TEXCOORD1 )]._dataType == GFXDataFormat::COUNT );
+        }
+
+        SECTION( "A restored UV1 stream packs after it was emptied" )
+        {
+            // resizeVertexCount grows from the TEXCOORD1 attribute flag, so a stream cleared by setVertexCount(0)
+            // is sized again on the next growth and PackVertices keeps its size assertion
+            vector<float2> restored( vertices.size(), float2{ 0.f, 0.f } );
+            REQUIRE( VertexBuffer::PackVertices( vertices, colours, restored, used, bytes.data(), bytes.size() ) );
         }
     }
 
