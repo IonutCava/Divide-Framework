@@ -18,6 +18,7 @@ namespace Divide
     {
         constexpr U32 RECORD_RING_LENGTH = Config::MAX_FRAMES_IN_FLIGHT + 1u;
         constexpr U32 RECORD_BUFFER_ELEMENT_SIZE = sizeof( float4 );
+        static_assert(RECORD_RING_LENGTH <= Decals::DecalStore::MAX_RING_SLOTS);
         static_assert(Decals::DecalStore::BUFFER_BYTES % RECORD_BUFFER_ELEMENT_SIZE == 0u);
         constexpr U8 FIRST_TEXTURE_ARRAY_SLOT = 11u;
     }
@@ -29,6 +30,7 @@ namespace Divide
         : SceneComponent( parentScene )
         , PlatformContextComponent( context )
     {
+        _textureArrays.fill( INVALID_HANDLE<Texture> );
         const Configuration::Rendering::Decals& settings = context.config().rendering.decals;
         if ( !settings.enabled )
         {
@@ -144,9 +146,10 @@ namespace Divide
             {
                 _lastFrameMetrics._visible += views._visibleTotal;
                 _lastFrameMetrics._capped += views._cappedTotal;
-                _lastFrameMetrics._views += to_U32( views._used );
+                _lastFrameMetrics._views += views._viewTotal;
                 views._visibleTotal = 0u;
                 views._cappedTotal = 0u;
+                views._viewTotal = 0u;
             }
 
             if ( RenderSmokeTest::PerfModeRequested() ) [[unlikely]]
@@ -161,12 +164,27 @@ namespace Divide
             }
 
             _recordBuffer->incQueue();
-            const U32 rangeCount = _store->collectUploadRanges( RECORD_RING_LENGTH, ShaderBuffer::AlignmentRequirement( BufferUsageType::UNBOUND_BUFFER ), _uploadRanges );
+            const U32 ringSlot = _recordBuffer->queueIndex();
+            const U32 rangeCount = _store->collectUploadRanges( ringSlot, ShaderBuffer::AlignmentRequirement( BufferUsageType::UNBOUND_BUFFER ), _uploadRanges );
             const Byte* const source = static_cast<const Byte*>( _store->gpuData() );
+            // Placeholder backends have no buffer to write, so there is nothing to retry
+            const bool hasBackingBuffer = _recordBuffer->getBufferImpl() != nullptr;
             for ( U32 i = 0u; i < rangeCount; ++i )
             {
                 const Decals::UploadRange& range = _uploadRanges[i];
-                memCmdInOut._bufferLocks.push_back( _recordBuffer->writeBytes( { range._offset, range._size }, const_cast<Byte*>( source + range._offset ) ) );
+                if ( !hasBackingBuffer )
+                {
+                    _store->acknowledgeUploadRange( ringSlot, range );
+                    continue;
+                }
+
+                // A failed write returns an empty lock. A successful staged write also has an empty range, so only the buffer identifies success
+                BufferLock lock = _recordBuffer->writeBytes( { range._offset, range._size }, const_cast<Byte*>( source + range._offset ) );
+                if ( lock._buffer != nullptr )
+                {
+                    memCmdInOut._bufferLocks.push_back( lock );
+                    _store->acknowledgeUploadRange( ringSlot, range );
+                }
             }
         }
 
@@ -208,6 +226,7 @@ namespace Divide
             DIVIDE_UNEXPECTED_CALL_MSG( "Decal views exceed their configured stage capacity" );
         }
         const size_t viewIndex = views._used++;
+        ++views._viewTotal;
 
         const Decals::ViewCullResult result = _store->cullView( camera, _visibleCap, views._scratch, views._visible );
         views._visibleTotal += result._visible;

@@ -2451,7 +2451,15 @@ namespace Divide
                     bool accepted = (newDecalMask & (1u << layer)) != 0u;
                     if ( ImGui::Checkbox( "##decalLayer", &accepted ) )
                     {
+                        const U32 previousDecalMask = newDecalMask;
                         newDecalMask = accepted ? (newDecalMask | (1u << layer)) : (newDecalMask & ~(1u << layer));
+                        if ( !readOnly )
+                        {
+                            RegisterUndo<U32, false>( _parent, PushConstantType::UINT, previousDecalMask, newDecalMask, "Decal layers", [material]( const U32& oldVal )
+                                                      {
+                                                          material->properties().decalLayerMask( to_U8( oldVal ) );
+                                                      } );
+                        }
                     }
                     if ( ImGui::IsItemHovered() )
                     {
@@ -2461,14 +2469,10 @@ namespace Divide
                 }
                 if ( newDecalMask != decalMask && !readOnly )
                 {
-                    RegisterUndo<U32, false>( _parent, PushConstantType::UINT, decalMask, newDecalMask, "Decal layers", [material]( const U32& oldVal )
-                                              {
-                                                  material->properties().decalLayerMask( to_U8( oldVal ) );
-                                              } );
                     material->properties().decalLayerMask( to_U8( newDecalMask ) );
                     ret = true;
                 }
-                ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                 {
                                     matInstance->properties().decalLayerMask( baseMaterial.properties().decalLayerMask() );
                                 } );

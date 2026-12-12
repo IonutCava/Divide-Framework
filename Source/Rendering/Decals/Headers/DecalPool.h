@@ -83,6 +83,8 @@ private:
         /// Written only by this stage's views, summed by prepareFrame
         U32 _visibleTotal{ 0u };
         U32 _cappedTotal{ 0u };
+        /// Eligible views prepared this frame across every player pass; _used restarts each pass for list indexing
+        U32 _viewTotal{ 0u };
     };
 
     enum class TextureArray : U8

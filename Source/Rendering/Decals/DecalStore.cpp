@@ -101,6 +101,8 @@ namespace Divide::Decals
         }
         _freeAuthoredCount = AUTHORED_SLOT_COUNT;
         _livePosition.fill( INVALID_SLOT );
+        _recordDirtyRingSlots.fill( ALL_RING_SLOTS_DIRTY );
+        _definitionDirtyRingSlots.fill( ALL_RING_SLOTS_DIRTY );
         for ( RecordGPU& record : _gpu._records )
         {
             record._tintOpacity.a = 0.f;
@@ -204,32 +206,60 @@ namespace Divide::Decals
 
     void DecalStore::markRecordDirty( const U32 slot ) noexcept
     {
-        _recordChanged[slot] = _uploadCount;
-        _lastChange = _uploadCount;
+        _recordDirtyRingSlots[slot] = ALL_RING_SLOTS_DIRTY;
     }
 
     void DecalStore::markDefinitionDirty( const U16 index ) noexcept
     {
-        _definitionChanged[index] = _uploadCount;
-        _lastChange = _uploadCount;
+        _definitionDirtyRingSlots[index] = ALL_RING_SLOTS_DIRTY;
     }
 
-    U32 DecalStore::collectUploadRanges( const U32 ringLength, const size_t offsetAlignment, const std::span<UploadRange> rangesOut ) noexcept
+    void DecalStore::acknowledgeUploadRange( const U32 ringSlot, const UploadRange& range ) noexcept
     {
-        const U64 upload = _uploadCount++;
-        if ( ringLength == 0u || upload - _lastChange >= ringLength || rangesOut.empty() )
+        if ( ringSlot >= MAX_RING_SLOTS || range._size == 0u )
+        {
+            return;
+        }
+
+        const U8 clearMask = to_U8( ~( 1u << ringSlot ) & 0xFFu );
+        const size_t end = range._offset + range._size;
+
+        const auto acknowledge = [&]( auto& dirty, const size_t baseOffset, const size_t elementSize ) noexcept
+        {
+            const size_t from = std::max( range._offset, baseOffset );
+            const size_t to = std::min( end, baseOffset + dirty.size() * elementSize );
+            if ( from >= to )
+            {
+                return;
+            }
+            // Only elements the range covers completely have their new value in the ring copy
+            const size_t first = ( from - baseOffset + elementSize - 1u ) / elementSize;
+            const size_t last = ( to - baseOffset ) / elementSize;
+            for ( size_t i = first; i < last; ++i )
+            {
+                dirty[i] &= clearMask;
+            }
+        };
+        acknowledge( _recordDirtyRingSlots, 0u, sizeof( RecordGPU ) );
+        acknowledge( _definitionDirtyRingSlots, RECORDS_BYTES, sizeof( DefinitionGPU ) );
+    }
+
+    U32 DecalStore::collectUploadRanges( const U32 ringSlot, const size_t offsetAlignment, const std::span<UploadRange> rangesOut ) const noexcept
+    {
+        if ( ringSlot >= MAX_RING_SLOTS || rangesOut.empty() )
         {
             return 0u;
         }
 
+        const U8 slotBit = to_U8( 1u << ringSlot );
         U32 rangeCount = 0u;
         bool overflow = false;
-        const auto collect = [&]( const auto& changed, const size_t baseOffset, const size_t elementSize ) noexcept
+        const auto collect = [&]( const auto& dirtyRingSlots, const size_t baseOffset, const size_t elementSize ) noexcept
         {
             size_t runStart = SIZE_MAX;
-            for ( size_t i = 0u; i <= changed.size(); ++i )
+            for ( size_t i = 0u; i <= dirtyRingSlots.size(); ++i )
             {
-                const bool dirty = i < changed.size() && upload - changed[i] < ringLength;
+                const bool dirty = i < dirtyRingSlots.size() && ( dirtyRingSlots[i] & slotBit ) != 0u;
                 if ( dirty && runStart == SIZE_MAX )
                 {
                     runStart = i;
@@ -246,10 +276,10 @@ namespace Divide::Decals
                 }
             }
         };
-        collect( _recordChanged, 0u, sizeof( RecordGPU ) );
+        collect( _recordDirtyRingSlots, 0u, sizeof( RecordGPU ) );
         if ( !overflow )
         {
-            collect( _definitionChanged, RECORDS_BYTES, sizeof( DefinitionGPU ) );
+            collect( _definitionDirtyRingSlots, RECORDS_BYTES, sizeof( DefinitionGPU ) );
         }
         if ( overflow )
         {
