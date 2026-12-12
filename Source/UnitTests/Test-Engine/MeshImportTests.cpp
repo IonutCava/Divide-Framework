@@ -704,34 +704,63 @@ namespace Divide
             context.terminate();
         };
 
-        constexpr U16 geometryCacheVersion = 6u;
         const ResourcePath nestedPath{ "assets/models" };
+        const ResourcePath wrongPath{ "assets/other" };
         const Str<256> nestedName{ "folder/mesh.gltf" };
         const Str<256> underscoredName{ "folder_mesh.gltf" };
+        Import::ImportData nestedIdentity{ nestedPath, nestedName };
+        Import::ImportData underscoredIdentity{ nestedPath, underscoredName };
+        const string nestedFlat = Import::FlatGeometryCacheFileName( nestedIdentity );
+        const string underscoredFlat = Import::FlatGeometryCacheFileName( underscoredIdentity );
+        REQUIRE( nestedFlat != underscoredFlat );
 
-        // Old flat-name scheme mapped both sources onto folder_mesh.gltf.DVDGeom and stored the first writer.
-        ByteBuffer collidingCache;
-        collidingCache << geometryCacheVersion;
-        collidingCache << _ID( "BufferEntryPoint" );
-        collidingCache << nestedName;
-        collidingCache << nestedPath;
-        collidingCache << true;
-        collidingCache << size_t{ 0u };
-        REQUIRE( collidingCache.dumpToFile( cacheDir, "folder_mesh.gltf.DVDGeom" ) );
+        const auto writeIdentityCache = [&]( const std::string_view fileStem,
+                                             const Str<256>& storedName,
+                                             const ResourcePath& storedPath )
+        {
+            ByteBuffer buffer;
+            buffer << Import::GeometryCacheByteBufferVersion();
+            buffer << _ID( "BufferEntryPoint" );
+            buffer << storedName;
+            buffer << storedPath;
+            buffer << true;
+            buffer << size_t{ 0u };
+            REQUIRE( buffer.dumpToFile( cacheDir, Util::StringFormat( "{}.DVDGeom", fileStem ) ) );
+        };
 
-        const auto assertRejected = [&]( const Str<256>& requestedName, const ResourcePath& requestedPath )
+        writeIdentityCache( nestedFlat, nestedName, nestedPath );
+        writeIdentityCache( underscoredFlat, underscoredName, nestedPath );
+
+        const auto assertRejected = [&]( const Str<256>& requestedName,
+                                         const ResourcePath& requestedPath,
+                                         const std::string_view fileStem )
         {
             Import::ImportData requested{ requestedPath, requestedName };
-            CHECK_FALSE( requested.loadFromFile( context, cacheDir, "folder_mesh.gltf" ) );
+            CHECK_FALSE( requested.loadFromFile( context, cacheDir, fileStem ) );
             CHECK( requested.modelName() == requestedName );
             CHECK( requested.modelPath() == requestedPath );
             CHECK_FALSE( requested.loadedFromFile() );
+            CHECK( requested._vertexBuffer == nullptr );
         };
 
-        // Underscored request against a nested-stored colliding file, then the reverse request order.
-        assertRejected( underscoredName, nestedPath );
-        assertRejected( nestedName, ResourcePath{ "assets/other" } );
-        assertRejected( nestedName, ResourcePath{ "assets/other" } );
-        assertRejected( underscoredName, nestedPath );
+        // Two-way name mismatch against the other source's cache in the same directory.
+        assertRejected( underscoredName, nestedPath, nestedFlat );
+        assertRejected( nestedName, nestedPath, underscoredFlat );
+
+        // Path mismatch against the nested cache that otherwise matches the name.
+        assertRejected( nestedName, wrongPath, nestedFlat );
+
+        // A fixture written with a stale version must miss even when the identity matches, so a bump
+        // cannot leave this test green against an unread production version constant.
+        ByteBuffer staleVersion;
+        staleVersion << U16{ to_U16( Import::GeometryCacheByteBufferVersion() + 1u ) };
+        staleVersion << _ID( "BufferEntryPoint" );
+        staleVersion << nestedName;
+        staleVersion << nestedPath;
+        staleVersion << true;
+        staleVersion << size_t{ 0u };
+        const string staleStem = "folder_-mesh.stale.gltf";
+        REQUIRE( staleVersion.dumpToFile( cacheDir, Util::StringFormat( "{}.DVDGeom", staleStem ) ) );
+        assertRejected( nestedName, nestedPath, staleStem );
     }
 }

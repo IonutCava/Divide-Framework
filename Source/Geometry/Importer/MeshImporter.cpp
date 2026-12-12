@@ -117,6 +117,11 @@ namespace Import
         return flat;
     }
 
+    U16 GeometryCacheByteBufferVersion() noexcept
+    {
+        return BYTE_BUFFER_VERSION;
+    }
+
     bool ImportData::saveToFile([[maybe_unused]] PlatformContext& context, const ResourcePath& path, const std::string_view fileName)
     {
         ByteBuffer tempBuffer;
