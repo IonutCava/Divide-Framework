@@ -2,9 +2,21 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "Platform/Video/RenderBackend/Vulkan/Textures/Headers/vkTexture.h"
+#include "Platform/Video/RenderBackend/Vulkan/Headers/VKWrapper.h"
 
 namespace Divide
 {
+    TEST_CASE( "Vulkan depth-stencil formats require attachment and sampled-image support", "[vulkan][textures]" )
+    {
+        using DepthFormatInformation = VK_API::DepthFormatInformation;
+        constexpr VkFormatFeatureFlags attachmentSupport = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        constexpr VkFormatFeatureFlags sampledImageSupport = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+
+        CHECK_FALSE( DepthFormatInformation::SupportsSampledDepthStencil( attachmentSupport ) );
+        CHECK_FALSE( DepthFormatInformation::SupportsSampledDepthStencil( sampledImageSupport ) );
+        CHECK( DepthFormatInformation::SupportsSampledDepthStencil( attachmentSupport | sampledImageSupport ) );
+    }
+
     namespace
     {
         void CheckRegionsDoNotOverlap( const vkTexture::StagingPlan& plan, const std::span<const size_t> sizes )

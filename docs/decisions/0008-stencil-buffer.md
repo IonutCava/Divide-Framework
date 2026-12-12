@@ -37,16 +37,27 @@ against a depth-stencil screen target, so this work lands first.
   cache together with the driver.
 - `LoadFromXML` reads `stencilPassOp` and `stencilZFailOp` into the matching
   fields.
+- **Format:** the screen depth texture (`GFXDevice`, packing
+  `GFXImagePacking::DEPTH_STENCIL`, `FLOAT_32`) is `D32_SFLOAT_S8_UINT`
+  (`GL_DEPTH32F_STENCIL8`). AMD exposes no 24-bit depth attachment formats, so
+  this is the primary path. A device without `D32_SFLOAT_S8_UINT` attachments
+  falls back to `D24_UNORM_S8_UINT`, keeps stencil, loses reversed-depth
+  precision, and logs one warning at startup.
+- **Scope:** the screen target attaches it as `RTAttachmentType::DEPTH_STENCIL`,
+  and so does the `OIT` target that shares it. Planar reflection and
+  refraction (and their OIT targets), cube, probe and shadow targets stay
+  depth-only. Nothing reads or writes stencil yet.
+- **Vulkan attachment:** a depth-stencil render-target attachment sets both
+  `pDepthAttachment` and `pStencilAttachment` with the same view, load/store
+  ops, clear and resolve, plus `stencilAttachmentFormat` for pipelines.
+  Attachment views cover both aspects; sampled views read depth only
+  (`vkTexture::GetViewAspectFlags`).
+- **MSAA:** Vulkan resolves depth and stencil with `SAMPLE_ZERO`. OpenGL
+  resolves depth only. Post-processing does not sample stencil until a
+  feature needs it.
 
 ### Planned
 
-- **Format:** `D32_SFLOAT_S8_UINT` (`GL_DEPTH32F_STENCIL8`). AMD exposes no
-  24-bit depth attachment formats, so this is the primary path. A device that
-  offers only `D24_UNORM_S8_UINT` keeps stencil, loses reversed-depth
-  precision, and logs one warning at startup.
-- **Scope:** the screen target and the OIT targets that share its depth
-  attachment. Planar reflection and refraction, cube, probe and shadow targets
-  stay depth-only.
 - **Bit allocation (8 bits):**
 
   | Bits | Owner | Use |
@@ -70,9 +81,6 @@ against a depth-stencil screen target, so this work lands first.
 - **OIT mask:** the OIT pass marks covered pixels in bit 7 and the composite
   runs only on marked pixels. The composite keeps its own revealage discard for
   targets without stencil, so masked and unmasked output must match exactly.
-- **MSAA:** the depth resolve uses `SAMPLE_ZERO`; a stencil resolve, when one
-  is needed, uses `SAMPLE_ZERO` too. Post-processing does not sample stencil
-  until a feature needs it.
 - **Reversed depth:** stencil operations need no translation. Only depth
   compare functions, depth clear values and depth-bounds ranges change, and
   the depth clear value stays separate from the stencil clear value.
