@@ -422,6 +422,11 @@ bool Load(PlatformContext& context, Import::ImportData& target)
         return false;
     }
 
+    // A failed cache load must not leave a stale count for ++ below
+    target._animationCount = 0u;
+    target._animations.clear();
+    target._useDualQuatAnimation = true;
+
     if ( aiScenePointer->HasAnimations() )
     {
         target._skeleton.reset( CreateBoneTree(aiScenePointer->mRootNode, nullptr) );

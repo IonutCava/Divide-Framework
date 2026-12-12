@@ -418,12 +418,38 @@ namespace Divide
             writeCache( 2u );
             Import::ImportData data( path, "model.obj" );
             CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK( data._animationCount == 0u );
 
             ByteBuffer animations;
             animations << to_U16( 1u );
             animations << cachedHash + 1u;
             REQUIRE( animations.dumpToFile( path, "model.obj.DVDAnim" ) );
             CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK( data._animationCount == 0u );
+        }
+
+        SECTION( "A short animation cache with only a format trailer is a miss without mutating animationCount" )
+        {
+            writeCache( 1u );
+            const char animationTrailer = static_cast<char>( ByteBuffer::BUFFER_FORMAT_VERSION );
+            REQUIRE( writeFile( path, "model.obj.DVDAnim", &animationTrailer, 1u, FileType::BINARY ) == FileError::NONE );
+
+            Import::ImportData data( path, "model.obj" );
+            data._animationCount = 0u;
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK( data._animationCount == 0u );
+        }
+
+        SECTION( "A one-clip cache miss leaves animationCount at zero so reimport can count from scratch" )
+        {
+            writeCache( 1u );
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK( data._animationCount == 0u );
+
+            // DVDConverter increments once per non-zero-length clip; a stale count of 1 would become 2
+            ++data._animationCount;
+            CHECK( data._animationCount == 1u );
         }
     }
 

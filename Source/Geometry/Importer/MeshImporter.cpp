@@ -144,10 +144,18 @@ namespace Import
         if (tempBuffer.loadFromFile(path, Util::StringFormat( "{}.{}", fileName, g_parsedAssetGeometryExt ) ))
         {
             auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
+            if (tempBuffer.bufferSize() < sizeof( tempVer ))
+            {
+                return false;
+            }
             tempBuffer >> tempVer;
             if (tempVer == BYTE_BUFFER_VERSION)
             {
-                U64 signature;
+                U64 signature = 0u;
+                if (tempBuffer.bufferSize() < sizeof( signature ))
+                {
+                    return false;
+                }
                 tempBuffer >> signature;
                 if (signature != _ID("BufferEntryPoint"))
                 {
@@ -155,36 +163,58 @@ namespace Import
                 }
 
                 U32 sourceFileCount = 0u;
+                if (tempBuffer.bufferSize() < sizeof( sourceFileCount ))
+                {
+                    return false;
+                }
                 tempBuffer >> sourceFileCount;
-                _sourceFiles.resize( sourceFileCount );
-                for ( string& file : _sourceFiles )
+                vector<string> sourceFiles( sourceFileCount );
+                for ( string& file : sourceFiles )
                 {
                     tempBuffer >> file;
                 }
 
                 U64 storedHash = 0u;
-                tempBuffer >> storedHash;
-                if (!hashSourceFiles( _sourceHash ) || storedHash != _sourceHash)
+                if (tempBuffer.bufferSize() < sizeof( storedHash ))
                 {
                     return false;
                 }
+                tempBuffer >> storedHash;
+                _sourceFiles = MOV( sourceFiles );
+                if (!hashSourceFiles( _sourceHash ) || storedHash != _sourceHash)
+                {
+                    _sourceFiles.clear();
+                    _sourceHash = 0u;
+                    return false;
+                }
 
-                tempBuffer >> _modelName;
-                tempBuffer >> _modelPath;
-                tempBuffer >> _useDualQuatAnimation;
-                tempBuffer >> _animationCount;
+                Str<256> modelName{};
+                ResourcePath modelPath{};
+                bool useDualQuatAnimation = true;
+                size_t animationCount = 0u;
+                tempBuffer >> modelName;
+                tempBuffer >> modelPath;
+                if (tempBuffer.bufferSize() < sizeof( useDualQuatAnimation ) + sizeof( animationCount ))
+                {
+                    return false;
+                }
+                tempBuffer >> useDualQuatAnimation;
+                tempBuffer >> animationCount;
 
                 // Animations live in their own cache file. Without a matching one the model is imported again, geometry included
-                if (_animationCount > 0u)
+                ByteBuffer animationCache;
+                if (animationCount > 0u)
                 {
-                    U16 animationVersion = 0u;
-                    U64 animationHash = 0u;
-                    if (!_animationCache.loadFromFile(path, Util::StringFormat( "{}.{}", fileName, g_parsedAssetAnimationExt )))
+                    constexpr size_t animationHeaderBytes = sizeof( U16 ) + sizeof( U64 );
+                    if (!animationCache.loadFromFile(path, Util::StringFormat( "{}.{}", fileName, g_parsedAssetAnimationExt )) ||
+                        animationCache.bufferSize() < animationHeaderBytes)
                     {
                         return false;
                     }
-                    _animationCache >> animationVersion;
-                    _animationCache >> animationHash;
+                    U16 animationVersion = 0u;
+                    U64 animationHash = 0u;
+                    animationCache >> animationVersion;
+                    animationCache >> animationHash;
                     if (animationVersion != ANIMATION_CACHE_VERSION || animationHash != _sourceHash)
                     {
                         return false;
@@ -197,6 +227,12 @@ namespace Import
                     return false;
                 }
 
+                // Publish members only after the caches validate, so a miss leaves ImportData clean for reimport
+                _modelName = MOV( modelName );
+                _modelPath = MOV( modelPath );
+                _useDualQuatAnimation = useDualQuatAnimation;
+                _animationCount = animationCount;
+                _animationCache = MOV( animationCache );
                 _animations.reserve(_animationCount);
 
                 // The descriptor is updated from the input file but the name isn't, so that's all that we have to set here
@@ -204,6 +240,13 @@ namespace Import
                 if (_vertexBuffer->deserialize(tempBuffer))
                 {
                     U32 subMeshCount = 0;
+                    if (tempBuffer.bufferSize() < sizeof( subMeshCount ))
+                    {
+                        _vertexBuffer.reset();
+                        _animationCount = 0u;
+                        _animationCache.clear();
+                        return false;
+                    }
                     tempBuffer >> subMeshCount;
                     _subMeshData.resize(subMeshCount);
                     for (SubMeshData& subMesh : _subMeshData)
@@ -224,6 +267,9 @@ namespace Import
                     _loadedFromFile = true;
                     return true;
                 }
+
+                _animationCount = 0u;
+                _animationCache.clear();
             }
         }
 

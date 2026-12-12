@@ -76,71 +76,97 @@ namespace
         return true;
     }
 
-    void LoadLocked()
+    [[nodiscard]] bool ReadIndexBytes( std::vector<char>& bytesOut )
     {
-        if ( s_loaded )
+        bytesOut.clear();
+        const ResourcePath indexPath = IndexFilePath();
+        U64 size = 0u;
+        if ( fileSize( indexPath, size ) != FileError::NONE || size == 0u )
         {
-            return;
-        }
-        s_loaded = true;
-
-        std::ifstream stream( IndexFilePath().fileSystemPath(), std::ios::binary | std::ios::ate );
-        if ( !stream )
-        {
-            return;
+            return false;
         }
 
-        const std::streamoff fileSize = stream.tellg();
-        if ( fileSize <= 0 )
+        bytesOut.resize( to_size( size ) );
+        size_t sizeRead = bytesOut.size();
+        const ResourcePath directory{ indexPath.fileSystemPath().parent_path().generic_string() };
+        const string name{ indexPath.fileSystemPath().filename().string().c_str() };
+        if ( readFile( directory, name, FileType::BINARY, reinterpret_cast<Byte*>( bytesOut.data() ), sizeRead ) != FileError::NONE ||
+             sizeRead != bytesOut.size() )
         {
-            return;
+            bytesOut.clear();
+            return false;
         }
-        std::vector<char> bytes( to_size( fileSize ) );
-        stream.seekg( 0 );
-        if ( bytes.empty() || !stream.read( bytes.data(), to_I64( bytes.size() ) ) )
-        {
-            return;
-        }
+        return true;
+    }
 
+    [[nodiscard]] bool ParseIndexBytes( const std::vector<char>& bytes, hashMap<U64, Entry>& loadedOut )
+    {
+        loadedOut.clear();
         size_t offset = 0u;
         U32 magic = 0u, count = 0u;
         if ( !Consume( bytes, offset, magic ) || magic != MAGIC || !Consume( bytes, offset, count ) )
         {
-            return;
+            return false;
         }
 
-        hashMap<U64, Entry> loaded;
         for ( U32 i = 0u; i < count; ++i )
         {
             U16 pathLength = 0u;
             Entry entry;
             if ( !Consume( bytes, offset, pathLength ) || offset + pathLength > bytes.size() )
             {
-                return;
+                loadedOut.clear();
+                return false;
             }
             entry._path.assign( bytes.data() + offset, pathLength );
             offset += pathLength;
             if ( !Consume( bytes, offset, entry._size ) || !Consume( bytes, offset, entry._modificationTime ) || !Consume( bytes, offset, entry._hash ) )
             {
-                return;
+                loadedOut.clear();
+                return false;
             }
             const U64 key = _ID( entry._path.c_str() );
-            loaded.emplace( key, MOV( entry ) );
+            loadedOut.emplace( key, MOV( entry ) );
         }
-        s_entries = MOV( loaded );
+        return true;
     }
 
-    void FlushLocked()
+    void EnsureLoaded()
     {
-        if ( s_unsavedEntries == 0u )
         {
-            return;
+            LockGuard<Mutex> lock( s_indexLock );
+            if ( s_loaded )
+            {
+                return;
+            }
         }
 
         std::vector<char> bytes;
+        const bool haveBytes = ReadIndexBytes( bytes );
+        hashMap<U64, Entry> loaded;
+        if ( haveBytes )
+        {
+            if ( !ParseIndexBytes( bytes, loaded ) )
+            {
+                loaded.clear();
+            }
+        }
+
+        LockGuard<Mutex> lock( s_indexLock );
+        if ( s_loaded )
+        {
+            return;
+        }
+        s_entries = MOV( loaded );
+        s_loaded = true;
+    }
+
+    [[nodiscard]] bool WriteIndexSnapshot( const hashMap<U64, Entry>& entries )
+    {
+        std::vector<char> bytes;
         Append( bytes, MAGIC );
-        Append( bytes, to_U32( s_entries.size() ) );
-        for ( const auto& [key, entry] : s_entries )
+        Append( bytes, to_U32( entries.size() ) );
+        for ( const auto& [key, entry] : entries )
         {
             Append( bytes, to_U16( entry._path.size() ) );
             bytes.insert( bytes.end(), entry._path.begin(), entry._path.end() );
@@ -154,22 +180,16 @@ namespace
         const ResourcePath directory{ indexPath.fileSystemPath().parent_path().generic_string() };
         if ( createDirectory( directory ) != FileError::NONE )
         {
-            return;
+            return false;
         }
 
+        if ( writeFile( directory, tempName, bytes.data(), bytes.size(), FileType::BINARY ) != FileError::NONE )
         {
-            std::ofstream stream( (directory / tempName).fileSystemPath(), std::ios::binary | std::ios::trunc );
-            if ( !stream || !stream.write( bytes.data(), to_I64( bytes.size() ) ) )
-            {
-                return;
-            }
+            return false;
         }
 
         const std::string finalName = indexPath.fileSystemPath().filename().string();
-        if ( moveFile( directory, tempName, directory, finalName ) == FileError::NONE )
-        {
-            s_unsavedEntries = 0u;
-        }
+        return moveFile( directory, tempName, directory, finalName ) == FileError::NONE;
     }
 }
 
@@ -215,34 +235,27 @@ bool ContentHash( const ResourcePath& file, U64& hashOut, vector<U8>* bytesOut )
 
     const string indexPath = IndexKey( file );
     const U64 key = _ID( indexPath.c_str() );
-    const auto findEntry = [&]()
+    EnsureLoaded();
     {
         LockGuard<Mutex> lock( s_indexLock );
-        LoadLocked();
         const auto it = s_entries.find( key );
         if ( it != s_entries.end() && it->second._path == indexPath && it->second._size == size && it->second._modificationTime == modificationTime )
         {
             hashOut = it->second._hash;
             return true;
         }
-        return false;
-    };
-
-    if ( findEntry() )
-    {
-        return true;
     }
 
     vector<U8> localBytes;
     vector<U8>& bytes = bytesOut != nullptr ? *bytesOut : localBytes;
+    bytes.resize( to_size( size ) );
+    if ( size > 0u )
     {
-        std::ifstream stream( file.fileSystemPath(), std::ios::binary );
-        if ( !stream )
-        {
-            return false;
-        }
-        bytes.resize( to_size( size ) );
-        if ( size > 0u && !stream.read( reinterpret_cast<char*>( bytes.data() ), to_I64( size ) ) )
+        size_t sizeRead = bytes.size();
+        const ResourcePath directory{ file.fileSystemPath().parent_path().generic_string() };
+        const string name{ file.fileSystemPath().filename().string().c_str() };
+        if ( readFile( directory, name, FileType::BINARY, reinterpret_cast<Byte*>( bytes.data() ), sizeRead ) != FileError::NONE ||
+             sizeRead != bytes.size() )
         {
             bytes.clear();
             return false;
@@ -257,19 +270,66 @@ bool ContentHash( const ResourcePath& file, U64& hashOut, vector<U8>* bytesOut )
         return true;
     }
 
-    LockGuard<Mutex> lock( s_indexLock );
-    s_entries[key] = Entry{ indexPath, size, modificationTime, hashOut };
-    if ( ++s_unsavedEntries >= Config::SourceIndex::FLUSH_INTERVAL )
+    U32 pendingFlush = 0u;
+    hashMap<U64, Entry> snapshot;
     {
-        FlushLocked();
+        LockGuard<Mutex> lock( s_indexLock );
+        s_entries[key] = Entry{ indexPath, size, modificationTime, hashOut };
+        if ( ++s_unsavedEntries >= Config::SourceIndex::FLUSH_INTERVAL )
+        {
+            pendingFlush = s_unsavedEntries;
+            snapshot = s_entries;
+        }
+    }
+
+    if ( pendingFlush == 0u )
+    {
+        return true;
+    }
+
+    if ( WriteIndexSnapshot( snapshot ) )
+    {
+        LockGuard<Mutex> lock( s_indexLock );
+        if ( s_unsavedEntries >= pendingFlush )
+        {
+            s_unsavedEntries -= pendingFlush;
+        }
+        else
+        {
+            s_unsavedEntries = 0u;
+        }
     }
     return true;
 }
 
 void Flush()
 {
+    hashMap<U64, Entry> snapshot;
+    U32 pendingFlush = 0u;
+    {
+        LockGuard<Mutex> lock( s_indexLock );
+        if ( s_unsavedEntries == 0u )
+        {
+            return;
+        }
+        pendingFlush = s_unsavedEntries;
+        snapshot = s_entries;
+    }
+
+    if ( !WriteIndexSnapshot( snapshot ) )
+    {
+        return;
+    }
+
     LockGuard<Mutex> lock( s_indexLock );
-    FlushLocked();
+    if ( s_unsavedEntries >= pendingFlush )
+    {
+        s_unsavedEntries -= pendingFlush;
+    }
+    else
+    {
+        s_unsavedEntries = 0u;
+    }
 }
 
 void Reset()

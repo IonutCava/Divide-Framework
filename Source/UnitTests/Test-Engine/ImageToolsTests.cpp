@@ -652,6 +652,63 @@ namespace Divide
             }
         }
 
+        SECTION( "Uncompressed cache keys differ by alpha transparency, in both load orders" )
+        {
+            constexpr U16 extent = 16u;
+            constexpr U16 halfExtent = extent / 2u;
+            std::vector<U8> bytes( 18u + to_size( extent ) * extent * 2u, 0u );
+            bytes[2] = 3u;
+            bytes[12] = to_U8( extent );
+            bytes[14] = to_U8( extent );
+            bytes[16] = 16u;
+            bytes[17] = 0x28u;
+            for ( size_t i = 18u; i < bytes.size(); i += 2u )
+            {
+                const bool evenColumn = ((i - 18u) / 2u) % 2u == 0u;
+                bytes[i + 0u] = evenColumn ? 200u : 50u;
+                bytes[i + 1u] = evenColumn ? 0u : 128u;
+            }
+            REQUIRE( writeFile( path, "grey_alpha_key.tga", bytes.data(), bytes.size(), FileType::BINARY ) == FileError::NONE );
+
+            U64 sourceHash = 0u;
+            REQUIRE( SourceIndex::ContentHash( path / "grey_alpha_key.tga", sourceHash ) );
+
+            const bool flipRows = options._applyImageOrigin && !ImageTools::UseUpperLeftOrigin();
+            const auto cacheNameFor = [&]( const bool alphaIsOpacity )
+            {
+                return ImageTools::UncompressedCacheFileName( "grey_alpha_key.tga",
+                                                              true,
+                                                              flipRows,
+                                                              alphaIsOpacity,
+                                                              GFXDataFormat::COUNT,
+                                                              halfExtent,
+                                                              halfExtent,
+                                                              sourceHash );
+            };
+
+            const string opacityKey = cacheNameFor( true );
+            const string dataKey = cacheNameFor( false );
+            REQUIRE( opacityKey != dataKey );
+
+            for ( const bool firstOpacity : { true, false } )
+            {
+                INFO( firstOpacity );
+                for ( const bool alphaIsOpacity : { firstOpacity, !firstOpacity } )
+                {
+                    ImageTools::ImportOptions policy = options;
+                    policy._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
+                    policy._alphaChannelTransparency = alphaIsOpacity;
+                    policy._skipMipMaps = true;
+                    ImageTools::ImageData cooked;
+                    REQUIRE( cooked.loadFromFile( context, true, halfExtent, halfExtent, path, "grey_alpha_key.tga", policy ) );
+                    CHECK( cooked.format() == GFXImageFormat::RGBA );
+                    REQUIRE( fileExists( ResourcePath{ cacheDirectory / cacheNameFor( alphaIsOpacity ).c_str() } ) );
+                }
+                REQUIRE( fileExists( ResourcePath{ cacheDirectory / opacityKey.c_str() } ) );
+                REQUIRE( fileExists( ResourcePath{ cacheDirectory / dataKey.c_str() } ) );
+            }
+        }
+
         SECTION( "Skipped mipmaps produce a single-level DDS" )
         {
             options._waitForDDSConversion = true;

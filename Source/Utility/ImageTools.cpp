@@ -777,13 +777,14 @@ namespace
     }
 }
 
-string UncompressedCacheFileName( const std::string_view sourceName, const bool srgb, const bool flipRows, const GFXDataFormat requestedFormat,
-                                  const U16 refWidth, const U16 refHeight, const U64 sourceHash )
+string UncompressedCacheFileName( const std::string_view sourceName, const bool srgb, const bool flipRows, const bool alphaChannelTransparency,
+                                  const GFXDataFormat requestedFormat, const U16 refWidth, const U16 refHeight, const U64 sourceHash )
 {
-    const string encoding = Util::StringFormat( "raw|{}|{}|{}|{}x{}|{}|{:016x}",
+    const string encoding = Util::StringFormat( "raw|{}|{}|{}|{}|{}x{}|{}|{:016x}",
                                                 srgb,
                                                 to_base( requestedFormat ),
                                                 flipRows,
+                                                alphaChannelTransparency,
                                                 refWidth,
                                                 refHeight,
                                                 Config::TextureCache::PROFILE_VERSION,
@@ -818,32 +819,25 @@ bool ImageData::writeUncompressedCache( const ResourcePath& filePath, const size
         ._components = to_U8( _format == GFXImageFormat::RED ? 1u : _format == GFXImageFormat::RG ? 2u : 4u )
     };
 
-    std::ofstream stream( filePath.fileSystemPath(), std::ios::binary | std::ios::trunc );
-    return stream &&
-           stream.write( reinterpret_cast<const char*>( &header ), sizeof( header ) ) &&
-           stream.write( static_cast<const char*>( mip->data() ), to_I64( mip->_size ) );
+    vector<Byte> bytes( sizeof( header ) + mip->_size );
+    std::memcpy( bytes.data(), &header, sizeof( header ) );
+    std::memcpy( bytes.data() + sizeof( header ), mip->data(), mip->_size );
+
+    const ResourcePath directory{ filePath.fileSystemPath().parent_path().generic_string() };
+    const string name{ filePath.fileSystemPath().filename().string().c_str() };
+    return writeFile( directory, name, bytes.data(), bytes.size(), FileType::BINARY ) == FileError::NONE;
 }
 
 bool ImageData::loadUncompressedCache( const ResourcePath& path, const std::string_view name )
 {
-    std::ifstream stream( (path / name).fileSystemPath(), std::ios::binary | std::ios::ate );
-    if ( !stream )
+    vector<U8> fileData;
+    if ( !ReadWholeFile( path, name, fileData ) || fileData.size() < sizeof( UncompressedHeader ) )
     {
         return false;
     }
-    const std::streamoff fileEnd = stream.tellg();
-    if ( fileEnd <= 0 )
-    {
-        return false;
-    }
-    const size_t fileSize = to_size( fileEnd );
-    stream.seekg( 0 );
 
     UncompressedHeader header;
-    if ( fileSize < sizeof( header ) || !stream.read( reinterpret_cast<char*>( &header ), sizeof( header ) ) )
-    {
-        return false;
-    }
+    std::memcpy( &header, fileData.data(), sizeof( header ) );
 
     U8 bytesPerComponent = 0u;
     switch ( static_cast<GFXDataFormat>(header._dataType) )
@@ -862,18 +856,19 @@ bool ImageData::loadUncompressedCache( const ResourcePath& path, const std::stri
          header._components == 0u || header._components == 3u || header._components > 4u ||
          header._bitsPerPixel != to_U32( header._components ) * bytesPerComponent * 8u ||
          header._sourceDataType > to_base( SourceDataType::UINT ) ||
-         header._payloadSize != expectedBytes || fileSize != sizeof( header ) + expectedBytes )
+         header._payloadSize != expectedBytes || fileData.size() != sizeof( header ) + expectedBytes )
     {
         return false;
     }
 
     ImageLayer& layer = _layers.emplace_back();
     U8* texels = layer.allocateMip<U8>( expectedBytes, header._width, header._height, 1u, header._components );
-    if ( texels == nullptr || !stream.read( reinterpret_cast<char*>( texels ), to_I64( expectedBytes ) ) )
+    if ( texels == nullptr )
     {
         _layers.pop_back();
         return false;
     }
+    std::memcpy( texels, fileData.data() + sizeof( header ), expectedBytes );
 
     _dataType = static_cast<GFXDataFormat>(header._dataType);
     _sourceDataType = static_cast<SourceDataType>(header._sourceDataType);
@@ -1013,7 +1008,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     if ( _loadingData._uncompressed )
     {
         const bool flipRows = FlipRows( options );
-        const string cacheFileName = UncompressedCacheFileName( _name, srgb, flipRows, _requestedDataFormat, refWidth, refHeight, sourceHash );
+        const string cacheFileName = UncompressedCacheFileName( _name, srgb, flipRows, options._alphaChannelTransparency, _requestedDataFormat, refWidth, refHeight, sourceHash );
         bool replaceEntry = forceCook;
         if ( !forceCook && fileExists( cachePath / cacheFileName ) )
         {
