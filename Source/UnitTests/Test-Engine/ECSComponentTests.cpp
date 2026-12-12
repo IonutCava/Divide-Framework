@@ -155,7 +155,25 @@ namespace Divide
             }
 
             [[nodiscard]] size_t cachedCount() const noexcept { return _componentCache.size(); }
+            void refresh() { refreshComponentCache(); }
         };
+    }
+
+    TEST_CASE( "A system refreshes its component cache after a removal inside the frame", "[ecs]" )
+    {
+        ECS::ECSEngine engine;
+        CacheProbeSystem system( engine );
+        const ECS::EntityId entityId = engine.GetEntityManager()->CreateEntity<ComponentTestEntity>();
+        engine.GetComponentManager()->AddComponent<ConstructionProbeComponent>( entityId, 7 );
+        system.OnFrameStart();
+        REQUIRE( system.cachedCount() == 1u );
+
+        engine.GetComponentManager()->RemoveComponent<ConstructionProbeComponent>( entityId );
+        system.refresh();
+        CHECK( system.cachedCount() == 0u );
+
+        system.refresh();
+        CHECK( system.cachedCount() == 0u );
     }
 
     // A loading scene and the active scene each own an engine; neither one's frame start may hide a change from the other

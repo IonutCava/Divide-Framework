@@ -24,6 +24,11 @@ namespace Divide
         _perfSync.addTick(syncUS);
     }
 
+    PhysicsCharacter* PhysicsAPIWrapper::createCharacter([[maybe_unused]] SceneGraphNode* node, [[maybe_unused]] CharacterControllerComponent& parentComp)
+    {
+        return nullptr;
+    }
+
     void PhysicsAPIWrapper::fixedUpdate(const U64 simulatedStepUS)
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Physics);
@@ -71,7 +76,7 @@ namespace Divide
         }
 
         const PhysicsBodyCounts counts = bodyCounts();
-        Console::printfn("[PerfMetrics] physics frames={} steps={} stepMS mean={:.3f} max={:.3f} syncMS mean={:.3f} max={:.3f} writeBackMS mean={:.3f} max={:.3f} bodies={} activeBodies={} bodyCap={} pairCap={} contactCap={} tempAllocatorMiB={} syncMatch={} syncTeleport={} syncRebase={} writeBack={} writeSkipEdit={} writeSkipLocal={} writeSkipParent={} writeReparentFail={} waterVolumes={} buoyant={}",
+        Console::printfn("[PerfMetrics] physics frames={} steps={} stepMS mean={:.3f} max={:.3f} syncMS mean={:.3f} max={:.3f} writeBackMS mean={:.3f} max={:.3f} bodies={} activeBodies={} bodyCap={} pairCap={} contactCap={} tempAllocatorMiB={} syncMatch={} syncTeleport={} syncRebase={} writeBack={} writeSkipEdit={} writeSkipLocal={} writeSkipParent={} writeReparentFail={} waterVolumes={} buoyant={} characters={} grounded={}",
                          _perfFrames,
                          _perfSteps,
                          Time::MicrosecondsToMilliseconds<D64>(_perfStep._totalUS) / to_D64(_perfFrames),
@@ -95,7 +100,9 @@ namespace Divide
                          _perfWriteBackSkippedParent,
                          _perfWriteBackReparentFail,
                          counts._waterVolumes,
-                         _perfBuoyantBodies);
+                         _perfBuoyantBodies,
+                         counts._characters,
+                         counts._groundedCharacters);
 
         _perfStep.resetWindow();
         _perfSync.resetWindow();

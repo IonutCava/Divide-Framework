@@ -86,6 +86,9 @@ namespace Divide {
         [[nodiscard]] const ECS::ISystemSerializer& GetSerializer() const noexcept override { return _serializer; }
 
     protected:
+        /// Rebuilds the cache when components were added or removed since the last refresh
+        void refreshComponentCache();
+
         ECS::ECSEngine& _engine;
 
         ECSSerializer<T, U> _serializer;

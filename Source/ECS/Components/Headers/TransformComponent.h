@@ -40,6 +40,7 @@ namespace Divide
 {
 class PhysicsAsset;
 class PhysicsAPIWrapper;
+class PhysicsCharacter;
 class SceneScriptBindings;
 
 namespace Attorney {
@@ -265,6 +266,7 @@ namespace Attorney
         }
         friend class Divide::PhysicsAsset;
         friend class Divide::PhysicsAPIWrapper;
+        friend class Divide::PhysicsCharacter;
     };
 
     class TransformComponentScript
