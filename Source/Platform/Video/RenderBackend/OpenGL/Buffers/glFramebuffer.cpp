@@ -66,7 +66,7 @@ namespace Divide
         }
 
         att->binding( binding );
-        _attachmentState[to_base(slot)] = {};
+        _attachmentState[type == RTAttachmentType::COLOUR ? to_base( slot ) : RT_DEPTH_ATTACHMENT_IDX] = {};
 
         return true;
     }
@@ -223,6 +223,7 @@ namespace Divide
 
         // Setup draw buffers
         prepareBuffers( {} );
+        _previousPolicy = {};
 
         return checkStatus();
     }

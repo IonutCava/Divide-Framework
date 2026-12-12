@@ -5,7 +5,9 @@
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "Editor/Headers/UndoManager.h"
+#include "Editor/Headers/Utils.h"
 #include "Editor/Widgets/DockedWindows/Headers/SceneViewWindow.h"
+#include "Editor/Widgets/DockedWindows/Headers/SolutionExplorerWindow.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Utility/Headers/XMLNode.h"
 
@@ -91,6 +93,69 @@ namespace Divide
         CHECK(notifications == 2u);
     }
 
+    TEST_CASE("Solution Explorer FPS cap remembers session values and observes external configuration", "[editor][fps_limit]")
+    {
+        SolutionExplorerWindow::FrameRateLimitState state;
+        I16 configuredLimit = GENERATE(I16{-1}, I16{0});
+        state.observe(configuredLimit);
+        CHECK(state.lastPositiveLimit() == 120);
+        CHECK_FALSE(state.setEnabled(false, configuredLimit));
+        CHECK_FALSE(state.setValue(144, configuredLimit));
+        REQUIRE(state.setEnabled(true, configuredLimit));
+        CHECK(configuredLimit == 120);
+        CHECK_FALSE(state.setEnabled(true, configuredLimit));
+        CHECK_FALSE(state.setValue(120, configuredLimit));
+
+        REQUIRE(state.setValue(144, configuredLimit));
+        for (U8 i = 0u; i < 3u; ++i)
+        {
+            REQUIRE(state.setEnabled(false, configuredLimit));
+            CHECK(configuredLimit == 0);
+            CHECK(state.lastPositiveLimit() == 144);
+            REQUIRE(state.setEnabled(true, configuredLimit));
+            CHECK(configuredLimit == 144);
+        }
+
+        configuredLimit = 240;
+        state.observe(configuredLimit);
+        CHECK(configuredLimit == 240);
+        CHECK(state.lastPositiveLimit() == 240);
+        configuredLimit = -1;
+        state.observe(configuredLimit);
+        CHECK(configuredLimit == -1);
+        REQUIRE(state.setEnabled(true, configuredLimit));
+        CHECK(configuredLimit == 240);
+
+        // Observing external caps must not rewrite them to the UI's editable range.
+        configuredLimit = 480;
+        state.observe(configuredLimit);
+        CHECK(configuredLimit == 480);
+        REQUIRE(state.setEnabled(false, configuredLimit));
+        REQUIRE(state.setEnabled(true, configuredLimit));
+        CHECK(configuredLimit == 480);
+
+        SolutionExplorerWindow::FrameRateLimitState newSession;
+        CHECK(newSession.lastPositiveLimit() == 120);
+    }
+
+    TEST_CASE("Solution Explorer FPS edits clamp and only report actual config changes", "[editor][fps_limit]")
+    {
+        SolutionExplorerWindow::FrameRateLimitState state;
+        I16 configuredLimit = 120;
+        const I32 editedLimit = GENERATE(-50, 0, 9, 10, 120, 320, 321, 9999);
+        const I32 expectedLimit = std::clamp(editedLimit,
+                                            SolutionExplorerWindow::FrameRateLimitState::MIN_FPS,
+                                            SolutionExplorerWindow::FrameRateLimitState::MAX_FPS);
+        CHECK(state.setValue(editedLimit, configuredLimit) == (expectedLimit != 120));
+        CHECK(configuredLimit == expectedLimit);
+        CHECK(state.lastPositiveLimit() == expectedLimit);
+        CHECK_FALSE(state.setValue(editedLimit, configuredLimit));
+        REQUIRE(state.setEnabled(false, configuredLimit));
+        CHECK_FALSE(state.setValue(200, configuredLimit));
+        REQUIRE(state.setEnabled(true, configuredLimit));
+        CHECK(configuredLimit == expectedLimit);
+    }
+
     TEST_CASE("Scene View uses the frame with in-game UI", "[editor][scene_view]")
     {
         const RenderTargetID previousScreen = RenderTargetNames::SCREEN;
@@ -160,6 +225,235 @@ namespace Divide
             }
         }
         CHECK(vector == expectedVector);
+    }
+
+    TEST_CASE("First-run editor docks output and content together without replacing saved layouts", "[editor][docking]")
+    {
+        ImGuiContext* previousGui = ImGui::GetCurrentContext();
+        ImGuiContext* gui = ImGui::CreateContext();
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext(gui);
+            ImGui::SetCurrentContext(previousGui);
+        };
+        REQUIRE(gui != nullptr);
+        ImGui::SetCurrentContext(gui);
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize = ImVec2(1024.f, 768.f);
+        io.DeltaTime = 1.f / 60.f;
+
+        const bool saved = GENERATE(false, true);
+        if (saved)
+        {
+            ImGui::LoadIniSettingsFromMemory("[Window][Saved window]\nPos=20,20\nSize=200,200\n\n");
+        }
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(0.f, 0.f));
+        ImGui::SetNextWindowSize(ImVec2(1000.f, 700.f));
+        ImGui::Begin("Editor test", nullptr, ImGuiWindowFlags_NoDocking);
+        const ImGuiID id = ImGui::GetID("TestDockspace");
+        DockedWindow::BuildDefaultLayoutIfNeeded(id, ImVec2(1000.f, 700.f),
+            {"Content", "Output", "Solution", "PostFX", "Properties", "Preview", "Scene", "Diagnostics"});
+        if (saved)
+        {
+            CHECK(ImGui::DockBuilderGetNode(id) == nullptr);
+        }
+        else
+        {
+            REQUIRE(ImGui::DockBuilderGetNode(id) != nullptr);
+            ImGui::DockSpace(id);
+            ImGui::Begin("Content");
+            ImGui::End();
+            ImGui::Begin("Output");
+            ImGui::End();
+            ImGui::Begin("Solution");
+            ImGui::End();
+            ImGui::Begin("Diagnostics");
+            ImGui::End();
+            const ImGuiWindow* content = ImGui::FindWindowByName("Content");
+            const ImGuiWindow* output = ImGui::FindWindowByName("Output");
+            REQUIRE(content != nullptr);
+            REQUIRE(output != nullptr);
+            CHECK(content->DockId != 0u);
+            CHECK(content->DockId == output->DockId);
+            const ImGuiWindow* solution = ImGui::FindWindowByName("Solution");
+            const ImGuiWindow* diagnostics = ImGui::FindWindowByName("Diagnostics");
+            REQUIRE(solution != nullptr);
+            REQUIRE(diagnostics != nullptr);
+            CHECK(solution->DockId != diagnostics->DockId);
+            REQUIRE(solution->DockNode != nullptr);
+            REQUIRE(diagnostics->DockNode != nullptr);
+            CHECK(solution->DockNode->ParentNode == diagnostics->DockNode->ParentNode);
+            CHECK(solution->Pos.y < diagnostics->Pos.y);
+        }
+        ImGui::End();
+        ImGui::Render();
+    }
+
+    TEST_CASE("Diagnostics extends a saved hierarchy dock only once", "[editor][docking]")
+    {
+        ImGuiContext* previousGui = ImGui::GetCurrentContext();
+        ImGuiContext* gui = ImGui::CreateContext();
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext(gui);
+            ImGui::SetCurrentContext(previousGui);
+        };
+        ImGui::SetCurrentContext(gui);
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize = ImVec2(1024.f, 768.f);
+        io.DeltaTime = 1.f / 60.f;
+
+        constexpr ImGuiID dockspace = 0x1000u;
+        constexpr ImGuiID hierarchyDock = 0x1001u;
+        constexpr ImGuiID sceneDock = 0x1002u;
+        const bool alreadySaved = GENERATE(false, true);
+        const bool sceneSharesHierarchy = GENERATE(false, true);
+        const ImGuiID savedSceneDock = sceneSharesHierarchy ? hierarchyDock : sceneDock;
+        const Str<1024> settings = Util::StringFormat(
+            "[Window][Solution]\nPos=0,0\nSize=300,700\nDockId=0x00001001,0\n\n"
+            "[Window][Scene]\nPos=302,0\nSize=698,700\nDockId=0x{:08X},0\n\n"
+            "{}"
+            "[Docking][Data]\nDockSpace ID=0x00001000 Pos=0,0 Size=1000,700 Split=X\n"
+            "  DockNode ID=0x00001001 Parent=0x00001000 SizeRef=300,700{}\n"
+            "  DockNode ID=0x00001002 Parent=0x00001000 SizeRef=698,700 CentralNode=1\n",
+            savedSceneDock,
+            alreadySaved ? "[Window][Diagnostics]\nPos=302,0\nSize=698,700\nDockId=0x00001002,1\n\n" : "",
+            sceneSharesHierarchy ? " Selected=0x00000000\n" : "");
+        ImGui::LoadIniSettingsFromMemory(settings.c_str());
+
+        ImGuiID diagnosticsDock = 0u;
+        for (U8 frame = 0u; frame < 3u; ++frame)
+        {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos(ImVec2(0.f, 0.f));
+            ImGui::SetNextWindowSize(ImVec2(1000.f, 700.f));
+            ImGui::Begin("Editor test", nullptr, ImGuiWindowFlags_NoDocking);
+            DockedWindow::BuildDefaultLayoutIfNeeded(dockspace, ImVec2(1000.f, 700.f),
+                {"Content", "Output", "Solution", "PostFX", "Properties", "Preview", "Scene", "Diagnostics"});
+            ImGui::DockSpace(dockspace);
+            ImGui::End();
+            for (const char* name : {"Solution", "Scene", "Diagnostics"})
+            {
+                ImGui::Begin(name);
+                ImGui::End();
+            }
+            const ImGuiWindow* solution = ImGui::FindWindowByName("Solution");
+            const ImGuiWindow* scene = ImGui::FindWindowByName("Scene");
+            const ImGuiWindow* diagnostics = ImGui::FindWindowByName("Diagnostics");
+            REQUIRE(solution != nullptr);
+            REQUIRE(scene != nullptr);
+            REQUIRE(diagnostics != nullptr);
+            CHECK(scene->DockId == savedSceneDock);
+            if (alreadySaved)
+            {
+                CHECK(solution->DockId == hierarchyDock);
+                CHECK(diagnostics->DockId == sceneDock);
+            }
+            else
+            {
+                if (sceneSharesHierarchy)
+                {
+                    CHECK(solution->DockId == scene->DockId);
+                    CHECK(diagnostics->DockId == 0u);
+                }
+                else
+                {
+                    REQUIRE(solution->DockNode != nullptr);
+                    REQUIRE(diagnostics->DockNode != nullptr);
+                    CHECK(solution->DockNode->ParentNode == diagnostics->DockNode->ParentNode);
+                    CHECK(solution->Pos.y < diagnostics->Pos.y);
+                    if (frame == 0u)
+                    {
+                        diagnosticsDock = diagnostics->DockId;
+                    }
+                    CHECK(diagnostics->DockId == diagnosticsDock);
+                }
+            }
+            ImGui::Render();
+        }
+    }
+
+    TEST_CASE("AnchoredSliderInt tracks mouse drag without feedback drift while rescaling", "[editor][scale]")
+    {
+        ImGuiContext* previousGui = ImGui::GetCurrentContext();
+        ImGuiContext* gui = ImGui::CreateContext();
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext(gui);
+            ImGui::SetCurrentContext(previousGui);
+        };
+        REQUIRE(gui != nullptr);
+        ImGui::SetCurrentContext(gui);
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize = ImVec2(1280.f, 720.f);
+        io.DeltaTime = 1.f / 60.f;
+
+        Util::AnchoredSliderState sliderState{};
+        I32 scalePercent = 100;
+        ImVec2 lastMin(0.f, 0.f);
+        ImVec2 lastMax(0.f, 0.f);
+
+        const auto runFrame = [&](const ImVec2 mousePos, const bool mouseDown) -> bool
+        {
+            io.AddMousePosEvent(mousePos.x, mousePos.y);
+            io.AddMouseButtonEvent(0, mouseDown);
+
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos(ImVec2(0.f, 0.f));
+            ImGui::SetNextWindowSize(ImVec2(1280.f, 120.f));
+            ImGui::Begin("ScaleBar", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
+
+            // Simulate a right-anchored slider whose width and left offset shift live as scale changes.
+            const F32 scaleFactor = static_cast<F32>(scalePercent) / 100.f;
+            const F32 rightEdge = 1200.f - 120.f * scaleFactor;
+            const F32 sliderWidth = 100.f * scaleFactor;
+            ImGui::SetCursorPos(ImVec2(rightEdge - sliderWidth, 20.f));
+            ImGui::SetNextItemWidth(sliderWidth);
+            const bool changed = Util::AnchoredSliderInt("##Scale", scalePercent, 75, 200, "%d%%", sliderState);
+            lastMin = ImGui::GetItemRectMin();
+            lastMax = ImGui::GetItemRectMax();
+
+            ImGui::End();
+            ImGui::Render();
+            return changed;
+        };
+
+        // Establish initial slider rect at 100%.
+        runFrame(ImVec2(0.f, 0.f), false);
+        const F32 initialMidX = (lastMin.x + lastMax.x) * 0.5f;
+        const F32 initialMidY = (lastMin.y + lastMax.y) * 0.5f;
+
+        // Press at midpoint -> should jump near the midpoint of [75, 200] (~137-138%), not slam to 200%.
+        CHECK(runFrame(ImVec2(initialMidX, initialMidY), true));
+        CHECK(sliderState._dragging);
+        const I32 afterPress = scalePercent;
+        CHECK(afterPress >= 130);
+        CHECK(afterPress <= 145);
+
+        // Hold pointer stationary across subsequent frames while the slider has shifted left & widened:
+        // value must stay rock solid (no positive-feedback drift).
+        CHECK_FALSE(runFrame(ImVec2(initialMidX, initialMidY), true));
+        CHECK(scalePercent == afterPress);
+        CHECK_FALSE(runFrame(ImVec2(initialMidX, initialMidY), true));
+        CHECK(scalePercent == afterPress);
+
+        // Drag slightly right (+12 px) -> monotonic increase, still nowhere near 200%.
+        CHECK(runFrame(ImVec2(initialMidX + 12.f, initialMidY), true));
+        CHECK(scalePercent > afterPress);
+        CHECK(scalePercent < 170);
+
+        // Release mouse -> dragging state clears.
+        runFrame(ImVec2(initialMidX + 12.f, initialMidY), false);
+        CHECK_FALSE(sliderState._dragging);
     }
 
     TEST_CASE("Scene View keeps its saved dock when the playback title changes", "[editor][docking]")

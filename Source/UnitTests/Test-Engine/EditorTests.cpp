@@ -2,15 +2,95 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
+#include "Editor/Headers/Editor.h"
 #include "Editor/Headers/GizmoSelectionRefresh.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
+#include "Editor/Widgets/Headers/MenuBar.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 
 #include <charconv>
 
 namespace Divide
 {
+    TEST_CASE( "Editor frame timings respect the FPS cap and pacing tolerance", "[editor][timing][render_smoke]" )
+    {
+        ImGuiContext* previousGui = ImGui::GetCurrentContext();
+        ImGuiContext* gui = ImGui::CreateContext();
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( gui );
+            ImGui::SetCurrentContext( previousGui );
+        };
+        REQUIRE( gui != nullptr );
+        ImGui::SetCurrentContext( gui );
+        ImGui::GetIO().IniFilename = nullptr;
+
+        const auto checkColour = []( const ImVec4& actual, const ImVec4& expected )
+        {
+            CHECK( actual.x == Catch::Approx( expected.x ) );
+            CHECK( actual.y == Catch::Approx( expected.y ) );
+            CHECK( actual.z == Catch::Approx( expected.z ) );
+            CHECK( actual.w == Catch::Approx( expected.w ) );
+        };
+
+        constexpr std::array<I32, 2> themes{ EditorTheme::DIVIDE_LIGHT, EditorTheme::DIVIDE_DARK };
+        for ( const I32 theme : themes )
+        {
+            CAPTURE( theme );
+            Util::ApplyEditorTheme( theme );
+            const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
+
+            constexpr std::array<I16, 5> limits{ 10, 30, 60, 144, 320 };
+            for ( const I16 limit : limits )
+            {
+                CAPTURE( limit );
+                const F32 budgetMS = 1000.f / to_F32( limit );
+                checkColour( MenuBar::FrameTimingColour( 0.f, limit ), palette._playing );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 0.5f, limit ), palette._playing );
+                checkColour( MenuBar::FrameTimingColour( budgetMS, limit ), palette._playing );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 1.02f, limit ), palette._playing );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 1.0201f, limit ), palette._paused );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 1.249f, limit ), palette._paused );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 1.25f, limit ), palette._danger );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 2.f, limit ), palette._danger );
+            }
+
+            constexpr F32 targetBudgetMS = 1000.f / Config::TARGET_FRAME_RATE;
+            constexpr std::array<F32, 6> fractions{ 0.f, 0.5f, 0.6f, 0.75f, 1.f, 2.f };
+            for ( const F32 fraction : fractions )
+            {
+                CAPTURE( fraction );
+                const F32 elapsedMS = targetBudgetMS * fraction;
+                const ImVec4 expected = Util::BudgetColour( elapsedMS, targetBudgetMS );
+                checkColour( MenuBar::FrameTimingColour( elapsedMS, 0 ), expected );
+                checkColour( MenuBar::FrameTimingColour( elapsedMS, -1 ), expected );
+            }
+        }
+    }
+
+    TEST_CASE( "Only the System editor theme follows the OS appearance", "[editor][render_smoke]" )
+    {
+        CHECK( EditorTheme::Resolve( EditorTheme::SYSTEM, SDL_SYSTEM_THEME_LIGHT ) == EditorTheme::DIVIDE_LIGHT );
+        CHECK( EditorTheme::Resolve( EditorTheme::SYSTEM, SDL_SYSTEM_THEME_DARK ) == EditorTheme::DIVIDE_DARK );
+        CHECK( EditorTheme::Resolve( EditorTheme::SYSTEM, SDL_SYSTEM_THEME_UNKNOWN ) == EditorTheme::DIVIDE_DARK );
+        CHECK( EditorTheme::Resolve( EditorTheme::DIVIDE_DARK, SDL_SYSTEM_THEME_LIGHT ) == EditorTheme::DIVIDE_DARK );
+        CHECK( EditorTheme::Resolve( EditorTheme::DIVIDE_LIGHT, SDL_SYSTEM_THEME_DARK ) == EditorTheme::DIVIDE_LIGHT );
+        CHECK( EditorTheme::Resolve( -1, SDL_SYSTEM_THEME_LIGHT ) == EditorTheme::DIVIDE_LIGHT );
+        CHECK( EditorTheme::Resolve( EditorTheme::COUNT, SDL_SYSTEM_THEME_DARK ) == EditorTheme::DIVIDE_DARK );
+    }
+
+    TEST_CASE( "Editor settings recognise only Light, Dark and System", "[editor][render_smoke]" )
+    {
+        CHECK( EditorTheme::FromName( "Light" ) == EditorTheme::DIVIDE_LIGHT );
+        CHECK( EditorTheme::FromName( "Dark" ) == EditorTheme::DIVIDE_DARK );
+        CHECK( EditorTheme::FromName( "System" ) == EditorTheme::SYSTEM );
+        CHECK( EditorTheme::FromName( "Dracula" ) == EditorTheme::SYSTEM );
+        CHECK( EditorTheme::FromName( "" ) == EditorTheme::SYSTEM );
+        CHECK( EditorTheme::FromName( "2" ) == EditorTheme::SYSTEM );
+        CHECK( EditorTheme::FromName( "99" ) == EditorTheme::SYSTEM );
+    }
+
     TEST_CASE( "Spatial changes coalesce until the gizmo is idle", "[editor][threading][render_smoke]" )
     {
         GizmoSelectionRefresh refresh;
@@ -325,5 +405,76 @@ namespace Divide
         CHECK( Util::FieldValueUnchanged( 1e-7f, 1e-7f ) );
         CHECK( Util::FieldValueUnchanged( 3, 3 ) );
         CHECK_FALSE( Util::FieldValueUnchanged( 3, 4 ) );
+    }
+
+    TEST_CASE( "UI scale clamps to its range and never compounds with monitor scale", "[editor]" )
+    {
+        CHECK( EditorUIScale::ClampPercent( 10 ) == EditorUIScale::MIN_PERCENT );
+        CHECK( EditorUIScale::ClampPercent( 999 ) == EditorUIScale::MAX_PERCENT );
+        CHECK( EditorUIScale::ClampPercent( 100 ) == 100 );
+        CHECK( EditorUIScale::DEFAULT_PERCENT == 100 );
+        CHECK( EditorUIScale::MIN_PERCENT == 75 );
+        CHECK( EditorUIScale::MAX_PERCENT == 200 );
+
+        CHECK( EditorUIScale::EffectiveScale( 1.f, 100 ) == Catch::Approx( 1.f ) );
+        CHECK( EditorUIScale::EffectiveScale( 1.5f, 100 ) == Catch::Approx( 1.5f ) );
+        CHECK( EditorUIScale::EffectiveScale( 1.5f, 150 ) == Catch::Approx( 2.25f ) );
+        CHECK( EditorUIScale::EffectiveScale( 2.f, 75 ) == Catch::Approx( 1.5f ) );
+        CHECK( EditorUIScale::EffectiveScale( 1.f, 500 ) == Catch::Approx( 2.f ) );
+        // Same inputs, same result: the value is derived, not accumulated.
+        CHECK( EditorUIScale::EffectiveScale( 1.25f, 120 ) == EditorUIScale::EffectiveScale( 1.25f, 120 ) );
+        // Invalid monitor scales fall back to 1.
+        CHECK( EditorUIScale::EffectiveScale( 0.f, 100 ) == Catch::Approx( 1.f ) );
+        CHECK( EditorUIScale::EffectiveScale( -2.f, 100 ) == Catch::Approx( 1.f ) );
+        CHECK( EditorUIScale::EffectiveScale( std::numeric_limits<F32>::quiet_NaN(), 100 ) == Catch::Approx( 1.f ) );
+        CHECK( EditorUIScale::EffectiveScale( std::numeric_limits<F32>::infinity(), 100 ) == Catch::Approx( 1.f ) );
+
+        // Presets are strictly ascending, span [MIN_PERCENT, MAX_PERCENT], include DEFAULT_PERCENT, and match their labels.
+        bool sawDefault = false;
+        for ( size_t i = 0u; i < EditorUIScale::PRESETS.size(); ++i )
+        {
+            if ( i > 0u )
+            {
+                CHECK( EditorUIScale::PRESETS[i] > EditorUIScale::PRESETS[i - 1u] );
+            }
+            if ( EditorUIScale::PRESETS[i] == EditorUIScale::DEFAULT_PERCENT )
+            {
+                sawDefault = true;
+            }
+            CHECK( std::string( EditorUIScale::PRESET_LABELS[i] ) == std::to_string( EditorUIScale::PRESETS[i] ) + "%" );
+        }
+        CHECK( sawDefault );
+    }
+
+    TEST_CASE( "Scene view camera resolves only a live player", "[editor]" )
+    {
+        CHECK( SceneViewCamera::ResolvePlayer( 0u, 0u ) == SceneViewCamera::NO_PLAYER );
+        CHECK( SceneViewCamera::ResolvePlayer( 1u, 0u ) == 0 );
+        CHECK( SceneViewCamera::ResolvePlayer( 2u, 1u ) == 1 );
+        CHECK( SceneViewCamera::ResolvePlayer( 1u, 1u ) == SceneViewCamera::NO_PLAYER );
+        CHECK( SceneViewCamera::ResolvePlayer( 1u, 200u ) == SceneViewCamera::NO_PLAYER );
+    }
+
+    TEST_CASE( "Editor key routing keeps press and release together across focus changes", "[editor][input]" )
+    {
+        EditorKeyRouting routing;
+        constexpr U8 key = 17u;
+        CHECK_FALSE( routing.route(key, true, false) );
+        CHECK_FALSE( routing.route(key, true, true) );
+        CHECK_FALSE( routing.route(key, false, true) );
+        CHECK( routing.route(key, true, true) );
+        CHECK( routing.consumedPress(key) );
+        CHECK( routing.route(key, false, false) );
+        CHECK_FALSE( routing.consumedPress(key) );
+        CHECK_FALSE( routing.route(key, true, false) );
+        CHECK_FALSE( routing.route(key, false, false) );
+
+        // An unconsumed press forwarded to ImGui still tracks the forwarded state until released.
+        routing.markForwarded(key);
+        CHECK_FALSE( routing.route(key, true, false) );
+        CHECK_FALSE( routing.consumedPress(key) );
+        CHECK( routing.forwardedPress(key) );
+        CHECK_FALSE( routing.route(key, false, false) );
+        CHECK_FALSE( routing.forwardedPress(key) );
     }
 }

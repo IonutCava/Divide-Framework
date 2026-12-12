@@ -25,10 +25,18 @@ namespace Divide {
     void EditorOptionsWindow::draw(bool& open)
     {
         if (!open) {
+            _sessionOpen = false;
             return;
         }
 
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
+
+        if (!_sessionOpen)
+        {
+            _initialTheme = Attorney::EditorOptionsWindow::getTheme(_context.editor());
+            _initialUIScalePercent = Attorney::EditorOptionsWindow::getUIScalePercent(_context.editor());
+            _sessionOpen = true;
+        }
 
         const U32 flags = ImGuiWindowFlags_NoResize |
                           ImGuiWindowFlags_NoCollapse |
@@ -58,26 +66,55 @@ namespace Divide {
             _context.editor().infiniteGridScale(10.1f - gridLineWidth);
         }
 
-        static UndoEntry<I32> undo = {};
         const I32 crtThemeIdx = Attorney::EditorOptionsWindow::getTheme(_context.editor());
         I32 selection = crtThemeIdx;
-        if (ImGui::Combo("Editor Theme", &selection, Util::EditorThemeNames(), EditorTheme::COUNT))
+        if (ImGui::Combo("Editor Theme", &selection, EditorTheme::NAMES.data(), EditorTheme::COUNT))
         {
-            Util::ApplyEditorTheme(selection);
             Attorney::EditorOptionsWindow::setTheme(_context.editor(), selection);
 
-            undo._type = PushConstantType::INT;
-            undo._name = "Theme Selection";
-            undo._oldVal = crtThemeIdx;
-            undo._newVal = selection;
-            undo._dataSetter = [this](const I32& data)
-            {
-                Util::ApplyEditorTheme(data);
-                Attorney::EditorOptionsWindow::setTheme(_context.editor(), data);
-            };
-            _context.editor().registerUndoEntry(undo);
-            ++_changeCount;
         }
+
+        const I32 currentScale = Attorney::EditorOptionsWindow::getUIScalePercent(_context.editor());
+        const auto commitUIScale = [this, currentScale](const I32 newScale)
+        {
+            const I32 clamped = EditorUIScale::ClampPercent(newScale);
+            if (clamped == currentScale)
+            {
+                return;
+            }
+            Attorney::EditorOptionsWindow::setUIScalePercent(_context.editor(), clamped);
+        };
+
+        char scalePreview[16]{};
+        const auto [scaleEnd, _] = std::format_to_n(scalePreview, sizeof(scalePreview) - 1u, "{}%", currentScale);
+        *scaleEnd = '\0';
+
+        const ImGuiStyle& style = ImGui::GetStyle();
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize("200%").x + style.FramePadding.x * 2.f + ImGui::GetFrameHeight());
+        if (ImGui::BeginCombo("UI scale", scalePreview, ImGuiComboFlags_HeightLarge))
+        {
+            for (size_t i = 0u; i < EditorUIScale::PRESETS.size(); ++i)
+            {
+                const bool selected = currentScale == EditorUIScale::PRESETS[i];
+                if (ImGui::Selectable(EditorUIScale::PRESET_LABELS[i], selected))
+                {
+                    commitUIScale(EditorUIScale::PRESETS[i]);
+                }
+                if (selected)
+                {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip("UI scale");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(currentScale == EditorUIScale::DEFAULT_PERCENT);
+        if (ImGui::Button(ICON_FK_UNDO " Reset##UIScale"))
+        {
+            commitUIScale(EditorUIScale::DEFAULT_PERCENT);
+        }
+        ImGui::EndDisabled();
 
         ImGui::Separator();
 
@@ -101,22 +138,42 @@ namespace Divide {
         if (Util::CancelButton("Cancel", ImVec2(120, 0)))
         {
             open = false;
-            DIVIDE_ASSERT(_changeCount <= _context.editor().UndoStackSize());
-            for (U16 i = 0; i < _changeCount; ++i)
-            {
-                if (!_context.editor().Undo())
-                {
-                    NOP();
-                }
-            }
-            _changeCount = 0u;
+            Attorney::EditorOptionsWindow::setTheme(_context.editor(), _initialTheme);
+            Attorney::EditorOptionsWindow::setUIScalePercent(_context.editor(), _initialUIScalePercent);
+            _sessionOpen = false;
         }
         ImGui::SetItemDefaultFocus();
         ImGui::SameLine();
         if (Util::ConfirmButton(ICON_FK_FLOPPY_O" Save", ImVec2(120, 0)))
         {
             open = false;
-            _changeCount = 0u;
+            _sessionOpen = false;
+            const auto registerChange = [this](const char* name, const I32 oldValue, const I32 newValue, const bool theme)
+            {
+                if (oldValue == newValue)
+                {
+                    return;
+                }
+                UndoEntry<I32> entry = {};
+                entry._type = PushConstantType::INT;
+                entry._name = name;
+                entry._oldVal = oldValue;
+                entry._newVal = newValue;
+                entry._dataSetter = [this, theme](const I32& value)
+                {
+                    if (theme)
+                    {
+                        Attorney::EditorOptionsWindow::setTheme(_context.editor(), value);
+                    }
+                    else
+                    {
+                        Attorney::EditorOptionsWindow::setUIScalePercent(_context.editor(), value);
+                    }
+                };
+                _context.editor().registerUndoEntry(entry);
+            };
+            registerChange("Theme Selection", _initialTheme, Attorney::EditorOptionsWindow::getTheme(_context.editor()), true);
+            registerChange("UI Scale", _initialUIScalePercent, Attorney::EditorOptionsWindow::getUIScalePercent(_context.editor()), false);
             Attorney::EditorOptionsWindow::externalTextEditorPath( _context.editor(), ResourcePath{ externalTextEditorPath.c_str() } );
             if (!_context.editor().saveToXML())
             {
@@ -126,9 +183,8 @@ namespace Divide {
         ImGui::SameLine();
         if (ImGui::Button("Defaults", ImVec2(120, 0)))
         {
-            _changeCount = 0u;
-            Attorney::EditorOptionsWindow::setTheme(_context.editor(), EditorTheme::DIVIDE_DARK);
-            Util::ApplyEditorTheme(EditorTheme::DIVIDE_DARK);
+            Attorney::EditorOptionsWindow::setTheme(_context.editor(), EditorTheme::SYSTEM);
+            Attorney::EditorOptionsWindow::setUIScalePercent(_context.editor(), EditorUIScale::DEFAULT_PERCENT);
         }
         ImGui::End();
 

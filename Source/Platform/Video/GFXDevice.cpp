@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 // Copyright (c) 2009-2026 Ionut Cava
 
+#include "Core/Headers/RenderResolution.h"
 #include "Headers/GFXDevice.h"
 #include "Headers/GFXRTPool.h"
 #include "Headers/BlurPass.h"
@@ -2206,9 +2207,9 @@ namespace Divide
     /// The main entry point for any resolution change request
     void GFXDevice::onWindowSizeChange( const SizeChangeParams& params )
     {
-        if ( params.isMainWindow && !fitViewportInWindow( params.width, params.height ) )
+        if ( params.isMainWindow )
         {
-            NOP();
+            fitViewportInWindow();
         }
     }
 
@@ -2244,9 +2245,15 @@ namespace Divide
         {
             Camera::GetUtilityCamera( Camera::UtilityCamera::_2D_FLIP_Y )->updateLookAt();
         }
-        if ( Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT )->setProjection( aspectRatio, vFoV, zPlanes ) )
+        Camera& defaultCamera = *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
+        if ( _renderingResolution.x == 0 || _renderingResolution.y == 0 )
         {
-            Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT )->updateLookAt();
+            defaultCamera.setProjection( aspectRatio, vFoV, zPlanes );
+            defaultCamera.updateLookAt();
+        }
+        else
+        {
+            ResizePerspectiveCamera( defaultCamera, aspectRatio );
         }
 
         // Update render targets with the new resolution
@@ -2274,39 +2281,17 @@ namespace Divide
         _renderer->updateResolution( w, h );
         _renderingResolution.set( w, h );
 
-        if (!fitViewportInWindow( w, h ))
-        {
-            NOP();
-        }
+        fitViewportInWindow();
     }
 
-    bool GFXDevice::fitViewportInWindow( const U16 w, const U16 h )
+    void GFXDevice::fitViewportInWindow()
     {
-        const F32 currentAspectRatio = renderingAspectRatio();
-
-        I32 left = 0, bottom = 0;
-        I32 newWidth = w;
-        I32 newHeight = h;
-
-        const I32 tempWidth = to_I32( h * currentAspectRatio );
-        const I32 tempHeight = to_I32( w / currentAspectRatio );
-
-        const F32 newAspectRatio = to_F32( tempWidth ) / tempHeight;
-
-        if ( newAspectRatio <= currentAspectRatio )
+        DisplayWindow& window = context().mainWindow();
+        const auto drawable = window.getDrawableSize();
+        if ( drawable.x > 0 && drawable.y > 0 )
         {
-            newWidth = tempWidth;
-            left = to_I32( (w - newWidth) * 0.5f );
+            window.renderingViewport( FitRenderViewport( drawable, _renderingResolution ) );
         }
-        else
-        {
-            newHeight = tempHeight;
-            bottom = to_I32( (h - newHeight) * 0.5f );
-        }
-
-        context().mainWindow().renderingViewport( Rect<I32>( left, bottom, newWidth, newHeight ) );
-
-        return COMPARE(newAspectRatio, currentAspectRatio);
     }
 #pragma endregion
 

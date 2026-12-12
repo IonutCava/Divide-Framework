@@ -831,16 +831,19 @@ namespace Divide
 
     void GL_API::endPerformanceQueries()
     {
-        if ( _runQueries )
-        {
-            PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-            // End the timing query started in beginFrame() in debug builds
-            for ( U8 i = firstPerformanceQuery(); i < to_base( GlobalQueryTypes::COUNT ); ++i )
-            {
-                _performanceQueries[i]->end();
-            }
+        if ( !_performanceQueriesActive )
+        {
+            return;
         }
+
+        for ( U8 i = _firstActivePerformanceQuery; i < to_base( GlobalQueryTypes::COUNT ); ++i )
+        {
+            _performanceQueries[i]->end();
+        }
+        _performanceQueriesActive = false;
+        _performanceQueriesEnded = true;
     }
 
     U8 GL_API::firstPerformanceQuery() const noexcept
@@ -982,6 +985,13 @@ namespace Divide
             return false;
         }
 
+        // A failed frame can skip the main-window flush. Reuse its write slot without publishing it.
+        if ( _performanceQueriesActive ) [[unlikely]]
+        {
+            endPerformanceQueries();
+            _performanceQueriesEnded = false;
+        }
+
         auto& contextFences = _uniformContextFences[GFXDevice::FrameCount() % Config::MAX_FRAMES_IN_FLIGHT];
         for ( gl46core::GLsync& fence : contextFences )
         {
@@ -997,13 +1007,16 @@ namespace Divide
         }
         contextFences.clear();
 
-        // Start a duration query in debug builds
-        if ( _runQueries )
+        // The GPU frame time query always runs, like the Vulkan frame timestamps; pipeline statistics only on request.
+        // A frame can start without reaching its present, so only the queries begun this frame are ended and read back.
+        if ( !_performanceQueriesActive && !_performanceQueriesEnded )
         {
-            for ( U8 i = firstPerformanceQuery(); i < to_base( GlobalQueryTypes::COUNT ); ++i )
+            _firstActivePerformanceQuery = firstPerformanceQuery();
+            for ( U8 i = _firstActivePerformanceQuery; i < to_base( GlobalQueryTypes::COUNT ); ++i )
             {
                 _performanceQueries[i]->begin();
             }
+            _performanceQueriesActive = true;
         }
 
         while ( !s_stateTracker._endFrameFences.empty() )
@@ -1061,20 +1074,24 @@ namespace Divide
         s_glFlushQueued.store( false );
         s_stateTracker.onFrameEnd();
 
-        if ( _runQueries )
+        if ( _performanceQueriesEnded )
         {
             PROFILE_SCOPE( "GL_API: Time Query", Profiler::Category::Graphics );
 
-            const U8 firstQuery = firstPerformanceQuery();
+            _performanceQueriesEnded = false;
             thread_local std::array<I64, to_base( GlobalQueryTypes::COUNT )> results{};
-            for ( U8 i = firstQuery; i < to_base( GlobalQueryTypes::COUNT ); ++i )
+            for ( U8 i = _firstActivePerformanceQuery; i < to_base( GlobalQueryTypes::COUNT ); ++i )
             {
-                results[i] = _performanceQueries[i]->getResultNoWait();
+                const I64 result = _performanceQueries[i]->getResultNoWait();
+                if ( i != to_base( GlobalQueryTypes::GPU_TIME ) || result > 0 )
+                {
+                    results[i] = result;
+                }
                 _performanceQueries[i]->incQueue();
             }
 
             _context.getPerformanceMetrics()._gpuTimeInMS             = Time::NanosecondsToMilliseconds<F32>( results[to_base( GlobalQueryTypes::GPU_TIME )] );
-            if ( _runPipelineStatQueries )
+            if ( _firstActivePerformanceQuery == 0u )
             {
                 _context.getPerformanceMetrics()._verticesSubmitted       = to_U64( results[to_base( GlobalQueryTypes::VERTICES_SUBMITTED )] );
                 _context.getPerformanceMetrics()._primitivesGenerated     = to_U64( results[to_base( GlobalQueryTypes::PRIMITIVES_GENERATED )] );
@@ -1091,8 +1108,7 @@ namespace Divide
         }
 
         _context.getPerformanceMetrics()._generatedRenderTargetCount = to_U32( _context.renderTargetPool().getRenderTargets().size() );
-        _runQueries = _context.queryPerformanceStats();
-        _runPipelineStatQueries = _runQueries && _context.queryPipelineStatistics();
+        _runPipelineStatQueries = _context.queryPerformanceStats() && _context.queryPipelineStatistics();
 
         gl46core::GLsync frameFence = CreateFenceSync();
         DIVIDE_GPU_ASSERT( frameFence != nullptr, "OpenGL: failed to create a frame completion fence" );

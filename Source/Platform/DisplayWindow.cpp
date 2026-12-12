@@ -23,6 +23,64 @@ vec2<U16> DisplayModePixelSize(const SDL_DisplayMode& mode) noexcept
     };
 }
 
+namespace
+{
+    SDL_HitTestResult CustomChromeHitTest( SDL_Window* window, const SDL_Point* point, void* data )
+    {
+        const WindowChromeState& chrome = *static_cast<const WindowChromeState*>( data );
+        if ( !chrome._enabled.load( std::memory_order_relaxed ) )
+        {
+            return SDL_HITTEST_NORMAL;
+        }
+
+        const SDL_WindowFlags flags = SDL_GetWindowFlags( window );
+        if ( (flags & SDL_WINDOW_FULLSCREEN) != 0u || (flags & SDL_WINDOW_BORDERLESS) == 0u )
+        {
+            return SDL_HITTEST_NORMAL;
+        }
+
+        if ( (flags & SDL_WINDOW_RESIZABLE) != 0u && (flags & SDL_WINDOW_MAXIMIZED) == 0u )
+        {
+            int width = 0, height = 0;
+            if ( SDL_GetWindowSize( window, &width, &height ) )
+            {
+                constexpr I32 border = Config::Window::CUSTOM_CHROME_RESIZE_BORDER;
+                const bool left = point->x < border;
+                const bool right = point->x >= width - border;
+                const bool top = point->y < border;
+                const bool bottom = point->y >= height - border;
+                if ( top )
+                {
+                    return left ? SDL_HITTEST_RESIZE_TOPLEFT : right ? SDL_HITTEST_RESIZE_TOPRIGHT : SDL_HITTEST_RESIZE_TOP;
+                }
+                if ( bottom )
+                {
+                    return left ? SDL_HITTEST_RESIZE_BOTTOMLEFT : right ? SDL_HITTEST_RESIZE_BOTTOMRIGHT : SDL_HITTEST_RESIZE_BOTTOM;
+                }
+                if ( left )
+                {
+                    return SDL_HITTEST_RESIZE_LEFT;
+                }
+                if ( right )
+                {
+                    return SDL_HITTEST_RESIZE_RIGHT;
+                }
+            }
+        }
+
+        const I32 x = point->x - chrome._dragAreaX.load( std::memory_order_relaxed );
+        const I32 y = point->y - chrome._dragAreaY.load( std::memory_order_relaxed );
+        if ( x >= 0 && y >= 0 &&
+             x < chrome._dragAreaWidth.load( std::memory_order_relaxed ) &&
+             y < chrome._dragAreaHeight.load( std::memory_order_relaxed ) )
+        {
+            return SDL_HITTEST_DRAGGABLE;
+        }
+
+        return SDL_HITTEST_NORMAL;
+    }
+} // namespace
+
 DisplayWindow::DisplayWindow(WindowManager& parent, PlatformContext& context)
     : PlatformContextComponent(context)
     , SDLEventListener("DisplayWindow")
@@ -133,6 +191,11 @@ ErrorCode DisplayWindow::init(const WindowDescriptor& descriptor)
         Console::printfn(LOCALE_STR("WARN_APPLICATION_CLOSE"));
 
         return ErrorCode::SDL_WINDOW_INIT_ERROR;
+    }
+
+    if ( !SDL_SetWindowHitTest( _sdlWindow, CustomChromeHitTest, &_chrome ) )
+    {
+        Console::errorfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
     }
 
     if (winType == WindowType::FULLSCREEN)
@@ -281,11 +344,15 @@ bool DisplayWindow::onSDLEvent(const SDL_Event event)
         } break;
         case SDL_EVENT_WINDOW_MAXIMIZED:
         {
+            _flags |= to_base( WindowFlags::MAXIMIZED );
             notifyListeners(WindowEvent::MAXIMIZED, args);
             minimized(false);
         } break;
         case SDL_EVENT_WINDOW_RESTORED:
         {
+            // Restoring a minimised window can bring it back maximised, so ask the window itself.
+            (SDL_GetWindowFlags( _sdlWindow ) & SDL_WINDOW_MAXIMIZED) != 0u ? _flags |= to_base( WindowFlags::MAXIMIZED )
+                                                                             : _flags &= ~to_base( WindowFlags::MAXIMIZED );
             notifyListeners(WindowEvent::RESTORED, args);
             minimized(false);
         } break;
@@ -405,6 +472,19 @@ void DisplayWindow::decorated(const bool state) noexcept {
     SDL_SetWindowBordered(_sdlWindow, state);
 
     state ? _flags |= to_base( WindowFlags::DECORATED ) : _flags &= ~to_base( WindowFlags::DECORATED );
+}
+
+void DisplayWindow::customChrome(const bool state) noexcept
+{
+    _chrome._enabled.store( state, std::memory_order_relaxed );
+}
+
+void DisplayWindow::customChromeDragArea(const Rect<I32>& area) noexcept
+{
+    _chrome._dragAreaX.store( area.x, std::memory_order_relaxed );
+    _chrome._dragAreaY.store( area.y, std::memory_order_relaxed );
+    _chrome._dragAreaWidth.store( area.z, std::memory_order_relaxed );
+    _chrome._dragAreaHeight.store( area.w, std::memory_order_relaxed );
 }
 
 void DisplayWindow::hidden(const bool state) noexcept

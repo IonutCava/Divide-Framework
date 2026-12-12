@@ -6,10 +6,12 @@
 
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 
+#include "Core/Headers/LoopTimingData.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
+#include "Rendering/Camera/Headers/Camera.h"
 
 #include <imgui_internal.h>
 #include <IconsForkAwesome.h>
@@ -23,6 +25,271 @@ namespace Divide
         _originalName = descriptor.name;
     }
 
+    namespace
+    {
+        constexpr ImGuizmo::OPERATION g_toolOperations[3][4]
+        {
+            { ImGuizmo::TRANSLATE, ImGuizmo::TRANSLATE_X, ImGuizmo::TRANSLATE_Y, ImGuizmo::TRANSLATE_Z },
+            { ImGuizmo::ROTATE,    ImGuizmo::ROTATE_X,    ImGuizmo::ROTATE_Y,    ImGuizmo::ROTATE_Z },
+            { ImGuizmo::SCALE,     ImGuizmo::SCALE_X,     ImGuizmo::SCALE_Y,     ImGuizmo::SCALE_Z }
+        };
+
+        [[nodiscard]] I32 ActiveTool( const TransformSettings& settings ) noexcept
+        {
+            if ( IsTranslationOperation( settings ) )
+            {
+                return 0;
+            }
+            if ( IsRotationOperation( settings ) )
+            {
+                return 1;
+            }
+            if ( IsScaleOperation( settings ) )
+            {
+                return 2;
+            }
+            return -1;
+        }
+
+        [[nodiscard]] U8 ActiveAxis( const TransformSettings& settings, const I32 tool ) noexcept
+        {
+            for ( U8 axis = 0u; axis < 4u; ++axis )
+            {
+                if ( g_toolOperations[tool][axis] == settings.currentGizmoOperation )
+                {
+                    return axis;
+                }
+            }
+            return 0u;
+        }
+
+        void SelectTool( TransformSettings& settings, const I32 tool ) noexcept
+        {
+            const U8 axis = std::min( settings.previousAxisSelected[tool], U8{ 3u } );
+            settings.currentGizmoOperation = g_toolOperations[tool][axis];
+            settings.currentAxisSelected = axis;
+        }
+
+        void SelectAxis( TransformSettings& settings, const U8 axis ) noexcept
+        {
+            settings.currentAxisSelected = axis;
+            const I32 tool = ActiveTool( settings );
+            if ( tool >= 0 )
+            {
+                settings.currentGizmoOperation = g_toolOperations[tool][axis];
+                settings.previousAxisSelected[tool] = axis;
+            }
+        }
+
+        [[nodiscard]] F32 ToolbarInset()
+        {
+            return ImGui::GetFontSize() * 0.6f;
+        }
+
+        // Draws one toolbar row with larger buttons and room around it.
+        template<typename DrawRow>
+        void ToolbarRow( DrawRow&& drawRow )
+        {
+            const F32 fontSize = ImGui::GetFontSize();
+            const F32 inset = ToolbarInset();
+            ImGui::Dummy( ImVec2( 0.f, fontSize * 0.35f ) );
+            ImGui::Indent( inset );
+            ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( fontSize * 0.7f, fontSize * 0.5f ) );
+            ImGui::PushStyleVar( ImGuiStyleVar_ItemSpacing, ImVec2( fontSize * 0.4f, ImGui::GetStyle().ItemSpacing.y ) );
+            drawRow();
+            ImGui::PopStyleVar( 2 );
+            ImGui::Unindent( inset );
+            ImGui::Dummy( ImVec2( 0.f, fontSize * 0.35f ) );
+        }
+
+        [[nodiscard]] F32 AlignSection( const F32 width, const F32 fraction )
+        {
+            const ImGuiWindow* window = ImGui::GetCurrentWindow();
+            const F32 inset = ToolbarInset();
+            const F32 regionMin = window->ContentRegionRect.Min.x - window->Pos.x + inset;
+            const F32 regionMax = window->ContentRegionRect.Max.x - window->Pos.x - inset;
+            const F32 previousEnd = ImGui::GetItemRectMax().x - window->Pos.x + ImGui::GetStyle().ItemSpacing.x * 4.f;
+            const F32 start = std::max( regionMin + (regionMax - regionMin - width) * fraction, previousEnd );
+            if ( start + width <= regionMax )
+            {
+                ImGui::SameLine( start );
+            }
+            return ImGui::GetCursorPosY();
+        }
+
+        [[nodiscard]] ImVec4 WithAlpha( ImVec4 colour, const F32 alpha ) noexcept
+        {
+            colour.w *= alpha;
+            return colour;
+        }
+
+        // A small dim caption drawn centred in a row-tall box, so it does not shift the text baseline of the items that follow it.
+        void GroupLabel( const char* text, const F32 rowHeight )
+        {
+            const F32 labelSize = ImGui::GetFontSize() * 0.8f;
+            ImFont* font = ImGui::GetFont();
+            const ImVec2 textSize = font->CalcTextSizeA( labelSize, FLT_MAX, 0.f, text );
+            ImGui::Dummy( ImVec2( textSize.x, rowHeight ) );
+            const ImVec2 min = ImGui::GetItemRectMin();
+            ImGui::GetWindowDrawList()->AddText( font, labelSize, ImVec2( min.x, min.y + (rowHeight - textSize.y) * 0.5f ), ImGui::GetColorU32( ImGuiCol_TextDisabled ), text );
+            ImGui::SameLine();
+        }
+
+        void SectionDivider( const F32 rowTop, const F32 rowHeight )
+        {
+            ImGui::SameLine();
+            const ImVec2 pos = ImGui::GetCursorScreenPos();
+            const F32 top = ImGui::GetWindowPos().y + rowTop + rowHeight * 0.15f;
+            ImGui::GetWindowDrawList()->AddLine( ImVec2( pos.x, top ), ImVec2( pos.x, top + rowHeight * 0.7f ), ImGui::GetColorU32( ImGuiCol_Separator ) );
+            ImGui::Dummy( ImVec2( 1.f, 1.f ) );
+            ImGui::SameLine();
+        }
+
+        void PushSelectedStyle( const bool selected )
+        {
+            const ImVec4* colours = ImGui::GetStyle().Colors;
+            ImGui::PushStyleColor( ImGuiCol_Button, selected ? colours[ImGuiCol_ButtonActive] : colours[ImGuiCol_Button] );
+            ImGui::PushStyleColor( ImGuiCol_Border, selected ? Util::ThemeColours::Current()._accent : colours[ImGuiCol_Border] );
+        }
+
+        void PopSelectedStyle()
+        {
+            ImGui::PopStyleColor( 2 );
+        }
+
+        void ItemTooltip( const char* tooltip )
+        {
+            if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+            {
+                ImGui::SetTooltip( "%s", tooltip );
+            }
+        }
+
+        // Buttons joined into one rounded pill; the selected segment is filled with the accent colour. Returns the clicked segment or -1.
+        I32 SegmentedButtons( const char* id, const std::span<const char* const> labels, const std::span<const char* const> tooltips, const I32 selected )
+        {
+            constexpr size_t MaxSegments = 8u;
+            DIVIDE_ASSERT( !labels.empty() && labels.size() <= MaxSegments && labels.size() == tooltips.size() );
+
+            ImGui::PushID( id );
+            const ImGuiStyle& style = ImGui::GetStyle();
+            ImDrawList* drawList = ImGui::GetWindowDrawList();
+            drawList->ChannelsSplit( 2 );
+            drawList->ChannelsSetCurrent( 1 );
+
+            ImGui::PushStyleVar( ImGuiStyleVar_ItemSpacing, ImVec2( 0.f, style.ItemSpacing.y ) );
+            ImGui::PushStyleVar( ImGuiStyleVar_FrameBorderSize, 0.f );
+            ImGui::PushStyleColor( ImGuiCol_Button, ImVec4( 0.f, 0.f, 0.f, 0.f ) );
+            ImGui::PushStyleColor( ImGuiCol_ButtonHovered, ImVec4( 0.f, 0.f, 0.f, 0.f ) );
+            ImGui::PushStyleColor( ImGuiCol_ButtonActive, ImVec4( 0.f, 0.f, 0.f, 0.f ) );
+
+            std::array<ImVec2, MaxSegments> mins{};
+            std::array<ImVec2, MaxSegments> maxs{};
+            std::array<bool, MaxSegments> hovered{};
+            std::array<bool, MaxSegments> active{};
+            I32 clicked = -1;
+
+            ImGui::BeginGroup();
+            for ( size_t i = 0u; i < labels.size(); ++i )
+            {
+                if ( i > 0u )
+                {
+                    ImGui::SameLine();
+                }
+                if ( ImGui::Button( labels[i] ) )
+                {
+                    clicked = to_I32( i );
+                }
+                mins[i] = ImGui::GetItemRectMin();
+                maxs[i] = ImGui::GetItemRectMax();
+                hovered[i] = ImGui::IsItemHovered();
+                active[i] = ImGui::IsItemActive();
+                ItemTooltip( tooltips[i] );
+            }
+            ImGui::EndGroup();
+
+            ImGui::PopStyleColor( 3 );
+            ImGui::PopStyleVar( 2 );
+
+            drawList->ChannelsSetCurrent( 0 );
+            const ImVec2 groupMin = ImGui::GetItemRectMin();
+            const ImVec2 groupMax = ImGui::GetItemRectMax();
+            const F32 rounding = style.FrameRounding;
+            drawList->AddRectFilled( groupMin, groupMax, ImGui::GetColorU32( ImGuiCol_FrameBg ), rounding );
+
+            const size_t last = labels.size() - 1u;
+            for ( size_t i = 0u; i < labels.size(); ++i )
+            {
+                ImU32 colour = 0u;
+                if ( to_I32( i ) == selected )
+                {
+                    colour = ImGui::GetColorU32( ImGuiCol_ButtonActive );
+                }
+                else if ( active[i] )
+                {
+                    colour = ImGui::GetColorU32( ImGuiCol_FrameBgActive );
+                }
+                else if ( hovered[i] )
+                {
+                    colour = ImGui::GetColorU32( ImGuiCol_FrameBgHovered );
+                }
+
+                if ( colour != 0u )
+                {
+                    ImDrawFlags corners = ImDrawFlags_RoundCornersNone;
+                    if ( i == 0u )
+                    {
+                        corners |= ImDrawFlags_RoundCornersLeft;
+                    }
+                    if ( i == last )
+                    {
+                        corners |= ImDrawFlags_RoundCornersRight;
+                    }
+                    drawList->AddRectFilled( mins[i], maxs[i], colour, rounding, corners );
+                }
+                else if ( i > 0u && to_I32( i - 1u ) != selected )
+                {
+                    const F32 gap = (maxs[i].y - mins[i].y) * 0.2f;
+                    drawList->AddLine( ImVec2( mins[i].x, mins[i].y + gap ), ImVec2( mins[i].x, maxs[i].y - gap ), ImGui::GetColorU32( ImGuiCol_Border ) );
+                }
+            }
+            drawList->AddRect( groupMin, groupMax, ImGui::GetColorU32( ImGuiCol_Border ), rounding );
+            drawList->ChannelsMerge();
+            ImGui::PopID();
+            return clicked;
+        }
+
+        [[nodiscard]] F32 StateChipWidth( const char* text )
+        {
+            return ImGui::CalcTextSize( text ).x + ImGui::GetFontSize() * 2.04f;
+        }
+
+        // A rounded chip with a coloured dot naming the simulation state.
+        void StateChip( const char* text, const ImVec4& colour, const F32 height, const F32 maxWidth = FLT_MAX )
+        {
+            const F32 fontSize = ImGui::GetFontSize();
+            const ImVec2 textSize = ImGui::CalcTextSize( text );
+            const F32 dotRadius = fontSize * 0.22f;
+            const F32 padding = fontSize * 0.6f;
+            const ImVec2 size( std::min( StateChipWidth( text ), maxWidth ), height );
+            ImGui::Dummy( size );
+
+            const ImVec2 min = ImGui::GetItemRectMin();
+            ImDrawList* drawList = ImGui::GetWindowDrawList();
+            drawList->AddRectFilled( min, ImVec2( min.x + size.x, min.y + size.y ), ImGui::GetColorU32( WithAlpha( colour, 0.16f ) ), height * 0.5f );
+            drawList->PushClipRect( min, min + size, true );
+            drawList->AddCircleFilled( ImVec2( min.x + padding + dotRadius, min.y + height * 0.5f ), dotRadius, ImGui::GetColorU32( colour ) );
+            drawList->AddText( ImVec2( min.x + padding + dotRadius * 2.f + fontSize * 0.4f, min.y + (height - textSize.y) * 0.5f ), ImGui::GetColorU32( colour ), text );
+            drawList->PopClipRect();
+        }
+
+        [[nodiscard]] const ImVec4& StateColour( const bool play ) noexcept
+        {
+            const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
+            return play ? palette._playing : palette._paused;
+        }
+    }
+
     RenderTargetID SceneViewWindow::GameViewRenderTarget() noexcept
     {
         return RenderTargetNames::BACK_BUFFER;
@@ -32,569 +299,327 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
-        bool play = !_parent.simulationPaused();
+        const bool play = !_parent.simulationPaused();
         // Write the icon into the existing window name. operator+ builds a temporary string every frame.
         Util::StringFormatTo(_descriptor.name, "{}{}", play ? ICON_FK_PLAY_CIRCLE : ICON_FK_PAUSE_CIRCLE, _originalName.c_str());
-        ImGui::Text("Play:");
-        ImGui::SameLine();
-        if (ImGui::ToggleButton("Play", &play))
-        {
-            Attorney::EditorSceneViewWindow::simulationPaused(_parent, !play);
-        }
 
-        if (ImGui::IsItemHovered())
-        {
-            ImGui::SetTooltip("Toggle scene playback");
-        }
-
-        ImGui::SameLine();
-        const bool enableStepButtons = !play;
-        if (button(enableStepButtons,
-            ICON_FK_FORWARD,
-            "When playback is paused, advanced the simulation by 1 full frame"))
-        {
-            Attorney::EditorSceneViewWindow::editorStepQueue(_parent, 2);
-        }
-
-        ImGui::SameLine();
-
-        static const string stepFramesTooltip = Util::StringFormat("When playback is paused, advanced the simulation by {} full frame", Config::TARGET_FRAME_RATE);
-        if (button(enableStepButtons,
-            ICON_FK_FAST_FORWARD,
-            stepFramesTooltip.c_str()))
-        {
-            Attorney::EditorSceneViewWindow::editorStepQueue(_parent, Config::TARGET_FRAME_RATE + 1);
-        }
-
-        bool readOnly = false;
-
-        bool enableGizmo = Attorney::EditorSceneViewWindow::editorEnabledGizmo(_parent);
-        TransformSettings settings = _parent.getTransformSettings();
-
-        const F32 ItemSpacing = ImGui::GetStyle().ItemSpacing.x;
-        static F32 TButtonWidth = 10.0f;
-        static F32 RButtonWidth = 10.0f;
-        static F32 SButtonWidth = 10.0f;
-        static F32 NButtonWidth = 10.0f;
-
-        ImGuiWindow* window = ImGui::GetCurrentWindow();
-        ImGui::SameLine(window->Size.x * 0.49f);
-        if (play)
-        {
-            ImGui::BeginDisabled();
-            readOnly = true;
-        }
-
-        if (button(true, ICON_FK_CAMERA_RETRO, "Copy the player's camera snapshot to the editor camera"))
-        {
-            Attorney::EditorSceneViewWindow::copyPlayerCamToEditorCam(_parent);
-        }
-
-        ImGui::SameLine();
-        if (button(true, ICON_FK_HOME, "Set the editor's camera's position to (0, 0, 0) and view direction to (0, -1, 0)"))
-        {
-            Attorney::EditorSceneViewWindow::setEditorCamLookAt(_parent, VECTOR3_ZERO, WORLD_Z_NEG_AXIS, WORLD_Y_AXIS);
-        }
-
-        F32 pos = (2*SButtonWidth) + ItemSpacing + 25;
-        ImGui::SameLine( window->Size.x - pos);
-        if (button(!enableGizmo || !IsScaleOperation(settings), ICON_FK_EXPAND, "Scale", true))
-        {
-            switch (settings.previousAxisSelected[2])
-            {
-                case 0u: settings.currentGizmoOperation = ImGuizmo::SCALE;   break;
-                case 1u: settings.currentGizmoOperation = ImGuizmo::SCALE_X; break;
-                case 2u: settings.currentGizmoOperation = ImGuizmo::SCALE_Y; break;
-                case 3u: settings.currentGizmoOperation = ImGuizmo::SCALE_Z; break;
-                default: break;
-            }
-            settings.currentAxisSelected = settings.previousAxisSelected[2];
-            Attorney::EditorSceneViewWindow::editorEnableGizmo(_parent, true);
-        }
-
-        SButtonWidth = ImGui::GetItemRectSize().x;
-
-        pos += RButtonWidth + ItemSpacing + 1;
-        ImGui::SameLine( window->Size.x - pos);
-        if (button(!enableGizmo || !IsRotationOperation(settings), ICON_FK_REPEAT, "Rotate", true))
-        {
-            switch (settings.previousAxisSelected[1])
-            {
-                case 0u: settings.currentGizmoOperation = ImGuizmo::ROTATE;   break;
-                case 1u: settings.currentGizmoOperation = ImGuizmo::ROTATE_X; break;
-                case 2u: settings.currentGizmoOperation = ImGuizmo::ROTATE_Y; break;
-                case 3u: settings.currentGizmoOperation = ImGuizmo::ROTATE_Z; break;
-                default: break;
-            }
-            settings.currentAxisSelected = settings.previousAxisSelected[1];
-            Attorney::EditorSceneViewWindow::editorEnableGizmo(_parent, true);
-        }
-
-        RButtonWidth = ImGui::GetItemRectSize().x;
-
-        pos += TButtonWidth + ItemSpacing + 1;
-        ImGui::SameLine( window->Size.x - pos);
-        if (button(!enableGizmo || !IsTranslationOperation(settings), ICON_FK_ARROWS, "Translate", true))
-        {
-            switch (settings.previousAxisSelected[0])
-            {
-                case 0u: settings.currentGizmoOperation = ImGuizmo::TRANSLATE;   break;
-                case 1u: settings.currentGizmoOperation = ImGuizmo::TRANSLATE_X; break;
-                case 2u: settings.currentGizmoOperation = ImGuizmo::TRANSLATE_Y; break;
-                case 3u: settings.currentGizmoOperation = ImGuizmo::TRANSLATE_Z; break;
-                default: DIVIDE_UNEXPECTED_CALL();
-            }
-            settings.currentAxisSelected = settings.previousAxisSelected[0];
-            Attorney::EditorSceneViewWindow::editorEnableGizmo(_parent, true);
-        }
-
-        TButtonWidth = ImGui::GetItemRectSize().x;
-
-        pos += NButtonWidth + ItemSpacing + 1;
-        ImGui::SameLine( window->Size.x - pos);
-        if (button(enableGizmo, ICON_FK_MOUSE_POINTER, "Select", true))
-        {
-            Attorney::EditorSceneViewWindow::editorEnableGizmo(_parent, false);
-            settings.currentAxisSelected = 0u;
-        }
-
-        NButtonWidth = ImGui::GetItemRectSize().x;
-
-        if (play)
-        {
-            ImGui::EndDisabled();
-            readOnly = false;
-        }
+        ToolbarRow([&] { drawSimulationToolbar( play ); });
 
         const RenderTarget* rt = _parent.context().gfx().renderTargetPool().getRenderTarget(GameViewRenderTarget());
         const Handle<Texture> gameView = rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO)->texture();
 
-        NodePreviewWindow::drawInternal(gameView);
+        // Reserve last frame's measured transform toolbar height below the image.
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const F32 transformToolbarHeight = _transformToolbarHeight > 0.f ? _transformToolbarHeight : ImGui::GetFontSize() * 3.f;
+        NodePreviewWindow::drawInternal(gameView, transformToolbarHeight + style.ItemSpacing.y + style.WindowPadding.y + 2.f);
+        drawViewportStateBorder( play );
 
-        if (play || !enableGizmo)
+        const F32 toolbarStart = ImGui::GetCursorPosY();
+        ToolbarRow([&] { drawTransformToolbar( play ); });
+        _transformToolbarHeight = ImGui::GetCursorPosY() - toolbarStart;
+    }
+
+    void SceneViewWindow::drawViewportStateBorder( const bool play ) const
+    {
+        if ( _imageMax.x <= _imageMin.x )
         {
-            ImGui::BeginDisabled();
-            readOnly = true;
+            return;
         }
-        if (ImGui::RadioButton("Local", settings.currentGizmoMode == ImGuizmo::LOCAL))
-        {
-            settings.currentGizmoMode = ImGuizmo::LOCAL;
-        }
 
-        ImGui::SameLine();
-        if (ImGui::RadioButton("World", settings.currentGizmoMode == ImGuizmo::WORLD))
-        {
-            settings.currentGizmoMode = ImGuizmo::WORLD;
-        }
+        const F32 thickness = std::max( 2.f, ImGui::GetFontSize() * 0.15f );
+        const ImVec2 inset( thickness * 0.5f, thickness * 0.5f );
+        ImGui::GetWindowDrawList()->AddRect( _imageMin + inset, _imageMax - inset, ImGui::GetColorU32( StateColour( play ) ), 0.f, thickness );
+    }
 
-        ImGui::SameLine();
-        ImGui::Text("Gizmo Axis [ ");
-        ImGui::SameLine();
-        Util::PushButtonStyle(true, Util::Colours[0], Util::ColoursHovered[0], Util::Colours[0]);
-        if (button(enableGizmo && settings.currentAxisSelected != 1u, Util::FieldLabels[0], "X Axis Only", true))
+    void SceneViewWindow::drawSimulationToolbar( const bool play )
+    {
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const F32 fontSize = ImGui::GetFontSize();
+        const F32 rowTop = ImGui::GetCursorPosY();
+        const F32 rowHeight = ImGui::GetFrameHeight();
+        const ImGuiWindow* window = ImGui::GetCurrentWindow();
+        const F32 regionMin = ImGui::GetCursorPosX();
+        const F32 regionMax = std::max( regionMin + 1.f, window->ContentRegionRect.Max.x - window->Pos.x - ToolbarInset() );
+        const F32 availableWidth = regionMax - regionMin;
+        constexpr std::array<const char*, 4> labels
         {
-            settings.currentAxisSelected = 1u;
-
-            switch (settings.currentGizmoOperation)
+            ICON_FK_PLAY " Play###PlaybackButton", ICON_FK_PAUSE " Pause###PlaybackButton",
+            ICON_FK_STEP_FORWARD " +1 frame###PlaybackButton", ICON_FK_FAST_FORWARD " +1 s###PlaybackButton"
+        };
+        constexpr std::array<const char*, 4> compactLabels
+        {
+            ICON_FK_PLAY "###PlaybackButton", ICON_FK_PAUSE "###PlaybackButton",
+            "+1 frame###PlaybackButton", "+1 s###PlaybackButton"
+        };
+        const F32 stateWidth = std::max( StateChipWidth( "Playing" ), StateChipWidth( "Paused" ) );
+        const auto groupWidth = [&]( const auto& buttonLabels )
+        {
+            F32 width = style.ItemSpacing.x * 3.f;
+            for ( const char* label : buttonLabels )
             {
-                case ImGuizmo::TRANSLATE: 
-                case ImGuizmo::TRANSLATE_X: 
-                case ImGuizmo::TRANSLATE_Y: 
-                case ImGuizmo::TRANSLATE_Z: 
-                    settings.currentGizmoOperation = ImGuizmo::TRANSLATE_X;
-                    settings.previousAxisSelected[0] = 1u;
-                    break;
-                case ImGuizmo::ROTATE:
-                case ImGuizmo::ROTATE_X:
-                case ImGuizmo::ROTATE_Y:
-                case ImGuizmo::ROTATE_Z:
-                    settings.currentGizmoOperation = ImGuizmo::ROTATE_X;
-                    settings.previousAxisSelected[1] = 1u;
-                    break;
-                case ImGuizmo::SCALE:
-                case ImGuizmo::SCALEU:
-                case ImGuizmo::SCALE_X:
-                case ImGuizmo::SCALE_XU:
-                case ImGuizmo::SCALE_Y:
-                case ImGuizmo::SCALE_YU:
-                case ImGuizmo::SCALE_Z:
-                case ImGuizmo::SCALE_ZU:
-                    settings.currentGizmoOperation = ImGuizmo::SCALE_X;
-                    settings.previousAxisSelected[2] = 1u;
-                    break;
-                default: break;
-                case ImGuizmo::ROTATE_SCREEN:
-                case ImGuizmo::BOUNDS: 
-                case ImGuizmo::UNIVERSAL:
-                    break;
-            };
-        }
-        Util::PopButtonStyle();
-        ImGui::SameLine();
-        Util::PushButtonStyle(true, Util::Colours[1], Util::ColoursHovered[1], Util::Colours[1]);
-        if (button(enableGizmo && settings.currentAxisSelected != 2u, Util::FieldLabels[1], "Y Axis Only", true))
+                width += ImGui::CalcTextSize( label, nullptr, true ).x + style.FramePadding.x * 2.f;
+            }
+            return width;
+        };
+        ImGui::SetCursorPosX( regionMin );
+        StateChip( play ? "Playing" : "Paused", StateColour( play ), rowHeight, availableWidth );
+        const ImVec2 stateMax = ImGui::GetItemRectMax() - window->Pos;
+
+        const auto& buttonLabels = stateWidth + style.ItemSpacing.x + groupWidth( labels ) <= availableWidth ? labels : compactLabels;
+        const F32 playbackWidth = groupWidth( buttonLabels );
+        const F32 playbackLeft = regionMin + std::max( (availableWidth - playbackWidth) * 0.5f, 0.f );
+        F32 playbackRowTop = playbackLeft >= stateMax.x + style.ItemSpacing.x ? rowTop : stateMax.y + style.ItemSpacing.y;
+        ImGui::SetCursorPos( ImVec2( playbackLeft, playbackRowTop ) );
+        const auto nextItem = [&]( const F32 width )
         {
-            settings.currentAxisSelected = 2u;
-
-            switch (settings.currentGizmoOperation)
+            const F32 previousEnd = ImGui::GetItemRectMax().x - window->Pos.x;
+            if ( previousEnd + style.ItemSpacing.x + width <= regionMax )
             {
-                case ImGuizmo::TRANSLATE: 
-                case ImGuizmo::TRANSLATE_X: 
-                case ImGuizmo::TRANSLATE_Y: 
-                case ImGuizmo::TRANSLATE_Z: 
-                    settings.currentGizmoOperation = ImGuizmo::TRANSLATE_Y;
-                    settings.previousAxisSelected[0] = 2u;
-                    break;
-                case ImGuizmo::ROTATE:
-                case ImGuizmo::ROTATE_X:
-                case ImGuizmo::ROTATE_Y:
-                case ImGuizmo::ROTATE_Z:
-                    settings.currentGizmoOperation = ImGuizmo::ROTATE_Y;
-                    settings.previousAxisSelected[1] = 2u;
-                    break;
-                case ImGuizmo::SCALE:
-                case ImGuizmo::SCALEU:
-                case ImGuizmo::SCALE_X:
-                case ImGuizmo::SCALE_XU:
-                case ImGuizmo::SCALE_Y:
-                case ImGuizmo::SCALE_YU:
-                case ImGuizmo::SCALE_Z:
-                case ImGuizmo::SCALE_ZU:
-                    settings.currentGizmoOperation = ImGuizmo::SCALE_Y;
-                    settings.previousAxisSelected[2] = 2u;
-                    break;
-                default: break;
-                case ImGuizmo::ROTATE_SCREEN:
-                case ImGuizmo::BOUNDS:
-                case ImGuizmo::UNIVERSAL:
-                    break;
-            };
-        }
-        Util::PopButtonStyle();
-        ImGui::SameLine();
-        Util::PushButtonStyle(true, Util::Colours[2], Util::ColoursHovered[2], Util::Colours[2]);
-        if (button(enableGizmo && settings.currentAxisSelected != 3u, Util::FieldLabels[2], "Z Axis Only", true))
+                ImGui::SameLine();
+            }
+            else
+            {
+                playbackRowTop += rowHeight + style.ItemSpacing.y;
+                ImGui::SetCursorPos( ImVec2( regionMin, playbackRowTop ) );
+            }
+        };
+
+        ImGui::BeginGroup();
+        for ( size_t i = 0u; i < buttonLabels.size(); ++i )
         {
-            settings.currentAxisSelected = 3u;
-
-            switch (settings.currentGizmoOperation)
+            const F32 width = std::min( ImGui::CalcTextSize( buttonLabels[i], nullptr, true ).x + style.FramePadding.x * 2.f, availableWidth );
+            if ( i > 0u )
             {
-                case ImGuizmo::TRANSLATE: 
-                case ImGuizmo::TRANSLATE_X: 
-                case ImGuizmo::TRANSLATE_Y: 
-                case ImGuizmo::TRANSLATE_Z: 
-                    settings.currentGizmoOperation = ImGuizmo::TRANSLATE_Z;
-                    settings.previousAxisSelected[0] = 3u;
-                    break;
-                case ImGuizmo::ROTATE:
-                case ImGuizmo::ROTATE_X:
-                case ImGuizmo::ROTATE_Y:
-                case ImGuizmo::ROTATE_Z:
-                    settings.currentGizmoOperation = ImGuizmo::ROTATE_Z;
-                    settings.previousAxisSelected[1] = 3u;
-                    break;
-                case ImGuizmo::SCALE:
-                case ImGuizmo::SCALEU:
-                case ImGuizmo::SCALE_X:
-                case ImGuizmo::SCALE_XU:
-                case ImGuizmo::SCALE_Y:
-                case ImGuizmo::SCALE_YU:
-                case ImGuizmo::SCALE_Z:
-                case ImGuizmo::SCALE_ZU:
-                    settings.currentGizmoOperation = ImGuizmo::SCALE_Z;
-                    settings.previousAxisSelected[2] = 3u;
-                    break;
-                default: break;
-                case ImGuizmo::ROTATE_SCREEN:
-                case ImGuizmo::BOUNDS:
-                case ImGuizmo::UNIVERSAL:
-                    break;
-            };
-        }
-        Util::PopButtonStyle();
-
-        ImGui::SameLine();
-        Util::PushBoldFont();
-        if (button(enableGizmo && settings.currentAxisSelected != 0u, "All", "All Axis", true))
-        {
-            settings.currentAxisSelected = 0u;
-
-            switch (settings.currentGizmoOperation)
+                nextItem( width );
+            }
+            ImGui::PushID( to_I32( i ) );
+            PushSelectedStyle( i == 0u ? play : i == 1u && !play );
+            ImGui::BeginDisabled( i >= 2u && play );
+            const bool pressed = ImGui::Button( buttonLabels[i], ImVec2( width, rowHeight ) );
+            ImGui::EndDisabled();
+            PopSelectedStyle();
+            if ( pressed )
             {
-                case ImGuizmo::TRANSLATE:
-                case ImGuizmo::TRANSLATE_X:
-                case ImGuizmo::TRANSLATE_Y:
-                case ImGuizmo::TRANSLATE_Z: 
-                    settings.currentGizmoOperation = ImGuizmo::TRANSLATE;
-                    settings.previousAxisSelected[0] = 0u;
-                    break;
-                case ImGuizmo::ROTATE:
-                case ImGuizmo::ROTATE_X:
-                case ImGuizmo::ROTATE_Y:
-                case ImGuizmo::ROTATE_Z:
-                    settings.currentGizmoOperation = ImGuizmo::ROTATE;
-                    settings.previousAxisSelected[1] = 0u;
-                    break;
-                case ImGuizmo::SCALE:
-                case ImGuizmo::SCALE_X:
-                case ImGuizmo::SCALE_XU:
-                case ImGuizmo::SCALE_Y:
-                case ImGuizmo::SCALE_YU:
-                case ImGuizmo::SCALE_Z:
-                case ImGuizmo::SCALE_ZU:
-                    settings.currentGizmoOperation = ImGuizmo::SCALE;
-                    settings.previousAxisSelected[2] = 0u;
-                    break;
-                default: break;
-                case ImGuizmo::ROTATE_SCREEN:
-                case ImGuizmo::BOUNDS:
-                    break;
-            };
-        }
-        Util::PopBoldFont();
-
-        ImGui::SameLine();
-        ImGui::Text(" ]");
-
-        ImGui::SameLine(0.f, 25.0f);
-        ImGui::Checkbox("Snap", &settings.useSnap);
-
-        const ImGuiInputTextFlags flags = Util::GetDefaultFlagsForSettings(readOnly, false, false);
-        if (settings.useSnap)
-        {
-            ImGui::SameLine();
-            ImGui::Text("Step:");
-            ImGui::SameLine();
-            ImGui::PushItemWidth(150);
-            {
-                if (IsTranslationOperation(settings))
+                if ( i < 2u )
                 {
-                    switch (settings.currentGizmoOperation)
-                    {
-                        case ImGuizmo::TRANSLATE:
-                            for (size_t i = 0; i < 3; ++i)
-                            {
-                                Util::DrawVecComponent<F32, false>(ImGuiDataType_Float, 
-                                    Util::FieldLabels[i], 
-                                    settings.snapTranslation[i],
-                                    0.f,
-                                    0.001f,
-                                    1000.f,
-                                    0.f,
-                                    0.f,
-                                    Util::Colours[i],
-                                    Util::ColoursHovered[i],
-                                    Util::Colours[i],
-                                    flags);
-                                ImGui::SameLine();
-                            }
-                            ImGui::Dummy(ImVec2(0, 0));
-                            break;
-                        case ImGuizmo::TRANSLATE_X:
-                            Util::DrawVecComponent<F32, false>(ImGuiDataType_Float,
-                                Util::FieldLabels[0],
-                                settings.snapTranslation[0],
-                                0.f,
-                                0.001f,
-                                1000.f,
-                                0.f,
-                                0.f,
-                                Util::Colours[0],
-                                Util::ColoursHovered[0],
-                                Util::Colours[0],
-                                flags);
-                            break;
-                        case ImGuizmo::TRANSLATE_Y:
-                            Util::DrawVecComponent<F32, false>(ImGuiDataType_Float,
-                                Util::FieldLabels[1],
-                                settings.snapTranslation[1],
-                                0.f,
-                                0.001f,
-                                1000.f,
-                                0.f,
-                                0.f,
-                                Util::Colours[1],
-                                Util::ColoursHovered[1],
-                                Util::Colours[1],
-                                flags);
-                            break;
-                        case ImGuizmo::TRANSLATE_Z:
-                            Util::DrawVecComponent<F32, false>(ImGuiDataType_Float,
-                                Util::FieldLabels[2],
-                                settings.snapTranslation[2],
-                                0.f,
-                                0.001f,
-                                1000.f,
-                                0.f,
-                                0.f,
-                                Util::Colours[2],
-                                Util::ColoursHovered[2],
-                                Util::Colours[2],
-                                flags);
-                            break;
-                        default: DIVIDE_UNEXPECTED_CALL();
-                    }
+                    Attorney::EditorSceneViewWindow::simulationPaused( _parent, i == 1u );
                 }
-                else if (IsRotationOperation(settings))
+                else
                 {
-                    switch (settings.currentGizmoOperation)
-                    {
-                        case ImGuizmo::ROTATE:
-                            for (size_t i = 0; i < 3; ++i)
-                            {
-                                Util::DrawVecComponent<F32, false>(ImGuiDataType_Float, 
-                                    Util::FieldLabels[i], 
-                                    settings.snapTranslation[i],
-                                    0.f,
-                                    0.001f,
-                                    1000.f,
-                                    0.f,
-                                    0.f,
-                                    Util::Colours[i],
-                                    Util::ColoursHovered[i],
-                                    Util::Colours[i],
-                                    flags);
-                                ImGui::SameLine();
-                            }
-                            ImGui::Dummy(ImVec2(0, 0));
-                            break;
-                        case ImGuizmo::ROTATE_X:
-                            Util::DrawVecComponent<F32, false>(ImGuiDataType_Float,
-                                Util::FieldLabels[0],
-                                settings.snapRotation[0],
-                                0.f,
-                                0.001f,
-                                180.f,
-                                0.f,
-                                0.f,
-                                Util::Colours[0],
-                                Util::ColoursHovered[0],
-                                Util::Colours[0],
-                                flags);
-                            break;
-                        case ImGuizmo::ROTATE_Y:
-                            Util::DrawVecComponent<F32, false>(ImGuiDataType_Float,
-                                Util::FieldLabels[1],
-                                settings.snapRotation[1],
-                                0.f,
-                                0.001f,
-                                180.f,
-                                0.f,
-                                0.f,
-                                Util::Colours[1],
-                                Util::ColoursHovered[1],
-                                Util::Colours[1],
-                                flags);
-                            break;
-                        case ImGuizmo::ROTATE_Z:
-                            Util::DrawVecComponent<F32, false>(ImGuiDataType_Float,
-                                Util::FieldLabels[2],
-                                settings.snapRotation[2],
-                                0.f,
-                                0.001f,
-                                180.f,
-                                0.f,
-                                0.f,
-                                Util::Colours[2],
-                                Util::ColoursHovered[2],
-                                Util::Colours[2],
-                                flags);
-                            break;
-                        default: DIVIDE_UNEXPECTED_CALL();
-                    }
-                }
-                else if (IsScaleOperation(settings))
-                {
-                    switch (settings.currentGizmoOperation)
-                    {
-                        case ImGuizmo::SCALE:
-                            for (size_t i = 0; i < 3; ++i)
-                            {
-                                Util::DrawVecComponent<F32, false>(ImGuiDataType_Float, 
-                                    Util::FieldLabels[i], 
-                                    settings.snapScale[i],
-                                    0.f,
-                                    0.001f,
-                                    1000.f,
-                                    0.f,
-                                    0.f,
-                                    Util::Colours[i],
-                                    Util::ColoursHovered[i],
-                                    Util::Colours[i],
-                                    flags);
-                                ImGui::SameLine();
-                            }
-                            ImGui::Dummy(ImVec2(0, 0));
-                            break;
-                        case ImGuizmo::SCALE_X:
-                        case ImGuizmo::SCALE_XU:
-                            Util::DrawVecComponent<F32, false>(ImGuiDataType_Float,
-                                Util::FieldLabels[0],
-                                settings.snapScale[0],
-                                0.f,
-                                0.001f,
-                                1000.f,
-                                0.f,
-                                0.f,
-                                Util::Colours[0],
-                                Util::ColoursHovered[0],
-                                Util::Colours[0],
-                                flags);
-                            break;
-                        case ImGuizmo::SCALE_Y:
-                        case ImGuizmo::SCALE_YU:
-                            Util::DrawVecComponent<F32, false>(ImGuiDataType_Float,
-                                Util::FieldLabels[1],
-                                settings.snapScale[1],
-                                0.f,
-                                0.001f,
-                                1000.f,
-                                0.f,
-                                0.f,
-                                Util::Colours[1],
-                                Util::ColoursHovered[1],
-                                Util::Colours[1],
-                                flags);
-                            break;
-                        case ImGuizmo::SCALE_Z:
-                        case ImGuizmo::SCALE_ZU:
-                            Util::DrawVecComponent<F32, false>(ImGuiDataType_Float,
-                                Util::FieldLabels[2],
-                                settings.snapScale[2],
-                                0.f,
-                                0.001f,
-                                1000.f,
-                                0.f,
-                                0.f,
-                                Util::Colours[2],
-                                Util::ColoursHovered[2],
-                                Util::Colours[2],
-                                flags);
-                            break;
-                        default: DIVIDE_UNEXPECTED_CALL();
-                    }
+                    Attorney::EditorSceneViewWindow::editorStepQueue( _parent, i == 2u ? 2u : TICKS_PER_SECOND + 1u );
                 }
             }
-            ImGui::PopItemWidth();
+            if ( i == 3u && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+            {
+                ImGui::SetTooltip( "Advance by one second (%u fixed simulation ticks). Available while paused.", TICKS_PER_SECOND );
+            }
+            else
+            {
+                constexpr std::array<const char*, 4> tooltips
+                {
+                    "Play the simulation", "Pause the simulation and keep its state",
+                    "Advance the simulation by one frame. Available while paused.",
+                    "Advance by one second of fixed simulation ticks. Available while paused."
+                };
+                ItemTooltip( tooltips[i] );
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndGroup();
+        const ImVec2 playbackMax = ImGui::GetItemRectMax() - window->Pos;
+
+        // The camera the scene view is actually rendering through right now: the player's camera, or the editor
+        // camera while it overrides it. Read from the live player state rather than inferred from the play flag.
+        const Camera* effectiveCamera = Attorney::EditorSceneViewWindow::effectiveSceneViewCamera(_parent);
+        const bool hasCamera = effectiveCamera != nullptr && effectiveCamera->resourceName().length() > 0u;
+        const char* fullName = hasCamera ? effectiveCamera->resourceName().c_str() : "No camera";
+        constexpr size_t maxShownCharacters = 28u;
+        std::array<char, maxShownCharacters + 4u> shownName{};
+        if (std::strlen(fullName) > maxShownCharacters)
+        {
+            std::memcpy(shownName.data(), fullName, maxShownCharacters - 3u);
+            std::memcpy(shownName.data() + maxShownCharacters - 3u, "...", 4u);
+        }
+        else
+        {
+            std::memcpy(shownName.data(), fullName, std::strlen(fullName) + 1u);
         }
 
-        _parent.setTransformSettings(settings);
-        if (play || !enableGizmo)
+        const F32 captionWidth = ImGui::GetFont()->CalcTextSizeA( fontSize * 0.8f, FLT_MAX, 0.f, "CAMERA" ).x;
+        const bool showCaption = captionWidth + style.ItemSpacing.x + fontSize * 3.f <= availableWidth;
+        const F32 captionSpace = showCaption ? captionWidth + style.ItemSpacing.x : 0.f;
+        const F32 cameraChipWidth = std::min( StateChipWidth( shownName.data() ), availableWidth - captionSpace );
+        const F32 cameraLeft = regionMax - captionSpace - cameraChipWidth;
+        const bool sameRow = playbackRowTop == rowTop && playbackMax.x + fontSize <= cameraLeft;
+        const F32 cameraRowTop = sameRow ? rowTop : playbackMax.y + style.ItemSpacing.y;
+        ImGui::SetCursorPos( ImVec2( cameraLeft, cameraRowTop ) );
+        ImGui::BeginGroup();
+        if ( showCaption )
+        {
+            GroupLabel("CAMERA", rowHeight);
+        }
+        StateChip(shownName.data(), hasCamera ? Util::ThemeColours::Current()._accent : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), rowHeight, cameraChipWidth);
+        ImGui::EndGroup();
+        ItemTooltip(fullName);
+
+        ImGui::SetCursorPos( ImVec2( regionMin, cameraRowTop + rowHeight + style.ItemSpacing.y ) );
+    }
+
+    void SceneViewWindow::drawTransformToolbar( const bool play )
+    {
+        const bool enableGizmo = Attorney::EditorSceneViewWindow::editorEnabledGizmo(_parent);
+        TransformSettings settings = _parent.getTransformSettings();
+        const I32 activeTool = enableGizmo ? ActiveTool(settings) : -1;
+        const bool transformLocked = play || !enableGizmo;
+        const F32 rowHeight = ImGui::GetFrameHeight();
+        const F32 groupGap = ImGui::GetFontSize();
+
+        ImGui::BeginGroup();
+        GroupLabel("TOOLS", rowHeight);
+        if (play)
+        {
+            ImGui::BeginDisabled();
+        }
+        constexpr std::array<const char*, 4> toolLabels{ ICON_FK_MOUSE_POINTER, ICON_FK_ARROWS, ICON_FK_REPEAT, ICON_FK_EXPAND };
+        constexpr std::array<const char*, 4> toolTooltips{ "Select", "Translate", "Rotate", "Scale" };
+        const I32 clickedTool = SegmentedButtons("##Tools", toolLabels, toolTooltips, activeTool + 1);
+        if (clickedTool == 0)
+        {
+            Attorney::EditorSceneViewWindow::editorEnableGizmo(_parent, false);
+            settings.currentAxisSelected = 0u;
+        }
+        else if (clickedTool > 0)
+        {
+            SelectTool(settings, clickedTool - 1);
+            Attorney::EditorSceneViewWindow::editorEnableGizmo(_parent, true);
+        }
+        if (play)
         {
             ImGui::EndDisabled();
-            readOnly = false;
         }
 
-        ImGui::SameLine( window->Size.x * 0.95f);
+        ImGui::SameLine(0.f, groupGap);
+        GroupLabel("SPACE", rowHeight);
+        if (transformLocked)
+        {
+            ImGui::BeginDisabled();
+        }
+        constexpr std::array<const char*, 2> spaceLabels{ "Local", "World" };
+        constexpr std::array<const char*, 2> spaceTooltips{ "Transform along the node's own axes", "Transform along the world axes" };
+        const I32 clickedSpace = SegmentedButtons("##Space", spaceLabels, spaceTooltips, settings.currentGizmoMode == ImGuizmo::LOCAL ? 0 : 1);
+        if (clickedSpace >= 0)
+        {
+            settings.currentGizmoMode = clickedSpace == 0 ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
+        }
+        if (transformLocked)
+        {
+            ImGui::EndDisabled();
+        }
+        if (play)
+        {
+            ImGui::SameLine(0.f, groupGap);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(Util::ThemeColours::Current()._paused, ICON_FK_LOCK " Editing locked while playing");
+        }
+        ImGui::EndGroup();
 
-        bool enableGrid = _parent.infiniteGridEnabledScene();
-        if (ImGui::Checkbox(ICON_FK_PLUS_SQUARE_O" Infinite Grid", &enableGrid))
+        const F32 axisRowTop = AlignSection(_sectionWidths[to_base(Section::TRANSFORM_CENTRE)], 0.5f);
+        ImGui::BeginGroup();
+        GroupLabel("AXIS", rowHeight);
+        if (transformLocked)
         {
-            _parent.infiniteGridEnabledScene(enableGrid);
+            ImGui::BeginDisabled();
         }
-        if (ImGui::IsItemHovered())
+        constexpr const char* axisTooltips[] = { "X axis only", "Y axis only", "Z axis only" };
+        for (U8 axis = 1u; axis <= 3u; ++axis)
         {
-            ImGui::SetTooltip("Toggle the editor XZ grid on/off.\nGrid sizing is controlled in the \"Editor options\" window (under \"File\" in the menu bar)");
+            if (axis > 1u)
+            {
+                ImGui::SameLine();
+            }
+            const bool selected = settings.currentAxisSelected == axis;
+            const ImVec4 colour = selected ? Util::Colours[axis - 1u] : WithAlpha(Util::Colours[axis - 1u], 0.35f);
+            Util::PushButtonStyle(true, colour, Util::ColoursHovered[axis - 1u], Util::Colours[axis - 1u]);
+            if (button(true, Util::FieldLabels[axis - 1u], axisTooltips[axis - 1u]))
+            {
+                SelectAxis(settings, axis);
+            }
+            Util::PopButtonStyle();
         }
+        ImGui::SameLine();
+        PushSelectedStyle(settings.currentAxisSelected == 0u);
+        if (button(true, "All", "All axes"))
+        {
+            SelectAxis(settings, 0u);
+        }
+        PopSelectedStyle();
+
+        SectionDivider(axisRowTop, rowHeight);
+        ImGui::Checkbox("Snap", &settings.useSnap);
+        const I32 snapTool = ActiveTool(settings);
+        if (settings.useSnap && snapTool >= 0)
+        {
+            F32* snapValues = snapTool == 0 ? settings.snapTranslation : snapTool == 1 ? settings.snapRotation : settings.snapScale;
+            const F32 maxValue = snapTool == 1 ? 180.f : 1000.f;
+            const U8 activeAxis = ActiveAxis(settings, snapTool);
+            const ImGuiInputTextFlags flags = Util::GetDefaultFlagsForSettings(transformLocked, false, false);
+            ImGui::PushItemWidth(ImGui::GetFontSize() * 5.f);
+            // The snap fields' reset buttons share the axis buttons' X/Y/Z labels
+            ImGui::PushID("##Snap");
+            for (U8 i = 0u; i < 3u; ++i)
+            {
+                if (activeAxis != 0u && activeAxis != i + 1u)
+                {
+                    continue;
+                }
+                ImGui::SameLine();
+                Util::DrawVecComponent<F32, false>(ImGuiDataType_Float,
+                                                   Util::FieldLabels[i],
+                                                   snapValues[i],
+                                                   0.f,
+                                                   0.001f,
+                                                   maxValue,
+                                                   0.f,
+                                                   0.f,
+                                                   Util::Colours[i],
+                                                   Util::ColoursHovered[i],
+                                                   Util::Colours[i],
+                                                   flags);
+            }
+            ImGui::PopID();
+            ImGui::PopItemWidth();
+        }
+        if (transformLocked)
+        {
+            ImGui::EndDisabled();
+        }
+        ImGui::EndGroup();
+        _sectionWidths[to_base(Section::TRANSFORM_CENTRE)] = ImGui::GetItemRectSize().x;
+
+        _parent.setTransformSettings(settings);
+
+        const F32 viewRowTop = AlignSection(_sectionWidths[to_base(Section::TRANSFORM_RIGHT)], 1.f);
+        ImGui::BeginGroup();
+        GroupLabel("VIEW", rowHeight);
+        if (button(!play, ICON_FK_CAMERA_RETRO, "Copy the player's camera snapshot to the editor camera"))
+        {
+            Attorney::EditorSceneViewWindow::copyPlayerCamToEditorCam(_parent);
+        }
+        ImGui::SameLine();
+        if (button(!play, ICON_FK_HOME, "Set the editor's camera's position to (0, 0, 0) and view direction to (0, -1, 0)"))
+        {
+            Attorney::EditorSceneViewWindow::setEditorCamLookAt(_parent, VECTOR3_ZERO, WORLD_Z_NEG_AXIS, WORLD_Y_AXIS);
+        }
+
+        SectionDivider(viewRowTop, rowHeight);
+        const bool gridEnabled = _parent.infiniteGridEnabledScene();
+        PushSelectedStyle(gridEnabled);
+        if (button(true, ICON_FK_TH " Grid", "Toggle the editor XZ grid on/off.\nGrid sizing is controlled in the \"Editor options\" window (under \"File\" in the menu bar)"))
+        {
+            _parent.infiniteGridEnabledScene(!gridEnabled);
+        }
+        PopSelectedStyle();
+        ImGui::EndGroup();
+        _sectionWidths[to_base(Section::TRANSFORM_RIGHT)] = ImGui::GetItemRectSize().x;
     }
 } //namespace Divide
