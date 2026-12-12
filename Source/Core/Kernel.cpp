@@ -207,11 +207,25 @@ void Kernel::hideMainWindowForHandoff() noexcept
 
 void Kernel::revealMainWindowAfterHandoff() noexcept
 {
-    if ( _splashHiddenForHandoff )
+    if ( !_splashHiddenForHandoff )
     {
-        _splashHiddenForHandoff = false;
-        _platformContext.mainWindow().opacity( _splashHandoffOpacity );
+        return;
     }
+
+    constexpr U8 maxRestoreAttempts = 3u;
+    DisplayWindow& window = _platformContext.mainWindow();
+    for ( U8 attempt = 0u; attempt < maxRestoreAttempts; ++attempt )
+    {
+        window.opacity( _splashHandoffOpacity );
+        if ( window.opacity() == _splashHandoffOpacity )
+        {
+            _splashHiddenForHandoff = false;
+            return;
+        }
+    }
+
+    Console::errorfn( "Failed to restore main window opacity after {} attempts; restoration remains pending.",
+                      maxRestoreAttempts );
 }
 
 void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTimeUSApp )
