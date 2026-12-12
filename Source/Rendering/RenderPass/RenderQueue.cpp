@@ -3,6 +3,7 @@
 
 #include "Headers/RenderQueue.h"
 
+#include "Core/Headers/HighWaterCapacity.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
@@ -135,9 +136,33 @@ namespace Divide
         }
     }
 
+    void RenderQueue::reserveForAppend( const U32 maxItems, const U16 binMask )
+    {
+        for ( U8 i = 0u; i < to_base( RenderBinType::COUNT ); ++i )
+        {
+            if ( (binMask & PopulateQueueParams::BinBit( static_cast<RenderBinType>(i) )) != 0u )
+            {
+                _renderBins[i].reserveForAppend( maxItems );
+            }
+        }
+    }
+
     void RenderQueue::populateRenderQueues( const PopulateQueueParams& params, RenderQueuePackages& queueInOut )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        size_t packageCount = queueInOut.size();
+        for ( U8 i = 0u; i < to_base( RenderBinType::COUNT ); ++i )
+        {
+            if ( params.includes( static_cast<RenderBinType>(i) ) )
+            {
+                packageCount += _renderBins[i].getBinSize();
+            }
+        }
+        if ( packageCount > queueInOut.capacity() )
+        {
+            queueInOut.reserve( HighWaterCapacity( queueInOut.capacity(), packageCount ) );
+        }
 
         for ( U8 i = 0u; i < to_base( RenderBinType::COUNT ); ++i )
         {
@@ -164,7 +189,7 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         // How many elements should a render bin contain before we decide that sorting should happen on a separate thread
-        constexpr U16 k_threadBias = 64u;
+        constexpr U32 k_threadBias = 64u;
 
         TaskPool& pool = parent().platformContext().taskPool( TaskPoolType::RENDERER );
         if ( targetBinType != RenderBinType::COUNT )

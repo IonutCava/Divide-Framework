@@ -350,8 +350,17 @@ constexpr U32 PARALLEL_SORT_MIN_PARTITION_SIZE = 128u;
 /// Maximum number of bones available per node
 constexpr U16 MAX_BONE_COUNT_PER_NODE = 1 << 7;
 
-/// Estimated maximum number of visible objects per render pass (this includes debug primitives)
-constexpr U16 MAX_VISIBLE_NODES = 1 << 13;
+/// Containers sized by the number of nodes in a frame start at INITIAL_NODE_CAPACITY and grow to the high-water mark of the demand
+/// they have seen (see Core/Headers/HighWaterCapacity.h). None of them limits how many nodes a frame can draw.
+namespace NodeCapacity
+{
+    /// Starting capacity of every node-count container. Scenes below it never grow anything
+    constexpr U32 INITIAL_NODE_CAPACITY = 1u << 10;
+    /// Extra room added when a container grows, in percent of the demand that triggered the growth
+    constexpr U32 GROWTH_HEADROOM_PERCENT = 25u;
+    /// Grown capacities are rounded up to a multiple of this (power of two) so that small fluctuations in demand do not regrow them
+    constexpr U32 GROWTH_GRANULARITY = 256u;
+}
 
 /// Render bins with fewer items sort on the calling thread
 constexpr U32 RENDER_BIN_PARALLEL_SORT_THRESHOLD = 1024u;

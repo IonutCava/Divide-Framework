@@ -98,7 +98,6 @@ class RenderPass final : NonCopyable {
     mutable U32 _lastNodeCount = 0u;
 
     Str<64> _name = "";
-    U32 _transformIndexOffset = 0u;
     RenderStage _stageFlag = RenderStage::COUNT;
 };
 
