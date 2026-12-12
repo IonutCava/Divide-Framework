@@ -60,6 +60,14 @@ enum class SimulationResetPolicy : U8
     COUNT
 };
 
+enum class SceneDefaultsField : U8
+{
+    TIME_OF_DAY = 0,
+    SUN_DATE,
+    DAY_NIGHT_SPEED_FACTOR,
+    COUNT
+};
+
 [[nodiscard]] SimulationResetPolicy ResetPolicyFor( ComponentType type ) noexcept;
 
 class SimulationBaseline
@@ -69,6 +77,8 @@ class SimulationBaseline
     {
         quatf  _orientation;
         float3 _eye;
+        float2 _zPlanes{ 0.1f, 1000.f };
+        Angle::DEGREES_F _fov{ 60.f };
         U8     _playerIndex = 0u;
     };
 
@@ -101,6 +111,8 @@ class SimulationBaseline
 
     [[nodiscard]] SceneDefaults& sceneDefaults() noexcept;
     [[nodiscard]] const SceneDefaults& sceneDefaults() const noexcept;
+    /// Copies only the named field from live. Other fields keep their captured defaults, so a simulated value is never captured by accident.
+    void rebaseSceneDefault( SceneDefaultsField field, const SceneDefaults& live ) noexcept;
     [[nodiscard]] vector<PlayerCameraDefault>& playerCameras() noexcept;
     [[nodiscard]] const vector<PlayerCameraDefault>& playerCameras() const noexcept;
 

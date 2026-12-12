@@ -204,6 +204,22 @@ const SimulationBaseline::SceneDefaults& SimulationBaseline::sceneDefaults() con
     return _sceneDefaults;
 }
 
+void SimulationBaseline::rebaseSceneDefault( const SceneDefaultsField field, const SceneDefaults& live ) noexcept
+{
+    if ( !_active )
+    {
+        return;
+    }
+
+    switch ( field )
+    {
+        case SceneDefaultsField::TIME_OF_DAY:             _sceneDefaults._timeOfDay = live._timeOfDay; break;
+        case SceneDefaultsField::SUN_DATE:                _sceneDefaults._sunDate = live._sunDate; break;
+        case SceneDefaultsField::DAY_NIGHT_SPEED_FACTOR:  _sceneDefaults._dayNightSpeedFactor = live._dayNightSpeedFactor; break;
+        default: break;
+    }
+}
+
 vector<SimulationBaseline::PlayerCameraDefault>& SimulationBaseline::playerCameras() noexcept
 {
     return _playerCameras;

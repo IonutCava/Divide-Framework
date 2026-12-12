@@ -303,6 +303,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] const SimulationBaseline& simulationBaseline() const noexcept;
         /// Makes the node's pending local values for the TransformType bits in the mask its new default
         void rebaseSimulationDefault( const SceneGraphNode& node, U32 transformPartsMask );
+        /// Makes the scene's current value of one day/night field its new default. Other fields keep their defaults
+        void rebaseSimulationSceneDefault( SceneDefaultsField field );
 #pragma endregion
 
         /// Contains all game related info for the scene (wind speed, visibility ranges, etc)

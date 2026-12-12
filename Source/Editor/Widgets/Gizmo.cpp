@@ -220,6 +220,7 @@ namespace Divide
         const SelectedNode& node = _selectedNodes.front();
         if ( !_wasUsed )
         {
+            g_selectedNodesCache.fill( nullptr );
             g_transformCache.back() = node._initialValues;
             g_selectedNodesCache.back() = node.tComp->parentSGN();
             g_undoEntry._oldVal = { g_transformCache, g_selectedNodesCache };
@@ -236,13 +237,13 @@ namespace Divide
         _wasUsed = true;
 
         g_undoEntry._newVal = { g_transformCache, g_selectedNodesCache };
-        g_undoEntry._dataSetter = [this]( const std::pair<TransformCache, NodeCache>& data )
+        g_undoEntry._dataSetter = [this, changedParts = TransformPartsFor( _transformSettings.currentGizmoOperation )]( const std::pair<TransformCache, NodeCache>& data )
         {
             const SceneGraphNode* node = data.second.back();
             DIVIDE_ASSERT( node != nullptr );
             TransformComponent* tComp = node->get<TransformComponent>();
             tComp->setTransform( data.first.back() );
-            Attorney::EditorGizmo::onNodeTransformEdited( _parent, *node, to_base( TransformType::ALL ) );
+            Attorney::EditorGizmo::onNodeTransformEdited( _parent, *node, changedParts );
         };
     }
 
@@ -253,6 +254,7 @@ namespace Divide
 
         if ( !_wasUsed )
         {
+            g_selectedNodesCache.fill( nullptr );
             U32 selectionCounter = 0u;
             for ( const SelectedNode& node : _selectedNodes )
             {
@@ -286,7 +288,7 @@ namespace Divide
 
 
         g_undoEntry._newVal = { g_transformCache, g_selectedNodesCache };
-        g_undoEntry._dataSetter = [this]( const std::pair<TransformCache, NodeCache>& data )
+        g_undoEntry._dataSetter = [this, changedParts = TransformPartsFor( _transformSettings.currentGizmoOperation )]( const std::pair<TransformCache, NodeCache>& data )
         {
             for ( U32 i = 0u; i < g_maxSelectedNodes; ++i )
             {
@@ -297,7 +299,7 @@ namespace Divide
                     if ( tComp != nullptr )
                     {
                         tComp->setTransform( data.first[i] );
-                        Attorney::EditorGizmo::onNodeTransformEdited( _parent, *node, to_base( TransformType::ALL ) );
+                        Attorney::EditorGizmo::onNodeTransformEdited( _parent, *node, changedParts );
                     }
                 }
             }
@@ -306,6 +308,14 @@ namespace Divide
 
     void Gizmo::updateSelections()
     {
+        if ( !_wasUsed )
+        {
+            // Undo restores these values, so they must follow the live transforms after resets and other external moves
+            for ( SelectedNode& node : _selectedNodes )
+            {
+                node._initialValues = node.tComp->getLocalValues();
+            }
+        }
         updateSelectionsInternal();
     }
 

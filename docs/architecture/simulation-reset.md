@@ -126,6 +126,8 @@ class SimulationBaseline
     {
         quatf  _orientation;
         float3 _eye;
+        float2 _zPlanes{ 0.1f, 1000.f };
+        Angle::DEGREES_F _fov{ 60.f };
         U8     _playerIndex = 0u;
     };
 
@@ -152,6 +154,7 @@ class SimulationBaseline
 
     void captureTransform( I64 nodeGUID, const TransformValues& authored );
     void rebaseTransform( I64 nodeGUID, U32 transformPartsMask, const TransformValues& live );
+    void rebaseSceneDefault( SceneDefaultsField field, const SceneDefaults& live ) noexcept; // one field only
     void forgetTransform( I64 nodeGUID ) noexcept;
     [[nodiscard]] const TransformValues* findTransform( I64 nodeGUID ) const noexcept;
     [[nodiscard]] size_t transformCount() const noexcept;
@@ -191,8 +194,14 @@ bodies are resynchronised in the same frame:
    character controllers and animation.
 3. Physics world. `PXDevice::resetSimulationState()` clears world-level
    bookkeeping.
+   `ECSManager::resolveTransformsNow()` then resolves the restored transforms
+   and bounds immediately (Stop can arrive between fixed ticks) and snaps the
+   interpolation history so nothing blends from the pre-reset pose.
 4. Scene values. Time of day, sun date and day/night speed return to
-   `SceneDefaults`. Each player camera returns to its `PlayerCameraDefault`.
+   `SceneDefaults`. Each player camera's track playback is dropped
+   synchronously (`CameraAnimator::ResetCamera()`, no RESTORE end action, other
+   cameras untouched) and the camera returns to its `PlayerCameraDefault` (eye,
+   orientation, field of view and clip planes).
    `Scene::sceneRuntimeUS` returns to 0.
 5. `Scene::onSimulationReset()`.
 6. The baseline's `Stats` are logged once and the baseline ends.
@@ -234,9 +243,19 @@ when the set of `UNSUPPORTED` types changes without the test being updated.
 
 Editor code reports every transform edit with
 `Scene::rebaseSimulationDefault()`: gizmo manipulation (the mask follows the
-gizmo operation), the property window's position, rotation and scale fields,
-their undo and redo setters, and nodes the editor creates. Simulation code
-(physics write-back, scripts, AI, game code) never calls it.
+gizmo operation, and so do its undo and redo setters), the property window's
+position, rotation and scale fields and their undo and redo setters, and nodes
+the editor creates (spawned models, primitives and particle emitters). An
+editor reparent made while not playing rebases the node's whole local transform
+after the deferred parent change succeeds, through an opt-in flag on
+`SceneGraphNode::setParent()`; simulation and game callers never set it.
+Simulation code (physics write-back, scripts, AI, game code) never calls
+`rebaseSimulationDefault()`.
+
+Edits to the time of day, sun date and day/night time factor in the Day/Night
+panel rebase only the field edited (`Scene::rebaseSimulationSceneDefault()`)
+while the simulation is paused, so a paused edit survives Stop and a save. The
+same edits made while playing are simulated values and revert on Stop.
 
 Deleting a node in the editor removes its entry
 (`SimulationBaseline::forgetTransform()` from `Scene::onNodeDestroy()`).
@@ -292,14 +311,13 @@ Planned, in order:
 3. Scene-specific and script state: `WarScene` AI and scores, `LightEngine`
    scripts (re-run the script body), `UNIT`, `NAVIGATION` and `SCRIPT`.
 4. Particle emitters (clear live particles, restart from the saved seed),
-   audio (stop sound effects, restart the playlist), scripted camera tracks,
-   wind and weather, and simulation random seeds.
+   audio (stop sound effects, restart the playlist), wind and weather, and
+   simulation random seeds. Player-camera track playback already resets (see
+   Reset order).
 5. Structure: remove nodes the simulation spawned, park and restore nodes it
    removed.
 6. Keep simulation state for the selected nodes.
 7. Undo of a mid-simulation edit restores the previous default as well as the
    previous live value. Today the value an undo applies becomes the default.
-   Edits to the time of day made while the simulation runs also become
-   defaults; today Stop reverts them.
 8. Deterministic replay of physics after a reset (Jolt contact cache), with a
    test that two Plays from Stopped produce the same poses.

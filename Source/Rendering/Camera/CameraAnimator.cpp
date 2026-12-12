@@ -757,6 +757,37 @@ namespace Divide
         return id;
     }
 
+    void CameraAnimator::ResetCamera( Camera& camera )
+    {
+        // Apply everything queued so far so a Play requested before the reset cannot start after it
+        g_requestBatch.clear();
+        {
+            Request request{};
+            while ( g_requests.try_dequeue( request ) )
+            {
+                g_requestBatch.emplace_back( MOV( request ) );
+                request = {};
+            }
+        }
+        ProcessRequestBatch();
+
+        const I64 cameraGUID = camera.getGUID();
+        erase_if( g_playbacks, [&camera, cameraGUID]( const Playback& playback )
+        {
+            if ( playback._cameraGUID != cameraGUID )
+            {
+                return false;
+            }
+
+            // The caller owns the pose, so the end action is skipped; only the camera mode is handed back
+            if ( playback._started && camera.mode() == Camera::Mode::SCRIPTED )
+            {
+                camera.mode( playback._previousMode );
+            }
+            return true;
+        } );
+    }
+
     void CameraAnimator::Reset()
     {
         Request request{};

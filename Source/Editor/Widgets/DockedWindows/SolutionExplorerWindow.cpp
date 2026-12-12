@@ -631,6 +631,7 @@ namespace Divide {
             if (hourChanged || minutesChanged)
             {
                 activeScene->setTimeOfDay(time);
+                Attorney::EditorGeneralWidget::onSceneDefaultEdited(_context.editor(), SceneDefaultsField::TIME_OF_DAY);
             }
 
             SimpleDate date = activeScene->getSunDate();
@@ -642,12 +643,13 @@ namespace Divide {
             if (dayChanged || monthChanged)
             {
                 activeScene->setSunDate(date);
-                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+                Attorney::EditorGeneralWidget::onSceneDefaultEdited(_context.editor(), SceneDefaultsField::SUN_DATE);
             }
             F32 timeFactor = activeScene->getDayNightCycleTimeFactor();
             if (ImGui::InputFloat("Time factor", &timeFactor))
             {
                 activeScene->setDayNightCycleTimeFactor(CLAMPED(timeFactor, -500.f, 500.f));
+                Attorney::EditorGeneralWidget::onSceneDefaultEdited(_context.editor(), SceneDefaultsField::DAY_NIGHT_SPEED_FACTOR);
             }
 
             ImGui::Text(ICON_FK_GLOBE_W" Global positioning:");
@@ -763,7 +765,7 @@ namespace Divide {
             ImGui::SameLine();
             if (Util::ConfirmButton("Yes", ImVec2(120, 0)))
             {
-                _childNode->setParent(_tempParent, true);
+                _childNode->setParent(_tempParent, true, _parent.simulationState() != SimulationState::PLAYING);
                 _childNode = nullptr;
                 _tempParent = nullptr;
                 Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
@@ -992,10 +994,12 @@ namespace Divide {
                 }
                 ProjectManager* manager = context().kernel().projectManager().get();
                 Scene* scene = manager->activeProject()->getActiveScene();
-                if (scene->addParticleEmitter(g_nodeDescriptor._name.c_str(), g_particleSettings, _parentNode, &g_nodeDescriptor) == nullptr)
+                const SceneGraphNode* emitterNode = scene->addParticleEmitter(g_nodeDescriptor._name.c_str(), g_particleSettings, _parentNode, &g_nodeDescriptor);
+                if (emitterNode == nullptr)
                 {
                     return false;
                 }
+                Attorney::EditorGeneralWidget::onNodeTransformEdited(_context.editor(), *emitterNode, to_base(TransformType::ALL));
                 g_particleSettings = {};
                 return true;
             }

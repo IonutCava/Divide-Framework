@@ -173,7 +173,8 @@ namespace Divide
         bool removeNodesByType( SceneNodeType nodeType );
 
         /// Changing a node's parent means removing this node from the current parent's child list and appending it to the new parent's list (happens after a full frame)
-        void setParent( SceneGraphNode* parent, bool defer = false );
+        /// rebaseSimulationDefault is editor intent: once the change succeeds, the node's new local transform becomes its simulation default
+        void setParent( SceneGraphNode* parent, bool defer = false, bool rebaseSimulationDefault = false );
 
         /// Returns true if the current node is related somehow to the specified target node (see RelationshipType enum for more details)
         bool isRelated( const SceneGraphNode* target ) const;
@@ -335,6 +336,7 @@ namespace Divide
         } Hacks;
 
         SceneNodeEventQueue _events;
+        bool _rebaseSimulationDefaultOnParentChange = false;
 
         POINTER_R( SceneGraph, sceneGraph, nullptr );
         POINTER_R( SceneNode, node, nullptr );

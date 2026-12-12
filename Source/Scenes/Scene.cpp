@@ -194,11 +194,19 @@ namespace Divide
         {
             if ( player != nullptr )
             {
-                const CameraSnapshot& snapshot = player->camera()->snapshot();
+                // A playing track has already moved the camera, so capture the pose it started from
+                CameraPose pose = CaptureCameraPose( *player->camera() );
+                CameraPose prePlaybackPose{};
+                if ( CameraAnimator::GetPrePlaybackPose( *player->camera(), prePlaybackPose ) )
+                {
+                    pose = prePlaybackPose;
+                }
                 _simulationBaseline.playerCameras().emplace_back( SimulationBaseline::PlayerCameraDefault
                 {
-                    ._orientation = snapshot._orientation,
-                    ._eye = snapshot._eye,
+                    ._orientation = pose._orientation,
+                    ._eye = pose._eye,
+                    ._zPlanes = pose._zPlanes,
+                    ._fov = pose._fov,
                     ._playerIndex = player->index()
                 } );
             }
@@ -250,6 +258,17 @@ namespace Divide
         }
     }
 
+    void Scene::rebaseSimulationSceneDefault( const SceneDefaultsField field )
+    {
+        const SimulationBaseline::SceneDefaults live
+        {
+            ._timeOfDay = _dayNightData._time,
+            ._sunDate = _dayNightData._date,
+            ._dayNightSpeedFactor = _dayNightData._speedFactor
+        };
+        _simulationBaseline.rebaseSceneDefault( field, live );
+    }
+
     void Scene::onSimulationReset()
     {
     }
@@ -281,6 +300,7 @@ namespace Divide
 
         _sceneGraph->GetECSManager().onSimulationReset();
         _context.pfx().resetSimulationState();
+        _sceneGraph->GetECSManager().resolveTransformsNow();
 
         const SimulationBaseline::SceneDefaults& defaults = _simulationBaseline.sceneDefaults();
         setTimeOfDay( defaults._timeOfDay );
@@ -293,8 +313,12 @@ namespace Divide
             if ( cameraDefault._playerIndex < currentPlayerCount && _scenePlayers[cameraDefault._playerIndex] != nullptr )
             {
                 Camera* cam = _scenePlayers[cameraDefault._playerIndex]->camera();
+                // Synchronous and camera-scoped: no RESTORE end action may overwrite the pose set below
+                CameraAnimator::ResetCamera( *cam );
                 cam->setEye( cameraDefault._eye );
                 cam->setRotation( cameraDefault._orientation );
+                cam->setVerticalFoV( cameraDefault._fov );
+                cam->setZPlanes( cameraDefault._zPlanes );
                 state()->playerState( cameraDefault._playerIndex ).cameraUnderwater( checkCameraUnderwater( *cam ) );
             }
         }

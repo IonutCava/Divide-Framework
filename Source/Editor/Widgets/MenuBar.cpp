@@ -485,7 +485,11 @@ namespace Divide
                 mat->properties().metallic( 0.5f );
                 g_nodeDescriptor._nodeHandle = handle;
 
-                activeScene->sceneGraph()->getRoot()->addChildNode( g_nodeDescriptor );
+                const SceneGraphNode* primitiveNode = activeScene->sceneGraph()->getRoot()->addChildNode( g_nodeDescriptor );
+                if ( primitiveNode != nullptr )
+                {
+                    Attorney::EditorGeneralWidget::onNodeTransformEdited( _context.editor(), *primitiveNode, to_base( TransformType::ALL ) );
+                }
                 Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _context.editor() );
 
                 _newPrimitiveType = SceneNodeType::COUNT;

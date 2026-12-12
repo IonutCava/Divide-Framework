@@ -1055,6 +1055,22 @@ namespace Divide
         }
     }
 
+    void Editor::onSceneDefaultEdited( const SceneDefaultsField field )
+    {
+        // Edits made while the simulation plays are simulated values and revert on Stop
+        if ( _simulationState == SimulationState::PLAYING )
+        {
+            return;
+        }
+
+        Scene* scene = activeSceneOrNull();
+        if ( scene != nullptr )
+        {
+            scene->rebaseSimulationSceneDefault( field );
+        }
+        unsavedSceneChanges( true );
+    }
+
     void Editor::toggleInternal( const bool state )
     {
         DIVIDE_ASSERT(state != running());
@@ -1262,6 +1278,7 @@ namespace Divide
             if ( _simulationStopStatusPending && !activeScene->simulationResetPending() )
             {
                 _simulationStopStatusPending = false;
+                _gizmoSelectionRefresh.request();
                 showStatusMessage( Util::StringFormat( "Simulation stopped: {} nodes restored",
                                                        activeScene->simulationBaseline().stats()._restoredTransforms ),
                                    Time::SecondsToMilliseconds<F32>( 3.0f ),

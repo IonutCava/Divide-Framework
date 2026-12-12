@@ -165,4 +165,16 @@ void ECSManager::onSimulationReset()
     }
 }
 
+void ECSManager::resolveTransformsNow()
+{
+    if (TransformSystem* transforms = _ecsEngine.GetSystemManager()->GetSystem<TransformSystem>())
+    {
+        transforms->resolveAndSnapAll();
+    }
+    if (BoundsSystem* bounds = _ecsEngine.GetSystemManager()->GetSystem<BoundsSystem>())
+    {
+        bounds->resolveDirtyBounds();
+    }
+}
+
 } //namespace Divide

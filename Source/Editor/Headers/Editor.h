@@ -294,6 +294,7 @@ namespace Divide
         void setSimulationPaused( bool paused );
         void queueSimulationSteps( U32 steps );
         void onNodeTransformEdited( const SceneGraphNode& node, U32 partsMask ) const;
+        void onSceneDefaultEdited( SceneDefaultsField field );
         [[nodiscard]] Scene* activeSceneOrNull() const noexcept;
 
         BoundingSphere teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const;
@@ -706,6 +707,16 @@ namespace Divide
             static void registerUnsavedSceneChanges( Editor& editor ) noexcept
             {
                 editor.unsavedSceneChanges( true );
+            }
+
+            static void onNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
+            {
+                editor.onNodeTransformEdited( node, partsMask );
+            }
+
+            static void onSceneDefaultEdited( Editor& editor, const SceneDefaultsField field )
+            {
+                editor.onSceneDefaultEdited( field );
             }
 
             [[nodiscard]] static bool saveSceneChanges( const Editor& editor, const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback )

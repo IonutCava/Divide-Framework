@@ -52,6 +52,8 @@ namespace Divide {
             void onSimulationBegin();
             /// Returns rigid bodies, character controllers and animation to the state they had at onSimulationBegin()
             void onSimulationReset();
+            /// Resolves pending transforms and bounds immediately and snaps interpolation history. Main thread, outside the scene update.
+            void resolveTransformsNow();
 
             REFERENCE_R(ECS::ECSEngine, ecsEngine);
     };
