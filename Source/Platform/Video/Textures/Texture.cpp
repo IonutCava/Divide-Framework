@@ -728,11 +728,12 @@ namespace Divide
         if ( cacheAvailable )
         {
             const vec3<U16>& dimensions = fileData.dimensions( firstLayer, 0u );
-            const string signature = Util::StringFormat( "{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            const string signature = Util::StringFormat( "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
                                                          fileData.decodedPath(), sourceTime, sourceSize,
                                                          to_base( fileData.format() ), to_base( fileData.dataType() ),
                                                          dimensions.width, dimensions.height, dimensions.depth,
-                                                         fileData.layerCount() - firstLayer );
+                                                         fileData.layerCount() - firstLayer,
+                                                         Config::TextureCache::VERSION );
             sourceFingerprint = _ID( signature.c_str() );
             cacheName = Util::StringFormat( "{}.alpha-{}-{}.cache", name, TRANSPARENCY_CACHE_VERSION, sourceFingerprint );
 
