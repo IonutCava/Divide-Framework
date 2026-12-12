@@ -1183,7 +1183,7 @@ namespace Divide
                 UniformData* uniforms = cullConstantsCmd._uniformData;
                 const float3& rangeCameraEye = VegetationRangeEye( renderStagePass._stage,
                                                                    cameraSnapshot._eye,
-                                                                   sgn->sceneGraph()->parentScene().playerCamera()->snapshot()._eye );
+                                                                   sgn->sceneGraph()->parentScene().displayCamera()->snapshot()._eye );
                 uniforms->set( _ID( "dvd_cameraPosition" ), PushConstantType::VEC3, rangeCameraEye );
                 uniforms->set( _ID( "dvd_frustumPlanes" ), PushConstantType::VEC4, cameraSnapshot._frustumPlanes );
                 uniforms->set( _ID( "dvd_grassVisibilityDistance" ), PushConstantType::FLOAT, _grassDistance );
@@ -1341,7 +1341,7 @@ namespace Divide
                     std::min(sceneState.renderState().treeVisibility(), sceneState.renderState().generalVisibility());
                 if (nearTreeRange > 0.f)
                 {
-                    const BoundingSphere nearBounds{sceneState.parentScene().playerCamera()->snapshot()._eye, nearTreeRange};
+                    const BoundingSphere nearBounds{sceneState.parentScene().displayCamera()->snapshot()._eye, nearTreeRange};
                     lights.invalidateShadowLayers(bounds, 1u, LightType::POINT, nearBounds);
                     lights.invalidateShadowLayers(bounds, 1u, LightType::SPOT, nearBounds);
                 }

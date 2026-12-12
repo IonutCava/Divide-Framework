@@ -41,19 +41,9 @@ The decisions behind this guide are in
 - A step button pressed while Stopped begins the simulation and leaves the
   editor Paused.
 - Stop calls `Scene::requestSimulationReset()` and clears the step queue.
-- The scene view has two toolbars, each split into left, centre and right
-  sections. The top one is the simulation: step buttons on the left (one
-  frame, and one second at the application timer's target frame rate), the
-  Play toggle and a state chip in the centre, and Reset on the far right,
-  away from Play so it is hard to press by accident. The toggle switches
-  between Playing and Paused. Reset asks for confirmation, then stops. The
-  step buttons work only while Paused or Stopped, and Reset only while
-  Playing or Paused. The bottom toolbar holds the editing tools: select and
-  gizmo tools with Local/World on the left, axis and snapping in the centre,
-  and the camera buttons and grid toggle on the right. Editing tools are
-  locked while Playing. A border around the viewport shows the state: red
-  when Stopped, amber when Paused, green when Playing. The colours live in
-  `Util::ThemeColours` (`Source/Editor/Headers/Utils.h`).
+- The [Scene View toolbar](editor.md#scene-view-toolbar) offers Play, Pause,
+  fixed-tick stepping and Reset. Reset asks for confirmation and is disabled
+  while stopped. Editing tools are locked while playing.
 - The editor starts Stopped. A smoke run that starts the simulation unpaused
   starts Playing.
 - With the editor closed the scene runs as a game, so the state is never

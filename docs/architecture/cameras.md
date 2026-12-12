@@ -31,6 +31,29 @@
 Luau script bindings, scene startup scripts and editor track controls are
 planned and not implemented yet.
 
+## Gameplay and display cameras
+
+The scene owns each player's gameplay override. `Scene::playerCamera()` resolves
+that override, and `skipOverride` requests the underlying player camera for
+persistence and reset. Opening or closing the editor,
+playing, pausing, stepping and stopping never install or clear a gameplay override.
+
+`ProjectManager::displayCamera` and `Scene::displayCamera` select the view for
+rendering, picking, camera controls and viewport tools. While stopped or paused,
+including during a step, Scene View renders one editor view regardless of local
+player count. Play and standalone execution render the gameplay
+views with their normal split-screen layout. Player cameras never resolve to the
+editor camera. The renderer still needs a loaded player for scene passes.
+A focused node preview takes navigation input only. Its camera never
+becomes the display camera. The underwater filter follows the displayed eye,
+while the player underwater flag follows gameplay. Camera selection uses constant
+time and no allocations or extra render passes.
+
+The [Scene View controls](editor.md#scene-view-cameras) transfer poses without
+changing camera ownership. Copies made while stopped become part of the next
+Play baseline. During a simulation, saving and resetting use the captured
+player camera pose, not a transient linked view or a running track.
+
 ## Rotation convention
 
 People author rotations as yaw, pitch and roll in degrees, or as look-at
@@ -171,14 +194,14 @@ with `setFilterState` does not notify off while the camera override remains.
 When the playback ends, the override is cleared. The configuration is never
 written, because the editor saves it.
 
-While a playback drives a player camera, `Scene::saveXML` writes the camera's
-pre-playback pose, so autosave cannot store a mid-flight pose. This matters for
+Without an active simulation baseline, `Scene::saveXML` writes a driven player
+camera's pre-playback pose, so autosave cannot store a mid-flight pose. This matters for
 reference cameras such as WarScene's `Player_Cam_0`.
 
 ## Smoke camera tracks
 
 The smoke `--smokeCameraScript` option (runner `-CameraScript`) plays a track
-on the first player's camera. See
+on the first displayed camera (the editor camera when editing). See
 [Rendering smoke diagnosis](rendering.md#scripted-camera-and-frame-sequences)
 for timing, captures and results. Until the Luau camera bindings exist, a script
 is the built-in name `orbit` or a `.camtrack` text file, parsed by

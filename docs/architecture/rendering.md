@@ -258,7 +258,7 @@ and the same `result.txt` keys.
 
 | Runner (`FrameworkSmokeTest.ps1`) | Engine (`Divide-Framework`) | Meaning |
 |---|---|---|
-| `-CameraScript <name or file>` | `--smokeCameraScript=<name or file>` | Play a camera track on the first player's camera from the first present after `SCENE_READY`. |
+| `-CameraScript <name or file>` | `--smokeCameraScript=<name or file>` | Play a camera track on the first displayed camera from the first present after `SCENE_READY`. |
 | `-CameraStepUS <n>` | `--smokeCameraStepUS=<n>` | Track microseconds per counted present, 1 to 1000000. Default 16667 (1/60 s). Requires a camera script. |
 | `-FreezeSimulation` | `--smokeFreezeSimulation` | Freeze game time for the whole run. |
 | `-ResetSimulationAt <present>` | `--smokeResetSimulationAt=<present>` | Reset the scene to its simulation defaults at that present, then keep simulating. See [Simulation reset](simulation-reset.md#smoke-flag). |
@@ -796,7 +796,7 @@ vegetation subsystem.
 Frustum planes and the Hi-Z view-projection come from the pass camera. Distance
 culling and LoD come from the viewer, as node range culling does
 (`NodeCullParams::_rangeCameraEyePos`): `VegetationRangeEye()` picks the main
-view's eye (`Scene::playerCamera()`, which returns the editor camera while the
+view's eye (`Scene::displayCamera()`, which returns the editor camera while the
 editor renders the scene) in every stage, and the pass eye only in the editor
 node preview. Shadow passes therefore keep trees near the viewer in range, and
 their LoD matches the display pass, even when the light's camera is far away. Reflection, refraction and environment-probe passes also range from

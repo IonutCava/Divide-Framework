@@ -318,9 +318,10 @@ namespace Divide
                 // Synchronous and camera-scoped: no RESTORE end action may overwrite the pose set below
                 CameraAnimator::ResetCamera( *cam );
                 cam->setEye( cameraDefault._eye );
-                cam->setRotation( cameraDefault._orientation );
+                cam->setOrientation( cameraDefault._orientation );
                 cam->setVerticalFoV( cameraDefault._fov );
                 cam->setZPlanes( cameraDefault._zPlanes );
+                cam->updateLookAt();
                 state()->playerState( cameraDefault._playerIndex ).cameraUnderwater( checkCameraUnderwater( *cam ) );
             }
         }
@@ -496,13 +497,22 @@ namespace Divide
             {
                 const Camera* camera = playerCamera( i, true );
 
-                // A camera track may be mid-flight; save the pose it had before the playback started
-                CameraPose prePlaybackPose{};
-                if ( CameraAnimator::GetPrePlaybackPose( *camera, prePlaybackPose ) )
+                const auto& defaults = _simulationBaseline.playerCameras();
+                const auto saved = std::ranges::find( defaults, i, &SimulationBaseline::PlayerCameraDefault::_playerIndex );
+                CameraPose savedPose{};
+                const bool useDefault = _simulationBaseline.active() && saved != defaults.end();
+                if ( useDefault )
+                {
+                    savedPose._orientation = saved->_orientation;
+                    savedPose._eye = saved->_eye;
+                    savedPose._zPlanes = saved->_zPlanes;
+                    savedPose._fov = saved->_fov;
+                }
+                if ( useDefault || CameraAnimator::GetPrePlaybackPose( *camera, savedPose ) )
                 {
                     Camera savedCamera{ camera->resourceName().c_str(), camera->mode() };
                     savedCamera.fromCamera( *camera );
-                    ApplyCameraPose( savedCamera, prePlaybackPose, CameraTrackChannel::ALL );
+                    ApplyCameraPose( savedCamera, savedPose, CameraTrackChannel::ALL );
                     // Avoid double-reflecting the restored eye: clear for updateLookAt, then restore the plane flag
                     const bool reflecting = savedCamera.reflectionActive();
                     savedCamera.clearReflection();
@@ -1807,20 +1817,26 @@ namespace Divide
         state()->renderState().renderPass( idx );
         state()->playerPass( idx );
 
-        Camera* activeCamera = playerCamera( idx );
-        activeCamera->updateLookAt();
-        state()->playerState( idx ).cameraUnderwater( checkCameraUnderwater( *activeCamera ) );
+        Camera* gameplay = playerCamera( idx );
+        Camera* view = displayCamera( idx );
+        view->updateLookAt();
 
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
             const Editor& editor = _context.editor();
+            if ( idx == 0u )
+            {
+                editor.syncLinkedCameras( *view );
+            }
             if ( editor.inEditMode() && editor.stepQueue() == 0u && editor.nodePreviewWindowVisible() )
             {
                 editor.nodePreviewCamera()->updateLookAt();
             }
         }
 
-        if ( state()->playerState().cameraUnderwater() )
+        const bool viewUnderwater = checkCameraUnderwater( *view );
+        state()->playerState( idx ).cameraUnderwater( view == gameplay ? viewUnderwater : checkCameraUnderwater( *gameplay ) );
+        if ( viewUnderwater )
         {
             _context.gfx().getRenderer().postFX().pushFilter( FilterType::FILTER_UNDERWATER );
         }
@@ -2045,7 +2061,7 @@ namespace Divide
                 return editor.nodePreviewCamera();
             }
         }
-        return playerCamera( idx );
+        return displayCamera( idx );
     }
 
     bool Scene::updateCameraControls( const PlayerIndex idx ) const
@@ -2577,7 +2593,7 @@ namespace Divide
             SceneNodeType::TYPE_VEGETATION
         };
 
-        const Camera* crtCamera = playerCamera( idx );
+        const Camera* crtCamera = displayCamera( idx );
         const vec2<U16> renderingResolution = _context.gfx().renderingResolution();
         const float3 direction = crtCamera->unProject( to_F32( aimPos.x ),
                                                          renderingResolution.height - to_F32( aimPos.y ),
@@ -2945,7 +2961,7 @@ namespace Divide
             clearHoverTarget( idx );
             if ( _parent.parent().resetSelection( idx, false ) )
             {
-                const Camera* crtCamera = playerCamera( idx );
+                const Camera* crtCamera = displayCamera( idx );
 
                 NO_DESTROY thread_local vector<SceneGraphNode*> nodes;
                 Attorney::ProjectManagerScene::getNodesInScreenRect( _parent.parent(), selectionRect, *crtCamera, nodes, _sceneSelectionCandidates, _sceneRayScratch );
@@ -3139,6 +3155,16 @@ namespace Divide
         }
 
         return _sceneGraph->loadCache( inputBuffer );
+    }
+
+    Camera* Scene::displayCamera() const noexcept
+    {
+        return displayCamera( _parent.parent().playerPass() );
+    }
+
+    Camera* Scene::displayCamera( const PlayerIndex index ) const noexcept
+    {
+        return Attorney::ProjectManagerCameraAccessor::displayCamera( _parent.parent(), index );
     }
 
     Camera* Scene::playerCamera( const bool skipOverride ) const

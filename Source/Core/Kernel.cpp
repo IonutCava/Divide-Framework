@@ -836,22 +836,26 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         }
     }
 
-    const U8 playerCount = _projectManager->activePlayerCount();
+    U8 viewCount = _projectManager->activePlayerCount();
+    if constexpr ( Config::Build::ENABLE_EDITOR )
+    {
+        viewCount = SceneViewCamera::ViewCount( viewCount, _platformContext.editor().editingCamera() );
+    }
 
     const auto& backBufferRT = _platformContext.gfx().renderTargetPool().getRenderTarget( RenderTargetNames::BACK_BUFFER );
     const Rect<I32> mainViewport{0, 0, to_I32(backBufferRT->getWidth()), to_I32(backBufferRT->getHeight())};
     
-    if (_prevViewport != mainViewport || _prevPlayerCount != playerCount) {
-        ComputeViewports(mainViewport, _targetViewports, playerCount);
+    if (_prevViewport != mainViewport || _prevPlayerCount != viewCount) {
+        ComputeViewports(mainViewport, _targetViewports, viewCount);
         _prevViewport.set(mainViewport);
-        _prevPlayerCount = playerCount;
+        _prevPlayerCount = viewCount;
     }
 
 
     RenderPassManager::RenderParams renderParams{};
     renderParams._sceneRenderState = &_projectManager->activeProject()->getActiveScene()->state()->renderState();
 
-    for (U8 i = 0u; i < playerCount; ++i)
+    for (U8 i = 0u; i < viewCount; ++i)
     {
         Attorney::ProjectManagerKernel::currentPlayerPass(_projectManager.get(), i);
         renderParams._playerPass = i;
@@ -884,13 +888,13 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         }
     }
 
-    for (U32 i = playerCount; i < to_U32(_renderTimer.size()); ++i)
+    while ( _renderTimer.size() > viewCount )
     {
-        Time::ProfileTimer::removeTimer(*_renderTimer[i]);
-        _renderTimer.erase(begin(_renderTimer) + i);
+        Time::ProfileTimer::removeTimer( *_renderTimer.back() );
+        _renderTimer.pop_back();
     }
 
-    if ( playerCount > 0u && RenderSmokeTest::Enabled() ) [[unlikely]]
+    if ( viewCount > 0u && RenderSmokeTest::Enabled() ) [[unlikely]]
     {
         RenderSmokeTest::MarkSceneFrame();
     }

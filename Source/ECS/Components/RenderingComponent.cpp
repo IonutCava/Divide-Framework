@@ -605,7 +605,7 @@ namespace Divide
                 const BoundsComponent* bComp = _parentSGN->get<BoundsComponent>();
                 const float3& cameraEye = renderStagePass._stage == RenderStage::NODE_PREVIEW
                                               ? cameraSnapshot._eye
-                                              : sceneRenderState.parentScene().playerCamera()->snapshot()._eye;
+                                              : sceneRenderState.parentScene().displayCamera()->snapshot()._eye;
                 const SceneNodeRenderState& renderState = _parentSGN->getNode<>().renderState();
                 if ( renderState.lod0OnCollision() && bComp->getBoundingBox().containsPoint( cameraEye ) )
                 {

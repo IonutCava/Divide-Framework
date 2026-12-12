@@ -1716,7 +1716,7 @@ namespace Divide
         DIVIDE_ASSERT( params._stagePass._stage == _stage );
         _lightDataBinding = lightData;
         const CameraSnapshot& activeCameraSnapshot =
-            _parent.parent().projectManager()->activeProject()->getActiveScene()->playerCamera( playerIdx )->snapshot();
+            _parent.parent().projectManager()->activeProject()->getActiveScene()->displayCamera( playerIdx )->snapshot();
 
         GFX::BeginDebugScopeCommand* beginDebugScopeCmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut );
         if ( params._passName.empty() )

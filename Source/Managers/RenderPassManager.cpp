@@ -257,7 +257,7 @@ void RenderPassManager::render(const RenderParams& params)
         }
     }
 
-    const Camera* cam = Attorney::ProjectManagerRenderPass::playerCamera(projectManager);
+    const Camera* cam = Attorney::ProjectManagerRenderPass::displayCamera(projectManager);
     const I64 cameraGUID = cam->getGUID();
     if ( _previousCameraGUID[params._playerPass] != cameraGUID )
     {

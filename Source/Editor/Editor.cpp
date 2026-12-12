@@ -25,6 +25,7 @@
 #include "Editor/Widgets/Headers/StatusBar.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Camera/Headers/CameraAnimator.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/CommandBufferPool.h"
@@ -911,6 +912,7 @@ namespace Divide
 
     void Editor::close()
     {
+        _cameraLinkEnabled = false;
         processInput(false);
 
         if ( !RenderSmokeTest::Enabled() && saveToXML() )
@@ -975,6 +977,81 @@ namespace Divide
         _appliedEffectiveScale = scale;
     }
 
+    SceneViewCamera::PoseAccess SceneViewCamera::CameraPair::access( const bool toEditor ) const noexcept
+    {
+        if ( _gameplay == nullptr || _editor == nullptr )
+        {
+            return PoseAccess::NO_CAMERA;
+        }
+
+        if ( !toEditor && _overridden )
+        {
+            return PoseAccess::OVERRIDDEN;
+        }
+
+        const Camera* destination = toEditor ? _editor : _gameplay;
+        switch ( destination->mode() )
+        {
+            case Camera::Mode::SCRIPTED:
+            case Camera::Mode::ORBIT:
+            case Camera::Mode::THIRD_PERSON:
+                return PoseAccess::DRIVEN;
+            default: break;
+        }
+
+        return CameraAnimator::IsDriving( *destination ) ? PoseAccess::DRIVEN : PoseAccess::WRITABLE;
+    }
+
+    void SceneViewCamera::CameraPair::copy( const bool toEditor, const bool includeLens ) const
+    {
+        if ( access( toEditor ) != PoseAccess::WRITABLE )
+        {
+            return;
+        }
+
+        const Camera& source = toEditor ? *_gameplay : *_editor;
+        Camera& destination = toEditor ? *_editor : *_gameplay;
+        const CameraSnapshot& from = source.snapshot();
+        const CameraSnapshot& to = destination.snapshot();
+        const bool copyLens = includeLens && !from._isOrthoCamera && !to._isOrthoCamera;
+        if ( !copyLens && from._eye == to._eye && from._orientation._elements == to._orientation._elements )
+        {
+            return;
+        }
+
+        const auto channels = copyLens ? CameraTrackChannel::ALL : CameraTrackChannel::EYE | CameraTrackChannel::ROTATION;
+        ApplyCameraPose( destination, CaptureCameraPose( source ), channels );
+        destination.updateLookAt();
+    }
+
+    void SceneViewCamera::CameraPair::syncFrom( const Camera& view ) const
+    {
+        if ( &view == _editor || &view == _gameplay )
+        {
+            copy( &view == _gameplay, false );
+        }
+    }
+
+    SceneViewCamera::CameraPair Editor::sceneViewCameras() const noexcept
+    {
+        const ProjectManager* projectManager = _context.kernel().projectManager().get();
+        if ( projectManager == nullptr || projectManager->activeProject() == nullptr || projectManager->activeProject()->getActiveScene() == nullptr || projectManager->activePlayerCount() == 0u )
+        {
+            return {};
+        }
+
+        return { _editorCamera, Attorney::ProjectManagerEditor::playerCamera( projectManager, 0u, false ),
+                 activeSceneOrNull()->state()->playerState( 0u ).overrideCamera() != nullptr };
+    }
+
+    void Editor::syncLinkedCameras( const Camera& view ) const
+    {
+        if ( _cameraLinkEnabled && running() && !activeSceneOrNull()->simulationResetPending() )
+        {
+            sceneViewCameras().syncFrom( view );
+        }
+    }
+
     const Camera* Editor::effectiveSceneViewCamera() const noexcept
     {
         const auto& projectManager = _context.kernel().projectManager();
@@ -984,7 +1061,7 @@ namespace Divide
         }
 
         const I32 player = SceneViewCamera::ResolvePlayer( projectManager->activePlayerCount(), projectManager->playerPass() );
-        return player == SceneViewCamera::NO_PLAYER ? nullptr : Attorney::ProjectManagerEditor::playerCamera( projectManager.get(), to_U8( player ), false );
+        return player == SceneViewCamera::NO_PLAYER ? nullptr : projectManager->activeProject()->getActiveScene()->displayCamera( to_U8( player ) );
     }
 
     void Editor::updateEditorFocus()
@@ -1059,6 +1136,7 @@ namespace Divide
                         scene->requestSimulationReset();
                     }
                     _stepQueue = 0u;
+                    _cameraLinkEnabled = false;
                     _simulationStopStatusPending = scene != nullptr && scene->simulationBaseline().active();
                     _simulationState = SimulationState::STOPPED;
                 }
@@ -1125,7 +1203,6 @@ namespace Divide
         Reset( _windowFocusState );
         updateEditorFocus();
 
-        SceneStatePerPlayer& playerState = activeScene->state()->playerState( sMgr->playerPass() );
         if ( !state )
         {
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
@@ -1139,7 +1216,7 @@ namespace Divide
             }
 
             _context.config().save();
-            playerState.overrideCamera( nullptr );
+            _cameraLinkEnabled = false;
             sceneGizmoEnabled( false );
             activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
             activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
@@ -1151,7 +1228,6 @@ namespace Divide
         else
         {
             _stepQueue = 0;
-            playerState.overrideCamera( editorCamera() );
             sceneGizmoEnabled( true );
             activeScene->state()->renderState().enableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
             static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->init();
@@ -1244,10 +1320,10 @@ namespace Divide
 
         if ( _syncEditorCamToPlayerCam )
         {
-            const Camera* playerCam = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true );
+            Camera* playerCam = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true );
             if ( playerCam != nullptr )
             {
-                _editorCamera->fromCamera( *playerCam );
+                SceneViewCamera::CameraPair{ _editorCamera, playerCam }.copy( true, true );
                 _syncEditorCamToPlayerCam = false;
             }
         }
@@ -1319,8 +1395,6 @@ namespace Divide
             const bool scenePaused = (simulationPaused() && _stepQueue == 0);
 
             Scene* activeScene = sMgr->activeProject()->getActiveScene();
-            const PlayerIndex idx = sMgr->playerPass();
-            SceneStatePerPlayer& playerState = activeScene->state()->playerState( idx );
 
             if ( _simulationStopStatusPending && !activeScene->simulationResetPending() )
             {
@@ -1368,13 +1442,11 @@ namespace Divide
                 // The preview only shows a node while the simulation is paused; otherwise it shows its empty state
                 _nodePreviewHasNode = false;
                 Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), 0 );
-                playerState.overrideCamera( nullptr );
                 nodePreviewCamera()->setTarget( nullptr );
                 movedToNode = false;
             }
             else
             {
-                playerState.overrideCamera( editorCamera() );
                 if ( nodePreviewWindowVisible() )
                 {
                     _nodePreviewHasNode = _previewNode != nullptr;
@@ -1982,11 +2054,6 @@ namespace Divide
         }
 
         Attorney::GizmoEditor::updateSelections( _gizmo.get(), nodes );
-    }
-
-    void Editor::copyPlayerCamToEditorCam() noexcept
-    {
-        _editorCamera->fromCamera( *Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true ) );
     }
 
     void Editor::setEditorCamLookAt( const float3& eye,
@@ -2629,6 +2696,7 @@ namespace Divide
     void Editor::onChangeScene( Scene* newScene )
     {
         _lastOpenSceneName = newScene == nullptr ? "" : newScene->resourceName().c_str();
+        _cameraLinkEnabled = false;
         // Players can be queued and added after the switch, so the copy waits for one in update()
         _syncEditorCamToPlayerCam = newScene != nullptr;
 
@@ -2936,8 +3004,8 @@ namespace Divide
 
         if (!showSpawnModalFirst)
         {
-            const Camera * playerCam = Attorney::ProjectManagerCameraAccessor::playerCamera(_context.kernel().projectManager().get());
-            _queuedModelSpawns.back().transform._orientation = playerCam->snapshot()._orientation;
+            const Camera* view = Attorney::ProjectManagerCameraAccessor::displayCamera( _context.kernel().projectManager().get() );
+            _queuedModelSpawns.back().transform._orientation = view->snapshot()._orientation;
         }
 
         return true;

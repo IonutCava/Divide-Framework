@@ -112,10 +112,10 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 - `SceneViewWindow` (`Source/Editor/Widgets/DockedWindows/SceneViewWindow.cpp`) draws
   one toolbar above the viewport and one below it.
-- Above: a left-aligned state chip (`Playing` green, `Paused` amber), a centred
-  group of Play, Pause and Step (`+1 frame`, `+1 s`) buttons, and the active camera
+- Above: a left-aligned state chip (`Playing`, `Paused` or `Stopped`), a centred
+  group of Play, Pause, Step and Reset buttons, and the active camera
   on the right. Narrow views wrap these groups without overlapping.
-  Step is enabled only when paused.
+  Step is enabled while paused or stopped. Reset asks for confirmation before stopping.
   `+1 s` advances exactly `TICKS_PER_SECOND` fixed simulation ticks.
 - Below: labelled TOOLS, SPACE, AXIS and VIEW sections, plus the grid toggle.
   Toolbar sections wrap onto a new line when there is insufficient horizontal space.
@@ -123,14 +123,34 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   drawn over the image bounds that `NodePreviewWindow::drawInternal` records.
 - A right-aligned CAMERA chip on the top toolbar names the camera the scene view
   actually renders through, from `Editor::effectiveSceneViewCamera`: the live
-  player camera or editor override (`SceneViewCamera::ResolvePlayer` picks the
+  gameplay or editor camera (`SceneViewCamera::ResolvePlayer` picks the
   player). It is not inferred from the play flag. With no project, scene or player
   it shows a dim "No camera". Long names are truncated in a fixed buffer (full name
   in the tooltip); nothing allocates per frame.
+- The VIEW section holds two copy buttons, Link and Home, then the grid toggle.
+  It wraps with the other sections; see [Scene view cameras](#scene-view-cameras).
 - The bottom status bar shows the live render resolution, not the size of the
   window or the scaled image inside Scene View.
 - WarScene draws its diagnostics on a translucent dark background in the scene
   itself, so the text also stays readable outside the editor.
+
+## Scene view cameras
+
+Play shows gameplay, including split screen. Pause and Reset return to the
+editor camera. Step advances the simulation without switching views. See
+[camera ownership](cameras.md#gameplay-and-display-cameras).
+
+- While paused or stopped, the arrow buttons copy position and orientation
+  once between the editor and first gameplay camera. Between perspective
+  cameras they also copy vertical FoV and clip planes, not aspect ratio.
+- **Link** is off by default. After input, `Scene::currentPlayerPass` calls
+  `Editor::syncLinkedCameras` for the first view. During Play the editor follows
+  the first gameplay camera; otherwise the first player follows the editor.
+  Link copies position and orientation only. Reset, closing the editor and
+  changing scene turn Link off.
+- Neither action changes camera controls, targets or modes. Scene overrides
+  are read-only: the controls do not write through to the hidden base camera.
+  Scripted and target-driven cameras cannot be destinations.
 
 ## Solution Explorer cameras and docked panels
 
@@ -182,7 +202,7 @@ the [GPU resource colour-space convention](gpu-resources.md#colour-space-convent
 for the render target and sampling contract.
 
 The scene and node-preview cameras are separate; see
-[Scene loading](scene-loading.md) for the distinction between paused editor
+[Cameras](cameras.md#gameplay-and-display-cameras) for the distinction between paused editor
 and Play-mode camera selection.
 
 ## Property edits and undo

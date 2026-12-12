@@ -1425,7 +1425,7 @@ void Terrain::prepareRender(SceneGraphNode* sgn,
     const F32 triangleWidth = to_F32( TerrainTessTriangleWidth( tessParams(), renderStagePass._stage ) );
 
     const float2 SNAP_GRID_SIZE = tessParams().SnapGridSize();
-    float3 cullingEye = sgn->sceneGraph()->parentScene().playerCamera()->snapshot()._eye;
+    float3 cullingEye = sgn->sceneGraph()->parentScene().displayCamera()->snapshot()._eye;
     const float2 eyeXZ = cullingEye.xz();
 
     float2 snappedXZ = eyeXZ;

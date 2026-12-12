@@ -1092,7 +1092,7 @@ namespace Divide
 
         if ( RenderSmokeTest::CameraScriptRequested() ) [[unlikely]]
         {
-            RenderSmokeTest::UpdateCameraScript( activePlayerCount() > 0u ? playerCamera( 0u, false ) : nullptr );
+            RenderSmokeTest::UpdateCameraScript( activePlayerCount() > 0u ? displayCamera( 0u ) : nullptr );
         }
 
         const SceneGraph* sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
@@ -1116,7 +1116,7 @@ namespace Divide
         // Depth of field is a global PostFX setting, so only the camera rendering the first player drives it
         PostFX& postFX = _parent.platformContext().gfx().getRenderer().postFX();
         constexpr PlayerIndex firstPlayer = 0u;
-        const Camera* renderCamera = activePlayerCount() > firstPlayer ? playerCamera( firstPlayer, false ) : nullptr;
+        const Camera* renderCamera = activePlayerCount() > firstPlayer ? displayCamera( firstPlayer ) : nullptr;
         float2 depthOfField{};
         if ( renderCamera != nullptr && CameraAnimator::GetDepthOfField( *renderCamera, depthOfField ) )
         {
@@ -1156,7 +1156,7 @@ namespace Divide
         Scene* activeScene = activeProject()->getActiveScene();
 
         Attorney::SceneProjectManager::debugDraw( activeScene, bufferInOut, memCmdInOut );
-        platformContext().pfx().debugDraw(playerCamera()->snapshot()._eye, bufferInOut, memCmdInOut);
+        platformContext().pfx().debugDraw(displayCamera( _currentPlayerPass )->snapshot()._eye, bufferInOut, memCmdInOut);
         // Draw bounding boxes, skeletons, axis gizmo, etc.
         platformContext().gfx().debugDraw( activeScene->state()->renderState(), bufferInOut, memCmdInOut );
     }
@@ -1186,6 +1186,21 @@ namespace Divide
         return playerCamera( _currentPlayerPass, skipOverride );
     }
 
+    Camera* ProjectManager::displayCamera( const PlayerIndex idx ) const noexcept
+    {
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            if ( platformContext().hasEditor() )
+            {
+                if ( Camera* camera = platformContext().editor().editingCamera() )
+                {
+                    return camera;
+                }
+            }
+        }
+        return playerCamera( idx );
+    }
+
     void ProjectManager::currentPlayerPass( const PlayerIndex idx )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
@@ -1209,7 +1224,7 @@ namespace Divide
 
         if ( camera == nullptr )
         {
-            camera = playerCamera();
+            camera = displayCamera( _currentPlayerPass );
         }
 
         /// Root node just means a teleport to (0,0,0)

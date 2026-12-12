@@ -165,6 +165,29 @@ namespace Divide
             }
         }
 
+        [[nodiscard]] const char* CopyTooltip( const bool play, const SceneViewCamera::PoseAccess access, const bool toEditor ) noexcept
+        {
+            if ( play )
+            {
+                return "Camera copies are available while paused or stopped.";
+            }
+
+            switch ( access )
+            {
+                case SceneViewCamera::PoseAccess::WRITABLE:
+                    return toEditor ? "Copy the player's camera position, orientation and lens to the editor camera once.\nUse Link to keep them in sync."
+                                    : "Copy the editor camera's position, orientation and lens to the player's own camera once.\nUse Link to keep them in sync.";
+                case SceneViewCamera::PoseAccess::NO_CAMERA:
+                    return "There is no player camera.";
+                case SceneViewCamera::PoseAccess::OVERRIDDEN:
+                    return "The scene's gameplay camera override controls the player's camera, so it is not overwritten.";
+                case SceneViewCamera::PoseAccess::DRIVEN:
+                    return toEditor ? "The editor camera is scripted or driven by a camera track."
+                                    : "The player's camera is scripted, target-driven or driven by a camera track, so it is not overwritten.";
+            }
+            return "";
+        }
+
         // Buttons joined into one rounded pill; the selected segment is filled with the accent colour. Returns the clicked segment or -1.
         I32 SegmentedButtons( const char* id, const std::span<const char* const> labels, const std::span<const char* const> tooltips, const I32 selected )
         {
@@ -335,6 +358,7 @@ namespace Divide
 
     void SceneViewWindow::drawSimulationToolbar( const bool play )
     {
+        const Camera* effectiveCamera = Attorney::EditorSceneViewWindow::effectiveSceneViewCamera( _parent );
         const ImGuiStyle& style = ImGui::GetStyle();
         const F32 fontSize = ImGui::GetFontSize();
         const F32 rowTop = ImGui::GetCursorPosY();
@@ -436,9 +460,6 @@ namespace Divide
         ImGui::EndGroup();
         const ImVec2 playbackMax = ImGui::GetItemRectMax() - window->Pos;
 
-        // The camera the scene view is actually rendering through right now: the player's camera, or the editor
-        // camera while it overrides it. Read from the live player state rather than inferred from the play flag.
-        const Camera* effectiveCamera = Attorney::EditorSceneViewWindow::effectiveSceneViewCamera(_parent);
         const bool hasCamera = effectiveCamera != nullptr && effectiveCamera->resourceName().length() > 0u;
         const char* fullName = hasCamera ? effectiveCamera->resourceName().c_str() : "No camera";
         constexpr size_t maxShownCharacters = 28u;
@@ -609,12 +630,32 @@ namespace Divide
         const F32 viewRowTop = AlignSection(_sectionWidths[to_base(Section::TRANSFORM_RIGHT)], 1.f);
         ImGui::BeginGroup();
         GroupLabel("VIEW", rowHeight);
-        if (button(!play, ICON_FK_CAMERA_RETRO, "Copy the player's camera snapshot to the editor camera"))
+        const bool linked = Attorney::EditorSceneViewWindow::cameraLinkEnabled(_parent);
+        const auto cameras = Attorney::EditorSceneViewWindow::sceneViewCameras(_parent);
+        const auto playerToEditor = cameras.access(true);
+        const auto editorToPlayer = cameras.access(false);
+        if (button(!play && playerToEditor == SceneViewCamera::PoseAccess::WRITABLE, ICON_FK_GAMEPAD " " ICON_FK_LONG_ARROW_RIGHT " " ICON_FK_CAMERA_RETRO, CopyTooltip(play, playerToEditor, true)))
         {
-            Attorney::EditorSceneViewWindow::copyPlayerCamToEditorCam(_parent);
+            cameras.copy(true, true);
         }
         ImGui::SameLine();
-        if (button(!play, ICON_FK_HOME, "Set the editor's camera's position to (0, 0, 0) and view direction to (0, -1, 0)"))
+        if (button(!play && editorToPlayer == SceneViewCamera::PoseAccess::WRITABLE, ICON_FK_CAMERA_RETRO " " ICON_FK_LONG_ARROW_RIGHT " " ICON_FK_GAMEPAD, CopyTooltip(play, editorToPlayer, false)))
+        {
+            cameras.copy(false, true);
+        }
+        ImGui::SameLine();
+        const auto linkAccess = play ? playerToEditor : editorToPlayer;
+        const bool canLink = linkAccess == SceneViewCamera::PoseAccess::WRITABLE;
+        const char* linkTooltip = canLink ? "Link position and orientation. The first player follows the editor while editing.\nDuring Play the editor follows gameplay. Reset turns Link off."
+                                          : CopyTooltip(false, linkAccess, play);
+        PushSelectedStyle(linked);
+        if (button(linked || canLink, linked ? ICON_FK_LINK " Link###CameraLink" : ICON_FK_CHAIN_BROKEN " Link###CameraLink", linkTooltip))
+        {
+            Attorney::EditorSceneViewWindow::cameraLinkEnabled(_parent, !linked);
+        }
+        PopSelectedStyle();
+        ImGui::SameLine();
+        if (button(!play, ICON_FK_HOME, "Return the editor camera to the origin facing -Z"))
         {
             Attorney::EditorSceneViewWindow::setEditorCamLookAt(_parent, VECTOR3_ZERO, WORLD_Z_NEG_AXIS, WORLD_Y_AXIS);
         }
