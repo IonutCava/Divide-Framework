@@ -221,6 +221,8 @@ namespace Divide
         [[nodiscard]] VkImageView getImageView( const CachedImageView::Descriptor& descriptor ) const;
 
         [[nodiscard]] static VkImageAspectFlags GetAspectFlags( const TextureDescriptor& descriptor ) noexcept;
+        /// Attachment views of depth-stencil images cover both aspects; every other view (sampling, storage) reads depth only.
+        [[nodiscard]] static VkImageAspectFlags GetViewAspectFlags( const TextureDescriptor& descriptor, ImageUsage viewUsage ) noexcept;
         [[nodiscard]] static VkImageSubresourceRange GetViewSubresourceRange( TextureType targetType, const ImageSubRange& range,
                                                                              VkImageAspectFlags aspect ) noexcept;
         [[nodiscard]] static ImageUsage InitialUsage( const TextureDescriptor& descriptor ) noexcept;

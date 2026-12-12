@@ -283,7 +283,7 @@ class LightPool final : public FrameListener,
     std::array<U8, 3> _shadowSampleCounts{};
 
     mutable SharedMutex _movedSceneVolumesLock;
-    fixed_vector<MovingVolume, Config::MAX_VISIBLE_NODES, true> _movedSceneVolumes;
+    vector<MovingVolume> _movedSceneVolumes;
     ShadowMovementBatch _shadowMovementBatch;
     InterpolatingShadowCasters<fixed_vector<MovingVolume, Config::Lighting::INTERPOLATING_SHADOW_CASTERS_INLINE, true>> _interpolatingCasters;
 
