@@ -52,6 +52,7 @@ namespace Divide {
         enum class Section : U8
         {
             SIMULATION_CENTRE = 0,
+            SIMULATION_RIGHT,
             TRANSFORM_CENTRE,
             TRANSFORM_RIGHT,
             COUNT

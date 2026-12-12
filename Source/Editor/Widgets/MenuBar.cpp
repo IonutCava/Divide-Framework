@@ -731,7 +731,7 @@ namespace Divide
 
         if ( customChrome )
         {
-            const ImVec2 buttonSize( fontSize * 2.8f, barHeight );
+            const ImVec2 buttonSize( fontSize * 3.1f, barHeight );
             const auto chromeButton = [&]( const char* id, const char* glyph, const char* tooltip, const ImVec4& hoverColour, const bool danger = false )
             {
                 controlsStart -= buttonSize.x;
@@ -772,7 +772,8 @@ namespace Divide
         }
 
         ImGui::BeginDisabled( optionsOpen );
-        controlsStart = drawThemeSelector( menusEnd, controlsStart );
+        controlsStart = drawThemeSelector( menusEnd, controlsStart, customChrome );
+        controlsStart = drawUIScaleControl( menusEnd, controlsStart );
         ImGui::EndDisabled();
         if ( readOnly )
         {
@@ -973,11 +974,12 @@ namespace Divide
     }
 
     // Draws the Light/Dark/System buttons before rightLimit. Returns their left edge, or rightLimit if they don't fit.
-    F32 MenuBar::drawThemeSelector( const F32 leftLimit, const F32 rightLimit ) const
+    F32 MenuBar::drawThemeSelector( const F32 leftLimit, const F32 rightLimit, const bool hasWindowControls ) const
     {
-        const ImVec2 size( ImGui::GetFontSize() * 1.85f, ImGui::GetFrameHeight() );
-        const F32 buttonSpacing = ImGui::GetFontSize() * 0.24f;
-        const F32 controlsSpacing = ImGui::GetFontSize() * 0.8f;
+        const F32 fontSize = ImGui::GetFontSize();
+        const ImVec2 size( fontSize * 1.95f, ImGui::GetFrameHeight() );
+        const F32 buttonSpacing = fontSize * 0.55f;
+        const F32 controlsSpacing = fontSize * (hasWindowControls ? 2.4f : 0.8f);
         const F32 left = rightLimit - controlsSpacing - size.x * 3.f - buttonSpacing * 2.f;
         if ( !_isMainMenu || left < leftLimit )
         {
@@ -1032,6 +1034,70 @@ namespace Divide
             ImGui::SetItemTooltip( "%s", theme._tooltip );
             buttonX += size.x + buttonSpacing;
         }
+        if ( hasWindowControls )
+        {
+            const F32 dividerX = rightLimit - controlsSpacing * 0.5f;
+            const F32 dividerPad = size.y * 0.15f;
+            drawList->AddLine( ImVec2( dividerX, top + dividerPad ),
+                               ImVec2( dividerX, top + size.y - dividerPad ),
+                               ImGui::GetColorU32( ImGuiCol_Separator ) );
+        }
+        return left;
+    }
+
+    F32 MenuBar::drawUIScaleControl( const F32 leftLimit, const F32 rightLimit ) const
+    {
+        constexpr const char* label = "Scale";
+        const F32 fontSize = ImGui::GetFontSize();
+        const F32 frameHeight = ImGui::GetFrameHeight();
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const ImVec2 labelSize = ImGui::CalcTextSize( label );
+        const F32 labelGap = fontSize * 0.6f;
+        const F32 comboWidth = ImGui::CalcTextSize( "200%" ).x + style.FramePadding.x * 2.f + frameHeight;
+        const F32 groupGap = fontSize * 2.4f;
+        const F32 left = rightLimit - groupGap - labelSize.x - labelGap - comboWidth;
+        if ( !_isMainMenu || left < leftLimit )
+        {
+            return rightLimit;
+        }
+
+        Editor& editor = _context.editor();
+        const I32 current = Attorney::EditorMenuBar::getUIScalePercent( editor );
+        const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
+        const F32 top = bar.Min.y + (bar.GetHeight() - frameHeight) * 0.5f;
+        const F32 labelTop = bar.Min.y + (bar.GetHeight() - labelSize.y) * 0.5f;
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+
+        drawList->AddText( ImVec2( left, labelTop ), ImGui::GetColorU32( ImGuiCol_Text ), label );
+
+        char preview[16]{};
+        FormatInto( preview, "{}%", current );
+
+        ImGui::SetCursorScreenPos( ImVec2( left + labelSize.x + labelGap, top ) );
+        ImGui::SetNextItemWidth( comboWidth );
+        if ( ImGui::BeginCombo( "##UIScale", preview, ImGuiComboFlags_HeightLarge ) )
+        {
+            for ( size_t i = 0u; i < EditorUIScale::PRESETS.size(); ++i )
+            {
+                const bool selected = current == EditorUIScale::PRESETS[i];
+                if ( ImGui::Selectable( EditorUIScale::PRESET_LABELS[i], selected ) )
+                {
+                    Attorney::EditorMenuBar::setUIScalePercent( editor, EditorUIScale::PRESETS[i] );
+                }
+                if ( selected )
+                {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SetItemTooltip( "UI scale" );
+
+        const F32 dividerX = rightLimit - groupGap * 0.5f;
+        const F32 dividerPad = frameHeight * 0.15f;
+        drawList->AddLine( ImVec2( dividerX, top + dividerPad ),
+                           ImVec2( dividerX, top + frameHeight - dividerPad ),
+                           ImGui::GetColorU32( ImGuiCol_Separator ) );
         return left;
     }
 

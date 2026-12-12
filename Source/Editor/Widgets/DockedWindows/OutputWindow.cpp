@@ -64,17 +64,28 @@ namespace Divide
         _scrollToBottom = true;
     }
 
+    void OutputWindow::backgroundUpdateInternal()
+    {
+        if ( g_pendingLog.drain( []( const OutputLogQueue::Entry& entry )
+        {
+            g_log[g_writeIndex++ % g_maxLogEntries] = entry;
+        } ) > 0u )
+        {
+            _scrollToButtomReset = true;
+        }
+    }
+
     void OutputWindow::drawInternal()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
-        if (g_pendingLog.drain([](const OutputLogQueue::Entry& entry)
-        {
-            g_log[g_writeIndex++ % g_maxLogEntries] = entry;
-        }) > 0u)
+        // The window is not drawn while hidden behind another tab or collapsed. When it shows again, jump to the newest lines.
+        const I32 frame = ImGui::GetFrameCount();
+        if ( _lastDrawnFrame < 0 || frame - _lastDrawnFrame > 1 )
         {
             _scrollToButtomReset = true;
         }
+        _lastDrawnFrame = frame;
 
         static bool infoFlag = true;
         static bool warningFlag = true;
@@ -119,7 +130,20 @@ namespace Divide
         }
         ImGui::PopStyleVar();
         ImGuiWindow* window = ImGui::GetCurrentWindow();
-        ImGui::SameLine( window->SizeFull.x - 200 );
+        {
+            const ImGuiStyle& style = ImGui::GetStyle();
+            const F32 buttonsWidth = ImGui::CalcTextSize( "Clear" ).x + ImGui::CalcTextSize( "Copy" ).x + style.FramePadding.x * 4.f + style.ItemSpacing.x;
+            const F32 rightEdge = window->ContentRegionRect.Max.x - window->Pos.x;
+            const F32 prevItemRight = ImGui::GetItemRectMax().x - window->Pos.x;
+            if ( rightEdge - buttonsWidth > prevItemRight + style.ItemSpacing.x )
+            {
+                ImGui::SameLine( rightEdge - buttonsWidth );
+            }
+            else
+            {
+                ImGui::SameLine();
+            }
+        }
         if ( ImGui::SmallButton( "Clear" ) )
         {
             clearLog();
@@ -276,7 +300,18 @@ namespace Divide
         }
         {
             bool tooltip = false;
-            ImGui::SameLine( window->SizeFull.x - 125 );
+            const ImGuiStyle& style = ImGui::GetStyle();
+            const F32 autoScrollWidth = ImGui::CalcTextSize( ICON_FK_ARROW_CIRCLE_DOWN ).x + ImGui::GetFrameHeight() + style.ItemSpacing.x;
+            const F32 rightEdge = window->ContentRegionRect.Max.x - window->Pos.x;
+            const F32 prevItemRight = ImGui::GetItemRectMax().x - window->Pos.x;
+            if ( rightEdge - autoScrollWidth > prevItemRight + style.ItemSpacing.x )
+            {
+                ImGui::SameLine( rightEdge - autoScrollWidth );
+            }
+            else
+            {
+                ImGui::SameLine();
+            }
             ImGui::Text( ICON_FK_ARROW_CIRCLE_DOWN ); tooltip = tooltip || ImGui::IsItemHovered();
             ImGui::SameLine();
             ImGui::PushID( ICON_FK_ARROW_CIRCLE_DOWN"_ID" );

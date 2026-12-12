@@ -38,7 +38,9 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   `Config::TARGET_FRAME_RATE` frame budget: green up to half of it, amber at three
   quarters, red once it is spent. `CPU` is the wall-clock time of the whole frame, so
   it includes waits for presentation, the frame cap and the GPU. `GPU` is the
-  render backend's most recent timestamp measurement. The colours show which
+  render backend's most recent completed frame timing. OpenGL runs its
+  nonblocking elapsed-time query independently of detailed performance
+  statistics. Pending samples retain the last reading. The colours show which
   measurements cross the budget. CPU elapsed time alone cannot distinguish CPU work
   from a wait. Each number is right-aligned in a slot sized from the widest digit.
 - When the main window is windowed without an operating system title bar it also
@@ -81,6 +83,19 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   theme, so changing theme or monitor never compounds the scale. Fonts load at their
   base size; Dear ImGui rasterises them on demand at the scaled size. The gizmo context
   shares the font atlas and gets the same `FontScaleDpi`.
+- UI scale: a user percentage (`EditorUIScale::MIN_PERCENT` 75 to `MAX_PERCENT` 200,
+  default 100, with discrete steps in `EditorUIScale::PRESETS`) sits left of the theme
+  buttons in the menu bar as a labelled `"Scale"` preset dropdown separated from the
+  theme selector by a vertical divider and wider gap, and also appears in Editor Options
+  with a Reset button. The effective `FontScaleDpi` is `monitorDPI * percent / 100`
+  (`EditorUIScale::EffectiveScale`), always applied through `Editor::applyUIScale` ->
+  `Util::ApplyEditorTheme`, which rebuilds from the unscaled theme, so DPI, theme and
+  user scale never compound. The title-bar control hides itself when the title band is
+  too narrow. `Editor.xml` stores it as `uiScalePercent`; missing or out-of-range values
+  clamp to the range (default 100), and valid non-preset percentages display as-is.
+  Options Defaults reset it; Cancel undoes it.
+  Monitor DPI changes (`Platform_OnChangedViewport`) are queued and applied before
+  the next frame.
 - `Util::ThemeColours` provides accent, playing (green), paused (amber) and
   danger (red) colours with separate shades for light and dark surfaces.
 - Dialog buttons use `Util::CancelButton` (red: Cancel, No) and `Util::ConfirmButton`
@@ -98,6 +113,28 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   Toolbar sections wrap onto a new line when there is insufficient horizontal space.
 - The viewport has a border in the selected palette's playing or paused colour,
   drawn over the image bounds that `NodePreviewWindow::drawInternal` records.
+- A right-aligned CAMERA chip on the top toolbar names the camera the scene view
+  actually renders through, from `Editor::effectiveSceneViewCamera`: the live
+  player camera or editor override (`SceneViewCamera::ResolvePlayer` picks the
+  player). It is not inferred from the play flag. With no project, scene or player
+  it shows a dim "No camera". Long names are truncated in a fixed buffer (full name
+  in the tooltip); nothing allocates per frame.
+- The bottom status bar shows the live render resolution, not the size of the
+  window or the scaled image inside Scene View.
+
+## Solution Explorer cameras and docked panels
+
+- The Solution Explorer lists existing camera shortcuts under a collapsible
+  "Cameras (n)" tree node, open by default. It is UI-only: no scene graph or
+  camera ownership change. The existing name filter still applies (the group is hidden
+  when nothing matches) and the selected camera is highlighted; selection is unchanged.
+- `OutputWindow::backgroundUpdateInternal` drains the log queue every frame even when
+  the window is hidden behind another tab. The Content Explorer drops its unused child
+  menu bars and sizes file columns from the available width to save space.
+- While playing, `Editor::onKeyInternal` forwards keys to ImGui and consumes them only
+  for text input, visible nav focus or Options; the gizmo and undo shortcuts stay
+  gated on the simulation being paused. Key releases follow the consumption decision
+  made for their corresponding press.
 
 ## Sliders in a changing layout
 
@@ -118,6 +155,11 @@ headless teardown.
 Keep ImGui window identities stable and separate from any changing title text.
 Respect saved docking and selection state; initialization should not keep
 overriding later user choices.
+
+When no saved ImGui window settings exist, the initial dockspace places Content
+Explorer and Application Output in a shared bottom dock occupying ~13.5% of the
+workspace (half the previous height); the shipped `imgui.ini` also halves the
+initial bottom split height. Existing user-saved layouts are not rebuilt.
 
 Scene View displays the composited game frame, including the in-game GUI; see
 the [GPU resource colour-space convention](gpu-resources.md#colour-space-convention)
@@ -169,4 +211,16 @@ than `OutputLogQueue::MAX_TEXT_LENGTH` characters are cut and end with
 `OutputLogQueue::TRUNCATION_MARKER`, plus the original trailing newline;
 `console.log` and `errors.log` keep the full text.
 The Solution Explorer plots the history of rolling frame-time averages in a
-fixed-size ring.
+fixed-size ring. The Limit FPS checkbox and slider sit directly below the
+histogram and remain available when Performance Stats is collapsed.
+
+Performance Stats uses the same stage mapping for the headings, current and
+peak draw calls, and visible nodes. Node Preview has its own column.
+The pencil counts recorded draw commands for the stage, before backend
+submission. The eye counts render-bin entries for the last view of that stage,
+before GPU occlusion culling. Neither is a unique scene-object count.
+
+The FPS limit applies to the entire main loop. A positive limit waits for the
+remaining time in the current frame using SDL's monotonic clock. Over-budget
+frames incur no wait. Zero or a negative value disables the cap. The title
+reports a rolling average over 120 frames, so changes take time to settle.

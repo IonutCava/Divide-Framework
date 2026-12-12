@@ -231,6 +231,7 @@ void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTim
 
 void Kernel::onLoop()
 {
+    const U64 frameStartNS = SDL_GetTicksNS();
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
 
     {
@@ -546,20 +547,15 @@ void Kernel::onLoop()
         Memory::OnFrameEnd();
     }
 
-    // Cap FPS
     const I16 frameLimit = _platformContext.config().runtime.frameRateLimit;
-    if (frameLimit > 0)
+    if ( frameLimit > 0 )
     {
-        const F32 elapsedMS = Time::MicrosecondsToMilliseconds<F32>(_appLoopTimerMain.get());
-        const F32 deltaMilliseconds = std::floor(elapsedMS - (elapsedMS * 0.015f));
-        const F32 targetFrameTime = 1000.0f / frameLimit;
-
-        if (deltaMilliseconds < targetFrameTime)
+        constexpr U64 secondNS = Time::SecondsToNanoseconds<U64>( 1u );
+        const U64 targetNS = secondNS / to_U64( frameLimit );
+        const U64 elapsedNS = SDL_GetTicksNS() - frameStartNS;
+        if ( elapsedNS < targetNS )
         {
-            //Sleep the remaining frame time 
-            SetThreadPriority(ThreadPriority::ABOVE_NORMAL);
-            std::this_thread::sleep_for(std::chrono::milliseconds(to_I32(targetFrameTime - deltaMilliseconds)));
-            SetThreadPriority(ThreadPriority::NORMAL);
+            SDL_DelayPrecise( targetNS - elapsedNS );
         }
     }
 }

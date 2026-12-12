@@ -141,3 +141,21 @@ entry per mode. Nothing is allocated per frame.
 - Only Windows has been tested at runtime. The X11, Wayland and macOS paths
   follow SDL's documented asynchronous behavior and are covered by the type
   reconciliation above.
+
+## Render resolution changes
+
+Resolution steps select the adjacent distinct resolution by pixel count on the current display,
+breaking ties by width. Only advertised sizes participate. The first and last
+sizes do not wrap. Perspective cameras retain their horizontal field of view
+and clipping planes, including paused editor and node preview cameras.
+Orthographic bounds stay unchanged. The presentation viewport fits the render
+aspect inside the drawable in pixels, centred to within one pixel. Editor input
+maps directly from the displayed scene rectangle. These calculations allocate
+nothing and run on size changes or input events.
+
+On OpenGL, framebuffer recreation invalidates each attachment at its actual
+binding index and resets the cached draw policy to match the disabled draw
+buffers. The next pass must restore its colour writes even if it requests the
+same mask as before the resize. To check this, pause WarScene, step down and
+back up with Ctrl +/−, and verify that the scene remains visible at both sizes.
+Successful presents alone cannot detect a black scene texture.

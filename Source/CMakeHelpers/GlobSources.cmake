@@ -78,6 +78,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/PlatformContextComponent.h
                          Core/Headers/PoolHandle.h
                          Core/Headers/Profiler.h
+                         Core/Headers/RenderResolution.h
                          Core/Headers/RenderSmokeTest.h
                          Core/Headers/RingBuffer.h
                          Core/Headers/SmokeCameraScript.h

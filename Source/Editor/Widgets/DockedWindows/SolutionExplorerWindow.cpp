@@ -56,7 +56,8 @@ namespace Divide {
 
         constexpr ImGuiTreeNodeFlags node_flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_SpanAvailWidth;
         if (_filter.PassFilter(camera->resourceName().c_str())) {
-            if (ImGui::TreeNodeEx((void*)(intptr_t)camera->getGUID(), node_flags, "%s %s", ICON_FK_CAMERA, camera->resourceName().c_str())) {
+            const bool selected = Attorney::EditorSolutionExplorerWindow::getSelectedCamera(_parent) == camera;
+            if (ImGui::TreeNodeEx((void*)(intptr_t)camera->getGUID(), selected ? (node_flags | ImGuiTreeNodeFlags_Selected) : node_flags, "%s %s", ICON_FK_CAMERA, camera->resourceName().c_str())) {
                 if (ImGui::IsItemClicked()) {
                     if (projectManager->resetSelection(0, false)) {
                         if (Attorney::EditorSolutionExplorerWindow::getSelectedCamera(_parent) == camera) {
@@ -322,20 +323,45 @@ namespace Divide {
             {
 
                 ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, ImGui::GetFontSize() * 3); // Increase spacing to differentiate leaves from expanded contents.
-                printCameraNode(projectManager, _parent.editorCamera());
-                printCameraNode(projectManager, _parent.nodePreviewCamera());
+
+                // UI-only group: the cameras are not scene graph nodes and the group never changes the scene graph.
+                std::array<Camera*, 2u + Config::MAX_LOCAL_PLAYER_COUNT> cameras{};
+                size_t cameraCount = 0u;
+                size_t visibleCameraCount = 0u;
+                const auto addCamera = [&](Camera* camera)
+                {
+                    if (camera != nullptr)
+                    {
+                        cameras[cameraCount++] = camera;
+                        visibleCameraCount += _filter.PassFilter(camera->resourceName().c_str()) ? 1u : 0u;
+                    }
+                };
+                addCamera(_parent.editorCamera());
+                addCamera(_parent.nodePreviewCamera());
                 for (PlayerIndex i = 0; i < static_cast<PlayerIndex>(Config::MAX_LOCAL_PLAYER_COUNT); ++i)
                 {
-                    printCameraNode(projectManager, Attorney::ProjectManagerCameraAccessor::playerCamera(projectManager, i, true));
+                    addCamera(Attorney::ProjectManagerCameraAccessor::playerCamera(projectManager, i, true));
+                }
+
+                if (visibleCameraCount > 0u)
+                {
+                    if (ImGui::TreeNodeEx("##CamerasGroup", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth, "%s Cameras (%zu)", ICON_FK_CAMERA, cameraCount))
+                    {
+                        for (size_t i = 0u; i < cameraCount; ++i)
+                        {
+                            printCameraNode(projectManager, cameras[i]);
+                        }
+                        ImGui::TreePop();
+                    }
                 }
                 {
                     PROFILE_SCOPE("Print SceneGraph", Profiler::Category::GUI);
                     SceneGraphNode* root = activeScene->sceneGraph()->getRoot();
                     printSceneGraphNode(projectManager, root, 0, true, false, modifierPressed);
                 }
+                ImGui::PopStyleVar();
             }
 
-            ImGui::PopStyleVar();
             ImGui::TreePop();
         }
 
@@ -383,31 +409,32 @@ namespace Divide {
         }
         ImGui::PopItemWidth();
 
+        I32 fpsLimit = to_I32(context().config().runtime.frameRateLimit);
+        bool limit = fpsLimit > 0;
+        if (ImGui::Checkbox("Limit FPS", &limit))
+        {
+            context().config().runtime.frameRateLimit = limit ? 120 : 0;
+            context().config().changed(true);
+        }
+        if (!limit)
+        {
+            ImGui::BeginDisabled();
+        }
+        if (ImGui::SliderInt("FPS limit", &fpsLimit, 10, 320))
+        {
+            context().config().runtime.frameRateLimit = to_I16(fpsLimit);
+            context().config().changed(true);
+        }
+        if (!limit)
+        {
+            ImGui::EndDisabled();
+        }
+
         // True only while this panel is the one that turned GPU stats on, so collapsing it never disables stats requested elsewhere.
         static bool s_panelEnabledPerformanceStats = false;
         static U32 s_maxLocksInFlight = 0u;
         if (ImGui::CollapsingHeader(ICON_FK_TACHOMETER" Performance Stats"))
         {
-            I32 fpsLimit = to_I32(context().config().runtime.frameRateLimit);
-            bool limit = fpsLimit > 0;
-            if (ImGui::Checkbox("Limit FPS", &limit))
-            {
-                context().config().runtime.frameRateLimit = limit ? 120 : 0;
-                context().config().changed(true);
-            }
-            if (!limit)
-            {
-                ImGui::BeginDisabled();
-            }
-            if (ImGui::SliderInt("FPS limit", &fpsLimit, 10, 320))
-            {
-                context().config().runtime.frameRateLimit = to_I16(fpsLimit);
-                context().config().changed(true);
-            }
-            if (!limit)
-            {
-                ImGui::EndDisabled();
-            }
             PROFILE_SCOPE("Get/Print Performance Stats", Profiler::Category::GUI);
             if (!context().gfx().queryPerformanceStats())
             {
@@ -416,12 +443,33 @@ namespace Divide {
             }
             const auto& rpm = _context.kernel().renderPassManager();
 
-            static std::array<I32, to_base(RenderStage::COUNT)> maxDrawCallCount{};
-            static std::array<I32, to_base(RenderStage::COUNT)> crtDrawCallCount{};
-            for (U8 i = 0u; i < to_base(RenderStage::COUNT); ++i)
+            struct StageColumn
             {
-                crtDrawCallCount[i] = rpm->drawCallCount(static_cast<RenderStage>(i));
-            }
+                RenderStage stage;
+                const char* label;
+            };
+            static constexpr StageColumn columns[] = {
+                { RenderStage::DISPLAY, "Display" },
+                { RenderStage::SHADOW, "Shadows" },
+                { RenderStage::REFLECTION, "Reflections" },
+                { RenderStage::REFRACTION, "Refractions" },
+                { RenderStage::NODE_PREVIEW, "Preview" }
+            };
+            static_assert( std::size( columns ) == to_base( RenderStage::COUNT ) );
+            static_assert( []()
+            {
+                std::array<bool, std::size( columns )> seen{};
+                for ( const auto& column : columns )
+                {
+                    if ( std::exchange( seen[to_base( column.stage )], true ) )
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }(), "Each render stage must appear exactly once in Performance Stats" );
+
+            static std::array<I32, std::size( columns )> maxDrawCallCount{};
 
             static PerformanceMetrics perfMetrics{};
 
@@ -456,14 +504,16 @@ namespace Divide {
             }
 
             ImGui::NewLine();
-            ImGui::Columns(to_base(RenderStage::COUNT) + 1u, "draw_call_columns");
+            ImGui::Columns( to_I32( std::size( columns ) + 1u ), "draw_call_columns" );
             ImGui::Separator();
 
-            ImGui::Text("Data");        ImGui::NextColumn();
-            ImGui::Text("Display");     ImGui::NextColumn();
-            ImGui::Text("Shadows");     ImGui::NextColumn();
-            ImGui::Text("Reflections"); ImGui::NextColumn();
-            ImGui::Text("Refractions"); ImGui::NextColumn();
+            ImGui::TextUnformatted( "Data" );
+            ImGui::NextColumn();
+            for ( const auto& column : columns )
+            {
+                ImGui::TextUnformatted( column.label );
+                ImGui::NextColumn();
+            }
             ImGui::Separator();
 
             static bool maxCalls = false;
@@ -477,7 +527,7 @@ namespace Divide {
             }
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip("Draw Calls. Click to toggle between Max Calls and Current Calls"); 
+                ImGui::SetTooltip( "Recorded draw commands for this stage. Click to toggle current and peak counts." );
             }
             if (ImGui::IsItemClicked())
             {
@@ -485,33 +535,29 @@ namespace Divide {
             }
             ImGui::NextColumn();
 
-            for (U8 i = 0u; i < to_base(RenderStage::COUNT); ++i)
+            for ( const auto& column : columns )
             {
-                ImGui::Text("%d", maxCalls ? maxDrawCallCount[i] : crtDrawCallCount[i]);
-                if (ImGui::IsItemHovered())
-                { 
-                    if (maxCalls)
-                    {
-                        ImGui::SetTooltip("Current calls: %d", crtDrawCallCount[i]);
-                    }
-                    else
-                    {
-                        ImGui::SetTooltip("Max calls: %d", maxDrawCallCount[i]); 
-                    }
+                const I32 current = rpm->drawCallCount( column.stage );
+                I32& peak = maxDrawCallCount[to_base( column.stage )];
+                peak = std::max( current, peak );
+                ImGui::Text( "%d", maxCalls ? peak : current );
+                if ( ImGui::IsItemHovered() )
+                {
+                    ImGui::SetTooltip( maxCalls ? "Current calls: %d" : "Max calls: %d", maxCalls ? current : peak );
                 }
                 ImGui::NextColumn();
             }
-  
+
             ImGui::Text(ICON_FK_EYE);
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip("Visible Nodes");
+                ImGui::SetTooltip( "Render-bin entries for the last view of each stage, before GPU occlusion culling." );
             }
             ImGui::NextColumn();
 
-            for (U8 i = 0u; i < to_base(RenderStage::COUNT); ++i)
+            for ( const auto& column : columns )
             {
-                ImGui::Text("%d", rpm->getLastTotalBinSize(static_cast<RenderStage>(i)));
+                ImGui::Text( "%u", rpm->getLastTotalBinSize( column.stage ) );
                 ImGui::NextColumn();
             }
 
@@ -574,10 +620,6 @@ namespace Divide {
             ImGui::NewLine();
             ImGui::Separator();
             ImGui::NewLine();
-            for (U8 i = 0u; i < to_base(RenderStage::COUNT); ++i)
-            {
-                maxDrawCallCount[i] = std::max(rpm->drawCallCount(static_cast<RenderStage>(i)), maxDrawCallCount[i]);
-            }
         }
         else
         {

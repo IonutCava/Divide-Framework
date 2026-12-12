@@ -349,4 +349,75 @@ namespace Divide
         CHECK( Util::FieldValueUnchanged( 3, 3 ) );
         CHECK_FALSE( Util::FieldValueUnchanged( 3, 4 ) );
     }
+
+    TEST_CASE( "UI scale clamps to its range and never compounds with monitor scale", "[editor]" )
+    {
+        CHECK( EditorUIScale::ClampPercent( 10 ) == EditorUIScale::MIN_PERCENT );
+        CHECK( EditorUIScale::ClampPercent( 999 ) == EditorUIScale::MAX_PERCENT );
+        CHECK( EditorUIScale::ClampPercent( 100 ) == 100 );
+        CHECK( EditorUIScale::DEFAULT_PERCENT == 100 );
+        CHECK( EditorUIScale::MIN_PERCENT == 75 );
+        CHECK( EditorUIScale::MAX_PERCENT == 200 );
+
+        CHECK( EditorUIScale::EffectiveScale( 1.f, 100 ) == Catch::Approx( 1.f ) );
+        CHECK( EditorUIScale::EffectiveScale( 1.5f, 100 ) == Catch::Approx( 1.5f ) );
+        CHECK( EditorUIScale::EffectiveScale( 1.5f, 150 ) == Catch::Approx( 2.25f ) );
+        CHECK( EditorUIScale::EffectiveScale( 2.f, 75 ) == Catch::Approx( 1.5f ) );
+        CHECK( EditorUIScale::EffectiveScale( 1.f, 500 ) == Catch::Approx( 2.f ) );
+        // Same inputs, same result: the value is derived, not accumulated.
+        CHECK( EditorUIScale::EffectiveScale( 1.25f, 120 ) == EditorUIScale::EffectiveScale( 1.25f, 120 ) );
+        // Invalid monitor scales fall back to 1.
+        CHECK( EditorUIScale::EffectiveScale( 0.f, 100 ) == Catch::Approx( 1.f ) );
+        CHECK( EditorUIScale::EffectiveScale( -2.f, 100 ) == Catch::Approx( 1.f ) );
+        CHECK( EditorUIScale::EffectiveScale( std::numeric_limits<F32>::quiet_NaN(), 100 ) == Catch::Approx( 1.f ) );
+        CHECK( EditorUIScale::EffectiveScale( std::numeric_limits<F32>::infinity(), 100 ) == Catch::Approx( 1.f ) );
+
+        // Presets are strictly ascending, span [MIN_PERCENT, MAX_PERCENT], include DEFAULT_PERCENT, and match their labels.
+        bool sawDefault = false;
+        for ( size_t i = 0u; i < EditorUIScale::PRESETS.size(); ++i )
+        {
+            if ( i > 0u )
+            {
+                CHECK( EditorUIScale::PRESETS[i] > EditorUIScale::PRESETS[i - 1u] );
+            }
+            if ( EditorUIScale::PRESETS[i] == EditorUIScale::DEFAULT_PERCENT )
+            {
+                sawDefault = true;
+            }
+            CHECK( std::string( EditorUIScale::PRESET_LABELS[i] ) == std::to_string( EditorUIScale::PRESETS[i] ) + "%" );
+        }
+        CHECK( sawDefault );
+    }
+
+    TEST_CASE( "Scene view camera resolves only a live player", "[editor]" )
+    {
+        CHECK( SceneViewCamera::ResolvePlayer( 0u, 0u ) == SceneViewCamera::NO_PLAYER );
+        CHECK( SceneViewCamera::ResolvePlayer( 1u, 0u ) == 0 );
+        CHECK( SceneViewCamera::ResolvePlayer( 2u, 1u ) == 1 );
+        CHECK( SceneViewCamera::ResolvePlayer( 1u, 1u ) == SceneViewCamera::NO_PLAYER );
+        CHECK( SceneViewCamera::ResolvePlayer( 1u, 200u ) == SceneViewCamera::NO_PLAYER );
+    }
+
+    TEST_CASE( "Editor key routing keeps press and release together across focus changes", "[editor][input]" )
+    {
+        EditorKeyRouting routing;
+        constexpr U8 key = 17u;
+        CHECK_FALSE( routing.route(key, true, false) );
+        CHECK_FALSE( routing.route(key, true, true) );
+        CHECK_FALSE( routing.route(key, false, true) );
+        CHECK( routing.route(key, true, true) );
+        CHECK( routing.consumedPress(key) );
+        CHECK( routing.route(key, false, false) );
+        CHECK_FALSE( routing.consumedPress(key) );
+        CHECK_FALSE( routing.route(key, true, false) );
+        CHECK_FALSE( routing.route(key, false, false) );
+
+        // An unconsumed press forwarded to ImGui still tracks the forwarded state until released.
+        routing.markForwarded(key);
+        CHECK_FALSE( routing.route(key, true, false) );
+        CHECK_FALSE( routing.consumedPress(key) );
+        CHECK( routing.forwardedPress(key) );
+        CHECK_FALSE( routing.route(key, false, false) );
+        CHECK_FALSE( routing.forwardedPress(key) );
+    }
 }

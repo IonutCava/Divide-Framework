@@ -4,6 +4,8 @@
 
 #include "Core/Headers/PlatformContext.h"
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/Utils.h"
+#include "Platform/Video/Headers/GFXDevice.h"
 
 #include <imgui_internal.h>
 
@@ -34,16 +36,31 @@ void StatusBar::draw(const bool readOnly) const
                 const Message& frontMsg = _messages.front();
                 if (!frontMsg._text.empty()) {
                     if (frontMsg._error) {
-                        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255, 50, 0, 255));
+                        ImGui::PushStyleColor(ImGuiCol_Text, Util::ThemeColours::Current()._danger);
                     }
 
-                    ImGui::Text(frontMsg._text.c_str());
+                    ImGui::TextUnformatted(frontMsg._text.c_str(), frontMsg._text.c_str() + frontMsg._text.length());
 
                     if (frontMsg._error) {
                         ImGui::PopStyleColor();
                     }
                 }
             }
+
+            const vec2<U16> renderRes = _context.gfx().renderingResolution();
+            char resBuffer[32];
+            const auto resResult = std::format_to_n(resBuffer, sizeof(resBuffer) - 1u, "Render: {}x{}", renderRes.width, renderRes.height);
+            *resResult.out = '\0';
+            const F32 resWidth = ImGui::CalcTextSize(resBuffer, resResult.out).x;
+            const F32 availWidth = ImGui::GetContentRegionAvail().x;
+            if (availWidth > resWidth)
+            {
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (availWidth - resWidth));
+            }
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            ImGui::TextUnformatted(resBuffer, resResult.out);
+            ImGui::PopStyleColor();
+
             ImGui::EndMenuBar();
         }
         ImGui::End();

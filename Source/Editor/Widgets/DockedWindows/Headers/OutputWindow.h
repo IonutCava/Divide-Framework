@@ -44,6 +44,7 @@ class OutputWindow final : public DockedWindow {
         ~OutputWindow() override;
 
         void drawInternal() override;
+        void backgroundUpdateInternal() override;
         static void PrintText(const Console::OutputEntry& entry);
         static I32 TextEditCallback(const ImGuiInputTextCallbackData* data) noexcept;
 
@@ -56,6 +57,7 @@ class OutputWindow final : public DockedWindow {
 
         bool _scrollToBottom = true;
         bool _scrollToButtomReset = false;
+        I32 _lastDrawnFrame = -1;
         char _inputBuf[256];
         ImGuiTextFilter _filter;
 };

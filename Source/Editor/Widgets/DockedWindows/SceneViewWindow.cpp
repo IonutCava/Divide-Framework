@@ -11,6 +11,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
+#include "Rendering/Camera/Headers/Camera.h"
 
 #include <imgui_internal.h>
 #include <IconsForkAwesome.h>
@@ -429,7 +430,33 @@ namespace Divide
         ImGui::EndGroup();
         _sectionWidths[to_base(Section::SIMULATION_CENTRE)] = ImGui::GetItemRectSize().x;
 
-        ImGui::SetCursorPosY(playbackRowTop + rowHeight + style.ItemSpacing.y);
+        // The camera the scene view is actually rendering through right now: the player's camera, or the editor
+        // camera while it overrides it. Read from the live player state rather than inferred from the play flag.
+        const Camera* effectiveCamera = Attorney::EditorSceneViewWindow::effectiveSceneViewCamera(_parent);
+        const bool hasCamera = effectiveCamera != nullptr && effectiveCamera->resourceName().length() > 0u;
+        const char* fullName = hasCamera ? effectiveCamera->resourceName().c_str() : "No camera";
+        constexpr size_t maxShownCharacters = 28u;
+        std::array<char, maxShownCharacters + 4u> shownName{};
+        if (std::strlen(fullName) > maxShownCharacters)
+        {
+            std::memcpy(shownName.data(), fullName, maxShownCharacters - 3u);
+            std::memcpy(shownName.data() + maxShownCharacters - 3u, "...", 4u);
+        }
+        else
+        {
+            std::memcpy(shownName.data(), fullName, std::strlen(fullName) + 1u);
+        }
+
+        const F32 cameraRowTop = AlignSection(_sectionWidths[to_base(Section::SIMULATION_RIGHT)], 1.f);
+        ImGui::BeginGroup();
+        GroupLabel("CAMERA", rowHeight);
+        CentreOnRow(cameraRowTop, rowHeight, fontSize * 1.6f);
+        StateChip(shownName.data(), hasCamera ? Util::ThemeColours::Current()._accent : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), fontSize * 1.6f);
+        ImGui::EndGroup();
+        _sectionWidths[to_base(Section::SIMULATION_RIGHT)] = ImGui::GetItemRectSize().x;
+        ItemTooltip(fullName);
+
+        ImGui::SetCursorPosY(std::max(playbackRowTop, cameraRowTop) + rowHeight + style.ItemSpacing.y);
     }
 
     void SceneViewWindow::drawTransformToolbar( const bool play )

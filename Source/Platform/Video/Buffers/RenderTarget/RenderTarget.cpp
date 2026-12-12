@@ -57,38 +57,40 @@ bool RenderTarget::create()
 
     const auto updateAttachment = [&](const RTAttachmentDescriptor& attDesc)
     {
-        bool printWarning = false;
-
-        RTAttachment* att = nullptr;
+        U32 slotIdx = 0u;
         switch (attDesc._type)
         {
             case RTAttachmentType::DEPTH:
             case RTAttachmentType::DEPTH_STENCIL:
             {
                 DIVIDE_ASSERT(attDesc._slot == RTColourAttachmentSlot::SLOT_0 );
-                printWarning = _attachments[RT_DEPTH_ATTACHMENT_IDX] != nullptr;
-                _attachments[RT_DEPTH_ATTACHMENT_IDX] = std::make_unique<RTAttachment>(*this, attDesc);
-                att = _attachments[RT_DEPTH_ATTACHMENT_IDX].get();
+                slotIdx = RT_DEPTH_ATTACHMENT_IDX;
             } break;
             case RTAttachmentType::COLOUR:
             {
-                printWarning = _attachments[to_base(attDesc._slot)] != nullptr;
-                _attachments[to_base(attDesc._slot)] = std::make_unique<RTAttachment>(*this, attDesc);
-                att = _attachments[to_base(attDesc._slot)].get();
+                slotIdx = to_U32(attDesc._slot);
             } break;
             default:
                 DIVIDE_UNEXPECTED_CALL();
         };
 
-        if (printWarning)
+        // Reuse existing RTAttachment slots in place so render targets that share attachments via
+        // ExternalRTAttachmentDescriptor (e.g. OIT referencing SCREEN) keep valid pointers across resize().
+        RTAttachment_uptr& slot = _attachments[slotIdx];
+        if (slot != nullptr)
         {
             Console::d_printfn(LOCALE_STR("WARNING_REPLACING_RT_ATTACHMENT"), getGUID(), getAttachmentName(attDesc._type), to_base(attDesc._slot));
+            slot->reset(attDesc);
+        }
+        else
+        {
+            slot = std::make_unique<RTAttachment>(*this, attDesc);
         }
 
-        return att;
+        return slot.get();
     };
 
-    for (InternalRTAttachmentDescriptor& attDesc : _descriptor._attachments)
+    for (const InternalRTAttachmentDescriptor& attDesc : _descriptor._attachments)
     {
         RTAttachment* att = updateAttachment(attDesc);
 
@@ -97,30 +99,14 @@ bool RenderTarget::create()
                                                   getAttachmentName(attDesc._type),
                                                   to_base(attDesc._slot),
                                                   getGUID());
-        AddImageUsageFlag( attDesc._texDescriptor, attDesc._type == RTAttachmentType::COLOUR
-                                                                ? ImageUsage::RT_COLOUR_ATTACHMENT
-                                                                : attDesc._type == RTAttachmentType::DEPTH_STENCIL
-                                                                                 ? ImageUsage::RT_DEPTH_STENCIL_ATTACHMENT
-                                                                                 : ImageUsage::RT_DEPTH_ATTACHMENT);
-
         const bool needsMSAAResolve = autoResolveAttachment(att);
-        attDesc._texDescriptor._msaaSamples = _descriptor._msaaSamples;
 
         Handle<Texture> renderTexture = INVALID_HANDLE<Texture>;
         Handle<Texture> resolveTexture = INVALID_HANDLE<Texture>;
-        const MipMappingState mipMapState = attDesc._texDescriptor._mipMappingState;
-        
-        if ( _descriptor._msaaSamples > 0u )
-        {
-            RemoveImageUsageFlag(attDesc._texDescriptor, ImageUsage::SHADER_READ );
-            attDesc._texDescriptor._mipMappingState = MipMappingState::OFF;
-        }
-        if ( !needsMSAAResolve )
-        {
-            RemoveImageUsageFlag(attDesc._texDescriptor, ImageUsage::RT_RESOLVE_TARGET);
-        }
 
-        ResourceDescriptor<Texture> textureAttachment(texName + "_RENDER", attDesc._texDescriptor );
+        const TextureDescriptor renderTexDesc = BuildRenderTextureDescriptor( attDesc, _descriptor._msaaSamples );
+
+        ResourceDescriptor<Texture> textureAttachment(texName + "_RENDER", renderTexDesc );
         textureAttachment.waitForReady(true);
 
         renderTexture = CreateResource(textureAttachment);
@@ -143,22 +129,19 @@ bool RenderTarget::create()
 
         if ( needsMSAAResolve )
         {
-            AddImageUsageFlag( attDesc._texDescriptor, ImageUsage::SHADER_READ );
-            AddImageUsageFlag( attDesc._texDescriptor, ImageUsage::RT_RESOLVE_TARGET);
-            attDesc._texDescriptor._mipMappingState = mipMapState;
-            attDesc._texDescriptor._msaaSamples = 0u;
+            const TextureDescriptor resolveTexDesc = BuildResolveTextureDescriptor( attDesc );
 
-            ResourceDescriptor<Texture> textureAttachment( texName + "_RESOLVE", attDesc._texDescriptor );
-            textureAttachment.waitForReady( true );
+            ResourceDescriptor<Texture> resolveTextureAttachment( texName + "_RESOLVE", resolveTexDesc );
+            resolveTextureAttachment.waitForReady( true );
 
-            resolveTexture = CreateResource( textureAttachment );
+            resolveTexture = CreateResource( resolveTextureAttachment );
 
-            const ImageUsage loadUsage = Get(resolveTexture)->createWithData( {}, vec3<U16>( getWidth(), getHeight(), 1u ), {} );
-            if (loadUsage == ImageUsage::SHADER_READ)
+            const ImageUsage resolveLoadUsage = Get(resolveTexture)->createWithData( {}, vec3<U16>( getWidth(), getHeight(), 1u ), {} );
+            if (resolveLoadUsage == ImageUsage::SHADER_READ)
             {
                 att->_resolveUsage._usage = RTUsageTracker::Layout::SHADER_READ;
             }
-            else if (loadUsage == ImageUsage::RT_RESOLVE_TARGET)
+            else if (resolveLoadUsage == ImageUsage::RT_RESOLVE_TARGET)
             {
                 att->_resolveUsage._usage = RTUsageTracker::Layout::ATTACHMENT;
             }
@@ -261,6 +244,38 @@ vec2<U16> RenderTarget::getResolution() const noexcept
 const Str<64>& RenderTarget::name() const noexcept
 {
     return _descriptor._name;
+}
+
+TextureDescriptor RenderTarget::BuildRenderTextureDescriptor( const InternalRTAttachmentDescriptor& attDesc, const U8 msaaSamples ) noexcept
+{
+    TextureDescriptor desc = attDesc._texDescriptor;
+    AddImageUsageFlag( desc, attDesc._type == RTAttachmentType::COLOUR
+                                 ? ImageUsage::RT_COLOUR_ATTACHMENT
+                                 : attDesc._type == RTAttachmentType::DEPTH_STENCIL
+                                     ? ImageUsage::RT_DEPTH_STENCIL_ATTACHMENT
+                                     : ImageUsage::RT_DEPTH_ATTACHMENT );
+    desc._msaaSamples = msaaSamples;
+    if ( msaaSamples > 0u )
+    {
+        RemoveImageUsageFlag( desc, ImageUsage::SHADER_READ );
+        desc._mipMappingState = MipMappingState::OFF;
+    }
+    RemoveImageUsageFlag( desc, ImageUsage::RT_RESOLVE_TARGET );
+    return desc;
+}
+
+TextureDescriptor RenderTarget::BuildResolveTextureDescriptor( const InternalRTAttachmentDescriptor& attDesc ) noexcept
+{
+    TextureDescriptor desc = attDesc._texDescriptor;
+    AddImageUsageFlag( desc, attDesc._type == RTAttachmentType::COLOUR
+                                 ? ImageUsage::RT_COLOUR_ATTACHMENT
+                                 : attDesc._type == RTAttachmentType::DEPTH_STENCIL
+                                     ? ImageUsage::RT_DEPTH_STENCIL_ATTACHMENT
+                                     : ImageUsage::RT_DEPTH_ATTACHMENT );
+    AddImageUsageFlag( desc, ImageUsage::SHADER_READ );
+    AddImageUsageFlag( desc, ImageUsage::RT_RESOLVE_TARGET );
+    desc._msaaSamples = 0u;
+    return desc;
 }
 
 F32& RenderTarget::depthClearValue() noexcept

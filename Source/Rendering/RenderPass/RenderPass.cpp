@@ -86,6 +86,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
+        _lastNodeCount = 0u;
         switch ( _stageFlag )
         {
             case RenderStage::DISPLAY:

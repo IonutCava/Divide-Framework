@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
+#include "Core/Headers/RenderResolution.h"
 #include "Headers/WindowManager.h"
 
 #include "Core/Headers/Application.h"
@@ -839,63 +840,12 @@ void WindowManager::decreaseResolution()
 
 void WindowManager::stepResolution( const bool increment )
 {
-    const auto compare = []( const vec2<U16> a, const vec2<U16> b ) noexcept -> bool
+    const auto* mode = AdjacentDisplayMode( DisplayManager::GetDisplayModes(), mainWindow()->currentDisplayIndex(),
+                                            _context->gfx().renderingResolution(), increment );
+    if ( mode != nullptr )
     {
-        return a.x > b.x || a.y > b.y;
-    };
-
-    const SDL_DisplayID crtDisplayIndex = mainWindow()->currentDisplayIndex();
-
-    const auto& displayModes = DisplayManager::GetDisplayModes();
-
-    const auto renderingResolution = _context->gfx().renderingResolution();
-
-    bool found = false;
-    vec2<U16> foundRes;
-    if ( increment )
-    {
-        for ( auto it = displayModes.rbegin(); it != displayModes.rend(); ++it )
-        {
-            if ( it->_internalMode.displayID != crtDisplayIndex)
-            {
-                continue;
-            }
-
-            const vec2<U16> res = it->_resolution;
-            if ( compare( res, renderingResolution ) )
-            {
-                found = true;
-                foundRes.set( res );
-                _fullscreenMode = it->_internalMode;
-                break;
-            }
-        }
-    }
-    else
-    {
-        for ( const auto& mode : displayModes )
-        {
-            if (mode._internalMode.displayID != crtDisplayIndex)
-            {
-                continue;
-            }
-
-            const vec2<U16> res = mode._resolution;
-            if ( compare( renderingResolution, res ) )
-            {
-                found = true;
-                foundRes.set( res );
-                _fullscreenMode = mode._internalMode;
-                break;
-            }
-        }
-    }
-
-    if ( found )
-    {
-        _resolutionChangeQueued.first.set( foundRes );
-        _resolutionChangeQueued.second = true;
-        
+        _fullscreenMode = mode->_internalMode;
+        _resolutionChangeQueued = { mode->_resolution, true };
     }
 }
 

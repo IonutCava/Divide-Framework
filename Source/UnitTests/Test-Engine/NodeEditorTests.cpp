@@ -163,6 +163,59 @@ namespace Divide
         CHECK(vector == expectedVector);
     }
 
+    TEST_CASE("First-run editor docks output and content together without replacing saved layouts", "[editor][docking]")
+    {
+        ImGuiContext* previousGui = ImGui::GetCurrentContext();
+        ImGuiContext* gui = ImGui::CreateContext();
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext(gui);
+            ImGui::SetCurrentContext(previousGui);
+        };
+        REQUIRE(gui != nullptr);
+        ImGui::SetCurrentContext(gui);
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize = ImVec2(1024.f, 768.f);
+        io.DeltaTime = 1.f / 60.f;
+
+        const bool saved = GENERATE(false, true);
+        if (saved)
+        {
+            ImGui::LoadIniSettingsFromMemory("[Window][Saved window]\nPos=20,20\nSize=200,200\n\n");
+        }
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(0.f, 0.f));
+        ImGui::SetNextWindowSize(ImVec2(1000.f, 700.f));
+        ImGui::Begin("Editor test", nullptr, ImGuiWindowFlags_NoDocking);
+        const ImGuiID id = ImGui::GetID("TestDockspace");
+        DockedWindow::BuildDefaultLayoutIfNeeded(id, ImVec2(1000.f, 700.f),
+            {"Content", "Output", "Solution", "PostFX", "Properties", "Preview", "Scene"});
+        if (saved)
+        {
+            CHECK(ImGui::DockBuilderGetNode(id) == nullptr);
+        }
+        else
+        {
+            REQUIRE(ImGui::DockBuilderGetNode(id) != nullptr);
+            ImGui::DockSpace(id);
+            ImGui::Begin("Content");
+            ImGui::End();
+            ImGui::Begin("Output");
+            ImGui::End();
+            const ImGuiWindow* content = ImGui::FindWindowByName("Content");
+            const ImGuiWindow* output = ImGui::FindWindowByName("Output");
+            REQUIRE(content != nullptr);
+            REQUIRE(output != nullptr);
+            CHECK(content->DockId != 0u);
+            CHECK(content->DockId == output->DockId);
+        }
+        ImGui::End();
+        ImGui::Render();
+    }
+
     TEST_CASE("AnchoredSliderInt tracks mouse drag without feedback drift while rescaling", "[editor][scale]")
     {
         ImGuiContext* previousGui = ImGui::GetCurrentContext();

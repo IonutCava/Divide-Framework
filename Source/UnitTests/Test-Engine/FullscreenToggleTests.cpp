@@ -2,12 +2,77 @@
 
 #include "UnitTests/unitTestCommon.h"
 
-#include "Core/Headers/DisplayManager.h"
+#include "Core/Headers/RenderResolution.h"
 #include "Core/Headers/WindowManager.h"
 #include "Platform/Headers/DisplayWindow.h"
 
 namespace Divide
 {
+    TEST_CASE( "Resolution steps reverse across mixed aspect ratios and equal pixel counts", "[window][resolution]" )
+    {
+        DisplayManager::OutputDisplayPropertiesContainer modes;
+        const vec2<U16> small{ 1280, 720 };
+        const vec2<U16> tall{ 1280, 1024 };
+        const vec2<U16> wide{ 1600, 900 };
+        const vec2<U16> portrait{ 900, 1600 };
+        for ( const auto size : { wide, small, portrait, tall, tall, wide } )
+        {
+            DisplayManager::OutputDisplayProperties mode{};
+            mode._resolution = size;
+            mode._internalMode.displayID = 1;
+            modes.push_back( mode );
+        }
+        modes.back()._internalMode.displayID = 2;
+        modes.back()._resolution = { 1440, 960 };
+
+        const std::array ordered{ small, tall, portrait, wide };
+        for ( size_t i = 1; i < ordered.size(); ++i )
+        {
+            const auto* up = AdjacentDisplayMode( modes, 1, ordered[i - 1], true );
+            REQUIRE( up != nullptr );
+            CHECK( up->_resolution == ordered[i] );
+            const auto* down = AdjacentDisplayMode( modes, 1, ordered[i], false );
+            REQUIRE( down != nullptr );
+            CHECK( down->_resolution == ordered[i - 1] );
+        }
+        CHECK_FALSE( AdjacentDisplayMode( modes, 1, small, false ) );
+        CHECK_FALSE( AdjacentDisplayMode( modes, 1, wide, true ) );
+    }
+
+    TEST_CASE( "Render viewport stays centred in drawable pixels", "[window][resolution]" )
+    {
+        CHECK( FitRenderViewport( { 1920, 1080 }, { 800, 600 } ) == Rect<I32>{ 240, 0, 1440, 1080 } );
+        CHECK( FitRenderViewport( { 1280, 1024 }, { 1920, 1080 } ) == Rect<I32>{ 0, 152, 1280, 720 } );
+        CHECK( FitRenderViewport( { 1920, 1080 }, { 1280, 720 } ) == Rect<I32>{ 0, 0, 1920, 1080 } );
+    }
+
+    TEST_CASE( "Resolution round trips preserve camera framing without a simulation tick", "[camera][resolution]" )
+    {
+        Camera camera{ "resolution-test", Camera::Mode::FREE_FLY };
+        const float2 planes{ 0.25f, 300.f };
+        const F32 aspect = 16.f / 9.f;
+        camera.setProjection( aspect, 72.f, planes );
+        const auto original = camera.projectionMatrix();
+        for ( U32 i = 0; i < 32; ++i )
+        {
+            ResizePerspectiveCamera( camera, 4.f / 3.f );
+            CHECK( camera.snapshot()._aspectRatio == 4.f / 3.f );
+            const Camera& paused = camera;
+            const auto combined = mat4<F32>::Multiply( paused.projectionMatrix(), paused.viewMatrix() );
+            CHECK( paused.viewProjectionMatrix().mat[5] == Catch::Approx( combined.mat[5] ).margin( 0.00001f ) );
+            CHECK( camera.projectionMatrix().mat[0] == Catch::Approx( original.mat[0] ).margin( 0.00001f ) );
+            ResizePerspectiveCamera( camera, aspect );
+        }
+        CHECK( camera.snapshot()._zPlanes == planes );
+        for ( size_t i = 0; i < 16; ++i )
+        {
+            CHECK( camera.projectionMatrix().mat[i] == Catch::Approx( original.mat[i] ).margin( 0.00001f ) );
+        }
+        camera.setProjection( float4{ -1.f, 1.f, -1.f, 1.f }, planes );
+        ResizePerspectiveCamera( camera, 1.f );
+        CHECK( camera.snapshot()._isOrthoCamera );
+    }
+
     TEST_CASE( "Fullscreen toggle cycles windowed -> borderless -> exclusive -> windowed", "[window][fullscreen]" )
     {
         REQUIRE( NextFullscreenToggleType( WindowType::WINDOW ) == WindowType::FULLSCREEN_WINDOWED );
