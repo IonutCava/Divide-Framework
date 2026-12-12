@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Platform/Headers/PlatformRuntime.h"
+#include "Platform/Headers/SDLEventManager.h"
 
 #include <bit>
 #include <iostream>
@@ -375,6 +376,8 @@ namespace Divide
         if (onCompletionFunction)
         {
             DIVIDE_EXPECTED_CALL( _threadedCallbackBuffer.enqueue( MOV(onCompletionFunction) ) );
+            // A minimised main loop sleeps on window events; wake it so the completion runs promptly
+            SDLEventManager::wakeWaitingThread();
         }
 
         task._unfinishedJobs.fetch_sub(1);

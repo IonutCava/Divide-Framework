@@ -2109,6 +2109,9 @@ namespace Divide
                     scaleNode.setAttribute( "u", texInfo._uvTransform._scale.x );
                     scaleNode.setAttribute( "v", texInfo._uvTransform._scale.y );
                     transformNode.ensureChild( "rotationDegrees" ).setValue( RotationDegrees( texInfo._uvTransform ) );
+                    transformNode.ensureChild( "space" ).setText( texInfo._uvTransform._space == UVTransformSpace::AssimpBake
+                                                                      ? "assimpBake"
+                                                                      : "gltf" );
                 }
             }
         }
@@ -2154,6 +2157,12 @@ namespace Divide
                          rotationDegrees && *rotationDegrees != RotationDegrees( uvTransform ) )
                     {
                         uvTransform._rotation = to_F32( to_D64( *rotationDegrees ) * M_PI / 180.0 );
+                    }
+                    // Absent space keeps the current space so AssimpBake imports stay AssimpBake when only numbers change
+                    if ( const std::string_view space = transformNode.child( "space" ).textOr( {} ); !space.empty() )
+                    {
+                        uvTransform._space = Util::CompareIgnoreCase( space, "assimpBake" ) ? UVTransformSpace::AssimpBake
+                                                                                             : UVTransformSpace::GLTF;
                     }
                     setTextureUVMappingLocked( usage, textureNode.child( "uvSet" ).value<U8>( _textures[to_base( usage )]._uvSet ), uvTransform );
                     const U32 index = textureNode.child("Sampler").child("id").value<U32>(0);
