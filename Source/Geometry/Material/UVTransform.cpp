@@ -8,6 +8,45 @@ namespace
 {
     // Assimp's TextureTransformStep skipped rotations up to half a degree (AI_TT_ROTATION_EPSILON)
     constexpr D64 g_assimpRotationEpsilon = 0.5 * M_PI / 180.0;
+
+    /// Assimp TextureTransformStep::PreProcessUVTransform wrap folding for one axis when rotation is zero
+    [[nodiscard]] F32 FoldAssimpTranslation( const F32 translation, const TextureWrap wrap ) noexcept
+    {
+        const I32 rounded = to_I32( translation );
+        if ( rounded == 0 )
+        {
+            return translation;
+        }
+
+        switch ( wrap )
+        {
+            case TextureWrap::REPEAT:
+                return translation - to_F32( rounded );
+
+            case TextureWrap::MIRROR_REPEAT:
+            {
+                if ( rounded == 1 || rounded == -1 )
+                {
+                    return translation;
+                }
+                I32 even = rounded;
+                if ( (even % 2) != 0 )
+                {
+                    --even;
+                }
+                return translation - to_F32( even );
+            }
+
+            case TextureWrap::CLAMP_TO_EDGE:
+            case TextureWrap::CLAMP_TO_BORDER:
+                return 1.f;
+
+            default:
+                break;
+        }
+
+        return translation;
+    }
 }
 
 bool UVTransform::isIdentity() const noexcept
@@ -73,7 +112,12 @@ UVTransform UVTransformFromAssimpGLTF( const float2& translation, const float2& 
     return ret;
 }
 
-bool UVTransformFromAssimp( const float2& translation, const float2& scaling, const F32 rotation, UVTransform& transformOut ) noexcept
+bool UVTransformFromAssimp( const float2& translation,
+                            const float2& scaling,
+                            const F32 rotation,
+                            const TextureWrap wrapU,
+                            const TextureWrap wrapV,
+                            UVTransform& transformOut ) noexcept
 {
     // TextureTransformStep::PreProcessUVTransform: it subtracts whole multiples of pi (not 2 pi) from angles past a full turn,
     // moves negative angles up by 4 pi, then rotates only past half a degree
@@ -92,10 +136,18 @@ bool UVTransformFromAssimp( const float2& translation, const float2& scaling, co
         theta = 0.0;
     }
 
+    float2 foldedTranslation = translation;
+    // Assimp only folds whole-unit translations when there is no rotation left to apply
+    if ( theta == 0.0 )
+    {
+        foldedTranslation.x = FoldAssimpTranslation( translation.x, wrapU );
+        foldedTranslation.y = FoldAssimpTranslation( translation.y, wrapV );
+    }
+
     transformOut._space = UVTransformSpace::AssimpBake;
     transformOut._scale = scaling;
     transformOut._rotation = to_F32( theta );
-    transformOut._offset = translation;
+    transformOut._offset = foldedTranslation;
 
     return theta == 0.0 || scaling.x == scaling.y;
 }

@@ -1401,10 +1401,11 @@ namespace Divide
         {
             CAPTURE( translation.x, translation.y, scaling.x, scaling.y, rotation );
             UVTransform transform{};
-            CHECK( UVTransformFromAssimp( translation, scaling, rotation, transform ) == exact );
+            CHECK( UVTransformFromAssimp( translation, scaling, rotation, TextureWrap::REPEAT, TextureWrap::REPEAT, transform ) == exact );
             CHECK( transform._space == UVTransformSpace::AssimpBake );
             for ( const float2& uv : uvs )
             {
+                // Cases without whole-unit wrap folding keep the raw translation
                 const float2 expected = bake( translation, scaling, rotation, uv );
                 const float2 result = ApplyAffine( ToAffine( transform ), uv );
                 CHECK( result.x == Catch::Approx( expected.x ).margin( 1e-5 ) );
@@ -1415,10 +1416,19 @@ namespace Divide
         SECTION( "Non-uniform scale with rotation matches Assimp's S*R bake, not glTF R*S" )
         {
             UVTransform transform{};
-            REQUIRE_FALSE( UVTransformFromAssimp( float2{ 0.f, 0.f }, float2{ 2.f, 1.f }, to_F32( M_PI_DIV_2 ), transform ) );
+            REQUIRE_FALSE( UVTransformFromAssimp( float2{ 0.f, 0.f }, float2{ 2.f, 1.f }, to_F32( M_PI_DIV_2 ), TextureWrap::REPEAT, TextureWrap::REPEAT, transform ) );
             const float2 result = ApplyAffine( ToAffine( transform ), float2{ 0.25f, 0.75f } );
             CHECK( result.x == Catch::Approx( 0.f ).margin( 1e-5 ) );
             CHECK( result.y == Catch::Approx( 0.25f ).margin( 1e-5 ) );
+        }
+
+        SECTION( "Repeat-wrapped whole-unit translations fold when rotation is zero" )
+        {
+            UVTransform transform{};
+            REQUIRE( UVTransformFromAssimp( float2{ 1.f, 0.f }, float2{ 0.5f, 1.f }, 0.f, TextureWrap::REPEAT, TextureWrap::REPEAT, transform ) );
+            CHECK( transform._offset.x == Catch::Approx( 0.f ).margin( 1e-6 ) );
+            const float2 result = ApplyAffine( ToAffine( transform ), float2{ 0.25f, 0.f } );
+            CHECK( result.x == Catch::Approx( 0.375f ).margin( 1e-5 ) );
         }
     }
 

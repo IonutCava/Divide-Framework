@@ -33,6 +33,8 @@
 #ifndef DVD_UV_TRANSFORM_H_
 #define DVD_UV_TRANSFORM_H_
 
+#include "Platform/Video/Headers/RenderAPIEnums.h"
+
 namespace Divide
 {
     /// How ToAffine interprets a UVTransform's offset, scale and rotation
@@ -78,8 +80,14 @@ namespace Divide
     /// Other formats use Assimp's own meaning, as its TextureTransformStep applied it: translate, rotate about (0.5, 0.5) when
     /// the rotation, after the step's own angle normalisation, exceeds half a degree, then scale about (0.5, 0.5). Stores those
     /// values in AssimpBake space so ToAffine matches the prior bake exactly, including non-uniform scale with rotation.
-    /// Returns false when that mapping has no exact KHR_texture_transform form (editor display only).
-    [[nodiscard]] bool UVTransformFromAssimp( const float2& translation, const float2& scaling, F32 rotation, UVTransform& transformOut ) noexcept;
+    /// When the normalised rotation is zero, wrap-dependent whole-unit translations are folded the way Assimp's bake did
+    /// (`wrapU` / `wrapV`). Returns false when that mapping has no exact KHR_texture_transform form (editor display only).
+    [[nodiscard]] bool UVTransformFromAssimp( const float2& translation,
+                                              const float2& scaling,
+                                              F32 rotation,
+                                              TextureWrap wrapU,
+                                              TextureWrap wrapV,
+                                              UVTransform& transformOut ) noexcept;
 
 } //namespace Divide
 

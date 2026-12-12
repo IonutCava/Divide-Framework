@@ -107,12 +107,16 @@ authored. What `DVDConverter` does for glTF, and what it cannot do yet:
   `USE_TEXTURE_TRANSFORM`. Other formats keep Assimp's own transform
   semantics (`UVTransformFromAssimp` stores them in `UVTransformSpace::AssimpBake`
   so `ToAffine` matches Assimp's `S * R` bake exactly, including non-uniform
-  scale with rotation). A non-uniform scale with rotation has no exact
+  scale with rotation, and folds wrap-dependent whole-unit translations when
+  rotation is zero). A non-uniform scale with rotation has no exact
   `KHR_texture_transform` form for the editor, so import logs
   `MATERIAL_TEXTURE_UV_TRANSFORM_SHEAR` while still drawing the Assimp bake.
-  A material saved to XML writes a slot's `uvSet` and `uvTransform` when they
-  differ from the imported baseline (`captureImportedUVMappings`), including
-  explicit resets to set 0 and the identity transform.
+  Missing tangents are generated from the normal map's UV set after that
+  slot's transform (`GenerateTangents`), so the tangent frame matches
+  `SLOT_UV`. A material saved to XML writes a slot's `uvSet` and `uvTransform`
+  (with its `space`) when they differ from the imported baseline
+  (`captureImportedUVMappings`), including explicit resets to set 0 and the
+  identity transform.
 - **Vertex colours:** `COLOR_0` multiplies the base colour, alpha included.
   Colours are stored as 16-bit unsigned normalised values
   (`VertexBuffer::PackColour`): 8 and 16-bit colours are kept exactly and float
