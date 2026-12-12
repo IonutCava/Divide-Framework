@@ -885,6 +885,36 @@ namespace Divide
             CHECK( countEntries( ".dds" ) == 2u );
         }
 
+        SECTION( "A warm cache hit keeps the source unread after an index hit" )
+        {
+            REQUIRE( WriteBitmap( directory / "warm.bmp", MakeBitmap( 32u, false, 16u ) ) );
+            REQUIRE( setPathLastWriteTime( path / "warm.bmp", fileSystemTimeNow() - 3600 ) == FileError::NONE );
+
+            ImageTools::ImageData cold;
+            REQUIRE( load( cold, "warm.bmp" ) );
+            REQUIRE( cold.format() == GFXImageFormat::BC7 );
+            SourceIndex::Flush();
+            SourceIndex::Reset();
+
+            vector<U8> bytesOut;
+            U64 hash = 0u;
+            REQUIRE( SourceIndex::ContentHash( path / "warm.bmp", hash, &bytesOut ) );
+            CHECK( hash != 0u );
+            CHECK( bytesOut.empty() );
+
+            ImageTools::ImageData warm;
+            REQUIRE( load( warm, "warm.bmp" ) );
+            CHECK( warm.format() == GFXImageFormat::BC7 );
+            CHECK( warm.dimensions( 0u, 0u ) == cold.dimensions( 0u, 0u ) );
+
+            // Still an index hit: warm load must not have forced a full source rehash into bytesOut
+            bytesOut.clear();
+            U64 warmHash = 0u;
+            REQUIRE( SourceIndex::ContentHash( path / "warm.bmp", warmHash, &bytesOut ) );
+            CHECK( warmHash == hash );
+            CHECK( bytesOut.empty() );
+        }
+
         SECTION( "With the cache switched off every load cooks again, writes the entry and uses it" )
         {
             REQUIRE( WriteBitmap( directory / "source.bmp", MakeBitmap( 32u, false, 16u ) ) );
@@ -2260,9 +2290,14 @@ namespace Divide
         for ( U32 i = 0u; i < fileCount; ++i )
         {
             const string name = Util::StringFormat( "source-{}.txt", i );
+            const string body = Util::StringFormat( "body-{}", i );
+            U64 expected = SourceIndex::HashBytes( reinterpret_cast<const U8*>( body.data() ), body.size() );
             U64 hash = 0u;
-            REQUIRE( SourceIndex::ContentHash( directory / name, hash ) );
-            CHECK( hash != 0u );
+            vector<U8> bytesOut;
+            REQUIRE( SourceIndex::ContentHash( directory / name, hash, &bytesOut ) );
+            CHECK( hash == expected );
+            // Persisted hit: ContentHash must not re-read the source into bytesOut
+            CHECK( bytesOut.empty() );
         }
     }
 

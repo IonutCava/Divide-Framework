@@ -34,6 +34,30 @@ namespace {
     {
         return ResourcePath{ (std::filesystem::path{ modelPath.string() } / relativeFile.c_str()).generic_string() };
     }
+
+    /// Smallest on-disk SubMeshData (empty name, empty LoD triangle lists, default material)
+    [[nodiscard]] size_t MinimumSubMeshRecordBytes()
+    {
+        static const size_t bytes = []
+        {
+            ByteBuffer probe;
+            Import::SubMeshData{}.serialize( probe );
+            return probe.bufferSize();
+        }();
+        return bytes;
+    }
+
+    /// Smallest on-disk AnimEvaluator (empty name, zero channels)
+    [[nodiscard]] size_t MinimumAnimationRecordBytes()
+    {
+        static const size_t bytes = []
+        {
+            ByteBuffer probe;
+            AnimEvaluator::save( AnimEvaluator{}, probe );
+            return probe.bufferSize();
+        }();
+        return bytes;
+    }
 };
 
 GeometryFormat GetGeometryFormatForExtension(const char* extension) noexcept
@@ -247,6 +271,12 @@ namespace Import
                     {
                         return false;
                     }
+                    // Reject before reserve/publish: a corrupt huge count with a tiny .DVDAnim must not allocate
+                    const size_t animationPayload = payloadRemaining( animationCache );
+                    if (animationCount > animationPayload / MinimumAnimationRecordBytes())
+                    {
+                        return false;
+                    }
                 }
 
                 // A cache that ends after its header (only the trailing format version byte is left) holds no geometry
@@ -276,7 +306,8 @@ namespace Import
                         return false;
                     }
                     tempBuffer >> subMeshCount;
-                    if (subMeshCount > payloadRemaining( tempBuffer ))
+                    const size_t minSubMeshBytes = MinimumSubMeshRecordBytes();
+                    if (subMeshCount > payloadRemaining( tempBuffer ) / minSubMeshBytes)
                     {
                         _vertexBuffer.reset();
                         _animationCount = 0u;

@@ -4,9 +4,6 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/File/Headers/ResourcePath.h"
 
-#include <atomic>
-#include <condition_variable>
-
 namespace Divide::SourceIndex
 {
 

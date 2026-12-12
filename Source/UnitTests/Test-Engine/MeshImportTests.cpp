@@ -494,6 +494,26 @@ namespace Divide
             CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
             CHECK( data._animationCount == 0u );
         }
+
+        SECTION( "An impossible animationCount is a cache miss before reserve" )
+        {
+            writeCache( size_t{ 0x00FFFFFFu } );
+            ByteBuffer animations;
+            animations << to_U16( 1u );
+            animations << cachedHash;
+            // Valid header plus a tiny payload so the header-only guard passes
+            animations << to_U16( 1u );
+            animations << string{};
+            animations << D64{ 0.0 };
+            animations << D64{ 0.0 };
+            animations << to_U32( 0u );
+            REQUIRE( animations.dumpToFile( path, "model.obj.DVDAnim" ) );
+
+            Import::ImportData data( path, "model.obj" );
+            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK( data._animationCount == 0u );
+            CHECK( data._animations.empty() );
+        }
     }
 
     TEST_CASE( "Shared scene node handles keep independent resource references", "[mesh_import][vegetation][render_smoke]" )

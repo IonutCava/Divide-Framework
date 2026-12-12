@@ -52,6 +52,32 @@ namespace
         return readFile( path, name, FileType::BINARY, reinterpret_cast<Byte*>(dataOut.data()), sizeRead ) == FileError::NONE && sizeRead == dataOut.size();
     }
 
+    /// STB stream callbacks over a FileManagement-opened ifstream: probe headers without copying the whole source
+    struct StbiFileUser
+    {
+        std::ifstream* _stream{ nullptr };
+    };
+
+    [[nodiscard]] int StbiStreamRead( void* user, char* data, int size )
+    {
+        auto* file = static_cast<StbiFileUser*>( user );
+        file->_stream->read( data, size );
+        return to_I32( file->_stream->gcount() );
+    }
+
+    void StbiStreamSkip( void* user, int n )
+    {
+        auto* file = static_cast<StbiFileUser*>( user );
+        file->_stream->clear();
+        file->_stream->seekg( n, std::ios::cur );
+    }
+
+    [[nodiscard]] int StbiStreamEof( void* user )
+    {
+        auto* file = static_cast<StbiFileUser*>( user );
+        return ( !(*file->_stream) || file->_stream->eof() ) ? 1 : 0;
+    }
+
     /// Mip filtering shared by the cache conversion and uncompressed loads, so both produce the same levels
     [[nodiscard]] CompressionSettings MipFilterSettings( const ImportOptions& options, const bool srgb, const bool alphaIsOpacity ) noexcept
     {
@@ -956,26 +982,69 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     I32 sourceWidth = 0, sourceHeight = 0, sourceComponents = 0;
     SourceDataType probedType = SourceDataType::BYTE;
     {
-        // Prefer bytes already read for the content hash; otherwise load once through FileManagement
-        if ( sourceBytes->empty() && !ReadWholeFile( path, name, *sourceBytes ) )
+        // Prefer hash-filled bytes; on an index hit stream only the header through FileManagement
+        const auto probeFromMemory = [&]( const U8* sourceData, const int sourceSize ) -> bool
         {
-            return false;
-        }
-        const int sourceSize = to_I32( sourceBytes->size() );
-        const U8* sourceData = sourceBytes->data();
-        if ( stbi_is_hdr_from_memory( sourceData, sourceSize ) == 1 )
-        {
-            probedType = SourceDataType::FLOAT;
-        }
-        else if ( stbi_is_16_bit_from_memory( sourceData, sourceSize ) == 1 )
-        {
-            probedType = SourceDataType::SHORT;
-        }
+            if ( stbi_is_hdr_from_memory( sourceData, sourceSize ) == 1 )
+            {
+                probedType = SourceDataType::FLOAT;
+            }
+            else if ( stbi_is_16_bit_from_memory( sourceData, sourceSize ) == 1 )
+            {
+                probedType = SourceDataType::SHORT;
+            }
 
-        if ( stbi_info_from_memory( sourceData, sourceSize, &sourceWidth, &sourceHeight, &sourceComponents ) != 1 )
+            if ( stbi_info_from_memory( sourceData, sourceSize, &sourceWidth, &sourceHeight, &sourceComponents ) != 1 )
+            {
+                Console::errorfn( LOCALE_STR( "ERROR_IMAGETOOLS_INVALID_IMAGE_FILE" ), fullPath, stbi_failure_reason() );
+                return false;
+            }
+            return true;
+        };
+
+        if ( !sourceBytes->empty() )
         {
-            Console::errorfn( LOCALE_STR( "ERROR_IMAGETOOLS_INVALID_IMAGE_FILE" ), fullPath, stbi_failure_reason() );
-            return false;
+            if ( !probeFromMemory( sourceBytes->data(), to_I32( sourceBytes->size() ) ) )
+            {
+                return false;
+            }
+        }
+        else
+        {
+            std::ifstream stream;
+            if ( readFile( path, name, FileType::BINARY, stream ) != FileError::NONE )
+            {
+                return false;
+            }
+
+            StbiFileUser user{ &stream };
+            const stbi_io_callbacks callbacks{ StbiStreamRead, StbiStreamSkip, StbiStreamEof };
+            const auto rewind = [&]()
+            {
+                stream.clear();
+                stream.seekg( 0, std::ios::beg );
+            };
+
+            rewind();
+            if ( stbi_is_hdr_from_callbacks( &callbacks, &user ) == 1 )
+            {
+                probedType = SourceDataType::FLOAT;
+            }
+            else
+            {
+                rewind();
+                if ( stbi_is_16_bit_from_callbacks( &callbacks, &user ) == 1 )
+                {
+                    probedType = SourceDataType::SHORT;
+                }
+            }
+
+            rewind();
+            if ( stbi_info_from_callbacks( &callbacks, &user, &sourceWidth, &sourceHeight, &sourceComponents ) != 1 )
+            {
+                Console::errorfn( LOCALE_STR( "ERROR_IMAGETOOLS_INVALID_IMAGE_FILE" ), fullPath, stbi_failure_reason() );
+                return false;
+            }
         }
     }
     const bool sourceHasAlpha = sourceComponents == 2 || sourceComponents == 4;
