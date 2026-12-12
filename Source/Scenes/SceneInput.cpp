@@ -2,6 +2,7 @@
 
 #include "Headers/Scene.h"
 #include "Headers/SceneInput.h"
+#include "Headers/PhysicsPlayTools.h"
 
 #include "Core/Headers/PlatformContext.h"
 
@@ -279,7 +280,12 @@ namespace Divide
         const PlayerIndex idx = getPlayerIndexForDevice( argInOut._deviceType, argInOut._deviceIndex );
         SceneStatePerPlayer& state = _parentScene.state()->playerState( idx );
 
-        if (argInOut._wheelEvent )
+        if ( argInOut._wheelEvent && _parentScene.physicsToolsOwnMouse( idx ) )
+        {
+            _parentScene.physicsPlayTools()->player( idx ).wheel( argInOut.state().Wheel.yTicks );
+            state._zoom.reset();
+        }
+        else if (argInOut._wheelEvent )
         {
             const I32 wheel = argInOut.state().Wheel.yTicks;
             if ( wheel == 0 )

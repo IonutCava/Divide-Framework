@@ -86,6 +86,7 @@ FWD_DECLARE_MANAGED_CLASS(LightPool);
 FWD_DECLARE_MANAGED_CLASS(SceneGraph);
 FWD_DECLARE_MANAGED_CLASS(SceneInput);
 FWD_DECLARE_MANAGED_CLASS(SceneGUIElements);
+FWD_DECLARE_MANAGED_CLASS(PhysicsPlayTools);
 FWD_DECLARE_MANAGED_CLASS(SceneEnvironmentProbePool);
 
 namespace AI {
@@ -228,6 +229,9 @@ class Scene : public Resource, public PlatformContextComponent {
         void setSelected(PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive);
 
         void beginDragSelection(PlayerIndex idx, int2 mousePos);
+        /// True while the player's physics play tool takes mouse presses, and the cursor is not over an editor window
+        [[nodiscard]] bool physicsToolsOwnMouse(PlayerIndex idx) const;
+        [[nodiscard]] bool physicsToolsCanSpawn() const;
         /// Returns true if the gesture left the player with a selection it made or confirmed.
         bool endDragSelection(PlayerIndex idx, bool clearSelection);
         /// Called only when a drag-select input gesture ends with a selection it made.
@@ -302,6 +306,8 @@ class Scene : public Resource, public PlatformContextComponent {
         PROPERTY_R(LightPool_uptr, lightPool);
         PROPERTY_R(SceneInput_uptr, input);
         PROPERTY_R(SceneEnvironmentProbePool_uptr, envProbePool);
+        /// Play-mode grab, drag, poke and spawn tool (editor builds)
+        PROPERTY_R(PhysicsPlayTools_uptr, physicsPlayTools);
         PROPERTY_R_IW(bool, loadComplete, false);
         PROPERTY_R_IW(U64, sceneRuntimeUS, 0ULL);
         PROPERTY_R(SceneEntry, entry);

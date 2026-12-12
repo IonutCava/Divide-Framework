@@ -52,11 +52,13 @@ class PhysicsAsset;
 class SceneGraphNode;
 class JoltDebugRenderer;
 class JoltShapeCache;
+class PhysicsCharacterJolt;
 class PhysicsJolt final : public PhysicsAPIWrapper
 {
 #if defined(ENABLE_UNIT_TESTING)
     friend class PhysicsJoltRayTestAccess;
 #endif
+    friend class PhysicsCharacterJolt;
 
 public:
     explicit PhysicsJolt( PlatformContext& context );
@@ -77,11 +79,37 @@ public:
 
     [[nodiscard]] PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) override;
     [[nodiscard]] bool supportsRigidActor(const SceneGraphNode* node) const override;
+    [[nodiscard]] PhysicsCharacter* createCharacter(SceneGraphNode* node, CharacterControllerComponent& parentComp) override;
 
     [[nodiscard]] PhysicsBodyCounts bodyCounts() const override;
     void debugDraw(const float3& cameraPosition, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) override;
 
+    [[nodiscard]] bool applyImpulse(const SceneGraphNode& node, const float3& impulse, const float3& worldPoint) override;
+    U32 applyRadialImpulse(const float3& centre, F32 radius, F32 peakImpulse, F32 maxSpeedChange) override;
+    [[nodiscard]] bool setLinearVelocity(const SceneGraphNode& node, const float3& velocity) override;
+    [[nodiscard]] bool beginDrag(U8 slot, const SceneGraphNode& node, const float3& worldPoint) override;
+    void dragTarget(U8 slot, const float3& target, PhysicsDragMode mode) override;
+    void endDrag(U8 slot) override;
+    [[nodiscard]] bool dragGrabPoint(U8 slot, float3& pointOut) const override;
+
 private:
+    /// False, logging once until there is room again, when the world holds its maximum body count
+    [[nodiscard]] bool hasBodyCapacity(const char* nodeName);
+    [[nodiscard]] bool beginDrag(U8 slot, JPH::BodyID bodyID, const float3& worldPoint);
+    [[nodiscard]] bool applyImpulse(JPH::BodyID bodyID, const float3& impulse, const float3& worldPoint);
+    /// Applies every active drag for one tick, before the world steps
+    void applyDrags(F32 deltaTimeSec, JPH::Vec3Arg gravity);
+
+    struct DragSlot
+    {
+        JPH::Vec3 _localPoint = JPH::Vec3::sZero();
+        JPH::RVec3 _target = JPH::RVec3::sZero();
+        JPH::BodyID _bodyID;
+        PhysicsDragMode _mode = PhysicsDragMode::SPRING;
+        bool _hasTarget = false;
+    };
+    std::array<DragSlot, Config::Physics::PLAY_TOOL_MAX_DRAGS> _drags{};
+
     struct WriteBackEntry
     {
         PhysicsAsset* _asset = nullptr;
@@ -91,12 +119,25 @@ private:
     };
 
     vector<WriteBackEntry> _writeBackOrder;
+
+    struct CharacterWriteBackEntry
+    {
+        PhysicsCharacterJolt* _character = nullptr;
+        /// Scene-graph depth; write-back runs parents first
+        U32 _depth = 0u;
+        /// Position in _characters, so equal depths keep a deterministic order
+        U32 _index = 0u;
+    };
+
+    vector<CharacterWriteBackEntry> _characterWriteBackOrder;
     JPH::BodyIDVector _activeBodies;
     JPH::BodyIDVector _previousActiveBodies;
     JPH::BodyIDVector _writeBackBodies;
     /// Reused by bodies waking their neighbours, so wake queries do not allocate
     JPH::BodyIDVector _wakeScratch;
     JoltWaterVolumes _waterVolumes;
+    /// Live characters in creation order, which is also their update order
+    vector<PhysicsCharacterJolt*> _characters;
     /// Advances once per write-back pass; bodies record when the simulation last moved them against it
     U64 _writeBackGeneration = 0u;
     std::unique_ptr<JPH::Factory> _factory;
