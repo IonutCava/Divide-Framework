@@ -193,12 +193,12 @@ namespace Divide {
 
         protected:
             static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut);
+            /// Read and validate the .DVDAnim next to a geometry cache into data._animationCache.
+            [[nodiscard]] static bool retainAnimationCache( Import::ImportData& data );
+            /// Apply animations from a fresh import or from data._animationCache. Does not reopen the .DVDAnim file.
+            [[nodiscard]] static bool loadAnimations( PlatformContext& context, SceneAnimator& animator, Import::ImportData& data );
             static void buildJointBounds(SceneAnimator& animator, const VertexBuffer& vertexBuffer, const Import::ImportData& importData);
             static Handle<Material> loadSubMeshMaterial(const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
-
-            static string AnimationCacheFileNameForTests( const Import::ImportData& data );
-            static bool LoadAnimationCacheForTests( const Import::ImportData& data, ByteBuffer& dataOut );
-            static void WriteAnimationCacheHeaderForTests( ByteBuffer& dataOut );
     };
 
     namespace Attorney
@@ -206,24 +206,14 @@ namespace Divide {
         class MeshImporterTestAccess
         {
           public:
-            static bool LoadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut )
+            [[nodiscard]] static bool RetainAnimationCache( Import::ImportData& data )
             {
-                return Divide::MeshImporter::loadMeshDataFromFile( context, dataOut );
+                return Divide::MeshImporter::retainAnimationCache( data );
             }
 
-            [[nodiscard]] static string AnimationCacheFileName( const Import::ImportData& data )
+            [[nodiscard]] static bool LoadAnimations( PlatformContext& context, SceneAnimator& animator, Import::ImportData& data )
             {
-                return Divide::MeshImporter::AnimationCacheFileNameForTests( data );
-            }
-
-            [[nodiscard]] static bool LoadAnimationCache( const Import::ImportData& data, ByteBuffer& dataOut )
-            {
-                return Divide::MeshImporter::LoadAnimationCacheForTests( data, dataOut );
-            }
-
-            static void WriteAnimationCacheHeader( ByteBuffer& dataOut )
-            {
-                Divide::MeshImporter::WriteAnimationCacheHeaderForTests( dataOut );
+                return Divide::MeshImporter::loadAnimations( context, animator, data );
             }
         };
     }

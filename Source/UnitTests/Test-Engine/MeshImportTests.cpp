@@ -7,6 +7,8 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Animations/Headers/Bone.h"
+#include "Geometry/Animations/Headers/GreyboxCharacter.h"
+#include "Geometry/Animations/Headers/SceneAnimator.h"
 #include "Geometry/Importer/Headers/DVDConverter.h"
 #include "Geometry/Importer/Headers/MeshImporter.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
@@ -20,35 +22,58 @@
 
 namespace Divide
 {
-    TEST_CASE( "Validated animation cache bytes survive a replaced DVDAnim file", "[mesh_import]" )
+    TEST_CASE( "Retained animation cache loads after the DVDAnim file disappears", "[mesh_import]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
 
-        Import::ImportData data{ Paths::g_modelsLocation, "anim-cache-keep-bytes" };
-        data._cacheName = "anim-cache-keep-bytes-test";
-        data._animationCount = 1u;
+        Application app;
+        PlatformContext context{ app };
 
-        const string cacheFile = Attorney::MeshImporterTestAccess::AnimationCacheFileName( data );
-        ByteBuffer written;
-        Attorney::MeshImporterTestAccess::WriteAnimationCacheHeader( written );
-        constexpr U32 payloadMarker = 0xA11CE501u;
-        written << payloadMarker;
-        REQUIRE( written.dumpToFile( Paths::g_geometryCacheLocation, cacheFile ) );
+        Animation::GreyboxCharacterDescriptor descriptor{};
+        descriptor._clipCount = 2u;
+        descriptor._jointCount = Animation::GreyboxCharacterDescriptor::MIN_JOINTS;
+        Animation::GreyboxCharacter character = Animation::BuildGreyboxCharacter( descriptor );
+        REQUIRE( character._clips.size() == 2u );
+        REQUIRE( character._root != nullptr );
 
-        REQUIRE( Attorney::MeshImporterTestAccess::LoadAnimationCache( data, data._animationCache ) );
-        REQUIRE_FALSE( data._animationCache.bufferEmpty() );
+        Import::ImportData cookData{ Paths::g_modelsLocation, "anim-cache-retain-consume" };
+        cookData._cacheName = "anim-cache-retain-consume-test";
+        cookData._animationCount = character._clips.size();
+        cookData._animations = MOV( character._clips );
+        cookData._skeleton = MOV( character._root );
+        cookData.fromFile( false );
+
+        const string cacheFile = Util::StringFormat( "{}.DVDAnim", cookData._cacheName.c_str() );
+
+        {
+            SceneAnimator writer{ false };
+            REQUIRE( Attorney::MeshImporterTestAccess::LoadAnimations( context, writer, cookData ) );
+            REQUIRE( writer.animations().size() == 2u );
+            REQUIRE( writer.clips().size() == 2u );
+        }
+
+        Import::ImportData cachedData{ Paths::g_modelsLocation, "anim-cache-retain-consume" };
+        cachedData._cacheName = cookData._cacheName;
+        cachedData._animationCount = 2u;
+        cachedData.fromFile( true );
+
+        REQUIRE( Attorney::MeshImporterTestAccess::RetainAnimationCache( cachedData ) );
+        REQUIRE_FALSE( cachedData._animationCache.bufferEmpty() );
 
         const FileError removeError = deleteFile( Paths::g_geometryCacheLocation, cacheFile );
         REQUIRE( (removeError == FileError::NONE || removeError == FileError::FILE_NOT_FOUND) );
 
-        // A concurrent recook can remove the file after validation; the kept bytes must still decode.
-        U32 retainedPayload = 0u;
-        data._animationCache >> retainedPayload;
-        CHECK( retainedPayload == payloadMarker );
+        // Production consume path must not reopen the missing .DVDAnim file.
+        Import::ImportData missingProbe{ Paths::g_modelsLocation, "anim-cache-retain-consume" };
+        missingProbe._cacheName = cookData._cacheName;
+        CHECK_FALSE( Attorney::MeshImporterTestAccess::RetainAnimationCache( missingProbe ) );
 
-        ByteBuffer missingReload;
-        CHECK_FALSE( Attorney::MeshImporterTestAccess::LoadAnimationCache( data, missingReload ) );
-        CHECK( missingReload.bufferEmpty() );
+        SceneAnimator reader{ false };
+        REQUIRE( Attorney::MeshImporterTestAccess::LoadAnimations( context, reader, cachedData ) );
+        CHECK( reader.animations().size() == 2u );
+        CHECK( reader.clips().size() == 2u );
+        CHECK( reader.boneCount() > 0u );
     }
 
     TEST_CASE( "Triangle extraction respects partition offsets and triangle-list counts", "[mesh_import]" )
