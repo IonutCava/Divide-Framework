@@ -6,12 +6,69 @@
 #include "Editor/Headers/GizmoSelectionRefresh.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
+#include "Editor/Widgets/Headers/MenuBar.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 
 #include <charconv>
 
 namespace Divide
 {
+    TEST_CASE( "Editor frame timings respect the FPS cap and pacing tolerance", "[editor][timing][render_smoke]" )
+    {
+        ImGuiContext* previousGui = ImGui::GetCurrentContext();
+        ImGuiContext* gui = ImGui::CreateContext();
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( gui );
+            ImGui::SetCurrentContext( previousGui );
+        };
+        REQUIRE( gui != nullptr );
+        ImGui::SetCurrentContext( gui );
+        ImGui::GetIO().IniFilename = nullptr;
+
+        const auto checkColour = []( const ImVec4& actual, const ImVec4& expected )
+        {
+            CHECK( actual.x == Catch::Approx( expected.x ) );
+            CHECK( actual.y == Catch::Approx( expected.y ) );
+            CHECK( actual.z == Catch::Approx( expected.z ) );
+            CHECK( actual.w == Catch::Approx( expected.w ) );
+        };
+
+        constexpr std::array<I32, 2> themes{ EditorTheme::DIVIDE_LIGHT, EditorTheme::DIVIDE_DARK };
+        for ( const I32 theme : themes )
+        {
+            CAPTURE( theme );
+            Util::ApplyEditorTheme( theme );
+            const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
+
+            constexpr std::array<I16, 5> limits{ 10, 30, 60, 144, 320 };
+            for ( const I16 limit : limits )
+            {
+                CAPTURE( limit );
+                const F32 budgetMS = 1000.f / to_F32( limit );
+                checkColour( MenuBar::FrameTimingColour( 0.f, limit ), palette._playing );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 0.5f, limit ), palette._playing );
+                checkColour( MenuBar::FrameTimingColour( budgetMS, limit ), palette._playing );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 1.02f, limit ), palette._playing );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 1.0201f, limit ), palette._paused );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 1.249f, limit ), palette._paused );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 1.25f, limit ), palette._danger );
+                checkColour( MenuBar::FrameTimingColour( budgetMS * 2.f, limit ), palette._danger );
+            }
+
+            constexpr F32 targetBudgetMS = 1000.f / Config::TARGET_FRAME_RATE;
+            constexpr std::array<F32, 6> fractions{ 0.f, 0.5f, 0.6f, 0.75f, 1.f, 2.f };
+            for ( const F32 fraction : fractions )
+            {
+                CAPTURE( fraction );
+                const F32 elapsedMS = targetBudgetMS * fraction;
+                const ImVec4 expected = Util::BudgetColour( elapsedMS, targetBudgetMS );
+                checkColour( MenuBar::FrameTimingColour( elapsedMS, 0 ), expected );
+                checkColour( MenuBar::FrameTimingColour( elapsedMS, -1 ), expected );
+            }
+        }
+    }
+
     TEST_CASE( "Only the System editor theme follows the OS appearance", "[editor][render_smoke]" )
     {
         CHECK( EditorTheme::Resolve( EditorTheme::SYSTEM, SDL_SYSTEM_THEME_LIGHT ) == EditorTheme::DIVIDE_LIGHT );

@@ -44,6 +44,7 @@ namespace Divide
     {
         const string g_editorFontFile{ "Roboto-Medium.ttf" };
         const string g_editorFontFileBold{ "OpenSans-Bold.ttf" };
+        const string g_editorLogFontFile{ "Cousine-Regular.ttf" };
         const string g_editorIconFile{ FONT_ICON_FILE_NAME_FK };
         const string g_editorSaveFile{ "Editor.xml" };
         const string g_editorSaveFileBak{ "Editor.xml.bak" };
@@ -234,9 +235,11 @@ namespace Divide
     {
         constexpr F32 fontSize = 13.f;
         constexpr F32 fontSizeBold = 16.f;
+        constexpr F32 logFontSize = 12.f;
         constexpr F32 iconSize = 16.f;
         const string textFontPath = ( Paths::g_fontsPath / g_editorFontFile ).string();
         const string textFontBoldPath = ( Paths::g_fontsPath / g_editorFontFileBold ).string();
+        const string logFontPath = ( Paths::g_fontsPath / g_editorLogFontFile ).string();
         const string iconFontPath = ( Paths::g_fontsPath / g_editorIconFile ).string();
 
         ImFontConfig font_cfg;
@@ -266,6 +269,15 @@ namespace Divide
         font_cfg.GlyphOffset.y = 0.f; // 1.0f * IM_TRUNC(font_cfg.SizePixels / fontSizeBold);  // Add +1
         // offset per fontSize units
         io.Fonts->AddFontFromFileTTF( textFontBoldPath.c_str(), fontSizeBold, &font_cfg );
+
+        // Append the log font without changing the regular or bold font slots.
+        DIVIDE_ASSERT( io.Fonts->Fonts.Size == OutputWindow::LOG_FONT_INDEX );
+        ImFontConfig logFontConfig;
+        logFontConfig.OversampleH = logFontConfig.OversampleV = 1;
+        logFontConfig.PixelSnapH = true;
+        ImFormatString( logFontConfig.Name, IM_ARRAYSIZE( logFontConfig.Name ), "%s, %dpx",
+                        g_editorLogFontFile.c_str(), to_I32( logFontSize ) );
+        io.Fonts->AddFontFromFileTTF( logFontPath.c_str(), logFontSize, &logFontConfig );
 
         io.Fonts->TexDesiredFormat = ImTextureFormat_RGBA32;
     }
@@ -794,7 +806,13 @@ namespace Divide
         descriptor.showCornerButton = true;
         _dockedWindows[to_base( WindowType::SolutionExplorer )] = std::make_unique<SolutionExplorerWindow>( *this, _context, descriptor );
 
+        descriptor.position = ImVec2( 0, 550 );
+        descriptor.size = ImVec2( 300, 400 );
+        descriptor.name = ICON_FK_TACHOMETER " Diagnostics";
+        _dockedWindows[to_base( WindowType::Diagnostics )] = std::make_unique<SolutionExplorerWindow>( *this, _context, descriptor, SolutionExplorerWindow::Content::Diagnostics );
+
         descriptor.position = ImVec2( 0, 0 );
+        descriptor.size = ImVec2( 300, 550 );
         descriptor.minSize = ImVec2( 200, 200 );
         descriptor.name = ICON_FK_PICTURE_O " PostFX Settings";
         _dockedWindows[to_base( WindowType::PostFX )] = std::make_unique<PostFXWindow>( *this, _context, descriptor );
@@ -1310,7 +1328,8 @@ namespace Divide
             _dockedWindows[to_base( WindowType::PostFX )]->descriptor().name.c_str(),
             _dockedWindows[to_base( WindowType::Properties )]->descriptor().name.c_str(),
             _dockedWindows[to_base( WindowType::NodePreview )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::SceneView )]->descriptor().name.c_str()
+            _dockedWindows[to_base( WindowType::SceneView )]->descriptor().name.c_str(),
+            _dockedWindows[to_base( WindowType::Diagnostics )]->descriptor().name.c_str()
         } );
         ImGui::DockSpace( dockspace_id, ImVec2( 0.0f, 0.0f ), ImGuiDockNodeFlags_PassthruCentralNode );
         style.WindowMinSize.x = originalSize;

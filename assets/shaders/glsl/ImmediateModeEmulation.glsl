@@ -86,7 +86,7 @@ layout(location = ATTRIB_FREE_START + 0) in  vec4 _colour;
 layout(location = 0) out vec4 _colourOut;
 
 void main(){
-    _colourOut = vec4(_colour.rgb, texture(texDiffuse0, VAR._texCoord).r);
+    _colourOut = vec4(_colour.rgb, _colour.a * texture(texDiffuse0, VAR._texCoord).r);
 }
 
 

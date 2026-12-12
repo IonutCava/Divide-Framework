@@ -37,16 +37,57 @@
 namespace Divide {
     namespace {
         bool s_onlyVisibleNodes = false;
-        constexpr U8 g_maxEntryCount = 32;
         SceneNodeType g_currentNodeType = SceneNodeType::TYPE_TRANSFORM;
         SceneGraphNodeDescriptor g_nodeDescriptor;
         ParticleEmitterSettings g_particleSettings{};
     }
 
-    SolutionExplorerWindow::SolutionExplorerWindow(Editor& parent, PlatformContext& context, const Descriptor& descriptor)
+    SolutionExplorerWindow::SolutionExplorerWindow(Editor& parent, PlatformContext& context, const Descriptor& descriptor, const Content content)
         : DockedWindow(parent, descriptor),
-          PlatformContextComponent(context)
+          PlatformContextComponent(context),
+          _content(content)
     {
+    }
+
+    SolutionExplorerWindow::~SolutionExplorerWindow()
+    {
+        releasePerformanceQueries();
+    }
+
+    void SolutionExplorerWindow::backgroundUpdateInternal()
+    {
+        _frameRateLimitState.observe(context().config().runtime.frameRateLimit);
+        // Background updates precede drawing, so visibility here is from the completed editor frame.
+        if (!_parent.running() || !visible() || !enabled())
+        {
+            releasePerformanceQueries();
+        }
+    }
+
+    void SolutionExplorerWindow::releasePerformanceQueries()
+    {
+        // Never release a query that was already requested when this panel opened.
+        if (std::exchange(_panelEnabledPipelineStats, false))
+        {
+            context().gfx().queryPipelineStatistics(false);
+        }
+        if (std::exchange(_panelEnabledPerformanceStats, false))
+        {
+            context().gfx().queryPerformanceStats(false);
+        }
+        _maxLocksInFlight = 0u;
+    }
+
+    void SolutionExplorerWindow::sampleFrameTime()
+    {
+        _frameTimeAccum -= _frameTimes[_frameTimeIndex];
+        _frameTimes[_frameTimeIndex] = ImGui::GetIO().DeltaTime * 1000.f;
+        _frameTimeAccum += _frameTimes[_frameTimeIndex];
+        _frameTimeAverage = _frameTimeAccum / FRAME_TIME_HISTORY_SIZE;
+        _frameTimeAverages[_frameTimeIndex] = _frameTimeAverage;
+        _frameTimeIndex = (_frameTimeIndex + 1) % FRAME_TIME_HISTORY_SIZE;
+        _frameTimeAverageCount = std::min(_frameTimeAverageCount + 1, FRAME_TIME_HISTORY_SIZE);
+        _maxFrameTime = std::max(_maxFrameTime, _frameTimeAverage + Config::TARGET_FRAME_RATE / 1000.f);
     }
 
     void SolutionExplorerWindow::printCameraNode(ProjectManager* projectManager, Camera* const camera) const {
@@ -294,8 +335,24 @@ namespace Divide {
 
         const bool sceneValid = activeScene->getState() == ResourceState::RES_LOADED;
 
-        Attorney::EditorGeneralWidget::setPreviewNode(_parent, nullptr);
+        if (_content == Content::Diagnostics)
+        {
+            sampleFrameTime();
+            drawDiagnostics(activeScene);
+            return;
+        }
 
+        Attorney::EditorGeneralWidget::setPreviewNode(_parent, nullptr);
+        drawHierarchy(projectManager, activeScene, sceneValid);
+
+        drawRemoveNodeDialog();
+        drawAddNodeDialog();
+        drawChangeParentWindow();
+        drawReparentNodeDialog();
+    }
+
+    void SolutionExplorerWindow::drawHierarchy(ProjectManager* projectManager, Scene* activeScene, const bool sceneValid)
+    {
         const bool lockExplorer = !sceneValid || Attorney::EditorSolutionExplorerWindow::lockSolutionExplorer(_parent);
         const ImGuiContext& imguiContext = Attorney::EditorGeneralWidget::getImGuiContext(_context.editor(), Editor::ImGuiContextType::Editor);
         const bool modifierPressed = imguiContext.IO.KeyShift;
@@ -304,10 +361,16 @@ namespace Divide {
             ImGui::BeginDisabled();
         }
         ImGui::AlignTextToFramePadding();
-        ImGui::Text(ICON_FK_SEARCH" Find node: ");
+        ImGui::TextUnformatted(ICON_FK_SEARCH);
         ImGui::SameLine();
         ImGui::PushID("GraphSearchFilter");
-        _filter.Draw("", 160);
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const F32 visibilityToggleWidth = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize(ICON_FK_EYE).x;
+        _filter.Draw("##FindNode", std::max(1.f, ImGui::GetContentRegionAvail().x - visibilityToggleWidth - style.ItemSpacing.x));
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip("Find node");
+        }
         ImGui::PopID();
         ImGui::SameLine();
         ImGui::Checkbox(ICON_FK_EYE, &s_onlyVisibleNodes);
@@ -315,7 +378,7 @@ namespace Divide {
         {
             ImGui::SetTooltip("Only visible nodes");
         }
-        ImGui::BeginChild("SceneGraph", ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetWindowHeight() * .5f), true, 0);
+        ImGui::BeginChild("SceneGraph", ImVec2(0.f, 0.f), true, ImGuiWindowFlags_HorizontalScrollbar);
 
         if (ImGui::TreeNodeEx(activeScene->resourceName().c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth, "%s%s", ICON_FK_HOME, activeScene->resourceName().c_str()))
         {
@@ -370,75 +433,40 @@ namespace Divide {
         {
             ImGui::EndDisabled();
         }
-        ImGui::Separator();
+    }
 
-        // Calculate and show framerate
-        static F32 max_ms_per_frame = 0;
-
-        static F32 ms_per_frame[g_maxEntryCount] = { 0 };
-        static F32 frameTimeAverages[g_maxEntryCount]{};
-        static I32 frameTimeAverageCount = 0;
-        static I32 ms_per_frame_idx = 0;
-        static F32 ms_per_frame_accum = 0.0f;
-        ms_per_frame_accum -= ms_per_frame[ms_per_frame_idx];
-        ms_per_frame[ms_per_frame_idx] = ImGui::GetIO().DeltaTime * 1000.0f;
-        ms_per_frame_accum += ms_per_frame[ms_per_frame_idx];
-        const F32 ms_per_frame_avg = ms_per_frame_accum / g_maxEntryCount;
-        frameTimeAverages[ms_per_frame_idx] = ms_per_frame_avg;
-        ms_per_frame_idx = (ms_per_frame_idx + 1) % g_maxEntryCount;
-        if (frameTimeAverageCount < g_maxEntryCount)
+    void SolutionExplorerWindow::drawDiagnostics(Scene* activeScene)
+    {
+        if (!ImGui::BeginChild("DiagnosticsContent", ImVec2(0.f, 0.f)))
         {
-            ++frameTimeAverageCount;
+            releasePerformanceQueries();
+            ImGui::EndChild();
+            return;
         }
-        if (ms_per_frame_avg + Config::TARGET_FRAME_RATE / 1000.0f > max_ms_per_frame) {
-            max_ms_per_frame = ms_per_frame_avg + Config::TARGET_FRAME_RATE / 1000.0f;
-        }
-
         ImGui::PushItemWidth(-1);
         {
             Str<64> overlay;
-            Util::StringFormatTo(overlay, "{:.3f} ms/frame ({:.1f} FPS)", ms_per_frame_avg, ms_per_frame_avg > 0.01f ? 1000.0f / ms_per_frame_avg : 0.0f);
+            Util::StringFormatTo(overlay, "{:.3f} ms/frame ({:.1f} FPS)", _frameTimeAverage, _frameTimeAverage > 0.01f ? 1000.0f / _frameTimeAverage : 0.0f);
             ImGui::PlotHistogram("##FPSHistogram",
-                                 frameTimeAverages,
-                                 frameTimeAverageCount,
-                                 frameTimeAverageCount == g_maxEntryCount ? ms_per_frame_idx : 0,
+                                 _frameTimeAverages.data(),
+                                 _frameTimeAverageCount,
+                                 _frameTimeAverageCount == FRAME_TIME_HISTORY_SIZE ? _frameTimeIndex : 0,
                                  overlay.c_str(),
                                  0.0f,
-                                 max_ms_per_frame,
-                                 ImVec2(0, 50));
+                                 _maxFrameTime,
+                                 ImVec2(0.f, ImGui::GetFontSize() * 4.f));
         }
         ImGui::PopItemWidth();
 
-        I32 fpsLimit = to_I32(context().config().runtime.frameRateLimit);
-        bool limit = fpsLimit > 0;
-        if (ImGui::Checkbox("Limit FPS", &limit))
-        {
-            context().config().runtime.frameRateLimit = limit ? 120 : 0;
-            context().config().changed(true);
-        }
-        if (!limit)
-        {
-            ImGui::BeginDisabled();
-        }
-        if (ImGui::SliderInt("FPS limit", &fpsLimit, 10, 320))
-        {
-            context().config().runtime.frameRateLimit = to_I16(fpsLimit);
-            context().config().changed(true);
-        }
-        if (!limit)
-        {
-            ImGui::EndDisabled();
-        }
+        drawFrameRateLimit();
+        ImGui::Separator();
 
-        // True only while this panel is the one that turned GPU stats on, so collapsing it never disables stats requested elsewhere.
-        static bool s_panelEnabledPerformanceStats = false;
-        static U32 s_maxLocksInFlight = 0u;
         if (ImGui::CollapsingHeader(ICON_FK_TACHOMETER" Performance Stats"))
         {
             PROFILE_SCOPE("Get/Print Performance Stats", Profiler::Category::GUI);
             if (!context().gfx().queryPerformanceStats())
             {
-                s_panelEnabledPerformanceStats = true;
+                _panelEnabledPerformanceStats = true;
                 context().gfx().queryPerformanceStats(true);
             }
             const auto& rpm = _context.kernel().renderPassManager();
@@ -496,14 +524,24 @@ namespace Divide {
             const uint4& cullCount = context().gfx().lastCullCount();
             static U32 cachedSyncCount[3]{};
             static U32 cachedCamWrites[2]{};
-            if (ms_per_frame_idx % 2 == 0)
+            if (_frameTimeIndex % 2 == 0)
             {
                 std::memcpy(cachedSyncCount, perfMetrics._syncObjectsInFlight, 3 * sizeof(U32));
                 std::memcpy(cachedCamWrites, perfMetrics._scratchBufferQueueUsage, 2 * sizeof(U32));
-                s_maxLocksInFlight = std::max(cachedSyncCount[0], s_maxLocksInFlight);
+                _maxLocksInFlight = std::max(cachedSyncCount[0], _maxLocksInFlight);
             }
 
             ImGui::NewLine();
+            F32 columnWidth = ImGui::CalcTextSize("Data").x;
+            for (const auto& column : columns)
+            {
+                columnWidth = std::max(columnWidth, ImGui::CalcTextSize(column.label).x);
+            }
+            const ImGuiStyle& style = ImGui::GetStyle();
+            const F32 gridWidth = (columnWidth + style.ItemSpacing.x * 2.f) * to_F32(std::size(columns) + 1u);
+            ImGui::SetNextWindowContentSize(ImVec2(gridWidth > ImGui::GetContentRegionAvail().x ? gridWidth : 0.f, 0.f));
+            ImGui::BeginChild("StageStatistics", ImVec2(0.f, ImGui::GetTextLineHeightWithSpacing() * 4.f + style.ScrollbarSize + style.WindowPadding.y * 2.f),
+                              false, ImGuiWindowFlags_HorizontalScrollbar);
             ImGui::Columns( to_I32( std::size( columns ) + 1u ), "draw_call_columns" );
             ImGui::Separator();
 
@@ -562,6 +600,7 @@ namespace Divide {
             }
 
             ImGui::Columns(1);
+            ImGui::EndChild();
             ImGui::Separator();
             ImGui::NewLine();
             bool enableHiZ = context().gfx().enableOcclusionCulling();
@@ -582,13 +621,23 @@ namespace Divide {
             ImGui::Text("GPU Frame Time: %.2f ms", perfMetrics._gpuTimeInMS);
             ImGui::NewLine();
             bool pipelineStats = context().gfx().queryPipelineStatistics();
+            if (!pipelineStats)
+            {
+                _panelEnabledPipelineStats = false;
+            }
+            const bool externallyEnabledPipelineStats = pipelineStats && !_panelEnabledPipelineStats;
+            ImGui::BeginDisabled(externallyEnabledPipelineStats);
             if (ImGui::Checkbox("Pipeline Statistics", &pipelineStats))
             {
+                _panelEnabledPipelineStats = pipelineStats;
                 context().gfx().queryPipelineStatistics(pipelineStats);
             }
-            if (ImGui::IsItemHovered())
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             {
-                ImGui::SetTooltip("Query vertex/primitive/tessellation counts (OpenGL only). Very expensive: can multiply GPU frame time.");
+                ImGui::SetTooltip(externallyEnabledPipelineStats
+                    ? "Pipeline statistics are requested outside this panel."
+                    : "Query vertex/primitive/tessellation counts (OpenGL only). Very expensive: can multiply GPU frame time.");
             }
             ImGui::Text("Submitted Vertices: %s", Util::commaprint(perfMetrics._verticesSubmitted));
             ImGui::NewLine();
@@ -608,7 +657,7 @@ namespace Divide {
             ImGui::NewLine();
             ImGui::Text("Buffer objects in flight: %zu", perfMetrics._gpuBufferCount.load( std::memory_order_relaxed ));
             ImGui::NewLine();
-            ImGui::Text("Sync objects in flight : %d / %d / %d   Max: %d", cachedSyncCount[0], cachedSyncCount[1], cachedSyncCount[2], s_maxLocksInFlight);
+            ImGui::Text("Sync objects in flight : %d / %d / %d   Max: %d", cachedSyncCount[0], cachedSyncCount[1], cachedSyncCount[2], _maxLocksInFlight);
 
             if (ImGui::IsItemHovered())
             {
@@ -623,19 +672,20 @@ namespace Divide {
         }
         else
         {
-            if (s_panelEnabledPerformanceStats)
-            {
-                s_panelEnabledPerformanceStats = false;
-                context().gfx().queryPerformanceStats(false);
-            }
-            s_maxLocksInFlight = 0u;
+            releasePerformanceQueries();
         }
 
         if (ImGui::CollapsingHeader("Physics", ImGuiTreeNodeFlags_SpanAvailWidth))
         {
             // Session-only: deliberately does not touch Configuration::Runtime::simSpeed.
             F32 simSpeed = context().pfx().simulationSpeed();
-            const bool entered = ImGui::InputFloat("Simulation speed", &simSpeed, 0.1f, 1.0f, "%.2f", ImGuiInputTextFlags_EnterReturnsTrue);
+            ImGui::TextUnformatted("Simulation speed");
+            const ImGuiStyle& style = ImGui::GetStyle();
+            const F32 resetWidth = ImGui::CalcTextSize("1x").x + style.FramePadding.x * 2.f;
+            const F32 speedWidth = std::max(1.f, ImGui::GetContentRegionAvail().x - resetWidth - style.ItemSpacing.x);
+            const bool showSteps = speedWidth >= ImGui::GetFrameHeight() * 2.f + ImGui::CalcTextSize("0.00").x + style.ItemInnerSpacing.x * 2.f;
+            ImGui::SetNextItemWidth(speedWidth);
+            const bool entered = ImGui::InputFloat("##SimulationSpeed", &simSpeed, showSteps ? 0.1f : 0.f, showSteps ? 1.0f : 0.f, "%.2f", ImGuiInputTextFlags_EnterReturnsTrue);
             const bool committed = entered || ImGui::IsItemDeactivatedAfterEdit();
             if (ImGui::IsItemHovered())
             {
@@ -654,8 +704,13 @@ namespace Divide {
 
         if (ImGui::CollapsingHeader( ICON_FK_SUN_O " / " ICON_FK_MOON_O " Day/Night Settings", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
         {
+            const ImGuiStyle& style = ImGui::GetStyle();
+            const F32 labelWidth = std::max(ImGui::CalcTextSize("Longitude").x, ImGui::CalcTextSize("Time factor").x);
+            ImGui::PushItemWidth(std::max(1.f, ImGui::GetContentRegionAvail().x - labelWidth - style.ItemInnerSpacing.x));
             bool dayNightEnabled = activeScene->dayNightCycleEnabled();
-            if (ImGui::Checkbox("Enable day/night cycle", &dayNightEnabled))
+            const char* cycleLabel = ImGui::GetContentRegionAvail().x >= ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize("Enable day/night cycle").x
+                                   ? "Enable day/night cycle###DayNightCycle" : "Day/night###DayNightCycle";
+            if (ImGui::Checkbox(cycleLabel, &dayNightEnabled))
             {
                 activeScene->dayNightCycleEnabled(dayNightEnabled);
             }
@@ -717,36 +772,83 @@ namespace Divide {
                 const bool isDusk = isTwilight && sunAzimuth > sunsetAzimuth;
 
                 {
-                    ImGui::Text( ICON_FK_CLOCK_O ); ImGui::SameLine();
-                    ImGui::Text("Sunset: %02d:%02d", sun.sunsetTime._hour, sun.sunsetTime._minutes);
-                    ImGui::SameLine(); ImGui::Text(" | "); ImGui::SameLine();
-                    ImGui::Text("Sunrise: %02d:%02d", sun.sunriseTime._hour, sun.sunriseTime._minutes);
-                    ImGui::SameLine();  ImGui::Text(" | "); ImGui::SameLine();
-                    ImGui::Text("Noon: %02d:%02d", sun.noonTime._hour, sun.noonTime._minutes);
+                    ImGui::TextWrapped(ICON_FK_CLOCK_O" Sunset: %02d:%02d | Sunrise: %02d:%02d | Noon: %02d:%02d",
+                                       sun.sunsetTime._hour, sun.sunsetTime._minutes,
+                                       sun.sunriseTime._hour, sun.sunriseTime._minutes,
+                                       sun.noonTime._hour, sun.noonTime._minutes);
                 }
                 {
-                    ImGui::Text( ICON_FK_SUN_O ); ImGui::SameLine();
-                    ImGui::Text("Sun Pos|Dir: (%1.2f, %1.2f, %1.2f) | (%1.2f, %1.2f, %1.2f)", sunPosition.x, sunPosition.y,sunPosition.z, sunDirection.x, sunDirection.y, sunDirection.z);
+                    ImGui::TextWrapped(ICON_FK_SUN_O" Sun Pos|Dir: (%1.2f, %1.2f, %1.2f) | (%1.2f, %1.2f, %1.2f)", sunPosition.x, sunPosition.y,sunPosition.z, sunDirection.x, sunDirection.y, sunDirection.z);
                 }
                 {
-                    ImGui::Text( ICON_FK_SUN_O ); ImGui::SameLine();
-                    ImGui::Text( "Sun altitude | Max altitude : (%3.2f | %3.2f) degrees", sunAltitude.value, sun.altitudeMax.value );
+                    ImGui::TextWrapped(ICON_FK_SUN_O" Sun altitude | Max altitude : (%3.2f | %3.2f) degrees", sunAltitude.value, sun.altitudeMax.value);
                 }
                 {
-                    ImGui::Text( ICON_FK_SUN_O ); ImGui::SameLine();
-                    ImGui::Text( "Sun azimuth  | Declination  : (%3.2f | %3.2f) degrees", sunAzimuth.value, sun.declination.value );
+                    ImGui::TextWrapped(ICON_FK_SUN_O" Sun azimuth | Declination : (%3.2f | %3.2f) degrees", sunAzimuth.value, sun.declination.value);
                 }
                 {
-                    ImGui::Text( ICON_FK_MOON_O ); ImGui::SameLine();
-                    ImGui::Text( "Time of day: %s", isNight ? "Night" : isDawn ? "Dawn" : isDusk ? "Dusk" : "Day" );
+                    ImGui::TextWrapped(ICON_FK_MOON_O" Time of day: %s", isNight ? "Night" : isDawn ? "Dawn" : isDusk ? "Dusk" : "Day");
                 }
             }
+            ImGui::PopItemWidth();
         }
-        
-        drawRemoveNodeDialog();
-        drawAddNodeDialog();
-        drawChangeParentWindow();
-        drawReparentNodeDialog();
+        ImGui::EndChild();
+    }
+
+    void SolutionExplorerWindow::drawFrameRateLimit()
+    {
+        I16& configuredLimit = context().config().runtime.frameRateLimit;
+        _frameRateLimitState.observe(configuredLimit);
+        bool limitEnabled = configuredLimit > 0;
+        bool configChanged = false;
+
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const F32 availableWidth = ImGui::GetContentRegionAvail().x;
+        const F32 numberWidth = ImGui::CalcTextSize("888").x + style.FramePadding.x * 2.f;
+        const F32 spacing = style.ItemSpacing.x;
+        const F32 minimumSliderWidth = ImGui::GetFontSize() * 2.f;
+        const F32 labelBudget = availableWidth - numberWidth - minimumSliderWidth - spacing * 2.f - ImGui::GetFrameHeight() - style.ItemInnerSpacing.x;
+        const char* checkboxLabel = labelBudget >= ImGui::CalcTextSize("Limit FPS").x ? "Limit FPS###LimitFPS"
+                                  : labelBudget >= ImGui::CalcTextSize("FPS").x ? "FPS###LimitFPS"
+                                  : "###LimitFPS";
+        if (ImGui::Checkbox(checkboxLabel, &limitEnabled))
+        {
+            configChanged = _frameRateLimitState.setEnabled(limitEnabled, configuredLimit);
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        {
+            ImGui::SetTooltip("Limit FPS. Disabling retains the last positive cap for this editor session.");
+        }
+        const F32 checkboxWidth = ImGui::GetItemRectSize().x;
+        ImGui::SameLine(0.f, spacing);
+        ImGui::BeginDisabled(!limitEnabled);
+        I32 fpsLimit = limitEnabled ? configuredLimit : _frameRateLimitState.lastPositiveLimit();
+        ImGui::SetNextItemWidth(std::max(1.f, availableWidth - checkboxWidth - numberWidth - spacing * 2.f));
+        if (ImGui::SliderInt("##FPSLimitSlider", &fpsLimit, FrameRateLimitState::MIN_FPS, FrameRateLimitState::MAX_FPS, "", ImGuiSliderFlags_AlwaysClamp))
+        {
+            configChanged |= _frameRateLimitState.setValue(fpsLimit, configuredLimit);
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        {
+            ImGui::SetTooltip("FPS limit: 10-320");
+        }
+        ImGui::SameLine(0.f, spacing);
+        ImGui::SetNextItemWidth(numberWidth);
+        fpsLimit = limitEnabled ? configuredLimit : _frameRateLimitState.lastPositiveLimit();
+        const bool entered = ImGui::InputInt("##FPSLimitValue", &fpsLimit, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue);
+        if (entered || ImGui::IsItemDeactivatedAfterEdit())
+        {
+            configChanged |= _frameRateLimitState.setValue(fpsLimit, configuredLimit);
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        {
+            ImGui::SetTooltip("FPS limit: 10-320. Enter a value and press Enter or leave the field to apply.");
+        }
+        ImGui::EndDisabled();
+        if (configChanged)
+        {
+            context().config().changed(true);
+        }
     }
 
     void SolutionExplorerWindow::drawRemoveNodeDialog()

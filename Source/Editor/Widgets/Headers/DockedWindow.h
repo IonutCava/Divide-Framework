@@ -64,6 +64,7 @@ class DockedWindow : NonCopyable, NonMovable {
             const char* _properties;
             const char* _preview;
             const char* _scene;
+            const char* _diagnostics;
         };
 
     public:

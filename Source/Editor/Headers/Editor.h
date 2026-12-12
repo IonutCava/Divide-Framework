@@ -290,6 +290,7 @@ namespace Divide
             Output,
             NodePreview,
             SceneView,
+            Diagnostics,
             COUNT
         };
 

@@ -40,6 +40,8 @@ namespace Divide {
 class ApplicationOutput;
 class OutputWindow final : public DockedWindow {
     public:
+        static constexpr I32 LOG_FONT_INDEX = 2;
+
         OutputWindow(Editor& parent, const Descriptor& descriptor);
         ~OutputWindow() override;
 
@@ -60,6 +62,8 @@ class OutputWindow final : public DockedWindow {
         I32 _lastDrawnFrame = -1;
         char _inputBuf[256];
         ImGuiTextFilter _filter;
+        std::array<size_t, 3> _severityCounts{};
+        string _output;
 };
 } //namespace Divide
 

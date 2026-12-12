@@ -33,10 +33,12 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - The logo is a button that opens the About dialog (`MenuBar::drawAboutDialog`), also
   reachable from Help > About.
 - `MenuBar::drawTitleBandControls` centres `Kernel::frameStatus()` on the top row as
-  `[Project / Scene] - [Build] - [Render API] - [FPS | CPU | GPU] - [Frame Index | Runtime] - [Alpha | Updates]`.
-  FPS, CPU and GPU are coloured with `Util::BudgetColour` against the
-  `Config::TARGET_FRAME_RATE` frame budget: green up to half of it, amber at three
-  quarters, red once it is spent. `CPU` is the wall-clock time of the whole frame, so
+  `[Project / Scene] - [Build] - [Render API] - [FPS | Frame | GPU]`. A diagnostics
+  popup exposes frame index, runtime, interpolation alpha and update count. Its
+  button is outside the draggable area. With a positive FPS limit, timings use
+  the limit's frame budget and allow 2% pacing jitter before warning. Without
+  a cap, `Util::BudgetColour` uses the `Config::TARGET_FRAME_RATE` budget.
+  `Frame` is the wall-clock time of the whole frame, so
   it includes waits for presentation, the frame cap and the GPU. `GPU` is the
   render backend's most recent completed frame timing. OpenGL runs its
   nonblocking elapsed-time query independently of detailed performance
@@ -45,6 +47,8 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   reporting a duration across both frames. The colours show which
   measurements cross the budget. CPU elapsed time alone cannot distinguish CPU work
   from a wait. Each number is right-aligned in a slot sized from the widest digit.
+  FPS reserves three integer digits plus its decimal part, and the timing bracket
+  ends with two spaces before `]`.
 - When the main window is windowed without an operating system title bar it also
   draws the minimise, maximise/restore and quit buttons on the right (the quit glyph
   turns white on its danger-coloured hover fill so it reads in the light theme), and reports the empty stretch between the menus and
@@ -108,8 +112,10 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 - `SceneViewWindow` (`Source/Editor/Widgets/DockedWindows/SceneViewWindow.cpp`) draws
   one toolbar above the viewport and one below it.
-- Above: the STEP buttons (`+1 frame`, `+1 s`) on the left, enabled while paused; the
-  Play/Pause toggle and a state chip (`Playing` green, `Paused` amber) in the centre.
+- Above: a left-aligned state chip (`Playing` green, `Paused` amber), a centred
+  group of Play, Pause and Step (`+1 frame`, `+1 s`) buttons, and the active camera
+  on the right. Narrow views wrap these groups without overlapping.
+  Step is enabled only when paused.
   `+1 s` advances exactly `TICKS_PER_SECOND` fixed simulation ticks.
 - Below: labelled TOOLS, SPACE, AXIS and VIEW sections, plus the grid toggle.
   Toolbar sections wrap onto a new line when there is insufficient horizontal space.
@@ -123,6 +129,8 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   in the tooltip); nothing allocates per frame.
 - The bottom status bar shows the live render resolution, not the size of the
   window or the scaled image inside Scene View.
+- WarScene draws its diagnostics on a translucent dark background in the scene
+  itself, so the text also stays readable outside the editor.
 
 ## Solution Explorer cameras and docked panels
 
@@ -130,6 +138,12 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   "Cameras (n)" tree node, open by default. It is UI-only: no scene graph or
   camera ownership change. The existing name filter still applies (the group is hidden
   when nothing matches) and the selected camera is highlighted; selection is unchanged.
+- Hierarchy and Diagnostics are separate dockable windows, not mutually exclusive
+  tabs. Diagnostics contains the FPS histogram and limiter, performance statistics,
+  physics and day/night controls. Its initial dock sits below the hierarchy.
+  Existing layouts without Diagnostics receive this additional split when the
+  hierarchy has its own dock; layouts that share it with Scene View are left intact.
+  Once saved, Diagnostics docking is left to the user.
 - `OutputWindow::backgroundUpdateInternal` drains the log queue every frame even when
   the window is hidden behind another tab. The Content Explorer drops its unused child
   menu bars and sizes file columns from the available width to save space.
@@ -203,6 +217,8 @@ The output window's console callback queues complete entries in a bounded
 `OutputLogQueue`; the UI thread drains them into its display ring. Overflow
 retains the newest entries. Console callback locking and lifetime constraints are described in
 [Threading](threading.md#console-output).
+The compact monospace log shows severity counts for retained entries, independent
+of the search and severity filters. Clearing or overwriting entries updates the counts.
 Displayed lines use the active theme's text, paused, danger, and accent colours;
 the scrolling region uses the theme's frame background for contrast.
 Queued and displayed lines are `OutputLogQueue::Entry` values with
@@ -212,9 +228,12 @@ copy them without heap allocation once the queue has its blocks. Lines longer
 than `OutputLogQueue::MAX_TEXT_LENGTH` characters are cut and end with
 `OutputLogQueue::TRUNCATION_MARKER`, plus the original trailing newline;
 `console.log` and `errors.log` keep the full text.
-The Solution Explorer plots the history of rolling frame-time averages in a
-fixed-size ring. The Limit FPS checkbox and slider sit directly below the
-histogram and remain available when Performance Stats is collapsed.
+Solution Explorer separates the Hierarchy from an Inspector tab containing
+performance, physics and day/night controls. The history of rolling frame-time
+averages uses a fixed-size ring. A single row below the histogram combines the
+Limit FPS checkbox, slider and numeric input (10-320 FPS). Disabling the cap
+retains the last positive value for this editor session. The controls stay
+available when Performance Stats is collapsed.
 
 Performance Stats uses the same stage mapping for the headings, current and
 peak draw calls, and visible nodes. Node Preview has its own column.

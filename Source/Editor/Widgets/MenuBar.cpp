@@ -771,10 +771,14 @@ namespace Divide
             }
         }
 
+        // Diagnostics takes priority over optional theme/scale controls on narrow title bands.
+        const F32 diagnosticsReserve = _isMainMenu ? ImGui::CalcTextSize( ICON_FK_INFO_CIRCLE ).x +
+                                                     ImGui::GetStyle().FramePadding.x * 2.f + fontSize : 0.f;
         ImGui::BeginDisabled( optionsOpen );
-        controlsStart = drawThemeSelector( menusEnd, controlsStart, customChrome );
-        controlsStart = drawUIScaleControl( menusEnd, controlsStart );
+        controlsStart = drawThemeSelector( menusEnd + diagnosticsReserve, controlsStart, customChrome );
+        controlsStart = drawUIScaleControl( menusEnd + diagnosticsReserve, controlsStart );
         ImGui::EndDisabled();
+        controlsStart = drawDiagnosticsControl( menusEnd, controlsStart );
         if ( readOnly )
         {
             ImGui::BeginDisabled();
@@ -787,53 +791,41 @@ namespace Divide
             const F32 textMax = controlsStart - fontSize;
             if ( textMax > textMin )
             {
-                // The three timings go from green to red as they use up the frame budget; the rest stays neutral.
-                constexpr F32 frameBudgetMS = 1000.f / Config::TARGET_FRAME_RATE;
+                const I16 frameRateLimit = _context.config().runtime.frameRateLimit;
+                const F32 frameBudgetMS = 1000.f / (frameRateLimit > 0 ? to_F32( frameRateLimit ) : to_F32( Config::TARGET_FRAME_RATE ));
 
-                // A number is right-aligned in a slot sized for `_minDigits` of the widest digit, so the line keeps its
+                // A number is right-aligned in a slot sized for `_minIntegerDigits` of the widest digit, so the line keeps its
                 // width while the values change. Zero digits marks plain text, drawn at its own width.
                 struct Segment
                 {
                     const char* _text;
                     ImU32 _colour;
-                    U8 _minDigits;
+                    U8 _minIntegerDigits;
                 };
 
-                char fpsText[16], cpuText[16], gpuText[16], frameText[24], runtimeText[16], alphaText[16], updatesText[8];
+                char fpsText[16], frameText[16], gpuText[16];
                 FormatInto( fpsText, "{:.2f}", status._fps );
-                FormatInto( cpuText, "{:.2f}", status._frameTimeMS );
+                FormatInto( frameText, "{:.2f}", status._frameTimeMS );
                 FormatInto( gpuText, "{:.2f}", status._gpuTimeMS );
-                FormatInto( frameText, "{}", status._frameIndex );
-                FormatInto( runtimeText, "{}", status._runtimeSeconds );
-                FormatInto( alphaText, "{:.2f}", status._alpha );
-                FormatInto( updatesText, "{}", status._updateLoops );
 
                 const ImU32 neutral = ImGui::GetColorU32( ImGuiCol_TextDisabled );
-                const ImU32 fpsColour = ImGui::GetColorU32( Util::BudgetColour( status._fps > 0.f ? 1000.f / status._fps : frameBudgetMS, frameBudgetMS ) );
-                const ImU32 cpuColour = ImGui::GetColorU32( Util::BudgetColour( status._frameTimeMS, frameBudgetMS ) );
-                const ImU32 gpuColour = ImGui::GetColorU32( Util::BudgetColour( status._gpuTimeMS, frameBudgetMS ) );
+                const ImU32 fpsColour = ImGui::GetColorU32( FrameTimingColour( status._fps > 0.f ? 1000.f / status._fps : frameBudgetMS, frameRateLimit ) );
+                const ImU32 frameColour = ImGui::GetColorU32( FrameTimingColour( status._frameTimeMS, frameRateLimit ) );
+                const ImU32 gpuColour = ImGui::GetColorU32( FrameTimingColour( status._gpuTimeMS, frameRateLimit ) );
                 const Segment segments[] = {
                     { status._prefix.c_str(), neutral, 0u },
                     { " - [", neutral, 0u },
-                    { fpsText, fpsColour, 5u },
+                    { fpsText, fpsColour, 3u },
                     { " FPS", fpsColour, 0u },
                     { " | ", neutral, 0u },
-                    { "CPU: ", cpuColour, 0u },
-                    { cpuText, cpuColour, 4u },
-                    { " ms", cpuColour, 0u },
+                    { "Frame: ", frameColour, 0u },
+                    { frameText, frameColour, 2u },
+                    { " ms", frameColour, 0u },
                     { " | ", neutral, 0u },
                     { "GPU: ", gpuColour, 0u },
-                    { gpuText, gpuColour, 4u },
+                    { gpuText, gpuColour, 2u },
                     { " ms", gpuColour, 0u },
-                    { "] - [Frame Index: ", neutral, 0u },
-                    { frameText, neutral, 1u },
-                    { " | Runtime: ", neutral, 0u },
-                    { runtimeText, neutral, 1u },
-                    { " sec] - [Alpha: ", neutral, 0u },
-                    { alphaText, neutral, 3u },
-                    { " | Updates: ", neutral, 0u },
-                    { updatesText, neutral, 1u },
-                    { "]", neutral, 0u }
+                    { "  ]", neutral, 0u }
                 };
 
                 F32 digitWidth = 0.f;
@@ -845,25 +837,31 @@ namespace Divide
 
                 const auto slotWidth = [digitWidth, pointWidth]( const Segment& segment )
                 {
-                    if ( segment._minDigits == 0u )
+                    if ( segment._minIntegerDigits == 0u )
                     {
                         return ImGui::CalcTextSize( segment._text ).x;
                     }
 
                     U8 digits = 0u;
                     F32 width = 0.f;
+                    bool fractionalPart = false;
                     for ( const char* character = segment._text; *character != '\0'; ++character )
                     {
                         if ( *character == '.' )
                         {
                             width += pointWidth;
+                            fractionalPart = true;
+                        }
+                        else if ( fractionalPart )
+                        {
+                            width += digitWidth;
                         }
                         else
                         {
                             ++digits;
                         }
                     }
-                    return width + digitWidth * to_F32( std::max( digits, segment._minDigits ) );
+                    return width + digitWidth * to_F32( std::max( digits, segment._minIntegerDigits ) );
                 };
 
                 F32 textWidth = 0.f;
@@ -877,7 +875,7 @@ namespace Divide
                 for ( const Segment& segment : segments )
                 {
                     const F32 width = slotWidth( segment );
-                    const F32 rightAlign = segment._minDigits > 0u ? width - ImGui::CalcTextSize( segment._text ).x : 0.f;
+                    const F32 rightAlign = segment._minIntegerDigits > 0u ? width - ImGui::CalcTextSize( segment._text ).x : 0.f;
                     drawList->AddText( ImVec2( textPos.x + rightAlign, textPos.y ), segment._colour, segment._text );
                     textPos.x += width;
                 }
@@ -892,6 +890,89 @@ namespace Divide
                                         to_I32( std::max( controlsStart - menusEnd, 0.f ) ),
                                         to_I32( barHeight ) };
         }
+    }
+
+    ImVec4 MenuBar::FrameTimingColour( const F32 elapsedMS, const I16 frameRateLimit )
+    {
+        if ( frameRateLimit <= 0 )
+        {
+            return Util::BudgetColour( elapsedMS, 1000.f / Config::TARGET_FRAME_RATE );
+        }
+
+        constexpr F32 pacingTolerance = 1.02f;
+        constexpr F32 severeMiss = 1.25f;
+        const F32 budgetMS = 1000.f / to_F32( frameRateLimit );
+        const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
+        if ( elapsedMS <= budgetMS * pacingTolerance )
+        {
+            return palette._playing;
+        }
+        return elapsedMS < budgetMS * severeMiss ? palette._paused : palette._danger;
+    }
+
+    F32 MenuBar::drawDiagnosticsControl( const F32 leftLimit, const F32 rightLimit ) const
+    {
+        if ( !_isMainMenu )
+        {
+            return rightLimit;
+        }
+
+        const F32 fontSize = ImGui::GetFontSize();
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
+        const F32 height = ImGui::GetFrameHeight();
+        const F32 gap = fontSize * 0.6f;
+        const char* label = ICON_FK_INFO_CIRCLE " Diagnostics###FrameDiagnosticsButton";
+        F32 width = ImGui::CalcTextSize( label, nullptr, true ).x + style.FramePadding.x * 2.f;
+        if ( rightLimit - gap - width < leftLimit )
+        {
+            label = ICON_FK_INFO_CIRCLE "###FrameDiagnosticsButton";
+            width = ImGui::CalcTextSize( label, nullptr, true ).x + style.FramePadding.x * 2.f;
+        }
+
+        const bool fits = rightLimit - gap - width >= leftLimit;
+        // If even the compact button cannot fit, put it under the menu labels, left of the drag area.
+        const F32 left = fits ? rightLimit - gap - width : std::max( bar.Min.x, std::min( leftLimit, rightLimit ) - width );
+        const F32 menuBottom = bar.Min.y + fontSize * 1.55f + std::max( style.FramePadding.y, style.ItemSpacing.y * 0.5f );
+        const F32 buttonHeight = fits ? height : std::max( 1.f, std::min( height, bar.Max.y - menuBottom ) );
+        const F32 top = fits ? bar.Min.y + (bar.GetHeight() - height) * 0.5f : bar.Max.y - buttonHeight;
+        ImGui::SetCursorScreenPos( ImVec2( left, top ) );
+        if ( ImGui::Button( label, ImVec2( width, buttonHeight ) ) )
+        {
+            ImGui::OpenPopup( "Frame diagnostics" );
+        }
+        ImGui::SetItemTooltip( "Frame diagnostics: frame index, runtime, interpolation alpha and simulation updates" );
+
+        const F32 popupWidth = std::max( 1.f, std::min( fontSize * 36.f, ImGui::GetMainViewport()->WorkSize.x - fontSize * 2.f ) );
+        ImGui::SetNextWindowSizeConstraints( ImVec2( 0.f, 0.f ), ImVec2( popupWidth, FLT_MAX ) );
+        if ( ImGui::BeginPopup( "Frame diagnostics" ) )
+        {
+            ImGui::PushTextWrapPos( 0.f );
+            const FrameStatus& status = _context.kernel().frameStatus();
+            ImGui::TextUnformatted( "Frame diagnostics" );
+            ImGui::Separator();
+            char frameIndex[24];
+            ImGui::Text( "Frame index: %s", FormatInto( frameIndex, "{}", status._frameIndex ) );
+            ImGui::Text( "Runtime: %u s", status._runtimeSeconds );
+            ImGui::Text( "Interpolation alpha: %.2f", status._alpha );
+            ImGui::Text( "Simulation updates: %u", to_U32( status._updateLoops ) );
+            ImGui::Separator();
+            ImGui::TextDisabled( "Frame includes presentation, GPU and frame-cap waits." );
+            const I16 frameRateLimit = _context.config().runtime.frameRateLimit;
+            if ( frameRateLimit > 0 )
+            {
+                ImGui::Text( "Limit: %d FPS (%.2f ms budget, 2%% pacing tolerance)",
+                             to_I32( frameRateLimit ), 1000.f / to_F32( frameRateLimit ) );
+                ImGui::TextDisabled( "Amber: budget missed. Red: 25%% or more over budget." );
+            }
+            else
+            {
+                ImGui::TextDisabled( "Uncapped (%.2f ms target budget)", 1000.f / Config::TARGET_FRAME_RATE );
+            }
+            ImGui::PopTextWrapPos();
+            ImGui::EndPopup();
+        }
+        return std::min( left, rightLimit );
     }
 
     void MenuBar::updateTitleDragArea() const
