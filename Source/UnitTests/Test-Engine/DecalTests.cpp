@@ -53,6 +53,14 @@ namespace
         }
         return false;
     }
+
+    void AcknowledgeAll( DecalStore& store, const U32 ringSlot, const std::span<const UploadRange> ranges )
+    {
+        for ( const UploadRange& range : ranges )
+        {
+            store.acknowledgeUploadRange( ringSlot, range );
+        }
+    }
 }
 
 TEST_CASE( "Decal GPU layouts match the shader structs", "[decals]" )
@@ -212,25 +220,108 @@ TEST_CASE( "Decal uploads reach every ring copy and then stop", "[decals]" )
     REQUIRE( slot != INVALID_SLOT );
 
     const size_t recordOffset = slot * sizeof( RecordGPU );
-    for ( U32 upload = 0u; upload < ringLength; ++upload )
+    for ( U32 ringSlot = 0u; ringSlot < ringLength; ++ringSlot )
     {
-        const U32 count = store->collectUploadRanges( ringLength, 1u, ranges );
-        CAPTURE( upload );
+        const U32 count = store->collectUploadRanges( ringSlot, 1u, ranges );
+        CAPTURE( ringSlot );
         CHECK( RangesCover( { ranges.data(), count }, recordOffset, sizeof( RecordGPU ) ) );
         CHECK( RangesCover( { ranges.data(), count }, DecalStore::RECORDS_BYTES, sizeof( DefinitionGPU ) ) );
+        AcknowledgeAll( *store, ringSlot, { ranges.data(), count } );
+        CHECK( store->collectUploadRanges( ringSlot, 1u, ranges ) == 0u );
     }
-    CHECK( store->collectUploadRanges( ringLength, 1u, ranges ) == 0u );
 
-    // A change after a quiet period restarts the ring catch-up for that record only
+    // A change after a quiet period dirties that record in every ring slot only
     REQUIRE( store->update( slot, PlacementAt( float3( 1.f, 0.f, 0.f ) ) ) );
-    for ( U32 upload = 0u; upload < ringLength; ++upload )
+    for ( U32 ringSlot = 0u; ringSlot < ringLength; ++ringSlot )
     {
-        const U32 count = store->collectUploadRanges( ringLength, 1u, ranges );
+        CAPTURE( ringSlot );
+        const U32 count = store->collectUploadRanges( ringSlot, 1u, ranges );
         REQUIRE( count == 1u );
         CHECK( ranges[0]._offset == recordOffset );
         CHECK( ranges[0]._size == sizeof( RecordGPU ) );
+        AcknowledgeAll( *store, ringSlot, { ranges.data(), count } );
+        CHECK( store->collectUploadRanges( ringSlot, 1u, ranges ) == 0u );
     }
-    CHECK( store->collectUploadRanges( ringLength, 1u, ranges ) == 0u );
+}
+
+TEST_CASE( "Decal uploads keep a ring slot dirty until its write is acknowledged", "[decals]" )
+{
+    constexpr U32 ringLength = 4u;
+    constexpr U32 missedSlot = 2u;
+    const auto store = std::make_unique<DecalStore>();
+    std::array<UploadRange, DecalStore::MAX_UPLOAD_RANGES> ranges{};
+
+    REQUIRE( store->addDefinition( {} ) == 0u );
+    const U32 slot = store->addAuthored( PlacementAt( VECTOR3_ZERO ) );
+    REQUIRE( slot != INVALID_SLOT );
+    for ( U32 ringSlot = 0u; ringSlot < ringLength; ++ringSlot )
+    {
+        AcknowledgeAll( *store, ringSlot, { ranges.data(), store->collectUploadRanges( ringSlot, 1u, ranges ) } );
+    }
+
+    REQUIRE( store->update( slot, PlacementAt( float3( 1.f, 0.f, 0.f ) ) ) );
+    for ( U32 ringSlot = 0u; ringSlot < ringLength; ++ringSlot )
+    {
+        if ( ringSlot == missedSlot )
+        {
+            // The write failed: collecting alone must not clear anything, however often it is asked
+            for ( U32 attempt = 0u; attempt < ringLength + 1u; ++attempt )
+            {
+                CHECK( store->collectUploadRanges( ringSlot, 1u, ranges ) == 1u );
+            }
+            continue;
+        }
+        AcknowledgeAll( *store, ringSlot, { ranges.data(), store->collectUploadRanges( ringSlot, 1u, ranges ) } );
+    }
+
+    for ( U32 ringSlot = 0u; ringSlot < ringLength; ++ringSlot )
+    {
+        CAPTURE( ringSlot );
+        CHECK( store->collectUploadRanges( ringSlot, 1u, ranges ) == ( ringSlot == missedSlot ? 1u : 0u ) );
+    }
+
+    REQUIRE( store->collectUploadRanges( missedSlot, 1u, ranges ) == 1u );
+    AcknowledgeAll( *store, missedSlot, { ranges.data(), 1u } );
+    CHECK( store->collectUploadRanges( missedSlot, 1u, ranges ) == 0u );
+}
+
+TEST_CASE( "Decal uploads retry only the ranges that were not acknowledged", "[decals]" )
+{
+    const auto store = std::make_unique<DecalStore>();
+    std::array<UploadRange, DecalStore::MAX_UPLOAD_RANGES> ranges{};
+
+    REQUIRE( store->addDefinition( {} ) == 0u );
+    for ( U32 i = 0u; i < 8u; ++i )
+    {
+        REQUIRE( store->addAuthored( PlacementAt( VECTOR3_ZERO ) ) == i );
+    }
+    AcknowledgeAll( *store, 0u, { ranges.data(), store->collectUploadRanges( 0u, 1u, ranges ) } );
+
+    REQUIRE( store->update( 2u, PlacementAt( VECTOR3_ZERO ) ) );
+    REQUIRE( store->update( 6u, PlacementAt( VECTOR3_ZERO ) ) );
+    REQUIRE( store->collectUploadRanges( 0u, 1u, ranges ) == 2u );
+    CHECK( ranges[0]._offset == 2u * sizeof( RecordGPU ) );
+    CHECK( ranges[1]._offset == 6u * sizeof( RecordGPU ) );
+
+    // Only the first range was written
+    const UploadRange written = ranges[0];
+    const UploadRange failed = ranges[1];
+    store->acknowledgeUploadRange( 0u, written );
+    REQUIRE( store->collectUploadRanges( 0u, 1u, ranges ) == 1u );
+    CHECK( ranges[0]._offset == failed._offset );
+    CHECK( ranges[0]._size == failed._size );
+
+    // Other ring slots are untouched by that acknowledgement
+    CHECK( store->collectUploadRanges( 1u, 1u, ranges ) > 0u );
+
+    // A range that covers an element only partly acknowledges nothing for it
+    store->acknowledgeUploadRange( 0u, { failed._offset, failed._size - 1u } );
+    REQUIRE( store->collectUploadRanges( 0u, 1u, ranges ) == 1u );
+    CHECK( ranges[0]._offset == failed._offset );
+    store->acknowledgeUploadRange( 0u, { failed._offset + 1u, failed._size - 1u } );
+    CHECK( store->collectUploadRanges( 0u, 1u, ranges ) == 1u );
+    store->acknowledgeUploadRange( 0u, failed );
+    CHECK( store->collectUploadRanges( 0u, 1u, ranges ) == 0u );
 }
 
 TEST_CASE( "Decal uploads merge adjacent changes and fall back to the whole buffer on overflow", "[decals]" )
@@ -243,16 +334,18 @@ TEST_CASE( "Decal uploads merge adjacent changes and fall back to the whole buff
     }
 
     std::array<UploadRange, 1u> single{};
-    REQUIRE( store->collectUploadRanges( 1u, 1u, single ) == 1u );
+    REQUIRE( store->collectUploadRanges( 0u, 1u, single ) == 1u );
     // The first upload sends every record and definition, as two runs that one range cannot hold, so the whole buffer goes up
     CHECK( single[0]._offset == 0u );
     CHECK( single[0]._size == DecalStore::BUFFER_BYTES );
+    store->acknowledgeUploadRange( 0u, single[0] );
+    CHECK( store->collectUploadRanges( 0u, 1u, single ) == 0u );
 
     REQUIRE( store->update( 2u, PlacementAt( VECTOR3_ZERO ) ) );
     REQUIRE( store->update( 3u, PlacementAt( VECTOR3_ZERO ) ) );
     REQUIRE( store->update( 6u, PlacementAt( VECTOR3_ZERO ) ) );
     std::array<UploadRange, DecalStore::MAX_UPLOAD_RANGES> ranges{};
-    REQUIRE( store->collectUploadRanges( 1u, 1u, ranges ) == 2u );
+    REQUIRE( store->collectUploadRanges( 0u, 1u, ranges ) == 2u );
     CHECK( ranges[0]._offset == 2u * sizeof( RecordGPU ) );
     CHECK( ranges[0]._size == 2u * sizeof( RecordGPU ) );
     CHECK( ranges[1]._offset == 6u * sizeof( RecordGPU ) );
@@ -272,13 +365,17 @@ TEST_CASE( "Decal upload ranges start on the buffer offset alignment", "[decals]
         {
             REQUIRE( store->addAuthored( PlacementAt( VECTOR3_ZERO ) ) == i );
         }
-        REQUIRE( store->collectUploadRanges( 1u, alignment, ranges ) > 0u );
+        {
+            const U32 initial = store->collectUploadRanges( 0u, alignment, ranges );
+            REQUIRE( initial > 0u );
+            AcknowledgeAll( *store, 0u, { ranges.data(), initial } );
+        }
 
         // Odd slots and an odd definition start off any alignment above their element size
         REQUIRE( store->update( 85u, PlacementAt( VECTOR3_ZERO ) ) );
         REQUIRE( store->update( 87u, PlacementAt( VECTOR3_ZERO ) ) );
         REQUIRE( store->updateDefinition( 1u, {} ) );
-        const U32 count = store->collectUploadRanges( 1u, alignment, ranges );
+        const U32 count = store->collectUploadRanges( 0u, alignment, ranges );
         REQUIRE( count > 0u );
 
         size_t previousEnd = 0u;
