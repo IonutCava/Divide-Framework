@@ -28,6 +28,9 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - `Source/ECS/Systems/RigidBodySystem.{h,cpp}`: lazily materializes bodies for nodes
   that carry the `ComponentType::RIGID_BODY` bit, and applies queued node and group
   changes to existing bodies.
+- `Source/ECS/Components/CharacterControllerComponent.{h,cpp}` and
+  `Source/ECS/Systems/CharacterControllerSystem.{h,cpp}`: the character controller; see
+  [Character controller](#character-controller).
 - `Source/Core/Kernel.cpp` selects `PXDevice::PhysicsAPI::Jolt` via
   `PXDevice::apiID`.
 
@@ -118,7 +121,7 @@ to dynamic makes it fall under gravity.
 - While paused (`freezeGameTime`, so the game tick is 0) or at `simSpeed` 0, ticks still
   sync bodies to their nodes but do not step or write back, so colliders follow editor
   moves while paused; `intersect` sees the synced colliders. Scenes without a
-  `RigidBodyComponent` skip `tickPhysics` entirely.
+  `RigidBodyComponent` or `CharacterControllerComponent` skip `tickPhysics` entirely.
 - An editor step (paused, `Editor::stepQueue` above 0) runs exactly one Kernel tick for
   its unpaused present, whatever real time has accumulated, so each step advances
   physics by one tick.
@@ -264,7 +267,7 @@ yet fails a run when they are missed.
   mean= max= syncMS mean= max= writeBackMS mean= max= bodies= activeBodies= bodyCap=
   pairCap= contactCap= tempAllocatorMiB= syncMatch= syncTeleport= syncRebase=
   writeBack= writeSkipEdit= writeSkipLocal= writeSkipParent= writeReparentFail=
-  waterVolumes= buoyant=` every
+  waterVolumes= buoyant= characters= grounded=` every
   64 presents, the same interval as the renderer's `[PerfMetrics]` lines. Each phase
   (`PhysicsPhaseTimer`) sums its Kernel ticks within a present; `mean` is over presents
   and `max` is the worst single present, so a hitch present that catches up four ticks
@@ -334,9 +337,12 @@ planned.
   not apply. Collision against vegetation requires a dedicated instanced-collider
   system that emits static bodies (or an equivalent batched representation) for
   instances.
-- **Kinematic / ragdoll / vehicle, and a character controller.** Kinematic bodies
-  follow node targets through Jolt velocity. Ragdoll and vehicle bodies are plain
-  dynamics for now. The body/layer design keeps room for a Jolt character controller.
+- **Kinematic / ragdoll / vehicle.** Kinematic bodies follow node targets through Jolt
+  velocity. Ragdoll and vehicle bodies are plain dynamics for now.
+- **Character controller (implemented).** A kinematic `JPH::CharacterVirtual` with an inner
+  body, a capsule by default, Jolt's own stair walking and floor sticking tuned from data,
+  and an engine component that moves and collides while the game owns movement policy. See
+  [Character controller](#character-controller).
 
 ## Static submesh colliders
 
@@ -518,12 +524,173 @@ are pushed up and slowed by the fluid.
   volumes, bodies outside the box, kinematic bodies, a floating body falling asleep and
   waking when the surface rises, and settings sanitizing.
 
+## Character controller
+
+A character controller moves a node through the world by collision sweeps instead of
+simulating it as a rigid body. The engine moves and collides; the game decides how to
+move. The split follows Godot's `CharacterBody3D`:
+
+- **Engine** (`Source/`): `CharacterControllerComponent`
+  (`Source/ECS/Components/Headers/CharacterControllerComponent.h`,
+  `ComponentType::CHARACTER_CONTROLLER`, scene XML child `CHARACTER_CONTROLLER`) holds the
+  tuning, the velocity and the ground state. `CharacterControllerSystem`
+  (`Source/ECS/Systems/Headers/CharacterControllerSystem.h`) creates and syncs the backend
+  character. `PhysicsCharacter` (`Source/Physics/Headers/PhysicsCharacter.h`) is the
+  backend-neutral handle, created by `PhysicsAPIWrapper::createCharacter`. The Jolt backend
+  implements it as `PhysicsCharacterJolt` (in `Jolt.cpp`), a `JPH::CharacterVirtual` with an
+  inner body. The None backend creates no character.
+- **Game project:** movement policy: walk and run speeds, acceleration, jumping, crouching
+  (a shape change), air control, swimming and input mapping. It writes the component's
+  velocity from the fixed simulation step, before the physics tick.
+
+**Pose.** The node's origin is the character's feet: the bottom of the shape, centred
+horizontally. The shape stays upright (world `+Y`, decision 0001). Capsules and cylinders
+ignore the node's rotation; a box turns with the node's yaw only. The controller owns the
+node's world position: after each step it writes the position back into the node's local
+transform, converted against the parent's pending world transform as dynamic write-back
+does, and never writes rotation or scale. The game turns the character by rotating the
+node.
+
+**Shape.** `PhysicsCharacterSettings` (`Source/Physics/Headers/PhysicsCharacterSettings.h`)
+selects a **Capsule** (default), **Cylinder** or **Box**, with a radius (the half width for a
+box) and a total height. Node scale does not change the shape. The inner body uses the same
+shape at 90% size, so bodies resting against the character do not disturb its own sweeps.
+
+**Tuning.** All of it is data: editor fields on the component, saved in the node XML
+`CHARACTER_CONTROLLER` block, sanitized at frame start (out-of-range values are clamped,
+non-finite values reset to the default, and a correction is logged once per node until the
+values become valid again). Defaults and ranges live in `Config::Physics`
+(`Source/EngineConfig.h`):
+
+| Field | Default | Range | Meaning |
+|---|---|---|---|
+| Shape | Capsule | Capsule, Cylinder, Box | Collision shape |
+| Radius | 0.3 m | 0.05 to 5 m | Capsule and cylinder radius; box half width |
+| Height | 1.8 m | 0.1 to 10 m, and at least twice the radius for a capsule | Feet to top |
+| Max slope | 50° | 0° to 89° | Steepest ground the character stands and walks on |
+| Step height | 0.4 m | 0 to 2 m | Highest step walked up without jumping; 0 turns stair walking off |
+| Floor stick distance | 0.5 m | 0 to 2 m | How far the character snaps down to stay on descending ground; 0 turns it off |
+| Slide on steep | on | on, off | Whether gravity slides the character down ground steeper than Max slope |
+| Gravity scale | 1 | 0 to 10 | Multiplier on the scene gravity |
+| Mass | 70 kg | 1 to 10,000 kg | Weight pressed onto the body the character stands on |
+| Push strength | 100 N | 0 to 100,000 N | Largest force the character uses to push dynamic bodies |
+
+A shape edit replaces the character's shape and inner-body shape at the next frame start.
+If the new shape would overlap geometry by more than the collision tolerance, for example
+standing up under a low ceiling, the old shape stays and the component reports the change
+as rejected until the settings change again. The candidate box is fit-checked at the yaw the
+node will have, not the character's previous rotation. The last accepted shape survives
+deactivation: on reactivation the requested shape is fit-checked again, and the accepted
+shape stays (still rejected) while it is blocked, or the requested one is installed and the
+rejection cleared once it fits.
+
+**Velocity.** `CharacterControllerComponent::velocity` (m/s, world axes) is relative to the
+ground the character stands on, and world velocity while it stands on nothing. It persists
+between ticks. The game reads it, changes the parts it controls and writes it back, for
+example the horizontal part from input and the vertical part when jumping. Non-finite
+components are ignored. Each tick the controller then:
+
+1. On ground, or on steep ground with Slide on steep off, and not moving up faster than
+   0.1 m/s (`Config::Physics::CHARACTER_LEAVE_GROUND_SPEED`), zeroes the vertical part.
+2. Adds the ground's velocity while supported, so a moving platform carries the character.
+   It skips this in a tick where the node teleported the character (see Edits and lifecycle).
+   A node parented under the moving platform it stands on has already moved with it, and
+   adding the platform's velocity as well would move the character twice.
+3. On steep ground, removes the part that would climb it.
+4. Adds `gravity × gravityScale × tick`, except on steep ground with Slide on steep off,
+   where the character holds still.
+5. Moves with Jolt's `ExtendedUpdate`: the sweep, stair walking (Step height) and floor
+   sticking (Floor stick distance).
+6. Stores the velocity the sweep actually achieved (displacement over the tick, less the
+   carried ground velocity) back into the component, so a character blocked by a wall or
+   ceiling reports no phantom velocity. While held on ground the vertical part is zero, so
+   stair steps and floor snaps are not reported as motion. A teleport is excluded because
+   the step starts from the teleported position.
+
+The ground velocity is refreshed (`UpdateGroundVelocity`) at the start of each step, after
+rigid-body pose sync. A character recreated without a step keeps the component's velocity.
+
+The tick is the same simulated step physics uses (the scaled Kernel tick), so a paused or
+`simSpeed` 0 world leaves characters still.
+
+**State.** After each step the component reports the ground state (On ground, On steep
+ground, Not supported, In air, matching Jolt's `EGroundState`), the ground normal and
+velocity, whether the last shape change was rejected, and the submerged fraction. Game code
+reads them from the next fixed step; the editor shows the ground state read-only.
+
+**Presence and pushing.** The inner body is a kinematic body on the `MOVING` layer that
+follows the character. Ray queries and picking hit it and resolve to the character's node,
+dynamic bodies collide with it, and fast `LinearCast` bodies do not tunnel through it. The
+character's own sweeps ignore it. Other characters collide with each other's inner bodies.
+The character pushes dynamic bodies it walks into with at most Push strength and presses
+its Mass onto what it stands on. Kinematic and static bodies are never pushed. The node of a
+character gets no rigid body of its own; give collidable children (for example a greybox
+visual) the `Ignore` group, or the character collides with them.
+
+**Water.** The controller does not float. Each tick it reports the submerged fraction: the
+share of its height below the surface of the highest active water volume containing its
+feet (`JoltWaterVolumes`), from 0 to 1. Swimming, wading speed and drowning are game policy.
+
+**Edits and lifecycle.**
+
+- `CharacterControllerSystem::OnFrameStart` creates the character for each component whose
+  node has a `TransformComponent`, once the scene is active. It uses one body slot (the
+  inner body); at the body capacity the character is not created, the existing capacity
+  warning is logged, and creation is retried at the next frame start.
+- Before each tick, a node whose pending world position differs from the position the
+  controller last wrote (by more than `PositionTolerance`) was moved by an edit or by game
+  code: the character teleports there, keeping its velocity, and refreshes its contacts.
+  Moving a parent node counts too, so a character parented under a moving node follows it.
+- When a scene becomes inactive its characters are destroyed, which removes their inner
+  bodies from the shared world. They are created again from their nodes, which kept the last
+  written position, when the scene is active again; the component keeps its velocity.
+- Removing the component or destroying the node destroys the character and its inner body.
+
+**Order within a Kernel tick.** Game logic (writes velocity) → `SceneGraph::tickPhysics`:
+rigid-body pose sync and character teleport sync → `PhysicsJolt::frameStartedInternal`:
+broad-phase optimisation, buoyancy, character updates (in creation order), then
+`PhysicsSystem::Update` → write-back of dynamic bodies, then of characters. Characters move
+before the rigid-body step, so bodies they push react in the same tick. Character write-back
+runs parent before child (scene depth, then creation order) without changing the update order.
+A stationary character is still written back when its node's world position drifted from the
+character, for example because a parent moved.
+
+**Budget.** Desktop tier, aspirational and not yet measured: at most 0.05 ms per character
+per Kernel tick, so 16 characters stay within 0.8 ms, counted inside `stepMS`. Memory per
+character is one `JPH::CharacterVirtual`, its shapes, and one body slot. Jolt's contact list
+grows to the largest contact count seen and is then reused; sweeps use the existing
+`TempAllocatorImpl`, so steady-state ticks allocate nothing.
+
+**Inspection.** The PerfMetrics physics line reports `characters=` (characters in the
+world) and `grounded=` (of those, how many are on ground or steep ground). The collider
+overlay draws each inner body as a kinematic body. The component's editor fields show the
+tuning and the ground state.
+
+**Validation.** `TestPhysics` has a raised static yard (`CharacterYard`, top at y = 3) with
+greybox characters, each a transform node with a controller and an `Ignore`-group box child
+as its body: a capsule on the flat yard (`CharacterFlat`), a cylinder dropped onto the first
+of three steps with 0.3 m risers (`CharacterStairs`), two capsules on a 60° ramp
+(`CharacterSteepSlide` with Slide on steep on, `CharacterSteepHold` with it off), and a box
+standing on the floor of the water pool (`CharacterSwimmer`, fully submerged). Nothing
+drives them, so the smoke run checks landing, steep-ground behaviour and the counters;
+walking is covered by the unit tests. Unit tests
+(`[character]` in `PhysicsTests.cpp`) cover each tuning field's effect and its sanitizing,
+walking on flat ground, walking up a step at and above Step height, the slope limit,
+sliding and holding on steep ground, floor sticking, gravity scale, pushing a dynamic box,
+ray hits on the inner body, the submerged fraction, teleporting on an edit, rejected
+shape changes, the node write-back round trip (no teleport from the controller's own
+write-back), and a moving kinematic platform carrying the character once, whether or not the
+character's node is parented to it.
+
 ## Remaining work
 
 - Per-body buoyancy (density relative to the fluid) and non-axis-aligned or wave-driven
   water surfaces.
 - Instanced vegetation colliders (a dedicated system).
-- Ragdoll, vehicle, and a Jolt character controller.
+- Ragdoll and vehicle.
+- Character controller follow-ups: script bindings for the component, character-to-character
+  collision through Jolt's `CharacterVsCharacterCollision` rather than inner bodies, and
+  ground materials (ice, mud).
 
 Planned-work constraints (not implemented; recorded so later phases stay consistent):
 vegetation frees its CPU instance
@@ -617,4 +784,6 @@ should avoid one body per instance.
   not rendered meshes. Suspended or removed bodies are absent. Text and contact
   diagnostics are not drawn. The None backend draws nothing. When disabled, the
   bridge does not collect geometry or create rendering resources.
-- A Jolt character controller is anticipated but not designed in.
+- Characters collide with each other only through their 90%-size inner bodies, and the
+  water hook reports depth without applying buoyancy. See
+  [Character controller](#character-controller).

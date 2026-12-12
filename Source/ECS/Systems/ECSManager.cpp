@@ -1,6 +1,7 @@
 
 
 #include "Headers/ECSManager.h"
+#include "Headers/CharacterControllerSystem.h"
 #include "Headers/EnvironmentProbeSystem.h"
 #include "Headers/NavigationSystem.h"
 #include "Headers/RigidBodySystem.h"
@@ -56,6 +57,7 @@ ECSManager::ECSManager(PlatformContext& context, ECS::ECSEngine& engine)
     auto* NetSys = _ecsEngine.GetSystemManager()->AddSystem<NetworkingSystem>(_ecsEngine);
     auto* RagSys = _ecsEngine.GetSystemManager()->AddSystem<RagdollSystem>(_ecsEngine);
     auto* RBSys = _ecsEngine.GetSystemManager()->AddSystem<RigidBodySystem>(_ecsEngine, _context);
+    auto* CCSys = _ecsEngine.GetSystemManager()->AddSystem<CharacterControllerSystem>(_ecsEngine, _context);
     auto* ScpSys = _ecsEngine.GetSystemManager()->AddSystem<ScriptSystem>(_ecsEngine);
     auto* SelSys = _ecsEngine.GetSystemManager()->AddSystem<SelectionSystem>(_ecsEngine, _context);
     auto* UnitSys = _ecsEngine.GetSystemManager()->AddSystem<UnitSystem>(_ecsEngine);
@@ -73,6 +75,7 @@ ECSManager::ECSManager(PlatformContext& context, ECS::ECSEngine& engine)
     NavSys->AddDependencies(UnitSys);
     RagSys->AddDependencies(ASys);
     RBSys->AddDependencies(RagSys);
+    CCSys->AddDependencies(RBSys);
     NetSys->AddDependencies(RBSys);
     ScpSys->AddDependencies(UnitSys);
     SelSys->AddDependencies(UnitSys);
@@ -131,6 +134,10 @@ void ECSManager::sceneActive(const bool state)
     if (RigidBodySystem* rigidBodies = _ecsEngine.GetSystemManager()->GetSystem<RigidBodySystem>())
     {
         rigidBodies->sceneActive(state);
+    }
+    if (CharacterControllerSystem* characters = _ecsEngine.GetSystemManager()->GetSystem<CharacterControllerSystem>())
+    {
+        characters->sceneActive(state);
     }
 }
 
