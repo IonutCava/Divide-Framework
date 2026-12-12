@@ -261,6 +261,7 @@ and the same `result.txt` keys.
 | `-CameraScript <name or file>` | `--smokeCameraScript=<name or file>` | Play a camera track on the first player's camera from the first present after `SCENE_READY`. |
 | `-CameraStepUS <n>` | `--smokeCameraStepUS=<n>` | Track microseconds per counted present, 1 to 1000000. Default 16667 (1/60 s). Requires a camera script. |
 | `-FreezeSimulation` | `--smokeFreezeSimulation` | Freeze game time for the whole run. |
+| `-ResetSimulationAt <present>` | `--smokeResetSimulationAt=<present>` | Reset the scene to its simulation defaults at that present, then keep simulating. See [Simulation reset](simulation-reset.md#smoke-flag). |
 | `-CaptureEvery <n>` | `--smokeCaptureEvery=<n>` | Save every n-th counted present as a PNG. |
 | `-CaptureRange <first>-<last>` | `--smokeCaptureRange=<first>-<last>` | Only capture presents `first` to `last`, inclusive. Alone, it captures every present in the range. |
 

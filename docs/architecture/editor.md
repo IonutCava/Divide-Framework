@@ -105,7 +105,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 - `Util::ThemeColours` provides accent, playing (green), paused (amber) and
   danger (red) colours with separate shades for light and dark surfaces.
 - Dialog buttons use `Util::CancelButton` (red: Cancel, No) and `Util::ConfirmButton`
-  (green: Yes, OK, Save, Create, Done) from `Source/Editor/Headers/Utils.h`.
+  (green: Yes, OK, Save, Create, Done, Reset) from `Source/Editor/Headers/Utils.h`.
   Single-button information dialogs keep the neutral button.
 
 ## Scene view toolbar

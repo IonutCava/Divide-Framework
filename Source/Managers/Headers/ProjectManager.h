@@ -299,6 +299,9 @@ namespace Divide
 
         [[nodiscard]] bool saveActiveScene( bool toCache, bool deferred, const DELEGATE<void, std::string_view>& msgCallback = {}, const DELEGATE<void, bool>& finishCallback = {} );
 
+        /// The save cache belongs to game mode: it is off while the editor runs or when this launch resolved editor startup to open
+        [[nodiscard]] bool sceneSaveCacheEnabled() const;
+
         [[nodiscard]] AI::Navigation::DivideRecast* recast() const noexcept
         {
             return _recast.get();
@@ -396,6 +399,8 @@ namespace Divide
 
         bool _playerQueueDirty = false;
         bool _autoSaveQueued = false;
+        bool _openEditorAtStartup = false;
+        bool _smokeSimulationResetRequested = false;
         eastl::queue<std::pair<Scene*, SceneGraphNode*>>  _playerAddQueue;
         eastl::queue<std::pair<Scene*, SceneGraphNode*>>  _playerRemoveQueue;
         AI::Navigation::DivideRecast_uptr _recast;
@@ -475,6 +480,12 @@ namespace Divide
             static void initPostLoadState( Divide::ProjectManager* manager, const bool openEditor ) noexcept
             {
                 manager->initPostLoadState( openEditor );
+            }
+
+            /// Call before the startup scene loads so its save cache follows the same rule as the rest of the session
+            static void setOpenEditorAtStartup( Divide::ProjectManager* manager, const bool openEditor ) noexcept
+            {
+                manager->_openEditorAtStartup = openEditor;
             }
 
             static ErrorCode loadStartupProject( Divide::ProjectManager* manager, const ProjectID& project, const std::optional<std::string>& scene )

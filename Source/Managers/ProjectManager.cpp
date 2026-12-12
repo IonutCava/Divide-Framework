@@ -428,7 +428,7 @@ namespace Divide
         _scenePool.activeScene( *scene );
 
         Attorney::SceneProjectManager::onSetActive( scene );
-        if ( !LoadSave::loadScene( scene ) )
+        if ( parent().sceneSaveCacheEnabled() && !LoadSave::loadScene( scene ) )
         {
             //corrupt save
         }
@@ -637,8 +637,22 @@ namespace Divide
         parent().platformContext().taskPool(TaskPoolType::LOW_PRIORITY).wait( *_saveTask );
     }
 
-    void ProjectManager::initPostLoadState( [[maybe_unused]] const bool openEditor ) noexcept
+    bool ProjectManager::sceneSaveCacheEnabled() const
     {
+        if constexpr( Config::Build::ENABLE_EDITOR )
+        {
+            const PlatformContext& context = platformContext();
+            return !_openEditorAtStartup && !( context.hasEditor() && context.editor().running() );
+        }
+        else
+        {
+            return true;
+        }
+    }
+
+    void ProjectManager::initPostLoadState( const bool openEditor ) noexcept
+    {
+        _openEditorAtStartup = openEditor;
         processInput(true);
 
         bool editorRunning = false;
@@ -951,7 +965,20 @@ namespace Divide
                 return false;
             }
 
-            return Attorney::SceneProjectManager::frameStarted( activeProject()->getActiveScene() );
+            Scene* activeScene = activeProject()->getActiveScene();
+            if ( RenderSmokeTest::Enabled() ) [[unlikely]]
+            {
+                const U32 resetAtPresent = RenderSmokeTest::ResetSimulationAtPresent();
+                if ( resetAtPresent != 0u && !_smokeSimulationResetRequested && RenderSmokeTest::PresentCount() >= resetAtPresent )
+                {
+                    _smokeSimulationResetRequested = true;
+                    activeScene->requestSimulationReset();
+                    // Captures the defaults again once the reset has been applied, so the run carries on as a fresh simulation
+                    activeScene->beginSimulation();
+                }
+            }
+
+            return Attorney::SceneProjectManager::frameStarted( activeScene );
         }
 
         return true;
@@ -969,7 +996,7 @@ namespace Divide
             if ( _autoSaveQueued )
             {
                 _autoSaveQueued = false;
-                if ( !saveActiveScene( true, true ) )
+                if ( sceneSaveCacheEnabled() && !saveActiveScene( true, true ) )
                 {
                     NOP();
                 }
@@ -1047,7 +1074,7 @@ namespace Divide
         }
         _saveTimer += deltaGameTimeUS;
 
-        if ( !RenderSmokeTest::Enabled() && _saveTimer >= Time::SecondsToMicroseconds<U64>( Config::Build::IS_DEBUG_BUILD ? 5 : 10 ) )
+        if ( !RenderSmokeTest::Enabled() && sceneSaveCacheEnabled() && _saveTimer >= Time::SecondsToMicroseconds<U64>( Config::Build::IS_DEBUG_BUILD ? 5 : 10 ) )
         {
             // Serialized at frame end: the scene must not be read while the update loop is still changing it.
             _autoSaveQueued = true;

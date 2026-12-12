@@ -39,6 +39,8 @@ struct ImGuiWindow;
 
 namespace Divide {
 
+    enum class SimulationState : U8;
+
     class SceneViewWindow final : public NodePreviewWindow {
     public:
         static constexpr const char* WINDOW_NAME = "Scene View ###AnimatedTitlePlayState";
@@ -56,6 +58,8 @@ namespace Divide {
             COUNT
         };
 
+        void drawResetDialog();
+        bool _resetConfirmRequested{ false };
         void drawSimulationToolbar( bool play );
         void drawTransformToolbar( bool play );
         void drawViewportStateBorder( bool play ) const;

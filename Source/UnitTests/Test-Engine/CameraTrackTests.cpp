@@ -1042,4 +1042,36 @@ namespace Divide
         CHECK( camera->snapshot()._fov == Catch::Approx( 60.f ) );
     }
 
+    TEST_CASE( "Camera animator reset drops one camera's playback without restoring over the reset pose", "[camera][render_smoke]" )
+    {
+        const AnimatorScope scope{};
+        Camera* playerCamera = Camera::CreateCamera( "camera-animator-reset-player", Camera::Mode::FREE_FLY );
+        Camera* editorCamera = Camera::CreateCamera( "camera-animator-reset-editor", Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( playerCamera ); Camera::DestroyCamera( editorCamera ); };
+        playerCamera->setEye( { 3.f, 4.f, 5.f } );
+
+        const CameraPlayOptions restore{ ._endAction = CameraEndAction::RESTORE };
+        const CameraPlaybackID playerID = CameraAnimator::Play( *playerCamera, EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 2.f ), restore );
+        const CameraPlaybackID editorID = CameraAnimator::Play( *editorCamera, EyeTrack( { 0.f, 0.f, 0.f }, { 10.f, 0.f, 0.f }, 2.f ), restore );
+        AdvanceAnimator( 0u );
+        AdvanceAnimator( g_secondUS );
+        REQUIRE( playerCamera->mode() == Camera::Mode::SCRIPTED );
+
+        // Queued but not yet applied: must not start after the reset
+        const CameraPlaybackID queuedID = CameraAnimator::Play( *playerCamera, EyeTrack( { 0.f, 0.f, 0.f }, { 1.f, 0.f, 0.f }, 1.f ), restore );
+        CameraAnimator::ResetCamera( *playerCamera );
+        playerCamera->setEye( { 1.f, 2.f, 3.f } );
+
+        CHECK( playerCamera->mode() == Camera::Mode::FREE_FLY );
+        CHECK_FALSE( CameraAnimator::IsPlaying( playerID ) );
+        CHECK_FALSE( CameraAnimator::IsDriving( *playerCamera ) );
+        CHECK( CameraAnimator::IsPlaying( editorID ) );
+        CHECK( editorCamera->mode() == Camera::Mode::SCRIPTED );
+        CHECK_FALSE( CameraAnimator::IsPlaying( queuedID ) );
+
+        AdvanceAnimator( g_halfSecondUS );
+        CHECK( playerCamera->snapshot()._eye.distance( { 1.f, 2.f, 3.f } ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+        CHECK( editorCamera->snapshot()._eye.x > 0.f );
+    }
+
 } //namespace Divide

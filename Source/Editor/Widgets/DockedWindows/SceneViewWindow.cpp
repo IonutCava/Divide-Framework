@@ -300,10 +300,12 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
         const bool play = !_parent.simulationPaused();
+        const bool stopped = _parent.simulationState() == SimulationState::STOPPED;
         // Write the icon into the existing window name. operator+ builds a temporary string every frame.
-        Util::StringFormatTo(_descriptor.name, "{}{}", play ? ICON_FK_PLAY_CIRCLE : ICON_FK_PAUSE_CIRCLE, _originalName.c_str());
+        Util::StringFormatTo(_descriptor.name, "{}{}", play ? ICON_FK_PLAY_CIRCLE : stopped ? ICON_FK_STOP_CIRCLE : ICON_FK_PAUSE_CIRCLE, _originalName.c_str());
 
         ToolbarRow([&] { drawSimulationToolbar( play ); });
+        drawResetDialog();
 
         const RenderTarget* rt = _parent.context().gfx().renderTargetPool().getRenderTarget(GameViewRenderTarget());
         const Handle<Texture> gameView = rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO)->texture();
@@ -341,20 +343,21 @@ namespace Divide
         const F32 regionMin = ImGui::GetCursorPosX();
         const F32 regionMax = std::max( regionMin + 1.f, window->ContentRegionRect.Max.x - window->Pos.x - ToolbarInset() );
         const F32 availableWidth = regionMax - regionMin;
-        constexpr std::array<const char*, 4> labels
+        constexpr std::array<const char*, 5> labels
         {
             ICON_FK_PLAY " Play###PlaybackButton", ICON_FK_PAUSE " Pause###PlaybackButton",
-            ICON_FK_STEP_FORWARD " +1 frame###PlaybackButton", ICON_FK_FAST_FORWARD " +1 s###PlaybackButton"
+            ICON_FK_STEP_FORWARD " +1 frame###PlaybackButton", ICON_FK_FAST_FORWARD " +1 s###PlaybackButton", ICON_FK_UNDO " Reset###PlaybackButton"
         };
-        constexpr std::array<const char*, 4> compactLabels
+        constexpr std::array<const char*, 5> compactLabels
         {
             ICON_FK_PLAY "###PlaybackButton", ICON_FK_PAUSE "###PlaybackButton",
-            "+1 frame###PlaybackButton", "+1 s###PlaybackButton"
+            "+1 frame###PlaybackButton", "+1 s###PlaybackButton", ICON_FK_UNDO "###PlaybackButton"
         };
-        const F32 stateWidth = std::max( StateChipWidth( "Playing" ), StateChipWidth( "Paused" ) );
+        const bool stopped = _parent.simulationState() == SimulationState::STOPPED;
+        const F32 stateWidth = std::max( { StateChipWidth( "Playing" ), StateChipWidth( "Paused" ), StateChipWidth( "Stopped" ) } );
         const auto groupWidth = [&]( const auto& buttonLabels )
         {
-            F32 width = style.ItemSpacing.x * 3.f;
+            F32 width = style.ItemSpacing.x * 4.f;
             for ( const char* label : buttonLabels )
             {
                 width += ImGui::CalcTextSize( label, nullptr, true ).x + style.FramePadding.x * 2.f;
@@ -362,7 +365,7 @@ namespace Divide
             return width;
         };
         ImGui::SetCursorPosX( regionMin );
-        StateChip( play ? "Playing" : "Paused", StateColour( play ), rowHeight, availableWidth );
+        StateChip( play ? "Playing" : stopped ? "Stopped" : "Paused", stopped ? Util::ThemeColours::Current()._danger : StateColour( play ), rowHeight, availableWidth );
         const ImVec2 stateMax = ImGui::GetItemRectMax() - window->Pos;
 
         const auto& buttonLabels = stateWidth + style.ItemSpacing.x + groupWidth( labels ) <= availableWidth ? labels : compactLabels;
@@ -393,8 +396,8 @@ namespace Divide
                 nextItem( width );
             }
             ImGui::PushID( to_I32( i ) );
-            PushSelectedStyle( i == 0u ? play : i == 1u && !play );
-            ImGui::BeginDisabled( i >= 2u && play );
+            PushSelectedStyle( i == 0u ? play : i == 1u && !play && !stopped );
+            ImGui::BeginDisabled( i == 4u ? stopped : i >= 2u && play );
             const bool pressed = ImGui::Button( buttonLabels[i], ImVec2( width, rowHeight ) );
             ImGui::EndDisabled();
             PopSelectedStyle();
@@ -402,7 +405,11 @@ namespace Divide
             {
                 if ( i < 2u )
                 {
-                    Attorney::EditorSceneViewWindow::simulationPaused( _parent, i == 1u );
+                    _parent.setSimulationState( i == 0u ? SimulationState::PLAYING : SimulationState::PAUSED );
+                }
+                else if ( i == 4u )
+                {
+                    _resetConfirmRequested = true;
                 }
                 else
                 {
@@ -411,15 +418,16 @@ namespace Divide
             }
             if ( i == 3u && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
-                ImGui::SetTooltip( "Advance by one second (%u fixed simulation ticks). Available while paused.", TICKS_PER_SECOND );
+                ImGui::SetTooltip( "Advance by one second (%u fixed simulation ticks). Available while paused or stopped.", TICKS_PER_SECOND );
             }
             else
             {
-                constexpr std::array<const char*, 4> tooltips
+                constexpr std::array<const char*, 5> tooltips
                 {
                     "Play the simulation", "Pause the simulation and keep its state",
-                    "Advance the simulation by one frame. Available while paused.",
-                    "Advance by one second of fixed simulation ticks. Available while paused."
+                    "Advance the simulation by one frame. Available while paused or stopped.",
+                    "Advance by one second of fixed simulation ticks. Available while paused or stopped.",
+                    "Reset simulation to scene defaults"
                 };
                 ItemTooltip( tooltips[i] );
             }
@@ -621,5 +629,46 @@ namespace Divide
         PopSelectedStyle();
         ImGui::EndGroup();
         _sectionWidths[to_base(Section::TRANSFORM_RIGHT)] = ImGui::GetItemRectSize().x;
+    }
+
+    void SceneViewWindow::drawResetDialog()
+    {
+        if (!_resetConfirmRequested)
+        {
+            return;
+        }
+
+        constexpr const char* g_resetPopupName = ICON_FK_EXCLAMATION_TRIANGLE " Reset simulation###ResetSimulation";
+        Util::OpenCenteredPopup(g_resetPopupName);
+
+        if (ImGui::BeginPopupModal(g_resetPopupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            ImGui::TextUnformatted("Every node returns to its default state.");
+            ImGui::TextDisabled("Editor changes are kept.");
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            const F32 buttonWidth = ImGui::GetFontSize() * 8.f;
+            bool close = ImGui::IsKeyPressed(ImGuiKey_Escape);
+            if (Util::CancelButton("Cancel", ImVec2(buttonWidth, 0)))
+            {
+                close = true;
+            }
+            ImGui::SetItemDefaultFocus();
+            ImGui::SameLine();
+            if (Util::ConfirmButton(ICON_FK_UNDO " Reset", ImVec2(buttonWidth, 0)))
+            {
+                _parent.setSimulationState(SimulationState::STOPPED);
+                close = true;
+            }
+
+            if (close)
+            {
+                ImGui::CloseCurrentPopup();
+                _resetConfirmRequested = false;
+            }
+            ImGui::EndPopup();
+        }
     }
 } //namespace Divide

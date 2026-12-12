@@ -61,7 +61,12 @@ inline const TransformSettings& Editor::getTransformSettings() const noexcept
 
 inline bool Editor::simulationPaused() const noexcept
 {
-    return _simulationPaused;
+    return _simulationState != SimulationState::PLAYING;
+}
+
+inline SimulationState Editor::simulationState() const noexcept
+{
+    return _simulationState;
 }
 
 template<typename T>

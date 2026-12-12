@@ -42,8 +42,10 @@ class PhysicsAsset;
 class PhysicsAPIWrapper;
 class PhysicsCharacter;
 class SceneScriptBindings;
+class Scene;
 
 namespace Attorney {
+    class TransformComponentScene;
     class TransformComponentSGN;
     class TransformComponentPhysics;
     class TransformComponentScript;
@@ -65,6 +67,7 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
     friend class Attorney::TransformComponentSGN;
     friend class Attorney::TransformComponentPhysics;
     friend class Attorney::TransformComponentScript;
+    friend class Attorney::TransformComponentScene;
 
     public:
         enum class ScalingMode : U8
@@ -277,6 +280,16 @@ namespace Attorney
             return comp.pendingLocalValues();
         }
         friend class Divide::SceneScriptBindings;
+    };
+
+    class TransformComponentScene
+    {
+        /// The simulation baseline captures and restores values that TransformSystem has not resolved yet
+        [[nodiscard]] static TransformValues pendingLocalValues(const TransformComponent& comp)
+        {
+            return comp.pendingLocalValues();
+        }
+        friend class Divide::Scene;
     };
 
 } //namespace Attorney

@@ -37,6 +37,10 @@ void PhysicsAsset::sceneActive([[maybe_unused]] const bool state)
 {
 }
 
+void PhysicsAsset::resetSimulationState()
+{
+}
+
 TransformValues PhysicsAsset::PendingWorldTransform(const TransformComponent& transform)
 {
     return Attorney::TransformComponentPhysics::pendingWorldValues(transform);

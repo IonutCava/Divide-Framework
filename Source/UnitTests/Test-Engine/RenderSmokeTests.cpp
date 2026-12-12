@@ -184,6 +184,39 @@ namespace Divide
         CHECK( ParseOptions( openGL, options, error ) == ParseResult::ERROR );
     }
 
+    TEST_CASE( "A smoke run can request a simulation reset at a present", "[render_smoke][options][simulation_reset]" )
+    {
+        using namespace RenderSmokeTest;
+
+        Options options;
+        std::string error;
+        const std::array valid{ std::string_view{ "--vulkanSmokeTest" },
+                                std::string_view{ "--smokeOutput=C:\\smoke" },
+                                std::string_view{ "--smokeRun=attempt" },
+                                std::string_view{ "--smokeResetSimulationAt=60" } };
+        REQUIRE( ParseOptions( valid, options, error ) == ParseResult::ENABLED );
+        CHECK( options._resetSimulationAtPresent == 60u );
+
+        const std::array normal{ std::string_view{ "--vulkanSmokeTest" },
+                                 std::string_view{ "--smokeOutput=C:\\smoke" },
+                                 std::string_view{ "--smokeRun=attempt" } };
+        REQUIRE( ParseOptions( normal, options, error ) == ParseResult::ENABLED );
+        CHECK( options._resetSimulationAtPresent == 0u );
+
+        const std::array duplicate{ std::string_view{ "--vulkanSmokeTest" },
+                                    std::string_view{ "--smokeOutput=C:\\smoke" },
+                                    std::string_view{ "--smokeRun=attempt" },
+                                    std::string_view{ "--smokeResetSimulationAt=60" },
+                                    std::string_view{ "--smokeResetSimulationAt=90" } };
+        CHECK( ParseOptions( duplicate, options, error ) == ParseResult::ERROR );
+
+        const std::array invalid{ std::string_view{ "--vulkanSmokeTest" },
+                                  std::string_view{ "--smokeOutput=C:\\smoke" },
+                                  std::string_view{ "--smokeRun=attempt" },
+                                  std::string_view{ "--smokeResetSimulationAt=soon" } };
+        CHECK( ParseOptions( invalid, options, error ) == ParseResult::ERROR );
+    }
+
     TEST_CASE( "Render smoke options select a named project and scene", "[render_smoke][options]" )
     {
         using namespace RenderSmokeTest;

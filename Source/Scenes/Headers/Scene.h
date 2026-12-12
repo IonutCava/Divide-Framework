@@ -35,6 +35,7 @@
 
 #include "CameraLookLock.h"
 #include "SceneState.h"
+#include "SimulationBaseline.h"
 
 #include "Core/Resources/Headers/Resource.h"
 #include "Core/Headers/PlatformContextComponent.h"
@@ -296,6 +297,20 @@ class Scene : public Resource, public PlatformContextComponent {
 
         void markWaterBodiesDirty() noexcept { _waterBodiesDirty = true; }
 
+#pragma region Simulation Reset
+        /// Captures the defaults the simulation resets to. Does nothing when a baseline is already active
+        void beginSimulation();
+        /// Applies the reset at the next frame start. Does nothing when no baseline is active
+        void requestSimulationReset() noexcept;
+        [[nodiscard]] bool simulationResetPending() const noexcept;
+        [[nodiscard]] SimulationBaseline& simulationBaseline() noexcept;
+        [[nodiscard]] const SimulationBaseline& simulationBaseline() const noexcept;
+        /// Makes the node's pending local values for the TransformType bits in the mask its new default
+        void rebaseSimulationDefault( const SceneGraphNode& node, U32 transformPartsMask );
+        /// Makes the scene's current value of one day/night field its new default. Other fields keep their defaults
+        void rebaseSimulationSceneDefault( SceneDefaultsField field );
+#pragma endregion
+
         /// Contains all game related info for the scene (wind speed, visibility ranges, etc)
         PROPERTY_R(SceneState_uptr, state);
         PROPERTY_RW(bool, dayNightCycleEnabled, true);
@@ -325,6 +340,9 @@ class Scene : public Resource, public PlatformContextComponent {
                       virtual void onRemoveActive();
         [[nodiscard]] virtual bool frameStarted();
         [[nodiscard]] virtual bool frameEnded();
+
+        /// Hook for scene-specific state (scores, AI teams, scripts) after the engine's reset steps
+        virtual void onSimulationReset();
 
         /// Returns the first available action ID
         [[nodiscard]] virtual U16 registerInputActions();
@@ -407,6 +425,7 @@ class Scene : public Resource, public PlatformContextComponent {
         void upsertWaterBodySlot(const SceneGraphNode& node);
         [[nodiscard]] bool checkCameraUnderwater(PlayerIndex idx) const;
         [[nodiscard]] bool checkCameraUnderwater(const Camera& camera) const noexcept;
+        void applySimulationReset();
 
     protected:
         Project&         _parent;
@@ -432,6 +451,7 @@ class Scene : public Resource, public PlatformContextComponent {
         vector<Task*>        _tasks;
         vector<SGNRayResult> _sceneSelectionCandidates;
         PhysicsRayQueryScratch _sceneRayScratch;
+        SimulationBaseline _simulationBaseline;
 
         vector<TimerStruct> _taskTimers;
         vector<TimerStruct> _guiTimers;
@@ -457,6 +477,8 @@ class Scene : public Resource, public PlatformContextComponent {
         CameraLookLock _cameraLookLock;
         bool _waterBodiesDirty = true;
         bool _vegetationFinalizeDirty = true;
+        bool _simulationResetPending = false;
+        bool _simulationBeginPending = false;
 };
 
 namespace Attorney {

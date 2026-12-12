@@ -17,6 +17,7 @@ Source paths below and in the guides are relative to the repository root.
 | [Cameras and camera tracks](cameras.md) | `Camera`, `CameraTrack`, `CameraAnimator`, easing; rotation convention, keyframe playback, pause rules and depth of field |
 | [Navigation meshes](navigation-meshes.md) | `NavigationMesh`, `DivideTileCache`, `AIManager`; tiled generation, cache validity, local geometry rebuilds |
 | [Scene loading](scene-loading.md) | `StartupLaunch`, `ProjectManager`, `ScenePool`, `SceneGraph`, transform and bounds systems; launcher, project/scene startup API and flags, XML and activation |
+| [Simulation reset](simulation-reset.md) | `SimulationBaseline`, `Scene::beginSimulation`/`requestSimulationReset`, editor Play/Pause/Stop; scene defaults, editor edits as new defaults, per-component reset policies |
 | [Input and mouse capture](input.md) | `SDLEventManager`, `InputHandler`, `SceneInput`, `CameraLookLock`; device-to-player mapping, mouse grab and relative-mode ownership |
 | [Window modes](window-modes.md) | `WindowManager`, `DisplayWindow`, splash startup; windowed, borderless and exclusive fullscreen, display modes and drawable size |
 | [Editor windows](editor.md) | `Editor`, `DockedWindow`, property/undo handling, gizmos, output and persisted layouts |

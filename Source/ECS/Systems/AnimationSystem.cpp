@@ -108,12 +108,13 @@ namespace Divide {
                         ._flag = comp->_animationIndex,
                         ._dataPair = 
                         {
-                            ._first  = to_U16(comp->_applyAnimationChangeToAllMeshes ? 1u : 0u),
+                            ._first  = to_U16(comp->_applyAnimationChangeToAllMeshes && !comp->_animationChangeIsLocal ? 1u : 0u),
                             ._second = to_U16(comp->_playInReverse ? 1u : 0u)
                         }
                     }
                 );
                 comp->_animationStateChanged = false;
+                comp->_animationChangeIsLocal = false;
             }
             else if ( comp->_resyncAllSiblings )
             {
@@ -160,6 +161,38 @@ namespace Divide {
         }
 
         return false;
+    }
+
+    void AnimationSystem::onSimulationBegin() noexcept
+    {
+        refreshComponentCache();
+        for (AnimationComponent* comp : _componentCache)
+        {
+            comp->_simulationStartAnimationIndex = comp->animationIndex();
+        }
+    }
+
+    void AnimationSystem::onSimulationReset()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        refreshComponentCache();
+        for (AnimationComponent* comp : _componentCache)
+        {
+            // A component that had not started playing starts with the first animation, as PreUpdate does
+            const U32 startIndex = comp->_simulationStartAnimationIndex == U32_MAX ? 0u : comp->_simulationStartAnimationIndex;
+            if (comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex && comp->playAnimation(startIndex))
+            {
+                // Every sibling that changed is switched back by this loop, so the change must not fan out again
+                comp->_animationChangeIsLocal = true;
+                if (comp->previousAnimationIndex() != U32_MAX)
+                {
+                    comp->previousAnimationIndex(startIndex);
+                }
+            }
+
+            comp->resetTimers(0.0);
+        }
     }
 
     void AnimationSystem::toggleAnimationState(const bool state) noexcept

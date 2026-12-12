@@ -339,9 +339,11 @@ namespace Divide
 
     void Editor::prepareSimulation( const bool openEditor )
     {
-        _simulationPaused = RenderSmokeTest::InitialSimulationPaused( RenderSmokeTest::Enabled(), _simulationPaused,
+        const bool paused = RenderSmokeTest::InitialSimulationPaused( RenderSmokeTest::Enabled(), simulationPaused(),
                                                                       RenderSmokeTest::PausedEditorRequested() );
-        _context.sfx().setSimulationPaused( openEditor && _simulationPaused );
+        // With the editor closed the scene runs as a game. Paused, not Stopped, so its defaults are captured when it becomes active
+        _simulationState = !paused ? SimulationState::PLAYING : (openEditor ? SimulationState::STOPPED : SimulationState::PAUSED);
+        _context.sfx().setSimulationPaused( openEditor && paused );
     }
 
     bool Editor::init( const vec2<U16> renderResolution )
@@ -1010,10 +1012,107 @@ namespace Divide
         }
     }
 
+    Scene* Editor::activeSceneOrNull() const noexcept
+    {
+        return _context.kernel().projectManager()->activeProject()->getActiveScene();
+    }
+
     void Editor::setSimulationPaused( const bool paused )
     {
-        _simulationPaused = paused;
+        if ( !paused )
+        {
+            setSimulationState( SimulationState::PLAYING );
+        }
+        else if ( _simulationState == SimulationState::PLAYING )
+        {
+            setSimulationState( SimulationState::PAUSED );
+        }
+    }
+
+    void Editor::setSimulationState( const SimulationState state )
+    {
+        Scene* scene = activeSceneOrNull();
+
+        switch ( state )
+        {
+            case SimulationState::PLAYING:
+            {
+                if ( _simulationState == SimulationState::STOPPED && scene != nullptr )
+                {
+                    scene->beginSimulation();
+                }
+                _simulationState = SimulationState::PLAYING;
+            } break;
+            case SimulationState::PAUSED:
+            {
+                if ( _simulationState == SimulationState::PLAYING )
+                {
+                    _simulationState = SimulationState::PAUSED;
+                }
+            } break;
+            case SimulationState::STOPPED:
+            {
+                if ( _simulationState != SimulationState::STOPPED )
+                {
+                    if ( scene != nullptr )
+                    {
+                        scene->requestSimulationReset();
+                    }
+                    _stepQueue = 0u;
+                    _simulationStopStatusPending = scene != nullptr && scene->simulationBaseline().active();
+                    _simulationState = SimulationState::STOPPED;
+                }
+            } break;
+            default: DIVIDE_UNEXPECTED_CALL();
+        }
+
         _context.sfx().setSimulationPaused( inEditMode() );
+    }
+
+    void Editor::queueSimulationSteps( const U32 steps )
+    {
+        if ( _simulationState == SimulationState::PLAYING )
+        {
+            return;
+        }
+
+        if ( _simulationState == SimulationState::STOPPED )
+        {
+            Scene* scene = activeSceneOrNull();
+            if ( scene != nullptr )
+            {
+                scene->beginSimulation();
+            }
+            _simulationState = SimulationState::PAUSED;
+            _context.sfx().setSimulationPaused( inEditMode() );
+        }
+
+        _stepQueue = steps;
+    }
+
+    void Editor::onNodeTransformEdited( const SceneGraphNode& node, const U32 partsMask ) const
+    {
+        Scene* scene = activeSceneOrNull();
+        if ( scene != nullptr )
+        {
+            scene->rebaseSimulationDefault( node, partsMask );
+        }
+    }
+
+    void Editor::onSceneDefaultEdited( const SceneDefaultsField field )
+    {
+        // Edits made while the simulation plays are simulated values and revert on Stop
+        if ( _simulationState == SimulationState::PLAYING )
+        {
+            return;
+        }
+
+        Scene* scene = activeSceneOrNull();
+        if ( scene != nullptr )
+        {
+            scene->rebaseSimulationSceneDefault( field );
+        }
+        unsavedSceneChanges( true );
     }
 
     void Editor::toggleInternal( const bool state )
@@ -1031,6 +1130,13 @@ namespace Divide
         {
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
             _context.mainWindow().customChromeDragArea( {} );
+
+            // The scene runs as a game while the editor is closed, so its defaults are captured before it does
+            if ( _simulationState == SimulationState::STOPPED )
+            {
+                activeScene->beginSimulation();
+                _simulationState = SimulationState::PAUSED;
+            }
 
             _context.config().save();
             playerState.overrideCamera( nullptr );
@@ -1215,6 +1321,16 @@ namespace Divide
             Scene* activeScene = sMgr->activeProject()->getActiveScene();
             const PlayerIndex idx = sMgr->playerPass();
             SceneStatePerPlayer& playerState = activeScene->state()->playerState( idx );
+
+            if ( _simulationStopStatusPending && !activeScene->simulationResetPending() )
+            {
+                _simulationStopStatusPending = false;
+                _gizmoSelectionRefresh.request();
+                showStatusMessage( Util::StringFormat( "Simulation stopped: {} nodes restored",
+                                                       activeScene->simulationBaseline().stats()._restoredTransforms ),
+                                   Time::SecondsToMilliseconds<F32>( 3.0f ),
+                                   false );
+            }
 
             if ( _isScenePaused != scenePaused )
             {
@@ -2515,6 +2631,20 @@ namespace Divide
         _lastOpenSceneName = newScene == nullptr ? "" : newScene->resourceName().c_str();
         // Players can be queued and added after the switch, so the copy waits for one in update()
         _syncEditorCamToPlayerCam = newScene != nullptr;
+
+        _simulationStopStatusPending = false;
+        if ( _simulationState == SimulationState::PAUSED && running() )
+        {
+            _simulationState = SimulationState::STOPPED;
+            _stepQueue = 0u;
+            _context.sfx().setSimulationPaused( inEditMode() );
+        }
+
+        // Captured here, before the new scene's first tick, so its defaults hold no simulated values
+        if ( newScene != nullptr && _simulationState != SimulationState::STOPPED )
+        {
+            newScene->beginSimulation();
+        }
     }
 
     U32 Editor::saveItemCount() const noexcept
@@ -2935,6 +3065,7 @@ namespace Divide
             if ( node != nullptr )
             {
                 node->get<TransformComponent>()->setTransform(model.transform);
+                onNodeTransformEdited( *node, to_base( TransformType::ALL ) );
                 return true;
             }
         }
