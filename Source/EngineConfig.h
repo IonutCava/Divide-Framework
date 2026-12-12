@@ -163,6 +163,31 @@ namespace Physics
     constexpr F32 DEFAULT_FLUID_LINEAR_DRAG = 0.5f;
     constexpr F32 DEFAULT_FLUID_ANGULAR_DRAG = 0.01f;
     constexpr F32 MAX_FLUID_DRAG = 10.f;
+
+    /// Character controller tuning (CharacterControllerComponent); lengths in metres, slope in degrees
+    constexpr F32 DEFAULT_CHARACTER_RADIUS = 0.3f;
+    constexpr F32 MIN_CHARACTER_RADIUS = 0.05f;
+    constexpr F32 MAX_CHARACTER_RADIUS = 5.f;
+    constexpr F32 DEFAULT_CHARACTER_HEIGHT = 1.8f;
+    constexpr F32 MIN_CHARACTER_HEIGHT = 0.1f;
+    constexpr F32 MAX_CHARACTER_HEIGHT = 10.f;
+    constexpr F32 DEFAULT_CHARACTER_MAX_SLOPE_DEGREES = 50.f;
+    constexpr F32 MAX_CHARACTER_MAX_SLOPE_DEGREES = 89.f;
+    constexpr F32 DEFAULT_CHARACTER_STEP_HEIGHT = 0.4f;
+    constexpr F32 MAX_CHARACTER_STEP_HEIGHT = 2.f;
+    constexpr F32 DEFAULT_CHARACTER_FLOOR_STICK_DISTANCE = 0.5f;
+    constexpr F32 MAX_CHARACTER_FLOOR_STICK_DISTANCE = 2.f;
+    constexpr F32 DEFAULT_CHARACTER_GRAVITY_SCALE = 1.f;
+    constexpr F32 MAX_CHARACTER_GRAVITY_SCALE = 10.f;
+    constexpr F32 DEFAULT_CHARACTER_MASS = 70.f;
+    constexpr F32 MIN_CHARACTER_MASS = 1.f;
+    constexpr F32 MAX_CHARACTER_MASS = 10000.f;
+    constexpr F32 DEFAULT_CHARACTER_PUSH_STRENGTH = 100.f;
+    constexpr F32 MAX_CHARACTER_PUSH_STRENGTH = 100000.f;
+    /// Inner body size relative to the character shape
+    constexpr F32 CHARACTER_INNER_BODY_FRACTION = 0.9f;
+    /// Vertical speed relative to the ground above which a grounded character counts as moving away from it (m/s)
+    constexpr F32 CHARACTER_LEAVE_GROUND_SPEED = 0.1f;
 } // namespace Physics
 
 namespace Particles
@@ -205,6 +230,18 @@ namespace SourceIndex
     constexpr I64 RACY_WINDOW_SECONDS = 2;
 } // namespace SourceIndex
 
+namespace Font
+{
+    /// Edge in texels of the square fontstash glyph atlas at start-up (one byte of coverage per texel)
+    constexpr I32 ATLAS_INITIAL_SIZE = 512;
+    /// The atlas doubles, at the start of a frame, until its edge reaches this value (4 MiB of CPU and GPU memory)
+    constexpr I32 ATLAS_MAX_SIZE = 2048;
+    /// Each flushed text line takes one slot of FONS_VERTEX_COUNT vertices (20 bytes each) in the vertex buffer; the buffer is ringed per frame in flight
+    constexpr U32 VERTEX_SLOTS_INITIAL = 64u;
+    /// A frame that runs out of slots drops its remaining lines and the buffer doubles, up to this many slots, at the start of the next frame
+    constexpr U32 VERTEX_SLOTS_MAX = 1024u;
+} // namespace Font
+
 namespace Terrain
 {
     /// Heightfields with more vertices than this generate their triangles on the high-priority task pool
@@ -212,6 +249,12 @@ namespace Terrain
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
 } // namespace Terrain
+
+namespace Window
+{
+    /// Longest wait, in milliseconds, for a window event between two main loop iterations while the main window is minimised
+    constexpr I32 MINIMIZED_EVENT_WAIT_MS = 50;
+} // namespace Window
 
 namespace Camera
 {
@@ -270,6 +313,11 @@ namespace Startup
     /// The main thread presents a loading frame at least this often while a scene loads. A longer gap means a main-thread
     /// task callback or window event blocked the loop; the smoke harness reports it as SCENE_LOAD_PRESENTS overBudget.
     constexpr U32 LOADING_PRESENT_BUDGET_MS = 250u;
+
+    /// The splash brightness pulses once per period. Brightness stays between (1 - amplitude) and 1, starting at 1, so the logo is never
+    /// brighter than the image itself. A zero period or amplitude keeps the splash static.
+    constexpr U32 SPLASH_PULSE_PERIOD_MS = 1200u;
+    constexpr F32 SPLASH_PULSE_AMPLITUDE = 0.5f;
 
     /// A scene frame may be presented once the drawable size has been stable for at least
     /// `stableFrames` consecutive frames and a real scene draw was submitted at that size.
@@ -363,8 +411,17 @@ constexpr U32 PARALLEL_SORT_MIN_PARTITION_SIZE = 128u;
 /// Maximum number of bones available per node
 constexpr U16 MAX_BONE_COUNT_PER_NODE = 1 << 7;
 
-/// Estimated maximum number of visible objects per render pass (this includes debug primitives)
-constexpr U16 MAX_VISIBLE_NODES = 1 << 13;
+/// Containers sized by the number of nodes in a frame start at INITIAL_NODE_CAPACITY and grow to the high-water mark of the demand
+/// they have seen (see Core/Headers/HighWaterCapacity.h). None of them limits how many nodes a frame can draw.
+namespace NodeCapacity
+{
+    /// Starting capacity of every node-count container. Scenes below it never grow anything
+    constexpr U32 INITIAL_NODE_CAPACITY = 1u << 10;
+    /// Extra room added when a container grows, in percent of the demand that triggered the growth
+    constexpr U32 GROWTH_HEADROOM_PERCENT = 25u;
+    /// Grown capacities are rounded up to a multiple of this (power of two) so that small fluctuations in demand do not regrow them
+    constexpr U32 GROWTH_GRANULARITY = 256u;
+}
 
 /// Render bins with fewer items sort on the calling thread
 constexpr U32 RENDER_BIN_PARALLEL_SORT_THRESHOLD = 1024u;

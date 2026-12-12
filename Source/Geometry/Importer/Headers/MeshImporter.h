@@ -205,8 +205,13 @@ namespace Divide {
         /// The alpha mode a glTF material states: "MASK", "BLEND", anything else is opaque
         [[nodiscard]] AlphaMode AlphaModeFromGLTF( std::string_view alphaMode ) noexcept;
 
-        /// Cache files sit directly in the geometry cache folder: a model path becomes one file name.
-        [[nodiscard]] string FlatCacheName( std::string_view name );
+        /// Geometry and animation caches sit in one flat folder. Escape so a path separator and a literal
+        /// underscore in the source name cannot produce the same file name (a/b.gltf vs a_b.gltf).
+        [[nodiscard]] string FlatGeometryCacheFileName( const ImportData& data );
+
+        /// On-disk `DVDGeom` header version from `MeshImporter.cpp`. Tests and callers that write cache
+        /// fixtures must use this instead of a hard-coded constant.
+        [[nodiscard]] U16 GeometryCacheByteBufferVersion() noexcept;
     };
 
     FWD_DECLARE_MANAGED_CLASS(Material);

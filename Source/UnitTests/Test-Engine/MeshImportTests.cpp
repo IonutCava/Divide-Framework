@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/ByteBuffer.h"
@@ -1074,5 +1075,26 @@ namespace Divide
         CHECK( loaded.alphaMode() == Import::AlphaMode::CUTOUT );
         CHECK( loaded.index() == 2u );
         CHECK( loaded.name() == saved.name() );
+    }
+
+TEST_CASE( "Flat geometry cache names keep nested paths and underscores distinct", "[mesh_import]" )
+    {
+        const ResourcePath modelPath{ "assets/models" };
+        Import::ImportData nested{ modelPath, "folder/mesh.gltf" };
+        Import::ImportData underscored{ modelPath, "folder_mesh.gltf" };
+        Import::ImportData nestedBackslash{ modelPath, "folder\\mesh.gltf" };
+
+        const string nestedFlat = Import::FlatGeometryCacheFileName( nested );
+        const string underscoredFlat = Import::FlatGeometryCacheFileName( underscored );
+        const string backslashFlat = Import::FlatGeometryCacheFileName( nestedBackslash );
+
+        CHECK( nestedFlat == "folder_-mesh.gltf" );
+        CHECK( underscoredFlat == "folder__mesh.gltf" );
+        CHECK( backslashFlat == "folder_-mesh.gltf" );
+        CHECK( nestedFlat != underscoredFlat );
+
+        nested._cacheName = "folder/mesh.gltf.normalized-v2-00000000-00000000-00000000-00000000";
+        underscored._cacheName = "folder_mesh.gltf.normalized-v2-00000000-00000000-00000000-00000000";
+        CHECK( Import::FlatGeometryCacheFileName( nested ) != Import::FlatGeometryCacheFileName( underscored ) );
     }
 }
