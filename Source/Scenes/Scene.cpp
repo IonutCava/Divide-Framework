@@ -478,7 +478,7 @@ namespace Divide
 
                 // The model no longer has this part of its hierarchy: drop the generated subtree with one warning and move
                 // the nodes that were added to it by hand to the parent. Their node files keep the name of the node they were saved under
-                const auto loadAddedDescendants = [this, parent]( this const auto& self, const XML::SceneNode& entry, const U64 entryPath ) -> void
+                const auto loadAddedDescendants = [this, parent]( const auto& self, const XML::SceneNode& entry, const U64 entryPath ) -> void
                 {
                     for ( U32 i = 0u; i < to_U32( entry.children.size() ); ++i )
                     {
@@ -486,7 +486,7 @@ namespace Divide
                         const U64 childPath = XMLChildLoadPath( entryPath, i );
                         if ( child.generated )
                         {
-                            self( child, childPath );
+                            self( self, child, childPath );
                         }
                         else
                         {
@@ -494,7 +494,7 @@ namespace Divide
                         }
                     }
                 };
-                loadAddedDescendants( sceneNode, xmlLoadPath );
+                loadAddedDescendants( loadAddedDescendants, sceneNode, xmlLoadPath );
                 return;
             }
             else
