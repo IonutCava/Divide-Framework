@@ -10,7 +10,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   windows and renders the editor dockspace.
 - `Source/Editor/Widgets/DockedWindow.cpp` opens each window before invoking
   its content; `NodePreviewWindow` and `SceneViewWindow` provide the preview
-  and scene tabs.
+  and scene views.
 - `Source/Editor/Widgets/DockedWindows/PropertyWindow.cpp`,
   `Source/Editor/Headers/Utils.inl`, and `Source/Editor/UndoManager.cpp`
   handle property editing and undo/redo.
@@ -172,10 +172,10 @@ Keep ImGui window identities stable and separate from any changing title text.
 Respect saved docking and selection state; initialization should not keep
 overriding later user choices.
 
-When no saved ImGui window settings exist, the initial dockspace places Content
-Explorer and Application Output in a shared bottom dock occupying ~13.5% of the
-workspace (half the previous height); the shipped `imgui.ini` also halves the
-initial bottom split height. Existing user-saved layouts are not rebuilt.
+The default bottom row uses about 13.5% of the workspace height. Application
+Output, Content Explorer and Node Preview occupy separate columns. When a saved
+layout has Preview tabbed with Scene View, the editor splits the bottom dock
+to place Preview beside Content Explorer. Other custom preview docks are preserved.
 
 Scene View displays the composited game frame, including the in-game GUI; see
 the [GPU resource colour-space convention](gpu-resources.md#colour-space-convention)
@@ -245,3 +245,29 @@ The FPS limit applies to the entire main loop. A positive limit waits for the
 remaining time in the current frame using SDL's monotonic clock. Over-budget
 frames incur no wait. Zero or a negative value disables the cap. The title
 reports a rolling average over 120 frames, so changes take time to settle.
+
+## Persistent preview contract
+
+Application Output, Content Explorer and Node Preview share the bottom row in that order.
+The preview stays open when empty. The last explicit scene or mesh selection wins.
+Selecting a mesh previews it without spawning. Double-click opens the spawn dialog
+and Shift-click retains direct spawning. Preview-only objects must stay out of scene
+saves, gameplay, picking and the main view. Frame a new subject once and retain orbit
+and zoom until the subject changes. Show only the subject hierarchy with a neutral
+studio background and environment highlights. Never sample main-view screen reflections.
+Skip empty draws, reuse one preview target and bound its resolution to the panel.
+The GPU time target is under 0.5 ms for a typical static mesh during interaction.
+The attachment budget is one colour and one depth image at the panel dimensions.
+A populated preview redraws each frame so animated geometry and edited materials
+stay live. The empty state issues no preview render pass.
+
+`Editor::selectionChangeCallback` tracks the selected GUID independently of
+hierarchy expansion. `ContentExplorerWindow::frameEnded` coalesces mesh requests
+and creates a detached hierarchy after loading. Its preview-only children bypass
+scene indexes, physics, navigation, networking and scene-selection callbacks.
+The editor retires this hierarchy before the owning scene unloads.
+
+`NODE_PREVIEW_STUDIO` in the material shaders uses a fixed three-light setup and
+roughness-dependent softbox reflections. The preview target stays linear until
+ImGui composition. The preview has no SSR history of its own, so it uses the
+studio environment for glossy reflections and leaves the main view's SSR alone.

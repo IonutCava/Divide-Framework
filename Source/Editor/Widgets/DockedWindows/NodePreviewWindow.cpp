@@ -1,7 +1,7 @@
 
 
 #include "Headers/NodePreviewWindow.h"
-#include "Editor/Headers/Utils.h"
+#include "Rendering/Camera/Headers/Camera.h"
 
 #include "Editor/Headers/Editor.h"
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
@@ -14,7 +14,6 @@
 #include "Platform/Video/Textures/Headers/Texture.h"
 
 #include <imgui_internal.h>
-#include <IconsForkAwesome.h>
 
 namespace Divide
 {
@@ -29,9 +28,9 @@ namespace Divide
 
             constexpr std::array<const char*, 3u> lines
             {
-                "No node to preview",
-                "Pause the simulation and select a model, primitive",
-                "or particle emitter in the Solution Explorer."
+                "Select a scene node",
+                "or a mesh in",
+                "Content Explorer."
             };
 
             ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -53,43 +52,43 @@ namespace Divide
         _originalName = descriptor.name;
     }
 
+    void NodePreviewWindow::UpdateCamera( Camera& camera, const float3& centre, const F32 radius, const bool frameSubject )
+    {
+        if ( frameSubject && radius > EPSILON_F32 )
+        {
+            const auto halfAngle = Angle::to_RADIANS( std::min( camera.snapshot()._fov, camera.getHorizontalFoV() ) ) * 0.5f;
+            const F32 distance = radius * 1.1f / std::sin( halfAngle );
+            camera.minRadius( radius * 0.1f );
+            camera.maxRadius( distance * 10.f );
+            camera.curRadius( distance );
+            camera.setProjection( camera.snapshot()._fov, float2{ radius * 0.01f, camera.maxRadius() + radius * 2.f } );
+        }
+        camera.curRadius( std::clamp( camera.curRadius(), camera.minRadius(), camera.maxRadius() ) );
+        camera.setEye( centre - camera.viewMatrix().getForwardDirection() * camera.curRadius() );
+        camera.updateLookAt();
+    }
+
     void NodePreviewWindow::drawInternal()
     {
-        const RenderTarget* rt = _parent.getNodePreviewTarget()._rt;
-        const Handle<Texture> gameView = rt->getAttachment( RTAttachmentType::COLOUR )->texture();
+        const ImVec2 cursor = ImGui::GetCursorPos();
+        const ImVec2 windowSize = ImGui::GetWindowSize();
+        _previewSize = vec2<U16>( to_U16( std::max( 1.f, windowSize.x - cursor.x ) ),
+                                  to_U16( std::max( 1.f, windowSize.y - cursor.y ) ) );
 
-        Attorney::EditorSceneViewWindow::editorEnableGizmo( _parent, true );
-        drawInternal( gameView );
-
-        if ( !_parent.nodePreviewHasNode() )
+        if ( _parent.nodePreviewHasNode() )
         {
-            DrawEmptyPreviewMessage( sceneRect( true ) );
+            const RenderTarget* rt = _parent.getNodePreviewTarget()._rt;
+            const Handle<Texture> gameView = rt->getAttachment( RTAttachmentType::COLOUR )->texture();
+            drawInternal( gameView, 0.f );
         }
-
-        bool enableGrid = _parent.infiniteGridEnabledNode();
-        if ( ImGui::Checkbox( ICON_FK_PLUS_SQUARE_O" Infinite Grid", &enableGrid ) )
+        else
         {
-            _parent.infiniteGridEnabledNode( enableGrid );
+            _imageMin = _imageMax = ImVec2( 0.f, 0.f );
+            _sceneRect[0] = _sceneRect[1] = {};
+            const ImRect& contentRect = ImGui::GetCurrentWindow()->ContentRegionRect;
+            DrawEmptyPreviewMessage( { to_I32( contentRect.Min.x ), to_I32( contentRect.Min.y ),
+                                       to_I32( contentRect.GetWidth() ), to_I32( contentRect.GetHeight() ) } );
         }
-
-        if ( ImGui::IsItemHovered() )
-        {
-            ImGui::SetTooltip( "Toggle the editor XZ grid on/off.\nGrid sizing is controlled in the \"Editor options\" window (under \"File\" in the menu bar)" );
-        }
-        ImGui::SameLine();
-
-        bool& renderSky = Attorney::EditorSceneViewWindow::nodePreviewRenderSky( _parent );
-        ImGui::Checkbox( "Render sky", &renderSky );
-        if ( ImGui::IsItemHovered() )
-        {
-            ImGui::SetTooltip( "Draw the scene's sky behind the node.\nTurn it off to use the background colour instead." );
-        }
-        ImGui::SameLine();
-
-        FColour3& bgColour = Attorney::EditorSceneViewWindow::nodePreviewBGColour( _parent );
-        ImGui::BeginDisabled( renderSky );
-        ImGui::ColorEdit3( "Background colour", bgColour._v, ImGuiColorEditFlags_NoInputs );
-        ImGui::EndDisabled();
     }
 
     bool NodePreviewWindow::button( const bool enabled, const char* label, const char* tooltip, const bool small )
@@ -138,7 +137,8 @@ namespace Divide
 
 
         const ImVec2 curPos = ImGui::GetCursorPos();
-        const ImVec2 wndSz( ImGui::GetWindowSize().x - curPos.x - 30.0f, ImGui::GetWindowSize().y - curPos.y - bottomReserve );
+        const ImVec2 wndSz( ImGui::GetWindowSize().x - curPos.x - (bottomReserve > 0.f ? 30.f : 0.f), ImGui::GetWindowSize().y - curPos.y - bottomReserve );
+        _previewSize = vec2<U16>( to_U16( std::max( 1.f, wndSz.x ) ), to_U16( std::max( 1.f, wndSz.y ) ) );
 
         ImGuiWindow* window = ImGui::GetCurrentWindow();
         const ImRect bb( window->DC.CursorPos, ImVec2( window->DC.CursorPos.x + wndSz.x, window->DC.CursorPos.y + wndSz.y ) );

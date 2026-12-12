@@ -270,7 +270,7 @@ void SceneGraphNode::setParent(SceneGraphNode* parent, const bool defer)
     _queuedNewParent = parent->getGUID();
     if (!defer)
     {
-        setParentInternal();
+        setParentInternal( previewOnly() ? parent : nullptr );
     }
     else
     {
@@ -278,14 +278,14 @@ void SceneGraphNode::setParent(SceneGraphNode* parent, const bool defer)
     }
 }
 
-void SceneGraphNode::setParentInternal()
+void SceneGraphNode::setParentInternal( SceneGraphNode* immediateParent )
 {
     if (_queuedNewParent == -1)
     {
         return;
     }
 
-    SceneGraphNode* newParent = sceneGraph()->findNode(_queuedNewParent);
+    SceneGraphNode* newParent = immediateParent != nullptr ? immediateParent : sceneGraph()->findNode(_queuedNewParent);
     _queuedNewParent = -1;
 
     if (newParent == nullptr)
@@ -1036,6 +1036,16 @@ SceneGraphNode* SceneGraphNode::addChildNode( const SceneGraphNodeDescriptor& de
     // We need to name the new SceneGraphNode
     // If we did not supply a custom name use the SceneNode's name
 
+    if ( previewOnly() ) [[unlikely]]
+    {
+        SceneGraphNodeDescriptor child = descriptor;
+        child._previewOnly = true;
+        child._componentMask &= to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) |
+                                to_base( ComponentType::RENDERING ) | to_base( ComponentType::ANIMATION );
+        child._serialize = false;
+        child._usageContext = NodeUsageContext::NODE_DYNAMIC;
+        return addChildNode( _sceneGraph->createSceneGraphNode( _context, _sceneGraph, child ) );
+    }
     SceneGraphNode* sceneGraphNode = _sceneGraph->createSceneGraphNode( _context, _sceneGraph, descriptor );
     DIVIDE_ASSERT( sceneGraphNode != nullptr && sceneGraphNode->_node->getState() != ResourceState::RES_CREATED );
     return addChildNode( sceneGraphNode );

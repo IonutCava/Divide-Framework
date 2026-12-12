@@ -211,7 +211,7 @@ namespace Divide
         _undoManager = std::make_unique<UndoManager>( 25 );
         g_windowManager = &context.app().windowManager();
         _memoryEditorData = std::make_pair( nullptr, 0 );
-        _nodePreviewBGColour = { 0.35f, 0.32f, 0.45f };
+        _nodePreviewBGColour = { 0.22f, 0.23f, 0.25f };
 
         processInput(false);
     }
@@ -863,7 +863,7 @@ namespace Divide
             editorDescriptor, _editorSampler, RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO
         });
 
-        editorDesc._resolution = renderResolution;
+        editorDesc._resolution = { 1u, 1u };
         editorDesc._name = "Node_Preview";
 
         TextureDescriptor depthDescriptor
@@ -910,6 +910,7 @@ namespace Divide
     void Editor::close()
     {
         processInput(false);
+        clearNodePreview();
 
         if ( !RenderSmokeTest::Enabled() && saveToXML() )
         {
@@ -1246,41 +1247,33 @@ namespace Divide
                 }
             }
 
-            static bool movedToNode = false;
-            if ( !_isScenePaused || stepQueue() > 0 )
+            playerState.overrideCamera( _isScenePaused ? editorCamera() : nullptr );
+
+            SceneGraphNode* subject = nullptr;
+            if ( nodePreviewWindowVisible() && _previewNodeGUID != -1 )
             {
-                // The preview only shows a node while the simulation is paused; otherwise it shows its empty state
-                _nodePreviewHasNode = false;
-                Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), 0 );
-                playerState.overrideCamera( nullptr );
-                nodePreviewCamera()->setTarget( nullptr );
-                movedToNode = false;
+                subject = previewMeshNode();
+                if ( subject == nullptr || subject->getGUID() != _previewNodeGUID )
+                {
+                    subject = activeScene->sceneGraph()->findNodeByGUID( _previewNodeGUID );
+                }
             }
-            else
+
+            _nodePreviewHasNode = subject != nullptr;
+            Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), subject != nullptr ? _previewNodeGUID : 0 );
+            if ( subject != nullptr )
             {
-                playerState.overrideCamera( editorCamera() );
-                if ( nodePreviewWindowVisible() )
+                const BoundingSphere bounds = SceneGraph::GetBounds( subject );
+                NodePreviewWindow::UpdateCamera( *nodePreviewCamera(), bounds._sphere.center, bounds._sphere.radius,
+                                                 _framedPreviewGUID != _previewNodeGUID );
+                if ( bounds._sphere.radius > EPSILON_F32 )
                 {
-                    _nodePreviewHasNode = _previewNode != nullptr;
-                    Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), _previewNode == nullptr ? 0 : _previewNode->getGUID() );
-                    if ( !movedToNode && _previewNode != nullptr )
-                    {
-                        teleportToNode( nodePreviewCamera(), _previewNode );
-                        nodePreviewCamera()->setTarget( _previewNode->get<TransformComponent>() );
-                        const F32 radius = SceneGraph::GetBounds( _previewNode )._sphere.radius;
-                        nodePreviewCamera()->minRadius( radius * 0.75f );
-                        nodePreviewCamera()->maxRadius( radius * 10.f );
-                        nodePreviewCamera()->curRadius( radius );
-                        movedToNode = true;
-                    }
+                    _framedPreviewGUID = _previewNodeGUID;
                 }
-                else
-                {
-                    _nodePreviewHasNode = false;
-                    Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), -1 );
-                    nodePreviewCamera()->setTarget( nullptr );
-                    movedToNode = false;
-                }
+            }
+            else if ( _previewNodeGUID == -1 )
+            {
+                _framedPreviewGUID = -1;
             }
 
             if ( _gridSettingsDirty )
@@ -1416,9 +1409,11 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
-        const bool infiniteGridEnabled = stage == RenderStage::NODE_PREVIEW
-                                                ? infiniteGridEnabledNode()
-                                                : infiniteGridEnabledScene();
+        if ( stage == RenderStage::NODE_PREVIEW )
+        {
+            return;
+        }
+        const bool infiniteGridEnabled = infiniteGridEnabledScene();
 
         if ( !sceneGizmoEnabled() && !infiniteGridEnabled )
         {
@@ -1571,6 +1566,18 @@ namespace Divide
 
 
             } while(spawn && !_queuedModelSpawns.empty());
+        }
+
+        if ( running() )
+        {
+            static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->frameEnded();
+            const auto* preview = static_cast<NodePreviewWindow*>( _dockedWindows[to_base( WindowType::NodePreview )].get() );
+            const vec2<U16> size = preview->previewSize();
+            if ( preview->visible() && size.x > 0 && size.y > 0 && size != _nodePreviewRTHandle._rt->getResolution() )
+            {
+                _nodePreviewRTHandle._rt->resize( size.x, size.y );
+                ResizePerspectiveCamera( *_nodePreviewCamera, to_F32( size.x ) / size.y );
+            }
         }
 
         if ( running() && _stepQueue > 0 )
@@ -1858,13 +1865,31 @@ namespace Divide
         }
     }
 
-    void Editor::selectionChangeCallback( const PlayerIndex idx, const vector<SceneGraphNode*>& nodes ) const
+    SceneGraphNode* Editor::previewMeshNode() const noexcept
+    {
+        const auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() );
+        return explorer != nullptr ? explorer->previewMeshNode() : nullptr;
+    }
+
+    void Editor::selectionChangeCallback( const PlayerIndex idx, const vector<SceneGraphNode*>& nodes )
     {
         if ( idx != 0 )
         {
             return;
         }
 
+        if ( auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() ) )
+        {
+            explorer->clearMeshPreview();
+        }
+        _previewNodeGUID = -1;
+        for ( SceneGraphNode* node : nodes )
+        {
+            if ( node != nullptr && IsNodePreviewSupported( node->getNode().type() ) )
+            {
+                _previewNodeGUID = node->getGUID();
+            }
+        }
         Attorney::GizmoEditor::updateSelections( _gizmo.get(), nodes );
     }
 
@@ -2426,12 +2451,6 @@ namespace Divide
 
         const F32 aspectRatio = to_F32( w ) / h;
         ResizePerspectiveCamera( *_editorCamera, aspectRatio );
-        ResizePerspectiveCamera( *_nodePreviewCamera, aspectRatio );
-        if (_nodePreviewRTHandle._rt->getResolution() != vec2<U16>( w, h ) )
-        {
-            _nodePreviewRTHandle._rt->resize( w, h );
-        }
-
         _render2DSnapshot = Camera::GetUtilityCamera( Camera::UtilityCamera::_2D_FLIP_Y )->snapshot();
 
         Attorney::GizmoEditor::onResolutionChange(_gizmo.get(), params);
@@ -2510,8 +2529,20 @@ namespace Divide
         _gizmoSelectionRefresh.request();
     }
 
+    void Editor::clearNodePreview()
+    {
+        _previewNodeGUID = _framedPreviewGUID = -1;
+        _nodePreviewHasNode = false;
+        if ( auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() ) )
+        {
+            explorer->clearMeshPreview();
+            explorer->frameEnded();
+        }
+    }
+
     void Editor::onChangeScene( Scene* newScene )
     {
+        clearNodePreview();
         _lastOpenSceneName = newScene == nullptr ? "" : newScene->resourceName().c_str();
         // Players can be queued and added after the switch, so the copy waits for one in update()
         _syncEditorCamToPlayerCam = newScene != nullptr;
@@ -3095,13 +3126,8 @@ namespace Divide
         pt.ensureChild("editor").ensureChild("textEditor").setText(_externalTextEditorPath.string());
         pt.ensureChild("editor").ensureChild("lastOpenSceneName").setText(_lastOpenSceneName);
         pt.ensureChild("editor").ensureChild("grid").setAttribute("enabled_scene", infiniteGridEnabledScene());
-        pt.ensureChild("editor").ensureChild("grid").setAttribute("enabled_node", infiniteGridEnabledNode());
         pt.ensureChild("editor").ensureChild("grid").setAttribute("axisWidth", infiniteGridAxisWidth());
         pt.ensureChild("editor").ensureChild("grid").setAttribute("scale", infiniteGridScale());
-        pt.ensureChild("editor").ensureChild("nodeBGColour").setAttribute("r", nodePreviewBGColour().r);
-        pt.ensureChild("editor").ensureChild("nodeBGColour").setAttribute("g", nodePreviewBGColour().g);
-        pt.ensureChild("editor").ensureChild("nodeBGColour").setAttribute("b", nodePreviewBGColour().b);
-        pt.ensureChild("editor").ensureChild("nodePreviewSky").setAttribute("enabled", nodePreviewRenderSky());
 
         if ( _recentSceneList.size() > 0u )
         {
@@ -3177,14 +3203,8 @@ namespace Divide
             }
 
             infiniteGridEnabledScene( pt.child("editor").child("grid").attribute("enabled_scene", infiniteGridEnabledScene()) );
-            infiniteGridEnabledNode( pt.child("editor").child("grid").attribute("enabled_node", infiniteGridEnabledNode()) );
             infiniteGridAxisWidth( pt.child("editor").child("grid").attribute("axisWidth", infiniteGridAxisWidth()) );
             infiniteGridScale( pt.child("editor").child("grid").attribute("scale", infiniteGridScale()) );
-            _nodePreviewBGColour.set(
-                pt.child("editor").child("nodeBGColour").attribute("r", nodePreviewBGColour().r),
-                pt.child("editor").child("nodeBGColour").attribute("g", nodePreviewBGColour().g),
-                pt.child("editor").child("nodeBGColour").attribute("b", nodePreviewBGColour().b) );
-            _nodePreviewRenderSky = pt.child("editor").child("nodePreviewSky").attribute("enabled", nodePreviewRenderSky());
             return true;
         }
 
@@ -3264,7 +3284,7 @@ namespace Divide
         {
             if ( previewNode == nullptr || IsNodePreviewSupported( previewNode->getNode().type() ) )
             {
-                editor._previewNode = previewNode;
+                editor._previewNodeGUID = previewNode != nullptr ? previewNode->getGUID() : -1;
             }
         }
     } // namespace Attorney

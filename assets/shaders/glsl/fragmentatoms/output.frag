@@ -23,7 +23,17 @@ void writeScreenColour(in vec4 colour, in vec3 transmissionCoefficient, in vec3 
 
 #else //ALPHA_TEST_PASS && MAIN_DISPLAY_PASS
 
+#if defined(NODE_PREVIEW_STUDIO)
+vec4 studioLDRColour(in vec4 colour)
+{
+    const vec3 linearColour = max(colour.rgb, vec3(0.f));
+    const vec3 mappedColour = linearColour / (vec3(1.f) + linearColour);
+    return vec4(mappedColour, colour.a);
+}
+#define writeScreenColour(COLOUR, TRANSMIT, NORMAL) _colourOut = studioLDRColour(COLOUR)
+#else
 #define writeScreenColour(COLOUR, TRANSMIT, NORMAL) _colourOut = COLOUR
+#endif
 
 #endif //ALPHA_TEST_PASS && MAIN_DISPLAY_PASS
 

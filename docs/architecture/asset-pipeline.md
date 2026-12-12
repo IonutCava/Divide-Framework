@@ -25,6 +25,10 @@ participate in cache identity.
 
 A mesh owns one shared `VertexBuffer`; submeshes refer to vertex/index
 partitions and material data rather than allocating duplicate geometry.
+`Import::SubMeshDescriptor` includes both halves of the owning mesh descriptor
+hash in the runtime cache key. Two imports may share a submesh name and index
+while owning different geometry buffers. Content Explorer resolves model paths
+relative to `Paths::g_modelsLocation` so opening a scene asset reuses its mesh.
 Resource handles represent owned references. Transfer a reference when moving
 ownership, and acquire a separate reference when another object must retain it.
 Texture assignment consumes an owned reference and releases the previous one

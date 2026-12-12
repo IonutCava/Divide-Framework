@@ -2,6 +2,7 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Core/Headers/Application.h"
+#include "Rendering/Camera/Headers/Camera.h"
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "Editor/Headers/UndoManager.h"
@@ -227,7 +228,24 @@ namespace Divide
         CHECK(vector == expectedVector);
     }
 
-    TEST_CASE("First-run editor docks output and content together without replacing saved layouts", "[editor][docking]")
+    TEST_CASE( "Preview centres the subject in front of the orbit camera and preserves zoom", "[editor][camera]" )
+    {
+        Camera camera{ "preview-camera-test", Camera::Mode::ORBIT };
+        camera.setProjection( GENERATE( 0.5f, 3.f ), 50.f, float2{ 0.1f, 1000.f } );
+        camera.lookAt( float3{ 2.f, 3.f, 8.f }, VECTOR3_ZERO, WORLD_Y_AXIS );
+        const float3 centre{ -7.f, 4.f, 2.f };
+        NodePreviewWindow::UpdateCamera( camera, centre, 2.f, true );
+        const float4 target = camera.viewMatrix() * float4{ centre.x, centre.y, centre.z, 1.f };
+        CHECK( std::abs( target.x ) < 0.0001f );
+        CHECK( std::abs( target.y ) < 0.0001f );
+        CHECK( target.z < -2.f );
+        const F32 zoom = camera.curRadius() * 0.8f;
+        camera.curRadius( zoom );
+        NodePreviewWindow::UpdateCamera( camera, centre, 2.f, false );
+        CHECK( camera.curRadius() == zoom );
+    }
+
+    TEST_CASE("First-run editor docks output, content and preview side by side without replacing saved layouts", "[editor][docking]")
     {
         ImGuiContext* previousGui = ImGui::GetCurrentContext();
         ImGuiContext* gui = ImGui::CreateContext();
@@ -269,6 +287,8 @@ namespace Divide
             ImGui::End();
             ImGui::Begin("Output");
             ImGui::End();
+            ImGui::Begin("Preview");
+            ImGui::End();
             ImGui::Begin("Solution");
             ImGui::End();
             ImGui::Begin("Diagnostics");
@@ -278,7 +298,15 @@ namespace Divide
             REQUIRE(content != nullptr);
             REQUIRE(output != nullptr);
             CHECK(content->DockId != 0u);
-            CHECK(content->DockId == output->DockId);
+            const ImGuiWindow* preview = ImGui::FindWindowByName("Preview");
+            REQUIRE(preview != nullptr);
+            CHECK(preview->DockId != 0u);
+            CHECK(content->DockId != output->DockId);
+            CHECK(content->DockId != preview->DockId);
+            CHECK(output->Pos.x < content->Pos.x);
+            CHECK(content->Pos.x < preview->Pos.x);
+            CHECK(output->Pos.y == content->Pos.y);
+            CHECK(content->Pos.y == preview->Pos.y);
             const ImGuiWindow* solution = ImGui::FindWindowByName("Solution");
             const ImGuiWindow* diagnostics = ImGui::FindWindowByName("Diagnostics");
             REQUIRE(solution != nullptr);
@@ -291,6 +319,62 @@ namespace Divide
         }
         ImGui::End();
         ImGui::Render();
+    }
+
+    TEST_CASE("Legacy preview tab moves beside content once", "[editor][docking]")
+    {
+        ImGuiContext* previous = ImGui::GetCurrentContext();
+        ImGuiContext* gui = ImGui::CreateContext();
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext(gui);
+            ImGui::SetCurrentContext(previous);
+        };
+        ImGui::SetCurrentContext(gui);
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize = ImVec2(1024.f, 768.f);
+        io.DeltaTime = 1.f / 60.f;
+        ImGui::LoadIniSettingsFromMemory(
+            "[Window][Scene]\nPos=0,0\nSize=1000,500\nDockId=0x00001001,0\n\n"
+            "[Window][Preview]\nPos=0,0\nSize=1000,500\nDockId=0x00001001,1\n\n"
+            "[Window][Output]\nPos=0,502\nSize=1000,198\nDockId=0x00001002,0\n\n"
+            "[Window][Content]\nPos=0,502\nSize=1000,198\nDockId=0x00001002,1\n\n"
+            "[Docking][Data]\nDockSpace ID=0x00001000 Pos=0,0 Size=1000,700 Split=Y\n"
+            "  DockNode ID=0x00001001 Parent=0x00001000 SizeRef=1000,500 CentralNode=1\n"
+            "  DockNode ID=0x00001002 Parent=0x00001000 SizeRef=1000,198\n");
+        ImGuiID previewDock = 0u;
+        for (U8 frame = 0u; frame < 3u; ++frame)
+        {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowSize(ImVec2(1000.f, 700.f));
+            ImGui::Begin("Editor test", nullptr, ImGuiWindowFlags_NoDocking);
+            DockedWindow::BuildDefaultLayoutIfNeeded(0x1000u, ImVec2(1000.f, 700.f),
+                {"Content", "Output", "Solution", "PostFX", "Properties", "Preview", "Scene", "Diagnostics"});
+            ImGui::DockSpace(0x1000u);
+            ImGui::End();
+            for (const char* name : {"Scene", "Output", "Content", "Preview"})
+            {
+                ImGui::Begin(name);
+                ImGui::End();
+            }
+            const ImGuiWindow* preview = ImGui::FindWindowByName("Preview");
+            const ImGuiWindow* content = ImGui::FindWindowByName("Content");
+            const ImGuiWindow* output = ImGui::FindWindowByName("Output");
+            CHECK(ImGui::FindWindowByName("Scene")->DockId == 0x1001u);
+            CHECK(preview->DockId != content->DockId);
+            CHECK(preview->DockId != 0x1001u);
+            if (frame > 0u)
+            {
+                CHECK(output->Pos.x < content->Pos.x);
+                CHECK(content->Pos.x < preview->Pos.x);
+                CHECK(preview->DockId == previewDock);
+            }
+            previewDock = preview->DockId;
+            ImGui::Render();
+        }
     }
 
     TEST_CASE("Diagnostics extends a saved hierarchy dock only once", "[editor][docking]")

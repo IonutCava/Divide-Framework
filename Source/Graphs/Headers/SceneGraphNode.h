@@ -58,6 +58,7 @@ namespace Divide
     class SceneGraph;
     class SceneState;
     class PropertyWindow;
+    class ContentExplorerWindow;
     class BoundsComponent;
     class TransformSystem;
     class RenderPassManager;
@@ -95,6 +96,7 @@ namespace Divide
         U32                _dataFlag = U32_MAX;
         NodeUsageContext   _usageContext = NodeUsageContext::NODE_STATIC;
         bool               _serialize = true;
+        bool               _previewOnly = false;
 
     };
 
@@ -239,6 +241,7 @@ namespace Divide
             return GetComponent<T>();
         }
 
+        [[nodiscard]] bool previewOnly() const noexcept { return _descriptor._previewOnly; }
         FORCE_INLINE U32 dataFlag() const noexcept { return _descriptor._dataFlag; }
 
         void SendEvent( ECS::CustomEvent&& event );
@@ -308,7 +311,7 @@ namespace Divide
         /// Only called from withing "setParent()" (which is also called from "addChildNode()"). Used to mark the existing relationship cache as invalid.
         void invalidateRelationshipCache( SceneGraphNode* source = nullptr );
         /// Changes this node's parent
-        void setParentInternal();
+        void setParentInternal( SceneGraphNode* immediateParent = nullptr );
 
         bool canDraw( const RenderStagePass& stagePass ) const;
 
@@ -368,6 +371,12 @@ namespace Divide
                 return node->Hacks._editorComponents;
             }
 
+            static void postLoadPreview( SceneGraphNode* node )
+            {
+                SceneGraphNode::PostLoad( node->_node, node );
+            }
+
+            friend class Divide::ContentExplorerWindow;
             friend class Divide::PropertyWindow;
         };
 

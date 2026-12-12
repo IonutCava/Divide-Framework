@@ -69,6 +69,34 @@ namespace Divide {
     {
         if (ImGui::DockBuilderGetNode(dockspace) != nullptr || !ImGui::GetCurrentContext()->SettingsWindows.empty())
         {
+            const ImGuiWindowSettings* previewSettings = ImGui::FindWindowSettingsByID(ImHashStr(windows._nodePreview));
+            const ImGuiWindowSettings* sceneSettings = ImGui::FindWindowSettingsByID(ImHashStr(windows._scene));
+            const bool previewSharesScene = previewSettings != nullptr && sceneSettings != nullptr && previewSettings->DockId != 0u && previewSettings->DockId == sceneSettings->DockId;
+            if (previewSettings == nullptr || previewSharesScene)
+            {
+                const ImGuiWindowSettings* content = ImGui::FindWindowSettingsByID(ImHashStr(windows._content));
+                const ImGuiWindowSettings* output = ImGui::FindWindowSettingsByID(ImHashStr(windows._output));
+                const ImGuiWindowSettings* bottomWindow = content != nullptr ? content : output;
+                ImGuiDockNode* bottomDock = bottomWindow != nullptr ? ImGui::DockBuilderGetNode(bottomWindow->DockId) : nullptr;
+                if (bottomDock != nullptr && !bottomDock->IsSplitNode() && ImGui::DockNodeGetRootNode(bottomDock)->ID == dockspace)
+                {
+                    const bool sharedBottom = content != nullptr && output != nullptr && content->DockId == output->DockId;
+                    ImGuiID preview = 0u;
+                    ImGuiID remaining = 0u;
+                    ImGui::DockBuilderSplitNode(bottomDock->ID, ImGuiDir_Right, sharedBottom ? 0.2f : 0.33f, &preview, &remaining);
+                    ImGui::DockBuilderDockWindow(windows._nodePreview, preview);
+                    if (sharedBottom)
+                    {
+                        ImGuiID contentDock = 0u;
+                        ImGuiID outputDock = 0u;
+                        ImGui::DockBuilderSplitNode(remaining, ImGuiDir_Right, 0.5625f, &contentDock, &outputDock);
+                        ImGui::DockBuilderDockWindow(windows._output, outputDock);
+                        ImGui::DockBuilderDockWindow(windows._content, contentDock);
+                    }
+                    ImGui::DockBuilderFinish(dockspace);
+                }
+            }
+
             if (ImGui::FindWindowSettingsByID(ImHashStr(windows._diagnostics)) != nullptr)
             {
                 return;
@@ -94,20 +122,25 @@ namespace Divide {
         ImGui::DockBuilderSetNodeSize(dockspace, size);
         ImGuiID centre = dockspace;
         ImGuiID bottom = 0u;
+        ImGuiID bottomPreview = 0u;
+        ImGuiID bottomContent = 0u;
+        ImGuiID bottomOutput = 0u;
         ImGuiID left = 0u;
         ImGuiID right = 0u;
         ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, 0.135f, &bottom, &centre);
+        ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Right, 0.2f, &bottomPreview, &bottomContent);
+        ImGui::DockBuilderSplitNode(bottomContent, ImGuiDir_Right, 0.5625f, &bottomContent, &bottomOutput);
         ImGui::DockBuilderSplitNode(centre, ImGuiDir_Left, 0.17f, &left, &centre);
         ImGui::DockBuilderSplitNode(centre, ImGuiDir_Right, 0.2f, &right, &centre);
         ImGuiID diagnostics = 0u;
         ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.45f, &diagnostics, &left);
-        ImGui::DockBuilderDockWindow(windows._content, bottom);
-        ImGui::DockBuilderDockWindow(windows._output, bottom);
+        ImGui::DockBuilderDockWindow(windows._output, bottomOutput);
+        ImGui::DockBuilderDockWindow(windows._content, bottomContent);
+        ImGui::DockBuilderDockWindow(windows._nodePreview, bottomPreview);
         ImGui::DockBuilderDockWindow(windows._solution, left);
         ImGui::DockBuilderDockWindow(windows._postFX, left);
         ImGui::DockBuilderDockWindow(windows._diagnostics, diagnostics);
         ImGui::DockBuilderDockWindow(windows._properties, right);
-        ImGui::DockBuilderDockWindow(windows._preview, centre);
         ImGui::DockBuilderDockWindow(windows._scene, centre);
         ImGui::DockBuilderFinish(dockspace);
     }

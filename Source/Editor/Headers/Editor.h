@@ -327,8 +327,9 @@ namespace Divide
         void toggle( bool state );
         void onWindowSizeChange( const SizeChangeParams& params );
         void onResolutionChange( const SizeChangeParams& params );
-        void selectionChangeCallback( PlayerIndex idx, const vector<SceneGraphNode*>& nodes ) const;
+        void selectionChangeCallback( PlayerIndex idx, const vector<SceneGraphNode*>& nodes );
         void onChangeScene( Scene* newScene );
+        void clearNodePreview();
         void onNodeSpatialChange( const SceneGraphNode& node);
 
         [[nodiscard]] bool Undo() const;
@@ -418,6 +419,7 @@ namespace Divide
         void renderModelSpawnModal();
 
         PROPERTY_R_IW( I64, previewNodeGUID, -1 );
+        [[nodiscard]] SceneGraphNode* previewMeshNode() const noexcept;
         PROPERTY_R_IW( bool, running, false );
         PROPERTY_R_IW( bool, unsavedSceneChanges, false );
         PROPERTY_R_IW( FocusedWindowState, windowFocusState );
@@ -426,12 +428,9 @@ namespace Divide
         POINTER_R_IW( Camera, nodePreviewCamera, nullptr );
         PROPERTY_R_IW( bool, nodePreviewWindowVisible, false);
         PROPERTY_RW( bool, infiniteGridEnabledScene, true );
-        PROPERTY_RW( bool, infiniteGridEnabledNode, true );
         PROPERTY_R( F32, infiniteGridAxisWidth, 2.f );
         PROPERTY_R( F32, infiniteGridScale, 1.f );
         PROPERTY_R_IW( FColour3, nodePreviewBGColour );
-        /// Draw the scene's sky behind the previewed node. When off, nodePreviewBGColour fills the background instead.
-        PROPERTY_R_IW( bool, nodePreviewRenderSky, true );
         /// True while the preview window has a supported node to draw this frame.
         PROPERTY_R_IW( bool, nodePreviewHasNode, false );
         PROPERTY_INTERNAL( bool, lockSolutionExplorer, false );
@@ -475,7 +474,7 @@ namespace Divide
         void initBasicImGUIState(ImGuiIO& io, ImGuiPlatformIO& platform_io, bool enableViewportSupport, string& clipboardStringBuffer) noexcept;
 
     protected:
-        SceneGraphNode* _previewNode{ nullptr };
+        I64 _framedPreviewGUID{ -1 };
 
     private:
         Time::ProfileTimer& _editorUpdateTimer;
@@ -593,19 +592,9 @@ namespace Divide
                 editor.setSimulationPaused( state );
             }
 
-            static FColour3& nodePreviewBGColour( Editor& editor ) noexcept
-            {
-                return editor._nodePreviewBGColour;
-            }
-
             [[nodiscard]] static const Camera* effectiveSceneViewCamera( const Editor& editor ) noexcept
             {
                 return editor.effectiveSceneViewCamera();
-            }
-
-            static bool& nodePreviewRenderSky( Editor& editor ) noexcept
-            {
-                return editor._nodePreviewRenderSky;
             }
 
             friend class Divide::SceneViewWindow;

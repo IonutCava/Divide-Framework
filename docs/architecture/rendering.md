@@ -1243,6 +1243,13 @@ These are structural limits, not measured timings. Measure with the
 [performance diagnosis](#performance-diagnosis) steps before relying on a
 number.
 
+### Node preview lighting
+
+The editor uses a separate `RenderStage::NODE_PREVIEW` material variant with
+`NODE_PREVIEW_STUDIO`. It draws the selected subtree without the scene sky,
+clustered lights, shadows or main-view screen textures. See the
+[preview contract](editor.md#persistent-preview-contract) for selection and lifetime.
+
 ### TestPBR test scene
 
 `TestPBR` (`Projects/Rendering Experiments/Scenes/TestPBR`) is the dedicated

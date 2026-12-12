@@ -412,6 +412,10 @@ namespace Divide
         DIVIDE_ASSERT( scene != nullptr );
         Attorney::ProjectManagerProject::waitForSaveTask( parent() );
 
+        if ( scene == getActiveScene() )
+        {
+            parent().platformContext().editor().clearNodePreview();
+        }
         parent().platformContext().gui().onUnloadScene( scene );
         Attorney::SceneProjectManager::onRemoveActive( scene );
         return Attorney::SceneProjectManager::unload( scene );
@@ -1319,7 +1323,15 @@ namespace Divide
         if ( nodeGUID != -1 )
         {
             SceneGraph* sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
-            SceneGraphNode* sgn = sceneGraph->findNode( nodeGUID );
+            SceneGraphNode* sgn = nullptr;
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                sgn = platformContext().editor().previewMeshNode();
+            }
+            if ( sgn == nullptr || sgn->getGUID() != nodeGUID )
+            {
+                sgn = sceneGraph->findNodeByGUID( nodeGUID );
+            }
             if ( sgn != nullptr )
             {
                 const size_t skySlots = includeSky ? 1u : 0u;
