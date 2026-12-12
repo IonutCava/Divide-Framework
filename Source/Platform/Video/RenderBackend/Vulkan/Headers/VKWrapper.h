@@ -133,6 +133,9 @@ private:
     VkDescriptorSetLayout createLayoutFromBindings( const DescriptorSetUsage usage, const ShaderProgram::BindingsPerSetArray& bindings, DynamicBindings& dynamicBindings );
 
     ShaderResult bindPipeline(const Pipeline& pipeline, VkCommandBuffer cmdBuffer);
+    /// Builds the bound pipeline's wireframe variant the first time a wireframe draw needs it. Returns VK_NULL_HANDLE if it has none.
+    [[nodiscard]] VkPipeline ensureWireframePipeline( VKStateTracker& stateTracker );
+    void notePipelineCacheMisses( U32 misses );
     void bindDynamicState(const RenderStateBlock& currentState, const RTBlendStates& blendStates, VkCommandBuffer cmdBuffer) noexcept;
     [[nodiscard]] bool bindShaderResources( const DescriptorSetEntries& descriptorSetEntries ) override;
 

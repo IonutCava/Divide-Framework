@@ -145,7 +145,7 @@ checklist below. Later measurements and fixes supersede some of the conclusions.
   Windows instrumented tests and Vulkan/OpenGL acceptance passed. Same-stage
   recording uses the bounded ownership lanes described below.
 - [x] p1-ordered-slots — Stages now declare GPU submission dependencies (`RenderPass::dependencies`) separately from CPU recording dependencies (`recordingDependencies`, which must be a subset). Stage tasks only record. After `pool.wait`, the main thread flushes the stage command buffers in topological submission order (`RenderStageSchedule::topologicalOrder`), then calls `LightPool::patchShadowIndices`, then `FlushBuffersToGPU`. SHADOW is now a GPU-order-only dependency. Release: VK 41.3→31.4 ms, GL 43.6→33.5 ms. Debug VK: 133.8→112 ms. Catch2 test added.
-- [x] p1-node-update-bitset experiment — An atomic bitset measured 41.3 ms (within noise) but was reverted: indirection storage can grow beyond `MAX_VISIBLE_NODES`, so the fixed bitset could access out of bounds. The original growable set is retained.
+- [x] p1-node-update-bitset experiment — An atomic bitset measured 41.3 ms (within noise) but was reverted: indirection storage can grow beyond any fixed node count, so the fixed bitset could access out of bounds. The original growable set is retained.
 - [x] p1-render-workers-experiment (new) — Raising `RENDER_WORKERS` from 6 to 12 made frames slower. Reverted.
 - [x] p1-split-shadows — Implemented and accepted on both backends. Controlled
   serial/parallel Debug measurements are recorded below. Shadow lights/cascades/faces/world AO and
@@ -621,7 +621,7 @@ Artifacts are under `H:\RendererWorldAO20261109` in
   the join-before-upload boundary. No index-sized bitmap, frame allocation,
   global lookup lock or GPU layout change is introduced.
 - [x] Cover concurrent claims, independent types/components, successive player
-  passes, more than `MAX_VISIBLE_NODES` components and fresh/recycled-slot
+  passes, more than 8,192 components and fresh/recycled-slot
   state. The instrumented Windows Debug suite passes 408/408.
 - [x] Build Debug and Release engine/test targets. Normal validation-on Vulkan
   and OpenGL acceptance each completed 301 presents and normal shutdown;
@@ -924,7 +924,7 @@ claim the set change proved the cause.
 At that checkpoint, the restored `NodeNeedsUpdate` set remained an optimization target:
 the OpenGL capture attributes approximately 3.6 ms and 2.9 ms of aggregate
 worker time per frame to its transform and material lookups, respectively.
-Any replacement must handle indirection indices beyond `MAX_VISIBLE_NODES`,
+Any replacement must handle indirection indices that grow at runtime,
 avoid render-loop allocation churn, and include concurrent and overflow tests.
 The later component-owned preparation stamps above replace this set without
 an indirection-index capacity bound.

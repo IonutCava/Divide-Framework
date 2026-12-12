@@ -41,6 +41,21 @@ Rect<I32> ComputeSplashViewport( const vec2<U16>& image, const vec2<U16>& drawab
     return Rect<I32>( x, y, width, height );
 }
 
+F32 SplashPulseMultiplier( const U64 elapsedAppTimeUS, const U32 periodMS, const F32 amplitude, const bool screenIsSRGB ) noexcept
+{
+    if ( periodMS == 0u || amplitude <= 0.f )
+    {
+        return 1.f;
+    }
+
+    constexpr F32 TWO_PI = 6.28318530717958647692f;
+    const U64 periodUS = to_U64( periodMS ) * 1000u;
+    const F32 phase = to_F32( elapsedAppTimeUS % periodUS ) / to_F32( periodUS );
+    const F32 dip = 0.5f - 0.5f * std::cos( TWO_PI * phase );
+    const F32 multiplier = 1.f - std::min( amplitude, 1.f ) * dip;
+    return screenIsSRGB ? multiplier : std::pow( multiplier, 1.f / 2.2f );
+}
+
 GUISplash::GUISplash(const std::string_view splashImageName, vec2<U16> dimensions)
     : _dimensions(MOV(dimensions))
 {
@@ -130,7 +145,11 @@ void GUISplash::render( GFXDevice& context,
         GFX::EnqueueCommand( buffer, pipelineCmd);
 
         // The splash is drawn straight to the screen. If the screen doesn't encode to sRGB, output the (sRGB) image as-is.
-        _uniformData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, GFXDevice::GetDeviceInformation()._screenSRGB ? 0u : 1u );
+        const bool screenIsSRGB = GFXDevice::GetDeviceInformation()._screenSRGB;
+        _uniformData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, screenIsSRGB ? 0u : 1u );
+        _uniformData.set( _ID( "multiplier" ),
+                          PushConstantType::FLOAT,
+                          SplashPulseMultiplier( _elapsedAppTimeUS, Config::Startup::SPLASH_PULSE_PERIOD_MS, Config::Startup::SPLASH_PULSE_AMPLITUDE, screenIsSRGB ) );
         GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( buffer )->_uniformData = &_uniformData;
 
         const Rect<I32> viewport = ComputeSplashViewport( _dimensions, drawableSize );

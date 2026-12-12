@@ -8,6 +8,7 @@
 #include "Core/Headers/WindowManager.h"
 #include "Core/Headers/RingBuffer.h"
 #include "GUI/Headers/FontVertexFormat.h"
+#include "Utility/Headers/TextLabel.h"
 #include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glDescriptorUpdate.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glResources.h"
@@ -213,7 +214,7 @@ namespace Divide
 
     TEST_CASE( "Node preparation has no visible-node index capacity or recycled-slot state", "[renderer][threading][node_preparation]" )
     {
-        constexpr size_t nodeCount = Config::MAX_VISIBLE_NODES + 65u;
+        constexpr size_t nodeCount = 8192u + 65u;
         auto nodes = std::make_unique<std::array<NodePreparationState, nodeCount>>();
         for ( size_t i = 0u; i < nodeCount; ++i )
         {
@@ -2246,7 +2247,8 @@ namespace Divide
 
     TEST_CASE( "Only nodes with prepared main-pass draws reach later passes", "[renderer][render_queue][startup]" )
     {
-        VisibleNodeList<VisibleNode, 4u> nodes{};
+        VisibleNodeList<VisibleNode> nodes{};
+        nodes.reserveForAppend( 4u );
         for ( U32 i = 0u; i < 4u; ++i )
         {
             VisibleNode node{};
@@ -2542,6 +2544,27 @@ namespace Divide
         CHECK_FALSE( tracker.needsGraphicsPipelineRebind() );
     }
 
+    TEST_CASE( "Vulkan wireframe pipelines are built on demand for triangle topologies only", "[render_smoke][pipeline]" )
+    {
+        const CompiledPipeline fresh{};
+        CHECK( fresh._vkPipelineWireframe == VK_NULL_HANDLE );
+        CHECK_FALSE( fresh._wireframeBuildFailed );
+
+        for ( U8 i = 0u; i < to_base( PrimitiveTopology::COUNT ); ++i )
+        {
+            const PrimitiveTopology topology = static_cast<PrimitiveTopology>(i);
+            const bool isTriangleTopology = topology == PrimitiveTopology::TRIANGLES ||
+                                            topology == PrimitiveTopology::TRIANGLE_STRIP ||
+                                            topology == PrimitiveTopology::TRIANGLE_FAN ||
+                                            topology == PrimitiveTopology::TRIANGLES_ADJACENCY ||
+                                            topology == PrimitiveTopology::TRIANGLE_STRIP_ADJACENCY;
+
+            INFO( "Topology " << to_U32( i ) );
+            CHECK( SupportsWireframeVariant( VK_PIPELINE_BIND_POINT_GRAPHICS, topology ) == isTriangleTopology );
+            CHECK_FALSE( SupportsWireframeVariant( VK_PIPELINE_BIND_POINT_COMPUTE, topology ) );
+        }
+    }
+
     TEST_CASE( "Vulkan buffer bindings track each recording and window independently", "[render_smoke][vulkan_bindings]" )
     {
         const VkBuffer bufferA = std::bit_cast<VkBuffer>( U64{ 1u } );
@@ -2734,6 +2757,8 @@ namespace Divide
         {
             I32 _createResult = 1;
             I32 _resizeResult = 1;
+            I32 _gpuWidth = 0;
+            I32 _gpuHeight = 0;
             U32 _creates = 0u;
             U32 _resizes = 0u;
             U32 _deletes = 0u;
@@ -2743,17 +2768,28 @@ namespace Divide
         params.width = 32;
         params.height = 32;
         params.userPtr = &state;
-        params.renderCreate = []( void* userPtr, int, int )
+        params.renderCreate = []( void* userPtr, const int width, const int height )
         {
             AtlasState& atlas = *static_cast<AtlasState*>( userPtr );
             ++atlas._creates;
+            if ( atlas._createResult != 0 )
+            {
+                atlas._gpuWidth = width;
+                atlas._gpuHeight = height;
+            }
             return atlas._createResult;
         };
-        params.renderResize = []( void* userPtr, int, int )
+        params.renderResize = []( void* userPtr, const int width, const int height )
         {
             AtlasState& atlas = *static_cast<AtlasState*>( userPtr );
             ++atlas._resizes;
-            return atlas._resizeResult;
+            if ( atlas._resizeResult == 0 )
+            {
+                return 0;
+            }
+            atlas._gpuWidth = width;
+            atlas._gpuHeight = height;
+            return 1;
         };
         params.renderDelete = []( void* userPtr )
         {
@@ -2776,8 +2812,42 @@ namespace Divide
             fonsGetAtlasSize( context, &width, &height );
             CHECK( width == 64 );
             CHECK( height == 64 );
+            CHECK( state._gpuWidth == width );
+            CHECK( state._gpuHeight == height );
             fonsDeleteInternal( context );
             CHECK( state._deletes == 1u );
+        }
+
+        SECTION( "A failed GPU resize leaves the CPU and GPU atlas sizes matching" )
+        {
+            FONScontext* context = fonsCreateInternal( &params );
+            REQUIRE( context != nullptr );
+            REQUIRE( fonsExpandAtlas( context, 64, 64 ) == 1 );
+            CHECK( state._gpuWidth == 64 );
+            CHECK( state._gpuHeight == 64 );
+
+            const U32 resizesBeforeFailure = state._resizes;
+            state._resizeResult = 0;
+            CHECK( fonsExpandAtlas( context, 128, 128 ) == 0 );
+            CHECK( state._resizes == resizesBeforeFailure + 1u );
+
+            int width = 0;
+            int height = 0;
+            fonsGetAtlasSize( context, &width, &height );
+            CHECK( width == 64 );
+            CHECK( height == 64 );
+            CHECK( state._gpuWidth == 64 );
+            CHECK( state._gpuHeight == 64 );
+
+            // A later dirty upload must keep using the matching size, not the failed target.
+            state._resizeResult = 1;
+            CHECK( fonsExpandAtlas( context, 128, 128 ) == 1 );
+            fonsGetAtlasSize( context, &width, &height );
+            CHECK( width == 128 );
+            CHECK( height == 128 );
+            CHECK( state._gpuWidth == width );
+            CHECK( state._gpuHeight == height );
+            fonsDeleteInternal( context );
         }
 
         SECTION( "A failed atlas creation returns no context and releases its resources" )
@@ -2787,6 +2857,288 @@ namespace Divide
             CHECK( state._creates == 1u );
             CHECK( state._deletes == 1u );
         }
+    }
+
+    namespace
+    {
+        // Built like GUI::getFont builds it; the tracked folder is lowercase, which only matters on case-sensitive file systems
+        string FontTestPath()
+        {
+            platformInitRunListener::PlatformInit();
+            return ( Paths::g_fontsPath / Font::DIVIDE_DEFAULT ).string();
+        }
+
+        struct FontCapture
+        {
+            vector<FONSvert> _verts;
+            vector<U8> _atlas;
+            I32 _atlasFullErrors = 0;
+            I32 _width = 0;
+            I32 _height = 0;
+        };
+
+        FONScontext* CreateFontCaptureContext( FontCapture& capture, const I32 size )
+        {
+            capture._width = size;
+            capture._height = size;
+            capture._atlas.assign( to_size( size ) * to_size( size ), 0u );
+
+            FONSparams params{};
+            params.width = size;
+            params.height = size;
+            params.userPtr = &capture;
+            params.renderCreate = []( void*, int, int ) { return 1; };
+            params.renderResize = []( void* userPtr, const int width, const int height )
+            {
+                FontCapture& state = *static_cast<FontCapture*>( userPtr );
+                state._width = width;
+                state._height = height;
+                state._atlas.assign( to_size( width ) * to_size( height ), 0u );
+                return 1;
+            };
+            params.renderUpdate = []( void* userPtr, int* rect, const unsigned char* data )
+            {
+                FontCapture& state = *static_cast<FontCapture*>( userPtr );
+                for ( I32 y = rect[1]; y < rect[3]; ++y )
+                {
+                    for ( I32 x = rect[0]; x < rect[2]; ++x )
+                    {
+                        const size_t index = to_size( y ) * to_size( state._width ) + to_size( x );
+                        state._atlas[index] = data[index];
+                    }
+                }
+            };
+            params.renderDraw = []( void* userPtr, const FONSvert* verts, const int count )
+            {
+                FontCapture& state = *static_cast<FontCapture*>( userPtr );
+                state._verts.insert( state._verts.end(), verts, verts + count );
+            };
+
+            FONScontext* context = fonsCreateInternal( &params );
+            if ( context != nullptr )
+            {
+                fonsSetErrorCallback( context,
+                                      []( void* userPtr, const int error, int )
+                                      {
+                                          if ( error == FONS_ATLAS_FULL )
+                                          {
+                                              ++static_cast<FontCapture*>( userPtr )->_atlasFullErrors;
+                                          }
+                                      },
+                                      &capture );
+            }
+            return context;
+        }
+
+        F32 QuadWidth( const vector<FONSvert>& verts, const size_t firstVertex )
+        {
+            return verts[firstVertex + 1u].pos[0] - verts[firstVertex].pos[0];
+        }
+    }
+
+    TEST_CASE( "FontStash atlas grows in doubling steps up to its configured maximum", "[render_smoke][font]" )
+    {
+        static_assert( NextFontAtlasSize( Config::Font::ATLAS_INITIAL_SIZE ) == Config::Font::ATLAS_INITIAL_SIZE * 2 );
+        static_assert( NextFontAtlasSize( Config::Font::ATLAS_MAX_SIZE ) == Config::Font::ATLAS_MAX_SIZE );
+        static_assert( Config::Font::ATLAS_INITIAL_SIZE <= Config::Font::ATLAS_MAX_SIZE );
+
+        I32 size = Config::Font::ATLAS_INITIAL_SIZE;
+        for ( U8 steps = 0u; steps < 16u && NextFontAtlasSize( size ) != size; ++steps )
+        {
+            const I32 next = NextFontAtlasSize( size );
+            CHECK( next > size );
+            CHECK( next <= Config::Font::ATLAS_MAX_SIZE );
+            size = next;
+        }
+        CHECK( size == Config::Font::ATLAS_MAX_SIZE );
+        CHECK( NextFontAtlasSize( Config::Font::ATLAS_MAX_SIZE - 1 ) == Config::Font::ATLAS_MAX_SIZE );
+    }
+
+    TEST_CASE( "FontStash reports a full atlas and draws the glyphs again after it grows", "[render_smoke][font]" )
+    {
+        FontCapture capture;
+        FONScontext* context = CreateFontCaptureContext( capture, 64 );
+        REQUIRE( context != nullptr );
+        const I32 font = fonsAddFont( context, "serif", FontTestPath().c_str() );
+        REQUIRE( font != FONS_INVALID );
+
+        fonsClearState( context );
+        fonsSetFont( context, font );
+        fonsSetSize( context, 48.f );
+        fonsSetColour( context, 255u, 255u, 255u, 255u );
+
+        constexpr const char* text = "Wqgy";
+        fonsDrawText( context, 4.f, 60.f, text, nullptr );
+        CHECK( capture._atlasFullErrors > 0 );
+        CHECK( capture._verts.size() < 6u * 4u );
+
+        I32 width = 0;
+        I32 height = 0;
+        fonsGetAtlasSize( context, &width, &height );
+        REQUIRE( width == 64 );
+        for ( I32 size = width; size < Config::Font::ATLAS_MAX_SIZE; size = NextFontAtlasSize( size ) )
+        {
+            REQUIRE( fonsExpandAtlas( context, NextFontAtlasSize( size ), NextFontAtlasSize( size ) ) == 1 );
+        }
+        fonsGetAtlasSize( context, &width, &height );
+        CHECK( width == Config::Font::ATLAS_MAX_SIZE );
+        CHECK( height == Config::Font::ATLAS_MAX_SIZE );
+
+        capture._verts.clear();
+        capture._atlasFullErrors = 0;
+        fonsDrawText( context, 4.f, 60.f, text, nullptr );
+        CHECK( capture._atlasFullErrors == 0 );
+        CHECK( capture._verts.size() == 6u * 4u );
+
+        fonsDeleteInternal( context );
+    }
+
+    TEST_CASE( "FontStash snaps every glyph quad to whole pixels", "[render_smoke][font]" )
+    {
+        FontCapture capture;
+        FONScontext* context = CreateFontCaptureContext( capture, Config::Font::ATLAS_INITIAL_SIZE );
+        REQUIRE( context != nullptr );
+        const I32 font = fonsAddFont( context, "serif", FontTestPath().c_str() );
+        REQUIRE( font != FONS_INVALID );
+
+        fonsClearState( context );
+        fonsSetFont( context, font );
+        fonsSetSize( context, 14.f );
+        fonsSetColour( context, 10u, 20u, 30u, 128u );
+
+        constexpr const char* text = "Score: A - 0 [Limit: 3]";
+        const size_t glyphCount = std::string_view{ text }.size();
+
+        vector<F32> firstQuadWidths;
+        for ( const F32 offset : { 0.f, 0.25f, 0.5f, 0.75f } )
+        {
+            capture._verts.clear();
+            fonsDrawText( context, 60.f + offset, 83.f + offset, text, nullptr );
+            REQUIRE( capture._verts.size() > 0u );
+            REQUIRE( capture._verts.size() % 6u == 0u );
+            CHECK( capture._verts.size() <= glyphCount * 6u );
+
+            for ( const FONSvert& vertex : capture._verts )
+            {
+                CAPTURE( offset );
+                CHECK( vertex.pos[0] == std::floor( vertex.pos[0] ) );
+                CHECK( vertex.pos[1] == std::floor( vertex.pos[1] ) );
+                CHECK( vertex.colours[0] == 10u );
+                CHECK( vertex.colours[1] == 20u );
+                CHECK( vertex.colours[2] == 30u );
+                CHECK( vertex.colours[3] == 128u );
+            }
+            firstQuadWidths.push_back( QuadWidth( capture._verts, 0u ) );
+        }
+
+        for ( const F32 width : firstQuadWidths )
+        {
+            CHECK( width == firstQuadWidths.front() );
+        }
+
+        fonsDeleteInternal( context );
+    }
+
+    TEST_CASE( "Label styles apply their spacing and blur to the matching fontstash settings", "[render_smoke][font]" )
+    {
+        FontCapture capture;
+        FONScontext* context = CreateFontCaptureContext( capture, Config::Font::ATLAS_INITIAL_SIZE );
+        REQUIRE( context != nullptr );
+        const I32 font = fonsAddFont( context, "serif", FontTestPath().c_str() );
+        REQUIRE( font != FONS_INVALID );
+
+        const TextLabelStyle plain( Font::DIVIDE_DEFAULT, UColour4( 255u, 255u, 255u, 255u ), 14u );
+        TextLabelStyle spaced = plain;
+        spaced.spacing( 3.f );
+        TextLabelStyle blurred = plain;
+        blurred.blurAmount( 3.f );
+
+        const auto draw = [&]( const TextLabelStyle& style, const char* text, F32& endOut, F32& firstQuadWidthOut )
+        {
+            fonsClearState( context );
+            ApplyFontStyle( context, style, font );
+            capture._verts.clear();
+            endOut = fonsDrawText( context, 0.f, 20.f, text, nullptr );
+            REQUIRE( capture._verts.size() >= 6u );
+            firstQuadWidthOut = QuadWidth( capture._verts, 0u );
+        };
+
+        F32 plainEnd = 0.f;
+        F32 plainWidth = 0.f;
+        draw( plain, "Spacing", plainEnd, plainWidth );
+
+        F32 spacedEnd = 0.f;
+        F32 spacedWidth = 0.f;
+        draw( spaced, "Spacing", spacedEnd, spacedWidth );
+        // Spacing moves the glyphs apart and must not soften them
+        CHECK( spacedEnd > plainEnd );
+        CHECK( spacedWidth == plainWidth );
+
+        F32 blurredEnd = 0.f;
+        F32 blurredWidth = 0.f;
+        draw( blurred, "Spacing", blurredEnd, blurredWidth );
+        // Blur pads each glyph and must not move them apart
+        CHECK( blurredWidth > plainWidth );
+        CHECK( blurredEnd == plainEnd );
+
+        fonsDeleteInternal( context );
+    }
+
+    TEST_CASE( "Font vertex ring hands out every slot once per frame and stays exhausted until reset", "[render_smoke][font]" )
+    {
+        constexpr U32 slotCount = 8u;
+        FontVertexSlots slots;
+        U32 slot = 0u;
+
+        for ( U32 expected = 0u; expected < slotCount; ++expected )
+        {
+            REQUIRE( slots.take( slotCount, slot ) );
+            CHECK( slot == expected );
+        }
+
+        // A wrapped ring must not start writing slots that this frame's earlier draws still read
+        for ( U8 attempt = 0u; attempt < 2u * slotCount; ++attempt )
+        {
+            CHECK_FALSE( slots.take( slotCount, slot ) );
+        }
+        CHECK_FALSE( slots.take( slotCount * 2u, slot ) );
+
+        slots.reset();
+        REQUIRE( slots.take( slotCount, slot ) );
+        CHECK( slot == 0u );
+    }
+
+    TEST_CASE( "FontStash rasterises glyphs into the atlas with full coverage in the stems", "[render_smoke][font]" )
+    {
+        FontCapture capture;
+        FONScontext* context = CreateFontCaptureContext( capture, Config::Font::ATLAS_INITIAL_SIZE );
+        REQUIRE( context != nullptr );
+        const I32 font = fonsAddFont( context, "serif", FontTestPath().c_str() );
+        REQUIRE( font != FONS_INVALID );
+
+        fonsClearState( context );
+        fonsSetFont( context, font );
+        fonsSetSize( context, 14.f );
+        fonsDrawText( context, 10.f, 30.f, "Hl", nullptr );
+
+        // The atlas starts with a 2x2 white rectangle in its corner for debug drawing; it is not a glyph
+        U32 inked = 0u;
+        U8 peak = 0u;
+        for ( size_t index = 0u; index < capture._atlas.size(); ++index )
+        {
+            const size_t x = index % to_size( capture._width );
+            const size_t y = index / to_size( capture._width );
+            if ( x < 2u && y < 2u )
+            {
+                continue;
+            }
+            inked += capture._atlas[index] > 0u ? 1u : 0u;
+            peak = std::max( peak, capture._atlas[index] );
+        }
+        CHECK( inked > 20u );
+        CHECK( peak >= 200u );
+
+        fonsDeleteInternal( context );
     }
 
     TEST_CASE( "Immediate draws retain independent uniforms until their frame is flushed", "[render_smoke][uniforms][editor]" )
@@ -4316,11 +4668,11 @@ namespace Divide
                     continue;
                 }
                 Tracker& tracker = trackers[player];
-                tracker.beginFrame();
+                CHECK_FALSE( tracker.beginFrame() );
                 U16 frameSlot = U16_MAX;
                 for ( size_t i = 0u; i < passes.size(); ++i )
                 {
-                    const Tracker::Allocation allocation = tracker.acquire( passes[i], Config::MAX_VISIBLE_NODES );
+                    const Tracker::Allocation allocation = tracker.acquire( passes[i], tracker.passCapacity() );
                     CHECK( allocation._pageIndex == (i == passes.size() - 1u ? 1u : 0u) );
                     CHECK_FALSE( allocation._overflow );
                     REQUIRE( allocation._pageIndex < pageCount );
@@ -4358,7 +4710,7 @@ namespace Divide
         Tracker tracker;
         for ( size_t frame = 0u; frame < framePasses.size() * 3u; ++frame )
         {
-            tracker.beginFrame();
+            CHECK_FALSE( tracker.beginFrame() );
             std::array<size_t, 9u> passUses{};
             for ( const U16 pass : framePasses[frame % framePasses.size()] )
             {
@@ -4366,7 +4718,7 @@ namespace Divide
                 {
                     continue;
                 }
-                const Tracker::Allocation allocation = tracker.acquire( pass, Config::MAX_VISIBLE_NODES );
+                const Tracker::Allocation allocation = tracker.acquire( pass, tracker.passCapacity() );
                 CHECK( allocation._pageIndex == passUses[pass]++ );
                 CHECK_FALSE( allocation._overflow );
                 CHECK( allocation._queueIndex == (frame + 1u) % Tracker::QUEUE_LENGTH );
@@ -4384,13 +4736,17 @@ namespace Divide
             page.fill( -1 );
         }
 
+        const U32 capacity = tracker.passCapacity();
         for ( I32 frame = 0; frame < 20; ++frame )
         {
-            tracker.beginFrame();
-            const Tracker::Allocation normal = tracker.acquire( 2u, Config::MAX_VISIBLE_NODES );
-            const Tracker::Allocation firstOverflow = tracker.acquire( 2u, Config::MAX_VISIBLE_NODES + 1u );
+            // Oversized passes keep using overflow pages, so the demand they raise only takes effect from the next frame
+            const bool grew = tracker.beginFrame( capacity );
+            CHECK_FALSE( grew );
+            CHECK( tracker.passCapacity() == capacity );
+            const Tracker::Allocation normal = tracker.acquire( 2u, capacity );
+            const Tracker::Allocation firstOverflow = tracker.acquire( 2u, capacity + 1u );
             const Tracker::Allocation repeatedNormal = tracker.acquire( 2u, 1u );
-            const Tracker::Allocation secondOverflow = tracker.acquire( 8u, Config::MAX_VISIBLE_NODES + 2u );
+            const Tracker::Allocation secondOverflow = tracker.acquire( 8u, capacity + 2u );
             const Tracker::Allocation otherNormal = tracker.acquire( 8u, 0u );
 
             CHECK_FALSE( normal._overflow );
@@ -4422,16 +4778,17 @@ namespace Divide
     {
         using Tracker = RenderPassExecutor::IndirectCommandBufferTracker;
         constexpr U16 passIndex = 5u;
+        constexpr U32 passCapacity = 8192u;
         DrawCommandContainer commands{};
         std::array<RenderPackage, 3u> packages{};
 
         for ( const bool overflow : { false, true } )
         {
             const std::array<U32, 3u> perPassCounts{{
-                Config::MAX_VISIBLE_NODES - 2u, overflow ? 2u : 1u, 1u
+                passCapacity - 2u, overflow ? 2u : 1u, 1u
             }};
             U32 recordings = 0u;
-            const U32 startOffset = Tracker::CollectCommands( passIndex, commands, [&]( const U32 baseOffset )
+            const U32 startOffset = Tracker::CollectCommands( passCapacity, passIndex, commands, [&]( const U32 baseOffset )
             {
                 ++recordings;
                 for ( size_t pass = 0u; pass < packages.size(); ++pass )
@@ -4443,11 +4800,11 @@ namespace Divide
                         cmd.indexCount = to_U32( pass ) + 1u;
                     }
                 }
-            } );
+            }, [] { return size_t{ 0u }; } );
 
-            const U32 expectedCount = Config::MAX_VISIBLE_NODES + (overflow ? 1u : 0u);
+            const U32 expectedCount = passCapacity + (overflow ? 1u : 0u);
             CHECK( recordings == (overflow ? 2u : 1u) );
-            CHECK( startOffset == (overflow ? 0u : Config::MAX_VISIBLE_NODES * passIndex) );
+            CHECK( startOffset == (overflow ? 0u : passCapacity * passIndex) );
             REQUIRE( commands.size() == expectedCount );
             CHECK( packages[0].drawCmdOffset() == startOffset );
             CHECK( packages[1].drawCmdOffset() == startOffset + perPassCounts[0] );
@@ -4477,6 +4834,268 @@ namespace Divide
         CHECK_FALSE( Tracker::TryOverflowCapacity( requiredCount, 0u, SIZE_MAX, capacity ) );
         CHECK_FALSE( Tracker::TryOverflowCapacity( 0u, 256u, SIZE_MAX, capacity ) );
         CHECK_FALSE( Tracker::TryOverflowCapacity( U32_MAX, 256u, SIZE_MAX, capacity ) );
+    }
+
+    TEST_CASE( "Indirect command pass capacity follows the high-water demand", "[renderer][indirect][capacity]" )
+    {
+        using Tracker = RenderPassExecutor::IndirectCommandBufferTracker;
+        Tracker tracker;
+        const U32 initial = tracker.passCapacity();
+        CHECK( initial == Config::NodeCapacity::INITIAL_NODE_CAPACITY );
+        CHECK_FALSE( tracker.beginFrame() );
+
+        // Demand within the capacity never changes it
+        CHECK_FALSE( tracker.acquire( 0u, initial )._overflow );
+        CHECK_FALSE( tracker.beginFrame() );
+        CHECK( tracker.passCapacity() == initial );
+
+        // A frame past the old 8192 node limit overflows once, and the capacity only follows at the next frame start
+        constexpr U32 demand = 30000u;
+        CHECK( tracker.acquire( 1u, demand )._overflow );
+        CHECK( tracker.passCapacity() == initial );
+        REQUIRE( tracker.beginFrame() );
+        const U32 grown = tracker.passCapacity();
+        CHECK( grown >= demand );
+
+        // The same demand is now served by regular pages and the capacity stays put, including when the demand drops
+        for ( const U32 frameDemand : { demand, demand, U32{ 10u }, demand - 1u, U32{ 0u }, demand } )
+        {
+            CHECK_FALSE( tracker.beginFrame() );
+            CHECK( tracker.passCapacity() == grown );
+            CHECK_FALSE( tracker.acquire( 1u, frameDemand )._overflow );
+        }
+
+        // Past the grown capacity it grows again
+        CHECK( tracker.acquire( 1u, grown + 1u )._overflow );
+        REQUIRE( tracker.beginFrame() );
+        CHECK( tracker.passCapacity() > grown );
+    }
+
+    TEST_CASE( "Indirect command pass capacity respects the device limit", "[renderer][indirect][capacity]" )
+    {
+        using Tracker = RenderPassExecutor::IndirectCommandBufferTracker;
+        Tracker tracker;
+        const U32 initial = tracker.passCapacity();
+        constexpr U32 limit = 20000u;
+
+        CHECK_FALSE( tracker.beginFrame( limit ) );
+        CHECK( tracker.acquire( 0u, 50000u )._overflow );
+        REQUIRE( tracker.beginFrame( limit ) );
+        CHECK( tracker.passCapacity() == limit );
+
+        // Demand beyond the limit keeps using overflow pages without churning the regular ones
+        for ( I32 frame = 0; frame < 4; ++frame )
+        {
+            CHECK( tracker.acquire( 0u, 50000u )._overflow );
+            CHECK_FALSE( tracker.beginFrame( limit ) );
+            CHECK( tracker.passCapacity() == limit );
+        }
+
+        // A limit below the current capacity never shrinks it
+        CHECK( tracker.acquire( 0u, 50000u )._overflow );
+        CHECK_FALSE( tracker.beginFrame( initial / 2u ) );
+        CHECK( tracker.passCapacity() == limit );
+    }
+
+    TEST_CASE( "Indirect command collection counts patch records when choosing the page", "[renderer][indirect][capacity]" )
+    {
+        using Tracker = RenderPassExecutor::IndirectCommandBufferTracker;
+        constexpr U32 passCapacity = 1024u;
+        constexpr U16 passIndex = 3u;
+        DrawCommandContainer commands{};
+
+        for ( const U32 patchRecords : { 0u, 24u, 25u, 4096u } )
+        {
+            CAPTURE( patchRecords );
+            U32 recordings = 0u;
+            const U32 startOffset = Tracker::CollectCommands( passCapacity, passIndex, commands, [&]( const U32 )
+            {
+                ++recordings;
+                for ( U32 i = 0u; i < 1000u; ++i )
+                {
+                    commands.emplace_back();
+                }
+            }, [&] { return size_t{ patchRecords }; } );
+
+            const bool fits = 1000u + patchRecords <= passCapacity;
+            CHECK( recordings == (fits ? 1u : 2u) );
+            CHECK( startOffset == (fits ? passCapacity * passIndex : 0u) );
+            CHECK( commands.size() == 1000u );
+        }
+    }
+
+    TEST_CASE( "High-water capacity only grows and keeps headroom", "[renderer][capacity]" )
+    {
+        CHECK( HighWaterCapacity( 4096u, 0u ) == 4096u );
+        CHECK( HighWaterCapacity( 4096u, 4096u ) == 4096u );
+        CHECK( HighWaterCapacity( 0u, 0u ) == 0u );
+
+        constexpr size_t granularity = Config::NodeCapacity::GROWTH_GRANULARITY;
+        for ( const size_t demand : { size_t{ 1u }, size_t{ 1025u }, size_t{ 8192u }, size_t{ 8193u }, size_t{ 100000u }, size_t{ 1u } << 24u } )
+        {
+            CAPTURE( demand );
+            const size_t grown = HighWaterCapacity( 0u, demand );
+            CHECK( grown >= demand );
+            CHECK( grown >= Config::NodeCapacity::INITIAL_NODE_CAPACITY );
+            CHECK( grown % granularity == 0u );
+            // Steady demand never regrows
+            CHECK( HighWaterCapacity( grown, demand ) == grown );
+            CHECK( HighWaterCapacity( grown, grown ) == grown );
+        }
+
+        // Demand that wanders below a settled capacity does not reallocate. Demand above it grows again.
+        const size_t settled = HighWaterCapacity( 0u, 10000u );
+        for ( const size_t demand : { size_t{ 9000u }, size_t{ 9800u }, size_t{ 10000u }, size_t{ 9500u }, size_t{ 10000u } } )
+        {
+            CHECK( HighWaterCapacity( settled, demand ) == settled );
+        }
+        CHECK( HighWaterCapacity( settled, settled + 1u ) > settled );
+    }
+
+    TEST_CASE( "Render bins reserve past the legacy node limit and keep their capacity", "[renderer][render_bin][capacity]" )
+    {
+        RenderBin bin;
+        CHECK( bin.getBinSize() == 0u );
+        CHECK( bin.empty() );
+
+        constexpr U32 nodeCount = 20000u;
+        bin.reserveForAppend( nodeCount );
+        const U32 capacity = bin.capacity();
+        CHECK( capacity >= nodeCount );
+
+        // A steady scene refills the same storage every frame
+        for ( I32 frame = 0; frame < 5; ++frame )
+        {
+            bin.clear();
+            bin.reserveForAppend( nodeCount );
+            CHECK( bin.capacity() == capacity );
+            bin.reserveForAppend( 10u );
+            CHECK( bin.capacity() == capacity );
+        }
+
+        bin.clear();
+        bin.reserveForAppend( capacity + 1u );
+        CHECK( bin.capacity() > capacity );
+    }
+
+    TEST_CASE( "Visible node list grows past the legacy node limit and keeps its capacity", "[renderer][capacity]" )
+    {
+        constexpr size_t nodeCount = 8192u * 3u + 17u;
+        VisibleNodeList<> list;
+        CHECK( list.size() == 0u );
+
+        list.reserveForAppend( nodeCount );
+        const size_t capacity = list.capacity();
+        CHECK( capacity >= nodeCount );
+
+        for ( I32 frame = 0; frame < 3; ++frame )
+        {
+            list.reset();
+            list.reserveForAppend( nodeCount );
+            CHECK( list.capacity() == capacity );
+            for ( size_t i = 0u; i < nodeCount; ++i )
+            {
+                VisibleNode node{};
+                node._distanceToCameraSq = to_F32( i );
+                list.append( node );
+            }
+            list.settle();
+            REQUIRE( list.size() == nodeCount );
+            CHECK( list.capacity() == capacity );
+            CHECK( list.node( 0u )._distanceToCameraSq == 0.f );
+            CHECK( list.node( nodeCount - 1u )._distanceToCameraSq == to_F32( nodeCount - 1u ) );
+        }
+
+        VisibleNodeList<> copy;
+        copy = list;
+        REQUIRE( copy.size() == nodeCount );
+        CHECK( copy.node( nodeCount / 2u )._distanceToCameraSq == to_F32( nodeCount / 2u ) );
+    }
+
+    TEST_CASE( "Visible node list parallel appends within the reserved bound do not reallocate", "[renderer][capacity][threading]" )
+    {
+        constexpr size_t threadCount = 8u;
+        constexpr size_t perThread = 6000u;
+        constexpr size_t nodeCount = threadCount * perThread;
+
+        VisibleNodeList<> list;
+        list.reserveForAppend( nodeCount );
+        const size_t capacity = list.capacity();
+
+        std::vector<std::thread> threads;
+        for ( size_t t = 0u; t < threadCount; ++t )
+        {
+            threads.emplace_back( [&list, t]
+            {
+                for ( size_t i = 0u; i < perThread; ++i )
+                {
+                    VisibleNode node{};
+                    node._distanceToCameraSq = to_F32( t * perThread + i );
+                    list.append( node );
+                }
+            } );
+        }
+        for ( std::thread& thread : threads )
+        {
+            thread.join();
+        }
+        list.settle();
+
+        REQUIRE( list.size() == nodeCount );
+        CHECK( list.capacity() == capacity );
+        std::vector<U8> seen( nodeCount, 0u );
+        for ( size_t i = 0u; i < nodeCount; ++i )
+        {
+            ++seen[to_size( list.node( i )._distanceToCameraSq )];
+        }
+        CHECK( std::ranges::all_of( seen, []( const U8 count ) { return count == 1u; } ) );
+    }
+
+    TEST_CASE( "Visible node list never drops nodes appended past the reserved bound", "[renderer][capacity][threading]" )
+    {
+        constexpr size_t threadCount = 8u;
+        constexpr size_t perThread = 5000u;
+        constexpr size_t nodeCount = threadCount * perThread;
+
+        VisibleNodeList<> list;
+        // A bound that is far too small, as if nodes were added to the scene while it was culled
+        list.reserveForAppend( 100u );
+        const size_t reserved = list.capacity();
+        REQUIRE( reserved < nodeCount );
+
+        std::vector<std::thread> threads;
+        for ( size_t t = 0u; t < threadCount; ++t )
+        {
+            threads.emplace_back( [&list, t]
+            {
+                for ( size_t i = 0u; i < perThread; ++i )
+                {
+                    VisibleNode node{};
+                    node._distanceToCameraSq = to_F32( t * perThread + i );
+                    list.append( node );
+                }
+            } );
+        }
+        for ( std::thread& thread : threads )
+        {
+            thread.join();
+        }
+        list.settle();
+
+        REQUIRE( list.size() == nodeCount );
+        CHECK( list.capacity() >= nodeCount );
+        std::vector<U8> seen( nodeCount, 0u );
+        for ( size_t i = 0u; i < nodeCount; ++i )
+        {
+            ++seen[to_size( list.node( i )._distanceToCameraSq )];
+        }
+        CHECK( std::ranges::all_of( seen, []( const U8 count ) { return count == 1u; } ) );
+
+        // The next frame sizes itself from what was seen, so nothing spills again
+        const size_t grown = list.capacity();
+        list.reset();
+        list.reserveForAppend( nodeCount );
+        CHECK( list.capacity() == grown );
     }
 
     TEST_CASE( "Vulkan rendering attachments discard resolve state between passes", "[render_smoke][render_target]" )

@@ -489,6 +489,73 @@ commands. Each consumer captures the selected frame/player slot; upload and
 retirement follow that same selection. Join preparation workers before
 uploading their writes.
 
+### Node-count sizing
+
+No constant limits how many nodes a frame can draw (`Config::MAX_VISIBLE_NODES`
+no longer exists). Every container sized by a node count starts at
+`Config::NodeCapacity::INITIAL_NODE_CAPACITY` and follows the high-water mark of
+the demand it has seen. `HighWaterCapacity` (`Source/Core/Headers/HighWaterCapacity.h`)
+returns the current capacity while it holds the demand, and otherwise the demand
+plus `GROWTH_HEADROOM_PERCENT`, rounded up to `GROWTH_GRANULARITY`. Capacities
+never shrink: a steady scene performs no allocation from these containers after
+warm-up, and a camera turning back and forth reallocates nothing. Memory is
+proportional to the peak demand seen since startup: the scene graph's node count
+for culling lists, and the visible node count for each render bin. Each growth is a single
+reallocation, so the frame-time cost sits in the frame that raises the demand.
+
+Growth is legal only where no worker writes into the storage:
+
+| Container | Owner | Sizing point |
+|---|---|---|
+| Culling output | `VisibleNodeList` (`RenderPassExecutor::_visibleNodesCache`, `ProjectManager` lists) | `reserveForAppend` before the parallel cull with the scene graph's node count (or the candidate list size) |
+| Render bin items | `RenderBin::_renderBinStack` | `RenderQueue::reserveForAppend` before the parallel fill in `prepareNodeData` and `prepareRenderQueues` |
+| Indirect command pages | `IndirectCommandBufferTracker::passCapacity()` | `beginFrame()`, from the demand of earlier frames |
+| Transform and indirection tables | `s_transformBuffer`, `s_indirectionBuffer` | `RenderPassExecutor::PrepareGPUBuffers`, at the start of the render phase |
+| Sorted queues, packages, sort scratch, draw commands, moved shadow volumes | `RenderBin`, `RenderPassExecutor`, `LightPool` | Serial code, where `vector` growth keeps its capacity across frames |
+
+`VisibleNodeList::append` is lock-free. A node appended beyond the reserved
+bound (for example one added to the scene while it was being culled) goes to a
+locked spill list. `settle()` merges the spill after the join and grows the list
+to the demand, so nothing is dropped and the next frame does not spill.
+
+Which bin a node belongs to is decided during the parallel fill, so every bin
+selected for the fill reserves the full visible node count. `RenderBin::addNodeToBin`
+asserts that bound. A bin therefore costs `capacity * sizeof(RenderBinItem)`
+even when nearly empty, and the visible node count is the bound that matters.
+
+The indirect command buffer gives each pass a slice of `passCapacity()` entries
+per page. A pass that needs more (commands plus instance-count patch records)
+uses an exact-size overflow page and raises the demand; the next `beginFrame()`
+grows the capacity, and `RenderPassExecutor::prepareCommandBuffers` drops the
+regular pages so they are recreated with the new stride. The device's storage
+buffer limit caps the growth; demand beyond it keeps using overflow pages.
+
+A slot in the transform and indirection tables belongs to one `RenderingComponent`
+for its lifetime. Creating a component takes the first free slot, or extends the
+free list by the high-water policy; it never reallocates `_gpuData`. A slot
+created after the frame's `PrepareGPUBuffers` is not backed by `_gpuData` yet:
+`processVisibleNodeTransform` and `processVisibleNodeMaterial` skip it, its
+indirection-to-transform link waits in `_pendingTransformLinks`, and the next
+`PrepareGPUBuffers` grows `_gpuData`, applies the links and recreates the GPU
+buffers. `prepareNodeData` and `prepareRenderQueues` keep such a node out of the render
+bins until both of its slots are backed, so it is first drawn on that frame.
+The tables are backed one after the other, so a component created in between can own a
+backed slot in one table and an unbacked one in the other; the guard checks both.
+
+`Source/UnitTests/Test-Engine/RendererTests.cpp` covers the sizing policy, the
+tracker, the render bin reservation and concurrent `VisibleNodeList` fills,
+including demand past the old 8,192 node limit. Three fixed limits stay outside this
+contract:
+
+- `MAX_CONCURRENT_MATERIALS` is a separate fixed table.
+- The ECS component arena (`ECS_GLOBAL_MEMORY_CAPACITY` in
+  `Source/ThirdParty/EntityComponentSystem/include/ECS/Memory/ECSMM.h`) is 128 MB
+  and a `RenderingComponent` chunk of 512 takes about 8 MB, so a scene cannot hold
+  much more than 8,000 renderable nodes. Raising it is a memory-budget decision
+  that has not been made; with it raised locally to 512 MB, a 10,648 box scene
+  rendered 9,923 display bin items without error.
+- Box selection in `ProjectManager::getNodesInScreenRect` stops at 1,024 nodes.
+
 ## View pass order and transparency
 
 `RenderPassExecutor::doCustomPass` draws a non-shadow view in this order:
@@ -977,8 +1044,10 @@ noise. CPU cost has not been measured separately.
 
 Some backends reject zero-instance indirect draws before GPU execution. When
 GPU culling determines the visible count, preserve a valid CPU-side draw record
-and apply the count before submission. If optional patch storage is exhausted,
-fall back to the full count rather than corrupting or dropping the draw.
+and apply the count before submission. The patch records follow the draw
+commands in the same indirect command page, so they count towards the pass's
+indirect command demand ([Node-count sizing](#node-count-sizing)) and no frame
+skips patching because a page is full.
 
 ### Custom-pass Hi-Z
 
@@ -986,6 +1055,79 @@ Custom passes build Hi-Z from their own depth target and camera. Keep Hi-Z
 history and scratch resources scoped to the views that produce them. Bounds
 that cross the near plane or viewport remain visible unless the full projected
 footprint can be tested conservatively.
+
+## Text rendering (fontstash)
+
+Implemented. `GUI` (`Source/GUI/GUI.cpp`) owns a fontstash context
+(`Source/Platform/Video/Headers/fontstash.h`) that draws `GUIText`,
+`SceneGUIElements` labels and the debug view labels from `GFXDevice`
+through `GUI::drawText`. Text goes into the back buffer after the scene,
+inside the "Backbuffer GUI overlays" pass of `RenderPassManager`. CEGUI and
+ImGui have their own font paths and are out of scope.
+
+- **Rasteriser:** FreeType, linked through `Freetype::Freetype` in
+  `EXTERNAL_LIBS` (`Source/CMakeHelpers/ImportPackages.cmake`). `GUI.cpp`
+  defines `FONS_USE_FREETYPE` before including `fontstash.h`. Glyphs load with `FT_LOAD_TARGET_LIGHT`, which
+  hints vertically only. Advances and kerning stay unhinted font units and
+  fontstash rounds each advance to a whole pixel. The size passed to
+  `fonsSetSize` spans ascender to descender and is converted to a 26.6 em
+  size. The stb_truetype branch in `fontstash.h` stays as the fallback
+  (remove the define); only that branch generates SDF glyphs.
+- **Atlas:** one `R8` texture without mips, created with region updates,
+  `Config::Font::ATLAS_INITIAL_SIZE` square (512) and doubling up to
+  `Config::Font::ATLAS_MAX_SIZE` (2048). `fonsExpandAtlas` is never called
+  while text is recorded: fontstash skips a glyph that does not fit and reports
+  `FONS_ATLAS_FULL`, `GUI` raises a flag, and `GUI::frameStarted` grows the
+  atlas before the next frame records any text (`NextFontAtlasSize`). A
+  glyph can therefore be missing for one frame. At the maximum size
+  `GUI` logs `WARN_FONT_ATLAS_FULL` once and keeps dropping glyphs. A grown
+  atlas re-creates the texture; `vkTexture::loadDataInternal` re-creates its
+  persistent staging buffer when the new texture needs a larger one.
+  `fonsExpandAtlas` allocates the new CPU atlas before calling `renderResize`,
+  so a failed allocation or GPU resize leaves both sides on the previous
+  matching size; `GUI` upload stride comes from the GPU texture.
+- **Pixel snapping:** `fons__getQuad` truncates every glyph origin to a whole
+  pixel, quads have integer size and their UVs sit on texel edges, so each
+  atlas texel lands on one pixel of the 2D utility camera. Only the label
+  start (`textX`, `textY` in `GUI::drawText`) is fractional. Do not scale text
+  by a non-integer factor; request another font size instead.
+- **Sampler:** `LINEAR` min and mag, no mip sampling, `CLAMP_TO_EDGE`, no
+  anisotropy. With the 1:1 mapping this equals point sampling. Linear is kept
+  so an unexpected scale degrades softly. Each glyph has a pad of
+  `blur + 2` texels and quads are inset by one, so neighbours never bleed.
+- **Colour space:** `TextLabelStyle` colours are authored in sRGB. The back
+  buffer is an `NORMALIZED_SRGB` target (see
+  [Render targets](#render-targets-and-feature-insertion-points)), which
+  encodes on write and blends in linear space. `Fragment.GUI` in
+  `ImmediateModeEmulation.glsl` therefore converts the colour with
+  `ToLinearAccurate` and outputs `coverage * colour.a`. Coverage is stored
+  linearly in the atlas and is never decoded.
+- **Budget:** text must not allocate per frame. The atlas and the vertex ring
+  persist; a frame writes one vertex slot per label line (one draw each).
+  Memory: the atlas is 0.25 MiB at start and 4 MiB at most, once on the CPU and
+  once on the GPU. The vertex buffer holds `Config::Font::VERTEX_SLOTS_INITIAL`
+  (64) slots of `FONS_VERTEX_COUNT` (1024) vertices of 20 bytes, ringed over
+  `MAX_FRAMES_IN_FLIGHT + 1` entries: 5 MiB at start, 80 MiB at the
+  `VERTEX_SLOTS_MAX` (1024) ceiling. `FontVertexSlots` hands out each slot at
+  most once per frame, because the GPU still reads the slots of earlier draws
+  of that frame. A frame that runs out of slots therefore drops all its
+  remaining lines, and the buffer doubles at the start of the next frame. At
+  the ceiling `GUI` logs `WARN_FONT_VERTEX_RING_FULL` once and leaves the
+  buffer alone.
+  Frame time: a cached 94-glyph line took 12 to 16 us in a Debug build
+  (`Divide-Test-Engine`, measured while choosing the rasteriser; stb_truetype
+  measured the same); rasterising a glyph for the first time took 15 to 20 us
+  with either rasteriser. The target is at most 0.1 ms of CPU per frame for 64
+  lines on a Release build; that figure has not been measured in a Release
+  build.
+- **Verification:** the `[font]` tests in
+  `Source/UnitTests/Test-Engine/RendererTests.cpp` cover atlas growth, whole-pixel
+  quads, `ApplyFontStyle` (spacing versus blur), the vertex slot ring and
+  coverage. For captures run `Tools/FrameworkSmokeTest.ps1`
+  on `-Project Games -Scene WarScene` (labels at the top left) and compare
+  `scene.png`; the sky changes between runs, so compare only the label area.
+  A label of `UColour4( 164, 50, 50 )` must reach exactly that colour in a
+  fully covered pixel.
 
 ## Render targets and feature insertion points
 
