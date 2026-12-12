@@ -346,7 +346,6 @@ bool Load(PlatformContext& context, Import::ImportData& target)
     importer.SetPropertyFloat(AI_CONFIG_PP_GSN_MAX_SMOOTHING_ANGLE, 80.0f);
 
     constexpr auto ppSteps = aiProcess_GlobalScale |
-                             aiProcess_CalcTangentSpace |
                              aiProcess_JoinIdenticalVertices |
                              aiProcess_ImproveCacheLocality |
                              aiProcess_LimitBoneWeights |
@@ -362,6 +361,9 @@ bool Load(PlatformContext& context, Import::ImportData& target)
                              (Config::Build::IS_DEBUG_BUILD ? aiProcess_ValidateDataStructure : 0) |
                              aiProcess_OptimizeMeshes |
                              aiProcess_GenBoundingBoxes;
+                             // No aiProcess_CalcTangentSpace: missing tangents are generated from the normal map's UV set
+                             // in LoadSubMeshGeometry so a normalTexture.texCoord of 1 does not light in the UV0 frame.
+                             // Authored tangents are kept as Assimp left them.
                              // No aiProcess_TransformUVCoords: each texture keeps its own UV transform (see LoadSubMeshMaterial).
                              // The step bakes one UV channel per distinct transform, drops positive glTF rotations and applies glTF offsets in the wrong order.
 
@@ -707,6 +709,99 @@ void ResolveUVSets(const aiMesh* source, Import::MaterialData& material)
     }
 }
 
+void GenerateTangents( vector<Import::SubMeshVertex>& vertices,
+                       vector<U32>& indices,
+                       const U8 uvSet,
+                       const UVTransform& normalTransform )
+{
+    const auto sampleUV = [uvSet]( const Import::SubMeshVertex& vertex ) noexcept
+    {
+        return uvSet == 0u ? float2{ vertex.texcoord.x, vertex.texcoord.y } : vertex.texcoord1;
+    };
+    const auto applyUV = []( const UVAffine& affine, const float2& uv ) noexcept
+    {
+        return float2{ affine._row0.x * uv.x + affine._row0.y * uv.y + affine._row0.z,
+                       affine._row1.x * uv.x + affine._row1.y * uv.y + affine._row1.z };
+    };
+
+    const UVAffine affine = ToAffine( normalTransform );
+    vector<float3> tanSum( vertices.size(), float3{} );
+    vector<float3> bitSum( vertices.size(), float3{} );
+    // 0 = unset, ±1 = locked handedness for the contributions already in that slot
+    vector<I8> handSign( vertices.size(), I8_ZERO );
+
+    for ( size_t i = 0u; i + 2u < indices.size(); i += 3u )
+    {
+        U32 corner[3]{ indices[i + 0u], indices[i + 1u], indices[i + 2u] };
+
+        const float3& v0 = vertices[corner[0]].position;
+        const float3& v1 = vertices[corner[1]].position;
+        const float3& v2 = vertices[corner[2]].position;
+
+        const float2 uv0 = applyUV( affine, sampleUV( vertices[corner[0]] ) );
+        const float2 uv1 = applyUV( affine, sampleUV( vertices[corner[1]] ) );
+        const float2 uv2 = applyUV( affine, sampleUV( vertices[corner[2]] ) );
+
+        const float3 deltaPos1 = v1 - v0;
+        const float3 deltaPos2 = v2 - v0;
+        const float2 deltaUV1 = uv1 - uv0;
+        const float2 deltaUV2 = uv2 - uv0;
+
+        const F32 denom = deltaUV1.x * deltaUV2.y - deltaUV1.y * deltaUV2.x;
+        // Scale-aware: tiny UV islands stay valid; only skip genuinely singular UV triangles
+        const F32 maxAbsUV = std::max( std::max( std::abs( deltaUV1.x ), std::abs( deltaUV1.y ) ),
+                                       std::max( std::abs( deltaUV2.x ), std::abs( deltaUV2.y ) ) );
+        if ( maxAbsUV == 0.f || std::abs( denom ) < EPSILON_F32 * maxAbsUV * maxAbsUV )
+        {
+            continue;
+        }
+
+        const F32 r = 1.0f / denom;
+        const float3 faceTangent = (deltaPos1 * deltaUV2.y - deltaPos2 * deltaUV1.y) * r;
+        const float3 faceBitangent = (deltaPos2 * deltaUV1.x - deltaPos1 * deltaUV2.x) * r;
+
+        for ( U8 c = 0u; c < 3u; ++c )
+        {
+            U32 idx = corner[c];
+            const F32 hand = TangentHandedness( vertices[idx].normal, faceTangent, faceBitangent );
+            const I8 sign = hand < 0.f ? I8{ -1 } : I8_ONE;
+
+            if ( handSign[idx] == I8_ZERO )
+            {
+                handSign[idx] = sign;
+            }
+            else if ( handSign[idx] != sign )
+            {
+                // Opposite handedness on a shared corner: keep a separate frame
+                idx = to_U32( vertices.size() );
+                vertices.push_back( vertices[corner[c]] );
+                tanSum.emplace_back();
+                bitSum.emplace_back();
+                handSign.push_back( sign );
+                indices[i + c] = idx;
+                corner[c] = idx;
+            }
+
+            tanSum[idx] += faceTangent;
+            bitSum[idx] += faceBitangent;
+        }
+    }
+
+    for ( size_t i = 0u; i < vertices.size(); ++i )
+    {
+        if ( handSign[i] == I8_ZERO )
+        {
+            vertices[i].tangent.set( WORLD_X_AXIS.x, WORLD_X_AXIS.y, WORLD_X_AXIS.z, 1.f );
+            continue;
+        }
+
+        float3 tangent = tanSum[i] - vertices[i].normal * Dot( vertices[i].normal, tanSum[i] );
+        tangent = UnitOrFallback( tangent, WORLD_X_AXIS );
+        const F32 handedness = TangentHandedness( vertices[i].normal, tangent, bitSum[i] );
+        vertices[i].tangent.set( tangent.x, tangent.y, tangent.z, handedness );
+    }
+}
+
 void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData, Import::ImportData& target)
 {
     subMeshData._maxPos = { source->mAABB.mMax.x, source->mAABB.mMax.y, source->mAABB.mMax.z };
@@ -782,7 +877,21 @@ void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData,
     }
     else
     {
-        Console::d_printfn(LOCALE_STR("SUBMESH_NO_TANGENT"), subMeshData.name().c_str());
+        const Import::TextureEntry& normalMap = subMeshData._material._textures[to_base( TextureSlot::NORMALMAP )];
+        const U8 tangentUVSet = (!normalMap.textureName().empty() && normalMap.uvSet() == 1u &&
+                                 subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD1 )])
+                                    ? 1u
+                                    : 0u;
+        if ( (tangentUVSet == 0u && subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD )]) ||
+             (tangentUVSet == 1u && subMeshData._useAttribute[to_base( AttribLocation::TEXCOORD1 )]) )
+        {
+            GenerateTangents( vertices, input_indices, tangentUVSet, normalMap.uvTransform() );
+            subMeshData._useAttribute[to_base( AttribLocation::TANGENT )] = true;
+        }
+        else
+        {
+            Console::d_printfn(LOCALE_STR("SUBMESH_NO_TANGENT"), subMeshData.name().c_str());
+        }
     }
 
     if (source->mNumBones > 0u && target._skeleton != nullptr)
@@ -1493,7 +1602,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                 {
                     transform = UVTransformFromAssimpGLTF(translation, scaling, uvTransform.mRotation);
                 }
-                else if (!UVTransformFromAssimp(translation, scaling, uvTransform.mRotation, transform))
+                else if (!UVTransformFromAssimp(translation, scaling, uvTransform.mRotation, texture.wrapU(), texture.wrapV(), transform))
                 {
                     Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_UV_TRANSFORM_SHEAR"), materialName.c_str(), name.C_Str());
                 }

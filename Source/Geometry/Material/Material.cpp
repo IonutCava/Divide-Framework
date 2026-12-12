@@ -402,6 +402,8 @@ namespace Divide
                     texInfo._operation,
                     texInfo._useInGeometryPasses );
                 cloneMat->setTextureUVMapping( static_cast<TextureSlot>(i), texInfo._uvSet, texInfo._uvTransform );
+                cloneMat->_textures[i]._importedUvSet = texInfo._importedUvSet;
+                cloneMat->_textures[i]._importedUvTransform = texInfo._importedUvTransform;
             }
         }
 
@@ -663,10 +665,22 @@ namespace Divide
         texInfo._uvSet = clampedSet;
         texInfo._uvTransform = transform;
         _extensionsDirty.store( true, std::memory_order_release );
+        // Static alpha-tested shadows key on coverage revision; a transform change can leave shader flags unchanged
+        _coverageRevision.fetch_add( 1u, std::memory_order_relaxed );
 
         if ( usedTransforms != usesTextureTransforms() || usedSecondSet != usesSecondUVSet() )
         {
             properties()._needsNewShader = true;
+        }
+    }
+
+    void Material::captureImportedUVMappings()
+    {
+        LockGuard<SharedMutex> lock( _textureLock );
+        for ( TextureInfo& texInfo : _textures )
+        {
+            texInfo._importedUvSet = texInfo._uvSet;
+            texInfo._importedUvTransform = texInfo._uvTransform;
         }
     }
 
@@ -2085,11 +2099,12 @@ namespace Divide
                 textureNode.ensureChild("UseForGeometry").setValue(_textures[to_base( usage )]._useInGeometryPasses);
 
                 const TextureInfo& texInfo = _textures[to_base( usage )];
-                if ( texInfo._uvSet != 0u )
+                // Absent values inherit the imported mapping on load. Write defaults when they override that baseline.
+                if ( texInfo._uvSet != texInfo._importedUvSet )
                 {
                     textureNode.ensureChild( "uvSet" ).setValue( texInfo._uvSet );
                 }
-                if ( !texInfo._uvTransform.isIdentity() )
+                if ( !(texInfo._uvTransform == texInfo._importedUvTransform) )
                 {
                     const XML::Node transformNode = textureNode.ensureChild( "uvTransform" );
                     const XML::Node offsetNode = transformNode.ensureChild( "offset" );
@@ -2099,6 +2114,9 @@ namespace Divide
                     scaleNode.setAttribute( "u", texInfo._uvTransform._scale.x );
                     scaleNode.setAttribute( "v", texInfo._uvTransform._scale.y );
                     transformNode.ensureChild( "rotationDegrees" ).setValue( RotationDegrees( texInfo._uvTransform ) );
+                    transformNode.ensureChild( "space" ).setText( texInfo._uvTransform._space == UVTransformSpace::AssimpBake
+                                                                      ? "assimpBake"
+                                                                      : "gltf" );
                 }
             }
         }
@@ -2144,6 +2162,12 @@ namespace Divide
                          rotationDegrees && *rotationDegrees != RotationDegrees( uvTransform ) )
                     {
                         uvTransform._rotation = to_F32( to_D64( *rotationDegrees ) * M_PI / 180.0 );
+                    }
+                    // Absent space keeps the current space so AssimpBake imports stay AssimpBake when only numbers change
+                    if ( const std::string_view space = transformNode.child( "space" ).textOr( {} ); !space.empty() )
+                    {
+                        uvTransform._space = Util::CompareIgnoreCase( space, "assimpBake" ) ? UVTransformSpace::AssimpBake
+                                                                                             : UVTransformSpace::GLTF;
                     }
                     setTextureUVMappingLocked( usage, textureNode.child( "uvSet" ).value<U8>( _textures[to_base( usage )]._uvSet ), uvTransform );
                     const U32 index = textureNode.child("Sampler").child("id").value<U32>(0);

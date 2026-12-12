@@ -159,7 +159,7 @@ void VertexBuffer::resizeVertexCount(const size_t size, const Vertex& defaultVal
     {
         _colours.resize(size, Colour{ U16_MAX });
     }
-    if (!_texCoords1.empty())
+    if (_useAttribute[to_base(AttribLocation::TEXCOORD1)])
     {
         _texCoords1.resize(size, float2{ 0.f, 0.f });
     }

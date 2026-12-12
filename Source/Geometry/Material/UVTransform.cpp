@@ -8,6 +8,45 @@ namespace
 {
     // Assimp's TextureTransformStep skipped rotations up to half a degree (AI_TT_ROTATION_EPSILON)
     constexpr D64 g_assimpRotationEpsilon = 0.5 * M_PI / 180.0;
+
+    /// Assimp TextureTransformStep::PreProcessUVTransform wrap folding for one axis when rotation is zero
+    [[nodiscard]] F32 FoldAssimpTranslation( const F32 translation, const TextureWrap wrap ) noexcept
+    {
+        const I32 rounded = to_I32( translation );
+        if ( rounded == 0 )
+        {
+            return translation;
+        }
+
+        switch ( wrap )
+        {
+            case TextureWrap::REPEAT:
+                return translation - to_F32( rounded );
+
+            case TextureWrap::MIRROR_REPEAT:
+            {
+                if ( rounded == 1 || rounded == -1 )
+                {
+                    return translation;
+                }
+                I32 even = rounded;
+                if ( (even % 2) != 0 )
+                {
+                    --even;
+                }
+                return translation - to_F32( even );
+            }
+
+            case TextureWrap::CLAMP_TO_EDGE:
+            case TextureWrap::CLAMP_TO_BORDER:
+                return 1.f;
+
+            default:
+                break;
+        }
+
+        return translation;
+    }
 }
 
 bool UVTransform::isIdentity() const noexcept
@@ -21,7 +60,8 @@ bool UVTransform::operator==( const UVTransform& other ) const noexcept
 {
     return _offset.x == other._offset.x && _offset.y == other._offset.y &&
            _scale.x == other._scale.x && _scale.y == other._scale.y &&
-           _rotation == other._rotation;
+           _rotation == other._rotation &&
+           _space == other._space;
 }
 
 UVAffine ToAffine( const UVTransform& transform ) noexcept
@@ -33,8 +73,18 @@ UVAffine ToAffine( const UVTransform& transform ) noexcept
     const D64 ox = to_D64( transform._offset.x );
     const D64 oy = to_D64( transform._offset.y );
 
-    // glTF: uv' = T * R * S * uv with R = [c s; -s c] (row-major), evaluated with V flipped on input and output
     UVAffine ret{};
+    if ( transform._space == UVTransformSpace::AssimpBake )
+    {
+        // Assimp TextureTransformStep: uv' = C + S * R(theta) * (uv + t - C), R = [c -s; s c], C = (0.5, 0.5)
+        const D64 tx = ox - 0.5;
+        const D64 ty = oy - 0.5;
+        ret._row0.set( to_F32( sx * c ), to_F32( -sx * s ), to_F32( 0.5 + sx * (c * tx - s * ty) ) );
+        ret._row1.set( to_F32( sy * s ), to_F32( sy * c ), to_F32( 0.5 + sy * (s * tx + c * ty) ) );
+        return ret;
+    }
+
+    // glTF: uv' = T * R * S * uv with R = [c s; -s c] (row-major), evaluated with V flipped on input and output
     ret._row0.set( to_F32( sx * c ), to_F32( -sy * s ), to_F32( ox + sy * s ) );
     ret._row1.set( to_F32( sx * s ), to_F32( sy * c ), to_F32( 1.0 - oy - sy * c ) );
     return ret;
@@ -54,6 +104,7 @@ UVTransform UVTransformFromAssimpGLTF( const float2& translation, const float2& 
     const D64 sy = to_D64( scaling.y );
 
     UVTransform ret{};
+    ret._space = UVTransformSpace::GLTF;
     ret._scale = scaling;
     ret._rotation = -rotation;
     ret._offset.set( to_F32( to_D64( translation.x ) - 0.5 * sx * (1.0 - c + s) ),
@@ -61,7 +112,12 @@ UVTransform UVTransformFromAssimpGLTF( const float2& translation, const float2& 
     return ret;
 }
 
-bool UVTransformFromAssimp( const float2& translation, const float2& scaling, const F32 rotation, UVTransform& transformOut ) noexcept
+bool UVTransformFromAssimp( const float2& translation,
+                            const float2& scaling,
+                            const F32 rotation,
+                            const TextureWrap wrapU,
+                            const TextureWrap wrapV,
+                            UVTransform& transformOut ) noexcept
 {
     // TextureTransformStep::PreProcessUVTransform: it subtracts whole multiples of pi (not 2 pi) from angles past a full turn,
     // moves negative angles up by 4 pi, then rotates only past half a degree
@@ -80,21 +136,18 @@ bool UVTransformFromAssimp( const float2& translation, const float2& scaling, co
         theta = 0.0;
     }
 
-    const D64 sx = to_D64( scaling.x );
-    const D64 sy = to_D64( scaling.y );
-    const D64 c = std::cos( theta );
-    const D64 s = std::sin( theta );
+    float2 foldedTranslation = translation;
+    // Assimp only folds whole-unit translations when there is no rotation left to apply
+    if ( theta == 0.0 )
+    {
+        foldedTranslation.x = FoldAssimpTranslation( translation.x, wrapU );
+        foldedTranslation.y = FoldAssimpTranslation( translation.y, wrapV );
+    }
 
-    // The bake: uv' = C + S * R(theta) * (uv + t - C), with C = (0.5, 0.5) and R(theta) = [c -s; s c] (aiMatrix3x3::RotationZ)
-    const D64 tx = to_D64( translation.x ) - 0.5;
-    const D64 ty = to_D64( translation.y ) - 0.5;
-    const D64 bx = 0.5 + sx * (c * tx - s * ty);
-    const D64 by = 0.5 + sy * (s * tx + c * ty);
-
-    // ToAffine's linear part is R(theta) * S, which equals S * R(theta) when theta is zero or the scale is uniform
+    transformOut._space = UVTransformSpace::AssimpBake;
     transformOut._scale = scaling;
     transformOut._rotation = to_F32( theta );
-    transformOut._offset.set( to_F32( bx - sy * s ), to_F32( 1.0 - sy * c - by ) );
+    transformOut._offset = foldedTranslation;
 
     return theta == 0.0 || scaling.x == scaling.y;
 }
