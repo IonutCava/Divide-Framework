@@ -2,6 +2,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Core/Headers/Application.h"
+#include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
@@ -12,12 +13,44 @@
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
 
 namespace Divide
 {
+    TEST_CASE( "Validated animation cache bytes survive a replaced DVDAnim file", "[mesh_import]" )
+    {
+        platformInitRunListener::PlatformInit();
+
+        Import::ImportData data{ Paths::g_modelsLocation, "anim-cache-keep-bytes" };
+        data._cacheName = "anim-cache-keep-bytes-test";
+        data._animationCount = 1u;
+
+        const string cacheFile = Attorney::MeshImporterTestAccess::AnimationCacheFileName( data );
+        ByteBuffer written;
+        Attorney::MeshImporterTestAccess::WriteAnimationCacheHeader( written );
+        constexpr U32 payloadMarker = 0xA11CE501u;
+        written << payloadMarker;
+        REQUIRE( written.dumpToFile( Paths::g_geometryCacheLocation, cacheFile ) );
+
+        REQUIRE( Attorney::MeshImporterTestAccess::LoadAnimationCache( data, data._animationCache ) );
+        REQUIRE_FALSE( data._animationCache.bufferEmpty() );
+
+        const FileError removeError = deleteFile( Paths::g_geometryCacheLocation, cacheFile );
+        REQUIRE( (removeError == FileError::NONE || removeError == FileError::FILE_NOT_FOUND) );
+
+        // A concurrent recook can remove the file after validation; the kept bytes must still decode.
+        U32 retainedPayload = 0u;
+        data._animationCache >> retainedPayload;
+        CHECK( retainedPayload == payloadMarker );
+
+        ByteBuffer missingReload;
+        CHECK_FALSE( Attorney::MeshImporterTestAccess::LoadAnimationCache( data, missingReload ) );
+        CHECK( missingReload.bufferEmpty() );
+    }
+
     TEST_CASE( "Triangle extraction respects partition offsets and triangle-list counts", "[mesh_import]" )
     {
         const vector<U32> indices{ 0u, 1u, 2u, 4u, 5u, 6u, 6u, 5u, 7u };

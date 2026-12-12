@@ -28,6 +28,11 @@ namespace {
     const char* g_parsedAssetGeometryExt = "DVDGeom";
     const char* g_parsedAssetAnimationExt = "DVDAnim";
 
+    [[nodiscard]] string AnimationCacheFileName( const Import::ImportData& data )
+    {
+        return Util::StringFormat( "{}.{}", data._cacheName.empty() ? data.modelName().c_str() : data._cacheName.c_str(), g_parsedAssetAnimationExt );
+    }
+
     /// Animation caches open with the geometry cache version they were written with, so a geometry
     /// cache only pairs with animations from the same import
     void WriteAnimationCacheHeader( ByteBuffer& dataOut )
@@ -50,16 +55,26 @@ namespace {
         return signature == _ID( "DVDAnimCache" ) && version == BYTE_BUFFER_VERSION;
     }
 
-    [[nodiscard]] string AnimationCacheFileName( const Import::ImportData& data )
-    {
-        return Util::StringFormat( "{}.{}", data._cacheName.empty() ? data.modelName().c_str() : data._cacheName.c_str(), g_parsedAssetAnimationExt );
-    }
-
     [[nodiscard]] bool LoadAnimationCache( const Import::ImportData& data, ByteBuffer& dataOut )
     {
         return dataOut.loadFromFile( Paths::g_geometryCacheLocation, AnimationCacheFileName( data ) ) && ReadAnimationCacheHeader( dataOut );
     }
 };
+
+string MeshImporter::AnimationCacheFileNameForTests( const Import::ImportData& data )
+{
+    return AnimationCacheFileName( data );
+}
+
+bool MeshImporter::LoadAnimationCacheForTests( const Import::ImportData& data, ByteBuffer& dataOut )
+{
+    return LoadAnimationCache( data, dataOut );
+}
+
+void MeshImporter::WriteAnimationCacheHeaderForTests( ByteBuffer& dataOut )
+{
+    WriteAnimationCacheHeader( dataOut );
+}
 
 GeometryFormat GetGeometryFormatForExtension(const char* extension) noexcept
 {
@@ -384,11 +399,13 @@ namespace Import
         importTimer.start();
 
         bool success = false;
+        dataOut._animationCache.clear();
         const bool loadedFromCache = context.config().debug.cache.enabled &&
                                      context.config().debug.cache.geometry &&
                                      dataOut.loadFromFile( context, Paths::g_geometryCacheLocation, cacheName );
-        ByteBuffer animationCache;
-        const bool animationCacheMissing = loadedFromCache && dataOut._animationCount > 0u && !LoadAnimationCache( dataOut, animationCache );
+        const bool animationCacheMissing = loadedFromCache &&
+                                           dataOut._animationCount > 0u &&
+                                           !LoadAnimationCache( dataOut, dataOut._animationCache );
         if ( animationCacheMissing )
         {
             // A geometry cache without a matching animation cache, for example after an interrupted write, is imported again
@@ -564,35 +581,33 @@ namespace Import
             SceneAnimator* animator = mesh->getAnimator();
             DIVIDE_ASSERT(animator != nullptr);
 
-            ByteBuffer tempBuffer;
-
-            // loadMeshDataFromFile imports again when the geometry cache has no matching animation cache, so a cached load always finds one here
-            if (tempMeshData.fromFile() && LoadAnimationCache( tempMeshData, tempBuffer ))
+            if ( tempMeshData.fromFile() )
             {
-                animator->load(context, tempBuffer);
+                // Consume the bytes validated during loadMeshDataFromFile. Do not reopen the .DVDAnim file:
+                // a concurrent recook can remove or replace it between validation and use.
+                if ( tempMeshData._animationCache.bufferEmpty() )
+                {
+                    Console::errorfn( "Cached mesh '{}' has animations but no validated animation cache bytes.",
+                                      tempMeshData.modelName() );
+                    return false;
+                }
+
+                animator->load( context, tempMeshData._animationCache );
             }
             else
             {
-                if (!tempMeshData.loadedFromFile())
-                {
-                    // We lose ownership of animations here ...
-                    Attorney::SceneAnimatorMeshImporter::registerAnimations(*animator, tempMeshData._animations);
-                    DIVIDE_ASSERT(tempMeshData._animations.empty());
+                // We lose ownership of animations here ...
+                Attorney::SceneAnimatorMeshImporter::registerAnimations(*animator, tempMeshData._animations);
+                DIVIDE_ASSERT(tempMeshData._animations.empty());
 
-                    DIVIDE_EXPECTED_CALL( animator->init(context, MOV(tempMeshData._skeleton)) );
+                DIVIDE_EXPECTED_CALL( animator->init(context, MOV(tempMeshData._skeleton)) );
 
-                    tempBuffer.clear();
-                    WriteAnimationCacheHeader( tempBuffer );
-                    animator->save(context, tempBuffer);
-                    if (!tempBuffer.dumpToFile(Paths::g_geometryCacheLocation, AnimationCacheFileName( tempMeshData ) ))
-                    {
-                        //handle error
-                        DIVIDE_UNEXPECTED_CALL();
-                    }
-                }
-                else
+                ByteBuffer tempBuffer;
+                WriteAnimationCacheHeader( tempBuffer );
+                animator->save(context, tempBuffer);
+                if (!tempBuffer.dumpToFile(Paths::g_geometryCacheLocation, AnimationCacheFileName( tempMeshData ) ))
                 {
-                    //handle error. No ASSIMP animation data available
+                    //handle error
                     DIVIDE_UNEXPECTED_CALL();
                 }
             }

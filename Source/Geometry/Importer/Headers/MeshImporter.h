@@ -33,6 +33,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_MESH_IMPORTER_H_
 #define DVD_MESH_IMPORTER_H_
 
+#include "Core/Headers/ByteBuffer.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
@@ -160,6 +161,9 @@ namespace Divide {
             /// Read from the import settings at every load; tags do not change geometry, so they are not cached
             Animation::HitVolumeTable _hitVolumes;
             vector<SubMeshData> _subMeshData;
+            /// Validated animation cache bytes for a geometry cache hit. Kept in memory so a concurrent
+            /// recook that removes or replaces the .DVDAnim file cannot abort or mismatch the load.
+            ByteBuffer _animationCache;
             vector<std::unique_ptr<AnimEvaluator>> _animations;
             Bone_uptr _skeleton = nullptr;
             VertexBuffer_uptr _vertexBuffer = nullptr;
@@ -175,8 +179,15 @@ namespace Divide {
 
     FWD_DECLARE_MANAGED_CLASS(Material);
 
+    namespace Attorney
+    {
+        class MeshImporterTestAccess;
+    }
+
     class MeshImporter
     {
+        friend class Attorney::MeshImporterTestAccess;
+
         public:
             static bool loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh );
 
@@ -184,7 +195,38 @@ namespace Divide {
             static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut);
             static void buildJointBounds(SceneAnimator& animator, const VertexBuffer& vertexBuffer, const Import::ImportData& importData);
             static Handle<Material> loadSubMeshMaterial(const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
+
+            static string AnimationCacheFileNameForTests( const Import::ImportData& data );
+            static bool LoadAnimationCacheForTests( const Import::ImportData& data, ByteBuffer& dataOut );
+            static void WriteAnimationCacheHeaderForTests( ByteBuffer& dataOut );
     };
+
+    namespace Attorney
+    {
+        class MeshImporterTestAccess
+        {
+          public:
+            static bool LoadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut )
+            {
+                return Divide::MeshImporter::loadMeshDataFromFile( context, dataOut );
+            }
+
+            [[nodiscard]] static string AnimationCacheFileName( const Import::ImportData& data )
+            {
+                return Divide::MeshImporter::AnimationCacheFileNameForTests( data );
+            }
+
+            [[nodiscard]] static bool LoadAnimationCache( const Import::ImportData& data, ByteBuffer& dataOut )
+            {
+                return Divide::MeshImporter::LoadAnimationCacheForTests( data, dataOut );
+            }
+
+            static void WriteAnimationCacheHeader( ByteBuffer& dataOut )
+            {
+                Divide::MeshImporter::WriteAnimationCacheHeaderForTests( dataOut );
+            }
+        };
+    }
 
 };  // namespace Divide
 
