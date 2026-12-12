@@ -250,6 +250,18 @@ namespace TextureCache
     constexpr U32 ENCODE_BATCH_BLOCKS = 4096u;
 } // namespace TextureCache
 
+namespace Font
+{
+    /// Edge in texels of the square fontstash glyph atlas at start-up (one byte of coverage per texel)
+    constexpr I32 ATLAS_INITIAL_SIZE = 512;
+    /// The atlas doubles, at the start of a frame, until its edge reaches this value (4 MiB of CPU and GPU memory)
+    constexpr I32 ATLAS_MAX_SIZE = 2048;
+    /// Each flushed text line takes one slot of FONS_VERTEX_COUNT vertices (20 bytes each) in the vertex buffer; the buffer is ringed per frame in flight
+    constexpr U32 VERTEX_SLOTS_INITIAL = 64u;
+    /// A frame that runs out of slots drops its remaining lines and the buffer doubles, up to this many slots, at the start of the next frame
+    constexpr U32 VERTEX_SLOTS_MAX = 1024u;
+} // namespace Font
+
 namespace Terrain
 {
     /// Heightfields with more vertices than this generate their triangles on the high-priority task pool
@@ -257,6 +269,12 @@ namespace Terrain
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
 } // namespace Terrain
+
+namespace Window
+{
+    /// Longest wait, in milliseconds, for a window event between two main loop iterations while the main window is minimised
+    constexpr I32 MINIMIZED_EVENT_WAIT_MS = 50;
+} // namespace Window
 
 namespace Camera
 {
