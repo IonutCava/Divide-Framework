@@ -35,20 +35,31 @@
 
 namespace Divide
 {
-    /// A texture's UV transform in KHR_texture_transform terms: the UV is scaled, rotated counter-clockwise by _rotation
-    /// radians about the UV origin, then offset. Values are kept exactly as authored.
+    /// How ToAffine interprets a UVTransform's offset, scale and rotation
+    enum class UVTransformSpace : U8
+    {
+        /// KHR_texture_transform: uv' = T * R * S * uv (with V flip conjugation for Assimp-imported UVs)
+        GLTF = 0u,
+        /// Assimp TextureTransformStep bake: uv' = C + S * R * (uv + t - C), C = (0.5, 0.5)
+        AssimpBake
+    };
+
+    /// A texture's UV transform. In GLTF space the values are KHR_texture_transform offset, scale and counter-clockwise
+    /// rotation in radians about the UV origin. In AssimpBake space they are Assimp's aiUVTransform fields as its bake
+    /// step used them (after that step's own angle normalisation).
     struct UVTransform
     {
         float2 _offset{ 0.f, 0.f };
         float2 _scale{ 1.f, 1.f };
         F32 _rotation{ 0.f };
+        UVTransformSpace _space{ UVTransformSpace::GLTF };
 
         [[nodiscard]] bool isIdentity() const noexcept;
         [[nodiscard]] bool operator==( const UVTransform& other ) const noexcept;
     };
 
     /// The rows of the 2x3 affine map a material UV to the transformed UV: u' = dot(row0.xy, uv) + row0.z, v' = dot(row1.xy, uv) + row1.z.
-    /// Material UVs are glTF UVs with V flipped (Assimp flips V on import), so the map conjugates the glTF matrix by that flip.
+    /// Material UVs are glTF UVs with V flipped (Assimp flips V on import), so the GLTF map conjugates the glTF matrix by that flip.
     struct UVAffine
     {
         float3 _row0{ 1.f, 0.f, 0.f };
@@ -65,9 +76,9 @@ namespace Divide
     [[nodiscard]] UVTransform UVTransformFromAssimpGLTF( const float2& translation, const float2& scaling, F32 rotation ) noexcept;
 
     /// Other formats use Assimp's own meaning, as its TextureTransformStep applied it: translate, rotate about (0.5, 0.5) when
-    /// the rotation, after the step's own angle normalisation, exceeds half a degree, then scale about (0.5, 0.5). Returns false
-    /// when a rotation combined with a non-uniform scale has no exact KHR_texture_transform form; the output is then the
-    /// nearest one, with the rotation and scale applied in glTF order.
+    /// the rotation, after the step's own angle normalisation, exceeds half a degree, then scale about (0.5, 0.5). Stores those
+    /// values in AssimpBake space so ToAffine matches the prior bake exactly, including non-uniform scale with rotation.
+    /// Returns false when that mapping has no exact KHR_texture_transform form (editor display only).
     [[nodiscard]] bool UVTransformFromAssimp( const float2& translation, const float2& scaling, F32 rotation, UVTransform& transformOut ) noexcept;
 
 } //namespace Divide

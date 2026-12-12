@@ -403,6 +403,8 @@ namespace Divide
                     texInfo._operation,
                     texInfo._useInGeometryPasses );
                 cloneMat->setTextureUVMapping( static_cast<TextureSlot>(i), texInfo._uvSet, texInfo._uvTransform );
+                cloneMat->_textures[i]._importedUvSet = texInfo._importedUvSet;
+                cloneMat->_textures[i]._importedUvTransform = texInfo._importedUvTransform;
             }
         }
 
@@ -667,10 +669,22 @@ namespace Divide
         texInfo._uvSet = clampedSet;
         texInfo._uvTransform = transform;
         _extensionsDirty.store( true, std::memory_order_release );
+        // Static alpha-tested shadows key on coverage revision; a transform change can leave shader flags unchanged
+        _coverageRevision.fetch_add( 1u, std::memory_order_relaxed );
 
         if ( usedTransforms != usesTextureTransforms() || usedSecondSet != usesSecondUVSet() )
         {
             properties()._needsNewShader = true;
+        }
+    }
+
+    void Material::captureImportedUVMappings()
+    {
+        LockGuard<SharedMutex> lock( _textureLock );
+        for ( TextureInfo& texInfo : _textures )
+        {
+            texInfo._importedUvSet = texInfo._uvSet;
+            texInfo._importedUvTransform = texInfo._uvTransform;
         }
     }
 
@@ -2080,11 +2094,12 @@ namespace Divide
                 textureNode.ensureChild("UseForGeometry").setValue(_textures[to_base( usage )]._useInGeometryPasses);
 
                 const TextureInfo& texInfo = _textures[to_base( usage )];
-                if ( texInfo._uvSet != 0u )
+                // Absent values inherit the imported mapping on load. Write defaults when they override that baseline.
+                if ( texInfo._uvSet != texInfo._importedUvSet )
                 {
                     textureNode.ensureChild( "uvSet" ).setValue( texInfo._uvSet );
                 }
-                if ( !texInfo._uvTransform.isIdentity() )
+                if ( !(texInfo._uvTransform == texInfo._importedUvTransform) )
                 {
                     const XML::Node transformNode = textureNode.ensureChild( "uvTransform" );
                     const XML::Node offsetNode = transformNode.ensureChild( "offset" );

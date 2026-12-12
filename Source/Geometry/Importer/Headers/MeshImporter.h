@@ -91,7 +91,8 @@ namespace Divide {
             { 12u, "#183: per-axis glTF texture wrap modes" },
             { 13u, "glTF second UV set and per-texture transforms" },
             { 14u, "#184: merge of #183" },
-            { 16u, "glTF KHR_materials_specular and KHR_materials_ior factors (15 is #191's transmission)" },
+            { 15u, "#184: CodeRabbit fixes for UV sets, transforms, and cache markers" },
+            { 16u, "glTF KHR_materials_specular and KHR_materials_ior factors" },
         };
 
         /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.
@@ -110,7 +111,6 @@ namespace Divide {
         }
 
         static_assert( IsStrictlyIncreasing( GEOMETRY_CACHE_VERSION_HISTORY ), "Geometry cache versions must strictly increase: renumber the entry a merge brought in" );
-
         /// UV sets a texture can sample: glTF TEXCOORD_0 and TEXCOORD_1
         constexpr U8 MAX_UV_SETS = Material::MAX_UV_SETS;
 

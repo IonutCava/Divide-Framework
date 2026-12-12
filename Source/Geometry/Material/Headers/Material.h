@@ -277,8 +277,11 @@ class Material final : public CachedResource {
         Handle<Texture> _ptr{ INVALID_HANDLE<Texture> };
         SamplerDescriptor _sampler{};
         UVTransform _uvTransform{};
+        /// Mapping the material held after import; scene XML writes defaults only when they override this
+        UVTransform _importedUvTransform{};
         TextureOperation _operation{ TextureOperation::NONE };
         U8 _uvSet{0u}; ///< The UV set the texture samples: 0 or 1
+        U8 _importedUvSet{0u};
         bool _srgb{false};
         bool _useInGeometryPasses{false}; ///< Setting this to false will fallback to auto-usage selection (e.g. opacity tex will be used for alpha testing in shadow passes)
     };
@@ -326,6 +329,8 @@ class Material final : public CachedResource {
     void setTextureOperation(TextureSlot textureUsageSlot, TextureOperation op);
     /// The UV set a texture samples and its UV transform. A set the mesh lacks falls back to the first one in the shader.
     void setTextureUVMapping(TextureSlot textureUsageSlot, U8 uvSet, const UVTransform& transform);
+    /// Records the current UV mappings as the import baseline used when deciding which defaults to write to XML
+    void captureImportedUVMappings();
 
     /// Shared by every material: the renderer uploads it once per frame (RenderPassExecutor)
     [[nodiscard]] static MaterialExtensionPool& ExtensionPool() noexcept;

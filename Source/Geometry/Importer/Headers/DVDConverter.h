@@ -113,6 +113,9 @@ namespace DVDConverter {
         /// Points a texture at the first UV set when the mesh lacks the set it samples or the engine does not support it
         void ResolveUVSets(const aiMesh* source, Import::MaterialData& material);
 
+        /// Fills missing tangents from the given UV set. Authored tangents are left untouched by the caller.
+        void GenerateTangents( vector<Import::SubMeshVertex>& vertices, std::span<const U32> indices, U8 uvSet );
+
         void LoadSubMeshGeometry(const aiMesh* source, 
                                  Import::SubMeshData& subMeshData,
                                  Import::ImportData& target);

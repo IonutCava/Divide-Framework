@@ -2273,9 +2273,11 @@ namespace Divide
 
         REQUIRE( writeFile( cacheRoot, "stale.dds", "stale", 5u, FileType::BINARY ) == FileError::NONE );
         REQUIRE( writeFile( cacheRoot, "cache.keep", "keep", 4u, FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( cacheRoot, ".keep", "keep", 4u, FileType::BINARY ) == FileError::NONE );
         REQUIRE( ImageTools::DDSCache::ValidateCacheVersion( cacheRoot ) == FileError::NONE );
         CHECK_FALSE( fileExists( cacheRoot, "stale.dds" ) );
         CHECK( fileExists( cacheRoot, "cache.keep" ) );
+        CHECK( fileExists( cacheRoot, ".keep" ) );
 
         string stamp;
         REQUIRE( readFile( cacheRoot, "cache.version", FileType::BINARY, stamp ) == FileError::NONE );
@@ -2292,6 +2294,7 @@ namespace Divide
         CHECK_FALSE( fileExists( cacheRoot, "preserved.dds" ) );
         CHECK_FALSE( fileExists( cacheRoot, "stale.dds" ) );
         CHECK( fileExists( cacheRoot, "cache.keep" ) );
+        CHECK( fileExists( cacheRoot, ".keep" ) );
     }
     TEST_CASE( "Source hashes change with any single bit of the input", "[image_data][cooked_assets]" )
     {
