@@ -85,6 +85,7 @@ set(EXTERNAL_LIBS
     ${PYTHON_LIBRARIES}
     ${CEGUI_LIBRARIES}
     fmt::fmt
+    Freetype::Freetype
     EASTL
     OpenAL::OpenAL
     imgui::imgui
