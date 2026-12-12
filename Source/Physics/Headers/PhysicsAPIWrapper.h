@@ -66,6 +66,8 @@ enum class RigidBodyShape : U8 {
 
 class Scene;
 class PhysicsAsset;
+class PhysicsCharacter;
+class CharacterControllerComponent;
 namespace GFX
 {
     class CommandBuffer;
@@ -180,6 +182,9 @@ struct PhysicsBodyCounts
     U32 _tempAllocatorMiB = 0u;
     /// Buoyancy volumes that are active and have a valid box
     U32 _waterVolumes = 0u;
+    /// Character controllers in the world, and how many of them stand on ground or steep ground
+    U32 _characters = 0u;
+    U32 _groundedCharacters = 0u;
 };
 
 NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
@@ -216,6 +221,8 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
 
     virtual PhysicsAsset* createRigidActor(SceneGraphNode* node, RigidBodyComponent& parentComp) = 0;
     [[nodiscard]] virtual bool supportsRigidActor(const SceneGraphNode* node) const = 0;
+    /// Null when the backend has no character support or no room for one; the caller retries at a later frame start
+    [[nodiscard]] virtual PhysicsCharacter* createCharacter(SceneGraphNode* node, CharacterControllerComponent& parentComp);
 
     /// Replaces intersectionsOut, including when the query is unavailable or has no hits.
     /// scratch is caller-owned temporary storage: cleared by every query, capacity retained, one per concurrent query.
