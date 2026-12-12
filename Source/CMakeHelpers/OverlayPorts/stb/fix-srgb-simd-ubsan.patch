@@ -1,0 +1,87 @@
+--- a/stb_image_resize2.h
++++ b/stb_image_resize2.h
+@@ -6997,3 +6997,3 @@
+ #else
+-    #define STBIR__NEXT_PTR( ptr, size, ntype ) advance_mem = (void*) ( ( ((size_t)advance_mem) + 15 ) & ~15 ); if ( alloced ) ptr = (ntype*)advance_mem; advance_mem = ((char*)advance_mem) + (size);
++    #define STBIR__NEXT_PTR( ptr, size, ntype ) advance_mem = (void*) ( ( ((size_t)advance_mem) + 15 ) & ~15 ); if ( alloced ) ptr = (ntype*)advance_mem; advance_mem = (char*)(((size_t)advance_mem) + (size));
+ #endif
+@@ -8765,13 +8765,15 @@
+     stbir__simdi_32shr( i, i, 16 ); \
+ }
+-
++
++#define STBIR__SRGB_TABLE_ORIGIN ((127 - 13) * 8)
++
+ #define stbir__simdi_table_lookup2( v0,v1, table ) \
+ { \
+   stbir__simdi_u32 temp0,temp1; \
+   temp0.m128i_i128 = v0; \
+   temp1.m128i_i128 = v1; \
+-  temp0.m128i_u32[0] = table[temp0.m128i_i32[0]]; temp0.m128i_u32[1] = table[temp0.m128i_i32[1]]; temp0.m128i_u32[2] = table[temp0.m128i_i32[2]]; temp0.m128i_u32[3] = table[temp0.m128i_i32[3]]; \
+-  temp1.m128i_u32[0] = table[temp1.m128i_i32[0]]; temp1.m128i_u32[1] = table[temp1.m128i_i32[1]]; temp1.m128i_u32[2] = table[temp1.m128i_i32[2]]; temp1.m128i_u32[3] = table[temp1.m128i_i32[3]]; \
++  temp0.m128i_u32[0] = table[temp0.m128i_i32[0] - STBIR__SRGB_TABLE_ORIGIN]; temp0.m128i_u32[1] = table[temp0.m128i_i32[1] - STBIR__SRGB_TABLE_ORIGIN]; temp0.m128i_u32[2] = table[temp0.m128i_i32[2] - STBIR__SRGB_TABLE_ORIGIN]; temp0.m128i_u32[3] = table[temp0.m128i_i32[3] - STBIR__SRGB_TABLE_ORIGIN]; \
++  temp1.m128i_u32[0] = table[temp1.m128i_i32[0] - STBIR__SRGB_TABLE_ORIGIN]; temp1.m128i_u32[1] = table[temp1.m128i_i32[1] - STBIR__SRGB_TABLE_ORIGIN]; temp1.m128i_u32[2] = table[temp1.m128i_i32[2] - STBIR__SRGB_TABLE_ORIGIN]; temp1.m128i_u32[3] = table[temp1.m128i_i32[3] - STBIR__SRGB_TABLE_ORIGIN]; \
+   v0 = temp0.m128i_i128; \
+   v1 = temp1.m128i_i128; \
+ }
+@@ -8782,9 +8784,9 @@
+   temp0.m128i_i128 = v0; \
+   temp1.m128i_i128 = v1; \
+   temp2.m128i_i128 = v2; \
+-  temp0.m128i_u32[0] = table[temp0.m128i_i32[0]]; temp0.m128i_u32[1] = table[temp0.m128i_i32[1]]; temp0.m128i_u32[2] = table[temp0.m128i_i32[2]]; temp0.m128i_u32[3] = table[temp0.m128i_i32[3]]; \
+-  temp1.m128i_u32[0] = table[temp1.m128i_i32[0]]; temp1.m128i_u32[1] = table[temp1.m128i_i32[1]]; temp1.m128i_u32[2] = table[temp1.m128i_i32[2]]; temp1.m128i_u32[3] = table[temp1.m128i_i32[3]]; \
+-  temp2.m128i_u32[0] = table[temp2.m128i_i32[0]]; temp2.m128i_u32[1] = table[temp2.m128i_i32[1]]; temp2.m128i_u32[2] = table[temp2.m128i_i32[2]]; temp2.m128i_u32[3] = table[temp2.m128i_i32[3]]; \
++  temp0.m128i_u32[0] = table[temp0.m128i_i32[0] - STBIR__SRGB_TABLE_ORIGIN]; temp0.m128i_u32[1] = table[temp0.m128i_i32[1] - STBIR__SRGB_TABLE_ORIGIN]; temp0.m128i_u32[2] = table[temp0.m128i_i32[2] - STBIR__SRGB_TABLE_ORIGIN]; temp0.m128i_u32[3] = table[temp0.m128i_i32[3] - STBIR__SRGB_TABLE_ORIGIN]; \
++  temp1.m128i_u32[0] = table[temp1.m128i_i32[0] - STBIR__SRGB_TABLE_ORIGIN]; temp1.m128i_u32[1] = table[temp1.m128i_i32[1] - STBIR__SRGB_TABLE_ORIGIN]; temp1.m128i_u32[2] = table[temp1.m128i_i32[2] - STBIR__SRGB_TABLE_ORIGIN]; temp1.m128i_u32[3] = table[temp1.m128i_i32[3] - STBIR__SRGB_TABLE_ORIGIN]; \
++  temp2.m128i_u32[0] = table[temp2.m128i_i32[0] - STBIR__SRGB_TABLE_ORIGIN]; temp2.m128i_u32[1] = table[temp2.m128i_i32[1] - STBIR__SRGB_TABLE_ORIGIN]; temp2.m128i_u32[2] = table[temp2.m128i_i32[2] - STBIR__SRGB_TABLE_ORIGIN]; temp2.m128i_u32[3] = table[temp2.m128i_i32[3] - STBIR__SRGB_TABLE_ORIGIN]; \
+   v0 = temp0.m128i_i128; \
+   v1 = temp1.m128i_i128; \
+   v2 = temp2.m128i_i128; \
+@@ -8797,10 +8799,10 @@
+   temp1.m128i_i128 = v1; \
+   temp2.m128i_i128 = v2; \
+   temp3.m128i_i128 = v3; \
+-  temp0.m128i_u32[0] = table[temp0.m128i_i32[0]]; temp0.m128i_u32[1] = table[temp0.m128i_i32[1]]; temp0.m128i_u32[2] = table[temp0.m128i_i32[2]]; temp0.m128i_u32[3] = table[temp0.m128i_i32[3]]; \
+-  temp1.m128i_u32[0] = table[temp1.m128i_i32[0]]; temp1.m128i_u32[1] = table[temp1.m128i_i32[1]]; temp1.m128i_u32[2] = table[temp1.m128i_i32[2]]; temp1.m128i_u32[3] = table[temp1.m128i_i32[3]]; \
+-  temp2.m128i_u32[0] = table[temp2.m128i_i32[0]]; temp2.m128i_u32[1] = table[temp2.m128i_i32[1]]; temp2.m128i_u32[2] = table[temp2.m128i_i32[2]]; temp2.m128i_u32[3] = table[temp2.m128i_i32[3]]; \
+-  temp3.m128i_u32[0] = table[temp3.m128i_i32[0]]; temp3.m128i_u32[1] = table[temp3.m128i_i32[1]]; temp3.m128i_u32[2] = table[temp3.m128i_i32[2]]; temp3.m128i_u32[3] = table[temp3.m128i_i32[3]]; \
++  temp0.m128i_u32[0] = table[temp0.m128i_i32[0] - STBIR__SRGB_TABLE_ORIGIN]; temp0.m128i_u32[1] = table[temp0.m128i_i32[1] - STBIR__SRGB_TABLE_ORIGIN]; temp0.m128i_u32[2] = table[temp0.m128i_i32[2] - STBIR__SRGB_TABLE_ORIGIN]; temp0.m128i_u32[3] = table[temp0.m128i_i32[3] - STBIR__SRGB_TABLE_ORIGIN]; \
++  temp1.m128i_u32[0] = table[temp1.m128i_i32[0] - STBIR__SRGB_TABLE_ORIGIN]; temp1.m128i_u32[1] = table[temp1.m128i_i32[1] - STBIR__SRGB_TABLE_ORIGIN]; temp1.m128i_u32[2] = table[temp1.m128i_i32[2] - STBIR__SRGB_TABLE_ORIGIN]; temp1.m128i_u32[3] = table[temp1.m128i_i32[3] - STBIR__SRGB_TABLE_ORIGIN]; \
++  temp2.m128i_u32[0] = table[temp2.m128i_i32[0] - STBIR__SRGB_TABLE_ORIGIN]; temp2.m128i_u32[1] = table[temp2.m128i_i32[1] - STBIR__SRGB_TABLE_ORIGIN]; temp2.m128i_u32[2] = table[temp2.m128i_i32[2] - STBIR__SRGB_TABLE_ORIGIN]; temp2.m128i_u32[3] = table[temp2.m128i_i32[3] - STBIR__SRGB_TABLE_ORIGIN]; \
++  temp3.m128i_u32[0] = table[temp3.m128i_i32[0] - STBIR__SRGB_TABLE_ORIGIN]; temp3.m128i_u32[1] = table[temp3.m128i_i32[1] - STBIR__SRGB_TABLE_ORIGIN]; temp3.m128i_u32[2] = table[temp3.m128i_i32[2] - STBIR__SRGB_TABLE_ORIGIN]; temp3.m128i_u32[3] = table[temp3.m128i_i32[3] - STBIR__SRGB_TABLE_ORIGIN]; \
+   v0 = temp0.m128i_i128; \
+   v1 = temp1.m128i_i128; \
+   v2 = temp2.m128i_i128; \
+@@ -8832,7 +8834,7 @@
+       stbir__min_max_shift20( i2, f2 );
+       stbir__min_max_shift20( i3, f3 );
+-
++
+-      stbir__simdi_table_lookup4( i0, i1, i2, i3, ( fp32_to_srgb8_tab4 - (127-13)*8 ) );
++      stbir__simdi_table_lookup4( i0, i1, i2, i3, fp32_to_srgb8_tab4 );
+-
++
+       stbir__linear_to_srgb_finish( i0, f0 );
+       stbir__linear_to_srgb_finish( i1, f1 );
+@@ -8937,7 +8939,7 @@
+       stbir__min_max_shift20( i2, f2 );
+       stbir__scale_and_convert( i3, f3 );
+-
++
+-      stbir__simdi_table_lookup3( i0, i1, i2, ( fp32_to_srgb8_tab4 - (127-13)*8 ) );
++      stbir__simdi_table_lookup3( i0, i1, i2, fp32_to_srgb8_tab4 );
+-
++
+       stbir__linear_to_srgb_finish( i0, f0 );
+       stbir__linear_to_srgb_finish( i1, f1 );
+@@ -9031,7 +9033,7 @@
+       stbir__min_max_shift20( i2, f2 );
+       stbir__scale_and_convert( i3, f3 );
+-
++
+-      stbir__simdi_table_lookup2( i0, i2, ( fp32_to_srgb8_tab4 - (127-13)*8 ) );
++      stbir__simdi_table_lookup2( i0, i2, fp32_to_srgb8_tab4 );
+-
++
+       stbir__linear_to_srgb_finish( i0, f0 );
+       stbir__linear_to_srgb_finish( i2, f2 );
