@@ -987,7 +987,15 @@ ResourcePath EmbeddedImageDirectory(const std::string_view modelName, const std:
 {
     // The texture cache mirrors this path and adds its own suffixes: the model's full path would not fit in MAX_PATH.
     const string modelPath{ modelName };
-    return Paths::g_geometryCacheLocation / "embedded" / Util::StringFormat("{}-{:016x}", modelFileName, _ID(modelPath.c_str()));
+    string lowercaseModelFileName{ modelFileName };
+    for ( char& character : lowercaseModelFileName )
+    {
+        if ( character >= 'A' && character <= 'Z' )
+        {
+            character = static_cast<char>( character + ( 'a' - 'A' ) );
+        }
+    }
+    return Paths::g_geometryCacheLocation / "embedded" / Util::StringFormat("{}-{:016x}", lowercaseModelFileName, _ID(modelPath.c_str()));
 }
 
 string DecodeURI(const std::string_view uri)

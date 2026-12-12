@@ -1106,7 +1106,9 @@ namespace Divide
 
         CHECK( first != second );
         CHECK( first == EmbeddedImageDirectory( "set/A/glTF-Binary/Model.glb", "Model.glb" ) );
-        CHECK( splitPathToNameAndLocation( first )._fileName.length() == std::string_view{ "Model.glb-" }.size() + 16u );
+        const auto firstFile = splitPathToNameAndLocation( first );
+        CHECK( firstFile._fileName.length() == std::string_view{ "model.glb-" }.size() + 16u );
+        CHECK( std::string_view{ firstFile._fileName.c_str(), 10u } == "model.glb-" );
     }
 
     TEST_CASE( "An image stored inside a model file is written once to the embedded folder", "[mesh_import][materials]" )
