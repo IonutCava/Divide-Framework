@@ -285,9 +285,19 @@ scene loads) all call it, and it calls `GUISplash::render()` once per presented 
   time: `Kernel::warmup()` freezes game time (`_timingData.freezeGameTime`), so a game-time input would stop
   advancing during exactly the frames where a loading animation must move. The splash window has no scene to
   tick, so app time is the only clock available.
-- **Use:** `GUISplash` stores the value (`elapsedAppTimeUS()`), and the image is still static. An animation
-  needs only to feed that value to the draw or shader code in `GUISplash::render()`.
-- **Cost:** the call adds one clock read and one store per frame and allocates nothing.
+- **Use:** `GUISplash` stores the value (`elapsedAppTimeUS()`) and feeds it to `SplashPulseMultiplier()`.
+- **Pulse:** the splash brightness follows a raised cosine, 1 at time zero, `1 - amplitude` at half a period and
+  back to 1 after a full period, so the image is never brighter than the source and the pulse starts and ends
+  on the unmodified logo. The result goes to the `multiplier` push constant of the existing `fbPreview` fragment
+  shader (applied after linearisation); no shader changed. On a screen that does not encode to sRGB the shader skips
+  linearisation and the multiplier scales sRGB-encoded values, so `SplashPulseMultiplier()` raises it to 1/2.2 there
+  and both swapchain formats show the same depth. The conversion only runs while the pulse is active. Period and amplitude default to
+  `Config::Startup::SPLASH_PULSE_PERIOD_MS` (1200) and `SPLASH_PULSE_AMPLITUDE` (0.5) in `EngineConfig.h`; a zero
+  period or amplitude keeps the splash static. They are compile-time defaults; the configuration XML has no
+  splash section. The curve is covered by
+  `[splash][pulse]` in `SplashRevealTests.cpp`. A tint colour is not implemented: `fbPreview` has no per-channel
+  multiplier, so a tint needs a new uniform and shader change.
+- **Cost:** the call adds one clock read, one cosine and a push-constant store per frame and allocates nothing.
 - **Progress:** not provided. `Scene::_loadingTasks` counts requests in flight, with no total, so a 0..1
   fraction would be a guess. Add a progress argument next to `elapsedAppTimeUS` once a loader reports a real
   total, and document its semantics (including "unknown") here.
