@@ -5,6 +5,7 @@
 #include "Physics/Headers/PhysicsRayQueryScratch.h"
 #include "Physics/Headers/PhysicsSceneSettings.h"
 #include "Physics/Headers/PhysicsFluidSettings.h"
+#include "Physics/Headers/PhysicsCharacterSettings.h"
 
 namespace Divide
 {
@@ -178,6 +179,114 @@ namespace Divide
         /// Adds one water volume and one 1 m dynamic (or kinematic) box at _bodyStart, runs _ticks backend steps (and the optional
         /// surface-raise phase), then removes both
         [[nodiscard]] static WaterProbe probeWaterVolume(PhysicsJolt& backend, const WaterProbeSetup& setup);
+
+        struct CharacterProbeBox
+        {
+            float3 _center{};
+            float3 _halfExtents{ 0.5f, 0.5f, 0.5f };
+            /// A non-dynamic box with a velocity is kinematic and moved by it every tick
+            float3 _velocity{};
+            /// Slope rising towards +Z, in degrees (a rotation about the world X axis)
+            F32 _pitchDegrees = 0.f;
+            bool _dynamic = false;
+        };
+
+        struct CharacterProbeSetup
+        {
+            vector<CharacterProbeBox> _boxes;
+            PhysicsCharacterSettings _settings{};
+            /// Applied through the frame-start settings sync after _ticks when _changeSettings is set
+            PhysicsCharacterSettings _changedSettings{};
+            PhysicsFluidSettings _fluid{};
+            float3 _start{};
+            /// Horizontal velocity set every tick, as game code would; the vertical part is left to the controller
+            float3 _walkVelocity{};
+            float3 _waterMin{};
+            float3 _waterMax{};
+            /// Given to the pose sync after _ticks when _teleport is set
+            float3 _teleportTo{};
+            U64 _tickUS = 33'333u;
+            /// Vertical velocity set before the first tick when above zero
+            F32 _jumpSpeed = 0.f;
+            U32 _ticks = 60u;
+            /// Ticks run after a teleport or settings change
+            U32 _ticksAfterChange = 0u;
+            bool _changeSettings = false;
+            bool _teleport = false;
+            bool _water = false;
+            bool _nodeBackedQuery = false;
+            /// The character gets a stand-in scene node: pose sync before and write-back after every tick
+            bool _sceneNode = false;
+            /// With _sceneNode, the node is a child of the first kinematic box and moves with it
+            bool _parentedToKinematicBox = false;
+            /// Yaw of the character's node, given to the character when it is created and to the stand-in scene node
+            F32 _nodeYawDegrees = 0.f;
+            /// Kinematic boxes move only from this tick up to (excluding) _platformMoveUntilTick and are held still otherwise
+            U32 _platformMoveFromTick = 0u;
+            U32 _platformMoveUntilTick = U32_MAX;
+            /// After the settings change, destroys and recreates the character as a deactivated and reactivated scene would
+            bool _recreateAfterChange = false;
+            /// With _recreateAfterChange, removes the last box first
+            bool _removeLastBoxBeforeRecreate = false;
+            /// With _sceneNode, the parent is shifted by this between a step's start and its write-back on tick _parentShiftTick
+            float3 _parentShift{};
+            U32 _parentShiftTick = U32_MAX;
+        };
+
+        struct CharacterProbe
+        {
+            /// The controller component's editor fields, in registration order
+            vector<string> _editorFieldNames;
+            float3 _finalPosition{};
+            float3 _finalVelocity{};
+            /// World position of the stand-in scene node at the end
+            float3 _nodeWorldPosition{};
+            /// Highest vertical velocity the controller published on any tick
+            F32 _maxPublishedVerticalVelocity = 0.f;
+            /// The first dynamic box
+            float3 _dynamicBoxStart{};
+            float3 _dynamicBoxEnd{};
+            /// The first kinematic box
+            float3 _kinematicBoxEnd{};
+            F32 _maxHeight = 0.f;
+            F32 _submergedFraction = 0.f;
+            /// Height of the first hit of a ray cast straight down onto the character from 20 m above it
+            F32 _rayHitHeight = 0.f;
+            /// Ticks after which the character stood on nothing
+            U32 _ticksUnsupported = 0u;
+            /// Bodies added by the character, and bodies left after it was destroyed relative to before it existed
+            I32 _bodiesAdded = 0;
+            I32 _bodiesLeftBehind = 0;
+            U32 _charactersCounted = 0u;
+            /// Teleports caused by the stand-in scene node's pose
+            U32 _nodeTeleports = 0u;
+            I64 _queryNodeGUID = -1;
+            I64 _queryHitGUID = -1;
+            CharacterGroundState _groundState = CharacterGroundState::COUNT;
+            /// The downward ray's first hit resolved to the character
+            bool _rayHitsCharacter = false;
+            bool _publicRayQueryExecuted = false;
+            bool _teleported = false;
+            bool _shapeChangeRejected = false;
+            bool _valid = false;
+        };
+
+        /// Adds static (or dynamic) boxes and an optional water volume, creates a character at _start through the backend's
+        /// character path without a scene node, runs _ticks backend steps with the walk velocity, then removes everything
+        [[nodiscard]] static CharacterProbe probeCharacter(PhysicsJolt& backend, const CharacterProbeSetup& setup);
+
+        struct CharacterHierarchyProbe
+        {
+            float3 _childFeet{};
+            float3 _childNodeWorld{};
+            float3 _parentFeet{};
+            U32 _childNodeTeleports = 0u;
+            bool _valid = false;
+        };
+
+        /// Two characters on flat ground whose stand-in nodes form a parent and child; the child is created first, so it is
+        /// updated first. The parent walks along +X and the child stands still under it.
+        [[nodiscard]] static CharacterHierarchyProbe probeCharacterHierarchy(PhysicsJolt& backend, U32 ticks);
 
     private:
         [[nodiscard]] static bool driveTerrainTickPose(PhysicsJolt& backend,
