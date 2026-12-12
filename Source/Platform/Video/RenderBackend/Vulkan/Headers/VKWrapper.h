@@ -215,6 +215,13 @@ private:
 public:
     struct DepthFormatInformation
     {
+        [[nodiscard]] static constexpr bool SupportsSampledDepthStencil( const VkFormatFeatureFlags features ) noexcept
+        {
+            constexpr VkFormatFeatureFlags requiredFeatures = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT |
+                                                               VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+            return ( features & requiredFeatures ) == requiredFeatures;
+        }
+
         bool _d24s8Supported{false};
         bool _d32s8Supported{false};
         bool _d24x8Supported{false};
