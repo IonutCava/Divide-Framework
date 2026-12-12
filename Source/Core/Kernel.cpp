@@ -585,7 +585,8 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         Attorney::AllocationTrackerKernel::MarkMinimizedWhileArmed();
 #endif
         idle(false, 0u, evt._time._app._deltaTimeUS );
-        SDLEventManager::pollEvents();
+        // Nothing is drawn while minimised: wait for the next window event instead of spinning the loop
+        SDLEventManager::waitForEvents( Config::Window::MINIMIZED_EVENT_WAIT_MS );
         return true;
     }
 
