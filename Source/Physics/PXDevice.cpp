@@ -146,6 +146,12 @@ namespace Divide
         return _api->supportsRigidActor( node );
     }
 
+    PhysicsCharacter* PXDevice::createCharacter( SceneGraphNode* node, CharacterControllerComponent& parentComp )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
+        return _api->createCharacter( node, parentComp );
+    }
+
     PhysicsBodyCounts PXDevice::bodyCounts() const
     {
         return _api->bodyCounts();
