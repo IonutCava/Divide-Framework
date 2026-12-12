@@ -985,6 +985,13 @@ namespace Divide
             return false;
         }
 
+        // A failed frame can skip the main-window flush. Reuse its write slot without publishing it.
+        if ( _performanceQueriesActive ) [[unlikely]]
+        {
+            endPerformanceQueries();
+            _performanceQueriesEnded = false;
+        }
+
         auto& contextFences = _uniformContextFences[GFXDevice::FrameCount() % Config::MAX_FRAMES_IN_FLIGHT];
         for ( gl46core::GLsync& fence : contextFences )
         {

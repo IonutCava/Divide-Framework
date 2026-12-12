@@ -738,12 +738,11 @@ namespace Divide
 
         platform_io.Platform_OnChangedViewport = []( ImGuiViewport* viewport )
         {
-            if ( ImGuiViewportData* data = (ImGuiViewportData*)viewport->PlatformUserData )
+            if ( viewport == ImGui::GetMainViewport() && viewport->DpiScale > 0.f )
             {
-                Editor& editor = data->_window->context().editor();
-                if ( viewport->DpiScale > 0.f && viewport->DpiScale != editor._monitorDPIScale )
+                if ( const auto* data = static_cast<ImGuiViewportData*>( viewport->PlatformUserData ) )
                 {
-                    editor._queuedDPIValue = viewport->DpiScale;
+                    data->_window->context().editor()._queuedDPIValue = viewport->DpiScale;
                 }
             }
         };

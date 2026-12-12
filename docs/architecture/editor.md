@@ -40,7 +40,9 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   it includes waits for presentation, the frame cap and the GPU. `GPU` is the
   render backend's most recent completed frame timing. OpenGL runs its
   nonblocking elapsed-time query independently of detailed performance
-  statistics. Pending samples retain the last reading. The colours show which
+  statistics. Pending samples retain the last reading. If a frame misses its
+  main-window flush, the next frame discards the unfinished query rather than
+  reporting a duration across both frames. The colours show which
   measurements cross the budget. CPU elapsed time alone cannot distinguish CPU work
   from a wait. Each number is right-aligned in a slot sized from the widest digit.
 - When the main window is windowed without an operating system title bar it also
@@ -94,8 +96,8 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
   too narrow. `Editor.xml` stores it as `uiScalePercent`; missing or out-of-range values
   clamp to the range (default 100), and valid non-preset percentages display as-is.
   Options Defaults reset it; Cancel undoes it.
-  Monitor DPI changes (`Platform_OnChangedViewport`) are queued and applied before
-  the next frame.
+  Only the main viewport queues monitor DPI changes (`Platform_OnChangedViewport`)
+  for the next frame. Detached panels share that scale and cannot override it.
 - `Util::ThemeColours` provides accent, playing (green), paused (amber) and
   danger (red) colours with separate shades for light and dark surfaces.
 - Dialog buttons use `Util::CancelButton` (red: Cancel, No) and `Util::ConfirmButton`
