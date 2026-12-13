@@ -1235,7 +1235,9 @@ Fdez-Agüera 2019: single-scattered specular from the prefiltered radiance, and
 the energy single scattering loses on rough surfaces returned through the
 irradiance term. Do not add `getIBLAmbient` on top of probe lighting. The flat
 ambient colour is the stand-in for bounced light only where no probe data
-applies: under world-AO cover and when IBL is compiled out.
+applies: under world-AO cover and when IBL is compiled out. `FLAT` materials
+take no indirect light at all, so they look the same under cover and in the
+open.
 
 The sky probe holds the sky alone. Nothing bounces light off scene geometry
 (no GI), so surfaces facing the ground receive the sky's below-horizon colour

@@ -1606,6 +1606,29 @@ namespace Divide
         return properties().occlusion();
     }
 
+    bool Material::textureReplacesFactor( const TextureSlot slot ) const noexcept
+    {
+        const TextureInfo& info = _textures[to_base( slot )];
+        if ( info._ptr == INVALID_HANDLE<Texture> || info._operation == TextureOperation::NONE )
+        {
+            return false;
+        }
+
+        switch ( slot )
+        {
+            // getTextureOMR: a separate texture overwrites the factor, a packed one scales it
+            case TextureSlot::METALNESS:
+            case TextureSlot::ROUGHNESS: return !properties().usePackedOMR();
+            case TextureSlot::OCCLUSION: return true;
+            // getSpecular applies the texture operation to the factor
+            case TextureSlot::SPECULAR: return info._operation == TextureOperation::REPLACE;
+            // Emissive multiplies its texture, and base colour alpha can still drive translucency under REPLACE
+            default: break;
+        }
+
+        return false;
+    }
+
     void Material::getData( const U32 bestProbeID, NodeMaterialData& dataOut )
     {
         const FColour3& specColour = properties().specular();

@@ -153,7 +153,12 @@ vec3 getIBLAmbient(in PBRMaterial material)
     return dvd_AmbientColour.rgb * material._diffuseColour * getIndirectOcclusion(material);
 }
 
-#if !defined(NO_ENV_MAPPING) && !defined(NO_IBL)
+#if defined(SHADING_MODE_FLAT)
+
+// Unlit: FLAT takes no indirect light, whether or not probes, world AO or IBL apply.
+#define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) vec3(0.f)
+
+#elif !defined(NO_ENV_MAPPING) && !defined(NO_IBL)
 vec4 getReflectionLookup(in float roughness, in vec3 viewDirectionWV, in vec3 normalWV, in vec3 positionW, in uint probeID)
 {
     return vec4(GetCubeReflectionDirection(viewDirectionWV, normalWV, positionW, probeID, roughness), float(probeID));
@@ -196,21 +201,17 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
         return getIBLAmbient(material);
     }
 
-#if defined(SHADING_MODE_FLAT)
-    return vec3(0.f);
-#else //SHADING_MODE_FLAT
     const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
     const vec3 irradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
     return irradiance * material._diffuseColour * getIndirectOcclusion(material);
-#endif //SHADING_MODE_FLAT
 }
 
 #endif //SHADING_MODE_PBR
 
-#else //!NO_ENV_MAPPING && !NO_IBL
+#else //NO_ENV_MAPPING || NO_IBL
 
 #define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) getIBLAmbient(M)
 
-#endif //!NO_ENV_MAPPING && !NO_IBL
+#endif //SHADING_MODE_FLAT
 
 #endif //_IMAGE_BASED_LIGHTING_FRAG_

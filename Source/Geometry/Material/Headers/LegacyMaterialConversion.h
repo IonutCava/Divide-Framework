@@ -44,12 +44,26 @@ namespace Divide::LegacyMaterial
     constexpr const char* BLINN_PHONG_NAME = "BLINN_PHONG";
     /// Assimp's ASE loader multiplies the file's *MATERIAL_SHINE by this.
     constexpr F32 ASSIMP_ASE_SHININESS_SCALE = 15.f;
+    /// 3ds Max writes *MATERIAL_SHINE as a glossiness in [0, 1], and its Blinn shader uses the exponent 2^(10 * glossiness).
+    constexpr F32 MAX_GLOSSINESS_EXPONENT_SCALE = 10.f;
 
     /// A Blinn-Phong lobe of exponent n has the width of a GGX lobe with alpha = sqrt(2 / (n + 2)).
     /// Roughness is perceptual (alpha = roughness^2), hence the fourth root.
     [[nodiscard]] inline F32 BlinnPhongExponentToRoughness( const F32 exponent ) noexcept
     {
         return std::pow( 2.f / (std::max( exponent, 0.f ) + 2.f), 0.25f );
+    }
+
+    /// AC3D writes the exponent itself, which is above 1 in practice; 3ds Max writes a glossiness in [0, 1].
+    /// A zero stays zero, so a missing highlight still converts to a fully rough surface.
+    [[nodiscard]] inline F32 AseShininessToExponent( const F32 assimpShininess ) noexcept
+    {
+        const F32 fileValue = std::max( assimpShininess / ASSIMP_ASE_SHININESS_SCALE, 0.f );
+        if ( fileValue > 0.f && fileValue <= 1.f )
+        {
+            return std::exp2( MAX_GLOSSINESS_EXPONENT_SCALE * fileValue );
+        }
+        return fileValue;
     }
 
     [[nodiscard]] constexpr F32 SavedShininessToExponent( const F32 savedShininess ) noexcept

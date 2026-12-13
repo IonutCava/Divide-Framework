@@ -241,6 +241,79 @@ namespace Divide
         CHECK( firstMaterialRoughness( "Rifle2.ase", GeometryFormat::ASE ) == Catch::Approx( expected ).margin( 1e-4f ) );
     }
 
+    TEST_CASE( "Every Assimp shading model has a shading mode, and only legacy models convert", "[mesh_import][materials]" )
+    {
+        for ( I32 model = aiShadingMode_Flat; model <= aiShadingMode_PBR_BRDF; ++model )
+        {
+            CAPTURE( model );
+            ShadingMode mode = ShadingMode::COUNT;
+            REQUIRE( DVDConverter::detail::AssimpShadingMode( model, mode ) );
+            switch ( model )
+            {
+                case aiShadingMode_Flat:
+                case aiShadingMode_NoShading:
+                    CHECK( mode == ShadingMode::FLAT );
+                    CHECK_FALSE( DVDConverter::detail::IsLegacyShadingModel( model ) );
+                    break;
+                case aiShadingMode_Toon:
+                    CHECK( mode == ShadingMode::TOON );
+                    CHECK_FALSE( DVDConverter::detail::IsLegacyShadingModel( model ) );
+                    break;
+                case aiShadingMode_PBR_BRDF:
+                    CHECK( mode == ShadingMode::PBR_MR );
+                    CHECK_FALSE( DVDConverter::detail::IsLegacyShadingModel( model ) );
+                    break;
+                default:
+                    CHECK( mode == ShadingMode::PBR_MR );
+                    CHECK( DVDConverter::detail::IsLegacyShadingModel( model ) );
+                    break;
+            }
+        }
+
+        ShadingMode unknown = ShadingMode::COUNT;
+        CHECK_FALSE( DVDConverter::detail::AssimpShadingMode( aiShadingMode_PBR_BRDF + 1, unknown ) );
+        CHECK_FALSE( DVDConverter::detail::IsLegacyShadingModel( aiShadingMode_PBR_BRDF + 1 ) );
+    }
+
+    TEST_CASE( "Legacy shininess reaches the conversion as the exponent for every format, rescaled only for ASE", "[mesh_import][materials]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ConsoleScope console{};
+
+        const auto importedRoughness = []( const I32 shadingModel, const F32 shininess, const GeometryFormat format )
+        {
+            aiScene scene;
+            scene.mNumMaterials = 1u;
+            scene.mMaterials = new aiMaterial*[1u];
+            scene.mMaterials[0] = new aiMaterial();
+            const aiColor3D white{ 1.f, 1.f, 1.f };
+            scene.mMaterials[0]->AddProperty( &shadingModel, 1, AI_MATKEY_SHADING_MODEL );
+            scene.mMaterials[0]->AddProperty( &white, 1, AI_MATKEY_COLOR_SPECULAR );
+            scene.mMaterials[0]->AddProperty( &shininess, 1, AI_MATKEY_SHININESS );
+
+            Import::MaterialData material;
+            DVDConverter::detail::LoadSubMeshMaterial( material, &scene, ResourcePath{}, 0u, Str<128>{ "synthetic" }, format, true );
+            CHECK( material.shadingMode() == ShadingMode::PBR_MR );
+            CHECK( material.metallic() == Catch::Approx( 0.f ) );
+            return material.roughness();
+        };
+
+        const F32 expected = LegacyMaterial::BlinnPhongExponentToRoughness( 64.f );
+        for ( U8 format = 0u; format < to_U8( GeometryFormat::COUNT ); ++format )
+        {
+            CAPTURE( format );
+            const GeometryFormat geometryFormat = static_cast<GeometryFormat>( format );
+            const F32 shininess = geometryFormat == GeometryFormat::ASE ? 64.f * LegacyMaterial::ASSIMP_ASE_SHININESS_SCALE : 64.f;
+            CHECK( importedRoughness( aiShadingMode_Phong, shininess, geometryFormat ) == Catch::Approx( expected ) );
+            CHECK( importedRoughness( aiShadingMode_Blinn, shininess, geometryFormat ) == Catch::Approx( expected ) );
+        }
+
+        // A Max-exported ASE glossiness of 0.5 is the Blinn exponent 2^5.
+        CHECK( importedRoughness( aiShadingMode_Blinn, 0.5f * LegacyMaterial::ASSIMP_ASE_SHININESS_SCALE, GeometryFormat::ASE ) ==
+               Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 32.f ) ) );
+    }
+
     TEST_CASE( "Character import normalization grounds bind and animated poses at the intended sizes", "[mesh_import][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();

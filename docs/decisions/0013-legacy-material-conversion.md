@@ -43,9 +43,14 @@ trees and terrain), so no exposure or light intensity suited both.
      written as perceptual roughness (`alpha = roughness²`). Assimp stores the
      exponent in `AI_MATKEY_SHININESS`. Its ASE loader multiplies
      `*MATERIAL_SHINE` by 15, so the importer divides that back out
-     (`LegacyMaterial::ASSIMP_ASE_SHININESS_SCALE`) and treats the file value
-     as the exponent, which is what AC3D-exported ASE files such as
-     `assets/models/Rifle2.ase` store. Its 3DS loader yields the glossiness
+     (`LegacyMaterial::AseShininessToExponent`). A file value above 1 is the
+     exponent itself, which is what AC3D-exported ASE files such as
+     `assets/models/Rifle2.ase` store. 3ds Max writes a glossiness `g` in
+     [0, 1] instead, and its Blinn shader uses the exponent `2^(10 g)`, so a
+     file value in (0, 1] converts that way; reading it as the exponent would
+     make every Max-exported ASE nearly fully rough. Zero stays zero. The
+     repository has no Max-exported ASE content to validate the mapping
+     against. Its 3DS loader yields the glossiness
      percentage (0–100), which is used as the exponent unchanged; the
      repository has no 3DS content to validate that against;
    - the specular intensity `k` (the brightest channel of the specular colour
@@ -78,7 +83,11 @@ trees and terrain), so no exposure or light intensity suited both.
    `LegacyMaterial::SavedShininessToExponent` and the same peak matching,
    including the saved specular map's mean. The old importer saved a black
    specular colour whenever a specular map was present, so a black colour with
-   a map counts as white. The old importer also scaled the exponent per format
+   a map counts as white. A black colour without a map had no highlight, so a
+   node that saved a `<roughness>` keeps its saved roughness and metallic:
+   engine-owned nodes (water, sky) saved tuned values this way, and imported
+   meshes saved roughness 1, which the conversion would produce anyway. Without
+   a saved roughness, no highlight converts to roughness 1. The old importer also scaled the exponent per format
    before saving (×10 for FBX, ASE and 3DS; 0–511 remapped to 0–1000 for
    Collada; a fixed 1 for other formats except OBJ), and node XML does not
    record the format, so saved non-OBJ materials can convert glossier than a

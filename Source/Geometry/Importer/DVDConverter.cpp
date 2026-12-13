@@ -192,6 +192,12 @@ namespace detail
         return wrapMap;
     }
 
+    // Converted to metallic-roughness (decision 0013)
+    constexpr std::array<I32, 7> LEGACY_SHADING_MODELS{
+        aiShadingMode_Gouraud, aiShadingMode_Phong, aiShadingMode_Blinn, aiShadingMode_OrenNayar,
+        aiShadingMode_Minnaert, aiShadingMode_CookTorrance, aiShadingMode_Fresnel
+    };
+
     static hashMap<U32, ShadingMode> fillShadingModeMap()
     {
         hashMap<U32, ShadingMode> shadingMap;
@@ -200,32 +206,11 @@ namespace detail
         //shadingMap[aiShadingMode_Unlit] = ShadingMode::FLAT; //Alias
         shadingMap[aiShadingMode_Toon] = ShadingMode::TOON;
         shadingMap[aiShadingMode_Flat] = ShadingMode::FLAT;
-        // Legacy models are converted to metallic-roughness (see IsLegacyShadingModel)
-        shadingMap[aiShadingMode_Fresnel] = ShadingMode::PBR_MR;
-        shadingMap[aiShadingMode_CookTorrance] = ShadingMode::PBR_MR;
-        shadingMap[aiShadingMode_Minnaert] = ShadingMode::PBR_MR;
-        shadingMap[aiShadingMode_OrenNayar] = ShadingMode::PBR_MR;
-        shadingMap[aiShadingMode_Blinn] = ShadingMode::PBR_MR;
-        shadingMap[aiShadingMode_Phong] = ShadingMode::PBR_MR;
-        shadingMap[aiShadingMode_Gouraud] = ShadingMode::PBR_MR;
-        return shadingMap;
-    }
-
-    [[nodiscard]] static bool IsLegacyShadingModel(const I32 shadingModel) noexcept
-    {
-        switch (shadingModel)
+        for (const I32 legacyModel : LEGACY_SHADING_MODELS)
         {
-            case aiShadingMode_Fresnel:
-            case aiShadingMode_CookTorrance:
-            case aiShadingMode_Minnaert:
-            case aiShadingMode_OrenNayar:
-            case aiShadingMode_Blinn:
-            case aiShadingMode_Phong:
-            case aiShadingMode_Gouraud: return true;
-            default: break;
+            shadingMap[to_U32(legacyModel)] = ShadingMode::PBR_MR;
         }
-
-        return false;
+        return shadingMap;
     }
 
     static hashMap<U32, TextureOperation> fillTextureOperationMap()
@@ -243,6 +228,23 @@ namespace detail
 
     NO_DESTROY static hashMap<U32, TextureWrap> aiTextureMapModeTable = fillTextureWrapMap();
     NO_DESTROY static hashMap<U32, ShadingMode> aiShadingModeInternalTable = fillShadingModeMap();
+
+    bool IsLegacyShadingModel(const I32 shadingModel) noexcept
+    {
+        return std::ranges::find(LEGACY_SHADING_MODELS, shadingModel) != LEGACY_SHADING_MODELS.cend();
+    }
+
+    bool AssimpShadingMode(const I32 shadingModel, ShadingMode& shadingModeOut) noexcept
+    {
+        const auto it = aiShadingModeInternalTable.find(to_U32(shadingModel));
+        if (it == aiShadingModeInternalTable.cend())
+        {
+            return false;
+        }
+
+        shadingModeOut = it->second;
+        return true;
+    }
     NO_DESTROY static hashMap<U32, TextureOperation> aiTextureOperationTable = fillTextureOperationMap();
 }; //namespace detail
 
@@ -901,12 +903,11 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
 
         I32 shadingModel = 0, flags = 0;
-        if (AI_SUCCESS == aiGetMaterialInteger(mat, AI_MATKEY_SHADING_MODEL, &shadingModel)) {
-            material.shadingMode(detail::aiShadingModeInternalTable[to_U32(shadingModel)]);
-            legacyShading = IsLegacyShadingModel(shadingModel);
-        } else {
-            material.shadingMode(ShadingMode::PBR_MR);
+        ShadingMode shadingMode = ShadingMode::PBR_MR;
+        if (AI_SUCCESS == aiGetMaterialInteger(mat, AI_MATKEY_SHADING_MODEL, &shadingModel) && detail::AssimpShadingMode(shadingModel, shadingMode)) {
+            legacyShading = detail::IsLegacyShadingModel(shadingModel);
         }
+        material.shadingMode(shadingMode);
         if (!legacyShading && material.shadingMode() == ShadingMode::PBR_MR) {
             //From Assimp:
             /** Physically-Based Rendering (PBR) shading using
@@ -998,7 +999,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             aiGetMaterialFloat(mat, AI_MATKEY_SHININESS_STRENGTH, &legacySpecularStrength);
             if (format == GeometryFormat::ASE)
             {
-                legacyExponent /= LegacyMaterial::ASSIMP_ASE_SHININESS_SCALE;
+                legacyExponent = LegacyMaterial::AseShininessToExponent(legacyExponent);
             }
             material.roughness(LegacyMaterial::Roughness(material.specular() * legacySpecularStrength, legacyExponent));
         }
