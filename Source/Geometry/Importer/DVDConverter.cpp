@@ -5,10 +5,12 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Geometry/Material/Headers/LegacyMaterialConversion.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Utility/Headers/ImageTools.h"
 #include "Utility/Headers/Localization.h"
 #include "Utility/Headers/SourceIndex.h"
 
@@ -200,21 +202,24 @@ namespace detail
         return wrapMap;
     }
 
+    // Converted to metallic-roughness (decision 0013)
+    constexpr std::array<I32, 7> LEGACY_SHADING_MODELS{
+        aiShadingMode_Gouraud, aiShadingMode_Phong, aiShadingMode_Blinn, aiShadingMode_OrenNayar,
+        aiShadingMode_Minnaert, aiShadingMode_CookTorrance, aiShadingMode_Fresnel
+    };
+
     static hashMap<U32, ShadingMode> fillShadingModeMap()
     {
         hashMap<U32, ShadingMode> shadingMap;
         shadingMap[aiShadingMode_PBR_BRDF] = ShadingMode::PBR_MR;
-        shadingMap[aiShadingMode_Fresnel] = ShadingMode::BLINN_PHONG;
         shadingMap[aiShadingMode_NoShading] = ShadingMode::FLAT;
         //shadingMap[aiShadingMode_Unlit] = ShadingMode::FLAT; //Alias
-        shadingMap[aiShadingMode_CookTorrance] = ShadingMode::BLINN_PHONG;
-        shadingMap[aiShadingMode_Minnaert] = ShadingMode::BLINN_PHONG;
-        shadingMap[aiShadingMode_OrenNayar] = ShadingMode::BLINN_PHONG;
-        shadingMap[aiShadingMode_Toon] = ShadingMode::BLINN_PHONG;
-        shadingMap[aiShadingMode_Blinn] = ShadingMode::BLINN_PHONG;
-        shadingMap[aiShadingMode_Phong] = ShadingMode::BLINN_PHONG;
-        shadingMap[aiShadingMode_Gouraud] = ShadingMode::BLINN_PHONG;
+        shadingMap[aiShadingMode_Toon] = ShadingMode::TOON;
         shadingMap[aiShadingMode_Flat] = ShadingMode::FLAT;
+        for (const I32 legacyModel : LEGACY_SHADING_MODELS)
+        {
+            shadingMap[to_U32(legacyModel)] = ShadingMode::PBR_MR;
+        }
         return shadingMap;
     }
 
@@ -233,6 +238,23 @@ namespace detail
 
     NO_DESTROY static hashMap<U32, TextureWrap> aiTextureMapModeTable = fillTextureWrapMap();
     NO_DESTROY static hashMap<U32, ShadingMode> aiShadingModeInternalTable = fillShadingModeMap();
+
+    bool IsLegacyShadingModel(const I32 shadingModel) noexcept
+    {
+        return std::ranges::find(LEGACY_SHADING_MODELS, shadingModel) != LEGACY_SHADING_MODELS.cend();
+    }
+
+    bool AssimpShadingMode(const I32 shadingModel, ShadingMode& shadingModeOut) noexcept
+    {
+        const auto it = aiShadingModeInternalTable.find(to_U32(shadingModel));
+        if (it == aiShadingModeInternalTable.cend())
+        {
+            return false;
+        }
+
+        shadingModeOut = it->second;
+        return true;
+    }
     NO_DESTROY static hashMap<U32, TextureOperation> aiTextureOperationTable = fillTextureOperationMap();
 }; //namespace detail
 
@@ -521,6 +543,45 @@ U32 PopulateNodeData(aiNode* node, MeshNodeData& target, const aiMatrix4x4& axis
     return numChildren + node->mNumChildren;
 }
 
+U32 ConfigureImporter(Assimp::Importer& importer)
+{
+    importer.SetPropertyInteger(AI_CONFIG_PP_SBP_REMOVE, g_removeLinesAndPoints ? aiPrimitiveType_LINE | aiPrimitiveType_POINT : 0);
+    //importer.SetPropertyInteger(AI_CONFIG_IMPORT_FBX_SEARCH_EMBEDDED_TEXTURES, 1);
+    importer.SetPropertyInteger(AI_CONFIG_PP_FD_REMOVE, 1);
+    importer.SetPropertyInteger(AI_CONFIG_IMPORT_TER_MAKE_UVS, 1);
+    importer.SetPropertyInteger(AI_CONFIG_GLOB_MEASURE_TIME, 1);
+    importer.SetPropertyInteger(AI_CONFIG_PP_LBW_MAX_WEIGHTS, 4);
+    importer.SetPropertyFloat(AI_CONFIG_PP_GSN_MAX_SMOOTHING_ANGLE, 80.0f);
+
+    constexpr auto assimpFlag = []( const aiPostProcessSteps step ) noexcept -> U32
+    {
+        return static_cast<U32>( step );
+    };
+
+    // GenBoundingBoxes sets bit 31, so convert each flag before combining to avoid a signed mask on MSVC.
+    constexpr U32 ppSteps = assimpFlag( aiProcess_GlobalScale ) |
+                            assimpFlag( aiProcess_CalcTangentSpace ) |
+                            assimpFlag( aiProcess_JoinIdenticalVertices ) |
+                            assimpFlag( aiProcess_ImproveCacheLocality ) |
+                            assimpFlag( aiProcess_GenSmoothNormals ) |
+                            assimpFlag( aiProcess_LimitBoneWeights ) |
+                            assimpFlag( aiProcess_RemoveRedundantMaterials ) |
+                             //assimpFlag( aiProcess_FixInfacingNormals ) | // Causes issues with backfaces inside the Sponza Atrium model
+                            assimpFlag( aiProcess_SplitLargeMeshes ) |
+                            assimpFlag( aiProcess_FindInstances ) |
+                            assimpFlag( aiProcess_Triangulate ) |
+                            assimpFlag( aiProcess_GenUVCoords ) |
+                            assimpFlag( aiProcess_SortByPType ) |
+                            assimpFlag( aiProcess_FindDegenerates ) |
+                            assimpFlag( aiProcess_FindInvalidData ) |
+                            ( Config::Build::IS_DEBUG_BUILD ? assimpFlag( aiProcess_ValidateDataStructure ) : 0u ) |
+                            assimpFlag( aiProcess_OptimizeMeshes ) |
+                            assimpFlag( aiProcess_GenBoundingBoxes ) |
+                            assimpFlag( aiProcess_TransformUVCoords );// Preprocess UV transformations (scaling, translation ...)
+
+    return ppSteps;
+}
+
 bool Load(PlatformContext& context, Import::ImportData& target)
 {
     const ResourcePath& filePath = target.modelPath();
@@ -530,37 +591,10 @@ bool Load(PlatformContext& context, Import::ImportData& target)
     auto recordingIO = std::make_unique<RecordingIOSystem>( filePath );
     RecordingIOSystem* recorder = recordingIO.get();
     importer.SetIOHandler( recordingIO.release() );
-
-    importer.SetPropertyInteger(AI_CONFIG_PP_SBP_REMOVE, g_removeLinesAndPoints ? aiPrimitiveType_LINE | aiPrimitiveType_POINT : 0);
-    //importer.SetPropertyInteger(AI_CONFIG_IMPORT_FBX_SEARCH_EMBEDDED_TEXTURES, 1);
-    importer.SetPropertyInteger(AI_CONFIG_PP_FD_REMOVE, 1);
-    importer.SetPropertyInteger(AI_CONFIG_IMPORT_TER_MAKE_UVS, 1);
-    importer.SetPropertyInteger(AI_CONFIG_GLOB_MEASURE_TIME, 1);
-    importer.SetPropertyInteger(AI_CONFIG_PP_LBW_MAX_WEIGHTS, 4);
-    importer.SetPropertyFloat(AI_CONFIG_PP_GSN_MAX_SMOOTHING_ANGLE, 80.0f);
-
-    constexpr auto ppSteps = aiProcess_GlobalScale |
-                             aiProcess_CalcTangentSpace |
-                             aiProcess_JoinIdenticalVertices |
-                             aiProcess_ImproveCacheLocality |
-                             aiProcess_GenSmoothNormals |
-                             aiProcess_LimitBoneWeights |
-                             aiProcess_RemoveRedundantMaterials |
-                              //aiProcess_FixInfacingNormals | // Causes issues with backfaces inside the Sponza Atrium model
-                             aiProcess_SplitLargeMeshes |
-                             aiProcess_FindInstances |
-                             aiProcess_Triangulate |
-                             aiProcess_GenUVCoords |
-                             aiProcess_SortByPType |
-                             aiProcess_FindDegenerates |
-                             aiProcess_FindInvalidData |
-                             (Config::Build::IS_DEBUG_BUILD ? aiProcess_ValidateDataStructure : 0) |
-                             aiProcess_OptimizeMeshes |
-                             aiProcess_GenBoundingBoxes |
-                             aiProcess_TransformUVCoords;// Preprocess UV transformations (scaling, translation ...)
+    const U32 ppSteps = ConfigureImporter(importer);
 
     const string modelPath = (filePath / fileName).string();
-    const aiScene* aiScenePointer = importer.ReadFile( modelPath.c_str(), to_U32(ppSteps) );
+    const aiScene* aiScenePointer = importer.ReadFile( modelPath.c_str(), ppSteps );
 #if defined(ENABLE_UNIT_TESTING)
     if ( g_dvdPostImportReopenArmed )
     {
@@ -1054,6 +1088,65 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
     subMeshData._vertices = MOV( fetchOrderedVertices );
 }
 
+[[nodiscard]] static bool FindTextureFile(const aiString& name, const ResourcePath& modelDirectoryName, ResourcePath& filePathOut, string& fileNameOut, vector<ResourcePath>* missedProbesOut = nullptr)
+{
+    constexpr const char* g_backupImageExtensions[] =
+    {
+        "png", "jpg", "jpeg", "tga", "dds"
+    };
+
+    string fileName(name.C_Str());
+    std::replace(fileName.begin(), fileName.end(), '\\', '/');
+    const size_t separator = fileName.rfind('/');
+    const size_t extension = fileName.rfind('.');
+    for (size_t i = 0; i < fileName.size(); ++i)
+    {
+        const bool inDirectory = separator != string::npos && i < separator;
+        char& c = fileName[i];
+        const bool inExtension = i >= extension && (separator == string::npos || extension > separator);
+        if ((inDirectory || inExtension) && c >= 'A' && c <= 'Z')
+        {
+            c += 'a' - 'A';
+        }
+    }
+    const string primaryName = fileName;
+    const string stem = stripExtension( primaryName );
+
+    const auto tryProbe = [&]( const ResourcePath& root, const string& candidate ) -> bool
+    {
+        if ( fileExists( root / candidate ) )
+        {
+            const ResourcePath found = root / candidate;
+            filePathOut = ResourcePath{ found.fileSystemPath().parent_path().generic_string() };
+            fileNameOut = found.fileSystemPath().filename().string().c_str();
+            return true;
+        }
+        if ( missedProbesOut != nullptr )
+        {
+            missedProbesOut->push_back( root / candidate );
+        }
+        return false;
+    };
+    const auto tryRoot = [&]( const ResourcePath& root ) -> bool
+    {
+        if ( tryProbe( root, primaryName ) )
+        {
+            return true;
+        }
+        for ( const char* ext : g_backupImageExtensions )
+        {
+            const string candidate = stem + "." + ext;
+            if ( candidate != primaryName && tryProbe( root, candidate ) )
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    return tryRoot( Paths::g_texturesLocation ) || tryRoot( Paths::g_texturesLocation / modelDirectoryName );
+}
+
 void LoadSubMeshMaterial(Import::MaterialData& material,
                          const aiScene* source,
                          const ResourcePath& modelDirectoryName,
@@ -1067,8 +1160,8 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
     const aiMaterial* mat = source->mMaterials[materialIndex];
 
     // ------------------------------- Part 1: Material properties --------------------------------------------
-    { // Load shading mode
-        // The default shading model should be set to the classic SpecGloss Phong
+    bool legacyShading = true;
+    { // Load shading mode. A material without a shading model is legacy content
         aiString matName;
         if (AI_SUCCESS == mat->Get(AI_MATKEY_NAME, matName)) {
             material.name(matName.C_Str());
@@ -1077,12 +1170,12 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
 
         I32 shadingModel = 0, flags = 0;
-        if (AI_SUCCESS == aiGetMaterialInteger(mat, AI_MATKEY_SHADING_MODEL, &shadingModel)) {
-            material.shadingMode(detail::aiShadingModeInternalTable[to_U32(shadingModel)]);
-        } else {
-            material.shadingMode(ShadingMode::BLINN_PHONG);
+        ShadingMode shadingMode = ShadingMode::PBR_MR;
+        if (AI_SUCCESS == aiGetMaterialInteger(mat, AI_MATKEY_SHADING_MODEL, &shadingModel) && detail::AssimpShadingMode(shadingModel, shadingMode)) {
+            legacyShading = detail::IsLegacyShadingModel(shadingModel);
         }
-        if (material.shadingMode() == ShadingMode::PBR_MR) {
+        material.shadingMode(shadingMode);
+        if (!legacyShading && material.shadingMode() == ShadingMode::PBR_MR) {
             //From Assimp:
             /** Physically-Based Rendering (PBR) shading using
             * Bidirectional scattering/reflectance distribution function (BSDF/BRDF)
@@ -1139,41 +1232,10 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     }
 
-    { // Load specular colour
-        F32 specShininess = 0.f;
-        if (AI_SUCCESS == aiGetMaterialFloat(mat, AI_MATKEY_SHININESS, &specShininess)) {
-            // Adjust shininess range here so that it always maps to the range [0,1000]
-            if (format == GeometryFormat::_3DS ||
-                format == GeometryFormat::ASE ||
-                format == GeometryFormat::FBX )
-            {
-                specShininess *= 10.f; // percentage (0-100%)
-            }
-            else if (format == GeometryFormat::OBJ)
-            {
-                NOP(); // 0...1000.f
-            }
-            else if (format == GeometryFormat::DAE)
-            {
-                REMAP(specShininess, 0.f, 511.f, 0.f, 1000.f); // 0.f ...511.f
-            }
-            else
-            {
-                specShininess = 1.f; // not supported. 0 = gouraud shading. If this ever changes (somehow) we need to handle it.
-            }
-
-            CLAMP(specShininess, 0.f, 1000.f);
-        }
-        // Once the value has been remaped to 0...1000, remap it what we can handle in the engine;
-        specShininess = MAP(specShininess, 0.f, 1000.f, 0.f, Material::MAX_SHININESS);
-
-        F32 specStrength = 1.f;
-        aiGetMaterialFloat(mat, AI_MATKEY_SHININESS_STRENGTH, &specStrength);
-
+    { // Load specular colour: the F0 of specular-glossiness materials
         aiColor4D specular = {1.f, 1.f, 1.f, 1.f};
         aiGetMaterialColor(mat, AI_MATKEY_COLOR_SPECULAR, &specular);
-
-        material.specular({ specular.r * specStrength, specular.g * specStrength, specular.b * specStrength, specShininess });
+        material.specular({ specular.r, specular.g, specular.b });
     }
     { // Load emissive colour
         material.emissive(FColour3(0.f, 0.f, 0.f));
@@ -1191,28 +1253,39 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             //material.ambient(FColour3(ambient.r, ambient.g, ambient.b));
         }
     }
+    // Assimp stores the Phong exponent in AI_MATKEY_SHININESS, except that its ASE loader multiplies the file's value.
+    // A missing exponent converts to a fully rough surface.
+    F32 legacyExponent = 0.f, legacySpecularStrength = 1.f;
     { // Load metallic & roughness
         material.metallic(0.f);
         material.roughness(1.f);
 
-        F32 roughness = 0.f, metallic = 0.f;
-        // Load metallic
-        if (AI_SUCCESS == aiGetMaterialFloat(mat, AI_MATKEY_METALLIC_FACTOR, &metallic)) {
-            material.metallic(metallic);
+        if (legacyShading)
+        {
+            aiGetMaterialFloat(mat, AI_MATKEY_SHININESS, &legacyExponent);
+            aiGetMaterialFloat(mat, AI_MATKEY_SHININESS_STRENGTH, &legacySpecularStrength);
+            if (format == GeometryFormat::ASE)
+            {
+                legacyExponent = LegacyMaterial::AseShininessToExponent(legacyExponent);
+            }
+            material.roughness(LegacyMaterial::Roughness(material.specular() * legacySpecularStrength, legacyExponent));
         }
-        // Load roughness
-        if (AI_SUCCESS == aiGetMaterialFloat(mat, AI_MATKEY_ROUGHNESS_FACTOR, &roughness)) {
-            material.roughness(roughness);
+        else
+        {
+            F32 roughness = 0.f, metallic = 0.f;
+            if (AI_SUCCESS == aiGetMaterialFloat(mat, AI_MATKEY_METALLIC_FACTOR, &metallic)) {
+                material.metallic(metallic);
+            }
+            if (AI_SUCCESS == aiGetMaterialFloat(mat, AI_MATKEY_ROUGHNESS_FACTOR, &roughness)) {
+                material.roughness(roughness);
+            }
         }
     }
-    { // Load specular & glossiness
-        if (material.shadingMode() == ShadingMode::PBR_SG) {
-            FColour4 specularTemp;
-            specularTemp.rg = {1.f, 1.f};
-            aiGetMaterialFloat(mat, AI_MATKEY_SPECULAR_FACTOR, &specularTemp.r);
-            aiGetMaterialFloat(mat, AI_MATKEY_GLOSSINESS_FACTOR, &specularTemp.g);
-            material.specular(specularTemp);
-        }
+    { // Load specular & glossiness factors
+        Import::MaterialData::SpecularGlossiness specGloss = {1.f, 1.f};
+        aiGetMaterialFloat(mat, AI_MATKEY_SPECULAR_FACTOR, &specGloss.x);
+        aiGetMaterialFloat(mat, AI_MATKEY_GLOSSINESS_FACTOR, &specGloss.y);
+        material.specGloss(specGloss);
     }
     { // Other material properties
         F32 bumpScaling = 0.0f;
@@ -1234,110 +1307,65 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                                  _aiTextureMapMode_Force32Bit,
                                  _aiTextureMapMode_Force32Bit };
 
-    const auto loadTexture = [&material, &modelDirectoryName, sourceDependencies](const TextureSlot usage, TextureOperation texOp, const aiString& name, aiTextureMapMode* wrapMode, const bool srgb = false)
+    // Assimp leaves the operation and wrap modes untouched when a texture does not specify them, so reset them for every lookup
+    const auto getTexture = [&](const aiTextureType type, const U32 index) -> bool
     {
-        DIVIDE_ASSERT(name.length > 0);
-        constexpr const char* g_backupImageExtensions[] =
-        {
-            "png", "jpg", "jpeg", "tga", "dds"
-        };
-        constexpr const char* g_textureDependencyPrefix = "tex:";
+        op = aiTextureOp_Multiply;
+        mode[0] = mode[1] = mode[2] = _aiTextureMapMode_Force32Bit;
+        return AI_SUCCESS == mat->GetTexture(type, index, &tName, &mapping, &uvInd, &blend, &op, mode);
+    };
 
-        ResourcePath filePath = Paths::g_texturesLocation;
-        string fileName(name.C_Str());
-        std::replace(fileName.begin(), fileName.end(), '\\', '/');
-        const size_t separator = fileName.rfind('/');
-        const size_t extension = fileName.rfind('.');
-        for (size_t i = 0; i < fileName.size(); ++i)
+    // Record missed higher-priority probes first, then the selected path (or every miss when none resolve),
+    // so creating a preferred name later invalidates the cook key
+    const auto recordTextureDependencies = [sourceDependencies]( const vector<ResourcePath>& missedProbes, const ResourcePath& selected, const bool found )
+    {
+        if ( sourceDependencies == nullptr )
         {
-            const bool inDirectory = separator != string::npos && i < separator;
-            char& c = fileName[i];
-            const bool inExtension = i >= extension && (separator == string::npos || extension > separator);
-            if ((inDirectory || inExtension) && c >= 'A' && c <= 'Z')
-            {
-                c += 'a' - 'A';
-            }
+            return;
         }
-        const string primaryName = fileName;
-        const string stem = stripExtension( primaryName );
 
-        vector<ResourcePath> missedProbes;
-        bool found = false;
-        const auto tryProbe = [&]( const ResourcePath& candidate ) -> bool
+        constexpr const char* g_textureDependencyPrefix = "tex:";
+        const auto recordTextureDependency = [&]( const ResourcePath& dependencyPath, const bool present )
         {
-            if ( fileExists( candidate ) )
-            {
-                filePath = ResourcePath{ candidate.fileSystemPath().parent_path().generic_string() };
-                fileName = candidate.fileSystemPath().filename().string().c_str();
-                found = true;
-                return true;
-            }
-            missedProbes.push_back( candidate );
-            return false;
-        };
-        const auto tryRoot = [&]( const ResourcePath& root )
-        {
-            if ( tryProbe( root / primaryName ) )
+            const string entry = string{ g_textureDependencyPrefix } + dependencyPath.string();
+            if ( eastl::find( sourceDependencies->_sourceFiles.begin(), sourceDependencies->_sourceFiles.end(), entry ) != sourceDependencies->_sourceFiles.end() )
             {
                 return;
             }
-            for ( const char* ext : g_backupImageExtensions )
+
+            sourceDependencies->_sourceFiles.push_back( entry );
+            U64 textureHash = 0u;
+            if ( present )
             {
-                const string candidate = stem + "." + ext;
-                if ( candidate == primaryName )
-                {
-                    continue;
-                }
-                if ( tryProbe( root / candidate ) )
-                {
-                    return;
-                }
+                (void)SourceIndex::ContentHash( dependencyPath, textureHash );
+            }
+            // Never seed a zero Assimp snapshot hash from texture deps (preserves open-mismatch invalidate)
+            if ( sourceDependencies->_sourceHash != 0u )
+            {
+                sourceDependencies->_sourceHash =
+                    (sourceDependencies->_sourceHash ^ _ID( entry.c_str() ) ^ textureHash) * prime_64_const;
             }
         };
 
-        tryRoot( Paths::g_texturesLocation );
-        if ( !found )
+        for ( const ResourcePath& missed : missedProbes )
         {
-            tryRoot( Paths::g_texturesLocation / modelDirectoryName );
+            recordTextureDependency( missed, false );
         }
-
-        // Record missed higher-priority probes first, then the selected path (or every miss when none resolve),
-        // so creating a preferred name later invalidates the cook key
-        if ( sourceDependencies != nullptr )
+        if ( found )
         {
-            const auto recordTextureDependency = [&]( const ResourcePath& dependencyPath, const bool present )
-            {
-                const string entry = string{ g_textureDependencyPrefix } + dependencyPath.string();
-                if ( eastl::find( sourceDependencies->_sourceFiles.begin(), sourceDependencies->_sourceFiles.end(), entry ) != sourceDependencies->_sourceFiles.end() )
-                {
-                    return;
-                }
-
-                sourceDependencies->_sourceFiles.push_back( entry );
-                U64 textureHash = 0u;
-                if ( present )
-                {
-                    (void)SourceIndex::ContentHash( dependencyPath, textureHash );
-                }
-                // Never seed a zero Assimp snapshot hash from texture deps (preserves open-mismatch invalidate)
-                if ( sourceDependencies->_sourceHash != 0u )
-                {
-                    sourceDependencies->_sourceHash =
-                        (sourceDependencies->_sourceHash ^ _ID( entry.c_str() ) ^ textureHash) * prime_64_const;
-                }
-            };
-
-            for ( const ResourcePath& missed : missedProbes )
-            {
-                recordTextureDependency( missed, false );
-            }
-            if ( found )
-            {
-                recordTextureDependency( filePath / fileName, true );
-            }
+            recordTextureDependency( selected, true );
         }
+    };
 
-        // if we have a name and an extension
+    const auto loadTexture = [&material, &modelDirectoryName, &recordTextureDependencies](const TextureSlot usage, TextureOperation texOp, const aiString& name, aiTextureMapMode* wrapMode, const bool srgb = false)
+    {
+        DIVIDE_ASSERT(name.length > 0);
+
+        ResourcePath filePath;
+        string fileName;
+        vector<ResourcePath> missedProbes;
+        const bool found = FindTextureFile(name, modelDirectoryName, filePath, fileName, &missedProbes);
+        recordTextureDependencies( missedProbes, filePath / fileName, found );
         if (found)
         {
             Import::TextureEntry& texture = material._textures[to_base(usage)];
@@ -1366,8 +1394,8 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
 
     // ------------------------------- Part 2: PBR or legacy material textures -------------------------------------
     { // Albedo map
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_BASE_COLOR, 0, &tName, &mapping, &uvInd, &blend, &op, mode) ||
-            AI_SUCCESS == mat->GetTexture(aiTextureType_DIFFUSE, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) 
+        if (getTexture(aiTextureType_BASE_COLOR, 0) ||
+            getTexture(aiTextureType_DIFFUSE, 0)) 
         {
             if (tName.length > 0) {
                 // The first texture operation defines how we should mix the diffuse colour with the texture itself
@@ -1378,8 +1406,8 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     }
     { // Detail map
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_BASE_COLOR, 1, &tName, &mapping, &uvInd, &blend, &op, mode) ||
-            AI_SUCCESS == mat->GetTexture(aiTextureType_DIFFUSE, 1, &tName, &mapping, &uvInd, &blend, &op, mode)) 
+        if (getTexture(aiTextureType_BASE_COLOR, 1) ||
+            getTexture(aiTextureType_DIFFUSE, 1)) 
         {
             if (tName.length > 0) {
                 // The second operation is how we mix the albedo generated from the diffuse and Tex0 with this texture
@@ -1390,15 +1418,15 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     }
     { // Validation
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_BASE_COLOR, 2, &tName, &mapping, &uvInd, &blend, &op, mode) ||
-            AI_SUCCESS == mat->GetTexture(aiTextureType_DIFFUSE, 2, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (getTexture(aiTextureType_BASE_COLOR, 2) ||
+            getTexture(aiTextureType_DIFFUSE, 2)) {
             Console::errorfn(LOCALE_STR("MATERIAL_EXTRA_DIFFUSE"), materialName.c_str());
         }
     }
     bool hasNormalMap = false;
     { // Normal map
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_NORMAL_CAMERA, 0, &tName, &mapping, &uvInd, &blend, &op, mode) ||
-            AI_SUCCESS == mat->GetTexture(aiTextureType_NORMALS, 0, &tName, &mapping, &uvInd, &blend, &op, mode))
+        if (getTexture(aiTextureType_NORMAL_CAMERA, 0) ||
+            getTexture(aiTextureType_NORMALS, 0))
         {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::NORMALMAP, detail::aiTextureOperationTable[op], tName, mode);
@@ -1410,7 +1438,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     }
     { // Height map or Displacement map. Just one here that acts as a parallax map. Height can act as a backup normalmap as well
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_HEIGHT, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (getTexture(aiTextureType_HEIGHT, 0)) {
             if (tName.length > 0) {
                 if (convertHeightToBumpMap && !hasNormalMap) {
                     loadTexture(TextureSlot::NORMALMAP, detail::aiTextureOperationTable[op], tName, mode);
@@ -1425,7 +1453,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             }
         }
 
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_DISPLACEMENT, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (getTexture(aiTextureType_DISPLACEMENT, 0)) {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::HEIGHTMAP, detail::aiTextureOperationTable[op], tName, mode);
                 material.bumpMethod(BumpMethod::PARALLAX);
@@ -1435,7 +1463,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         }
     }
     { // Opacity map
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_OPACITY, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (getTexture(aiTextureType_OPACITY, 0)) {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::OPACITY, detail::aiTextureOperationTable[op], tName, mode);
             } else {
@@ -1443,14 +1471,39 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             }
         }
     }
-    { // Specular map
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_SPECULAR, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
-            if (tName.length > 0) {
-                loadTexture(TextureSlot::SPECULAR, detail::aiTextureOperationTable[op], tName, mode);
-                // Undo the spec colour and leave only the strength component in!
-                material.specular({ 0.f, 0.f, 0.f, material.specular().a });
-            } else {
+    { // Specular map. Only specular-glossiness shading binds it: RGB is F0 (sRGB), alpha is glossiness
+        if (getTexture(aiTextureType_SPECULAR, 0))
+        {
+            if (tName.length == 0)
+            {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "SPECULAR");
+            }
+            else if (material.shadingMode() == ShadingMode::PBR_SG)
+            {
+                loadTexture(TextureSlot::SPECULAR, detail::aiTextureOperationTable[op], tName, mode, true);
+            }
+            else if (!legacyShading)
+            {
+                Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "SPECULAR");
+            }
+            else
+            {
+                ResourcePath specularPath;
+                string specularFile;
+                vector<ResourcePath> specularMisses;
+                FColour3 specularAverage;
+                const bool specularFound = FindTextureFile(tName, modelDirectoryName, specularPath, specularFile, &specularMisses);
+                // The averaged map shapes the cooked roughness, so it is a cook dependency like any bound texture
+                recordTextureDependencies(specularMisses, specularPath / specularFile, specularFound);
+                if (specularFound && ImageTools::AverageColour(specularPath, specularFile, specularAverage))
+                {
+                    // Blinn-Phong scaled the highlight by this map, so its mean scales the intensity that peak matching widens
+                    material.roughness(LegacyMaterial::Roughness(material.specular() * specularAverage * legacySpecularStrength, legacyExponent));
+                }
+                else
+                {
+                    Console::warnfn(LOCALE_STR("MATERIAL_LEGACY_SPECULAR_MAP_UNREADABLE"), materialName.c_str(), tName.C_Str());
+                }
             }
         }
     }
@@ -1458,8 +1511,8 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
     const bool isGLTFMaterial = AI_SUCCESS == mat->Get(AI_MATKEY_GLTF_ALPHAMODE, gltfAlphaMode);
 
     { // Emissive map
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_EMISSIVE, 0, &tName, &mapping, &uvInd, &blend, &op, mode) ||
-            AI_SUCCESS == mat->GetTexture(aiTextureType_EMISSION_COLOR, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (getTexture(aiTextureType_EMISSIVE, 0) ||
+            getTexture(aiTextureType_EMISSION_COLOR, 0)) {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::EMISSIVE, detail::aiTextureOperationTable[op], tName, mode, true);
             } else {
@@ -1478,21 +1531,21 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         const bool hasEmissiveTexture = !emissiveTexture.textureName().empty() && emissiveTexture.operation() != TextureOperation::NONE;
         material.emissive(Import::EmissiveFactor(material.emissive(), emissiveStrength, hasEmissiveTexture, isGLTFMaterial));
     }
-    if (AI_SUCCESS == mat->GetTexture(AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_METALLICROUGHNESS_TEXTURE, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+    if (getTexture(AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_METALLICROUGHNESS_TEXTURE)) {
         if (tName.length > 0) {
             loadTexture(TextureSlot::METALNESS, detail::aiTextureOperationTable[op], tName, mode);
         } else {
             Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "METALLIC_ROUGHNESS");
         }
     } else {
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_METALNESS, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (getTexture(aiTextureType_METALNESS, 0)) {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::METALNESS, detail::aiTextureOperationTable[op], tName, mode);
             } else {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "METALNESS");
             }
         }
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_DIFFUSE_ROUGHNESS, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+        if (getTexture(aiTextureType_DIFFUSE_ROUGHNESS, 0)) {
             if (tName.length > 0) {
                 loadTexture(TextureSlot::ROUGHNESS, detail::aiTextureOperationTable[op], tName, mode);
             } else {
@@ -1502,8 +1555,8 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
     }
     {
         // Assimp publishes a glTF occlusion texture as a lightmap. Other formats use that slot for real lightmaps.
-        if (AI_SUCCESS == mat->GetTexture(aiTextureType_AMBIENT_OCCLUSION, 0, &tName, &mapping, &uvInd, &blend, &op, mode) ||
-            (isGLTFMaterial && AI_SUCCESS == mat->GetTexture(aiTextureType_LIGHTMAP, 0, &tName, &mapping, &uvInd, &blend, &op, mode)))
+        if (getTexture(aiTextureType_AMBIENT_OCCLUSION, 0) ||
+            (isGLTFMaterial && getTexture(aiTextureType_LIGHTMAP, 0)))
         {
             if (tName.length > 0) {
                 // Import keeps only UV0. Sampling UV1 occlusion with UV0 would darken the wrong surface.
@@ -1517,22 +1570,22 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             }
         }
     }
-    if (AI_SUCCESS == mat->GetTexture(aiTextureType_SHEEN, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+    if (getTexture(aiTextureType_SHEEN, 0)) {
         if (tName.length > 0) {
             Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "SHEEN");
         }
     }
-    if (AI_SUCCESS == mat->GetTexture(aiTextureType_CLEARCOAT, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+    if (getTexture(aiTextureType_CLEARCOAT, 0)) {
         if (tName.length > 0) {
             Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "CLEARCOAT");
         }
     }
-    if (AI_SUCCESS == mat->GetTexture(aiTextureType_TRANSMISSION, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+    if (getTexture(aiTextureType_TRANSMISSION, 0)) {
         if (tName.length > 0) {
             Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "TRANSMISSION");
         }
     }
-    if (AI_SUCCESS == mat->GetTexture(aiTextureType_UNKNOWN, 0, &tName, &mapping, &uvInd, &blend, &op, mode)) {
+    if (getTexture(aiTextureType_UNKNOWN, 0)) {
         if (tName.length > 0) {
             Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "UNKNOWN");
         }
