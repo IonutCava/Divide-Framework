@@ -488,9 +488,10 @@ TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected ra
         CHECK( getSSRWeight( 1.f, 0.f ) == Catch::Approx( 1.f ) );
         CHECK( getSSRWeight( 0.25f, 0.1f ) == Catch::Approx( 0.25f ) );
         CHECK( getSSRWeight( 4.f, 0.f ) == Catch::Approx( 1.f ) );
-        CHECK( getSSRWeight( 1.f, 0.5f ) == Catch::Approx( 0.f ) );
+        CHECK( getSSRWeight( 1.f, 0.3f ) == Catch::Approx( 1.f ) );
+        CHECK( getSSRWeight( 1.f, 0.6f ) == Catch::Approx( 0.f ) );
         CHECK( getSSRWeight( 1.f, 1.f ) == Catch::Approx( 0.f ) );
-        CHECK( getSSRWeight( 1.f, 0.3f ) < getSSRWeight( 1.f, 0.2f ) );
+        CHECK( getSSRWeight( 1.f, 0.5f ) < getSSRWeight( 1.f, 0.4f ) );
     }
 }
 
