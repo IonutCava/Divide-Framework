@@ -1125,7 +1125,11 @@ footprint can be tested conservatively.
 
 ## Physically based shading
 
-`SHADING_MODE_PBR_MR` materials follow the glTF 2.0 metallic-roughness model.
+`SHADING_MODE_PBR_MR` materials follow the glTF 2.0 metallic-roughness model,
+and `SHADING_MODE_PBR_SG` materials the glTF specular-glossiness model. Both
+share every lighting term below. `FLAT` (unlit) and `TOON` are the only other
+shading modes; legacy Blinn-Phong content is converted to metallic-roughness
+(see [Legacy materials](#legacy-materials)).
 The shader chain is `material.glsl` → `fragmentatoms/BRDF.frag`
 (`getPixelColour`) → `fragmentatoms/IBL.frag` (`ApplyIBL`) →
 `fragmentatoms/lightingCalc.frag` (`getLightContribution`) →
@@ -1137,6 +1141,15 @@ conventions; change them together.
 - `initMaterialProperties` (`fragmentatoms/materialData.frag`) derives
   `_diffuseColour = albedo * 0.96 * (1 - metallic)` and
   `_F0 = mix(0.04, albedo, metallic)`.
+- Specular-glossiness (`PBR_SG`, `KHR_materials_pbrSpecularGlossiness`):
+  `_F0` is the material's specular colour times the RGB of the specular
+  texture, roughness is `1 - glossiness * texture alpha`, and
+  `_diffuseColour = albedo * (1 - max(F0))` with metallic 0
+  (`SpecularGlossinessRoughness` and `initMaterialProperties` in
+  `assets/shaders/glsl/fragmentatoms/materialData.frag`). The specular texture is sRGB. Glossiness comes
+  from `Material::Properties::specGloss().y`; `specGloss().x` is unused.
+  Depth passes bind the specular texture, because the pre-pass writes the
+  roughness it decides.
 - Roughness is perceptual. The GGX width is `alpha = roughness²` in the direct
   BRDF, the BRDF LUT and the probe prefilter alike. A stage that uses another
   mapping makes highlights and reflections disagree about how rough a surface
@@ -1157,6 +1170,81 @@ conventions; change them together.
   The editor's material panel edits it as unclamped floats, with a strength
   field that scales all three channels, and has no colour picker for it: a
   picker would clamp the value back to one.
+
+### Specular anti-aliasing
+
+A highlight narrower than a pixel flickers as the camera or the surface moves.
+A material that sets `Material::Properties::specularAntiAliasing`
+(`<specularAntiAliasing>` in its XML, "Specular Anti-Aliasing" in the editor's
+material panel) widens its roughness where the surface normal turns quickly
+across a pixel, after Tokuyoshi and Kaplanyan 2019:
+
+```text
+kernel    = min(2 * SPECULAR_AA_PIXEL_VARIANCE * (|dFdx(N)|² + |dFdy(N)|²), SPECULAR_AA_MAX_KERNEL)
+roughness = (roughness⁴ + kernel) ^ (1/4)
+```
+
+- **Opt-in, off by default.** The filter cannot tell a highlight that would
+  flicker from a mirror that is meant to be sharp: at the TestPBR camera and
+  a 1080-line output it raises a roughness-0 sphere of radius 0.42 m to about
+  0.15, and more at a lower resolution. Enable it on thin, small or distant
+  shiny geometry, not on a surface that has to stay a mirror.
+- **Vertex normal only.** `applySpecularAA` (`fragmentatoms/materialData.frag`)
+  takes the squared screen-space derivatives of the interpolated vertex
+  normal (`vertexNormalDerivativesSq`). Callers compute that value before any
+  conditional discard: GLSL leaves derivatives undefined after a nonuniform
+  discard, which would break the filter at alpha-test and transparency mask
+  boundaries. A normal map's derivatives change from pixel to pixel and show
+  up as noise in the roughness, so they stay excluded. The result therefore
+  steps at triangle edges on coarse meshes, and it does nothing for highlights
+  that come from normal-map detail.
+- **One roughness for every reader.** The display pre-pass writes the widened
+  roughness to the G-buffer, so the opaque display pass and SSR read the same
+  value. Colour passes that shade from the material instead apply the same
+  filter: the alpha-tested, OIT and transparency passes of the display stage,
+  and every colour pass of the other stages. `Material::ComputesRoughness`
+  names those passes.
+- **Cost:** the setting adds the `USE_SPECULAR_AA` shader define to those
+  passes only, so a material that leaves it off compiles the same shaders as
+  before, and the opaque display pass is shared either way. A material that
+  turns it on gets its own variants of the other passes and pays two
+  derivatives and two square roots per pixel in them.
+- **Constants:** `Config::SPECULAR_AA_PIXEL_VARIANCE` and
+  `Config::SPECULAR_AA_MAX_KERNEL` (`Source/EngineConfig.h`) are the values of
+  the paper. The maths is `FilterRoughness` in
+  `assets/shaders/glsl/common/pbrTerms.cmn`, checked by the unit tests.
+- **Standard materials only.** Terrain, water and the sky pass their own
+  roughness to `writeGBuffer`, so the G-buffer value stays unfiltered for
+  them. Do not enable the setting on a terrain or water material: its other
+  colour passes go through `initMaterialProperties` or `getRoughness` and
+  would filter, and the two would disagree on a surface that curves.
+- **Inspecting it:** the `ROUGHNESS` debug view shows the filtered value. The
+  TestPBR scene has a row of spheres for it.
+
+### Legacy materials
+
+Blinn-Phong content (OBJ, Collada, 3DS and FBX materials) is converted to
+`PBR_MR` when it is imported, and saved node XML that still names
+`BLINN_PHONG` is converted when it loads. There is no Blinn-Phong shader path.
+The contract is [decision 0013](../decisions/0013-legacy-material-conversion.md):
+
+- base colour is the diffuse colour, metallic is 0;
+- roughness is `(2 / (n + 2))^¼` for the Blinn-Phong exponent `n`
+  (`LegacyMaterial::BlinnPhongExponentToRoughness`,
+  `Source/Geometry/Material/Headers/LegacyMaterialConversion.h`), which gives
+  a GGX lobe of the same width as the old highlight;
+- a specular intensity `k` below 1 widens the lobe rather than dimming it:
+  `n` becomes `max(k (n + 8) - 8, 0)`, the white lobe with the same normalised
+  peak (`LegacyMaterial::EffectiveExponent`). Black specular, which meant no
+  highlight, and dim highlights give roughness 1;
+- a specular map multiplies `k` by its mean stored RGB
+  (`ImageTools::AverageColour`) and is never bound, so a nearly black map
+  gives a matte surface;
+- the specular colour, shininess maps and the ambient colour are dropped.
+
+Converted content is darker under direct light than it was: the old path had
+no `1 / π` on diffuse. Tune scene lights for the physically based result
+rather than brightening materials.
 
 ### Direct lighting
 
@@ -1204,7 +1292,9 @@ Fdez-Agüera 2019: single-scattered specular from the prefiltered radiance, and
 the energy single scattering loses on rough surfaces returned through the
 irradiance term. Do not add `getIBLAmbient` on top of probe lighting. The flat
 ambient colour is the stand-in for bounced light only where no probe data
-applies: under world-AO cover and when IBL is compiled out.
+applies: under world-AO cover and when IBL is compiled out. `FLAT` materials
+take no indirect light at all, so they look the same under cover and in the
+open.
 
 The sky probe holds the sky alone. Nothing bounces light off scene geometry
 (no GI), so surfaces facing the ground receive the sky's below-horizon colour
@@ -1311,6 +1401,11 @@ material test scene. Its contract:
   (`nodes/DamagedHelmet_DamagedHelmet_0.xml`) overrides the material's
   emissive colour with 12 to make the display glow as in the reference
   renders of the model.
+- **Specular anti-aliasing rows:** above the helmet, two rows of five mirror
+  spheres (metallic 1, roughness 0) with radii from 0.24 m down to 0.03 m,
+  named `SpecularAA_Off_<n>` and `SpecularAA_On_<n>`. Only the lower row sets
+  `specularAntiAliasing`. Nothing else in the scene does, so the grid keeps
+  its true roughness.
 - **Floor:** a static grey box, roughness 0.9.
 - **Lighting:** one shadow-casting sun of intensity 8 and the procedural sky
   at its engine defaults. The scene `dayNight` date, time and location place
@@ -1345,11 +1440,96 @@ Expected results, as checks for the conventions above:
   `METALNESS` and `ROUGHNESS` debug views, on a second run as well, when
   textures come from the DDS cache.
 - The lit floor is about six times brighter than the floor in shadow.
+- In the `ROUGHNESS` debug view the `SpecularAA_Off` row is black and the
+  `SpecularAA_On` row gets lighter as the spheres shrink. In the lit view
+  every sphere of the `On` row shows the sun as a soft spot, while the `Off`
+  row shows it as a single pixel or not at all.
 
 Validate with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments"
 -Scene TestPBR -DiagnosticPresents 120`, and inspect single terms with
 `-MaterialDebugView` (`IBL`, `LIGHTING`, `SSR`, `SSAO`, `ROUGHNESS`,
 `METALNESS`, `EMISSIVE`).
+
+### TestLegacyMaterials test scene
+
+`TestLegacyMaterials` (`Projects/Rendering Experiments/Scenes/TestLegacyMaterials`)
+validates [legacy material conversion](#legacy-materials) and
+specular-glossiness shading against `PBR_MR` references. Every sphere has
+radius 0.42 m on a 1 m pitch and, unless stated, linear base colour
+(0.6, 0.02, 0.02). Columns 0 to 6 use the Blinn-Phong exponents 1, 5, 20,
+60, 150, 400 and 1000, left to right. Rows, from the top:
+
+1. **OBJ** (`LegacyObj`, `assets/models/legacymaterials/LegacySpheres.obj`):
+   Blinn-Phong materials with white specular, `Ns` set to the column's
+   exponent. Converted at import.
+2. **Reference** (`Ref_MR_<n>`): `PBR_MR` spheres, metallic 0, roughness from
+   the formula for the column's exponent.
+3. **Collada** (`LegacyDae`, `assets/models/legacymaterials/LegacySpheres.dae`):
+   `<phong>` effects with the same exponents. Converted at import.
+4. **Specular-glossiness** (`SG_<n>`): `PBR_SG` spheres, specular 0.04,
+   glossiness `1 - roughness` of row 2.
+5. **Edge cases**, left to right:
+   - three OBJ spheres with black specular and exponents 10, 100 and 1000
+     (all convert to roughness 1);
+   - a `PBR_MR` reference with roughness 1 (`Ref_MR_Matte`);
+   - a `PBR_SG` gold sphere (`SG_Gold`): black base colour, specular
+     (1.0, 0.71, 0.29), glossiness 0.7;
+   - a `PBR_MR` gold sphere (`MR_Gold`): base colour (1.0, 0.71, 0.29),
+     metallic 1, roughness 0.3;
+   - an OBJ sphere with a checker `map_Kd` and a `map_Ks` of half-white
+     stripes (`Legacy_Checker_Ks_Ns60`). The map's mean, 0.5, halves the
+     intensity, so it converts to exponent `0.5 × 68 - 8 = 26`.
+6. **Dim highlight and textures**, left to right:
+   - an OBJ sphere with specular 0.25 and exponent 60 (`Legacy_Dim_Ns60`),
+     which converts to exponent `0.25 × 68 - 8 = 9`;
+   - its `PBR_MR` reference with roughness `(2 / 11)^¼ ≈ 0.653`
+     (`Ref_MR_Dim`);
+   - in column 5, a `PBR_MR` reference with the `map_Ks` sphere's roughness,
+     `(2 / 28)^¼ ≈ 0.517` (`Ref_MR_SpecularMap`);
+   - in column 6, under the `map_Ks` sphere, an OBJ sphere with the same
+     checker `map_Kd` and no specular map (`Legacy_Checker_Ns60`).
+
+Existing repository models stand on the floor beside the spheres as a sanity
+check on real legacy content. None has a submesh XML, so each renders its
+imported, converted materials:
+
+- left: `Dwarf` (`assets/models/dwarf.x`) and `Bob`
+  (`assets/models/Bob.md5mesh`), both animated, turned to face the camera;
+- right: `Teapot` (`assets/models/teapot.obj`, black specular, so matte;
+  its `map_Kd` file is not in the repository, so it shows its flat diffuse
+  colour), then `RifleObj` (`assets/models/rifle.obj`) behind `RifleAse`
+  (`assets/models/Rifle2.ase`), the same rifle in two formats.
+
+The floor, sun, sky, camera, fog and world AO settings are those of
+[TestPBR](#testpbr-test-scene). Only `Dwarf` and `Bob` move: run with
+`-FreezeSimulation`, or mask them and the sky when comparing captures.
+
+The models, textures and node XML are generated, not authored:
+`Tools/GenerateLegacyMaterialScene.py` writes them with the Python standard
+library alone. Change the generator and re-run it rather than editing its
+output.
+
+Expected results:
+
+- Rows 1 to 4 match column by column, in the lit view and in the `ROUGHNESS`
+  debug view: each pair of rows is the same material reached by a different
+  path. A difference between rows 1 and 3 points at the importer reading an
+  exponent differently per format; between rows 2 and 4, at specular-glossiness
+  shading.
+- Roughness falls from left to right, as the exponent rises; the leftmost
+  column is almost matte.
+- The three black-specular spheres look like `Ref_MR_Matte`.
+- `Legacy_Dim_Ns60` matches `Ref_MR_Dim`.
+- `SG_Gold` and `MR_Gold` match.
+- The checker sphere with `map_Ks` is rougher than the one below it, and no
+  stripes show in its highlight. In the `ROUGHNESS` view it matches
+  `Ref_MR_SpecularMap`.
+- The existing models are textured, lit and shadowed like the spheres: no
+  black, white or missing surfaces, and the two rifles match.
+
+Validate with `Tools/FrameworkSmokeTest.ps1 -Project "Rendering Experiments"
+-Scene TestLegacyMaterials -DiagnosticPresents 120 -FreezeSimulation`, plus
+`-MaterialDebugView ROUGHNESS` and `-MaterialDebugView SHADING_MODE`.
 
 ## Text rendering (fontstash)
 
