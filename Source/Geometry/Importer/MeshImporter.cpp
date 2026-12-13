@@ -540,7 +540,13 @@ namespace Import
 
     bool MeshImporter::retainAnimationCache( Import::ImportData& data )
     {
-        return Import::AnimationCacheMatches( data, Paths::g_geometryCacheLocation, data._animationCache );
+        if ( Import::AnimationCacheMatches( data, Paths::g_geometryCacheLocation, data._animationCache ) )
+        {
+            return true;
+        }
+
+        data._animationCache.clear();
+        return false;
     }
 
     bool MeshImporter::loadAnimations( PlatformContext& context, SceneAnimator& animator, Import::ImportData& data )
@@ -584,7 +590,6 @@ namespace Import
         if ( !saveBuffer.dumpToFile( Paths::g_geometryCacheLocation, saveFileName ) )
         {
             Console::errorfn( LOCALE_STR( "MESH_NOT_SAVED_TO_FILE" ), data.modelName() );
-            return false;
         }
 
         return true;

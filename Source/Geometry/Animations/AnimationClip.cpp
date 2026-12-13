@@ -181,12 +181,11 @@ namespace Divide::Animation
             return MIN_RATE;
         }
 
-        if ( keyGridRateHz <= MAX_RATE )
-        {
-            return keyGridRateHz * std::ceil( MIN_RATE / keyGridRateHz - RATIO_TOLERANCE );
-        }
-
-        return keyGridRateHz / std::ceil( keyGridRateHz / MAX_RATE - RATIO_TOLERANCE );
+        const F32 rate = keyGridRateHz <= MAX_RATE
+                       ? keyGridRateHz * std::ceil( MIN_RATE / keyGridRateHz - RATIO_TOLERANCE )
+                       : keyGridRateHz / std::ceil( keyGridRateHz / MAX_RATE - RATIO_TOLERANCE );
+        // The tolerance absorbs float noise in the detected grid, so a rate within it of a limit lands on the limit
+        return std::clamp( rate, MIN_RATE, MAX_RATE );
     }
 
     U32 SampleCountFor( const D64 durationSeconds, const F32 sampleRateHz ) noexcept

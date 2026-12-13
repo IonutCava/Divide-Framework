@@ -238,6 +238,9 @@ namespace Divide
         CHECK( ChooseSampleRate( 60.f ) == 60.f );
         CHECK( ChooseSampleRate( 100.f ) == 50.f );
         CHECK( ChooseSampleRate( 120.f ) == 60.f );
+        CHECK( ChooseSampleRate( 60.005f ) == Config::Animation::MAX_SAMPLE_RATE_HZ );
+        CHECK( ChooseSampleRate( 29.999f ) == Config::Animation::MIN_SAMPLE_RATE_HZ );
+        CHECK( SampleCountFor( 1.0, ChooseSampleRate( 60.005f ) ) == 61u );
 
         CHECK( SampleCountFor( 2.0, 30.f ) == 61u );
         CHECK( SampleCountFor( 0.0, 30.f ) == 2u );

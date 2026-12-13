@@ -67,6 +67,12 @@ namespace Divide
         REQUIRE( Attorney::MeshImporterTestAccess::RetainAnimationCache( cachedData ) );
         REQUIRE_FALSE( cachedData._animationCache.bufferEmpty() );
 
+        // Same cache file, but its header names another model: the rejected bytes must not stay retained.
+        Import::ImportData mismatchedData{ Paths::g_modelsLocation, "anim-cache-other-model" };
+        mismatchedData._cacheName = cookData._cacheName;
+        CHECK_FALSE( Attorney::MeshImporterTestAccess::RetainAnimationCache( mismatchedData ) );
+        CHECK( mismatchedData._animationCache.bufferEmpty() );
+
         const FileError removeError = deleteFile( Paths::g_geometryCacheLocation, cacheFile );
         REQUIRE( (removeError == FileError::NONE || removeError == FileError::FILE_NOT_FOUND) );
 
