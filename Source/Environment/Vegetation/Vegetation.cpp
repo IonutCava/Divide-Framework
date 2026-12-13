@@ -1184,10 +1184,22 @@ namespace Divide
                 const float3& rangeCameraEye = VegetationRangeEye( renderStagePass._stage,
                                                                    cameraSnapshot._eye,
                                                                    sgn->sceneGraph()->parentScene().playerCamera()->snapshot()._eye );
+                const auto& renderingConfig = instance->context().config().rendering;
+                const F32 effectiveGrassDistance = VegetationEffectiveGrassDistance(
+                    renderStagePass,
+                    _grassDistance,
+                    renderingConfig.reflection.grassVisibilityDistance );
+                const F32 effectiveTreeDistance = VegetationEffectiveTreeDistance(
+                    renderStagePass,
+                    _treeDistance,
+                    renderingConfig.shadowMapping.csm.treeShadowDistance,
+                    renderingConfig.shadowMapping.csm.treeShadowMaxCascade,
+                    renderingConfig.reflection.treeVisibilityDistance );
+
                 uniforms->set( _ID( "dvd_cameraPosition" ), PushConstantType::VEC3, rangeCameraEye );
                 uniforms->set( _ID( "dvd_frustumPlanes" ), PushConstantType::VEC4, cameraSnapshot._frustumPlanes );
-                uniforms->set( _ID( "dvd_grassVisibilityDistance" ), PushConstantType::FLOAT, _grassDistance );
-                uniforms->set( _ID( "dvd_treeVisibilityDistance" ), PushConstantType::FLOAT, _treeDistance );
+                uniforms->set( _ID( "dvd_grassVisibilityDistance" ), PushConstantType::FLOAT, effectiveGrassDistance );
+                uniforms->set( _ID( "dvd_treeVisibilityDistance" ), PushConstantType::FLOAT, effectiveTreeDistance );
                 uniforms->set( _ID( "dvd_grassExtents" ), PushConstantType::VEC4, _grassExtents );
                 uniforms->set( _ID( "dvd_terrainChunkOffset" ), PushConstantType::UINT, sgn->dataFlag() );
                 uniforms->set( _ID( "dvd_grassInstanceCount" ), PushConstantType::UINT, instance->_drawState._grassInstanceCount );
@@ -1205,8 +1217,10 @@ namespace Divide
                 uniforms->set( _ID( "dvd_occlusionViewProjection" ), PushConstantType::MAT4,
                                cameraSnapshot._projectionMatrix * cameraSnapshot._viewMatrix );
 
-                const bool cullGrass = renderStagePass._stage != RenderStage::SHADOW &&
+                const bool cullGrass = effectiveGrassDistance > 0.f &&
                                        instance->_drawState._grassInstanceCount > 0u;
+                const bool cullTrees = effectiveTreeDistance > 0.f &&
+                                       instance->_drawState._treeInstanceCount > 0u;
                 const auto addInstanceLocks = [&]( GFX::MemoryBarrierCommand& command, const BufferSyncUsage usage )
                 {
                     if ( cullGrass )
@@ -1225,7 +1239,7 @@ namespace Divide
                             ._buffer = _grassVisibleCounts->getBufferImpl()
                         } );
                     }
-                    if ( instance->_drawState._treeInstanceCount > 0u )
+                    if ( cullTrees )
                     {
                         DIVIDE_ASSERT( _treeData != nullptr );
                         command._bufferLocks.emplace_back( BufferLock
@@ -1271,7 +1285,7 @@ namespace Divide
                         GFX::EnqueueCommand( commands, cullConstantsCmd );
                         GFX::EnqueueCommand( commands, computeCmd );
                     }
-                    if ( instance->_drawState._treeInstanceCount > 0u )
+                    if ( cullTrees )
                     {
                         bindVegetationData( commands );
                         // One workgroup per species: each compacts its own range into the draw buffer.
@@ -1285,7 +1299,7 @@ namespace Divide
                     auto afterCull = GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( commands );
                     addInstanceLocks( *afterCull, BufferSyncUsage::GPU_WRITE_TO_GPU_READ );
                 };
-                if ( cullGrass || instance->_drawState._treeInstanceCount > 0u )
+                if ( cullGrass || cullTrees )
                 {
                     recordCull( preparation, false );
                     if ( renderStagePass._stage != RenderStage::SHADOW )

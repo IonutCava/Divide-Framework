@@ -268,6 +268,70 @@ struct VegetationWindState
     return ShadowMap::IsNearestCSMCascade( stagePass );
 }
 
+/// Far CSM cascades where canopy detail is sub-texel skip vegetation trees when their cascade index exceeds maxCascade.
+[[nodiscard]] constexpr bool TreeShadowEnabledForPass( const RenderStagePass& stagePass, const U8 maxCascade ) noexcept
+{
+    if ( stagePass._stage != RenderStage::SHADOW ||
+         stagePass._variant != static_cast<RenderStagePass::VariantType>(ShadowType::CSM) ||
+         stagePass._index == ShadowMap::WORLD_AO_LAYER_INDEX )
+    {
+        return true;
+    }
+
+    return to_base( stagePass._pass ) <= maxCascade;
+}
+
+/// Effective viewer-relative tree visibility distance for a render stage pass.
+/// Returns 0 when trees are suppressed in the pass (e.g. far CSM cascade beyond csmMaxCascade).
+/// A distance cap of 0 means no extra limit beyond sceneTreeDistance.
+[[nodiscard]] constexpr F32 VegetationEffectiveTreeDistance( const RenderStagePass& stagePass,
+                                                             const F32 sceneTreeDistance,
+                                                             const F32 csmTreeDistance,
+                                                             const U8 csmMaxCascade,
+                                                             const F32 reflectionTreeDistance ) noexcept
+{
+    if ( sceneTreeDistance <= 0.f )
+    {
+        return 0.f;
+    }
+
+    if ( stagePass._stage == RenderStage::SHADOW &&
+         stagePass._variant == static_cast<RenderStagePass::VariantType>(ShadowType::CSM) )
+    {
+        if ( !TreeShadowEnabledForPass( stagePass, csmMaxCascade ) )
+        {
+            return 0.f;
+        }
+        return csmTreeDistance > 0.f ? std::min( sceneTreeDistance, csmTreeDistance ) : sceneTreeDistance;
+    }
+
+    if ( stagePass._stage == RenderStage::REFLECTION || stagePass._stage == RenderStage::REFRACTION )
+    {
+        return reflectionTreeDistance > 0.f ? std::min( sceneTreeDistance, reflectionTreeDistance ) : sceneTreeDistance;
+    }
+
+    return sceneTreeDistance;
+}
+
+/// Effective viewer-relative grass visibility distance for a render stage pass.
+/// Grass never casts shadows; planar reflection/refraction passes can cap distance via reflectionGrassDistance (0 = uncapped).
+[[nodiscard]] constexpr F32 VegetationEffectiveGrassDistance( const RenderStagePass& stagePass,
+                                                              const F32 sceneGrassDistance,
+                                                              const F32 reflectionGrassDistance ) noexcept
+{
+    if ( sceneGrassDistance <= 0.f || stagePass._stage == RenderStage::SHADOW )
+    {
+        return 0.f;
+    }
+
+    if ( stagePass._stage == RenderStage::REFLECTION || stagePass._stage == RenderStage::REFRACTION )
+    {
+        return reflectionGrassDistance > 0.f ? std::min( sceneGrassDistance, reflectionGrassDistance ) : sceneGrassDistance;
+    }
+
+    return sceneGrassDistance;
+}
+
 /// Instance distance culling and LoD follow the viewer, as node range culling does: every stage uses the main
 /// view's eye (the active player camera, or the editor camera while the editor renders the scene). Shadow passes
 /// would otherwise range trees around the light's camera. The editor node preview is its own viewer.

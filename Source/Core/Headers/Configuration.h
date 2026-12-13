@@ -174,6 +174,9 @@ struct Configuration final : XML::IXMLSerializable {
             bool includeGrass = true;
             bool includeTrees = true;
             bool includeDynamicObjects = false;
+            // Viewer-relative distance caps (world units) for vegetation in planar reflection/refraction passes. 0 = use scene distance.
+            F32 treeVisibilityDistance = 90.f;
+            F32 grassVisibilityDistance = 30.f;
         } reflection = {};
         I32 numLightsPerCluster = -1;
         bool enableFog = true;
@@ -287,6 +290,10 @@ struct Configuration final : XML::IXMLSerializable {
                 bool softShadows = true;
                 F32 splitLambda = 0.95f;
                 U8  splitCount = 3u;
+                // Viewer-relative distance cap (world units) for vegetation trees casting CSM shadows. 0 = use scene tree visibility.
+                F32 treeShadowDistance = 140.f;
+                // 0-based highest CSM cascade index that renders vegetation trees (e.g. 1 = cascades 0 and 1; skips far cascades).
+                U8  treeShadowMaxCascade = 1u;
             } csm;
             struct SpotSettings : public ShadowSettings
             {

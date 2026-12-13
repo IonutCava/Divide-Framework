@@ -81,6 +81,8 @@ bool Configuration::fromXML(const ResourcePath& xmlFilePath, const char* fileNam
         GET_PARAM(rendering.reflection.includeGrass);
         GET_PARAM(rendering.reflection.includeTrees);
         GET_PARAM(rendering.reflection.includeDynamicObjects);
+        GET_PARAM(rendering.reflection.treeVisibilityDistance);
+        GET_PARAM(rendering.reflection.grassVisibilityDistance);
         GET_PARAM(rendering.numLightsPerCluster);
         GET_PARAM(rendering.enableFog);
         GET_PARAM(rendering.fogDensity);
@@ -181,6 +183,8 @@ bool Configuration::fromXML(const ResourcePath& xmlFilePath, const char* fileNam
         GET_PARAM(rendering.shadowMapping.csm.softShadows);
         GET_PARAM(rendering.shadowMapping.csm.splitLambda);
         GET_PARAM(rendering.shadowMapping.csm.splitCount);
+        GET_PARAM(rendering.shadowMapping.csm.treeShadowDistance);
+        GET_PARAM(rendering.shadowMapping.csm.treeShadowMaxCascade);
         GET_PARAM(rendering.shadowMapping.csm.maxAnisotropicFilteringLevel);
         GET_PARAM(rendering.shadowMapping.spot.enabled);
         GET_PARAM(rendering.shadowMapping.spot.staticCaching);
@@ -278,6 +282,8 @@ bool Configuration::toXML(const ResourcePath& xmlFilePath, const char* fileName 
     PUT_PARAM(rendering.reflection.includeGrass);
     PUT_PARAM(rendering.reflection.includeTrees);
     PUT_PARAM(rendering.reflection.includeDynamicObjects);
+    PUT_PARAM(rendering.reflection.treeVisibilityDistance);
+    PUT_PARAM(rendering.reflection.grassVisibilityDistance);
     PUT_PARAM(rendering.numLightsPerCluster);
     PUT_PARAM(rendering.enableFog);
     PUT_PARAM(rendering.fogDensity);
@@ -378,6 +384,8 @@ bool Configuration::toXML(const ResourcePath& xmlFilePath, const char* fileName 
     PUT_PARAM(rendering.shadowMapping.csm.softShadows);
     PUT_PARAM(rendering.shadowMapping.csm.splitLambda);
     PUT_PARAM(rendering.shadowMapping.csm.splitCount);
+    PUT_PARAM(rendering.shadowMapping.csm.treeShadowDistance);
+    PUT_PARAM(rendering.shadowMapping.csm.treeShadowMaxCascade);
     PUT_PARAM(rendering.shadowMapping.csm.maxAnisotropicFilteringLevel);
     PUT_PARAM(rendering.shadowMapping.spot.enabled);
     PUT_PARAM(rendering.shadowMapping.spot.staticCaching);

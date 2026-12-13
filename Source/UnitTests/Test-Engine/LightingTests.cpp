@@ -108,6 +108,11 @@ namespace Divide
                 }
             }
         }
+
+        constexpr U16 trees = to_base(CullOptions::CULL_TREE_NODES);
+        CHECK_FALSE(RenderPassCuller::CullGeometryCategory(trees, true, false, false, false, false));
+        CHECK(RenderPassCuller::CullGeometryCategory(trees, false, false, false, false, true));
+        CHECK_FALSE(RenderPassCuller::CullGeometryCategory(0u, false, false, false, false, true));
     }
 
     TEST_CASE("Generic draw masks resolve defaults and per-instance overrides without changing shared resources", "[rendering][worldAO]")
@@ -1012,6 +1017,7 @@ namespace Divide
         withinAndBeyond([](ShadowStaticCacheKey& key, const F32 delta) { key._viewProjection[13] += delta; }, SHADOW_MATRIX_TOLERANCE);
         withinAndBeyond([](ShadowStaticCacheKey& key, const F32 delta) { key._rangeCameraEye[1] += delta; }, SHADOW_POSITION_TOLERANCE);
         withinAndBeyond([](ShadowStaticCacheKey& key, const F32 delta) { key._visibilityDistances[0] -= delta; }, SHADOW_DISTANCE_TOLERANCE);
+        withinAndBeyond([](ShadowStaticCacheKey& key, const F32 delta) { key._visibilityDistances[2] += delta; }, SHADOW_DISTANCE_TOLERANCE);
 
         ShadowStaticCacheKey otherOwner = base;
         otherOwner._owner = 8;
@@ -1019,6 +1025,9 @@ namespace Divide
         ShadowStaticCacheKey otherRevision = base;
         otherRevision._coverageRevision = 1u;
         CHECK_FALSE(otherRevision == base);
+        ShadowStaticCacheKey otherTreeCascade = base;
+        otherTreeCascade._treeShadowMaxCascade = 2u;
+        CHECK_FALSE(otherTreeCascade == base);
     }
 
     TEST_CASE("Shadow state changes below the tolerance accumulate instead of being lost", "[lighting][shadows]")
