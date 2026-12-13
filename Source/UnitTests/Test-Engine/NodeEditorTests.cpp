@@ -91,6 +91,49 @@ namespace Divide
         CHECK(notifications == 2u);
     }
 
+    TEST_CASE("EditorComponentField set keeps backing store in sync when a setter is present", "[editor][fields]")
+    {
+        F32 backing = 1.25f;
+        F32 notified = 0.f;
+        U32 setterCalls = 0u;
+
+        EditorComponentField both{};
+        both._name = "ZBias";
+        both._basicType = PushConstantType::FLOAT;
+        both._type = EditorComponentFieldType::PUSH_TYPE;
+        both._data = &backing;
+        both._dataSetter = [&notified, &setterCalls](const void* data, [[maybe_unused]] void* user_data)
+        {
+            notified = *static_cast<const F32*>(data);
+            ++setterCalls;
+        };
+
+        both.set(4.5f);
+        CHECK(setterCalls == 1u);
+        CHECK(notified == 4.5f);
+        CHECK(backing == 4.5f);
+        CHECK(both.get<F32>() == 4.5f);
+
+        F32 setterOnlyValue = 0.f;
+        EditorComponentField setterOnly{};
+        setterOnly._name = "SetterOnly";
+        setterOnly._basicType = PushConstantType::FLOAT;
+        setterOnly._type = EditorComponentFieldType::PUSH_TYPE;
+        setterOnly._data = nullptr;
+        setterOnly._dataSetter = [&setterOnlyValue](const void* data, [[maybe_unused]] void* user_data)
+        {
+            setterOnlyValue = *static_cast<const F32*>(data);
+        };
+        setterOnly._dataGetter = [&setterOnlyValue](void* dataOut, [[maybe_unused]] void* user_data)
+        {
+            *static_cast<F32*>(dataOut) = setterOnlyValue;
+        };
+
+        setterOnly.set(9.f);
+        CHECK(setterOnlyValue == 9.f);
+        CHECK(setterOnly.get<F32>() == 9.f);
+    }
+
     TEST_CASE("Scene View uses the frame with in-game UI", "[editor][scene_view]")
     {
         const RenderTargetID previousScreen = RenderTargetNames::SCREEN;

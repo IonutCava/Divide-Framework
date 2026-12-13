@@ -1548,10 +1548,11 @@ namespace Divide
                 tempField._data = &zBias;
                 tempField._range = { 0.0f, 1000.0f };
                 const RenderStagePass tempPass = currentStagePass;
-                tempField._dataSetter = [material, stateBlock, tempPass]( const void* data, [[maybe_unused]] void* user_data) mutable
+                tempField._dataSetter = [material, tempPass]( const void* data, [[maybe_unused]] void* user_data)
                 {
-                    stateBlock._zBias = *static_cast<const F32*>(data);
-                    material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
+                    RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
+                    block._zBias = *static_cast<const F32*>(data);
+                    material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
                 };
                 changed = processField( tempField ) || changed;
                 stateBlock._zBias = zBias;
@@ -1565,10 +1566,11 @@ namespace Divide
                 tempField._data = &zUnits;
                 tempField._range = { 0.0f, 65536.0f };
                 const RenderStagePass tempPass = currentStagePass;
-                tempField._dataSetter = [material, stateBlock, tempPass]( const void* data, [[maybe_unused]] void* user_data) mutable
+                tempField._dataSetter = [material, tempPass]( const void* data, [[maybe_unused]] void* user_data)
                 {
-                    stateBlock._zUnits = *static_cast<const F32*>(data);
-                    material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
+                    RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
+                    block._zUnits = *static_cast<const F32*>(data);
+                    material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
                 };
                 changed = processField( tempField ) || changed;
                 stateBlock._zUnits = zUnits;

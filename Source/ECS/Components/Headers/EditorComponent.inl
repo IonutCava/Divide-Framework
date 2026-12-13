@@ -84,11 +84,12 @@ namespace Divide
         {
             _dataSetter( &dataIn, _userData );
         }
-        else if ( _data )
+
+        if ( _data != nullptr )
         {
             *static_cast<T*>(_data) = dataIn;
         }
-        else
+        else if ( !_dataSetter )
         {
             DIVIDE_UNEXPECTED_CALL();
         }
