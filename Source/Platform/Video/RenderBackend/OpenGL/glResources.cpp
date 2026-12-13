@@ -894,8 +894,7 @@ namespace Divide
 
             const bool onMainThread = ( userParam == nullptr && Runtime::isMainThread() );
             std::string fullScope = "GL";
-            gl46core::GLuint activeProgram = 0u;
-            gl46core::GLuint activePipeline = 0u;
+            string boundObject = userParam == nullptr ? "unknown (async callback)" : "n/a (worker context)";
             if ( onMainThread )
             {
                 for ( U8 i = 0u; i < GFXDevice::s_debugScopeDepth; ++i )
@@ -903,20 +902,23 @@ namespace Divide
                     fullScope.append( "::" );
                     fullScope.append( GFXDevice::s_debugScope[i]._name );
                 }
-                activeProgram = GL_API::GetStateTracker()._activeShaderProgramHandle;
-                activePipeline = GL_API::GetStateTracker()._activeShaderPipelineHandle;
+                const gl46core::GLuint activeProgram = GL_API::GetStateTracker()._activeShaderProgramHandle;
+                const gl46core::GLuint activePipeline = GL_API::GetStateTracker()._activeShaderPipelineHandle;
+                boundObject = activeProgram == 0u ? Util::StringFormat<string>( "Pipeline : {}", activePipeline )
+                                                  : Util::StringFormat<string>( "Program : {}", activeProgram );
+            }
+            else if ( userParam == nullptr )
+            {
+                fullScope.append( "::<async callback>" );
             }
 
-            const bool isPipeline = activeProgram == 0u;
-
-            const string outputError = Util::StringFormat<string>("[{} Thread][Source: {}][Type: {}][ID: {}][Severity: {}][Bound {} : {}][DebugGroup: {}][Message: {}]",
+            const string outputError = Util::StringFormat<string>("[{} Context][Source: {}][Type: {}][ID: {}][Severity: {}][Bound {}][DebugGroup: {}][Message: {}]",
                                                                   userParam == nullptr ? "Main" : "Worker",
                                                                   gl_source,
                                                                   gl_type,
                                                                   id,
                                                                   gl_severity,
-                                                                  isPipeline ? "Pipeline" : "Program",
-                                                                  isPipeline ? activePipeline : activeProgram,
+                                                                  boundObject,
                                                                   fullScope,
                                                                   message );
 
