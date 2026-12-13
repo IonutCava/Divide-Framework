@@ -3,6 +3,7 @@
 #include "Headers/glResources.h"
 #include "Headers/glHardwareQuery.h"
 
+#include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/GLWrapper.h"
 #include "Utility/Headers/Localization.h"
@@ -892,10 +893,13 @@ namespace Divide
             }
 
             std::string fullScope = "GL";
-            for ( U8 i = 0u; i < GFXDevice::s_debugScopeDepth; ++i )
+            if ( userParam == nullptr && Runtime::isMainThread() )
             {
-                fullScope.append( "::" );
-                fullScope.append( GFXDevice::s_debugScope[i]._name );
+                for ( U8 i = 0u; i < GFXDevice::s_debugScopeDepth; ++i )
+                {
+                    fullScope.append( "::" );
+                    fullScope.append( GFXDevice::s_debugScope[i]._name );
+                }
             }
             // Print the message and the details
             const gl46core::GLuint activeProgram = GL_API::GetStateTracker()._activeShaderProgramHandle;

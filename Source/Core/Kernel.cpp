@@ -1132,6 +1132,8 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     {
         config.debug.renderer.enableRenderAPIDebugging = false;
         config.debug.renderer.enableRenderAPIBestPractices = false;
+        config.debug.renderer.enableRenderAPISyncValidation = false;
+        config.debug.renderer.enableSynchronousRenderAPIDebugging = false;
     }
     if (_commandLine._flags._disableAssertOnRenderAPIError)
     {
@@ -1189,9 +1191,11 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         config.runtime.targetRenderingAPI = to_U8( vulkan ? RenderAPI::Vulkan : RenderAPI::OpenGL );
         // Perf mode measures renderer cost without validation layers / GL debug output.
         config.debug.renderer.enableRenderAPIDebugging = !perfMode;
+        config.debug.renderer.enableRenderAPIBestPractices = !perfMode;
+        config.debug.renderer.enableRenderAPISyncValidation = !perfMode;
         if ( perfMode )
         {
-            config.debug.renderer.enableRenderAPIBestPractices = false;
+            config.debug.renderer.enableSynchronousRenderAPIDebugging = false;
         }
         config.audio.enableMusic = RenderSmokeTest::MusicRequested();
         if ( const U8 msaaSamples = RenderSmokeTest::RequestedMSAASamples(); msaaSamples != RenderSmokeTest::MSAA_SAMPLES_FROM_CONFIG )

@@ -1699,8 +1699,11 @@ namespace Divide
             if ( systemInfo.is_extension_available( VK_EXT_DEBUG_UTILS_EXTENSION_NAME ) )
             {
                 builder.enable_extension( VK_EXT_DEBUG_UTILS_EXTENSION_NAME );
-                builder.add_validation_feature_enable( VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT );
-                if (config.debug.renderer.enableRenderAPIBestPractices )
+                if ( config.debug.renderer.enableRenderAPISyncValidation )
+                {
+                    builder.add_validation_feature_enable( VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT );
+                }
+                if ( config.debug.renderer.enableRenderAPIBestPractices )
                 {
                     builder.add_validation_feature_enable( VK_VALIDATION_FEATURE_ENABLE_BEST_PRACTICES_EXT );
                 }

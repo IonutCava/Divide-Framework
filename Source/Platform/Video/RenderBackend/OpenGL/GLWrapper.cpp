@@ -328,9 +328,11 @@ namespace Divide
         {
             if ( (config.debug.renderer.enableRenderAPIDebugging || config.debug.renderer.enableRenderAPIBestPractices) )
             {
-                // GL_DEBUG_OUTPUT_SYNCHRONOUS is essential for debugging gl commands in the IDE
                 gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT );
-                gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT_SYNCHRONOUS );
+                if ( config.debug.renderer.enableSynchronousRenderAPIDebugging || config.debug.renderer.assertOnRenderAPIError )
+                {
+                    gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT_SYNCHRONOUS );
+                }
                 // hard-wire our debug callback function with OpenGL's implementation
                 gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_MARKER,     gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
                 gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_PUSH_GROUP, gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
@@ -2087,13 +2089,26 @@ namespace Divide
         // Enable OpenGL debug callbacks for this context as well
         if constexpr( Config::ENABLE_GPU_VALIDATION )
         {
-            gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT );
-            gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT_SYNCHRONOUS );
-            gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_MARKER,     gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
-            gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_PUSH_GROUP, gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
-            gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_POP_GROUP,  gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
-            // Debug callback in a separate thread requires a flag to distinguish it from the main thread's callbacks
-            gl46core::glDebugMessageCallback( (gl46core::GLDEBUGPROC)GLUtil::DebugCallback, GLUtil::s_glSecondaryContext );
+            const Configuration& config = _context.context().config();
+            if ( config.debug.renderer.enableRenderAPIDebugging || config.debug.renderer.enableRenderAPIBestPractices )
+            {
+                gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT );
+                if ( config.debug.renderer.enableSynchronousRenderAPIDebugging || config.debug.renderer.assertOnRenderAPIError )
+                {
+                    gl46core::glEnable( gl46core::GL_DEBUG_OUTPUT_SYNCHRONOUS );
+                }
+                gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_MARKER,     gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
+                gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_PUSH_GROUP, gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
+                gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_POP_GROUP,  gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
+                if ( !config.debug.renderer.enableRenderAPIBestPractices )
+                {
+                    gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_DEPRECATED_BEHAVIOR, gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
+                    gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_PORTABILITY,         gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
+                    gl46core::glDebugMessageControl( gl46core::GL_DONT_CARE, gl46core::GL_DEBUG_TYPE_PERFORMANCE,         gl46core::GL_DONT_CARE, 0, NULL, gl46core::GL_FALSE );
+                }
+                // Debug callback in a separate thread requires a flag to distinguish it from the main thread's callbacks
+                gl46core::glDebugMessageCallback( (gl46core::GLDEBUGPROC)GLUtil::DebugCallback, GLUtil::s_glSecondaryContext );
+            }
         }
 
         if ( _supportsParallelShaderCompilation )
