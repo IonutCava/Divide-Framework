@@ -104,6 +104,8 @@ public:
                   static void SkyLightNeedsRefresh(bool state) noexcept;
 
     [[nodiscard]] static U16  SkyProbeLayerIndex() noexcept;
+    /// The prefiltered mip that holds full roughness. Shaders scale roughness by it to pick a mip.
+    [[nodiscard]] static U32  RoughnessMipCount(U16 probeResolution) noexcept;
 
 protected:
     friend class EnvironmentProbeComponent;

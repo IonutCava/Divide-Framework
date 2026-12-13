@@ -71,7 +71,7 @@ class PropertyWindow final : public DockedWindow, public PlatformContextComponen
         [[nodiscard]] bool processField(EditorComponentField& field);
         [[nodiscard]] bool processBasicField(EditorComponentField& field);
         [[nodiscard]] bool processTransform(TransformComponent* transform, bool readOnly, bool hex);
-        [[nodiscard]] bool processMaterial(Material* material, bool readOnly, bool hex);
+        [[nodiscard]] bool processMaterial(Material* material, bool readOnly, bool hex, I64 undoOwnerGUID);
 
     private:
         struct LockedComponent {

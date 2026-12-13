@@ -138,6 +138,23 @@ vec3 convertYxy2RGB(vec3 _Yxy) {
     return rgb;
 }
 
+// Only luminance is tone mapped, so a saturated colour can come back with a channel above the display range.
+// Clipping that channel flattens the shading and shifts the hue. Blending towards grey of the same luminance
+// keeps both: the strongest channel is rolled off from the knee to the top of the range.
+vec3 FitDisplayRange(in vec3 colour, in float luminance)
+{
+    const float knee = 0.8f;
+    const float peak = max(colour.r, max(colour.g, colour.b));
+    if (peak <= knee)
+    {
+        return colour;
+    }
+
+    const float grey = min(luminance, 1.f);
+    const float fittedPeak = knee + (1.f - knee) * (1.f - exp(-(peak - knee) / (1.f - knee)));
+    return mix(vec3(grey), colour, Saturate((fittedPeak - grey) / max(peak - grey, 0.0001f)));
+}
+
 void main() {
     const vec4 inputColour = texture(texScreen, VAR._texCoord);
 
@@ -174,7 +191,7 @@ void main() {
             Yxy.x = Uncharted2(Yxy.x);
         }
 
-        screenColour = convertYxy2RGB(Yxy);
+        screenColour = FitDisplayRange(convertYxy2RGB(Yxy), Yxy.x);
     }
 
     //Do not apply gamma correction here as edge-detection in subsequent passes work best in linear space

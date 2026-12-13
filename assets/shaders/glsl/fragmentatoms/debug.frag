@@ -51,7 +51,7 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
             vec3 iblRadiance = vec3(0.f);
     #if !defined(NO_ENV_MAPPING) && !defined(NO_IBL)
             PBRMaterial materialCopy = material;
-            materialCopy._diffuseColour = vec3(1.f);
+            materialCopy._diffuseColour = vec3(1.f - material._metallic);
             iblRadiance = ApplyIBL(materialCopy, viewVec, normalWV, NdotV, VAR._vertexW.xyz, dvd_ProbeIndex(materialData), positionDx, positionDy, gradients);
     #endif
             debugColour = iblRadiance;

@@ -178,6 +178,12 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     const bool wasActivated = ImGui::IsItemActivated();
     const bool wasDeactivated = ImGui::IsItemDeactivated();
     const bool wasDeactivatedAfterEdit = ImGui::IsItemDeactivatedAfterEdit();
+    // Non-slider InputScalar +/- step buttons can change the value without activating the text
+    // field, so IsItemDeactivatedAfterEdit never fires. Treat those presses as immediate commits
+    // (same RecordPropertyEdits path as the component reset button). Do not do this while the
+    // item is still active — that would spam undo entries during DragScalar drags.
+    const bool immediateStepCommit = !isSlider && ret && !wasActivated && !wasDeactivated &&
+                                     !wasDeactivatedAfterEdit && !ImGui::IsItemActive();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
@@ -189,7 +195,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
         ImGui::EndDisabled();
     }
 
-    return { ret, wasDeactivated, wasDeactivatedAfterEdit, wasReset,
+    return { ret, wasDeactivated, wasDeactivatedAfterEdit, wasReset || immediateStepCommit,
              wasActivated ? item : 0u, wasDeactivated ? item : 0u };
 }
 
@@ -237,7 +243,7 @@ FORCE_INLINE DrawReturnValue DrawVec(ImGuiDataType data_type,
 }
 
 template<typename Pred>
-inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const bool readOnly, Pred&& dataSetter)
+inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const bool readOnly, Pred&& dataSetter, const I64 ownerGUID)
 {
     BeginPropertyTable(1, name);
     if (readOnly) 
@@ -246,7 +252,13 @@ inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const 
     }
 
     ImGui::PushID(name);
+    const U32 item = ImGui::GetID( "" );
+    const FColour4 previous = col;
     const bool ret = ImGui::ColorEdit4("", col._v, ImGuiColorEditFlags_DefaultOptions_);
+    // Capture before EndPropertyTable; Dummy/table close would make IsItem* miss this widget.
+    const bool activated = ImGui::IsItemActivated();
+    const bool deactivated = ImGui::IsItemDeactivated();
+    const bool deactivatedAfterEdit = ImGui::IsItemDeactivatedAfterEdit();
     ImGui::PopID();
 
     if (readOnly)
@@ -256,16 +268,46 @@ inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const 
 
     EndPropertyTable();
 
-    if (!readOnly && ret)
+    if (readOnly)
     {
-        RegisterUndo<FColour4, true>(parent, PushConstantType::FCOLOUR4, col, col, name, dataSetter);
+        return false;
     }
-        
-    return readOnly ? false : (ret ? dataSetter(col) : false);
+
+    if (ret)
+    {
+        dataSetter(col);
+    }
+
+    NO_DESTROY static PropertyEditState<FColour4> editState;
+    RecordPropertyEdits( editState, activated ? item : 0u, deactivated ? item : 0u,
+                         deactivatedAfterEdit, false, previous, col,
+                         [&]( const FColour4& oldValue, const FColour4& newValue )
+                         {
+                             if ( COMPARE( oldValue, newValue ) )
+                             {
+                                 return;
+                             }
+                             UndoEntry<FColour4> undo{};
+                             undo._type = PushConstantType::FCOLOUR4;
+                             undo._name = name;
+                             undo._oldVal = oldValue;
+                             undo._newVal = newValue;
+                             undo._ownerGUID = ownerGUID;
+                             undo._dataSetter = dataSetter;
+                             parent.registerUndoEntry( undo );
+                         } );
+
+    return ret;
 }
 
 template<typename Pred>
-inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, Pred&& dataSetter)
+inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, Pred&& dataSetter, const I64 ownerGUID)
+{
+    return colourInput3(parent, name, col, readOnly, ImGuiColorEditFlags_DefaultOptions_, FWD(dataSetter), ownerGUID);
+}
+
+template<typename Pred>
+inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, const ImGuiColorEditFlags flags, Pred&& dataSetter, const I64 ownerGUID)
 {
     BeginPropertyTable(1, name);
 
@@ -275,7 +317,13 @@ inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const 
     }
 
     ImGui::PushID(name);
-    const bool ret = ImGui::ColorEdit3("", col._v, ImGuiColorEditFlags_DefaultOptions_);
+    const U32 item = ImGui::GetID( "" );
+    const FColour3 previous = col;
+    const bool ret = ImGui::ColorEdit3("", col._v, flags);
+    // Capture before EndPropertyTable; Dummy/table close would make IsItem* miss this widget.
+    const bool activated = ImGui::IsItemActivated();
+    const bool deactivated = ImGui::IsItemDeactivated();
+    const bool deactivatedAfterEdit = ImGui::IsItemDeactivatedAfterEdit();
     ImGui::PopID();
 
     if (readOnly)
@@ -285,12 +333,36 @@ inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const 
 
     EndPropertyTable();
 
-    if (!readOnly && ret)
+    if (readOnly)
     {
-        RegisterUndo<FColour3, true>(parent, PushConstantType::FCOLOUR3, col, col, name, dataSetter);
+        return false;
     }
 
-    return readOnly ? false : (ret ? dataSetter(col) : false);
+    if (ret)
+    {
+        dataSetter(col);
+    }
+
+    NO_DESTROY static PropertyEditState<FColour3> editState;
+    RecordPropertyEdits( editState, activated ? item : 0u, deactivated ? item : 0u,
+                         deactivatedAfterEdit, false, previous, col,
+                         [&]( const FColour3& oldValue, const FColour3& newValue )
+                         {
+                             if ( COMPARE( oldValue, newValue ) )
+                             {
+                                 return;
+                             }
+                             UndoEntry<FColour3> undo{};
+                             undo._type = PushConstantType::FCOLOUR3;
+                             undo._name = name;
+                             undo._oldVal = oldValue;
+                             undo._newVal = newValue;
+                             undo._ownerGUID = ownerGUID;
+                             undo._dataSetter = dataSetter;
+                             parent.registerUndoEntry( undo );
+                         } );
+
+    return ret;
 }
 
 template<typename FieldDataType, typename ComponentType, size_t num_comp>
@@ -362,46 +434,22 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
         return false;
     }
 
-    if (!field._onUndoRedo)
-    {
-        const bool valueEdited = ret.wasChanged || ret.wasDeactivated || ret.wasReset;
-        if (IsSlider || (valueEdited && !FieldValueUnchanged(val, previous)))
-        {
-            RegisterUndo<FieldDataType, IsSlider>(parent, field._basicType, previous, val, label,
-                [data = field._data, setter = field._dataSetter, userData = field._userData](const FieldDataType& value)
-                {
-                    if (setter != nullptr)
-                    {
-                        setter(&value, userData);
-                    }
-                    else
-                    {
-                        *static_cast<FieldDataType*>(data) = value;
-                    }
-                });
-        }
-        // Typing writes each intermediate value; the clamp runs when the edit ends, so apply it then too.
-        if (valueEdited && !FieldValueUnchanged(val, previous))
-        {
-            field.set(val);
-        }
-        return ret.wasChanged;
-    }
-
-    NO_DESTROY static PropertyEditState<FieldDataType> editState;
+    // DrawVec ends with Dummy/EndPropertyTable, so ImGui::IsItem* after it miss the scalar.
+    // Use the activation/deactivation IDs DrawVec captured (including activate with no value change).
     if ((ret.wasChanged || ret.wasDeactivated || ret.wasReset) && !FieldValueUnchanged(val, previous))
     {
         field.set(val);
     }
 
     const FieldDataType current = field.get<FieldDataType>();
-    const auto registerChange = [&](const FieldDataType& oldValue, const FieldDataType& newValue)
-    {
-        RegisterFieldUndo(parent, field, label, oldValue, newValue);
-    };
-
+    NO_DESTROY static PropertyEditState<FieldDataType> editState;
     RecordPropertyEdits(editState, ret.activatedItem, ret.deactivatedItem, ret.wasDeactivatedAfterEdit,
-                        ret.wasReset, previous, current, registerChange);
+                        ret.wasReset, previous, current,
+                        [&](const FieldDataType& oldValue, const FieldDataType& newValue)
+                        {
+                            // RegisterFieldUndo copies _undoOwnerGUID and prefers _undoDataSetterFactory.
+                            RegisterFieldUndo(parent, field, label, oldValue, newValue);
+                        });
 
     return ret.wasChanged || !FieldValueUnchanged(current, previous);
 }

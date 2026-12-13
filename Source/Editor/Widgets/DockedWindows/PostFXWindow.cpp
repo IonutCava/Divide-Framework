@@ -99,7 +99,8 @@ namespace
         {
             bool sceneChanged = false;
             auto& projectManager = context().kernel().projectManager();
-            auto& activeSceneState = projectManager->activeProject()->getActiveScene()->state();
+            Scene* activeScene = projectManager->activeProject()->getActiveScene();
+            auto& activeSceneState = activeScene->state();
             bool fogEnabled = context().config().rendering.enableFog;
             if (ImGui::Checkbox("Enabled", &fogEnabled))
             {
@@ -137,11 +138,17 @@ namespace
                 tempField._data = &fogColour;
                 tempField._format = "%.6f";
                 tempField._range = { 0.0f, 1.0f };
-                tempField._dataSetter = [&](const void* colour, [[maybe_unused]] void* user_data) noexcept
+                tempField._undoOwnerGUID = activeScene->getGUID();
+                // Capture the scene-state pointer by value: undo outlives this stack frame.
+                tempField._dataGetter = [sceneState = activeSceneState.get()](void* out, [[maybe_unused]] void* user_data) noexcept
                 {
-                    FogDetails details = activeSceneState->renderState().fogDetails();
+                    *static_cast<FColour3*>(out) = sceneState->renderState().fogDetails()._colourAndDensity.rgb;
+                };
+                tempField._dataSetter = [sceneState = activeSceneState.get()](const void* colour, [[maybe_unused]] void* user_data) noexcept
+                {
+                    FogDetails details = sceneState->renderState().fogDetails();
                     details._colourAndDensity.rgb = *static_cast<const FColour3*>(colour);
-                    activeSceneState->renderState().fogDetails(details);
+                    sceneState->renderState().fogDetails(details);
                 };
                 Util::PushNarrowLabelWidth();
                 sceneChanged = Util::colourInput3(_parent, tempField) || sceneChanged;
