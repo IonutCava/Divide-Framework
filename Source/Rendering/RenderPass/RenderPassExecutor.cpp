@@ -1574,8 +1574,13 @@ namespace Divide
         }
         if ( params._stagePass._stage == RenderStage::DISPLAY )
         {
-            const RenderTarget* MSSource = _context.renderTargetPool().getRenderTarget( params._target );
-            RTAttachment* normalsAtt = MSSource->getAttachment( RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::NORMALS );
+            // Sample the resolved single-sample normals under MSAA so opaque MainPass stays per-pixel rather than per-sample.
+            const bool useResolvedNormals = params._useMSAA && params._target == RenderTargetNames::SCREEN;
+            const RenderTarget* normalsSource = _context.renderTargetPool().getRenderTarget(
+                useResolvedNormals ? RenderTargetNames::NORMALS_RESOLVED : params._target );
+            RTAttachment* normalsAtt = normalsSource->getAttachment(
+                RTAttachmentType::COLOUR,
+                useResolvedNormals ? RTColourAttachmentSlot::SLOT_0 : GFXDevice::ScreenTargets::NORMALS );
 
             DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, normalsAtt->texture(), normalsAtt->_descriptor._sampler );

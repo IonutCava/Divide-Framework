@@ -291,7 +291,7 @@ namespace Divide
 
         constexpr U8 s_uniformsStartOffset = 14u;
         /// Bump when preprocessing or compilation changes meaning, so every run after the change starts a new cache folder
-        constexpr U32 s_shaderCacheVersion = 1u;
+        constexpr U32 s_shaderCacheVersion = 2u;
     }
 
     ResourcePath ShaderCache::BackendDirectory( const RenderAPI api )
