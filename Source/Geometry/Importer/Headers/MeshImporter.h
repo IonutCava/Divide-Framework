@@ -230,8 +230,6 @@ namespace Divide {
             vector<SubMeshData> _subMeshData;
             /// Every file the importer opened, relative to the model directory
             vector<string> _sourceFiles;
-            /// Animation cache that matched the geometry cache, positioned after its header
-            ByteBuffer _animationCache;
             vector<std::unique_ptr<AnimEvaluator>> _animations;
             Bone_uptr _skeleton = nullptr;
             VertexBuffer_uptr _vertexBuffer = nullptr;
@@ -255,6 +253,13 @@ namespace Divide {
         /// On-disk `DVDGeom` header version from `MeshImporter.cpp`. Tests and callers that write cache
         /// fixtures must use this instead of a hard-coded constant.
         [[nodiscard]] U16 GeometryCacheByteBufferVersion() noexcept;
+
+        /// True when `cacheLocation` holds a `DVDAnim` whose `DVDAnimId` header matches `data`'s model
+        /// name, path, and geometry cache byte-buffer version.
+        [[nodiscard]] bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation );
+        /// Load the animation cache into `outBuffer`, validate the identity header, and leave the read
+        /// cursor past that header so a successful buffer can feed `SceneAnimator::load` without a reread.
+        [[nodiscard]] bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation, ByteBuffer& outBuffer );
     };
 
     FWD_DECLARE_MANAGED_CLASS(Material);
@@ -265,7 +270,7 @@ namespace Divide {
             static bool loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh );
 
         protected:
-            static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut);
+            static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut, bool forceCold = false);
             static void buildJointBounds(SceneAnimator& animator, const VertexBuffer& vertexBuffer, const Import::ImportData& importData);
             static Handle<Material> loadSubMeshMaterial(const Mesh& mesh, const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
     };
