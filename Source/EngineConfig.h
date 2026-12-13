@@ -242,6 +242,12 @@ namespace Terrain
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
 } // namespace Terrain
 
+namespace Water
+{
+    /// Upper bound of the editor slider for the exponent of the water's sun highlight
+    constexpr F32 MAX_SUN_HIGHLIGHT_EXPONENT = 255.f;
+} // namespace Water
+
 namespace Window
 {
     /// Longest wait, in milliseconds, for a window event between two main loop iterations while the main window is minimised
@@ -306,7 +312,13 @@ namespace Startup
     /// task callback or window event blocked the loop; the smoke harness reports it as SCENE_LOAD_PRESENTS overBudget.
     constexpr U32 LOADING_PRESENT_BUDGET_MS = 250u;
 
-    /// Scales the splash flame effect (heat warp, flicker and colour trade on the image's colourful regions). 0 draws the image unchanged.
+    /// Splash artwork, in the images folder. `SPLASH_STILL_RECT` describes its layout.
+    constexpr char SPLASH_IMAGE_NAME[] = "divideSplash.jpg";
+    /// The part of the splash artwork that the flame effect never moves (the title): centre x, centre y, half width and
+    /// half height in image UVs, with v pointing up. The centre x is also the line between the two wings, so the
+    /// rectangle is wider than the title, which sits slightly right of that line.
+    constexpr F32 SPLASH_STILL_RECT[4] = { 0.5f, 0.525f, 0.36f, 0.12f };
+    /// Scales the splash flame effect (tip sway, flame licks and burning pulse). 0 draws the image unchanged.
     constexpr F32 SPLASH_FLAME_STRENGTH = 1.f;
     /// The splash animation clock wraps after this many seconds so the shader's float time stays precise.
     constexpr U32 SPLASH_ANIMATION_WRAP_S = 600u;
@@ -448,6 +460,12 @@ constexpr U8 REFLECTION_PROBE_ROUGHNESS_TAIL_MIPS = 2u;
 /// Widest spacing of the bloom upsample tent taps, in texels of the mip being read.
 /// Taps further apart skip texels, which turns a small bright highlight into separate copies instead of a glow.
 constexpr F32 BLOOM_MAX_TAP_SPACING_TEXELS = 1.5f;
+
+/// Specular anti-aliasing of materials that opt in. [Tokuyoshi and Kaplanyan 2019, "Improved Geometric Specular Antialiasing"]
+/// Variance of the pixel filter, in pixels squared: a filter with a standard deviation of half a pixel.
+constexpr F32 SPECULAR_AA_PIXEL_VARIANCE = 0.25f;
+/// The most the filter adds to the squared GGX width. Without it a strongly curved surface would turn fully rough.
+constexpr F32 SPECULAR_AA_MAX_KERNEL = 0.18f;
 
 /// Maximum number of players we support locally. We store per-player data such as key-bindings, camera positions, etc.
 constexpr U8 MAX_LOCAL_PLAYER_COUNT = 4u;
