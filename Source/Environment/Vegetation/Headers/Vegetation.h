@@ -305,7 +305,9 @@ struct VegetationWindState
         return csmTreeDistance > 0.f ? std::min( sceneTreeDistance, csmTreeDistance ) : sceneTreeDistance;
     }
 
-    if ( stagePass._stage == RenderStage::REFLECTION || stagePass._stage == RenderStage::REFRACTION )
+    const bool isPlanarReflection = stagePass._stage == RenderStage::REFLECTION &&
+                                    stagePass._variant != static_cast<RenderStagePass::VariantType>(ReflectorType::CUBE);
+    if ( isPlanarReflection || stagePass._stage == RenderStage::REFRACTION )
     {
         return reflectionTreeDistance > 0.f ? std::min( sceneTreeDistance, reflectionTreeDistance ) : sceneTreeDistance;
     }
@@ -324,7 +326,9 @@ struct VegetationWindState
         return 0.f;
     }
 
-    if ( stagePass._stage == RenderStage::REFLECTION || stagePass._stage == RenderStage::REFRACTION )
+    const bool isPlanarReflection = stagePass._stage == RenderStage::REFLECTION &&
+                                    stagePass._variant != static_cast<RenderStagePass::VariantType>(ReflectorType::CUBE);
+    if ( isPlanarReflection || stagePass._stage == RenderStage::REFRACTION )
     {
         return reflectionGrassDistance > 0.f ? std::min( sceneGrassDistance, reflectionGrassDistance ) : sceneGrassDistance;
     }
