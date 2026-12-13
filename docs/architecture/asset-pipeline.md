@@ -153,11 +153,13 @@ slots. Rules that are easy to get wrong:
      glTF rule and keeps a model folder self-contained
      (`assets/models/glTF-Sample-Assets/Models/<Name>/glTF/`).
   3. `assets/textures/<path as the model authored it>`.
-  4. By file name alone in `assets/textures/<model folder>/`, where the model
-     folder is the folder that holds the model file
+  4. `assets/textures/<model folder>/<path as the model authored it>`, where
+     the model folder is the folder that holds the model file
      (`assets/models/legacymaterials/` reads `assets/textures/legacymaterials/`).
+     Folders the model authored before the file name are kept.
 
-  Steps 3 and 4 also try the `png`, `jpg`, `jpeg`, `tga` and `dds` extensions.
+  Steps 3 and 4 try the authored extension first, then the `png`, `jpg`,
+  `jpeg`, `tga` and `dds` extensions.
   A same-named file directly in `assets/textures/` therefore wins over the
   model folder. A texture that no step finds leaves its slot empty and logs
   `MATERIAL_TEXTURE_NOT_FOUND`.

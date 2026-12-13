@@ -400,6 +400,8 @@ namespace Divide
 
                     if ( hasValidEntries && (dataStorage.format() != layerFormat || dataStorage.dataType() != layerDataType) )
                     {
+                        // A cook failure on an earlier layer leaves it decoded next to cooked layers, so the decoded retry may still match
+                        laterLayerFailed = !decodedOnly;
                         Console::errorfn( LOCALE_STR( "ERROR_TEXTURE_LOADER_LAYER_FORMAT" ), resourceName().c_str(), currentTextureFile );
                         return false;
                     }
@@ -412,7 +414,7 @@ namespace Divide
 
             if ( !loadLayers( false ) )
             {
-                // A later layer whose cook failed cannot join earlier block-compressed layers, so decode the whole list instead
+                // A failed cook cannot mix decoded and block-compressed layers, so decode the whole list instead
                 if ( !laterLayerFailed || !loadLayers( true ) )
                 {
                     return false;
