@@ -4,6 +4,8 @@
 #include "Editor/Headers/UndoManager.h"
 #include "Editor/Headers/Utils.h"
 #include "Headers/PropertyWindow.h"
+#include "Headers/PropertyWindowEdits.h"
+#include "Headers/RenderStateUndo.h"
 
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
@@ -45,7 +47,7 @@ namespace Divide
 
         // Separate activate is used for stuff that does continuous value changes, e.g. colour selectors, but you only want to register the old val once
         template<typename T, bool SeparateActivate, typename Pred>
-        void RegisterUndo( Editor& editor, PushConstantType Type, const T& oldVal, const T& newVal, const char* name, Pred&& dataSetter )
+        void RegisterUndo( Editor& editor, PushConstantType Type, const T& oldVal, const T& newVal, const char* name, Pred&& dataSetter, const I64 ownerGUID = -1 )
         {
             UndoEntry<T> undo = {};
             if ( !SeparateActivate || ImGui::IsItemActivated() )
@@ -59,6 +61,7 @@ namespace Divide
                 undo._name = name;
                 undo._newVal = newVal;
                 undo._dataSetter = dataSetter;
+                undo._ownerGUID = ownerGUID;
                 editor.registerUndoEntry( undo );
             }
         }
@@ -170,6 +173,7 @@ namespace Divide
 
         const char* camName = cam->resourceName().c_str();
         const U64 camID = _ID( camName );
+        const CameraEditTarget target{ camID, cam->getGUID() };
         ImGui::PushID( to_I32( camID ) * 54321 );
 
         if ( ImGui::CollapsingHeader( camName, ImGuiTreeNodeFlags_DefaultOpen ) )
@@ -195,10 +199,11 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = eye._v;
-                camField._dataSetter = [cam]( const void* val, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<float3>( []( Camera& live, const float3& value )
                 {
-                    cam->setEye( *static_cast<const float3*>(val) );
-                };
+                    live.setEye( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
@@ -215,10 +220,11 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = euler._v;
-                camField._dataSetter = [cam]( const void* e, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<vec3<Angle::DEGREES_F>>( []( Camera& live, const vec3<Angle::DEGREES_F>& value )
                 {
-                    cam->setRotation( *static_cast<const vec3<Angle::DEGREES_F>*>(e) );
-                };
+                    live.setRotation( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
@@ -238,11 +244,11 @@ namespace Divide
                 camField._tooltip = "Change camera speed factor. (units / second) \nT = Turn speed, M = Move speed, Z = Zoom speed";
                 camField._data = speed._v;
                 camField._resetValue = 5.f;
-                camField._dataSetter = [cam]( const void* e, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<float3>( []( Camera& live, const float3& value )
                 {
-                    const float3 speed = *static_cast<const float3*>(e);
-                    cam->speedFactor( speed );
-                };
+                    live.speedFactor( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
@@ -263,10 +269,11 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &aspect;
-                camField._dataSetter = [cam]( const void* a, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    cam->setAspectRatio( *static_cast<const F32*>(a) );
-                };
+                    live.setAspectRatio( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
@@ -277,10 +284,11 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &horizontalFoV;
-                camField._dataSetter = [cam]( const void* fov, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    cam->setHorizontalFoV( *static_cast<const F32*>(fov) );
-                };
+                    live.setHorizontalFoV( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
@@ -291,17 +299,18 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = zPlanes._v;
-                camField._dataSetter = [cam]( const void* planes, [[maybe_unused]] void* user_data)
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<float2>( []( Camera& live, const float2& value )
                 {
-                    if ( cam->snapshot()._isOrthoCamera )
+                    if ( live.snapshot()._isOrthoCamera )
                     {
-                        cam->setProjection( cam->orthoRect(), *static_cast<const float2*>(planes) );
+                        live.setProjection( live.orthoRect(), value );
                     }
                     else
                     {
-                        cam->setProjection( cam->snapshot()._aspectRatio, cam->snapshot()._fov, *static_cast<const float2*>(planes) );
+                        live.setProjection( live.snapshot()._aspectRatio, live.snapshot()._fov, value );
                     }
-                };
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             if ( cam->snapshot()._isOrthoCamera )
@@ -313,10 +322,11 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = orthoRect._v;
-                camField._dataSetter = [cam]( const void* rect, [[maybe_unused]] void* user_data)
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<float4>( []( Camera& live, const float4& value )
                 {
-                    cam->setProjection( *static_cast<const float4*>(rect), cam->snapshot()._zPlanes );
-                };
+                    live.setProjection( value, live.snapshot()._zPlanes );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
@@ -383,24 +393,26 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &radius;
-                camField._dataSetter = [cam]( const void* radius, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    cam->maxRadius( *static_cast<const F32*>(radius) );
-                };
+                    live.maxRadius( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
-                F32 radius = cam->maxRadius();
+                F32 radius = cam->minRadius();
                 EditorComponentField camField = {};
                 camField._name = "MIN Radius";
                 camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &radius;
-                camField._dataSetter = [cam]( const void* radius, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    cam->maxRadius( *static_cast<const F32*>(radius) );
-                };
+                    live.minRadius( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
@@ -411,10 +423,11 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &radius;
-                camField._dataSetter = [cam]( const void* radius, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    cam->curRadius( *static_cast<const F32*>(radius) );
-                };
+                    live.curRadius( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
 
@@ -624,7 +637,8 @@ namespace Divide
                     if ( ImGui::CollapsingHeader( "Scene Shadow Settings", ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth ) )
                     {
                         auto& projectManager = context().kernel().projectManager();
-                        auto& activeSceneState = projectManager->activeProject()->getActiveScene()->state();
+                        Scene* activeScene = projectManager->activeProject()->getActiveScene();
+                        auto& activeSceneState = activeScene->state();
 
                         {
                             F32 bleedBias = activeSceneState->lightBleedBias();
@@ -636,9 +650,14 @@ namespace Divide
                             tempField._data = &bleedBias;
                             tempField._format = "%.6f";
                             tempField._range = { 0.0f, 1.0f };
-                            tempField._dataSetter = [&activeSceneState]( const void* bias, [[maybe_unused]] void* user_data) noexcept
+                            tempField._undoOwnerGUID = activeScene->getGUID();
+                            tempField._dataGetter = [sceneState = activeSceneState.get()]( void* out, [[maybe_unused]] void* user_data) noexcept
                             {
-                                activeSceneState->lightBleedBias( *static_cast<const F32*>(bias) );
+                                *static_cast<F32*>(out) = sceneState->lightBleedBias();
+                            };
+                            tempField._dataSetter = [sceneState = activeSceneState.get()]( const void* bias, [[maybe_unused]] void* user_data) noexcept
+                            {
+                                sceneState->lightBleedBias( *static_cast<const F32*>(bias) );
                             };
                             sceneChanged = processField( tempField ) || sceneChanged;
                         }
@@ -652,9 +671,14 @@ namespace Divide
                             tempField._data = &shadowVariance;
                             tempField._range = { 1e-9f, 0.99999f };
                             tempField._format = "%.2e";
-                            tempField._dataSetter = [&activeSceneState]( const void* variance, [[maybe_unused]] void* user_data) noexcept
+                            tempField._undoOwnerGUID = activeScene->getGUID();
+                            tempField._dataGetter = [sceneState = activeSceneState.get()]( void* out, [[maybe_unused]] void* user_data) noexcept
                             {
-                                activeSceneState->minShadowVariance( *static_cast<const F32*>(variance) );
+                                *static_cast<F32*>(out) = sceneState->minShadowVariance();
+                            };
+                            tempField._dataSetter = [sceneState = activeSceneState.get()]( const void* variance, [[maybe_unused]] void* user_data) noexcept
+                            {
+                                sceneState->minShadowVariance( *static_cast<const F32*>(variance) );
                             };
                             sceneChanged = processField( tempField ) || sceneChanged;
                         }
@@ -1036,6 +1060,19 @@ namespace Divide
                 F32* bbMax = bb._max._v;
                 float3 halfExtent = bb.getHalfExtent();
                 float3 bbCenter = bb.getCenter();
+                // Child undo must share the parent owner (component cleanup) and notify
+                // under the parent field name (e.g. probe setBounds via onChangedCbk).
+                const auto wireBoundingChild = [&field]( EditorComponentField& child )
+                {
+                    child._undoOwnerGUID = field._undoOwnerGUID;
+                    if ( field._onUndoRedo )
+                    {
+                        child._onUndoRedo = [parentNotify = field._onUndoRedo, parentName = field._name]( [[maybe_unused]] const std::string_view )
+                        {
+                            parentNotify( parentName.c_str() );
+                        };
+                    }
+                };
                 {
                     EditorComponentField bbField = {};
                     bbField._name = "Min ";
@@ -1051,6 +1088,7 @@ namespace Divide
                         aabb.setMin( *static_cast<const float3*>(val) );
                         field.set<BoundingBox>( aabb );
                     };
+                    wireBoundingChild( bbField );
                     ret = processField( bbField ) || ret;
                 }
                 {
@@ -1068,6 +1106,7 @@ namespace Divide
                         aabb.setMax( *static_cast<const float3*>(val) );
                         field.set<BoundingBox>( aabb );
                     };
+                    wireBoundingChild( bbField );
                     ret = processField( bbField ) || ret;
                 }
                 {
@@ -1139,6 +1178,17 @@ namespace Divide
                 field.get<BoundingSphere>( bs );
                 F32* center = bs._sphere.center._v;
                 F32& radius = bs._sphere.radius;
+                const auto wireBoundingChild = [&field]( EditorComponentField& child )
+                {
+                    child._undoOwnerGUID = field._undoOwnerGUID;
+                    if ( field._onUndoRedo )
+                    {
+                        child._onUndoRedo = [parentNotify = field._onUndoRedo, parentName = field._name]( [[maybe_unused]] const std::string_view )
+                        {
+                            parentNotify( parentName.c_str() );
+                        };
+                    }
+                };
                 {
                     EditorComponentField bbField = {};
                     bbField._name = "Center ";
@@ -1154,6 +1204,7 @@ namespace Divide
                         bSphere.setCenter( *static_cast<const float3*>(c) );
                         field.set<BoundingSphere>( bSphere );
                     };
+                    wireBoundingChild( bbField );
                     ret = processField( bbField ) || ret;
                 }
                 {
@@ -1171,6 +1222,7 @@ namespace Divide
                         bSphere.setRadius( *static_cast<const F32*>(r) );
                         field.set<BoundingSphere>( bSphere );
                     };
+                    wireBoundingChild( bbField );
                     ret = processField( bbField ) || ret;
                 }
             }break;
@@ -1183,7 +1235,7 @@ namespace Divide
             case EditorComponentFieldType::MATERIAL:
             {
                 DIVIDE_ASSERT( !field._dataSetter, "Need direct access to memory" );
-                ret = processMaterial( field.getPtr<Material>(), field._readOnly, field._hexadecimal );
+                ret = processMaterial( field.getPtr<Material>(), field._readOnly, field._hexadecimal, field._undoOwnerGUID );
             }break;
             default:
             case EditorComponentFieldType::COUNT: break;
@@ -1348,7 +1400,7 @@ namespace Divide
         return ret;
     }
 
-    bool PropertyWindow::processMaterial( Material* material, bool readOnly, bool hex )
+    bool PropertyWindow::processMaterial( Material* material, bool readOnly, bool hex, const I64 undoOwnerGUID )
     {
         if ( material == nullptr )
         {
@@ -1403,8 +1455,8 @@ namespace Divide
             }
 
             {
-                constexpr U8 min = 0u, max = to_U8( RenderStagePass::VariantType::COUNT );
-                ImGui::SliderScalar( "Variant", ImGuiDataType_U8, &currentStagePass._variant, &min, &max );
+                constexpr U8 min = 0u, max = to_U8( RenderStagePass::VariantType::COUNT ) - 1u;
+                ImGui::SliderScalar( "Variant", ImGuiDataType_U8, &currentStagePass._variant, &min, &max, nullptr, ImGuiSliderFlags_AlwaysClamp );
             }
             {
                 constexpr U8 min = 0u, max = to_U8( RenderStagePass::PassIndex::COUNT );
@@ -1524,11 +1576,12 @@ namespace Divide
                     bool val = colourWrite.b[i] == 1;
                     if ( ImGui::Checkbox( names[i], &val ) )
                     {
-                        RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !val, val, "Colour Mask", [&stateBlock, material, i]( const bool& oldVal )
-                                                   {
-                                                       stateBlock._colourWrite.b[i] = oldVal;
-                                                       material->setRenderStateBlock( stateBlock, currentStagePass._stage, currentStagePass._passType, currentStagePass._variant );
-                                                   } );
+                        const auto channel = [i]( RenderStateBlock& block ) -> U8&
+                        {
+                            return block._colourWrite.b[i];
+                        };
+                        RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !val, val, "Colour Mask",
+                                                   RenderStateUndoSetter( material, currentStagePass, channel ), undoOwnerGUID );
                         colourWrite.b[i] = val ? 1 : 0;
                         stateBlock._colourWrite = colourWrite;
                         changed = true;
@@ -1546,13 +1599,30 @@ namespace Divide
                 tempField._readOnly = readOnly;
                 tempField._data = &zBias;
                 tempField._range = { 0.0f, 1000.0f };
+                tempField._undoOwnerGUID = undoOwnerGUID;
                 const RenderStagePass tempPass = currentStagePass;
-                tempField._dataSetter = [material, &stateBlock, tempPass]( const void* data, [[maybe_unused]] void* user_data)
+                F32* zBiasPtr = &zBias;
+                tempField._dataSetter = [material, tempPass, zBiasPtr]( const void* data, [[maybe_unused]] void* user_data)
                 {
-                    stateBlock._zBias = *static_cast<const F32*>(data);
-                    material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
+                    const F32 value = *static_cast<const F32*>(data);
+                    *zBiasPtr = value;
+                    RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
+                    block._zBias = value;
+                    material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
+                };
+                // Undo must not retain zBiasPtr (stack local). Capture material + pass only.
+                tempField._undoDataSetterFactory = [material, tempPass]( [[maybe_unused]] const void* oldValue, [[maybe_unused]] const void* newValue )
+                {
+                    return [material, tempPass]( const void* data )
+                    {
+                        const F32 value = *static_cast<const F32*>(data);
+                        RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
+                        block._zBias = value;
+                        material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
+                    };
                 };
                 changed = processField( tempField ) || changed;
+                stateBlock._zBias = zBias;
             }
             {
                 EditorComponentField tempField = {};
@@ -1562,13 +1632,29 @@ namespace Divide
                 tempField._readOnly = readOnly;
                 tempField._data = &zUnits;
                 tempField._range = { 0.0f, 65536.0f };
+                tempField._undoOwnerGUID = undoOwnerGUID;
                 const RenderStagePass tempPass = currentStagePass;
-                tempField._dataSetter = [material, &stateBlock, tempPass]( const void* data, [[maybe_unused]] void* user_data)
+                F32* zUnitsPtr = &zUnits;
+                tempField._dataSetter = [material, tempPass, zUnitsPtr]( const void* data, [[maybe_unused]] void* user_data)
                 {
-                    stateBlock._zUnits = *static_cast<const F32*>(data);
-                    material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
+                    const F32 value = *static_cast<const F32*>(data);
+                    *zUnitsPtr = value;
+                    RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
+                    block._zUnits = value;
+                    material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
+                };
+                tempField._undoDataSetterFactory = [material, tempPass]( [[maybe_unused]] const void* oldValue, [[maybe_unused]] const void* newValue )
+                {
+                    return [material, tempPass]( const void* data )
+                    {
+                        const F32 value = *static_cast<const F32*>(data);
+                        RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
+                        block._zUnits = value;
+                        material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
+                    };
                 };
                 changed = processField( tempField ) || changed;
+                stateBlock._zUnits = zUnits;
             }
 
             ImGui::Text( "Tessellation control points: %d", stateBlock._tessControlPoints );
@@ -1590,12 +1676,8 @@ namespace Divide
                             cullUndo._name = "Cull Mode";
                             cullUndo._oldVal = to_I32( cMode );
                             cullUndo._newVal = to_I32( mode );
-                            const RenderStagePass tempPass = currentStagePass;
-                            cullUndo._dataSetter = [material, &stateBlock, tempPass]( const I32& data )
-                            {
-                                stateBlock._cullMode = static_cast<CullMode>(data);
-                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                            };
+                            cullUndo._ownerGUID = undoOwnerGUID;
+                            cullUndo._dataSetter = RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_cullMode );
                             _context.editor().registerUndoEntry( cullUndo );
 
                             cMode = mode;
@@ -1627,12 +1709,8 @@ namespace Divide
                             fillUndo._name = "Fill Mode";
                             fillUndo._oldVal = to_I32( fMode );
                             fillUndo._newVal = to_I32( mode );
-                            const RenderStagePass tempPass = currentStagePass;
-                            fillUndo._dataSetter = [material, &stateBlock, tempPass]( const I32& data )
-                            {
-                                stateBlock._fillMode = static_cast<FillMode>(data);
-                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                            };
+                            fillUndo._ownerGUID = undoOwnerGUID;
+                            fillUndo._dataSetter = RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_fillMode );
                             _context.editor().registerUndoEntry( fillUndo );
 
                             fMode = mode;
@@ -1652,12 +1730,8 @@ namespace Divide
             U32 stencilWriteMask = stateBlock._stencilWriteMask;
             if ( ImGui::InputScalar( "Stencil mask", ImGuiDataType_U32, &stencilReadMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
-                const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilMask, stencilReadMask, "Stencil mask", [material, &stateBlock, tempPass]( const U32& oldVal )
-                                          {
-                                              stateBlock._stencilMask = oldVal;
-                                              material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                          } );
+                RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilMask, stencilReadMask, "Stencil mask",
+                                          RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilMask ), undoOwnerGUID );
 
                 stateBlock._stencilMask = stencilReadMask;
                 changed = true;
@@ -1665,12 +1739,8 @@ namespace Divide
 
             if ( ImGui::InputScalar( "Stencil write mask", ImGuiDataType_U32, &stencilWriteMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
-                const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilWriteMask, stencilWriteMask, "Stencil write mask", [material, &stateBlock, tempPass]( const U32& oldVal )
-                                          {
-                                              stateBlock._stencilWriteMask = oldVal;
-                                              material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                          } );
+                RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilWriteMask, stencilWriteMask, "Stencil write mask",
+                                          RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilWriteMask ), undoOwnerGUID );
 
                 stateBlock._stencilWriteMask = stencilWriteMask;
                 changed = true;
@@ -1691,12 +1761,8 @@ namespace Divide
                             depthUndo._name = "Depth function";
                             depthUndo._oldVal = to_I32( stateBlock._zFunc );
                             depthUndo._newVal = to_I32( func );
-                            const RenderStagePass tempPass = currentStagePass;
-                            depthUndo._dataSetter = [material, &stateBlock, tempPass]( const I32& data )
-                            {
-                                stateBlock._zFunc = static_cast<ComparisonFunction>(data);
-                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                            };
+                            depthUndo._ownerGUID = undoOwnerGUID;
+                            depthUndo._dataSetter = RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_zFunc );
                             _context.editor().registerUndoEntry( depthUndo );
 
                             stateBlock._zFunc = func;
@@ -1721,12 +1787,8 @@ namespace Divide
 
             if ( ImGui::InputScalar( "Stencil reference mask", ImGuiDataType_U32, &stencilRef, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
-                const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilRef, stencilRef, "Stencil reference mask", [material, &stateBlock, tempPass]( const U32& oldVal )
-                                          {
-                                              stateBlock._stencilRef = oldVal;
-                                              material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                          } );
+                RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilRef, stencilRef, "Stencil reference mask",
+                                          RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilRef ), undoOwnerGUID );
                 stencilDirty = true;
             }
 
@@ -1746,12 +1808,8 @@ namespace Divide
                             stencilUndo._name = "Stencil fail op";
                             stencilUndo._oldVal = to_I32( sFailOp );
                             stencilUndo._newVal = to_I32( op );
-                            const RenderStagePass tempPass = currentStagePass;
-                            stencilUndo._dataSetter = [material, &stateBlock, tempPass]( const I32& data )
-                            {
-                                stateBlock._stencilFailOp = static_cast<StencilOperation>(data);
-                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                            };
+                            stencilUndo._ownerGUID = undoOwnerGUID;
+                            stencilUndo._dataSetter = RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilFailOp );
                             _context.editor().registerUndoEntry( stencilUndo );
 
                             sFailOp = op;
@@ -1781,12 +1839,8 @@ namespace Divide
                             stencilUndo._name = "Stencil depth fail op";
                             stencilUndo._oldVal = to_I32( sZFailOp );
                             stencilUndo._newVal = to_I32( op );
-                            const RenderStagePass tempPass = currentStagePass;
-                            stencilUndo._dataSetter = [material, &stateBlock, tempPass]( const I32& data )
-                            {
-                                stateBlock._stencilZFailOp = static_cast<StencilOperation>(data);
-                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                            };
+                            stencilUndo._ownerGUID = undoOwnerGUID;
+                            stencilUndo._dataSetter = RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilZFailOp );
                             _context.editor().registerUndoEntry( stencilUndo );
 
                             sZFailOp = op;
@@ -1817,12 +1871,8 @@ namespace Divide
                             stencilUndo._name = "Stencil pass op";
                             stencilUndo._oldVal = to_I32( sPassOp );
                             stencilUndo._newVal = to_I32( op );
-                            const RenderStagePass tempPass = currentStagePass;
-                            stencilUndo._dataSetter = [material, &stateBlock, tempPass]( const I32& data )
-                            {
-                                stateBlock._stencilPassOp = static_cast<StencilOperation>(data);
-                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                            };
+                            stencilUndo._ownerGUID = undoOwnerGUID;
+                            stencilUndo._dataSetter = RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilPassOp );
                             _context.editor().registerUndoEntry( stencilUndo );
 
                             sPassOp = op;
@@ -1853,12 +1903,8 @@ namespace Divide
                             stencilUndo._name = "Stencil function";
                             stencilUndo._oldVal = to_I32( sFunc );
                             stencilUndo._newVal = to_I32( mode );
-                            const RenderStagePass tempPass = currentStagePass;
-                            stencilUndo._dataSetter = [material, &stateBlock, tempPass]( const I32& data )
-                            {
-                                stateBlock._stencilFunc = static_cast<ComparisonFunction>(data);
-                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                            };
+                            stencilUndo._ownerGUID = undoOwnerGUID;
+                            stencilUndo._dataSetter = RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilFunc );
                             _context.editor().registerUndoEntry( stencilUndo );
 
                             sFunc = mode;
@@ -1876,12 +1922,8 @@ namespace Divide
             bool frontFaceCCW = stateBlock._frontFaceCCW;
             if ( ImGui::Checkbox( "CCW front face", &frontFaceCCW ) )
             {
-                const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !frontFaceCCW, frontFaceCCW, "CCW front face", [material, &stateBlock, tempPass]( const bool& oldVal )
-                                           {
-                                               stateBlock._frontFaceCCW = oldVal;
-                                               material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                           } );
+                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !frontFaceCCW, frontFaceCCW, "CCW front face",
+                                           RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_frontFaceCCW ), undoOwnerGUID );
 
                 stateBlock._frontFaceCCW = frontFaceCCW;
                 changed = true;
@@ -1890,12 +1932,8 @@ namespace Divide
             bool scissorEnabled = stateBlock._scissorTestEnabled;
             if ( ImGui::Checkbox( "Scissor test", &scissorEnabled ) )
             {
-                const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !scissorEnabled, scissorEnabled, "Scissor test", [material, &stateBlock, tempPass]( const bool& oldVal )
-                                           {
-                                               stateBlock._scissorTestEnabled = oldVal;
-                                               material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                           } );
+                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !scissorEnabled, scissorEnabled, "Scissor test",
+                                           RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_scissorTestEnabled ), undoOwnerGUID );
 
                 stateBlock._scissorTestEnabled = scissorEnabled;
                 changed = true;
@@ -1904,12 +1942,8 @@ namespace Divide
             bool depthTestEnabled = stateBlock._depthTestEnabled;
             if ( ImGui::Checkbox( "Depth test", &depthTestEnabled ) )
             {
-                const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !depthTestEnabled, depthTestEnabled, "Depth test", [material, &stateBlock, tempPass]( const bool& oldVal )
-                                           {
-                                               stateBlock._depthTestEnabled = oldVal;
-                                               material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                           } );
+                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !depthTestEnabled, depthTestEnabled, "Depth test",
+                                           RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_depthTestEnabled ), undoOwnerGUID );
 
                 stateBlock._depthTestEnabled = depthTestEnabled;
                 changed = true;
@@ -1918,12 +1952,8 @@ namespace Divide
             bool depthWriteEnabled = stateBlock._depthWriteEnabled;
             if ( ImGui::Checkbox( "Depth write", &depthWriteEnabled ) )
             {
-                const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !depthWriteEnabled, depthWriteEnabled, "Depth write", [material, &stateBlock, tempPass]( const bool& oldVal )
-                                           {
-                                               stateBlock._depthWriteEnabled = oldVal;
-                                               material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                           } );
+                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !depthWriteEnabled, depthWriteEnabled, "Depth write",
+                                           RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_depthWriteEnabled ), undoOwnerGUID );
 
                 stateBlock._depthWriteEnabled = depthWriteEnabled;
                 changed = true;
@@ -1931,12 +1961,8 @@ namespace Divide
 
             if ( ImGui::Checkbox( "Stencil test", &stencilEnabled ) )
             {
-                const RenderStagePass tempPass = currentStagePass;
-                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !stencilEnabled, stencilEnabled, "Stencil test", [material, &stateBlock, tempPass]( const bool& oldVal )
-                                           {
-                                               stateBlock._stencilEnabled = oldVal;
-                                               material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                           } );
+                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !stencilEnabled, stencilEnabled, "Stencil test",
+                                           RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilEnabled ), undoOwnerGUID );
 
                 stencilDirty = true;
             }
@@ -1988,6 +2014,7 @@ namespace Divide
                             modeUndo._name = "Shading Mode";
                             modeUndo._oldVal = to_I32( crtMode );
                             modeUndo._newVal = to_I32( mode );
+                            modeUndo._ownerGUID = undoOwnerGUID;
                             modeUndo._dataSetter = [material, mode]( [[maybe_unused]] const I32& data )
                             {
                                 material->properties().shadingMode( mode );
@@ -2018,10 +2045,22 @@ namespace Divide
                 ImGui::Separator();
                 ImGui::PushItemWidth( 250 );
                 FColour4 diffuse = material->getBaseColour( fromTexture, texture );
-                if ( Util::colourInput4( _parent, "[Albedo]", diffuse, readOnly, [material]( const FColour4& col )
-                                         {
-                                             material->properties().baseColour( col ); return true;
-                                         } ) )
+                EditorComponentField albedoField = {};
+                albedoField._name = "[Albedo]";
+                albedoField._basicType = PushConstantType::FCOLOUR4;
+                albedoField._type = EditorComponentFieldType::PUSH_TYPE;
+                albedoField._readOnly = readOnly;
+                albedoField._data = &diffuse;
+                albedoField._undoOwnerGUID = undoOwnerGUID;
+                albedoField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                {
+                    *static_cast<FColour4*>(dataOut) = material->properties().baseColour();
+                };
+                albedoField._dataSetter = [material]( const void* col, [[maybe_unused]] void* user_data )
+                {
+                    material->properties().baseColour( *static_cast<const FColour4*>(col) );
+                };
+                if ( Util::colourInput4( _parent, albedoField ) )
                 {
                     ret = true;
                 }
@@ -2122,10 +2161,10 @@ namespace Divide
                 const bool multipliesTexture = fromTexture && material->getTextureInfo( TextureSlot::EMISSIVE )._operation != TextureOperation::NONE;
                 // The emissive colour may exceed one. The picker and the integer display would clamp it back to one.
                 constexpr ImGuiColorEditFlags emissiveFlags = ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoPicker | ImGuiColorEditFlags_NoOptions;
-                if ( Util::colourInput3( _parent, "[Emissive]", emissive, readOnly, emissiveFlags, [&material]( const FColour3& col )
+                if ( Util::colourInput3( _parent, "[Emissive]", emissive, readOnly, emissiveFlags, [material]( const FColour3& col )
                                          {
                                              material->properties().emissive( FColour3{ std::max( col.r, 0.f ), std::max( col.g, 0.f ), std::max( col.b, 0.f ) } ); return true;
-                                         } ) )
+                                         }, undoOwnerGUID ) )
                 {
                     ret = true;
                 }
@@ -2136,27 +2175,66 @@ namespace Divide
                                              skipAutoTooltip( true );
                                          }
                                          {
+                                             // Live edits still scale through a floor so tinted colours stay recoverable while dragging,
+                                             // but undo/redo must restore the full emissive colour (strength 0 → 1e-4 would not).
                                              F32 emissiveStrength = std::max( { emissive.r, emissive.g, emissive.b } );
-                                             EditorComponentField strengthField = {};
-                                             strengthField._name = "Emissive strength";
-                                             strengthField._tooltip = "Brightest channel of the emissive colour. Changing it scales the colour";
-                                             strengthField._basicType = PushConstantType::FLOAT;
-                                             strengthField._type = EditorComponentFieldType::PUSH_TYPE;
-                                             strengthField._readOnly = readOnly;
-                                             strengthField._data = &emissiveStrength;
-                                             strengthField._step = 0.1f;
-                                             strengthField._resetValue = 1.f;
-                                             strengthField._dataSetter = [material, emissive]( const void* s, [[maybe_unused]] void* user_data )
-                                             {
-                                                 // A tinted colour never scales to exact black: the next edit could not recover its tint.
-                                                 constexpr F32 minTintedStrength = 1e-4f;
-                                                 const F32 strength = std::max( *static_cast<const F32*>(s), 0.f );
-                                                 const F32 previous = std::max( { emissive.r, emissive.g, emissive.b } );
-                                                 material->properties().emissive( previous > 0.f ? emissive * (std::max( strength, minTintedStrength ) / previous) : FColour3{ strength } );
-                                             };
+                                             const FColour3 colourBefore = material->properties().emissive();
+                                             const ImGuiInputTextFlags strengthFlags = readOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags{ 0 };
                                              ImGui::PushItemWidth( 175 );
-                                             ret = processBasicField( strengthField ) || ret;
+                                             const Util::DrawReturnValue strengthEdit =
+                                                 Util::DrawVec<F32, 1, false>( ImGuiDataType_Float,
+                                                                              "Emissive strength",
+                                                                              Util::FieldLabels,
+                                                                              &emissiveStrength,
+                                                                              strengthFlags,
+                                                                              1.f,
+                                                                              0.f,
+                                                                              0.f,
+                                                                              0.1f,
+                                                                              10.f );
                                              ImGui::PopItemWidth();
+                                             if ( !readOnly )
+                                             {
+                                                 if ( strengthEdit.wasChanged || strengthEdit.wasReset )
+                                                 {
+                                                     material->properties().emissive( WithEmissiveStrength( colourBefore, emissiveStrength ) );
+                                                 }
+
+                                                 const FColour3 colourAfter = material->properties().emissive();
+                                                 NO_DESTROY static PropertyEditState<FColour3> emissiveStrengthEdits;
+                                                 RecordPropertyEdits(
+                                                     emissiveStrengthEdits,
+                                                     strengthEdit.activatedItem,
+                                                     strengthEdit.deactivatedItem,
+                                                     strengthEdit.wasDeactivatedAfterEdit,
+                                                     strengthEdit.wasReset,
+                                                     colourBefore,
+                                                     colourAfter,
+                                                     [this, material, undoOwnerGUID]( const FColour3& oldColour, const FColour3& newColour )
+                                                     {
+                                                         if ( COMPARE( oldColour, newColour ) )
+                                                         {
+                                                             return;
+                                                         }
+                                                         UndoEntry<FColour3> undo{};
+                                                         undo._type = PushConstantType::FCOLOUR3;
+                                                         undo._name = "Emissive strength";
+                                                         undo._oldVal = oldColour;
+                                                         undo._newVal = newColour;
+                                                         undo._ownerGUID = undoOwnerGUID;
+                                                         undo._dataSetter = [material]( const FColour3& colour )
+                                                         {
+                                                             material->properties().emissive( colour );
+                                                         };
+                                                         _parent.registerUndoEntry( undo );
+                                                     } );
+                                                 ret = strengthEdit.wasChanged || ret;
+                                             }
+                                             if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+                                             {
+                                                 ImGui::SetTooltip( "Brightest channel of the emissive colour. Changing it scales the colour" );
+                                                 skipAutoTooltip( true );
+                                             }
                                          }
                                          ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
@@ -2172,10 +2250,22 @@ namespace Divide
                 ImGui::Separator();
                 ImGui::PushItemWidth( 250 );
                 FColour3 ambient = material->getAmbient( fromTexture, texture );
-                if ( Util::colourInput3( _parent, "[Ambient]", ambient, fromTexture || readOnly, [material]( const FColour3& colour )
-                                         {
-                                             material->properties().ambient( colour ); return true;
-                                         } ) )
+                EditorComponentField ambientField = {};
+                ambientField._name = "[Ambient]";
+                ambientField._basicType = PushConstantType::FCOLOUR3;
+                ambientField._type = EditorComponentFieldType::PUSH_TYPE;
+                ambientField._readOnly = fromTexture || readOnly;
+                ambientField._data = &ambient;
+                ambientField._undoOwnerGUID = undoOwnerGUID;
+                ambientField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                {
+                    *static_cast<FColour3*>(dataOut) = material->properties().ambient();
+                };
+                ambientField._dataSetter = [material]( const void* colour, [[maybe_unused]] void* user_data )
+                {
+                    material->properties().ambient( *static_cast<const FColour3*>(colour) );
+                };
+                if ( Util::colourInput3( _parent, ambientField ) )
                 {
                     ret = true;
                 }
@@ -2209,6 +2299,11 @@ namespace Divide
                     tempField._readOnly = readOnly;
                     tempField._data = &glossiness;
                     tempField._range = { 0.0f, 1.0f };
+                    tempField._undoOwnerGUID = undoOwnerGUID;
+                    tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                    {
+                        *static_cast<F32*>(dataOut) = material->properties().specGloss().y;
+                    };
                     tempField._dataSetter = [material]( const void* g, [[maybe_unused]] void* user_data)
                     {
                         Material::SpecularGlossiness specGloss = material->properties().specGloss();
@@ -2228,10 +2323,22 @@ namespace Divide
                 { //Specular colour
                     ImGui::Separator();
                     ImGui::PushItemWidth( 250 );
-                    if ( Util::colourInput3( _parent, "[Specular]", specular, fromTexture || readOnly, [material]( const FColour3& col )
-                                             {
-                                                 material->properties().specular( col ); return true;
-                                             } ) )
+                    EditorComponentField specularField = {};
+                    specularField._name = "[Specular]";
+                    specularField._basicType = PushConstantType::FCOLOUR3;
+                    specularField._type = EditorComponentFieldType::PUSH_TYPE;
+                    specularField._readOnly = fromTexture || readOnly;
+                    specularField._data = &specular;
+                    specularField._undoOwnerGUID = undoOwnerGUID;
+                    specularField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                    {
+                        *static_cast<FColour3*>(dataOut) = material->properties().specular();
+                    };
+                    specularField._dataSetter = [material]( const void* col, [[maybe_unused]] void* user_data )
+                    {
+                        material->properties().specular( *static_cast<const FColour3*>(col) );
+                    };
+                    if ( Util::colourInput3( _parent, specularField ) )
                     {
                         ret = true;
                     }
@@ -2268,6 +2375,11 @@ namespace Divide
                     }
                     tempField._data = &metallic;
                     tempField._range = { 0.0f, 1.0f };
+                    tempField._undoOwnerGUID = undoOwnerGUID;
+                    tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                    {
+                        *static_cast<F32*>(dataOut) = material->properties().metallic();
+                    };
                     tempField._dataSetter = [material]( const void* m, [[maybe_unused]] void* user_data)
                     {
                         material->properties().metallic( *static_cast<const F32*>(m) );
@@ -2302,6 +2414,11 @@ namespace Divide
                     }
                     tempField._data = &roughness;
                     tempField._range = { 0.0f, 1.0f };
+                    tempField._undoOwnerGUID = undoOwnerGUID;
+                    tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                    {
+                        *static_cast<F32*>(dataOut) = material->properties().roughness();
+                    };
                     tempField._dataSetter = [material]( const void* r, [[maybe_unused]] void* user_data)
                     {
                         material->properties().roughness( *static_cast<const F32*>(r) );
@@ -2335,6 +2452,11 @@ namespace Divide
                 }
                 tempField._data = &occlusion;
                 tempField._range = { 0.0f, 1.0f };
+                tempField._undoOwnerGUID = undoOwnerGUID;
+                tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                {
+                    *static_cast<F32*>(dataOut) = material->properties().occlusion();
+                };
                 tempField._dataSetter = [material]( const void* m, [[maybe_unused]] void* user_data)
                 {
                     material->properties().occlusion( *static_cast<const F32*>(m) );
@@ -2365,6 +2487,11 @@ namespace Divide
                 tempField._readOnly = readOnly;
                 tempField._data = &parallax;
                 tempField._range = { 0.0f, 1.0f };
+                tempField._undoOwnerGUID = undoOwnerGUID;
+                tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                {
+                    *static_cast<F32*>(dataOut) = material->properties().parallaxFactor();
+                };
                 tempField._dataSetter = [material]( const void* p, [[maybe_unused]] void* user_data)
                 {
                     material->properties().parallaxFactor( *static_cast<const F32*>(p) );
@@ -2416,6 +2543,7 @@ namespace Divide
                                 opUndo._name = "Tex Operation " + Util::to_string( i );
                                 opUndo._oldVal = to_I32( crtOp );
                                 opUndo._newVal = to_I32( op );
+                                opUndo._ownerGUID = undoOwnerGUID;
                                 opUndo._dataSetter = [material, targetTex]( const I32& data )
                                 {
                                     material->setTextureOperation( targetTex, static_cast<TextureOperation>(data) );
@@ -2459,7 +2587,7 @@ namespace Divide
                 RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !doubleSided, doubleSided, "DoubleSided", [material]( const bool& oldVal )
                                            {
                                                material->properties().doubleSided( oldVal );
-                                           } );
+                                           }, undoOwnerGUID );
                 material->properties().doubleSided( doubleSided );
                 ret = true;
             }
@@ -2473,7 +2601,7 @@ namespace Divide
                 RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !ignoreTexAlpha, ignoreTexAlpha, "IgnoretextureAlpha", [material]( const bool& oldVal )
                                            {
                                                material->properties().ignoreTexDiffuseAlpha( oldVal );
-                                           } );
+                                           }, undoOwnerGUID );
                 material->properties().ignoreTexDiffuseAlpha( ignoreTexAlpha );
                 ret = true;
             }
@@ -2488,7 +2616,7 @@ namespace Divide
                 RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !alphaTested, alphaTested, "AlphaTested", [material]( const bool& oldVal )
                                            {
                                                material->properties().alphaTested( oldVal );
-                                           } );
+                                           }, undoOwnerGUID );
                 material->properties().alphaTested( alphaTested );
                 ret = true;
             }
@@ -2507,7 +2635,7 @@ namespace Divide
                 RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !specularAntiAliasing, specularAntiAliasing, "SpecularAntiAliasing", [material]( const bool& oldVal )
                                            {
                                                material->properties().specularAntiAliasing( oldVal );
-                                           } );
+                                           }, undoOwnerGUID );
                 material->properties().specularAntiAliasing( specularAntiAliasing );
                 ret = true;
             }
@@ -2536,6 +2664,7 @@ namespace Divide
                             reflectUndo._name = "Reflect Type";
                             reflectUndo._oldVal = to_I32(reflectorType);
                             reflectUndo._newVal = to_I32(mode);
+                            reflectUndo._ownerGUID = undoOwnerGUID;
                             //const RenderStagePass tempPass = currentStagePass;
                             reflectUndo._dataSetter = [material](const I32& data)
                             {
@@ -2575,6 +2704,7 @@ namespace Divide
                             refractUndo._name = "Refract Type";
                             refractUndo._oldVal = to_I32(refractorType);
                             refractUndo._newVal = to_I32(mode);
+                            refractUndo._ownerGUID = undoOwnerGUID;
                             //const RenderStagePass tempPass = currentStagePass;
                             refractUndo._dataSetter = [material](const I32& data)
                             {
