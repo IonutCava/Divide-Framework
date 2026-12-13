@@ -31,15 +31,28 @@ layout(location = 0) out vec3 _normalDataOut;
 //ToDo: Move this to a compute shader! -Ionut
 void main() {
     const ivec2 C = ivec2(gl_FragCoord.xy);
+    const int sampleCount = textureSamples(normalsDataTex);
 
     vec3 avgNormalData = vec3(0.f);
     float avgRoughness = 0.f;
-    for (int s = 0; s < NUM_SAMPLES; ++s)
+    float coveredSamples = 0.f;
+    for (int s = 0; s < sampleCount; ++s)
     {
         const vec3 normalsIn = texelFetch(normalsDataTex, C, s).rgb;
-        avgNormalData += unpackNormal(normalsIn.rg);
-        avgRoughness += normalsIn.b;
+        if (dot(normalsIn, normalsIn) > 0.f)
+        {
+            avgNormalData += unpackNormal(normalsIn.rg);
+            avgRoughness += normalsIn.b;
+            coveredSamples += 1.f;
+        }
     }
-    _normalDataOut.rg = packNormal(avgNormalData / NUM_SAMPLES);
-    _normalDataOut.b = Saturate(avgRoughness / NUM_SAMPLES);
+    if (coveredSamples > 0.f)
+    {
+        _normalDataOut.rg = packNormal(normalize(avgNormalData));
+        _normalDataOut.b = Saturate(avgRoughness / coveredSamples);
+    }
+    else
+    {
+        _normalDataOut = vec3(0.f);
+    }
 }
