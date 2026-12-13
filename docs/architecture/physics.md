@@ -528,7 +528,7 @@ are pushed up and slowed by the fluid.
 
 A character controller moves a node through the world by collision sweeps instead of
 simulating it as a rigid body. The engine moves and collides; the game decides how to
-move. The split follows Godot's `CharacterBody3D`:
+move:
 
 - **Engine** (`Source/`): `CharacterControllerComponent`
   (`Source/ECS/Components/Headers/CharacterControllerComponent.h`,

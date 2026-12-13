@@ -805,8 +805,8 @@ at its caster and softens further away. Spot and point shadows keep a fixed
 filter width; soft spot and point shadows are planned, not implemented.
 
 - **Light parameter.** `DirectionalLightComponent` has a "Source Angle" in
-  degrees: the angular diameter of the light as seen from the scene, as in
-  Unreal's directional light. The default is the sun's diameter
+  degrees: the angular diameter of the light as seen from the scene. The
+  default is the sun's diameter
   (`SUN_ANGULAR_DIAMETER_RAD` in `Environment/Sky/Headers/Sun.h`). 0 gives
   hard-edged VSM. The editor field is saved with the light node.
 - **Global switch.** `rendering.shadowMapping.csm.softShadows` in
@@ -1227,10 +1227,7 @@ The sky probe holds the sky alone. Nothing bounces light off scene geometry
 prefiltered probe radiance before the Fresnel weight, so a hit can never tint
 or replace diffuse lighting. Any other caller must pass reflected radiance too.
 The hit fades out between roughness 0.3 and 0.6 because blurred screen mips do
-not widen into a GGX lobe (`getSSRWeight`). The range matches the roughness
-fade Godot 4 used for its SSR, which also traces one mirror ray and blurs it
-with screen mips. Unreal's default SSR Max Roughness and Bevy 0.20's default
-`max_perceptual_roughness` (0.55 to 0.6) also end SSR at 0.6.
+not widen into a GGX lobe (`getSSRWeight`).
 `ScreenSpaceReflections.glsl` asks the same function before it marches, so
 pixels at roughness 0.6 and above cost one depth and one normal fetch and no
 ray.
@@ -1511,9 +1508,8 @@ depth-aware upsample in `volumetricScatter.glsl`. Geometry fog stays in
 Samples are spaced quadratically along the ray, so steps near the camera are
 short enough to resolve shafts through nearby occluders such as foliage, while
 distant steps only carry smooth haze. The march stops at
-`rendering.postFX.volumetricScattering.maxDistance`, 60 m by default to match
-Unreal Engine's volumetric fog view distance: a longer march adds brightly lit
-open-air haze that washes out shafts near the camera.
+`rendering.postFX.volumetricScattering.maxDistance`, 60 m by default: a longer
+march adds brightly lit open-air haze that washes out shafts near the camera.
 
 Inspection:
 
