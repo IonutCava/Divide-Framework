@@ -100,6 +100,14 @@ BoundsComponent::BoundsComponent(SceneGraphNode* sgn, PlatformContext& context)
     });
 }
 
+BoundsComponent::~BoundsComponent()
+{
+    if (_parentSGN != nullptr && _parentSGN->sceneGraph() != nullptr)
+    {
+        Attorney::SceneGraphBoundsComponent::onNodeCollisionSubtreeRemoved(_parentSGN->sceneGraph(), *_parentSGN);
+    }
+}
+
 void BoundsComponent::collisionsEnabled(const bool enabled)
 {
     if (_collisionsEnabled != enabled)
