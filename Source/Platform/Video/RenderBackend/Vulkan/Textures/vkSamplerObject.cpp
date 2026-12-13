@@ -53,7 +53,18 @@ namespace Divide {
             samplerInfo.compareEnable = false;
         }
 
-        switch (descriptor._borderColour)
+        TextureBorderColour borderColour = descriptor._borderColour;
+        if ( IsCustomBorderColour( borderColour ) && !VK_API::GetStateTracker()._device->supportsCustomBorderColours() )
+        {
+            static std::atomic_bool s_fallbackLogged{ false };
+            if ( !s_fallbackLogged.exchange( true ) )
+            {
+                Console::warnfn( "Vulkan: this device cannot sample custom border colours without a format; samplers use the nearest built-in border colour instead." );
+            }
+            borderColour = NearestBuiltInBorderColour( borderColour, descriptor._customBorderColour );
+        }
+
+        switch ( borderColour )
         {
             default:
             case TextureBorderColour::TRANSPARENT_BLACK_INT: samplerInfo.borderColor = VK_BORDER_COLOR_INT_TRANSPARENT_BLACK;   break;
@@ -62,25 +73,27 @@ namespace Divide {
             case TextureBorderColour::OPAQUE_BLACK_F32     : samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK;      break;
             case TextureBorderColour::OPAQUE_WHITE_INT     : samplerInfo.borderColor = VK_BORDER_COLOR_INT_OPAQUE_WHITE;        break;
             case TextureBorderColour::OPAQUE_WHITE_F32     : samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE;      break;
+            case TextureBorderColour::CUSTOM_INT           : samplerInfo.borderColor = VK_BORDER_COLOR_INT_CUSTOM_EXT;          break;
+            case TextureBorderColour::CUSTOM_F32           : samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_CUSTOM_EXT;        break;
         }
 
-        if (descriptor._borderColour == TextureBorderColour::CUSTOM_INT)
+        if ( borderColour == TextureBorderColour::CUSTOM_INT )
         {
-            customBorderColour.customBorderColor.uint32[0] = to_U32(descriptor._customBorderColour.r);
-            customBorderColour.customBorderColor.uint32[1] = to_U32(descriptor._customBorderColour.g);
-            customBorderColour.customBorderColor.uint32[2] = to_U32(descriptor._customBorderColour.b);
-            customBorderColour.customBorderColor.uint32[3] = to_U32(descriptor._customBorderColour.a);
-            customBorderColour.format = VK_FORMAT_R8_UINT;
+            customBorderColour.customBorderColor.uint32[0] = to_U32( descriptor._customBorderColour.r );
+            customBorderColour.customBorderColor.uint32[1] = to_U32( descriptor._customBorderColour.g );
+            customBorderColour.customBorderColor.uint32[2] = to_U32( descriptor._customBorderColour.b );
+            customBorderColour.customBorderColor.uint32[3] = to_U32( descriptor._customBorderColour.a );
+            customBorderColour.format = VK_FORMAT_UNDEFINED;
             samplerInfo.pNext = &customBorderColour;
         }
-        else if ( descriptor._borderColour == TextureBorderColour::CUSTOM_F32 )
+        else if ( borderColour == TextureBorderColour::CUSTOM_F32 )
         {
-            const FColour4 fColour = Util::ToFloatColour(descriptor._customBorderColour);
+            const FColour4 fColour = Util::ToFloatColour( descriptor._customBorderColour );
             customBorderColour.customBorderColor.float32[0] = fColour.r;
             customBorderColour.customBorderColor.float32[1] = fColour.g;
             customBorderColour.customBorderColor.float32[2] = fColour.b;
             customBorderColour.customBorderColor.float32[3] = fColour.a;
-            customBorderColour.format = VK_FORMAT_R32_SFLOAT;
+            customBorderColour.format = VK_FORMAT_UNDEFINED;
             samplerInfo.pNext = &customBorderColour;
         }
 

@@ -202,6 +202,34 @@ Immediate uploads go through `VKImmediateCmdContext::flushCommandBuffer`. It
 holds the context's `_submitLock` across its fence waits and does not wait for
 the GPU after submitting. No caller passes `waitForFinish = true` today.
 
+### Sampler border colours
+
+`SamplerDescriptor::_borderColour` picks the colour that `CLAMP_TO_BORDER`
+returns outside the texture: transparent black, opaque black or opaque white,
+each as integer or float, or `CUSTOM_INT`/`CUSTOM_F32` with
+`_customBorderColour`. `CUSTOM_F32` reads the colour as unorm, so 255 is 1.0.
+
+OpenGL passes the custom colour to `GL_TEXTURE_BORDER_COLOR`. Vulkan needs
+`VK_EXT_custom_border_color`, a required device extension. `VKDevice` enables
+its `customBorderColors` and `customBorderColorWithoutFormat` features when the
+device has both, and reports that through `supportsCustomBorderColours()`.
+`vkSamplerObject` then creates the sampler with
+`VK_BORDER_COLOR_INT_CUSTOM_EXT` or `VK_BORDER_COLOR_FLOAT_CUSTOM_EXT` and
+`VK_FORMAT_UNDEFINED`, because a sampler does not know the format of the
+textures it will read. Undefined-format custom borders are only defined for
+image views with the identity swizzle, which is what the engine creates.
+
+Without those features, `NearestBuiltInBorderColour` in
+`SamplerDescriptor.h` replaces the custom colour with the closest built-in one
+of the same type, and the first such sampler logs a warning. A float colour
+becomes transparent below half alpha, otherwise white when the average of its
+RGB channels reaches half intensity. Integer built-ins are 0 or 1 per channel,
+so a `CUSTOM_INT` colour is transparent at zero alpha, otherwise white when at
+least two RGB channels are non-zero. Every other colour becomes opaque black.
+Samplers are cached by their full descriptor hash, so each distinct
+custom-border sampler descriptor, not each colour, counts once against the
+device's `maxCustomBorderColorSamplers` limit.
+
 ### Transient deletion and immediate submit serials
 
 `VK_API::RegisterCustomAPIDelete(..., true)` queues a resource on the transient

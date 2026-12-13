@@ -82,6 +82,14 @@ struct SamplerDescriptor
 
 [[nodiscard]] size_t GetHash(SamplerDescriptor descriptor) noexcept;
 
+[[nodiscard]] constexpr bool IsCustomBorderColour( const TextureBorderColour colour ) noexcept
+{
+    return colour == TextureBorderColour::CUSTOM_INT || colour == TextureBorderColour::CUSTOM_F32;
+}
+
+/// The built-in border colour of the same integer or float type that is closest to a custom one, for devices that cannot sample custom border colours.
+[[nodiscard]] TextureBorderColour NearestBuiltInBorderColour( TextureBorderColour colour, UColour4 customColour ) noexcept;
+
 namespace XMLParser
 {
     void saveToXML(const SamplerDescriptor& sampler, const XML::Node& node);
