@@ -426,6 +426,9 @@ namespace Import
                 else
                 {
                     Console::printfn(LOCALE_STR("MESH_NOT_SAVED_TO_FILE"), dataOut.modelName());
+                    // Keep the in-memory import, but do not publish a .DVDAnim that would
+                    // pair with a still-readable older .DVDGeom on the next load.
+                    dataOut._publishAnimationCache = false;
                 }
                 success = true;
             }
@@ -472,6 +475,13 @@ namespace Import
         DIVIDE_ASSERT( data._animations.empty() );
 
         DIVIDE_EXPECTED_CALL( animator.init( context, MOV( data._skeleton ) ) );
+
+        if ( !data._publishAnimationCache )
+        {
+            Console::errorfn( "Skipping animation cache publish for '{}' because the geometry cache write failed.",
+                              data.modelName() );
+            return true;
+        }
 
         ByteBuffer tempBuffer;
         WriteAnimationCacheHeader( tempBuffer );

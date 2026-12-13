@@ -208,7 +208,13 @@ namespace Divide::Animation
                 }
             }
 
-            return std::make_unique<AnimEvaluator>( &animation, clipIndex );
+            // Assimp stores mTicksPerSecond as double; very small positive F32 rates
+            // (for example 1e-16) round into IS_ZERO and the evaluator would fall back
+            // to ANIMATION_TICKS_PER_SECOND, collapsing clip duration. Keep the
+            // requested greybox rate on the constructed evaluator.
+            auto evaluator = std::make_unique<AnimEvaluator>( &animation, clipIndex );
+            evaluator->ticksPerSecond( to_D64( descriptor._keyRateHz ) );
+            return evaluator;
         }
     } // namespace
 

@@ -173,6 +173,10 @@ namespace Divide {
             // Was it loaded from file, or just created?
             PROPERTY_RW(bool, loadedFromFile, false);
             PROPERTY_RW(bool, fromFile, false);
+            /// Fresh imports publish a .DVDAnim only when the matching .DVDGeom write
+            /// succeeded. A failed geometry write must not leave a new animation cache
+            /// beside an older readable geometry file.
+            bool _publishAnimationCache{true};
             bool _useDualQuatAnimation{true};
         };
     };

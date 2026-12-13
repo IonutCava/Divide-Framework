@@ -314,6 +314,16 @@ namespace Divide
         REQUIRE( BuildClip( skeleton, clip, sampledClip ) );
         CHECK( sampledClip.sampleRate() == 48.f );
         CHECK( sampledClip.duration() == descriptor._clipDurationSeconds );
+
+        // Sub-epsilon Assimp rates must not fall back to ANIMATION_TICKS_PER_SECOND.
+        descriptor._clipDurationSeconds = 2.f;
+        descriptor._keyRateHz = 1e-16f;
+        const GreyboxCharacter tinyRateCharacter = BuildGreyboxCharacter( descriptor );
+        REQUIRE( tinyRateCharacter._clips.size() == 1u );
+        CHECK( tinyRateCharacter._clips.front()->ticksPerSecond() == to_D64( descriptor._keyRateHz ) );
+        AnimationClip tinyRateClip;
+        REQUIRE( BuildClip( BuildGreyboxSkeleton( tinyRateCharacter ), *tinyRateCharacter._clips.front(), tinyRateClip ) );
+        CHECK( tinyRateClip.duration() == Catch::Approx( descriptor._clipDurationSeconds ) );
     }
 
     TEST_CASE( "A duration between grid points keeps samples on the key grid", "[animation]" )

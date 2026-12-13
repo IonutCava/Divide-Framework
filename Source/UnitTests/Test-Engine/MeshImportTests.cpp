@@ -76,6 +76,45 @@ namespace Divide
         CHECK( reader.boneCount() > 0u );
     }
 
+    TEST_CASE( "Failed geometry cache write skips animation cache publish", "[mesh_import]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        Animation::GreyboxCharacterDescriptor descriptor{};
+        descriptor._clipCount = 1u;
+        descriptor._jointCount = Animation::GreyboxCharacterDescriptor::MIN_JOINTS;
+        Animation::GreyboxCharacter character = Animation::BuildGreyboxCharacter( descriptor );
+        REQUIRE( character._clips.size() == 1u );
+        REQUIRE( character._root != nullptr );
+
+        Import::ImportData cookData{ Paths::g_modelsLocation, "anim-cache-skip-publish" };
+        cookData._cacheName = "anim-cache-skip-publish-test";
+        cookData._animationCount = character._clips.size();
+        cookData._animations = MOV( character._clips );
+        cookData._skeleton = MOV( character._root );
+        cookData.fromFile( false );
+        cookData._publishAnimationCache = false;
+
+        const string cacheFile = Util::StringFormat( "{}.DVDAnim", cookData._cacheName.c_str() );
+        const FileError removeError = deleteFile( Paths::g_geometryCacheLocation, cacheFile );
+        REQUIRE( (removeError == FileError::NONE || removeError == FileError::FILE_NOT_FOUND) );
+
+        {
+            SceneAnimator writer{ false };
+            REQUIRE( Attorney::MeshImporterTestAccess::LoadAnimations( context, writer, cookData ) );
+            REQUIRE( writer.animations().size() == 1u );
+            REQUIRE( writer.clips().size() == 1u );
+        }
+
+        Import::ImportData probe{ Paths::g_modelsLocation, "anim-cache-skip-publish" };
+        probe._cacheName = cookData._cacheName;
+        CHECK_FALSE( Attorney::MeshImporterTestAccess::RetainAnimationCache( probe ) );
+    }
+
     TEST_CASE( "Triangle extraction respects partition offsets and triangle-list counts", "[mesh_import]" )
     {
         const vector<U32> indices{ 0u, 1u, 2u, 4u, 5u, 6u, 6u, 5u, 7u };
