@@ -9,6 +9,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Editor/Headers/PropertyEditState.h"
 #include "Editor/Headers/UndoManager.h"
+#include "Editor/Widgets/DockedWindows/Headers/RenderStateUndo.h"
 #include "Rendering/Lighting/Headers/SpotLightGeometry.h"
 
 #include <vector>
@@ -89,6 +90,42 @@ namespace Divide
         REQUIRE(history.Redo());
         CHECK(value == edited);
         CHECK(notifications == 2u);
+    }
+
+    TEST_CASE("Fill mode undo and redo preserve later render state changes", "[editor][undo][materials]")
+    {
+        Material material{ ResourceDescriptor<Material>{ "fill-mode-undo" } };
+        RenderStagePass selected{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        selected._variant = RenderStagePass::VariantType::VARIANT_1;
+        const RenderStagePass edited = selected;
+        RenderStateBlock state = material.getOrCreateRenderStateBlock( edited );
+        REQUIRE( state._cullMode == CullMode::BACK );
+        REQUIRE( state._fillMode == FillMode::SOLID );
+
+        UndoManager history( 2u );
+        UndoEntry<I32> entry;
+        entry._oldVal = to_I32( state._fillMode );
+        entry._newVal = to_I32( FillMode::WIREFRAME );
+        entry._dataSetter = RenderStateUndoSetter( &material, selected, &RenderStateBlock::_fillMode );
+        state._fillMode = FillMode::WIREFRAME;
+        material.setRenderStateBlock( state, edited._stage, edited._passType, edited._variant );
+        history.registerUndoEntry( entry );
+
+        selected._variant = RenderStagePass::VariantType::VARIANT_0;
+        material.properties().doubleSided( true );
+        material.updateCullState();
+        REQUIRE( material.getOrCreateRenderStateBlock( edited )._cullMode == CullMode::NONE );
+        REQUIRE( history.Undo() );
+        state._fillMode = FillMode::SOLID;
+        state._cullMode = CullMode::NONE;
+        CHECK( material.getOrCreateRenderStateBlock( edited ) == state );
+
+        state._depthWriteEnabled = !state._depthWriteEnabled;
+        material.setRenderStateBlock( state, edited._stage, edited._passType, edited._variant );
+        REQUIRE( history.Redo() );
+        state._fillMode = FillMode::WIREFRAME;
+        CHECK( material.getOrCreateRenderStateBlock( edited ) == state );
+        CHECK( material.getOrCreateRenderStateBlock( selected )._fillMode == FillMode::SOLID );
     }
 
     TEST_CASE("Undo and redo retain capacity and discard superseded history", "[editor][undo]")

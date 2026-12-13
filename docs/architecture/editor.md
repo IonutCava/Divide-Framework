@@ -82,6 +82,9 @@ removal clears them before the material instance is destroyed.
 `RenderingComponent::instantiateMaterial` also clears that GUID via
 `Attorney::EditorEditorComponent::clearUndoForOwner` before replacing a
 previous material instance (first instantiate with no prior handle skips this).
+Render-state undo and redo read the current block for the original material,
+stage, pass and variant. They change only the edited field or colour write
+channel so later updates such as double-sided culling survive both operations.
 Preserve the field's full value, setter, and notifications when adding undo
 support.
 
