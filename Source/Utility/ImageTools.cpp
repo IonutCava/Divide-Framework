@@ -194,10 +194,17 @@ ResourcePath DDSCache::CacheDirectory( const ResourcePath& sourceDirectory )
     std::filesystem::path key{ rootKey };
     for ( const std::filesystem::path& part : source.relative_path() )
     {
-        if ( part != ".." && part != "." && !part.empty() )
+        if ( part.empty() || part == "." )
         {
-            key /= part;
+            continue;
         }
+        // Encode ".." instead of dropping it so symlink-crossing parents stay distinct under the cache root
+        if ( part == ".." )
+        {
+            key /= "_dotdot_";
+            continue;
+        }
+        key /= part;
     }
 
     return Paths::Textures::g_metadataLocation / ResourcePath{ key.generic_string() };
@@ -249,15 +256,13 @@ DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std:
         return { WriteStatus::CANCELLED, FileError::NONE };
     }
 
-    // Per-writer staging name: PathGuard only serialises writers inside one process
+    // Per-writer staging name claimed with exclusive create so cross-process writers cannot share a temp
     static std::atomic_uint64_t s_writeSerial{ 0u };
-    const U64 serial = s_writeSerial.fetch_add( 1u, std::memory_order_relaxed );
-    const U64 time = to_U64( std::chrono::steady_clock::now().time_since_epoch().count() );
-    const string tempFileName = Util::StringFormat( "{}.{:016x}.{:016x}.tmp", cacheFileName, time, serial );
+    string tempFileName;
     bool removeTempFile = false;
     SCOPE_EXIT
     {
-        if ( removeTempFile )
+        if ( removeTempFile && !tempFileName.empty() )
         {
             const FileError error = deleteFile( cachePath, tempFileName );
             if ( error != FileError::NONE && error != FileError::FILE_NOT_FOUND )
@@ -277,6 +282,24 @@ DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std:
     if ( directoryError != FileError::NONE )
     {
         return { WriteStatus::DIRECTORY_ERROR, directoryError };
+    }
+
+    constexpr U32 maxStagingAttempts = 64u;
+    bool claimedStaging = false;
+    for ( U32 attempt = 0u; attempt < maxStagingAttempts; ++attempt )
+    {
+        const U64 serial = s_writeSerial.fetch_add( 1u, std::memory_order_relaxed );
+        const U64 time = to_U64( std::chrono::steady_clock::now().time_since_epoch().count() );
+        tempFileName = Util::StringFormat( "{}.{:016x}.{:016x}.tmp", cacheFileName, time, serial );
+        if ( createNewFile( cachePath / tempFileName ) )
+        {
+            claimedStaging = true;
+            break;
+        }
+    }
+    if ( !claimedStaging )
+    {
+        return { WriteStatus::CONVERSION_ERROR, FileError::NONE };
     }
 
     removeTempFile = true;

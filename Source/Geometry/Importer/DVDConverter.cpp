@@ -401,10 +401,21 @@ public:
         }
 
         const string entry{ relative.generic_string().c_str() };
-        if ( eastl::find( _files.begin(), _files.end(), entry ) == _files.end() )
+        const U64 contentHash = SourceIndex::HashBytes( bytes.data(), bytes.size() );
+        const auto existing = eastl::find( _files.begin(), _files.end(), entry );
+        if ( existing == _files.end() )
         {
             _files.push_back( entry );
-            _hashes.push_back( SourceIndex::HashBytes( bytes.data(), bytes.size() ) );
+            _hashes.push_back( contentHash );
+        }
+        else
+        {
+            // A later Assimp open of the same path can see different bytes; keep only a matching hash
+            const size_t index = to_size( eastl::distance( _files.begin(), existing ) );
+            if ( _hashes[index] != contentHash )
+            {
+                _hashes[index] = 0u;
+            }
         }
 
         return new SnapshotIOStream( MOV( bytes ) );
@@ -1210,23 +1221,50 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             }
         }
 
-        // Record the resolved path, or the primary candidate when missing, so a later texture create invalidates the cache
+        // Record the resolved path, or every missing probe (primary + backup extensions under both roots),
+        // so a later create at any of those paths invalidates the cache
         if ( sourceDependencies != nullptr )
         {
-            const ResourcePath dependencyPath = found ? filePath / fileName
-                                                      : Paths::g_texturesLocation / primaryName;
-            const string entry = string{ g_textureDependencyPrefix } + dependencyPath.string();
-            if ( eastl::find( sourceDependencies->_sourceFiles.begin(), sourceDependencies->_sourceFiles.end(), entry ) == sourceDependencies->_sourceFiles.end() )
+            const auto recordTextureDependency = [&]( const ResourcePath& dependencyPath, const bool present )
             {
+                const string entry = string{ g_textureDependencyPrefix } + dependencyPath.string();
+                if ( eastl::find( sourceDependencies->_sourceFiles.begin(), sourceDependencies->_sourceFiles.end(), entry ) != sourceDependencies->_sourceFiles.end() )
+                {
+                    return;
+                }
+
                 sourceDependencies->_sourceFiles.push_back( entry );
                 U64 textureHash = 0u;
-                if ( found )
+                if ( present )
                 {
                     (void)SourceIndex::ContentHash( dependencyPath, textureHash );
                 }
                 sourceDependencies->_sourceHash = sourceDependencies->_sourceHash == 0u
                     ? (_ID( entry.c_str() ) ^ textureHash)
                     : (sourceDependencies->_sourceHash ^ _ID( entry.c_str() ) ^ textureHash) * prime_64_const;
+            };
+
+            if ( found )
+            {
+                recordTextureDependency( filePath / fileName, true );
+            }
+            else
+            {
+                const string stem = stripExtension( primaryName );
+                const auto recordMissingRoot = [&]( const ResourcePath& root )
+                {
+                    recordTextureDependency( root / primaryName, false );
+                    for ( const char* ext : g_backupImageExtensions )
+                    {
+                        const string candidate = stem + "." + ext;
+                        if ( candidate != primaryName )
+                        {
+                            recordTextureDependency( root / candidate, false );
+                        }
+                    }
+                };
+                recordMissingRoot( Paths::g_texturesLocation );
+                recordMissingRoot( Paths::g_texturesLocation / modelDirectoryName );
             }
         }
 

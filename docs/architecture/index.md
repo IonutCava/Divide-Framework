@@ -77,6 +77,9 @@ system for engine code, tools built from `Source/` and tests:
   each other and never persist them as wall-clock times.
 - `movePath` renames a file or directory and replaces an existing target file,
   for writes that go to a temporary sibling first.
+- `createNewFile` creates an empty file only when the path does not already
+  exist (`std::ios::noreplace`); it returns false on collision so callers can
+  retry a new staging name.
 
 The `Engine and test code reach the file system only through FileManagement`
 test in `Source/UnitTests/Test-Platform/FileManagement.cpp` scans `Source/`,

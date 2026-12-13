@@ -221,6 +221,8 @@ struct DirectoryEntry
 [[nodiscard]] FileError removeDirectory( const ResourcePath& path );
 
 [[nodiscard]] bool createFile(const ResourcePath& filePathAndName, bool overwriteExisting);
+/// Creates a new empty file only when nothing exists at the path (`noreplace`). False if the path already exists or creation fails.
+[[nodiscard]] bool createNewFile(const ResourcePath& filePathAndName);
 
 [[nodiscard]] bool deleteAllFiles(const ResourcePath& filePath, const char* extensionNoDot = nullptr, const char* extensionToSkip = nullptr);
 

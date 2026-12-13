@@ -2204,6 +2204,9 @@ namespace Divide
         CHECK( cacheFolder( absolute ) != cacheFolder( "textures" ) );
 
         CHECK( isInsideRoot( cacheFolder( "../../outside/textures" ) ) );
+        // Encoded ".." parents must not collapse onto a sibling under the cache root
+        CHECK( cacheFolder( "../../outside/textures" ) != cacheFolder( "outside/textures" ) );
+        CHECK( cacheFolder( "../../outside/textures" ) != cacheFolder( "../outside/textures" ) );
     }
     TEST_CASE( "Source hashes change with any single bit of the input", "[image_data][cooked_assets]" )
     {

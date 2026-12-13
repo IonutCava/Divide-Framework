@@ -162,13 +162,18 @@ dropped; this is a known blind spot of the size and time check.
   (`RecordingIOSystem` in `DVDConverter.cpp` serves a frozen byte snapshot and
   hashes those bytes: the model, an OBJ's `.mtl`, a glTF's buffers) plus
   texture-resolution probes (`tex:` entries for paths `loadTexture` looked up,
-  including misses). The geometry header lists those files relative to the
-  model directory (texture deps are absolute paths with a `tex:` prefix), and
-  `ImportData::hashSourceFiles` hashes exactly that list on load. A different
-  hash, or an Assimp source that cannot be read, is a cache miss. Geometry
-  that has animations loads from its cache only when the animation cache exists
-  with the same hash; that validated buffer is handed to the animator, so the
-  file is read once. Otherwise the model is imported again, geometry included.
+  including misses). A second Assimp open of the same path that sees different
+  bytes clears that file's hash so the cook key cannot keep the first open's
+  value. Missing texture probes record the primary path and each backup
+  extension under both the global textures root and the model textures root, so
+  a later `.png` beside a missing `.jpg` invalidates the cache. The geometry
+  header lists those files relative to the model directory (texture deps are
+  absolute paths with a `tex:` prefix), and `ImportData::hashSourceFiles` hashes
+  exactly that list on load. A different hash, or an Assimp source that cannot
+  be read, is a cache miss. Geometry that has animations loads from its cache
+  only when the animation cache exists with the same hash; that validated buffer
+  is handed to the animator, so the file is read once. Otherwise the model is
+  imported again, geometry included.
 - Vegetation placement caches store the hash of the loaded heightfield snapshot
   (`Terrain::_heightfieldContentHash`) and the loaded grass and tree density-map
   texels, not a later disk rehash.
@@ -278,7 +283,10 @@ data changes encoding or existing caches must be regenerated. The engine never
 reads older `Cache/TextureData*` folders, so they can be deleted by hand.
 Build cache folders with `ImageTools::DDSCache::CacheDirectory`: it maps
 absolute and `..` source directories to keys inside the versioned root, so no
-cache file is written beside its source.
+cache file is written beside its source. Unresolved `..` path parts are encoded
+as `_dotdot_` so parents that would otherwise collapse stay distinct under the
+cache root. `DDSCache::Write` claims each staging `.tmp` with
+`createNewFile` (exclusive create) and retries a new name on collision.
 
 All layers in a file-backed texture must have compatible formats, dimensions,
 and mip chains. Read-only manual chains allocate only supplied levels.

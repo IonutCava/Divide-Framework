@@ -590,6 +590,24 @@ bool createFile(const ResourcePath& filePathAndName, const bool overwriteExistin
     return state;
 }
 
+bool createNewFile(const ResourcePath& filePathAndName)
+{
+    if ( filePathAndName.empty() )
+    {
+        return false;
+    }
+
+    if ( createDirectory( const_sysInfo()._workingDirectory / splitPathToNameAndLocation( filePathAndName )._path ) != FileError::NONE )
+    {
+        return false;
+    }
+
+    // Exclusive create: fails when another process already claimed this path
+    std::ofstream file( filePathAndName.fileSystemPath(), std::ios::out | std::ios::binary | std::ios::noreplace );
+    file.close();
+    return file.good();
+}
+
 FileError openFile(const std::string_view cmd, const ResourcePath& filePath, const std::string_view fileName)
 {
     if (fileName.empty() || !fileExists(filePath, fileName))
