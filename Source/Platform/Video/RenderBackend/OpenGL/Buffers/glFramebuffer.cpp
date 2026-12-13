@@ -58,15 +58,17 @@ namespace Divide
 
         // Find the appropriate binding point
         U32 binding = to_U32( gl46core::GL_COLOR_ATTACHMENT0 ) + to_base( slot );
+        U8 attachmentIdx = to_base( slot );
         if ( type == RTAttachmentType::DEPTH || type == RTAttachmentType::DEPTH_STENCIL )
         {
             binding = type == RTAttachmentType::DEPTH ? to_U32( gl46core::GL_DEPTH_ATTACHMENT ) : to_U32( gl46core::GL_DEPTH_STENCIL_ATTACHMENT );
+            attachmentIdx = to_U8( RT_DEPTH_ATTACHMENT_IDX );
             // Most of these aren't even valid, but hey, doesn't hurt to check
             _isLayeredDepth = SupportsZOffsetTexture( Get(att->resolvedTexture())->descriptor()._texType );
         }
 
         att->binding( binding );
-        _attachmentState[to_base(slot)] = {};
+        _attachmentState[attachmentIdx] = {};
 
         return true;
     }
