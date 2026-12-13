@@ -5,6 +5,7 @@
 
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/Headers/ShadowPassState.h"
+#include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Scenes/Headers/SceneState.h"
 
@@ -383,7 +384,7 @@ namespace Divide
             Util::StringFormatTo( params._passName, "CSM_PASS_{}", i );
             params._stagePass._pass = static_cast<RenderStagePass::PassIndex>(i);
             params._cullFlags = baseCullFlags;
-            if ( to_U8( i ) > config.rendering.shadowMapping.csm.treeShadowMaxCascade )
+            if ( !TreeShadowEnabledForPass( params._stagePass, config.rendering.shadowMapping.csm.treeShadowMaxCascade ) )
             {
                 params._cullFlags |= to_base( CullOptions::CULL_TREE_NODES );
             }

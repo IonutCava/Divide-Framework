@@ -298,6 +298,10 @@ struct VegetationWindState
     if ( stagePass._stage == RenderStage::SHADOW &&
          stagePass._variant == static_cast<RenderStagePass::VariantType>(ShadowType::CSM) )
     {
+        if ( stagePass._index == ShadowMap::WORLD_AO_LAYER_INDEX )
+        {
+            return sceneTreeDistance;
+        }
         if ( !TreeShadowEnabledForPass( stagePass, csmMaxCascade ) )
         {
             return 0.f;
