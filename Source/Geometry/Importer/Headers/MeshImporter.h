@@ -115,6 +115,16 @@ namespace Divide {
         /// True when a loaded albedo of this base format, block-compressed included, carries alpha the material reads as opacity.
         [[nodiscard]] bool AlbedoAlphaCanReplaceOpacity(GFXImageFormat albedoBaseFormat, bool albedoHasTransparency) noexcept;
 
+        /// The emissive colour of an imported material. The shader multiplies an emissive texture by it.
+        /// glTF states the factor of its texture explicitly. Other formats often leave the colour black next to an
+        /// emissive texture and mean the texture alone, so black counts as white for them.
+        [[nodiscard]] inline FColour3 EmissiveFactor( const FColour3& colour, const F32 strength, const bool hasEmissiveTexture, const bool isGLTFMaterial ) noexcept
+        {
+            const bool isBlack = colour.r <= 0.f && colour.g <= 0.f && colour.b <= 0.f;
+            const bool textureAlone = hasEmissiveTexture && !isGLTFMaterial && isBlack;
+            return ( textureAlone ? FColour3{ 1.f } : colour ) * strength;
+        }
+
         struct SubMeshVertex
         {
             float3 position = {0.f, 0.f, 0.f };
@@ -175,6 +185,21 @@ namespace Divide {
             PROPERTY_RW(bool, fromFile, false);
             bool _useDualQuatAnimation{true};
         };
+
+        /// Geometry and animation caches sit in one flat folder. The stem is a fixed-length digest of the
+        /// source cache key so nested paths stay distinct without exceeding filesystem name limits.
+        [[nodiscard]] string FlatGeometryCacheFileName( const ImportData& data );
+
+        /// On-disk `DVDGeom` header version from `MeshImporter.cpp`. Tests and callers that write cache
+        /// fixtures must use this instead of a hard-coded constant.
+        [[nodiscard]] U16 GeometryCacheByteBufferVersion() noexcept;
+
+        /// True when `cacheLocation` holds a `DVDAnim` whose `DVDAnimId` header matches `data`'s model
+        /// name, path, and geometry cache byte-buffer version.
+        [[nodiscard]] bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation );
+        /// Load the animation cache into `outBuffer`, validate the identity header, and leave the read
+        /// cursor past that header so a successful buffer can feed `SceneAnimator::load` without a reread.
+        [[nodiscard]] bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation, ByteBuffer& outBuffer );
     };
 
     FWD_DECLARE_MANAGED_CLASS(Material);
@@ -185,7 +210,7 @@ namespace Divide {
             static bool loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh );
 
         protected:
-            static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut);
+            static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut, bool forceCold = false);
             static Handle<Material> loadSubMeshMaterial(const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
     };
 
