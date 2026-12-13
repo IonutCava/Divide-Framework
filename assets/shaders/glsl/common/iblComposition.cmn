@@ -20,7 +20,7 @@ float getSpecularOcclusion(in float NdotV, in float occlusion, in float roughnes
 // The SSR pass skips its ray march wherever this is zero for a full-confidence hit.
 float getSSRWeight(in float hitConfidence, in float roughness)
 {
-    return Saturate(hitConfidence) * (1.f - smoothstep(0.15f, 0.5f, roughness));
+    return Saturate(hitConfidence) * (1.f - smoothstep(0.3f, 0.6f, roughness));
 }
 
 // Split-sum image based lighting with the multiple-scattering energy compensation from

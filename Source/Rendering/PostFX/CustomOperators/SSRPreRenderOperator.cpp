@@ -39,8 +39,6 @@ SSRPreRenderOperator::SSRPreRenderOperator(GFXDevice& context, PreRenderBatch& p
     _pipelineCmd._pipeline = _context.newPipeline( pipelineDescriptor );
     const vec2<U16> res = _parent.screenRT()._rt->getResolution();
 
-    _uniforms.set(_ID("size"), PushConstantType::VEC2, res);
-
     const float2 s = res * 0.5f;
     _projToPixelBasis = mat4<F32>
     {
@@ -103,7 +101,7 @@ bool SSRPreRenderOperator::execute( const PlayerIndex idx, const CameraSnapshot&
 
     RTAttachment* screenAtt = input._rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO);
     RTAttachment* depthAtt = _parent.screenRT()._rt->getAttachment(RTAttachmentType::DEPTH);
-    const auto& normalsAtt = _context.renderTargetPool().getRenderTarget( RenderTargetNames::NORMALS_RESOLVED )->getAttachment( RTAttachmentType::COLOUR );
+    const RTAttachment* normalsAtt = _context.displayNormalsAttachment();
 
     const Handle<Texture> screenTex = screenAtt->texture();
     const Handle<Texture> normalsTex = normalsAtt->texture();

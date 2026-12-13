@@ -127,6 +127,8 @@ namespace TypeUtil
 
 struct DebugView final : GUIDWrapper
 {
+    using AttachmentSource = eastl::fixed_function<16, const RTAttachment*()>;
+
     DebugView()
         : DebugView(-1)
     {
@@ -148,6 +150,8 @@ struct DebugView final : GUIDWrapper
 
     UniformData _shaderData;
     string _name;
+    // Render targets recreate their textures on resize and MSAA changes; a view with a source re-reads texture and sampler every frame.
+    AttachmentSource _attachmentSource;
     Handle<ShaderProgram> _shader = INVALID_HANDLE<ShaderProgram>;
     Handle<Texture> _texture = INVALID_HANDLE<Texture>;
     SamplerDescriptor _sampler{};
@@ -448,6 +452,7 @@ public:  // Accessors and Mutators
     [[nodiscard]] const RenderStateBlock& get2DStateBlock() const noexcept;
     [[nodiscard]] GFXRTPool& renderTargetPool() noexcept;
     [[nodiscard]] const GFXRTPool& renderTargetPool() const noexcept;
+    [[nodiscard]] RTAttachment* displayNormalsAttachment() const;
     [[nodiscard]] Handle<ShaderProgram> getRTPreviewShader(bool depthOnly) const noexcept;
     void registerDrawCall() noexcept;
     void registerDrawCalls(U32 count) noexcept;

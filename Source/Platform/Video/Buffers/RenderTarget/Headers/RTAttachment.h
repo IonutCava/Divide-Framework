@@ -136,6 +136,7 @@ class RTAttachment final
 
         [[nodiscard]] Handle<Texture> texture() const;
 
+        void reset(const RTAttachmentDescriptor& descriptor) noexcept;
         void setTexture( Handle<Texture> renderTexture, Handle<Texture> resolveTexture) noexcept;
 
         RenderTarget& parent() noexcept;
