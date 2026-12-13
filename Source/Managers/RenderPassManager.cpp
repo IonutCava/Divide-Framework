@@ -117,10 +117,7 @@ void RenderPassManager::postInit()
         }
     }
     {
-        const Configuration& config = _parent.platformContext().config();
-
         ShaderModuleDescriptor fragModule{ ShaderType::FRAGMENT, "display.glsl", "ResolveGBuffer"};
-        fragModule._defines.emplace_back(Util::StringFormat("NUM_SAMPLES {}", config.rendering.MSAASamples));
 
         ResourceDescriptor<ShaderProgram> shaderResolveDesc("GBufferResolveShader");
         ShaderProgramDescriptor& shaderDescriptor = shaderResolveDesc._propertyDescriptor;
