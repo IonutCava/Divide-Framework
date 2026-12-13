@@ -1,0 +1,46 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _IBL_COMPOSITION_CMN_
+#define _IBL_COMPOSITION_CMN_
+
+// The arithmetic that combines probe lighting, occlusion and screen-space reflections.
+// It has no texture or uniform access, so the unit tests compile and check it as C++.
+
+// How much of the specular lobe the diffuse occlusion blocks. A sharp lobe looking away from the surface escapes it.
+// Lagarde and de Rousiers 2014, "Moving Frostbite to Physically Based Rendering", section 4.10.2
+// The reference takes the GGX width, which is the perceptual roughness squared.
+float getSpecularOcclusion(in float NdotV, in float occlusion, in float roughness)
+{
+    const float alpha = roughness * roughness;
+    return Saturate(pow(NdotV + occlusion, exp2(-16.f * alpha - 1.f)) - 1.f + occlusion);
+}
+
+// How much of the reflected radiance a screen-space hit replaces.
+// Screen mips cannot widen into a GGX lobe, so the hit fades out as the surface gets rough.
+// The SSR pass skips its ray march wherever this is zero for a full-confidence hit.
+float getSSRWeight(in float hitConfidence, in float roughness)
+{
+    return Saturate(hitConfidence) * (1.f - smoothstep(0.15f, 0.5f, roughness));
+}
+
+// Split-sum image based lighting with the multiple-scattering energy compensation from
+// Fdez-Aguera 2019, "A Multiple-Scattering Microfacet Model for Real-Time Image-based Lighting".
+// Single scattering alone loses up to half the energy of a rough metal; the lost part comes back as diffuse-like light.
+//   diffuseColour     = the material diffuse colour, which already includes the (1 - metallic) attenuation
+//   fresnel           = the roughness-aware Fresnel term at the view angle
+//   envBRDF           = the split-sum scale and bias from the BRDF LUT
+//   reflectedRadiance = the radiance along the reflection, with specular occlusion or a screen-space hit already applied
+//   occlusion         = blocked indirect light. It scales the irradiance terms only
+vec3 combineIBL(in vec3 diffuseColour, in vec3 F0, in vec3 fresnel, in vec2 envBRDF,
+                in vec3 irradiance, in vec3 reflectedRadiance, in float occlusion)
+{
+    const vec3 singleScatter = fresnel * envBRDF.x + vec3(envBRDF.y);
+    const float multiScatterEnergy = 1.f - (envBRDF.x + envBRDF.y);
+    const vec3 averageFresnel = F0 + (vec3(1.f) - F0) / 21.f;
+    const vec3 multiScatter = singleScatter * averageFresnel * multiScatterEnergy / (vec3(1.f) - averageFresnel * multiScatterEnergy);
+    const vec3 kD = diffuseColour * (vec3(1.f) - singleScatter - multiScatter);
+
+    return (kD + multiScatter) * irradiance * occlusion + singleScatter * reflectedRadiance;
+}
+
+#endif //_IBL_COMPOSITION_CMN_
