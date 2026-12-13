@@ -530,7 +530,7 @@ are pushed up and slowed by the fluid.
 
 A character controller moves a node through the world by collision sweeps instead of
 simulating it as a rigid body. The engine moves and collides; the game decides how to
-move. The split follows Godot's `CharacterBody3D`:
+move:
 
 - **Engine** (`Source/`): `CharacterControllerComponent`
   (`Source/ECS/Components/Headers/CharacterControllerComponent.h`,
@@ -814,9 +814,9 @@ impulse / mass; a spring drag brings the grab point to the target and holds it t
 oscillating; a carry drag reaches the target in one tick and keeps its velocity on release;
 a drag ends when its body leaves the world; `beginDrag` refuses static and kinematic bodies;
 a grenade blast pushes near bodies harder than far ones, away from the centre, leaves bodies
-outside its radius and static bodies alone, and respects its speed cap; the tool's state
-machine (toggle, mode toggle, wheel clamps, turning off ending the drag) and the character
-spring and carry velocities.
+outside its radius and static bodies alone, and respects its speed cap. The tool's own input
+rules and character drag velocities are debug-tool logic and stay untested, per the unit test
+scope in `AGENTS.md`.
 
 ## Remaining work
 

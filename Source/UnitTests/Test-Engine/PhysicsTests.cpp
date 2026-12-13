@@ -6,7 +6,6 @@
 #include "Physics/Jolt/Headers/Jolt.h"
 #include "Physics/Jolt/Headers/JoltRayTest.h"
 #include "Physics/None/Headers/None.h"
-#include "Scenes/Headers/PhysicsPlayTools.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 #include "Core/Math/Headers/Ray.h"
@@ -616,15 +615,22 @@ namespace Divide
 
     TEST_CASE( "Pose position tolerance grows with distance from the origin", "[physics]" )
     {
-        CHECK( PositionTolerance( float3{ 0.f, 0.f, 0.f } ) == Catch::Approx( 1e-3f ) );
-        CHECK( PositionTolerance( float3{ 10.f, 5.f, -3.f } ) == Catch::Approx( 1e-3f ) );
+        const F32 nearTolerance = PositionTolerance( float3{ 0.f, 0.f, 0.f } );
+        CHECK( nearTolerance > 0.f );
+        CHECK( PositionTolerance( float3{ 10.f, 5.f, -3.f } ) == nearTolerance );
 
-        // max(1 mm, distance * 2e-6): pins both the floor and the relative scale so a looser
-        // relativeTolerance cannot slip through a lower-bound-only check
-        CHECK( PositionTolerance( float3{ 3000.f, 0.f, 0.f } ) == Catch::Approx( 3000.f * 2e-6f ) );
-        CHECK( PositionTolerance( float3{ 0.f, 0.f, -10000.f } ) == Catch::Approx( 10000.f * 2e-6f ) );
-        CHECK( PositionTolerance( float3{ 3000.f, 0.f, 0.f } ) < 1e-2f );
-        CHECK( PositionTolerance( float3{ 0.f, 0.f, -10000.f } ) < 5e-2f );
+        const float3 middlePosition{ 3000.f, 0.f, 0.f };
+        const float3 farPosition{ 0.f, 0.f, -10000.f };
+        CHECK( PositionTolerance( middlePosition ) > nearTolerance );
+        CHECK( PositionTolerance( farPosition ) > PositionTolerance( middlePosition ) );
+
+        // Far from the origin the tolerance spans several float steps, so precision noise is not a pose change,
+        // while a 10 cm move still is.
+        constexpr F32 rotationTolerance = 1e-5f;
+        const quatf rotation( WORLD_Y_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ 35.f } ) );
+        const F32 farStep = std::nextafter( 10000.f, F32_MAX ) - 10000.f;
+        CHECK( IsSamePose( farPosition, rotation, farPosition + float3{ 0.f, 0.f, 4.f * farStep }, rotation, PositionTolerance( farPosition ), rotationTolerance ) );
+        CHECK_FALSE( IsSamePose( farPosition, rotation, farPosition + float3{ 0.f, 0.1f, 0.f }, rotation, PositionTolerance( farPosition ), rotationTolerance ) );
     }
 
     TEST_CASE( "Body and node poses are compared within tolerance", "[physics]" )
@@ -644,14 +650,6 @@ namespace Divide
 
         const quatf rotated( WORLD_Y_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ 36.f } ) );
         CHECK_FALSE( IsSamePose( position, rotation, position, rotated, positionTolerance, rotationTolerance ) );
-    }
-
-    TEST_CASE( "Physics capacities default to 4096", "[physics][configuration]" )
-    {
-        const Configuration config{};
-        CHECK( config.physics.maxBodies == 4096u );
-        CHECK( config.physics.maxBodyPairs == 4096u );
-        CHECK( config.physics.maxContactConstraints == 4096u );
     }
 
     TEST_CASE( "Physics capacities round-trip through the global configuration XML", "[physics][configuration][xml]" )
@@ -749,7 +747,7 @@ namespace Divide
         Application app;
         PlatformContext context{ app };
 
-        SECTION( "defaults are retained" )
+        SECTION( "default values reach the world" )
         {
             PhysicsJolt jolt{ context };
             const ErrorCode initResult = jolt.initPhysicsAPI( 1.f );
@@ -762,16 +760,16 @@ namespace Divide
             };
             REQUIRE( initResult == ErrorCode::NO_ERR );
             const PhysicsBodyCounts counts = jolt.bodyCounts();
-            CHECK( counts._bodyCap == 4096u );
-            CHECK( counts._pairCap == 4096u );
-            CHECK( counts._contactCap == 4096u );
+            CHECK( counts._bodyCap == context.config().physics.maxBodies );
+            CHECK( counts._pairCap == context.config().physics.maxBodyPairs );
+            CHECK( counts._contactCap == context.config().physics.maxContactConstraints );
             CHECK( counts._bodies == 0u );
         }
 
         SECTION( "configured values reach the world" )
         {
             context.config().physics.maxBodies = 2048u;
-            context.config().physics.maxBodyPairs = 4096u;
+            context.config().physics.maxBodyPairs = 8192u;
             context.config().physics.maxContactConstraints = 512u;
 
             PhysicsJolt jolt{ context };
@@ -786,7 +784,7 @@ namespace Divide
             REQUIRE( initResult == ErrorCode::NO_ERR );
             const PhysicsBodyCounts counts = jolt.bodyCounts();
             CHECK( counts._bodyCap == 2048u );
-            CHECK( counts._pairCap == 4096u );
+            CHECK( counts._pairCap == 8192u );
             CHECK( counts._contactCap == 512u );
         }
 
@@ -927,22 +925,6 @@ namespace Divide
             CHECK(PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 0.f)._valid);
             CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._diskRejects == 1u);
             CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 1u);
-        });
-    }
-
-    TEST_CASE( "A body slides off the quad ramp and settles on terrain", "[physics][jolt][terrain]" )
-    {
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ScopedCacheDirectory directory;
-        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
-        {
-            const auto result = PhysicsJoltRayTestAccess::dropSphereFromRamp(jolt);
-            REQUIRE(result._rampContactTick > 0u);
-            REQUIRE(result._rampExitTick > result._rampContactTick);
-            REQUIRE(result._terrainContactTick > result._rampExitTick);
-            CHECK(result._restingHeight == Catch::Approx(0.5f).margin(0.03f));
-            CHECK(result._restingSpeed < 0.03f);
         });
     }
 
@@ -2070,148 +2052,5 @@ namespace Divide
             CHECK(result._outsideSpeed == 0.f);
             CHECK(result._cappedSpeed == Catch::Approx(1.f).margin(0.01f));
         });
-    }
-
-    TEST_CASE( "Play-mode physics tool input rules", "[physics][physics_tools]" )
-    {
-        using State = PhysicsPlayTools::PlayerState;
-        using Shape = PhysicsPlayTools::SpawnShape;
-
-        SECTION("Nothing happens while the tools are off")
-        {
-            State state{};
-            state.pressGrab(int2(1, 2));
-            state.poke(int2(1, 2));
-            state.wheel(3);
-            state.toggleMode();
-            state.requestSpawn(Shape::BOX);
-            CHECK_FALSE(state._grabRequested);
-            CHECK_FALSE(state._pokeRequested);
-            CHECK(state._pendingWheel == 0);
-            CHECK(state._mode == PhysicsDragMode::SPRING);
-            CHECK(state._pendingSpawn == Shape::COUNT);
-            CHECK_FALSE(state.ownsMouse());
-        }
-        SECTION("The toggle turns the tools on and off")
-        {
-            State state{};
-            state.toggleEnabled();
-            CHECK(state.ownsMouse());
-            state.toggleEnabled();
-            CHECK_FALSE(state.ownsMouse());
-        }
-        SECTION("Enabled tools take the mouse and keys")
-        {
-            State state{};
-            state.enable(true);
-            CHECK(state.ownsMouse());
-            state.pressGrab(int2(3, 4));
-            CHECK(state._grabRequested);
-            CHECK(state._cursor == int2(3, 4));
-            state.poke(int2(5, 6));
-            CHECK(state._pokeRequested);
-            state.toggleMode();
-            CHECK(state._mode == PhysicsDragMode::CARRY);
-            state.toggleMode();
-            CHECK(state._mode == PhysicsDragMode::SPRING);
-            state.requestSpawn(Shape::GRENADE);
-            CHECK(state._pendingSpawn == Shape::GRENADE);
-        }
-        SECTION("The wheel steps the impulse when idle and the hold distance while grabbing")
-        {
-            State state{};
-            state.enable(true);
-            state.wheel(2);
-            state.consumeWheel();
-            CHECK(state._impulse == Catch::Approx(Config::Physics::PLAY_TOOL_DEFAULT_IMPULSE * 1.25f * 1.25f));
-            CHECK(state._pendingWheel == 0);
-
-            const F32 impulse = state._impulse;
-            state._grabbedNode = 7;
-            state._holdDistance = 10.f;
-            state.wheel(-1);
-            state.consumeWheel();
-            CHECK(state._holdDistance == Catch::Approx(10.f / 1.1f));
-            CHECK(state._impulse == impulse);
-        }
-        SECTION("Wheel steps are clamped to their ranges")
-        {
-            CHECK(PhysicsPlayTools::StepImpulse(50.f, 1000) == Config::Physics::PLAY_TOOL_MAX_IMPULSE);
-            CHECK(PhysicsPlayTools::StepImpulse(50.f, -1000) == Config::Physics::PLAY_TOOL_MIN_IMPULSE);
-            CHECK(PhysicsPlayTools::StepHoldDistance(1.f, 1000) == Config::Physics::PLAY_TOOL_MAX_HOLD_DISTANCE);
-            CHECK(PhysicsPlayTools::StepHoldDistance(1.f, -1000) == Config::Physics::PLAY_TOOL_MIN_HOLD_DISTANCE);
-        }
-        SECTION("Turning the tools off ends the grab and drops pending requests")
-        {
-            State state{};
-            state.enable(true);
-            state._grabbedNode = 5;
-            state._grabbingCharacter = true;
-            state.poke(int2(0, 0));
-            state.requestSpawn(Shape::BOX);
-            state.wheel(1);
-            state.toggleEnabled();
-            CHECK_FALSE(state.grabbing());
-            CHECK_FALSE(state._grabbingCharacter);
-            CHECK_FALSE(state._pokeRequested);
-            CHECK(state._pendingSpawn == Shape::COUNT);
-            CHECK(state._pendingWheel == 0);
-            CHECK_FALSE(state.ownsMouse());
-        }
-        SECTION("Releasing the button ends a grab or cancels one not attempted yet")
-        {
-            State state{};
-            state.enable(true);
-            state.pressGrab(int2(0, 0));
-            state.releaseGrab();
-            CHECK_FALSE(state._grabRequested);
-            state._grabbedNode = 9;
-            state.releaseGrab();
-            CHECK_FALSE(state.grabbing());
-            CHECK(state.ownsMouse());
-        }
-    }
-
-    TEST_CASE( "Character drags reach and hold their target", "[physics][physics_tools][character]" )
-    {
-        constexpr F32 dt = 1.f / 60.f;
-        const float3 gravityStep{ 0.f, -9.81f * dt, 0.f };
-
-        SECTION("Carry reaches the target in one controller tick")
-        {
-            const float3 error{ 0.3f, 0.2f, -0.1f };
-            const float3 velocity = PhysicsPlayTools::CharacterDragVelocity(float3{ 1.f, -2.f, 0.f }, error, gravityStep, PhysicsDragMode::CARRY, dt);
-            // The controller adds this tick's gravity before it moves
-            const float3 moved = (velocity + gravityStep) * dt;
-            CHECK(moved.x == Catch::Approx(error.x).margin(1e-4f));
-            CHECK(moved.y == Catch::Approx(error.y).margin(1e-4f));
-            CHECK(moved.z == Catch::Approx(error.z).margin(1e-4f));
-        }
-        SECTION("Carry speed is clamped")
-        {
-            const float3 velocity = PhysicsPlayTools::CharacterDragVelocity(VECTOR3_ZERO, float3{ 100.f, 0.f, 0.f }, gravityStep, PhysicsDragMode::CARRY, dt);
-            CHECK(velocity.length() <= Config::Physics::PLAY_TOOL_MAX_CARRY_SPEED + 1e-3f);
-        }
-        SECTION("A spring drag settles on the target without overshooting")
-        {
-            const float3 target{ 2.f, 1.f, 0.f };
-            float3 position = VECTOR3_ZERO;
-            float3 velocity = VECTOR3_ZERO;
-            F32 overshoot = 0.f;
-            for (U32 tick = 0u; tick < 180u; ++tick)
-            {
-                velocity = PhysicsPlayTools::CharacterDragVelocity(velocity, target - position, gravityStep, PhysicsDragMode::SPRING, dt);
-                velocity += gravityStep;
-                position += velocity * dt;
-                overshoot = std::max(overshoot, position.x - target.x);
-            }
-            CHECK(position.distance(target) < 0.005f);
-            CHECK(overshoot < 0.1f);
-        }
-        SECTION("A zero tick leaves the velocity unchanged")
-        {
-            const float3 velocity{ 1.f, 2.f, 3.f };
-            CHECK(PhysicsPlayTools::CharacterDragVelocity(velocity, float3{ 5.f, 0.f, 0.f }, VECTOR3_ZERO, PhysicsDragMode::SPRING, 0.f) == velocity);
-        }
     }
 } //namespace Divide

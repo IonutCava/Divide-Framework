@@ -9,6 +9,8 @@ const assets = new Set(tracked.filter(file => /^assets\//i.test(file)));
 const assetsByLowercase = new Map([...assets].map(file => [file.toLowerCase(), file]));
 const failures = new Set();
 const modelExtensions = new Set([...assets].filter(file => file.startsWith("assets/models/")).map(file => posix.extname(file)));
+// Third-party trees keep the upstream spelling of their folders, so their licence links and model references stay valid.
+const vendoredTrees = ["assets/models/glTF-Sample-Assets/"];
 const shaderRoot = "assets/shaders/glsl";
 const shaderAtomDirectories = new Map([
     [".cmn", "common"],
@@ -62,7 +64,8 @@ for (const file of assets) {
     if (file.endsWith(".import.xml") && !assets.has(file.slice(0, -".import.xml".length))) {
         failures.add("Import settings have no matching model " + file);
     }
-    if (posix.dirname(file) !== posix.dirname(file).toLowerCase() || posix.extname(file) !== posix.extname(file).toLowerCase()) {
+    const vendored = vendoredTrees.some(tree => file.startsWith(tree));
+    if (!vendored && (posix.dirname(file) !== posix.dirname(file).toLowerCase() || posix.extname(file) !== posix.extname(file).toLowerCase())) {
         failures.add("Mixed-case asset path " + file);
     }
 }
