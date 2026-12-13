@@ -157,6 +157,7 @@ void Kernel::startSplashScreen()
 
 void Kernel::stopSplashScreen()
 {
+    revealMainWindowAfterHandoff();
     _splashPresenting = false;
     _splashScreenUpdating = false;
     _splashScenePresentationPending = false;
@@ -192,6 +193,39 @@ void Kernel::restoreMainWindowGeometry()
         window.maximized(true);
     }
     SDLEventManager::pollEvents();
+}
+
+// Zero opacity rather than hiding: the window stays shown, so maximizing and the swapchain resize finish while it is
+// invisible. A hidden window may defer the maximize until it is shown, which would resize it in view.
+void Kernel::hideMainWindowForHandoff() noexcept
+{
+    DisplayWindow& window = _platformContext.mainWindow();
+    _splashHandoffOpacity = window.opacity();
+    window.opacity( 0u );
+    _splashHiddenForHandoff = window.opacity() == 0u;
+}
+
+void Kernel::revealMainWindowAfterHandoff() noexcept
+{
+    if ( !_splashHiddenForHandoff )
+    {
+        return;
+    }
+
+    constexpr U8 maxRestoreAttempts = 3u;
+    DisplayWindow& window = _platformContext.mainWindow();
+    for ( U8 attempt = 0u; attempt < maxRestoreAttempts; ++attempt )
+    {
+        window.opacity( _splashHandoffOpacity );
+        if ( window.opacity() == _splashHandoffOpacity )
+        {
+            _splashHiddenForHandoff = false;
+            return;
+        }
+    }
+
+    Console::errorfn( "Failed to restore main window opacity after {} attempts; restoration remains pending.",
+                      maxRestoreAttempts );
 }
 
 void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTimeUSApp )
@@ -933,8 +967,9 @@ void Kernel::warmup()
 
     _timingData.freezeGameTime(true);
 
-    // Restore the final window geometry while the splash is still visible, then keep
-    // presenting the splash and warming the scene until a settled scene frame is drawn.
+    // Hide the window while it grows to its final geometry, then warm the scene until a settled scene frame is
+    // presented; that frame reveals the window, so the resize and the scaled splash are never seen.
+    hideMainWindowForHandoff();
     restoreMainWindowGeometry();
     warmupSplashUntilSceneReady();
 
@@ -983,6 +1018,7 @@ void Kernel::warmupSplashUntilSceneReady()
         if ( Time::App::ElapsedMicroseconds() - startUS >= timeoutUS )
         {
             _splashRevealTimedOut = true;
+            revealMainWindowAfterHandoff();
             Console::warnfn( "Splash reveal timed out after {} frames; keeping the splash visible until a scene frame is ready.", frameIndex );
             return;
         }
@@ -1080,6 +1116,7 @@ void Kernel::onSplashScenePresented() noexcept
 {
     _splashScenePresented = true;
     _splashScenePresentationPending = false;
+    revealMainWindowAfterHandoff();
     Warmup::GetCounters().splashRevealed( to_U64( Time::App::ElapsedMicroseconds() ) );
     _platformContext.sfx().setMusicPlaybackReady( true );
 
