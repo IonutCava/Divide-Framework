@@ -152,6 +152,7 @@ namespace Divide
         DIVIDE_ASSERT( _root == nullptr );
 
         _pendingDeletion.clear();
+        _collisionBroadphase.clear();
         _hasStaticGeometryBounds = false;
     }
 
@@ -341,10 +342,10 @@ namespace Divide
                 pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC, poseInterpolates );
             }
 
-            // Intersection records only matter for pairs of rigid bodies (see HandleIntersection), and each test walks the whole graph
+            // Intersection records only matter for pairs of rigid bodies (see HandleIntersection)
             if ( bComp->collisionsEnabled() && node.get<RigidBodyComponent>() != nullptr )
             {
-                const U32 visited = Attorney::SceneGraphNodeSceneGraph::updateCollisions( node, *getRoot(), _intersectionsCache, _intersectionsLock );
+                const U32 visited = updateCollisions( node, *bComp );
                 if ( _measureUpdateStats ) [[unlikely]]
                 {
                     _updateStats._collisionWalks.fetch_add( 1u, std::memory_order_relaxed );
@@ -354,6 +355,54 @@ namespace Divide
         }
 
         Attorney::SceneGraph::onNodeSpatialChange(&parentScene(), node);
+    }
+
+    U32 SceneGraph::updateCollisions( const SceneGraphNode& node, BoundsComponent& boundsA )
+    {
+        fixed_vector<BoundsComponent*, 16u, true> hits;
+        const U32 visited = _collisionBroadphase.query(
+            node.getGUID(),
+            boundsA.getBoundingSphere(),
+            boundsA.getBoundingBox(),
+            node.usageContext() == NodeUsageContext::NODE_STATIC,
+            hits );
+
+        if ( !hits.empty() )
+        {
+            LockGuard<Mutex> w_lock( _intersectionsLock );
+            for ( BoundsComponent* boundsB : hits )
+            {
+                IntersectionRecord& ir = _intersectionsCache.emplace_back();
+                ir._intersectedObject1 = &boundsA;
+                ir._intersectedObject2 = boundsB;
+                ir._hasHit = true;
+            }
+        }
+
+        return visited;
+    }
+
+    void SceneGraph::updateCollisionRegistration( const SceneGraphNode& node )
+    {
+        BoundsComponent* bComp = node.get<BoundsComponent>();
+        if ( bComp != nullptr && bComp->collisionsEnabled() && node.get<RigidBodyComponent>() != nullptr )
+        {
+            _collisionBroadphase.registerOrUpdate( node.getGUID(), bComp, node.usageContext() == NodeUsageContext::NODE_STATIC );
+        }
+        else
+        {
+            _collisionBroadphase.unregister( node.getGUID() );
+        }
+    }
+
+    void SceneGraph::unregisterCollisionNode( const I64 guid )
+    {
+        _collisionBroadphase.unregister( guid );
+    }
+
+    void SceneGraph::updateCollisionUsageContext( const I64 guid, const bool isStatic )
+    {
+        _collisionBroadphase.updateStaticState( guid, isStatic );
     }
 
     void SceneGraph::onNodeMoved( const SceneGraphNode& node )
@@ -370,6 +419,8 @@ namespace Divide
         invalidateStructure();
         const I64 guid = oldNode->getGUID();
         const bool isRoot = oldNode == _root;
+
+        _collisionBroadphase.unregister( guid );
 
         {
             LockGuard<SharedMutex> w_lock( _nodesByTypeLock );

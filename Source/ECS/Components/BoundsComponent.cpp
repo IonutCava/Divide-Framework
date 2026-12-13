@@ -100,6 +100,18 @@ BoundsComponent::BoundsComponent(SceneGraphNode* sgn, PlatformContext& context)
     });
 }
 
+void BoundsComponent::collisionsEnabled(const bool enabled)
+{
+    if (_collisionsEnabled != enabled)
+    {
+        _collisionsEnabled = enabled;
+        if (_parentSGN != nullptr && _parentSGN->sceneGraph() != nullptr)
+        {
+            Attorney::SceneGraphBoundsComponent::onNodeCollisionStateChanged(_parentSGN->sceneGraph(), *_parentSGN);
+        }
+    }
+}
+
 void BoundsComponent::flagBoundingBoxDirty(const U32 transformMask, const bool recursive) {
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
