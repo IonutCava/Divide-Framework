@@ -8,6 +8,7 @@
 
 #include "utility.frag"
 #include "sceneData.cmn"
+#include "iblComposition.cmn"
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 0) uniform sampler2D texScreen;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, 1) uniform sampler2D texDepth;
@@ -26,16 +27,18 @@ uniform uint previousDepthValid = 0u;
 uniform vec2 _zPlanes;
 uniform vec2 screenDimensions;
 uniform uint maxScreenMips = 5u;
-uniform float maxSteps = 256;
-uniform float binarySearchIterations = 4;
-uniform float jitterAmount = 1.f;
-uniform float maxDistance = 200.f;
-uniform float stride = 8.f;
-uniform float zThickness = 1.5f;
-uniform float strideZCutoff = 100.f;
-uniform float screenEdgeFadeStart = 0.75f;
-uniform float eyeFadeStart = 0.5f;
-uniform float eyeFadeEnd = 1.f;
+// Set from Configuration::Rendering::PostFX::SSR by SSRPreRenderOperator::parametersChanged. No defaults here:
+// a second copy of the values only drifts from the configuration.
+uniform float maxSteps;
+uniform float binarySearchIterations;
+uniform float jitterAmount;
+uniform float maxDistance;
+uniform float stride;
+uniform float zThickness;
+uniform float strideZCutoff;
+uniform float screenEdgeFadeStart;
+uniform float eyeFadeStart;
+uniform float eyeFadeEnd;
 
 
 layout(location = 0) out vec4 _colourOut;
@@ -58,8 +61,32 @@ bool PreviousFrameDepthMatches(in vec2 uv, in float expectedDepth) {
 
 #define DistanceSquared(A, B) dot((A-B),(A-B))
 
-bool IntersectsDepthSlab(in float z0, in float z1, in float sceneZ) {
-    return max(z0, z1) >= sceneZ - zThickness && min(z0, z1) <= sceneZ;
+// pqk holds the ray's pixel position (possibly permuted), its homogeneous camera-space z and 1/w.
+// The relative bias keeps depth precision from putting a ray that skims its own surface behind it.
+bool IsBehindScene(in vec4 pqk, in bool permute, out float sceneZ)
+{
+    const float depthPrecisionBias = 1.0001f;
+    const vec2 uv = clamp((permute ? pqk.yx : pqk.xy) / screenDimensions, 0.f, 1.f);
+    const float sceneDepth = textureLod(texDepth, uv, 0.f).r;
+    sceneZ = -ViewDistanceFromDepth(sceneDepth, projectionMatrix);
+    return sceneDepth < INV_Z_TEST_SIGMA && pqk.z / pqk.w <= sceneZ * depthPrecisionBias;
+}
+
+float PixelWorldSize(in float viewDistance)
+{
+    const float unitsPerPixel = 2.f / (abs(projectionMatrix[1][1]) * screenDimensions.y);
+    return projectionMatrix[3][3] == 0.f ? viewDistance * unitsPerPixel : unitsPerPixel;
+}
+
+// A ray that really reaches a surface is behind it by no more than the ray and the surface move in depth across
+// the refined bracket. A ray that passes behind a surface is much deeper than that. zThickness caps the result:
+// it is the most any surface is assumed to extend behind the depth buffer.
+// The surface term allows for a slope of this many pixel widths of depth per pixel.
+float HitConfidence(in float bracketStartZ, in float bracketEndZ, in float sceneZAtEnd)
+{
+    const float maxSurfaceSlope = 8.f;
+    const float tolerance = min(zThickness, abs(bracketEndZ - bracketStartZ) + PixelWorldSize(-sceneZAtEnd) * maxSurfaceSlope);
+    return 1.f - smoothstep(0.5f * tolerance, tolerance, sceneZAtEnd - bracketEndZ);
 }
 
 //ref: http://casual-effects.blogspot.com/2014/08/screen-space-ray-tracing.html
@@ -69,6 +96,7 @@ bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be 
                 in float jitter,      // Number between 0 and 1 for how far to bump the ray in stride units to conceal banding artifacts
                 out vec2 hitPixel,    // Pixel coordinates of the first intersection with the scene
                 out vec3 hitPoint,    // Camera space location of the ray hit
+                out float hitConfidence, // 1 for a ray that stops at the surface, falling to 0 for one that passes behind it
                 out float iterations)
 {
     // Clip to the near plane
@@ -77,6 +105,7 @@ bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be 
                                      : maxDistance;
     hitPixel = vec2(0.f);
     hitPoint = csOrig;
+    hitConfidence = 0.f;
     iterations = 0.f;
     if (rayLength <= 0.f) {
         return false;
@@ -146,6 +175,10 @@ bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be 
         }
     }
 
+    // March in strides until one ends behind the scene, then narrow that stride down to the crossing.
+    // A ray deeper behind a surface than zThickness is assumed to have room to pass behind it and marches on.
+    // The first stride that qualifies decides the result: searching on after a rejected crossing finds hits
+    // that depend on where the strides happen to land, which shows up as noise.
     vec4 pqk = vec4(P0, Q0.z, k0);
     const vec4 dPQK = vec4(dP, dQ.z, dk);
     float progress = 0.f;
@@ -160,11 +193,8 @@ bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be 
         }
 
         const vec4 next = pqk + dPQK * stepFraction;
-        const vec2 nextPixel = clamp((permute ? next.yx : next.xy) / screenDimensions, 0.f, 1.f);
-        const float sceneDepth = texture(texDepth, nextPixel).r;
-        upperSceneZ = -ViewDistanceFromDepth(sceneDepth, projectionMatrix);
-        intersect = sceneDepth < INV_Z_TEST_SIGMA &&
-                    IntersectsDepthSlab(pqk.z / pqk.w, next.z / next.w, upperSceneZ);
+        intersect = IsBehindScene(next, permute, upperSceneZ) &&
+                    max(pqk.z / pqk.w, next.z / next.w) >= upperSceneZ - zThickness;
         lower = pqk;
         lowerProgress = progress;
         pqk = next;
@@ -172,31 +202,30 @@ bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be 
         iterations += 1.f;
     }
 
-    // Binary search refinement
-    if (pixelStride > 1.f && intersect) {
-        vec4 upper = pqk;
-        float upperProgress = progress;
-        for (float j = 0.f; j < binarySearchIterations; ++j) {
-            const vec4 midpoint = (lower + upper) * 0.5f;
-            const float midpointProgress = (lowerProgress + upperProgress) * 0.5f;
-            const vec2 midpointPixel = clamp((permute ? midpoint.yx : midpoint.xy) / screenDimensions, 0.f, 1.f);
-            const float midpointDepth = texture(texDepth, midpointPixel).r;
-            const float midpointSceneZ = -ViewDistanceFromDepth(midpointDepth, projectionMatrix);
-            if (midpointDepth < INV_Z_TEST_SIGMA &&
-                IntersectsDepthSlab(lower.z / lower.w, midpoint.z / midpoint.w, midpointSceneZ)) {
-                upper = midpoint;
-                upperProgress = midpointProgress;
-                upperSceneZ = midpointSceneZ;
-            } else if (IntersectsDepthSlab(midpoint.z / midpoint.w, upper.z / upper.w, upperSceneZ)) {
-                lower = midpoint;
-                lowerProgress = midpointProgress;
-            } else {
-                intersect = false;
-                break;
+    if (intersect) {
+        // Binary search refinement: the upper end stays behind the scene.
+        if (pixelStride > 1.f) {
+            vec4 upper = pqk;
+            float upperProgress = progress;
+            for (float j = 0.f; j < binarySearchIterations; ++j) {
+                const vec4 midpoint = (lower + upper) * 0.5f;
+                const float midpointProgress = (lowerProgress + upperProgress) * 0.5f;
+                float midpointSceneZ = 0.f;
+                if (IsBehindScene(midpoint, permute, midpointSceneZ)) {
+                    upper = midpoint;
+                    upperProgress = midpointProgress;
+                    upperSceneZ = midpointSceneZ;
+                } else {
+                    lower = midpoint;
+                    lowerProgress = midpointProgress;
+                }
             }
+            pqk = upper;
+            progress = upperProgress;
         }
-        pqk = upper;
-        progress = upperProgress;
+
+        hitConfidence = HitConfidence(lower.z / lower.w, pqk.z / pqk.w, upperSceneZ);
+        intersect = hitConfidence > 0.f;
     }
 
     hitPixel = (permute ? pqk.yx : pqk.xy) / screenDimensions;
@@ -234,8 +263,8 @@ float ComputeBlendFactorForIntersection(in float iterationCount,
             alpha *= vsRayDirection.z < eyeFadeStart ? 1.f : 0.f;
         }
     }
-    {// Fade ray hits based on distance from ray origin
-        alpha *= 1.f - Saturate(distance(vsRayOrigin, hitPoint) / maxDistance);
+    {// Fade ray hits that approach the maximum distance. A reflection does not get dimmer with distance before that.
+        alpha *= 1.f - smoothstep(0.8f * maxDistance, maxDistance, distance(vsRayOrigin, hitPoint));
     }
 
     //return Saturate(alpha);
@@ -268,7 +297,9 @@ void main() {
         if (depth < INV_Z_TEST_SIGMA) {
             const vec3 dataIn = texture(texNormal, VAR._texCoord).rgb;
             const float roughness = dataIn.b;
-            if (roughness < INV_Z_TEST_SIGMA) {
+            // The material pass gives the hit no weight on a rough surface, so its ray is not worth marching.
+            if (getSSRWeight(1.f, roughness) > 0.f)
+            {
                 const vec3 vsNormal = normalize(unpackNormal(dataIn.rg));
                 const vec3 vsPos = ViewSpacePos(VAR._texCoord, depth, invProjectionMatrix);
                 const vec3 vsRayDir = CameraIncidentDirection(vsPos);
@@ -278,8 +309,9 @@ void main() {
 
                 vec2 hitPixel = vec2(0.f);
                 vec3 hitPoint = vec3(0.f);
+                float hitConfidence = 0.f;
                 float iterations = 0;
-                if (FindSSRHit(vsPos, vsReflect, jitter * jitterAmount, hitPixel, hitPoint, iterations)) {
+                if (FindSSRHit(vsPos, vsReflect, jitter * jitterAmount, hitPixel, hitPoint, hitConfidence, iterations)) {
                     const ivec2 depthSize = textureSize(texDepth, 0);
                     const ivec2 hitTexel = clamp(ivec2(hitPixel * vec2(depthSize)), ivec2(0), depthSize - 1);
                     const float hitDepth = texelFetch(texDepth, hitTexel, 0).r;
@@ -287,9 +319,16 @@ void main() {
                     const vec4 hitWorld = invViewMatrix * vec4(ViewSpacePos(hitUV, hitDepth, invProjectionMatrix), 1.f);
                     const vec4 prevClip = previousViewProjectionMatrix * hitWorld;
                     vec2 prevUV;
-                    if (hitDepth < INV_Z_TEST_SIGMA && PreviousFrameUV(prevClip, prevUV) && PreviousFrameDepthMatches(prevUV, prevClip.z / prevClip.w)) {
+                    // The depth slab also accepts a ray that slips behind a visible surface. That surface faces the
+                    // camera, away from the ray, so it cannot be what the ray would really reach. Confidence ramps up
+                    // with how squarely the surface faces the ray, so a silhouette fades out instead of flickering.
+                    const vec3 vsHitNormal = normalize(unpackNormal(textureLod(texNormal, hitUV, 0.f).rg));
+                    const float hitFacing = -dot(vsHitNormal, vsReflect);
+                    if (hitDepth < INV_Z_TEST_SIGMA && hitFacing > 0.f &&
+                        PreviousFrameUV(prevClip, prevUV) && PreviousFrameDepthMatches(prevUV, prevClip.z / prevClip.w)) {
                         // The material pass applies this confidence to the unweighted colour.
-                        const float blend = ComputeBlendFactorForIntersection(iterations, hitPixel, hitPoint, vsPos, vsReflect);
+                        const float blend = ComputeBlendFactorForIntersection(iterations, hitPixel, hitPoint, vsPos, vsReflect) *
+                                            smoothstep(0.f, 0.1f, hitFacing) * hitConfidence;
                         const vec3 ssr = textureLod(texScreen, prevUV, roughness * maxScreenMips).rgb;
                         ambientReflected = ssr;
                         reflBlend = blend;
