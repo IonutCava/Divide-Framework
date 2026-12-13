@@ -32,8 +32,9 @@ files were copied from:
   them, in a commercial product. A commercial project built on this
   repository has to remove the two folders above, the nodes of
   `Projects/Rendering Experiments/Scenes/TestPBR` that use them, and any
-  helmet-derived entries under `Cache/Geometry` and `Cache/Textures` (or
-  exclude the whole `Cache` tree from the distribution).
+  helmet-derived entries under `Cache/Geometry` and every
+  `Cache/TextureData_v*` folder (or exclude the whole `Cache` tree from the
+  distribution).
 - **Attribution.** Keep this file, the two licence texts and the credits
   above with any copy of the files.
 - **No changes were made.** The files are unmodified copies of the `glTF`

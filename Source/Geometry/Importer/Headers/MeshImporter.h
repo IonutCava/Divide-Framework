@@ -187,6 +187,10 @@ namespace Divide {
         /// On-disk `DVDGeom` header version from `MeshImporter.cpp`. Tests and callers that write cache
         /// fixtures must use this instead of a hard-coded constant.
         [[nodiscard]] U16 GeometryCacheByteBufferVersion() noexcept;
+
+        /// True when `cacheLocation` holds a `DVDAnim` whose `DVDAnimId` header matches `data`'s model
+        /// name, path, and geometry cache byte-buffer version.
+        [[nodiscard]] bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation );
     };
 
     FWD_DECLARE_MANAGED_CLASS(Material);
@@ -197,7 +201,7 @@ namespace Divide {
             static bool loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh );
 
         protected:
-            static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut);
+            static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut, bool forceCold = false);
             static Handle<Material> loadSubMeshMaterial(const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
     };
 

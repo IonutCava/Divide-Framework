@@ -767,4 +767,49 @@ namespace Divide
         REQUIRE( staleVersion.dumpToFile( cacheDir, Util::StringFormat( "{}.DVDGeom", staleStem ) ) );
         assertRejected( nestedName, nestedPath, staleStem );
     }
+
+    TEST_CASE( "Animation caches refuse mismatched identity and legacy files without DVDAnimId", "[mesh_import]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath cacheDir = getTemporaryDirectory() /
+                                      Util::StringFormat( "divide-mesh-anim-cache-{}", suffix );
+        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( cacheDir );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        const ResourcePath modelPath{ "assets/models" };
+        const Str<256> modelName{ "animated.fbx" };
+        Import::ImportData identity{ modelPath, modelName };
+        const string stem = Import::FlatGeometryCacheFileName( identity );
+        const string animFile = Util::StringFormat( "{}.DVDAnim", stem );
+
+        CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
+
+        ByteBuffer legacyPayload;
+        legacyPayload << U32{ 1u };
+        REQUIRE( legacyPayload.dumpToFile( cacheDir, animFile ) );
+        CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
+
+        ByteBuffer wrongModel;
+        wrongModel << _ID( "DVDAnimId" );
+        wrongModel << Import::GeometryCacheByteBufferVersion();
+        wrongModel << Str<256>{ "other.fbx" };
+        wrongModel << modelPath;
+        REQUIRE( wrongModel.dumpToFile( cacheDir, animFile ) );
+        CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
+
+        ByteBuffer matching;
+        matching << _ID( "DVDAnimId" );
+        matching << Import::GeometryCacheByteBufferVersion();
+        matching << modelName;
+        matching << modelPath;
+        REQUIRE( matching.dumpToFile( cacheDir, animFile ) );
+        CHECK( Import::AnimationCacheMatches( identity, cacheDir ) );
+    }
 }
