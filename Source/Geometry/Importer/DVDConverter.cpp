@@ -13,6 +13,7 @@
 #include "Utility/Headers/ImageTools.h"
 #include "Utility/Headers/Localization.h"
 
+#include <assimp/DefaultIOSystem.h>
 #include <assimp/DefaultLogger.hpp>
 #include <assimp/Importer.hpp>
 #include <assimp/Logger.hpp>
@@ -182,16 +183,6 @@ bool NormalizeScene( const aiScene& scene, const float3& rotationDegrees, const 
 
 namespace detail
 {
-    static hashMap<U32, TextureWrap> fillTextureWrapMap()
-    {
-        hashMap<U32, TextureWrap> wrapMap;
-        wrapMap[aiTextureMapMode_Wrap] = TextureWrap::REPEAT;
-        wrapMap[aiTextureMapMode_Clamp] = TextureWrap::CLAMP_TO_EDGE;
-        wrapMap[aiTextureMapMode_Mirror] = TextureWrap::MIRROR_REPEAT;
-        wrapMap[aiTextureMapMode_Decal] = TextureWrap::CLAMP_TO_EDGE; //With transparent border!
-        return wrapMap;
-    }
-
     // Converted to metallic-roughness (decision 0013)
     constexpr std::array<I32, 7> LEGACY_SHADING_MODELS{
         aiShadingMode_Gouraud, aiShadingMode_Phong, aiShadingMode_Blinn, aiShadingMode_OrenNayar,
@@ -226,7 +217,6 @@ namespace detail
         return operationMap;
     }
 
-    NO_DESTROY static hashMap<U32, TextureWrap> aiTextureMapModeTable = fillTextureWrapMap();
     NO_DESTROY static hashMap<U32, ShadingMode> aiShadingModeInternalTable = fillShadingModeMap();
 
     bool IsLegacyShadingModel(const I32 shadingModel) noexcept
@@ -251,12 +241,6 @@ namespace detail
     {
         const auto it = aiTextureOperationTable.find(to_U32(operation));
         return it == aiTextureOperationTable.cend() ? TextureOperation::NONE : it->second;
-    }
-
-    [[nodiscard]] TextureWrap AssimpTextureWrap(const aiTextureMapMode mode)
-    {
-        const auto it = aiTextureMapModeTable.find(to_U32(mode));
-        return it == aiTextureMapModeTable.cend() ? TextureWrap::REPEAT : it->second;
     }
 }; //namespace detail
 
@@ -291,6 +275,58 @@ detail::BoneBindingStatus detail::RegisterBoneBinding( Bone& bone, const mat4<F3
                                                                  : BoneBindingStatus::CONFLICT;
 }
 
+class RecordingIOSystem final : public Assimp::IOSystem
+{
+public:
+    explicit RecordingIOSystem( const ResourcePath& modelDirectory )
+        : _modelDirectory( std::filesystem::path{ modelDirectory.string() }.lexically_normal() )
+    {
+    }
+
+    bool Exists( const char* file ) const override
+    {
+        return _system.Exists( file );
+    }
+
+    char getOsSeparator() const override
+    {
+        return _system.getOsSeparator();
+    }
+
+    void Close( Assimp::IOStream* stream ) override
+    {
+        _system.Close( stream );
+    }
+
+    Assimp::IOStream* Open( const char* file, const char* mode = "rb" ) override
+    {
+        Assimp::IOStream* stream = _system.Open( file, mode );
+        if ( stream != nullptr && mode != nullptr && mode[0] == 'r' )
+        {
+            const std::filesystem::path opened = std::filesystem::path{ file }.lexically_normal();
+            std::filesystem::path relative = opened.lexically_relative( _modelDirectory );
+            if ( relative.empty() )
+            {
+                relative = opened;
+            }
+
+            const string entry{ relative.generic_string().c_str() };
+            if ( eastl::find( _files.begin(), _files.end(), entry ) == _files.end() )
+            {
+                _files.push_back( entry );
+            }
+        }
+        return stream;
+    }
+
+    [[nodiscard]] vector<string>& files() noexcept { return _files; }
+
+private:
+    Assimp::DefaultIOSystem _system;
+    std::filesystem::path _modelDirectory;
+    vector<string> _files;
+};
+
 U32 PopulateNodeData(aiNode* node, MeshNodeData& target, const aiMatrix4x4& axisCorrectionBasis)
 {
     if (node == nullptr)
@@ -322,6 +358,8 @@ U32 ConfigureImporter(Assimp::Importer& importer)
     importer.SetPropertyInteger(AI_CONFIG_PP_SBP_REMOVE, g_removeLinesAndPoints ? aiPrimitiveType_LINE | aiPrimitiveType_POINT : 0);
     //importer.SetPropertyInteger(AI_CONFIG_IMPORT_FBX_SEARCH_EMBEDDED_TEXTURES, 1);
     importer.SetPropertyInteger(AI_CONFIG_PP_FD_REMOVE, 1);
+    // The area test would drop every triangle of a small, dense mesh: only triangles that repeat a vertex are degenerate.
+    importer.SetPropertyBool(AI_CONFIG_PP_FD_CHECKAREA, false);
     importer.SetPropertyInteger(AI_CONFIG_IMPORT_TER_MAKE_UVS, 1);
     importer.SetPropertyInteger(AI_CONFIG_GLOB_MEASURE_TIME, 1);
     importer.SetPropertyInteger(AI_CONFIG_PP_LBW_MAX_WEIGHTS, 4);
@@ -336,8 +374,6 @@ U32 ConfigureImporter(Assimp::Importer& importer)
     constexpr U32 ppSteps = assimpFlag( aiProcess_GlobalScale ) |
                             assimpFlag( aiProcess_CalcTangentSpace ) |
                             assimpFlag( aiProcess_JoinIdenticalVertices ) |
-                            assimpFlag( aiProcess_ImproveCacheLocality ) |
-                            assimpFlag( aiProcess_GenSmoothNormals ) |
                             assimpFlag( aiProcess_LimitBoneWeights ) |
                             assimpFlag( aiProcess_RemoveRedundantMaterials ) |
                              //assimpFlag( aiProcess_FixInfacingNormals ) | // Causes issues with backfaces inside the Sponza Atrium model
@@ -362,10 +398,25 @@ bool Load(PlatformContext& context, Import::ImportData& target)
     const Str<256>& fileName = target.modelName();
 
     Assimp::Importer importer;
+    auto recordingIO = std::make_unique<RecordingIOSystem>( filePath );
+    RecordingIOSystem* recorder = recordingIO.get();
+    importer.SetIOHandler( recordingIO.release() );
     const U32 ppSteps = ConfigureImporter(importer);
 
     const string modelPath = (filePath / fileName).string();
-    const aiScene* aiScenePointer = importer.ReadFile( modelPath.c_str(), ppSteps );
+    // The file is read first and processed second: how missing normals are generated depends on what the file holds.
+    const aiScene* aiScenePointer = importer.ReadFile( modelPath.c_str(), 0u );
+    target._sourceFiles = MOV( recorder->files() );
+
+    if (!aiScenePointer)
+    {
+        Console::errorfn(LOCALE_STR("ERROR_IMPORTER_FILE"), fileName, importer.GetErrorString());
+        return false;
+    }
+
+    const bool isGLTF = hasExtension(fileName.c_str(), "gltf") || hasExtension(fileName.c_str(), "glb");
+    const U32 normalStep = detail::UseFlatNormals( *aiScenePointer, isGLTF ) ? to_U32(aiProcess_GenNormals) : to_U32(aiProcess_GenSmoothNormals);
+    aiScenePointer = importer.ApplyPostProcessing( ppSteps | normalStep );
 
     if (!aiScenePointer)
     {
@@ -411,9 +462,27 @@ bool Load(PlatformContext& context, Import::ImportData& target)
         return false;
     }
 
-    if ( aiScenePointer->HasAnimations() )
+    bool hasSkinnedMesh = false;
+    for ( U32 meshPointer = 0u; meshPointer < aiScenePointer->mNumMeshes && !hasSkinnedMesh; ++meshPointer )
+    {
+        hasSkinnedMesh = aiScenePointer->mMeshes[meshPointer]->mNumBones > 0u;
+    }
+
+    // Only skeletal animation is played back. A model that animates its nodes or morph targets loads in its rest pose.
+    if ( aiScenePointer->HasAnimations() && !hasSkinnedMesh )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_IMPORTER_ANIMATION_WITHOUT_SKIN" ), fileName );
+    }
+
+    if ( aiScenePointer->HasAnimations() && hasSkinnedMesh )
     {
         target._skeleton.reset( CreateBoneTree(aiScenePointer->mRootNode, nullptr) );
+        // Every node of the model becomes a bone, and one bone buffer holds them all.
+        if ( target._skeleton->hierarchyDepth() > Config::MAX_BONE_COUNT_PER_NODE )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_BONE_LIMIT" ), modelPath, Config::MAX_BONE_COUNT_PER_NODE );
+            return false;
+        }
 
         U16 nextBoneIndex = 0u;
         for ( U32 meshPointer = 0u; meshPointer < aiScenePointer->mNumMeshes; ++meshPointer )
@@ -475,7 +544,11 @@ bool Load(PlatformContext& context, Import::ImportData& target)
     target._subMeshData.reserve(numMeshes);
 
     const U32 numChildren = PopulateNodeData(aiScenePointer->mRootNode, target._nodeData, axisCorrectionBasis);
-    DIVIDE_ASSERT(numChildren > 0u || !target._nodeData._meshIndices.empty(), "DVDConverter::Load: Error: Failed to find child nodes in specified file!");
+    if ( numChildren == 0u && target._nodeData._meshIndices.empty() )
+    {
+        Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_EMPTY_SCENE" ), fileName );
+        return false;
+    }
 
     constexpr U8 maxModelNameLength = 16;
     constexpr U8 maxMeshNameLength = 64;
@@ -486,7 +559,14 @@ bool Load(PlatformContext& context, Import::ImportData& target)
         modelName = modelName.substr(0, maxModelNameLength);
     }
 
-    const ResourcePath modelFolderName = getTopLevelFolderName(splitPathToNameAndLocation(filePath / fileName)._path);
+    const FileNameAndPath modelFile = splitPathToNameAndLocation(filePath / fileName);
+    const ResourcePath& modelDirectory = modelFile._path;
+    detail::TextureSearch textureSearch
+    {
+        ._modelDirectory = modelDirectory,
+        ._textureFolderName = getTopLevelFolderName(modelDirectory),
+        ._embeddedDirectory = detail::EmbeddedImageDirectory(fileName.c_str(), modelFile._fileName.c_str())
+    };
 
     constexpr U32 NoMaterialSlot = U32_MAX;
 
@@ -526,32 +606,34 @@ bool Load(PlatformContext& context, Import::ImportData& target)
         }
     }
 
-    // Materials and geometry do not depend on each other or on other submeshes, so they all convert in parallel.
-    // Each task writes only its own submesh; geometry tasks also read the skeleton.
-    const U32 materialCount = to_U32( materialOwners.size() );
+    // Geometry converts in parallel. Each task writes only its own submesh and reads the skeleton.
+    // Materials load one after another in a single task, since they share the texture search and its embedded image
+    // writes, while the geometry tasks run alongside it.
     ParallelForDescriptor descriptor = {};
-    descriptor._iterCount = materialCount + to_U32( subMeshSources.size() );
+    descriptor._iterCount = 1u + to_U32( subMeshSources.size() );
     descriptor._partitionSize = 1u;
     descriptor._priority = TaskPriority::HIGH;
     Parallel_For( context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [&]( const U32 start, const U32 end )
     {
         for ( U32 i = start; i < end; ++i )
         {
-            if ( i < materialCount )
+            if ( i == 0u )
             {
-                Import::SubMeshData& owner = target._subMeshData[materialOwners[i]];
-                const aiMesh* source = subMeshSources[materialOwners[i] - firstSubMesh];
-                detail::LoadSubMeshMaterial(owner._material,
-                                            aiScenePointer,
-                                            modelFolderName,
-                                            to_U16(source->mMaterialIndex),
-                                            Str<128>(owner.name().c_str()) + "_material",
-                                            format,
-                                            true);
+                for ( const size_t ownerIndex : materialOwners )
+                {
+                    Import::SubMeshData& owner = target._subMeshData[ownerIndex];
+                    detail::LoadSubMeshMaterial(owner._material,
+                                                aiScenePointer,
+                                                textureSearch,
+                                                to_U16(subMeshSources[ownerIndex - firstSubMesh]->mMaterialIndex),
+                                                Str<128>(owner.name().c_str()) + "_material",
+                                                format,
+                                                true);
+                }
             }
             else
             {
-                const U32 subMesh = i - materialCount;
+                const U32 subMesh = i - 1u;
                 detail::LoadSubMeshGeometry( subMeshSources[subMesh], target._subMeshData[firstSubMesh + subMesh], target );
             }
         }
@@ -582,6 +664,19 @@ bool Load(PlatformContext& context, Import::ImportData& target)
 
 namespace detail
 {
+
+bool WrapModeFromAssimp(const I32 mapMode, TextureWrap& wrapOut) noexcept
+{
+    switch (mapMode)
+    {
+        case aiTextureMapMode_Wrap:   wrapOut = TextureWrap::REPEAT;        return true;
+        case aiTextureMapMode_Clamp:  wrapOut = TextureWrap::CLAMP_TO_EDGE; return true;
+        case aiTextureMapMode_Mirror: wrapOut = TextureWrap::MIRROR_REPEAT; return true;
+        case aiTextureMapMode_Decal:  wrapOut = TextureWrap::CLAMP_TO_EDGE; return true; // Transparent border in Assimp's model
+        default: break;
+    }
+    return false;
+}
 
 void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
 {
@@ -659,7 +754,7 @@ void BuildGeometryBuffers(PlatformContext& context, Import::ImportData& target)
             }
             if (hasTangent)
             {
-                vb->modifyTangentValue(idx, vert.tangent.xyz);
+                vb->modifyTangentValue(idx, vert.tangent.xyz, vert.tangent.w);
             }
             if (hasBones)
             {
@@ -694,7 +789,7 @@ void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData,
         const aiVector3D normal = source->mNormals[j];
 
         vertices[j].position.set( position.x, position.y, position.z );
-        vertices[j].normal.set( normal.x, normal.y, normal.z );
+        vertices[j].normal = UnitOrFallback( float3{ normal.x, normal.y, normal.z }, WORLD_Y_AXIS );
     }
     subMeshData._useAttribute[to_base( AttribLocation::POSITION )] = true;
     subMeshData._useAttribute[to_base( AttribLocation::NORMAL )] = true;
@@ -713,8 +808,15 @@ void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData,
     {
         for (U32 j = 0u; j < source->mNumVertices; ++j)
         {
-            const aiVector3D tangent = source->mTangents[j];
-            vertices[j].tangent.set( tangent.x, tangent.y, tangent.z, 1.f);
+            const aiVector3D& sourceTangent = source->mTangents[j];
+            const float3 tangent = UnitOrFallback( float3{ sourceTangent.x, sourceTangent.y, sourceTangent.z }, WORLD_X_AXIS );
+            F32 handedness = 1.f;
+            if ( source->mBitangents != nullptr )
+            {
+                const aiVector3D& bitangent = source->mBitangents[j];
+                handedness = TangentHandedness( vertices[j].normal, tangent, float3{ bitangent.x, bitangent.y, bitangent.z } );
+            }
+            vertices[j].tangent.set( tangent.x, tangent.y, tangent.z, handedness );
         }
         subMeshData._useAttribute[to_base( AttribLocation::TANGENT )] = true;
     }
@@ -723,7 +825,7 @@ void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData,
         Console::d_printfn(LOCALE_STR("SUBMESH_NO_TANGENT"), subMeshData.name().c_str());
     }
 
-    if (source->mNumBones > 0u)
+    if (source->mNumBones > 0u && target._skeleton != nullptr)
     {
         if (source->mNumBones >= Config::MAX_BONE_COUNT_PER_NODE )
         {
@@ -881,16 +983,224 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
     subMeshData._vertices = MOV( fetchOrderedVertices );
 }
 
-[[nodiscard]] static bool FindTextureFile(const aiString& name, const ResourcePath& modelDirectoryName, ResourcePath& filePathOut, string& fileNameOut)
+float3 UnitOrFallback( const float3& source, const float3& fallback ) noexcept
+{
+    const F32 lengthSq = source.lengthSquared();
+    if ( !std::isfinite( lengthSq ) || lengthSq < EPSILON_F32 )
+    {
+        return fallback;
+    }
+
+    const F32 inverseLength = 1.f / std::sqrt( lengthSq );
+    return float3{ CLAMPED( source.x * inverseLength, -1.f, 1.f ),
+                   CLAMPED( source.y * inverseLength, -1.f, 1.f ),
+                   CLAMPED( source.z * inverseLength, -1.f, 1.f ) };
+}
+
+F32 TangentHandedness( const float3& normal, const float3& tangent, const float3& bitangent ) noexcept
+{
+    return Dot( Cross( normal, tangent ), bitangent ) < 0.f ? -1.f : 1.f;
+}
+
+bool UseFlatNormals( const aiScene& scene, const bool isGLTF ) noexcept
+{
+    if ( !isGLTF )
+    {
+        return false;
+    }
+
+    for ( U32 i = 0u; i < scene.mNumMeshes; ++i )
+    {
+        const aiMesh* mesh = scene.mMeshes[i];
+        if ( mesh->mNormals == nullptr && mesh->mNumBones > 0u )
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+ResourcePath EmbeddedImageDirectory(const std::string_view modelName, const std::string_view modelFileName)
+{
+    // The texture cache mirrors this path and adds its own suffixes: the model's full path would not fit in MAX_PATH.
+    const string modelPath{ modelName };
+    return Paths::g_geometryCacheLocation / "embedded" / Util::StringFormat("{}-{:016x}", modelFileName, _ID(modelPath.c_str()));
+}
+
+string DecodeURI(const std::string_view uri)
+{
+    const auto hexValue = [](const char c) noexcept -> I32
+    {
+        if (c >= '0' && c <= '9')
+        {
+            return c - '0';
+        }
+        if (c >= 'a' && c <= 'f')
+        {
+            return c - 'a' + 10;
+        }
+        if (c >= 'A' && c <= 'F')
+        {
+            return c - 'A' + 10;
+        }
+        return -1;
+    };
+
+    string decoded;
+    decoded.reserve(uri.size());
+    for (size_t i = 0u; i < uri.size(); ++i)
+    {
+        if (uri[i] == '%' && i + 2u < uri.size())
+        {
+            const I32 high = hexValue(uri[i + 1u]);
+            const I32 low = hexValue(uri[i + 2u]);
+            if (high >= 0 && low >= 0)
+            {
+                decoded.push_back(std::bit_cast<char>(to_U8((high << 4) | low)));
+                i += 2u;
+                continue;
+            }
+        }
+        decoded.push_back(uri[i]);
+    }
+    return decoded;
+}
+
+string EmbeddedImageExtension(const std::string_view formatHint, const std::span<const Byte> data)
+{
+    const auto startsWith = [&data](const std::initializer_list<U8> magic) noexcept
+    {
+        if (data.size() < magic.size())
+        {
+            return false;
+        }
+        size_t i = 0u;
+        for (const U8 value : magic)
+        {
+            if (std::to_integer<U8>(data[i++]) != value)
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    // The bytes decide: a model can label an image with the wrong type.
+    if (startsWith({ 0x89u, 'P', 'N', 'G' }))
+    {
+        return "png";
+    }
+    if (startsWith({ 0xFFu, 0xD8u, 0xFFu }))
+    {
+        return "jpg";
+    }
+    if (startsWith({ 0xABu, 'K', 'T', 'X', ' ', '2', '0' }))
+    {
+        return "ktx2";
+    }
+    if (startsWith({ 'R', 'I', 'F', 'F' }) && data.size() >= 12u &&
+        std::to_integer<U8>(data[8]) == 'W' && std::to_integer<U8>(data[9]) == 'E' &&
+        std::to_integer<U8>(data[10]) == 'B' && std::to_integer<U8>(data[11]) == 'P')
+    {
+        return "webp";
+    }
+
+    string extension;
+    for (const char c : formatHint)
+    {
+        const bool isLower = c >= 'a' && c <= 'z';
+        const bool isUpper = c >= 'A' && c <= 'Z';
+        const bool isDigit = c >= '0' && c <= '9';
+        if (!isLower && !isUpper && !isDigit)
+        {
+            extension.clear();
+            break;
+        }
+        extension.push_back(isUpper ? std::bit_cast<char>(to_U8(c - 'A' + 'a')) : c);
+    }
+    return extension;
+}
+
+bool FindTextureFile(const aiScene* source,
+                     TextureSearch& search,
+                     const std::string_view authoredName,
+                     ResourcePath& pathOut,
+                     string& nameOut)
 {
     constexpr const char* g_backupImageExtensions[] =
     {
         "png", "jpg", "jpeg", "tga", "dds"
     };
 
-    ResourcePath filePath = Paths::g_texturesLocation;
-    string fileName(name.C_Str());
-    std::replace(fileName.begin(), fileName.end(), '\\', '/');
+    // 1: an image stored inside the model file (glTF binary, FBX). It is written next to the geometry cache so the
+    //    texture loader and the DDS cache see an ordinary file.
+    const string authored{ authoredName };
+    if (source != nullptr)
+    {
+        const auto [embedded, embeddedIndex] = source->GetEmbeddedTextureAndIndex(authored.c_str());
+        const bool isCompressedImage = embedded != nullptr && embedded->mHeight == 0u && embedded->pcData != nullptr &&
+                                       embedded->mWidth != 0u && embeddedIndex >= 0;
+        const std::span<const Byte> data = isCompressedImage
+            ? std::span<const Byte>{ reinterpret_cast<const Byte*>(embedded->pcData), to_size(embedded->mWidth) }
+            : std::span<const Byte>{};
+        const string extension = isCompressedImage ? EmbeddedImageExtension(embedded->achFormatHint, data) : string{};
+
+        // An uncompressed or unrecognised embedded image is not usable: a file on disk may still be.
+        if (!extension.empty())
+        {
+            const size_t index = to_size(embeddedIndex);
+            if (search._embeddedWritten.size() <= index)
+            {
+                search._embeddedWritten.resize(index + 1u, U8_ZERO);
+            }
+
+            nameOut = Util::StringFormat("{}.{}", index, extension);
+            pathOut = search._embeddedDirectory;
+            if (search._embeddedWritten[index] == U8_ZERO)
+            {
+                if (createDirectory(search._embeddedDirectory) != FileError::NONE)
+                {
+                    return false;
+                }
+
+                const std::span<const Byte> parts[]{ data };
+                if (writeFileReplacing(search._embeddedDirectory, nameOut, parts) != FileError::NONE)
+                {
+                    return false;
+                }
+                search._embeddedWritten[index] = U8_ONE;
+            }
+            return true;
+        }
+    }
+
+    string normalised = authored;
+    std::replace(normalised.begin(), normalised.end(), '\\', '/');
+
+    // 2: next to the model file, at the path the model authored. This is what glTF specifies, and it keeps a model
+    //    folder self-contained. Absolute paths are left to the legacy lookup below, which only keeps their file name.
+    const bool isRelative = !normalised.empty() && normalised.front() != '/' && normalised.find(':') == string::npos;
+    if (isRelative && !search._modelDirectory.empty())
+    {
+        const string decoded = DecodeURI(normalised);
+        const string* candidates[]{ &normalised, &decoded };
+        const size_t candidateCount = decoded == normalised ? 1u : 2u;
+        for (size_t i = 0u; i < candidateCount; ++i)
+        {
+            const ResourcePath fullPath = search._modelDirectory / *candidates[i];
+            if (fileExists(fullPath))
+            {
+                const FileNameAndPath split = splitPathToNameAndLocation(fullPath);
+                pathOut = split._path;
+                nameOut = split._fileName.c_str();
+                return true;
+            }
+        }
+    }
+
+    // 3: the textures location, first at the authored path and then by name in the folder named after the model's own.
+    string fileName = normalised;
     const size_t separator = fileName.rfind('/');
     const size_t extension = fileName.rfind('.');
     for (size_t i = 0; i < fileName.size(); ++i)
@@ -905,6 +1215,7 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
     }
     const auto originalExtension = getExtension(fileName);
 
+    ResourcePath filePath = Paths::g_texturesLocation;
     bool found = fileExists(filePath / fileName);
     if (!found)
     {
@@ -923,7 +1234,7 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
     }
     if (!found)
     {
-        filePath = Paths::g_texturesLocation / modelDirectoryName;
+        filePath = Paths::g_texturesLocation / search._textureFolderName;
         fileName = stripExtension(fileName).append(originalExtension);
 
         found = fileExists(filePath / fileName);
@@ -945,15 +1256,15 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
 
     if (found)
     {
-        filePathOut = filePath;
-        fileNameOut = fileName;
+        pathOut = filePath;
+        nameOut = fileName;
     }
     return found;
 }
 
 void LoadSubMeshMaterial(Import::MaterialData& material,
                          const aiScene* source,
-                         const ResourcePath& modelDirectoryName,
+                         TextureSearch& textureSearch,
                          const U16 materialIndex,
                          const Str<128>& materialName,
                          const GeometryFormat format,
@@ -961,6 +1272,10 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
 {
 
     const aiMaterial* mat = source->mMaterials[materialIndex];
+    material.index(materialIndex);
+
+    aiString gltfAlphaMode;
+    const bool isGLTFMaterial = AI_SUCCESS == mat->Get(AI_MATKEY_GLTF_ALPHAMODE, gltfAlphaMode);
 
     // ------------------------------- Part 1: Material properties --------------------------------------------
     bool legacyShading = true;
@@ -1028,10 +1343,18 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             set = true;
         }
 
-        if (set && alpha > 0.f && alpha < 1.f) {
+        // glTF: Assimp's opacity is the alpha of the base colour factor again, so applying it would square that alpha.
+        if (set && alpha > 0.f && alpha < 1.f && !isGLTFMaterial)
+        {
             FColour4 base = material.baseColour();
             base.a *= alpha;
             material.baseColour(base);
+        }
+
+        // glTF states how alpha is drawn, so nothing has to be guessed from the textures.
+        if (isGLTFMaterial)
+        {
+            material.alphaMode(Import::AlphaModeFromGLTF(gltfAlphaMode.C_Str()));
         }
     }
 
@@ -1118,30 +1441,42 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         return AI_SUCCESS == mat->GetTexture(type, index, &tName, &mapping, &uvInd, &blend, &op, mode);
     };
 
-    const auto loadTexture = [&material, &modelDirectoryName](const TextureSlot usage, TextureOperation texOp, const aiString& name, aiTextureMapMode* wrapMode, const bool srgb = false)
+    const auto loadTexture = [&material, &textureSearch, source, &materialName](const TextureSlot usage, TextureOperation texOp, const aiString& name, aiTextureMapMode* wrapMode, const bool srgb = false)
     {
         DIVIDE_ASSERT(name.length > 0);
 
         ResourcePath filePath;
         string fileName;
-        if (FindTextureFile(name, modelDirectoryName, filePath, fileName))
+        const bool found = FindTextureFile(source, textureSearch, std::string_view{ name.C_Str(), name.length }, filePath, fileName);
+        if (!found)
+        {
+            Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_FOUND"), materialName.c_str(), name.C_Str());
+        }
+
+        // if we have a name and an extension
+        if (found)
         {
             Import::TextureEntry& texture = material._textures[to_base(usage)];
             // Load the texture resource
-            if (IS_IN_RANGE_INCLUSIVE(wrapMode[0], aiTextureMapMode_Wrap, aiTextureMapMode_Decal) &&
-                IS_IN_RANGE_INCLUSIVE(wrapMode[1], aiTextureMapMode_Wrap, aiTextureMapMode_Decal) &&
-                IS_IN_RANGE_INCLUSIVE(wrapMode[2], aiTextureMapMode_Wrap, aiTextureMapMode_Decal))
+            // Each axis on its own: aiMaterial::GetTexture fills U and V only, so W is never set for a 2D texture
+            TextureWrap wrap = TextureWrap::REPEAT;
+            if (detail::WrapModeFromAssimp(wrapMode[0], wrap))
             {
-                texture.wrapU(detail::AssimpTextureWrap(wrapMode[0]));
-                texture.wrapV(detail::AssimpTextureWrap(wrapMode[1]));
-                texture.wrapW(detail::AssimpTextureWrap(wrapMode[2]));
+                texture.wrapU(wrap);
+            }
+            if (detail::WrapModeFromAssimp(wrapMode[1], wrap))
+            {
+                texture.wrapV(wrap);
+            }
+            if (detail::WrapModeFromAssimp(wrapMode[2], wrap))
+            {
+                texture.wrapW(wrap);
             }
 
             texture.textureName(fileName);
             texture.texturePath(filePath);
             texture.operation(texOp);
             texture.srgb(srgb);
-            texture.useDDSCache(true);
             texture.isNormalMap(usage == TextureSlot::NORMALMAP);
             texture.alphaForTransparency(usage == TextureSlot::UNIT0 ||
                                          usage == TextureSlot::UNIT1 ||
@@ -1248,7 +1583,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             {
                 Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "SPECULAR");
             }
-            else if (FindTextureFile(tName, modelDirectoryName, specularPath, specularFile) &&
+            else if (FindTextureFile(source, textureSearch, std::string_view{ tName.C_Str(), tName.length }, specularPath, specularFile) &&
                      ImageTools::AverageColour(specularPath, specularFile, specularAverage))
             {
                 // Blinn-Phong scaled the highlight by this map, so its mean scales the intensity that peak matching widens
@@ -1260,9 +1595,6 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             }
         }
     }
-    aiString gltfAlphaMode;
-    const bool isGLTFMaterial = AI_SUCCESS == mat->Get(AI_MATKEY_GLTF_ALPHAMODE, gltfAlphaMode);
-
     { // Emissive map
         if (getTexture(aiTextureType_EMISSIVE, 0) ||
             getTexture(aiTextureType_EMISSION_COLOR, 0)) {
