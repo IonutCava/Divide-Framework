@@ -554,11 +554,50 @@ contract:
 - `MAX_CONCURRENT_MATERIALS` is a separate fixed table.
 - The ECS component arena (`ECS_GLOBAL_MEMORY_CAPACITY` in
   `Source/ThirdParty/EntityComponentSystem/include/ECS/Memory/ECSMM.h`) is 128 MB
-  and a `RenderingComponent` chunk of 512 takes about 8 MB, so a scene cannot hold
-  much more than 8,000 renderable nodes. Raising it is a memory-budget decision
-  that has not been made; with it raised locally to 512 MB, a 10,648 box scene
-  rendered 9,923 display bin items without error.
+  and is shared by every entity and component. A renderable node takes about
+  4.4 KB of it in Debug: the `SceneGraphNode` (1,104 bytes), its
+  `RenderingComponent` (1,552 bytes, see [Render package storage](#render-package-storage)),
+  `TransformComponent` (992 bytes) and `BoundsComponent` (704 bytes). That bounds a
+  scene at roughly 30,000 renderable nodes, an estimate that no scene has tested yet.
+  Before the render package table a `RenderingComponent` alone took 15,920 bytes,
+  which capped a scene near 8,000 renderable nodes; with the arena raised locally to
+  512 MB, a 10,648 box scene rendered 9,923 display bin items without error.
+  Raising the arena is a memory-budget decision that has not been made.
 - Box selection in `ProjectManager::getNodesInScreenRect` stops at 1,024 nodes.
+
+### Render package storage
+
+A `RenderingComponent` keeps its render packages in a `RenderPackageTable`
+(`Source/Platform/Video/Headers/RenderPackageTable.h`) keyed by the whole
+`RenderStagePass`: stage, pass type, variant, pass index and index. A package
+exists only for a stage pass that has asked for it through
+`RenderingComponent::getDrawPackage`, and the table allocates nothing until the
+first request.
+
+- Lookups (`find`, and `getOrCreate` once the package exists) are lock-free: an
+  acquire load of the current open-addressing table and a short linear probe.
+  Only creating a package takes the table's lock, so after a node's first frame
+  in each stage pass the parallel render passes never wait on it.
+- A package keeps its address for the table's lifetime. The table doubles when
+  it would pass a load factor of 3/4. The arrays it replaces stay in a retired
+  chain until the table is destroyed, because a reader may still be probing one;
+  together they hold fewer slots than the current array.
+- `forEach` visits every package with its stage pass, and both
+  `RenderingComponent::clearDrawPackages` overloads use it. A package created
+  while a visit runs may be skipped; it starts out cleared.
+- Memory: 24 bytes inside the component. Each slot is 16 bytes; the first array
+  has 8 slots, and current plus retired arrays stay below 86 bytes of slots per
+  package right after a doubling. Each `RenderPackage` (1,888 bytes) is its own
+  allocation, as before. The dense table this replaced held all 360 stage pass
+  combinations in every component (14,400 bytes in Debug) whether the node used
+  them or not, and added a vector allocation per used combination.
+- Frame time: nothing is allocated after a stage pass's first frame, and no lookup
+  takes a lock, including the non-zero indices (reflectors, lights, probes) that
+  used to take a shared lock on every call.
+
+`Source/UnitTests/Test-Engine/RenderPackageTableTests.cpp` covers the empty
+table, keying by every stage pass field, stable addresses while the table grows,
+and concurrent creation returning one package per stage pass.
 
 ## View pass order and transparency
 
