@@ -92,29 +92,18 @@ namespace Divide
 
         [[nodiscard]] inline bool SetFocus( Editor::FocusedWindowState& state ) noexcept
         {
-            bool ret = false;
-            if ( state._hoveredNodePreview != state._focusedNodePreview )
-            {
-                state._focusedNodePreview = state._hoveredNodePreview;
-                ret = true;
-            }
             if ( state._hoveredScenePreview != state._focusedScenePreview )
             {
                 state._focusedScenePreview = state._hoveredScenePreview;
-                ret = true;
+                return true;
             }
 
-            return ret;
-        }
-
-        [[nodiscard]] inline bool Hovered( const Editor::FocusedWindowState& state ) noexcept
-        {
-            return state._hoveredNodePreview || state._hoveredScenePreview;
+            return false;
         }
 
         [[nodiscard]] inline bool Focused( const Editor::FocusedWindowState& state ) noexcept
         {
-            return state._focusedNodePreview || state._focusedScenePreview;
+            return state._focusedScenePreview;
         }
     } // namespace
 
@@ -157,7 +146,7 @@ namespace Divide
 
     namespace
     {
-        std::array<Input::MouseButton, 5> g_editorButtons =
+        constexpr std::array<Input::MouseButton, ImGuiMouseButton_COUNT> g_editorButtons =
         {
             Input::MouseButton::MB_Left,
             Input::MouseButton::MB_Right,
@@ -165,6 +154,30 @@ namespace Divide
             Input::MouseButton::MB_Button3,
             Input::MouseButton::MB_Button4,
         };
+
+        [[nodiscard]] ImVec2 MouseEventPosition( const Input::MouseEvent& event )
+        {
+            if ( event._sourceWindow != nullptr )
+            {
+                const int2 origin = event._sourceWindow->getPosition();
+                return { to_F32( origin.x ) + event.state().X.abs, to_F32( origin.y ) + event.state().Y.abs };
+            }
+            float2 position{};
+            WindowManager::GetMouseState( position, true );
+            return { position.x, position.y };
+        }
+
+        void SendMouseButton( ImGuiContext& context, const Input::MouseButton button, const bool pressed )
+        {
+            for ( size_t i = 0; i < g_editorButtons.size(); ++i )
+            {
+                if ( button == g_editorButtons[i] )
+                {
+                    context.IO.AddMouseButtonEvent( to_I32( i ), pressed );
+                    break;
+                }
+            }
+        }
     }
 
     std::array<const char*, 3> Editor::g_supportedExportPlatforms = { "Windows",
@@ -910,6 +923,7 @@ namespace Divide
     void Editor::close()
     {
         processInput(false);
+        releasePreviewButtons();
         clearNodePreview();
 
         if ( !RenderSmokeTest::Enabled() && saveToXML() )
@@ -1025,6 +1039,7 @@ namespace Divide
         Scene* activeScene = sMgr->activeProject()->getActiveScene();
 
         Reset( _windowFocusState );
+        releasePreviewButtons();
         updateEditorFocus();
 
         SceneStatePerPlayer& playerState = activeScene->state()->playerState( sMgr->playerPass() );
@@ -1595,8 +1610,7 @@ namespace Divide
             return {};
         }
 
-        const WindowType type = _windowFocusState._focusedNodePreview ? WindowType::NodePreview : WindowType::SceneView;
-        const NodePreviewWindow* viewWindow = static_cast<NodePreviewWindow*>(_dockedWindows[to_base( type )].get());
+        const auto* viewWindow = static_cast<SceneViewWindow*>( _dockedWindows[to_base( WindowType::SceneView )].get() );
         return viewWindow->sceneRect( globalCoords );
     }
 
@@ -2094,9 +2108,6 @@ namespace Divide
         const SceneViewWindow* sceneView = static_cast<SceneViewWindow*>(_dockedWindows[to_base( WindowType::SceneView )].get());
         _windowFocusState._hoveredScenePreview = sceneView->hovered() && sceneView->sceneRect( true ).contains( mousePos.x, mousePos.y );
 
-        const NodePreviewWindow* nodeView = static_cast<NodePreviewWindow*>(_dockedWindows[to_base( WindowType::NodePreview )].get());
-        _windowFocusState._hoveredNodePreview = nodeView->hovered() && nodeView->sceneRect( true ).contains( mousePos.x, mousePos.y );
-
         _windowFocusState._globalMousePos = mousePos;
 
         const float2 tempMousePos = COORD_REMAP( int2( mousePos.x, mousePos.y ),
@@ -2170,17 +2181,62 @@ namespace Divide
             return;
         }
 
+        for ( ImGuiContext* ctx : _imguiContexts )
+        {
+            SendMouseButton( *ctx, argInOut.button(), false );
+        }
+    }
+
+    bool Editor::routeIsolatedMouseButton( const Input::MouseButtonEvent& event, const bool locked )
+    {
+        const bool pressed = event.pressedState() == Input::InputState::PRESSED;
+        const ImVec2 position = pressed && processInput() ? MouseEventPosition( event ) : ImVec2{};
+        const bool overPreview = pressed && processInput() && isOverNodePreview( position, event._sourceWindow );
+        const bool owned = _previewMouse.owns( event.button() );
+        if ( !_previewMouse.route( event.button(), pressed, overPreview, locked ) )
+        {
+            return false;
+        }
+        if ( pressed ? _previewMouse.owns( event.button() ) : owned )
+        {
+            ImGuiContext& ctx = *_imguiContexts[to_base( ImGuiContextType::Editor )];
+            if ( pressed )
+            {
+                // Keep the ImGui click on the same panel even if the cursor has since moved.
+                ctx.IO.AddMousePosEvent( position.x, position.y );
+            }
+            SendMouseButton( ctx, event.button(), pressed );
+        }
+        return true;
+    }
+
+    bool Editor::isOverNodePreview( const ImVec2 globalMousePos, const DisplayWindow* source ) const
+    {
+        if ( !running() || !isInit() )
+        {
+            return false;
+        }
+
+        ScopedImGuiContext ctx( _imguiContexts[to_base( ImGuiContextType::Editor )] );
+        const auto& preview = _dockedWindows[to_base( WindowType::NodePreview )];
+        return DockedWindow::HitTest( preview->descriptor().name.c_str(), globalMousePos, source );
+    }
+
+    void Editor::releasePreviewButtons()
+    {
+        if ( !_previewMouse.anyOwned() )
+        {
+            return;
+        }
+
         for ( size_t i = 0; i < g_editorButtons.size(); ++i )
         {
-            if ( argInOut.button() == g_editorButtons[i] )
+            if ( _previewMouse.owns( g_editorButtons[i] ) )
             {
-                for ( ImGuiContext* ctx : _imguiContexts )
-                {
-                    ctx->IO.AddMouseButtonEvent( to_I32( i ), false );
-                }
-                break;
+                _imguiContexts[to_base( ImGuiContextType::Editor )]->IO.AddMouseButtonEvent( to_I32( i ), false );
             }
         }
+        _previewMouse.cancel();
     }
 
     bool Editor::onMouseMovedInternal( Input::MouseMoveEvent& argInOut)
@@ -2211,12 +2267,12 @@ namespace Divide
             }
             if ( !_mouseCaptured)
             {
-                float2 posGlobal{};
-                WindowManager::GetMouseState( posGlobal, true );
-                tempCoords = { posGlobal.x, posGlobal.y };
+                tempCoords = MouseEventPosition( argInOut );
             }
 
             updateFocusState( tempCoords );
+
+            const bool previewActive = _previewMouse.anyOwned() || (isOverNodePreview( tempCoords, argInOut._sourceWindow ) && !_gizmo->isUsing());
 
             { // Update Editor State
                 ImGuiContext* ctx = _imguiContexts[to_base( ImGuiContextType::Editor )];
@@ -2226,6 +2282,16 @@ namespace Divide
                                               _windowFocusState._globalMousePos.y );
                 }
             }
+
+            if ( previewActive )
+            {
+                if ( _previewMouse.owns( Input::MouseButton::MB_Right ) && _nodePreviewHasNode && _nodePreviewCamera != nullptr )
+                {
+                    NodePreviewWindow::OrbitCamera( *_nodePreviewCamera, argInOut.state().X.rel, argInOut.state().Y.rel );
+                }
+                return true;
+            }
+
             { // Update Gizmo State
                 ImGuiContext* ctx = _imguiContexts[to_base( ImGuiContextType::Gizmo )];
                 if ( !ctx->IO.WantSetMousePos )
@@ -2239,6 +2305,25 @@ namespace Divide
         {
             const I32 HTicks = argInOut.state().Wheel.xTicks;
             const I32 VTicks = argInOut.state().Wheel.yTicks;
+
+            bool previewActive = _previewMouse.anyOwned();
+            if ( !previewActive && running() && !WindowManager::IsRelativeMouseMode( _mainWindow ) )
+            {
+                float2 posGlobal{};
+                WindowManager::GetMouseState( posGlobal, true );
+                previewActive = isOverNodePreview( { posGlobal.x, posGlobal.y }, argInOut._sourceWindow ) && !_gizmo->isUsing();
+            }
+
+            if ( previewActive )
+            {
+                ImGuiContext* ctx = _imguiContexts[to_base( ImGuiContextType::Editor )];
+                ctx->IO.AddMouseWheelEvent( to_F32( HTicks ), to_F32( VTicks ) );
+                if ( _nodePreviewHasNode && _nodePreviewCamera != nullptr )
+                {
+                    NodePreviewWindow::ZoomCamera( *_nodePreviewCamera, VTicks );
+                }
+                return true;
+            }
 
             for ( ImGuiContext* ctx : _imguiContexts )
             {
@@ -2263,30 +2348,20 @@ namespace Divide
 
     bool Editor::onMouseButtonInternal( Input::MouseButtonEvent& argInOut)
     {
-        if ( WindowManager::IsRelativeMouseMode(_mainWindow) )
+        if ( WindowManager::IsRelativeMouseMode( _mainWindow ) )
         {
             return false;
         }
-        const bool isPressed = argInOut.pressedState() == Input::InputState::PRESSED;
 
-        if ( !isPressed )
+        const bool isPressed = argInOut.pressedState() == Input::InputState::PRESSED;
+        if ( !isPressed && SetFocus( _windowFocusState ) )
         {
-            if (SetFocus(_windowFocusState))
-            {
-                updateEditorFocus();
-            }
+            updateEditorFocus();
         }
 
         for ( ImGuiContext* ctx : _imguiContexts )
         {
-            for ( size_t i = 0; i < g_editorButtons.size(); ++i )
-            {
-                if (argInOut.button() == g_editorButtons[i] )
-                {
-                    ctx->IO.AddMouseButtonEvent( to_I32( i ), isPressed);
-                    break;
-                }
-            }
+            SendMouseButton( *ctx, argInOut.button(), isPressed );
         }
 
         if (isPressed )
@@ -2338,13 +2413,12 @@ namespace Divide
 
     bool Editor::wantsJoystick() const noexcept
     {
-        return !_windowFocusState._focusedNodePreview && hasFocus();
+        return hasFocus();
     }
 
     bool Editor::wantsMouse() const
     {
-        // We don't need editor controls in the node preview window. We want direct camera controls
-        if ( !_windowFocusState._focusedNodePreview && hasFocus() )
+        if ( hasFocus() )
         {
             for ( const ImGuiContext* ctx : _imguiContexts )
             {
@@ -2360,7 +2434,7 @@ namespace Divide
 
     bool Editor::wantsKeyboard() const noexcept
     {
-        if ( !_windowFocusState._focusedNodePreview && hasFocus() )
+        if ( hasFocus() )
         {
             for ( const ImGuiContext* ctx : _imguiContexts )
             {
@@ -2381,7 +2455,7 @@ namespace Divide
 
     bool Editor::isHovered() const
     {
-        return running() && !Hovered( _windowFocusState );
+        return running() && !_windowFocusState._hoveredScenePreview;
     }
 
     bool Editor::onTextInputInternal( Input::TextInputEvent& argInOut)

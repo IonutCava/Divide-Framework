@@ -374,7 +374,45 @@ namespace Divide
             }
             previewDock = preview->DockId;
             ImGui::Render();
+            if (frame > 0u)
+            {
+                CHECK(DockedWindow::HitTest("Preview", preview->Rect().GetCenter(), nullptr));
+                CHECK(DockedWindow::HitTest("Preview", ImVec2(preview->Pos.x + 10.f, preview->Pos.y + 5.f), nullptr));
+                CHECK_FALSE(DockedWindow::HitTest("Preview", content->Rect().GetCenter(), nullptr));
+            }
         }
+    }
+
+    TEST_CASE("Floating Scene View takes precedence over the preview underneath it", "[editor][input][docking]")
+    {
+        ImGuiContext* previous = ImGui::GetCurrentContext();
+        ImGuiContext* gui = ImGui::CreateContext();
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext(gui);
+            ImGui::SetCurrentContext(previous);
+        };
+        ImGui::SetCurrentContext(gui);
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize = ImVec2(1024.f, 768.f);
+        for (U8 frame = 0u; frame < 2u; ++frame)
+        {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos(ImVec2(40.f, 40.f));
+            ImGui::SetNextWindowSize(ImVec2(400.f, 300.f));
+            ImGui::Begin("Preview");
+            ImGui::End();
+            ImGui::SetNextWindowPos(ImVec2(240.f, 40.f));
+            ImGui::SetNextWindowSize(ImVec2(400.f, 300.f));
+            ImGui::Begin("Scene");
+            ImGui::End();
+            ImGui::Render();
+        }
+        CHECK(DockedWindow::HitTest("Preview", ImVec2(120.f, 150.f), nullptr));
+        CHECK_FALSE(DockedWindow::HitTest("Preview", ImVec2(300.f, 150.f), nullptr));
+        CHECK(DockedWindow::HitTest("Scene", ImVec2(300.f, 150.f), nullptr));
     }
 
     TEST_CASE("Diagnostics extends a saved hierarchy dock only once", "[editor][docking]")

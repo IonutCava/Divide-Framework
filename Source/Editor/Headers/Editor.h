@@ -174,6 +174,55 @@ namespace Divide
         std::array<bool, 256> _forwarded{};
     };
 
+    class PreviewMouseRouting
+    {
+    public:
+        [[nodiscard]] bool route( const Input::MouseButton button, const bool pressed, const bool overPreview, const bool locked = false ) noexcept
+        {
+            const U8 bit = Bit( button );
+            if ( pressed )
+            {
+                _cancelled &= ~bit;
+                if ( overPreview || anyOwned() )
+                {
+                    (locked || !overPreview ? _cancelled : _owned) |= bit;
+                }
+                return ((_owned | _cancelled) & bit) != 0u;
+            }
+
+            const bool isolated = ((_owned | _cancelled) & bit) != 0u;
+            _owned &= ~bit;
+            _cancelled &= ~bit;
+            return isolated;
+        }
+
+        [[nodiscard]] bool owns( const Input::MouseButton button ) const noexcept
+        {
+            return (_owned & Bit( button )) != 0u;
+        }
+
+        [[nodiscard]] bool anyOwned() const noexcept
+        {
+            return _owned != 0u;
+        }
+
+        void cancel() noexcept
+        {
+            // A late release after focus loss must not become an unmatched scene pick.
+            _cancelled |= std::exchange( _owned, U8{ 0u } );
+        }
+
+    private:
+        [[nodiscard]] static constexpr U8 Bit( const Input::MouseButton button ) noexcept
+        {
+            static_assert( to_base( Input::MouseButton::COUNT ) <= 8u, "One bit per mouse button in a U8" );
+            return to_base( button ) < to_base( Input::MouseButton::COUNT ) ? to_U8( 1u << to_base( button ) ) : U8{ 0u };
+        }
+
+        U8 _owned{ 0u };
+        U8 _cancelled{ 0u };
+    };
+
     namespace Attorney
     {
         class EditorGizmo;
@@ -304,9 +353,7 @@ namespace Divide
         struct FocusedWindowState
         {
             bool _focusedScenePreview{ false };
-            bool _focusedNodePreview{ false };
             bool _hoveredScenePreview{ false };
-            bool _hoveredNodePreview{ false };
             ImVec2 _globalMousePos{ 0.f, 0.f };
             ImVec2 _scaledMousePos{ 0.f, 0.f };
         };
@@ -369,6 +416,8 @@ namespace Divide
         [[nodiscard]] bool onMouseMovedInternal(Input::MouseMoveEvent& argInOut) override;
         [[nodiscard]] bool onMouseButton(Input::MouseButtonEvent& argInOut) override;
         [[nodiscard]] bool onMouseButtonInternal(Input::MouseButtonEvent& argInOut) override;
+        [[nodiscard]] bool routeIsolatedMouseButton( const Input::MouseButtonEvent& event, bool locked );
+        void releasePreviewButtons();
         void onLockedOutMouseMoved(Input::MouseMoveEvent& argInOut) override;
         void onLockedOutMouseButton(Input::MouseButtonEvent& argInOut) override;
         [[nodiscard]] bool onJoystickButtonInternal(Input::JoystickEvent& argInOut) override;
@@ -404,6 +453,7 @@ namespace Divide
         [[nodiscard]] const Camera* effectiveSceneViewCamera() const noexcept;
         void applyUIScale();
         void updateFocusState( ImVec2 mousePos );
+        [[nodiscard]] bool isOverNodePreview( ImVec2 globalMousePos, const DisplayWindow* source ) const;
         /// Configures the font atlas for the current DPI scale
         void createFontTexture( ImGuiIO& io );
         void updateFontTextures( ImDrawData* drawData );
@@ -516,6 +566,7 @@ namespace Divide
         F32            _appliedEffectiveScale = -1.f;
         I32            _uiScalePercent = EditorUIScale::DEFAULT_PERCENT;
         EditorKeyRouting _keyRouting{};
+        PreviewMouseRouting _previewMouse{};
         bool           _simulationPaused = true;
         I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;

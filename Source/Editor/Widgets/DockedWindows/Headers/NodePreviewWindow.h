@@ -46,6 +46,8 @@ namespace Divide
 
         void drawInternal() override;
         static void UpdateCamera( Camera& camera, const float3& centre, F32 radius, bool frameSubject );
+        static void OrbitCamera( Camera& camera, F32 xRel, F32 yRel ) noexcept;
+        static void ZoomCamera( Camera& camera, I32 ticks ) noexcept;
 
         [[nodiscard]] const Rect<I32>& sceneRect( bool globalCoords ) const noexcept;
         [[nodiscard]] vec2<U16> previewSize() const noexcept { return _previewSize; }

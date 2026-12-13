@@ -1318,9 +1318,13 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     WindowManager& winManager = _platformContext.app().windowManager();
     winManager.mainWindow()->addEventListener(WindowEvent::LOST_FOCUS,
     {
-        ._cbk = [mgr = _projectManager.get()](const DisplayWindow::WindowEventArgs& )
+        ._cbk = [this](const DisplayWindow::WindowEventArgs& )
         {
-            mgr->onChangeFocus(false);
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                _platformContext.editor().releasePreviewButtons();
+            }
+            _projectManager->onChangeFocus(false);
             return true;
         },
         ._name = "Kernel::LOST_FOCUS"
@@ -1629,7 +1633,16 @@ bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
 {
     for (auto& inputConsumer : _inputConsumers)
     {
-        if ( _inputConsumerLock.isLockedOut( inputConsumer._type ) )
+        const bool locked = _inputConsumerLock.isLockedOut( inputConsumer._type );
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            // A preview release stays isolated even if the editor was hidden or locked out after the press.
+            if ( inputConsumer._type == InputConsumerType::Editor && _platformContext.editor().routeIsolatedMouseButton( argInOut, locked ) )
+            {
+                return true;
+            }
+        }
+        if ( locked )
         {
             if ( inputConsumer._ptr->processInput() )
             {

@@ -145,6 +145,50 @@ namespace Divide {
         ImGui::DockBuilderFinish(dockspace);
     }
 
+    bool DockedWindow::HitTest(const char* name, const ImVec2 position, const DisplayWindow* source)
+    {
+        const ImGuiWindow* window = ImGui::FindWindowByName(name);
+        if (window == nullptr || !window->Active)
+        {
+            return false;
+        }
+
+        const ImGuiDockNode* node = window->DockNode;
+        const ImGuiWindow* host = node != nullptr && node->HostWindow != nullptr ? node->HostWindow : window;
+        if (source != nullptr && host->Viewport->PlatformHandle != source)
+        {
+            return false;
+        }
+
+        ImRect bounds = window->Rect();
+        if (node != nullptr)
+        {
+            bounds = node->Rect();
+            if (!window->DockTabIsVisible)
+            {
+                // When another tab is selected, only the preview's own tab is interactive.
+                ImGuiTabBar* bar = node->TabBar;
+                const ImGuiTabItem* tab = bar != nullptr ? ImGui::TabBarFindTabByID(bar, window->TabId) : nullptr;
+                if (tab == nullptr)
+                {
+                    return false;
+                }
+                bounds = bar->BarRect;
+                bounds.Min.x += tab->Offset - bar->ScrollingAnim;
+                bounds.Max.x = bounds.Min.x + tab->Width;
+                bounds.ClipWith(bar->BarRect);
+            }
+        }
+        if (!bounds.Contains(position))
+        {
+            return false;
+        }
+
+        ImGuiWindow* hovered = nullptr;
+        ImGui::FindHoveredWindowEx(position, true, &hovered, nullptr);
+        return hovered == nullptr || hovered->Viewport != host->Viewport || hovered->RootWindowDockTree == host->RootWindowDockTree;
+    }
+
     void DockedWindow::draw(const bool readOnly)
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );

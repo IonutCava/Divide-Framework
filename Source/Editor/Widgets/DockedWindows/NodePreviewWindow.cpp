@@ -68,6 +68,27 @@ namespace Divide
         camera.updateLookAt();
     }
 
+    void NodePreviewWindow::OrbitCamera( Camera& camera, const F32 xRel, const F32 yRel ) noexcept
+    {
+        if ( xRel != 0.f || yRel != 0.f )
+        {
+            // Drag deltas already integrate motion; Camera::rotate would scale them by frame time again.
+            const quatf yaw( WORLD_Y_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ xRel * Config::EditorPreview::ORBIT_DEGREES_PER_PIXEL } ) );
+            const quatf pitch( WORLD_X_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ yRel * Config::EditorPreview::ORBIT_DEGREES_PER_PIXEL } ) );
+            camera.setOrientation( pitch * camera.snapshot()._orientation * yaw );
+        }
+    }
+
+    void NodePreviewWindow::ZoomCamera( Camera& camera, const I32 ticks ) noexcept
+    {
+        if ( ticks != 0 )
+        {
+            camera.curRadius( std::clamp( camera.curRadius() * std::pow( Config::EditorPreview::ZOOM_STEP_PER_TICK, to_F32( ticks ) ),
+                                          camera.minRadius(),
+                                          camera.maxRadius() ) );
+        }
+    }
+
     void NodePreviewWindow::drawInternal()
     {
         const ImVec2 cursor = ImGui::GetCursorPos();

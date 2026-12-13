@@ -7,6 +7,8 @@
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
+#include "Editor/Widgets/DockedWindows/Headers/NodePreviewWindow.h"
+#include "Rendering/Camera/Headers/Camera.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 
 #include <charconv>
@@ -453,6 +455,83 @@ namespace Divide
         CHECK( SceneViewCamera::ResolvePlayer( 2u, 1u ) == 1 );
         CHECK( SceneViewCamera::ResolvePlayer( 1u, 1u ) == SceneViewCamera::NO_PLAYER );
         CHECK( SceneViewCamera::ResolvePlayer( 1u, 200u ) == SceneViewCamera::NO_PLAYER );
+    }
+
+    TEST_CASE( "Node Preview isolates every button from scene bindings, including during a drag lock", "[editor][input][selection]" )
+    {
+        const bool locked = GENERATE( false, true );
+        for ( U8 i = 0u; i < to_base( Input::MouseButton::COUNT ); ++i )
+        {
+            const Input::MouseButton button = static_cast<Input::MouseButton>(i);
+            CAPTURE( i, locked );
+            PreviewMouseRouting routing;
+
+            CHECK( routing.route( button, true, true, locked ) );
+            CHECK( routing.owns( button ) == !locked );
+            CHECK( routing.route( button, false, false, !locked ) );
+            CHECK_FALSE( routing.anyOwned() );
+
+            CHECK_FALSE( routing.route( button, true, false, locked ) );
+            CHECK_FALSE( routing.route( button, false, true, locked ) );
+        }
+    }
+
+    TEST_CASE( "Node Preview drag-out and focus loss cannot turn a button release into a scene click", "[editor][input][selection]" )
+    {
+        using enum Input::MouseButton;
+        PreviewMouseRouting routing;
+        REQUIRE( routing.route( MB_Right, true, true ) );
+        CHECK( routing.route( MB_Left, true, false ) );
+        CHECK_FALSE( routing.owns( MB_Left ) );
+        CHECK( routing.route( MB_Left, false, false ) );
+        CHECK( routing.owns( MB_Right ) );
+        routing.cancel();
+        CHECK_FALSE( routing.anyOwned() );
+        CHECK( routing.route( MB_Right, false, false ) );
+
+        REQUIRE( routing.route( MB_Left, true, true ) );
+        routing.cancel();
+        CHECK_FALSE( routing.route( MB_Left, true, false ) );
+        CHECK_FALSE( routing.route( MB_Left, false, false ) );
+    }
+
+    TEST_CASE( "Node Preview orbit and wheel zoom drive the preview camera on their own", "[editor][input][camera]" )
+    {
+        Camera camera{ "preview-input-camera-test", Camera::Mode::ORBIT };
+        camera.setProjection( 60.f, 1.f, float2{ 0.1f, 1000.f } );
+        camera.lookAt( float3{ 2.f, 3.f, 8.f }, VECTOR3_ZERO, WORLD_Y_AXIS );
+        const float3 centre{ -7.f, 4.f, 2.f };
+        NodePreviewWindow::UpdateCamera( camera, centre, 2.f, true );
+        const F32 radius = camera.curRadius();
+        const float3 forward = camera.viewMatrix().getForwardDirection();
+
+        const auto checkOrbit = [&]( const F32 xRel, const F32 yRel )
+        {
+            CAPTURE( xRel, yRel );
+            NodePreviewWindow::OrbitCamera( camera, xRel, yRel );
+            // The rotation must be applied before the eye is placed, or the subject drifts off-centre
+            NodePreviewWindow::UpdateCamera( camera, centre, 2.f, false );
+            const float4 target = camera.viewMatrix() * float4{ centre.x, centre.y, centre.z, 1.f };
+            CHECK( std::abs( target.x ) < 0.001f );
+            CHECK( std::abs( target.y ) < 0.001f );
+            CHECK( target.z == Catch::Approx( -radius ).margin( 0.001f ) );
+            CHECK( camera.curRadius() == radius );
+        };
+
+        checkOrbit( 24.f, 0.f );
+        const float3 afterYaw = camera.viewMatrix().getForwardDirection();
+        CHECK( afterYaw != forward );
+        checkOrbit( 0.f, 12.f );
+        CHECK( camera.viewMatrix().getForwardDirection() != afterYaw );
+        const F32 before = camera.curRadius();
+        NodePreviewWindow::ZoomCamera( camera, 1 );
+        CHECK( camera.curRadius() < before );
+        NodePreviewWindow::ZoomCamera( camera, -3 );
+        CHECK( camera.curRadius() > before );
+        NodePreviewWindow::ZoomCamera( camera, 10000 );
+        CHECK( camera.curRadius() == camera.minRadius() );
+        NodePreviewWindow::ZoomCamera( camera, -10000 );
+        CHECK( camera.curRadius() == camera.maxRadius() );
     }
 
     TEST_CASE( "Editor key routing keeps press and release together across focus changes", "[editor][input]" )

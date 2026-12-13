@@ -250,6 +250,9 @@ reports a rolling average over 120 frames, so changes take time to settle.
 
 Application Output, Content Explorer and Node Preview share the bottom row in that order.
 The preview stays open when empty. The last explicit scene or mesh selection wins.
+Mouse input in Node Preview never reaches Scene View, the gizmo or scene input
+actions, so no click there can pick, drag-select or clear the selection. See
+[Node Preview mouse routing](#node-preview-mouse-routing).
 Selecting a mesh previews it without spawning. Double-click opens the spawn dialog
 and Shift-click retains direct spawning. Preview-only objects must stay out of scene
 saves, gameplay, picking and the main view. Frame a new subject once and retain orbit
@@ -271,3 +274,16 @@ The editor retires this hierarchy before the owning scene unloads.
 roughness-dependent softbox reflections. The preview target stays linear until
 ImGui composition. The preview has no SSR history of its own, so it uses the
 studio environment for glossy reflections and leaves the main view's SSR alone.
+
+### Node Preview mouse routing
+
+`Editor::routeIsolatedMouseButton` checks the original event position and platform
+window against the visible preview panel, including the tab, margins and empty
+state. A floating window above it takes precedence. ImGui receives the press
+position before the button, even if the cursor has already moved. `PreviewMouseRouting`
+keeps each button's release with its press, even outside the panel. Focus loss
+ends camera control and suppresses late releases. Scene-origin releases still
+reach their owner. This check precedes focus changes, gizmo input and remappable
+scene actions, including during a [scene input lock](input.md#input-consumer-order-and-lock).
+Right-drag orbits the preview camera and the wheel changes its radius directly;
+neither requires scene focus or changes the player camera.
