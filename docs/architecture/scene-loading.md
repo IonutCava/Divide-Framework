@@ -342,9 +342,9 @@ scene loads) all call it, and it calls `GUISplash::render()` once per presented 
 - **Strength:** `Config::Startup::SPLASH_FLAME_STRENGTH` (1) scales every effect; 0 draws the image unchanged. It is
   a compile-time default; the configuration XML has no splash section. The splash has no brightness pulse; the flame
   effect replaced it.
-- **Tests:** `[splash][animation]` in `SplashRevealTests.cpp` covers the time conversion and wrap. The effect itself
-  is verified by capturing the splash window during a load: the wing tips and the pixels above the wings' edges
-  change between frames, and the neutral pixels of the title never do.
+- **Verification:** the splash has no unit tests. A smoke run covers the splash frames and the handoff to the
+  scene. The effect itself is verified by capturing the splash window during a load: the wing tips and the pixels
+  above the wings' edges change between frames, and the neutral pixels of the title never do.
 - **Cost:** two push-constant stores per frame on the CPU and no allocations for the animation. Per pixel the shader
   reads the texture once and evaluates four value-noise samples; pixels with a lick in progress add `LICK_TAPS` (6)
   texture reads, and colourful pixels add three noise samples for the heat. The GPU budget is 0.1 ms for the
