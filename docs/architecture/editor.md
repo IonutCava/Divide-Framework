@@ -214,17 +214,24 @@ selection on the main thread once the gizmo is no longer being manipulated.
 The pending refresh is retained during manipulation.
 
 The output window's console callback queues complete entries in a bounded
-`OutputLogQueue`; the UI thread drains them into its display ring. Overflow
-retains the newest entries. Console callback locking and lifetime constraints are described in
+`OutputLogQueue` owned by that `OutputWindow` instance; the callback is unbound
+when the window is destroyed. The UI thread drains the queue into its display
+ring. The queue is a global FIFO: entries serialized by the console are drained in
+that order whichever threads delivered them, and overflow drops the oldest, so a
+drain yields exactly the newest `OutputLogQueue::CAPACITY` entries in order.
+Console callback locking and lifetime constraints are described in
 [Threading](threading.md#console-output).
 The compact monospace log shows severity counts for retained entries, independent
 of the search and severity filters. Clearing or overwriting entries updates the counts.
+Auto-scroll follows new messages only while the view is at the bottom. Scroll up
+to read earlier output, then return to the bottom or re-enable auto-scroll to
+follow again. History is still bounded by the configured entry limit.
 Displayed lines use the active theme's text, paused, danger, and accent colours;
 the scrolling region uses the theme's frame background for contrast.
 Queued and displayed lines are `OutputLogQueue::Entry` values with
-`Str<OutputLogQueue::TEXT_CAPACITY>` inline text. The console callback, the
-drain, and the 1024-entry display ring (about 0.5 MiB while the window exists)
-copy them without heap allocation once the queue has its blocks. Lines longer
+`Str<OutputLogQueue::TEXT_CAPACITY>` inline text. The two pending/draining
+buffers and the display ring hold 1024 entries each (about 1.5 MiB total)
+and copy them without heap allocation after construction. Lines longer
 than `OutputLogQueue::MAX_TEXT_LENGTH` characters are cut and end with
 `OutputLogQueue::TRUNCATION_MARKER`, plus the original trailing newline;
 `console.log` and `errors.log` keep the full text.

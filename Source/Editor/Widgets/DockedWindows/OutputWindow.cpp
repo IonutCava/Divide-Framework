@@ -2,7 +2,6 @@
 
 #include "Headers/OutputWindow.h"
 #include "Editor/Headers/Editor.h"
-#include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
 
 #include <imgui_internal.h>
@@ -17,7 +16,6 @@ namespace Divide
     static size_t g_writeIndex = 0u;
     static size_t g_retainedEntries = 0u;
     static vector<OutputLogQueue::Entry> g_log;
-    static OutputLogQueue g_pendingLog;
 
     namespace 
     {
@@ -69,10 +67,9 @@ namespace Divide
 
         g_writeIndex = 0u;
         g_retainedEntries = 0u;
-        g_pendingLog.clear();
         g_log.resize( g_maxLogEntries );
         _output.reserve( g_maxLogEntries * (OutputLogQueue::MAX_TEXT_LENGTH + 1u) );
-        _consoleCallbackIndex = Console::BindConsoleOutput( []( const Console::OutputEntry& entry )
+        _consoleCallbackIndex = Console::BindConsoleOutput( [this]( const Console::OutputEntry& entry )
                                                             {
                                                                 PrintText( entry );
                                                             } );
@@ -88,7 +85,7 @@ namespace Divide
 
     void OutputWindow::clearLog()
     {
-        g_pendingLog.clear();
+        _pendingLog.clear();
         for ( auto& entry : g_log)
         {
             entry._text.clear();
@@ -99,13 +96,14 @@ namespace Divide
         g_retainedEntries = 0u;
         _severityCounts.fill( 0u );
         _output.clear();
+        _autoScroll = true;
         _scrollToBottom = true;
-        _scrollToButtomReset = true;
+        _newEntries = false;
     }
 
     void OutputWindow::backgroundUpdateInternal()
     {
-        if ( g_pendingLog.drain( [this]( const OutputLogQueue::Entry& entry )
+        if ( _pendingLog.drain( [this]( const OutputLogQueue::Entry& entry )
         {
             if ( g_retainedEntries >= g_logEntries )
             {
@@ -118,7 +116,7 @@ namespace Divide
             ++_severityCounts[SeverityIndex( entry._type )];
         } ) > 0u )
         {
-            _scrollToButtomReset = true;
+            _newEntries = true;
         }
     }
 
@@ -130,7 +128,7 @@ namespace Divide
         const I32 frame = ImGui::GetFrameCount();
         if ( _lastDrawnFrame < 0 || frame - _lastDrawnFrame > 1 )
         {
-            _scrollToButtomReset = true;
+            _scrollToBottom = true;
         }
         _lastDrawnFrame = frame;
 
@@ -164,7 +162,7 @@ namespace Divide
                 {
                     ++_severityCounts[SeverityIndex( g_log[(readIndex + i) % g_maxLogEntries]._type )];
                 }
-                _scrollToButtomReset = true;
+                _scrollToBottom = true;
             }
         }
         ImGui::PopStyleVar();
@@ -199,7 +197,7 @@ namespace Divide
             }
             if ( ImGui::Checkbox( label, &enabled ) )
             {
-                _scrollToButtomReset = true;
+                _scrollToBottom = true;
             }
             if ( ImGui::IsItemHovered() )
             {
@@ -313,11 +311,12 @@ namespace Divide
         }
 
 
-        if ( _scrollToBottom && _scrollToButtomReset )
+        if ( _autoScroll && (_scrollToBottom || (_newEntries && ImGui::GetScrollY() >= ImGui::GetScrollMaxY())) )
         {
             ImGui::SetScrollHereY( 1.f );
-            _scrollToButtomReset = false;
         }
+        _scrollToBottom = false;
+        _newEntries = false;
 
         if ( copy_to_clipboard )
         {
@@ -371,7 +370,11 @@ namespace Divide
             ImGui::Text( ICON_FK_ARROW_CIRCLE_DOWN ); tooltip = tooltip || ImGui::IsItemHovered();
             ImGui::SameLine();
             ImGui::PushID( ICON_FK_ARROW_CIRCLE_DOWN"_ID" );
-            ImGui::Checkbox( "", &_scrollToBottom ); tooltip = tooltip || ImGui::IsItemHovered();
+            if ( ImGui::Checkbox( "", &_autoScroll ) )
+            {
+                _scrollToBottom = _autoScroll;
+            }
+            tooltip = tooltip || ImGui::IsItemHovered();
             ImGui::PopID();
             if ( tooltip )
             {
@@ -389,7 +392,7 @@ namespace Divide
 
     void OutputWindow::PrintText( const Console::OutputEntry& entry )
     {
-        g_pendingLog.push(entry);
+        _pendingLog.push(entry);
     }
 
     void OutputWindow::executeCommand( const char* command_line )
@@ -400,7 +403,7 @@ namespace Divide
                 Console::EntryType::COMMAND
             }
         );
-        _scrollToButtomReset = true;
+        _scrollToBottom = true;
     }
 
     I32 OutputWindow::TextEditCallback( const ImGuiInputTextCallbackData* data ) noexcept

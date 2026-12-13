@@ -34,6 +34,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define DVD_EDITOR_OUTPUT_WINDOW_H_
 
 #include "Editor/Widgets/Headers/DockedWindow.h"
+#include "Editor/Headers/OutputLogQueue.h"
 
 namespace Divide {
 
@@ -47,7 +48,7 @@ class OutputWindow final : public DockedWindow {
 
         void drawInternal() override;
         void backgroundUpdateInternal() override;
-        static void PrintText(const Console::OutputEntry& entry);
+        void PrintText(const Console::OutputEntry& entry);
         static I32 TextEditCallback(const ImGuiInputTextCallbackData* data) noexcept;
 
     protected:
@@ -55,10 +56,12 @@ class OutputWindow final : public DockedWindow {
         void executeCommand(const char* command_line);
 
     protected:
+        OutputLogQueue _pendingLog;
         size_t _consoleCallbackIndex;
 
-        bool _scrollToBottom = true;
-        bool _scrollToButtomReset = false;
+        bool _autoScroll = true;
+        bool _scrollToBottom = false;
+        bool _newEntries = false;
         I32 _lastDrawnFrame = -1;
         char _inputBuf[256];
         ImGuiTextFilter _filter;

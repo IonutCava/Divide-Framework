@@ -329,8 +329,19 @@ unbind themselves; an unbind from another thread waits for an in-flight
 callback. Do not wait in a callback for work that needs the console lock or
 call `Console::Start` from a callback. Shutdown drains accepted output.
 
-The editor output window queues complete entries and drains them on the UI
-thread. Its bounded queue retains the newest entries when full.
+`PRINT_IMMEDIATE` with `FLUSH_ON_PRINT` enqueues the entry and flushes under the
+console lock before returning, so older buffered entries reach callbacks first.
+`PRINT_IMMEDIATE` without `FLUSH_ON_PRINT` still dispatches directly, ahead of
+buffered entries. Deferred producers still never wait for a flush.
+
+Callbacks run on whichever thread flushes, so the same logical stream can arrive
+from different OS threads. A callback that hands entries to another consumer must
+therefore preserve arrival order across threads, not per-thread order. The editor
+output window does this with `OutputLogQueue`, a single bounded global FIFO guarded
+by a short mutex on push. The UI thread swaps two preallocated buffers under that
+lock and runs its consumer unlocked. A full queue overwrites the oldest entry, so
+a drain returns the newest `OutputLogQueue::CAPACITY` entries in push order, and
+nothing allocates after construction. `drain` has one consumer thread.
 
 ## Vulkan queues
 

@@ -2,14 +2,21 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "Core/Headers/Application.h"
+#include "Core/Headers/Kernel.h"
+#include "Core/Headers/PlatformContext.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/GizmoSelectionRefresh.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
+#include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 
 #include <charconv>
+#include <imgui_internal.h>
 
 namespace Divide
 {
@@ -167,6 +174,106 @@ namespace Divide
         CHECK(received.front() == "retained");
     }
 
+    TEST_CASE( "Editor output keeps serialized pushes from different threads in global order", "[editor][console][threading][render_smoke]" )
+    {
+        OutputLogQueue queue;
+        const size_t total = GENERATE( size_t{ 3u }, OutputLogQueue::CAPACITY + 11u );
+        const auto pushRange = [&]( const size_t first, const size_t end )
+        {
+            for ( size_t i = first; i < end; ++i )
+            {
+                queue.push( { Util::StringFormat<string>( "entry-{}", i ), Console::EntryType::INFO } );
+            }
+        };
+        pushRange( 0u, total / 3u );
+        std::thread( [&] { pushRange( total / 3u, 2u * total / 3u ); } ).join();
+        pushRange( 2u * total / 3u, total );
+
+        const size_t retained = std::min( total, OutputLogQueue::CAPACITY );
+        size_t next = total - retained;
+        const size_t drained = queue.drain( [&]( const OutputLogQueue::Entry& entry )
+        {
+            REQUIRE( entry._text.c_str() == Util::StringFormat<string>( "entry-{}", next ) );
+            ++next;
+        } );
+        CHECK( drained == retained );
+    }
+
+    TEST_CASE( "Application Output follows new lines without pulling a reader back to the bottom", "[editor][console]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto directory = getTemporaryDirectory().fileSystemPath() / ("divide-output-" + std::to_string( suffix ));
+        REQUIRE( createDirectory( ResourcePath{ directory / "Editor" } ) == FileError::NONE );
+        const ResourcePath previousXML = Paths::g_xmlDataLocation;
+        Paths::g_xmlDataLocation = ResourcePath{ directory.string() };
+        SCOPE_EXIT
+        {
+            Paths::g_xmlDataLocation = previousXML;
+            const FileError removeError = removeDirectory( ResourcePath{ directory } );
+            DIVIDE_UNUSED( removeError );
+        };
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        ImGuiContext* previous = ImGui::GetCurrentContext();
+        ImGuiContext* gui = ImGui::CreateContext();
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( gui );
+            ImGui::SetCurrentContext( previous );
+        };
+        ImGui::SetCurrentContext( gui );
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize = ImVec2( 1024.f, 768.f );
+        OutputWindow output( context.editor(), { .name = "Output test" } );
+        const auto draw = [&]
+        {
+            output.backgroundUpdate();
+            ImGui::NewFrame();
+            ImGui::SetNextWindowSize( ImVec2( 900.f, 280.f ) );
+            ImGui::Begin( "Output test" );
+            output.drawInternal();
+            ImGui::End();
+            ImGui::Render();
+        };
+        for ( U32 i = 0; i < 60u; ++i )
+        {
+            output.PrintText( { "line\n", Console::EntryType::INFO } );
+        }
+        draw();
+        draw();
+        ImGuiWindow* parent = ImGui::FindWindowByName( "Output test" );
+        REQUIRE( parent->DC.ChildWindows.Size == 1 );
+        ImGuiWindow* log = parent->DC.ChildWindows[0];
+        REQUIRE( log->ScrollMax.y > 100.f );
+        REQUIRE( log->Scroll.y == log->ScrollMax.y );
+        ImGui::SetScrollY( log, 50.f );
+        draw();
+        output.PrintText( { "new line\n", Console::EntryType::INFO } );
+        draw();
+        draw();
+        CHECK( log->Scroll.y == 50.f );
+        ImGui::SetScrollY( log, log->ScrollMax.y );
+        draw();
+        output.PrintText( { "following\n", Console::EntryType::INFO } );
+        draw();
+        draw();
+        CHECK( log->Scroll.y == log->ScrollMax.y );
+    }
+
     TEST_CASE( "Editor output safely publishes complete entries from concurrent producers", "[editor][console][threading][render_smoke]" )
     {
         OutputLogQueue queue;
@@ -248,7 +355,9 @@ namespace Divide
         }
 
         std::array<U32, total> seen{};
+        std::array<U32, producerCount> lastIndex{};
         U32 invalid = 0u;
+        U32 outOfOrder = 0u;
         const size_t drained = queue.drain([&](const OutputLogQueue::Entry& entry)
         {
             const std::string_view text{entry._text.c_str(), entry._text.length()};
@@ -259,12 +368,17 @@ namespace Divide
                 ++invalid;
                 return;
             }
-            ++seen[id];
+            const U32 producer = id / entriesPerProducer;
+            if (seen[id]++ == 0u && lastIndex[producer] != 0u && id <= lastIndex[producer] - 1u)
+            {
+                ++outOfOrder;
+            }
+            lastIndex[producer] = id + 1u;
         });
 
         CHECK(invalid == 0u);
-        CHECK(drained >= OutputLogQueue::CAPACITY);
-        CHECK(drained < 2u * OutputLogQueue::CAPACITY);
+        CHECK(outOfOrder == 0u);
+        CHECK(drained == OutputLogQueue::CAPACITY);
         for (const U32 count : seen)
         {
             CHECK(count <= 1u);
@@ -314,7 +428,7 @@ namespace Divide
     }
 
 #if DVD_ALLOCATION_TRACKING
-    TEST_CASE( "Editor output queues and drains warm entries without heap allocations", "[editor][console][mid_frame_alloc]" )
+    TEST_CASE( "Editor output queues and drains entries without heap allocations", "[editor][console][mid_frame_alloc]" )
     {
         Attorney::AllocationTrackerTest::ResetSession();
         SCOPE_EXIT
@@ -334,13 +448,6 @@ namespace Divide
         {
             ring[writeIndex++ % ring.size()] = entry;
         };
-
-        // Warm-up: the queue keeps its blocks and this thread's producer after the first burst.
-        for ( const Console::OutputEntry& line : lines )
-        {
-            queue.push( line );
-        }
-        CHECK( queue.drain( store ) == OutputLogQueue::CAPACITY );
 
         REQUIRE( Attorney::AllocationTrackerTest::BeginMidFrameTracking() != 0u );
         size_t drained = 0u;
