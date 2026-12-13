@@ -4,6 +4,7 @@
 #include "Utility/Headers/XMLNode.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/ByteBuffer.h"
+#include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
@@ -615,17 +616,14 @@ namespace Divide
             CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
         }
 
-        SECTION( "Animated geometry without a matching animation cache is a cache miss" )
+        SECTION( "Animated geometry loads warm; animation matching is separate from the geometry cache" )
         {
             writeCache( 2u );
             Import::ImportData data( path, "model.obj" );
+            // Geometry no longer fails warm load when DVDAnim is missing; loadMesh cold-reimports instead.
+            // This fixture has no vertex payload after the header, so loadFromFile still misses.
             CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
-
-            ByteBuffer animations;
-            animations << to_U16( 1u );
-            animations << cachedHash + 1u;
-            REQUIRE( animations.dumpToFile( path, "model.obj.DVDAnim" ) );
-            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            CHECK_FALSE( Import::AnimationCacheMatches( data, path ) );
         }
     }
 
@@ -1779,18 +1777,157 @@ namespace Divide
         Import::ImportData nested{ modelPath, "folder/mesh.gltf" };
         Import::ImportData underscored{ modelPath, "folder_mesh.gltf" };
         Import::ImportData nestedBackslash{ modelPath, "folder\\mesh.gltf" };
+        Import::ImportData longUnderscores{ modelPath, string( 125u, '_' ) + ".fbx" };
 
         const string nestedFlat = Import::FlatGeometryCacheFileName( nested );
         const string underscoredFlat = Import::FlatGeometryCacheFileName( underscored );
         const string backslashFlat = Import::FlatGeometryCacheFileName( nestedBackslash );
+        const string longFlat = Import::FlatGeometryCacheFileName( longUnderscores );
 
-        CHECK( nestedFlat == "folder_-mesh.gltf" );
-        CHECK( underscoredFlat == "folder__mesh.gltf" );
-        CHECK( backslashFlat == "folder_-mesh.gltf" );
+        CHECK( nestedFlat.size() == 16u );
+        CHECK( underscoredFlat.size() == 16u );
+        CHECK( longFlat.size() == 16u );
         CHECK( nestedFlat != underscoredFlat );
+        CHECK( nestedFlat != backslashFlat );
+        CHECK( Util::StringFormat( "{}.DVDAnim", longFlat ).size() < 255u );
 
         nested._cacheName = "folder/mesh.gltf.normalized-v2-00000000-00000000-00000000-00000000";
         underscored._cacheName = "folder_mesh.gltf.normalized-v2-00000000-00000000-00000000-00000000";
         CHECK( Import::FlatGeometryCacheFileName( nested ) != Import::FlatGeometryCacheFileName( underscored ) );
+    }
+
+    TEST_CASE( "Geometry cache warm loads refuse a mismatched stored identity in either order", "[mesh_import]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath cacheDir = getTemporaryDirectory() /
+                                      Util::StringFormat( "divide-mesh-cache-identity-{}", suffix );
+        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( cacheDir );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+
+        const ResourcePath nestedPath{ "assets/models" };
+        const ResourcePath wrongPath{ "assets/other" };
+        const Str<256> nestedName{ "folder/mesh.gltf" };
+        const Str<256> underscoredName{ "folder_mesh.gltf" };
+        Import::ImportData nestedIdentity{ nestedPath, nestedName };
+        Import::ImportData underscoredIdentity{ nestedPath, underscoredName };
+        const string nestedFlat = Import::FlatGeometryCacheFileName( nestedIdentity );
+        const string underscoredFlat = Import::FlatGeometryCacheFileName( underscoredIdentity );
+        REQUIRE( nestedFlat != underscoredFlat );
+
+        const auto writeIdentityCache = [&]( const std::string_view fileStem,
+                                             const Str<256>& storedName,
+                                             const ResourcePath& storedPath )
+        {
+            ByteBuffer buffer;
+            buffer << Import::GeometryCacheByteBufferVersion();
+            buffer << _ID( "BufferEntryPoint" );
+            // Empty source list: hash validation fails before identity is considered, so a warm load
+            // still misses while preserving the caller's requested name and path.
+            buffer << U32{ 0u };
+            buffer << U64{ 0u };
+            buffer << storedName;
+            buffer << storedPath;
+            buffer << true;
+            buffer << size_t{ 0u };
+            REQUIRE( buffer.dumpToFile( cacheDir, Util::StringFormat( "{}.DVDGeom", fileStem ) ) );
+        };
+
+        writeIdentityCache( nestedFlat, nestedName, nestedPath );
+        writeIdentityCache( underscoredFlat, underscoredName, nestedPath );
+
+        const auto assertRejected = [&]( const Str<256>& requestedName,
+                                         const ResourcePath& requestedPath,
+                                         const std::string_view fileStem )
+        {
+            Import::ImportData requested{ requestedPath, requestedName };
+            CHECK_FALSE( requested.loadFromFile( context, cacheDir, fileStem ) );
+            CHECK( requested.modelName() == requestedName );
+            CHECK( requested.modelPath() == requestedPath );
+            CHECK_FALSE( requested.loadedFromFile() );
+            CHECK( requested._vertexBuffer == nullptr );
+        };
+
+        assertRejected( underscoredName, nestedPath, nestedFlat );
+        assertRejected( nestedName, nestedPath, underscoredFlat );
+        assertRejected( nestedName, wrongPath, nestedFlat );
+
+        ByteBuffer staleVersion;
+        staleVersion << U16{ to_U16( Import::GeometryCacheByteBufferVersion() + 1u ) };
+        staleVersion << _ID( "BufferEntryPoint" );
+        staleVersion << U32{ 0u };
+        staleVersion << U64{ 0u };
+        staleVersion << nestedName;
+        staleVersion << nestedPath;
+        staleVersion << true;
+        staleVersion << size_t{ 0u };
+        const string staleStem = "folder_-mesh.stale.gltf";
+        REQUIRE( staleVersion.dumpToFile( cacheDir, Util::StringFormat( "{}.DVDGeom", staleStem ) ) );
+        assertRejected( nestedName, nestedPath, staleStem );
+    }
+
+    TEST_CASE( "Animation caches refuse mismatched identity and legacy files without DVDAnimId", "[mesh_import]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath cacheDir = getTemporaryDirectory() /
+                                      Util::StringFormat( "divide-mesh-anim-cache-{}", suffix );
+        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( cacheDir );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        const ResourcePath modelPath{ "assets/models" };
+        const Str<256> modelName{ "animated.fbx" };
+        Import::ImportData identity{ modelPath, modelName };
+        const string stem = Import::FlatGeometryCacheFileName( identity );
+        const string animFile = Util::StringFormat( "{}.DVDAnim", stem );
+
+        CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
+
+        ByteBuffer legacyPayload;
+        legacyPayload << U32{ 1u };
+        REQUIRE( legacyPayload.dumpToFile( cacheDir, animFile ) );
+        CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
+
+        ByteBuffer tooShortForSignature;
+        tooShortForSignature << U8{ 0u };
+        REQUIRE( tooShortForSignature.dumpToFile( cacheDir, animFile ) );
+        CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
+
+        ByteBuffer wrongModel;
+        wrongModel << _ID( "DVDAnimId" );
+        wrongModel << Import::GeometryCacheByteBufferVersion();
+        wrongModel << Str<256>{ "other.fbx" };
+        wrongModel << modelPath;
+        REQUIRE( wrongModel.dumpToFile( cacheDir, animFile ) );
+        CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
+
+        ByteBuffer matching;
+        matching << _ID( "DVDAnimId" );
+        matching << Import::GeometryCacheByteBufferVersion();
+        matching << modelName;
+        matching << modelPath;
+        REQUIRE( matching.dumpToFile( cacheDir, animFile ) );
+        CHECK( Import::AnimationCacheMatches( identity, cacheDir ) );
     }
 }

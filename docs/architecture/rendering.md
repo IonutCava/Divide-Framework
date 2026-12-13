@@ -577,7 +577,15 @@ contract:
    visible sample once and skips samples that alpha-tested geometry covers.
 5. Translucent pass: weighted, blended OIT, or sorted forward blending when the
    view has no OIT target. Weighted OIT weights fragments by linear view depth
-   (McGuire and Bavoil 2013, eq. 8) so nearer layers dominate.
+   (McGuire and Bavoil 2013, eq. 8) so nearer layers dominate. Accumulation
+   draws set the OIT coverage stencil bit on every sample they cover
+   (`RenderPassExecutor::ConfigureOITCoverageMark`), and the full-screen
+   composite runs only where that bit is set
+   (`RenderPassExecutor::ConfigureOITCompositeStencilTest`). The OIT pass owns
+   its stencil state, so material stencil settings do not apply to it.
+   `Projects/Rendering Experiments/Scenes/TestOIT` is the validation scene:
+   overlapping panels at staggered depths, a faint panel, a translucent sphere
+   cutting into an opaque block, and an opaque occluder in front of a panel.
 
 `RenderQueue::PopulateQueueParams::ForPass` maps each `RenderBinContent` to its
 bins. Shadow passes draw every bin in one depth pass. The alpha-tested and
@@ -1393,12 +1401,10 @@ material test scene. Its contract:
   1 m pitch, linear base colour (0.6, 0.02, 0.02). Metallic rises with the row
   from 0 at the bottom to 1 at the top; roughness rises with the column from 0
   on the left to 1 on the right.
-- **Helmet:** `DamagedHelmet`
-  (`assets/models/glTF-Sample-Assets/Models/DamagedHelmet/`), the glTF
+- **Helmet:** `DamagedHelmet` (`assets/models/damagedhelmet/`), the glTF
   reference model for base colour, normal, packed metallic-roughness, occlusion
-  and emissive textures. Its node rotates it 90 degrees about X, which is the
-  rotation of the model's own root node: a node transform replaces it. It is
-  not under the repository's MIT licence: see its `LICENSE.md` (non-commercial
+  and emissive textures. Its import sidecar stands it upright. It is not
+  under the repository's MIT licence: see its `LICENSE.md` (non-commercial
   use only). The model authors an emissive factor of one, which stays below
   the bloom threshold, so the submesh node
   (`nodes/DamagedHelmet_DamagedHelmet_0.xml`) overrides the material's

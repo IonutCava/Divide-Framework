@@ -31,15 +31,36 @@ layout(location = 0) out vec3 _normalDataOut;
 //ToDo: Move this to a compute shader! -Ionut
 void main() {
     const ivec2 C = ivec2(gl_FragCoord.xy);
+    const int sampleCount = textureSamples(normalsDataTex);
 
     vec3 avgNormalData = vec3(0.f);
+    vec3 fallbackNormal = vec3(0.f, 0.f, 1.f);
     float avgRoughness = 0.f;
-    for (int s = 0; s < NUM_SAMPLES; ++s)
+    float coveredSamples = 0.f;
+    for (int s = 0; s < sampleCount; ++s)
     {
         const vec3 normalsIn = texelFetch(normalsDataTex, C, s).rgb;
-        avgNormalData += unpackNormal(normalsIn.rg);
-        avgRoughness += normalsIn.b;
+        if (dot(normalsIn, normalsIn) > 0.f)
+        {
+            const vec3 unpackedNormal = unpackNormal(normalsIn.rg);
+            if (coveredSamples == 0.f)
+            {
+                fallbackNormal = unpackedNormal;
+            }
+            avgNormalData += unpackedNormal;
+            avgRoughness += normalsIn.b;
+            coveredSamples += 1.f;
+        }
     }
-    _normalDataOut.rg = packNormal(avgNormalData / NUM_SAMPLES);
-    _normalDataOut.b = Saturate(avgRoughness / NUM_SAMPLES);
+    if (coveredSamples > 0.f)
+    {
+        const float normalLenSq = dot(avgNormalData, avgNormalData);
+        const vec3 resolvedNormal = normalLenSq > 1e-8f ? (avgNormalData * inversesqrt(normalLenSq)) : fallbackNormal;
+        _normalDataOut.rg = packNormal(resolvedNormal);
+        _normalDataOut.b = Saturate(avgRoughness / coveredSamples);
+    }
+    else
+    {
+        _normalDataOut = vec3(0.f);
+    }
 }
