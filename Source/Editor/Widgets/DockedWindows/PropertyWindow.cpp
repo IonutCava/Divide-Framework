@@ -171,6 +171,10 @@ namespace Divide
 
         const char* camName = cam->resourceName().c_str();
         const U64 camID = _ID( camName );
+        // Undo setters must not capture the raw Camera*: pool release can free it while
+        // owner-less (or still-queued) undo entries remain. Resolve by name on apply.
+        const U64 camHash = camID;
+        const I64 camUndoOwnerGUID = cam->getGUID();
         ImGui::PushID( to_I32( camID ) * 54321 );
 
         if ( ImGui::CollapsingHeader( camName, ImGuiTreeNodeFlags_DefaultOpen ) )
@@ -196,9 +200,13 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = eye._v;
-                camField._dataSetter = [cam]( const void* val, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = camUndoOwnerGUID;
+                camField._dataSetter = [camHash]( const void* val, [[maybe_unused]] void* user_data) noexcept
                 {
-                    cam->setEye( *static_cast<const float3*>(val) );
+                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
+                    {
+                        liveCam->setEye( *static_cast<const float3*>(val) );
+                    }
                 };
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -216,9 +224,13 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = euler._v;
-                camField._dataSetter = [cam]( const void* e, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = camUndoOwnerGUID;
+                camField._dataSetter = [camHash]( const void* e, [[maybe_unused]] void* user_data) noexcept
                 {
-                    cam->setRotation( *static_cast<const vec3<Angle::DEGREES_F>*>(e) );
+                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
+                    {
+                        liveCam->setRotation( *static_cast<const vec3<Angle::DEGREES_F>*>(e) );
+                    }
                 };
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -239,10 +251,13 @@ namespace Divide
                 camField._tooltip = "Change camera speed factor. (units / second) \nT = Turn speed, M = Move speed, Z = Zoom speed";
                 camField._data = speed._v;
                 camField._resetValue = 5.f;
-                camField._dataSetter = [cam]( const void* e, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = camUndoOwnerGUID;
+                camField._dataSetter = [camHash]( const void* e, [[maybe_unused]] void* user_data) noexcept
                 {
-                    const float3 speed = *static_cast<const float3*>(e);
-                    cam->speedFactor( speed );
+                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
+                    {
+                        liveCam->speedFactor( *static_cast<const float3*>(e) );
+                    }
                 };
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -264,9 +279,13 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &aspect;
-                camField._dataSetter = [cam]( const void* a, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = camUndoOwnerGUID;
+                camField._dataSetter = [camHash]( const void* a, [[maybe_unused]] void* user_data) noexcept
                 {
-                    cam->setAspectRatio( *static_cast<const F32*>(a) );
+                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
+                    {
+                        liveCam->setAspectRatio( *static_cast<const F32*>(a) );
+                    }
                 };
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -278,9 +297,13 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &horizontalFoV;
-                camField._dataSetter = [cam]( const void* fov, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = camUndoOwnerGUID;
+                camField._dataSetter = [camHash]( const void* fov, [[maybe_unused]] void* user_data) noexcept
                 {
-                    cam->setHorizontalFoV( *static_cast<const F32*>(fov) );
+                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
+                    {
+                        liveCam->setHorizontalFoV( *static_cast<const F32*>(fov) );
+                    }
                 };
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -292,15 +315,19 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = zPlanes._v;
-                camField._dataSetter = [cam]( const void* planes, [[maybe_unused]] void* user_data)
+                camField._undoOwnerGUID = camUndoOwnerGUID;
+                camField._dataSetter = [camHash]( const void* planes, [[maybe_unused]] void* user_data)
                 {
-                    if ( cam->snapshot()._isOrthoCamera )
+                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
                     {
-                        cam->setProjection( cam->orthoRect(), *static_cast<const float2*>(planes) );
-                    }
-                    else
-                    {
-                        cam->setProjection( cam->snapshot()._aspectRatio, cam->snapshot()._fov, *static_cast<const float2*>(planes) );
+                        if ( liveCam->snapshot()._isOrthoCamera )
+                        {
+                            liveCam->setProjection( liveCam->orthoRect(), *static_cast<const float2*>(planes) );
+                        }
+                        else
+                        {
+                            liveCam->setProjection( liveCam->snapshot()._aspectRatio, liveCam->snapshot()._fov, *static_cast<const float2*>(planes) );
+                        }
                     }
                 };
                 sceneChanged = processField( camField ) || sceneChanged;
@@ -314,9 +341,13 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = orthoRect._v;
-                camField._dataSetter = [cam]( const void* rect, [[maybe_unused]] void* user_data)
+                camField._undoOwnerGUID = camUndoOwnerGUID;
+                camField._dataSetter = [camHash]( const void* rect, [[maybe_unused]] void* user_data)
                 {
-                    cam->setProjection( *static_cast<const float4*>(rect), cam->snapshot()._zPlanes );
+                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
+                    {
+                        liveCam->setProjection( *static_cast<const float4*>(rect), liveCam->snapshot()._zPlanes );
+                    }
                 };
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -384,9 +415,13 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &radius;
-                camField._dataSetter = [cam]( const void* radius, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = camUndoOwnerGUID;
+                camField._dataSetter = [camHash]( const void* radius, [[maybe_unused]] void* user_data) noexcept
                 {
-                    cam->maxRadius( *static_cast<const F32*>(radius) );
+                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
+                    {
+                        liveCam->maxRadius( *static_cast<const F32*>(radius) );
+                    }
                 };
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -398,9 +433,13 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &radius;
-                camField._dataSetter = [cam]( const void* radius, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = camUndoOwnerGUID;
+                camField._dataSetter = [camHash]( const void* radius, [[maybe_unused]] void* user_data) noexcept
                 {
-                    cam->maxRadius( *static_cast<const F32*>(radius) );
+                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
+                    {
+                        liveCam->maxRadius( *static_cast<const F32*>(radius) );
+                    }
                 };
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -412,9 +451,13 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &radius;
-                camField._dataSetter = [cam]( const void* radius, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = camUndoOwnerGUID;
+                camField._dataSetter = [camHash]( const void* radius, [[maybe_unused]] void* user_data) noexcept
                 {
-                    cam->curRadius( *static_cast<const F32*>(radius) );
+                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
+                    {
+                        liveCam->curRadius( *static_cast<const F32*>(radius) );
+                    }
                 };
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -1048,6 +1091,19 @@ namespace Divide
                 F32* bbMax = bb._max._v;
                 float3 halfExtent = bb.getHalfExtent();
                 float3 bbCenter = bb.getCenter();
+                // Child undo must share the parent owner (component cleanup) and notify
+                // under the parent field name (e.g. probe setBounds via onChangedCbk).
+                const auto wireBoundingChild = [&field]( EditorComponentField& child )
+                {
+                    child._undoOwnerGUID = field._undoOwnerGUID;
+                    if ( field._onUndoRedo )
+                    {
+                        child._onUndoRedo = [parentNotify = field._onUndoRedo, parentName = field._name]( [[maybe_unused]] const std::string_view )
+                        {
+                            parentNotify( parentName.c_str() );
+                        };
+                    }
+                };
                 {
                     EditorComponentField bbField = {};
                     bbField._name = "Min ";
@@ -1063,6 +1119,7 @@ namespace Divide
                         aabb.setMin( *static_cast<const float3*>(val) );
                         field.set<BoundingBox>( aabb );
                     };
+                    wireBoundingChild( bbField );
                     ret = processField( bbField ) || ret;
                 }
                 {
@@ -1080,6 +1137,7 @@ namespace Divide
                         aabb.setMax( *static_cast<const float3*>(val) );
                         field.set<BoundingBox>( aabb );
                     };
+                    wireBoundingChild( bbField );
                     ret = processField( bbField ) || ret;
                 }
                 {
@@ -1151,6 +1209,17 @@ namespace Divide
                 field.get<BoundingSphere>( bs );
                 F32* center = bs._sphere.center._v;
                 F32& radius = bs._sphere.radius;
+                const auto wireBoundingChild = [&field]( EditorComponentField& child )
+                {
+                    child._undoOwnerGUID = field._undoOwnerGUID;
+                    if ( field._onUndoRedo )
+                    {
+                        child._onUndoRedo = [parentNotify = field._onUndoRedo, parentName = field._name]( [[maybe_unused]] const std::string_view )
+                        {
+                            parentNotify( parentName.c_str() );
+                        };
+                    }
+                };
                 {
                     EditorComponentField bbField = {};
                     bbField._name = "Center ";
@@ -1166,6 +1235,7 @@ namespace Divide
                         bSphere.setCenter( *static_cast<const float3*>(c) );
                         field.set<BoundingSphere>( bSphere );
                     };
+                    wireBoundingChild( bbField );
                     ret = processField( bbField ) || ret;
                 }
                 {
@@ -1183,6 +1253,7 @@ namespace Divide
                         bSphere.setRadius( *static_cast<const F32*>(r) );
                         field.set<BoundingSphere>( bSphere );
                     };
+                    wireBoundingChild( bbField );
                     ret = processField( bbField ) || ret;
                 }
             }break;
