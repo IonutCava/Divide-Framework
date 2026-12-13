@@ -251,6 +251,12 @@ namespace Animation
     constexpr U32 MAX_GREYBOX_CLIP_KEY_COUNT = 1024u;
 } // namespace Animation
 
+namespace Water
+{
+    /// Upper bound of the editor slider for the exponent of the water's sun highlight
+    constexpr F32 MAX_SUN_HIGHLIGHT_EXPONENT = 255.f;
+} // namespace Water
+
 namespace Window
 {
     /// Longest wait, in milliseconds, for a window event between two main loop iterations while the main window is minimised
