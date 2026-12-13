@@ -1176,10 +1176,14 @@ The sky probe holds the sky alone. Nothing bounces light off scene geometry
 `ApplySSR` replaces reflected radiance, and only that: `ApplyIBL` passes it the
 prefiltered probe radiance before the Fresnel weight, so a hit can never tint
 or replace diffuse lighting. Any other caller must pass reflected radiance too.
-The hit fades out between roughness 0.15 and 0.5 because blurred screen mips do
-not widen into a GGX lobe (`getSSRWeight`). `ScreenSpaceReflections.glsl` asks
-the same function before it marches, so pixels at roughness 0.5 and above cost
-one depth and one normal fetch and no ray.
+The hit fades out between roughness 0.3 and 0.6 because blurred screen mips do
+not widen into a GGX lobe (`getSSRWeight`). The range matches the roughness
+fade Godot 4 used for its SSR, which also traces one mirror ray and blurs it
+with screen mips. Unreal's default SSR Max Roughness and Bevy 0.20's default
+`max_perceptual_roughness` (0.55 to 0.6) also end SSR at 0.6.
+`ScreenSpaceReflections.glsl` asks the same function before it marches, so
+pixels at roughness 0.6 and above cost one depth and one normal fetch and no
+ray.
 
 The march settings (`maxSteps`, `maxDistance`, `stride`, `zThickness`, the
 fades) have one source: `Configuration::Rendering::PostFX::SSR`.
@@ -1244,7 +1248,7 @@ or memory of a scene that does not use the feature it adds.
   prefiltered cube once each, and the SSR and SSAO results once each where
   those passes are enabled. The multiple-scattering term is arithmetic on those
   reads.
-- **SSR:** the ray march runs only below roughness 0.5. Above it the pass
+- **SSR:** the ray march runs only below roughness 0.6. Above it the pass
   costs two fetches per pixel.
 - **Probes:** each probe layer holds a 32×32 irradiance cube face
   (`s_IrradianceTextureSize`), a quarter of the texels of the 64×64 it
