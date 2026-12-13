@@ -41,9 +41,10 @@ sub-folder of `assets/models/` gets a flat cache stem from
 `Import::FlatGeometryCacheFileName`: a fixed-length digest of the source cache
 key, so nested paths stay distinct without exceeding filesystem name limits
 (`loadMeshDataFromFile`). A warm load refuses a geometry or animation cache
-whose stored model name or path does not match the request. If geometry loads
-warm but the matching `DVDAnim` is missing or mismatched, `loadMesh` forces a
-cold Assimp reimport instead of aborting.
+whose stored model name or path does not match the request, and
+`Import::AnimationCacheMatches` validates the companion `DVDAnim` identity
+header. If geometry loads warm but the matching `DVDAnim` is missing or
+mismatched, `loadMesh` forces a cold Assimp reimport instead of aborting.
 
 The cache holds the imported materials as well as the geometry. Bump
 `BYTE_BUFFER_VERSION` in `MeshImporter.cpp` when a change to `DVDConverter`
@@ -178,7 +179,6 @@ Known gaps. A model that needs one of these is drawn without it:
 | `KHR_materials_variants`, `KHR_node_visibility` | The default variant, everything visible | Expose the choices on the mesh node |
 | `EXT_meshopt_compression`, KTX2/BasisU, WebP | No decoder | A meshopt decode before Assimp, which has none; a KTX2 and a WebP path in `ImageTools` |
 | Block compression | Textures are stored as BC7 in the DDS cache, which is close to the source but not identical | Nothing planned |
-
 
 ### Alpha mode of other formats
 

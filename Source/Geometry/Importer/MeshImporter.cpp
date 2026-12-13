@@ -738,8 +738,7 @@ namespace Import
                 animator->save(context, saveBuffer);
                 if (!saveBuffer.dumpToFile(Paths::g_geometryCacheLocation, saveFileName ))
                 {
-                    //handle error
-                    DIVIDE_UNEXPECTED_CALL();
+                    Console::errorfn(LOCALE_STR("MESH_NOT_SAVED_TO_FILE"), tempMeshData.modelName());
                 }
             }
 
