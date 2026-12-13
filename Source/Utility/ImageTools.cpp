@@ -1127,6 +1127,21 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         }
         return { sourceBytes->data(), sourceBytes->size() };
     };
+    // The first file decides the layout of every later layer. An image smaller than one 4x4 block gains nothing from block
+    // compression and basisu cannot read back its DDS, so it loads raw every time. The probe reports a top-down BMP with a
+    // negative height. Reselected after bindCookBytes when the cooked bytes differ from the index hit.
+    constexpr I32 blockSize = 4;
+    const auto selectCookLayout = [&]() noexcept
+    {
+        if ( _loadingData._fileIndex != 0u )
+        {
+            return;
+        }
+        _loadingData._raw = std::abs( sourceWidth ) < blockSize || std::abs( sourceHeight ) < blockSize;
+        _loadingData._uncompressed = probedType != SourceDataType::BYTE ||
+                                     options._outputFormat == ImageOutputFormat::UNCOMPRESSED ||
+                                     (_requestedDataFormat != GFXDataFormat::COUNT && _requestedDataFormat != GFXDataFormat::UNSIGNED_BYTE);
+    };
     const auto bindCookBytes = [&]() -> bool
     {
         if ( readSourceBytes().empty() )
@@ -1141,6 +1156,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             {
                 return false;
             }
+            selectCookLayout();
         }
         return true;
     };
@@ -1149,17 +1165,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         return sourceComponents == 2 || sourceComponents == 4;
     };
 
-    // The first file decides the layout of every later layer. An image smaller than one 4x4 block gains nothing from block
-    // compression and basisu cannot read back its DDS, so it loads raw every time. The probe reports a top-down BMP with a
-    // negative height.
-    constexpr I32 blockSize = 4;
-    if ( _loadingData._fileIndex == 0u )
-    {
-        _loadingData._raw = std::abs( sourceWidth ) < blockSize || std::abs( sourceHeight ) < blockSize;
-        _loadingData._uncompressed = probedType != SourceDataType::BYTE ||
-                                     options._outputFormat == ImageOutputFormat::UNCOMPRESSED ||
-                                     (_requestedDataFormat != GFXDataFormat::COUNT && _requestedDataFormat != GFXDataFormat::UNSIGNED_BYTE);
-    }
+    selectCookLayout();
 
     // With the cache switched off every load recooks, writes the entry and uses the result
     const bool forceCook = !Texture::UseTextureDDSCache();
@@ -1171,11 +1177,29 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         return !bytes.empty() && decodeSource( bytes, options, srgb, FlipRows( options ), refWidth, refHeight );
     }
 
+    // Warm uncompressed hit uses the index hash and avoids a full source read
     if ( _loadingData._uncompressed )
     {
         const bool flipRows = FlipRows( options );
-        string cacheFileName = UncompressedCacheFileName( _name, srgb, flipRows, options._alphaChannelTransparency, _requestedDataFormat, refWidth, refHeight, sourceHash );
+        const string warmName = UncompressedCacheFileName( _name, srgb, flipRows, options._alphaChannelTransparency, _requestedDataFormat, refWidth, refHeight, sourceHash );
+        if ( !forceCook && fileExists( cachePath / warmName ) )
+        {
+            if ( loadUncompressedCache( cachePath, warmName ) )
+            {
+                ++_loadingData._fileIndex;
+                return true;
+            }
+
+            Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LOAD_ERROR" ), cachePath / warmName );
+        }
+    }
+
+    // Cook path: bind the exact bytes first so a TOCTOU replace can reselect uncompressed vs DDS
+    const auto cookUncompressed = [&]() -> bool
+    {
+        const bool flipRows = FlipRows( options );
         bool replaceEntry = forceCook;
+        const string cacheFileName = UncompressedCacheFileName( _name, srgb, flipRows, options._alphaChannelTransparency, _requestedDataFormat, refWidth, refHeight, sourceHash );
         if ( !forceCook && fileExists( cachePath / cacheFileName ) )
         {
             if ( loadUncompressedCache( cachePath, cacheFileName ) )
@@ -1183,16 +1207,10 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                 ++_loadingData._fileIndex;
                 return true;
             }
-
             Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LOAD_ERROR" ), cachePath / cacheFileName );
             replaceEntry = true;
         }
 
-        if ( !bindCookBytes() )
-        {
-            return false;
-        }
-        cacheFileName = UncompressedCacheFileName( _name, srgb, flipRows, options._alphaChannelTransparency, _requestedDataFormat, refWidth, refHeight, sourceHash );
         const std::span<const U8> bytes{ sourceBytes->data(), sourceBytes->size() };
         const size_t layerCount = _layers.size();
         ImportOptions singleLevelOptions = options;
@@ -1207,12 +1225,24 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             return writeUncompressedCache( cacheFilePathTemp, layerCount );
         }, replaceEntry );
         ReportCacheWrite( result, fullPath, cachePath / cacheFileName );
-        if ( forceCook && result._status != DDSCache::WriteStatus::CREATED && result._status != DDSCache::WriteStatus::ALREADY_EXISTS )
-        {
-            // Forced cook must not pretend a previous entry is this cook's result; decode already filled the layers
-            return true;
-        }
         return true;
+    };
+
+    if ( _loadingData._uncompressed )
+    {
+        if ( !bindCookBytes() )
+        {
+            return false;
+        }
+        if ( _loadingData._raw )
+        {
+            return decodeSource( { sourceBytes->data(), sourceBytes->size() }, options, srgb, FlipRows( options ), refWidth, refHeight );
+        }
+        if ( _loadingData._uncompressed )
+        {
+            return cookUncompressed();
+        }
+        // Fall through to compressed cook after a BYTE→DDS reselection
     }
 
     // Layers after the first follow the first: they wait for their cook only when it was loaded as cooked data
@@ -1248,6 +1278,14 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             if ( !bindCookBytes() )
             {
                 return false;
+            }
+            if ( _loadingData._raw )
+            {
+                return decodeSource( { sourceBytes->data(), sourceBytes->size() }, options, srgb, FlipRows( options ), refWidth, refHeight );
+            }
+            if ( _loadingData._uncompressed )
+            {
+                return cookUncompressed();
             }
             cacheFileName = DDSCacheFileName( _name, options, srgb, sourceHasAlpha(), sourceHash, refWidth, refHeight );
             cacheFilePath = cachePath / cacheFileName;
