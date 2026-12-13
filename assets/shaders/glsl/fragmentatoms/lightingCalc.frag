@@ -10,8 +10,6 @@
 
 #if defined(SHADING_MODE_PBR)
 #include "pbr.frag"
-#elif defined(SHADING_MODE_BLINN_PHONG)
-#include "specGloss.frag"
 #else //SHADING_MODE_PBR...
 #include "specialBRDFs.frag"
 #endif //SHADING_MODE_PBR..

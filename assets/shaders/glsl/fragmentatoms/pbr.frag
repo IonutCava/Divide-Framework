@@ -20,16 +20,6 @@ float NeumannVisibility(in float NdotV, in float NdotL)
 //----------------------------------------------------------------------------------
 
 //-------------------- DISTRIBUTION-------------------------------------------------
-// Blinn Distribution
-//   roughness    = the roughness of the pixel
-//   NdotH        = the dot product of the normal and the half vector
-float BlinnPhongDistribution(in float roughnessSq, in float NdotH)
-{
-    // Calculate specular power from roughness
-    const float specPower = max((2.f / roughnessSq) - 2.f, 1e-4);
-    return pow(Saturate(NdotH), specPower);
-}
-
 // Beckmann Distribution
 //   roughness    = the roughness of the pixel
 //   NdotH        = the dot product of the normal and the half vector
@@ -138,20 +128,11 @@ vec3 GetBRDF(in vec3 L,
     const float VdotH = clamp((dot(V, H)), M_EPSILON, 1.f);
     const float NdotH = clamp((dot(N, H)), M_EPSILON, 1.f);
 
-#if defined(SHADING_MODE_PBR_MR)
     const float LdotH = clamp((dot(L, H)), M_EPSILON, 1.f);
 
+    // Metallic-roughness and specular-glossiness differ only in how initMaterialProperties derives F0 and the diffuse colour
     const vec3 diffuseFactor = material._diffuseColour * BurleyDiffuse(material._roughness, NdotV, NdotL, LdotH);
     const vec3 specularFactor = SchlickGaussianFresnel(material._F0, VdotH) * SpecularGGX(material._roughness, NdotV, NdotL, NdotH);
-#else //SHADING_MODE_PBR_SG
-    //WRONG / TEMP / WHATEVER!
-    const vec3 diffuseFactor = material._diffuseColour * LambertianDiffuse(NdotL);
-    //diffuseFactor = material._diffuseColour * CustomLambertianDiffuse(material._roughness, NdotV, NdotL);
-    const vec3 fresnelTerm = SchlickFresnel(material._specular.rgb, VdotH);
-    const float distTerm = BlinnPhongDistribution(max(Squared(material._roughness), 0.01f), NdotH);
-    const float visTerm = SmithGGXSchlickVisibility(material._roughness, NdotV, NdotL);
-    const vec3 specularFactor = distTerm * visTerm * fresnelTerm * NdotL * INV_M_PI;
-#endif //SHADING_MODE_PBR_MR
 
     // Material and screen-space occlusion describe blocked indirect light; shadow maps handle the direct visibility.
     const vec3 brdf = diffuseFactor + specularFactor;
