@@ -505,7 +505,7 @@ may cost (`Source/Graphs/Headers/SceneNodeNotifications.h`):
   processes a node once per step, because each step is a distinct simulated pose.
 - A ready shader moves nothing. `SceneGraph::onNodeShaderReady` refreshes world AO, probes and
   the shadow volume of a shadow caster (the node now draws into shadow maps built without it),
-  and nothing else: no collision walk (`SceneGraphNode::updateCollisions`), no
+  and nothing else: no collision query (`SceneGraph::updateCollisions`), no
   `Scene::onNodeSpatialChange` dirty-flush or editor gizmo refresh. Hundreds of shaders arriving
   after load must not cost spatial work.
 - The pass changes no graph structure and loads nothing; it only records invalidations that
