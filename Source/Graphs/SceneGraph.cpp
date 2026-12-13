@@ -342,8 +342,12 @@ namespace Divide
                 pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC, poseInterpolates );
             }
 
-            // Intersection records only matter for pairs of rigid bodies (see HandleIntersection)
-            if ( bComp->collisionsEnabled() && node.get<RigidBodyComponent>() != nullptr )
+            // Intersection records only matter for pairs of rigid bodies (see HandleIntersection).
+            // Static nodes never initiate queries (matching the prior static-root walk) so simultaneous
+            // static/dynamic SPATIAL_CHANGED drains do not emit duplicate onCollision callbacks.
+            if ( node.usageContext() != NodeUsageContext::NODE_STATIC &&
+                 bComp->collisionsEnabled() &&
+                 node.get<RigidBodyComponent>() != nullptr )
             {
                 const U32 visited = updateCollisions( node, *bComp );
                 if ( _measureUpdateStats ) [[unlikely]]
@@ -382,16 +386,43 @@ namespace Divide
         return visited;
     }
 
+    namespace
+    {
+        [[nodiscard]] bool IsCollisionPathEnabled( const SceneGraphNode& node )
+        {
+            for ( const SceneGraphNode* curr = &node; curr != nullptr; curr = curr->parent() )
+            {
+                const BoundsComponent* bComp = curr->get<BoundsComponent>();
+                if ( bComp == nullptr || !bComp->collisionsEnabled() )
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
     void SceneGraph::updateCollisionRegistration( const SceneGraphNode& node )
     {
+        const bool pathEnabled = IsCollisionPathEnabled( node );
         BoundsComponent* bComp = node.get<BoundsComponent>();
-        if ( bComp != nullptr && bComp->collisionsEnabled() && node.get<RigidBodyComponent>() != nullptr )
+        if ( pathEnabled && bComp != nullptr && node.get<RigidBodyComponent>() != nullptr )
         {
             _collisionBroadphase.registerOrUpdate( node.getGUID(), bComp, node.usageContext() == NodeUsageContext::NODE_STATIC );
         }
         else
         {
             _collisionBroadphase.unregister( node.getGUID() );
+        }
+
+        const auto& children = node.getChildren();
+        SharedLock<SharedMutex> r_lock( children._lock );
+        for ( U32 i = 0u; i < children._count; ++i )
+        {
+            if ( const SceneGraphNode* child = children._data[i] )
+            {
+                updateCollisionRegistration( *child );
+            }
         }
     }
 
@@ -475,6 +506,7 @@ namespace Divide
     void SceneGraph::onNodeAdd( SceneGraphNode* newNode, const bool reparented )
     {
         invalidateWorldAO(*newNode);
+        updateCollisionRegistration( *newNode );
         if ( reparented )
         {
             invalidateWorldAO();

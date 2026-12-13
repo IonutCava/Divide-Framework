@@ -139,7 +139,14 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
     {
         Hacks._renderingComponent = nullptr;
     }
-    if (comp->type() == ComponentType::BOUNDS || comp->type() == ComponentType::RIGID_BODY)
+    if (comp->type() == ComponentType::BOUNDS)
+    {
+        if (_sceneGraph != nullptr)
+        {
+            Attorney::SceneGraphSGN::onNodeCollisionStateChanged(_sceneGraph, *this);
+        }
+    }
+    else if (comp->type() == ComponentType::RIGID_BODY)
     {
         if (_sceneGraph != nullptr)
         {
