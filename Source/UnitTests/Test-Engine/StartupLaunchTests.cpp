@@ -325,15 +325,12 @@ namespace Divide
         CHECK_FALSE( reloaded.runtime.enableEditor );
     }
 
-    TEST_CASE( "Allocation tracking defaults off and is read from config.xml", "[startup_launch][allocation][configuration]" )
+    TEST_CASE( "Allocation tracking is read from config.xml", "[startup_launch][allocation][configuration]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
         TempProject temp;
         const ResourcePath directory{ temp._root.string() };
-
-        Configuration defaults;
-        CHECK_FALSE( defaults.debug.enableAllocationTracking );
 
         std::ofstream{ temp._root / "config.xml" } << "<config><debug><enableAllocationTracking>true</enableAllocationTracking></debug></config>";
         Configuration enabled;

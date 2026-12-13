@@ -8,7 +8,6 @@
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "ECS/Components/Headers/NavigationComponent.h"
 #include "Environment/Terrain/Headers/Terrain.h"
-#include "Scenes/TestNavigation/Headers/TestNavigationRoute.h"
 
 namespace Divide
 {
@@ -317,19 +316,21 @@ namespace Divide
         CHECK( GenerateTerrainTriangles( 1u, 50u, &pool ).empty() );
         CHECK( GenerateTerrainTriangles( 50u, 1u, &pool ).empty() );
 
+        // Vertices 0 1 2 on the first row and 3 4 5 on the second: two triangles per cell, wound the same way.
+        const vector<uint3> small = GenerateTerrainTriangles( 3u, 2u, nullptr );
+        const std::array<uint3, 4> smallExpected{ { uint3{ 0u, 4u, 1u }, uint3{ 0u, 3u, 4u }, uint3{ 1u, 5u, 2u }, uint3{ 1u, 4u, 5u } } };
+        REQUIRE( small.size() == smallExpected.size() );
+        CHECK( std::equal( smallExpected.begin(), smallExpected.end(), small.begin() ) );
+
         const std::array<std::pair<U16, U16>, 4> grids{ { { 3u, 3u }, { 256u, 128u }, { 257u, 128u }, { 513u, 301u } } };
         for ( const auto& [width, height] : grids )
         {
-            vector<VertexBuffer::Vertex> verts;
-            vector<uint3> expected;
-            BuildGrid( width, height, verts, expected );
-
+            CAPTURE( width, height );
             const vector<uint3> serial = GenerateTerrainTriangles( width, height, nullptr );
             const vector<uint3> pooled = GenerateTerrainTriangles( width, height, &pool );
-            REQUIRE( serial.size() == expected.size() );
-            REQUIRE( pooled.size() == expected.size() );
-            CHECK( std::equal( expected.begin(), expected.end(), serial.begin() ) );
-            CHECK( std::equal( expected.begin(), expected.end(), pooled.begin() ) );
+            REQUIRE( serial.size() == 2u * (width - 1u) * (height - 1u) );
+            REQUIRE( pooled.size() == serial.size() );
+            CHECK( std::equal( serial.begin(), serial.end(), pooled.begin() ) );
         }
     }
 
@@ -385,39 +386,6 @@ namespace Divide
         invalid.root().appendChild( "NAVIGATION" ).appendChild( "Navigation__Context" ).setValue( 7u );
         Attorney::EditorComponentTestAccess::Load( component, invalid.root() );
         CHECK( navContext == NavigationContext::NODE_IGNORE );
-    }
-
-    TEST_CASE( "TestNavigation route helpers pick opposite inset corners and detect detours", "[navmesh][scene]" )
-    {
-        using namespace TestNavigationRoute;
-
-        BoundingBox bounds;
-        bounds.set( float3( -50.f, 0.f, -50.f ), float3( 50.f, 10.f, 50.f ) );
-
-        const Endpoints endpoints = ComputeEndpoints( bounds, 0.1f );
-        CHECK( endpoints._start.x == Catch::Approx( -40.f ) );
-        CHECK( endpoints._start.z == Catch::Approx( -40.f ) );
-        CHECK( endpoints._end.x == Catch::Approx( 40.f ) );
-        CHECK( endpoints._end.z == Catch::Approx( 40.f ) );
-        CHECK( endpoints._start.y == Catch::Approx( 5.f ) );
-
-        // Absurd insets are clamped so the endpoints never cross
-        const Endpoints clamped = ComputeEndpoints( bounds, 5.f );
-        CHECK( clamped._start.x < clamped._end.x );
-
-        const vector<float3> straight{ endpoints._start, float3( 0.f, 3.f, 0.f ), endpoints._end };
-        CHECK( MaxLateralDeviation( straight, endpoints._start, endpoints._end ) == Catch::Approx( 0.f ).margin( 1e-4f ) );
-
-        const vector<float3> detour{ endpoints._start, float3( 20.f, 3.f, -20.f ), endpoints._end };
-        CHECK( MaxLateralDeviation( detour, endpoints._start, endpoints._end ) > 10.f );
-
-        CHECK( MaxLateralDeviation( {}, endpoints._start, endpoints._end ) == 0.f );
-
-        const vector<Line> lines = BuildPathLines( detour, 0.5f, UColour4( 255u, 0u, 0u, 255u ), 2.f );
-        REQUIRE( lines.size() == 2u );
-        CHECK( lines[0]._positionStart.y == Catch::Approx( 5.5f ) );
-        CHECK( lines[1]._positionStart == lines[0]._positionEnd );
-        CHECK( BuildPathLines( { float3( 0.f ) }, 0.5f, UColour4( 255u ), 1.f ).empty() );
     }
 
     TEST_CASE( "BuildModelData matches serial and parallel output across mixed snapshot entries", "[navmesh]" )

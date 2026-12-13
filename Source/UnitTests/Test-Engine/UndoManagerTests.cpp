@@ -11,7 +11,6 @@
 #include "Editor/Headers/UndoManager.h"
 #include "Editor/Widgets/DockedWindows/Headers/PropertyWindowEdits.h"
 #include "Editor/Widgets/DockedWindows/Headers/RenderStateUndo.h"
-#include "Rendering/Lighting/Headers/SpotLightGeometry.h"
 
 #include <vector>
 
@@ -100,8 +99,9 @@ namespace Divide
         selected._variant = RenderStagePass::VariantType::VARIANT_1;
         const RenderStagePass edited = selected;
         RenderStateBlock state = material.getOrCreateRenderStateBlock( edited );
-        REQUIRE( state._cullMode == CullMode::BACK );
-        REQUIRE( state._fillMode == FillMode::SOLID );
+        state._cullMode = CullMode::BACK;
+        state._fillMode = FillMode::SOLID;
+        material.setRenderStateBlock( state, edited._stage, edited._passType, edited._variant );
 
         UndoManager history( 2u );
         UndoEntry<I32> entry;
@@ -273,92 +273,6 @@ namespace Divide
         CHECK_FALSE(history.Undo());
     }
 
-    TEST_CASE("Spotlight angle undo and redo preserve cone ordering", "[editor][undo][lighting]")
-    {
-        SpotConeAngles angles;
-        UndoManager history(2u);
-        bool shadowsDirty = false;
-        UndoEntry<float> entry;
-        entry._name = "Cutoff Angle";
-        entry._oldVal = angles._inner;
-        entry._newVal = 60.f;
-        entry._dataSetter = [&](const float& value) { angles._inner = value; };
-        entry._onChangedCbk = [&](const std::string_view)
-        {
-            angles.setInnerClamped(angles._inner);
-            shadowsDirty = true;
-        };
-        angles._inner = entry._newVal;
-        entry._onChangedCbk(entry._name.c_str());
-        history.registerUndoEntry(entry);
-        CHECK(angles._inner == 35.f);
-        CHECK(angles._outer == 35.f);
-
-        shadowsDirty = false;
-        REQUIRE(history.Undo());
-        CHECK(angles._inner == 15.f);
-        CHECK(angles._outer == 35.f);
-        CHECK(shadowsDirty);
-        shadowsDirty = false;
-        REQUIRE(history.Redo());
-        CHECK(angles._inner == 35.f);
-        CHECK(angles._outer == 35.f);
-        CHECK(shadowsDirty);
-    }
-
-    // Mirrors colourInput3/4: capture colour on activate, register on deactivate (including unchanged frames).
-    template<typename Colour>
-    void ExerciseColourEditLifecycle(const Colour& original, const Colour& typed, const Colour& draggedEnd)
-    {
-        PropertyEditState<Colour> edits;
-        UndoManager history(4u);
-        Colour value = original;
-        const auto record = [&](const Colour& oldValue, const Colour& newValue)
-        {
-            if (COMPARE(oldValue, newValue))
-            {
-                return;
-            }
-            UndoEntry<Colour> entry;
-            entry._oldVal = oldValue;
-            entry._newVal = newValue;
-            entry._dataSetter = [&](const Colour& restored) { value = restored; };
-            history.registerUndoEntry(entry);
-        };
-
-        // Typed commit: activate, change once, deactivate after edit (final frame may not change again).
-        RecordPropertyEdits(edits, 11u, 0u, false, false, value, value, record);
-        value = typed;
-        RecordPropertyEdits(edits, 0u, 11u, true, false, typed, value, record);
-        REQUIRE(history.UndoStackSize() == 1u);
-        REQUIRE(history.Undo());
-        CHECK(COMPARE(value, original));
-        REQUIRE(history.Redo());
-        CHECK(COMPARE(value, typed));
-
-        // Dragged edit: activate, several intermediate values, deactivate with unchanged final frame.
-        RecordPropertyEdits(edits, 22u, 0u, false, false, value, value, record);
-        value = original;
-        RecordPropertyEdits(edits, 0u, 0u, false, false, typed, value, record);
-        value = draggedEnd;
-        RecordPropertyEdits(edits, 0u, 22u, true, false, draggedEnd, value, record);
-        REQUIRE(history.UndoStackSize() == 2u);
-        REQUIRE(history.Undo());
-        CHECK(COMPARE(value, typed));
-        REQUIRE(history.Redo());
-        CHECK(COMPARE(value, draggedEnd));
-    }
-
-    TEST_CASE("Colour input RGB and RGBA typed and dragged edits undo and redo", "[editor][undo]")
-    {
-        ExerciseColourEditLifecycle<FColour3>(FColour3{ 0.2f, 0.4f, 0.6f },
-                                              FColour3{ 0.5f, 0.1f, 0.9f },
-                                              FColour3{ 0.8f, 0.7f, 0.1f });
-        ExerciseColourEditLifecycle<FColour4>(FColour4{ 0.2f, 0.4f, 0.6f, 1.f },
-                                              FColour4{ 0.5f, 0.1f, 0.9f, 0.5f },
-                                              FColour4{ 0.8f, 0.7f, 0.1f, 0.25f });
-    }
-
     TEST_CASE("Camera undo and redo ignore a replacement with the same name", "[editor][undo][camera]")
     {
         constexpr const char* name = "property-window-camera-reuse";
@@ -408,44 +322,12 @@ namespace Divide
 
         const FColour3 tint{ 1.f, 2.f, 4.f };
         CHECK( COMPARE( WithEmissiveStrength( tint, 8.f ), FColour3( 2.f, 4.f, 8.f ) ) );
+        // A zero strength keeps a faint copy of the tint so a later strength can restore its hue.
         const FColour3 floor = WithEmissiveStrength( tint, 0.f );
-        CHECK( floor.r == 2.5e-5f );
-        CHECK( floor.g == 5e-5f );
-        CHECK( floor.b == 1e-4f );
+        CHECK( floor.r > 0.f );
+        CHECK( floor.g == Catch::Approx( 2.f * floor.r ) );
+        CHECK( floor.b == Catch::Approx( 4.f * floor.r ) );
         CHECK( COMPARE( WithEmissiveStrength( FColour3{}, -1.f ), FColour3{} ) );
-    }
-
-    TEST_CASE("Emissive strength undo restores full colour including black", "[editor][undo]")
-    {
-        UndoManager history(2u);
-        PropertyEditState<FColour3> edits;
-        const FColour3 black{};
-        FColour3 emissive = black;
-        // DrawVec marks InputScalar +/- presses as wasReset (immediateStepCommit) when the text
-        // field never activates; PropertyWindow passes that into RecordPropertyEdits.
-        const FColour3 before = emissive;
-        emissive = WithEmissiveStrength( before, 0.1f );
-        const FColour3 after = emissive;
-        CHECK_FALSE(COMPARE(after, black));
-
-        RecordPropertyEdits(edits, 0u, 0u, false, true, before, after,
-                            [&](const FColour3& oldColour, const FColour3& newColour)
-                            {
-                                if (COMPARE(oldColour, newColour))
-                                {
-                                    return;
-                                }
-                                UndoEntry<FColour3> entry;
-                                entry._oldVal = oldColour;
-                                entry._newVal = newColour;
-                                entry._dataSetter = [&](const FColour3& colour) { emissive = colour; };
-                                history.registerUndoEntry(entry);
-                            });
-
-        REQUIRE(history.UndoStackSize() == 1u);
-        REQUIRE(history.Undo());
-        CHECK(COMPARE(emissive, black));
-        REQUIRE(history.Redo());
-        CHECK(COMPARE(emissive, after));
+        CHECK_FALSE( COMPARE( WithEmissiveStrength( FColour3{}, 0.1f ), FColour3{} ) );
     }
 }

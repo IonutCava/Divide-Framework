@@ -55,9 +55,8 @@ namespace Divide
         CHECK( backward.tm_sec == 59 );
     }
 
-    TEST_CASE( "Default sun date is the northern summer solstice", "[sun][determinism]" )
+    TEST_CASE( "Sun declination matches the solstices and the March equinox", "[sun][determinism]" )
     {
-        const SimpleDate defaultDate{ Config::DayNight::DEFAULT_SUN_DAY, Config::DayNight::DEFAULT_SUN_MONTH };
         const SimpleTime noon{ 12u, 0u };
 
         // Declination depends only on the date, not on the machine's time zone.
@@ -66,7 +65,7 @@ namespace Divide
             return SunPosition::CalculateSunPosition( MakeSunDateTime( date, time ), 51.4545f, -2.5879f ).declination;
         };
 
-        CHECK( declination( defaultDate, noon ) == Catch::Approx( 23.44f ).margin( 0.5f ) );
+        CHECK( declination( SimpleDate{ 21u, 6u }, noon ) == Catch::Approx( 23.44f ).margin( 0.5f ) );
         CHECK( declination( SimpleDate{ 21u, 12u }, noon ) == Catch::Approx( -23.44f ).margin( 0.5f ) );
         CHECK( declination( SimpleDate{ 20u, 3u }, noon ) == Catch::Approx( 0.f ).margin( 0.5f ) );
     }

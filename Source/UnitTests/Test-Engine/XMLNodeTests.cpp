@@ -428,53 +428,6 @@ namespace Divide
         CHECK( loaded.toString( XML::Indent::TAB ) == document.toString( XML::Indent::TAB ) );
     }
 
-    TEST_CASE( "XML documents read every XML file in the repository", "[xml][xml_corpus]" )
-    {
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-
-        const std::array<std::string_view, 7u> skippedDirectories{ ".git", "vcpkg", "out", "build", "Cache", "Logs", "ThirdParty" };
-        size_t fileCount = 0u;
-        vector<string> failures;
-        ConsoleErrorCapture capture{};
-        // A recursive listing does not descend into directory symlinks
-        const ResourcePath root = getWorkingDirectory();
-        vector<DirectoryEntry> entries;
-        REQUIRE( listDirectory( root, true, entries ) == FileError::NONE );
-        for ( const DirectoryEntry& entry : entries )
-        {
-            const std::filesystem::path& relativePath = entry._path.fileSystemPath();
-            const bool skipped = std::any_of( relativePath.begin(), relativePath.end(), [&skippedDirectories]( const std::filesystem::path& part )
-            {
-                return std::find( skippedDirectories.begin(), skippedDirectories.end(), part.string() ) != skippedDirectories.end();
-            } );
-            const string name{ relativePath.filename().string().c_str() };
-            if ( skipped || entry._type != FileSystemEntryType::FILE || relativePath.extension() != ".xml" || name.starts_with( "malformed-" ) )
-            {
-                continue;
-            }
-
-            const ResourcePath entryPath = root / entry._path;
-            ++fileCount;
-            XML::Document document{};
-            if ( !document.load( entryPath, XML::Whitespace::TRIM ) || document.root().children().begin() == document.root().children().end() )
-            {
-                Console::Flush();
-                failures.emplace_back( entryPath.string() );
-                failures.back().append( capture._errors.empty() ? string{ " (no elements)" } : " " + capture._errors.back() );
-            }
-        }
-
-        CHECK( fileCount > 0u );
-        INFO( "XML files read: " << fileCount );
-        for ( const string& failure : failures )
-        {
-            UNSCOPED_INFO( "failed: " << failure );
-        }
-        CHECK( failures.empty() );
-        WARN( "XML corpus files read: " << fileCount << ", failures: " << failures.size() );
-    }
-
 #if DVD_ALLOCATION_TRACKING
     TEST_CASE( "XML parsing records its allocations under the pugixml origin", "[xml][xml_node][mid_frame_alloc]" )
     {

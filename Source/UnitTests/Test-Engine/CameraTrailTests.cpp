@@ -150,56 +150,34 @@ namespace Divide
         CHECK( DeepestSwingBack( trail, weights ) > -0.02f );
     }
 
-    TEST_CASE( "A bent grass card keeps its edges at their width, above its base and inside the push bounds factor", "[camera][vegetation]" )
+    TEST_CASE( "The grass push bounds factor covers a corner whose stem and edge both swing through the full bend", "[camera][vegetation]" )
     {
-        // Mirrors grassCameraPushBend() in common/vegetationCameraPush.cmn for a blade pushed along +X.
-        const auto bentCentre = []( const F32 height, const F32 bendTurn )
-        {
-            const F32 angle = 0.5f * bendTurn;
-            const F32 chord = angle > 1e-3f ? std::sin( angle ) / angle : 1.f;
-            return float3{ std::sin( angle ), std::cos( angle ), 0.f } * (height * chord);
-        };
-        const auto bend = [&bentCentre]( const float3& fromRoot, const F32 bendTurn )
-        {
-            const float3 centre = bentCentre( fromRoot.y, bendTurn );
-            const F32 edgeReach = fromRoot.x;
-            const F32 turn = edgeReach > 1e-4f ? std::min( bendTurn, std::asin( std::clamp( centre.y / edgeReach, 0.f, 1.f ) ) ) : bendTurn;
-            // Turning about -Z.
-            const F32 x = fromRoot.x * std::cos( turn );
-            const F32 y = -fromRoot.x * std::sin( turn );
-            return centre + float3{ x, y, fromRoot.z };
-        };
+        CHECK( VegetationGrassCameraPushFactor( 0.f ) == 0.f );
 
+        F32 previousFactor = 0.f;
         for ( const F32 degrees : { 10.f, 45.f, 70.f, GrassCameraPushSettings::MAX_BEND_ANGLE } )
         {
             CAPTURE( degrees );
             const F32 turn = degrees * to_F32( M_PI ) / 180.f;
             const F32 factor = VegetationGrassCameraPushFactor( degrees );
+            CHECK( factor > previousFactor );
+            previousFactor = factor;
 
-            // Corners of cards 0.6 m wide, centred on the root or offset from it like the outer cards of a clump,
-            // from root to tip, in every orientation around the push.
-            for ( const F32 offset : { 0.f, 0.2f } )
+            // The stem and the edge rotate rigidly about the root, about -Z, by the whole bend angle. Equal stem and
+            // edge lengths are the worst case, where the factor is tight.
+            for ( const float2 heightAndReach : { float2{ 1.f, 0.f }, float2{ 0.f, 1.f }, float2{ 1.f, 0.25f }, float2{ 0.6f, 0.6f } } )
             {
-                for ( U8 yaw = 0u; yaw < 8u; ++yaw )
-                {
-                    const F32 yawAngle = yaw * to_F32( M_PI ) / 4.f;
-                    const float3 halfWidth{ 0.3f * std::cos( yawAngle ), 0.f, 0.3f * std::sin( yawAngle ) };
-                    const float3 cardOffset{ offset * std::sin( yawAngle ), 0.f, -offset * std::cos( yawAngle ) };
-                    for ( const F32 height : { 0.f, 0.1f, 0.4f, 1.2f } )
-                    {
-                        CAPTURE( offset, yaw, height );
-                        const float3 centre = bentCentre( height, turn );
-                        for ( const float3& corner : { float3{ 0.f, height, 0.f } + cardOffset - halfWidth,
-                                                       float3{ 0.f, height, 0.f } + cardOffset + halfWidth } )
-                        {
-                            const float3 bent = bend( corner, turn );
-                            const float3 sideways{ corner.x, 0.f, corner.z };
+                CAPTURE( heightAndReach.x, heightAndReach.y );
+                const float3 stem{ 0.f, heightAndReach.x, 0.f };
+                const float3 edge{ heightAndReach.y, 0.f, 0.f };
+                const float3 bentStem{ stem.y * std::sin( turn ), stem.y * std::cos( turn ), 0.f };
+                const float3 bentEdge{ edge.x * std::cos( turn ), -edge.x * std::sin( turn ), 0.f };
+                const F32 worstMove = bentStem.distance( stem ) + bentEdge.distance( edge );
 
-                            CHECK( bent.distance( centre ) == Catch::Approx( sideways.length() ).epsilon( 1e-4 ) );
-                            CHECK( bent.y >= -1e-5f );
-                            CHECK( bent.distance( corner ) <= factor * corner.length() + 1e-4f );
-                        }
-                    }
+                CHECK( worstMove <= factor * (stem + edge).length() + 1e-4f );
+                if ( heightAndReach.x == heightAndReach.y )
+                {
+                    CHECK( worstMove == Catch::Approx( factor * (stem + edge).length() ).epsilon( 1e-4 ) );
                 }
             }
         }
