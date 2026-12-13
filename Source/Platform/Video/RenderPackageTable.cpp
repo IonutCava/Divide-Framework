@@ -12,8 +12,8 @@ namespace Divide
                             to_U64( to_base( stagePass._variant ) ) << 32u |
                             to_U64( to_base( stagePass._pass ) ) << 40u;
 
-            // Fibonacci hashing: the high bits of the product mix every key field.
-            return to_U32( (key * 0x9E3779B97F4A7C15ull) >> 32u ) & (capacity - 1u);
+            // Fibonacci hashing: only the top bits of the product depend on every key bit, so the slot comes from those.
+            return to_U32( (key * 0x9E3779B97F4A7C15ull) >> (64 - std::countr_zero( capacity )) );
         }
     } // namespace
 

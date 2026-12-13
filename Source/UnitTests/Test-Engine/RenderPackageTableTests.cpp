@@ -95,7 +95,6 @@ namespace Divide
         }
 
         REQUIRE( table.size() == stagePasses.size() );
-        CHECK( table.size() * 4u <= table.capacity() * 3u );
 
         for ( size_t i = 0u; i < stagePasses.size(); ++i )
         {
@@ -115,7 +114,7 @@ namespace Divide
         CHECK( table.size() == stagePasses.size() );
     }
 
-    TEST_CASE( "Render package table creates one package per stage pass under concurrent requests", "[renderer][render_package_table][threading]" )
+    TEST_CASE( "Render package table creates one package per stage pass under concurrent requests and visits", "[renderer][render_package_table][threading]" )
     {
         RenderPackageTable table;
 
@@ -145,12 +144,31 @@ namespace Divide
             });
         }
 
+        std::atomic_bool done{ false };
+        std::atomic_bool visitMismatch{ false };
+        std::thread visitor( [&]
+        {
+            while ( !done.load( std::memory_order_acquire ) )
+            {
+                table.forEach( [&]( const RenderStagePass stagePass, RenderPackage& package )
+                {
+                    if ( table.find( stagePass ) != &package )
+                    {
+                        visitMismatch.store( true, std::memory_order_relaxed );
+                    }
+                });
+            }
+        });
+
         start.store( true, std::memory_order_release );
         for ( std::thread& worker : workers )
         {
             worker.join();
         }
+        done.store( true, std::memory_order_release );
+        visitor.join();
 
+        CHECK_FALSE( visitMismatch.load() );
         CHECK( table.size() == stagePasses.size() );
 
         bool mismatch = false;

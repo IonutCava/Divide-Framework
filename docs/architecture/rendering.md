@@ -555,10 +555,13 @@ contract:
 - The ECS component arena (`ECS_GLOBAL_MEMORY_CAPACITY` in
   `Source/ThirdParty/EntityComponentSystem/include/ECS/Memory/ECSMM.h`) is 128 MB
   and is shared by every entity and component. A renderable node takes about
-  4.4 KB of it in Debug: the `SceneGraphNode` (1,104 bytes), its
-  `RenderingComponent` (1,552 bytes, see [Render package storage](#render-package-storage)),
-  `TransformComponent` (992 bytes) and `BoundsComponent` (704 bytes). That bounds a
-  scene at roughly 30,000 renderable nodes, an estimate that no scene has tested yet.
+  4.4 KB of it in a Windows Debug build before any optional component: the
+  `SceneGraphNode` (1,104 bytes), its `RenderingComponent` (1,552 bytes, see
+  [Render package storage](#render-package-storage)), `TransformComponent`
+  (992 bytes) and `BoundsComponent` (704 bytes). Nodes loaded from scene XML also
+  get a `NetworkingComponent`, and primitives a `RigidBodyComponent`, so a scene
+  fits fewer than the roughly 30,000 renderable nodes those four alone allow. No
+  scene has tested that bound yet.
   Before the render package table a `RenderingComponent` alone took 15,920 bytes,
   which capped a scene near 8,000 renderable nodes; with the arena raised locally to
   512 MB, a 10,648 box scene rendered 9,923 display bin items without error.
@@ -585,7 +588,8 @@ first request.
 - `forEach` visits every package with its stage pass, and both
   `RenderingComponent::clearDrawPackages` overloads use it. A package created
   while a visit runs may be skipped; it starts out cleared.
-- Memory: 24 bytes inside the component. Each slot is 16 bytes; the first array
+- Memory: 24 bytes inside the component with the Windows `std::shared_mutex`
+  (8 bytes); standard libraries with a larger mutex add the difference. Each slot is 16 bytes; the first array
   has 8 slots, and current plus retired arrays stay below 86 bytes of slots per
   package right after a doubling. Each `RenderPackage` (1,888 bytes) is its own
   allocation, as before. The dense table this replaced held all 360 stage pass
@@ -597,7 +601,9 @@ first request.
 
 `Source/UnitTests/Test-Engine/RenderPackageTableTests.cpp` covers the empty
 table, keying by every stage pass field, stable addresses while the table grows,
-and concurrent creation returning one package per stage pass.
+and concurrent creation returning one package per stage pass while `forEach`
+visits run. It does not prove
+the memory ordering: x64 would pass it with relaxed stores.
 
 ## View pass order and transparency
 
