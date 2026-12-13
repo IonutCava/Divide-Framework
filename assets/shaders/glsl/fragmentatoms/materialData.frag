@@ -37,16 +37,16 @@ struct PBRMaterial
 #endif //!NO_FOG
 #else//!MAIN_DISPLAY_PASS
 #if !defined(PRE_PASS)
-#if defined(MSAA_SCREEN_TARGET)
-DESCRIPTOR_SET_RESOURCE(PER_PASS, 0) uniform sampler2DMS texSceneNormals;
-#else//MSAA_SCREEN_TARGET
 DESCRIPTOR_SET_RESOURCE(PER_PASS, 0) uniform sampler2D texSceneNormals;
-#endif //MSAA_SCREEN_TARGET
 #endif //PRE_PASS
 #endif //!MAIN_DISPLAY_PASS
 
 #include "utility.frag"
 #include "texturing.frag"
+
+#if defined(USE_SPECULAR_AA)
+#include "pbrTerms.cmn"
+#endif //USE_SPECULAR_AA
 
 #if defined(COMPUTE_TBN)
 #include "bumpMapping.frag"
@@ -57,12 +57,7 @@ DESCRIPTOR_SET_RESOURCE(PER_PASS, 4) uniform sampler2D texSSAO;
 #endif //NO_SSAO
 
 #if !defined(PRE_PASS)
-
-#if defined(MSAA_SCREEN_TARGET)
-#define sampleTexSceneNormals() texelFetch(texSceneNormals, ivec2(gl_FragCoord.xy), gl_SampleID)
-#else  //MSAA_SCREEN_TARGET
 #define sampleTexSceneNormals() SampleScreenTexture(texSceneNormals)
-#endif //MSAA_SCREEN_TARGET
 #endif //!PRE_PASS
 
 #if defined(USE_CUSTOM_TEXTURE_OMR)
@@ -71,19 +66,21 @@ void getTextureOMR(in bool usePacked, in vec3 uv, in uvec3 texOps, inout vec3 OM
 #if defined(NO_OMR_TEX)
 #define getTextureOMR(usePacked, uv, texOps, OMR)
 #else //NO_OMR_TEX
+// A packed texture uses the glTF metallic-roughness layout: G = roughness and B = metallic, each scaling the material factor.
+// Occlusion always comes from the red channel of the occlusion slot, which may hold the same image.
 void getTextureOMR(in bool usePacked, in vec3 uv, in uvec3 texOps, inout vec3 OMR) {
+#if !defined(NO_OCCLUSION_TEX) && defined(USE_OCCLUSION_TEXTURE)
+    if (texOps.x != TEX_NONE) {
+        OMR.r = texture(texOcclusion, uv).r;
+    }
+#endif //!NO_OCCLUSION_TEX && USE_OCCLUSION_TEXTURE
 #if defined(USE_METALNESS_TEXTURE)
     if (usePacked) {
-        OMR = texture(texMetalness, uv).rgb;
+        OMR.gb *= texture(texMetalness, uv).bg;
     }
     else 
 #endif //USE_METALNESS_TEXTURE
     {
-#if !defined(NO_OCCLUSION_TEX) && defined(USE_OCCLUSION_TEXTURE)
-        if (texOps.x != TEX_NONE) {
-            OMR.r = texture(texOcclusion, uv).r;
-        }
-#endif //!NO_OCCLUSION_TEX && USE_OCCLUSION_TEXTURE
 #if !defined(NO_METALNESS_TEX) && defined(USE_METALNESS_TEXTURE)
         if (texOps.y != TEX_NONE) {
             OMR.g = texture(texMetalness, uv).r;
@@ -147,9 +144,10 @@ vec3 getEmissiveColour(in NodeMaterialData matData, in vec3 uv);
 vec3 getEmissiveColour(in NodeMaterialData matData, in vec3 uv) {
 #if defined(USE_EMISSIVE_TEXTURE)
     const uint texOp = dvd_TexOpEmissive(matData);
-    if (texOp != TEX_NONE) 
+    if (texOp != TEX_NONE)
     {
-        return texture(texEmissive, uv).rgb;
+        // The emissive colour is the factor of the texture, as in glTF. It may exceed one to make the texture bloom.
+        return texture(texEmissive, uv).rgb * dvd_EmissiveColour(matData);
     }
 #endif //USE_EMISSIVE_TEXTURE
 
@@ -167,7 +165,27 @@ float SpecularToRoughness(in vec3 specular, in float power) {
     return mix(1.f, roughnessFactor * roughnessFactor, luminance);
 }
 
-float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVariation) {
+#if defined(USE_SPECULAR_AA)
+// Uses the interpolated vertex normal: the derivatives of a normal map change from pixel to pixel and show up as noise.
+// Call before any conditional discard: GLSL makes derivatives undefined after a nonuniform discard.
+float vertexNormalDerivativesSq()
+{
+    const vec3 normalWV = normalize(VAR._normalWV);
+    const vec3 dNdx = dFdx(normalWV);
+    const vec3 dNdy = dFdy(normalWV);
+    return dot(dNdx, dNdx) + dot(dNdy, dNdy);
+}
+
+float applySpecularAA(in float roughness, in float normalDerivativesSq)
+{
+    return FilterRoughness(roughness, normalDerivativesSq);
+}
+#else //USE_SPECULAR_AA
+#define vertexNormalDerivativesSq() 0.f
+#define applySpecularAA(roughness, normalDerivativesSq) roughness
+#endif //USE_SPECULAR_AA
+
+float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVariation, in float normalDerivativesSq) {
     float roughness = 0.f;
 
 #if defined(SHADING_MODE_BLINN_PHONG)
@@ -180,10 +198,10 @@ float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVaria
     roughness = mix(OMR.b, 1.f, normalVariation);
 #endif //SHADING_MODE_BLINN_PHONG
 
-    return roughness;
+    return applySpecularAA(roughness, normalDerivativesSq);
 }
 
-PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, in vec2 uv, in vec3 N, in float nDotV) {
+PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, in vec2 uv, in vec3 N, in float nDotV, in float normalDerivativesSq) {
     PBRMaterial material;
     material._emissive = getEmissiveColour(matData, vec3(uv, 0));
     material._specular = getSpecular(matData, vec3(uv, 0));
@@ -197,9 +215,9 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     material._roughness = sampleTexSceneNormals().b;
 #else
 #if defined(SHADING_MODE_BLINN_PHONG)
-    material._roughness = SpecularToRoughness(material._specular.rgb, material._specular.a);
+    material._roughness = applySpecularAA(SpecularToRoughness(material._specular.rgb, material._specular.a), normalDerivativesSq);
 #else //SHADING_MODE_BLINN_PHONG
-    material._roughness = OMR.b;
+    material._roughness = applySpecularAA(OMR.b, normalDerivativesSq);
 #endif //SHADING_MODE_BLINN_PHONG
 #endif
 
@@ -225,28 +243,6 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
 #else //ENABLE_TBN
 #define getTBNWV() mat3(WORLD_X_AXIS, WORLD_Z_AXIS, WORLD_Y_AXIS)
 #endif //ENABLE_TBN
-
-#if !defined(PRE_PASS)
-// Reduce specular aliasing by producing a modified roughness value
-// Tokuyoshi et al. 2019. Improved Geometric Specular Antialiasing.
-// http://www.jp.square-enix.com/tech/library/pdf/ImprovedGeometricSpecularAA.pdf
-float specularAntiAliasing(in vec3 N, in float a) {
-    // normal-based isotropic filtering
-    // this is originally meant for deferred rendering but is a bit simpler to implement than the forward version
-    // saves us from calculating uv offsets and sampling textures for every light
-
-     // squared std dev of pixel filter kernel (in pixels)
-    #define SIGMA2 0.25f
-    // clamping threshold
-    #define KAPPA  0.18f
-
-    const vec3 dndu = dFdx(N);
-    const vec3 dndv = dFdy(N);
-    const float variance = SIGMA2 * (dot(dndu, dndu) + dot(dndv, dndv));
-    const float kernelRoughness2 = min(2.f * variance, KAPPA);
-    return Saturate(a + kernelRoughness2);
-}
-#endif //!PRE_PASS
 
 vec4 getTextureColour(in NodeMaterialData data, in vec3 uv) {
     vec4 colour = dvd_BaseColour(data);

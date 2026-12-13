@@ -291,7 +291,7 @@ namespace Divide
 
         constexpr U8 s_uniformsStartOffset = 14u;
         /// Bump when preprocessing or compilation changes meaning, so every run after the change starts a new cache folder
-        constexpr U32 s_shaderCacheVersion = 1u;
+        constexpr U32 s_shaderCacheVersion = 2u;
     }
 
     ResourcePath ShaderCache::BackendDirectory( const RenderAPI api )
@@ -994,7 +994,7 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#define SKY_LIGHT_LAYER_IDX " + Util::to_string( SceneEnvironmentProbePool::SkyProbeLayerIndex() ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_LIGHTS_PER_CLUSTER " + Util::to_string( config.rendering.numLightsPerCluster ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define REFLECTION_PROBE_RESOLUTION " + Util::to_string( reflectionProbeRes ) );
-        AppendToShaderHeader( ShaderType::COUNT, "#define REFLECTION_PROBE_MIP_COUNT " + Util::to_string( to_U32( std::log2( reflectionProbeRes ) ) ) );
+        AppendToShaderHeader( ShaderType::COUNT, "#define REFLECTION_PROBE_MIP_COUNT " + Util::to_string( SceneEnvironmentProbePool::RoughnessMipCount( reflectionProbeRes ) ) );
 
         AppendResourceBindingSlots( renderingAPI == RenderAPI::OpenGL );
 
@@ -1064,6 +1064,8 @@ namespace Divide
         AppendToShaderHeader( ShaderType::VERTEX, "#define ATTRIB_GENERIC " + Util::to_string( to_base( AttribLocation::GENERIC ) ) );
         AppendToShaderHeader( ShaderType::COUNT,  "#define ATTRIB_FREE_START 12" );
         AppendToShaderHeader( ShaderType::FRAGMENT, "#define MAX_SHININESS " + Util::to_string( Material::MAX_SHININESS ) );
+        AppendToShaderHeader( ShaderType::FRAGMENT, "#define SPECULAR_AA_PIXEL_VARIANCE " + Util::to_string( Config::SPECULAR_AA_PIXEL_VARIANCE ) );
+        AppendToShaderHeader( ShaderType::FRAGMENT, "#define SPECULAR_AA_MAX_KERNEL " + Util::to_string( Config::SPECULAR_AA_MAX_KERNEL ) );
 
         const string interfaceLocationString = "layout(location = 0) ";
 

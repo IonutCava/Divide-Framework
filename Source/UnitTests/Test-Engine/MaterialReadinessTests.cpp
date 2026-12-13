@@ -49,6 +49,24 @@ namespace Divide
         CHECK(material.coverageRevision() > revision);
     }
 
+    TEST_CASE( "A colour metalness map without a roughness map is read as packed metallic-roughness", "[materials][texture]" )
+    {
+        // A glTF metallic-roughness image reports colour channels both as a source image and as its DDS cache copy
+        for ( const GFXImageFormat format : { GFXImageFormat::RGB, GFXImageFormat::RGBA, GFXImageFormat::BC1, GFXImageFormat::BC1a, GFXImageFormat::BC3, GFXImageFormat::BC7 } )
+        {
+            CHECK( Material::Properties::UsesPackedMetallicRoughness( NumChannels( format ), false ) );
+            // A separate roughness map means the metalness map is not packed, whatever block format the cache stored it in
+            CHECK_FALSE( Material::Properties::UsesPackedMetallicRoughness( NumChannels( format ), true ) );
+        }
+
+        for ( const GFXImageFormat format : { GFXImageFormat::RED, GFXImageFormat::RG, GFXImageFormat::BC4u, GFXImageFormat::BC5u } )
+        {
+            CHECK_FALSE( Material::Properties::UsesPackedMetallicRoughness( NumChannels( format ), false ) );
+        }
+
+        CHECK_FALSE( Material::Properties::UsesPackedMetallicRoughness( U8_ZERO, false ) );
+    }
+
     TEST_CASE("Material shader defines toggle once and request a shader rebuild", "[materials][shader]")
     {
         Material material{ResourceDescriptor<Material>{"shader-define-toggle-test"}};
@@ -138,6 +156,11 @@ namespace Divide
         [[nodiscard]] static bool AlphaToCoverageTarget( const RenderStagePass pass, const Configuration& config )
         {
             return Material::AlphaToCoverageTarget( pass, config );
+        }
+
+        [[nodiscard]] static bool ComputesRoughness( const RenderStagePass pass, const bool alphaTested )
+        {
+            return Material::ComputesRoughness( pass, alphaTested );
         }
 
         [[nodiscard]] static DescriptorSet& CachedMainDescriptor( Material& material )
@@ -827,6 +850,76 @@ namespace Divide
         legacyMaterial.appendChild( "version" ).setValue( savedMaterial.child( "version" ).value<size_t>( 0u ) );
         loaded.loadFromXML( legacyMaterial );
         CHECK( loaded.properties().overrides().alphaTested() );
+    }
+
+    TEST_CASE( "Specular anti-aliasing is opt-in, rebuilds the shader when toggled and survives XML round trips", "[materials][shader]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "specular-aa-test" } };
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        const auto needsNewShader = [&material]()
+        {
+            return ( material.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u;
+        };
+
+        CHECK_FALSE( material.properties().specularAntiAliasing() );
+
+        material.properties().specularAntiAliasing( true );
+        CHECK( needsNewShader() );
+        material.properties().specularAntiAliasing( true );
+        CHECK_FALSE( needsNewShader() );
+
+        XML::Document tree;
+        const XML::Node savedMaterial = tree.root().appendChild( "Material" );
+        material.saveToXML( savedMaterial );
+        CHECK( savedMaterial.child( "specularAntiAliasing" ).value( false ) );
+
+        Material loaded{ ResourceDescriptor<Material>{ "specular-aa-load-test" } };
+        loaded.loadFromXML( savedMaterial );
+        CHECK( loaded.properties().specularAntiAliasing() );
+
+        // A file saved before the setting existed keeps whatever the material already had.
+        XML::Document legacy;
+        const XML::Node legacyMaterial = legacy.root().appendChild( "Material" );
+        legacyMaterial.appendChild( "version" ).setValue( savedMaterial.child( "version" ).value<size_t>( 0u ) );
+        loaded.loadFromXML( legacyMaterial );
+        CHECK( loaded.properties().specularAntiAliasing() );
+
+        material.properties().specularAntiAliasing( false );
+        CHECK( needsNewShader() );
+    }
+
+    TEST_CASE( "Specular anti-aliasing compiles into the passes that compute roughness", "[materials][shader]" )
+    {
+        for ( const bool alphaTested : { false, true } )
+        {
+            CAPTURE( alphaTested );
+            CHECK( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::PRE_PASS }, alphaTested ) );
+            for ( const RenderPassType pass : { RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
+            {
+                CAPTURE( pass );
+                CHECK( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, pass }, alphaTested ) );
+            }
+            for ( const RenderStage stage : { RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW } )
+            {
+                for ( const RenderPassType pass : { RenderPassType::MAIN_PASS, RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
+                {
+                    CAPTURE( stage, pass );
+                    CHECK( MaterialTestAccess::ComputesRoughness( { stage, pass }, alphaTested ) );
+                }
+                // Only the display pre-pass writes roughness to a G-buffer.
+                CAPTURE( stage );
+                CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { stage, RenderPassType::PRE_PASS }, alphaTested ) );
+            }
+            for ( const RenderPassType pass : { RenderPassType::PRE_PASS, RenderPassType::MAIN_PASS } )
+            {
+                CAPTURE( pass );
+                CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { RenderStage::SHADOW, pass }, alphaTested ) );
+            }
+        }
+        // The opaque display pass reads the roughness its pre-pass wrote. Alpha-tested geometry has no pre-pass.
+        CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, false ) );
+        CHECK( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, true ) );
     }
 
     TEST_CASE( "Material render states round-trip through indexed State elements", "[materials][xml]" )
