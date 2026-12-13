@@ -613,28 +613,8 @@ namespace Divide
 
         bool colourInput4( Editor& parent, EditorComponentField& field )
         {
-            if ( field._onUndoRedo )
-            {
-                return colourInputField<FColour4>( parent, field );
-            }
-            FColour4 val = field.get<FColour4>();
-            // Capture stable setter pieces by value: release-frame undo outlives this field.
-            const auto setter = [data = field._data, dataSetter = field._dataSetter, userData = field._userData]( const FColour4& col )
-            {
-                if ( dataSetter != nullptr )
-                {
-                    dataSetter( &col, userData );
-                    return true;
-                }
-                if ( data != nullptr )
-                {
-                    *static_cast<FColour4*>( data ) = col;
-                    return true;
-                }
-                return false;
-            };
-
-            return colourInput4( parent, field._name.c_str(), val, field._readOnly, setter );
+            // Always use the field path so _undoOwnerGUID reaches UndoEntry (component-owned materials, etc.).
+            return colourInputField<FColour4>( parent, field );
         }
 
         bool colourInput3( Editor& parent, EditorComponentField& field )

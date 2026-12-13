@@ -45,7 +45,7 @@ namespace Divide
 
         // Separate activate is used for stuff that does continuous value changes, e.g. colour selectors, but you only want to register the old val once
         template<typename T, bool SeparateActivate, typename Pred>
-        void RegisterUndo( Editor& editor, PushConstantType Type, const T& oldVal, const T& newVal, const char* name, Pred&& dataSetter )
+        void RegisterUndo( Editor& editor, PushConstantType Type, const T& oldVal, const T& newVal, const char* name, Pred&& dataSetter, const I64 ownerGUID = -1 )
         {
             UndoEntry<T> undo = {};
             if ( !SeparateActivate || ImGui::IsItemActivated() )
@@ -59,6 +59,7 @@ namespace Divide
                 undo._name = name;
                 undo._newVal = newVal;
                 undo._dataSetter = dataSetter;
+                undo._ownerGUID = ownerGUID;
                 editor.registerUndoEntry( undo );
             }
         }
@@ -1194,7 +1195,7 @@ namespace Divide
             case EditorComponentFieldType::MATERIAL:
             {
                 DIVIDE_ASSERT( !field._dataSetter, "Need direct access to memory" );
-                ret = processMaterial( field.getPtr<Material>(), field._readOnly, field._hexadecimal );
+                ret = processMaterial( field.getPtr<Material>(), field._readOnly, field._hexadecimal, field._undoOwnerGUID );
             }break;
             default:
             case EditorComponentFieldType::COUNT: break;
@@ -1359,7 +1360,7 @@ namespace Divide
         return ret;
     }
 
-    bool PropertyWindow::processMaterial( Material* material, bool readOnly, bool hex )
+    bool PropertyWindow::processMaterial( Material* material, bool readOnly, bool hex, const I64 undoOwnerGUID )
     {
         if ( material == nullptr )
         {
@@ -1540,7 +1541,7 @@ namespace Divide
                                                    {
                                                        stateBlock._colourWrite.b[i] = oldVal;
                                                        material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                                   } );
+                                                   }, undoOwnerGUID );
                         colourWrite.b[i] = val ? 1 : 0;
                         stateBlock._colourWrite = colourWrite;
                         changed = true;
@@ -1558,6 +1559,7 @@ namespace Divide
                 tempField._readOnly = readOnly;
                 tempField._data = &zBias;
                 tempField._range = { 0.0f, 1000.0f };
+                tempField._undoOwnerGUID = undoOwnerGUID;
                 const RenderStagePass tempPass = currentStagePass;
                 F32* zBiasPtr = &zBias;
                 tempField._dataSetter = [material, tempPass, zBiasPtr]( const void* data, [[maybe_unused]] void* user_data)
@@ -1590,6 +1592,7 @@ namespace Divide
                 tempField._readOnly = readOnly;
                 tempField._data = &zUnits;
                 tempField._range = { 0.0f, 65536.0f };
+                tempField._undoOwnerGUID = undoOwnerGUID;
                 const RenderStagePass tempPass = currentStagePass;
                 F32* zUnitsPtr = &zUnits;
                 tempField._dataSetter = [material, tempPass, zUnitsPtr]( const void* data, [[maybe_unused]] void* user_data)
@@ -1633,6 +1636,7 @@ namespace Divide
                             cullUndo._name = "Cull Mode";
                             cullUndo._oldVal = to_I32( cMode );
                             cullUndo._newVal = to_I32( mode );
+                            cullUndo._ownerGUID = undoOwnerGUID;
                             const RenderStagePass tempPass = currentStagePass;
                             cullUndo._dataSetter = [material, stateBlock, tempPass]( const I32& data ) mutable
                             {
@@ -1670,6 +1674,7 @@ namespace Divide
                             fillUndo._name = "Fill Mode";
                             fillUndo._oldVal = to_I32( fMode );
                             fillUndo._newVal = to_I32( mode );
+                            fillUndo._ownerGUID = undoOwnerGUID;
                             const RenderStagePass tempPass = currentStagePass;
                             fillUndo._dataSetter = [material, stateBlock, tempPass]( const I32& data ) mutable
                             {
@@ -1700,7 +1705,7 @@ namespace Divide
                                           {
                                               stateBlock._stencilMask = oldVal;
                                               material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                          } );
+                                          }, undoOwnerGUID );
 
                 stateBlock._stencilMask = stencilReadMask;
                 changed = true;
@@ -1713,7 +1718,7 @@ namespace Divide
                                           {
                                               stateBlock._stencilWriteMask = oldVal;
                                               material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                          } );
+                                          }, undoOwnerGUID );
 
                 stateBlock._stencilWriteMask = stencilWriteMask;
                 changed = true;
@@ -1734,6 +1739,7 @@ namespace Divide
                             depthUndo._name = "Depth function";
                             depthUndo._oldVal = to_I32( stateBlock._zFunc );
                             depthUndo._newVal = to_I32( func );
+                            depthUndo._ownerGUID = undoOwnerGUID;
                             const RenderStagePass tempPass = currentStagePass;
                             depthUndo._dataSetter = [material, stateBlock, tempPass]( const I32& data ) mutable
                             {
@@ -1769,7 +1775,7 @@ namespace Divide
                                           {
                                               stateBlock._stencilRef = oldVal;
                                               material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                          } );
+                                          }, undoOwnerGUID );
                 stencilDirty = true;
             }
 
@@ -1789,6 +1795,7 @@ namespace Divide
                             stencilUndo._name = "Stencil fail op";
                             stencilUndo._oldVal = to_I32( sFailOp );
                             stencilUndo._newVal = to_I32( op );
+                            stencilUndo._ownerGUID = undoOwnerGUID;
                             const RenderStagePass tempPass = currentStagePass;
                             stencilUndo._dataSetter = [material, stateBlock, tempPass]( const I32& data ) mutable
                             {
@@ -1824,6 +1831,7 @@ namespace Divide
                             stencilUndo._name = "Stencil depth fail op";
                             stencilUndo._oldVal = to_I32( sZFailOp );
                             stencilUndo._newVal = to_I32( op );
+                            stencilUndo._ownerGUID = undoOwnerGUID;
                             const RenderStagePass tempPass = currentStagePass;
                             stencilUndo._dataSetter = [material, stateBlock, tempPass]( const I32& data ) mutable
                             {
@@ -1860,6 +1868,7 @@ namespace Divide
                             stencilUndo._name = "Stencil pass op";
                             stencilUndo._oldVal = to_I32( sPassOp );
                             stencilUndo._newVal = to_I32( op );
+                            stencilUndo._ownerGUID = undoOwnerGUID;
                             const RenderStagePass tempPass = currentStagePass;
                             stencilUndo._dataSetter = [material, stateBlock, tempPass]( const I32& data ) mutable
                             {
@@ -1896,6 +1905,7 @@ namespace Divide
                             stencilUndo._name = "Stencil function";
                             stencilUndo._oldVal = to_I32( sFunc );
                             stencilUndo._newVal = to_I32( mode );
+                            stencilUndo._ownerGUID = undoOwnerGUID;
                             const RenderStagePass tempPass = currentStagePass;
                             stencilUndo._dataSetter = [material, stateBlock, tempPass]( const I32& data ) mutable
                             {
@@ -1924,7 +1934,7 @@ namespace Divide
                                            {
                                                stateBlock._frontFaceCCW = oldVal;
                                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                           } );
+                                           }, undoOwnerGUID );
 
                 stateBlock._frontFaceCCW = frontFaceCCW;
                 changed = true;
@@ -1938,7 +1948,7 @@ namespace Divide
                                            {
                                                stateBlock._scissorTestEnabled = oldVal;
                                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                           } );
+                                           }, undoOwnerGUID );
 
                 stateBlock._scissorTestEnabled = scissorEnabled;
                 changed = true;
@@ -1952,7 +1962,7 @@ namespace Divide
                                            {
                                                stateBlock._depthTestEnabled = oldVal;
                                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                           } );
+                                           }, undoOwnerGUID );
 
                 stateBlock._depthTestEnabled = depthTestEnabled;
                 changed = true;
@@ -1966,7 +1976,7 @@ namespace Divide
                                            {
                                                stateBlock._depthWriteEnabled = oldVal;
                                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                           } );
+                                           }, undoOwnerGUID );
 
                 stateBlock._depthWriteEnabled = depthWriteEnabled;
                 changed = true;
@@ -1979,7 +1989,7 @@ namespace Divide
                                            {
                                                stateBlock._stencilEnabled = oldVal;
                                                material->setRenderStateBlock( stateBlock, tempPass._stage, tempPass._passType, tempPass._variant );
-                                           } );
+                                           }, undoOwnerGUID );
 
                 stencilDirty = true;
             }
@@ -2031,6 +2041,7 @@ namespace Divide
                             modeUndo._name = "Shading Mode";
                             modeUndo._oldVal = to_I32( crtMode );
                             modeUndo._newVal = to_I32( mode );
+                            modeUndo._ownerGUID = undoOwnerGUID;
                             modeUndo._dataSetter = [material, mode]( [[maybe_unused]] const I32& data )
                             {
                                 material->properties().shadingMode( mode );
@@ -2061,10 +2072,22 @@ namespace Divide
                 ImGui::Separator();
                 ImGui::PushItemWidth( 250 );
                 FColour4 diffuse = material->getBaseColour( fromTexture, texture );
-                if ( Util::colourInput4( _parent, "[Albedo]", diffuse, readOnly, [material]( const FColour4& col )
-                                         {
-                                             material->properties().baseColour( col ); return true;
-                                         } ) )
+                EditorComponentField albedoField = {};
+                albedoField._name = "[Albedo]";
+                albedoField._basicType = PushConstantType::FCOLOUR4;
+                albedoField._type = EditorComponentFieldType::PUSH_TYPE;
+                albedoField._readOnly = readOnly;
+                albedoField._data = &diffuse;
+                albedoField._undoOwnerGUID = undoOwnerGUID;
+                albedoField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                {
+                    *static_cast<FColour4*>(dataOut) = material->properties().baseColour();
+                };
+                albedoField._dataSetter = [material]( const void* col, [[maybe_unused]] void* user_data )
+                {
+                    material->properties().baseColour( *static_cast<const FColour4*>(col) );
+                };
+                if ( Util::colourInput4( _parent, albedoField ) )
                 {
                     ret = true;
                 }
@@ -2168,7 +2191,7 @@ namespace Divide
                 if ( Util::colourInput3( _parent, "[Emissive]", emissive, readOnly, emissiveFlags, [material]( const FColour3& col )
                                          {
                                              material->properties().emissive( FColour3{ std::max( col.r, 0.f ), std::max( col.g, 0.f ), std::max( col.b, 0.f ) } ); return true;
-                                         } ) )
+                                         }, undoOwnerGUID ) )
                 {
                     ret = true;
                 }
@@ -2230,6 +2253,7 @@ namespace Divide
                                                          undo._name = "Emissive strength";
                                                          undo._oldVal = oldColour;
                                                          undo._newVal = newColour;
+                                                         undo._ownerGUID = undoOwnerGUID;
                                                          undo._dataSetter = [material]( const FColour3& colour )
                                                          {
                                                              material->properties().emissive( colour );
@@ -2258,10 +2282,22 @@ namespace Divide
                 ImGui::Separator();
                 ImGui::PushItemWidth( 250 );
                 FColour3 ambient = material->getAmbient( fromTexture, texture );
-                if ( Util::colourInput3( _parent, "[Ambient]", ambient, fromTexture || readOnly, [material]( const FColour3& colour )
-                                         {
-                                             material->properties().ambient( colour ); return true;
-                                         } ) )
+                EditorComponentField ambientField = {};
+                ambientField._name = "[Ambient]";
+                ambientField._basicType = PushConstantType::FCOLOUR3;
+                ambientField._type = EditorComponentFieldType::PUSH_TYPE;
+                ambientField._readOnly = fromTexture || readOnly;
+                ambientField._data = &ambient;
+                ambientField._undoOwnerGUID = undoOwnerGUID;
+                ambientField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                {
+                    *static_cast<FColour3*>(dataOut) = material->properties().ambient();
+                };
+                ambientField._dataSetter = [material]( const void* colour, [[maybe_unused]] void* user_data )
+                {
+                    material->properties().ambient( *static_cast<const FColour3*>(colour) );
+                };
+                if ( Util::colourInput3( _parent, ambientField ) )
                 {
                     ret = true;
                 }
@@ -2295,6 +2331,7 @@ namespace Divide
                     tempField._readOnly = readOnly;
                     tempField._data = &shininess;
                     tempField._range = { 0.0f, Material::MAX_SHININESS };
+                    tempField._undoOwnerGUID = undoOwnerGUID;
                     tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
                     {
                         *static_cast<F32*>(dataOut) = material->properties().shininess();
@@ -2316,10 +2353,22 @@ namespace Divide
                 { //Specular colour
                     ImGui::Separator();
                     ImGui::PushItemWidth( 250 );
-                    if ( Util::colourInput3( _parent, "[Specular]", specular, fromTexture || readOnly, [material]( const FColour3& col )
-                                             {
-                                                 material->properties().specular( col ); return true;
-                                             } ) )
+                    EditorComponentField specularField = {};
+                    specularField._name = "[Specular]";
+                    specularField._basicType = PushConstantType::FCOLOUR3;
+                    specularField._type = EditorComponentFieldType::PUSH_TYPE;
+                    specularField._readOnly = fromTexture || readOnly;
+                    specularField._data = &specular;
+                    specularField._undoOwnerGUID = undoOwnerGUID;
+                    specularField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                    {
+                        *static_cast<FColour3*>(dataOut) = material->properties().specular();
+                    };
+                    specularField._dataSetter = [material]( const void* col, [[maybe_unused]] void* user_data )
+                    {
+                        material->properties().specular( *static_cast<const FColour3*>(col) );
+                    };
+                    if ( Util::colourInput3( _parent, specularField ) )
                     {
                         ret = true;
                     }
@@ -2356,6 +2405,7 @@ namespace Divide
                     }
                     tempField._data = &metallic;
                     tempField._range = { 0.0f, 1.0f };
+                    tempField._undoOwnerGUID = undoOwnerGUID;
                     tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
                     {
                         *static_cast<F32*>(dataOut) = material->properties().metallic();
@@ -2394,6 +2444,7 @@ namespace Divide
                     }
                     tempField._data = &roughness;
                     tempField._range = { 0.0f, 1.0f };
+                    tempField._undoOwnerGUID = undoOwnerGUID;
                     tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
                     {
                         *static_cast<F32*>(dataOut) = material->properties().roughness();
@@ -2431,6 +2482,7 @@ namespace Divide
                     }
                     tempField._data = &occlusion;
                     tempField._range = { 0.0f, 1.0f };
+                    tempField._undoOwnerGUID = undoOwnerGUID;
                     tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
                     {
                         *static_cast<F32*>(dataOut) = material->properties().occlusion();
@@ -2466,6 +2518,7 @@ namespace Divide
                 tempField._readOnly = readOnly;
                 tempField._data = &parallax;
                 tempField._range = { 0.0f, 1.0f };
+                tempField._undoOwnerGUID = undoOwnerGUID;
                 tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
                 {
                     *static_cast<F32*>(dataOut) = material->properties().parallaxFactor();
@@ -2521,6 +2574,7 @@ namespace Divide
                                 opUndo._name = "Tex Operation " + Util::to_string( i );
                                 opUndo._oldVal = to_I32( crtOp );
                                 opUndo._newVal = to_I32( op );
+                                opUndo._ownerGUID = undoOwnerGUID;
                                 opUndo._dataSetter = [material, targetTex]( const I32& data )
                                 {
                                     material->setTextureOperation( targetTex, static_cast<TextureOperation>(data) );
@@ -2564,7 +2618,7 @@ namespace Divide
                 RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !doubleSided, doubleSided, "DoubleSided", [material]( const bool& oldVal )
                                            {
                                                material->properties().doubleSided( oldVal );
-                                           } );
+                                           }, undoOwnerGUID );
                 material->properties().doubleSided( doubleSided );
                 ret = true;
             }
@@ -2578,7 +2632,7 @@ namespace Divide
                 RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !ignoreTexAlpha, ignoreTexAlpha, "IgnoretextureAlpha", [material]( const bool& oldVal )
                                            {
                                                material->properties().ignoreTexDiffuseAlpha( oldVal );
-                                           } );
+                                           }, undoOwnerGUID );
                 material->properties().ignoreTexDiffuseAlpha( ignoreTexAlpha );
                 ret = true;
             }
@@ -2593,7 +2647,7 @@ namespace Divide
                 RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !alphaTested, alphaTested, "AlphaTested", [material]( const bool& oldVal )
                                            {
                                                material->properties().alphaTested( oldVal );
-                                           } );
+                                           }, undoOwnerGUID );
                 material->properties().alphaTested( alphaTested );
                 ret = true;
             }
@@ -2622,6 +2676,7 @@ namespace Divide
                             reflectUndo._name = "Reflect Type";
                             reflectUndo._oldVal = to_I32(reflectorType);
                             reflectUndo._newVal = to_I32(mode);
+                            reflectUndo._ownerGUID = undoOwnerGUID;
                             //const RenderStagePass tempPass = currentStagePass;
                             reflectUndo._dataSetter = [material](const I32& data)
                             {
@@ -2661,6 +2716,7 @@ namespace Divide
                             refractUndo._name = "Refract Type";
                             refractUndo._oldVal = to_I32(refractorType);
                             refractUndo._newVal = to_I32(mode);
+                            refractUndo._ownerGUID = undoOwnerGUID;
                             //const RenderStagePass tempPass = currentStagePass;
                             refractUndo._dataSetter = [material](const I32& data)
                             {

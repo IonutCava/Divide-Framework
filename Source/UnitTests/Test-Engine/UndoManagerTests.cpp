@@ -199,6 +199,41 @@ namespace Divide
         CHECK_FALSE(history.Undo());
     }
 
+    TEST_CASE("Component-owned material undo entries are discarded on owner clear", "[editor][undo]")
+    {
+        // Mirrors Editor::onRemoveComponent for PropertyWindow material temp fields:
+        // Metallic and similar entries stamp the EditorComponent GUID so removal
+        // clears them before the material instance is destroyed.
+        UndoManager history(4u);
+        F32 metallic = 0.25f;
+        F32 kept = 0.5f;
+        const auto edit = [&](const I64 owner, F32& value, const char* name)
+        {
+            UndoEntry<F32> entry;
+            entry._ownerGUID = owner;
+            entry._name = name;
+            entry._oldVal = value;
+            entry._newVal = value + 0.1f;
+            entry._dataSetter = [&value](const F32& restored) { value = restored; };
+            value = entry._newVal;
+            history.registerUndoEntry(entry);
+        };
+
+        constexpr I64 componentGUID = 99;
+        constexpr I64 otherGUID = 7;
+        edit(componentGUID, metallic, "Metallic");
+        edit(otherGUID, kept, "Kept");
+        CHECK(history.UndoStackSize() == 2u);
+        CHECK(metallic == Catch::Approx(0.35f));
+        CHECK(kept == Catch::Approx(0.6f));
+        history.removeEntriesForOwner(componentGUID);
+        CHECK(history.UndoStackSize() == 1u);
+        REQUIRE(history.Undo());
+        CHECK(kept == Catch::Approx(0.5f));
+        CHECK(metallic == Catch::Approx(0.35f));
+        CHECK_FALSE(history.Undo());
+    }
+
     TEST_CASE("Spotlight angle undo and redo preserve cone ordering", "[editor][undo][lighting]")
     {
         SpotConeAngles angles;

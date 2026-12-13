@@ -243,7 +243,7 @@ FORCE_INLINE DrawReturnValue DrawVec(ImGuiDataType data_type,
 }
 
 template<typename Pred>
-inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const bool readOnly, Pred&& dataSetter)
+inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const bool readOnly, Pred&& dataSetter, const I64 ownerGUID)
 {
     BeginPropertyTable(1, name);
     if (readOnly) 
@@ -292,6 +292,7 @@ inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const 
                              undo._name = name;
                              undo._oldVal = oldValue;
                              undo._newVal = newValue;
+                             undo._ownerGUID = ownerGUID;
                              undo._dataSetter = dataSetter;
                              parent.registerUndoEntry( undo );
                          } );
@@ -300,13 +301,13 @@ inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const 
 }
 
 template<typename Pred>
-inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, Pred&& dataSetter)
+inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, Pred&& dataSetter, const I64 ownerGUID)
 {
-    return colourInput3(parent, name, col, readOnly, ImGuiColorEditFlags_DefaultOptions_, FWD(dataSetter));
+    return colourInput3(parent, name, col, readOnly, ImGuiColorEditFlags_DefaultOptions_, FWD(dataSetter), ownerGUID);
 }
 
 template<typename Pred>
-inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, const ImGuiColorEditFlags flags, Pred&& dataSetter)
+inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, const ImGuiColorEditFlags flags, Pred&& dataSetter, const I64 ownerGUID)
 {
     BeginPropertyTable(1, name);
 
@@ -356,6 +357,7 @@ inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const 
                              undo._name = name;
                              undo._oldVal = oldValue;
                              undo._newVal = newValue;
+                             undo._ownerGUID = ownerGUID;
                              undo._dataSetter = dataSetter;
                              parent.registerUndoEntry( undo );
                          } );
