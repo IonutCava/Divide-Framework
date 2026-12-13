@@ -5,6 +5,7 @@
 #include "Physics/Headers/PXDevice.h"
 #include "Headers/RigidBodyComponent.h"
 #include "Utility/Headers/XMLNode.h"
+#include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 
 namespace Divide {
@@ -87,6 +88,10 @@ namespace Divide {
 
     RigidBodyComponent::~RigidBodyComponent()
     {
+        if (_parentSGN != nullptr && _parentSGN->sceneGraph() != nullptr)
+        {
+            Divide::Attorney::SceneGraphRigidBodyComponent::onNodeCollisionRemoved(_parentSGN->sceneGraph(), _parentSGN->getGUID());
+        }
     }
 
     void RigidBodyComponent::loadFromXML(const XML::Node& pt)

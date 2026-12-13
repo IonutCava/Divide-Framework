@@ -43,6 +43,7 @@ namespace Divide {
 BEGIN_COMPONENT_EXT1(Bounds, ComponentType::BOUNDS, GUIDWrapper)
     public:
         BoundsComponent(SceneGraphNode* sgn, PlatformContext& context);
+        ~BoundsComponent() override;
 
         [[nodiscard]] const BoundingBox& getBoundingBox() const noexcept { return _boundingBox; }
         [[nodiscard]] const BoundingSphere& getBoundingSphere() const noexcept { return _boundingSphere; }
