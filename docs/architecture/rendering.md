@@ -1077,8 +1077,12 @@ Depth direction follows [decision 0017](../decisions/0017-depth-convention.md).
 and the backends translate it through
 `Source/Platform/Video/Headers/DepthConvention.h`. Shader code that reads or
 writes depth uses `assets/shaders/glsl/common/depthConvention.cmn`, and the
-`[depth_convention]` unit tests fail on a shader line that uses a raw depth
-built-in or literal outside that header and its audited list.
+`[depth_convention]` unit tests fail on a shader line outside that header and
+its audited list that uses a raw depth built-in (`gl_FragCoord.z`,
+`gl_FragDepth`, `gl_Position.z`), `Z_TEST_SIGMA`, a `0.9999` threshold, or a
+numeric literal as the depth argument of `ViewSpacePos`, `UnprojectPoint` or a
+`gl_Position = vec4(...)` write. Other hard-coded depth values, such as a
+reduction seed, are not detectable this way and are left to review.
 
 ### Depth precision test scene
 

@@ -1172,10 +1172,7 @@ namespace Divide
             else
             {
                 gl46core::glEnable( gl46core::GL_POLYGON_OFFSET_FILL );
-                if ( !COMPARE( _activeState._zBias, newBlock._zBias ) || !COMPARE( _activeState._zUnits, newBlock._zUnits ) )
-                {
-                    gl46core::glPolygonOffset( ToDeviceDepthBias( newBlock._zBias ), ToDeviceDepthBias( newBlock._zUnits ) );
-                }
+                gl46core::glPolygonOffset( ToDeviceDepthBias( newBlock._zBias ), ToDeviceDepthBias( newBlock._zUnits ) );
             }
             ret = true;
         }

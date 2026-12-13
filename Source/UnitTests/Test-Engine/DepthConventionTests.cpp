@@ -267,7 +267,7 @@ namespace Divide
             std::string_view _code;
             std::string_view _reason;
         };
-        static constexpr std::array<AuditedLine, 10> auditedLines{ {
+        static constexpr std::array<AuditedLine, 14> auditedLines{ {
             { "baseVertexShaders.glsl", "gl_Position.zw = vec2(0, 1)", "full-screen triangle; its pipelines do not depth test" },
             { "EdgeDetection.glsl", "gl_Position.zw = vec2(0, 1)", "full-screen triangle; its pipeline does not depth test" },
             { "SMAA.glsl", "gl_Position.zw = vec2(0, 1)", "full-screen triangle; its pipelines do not depth test" },
@@ -277,13 +277,25 @@ namespace Divide
             { "fragmentatoms/vsm.frag", "LIGHT_DEPTH_FROM_DEVICE( gl_FragCoord.z )", "moments go through the convention helper" },
             { "sky.glsl", "gl_Position.z = SKY_CLIP_Z(", "sky depth goes through the convention helper" },
             { "particles.glsl", "ViewDistanceFromDepth(gl_FragCoord.z", "the soft-particle fade compares view distances from the projection" },
-            { "common/lightInput.cmn", "// Cluster depth slice from window-space depth (gl_FragCoord.z)", "comment" }
+            { "common/lightInput.cmn", "// Cluster depth slice from window-space depth (gl_FragCoord.z)", "comment" },
+            { "FXAA.glsl", ", 0.0, 1.0);", "geometry-stage full-screen quad; the FXAA pipeline does not load it and uses the 2D state block, which does not depth test" },
+            { "blur.glsl", ", 0.0, 1.0);", "geometry-stage full-screen quad for the shadow blur pipelines, which use the 2D state block and do not depth test" },
+            { "grass.glsl", "gl_Position = vec4(2.f, 2.f, 2.f, 1.f);", "moves culled blades outside the clip volume in x and y, so depth does not matter" },
+            { "ScreenSpaceReflections.glsl", "if (roughness < 0.99999f)", "roughness cut-off, not a depth value" }
         } };
-        static constexpr std::array<std::string_view, 5> rawDepthTokens{
-            "gl_FragCoord.z", "gl_FragDepth", "gl_Position.z", "Z_TEST_SIGMA", "INV_Z_TEST_SIGMA"
+        static constexpr std::array<std::string_view, 6> rawDepthTokens{
+            "gl_FragCoord.z", "gl_FragDepth", "gl_Position.z", "Z_TEST_SIGMA", "INV_Z_TEST_SIGMA", "0.9999"
         };
-        static constexpr std::array<std::string_view, 6> literalDepths{ "0", "1", "0.f", "1.f", "0.0", "1.0" };
-        constexpr std::string_view viewSpacePosCall{ "ViewSpacePos(" };
+        struct DepthArgument
+        {
+            std::string_view _call;
+            size_t _index;
+        };
+        static constexpr std::array<DepthArgument, 3> depthArguments{ {
+            { "ViewSpacePos(", 1u },
+            { "UnprojectPoint(", 2u },
+            { "gl_Position = vec4(", 2u }
+        } };
 
         const auto trim = []( const std::string_view text ) noexcept
         {
@@ -294,6 +306,49 @@ namespace Divide
             }
             return text.substr( first, text.find_last_not_of( " \t\r" ) - first + 1u );
         };
+        const auto isNumericLiteral = []( std::string_view text ) noexcept
+        {
+            if ( !text.empty() && (text.back() == 'f' || text.back() == 'F') )
+            {
+                text.remove_suffix( 1u );
+            }
+            return !text.empty() &&
+                   text.find_first_of( "0123456789" ) != std::string_view::npos &&
+                   text.find_first_not_of( "0123456789.+-" ) == std::string_view::npos;
+        };
+        // Returns the argument at argumentIndex of the call whose opening parenthesis ends at openEnd, skipping commas nested in inner calls.
+        const auto callArgument = [&]( const std::string_view line, size_t openEnd, const size_t argumentIndex ) noexcept
+        {
+            size_t depth = 0u;
+            size_t index = 0u;
+            size_t argumentStart = openEnd;
+            for ( size_t i = openEnd; i < line.size(); ++i )
+            {
+                const char c = line[i];
+                if ( c == '(' )
+                {
+                    ++depth;
+                }
+                else if ( (c == ',' || c == ')') && depth == 0u )
+                {
+                    if ( index == argumentIndex )
+                    {
+                        return trim( line.substr( argumentStart, i - argumentStart ) );
+                    }
+                    if ( c == ')' )
+                    {
+                        break;
+                    }
+                    ++index;
+                    argumentStart = i + 1u;
+                }
+                else if ( c == ')' )
+                {
+                    --depth;
+                }
+            }
+            return std::string_view{};
+        };
         const auto usesRawDepth = [&]( const std::string_view line ) noexcept
         {
             for ( const std::string_view token : rawDepthTokens )
@@ -303,22 +358,26 @@ namespace Divide
                     return true;
                 }
             }
-            for ( size_t call = line.find( viewSpacePosCall ); call != std::string_view::npos; call = line.find( viewSpacePosCall, call + 1u ) )
+            for ( const DepthArgument& argument : depthArguments )
             {
-                const size_t firstComma = line.find( ',', call );
-                const size_t secondComma = firstComma == std::string_view::npos ? std::string_view::npos : line.find( ',', firstComma + 1u );
-                if ( secondComma == std::string_view::npos )
+                for ( size_t call = line.find( argument._call ); call != std::string_view::npos; call = line.find( argument._call, call + 1u ) )
                 {
-                    continue;
-                }
-                const std::string_view depthArgument = trim( line.substr( firstComma + 1u, secondComma - firstComma - 1u ) );
-                if ( std::find( literalDepths.begin(), literalDepths.end(), depthArgument ) != literalDepths.end() )
-                {
-                    return true;
+                    if ( isNumericLiteral( callArgument( line, call + argument._call.size(), argument._index ) ) )
+                    {
+                        return true;
+                    }
                 }
             }
             return false;
         };
+
+        CHECK( usesRawDepth( "nearPoint = UnprojectPoint(x, y, 0.f);" ) );
+        CHECK( usesRawDepth( "const vec3 p = ViewSpacePos(vec2(a, b), 1.0, invProj);" ) );
+        CHECK( usesRawDepth( "gl_Position = vec4(1.0, -1.0, 0.0, 1.0);" ) );
+        CHECK( usesRawDepth( "if (texture(texDepth, uv).r >= 0.99999f) {" ) );
+        CHECK_FALSE( usesRawDepth( "nearPoint = UnprojectPoint(x, y, DEPTH_NEAR);" ) );
+        CHECK_FALSE( usesRawDepth( "const vec3 p = ViewSpacePos(vec2(a, 0.f), depth, invProj);" ) );
+        CHECK_FALSE( usesRawDepth( "gl_Position = vec4(inVertexData, 1.f);" ) );
 
         const ResourcePath shaderRoot{ "assets/shaders/glsl" };
         vector<DirectoryEntry> entries;
