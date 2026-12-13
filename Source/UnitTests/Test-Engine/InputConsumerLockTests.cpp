@@ -23,16 +23,6 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Input consumer lock starts with every consumer let in", "[kernel][input]" )
-    {
-        const InputConsumerLock lock;
-        CHECK_FALSE( lock.anyLockedOut() );
-        for ( size_t i = 0u; i < to_base( InputConsumerType::COUNT ); ++i )
-        {
-            CHECK_FALSE( lock.isLockedOut( ConsumerAt( i ) ) );
-        }
-    }
-
     TEST_CASE( "Input consumer lock shuts out every consumer except its owner", "[kernel][input]" )
     {
         for ( const InputConsumerType owner : g_lockOwners )

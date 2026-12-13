@@ -27,7 +27,7 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 - [x] Create `docs/decisions/0004-xml-backend.md`, marked planned. Evidence: `761061c8b`.
 - [x] Edit `docs/architecture/scene-loading.md` to add a planned XML section. Evidence: `761061c8b`.
 - [x] Create `Source/UnitTests/Test-Engine/XMLGoldenFixtures/` with 12 files copied from project-owned XML. The shapes are scene root, node graph, terrain descriptor, material, key bindings, config, a comment-bearing file, an entity-bearing file, and four malformed inputs. Evidence: `761061c8b`.
-- [x] Create `Source/UnitTests/Test-Engine/XMLGoldenFixtureTests.cpp` and register it in `TEST_ENGINE_SOURCE`. Evidence: `606dc09e4`.
+- [x] Create `Source/UnitTests/Test-Engine/XMLGoldenFixtureTests.cpp` and register it in `TEST_ENGINE_SOURCE`. Evidence: `606dc09e4`. (It was later removed; `XMLNodeTests.cpp` loads the same fixtures for its parse-failure and round-trip cases.)
 
 **Verify, unit.**
 
@@ -85,7 +85,7 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 
 **Verify, live.**
 
-- [x] The hidden `[xml_corpus]` test in `XMLNodeTests.cpp` reads every repo XML file through `XML::Document`. It reads 650 files: 179 load and 471 fail, because Boost wrote names that are not valid XML and pugixml rejects them. PR-2 owns the fix; see "Legacy names" there. The test stays hidden until PR-2 makes it pass.
+- [x] The hidden `[xml_corpus]` test in `XMLNodeTests.cpp` reads every repo XML file through `XML::Document`. It reads 650 files: 179 load and 471 fail, because Boost wrote names that are not valid XML and pugixml rejects them. PR-2 owns the fix; see "Legacy names" there. The test stays hidden until PR-2 makes it pass. (It was later removed; see "Verify, unit" under PR-2.)
   - 464 files have element names that start with a digit, such as `<RenderStates><0>` in scene node files.
   - 3 files have attribute names that start with a digit, such as `<WorldMat 00="1" ...>`.
   - 8 files have parentheses in element names, such as `<Cloud__layer__height__range__(m)>` in sky nodes.
@@ -131,7 +131,7 @@ One box is one unit of work. Every box names the evidence that checks it. A nest
 
 **Verify, unit.**
 
-- [ ] The hidden `[xml_corpus]` test passes, and loses its hidden tag.
+- [ ] The hidden `[xml_corpus]` test passes, and loses its hidden tag. Superseded: the corpus test scanned repository content, so it was removed under the unit test scope in `AGENTS.md`; the golden fixtures and the serializer coverage guard cover the XML layer.
 - [ ] The existing `XMLParserTests`, `WaterTests`, `TerrainTests`, `PhysicsTests`, `NodeEditorTests`, `NavigationSetupTests`, and `MaterialReadinessTests` pass on `XML::Node`.
 - [ ] A coverage guard, `Every XML serializer has round-trip coverage` in `Source/UnitTests/Test-Engine/XMLSerializerTests.cpp`, finds every save and load function for XML in the engine and fails, naming each one that is not listed. Each is listed with the round-trip test that covers it; load paths that need a GPU or a live scene graph name the smoke scene that loads them; scene and node saves, which run only from the editor, are listed for the editor save check under "Verify, live".
 - [ ] A config test reads `XML/config.xml` with keys in a different case and gets the same values as trunk.
@@ -235,4 +235,4 @@ Not yet measured:
 - `docs/architecture/scene-loading.md`, for the XML and frame phase contracts.
 - `docs/architecture/memory.md`, for allocation tracking used in the perf checks.
 - `Source/Utility/Headers/XMLParser.h` and `Source/Utility/XMLParser.cpp`, the current XML layer.
-- `Source/UnitTests/Test-Engine/XMLParserTests.cpp` and `XMLGoldenFixtureTests.cpp`, the existing behaviour contract.
+- `Source/UnitTests/Test-Engine/XMLParserTests.cpp` and `XMLNodeTests.cpp`, the existing behaviour contract.

@@ -1053,8 +1053,8 @@ creation.
 centreline and the sideways offset each move at most `2 sin(turn / 2)` of their
 length, and their lengths add up to at most `sqrt(2)` times that distance.
 `VegetationGrassReach()` and the cull shader's `grassCameraPushFactor()` both
-pad by that factor, and `CameraTrailTests.cpp` checks it against a copy of the
-shader's bend. `Vegetation::prepareRender()` sends the bend angle only to
+pad by that factor, and `CameraTrailTests.cpp` checks it against corners whose
+stem and edge both swing rigidly through the full bend. `Vegetation::prepareRender()` sends the bend angle only to
 chunks that `VegetationGrassCameraPushBounds()` shows the trail can reach; every
 other chunk gets a zero angle, so its vertices skip the trail loop and its cull
 adds no padding.
@@ -1716,9 +1716,9 @@ ImGui have their own font paths and are out of scope.
   lines on a Release build; that figure has not been measured in a Release
   build.
 - **Verification:** the `[font]` tests in
-  `Source/UnitTests/Test-Engine/RendererTests.cpp` cover atlas growth, whole-pixel
-  quads, `ApplyFontStyle` (spacing versus blur), the vertex slot ring and
-  coverage. For captures run `Tools/FrameworkSmokeTest.ps1`
+  `Source/UnitTests/Test-Engine/RendererTests.cpp` cover the vertex format,
+  atlas creation and growth, and the vertex slot ring. Label styles, whole-pixel
+  quads and glyph coverage are checked in captures: run `Tools/FrameworkSmokeTest.ps1`
   on `-Project Games -Scene WarScene` (labels at the top left) and compare
   `scene.png`; the sky changes between runs, so compare only the label area.
   A label of `UColour4( 164, 50, 50 )` must reach exactly that colour in a

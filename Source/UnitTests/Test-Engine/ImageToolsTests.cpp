@@ -1221,15 +1221,29 @@ namespace Divide
 
     TEST_CASE( "Image averages are the mean of the stored RGB values", "[image_data][materials]" )
     {
-        // Tools/GenerateLegacyMaterialScene.py writes 16-row white and black stripes over 256 rows.
-        const ResourcePath textures = ResourcePath{ "assets" } / "textures" / "legacymaterials";
-        FColour3 average{ -1.f };
-        REQUIRE( ImageTools::AverageColour( textures, "legacy_specular_stripes.png", average ) );
-        CHECK( average.r == Catch::Approx( 0.5f ) );
-        CHECK( average.g == Catch::Approx( 0.5f ) );
-        CHECK( average.b == Catch::Approx( 0.5f ) );
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath directory{ ( getTemporaryDirectory().fileSystemPath() / ( "divide-image-average-" + std::to_string( suffix ) ) ).string() };
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( directory );
+            DIVIDE_UNUSED( removeError );
+        };
 
-        CHECK_FALSE( ImageTools::AverageColour( textures, "missing_texture.png", average ) );
+        constexpr std::array<Byte, 16u> texels{ {
+            Byte{ 0u },   Byte{ 51u },  Byte{ 255u }, Byte{ 255u },
+            Byte{ 255u }, Byte{ 51u },  Byte{ 255u }, Byte{ 255u },
+            Byte{ 0u },   Byte{ 153u }, Byte{ 255u }, Byte{ 255u },
+            Byte{ 255u }, Byte{ 153u }, Byte{ 0u },   Byte{ 255u } } };
+        REQUIRE( ImageTools::SaveImage( directory / "known_mean.png", 2u, 2u, 4u, 4u, false, texels.data(), ImageTools::SaveImageFormat::PNG ) );
+
+        FColour3 average{ -1.f };
+        REQUIRE( ImageTools::AverageColour( directory, "known_mean.png", average ) );
+        CHECK( average.r == Catch::Approx( 0.5f ) );
+        CHECK( average.g == Catch::Approx( 0.4f ) );
+        CHECK( average.b == Catch::Approx( 0.75f ) );
+
+        CHECK_FALSE( ImageTools::AverageColour( directory, "missing_texture.png", average ) );
     }
 
     TEST_CASE( "Image layers require compatible, complete mip chains", "[image_data][render_smoke]" )
@@ -1827,48 +1841,6 @@ namespace Divide
         decoded.resize( texels.size() );
         REQUIRE( ImageTools::DecompressBlocks( settings._format, mips[0], size, size, decoded ) );
         CHECK( to_I32( decoded[0] ) == Catch::Approx( 128 ).margin( 6 ) );
-    }
-
-    TEST_CASE( "Mip generation time for one 2048 x 2048 alpha-tested layer", "[.][image_data][texture_compression][perf]" )
-    {
-        constexpr U16 size = 2048u;
-        std::vector<U8> texels( to_size( size ) * size * 4u );
-        for ( size_t i = 0u; i < texels.size(); ++i )
-        {
-            texels[i] = to_U8( ((i * 2654435761u) >> 24u) & 0xFFu );
-        }
-        ImageTools::CompressionSettings settings{};
-        settings._srgb = true;
-        settings._alphaIsOpacity = true;
-        settings._preserveAlphaCoverage = true;
-        vector<vector<U8>> levels;
-        const auto start = std::chrono::steady_clock::now();
-        REQUIRE( ImageTools::GenerateLowerMips( texels, size, size, settings, levels ) );
-        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start );
-        CHECK( levels.size() == ImageTools::FullMipCount( size, size ) - 1u );
-        WARN( "Coverage-preserving mips for 2048x2048: " << elapsed.count() << " ms" );
-    }
-
-    TEST_CASE( "Compression time for one 512 x 512 BC7 layer", "[.][image_data][texture_compression][perf]" )
-    {
-        constexpr U16 size = 512u;
-        std::vector<U8> texels( to_size( size ) * size * 4u );
-        for ( size_t i = 0u; i < texels.size(); ++i )
-        {
-            texels[i] = to_U8( ((i * 2654435761u) >> 24u) & 0xFFu );
-        }
-        for ( const bool fast : { true, false } )
-        {
-            ImageTools::CompressionSettings settings{};
-            settings._srgb = true;
-            settings._alphaIsOpacity = true;
-            settings._fast = fast;
-            vector<vector<Byte>> mips;
-            const auto start = std::chrono::steady_clock::now();
-            REQUIRE( ImageTools::CompressMipChain( texels, size, size, settings, mips ) );
-            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>( std::chrono::steady_clock::now() - start );
-            WARN( "BC7 512x512 with mips, fast " << fast << ": " << elapsed.count() << " ms" );
-        }
     }
 
     TEST_CASE( "Image mip storage sizes and copies are measured in bytes", "[image_data][render_smoke]" )
