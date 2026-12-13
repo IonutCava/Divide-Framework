@@ -288,31 +288,67 @@ scene loads) all call it, and it calls `GUISplash::render()` once per presented 
 - **Use:** `GUISplash` stores the value (`elapsedAppTimeUS()`) and turns it into animation seconds with
   `SplashAnimationSeconds()`, which wraps at `Config::Startup::SPLASH_ANIMATION_WRAP_S` (600) so the float
   stays precise. After ten minutes of splash, the animation phase resets.
-- **Flames:** the splash draws with its own fragment shader, `splash.glsl` (`-- Fragment`), not `fbPreview`. It
-  animates only the colourful parts of the image, so the logo's two wings (orange and yellow on the left, cyan and
-  blue on the right) move like flames while the white background and the grey title stay still:
+- **Artwork:** `Config::Startup::SPLASH_IMAGE_NAME` (`divideSplash.jpg`, 1152 x 864, no baked text) from the images
+  folder. `SPLASH_STILL_RECT` describes its layout and reaches the shader as the `stillRect` uniform: the centre and
+  half size of a rectangle that contains the title, in image UVs with v pointing up. Its centre x is also the line
+  between the two wings; the title sits slightly right of that line, so the rectangle is wider than the title.
+  Replacing the artwork means updating both.
+  The `None` and `NRI` backends draw `divideSplash.bmp` (the same artwork at 576 x 432) as their static backdrop.
+  The images folder keeps the other variants of the artwork. The engine loads none of them at the moment:
+  - `divideSplashMobile.jpg` (427 x 320) and `divideSplashMobileCustom.jpg` (400 x 300): no text.
+  - `divideLogo.png` (1224 x 864) and `divideLogoHeader.png` (113 x 80): transparent background.
+  - `divideLogo.jpg` (576 x 432): "LOADING ..." and the website address baked in.
+  - `divideLogo.bmp` (576 x 432): the website address baked in.
+  - `divideLogoMobile.jpg` (90 x 68): no text. It is the Doxygen project logo (`PROJECT_LOGO` in
+    `ToolConfig/Doxyfile`).
+- **Flames:** the splash draws with its own fragment shader, `splash.glsl` (`-- Fragment`), not `fbPreview`. The
+  logo's two wings (orange and yellow on the left, cyan and blue on the right) burn like fire while the title and
+  the body of the wings stay where they are:
   - **Wing mask:** per pixel, the sRGB saturation (`max - min` of the channels) through a smoothstep. Neutral
-    pixels (white, grey, black) get no effect. The mask comes from the image itself, so any splash artwork with
+    pixels (white, grey, black) are not flame. The mask comes from the image itself, so any splash artwork with
     coloured regions works without an authored mask.
-  - **Heat warp:** masked pixels sample the image at an offset taken from two octaves of value noise that scroll
-    upward over time. The tips scroll faster, sway more and apply up to three times the base warp scale.
-    The saturation mask limits the warp to the wings.
-  - **Burning pulse:** each masked pixel throbs between an ember colour and a hot flame colour in its own hue:
-    deep red-orange to hot yellow on warm pixels, deep blue to pale cyan on cool pixels. Warmth fades smoothly with
-    `red - blue`, so the palettes blend where the artwork already blends the wings. Rising noise and a slow beat
-    drive the heat. The burn uses the source pixel's value, modulates it with heat, and blends up to 60% of the
-    burn colour into the pixel.
+  - **Tip sway:** the last stretch of each wing drifts up and down by at most `TIP_SWAY` (0.0168 image heights, about
+    5 pixels in the default window). The wings wrap around the title, so the angle around the still rectangle's
+    centre, mirrored left to right, says how far along a wing a pixel is: 0 at the root below the title, pi above
+    it. The sway starts at `TIP_SWAY_FROM` and is complete at `TIP_SWAY_TO`, so a tongue moves as if hinged where
+    it leaves the wing. The lower feathers fan out sideways below the title, so there the sway grows with the
+    distance from the centre line instead and reaches `LOWER_TIPS` (0.8) of the upper tips' amount at their outer
+    ends. It is a vertical offset of the sampled position, applied to background pixels too, so the
+    outlines move. Its value is value noise over time that barely changes over space: a tongue moves as one
+    piece and nothing travels along it. It fades to zero toward the still rectangle and the centre line between
+    the wings. Without it the tips read as a still picture with flames stuck on top.
+  - **Flame licks:** flame grows upward out of the wings' edges and tips and falls back. A pixel looks straight
+    down from its (swayed) sample position over its current lick length (`LICK_TAPS` samples). Each sample is
+    weighted by how much more flame it is than the pixel itself, less the further away it is, and the sample with
+    the largest weight is blended over the pixel. A lick therefore
+    only ever adds flame above an edge and never reshapes the artwork. Larger warps were tried and rejected: gated
+    by the wing mask they pin the outlines and read as noise scrolling over a still picture, and as wide bends
+    travelling along the wings they read as the whole logo wobbling.
+  - **Lick length:** at most `LICK_LENGTH` (0.015 image heights, under 5 pixels in the default window) near the top of
+    the image, a little less (0.87 of it) on the outer ends of the lower feathers and about a third of it around
+    the root at the bottom centre. It is zero inside `stillRect` and reaches full length `STILL_FADE` away from it,
+    so no lick is ever drawn over the title. The
+    length follows a flicker pattern of narrow, tall value-noise cells in two layers that rise at different
+    speeds. Their overlap changes all the time, so licks flare up and die in place rather than slide along an edge.
+  - **Burning pulse:** each masked pixel, licks included, throbs between an ember colour and a hot flame colour in
+    its own hue: deep red-orange to hot yellow on warm pixels, deep blue to pale cyan on cool pixels. Warmth fades
+    smoothly with `red - blue`, so the palettes blend where the artwork already blends the wings. Fine rising
+    noise, a little coarse noise and a slow beat drive the heat. The burn uses the pixel's value, modulates it
+    with heat, and blends up to 60% of the burn colour into the pixel.
+  - **Filtering:** the artwork is larger than the default splash window, so the sampler is trilinear and the shader
+    picks the mip from the pixel's own footprint (`textureGrad`), for the lick samples too.
   - **Output:** the shader then linearises like `fbPreview` unless `skipLinearisation` is set (screen without sRGB
     encoding), so both swapchain formats look the same.
 - **Strength:** `Config::Startup::SPLASH_FLAME_STRENGTH` (1) scales every effect; 0 draws the image unchanged. It is
   a compile-time default; the configuration XML has no splash section. The splash has no brightness pulse; the flame
   effect replaced it.
-- **Tests:** `[splash][animation]` in `SplashRevealTests.cpp` covers the time conversion and wrap. The effect itself
-  is verified by capturing the splash window during a load: the wing regions change over time and the centre
-  stays constant.
-- **Cost:** two push-constant stores per frame on the CPU and no allocations for the animation. The shader
-  reads the texture once per pixel and adds a texture read and three two-octave noise samples on masked pixels.
-  The GPU budget is 0.1 ms for the default 400 x 300 splash window. The animation adds no persistent buffers or textures.
+- **Verification:** the splash has no unit tests. A smoke run covers the splash frames and the handoff to the
+  scene. The effect itself is verified by capturing the splash window during a load: the wing tips and the pixels
+  above the wings' edges change between frames, and the neutral pixels of the title never do.
+- **Cost:** two push-constant stores per frame on the CPU and no allocations for the animation. Per pixel the shader
+  reads the texture once and evaluates four value-noise samples; pixels with a lick in progress add `LICK_TAPS` (6)
+  texture reads, and colourful pixels add three noise samples for the heat. The GPU budget is 0.1 ms for the
+  default 400 x 300 splash window. The animation adds no persistent buffers or textures.
 - **Handoff:** see [Startup splash handoff](#startup-splash-handoff) for the window opacity and reveal sequence.
 - **Progress:** not provided. `Scene::_loadingTasks` counts requests in flight, with no total, so a 0..1
   fraction would be a guess. Add a progress argument next to `elapsedAppTimeUS` once a loader reports a real
@@ -429,7 +465,7 @@ rest of startup runs. `Kernel::warmup()` then owns the handoff:
    once one is presented, so an empty or broken scene does not reveal a blank
    clear-colour frame or block the application loop indefinitely.
 
-`GUISplash::render()` draws `divideLogo.jpg` aspect-preserving in the temporary
+`GUISplash::render()` draws `divideSplash.jpg` aspect-preserving in the temporary
 windowed splash, with its surrounding letterbox/pillarbox cleared to the
 background colour. When the restored window is fullscreen, it clears the display
 to the editor's `ImGuiCol_WindowBg` colour, or a neutral charcoal before the

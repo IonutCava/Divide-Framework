@@ -118,7 +118,7 @@ namespace Divide
             return ErrorCode::SDL_WINDOW_INIT_ERROR;
         }
 
-        const string logoPath = (Paths::g_imagesLocation / "divideLogo.bmp").string();
+        const string logoPath = (Paths::g_imagesLocation / "divideSplash.bmp").string();
         _background = SDL_LoadBMP( logoPath.c_str() );
         if ( _background == nullptr )
         {

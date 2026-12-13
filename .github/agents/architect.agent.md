@@ -21,7 +21,7 @@ Return a step-by-step implementation spec. Include:
 - The observed or reported behavior and the relevant symbols and file paths.
 - The root cause, separating source evidence from hypotheses.
 - The smallest implementation steps and all affected call sites.
-- Focused tests for the behavior and any relevant build or runtime checks.
+- How to verify the behavior: focused unit tests where `AGENTS.md` (Build and validation) calls for them, smoke harness runs or captures otherwise, and any relevant build or runtime checks.
 - Risks, relevant system interactions, and unresolved questions.
 
 Do not claim a cause without source evidence. If the available information cannot establish one, state what evidence is missing and propose the next read-only investigation step.
