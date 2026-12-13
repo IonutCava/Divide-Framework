@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/LightsPunctualLamp/glTF-Binary/LightsPunctualLamp.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="-21.600779" y="-0.0524" z="-8.630593" />
+        <orientation x="0" y="19.294397" z="0" />
+        <scale x="1.120899" y="1.120899" z="1.120899" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
