@@ -1267,6 +1267,9 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                     CHECK( atoms.contains( _ID( "shadowStrength.cmn" ) ) );
                     CHECK( atoms.contains( _ID( "spotShadowProjection.cmn" ) ) );
                     CHECK( data._sourceCodeGLSL.find( "singleDepthMaps" ) != string::npos );
+                    CHECK( data._sourceCodeGLSL.find( "sampler2D texSceneNormals" ) != string::npos );
+                    CHECK( data._sourceCodeGLSL.find( "sampler2DMS" ) == string::npos );
+                    CHECK( data._sourceCodeGLSL.find( "gl_SampleID" ) == string::npos );
                 }
                 if ( variant != 0u )
                 {
@@ -1756,6 +1759,12 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                 Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
                 REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
                 CHECK( atoms.contains( _ID( "waterComposite.cmn" ) ) );
+                if ( variant._display && !variant._prePass )
+                {
+                    CHECK( data._sourceCodeGLSL.find( "sampler2D texSceneNormals" ) != string::npos );
+                    CHECK( data._sourceCodeGLSL.find( "sampler2DMS" ) == string::npos );
+                    CHECK( data._sourceCodeGLSL.find( "gl_SampleID" ) == string::npos );
+                }
                 if ( !variant._prePass && (variant._reflection || variant._refraction) )
                 {
                     const size_t main = data._sourceCodeGLSL.rfind( "void main" );
@@ -1923,6 +1932,12 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
                     CHECK( ( source.find( "early_fragment_tests" ) == string::npos ) == variant._alphaTestPass );
                     // Alpha-tested geometry is not in the pre-pass, so the display variant writes its own velocity.
                     CHECK( ( source.find( "_velocityOut" ) != string::npos ) == ( variant._display && variant._alphaTestPass ) );
+                }
+                if ( variant._display )
+                {
+                    CHECK( source.find( "sampler2D texSceneNormals" ) != string::npos );
+                    CHECK( source.find( "sampler2DMS" ) == string::npos );
+                    CHECK( source.find( "gl_SampleID" ) == string::npos );
                 }
                 if ( variant._alphaTestPass || variant._alphaDiscard )
                 {
