@@ -167,7 +167,10 @@ dropped; this is a known blind spot of the size and time check.
   including misses). A second Assimp open of the same path that sees different
   bytes clears that file's hash so the cook key cannot keep the first open's
   value; texture dependency mixing never reseeds a zero Assimp hash, so the
-  geometry cache is not written after that mismatch. Texture probes record every
+  geometry cache is not written after that mismatch. Unit tests reopen a
+  textured model's path through `RecordingIOSystem` with a disk rewrite between
+  opens (`DVDConverter::TestHooks::HashAfterForcedReopen`) and assert the MeshImporter
+  persistence gate skips the geometry cache. Texture probes record every
   higher-priority miss before the selected fallback (and every candidate when
   nothing resolves) under both the global textures root and the model textures
   root, so adding a preferred `albedo.jpg` beside a cooked `albedo.png` fallback

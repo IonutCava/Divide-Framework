@@ -26,6 +26,12 @@
 
 #include <meshoptimizer.h>
 
+#if defined(ENABLE_UNIT_TESTING)
+static Divide::string g_dvdPostImportReopenNeedle{};
+static Divide::DVDConverter::TestHooks::DiskRewrite g_dvdPostImportReopenRewrite{};
+static bool g_dvdPostImportReopenArmed{ false };
+#endif
+
 namespace Divide {
 
 namespace {
@@ -445,6 +451,50 @@ private:
     vector<U64> _hashes;
 };
 
+#if defined(ENABLE_UNIT_TESTING)
+namespace TestHooks
+{
+    void SetPostImportReopenRewrite( string pathNeedle, DiskRewrite rewrite )
+    {
+        g_dvdPostImportReopenNeedle = MOV( pathNeedle );
+        g_dvdPostImportReopenRewrite = MOV( rewrite );
+        g_dvdPostImportReopenArmed = !g_dvdPostImportReopenNeedle.empty() && static_cast<bool>( g_dvdPostImportReopenRewrite );
+    }
+
+    void ClearPostImportReopenRewrite() noexcept
+    {
+        g_dvdPostImportReopenNeedle.clear();
+        g_dvdPostImportReopenRewrite = {};
+        g_dvdPostImportReopenArmed = false;
+    }
+
+    U64 HashAfterForcedReopen( const ResourcePath& modelDirectory,
+                               const char* relativeFile,
+                               DiskRewrite rewrite,
+                               vector<string>& filesOut )
+    {
+        RecordingIOSystem io( modelDirectory );
+        const string path = (modelDirectory / relativeFile).string();
+        Assimp::IOStream* first = io.Open( path.c_str(), "rb" );
+        if ( first != nullptr )
+        {
+            io.Close( first );
+        }
+        if ( rewrite )
+        {
+            rewrite();
+        }
+        Assimp::IOStream* second = io.Open( path.c_str(), "rb" );
+        if ( second != nullptr )
+        {
+            io.Close( second );
+        }
+        filesOut = io.files();
+        return io.combinedHash();
+    }
+}
+#endif
+
 U32 PopulateNodeData(aiNode* node, MeshNodeData& target, const aiMatrix4x4& axisCorrectionBasis)
 {
     if (node == nullptr)
@@ -511,6 +561,34 @@ bool Load(PlatformContext& context, Import::ImportData& target)
 
     const string modelPath = (filePath / fileName).string();
     const aiScene* aiScenePointer = importer.ReadFile( modelPath.c_str(), to_U32(ppSteps) );
+#if defined(ENABLE_UNIT_TESTING)
+    if ( g_dvdPostImportReopenArmed )
+    {
+        g_dvdPostImportReopenArmed = false;
+        TestHooks::DiskRewrite rewrite = MOV( g_dvdPostImportReopenRewrite );
+        g_dvdPostImportReopenRewrite = {};
+        const string needle = MOV( g_dvdPostImportReopenNeedle );
+        g_dvdPostImportReopenNeedle.clear();
+        string reopenPath = modelPath;
+        for ( const string& recorded : recorder->files() )
+        {
+            if ( recorded.find( needle ) != string::npos )
+            {
+                reopenPath = (filePath / recorded).string();
+                break;
+            }
+        }
+        if ( rewrite )
+        {
+            rewrite();
+        }
+        Assimp::IOStream* again = recorder->Open( reopenPath.c_str(), "rb" );
+        if ( again != nullptr )
+        {
+            recorder->Close( again );
+        }
+    }
+#endif
     target._sourceFiles = MOV( recorder->files() );
     target._sourceHash = recorder->combinedHash();
 

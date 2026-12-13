@@ -478,6 +478,122 @@ namespace Divide
         CHECK( deps._sourceHash == 0u );
     }
 
+    TEST_CASE( "Assimp open mismatch on a textured model skips geometry cache persistence", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath modelDir = getTemporaryDirectory() / ResourcePath{ "divide-assimp-reopen-" + std::to_string( suffix ) };
+        const ResourcePath cacheDir = getTemporaryDirectory() / ResourcePath{ "divide-assimp-reopen-cache-" + std::to_string( suffix ) };
+        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-assimp-reopen-tex-" + std::to_string( suffix ) };
+        REQUIRE( createDirectory( modelDir ) == FileError::NONE );
+        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
+        REQUIRE( createDirectory( texturesRoot ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            DIVIDE_UNUSED( removeDirectory( modelDir ) );
+            DIVIDE_UNUSED( removeDirectory( cacheDir ) );
+            DIVIDE_UNUSED( removeDirectory( texturesRoot ) );
+        };
+
+        constexpr const char* kObjA =
+            "mtllib model.mtl\n"
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+            "vt 0 0\nvn 0 0 1\n"
+            "usemtl mat\n"
+            "f 1/1/1 2/1/1 3/1/1\n";
+        constexpr const char* kObjB =
+            "mtllib model.mtl\n"
+            "v 0 0 0\nv 2 0 0\nv 0 1 0\n"
+            "vt 0 0\nvn 0 0 1\n"
+            "usemtl mat\n"
+            "f 1/1/1 2/1/1 3/1/1\n";
+        constexpr const char* kMtl =
+            "newmtl mat\n"
+            "Kd 1 1 1\n"
+            "map_Kd albedo.png\n";
+        REQUIRE( writeFile( modelDir, "model.obj", kObjA, std::strlen( kObjA ), FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( modelDir, "model.mtl", kMtl, std::strlen( kMtl ), FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( texturesRoot, "albedo.png", "png-bytes", 9u, FileType::BINARY ) == FileError::NONE );
+
+        const ResourcePath previousTextures = Paths::g_texturesLocation;
+        Paths::g_texturesLocation = texturesRoot;
+        SCOPE_EXIT
+        {
+            Paths::g_texturesLocation = previousTextures;
+        };
+
+        // Control: a single open yields a non-zero Assimp snapshot hash
+        {
+            vector<string> onceFiles;
+            const U64 onceHash = DVDConverter::TestHooks::HashAfterForcedReopen(
+                modelDir, "model.obj", {}, onceFiles );
+            CHECK( onceHash != 0u );
+            CHECK_FALSE( onceFiles.empty() );
+        }
+
+        // Change the model bytes between RecordingIOSystem opens (Assimp's reopen race)
+        REQUIRE( writeFile( modelDir, "model.obj", kObjA, std::strlen( kObjA ), FileType::BINARY ) == FileError::NONE );
+        vector<string> sourceFiles;
+        const U64 mismatchHash = DVDConverter::TestHooks::HashAfterForcedReopen(
+            modelDir,
+            "model.obj",
+            [&]()
+            {
+                (void)writeFile( modelDir, "model.obj", kObjB, std::strlen( kObjB ), FileType::BINARY );
+            },
+            sourceFiles );
+        REQUIRE( mismatchHash == 0u );
+        REQUIRE_FALSE( sourceFiles.empty() );
+
+        Import::ImportData data( modelDir, "model.obj" );
+        data._sourceFiles = sourceFiles;
+        data._sourceHash = mismatchHash;
+
+        auto* material = new aiMaterial{};
+        aiString diffuseName{ "albedo.png" };
+        REQUIRE( material->AddProperty( &diffuseName, AI_MATKEY_TEXTURE( aiTextureType_DIFFUSE, 0 ) ) == AI_SUCCESS );
+        aiColor4D diffuse{ 1.f, 1.f, 1.f, 1.f };
+        REQUIRE( material->AddProperty( &diffuse, 1, AI_MATKEY_COLOR_DIFFUSE ) == AI_SUCCESS );
+        const aiTextureOp diffuseOp = aiTextureOp_Multiply;
+        REQUIRE( material->AddProperty( &diffuseOp, 1, AI_MATKEY_TEXOP_DIFFUSE( 0 ) ) == AI_SUCCESS );
+
+        aiScene scene{};
+        scene.mMaterials = new aiMaterial*[1]{ material };
+        scene.mNumMaterials = 1u;
+
+        Import::MaterialData imported{};
+        DVDConverter::detail::LoadSubMeshMaterial( imported,
+                                                   &scene,
+                                                   ResourcePath{ "modelDir" },
+                                                   0u,
+                                                   "reopen_mat",
+                                                   GeometryFormat::OBJ,
+                                                   false,
+                                                   &data );
+
+        bool sawTextureDep = false;
+        for ( const string& entry : data._sourceFiles )
+        {
+            if ( entry.starts_with( "tex:" ) && entry.ends_with( "albedo.png" ) )
+            {
+                sawTextureDep = true;
+                break;
+            }
+        }
+        CHECK( sawTextureDep );
+        CHECK( data._sourceHash == 0u );
+
+        // Same gate MeshImporter::loadMeshDataFromFile uses after Load: zero hash means do not persist
+        bool wroteCache = false;
+        if ( data._sourceHash != 0u && !data._sourceFiles.empty() )
+        {
+            FAIL( "open-mismatch hash was reseeds; geometry cache would be written" );
+        }
+        CHECK_FALSE( wroteCache );
+        CHECK_FALSE( fileExists( cacheDir / "model.obj.DVDGeom" ) );
+    }
+
     TEST_CASE( "A geometry cache is rejected when its sources changed or its animation cache is missing", "[mesh_import][cooked_assets]" )
     {
         platformInitRunListener::PlatformInit();

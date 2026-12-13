@@ -98,6 +98,22 @@ namespace DVDConverter {
     [[nodiscard]] bool Load(PlatformContext& context, Import::ImportData& target);
     [[nodiscard]] bool NormalizeScene(const aiScene& scene, const float3& rotationDegrees, F32 scale);
 
+#if defined(ENABLE_UNIT_TESTING)
+    /// Test-only helpers for Assimp source-hash reopen races.
+    namespace TestHooks
+    {
+        using DiskRewrite = std::function<void()>;
+        /// After Assimp ReadFile in Load, rewrite+reopen a recorded path through RecordingIOSystem.
+        void SetPostImportReopenRewrite( string pathNeedle, DiskRewrite rewrite );
+        void ClearPostImportReopenRewrite() noexcept;
+        /// Open `relativeFile` twice through RecordingIOSystem with `rewrite` between opens; returns combinedHash().
+        [[nodiscard]] U64 HashAfterForcedReopen( const ResourcePath& modelDirectory,
+                                                 const char* relativeFile,
+                                                 DiskRewrite rewrite,
+                                                 vector<string>& filesOut );
+    }
+#endif
+
     namespace detail{
         enum class BoneBindingStatus : U8
         {
