@@ -101,7 +101,8 @@ namespace Divide {
             PROPERTY_RW(FColour4, baseColour, DefaultColours::WHITE);
             PROPERTY_RW(FColour3, emissive, DefaultColours::BLACK);
             PROPERTY_RW(FColour3, ambient, DefaultColours::BLACK);
-            PROPERTY_RW(FColour4, specular, DefaultColours::BLACK);
+            /// Specular-glossiness F0. Unused by the other shading modes.
+            PROPERTY_RW(FColour3, specular, DefaultColours::BLACK);
             PROPERTY_RW(SpecularGlossiness, specGloss);
             PROPERTY_RW(F32, metallic, 0.0f);
             PROPERTY_RW(F32, roughness, 1.0f);

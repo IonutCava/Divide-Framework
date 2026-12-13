@@ -88,6 +88,13 @@ void SceneGraphNode::AddSGNComponentInternal(SGNComponent* comp)
     {   //Ewww x3
         Hacks._renderingComponent = (RenderingComponent*)comp;
     }
+    if (comp->type() == ComponentType::BOUNDS || comp->type() == ComponentType::RIGID_BODY)
+    {
+        if (_sceneGraph != nullptr)
+        {
+            Attorney::SceneGraphSGN::onNodeCollisionStateChanged(_sceneGraph, *this);
+        }
+    }
     if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
     {
         if (_sceneGraph != nullptr)
@@ -131,6 +138,20 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
     if (comp->type() == ComponentType::RENDERING)
     {
         Hacks._renderingComponent = nullptr;
+    }
+    if (comp->type() == ComponentType::BOUNDS)
+    {
+        if (_sceneGraph != nullptr)
+        {
+            Attorney::SceneGraphSGN::onNodeCollisionStateChanged(_sceneGraph, *this);
+        }
+    }
+    else if (comp->type() == ComponentType::RIGID_BODY)
+    {
+        if (_sceneGraph != nullptr)
+        {
+            Attorney::SceneGraphSGN::onNodeCollisionRemoved(_sceneGraph, getGUID());
+        }
     }
     if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
     {
@@ -250,6 +271,10 @@ void SceneGraphNode::changeUsageContext(const NodeUsageContext& newContext)
     {
         const bool previousStatic = _usageContext == NodeUsageContext::NODE_STATIC;
         _usageContext = newContext;
+        if (_sceneGraph != nullptr)
+        {
+            Attorney::SceneGraphSGN::onNodeCollisionUsageChanged(_sceneGraph, getGUID(), _usageContext == NodeUsageContext::NODE_STATIC);
+        }
         _sceneGraph->invalidateStaticGeometryBounds(*this, previousStatic);
         const BoundsComponent* bounds = get<BoundsComponent>();
         if (bounds != nullptr)
@@ -479,6 +504,7 @@ bool SceneGraphNode::removeChildNode(const SceneGraphNode* node, const bool recu
         }
         if (removed)
         {
+            Attorney::SceneGraphSGN::onNodeCollisionSubtreeRemoved(_sceneGraph, *node);
             invalidateAggregateBounds();
             invalidateRelationshipCache();
             return true;
@@ -1460,45 +1486,6 @@ void SceneGraphNode::SendEvent(ECS::CustomEvent&& event)
         _events.push(MOV(event));
         Attorney::SceneGraphSGN::onNodeEvent(_sceneGraph, this);
     }
-}
-
-U32 SceneGraphNode::updateCollisions( const SceneGraphNode& parentNode, IntersectionContainer& intersections, Mutex& intersectionsLock ) const
-{
-    if ( parentNode.getGUID() == getGUID() )
-    {
-        return 1u;
-    }
-    if ( usageContext() == parentNode.usageContext() && usageContext() == NodeUsageContext::NODE_STATIC )
-    {
-        return 1u;
-    }
-
-    BoundsComponent* boundsA = get<BoundsComponent>();
-    BoundsComponent* boundsB = parentNode.get<BoundsComponent>();
-
-    if ( boundsB == nullptr || !boundsB->collisionsEnabled() )
-    {
-        return 1u;
-    }
-
-    // SceneGraph::HandleIntersection only acts on pairs of rigid bodies
-    if ( parentNode.get<RigidBodyComponent>() != nullptr && Collision( *boundsA, *boundsB ) )
-    {
-        LockGuard<Mutex> w_lock(intersectionsLock);
-        IntersectionRecord& ir = intersections.emplace_back();
-        ir._intersectedObject1 = boundsA;
-        ir._intersectedObject2 = boundsB;
-        ir._hasHit = true;
-    }
-
-    SharedLock<SharedMutex> r_lock( parentNode._children._lock );
-    const U32 childCount = parentNode._children._count;
-    U32 visited = 1u;
-    for ( U32 i = 0u; i < childCount; ++i )
-    {
-        visited += updateCollisions(*parentNode._children._data[i], intersections, intersectionsLock );
-    }
-    return visited;
 }
 
 } //namespace Divide
