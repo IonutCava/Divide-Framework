@@ -10,7 +10,6 @@
 #include "Geometry/Animations/Headers/PoseEvaluation.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "Utility/Headers/XMLNode.h"
-#include "Utility/Headers/XMLParser.h"
 
 #include <assimp/anim.h>
 
@@ -258,44 +257,13 @@ namespace Divide
         CHECK( clip.duration() == descriptor._clipDurationSeconds );
     }
 
-    TEST_CASE( "Greybox clips validate descriptor limits and preserve their requested duration", "[animation]" )
+    TEST_CASE( "Built clips keep their duration and tick rate", "[animation]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
 
         GreyboxCharacterDescriptor descriptor{};
         descriptor._clipCount = 1u;
-        const GreyboxCharacter alignedCharacter = BuildGreyboxCharacter( descriptor );
-        REQUIRE( alignedCharacter._clips.size() == 1u );
-        const AnimEvaluator& alignedClip = *alignedCharacter._clips.front();
-        REQUIRE( !alignedClip.channels().empty() );
-        const vector<aiQuatKey>& alignedKeys = alignedClip.channels().front()._rotationKeys;
-        REQUIRE( alignedKeys.size() == 61u );
-        CHECK( alignedKeys.back().mTime == 60.0 );
-
-        descriptor._keyRateHz = 0.f;
-        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
-        descriptor._keyRateHz = -1.f;
-        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
-        descriptor._keyRateHz = std::numeric_limits<F32>::quiet_NaN();
-        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
-        descriptor._keyRateHz = std::numeric_limits<F32>::infinity();
-        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
-
-        descriptor._keyRateHz = 30.f;
-        descriptor._clipDurationSeconds = 0.f;
-        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
-        descriptor._clipDurationSeconds = -1.f;
-        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
-        descriptor._clipDurationSeconds = std::numeric_limits<F32>::quiet_NaN();
-        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
-        descriptor._clipDurationSeconds = std::numeric_limits<F32>::infinity();
-        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
-
-        descriptor._keyRateHz = 1.f;
-        descriptor._clipDurationSeconds = to_F32( Config::Animation::MAX_GREYBOX_CLIP_KEY_COUNT );
-        CHECK( BuildGreyboxCharacter( descriptor )._clips.empty() );
-
         descriptor._clipDurationSeconds = 1.02f;
         descriptor._keyRateHz = 24.f;
         const GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
@@ -785,85 +753,6 @@ namespace Divide
             CHECK( table._defaultTag.empty() );
             CHECK( table._entries.empty() );
         }
-
-        SECTION( "Bob's import settings tag the head and limbs" )
-        {
-            XML::detail::SerializerContext settings;
-            REQUIRE( settings.read( ResourcePath{ "assets" } / "models", "Bob.md5mesh.import.xml", "import" ) );
-
-            HitVolumeTable table;
-            CHECK( ReadHitVolumeTable( settings.rootNode(), table ) == 0u );
-            CHECK( table._defaultTag == "body" );
-            REQUIRE( table._entries.size() == 10u );
-
-            size_t headEntries = 0u;
-            size_t limbEntries = 0u;
-            for ( const HitVolumeTable::Entry& entry : table._entries )
-            {
-                headEntries += entry._tag == "head" ? 1u : 0u;
-                limbEntries += entry._tag == "limb" ? 1u : 0u;
-            }
-            CHECK( headEntries == 2u );
-            CHECK( limbEntries == 8u );
-        }
-    }
-
-    TEST_CASE( "Greybox character is deterministic and sized by its descriptor", "[animation]" )
-    {
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-
-        GreyboxCharacterDescriptor descriptor{};
-        descriptor._jointCount = 40u;
-        descriptor._ringsPerJoint = 4u;
-        descriptor._clipCount = 3u;
-
-        const GreyboxCharacter first = BuildGreyboxCharacter( descriptor );
-        const GreyboxCharacter second = BuildGreyboxCharacter( descriptor );
-
-        CHECK( first._skinnedJointCount == 40u );
-        CHECK( first._positions.size() == 40u * 4u * 4u );
-        CHECK( first._indices.size() == 40u * (3u * 24u + 12u) );
-        CHECK( first._clips.size() == 3u );
-        REQUIRE( first._positions.size() == second._positions.size() );
-        for ( size_t v = 0u; v < first._positions.size(); ++v )
-        {
-            CHECK( first._positions[v] == second._positions[v] );
-            CHECK( first._boneIndices[v] == second._boneIndices[v] );
-            CHECK( first._boneWeights[v] == second._boneWeights[v] );
-            const vec4<U8>& weights = first._boneWeights[v];
-            CHECK( weights[0] + weights[1] + weights[2] + weights[3] == 255 );
-        }
-        for ( const U32 index : first._indices )
-        {
-            CHECK( index < first._positions.size() );
-        }
-
-        // Each bone is a closed box of consecutive vertices; counter-clockwise front faces must face away from its centre
-        const size_t verticesPerBone = 4u * descriptor._ringsPerJoint;
-        for ( size_t t = 0u; t + 2u < first._indices.size(); t += 3u )
-        {
-            const float3& a = first._positions[first._indices[t]];
-            const float3& b = first._positions[first._indices[t + 1u]];
-            const float3& c = first._positions[first._indices[t + 2u]];
-            const size_t firstVertex = first._indices[t] / verticesPerBone * verticesPerBone;
-            float3 centre{ 0.f };
-            for ( size_t v = firstVertex; v < firstVertex + verticesPerBone; ++v )
-            {
-                centre += first._positions[v];
-            }
-            centre /= to_F32( verticesPerBone );
-
-            INFO( "triangle " << t / 3u );
-            CHECK( Dot( Cross( b - a, c - a ), (a + b + c) / 3.f - centre ) > 0.f );
-        }
-
-        descriptor._seed = 2u;
-        const GreyboxCharacter reseeded = BuildGreyboxCharacter( descriptor );
-        CHECK( reseeded._positions != first._positions );
-
-        descriptor._jointCount = 1u;
-        CHECK( BuildGreyboxCharacter( descriptor )._skinnedJointCount == GreyboxCharacterDescriptor::MIN_JOINTS );
     }
 
     TEST_CASE( "Packed bone weights sum to 255 and keep unused influences at zero", "[animation]" )

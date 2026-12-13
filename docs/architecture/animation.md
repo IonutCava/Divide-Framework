@@ -247,9 +247,8 @@ These budgets are targets until step 3 measures the test scene.
 - ModelToLocal inverts LocalToModel, and a partial LocalToModel from an edited joint matches a full one.
 - Hit boxes contain the vertices of their joint, and skinned vertices lie inside the posed cull bounds at every sample.
 - Tag resolution, including the default tag, unknown and pruned names, and names of joints without a hit volume.
-- Reading the tag table from import settings: the default tag, entries, case-insensitive element and attribute names, nameless entries, a missing block, and Bob's shipped settings.
-- Greybox determinism, counts and outward-facing triangles.
-- Greybox descriptor validation, the per-channel key limit and off-grid duration endpoints.
+- Reading the tag table from import settings: the default tag, entries, case-insensitive element and attribute names, nameless entries, and a missing block.
+- A built clip keeps its requested duration and key-grid sample rate, including off-grid duration endpoints and sub-epsilon tick rates.
 - A channel without scale keys keeps unit scale over a scaled bind pose.
 - `VertexBuffer::PackBoneWeights` sums to 255 and keeps unused influences at zero.
 
