@@ -232,10 +232,23 @@ namespace Navigation
 namespace TextureCache
 {
     /// Bump when cached texture data changes encoding or must be regenerated; it names the cache folder
-    constexpr U32 VERSION = 3u;
+    constexpr U32 VERSION = 4u;
+    /// Part of every texture cache key. Bump when the cook of every texture changes, for example its channel layout
+    constexpr U32 PROFILE_VERSION = 1u;
     /// Blocks encoded between two checks of CompressionSettings::_stop, so a cancelled conversion stops within a fraction of a second
     constexpr U32 ENCODE_BATCH_BLOCKS = 4096u;
 } // namespace TextureCache
+
+namespace SourceIndex
+{
+    /// Bump when the source index file layout changes
+    constexpr U32 VERSION = 1u;
+    /// New index entries recorded before the index is written back to disk; it is also written at shutdown
+    constexpr U32 FLUSH_INTERVAL = 64u;
+    /// A file written less than this many seconds before it is hashed is hashed again on every lookup: an edit within the
+    /// file system's timestamp resolution that keeps the size would otherwise reuse the old hash
+    constexpr I64 RACY_WINDOW_SECONDS = 2;
+} // namespace SourceIndex
 
 namespace Font
 {
@@ -243,6 +256,7 @@ namespace Font
     constexpr I32 ATLAS_INITIAL_SIZE = 512;
     /// The atlas doubles, at the start of a frame, until its edge reaches this value (4 MiB of CPU and GPU memory)
     constexpr I32 ATLAS_MAX_SIZE = 2048;
+    static_assert(ATLAS_INITIAL_SIZE <= ATLAS_MAX_SIZE, "The glyph atlas cannot start larger than its maximum size");
     /// Each flushed text line takes one slot of FONS_VERTEX_COUNT vertices (20 bytes each) in the vertex buffer; the buffer is ringed per frame in flight
     constexpr U32 VERTEX_SLOTS_INITIAL = 64u;
     /// A frame that runs out of slots drops its remaining lines and the buffer doubles, up to this many slots, at the start of the next frame

@@ -44,8 +44,9 @@ namespace Divide
         // versioned cache root, so every cache file is invalidated by Config::TextureCache::VERSION.
         [[nodiscard]] ResourcePath CacheDirectory( const ResourcePath& sourceDirectory );
 
+        // A cache entry that already exists is kept unless overwrite is set, which replaces it with the freshly generated one.
         [[nodiscard]] WriteResult Write( const ResourcePath& cachePath, std::string_view cacheFileName,
-                                         const std::function<bool( const ResourcePath& )>& generate );
+                                         const std::function<bool( const ResourcePath& )>& generate, bool overwrite = false );
 
         // Background conversions run on a pool that no frame work waits on or runs Parallel_For partitions on, and with a
         // priority that keeps task waits on that pool from starting an encode on the waiting thread.
