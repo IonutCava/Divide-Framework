@@ -523,6 +523,7 @@ void main()
         case DEBUG_REFRACTIONS:
         case DEBUG_REFLECTIONS:
         case DEBUG_MATERIAL_IDS:
+        case DEBUG_LOD_LEVELS:
         case DEBUG_SHADING_MODE:  ret = vec3(0.0f); break;
         default:                  ret = atmosphereColour(rayDirection, lerpValue); break;
     }

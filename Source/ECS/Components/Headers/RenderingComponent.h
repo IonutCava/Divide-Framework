@@ -138,6 +138,18 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
    public:
        static constexpr U8 MAX_LOD_LEVEL = 4u;
 
+       static constexpr U8 MAX_LOD_COUNTER_GROUPS = 4u;
+       static constexpr U8 NO_LOD_COUNTER_GROUP = U8_MAX;
+
+       /// Display-stage nodes per drawn LoD level, summed over the frames since the last ConsumeDisplayLoDCounts():
+       /// every node, and the nodes of each registered counter group.
+       struct DisplayLoDCounts
+       {
+           using LevelCounts = std::array<U32, MAX_LOD_LEVEL>;
+           LevelCounts _nodes{};
+           std::array<LevelCounts, MAX_LOD_COUNTER_GROUPS> _groups{};
+       };
+
        enum class RenderOptions : U16
        {
            RENDER_GEOMETRY = toBit(1),
@@ -176,6 +188,20 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                   inline void unlockLoD(const RenderStage stage)         noexcept { _lodLockLevels[to_base(stage)] = { false, U8_ZERO }; }
     [[nodiscard]]          U8 getLoDLevel(RenderStage renderStage) const noexcept;
     [[nodiscard]]          U8 getLoDLevel(const F32 distSQtoCenter, RenderStage renderStage, vec4<U16> lodThresholds);
+    /// The LoD level the display stage last drew: the selected level, clamped to the mesh's own levels.
+    [[nodiscard]] inline   U8 displayLoDLevel() const noexcept { return _displayLoDLevel.load(std::memory_order_relaxed); }
+    /// Levels past a mesh's last one repeat its index range, so they draw the first level with that range.
+    [[nodiscard]] static   U8 DrawnLoDLevel(std::span<const std::pair<size_t, size_t>> lodIndexOffsets, U8 lodLevel) noexcept;
+    [[nodiscard]] static   DisplayLoDCounts ConsumeDisplayLoDCounts() noexcept;
+    /// Registers a named group of nodes whose drawn LoD levels are counted apart, or returns the existing group of
+    /// that name. Returns NO_LOD_COUNTER_GROUP once MAX_LOD_COUNTER_GROUPS groups exist.
+    [[nodiscard]] static   U8 RegisterLoDCounterGroup(std::string_view name);
+    [[nodiscard]] static   U8 LoDCounterGroupCount() noexcept;
+    [[nodiscard]] static   std::string_view LoDCounterGroupName(U8 group) noexcept;
+                  inline   void lodCounterGroup(const U8 group) noexcept { _lodCounterGroup = group; }
+    /// Render packages allocated by every live RenderingComponent.
+    [[nodiscard]] static   U32 RenderPackageCount() noexcept;
+    [[nodiscard]] static   size_t RenderPackageBytes() noexcept;
 
                          void setIndexBufferElementOffset(size_t indexOffset) noexcept;
                          void setLoDIndexOffset(U8 lodIndex, size_t indexOffset, size_t indexCount) noexcept;
@@ -329,6 +355,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     U16 _reflectionProbeIndex{ 0u };
 
 
+    std::atomic<U8> _displayLoDLevel{ 0u };
+    U8 _lodCounterGroup{ NO_LOD_COUNTER_GROUP };
     bool _selectionGizmoDirty{ true };
     bool _updateReflection{ false };
     bool _updateRefraction{ false };

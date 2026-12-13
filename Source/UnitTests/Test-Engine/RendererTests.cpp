@@ -982,6 +982,43 @@ namespace Divide
         CHECK( std::string_view( TypeUtil::MaterialDebugFlagToString( MaterialDebugFlag::VOLUMETRIC_SCATTERING ) ) == "VOLUMETRIC_SCATTERING" );
     }
 
+    TEST_CASE( "Drawn LoD level follows the levels a mesh has", "[renderer][lod]" )
+    {
+        using LoDOffsets = std::array<std::pair<size_t, size_t>, RenderingComponent::MAX_LOD_LEVEL>;
+
+        const LoDOffsets fourLevels{ { { 0u, 300u }, { 300u, 150u }, { 450u, 60u }, { 510u, 30u } } };
+        CHECK( RenderingComponent::DrawnLoDLevel( fourLevels, 0u ) == 0u );
+        CHECK( RenderingComponent::DrawnLoDLevel( fourLevels, 2u ) == 2u );
+        CHECK( RenderingComponent::DrawnLoDLevel( fourLevels, 3u ) == 3u );
+        CHECK( RenderingComponent::DrawnLoDLevel( fourLevels, RenderingComponent::MAX_LOD_LEVEL ) == 3u );
+
+        // Object3D repeats a mesh's last partition for the levels it does not have.
+        const LoDOffsets twoLevels{ { { 0u, 300u }, { 300u, 150u }, { 300u, 150u }, { 300u, 150u } } };
+        CHECK( RenderingComponent::DrawnLoDLevel( twoLevels, 1u ) == 1u );
+        CHECK( RenderingComponent::DrawnLoDLevel( twoLevels, 3u ) == 1u );
+
+        // Without LoD partitions every level draws the node's own command.
+        CHECK( RenderingComponent::DrawnLoDLevel( LoDOffsets{}, 2u ) == 0u );
+        CHECK( RenderingComponent::DrawnLoDLevel( {}, 2u ) == 0u );
+    }
+
+    TEST_CASE( "LoD counter groups are found by name and capped", "[renderer][lod]" )
+    {
+        const U8 group = RenderingComponent::RegisterLoDCounterGroup( "unit-test-lod-group" );
+        REQUIRE( group < RenderingComponent::MAX_LOD_COUNTER_GROUPS );
+        CHECK( RenderingComponent::RegisterLoDCounterGroup( "unit-test-lod-group" ) == group );
+        CHECK( RenderingComponent::LoDCounterGroupName( group ) == "unit-test-lod-group" );
+        CHECK( RenderingComponent::LoDCounterGroupName( RenderingComponent::NO_LOD_COUNTER_GROUP ).empty() );
+
+        for ( U8 i = 0u; i < RenderingComponent::MAX_LOD_COUNTER_GROUPS; ++i )
+        {
+            const U8 filler = RenderingComponent::RegisterLoDCounterGroup( Util::StringFormat( "unit-test-lod-fill-{}", i ) );
+            DIVIDE_UNUSED( filler );
+        }
+        CHECK( RenderingComponent::LoDCounterGroupCount() == RenderingComponent::MAX_LOD_COUNTER_GROUPS );
+        CHECK( RenderingComponent::RegisterLoDCounterGroup( "unit-test-lod-overflow" ) == RenderingComponent::NO_LOD_COUNTER_GROUP );
+    }
+
     TEST_CASE( "Draw command record sizes match their expected layout", "[renderer][gpu_data]" )
     {
         STATIC_CHECK( sizeof(IndirectIndexedDrawCommand) == 20u );

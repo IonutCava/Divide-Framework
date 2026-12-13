@@ -64,6 +64,7 @@ namespace Divide {
         WORLD_AO,
         SHADOW_PENUMBRA,
         VOLUMETRIC_SCATTERING,
+        LOD_LEVELS,
         COUNT
     };
     namespace Names {
@@ -97,6 +98,7 @@ namespace Divide {
             "WORLD_AO",
             "SHADOW_PENUMBRA",
             "VOLUMETRIC_SCATTERING",
+            "LOD_LEVELS",
             "NONE"
         };
     };

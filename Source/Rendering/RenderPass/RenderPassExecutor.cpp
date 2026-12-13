@@ -654,7 +654,7 @@ namespace Divide
             transformOut._data.y = to_F32(boneCount);
         }
 
-        transformOut._data.z = rComp->getLoDLevel(RenderStage::DISPLAY);
+        transformOut._data.z = rComp->displayLoDLevel();
 
         U8 selectionFlag = 0u;
         if ( node->HasComponents( ComponentType::SELECTION ) )

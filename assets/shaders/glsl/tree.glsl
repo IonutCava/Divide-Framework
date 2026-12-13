@@ -39,7 +39,7 @@ void main(void){
 
     float scale = data.positionAndScale.w;
     const bool isCulled = data.data.z < 0.f;
-    VAR._LoDLevel = isCulled ? 3u : uint(data.data.z);
+    const uint swayBand = isCulled ? 3u : uint(data.data.z);
 
 #if defined(HAS_CULLING_OUT)
     gl_CullDistance[0] = isCulled ? -0.01f : 0.01f;
@@ -52,7 +52,7 @@ void main(void){
 
     dvd_Vertex.xyz = rotate_vertex_position(dvd_Vertex.xyz * scale, data.orientationQuad);
 #if !defined(VEGETATION_WIND_DISABLED)
-    if (TREE_WIND_ENABLED(data.data.x) && TREE_WIND_ANIMATED(VAR._LoDLevel, dvd_Vertex.y)) {
+    if (TREE_WIND_ENABLED(data.data.x) && TREE_WIND_ANIMATED(swayBand, dvd_Vertex.y)) {
         dvd_Vertex.xz += treeWindSway(dvd_Vertex.xyz, data.positionAndScale.xyz, data.data.w * scale);
     }
 #endif //!VEGETATION_WIND_DISABLED

@@ -47,6 +47,14 @@ namespace Divide
     {
         constexpr I16 g_renderRangeLimit = I16_MAX;
 
+        using AtomicLoDCounts = std::array<std::atomic<U32>, RenderingComponent::MAX_LOD_LEVEL>;
+        AtomicLoDCounts g_displayLoDNodes{};
+        std::array<AtomicLoDCounts, RenderingComponent::MAX_LOD_COUNTER_GROUPS> g_displayLoDGroupNodes{};
+        std::array<string, RenderingComponent::MAX_LOD_COUNTER_GROUPS> g_lodCounterGroupNames{};
+        std::atomic<U8> g_lodCounterGroupCount{ 0u };
+        Mutex g_lodCounterGroupLock;
+        std::atomic<U32> g_renderPackageCount{ 0u };
+
         void SetInstanceBufferDefine( Material& material, const bool enabled )
         {
             const auto& bindings = material.shaderAttributes()._vertexBindings;
@@ -201,6 +209,22 @@ namespace Divide
 
     RenderingComponent::~RenderingComponent()
     {
+        U32 packageCount = 0u;
+        for ( const PackagesPerPassType& perPassType : _renderPackages )
+        {
+            for ( const PackagesPerVariant& perVariant : perPassType )
+            {
+                for ( const PackagesPerPassIndex& perPassIndex : perVariant )
+                {
+                    for ( const PackagesPerIndex& perIndex : perPassIndex )
+                    {
+                        packageCount += to_U32( perIndex._entries.size() );
+                    }
+                }
+            }
+        }
+        g_renderPackageCount.fetch_sub( packageCount, std::memory_order_relaxed );
+
         DestroyResource( _materialInstance );
         RenderPassExecutor::OnRenderingComponentDestruction( this );
     }
@@ -502,6 +526,79 @@ namespace Divide
         return MAX_LOD_LEVEL;
     }
 
+    U8 RenderingComponent::DrawnLoDLevel( const std::span<const std::pair<size_t, size_t>> lodIndexOffsets, const U8 lodLevel ) noexcept
+    {
+        if ( lodIndexOffsets.empty() )
+        {
+            return 0u;
+        }
+
+        const U8 clampedLevel = std::min( lodLevel, to_U8( lodIndexOffsets.size() - 1u ) );
+        for ( U8 i = 0u; i < clampedLevel; ++i )
+        {
+            if ( lodIndexOffsets[i] == lodIndexOffsets[clampedLevel] )
+            {
+                return i;
+            }
+        }
+
+        return clampedLevel;
+    }
+
+    RenderingComponent::DisplayLoDCounts RenderingComponent::ConsumeDisplayLoDCounts() noexcept
+    {
+        DisplayLoDCounts counts{};
+        for ( U8 i = 0u; i < MAX_LOD_LEVEL; ++i )
+        {
+            counts._nodes[i] = g_displayLoDNodes[i].exchange( 0u, std::memory_order_relaxed );
+            for ( U8 group = 0u; group < MAX_LOD_COUNTER_GROUPS; ++group )
+            {
+                counts._groups[group][i] = g_displayLoDGroupNodes[group][i].exchange( 0u, std::memory_order_relaxed );
+            }
+        }
+        return counts;
+    }
+
+    U8 RenderingComponent::RegisterLoDCounterGroup( const std::string_view name )
+    {
+        LockGuard<Mutex> lock( g_lodCounterGroupLock );
+        const U8 groupCount = g_lodCounterGroupCount.load( std::memory_order_relaxed );
+        for ( U8 group = 0u; group < groupCount; ++group )
+        {
+            if ( g_lodCounterGroupNames[group] == name )
+            {
+                return group;
+            }
+        }
+        if ( groupCount == MAX_LOD_COUNTER_GROUPS )
+        {
+            return NO_LOD_COUNTER_GROUP;
+        }
+        g_lodCounterGroupNames[groupCount] = string( name );
+        g_lodCounterGroupCount.store( groupCount + 1u, std::memory_order_release );
+        return groupCount;
+    }
+
+    U8 RenderingComponent::LoDCounterGroupCount() noexcept
+    {
+        return g_lodCounterGroupCount.load( std::memory_order_acquire );
+    }
+
+    std::string_view RenderingComponent::LoDCounterGroupName( const U8 group ) noexcept
+    {
+        return group < LoDCounterGroupCount() ? std::string_view( g_lodCounterGroupNames[group] ) : std::string_view{};
+    }
+
+    U32 RenderingComponent::RenderPackageCount() noexcept
+    {
+        return g_renderPackageCount.load( std::memory_order_relaxed );
+    }
+
+    size_t RenderingComponent::RenderPackageBytes() noexcept
+    {
+        return sizeof( PackageEntry );
+    }
+
     void RenderingComponent::setInstanceShaderBuffer( ShaderBuffer* buffer, const U32 dataIndex ) noexcept
     {
         _instanceShaderBuffer = buffer;
@@ -651,7 +748,17 @@ namespace Divide
                 pkg.lodLevel( lodLevel );
                 if ( renderStagePass._stage == RenderStage::DISPLAY || renderStagePass._stage == RenderStage::NODE_PREVIEW )
                 {
-                    _lodLevels[to_base( renderStagePass._stage )] = lodLevel;
+                    const U8 drawnLevel = DrawnLoDLevel( _lodIndexOffsets, lodLevel );
+                    _lodLevels[to_base( renderStagePass._stage )] = drawnLevel;
+                    if ( renderStagePass._stage == RenderStage::DISPLAY )
+                    {
+                        _displayLoDLevel.store( drawnLevel, std::memory_order_relaxed );
+                        g_displayLoDNodes[drawnLevel].fetch_add( 1u, std::memory_order_relaxed );
+                        if ( _lodCounterGroup < MAX_LOD_COUNTER_GROUPS )
+                        {
+                            g_displayLoDGroupNodes[_lodCounterGroup][drawnLevel].fetch_add( 1u, std::memory_order_relaxed );
+                        }
+                    }
                 }
             }
 
@@ -943,6 +1050,7 @@ namespace Divide
         entry->_index = renderStagePass._index;
         RenderPackage& package = entry->_package;
         packagesPerIndex._entries.emplace_back( MOV(entry) );
+        g_renderPackageCount.fetch_add( 1u, std::memory_order_relaxed );
 
         if ( renderStagePass._index == 0u )
         {

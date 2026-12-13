@@ -46,6 +46,12 @@ namespace Divide
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
         constexpr U16 TREE_CACHE_VERSION = 6u;
 
+        U8 TreeLoDCounterGroup()
+        {
+            static const U8 group = RenderingComponent::RegisterLoDCounterGroup( "trees" );
+            return group;
+        }
+
         constexpr U32 WORK_GROUP_SIZE = 64;
         // One cull workgroup walks a whole chunk: more invocations per workgroup means fewer dependent load rounds per chunk.
         // Preferred size only: it is clamped to the device limits when the cull shader is created.
@@ -981,6 +987,7 @@ namespace Divide
             ForEachTreeRenderingComponent( *range._parentNode, [this, ID, treeBase, countElement = to_U32( to_size( ID ) * MAX_VEGETATION_TREE_MESHES + meshID ), owner, &modelRotation, &cullRadius, &height]( RenderingComponent& rComp )
             {
                 rComp.parentSGN()->setFlag( SceneGraphNode::Flags::VEGETATION_TREE );
+                rComp.lodCounterGroup( TreeLoDCounterGroup() );
                 if ( BoundsComponent* bounds = rComp.parentSGN()->get<BoundsComponent>() )
                 {
                     // The node bounds cover every tree of the chunk's species, which is no collision shape.

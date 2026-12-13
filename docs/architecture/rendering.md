@@ -94,6 +94,27 @@ ordinary editor logging. Stage tasks run in parallel, so their sum is CPU work
 rather than frame latency. Instrumentation has a cost, so use it to answer a
 specific question and compare repeated runs against a non-instrumented baseline.
 
+For LoD questions, `[PerfMetrics] lodLevels` gives the per-frame mean of
+display-stage nodes at each drawn LoD level, for all nodes and for each counter
+group. A subsystem registers a named group with
+`RenderingComponent::RegisterLoDCounterGroup()` and tags its nodes with
+`RenderingComponent::lodCounterGroup()`; vegetation registers `trees` for its
+tree nodes. The rendering component only sees the group index, and at most
+`MAX_LOD_COUNTER_GROUPS` groups exist. It also reports the live render package count
+(`RenderingComponent::RenderPackageCount()`), the size of one package entry, and
+the fixed size of a rendered node (`SceneGraphNode` plus its rendering,
+transform and bounds components). Packages allocate per stage pass on first use
+and draw their command buffers from a pool, so the fixed size is a lower bound
+on a node's CPU memory. The drawn level is the selected level clamped to the
+mesh's own levels: levels past a mesh's last one repeat its index range, and
+`RenderingComponent::DrawnLoDLevel()` reports the first level with that range.
+The `LOD_LEVELS` material debug view (editor debug menu, or smoke
+`-MaterialDebugView LOD_LEVELS`) tints surfaces by `VAR._LoDLevel`: LoD 0 green,
+1 yellow, 2 orange, 3 red. For ordinary nodes that is the display stage's drawn
+level, which `RenderPassExecutor` writes into the transform data
+(`dvd_LoDLevel`); stages record in parallel, so it can lag by a frame. Grass
+reports its per-instance level and terrain its tessellation ring.
+
 For scene startup, separate cold and warm resource loading from steady-state
 frame time. A resource load may include synchronous work and waits that do not
 appear in GPU timing.
@@ -946,7 +967,10 @@ trunks barely move, and canopies sway most at the top. Grass cards are split
 into rows, and the texture's V gives each row's fraction up the card. The bend
 is the vertex height times that fraction, so roots stay fixed and the sway grows
 quadratically towards the tip. The last grass LoD partition draws only the root
-and tip rows, because grass that far away does not sway. Keep the sway inside
+and tip rows, because grass that far away does not sway. Trees sway only within
+a third of the tree visibility distance: the cull shader writes a sway band into
+the draw data's z (1 near, 2 beyond), and `tree.glsl` reads it into its own
+variable, so `VAR._LoDLevel` keeps the node's LoD level. Keep the sway inside
 `TREE_WIND_PADDING` and the `VegetationGrassReach()` padding.
 `TerrainTests.cpp` checks both bounds.
 
