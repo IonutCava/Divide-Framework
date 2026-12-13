@@ -41,19 +41,15 @@ Rect<I32> ComputeSplashViewport( const vec2<U16>& image, const vec2<U16>& drawab
     return Rect<I32>( x, y, width, height );
 }
 
-F32 SplashPulseMultiplier( const U64 elapsedAppTimeUS, const U32 periodMS, const F32 amplitude, const bool screenIsSRGB ) noexcept
+F32 SplashAnimationSeconds( const U64 elapsedAppTimeUS, const U32 wrapSeconds ) noexcept
 {
-    if ( periodMS == 0u || amplitude <= 0.f )
+    if ( wrapSeconds == 0u )
     {
-        return 1.f;
+        return 0.f;
     }
 
-    constexpr F32 TWO_PI = 6.28318530717958647692f;
-    const U64 periodUS = to_U64( periodMS ) * 1000u;
-    const F32 phase = to_F32( elapsedAppTimeUS % periodUS ) / to_F32( periodUS );
-    const F32 dip = 0.5f - 0.5f * std::cos( TWO_PI * phase );
-    const F32 multiplier = 1.f - std::min( amplitude, 1.f ) * dip;
-    return screenIsSRGB ? multiplier : std::pow( multiplier, 1.f / 2.2f );
+    const U64 wrapUS = to_U64( wrapSeconds ) * 1000000u;
+    return to_F32( to_D64( elapsedAppTimeUS % wrapUS ) / 1000000.0 );
 }
 
 GUISplash::GUISplash(const std::string_view splashImageName, vec2<U16> dimensions)
@@ -74,28 +70,24 @@ GUISplash::GUISplash(const std::string_view splashImageName, vec2<U16> dimension
 
     ShaderModuleDescriptor fragModule = {};
     fragModule._moduleType = ShaderType::FRAGMENT;
-    fragModule._sourceFile = "fbPreview.glsl";
+    fragModule._sourceFile = "splash.glsl";
 
     ShaderProgramDescriptor shaderDescriptor = {};
     shaderDescriptor._modules.push_back(vertModule);
     shaderDescriptor._modules.push_back(fragModule);
 
-    ResourceDescriptor<ShaderProgram> splashShader("fbPreview", shaderDescriptor);
+    ResourceDescriptor<ShaderProgram> splashShader("splash", shaderDescriptor);
     _splashShader = CreateResource(splashShader);
 
-    _uniformData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 1.f );
-    _uniformData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
-    _uniformData.set( _ID( "channelCount" ), PushConstantType::UINT, 4u );
-    _uniformData.set( _ID( "startChannel" ), PushConstantType::UINT, 0u );
-    _uniformData.set( _ID( "multiplier" ), PushConstantType::FLOAT, 1.f );
-    _uniformData.set( _ID( "scaleAndBias" ), PushConstantType::UINT, 0u );
-    _uniformData.set( _ID( "normalizeOutput" ), PushConstantType::UINT, 0u );
+    _uniformData.set( _ID( "animationSeconds" ), PushConstantType::FLOAT, 0.f );
+    _uniformData.set( _ID( "flameStrength" ), PushConstantType::FLOAT, Config::Startup::SPLASH_FLAME_STRENGTH );
     _uniformData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 0u );
 }
 
 GUISplash::~GUISplash()
 {
-    DestroyResource(_splashImage );
+    DestroyResource( _splashShader );
+    DestroyResource( _splashImage );
 }
 
 void GUISplash::render( GFXDevice& context,
@@ -145,11 +137,8 @@ void GUISplash::render( GFXDevice& context,
         GFX::EnqueueCommand( buffer, pipelineCmd);
 
         // The splash is drawn straight to the screen. If the screen doesn't encode to sRGB, output the (sRGB) image as-is.
-        const bool screenIsSRGB = GFXDevice::GetDeviceInformation()._screenSRGB;
-        _uniformData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, screenIsSRGB ? 0u : 1u );
-        _uniformData.set( _ID( "multiplier" ),
-                          PushConstantType::FLOAT,
-                          SplashPulseMultiplier( _elapsedAppTimeUS, Config::Startup::SPLASH_PULSE_PERIOD_MS, Config::Startup::SPLASH_PULSE_AMPLITUDE, screenIsSRGB ) );
+        _uniformData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, GFXDevice::GetDeviceInformation()._screenSRGB ? 0u : 1u );
+        _uniformData.set( _ID( "animationSeconds" ), PushConstantType::FLOAT, SplashAnimationSeconds( _elapsedAppTimeUS, Config::Startup::SPLASH_ANIMATION_WRAP_S ) );
         GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( buffer )->_uniformData = &_uniformData;
 
         const Rect<I32> viewport = ComputeSplashViewport( _dimensions, drawableSize );
