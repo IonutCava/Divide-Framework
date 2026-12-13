@@ -2414,6 +2414,12 @@ namespace Divide
 
     void Editor::onChangeScene( Scene* newScene )
     {
+        // Drop scene-owned undo (fog colour, shadow bias/variance) before the old SceneState dies.
+        if ( _activeSceneUndoGUID != -1 )
+        {
+            _undoManager->removeEntriesForOwner( _activeSceneUndoGUID );
+        }
+        _activeSceneUndoGUID = newScene == nullptr ? I64{ -1 } : newScene->getGUID();
         _lastOpenSceneName = newScene == nullptr ? "" : newScene->resourceName().c_str();
         // Players can be queued and added after the switch, so the copy waits for one in update()
         _syncEditorCamToPlayerCam = newScene != nullptr;

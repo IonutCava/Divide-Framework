@@ -624,7 +624,8 @@ namespace Divide
                     if ( ImGui::CollapsingHeader( "Scene Shadow Settings", ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth ) )
                     {
                         auto& projectManager = context().kernel().projectManager();
-                        auto& activeSceneState = projectManager->activeProject()->getActiveScene()->state();
+                        Scene* activeScene = projectManager->activeProject()->getActiveScene();
+                        auto& activeSceneState = activeScene->state();
 
                         {
                             F32 bleedBias = activeSceneState->lightBleedBias();
@@ -636,6 +637,7 @@ namespace Divide
                             tempField._data = &bleedBias;
                             tempField._format = "%.6f";
                             tempField._range = { 0.0f, 1.0f };
+                            tempField._undoOwnerGUID = activeScene->getGUID();
                             tempField._dataSetter = [sceneState = activeSceneState.get()]( const void* bias, [[maybe_unused]] void* user_data) noexcept
                             {
                                 sceneState->lightBleedBias( *static_cast<const F32*>(bias) );
@@ -652,6 +654,7 @@ namespace Divide
                             tempField._data = &shadowVariance;
                             tempField._range = { 1e-9f, 0.99999f };
                             tempField._format = "%.2e";
+                            tempField._undoOwnerGUID = activeScene->getGUID();
                             tempField._dataSetter = [sceneState = activeSceneState.get()]( const void* variance, [[maybe_unused]] void* user_data) noexcept
                             {
                                 sceneState->minShadowVariance( *static_cast<const F32*>(variance) );
@@ -2188,7 +2191,7 @@ namespace Divide
                                              ImGui::PopItemWidth();
                                              if ( !readOnly )
                                              {
-                                                 if ( strengthEdit.wasChanged || strengthEdit.wasDeactivated || strengthEdit.wasReset )
+                                                 if ( strengthEdit.wasChanged || strengthEdit.wasReset )
                                                  {
                                                      constexpr F32 minTintedStrength = 1e-4f;
                                                      const F32 strength = std::max( emissiveStrength, 0.f );

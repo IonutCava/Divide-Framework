@@ -404,6 +404,7 @@ namespace Divide
         SamplerDescriptor _editorSampler{};
 
         string         _lastOpenSceneName{ "" };
+        I64            _activeSceneUndoGUID{ -1 };
         U32            _stepQueue = 1u;
         F32            _queuedDPIValue = -1.f;
         bool           _simulationPaused = true;

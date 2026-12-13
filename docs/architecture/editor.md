@@ -71,8 +71,12 @@ they still register undo.
 
 `UndoManager` bounds its history, clears redo when a new edit is registered,
 and invokes field notifications after applying an undo or redo. Removing a
-component removes its callbacks from both stacks. Preserve the field's full
-value, setter, and notifications when adding undo support.
+component removes its callbacks from both stacks. Scene-owned temp fields
+(fog colour, shadow bias/variance) set `EditorComponentField::_undoOwnerGUID`
+to `Scene::getGUID()`; `Editor::onChangeScene` calls
+`UndoManager::removeEntriesForOwner` for the previous scene so undo cannot
+touch freed `SceneState`. Preserve the field's full value, setter, and
+notifications when adding undo support.
 
 ## Viewport picking (planned)
 

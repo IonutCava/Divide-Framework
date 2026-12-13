@@ -99,7 +99,8 @@ namespace
         {
             bool sceneChanged = false;
             auto& projectManager = context().kernel().projectManager();
-            auto& activeSceneState = projectManager->activeProject()->getActiveScene()->state();
+            Scene* activeScene = projectManager->activeProject()->getActiveScene();
+            auto& activeSceneState = activeScene->state();
             bool fogEnabled = context().config().rendering.enableFog;
             if (ImGui::Checkbox("Enabled", &fogEnabled))
             {
@@ -137,6 +138,7 @@ namespace
                 tempField._data = &fogColour;
                 tempField._format = "%.6f";
                 tempField._range = { 0.0f, 1.0f };
+                tempField._undoOwnerGUID = activeScene->getGUID();
                 // Capture the scene-state pointer by value: undo outlives this stack frame.
                 tempField._dataSetter = [sceneState = activeSceneState.get()](const void* colour, [[maybe_unused]] void* user_data) noexcept
                 {

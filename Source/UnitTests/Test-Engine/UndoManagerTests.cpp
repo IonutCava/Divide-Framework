@@ -169,6 +169,36 @@ namespace Divide
         CHECK_FALSE(history.Redo());
     }
 
+    TEST_CASE("Scene-owned undo entries are discarded on owner clear", "[editor][undo]")
+    {
+        // Mirrors Editor::onChangeScene: drop scene-GUID entries before SceneState dies.
+        UndoManager history(4u);
+        int fog = 0;
+        int kept = 0;
+        const auto edit = [&](const I64 owner, int& value)
+        {
+            UndoEntry<int> entry;
+            entry._ownerGUID = owner;
+            entry._oldVal = value;
+            entry._newVal = value + 1;
+            entry._dataSetter = [&value](const int& restored) { value = restored; };
+            ++value;
+            history.registerUndoEntry(entry);
+        };
+
+        constexpr I64 sceneGUID = 42;
+        constexpr I64 otherGUID = 7;
+        edit(sceneGUID, fog);
+        edit(otherGUID, kept);
+        CHECK(history.UndoStackSize() == 2u);
+        history.removeEntriesForOwner(sceneGUID);
+        CHECK(history.UndoStackSize() == 1u);
+        REQUIRE(history.Undo());
+        CHECK(kept == 0);
+        CHECK(fog == 1);
+        CHECK_FALSE(history.Undo());
+    }
+
     TEST_CASE("Spotlight angle undo and redo preserve cone ordering", "[editor][undo][lighting]")
     {
         SpotConeAngles angles;

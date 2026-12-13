@@ -445,53 +445,8 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
                         ret.wasReset, previous, current,
                         [&](const FieldDataType& oldValue, const FieldDataType& newValue)
                         {
-                            if (field._onUndoRedo)
-                            {
-                                RegisterFieldUndo(parent, field, label, oldValue, newValue);
-                                return;
-                            }
-
-                            if (FieldValueUnchanged(oldValue, newValue))
-                            {
-                                return;
-                            }
-
-                            // Prefer the undo factory (same as RegisterFieldUndo) so entries
-                            // never retain live _dataSetter captures of stack locals.
-                            if (field._undoDataSetterFactory != nullptr)
-                            {
-                                const EditorComponentField::UndoSetter undoSetter =
-                                    field._undoDataSetterFactory(&oldValue, &newValue);
-                                UndoEntry<FieldDataType> undo{};
-                                undo._type = field._basicType;
-                                undo._name = label;
-                                undo._oldVal = oldValue;
-                                undo._newVal = newValue;
-                                undo._dataSetter = [undoSetter](const FieldDataType& value)
-                                {
-                                    undoSetter(&value);
-                                };
-                                parent.registerUndoEntry(undo);
-                                return;
-                            }
-
-                            UndoEntry<FieldDataType> undo{};
-                            undo._type = field._basicType;
-                            undo._name = label;
-                            undo._oldVal = oldValue;
-                            undo._newVal = newValue;
-                            undo._dataSetter = [data = field._data, setter = field._dataSetter, userData = field._userData](const FieldDataType& value)
-                            {
-                                if (setter != nullptr)
-                                {
-                                    setter(&value, userData);
-                                }
-                                else
-                                {
-                                    *static_cast<FieldDataType*>(data) = value;
-                                }
-                            };
-                            parent.registerUndoEntry(undo);
+                            // RegisterFieldUndo copies _undoOwnerGUID and prefers _undoDataSetterFactory.
+                            RegisterFieldUndo(parent, field, label, oldValue, newValue);
                         });
 
     return ret.wasChanged || !FieldValueUnchanged(current, previous);
