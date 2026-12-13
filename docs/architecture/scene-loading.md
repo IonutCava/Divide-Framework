@@ -525,7 +525,7 @@ may cost (`Source/Graphs/Headers/SceneNodeNotifications.h`):
   processes a node once per step, because each step is a distinct simulated pose.
 - A ready shader moves nothing. `SceneGraph::onNodeShaderReady` refreshes world AO, probes and
   the shadow volume of a shadow caster (the node now draws into shadow maps built without it),
-  and nothing else: no collision walk (`SceneGraphNode::updateCollisions`), no
+  and nothing else: no collision query (`SceneGraph::updateCollisions`), no
   `Scene::onNodeSpatialChange` dirty-flush or editor gizmo refresh. Hundreds of shaders arriving
   after load must not cost spatial work.
 - The pass changes no graph structure and loads nothing; it only records invalidations that
@@ -586,7 +586,7 @@ The scene sun's position comes only from scene data, never from the wall clock. 
 - `TransformSystem` resolves parent transforms before descendants and propagates changes to affected bounds. `BoundsSystem` publishes synchronized snapshots for concurrent readers.
 - Nodes whose geometry is placed per instance rather than by their transform can replace their scene-node bounds with `BoundsComponent::setWorldBoundsOverride()`. Set it from the node's scene update or the main thread; `BoundsSystem` applies it at the next ECS update, so culling sees it from the following frame.
 - Reparenting must preserve world transforms when the new parent has a valid transform. Use the deferred removal queue for node destruction; do not destroy nodes from event callbacks.
-- Bounds intersection records, which feed `RigidBodyComponent::onCollision` through `SceneGraph::HandleIntersection`, are gathered only when both nodes have a `RigidBodyComponent`. Each gather walks the whole graph from the root, and the first update after a load moves every node, so do not widen the filter without a spatial acceleration structure.
+- Bounds intersection records, which feed `RigidBodyComponent::onCollision` through `SceneGraph::HandleIntersection`, are gathered through `SceneGraphCollisionBroadphase` over active collidable rigid-body nodes (reachable from the root through ancestors with collision-enabled `BoundsComponent`s). Dynamic rigid bodies initiate broadphase queries on `SPATIAL_CHANGED`; static rigid bodies are tested as targets without initiating duplicate queries.
 - Shadow and visibility systems consume bounds changes, including the last published bounds when a node is removed. Finish updates before concurrent readers use the new bounds.
 - Check project selection and the relevant XML files before debugging a scene that does not load. Report missing or invalid resources instead of silently substituting another scene or asset.
 
