@@ -210,7 +210,7 @@ NOINITVTABLE_CLASS(Texture) : public CachedResource, public GraphicsResource
         bool postLoad() override;
      protected:
         /// Use STB to load a file into a Texture Object
-        bool loadFile( const ResourcePath& path, std::string_view name, ImageTools::ImageData& fileData, TextureTransparencyInfo& transparency );
+        bool loadFile( const ResourcePath& path, std::string_view name, ImageTools::ImageData& fileData, TextureTransparencyInfo& transparency, bool decodedOnly );
         /// Load texture data using the specified file name
         bool loadInternal();
 

@@ -397,25 +397,33 @@ public:
         }
 
         const ResourcePath absolute{ file };
-        U64 size = 0u;
-        if ( fileSize( absolute, size ) != FileError::NONE )
+        std::filesystem::path parent = absolute.fileSystemPath().parent_path();
+        if ( parent.empty() )
+        {
+            parent = ".";
+        }
+        const ResourcePath directory{ parent.generic_string() };
+        const string name{ absolute.fileSystemPath().filename().string().c_str() };
+
+        // Measure and read through one handle, so a file that grows or shrinks in between never yields a prefix
+        std::ifstream stream;
+        if ( readFile( directory, name, FileType::BINARY, stream ) != FileError::NONE )
         {
             return nullptr;
         }
+        stream.seekg( 0, std::ios::end );
+        const std::streamoff size = stream.tellg();
+        if ( size < 0 )
+        {
+            return nullptr;
+        }
+        stream.seekg( 0, std::ios::beg );
 
         vector<U8> bytes( to_size( size ) );
-        if ( size > 0u )
+        if ( !bytes.empty() )
         {
-            size_t sizeRead = bytes.size();
-            std::filesystem::path parent = absolute.fileSystemPath().parent_path();
-            if ( parent.empty() )
-            {
-                parent = ".";
-            }
-            const ResourcePath directory{ parent.generic_string() };
-            const string name{ absolute.fileSystemPath().filename().string().c_str() };
-            if ( readFile( directory, name, FileType::BINARY, reinterpret_cast<Byte*>( bytes.data() ), sizeRead ) != FileError::NONE ||
-                 sizeRead != bytes.size() )
+            stream.read( reinterpret_cast<char*>( bytes.data() ), static_cast<std::streamsize>( bytes.size() ) );
+            if ( to_size( stream.gcount() ) != bytes.size() )
             {
                 return nullptr;
             }
@@ -1111,6 +1119,8 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
     }
     const string primaryName = fileName;
     const string stem = stripExtension( primaryName );
+    // The model folder is searched by file name alone, keeping the authored extension first
+    const string localName = string{ stem }.append( getExtension( primaryName ) );
 
     const auto tryProbe = [&]( const ResourcePath& root, const string& candidate ) -> bool
     {
@@ -1127,16 +1137,16 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
         }
         return false;
     };
-    const auto tryRoot = [&]( const ResourcePath& root ) -> bool
+    const auto tryRoot = [&]( const ResourcePath& root, const string& primary ) -> bool
     {
-        if ( tryProbe( root, primaryName ) )
+        if ( tryProbe( root, primary ) )
         {
             return true;
         }
         for ( const char* ext : g_backupImageExtensions )
         {
             const string candidate = stem + "." + ext;
-            if ( candidate != primaryName && tryProbe( root, candidate ) )
+            if ( candidate != primary && tryProbe( root, candidate ) )
             {
                 return true;
             }
@@ -1144,7 +1154,7 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
         return false;
     };
 
-    return tryRoot( Paths::g_texturesLocation ) || tryRoot( Paths::g_texturesLocation / modelDirectoryName );
+    return tryRoot( Paths::g_texturesLocation, primaryName ) || tryRoot( Paths::g_texturesLocation / modelDirectoryName, localName );
 }
 
 void LoadSubMeshMaterial(Import::MaterialData& material,
@@ -1335,9 +1345,11 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
 
             sourceDependencies->_sourceFiles.push_back( entry );
             U64 textureHash = 0u;
-            if ( present )
+            if ( present && !SourceIndex::ContentHash( dependencyPath, textureHash ) )
             {
-                (void)SourceIndex::ContentHash( dependencyPath, textureHash );
+                // The selected file vanished before it was hashed: a zero hash keeps this import out of the cache
+                sourceDependencies->_sourceHash = 0u;
+                return;
             }
             // Never seed a zero Assimp snapshot hash from texture deps (preserves open-mismatch invalidate)
             if ( sourceDependencies->_sourceHash != 0u )

@@ -360,45 +360,65 @@ namespace Divide
             // Each texture face/layer must be in a comma separated list
             istringstream textureFileList( assetName().c_str() );
 
-            ImageTools::ImageData dataStorage = {};
-            dataStorage.requestedFormat( requestedFormat );
+            std::optional<ImageTools::ImageData> storage;
             TextureTransparencyInfo transparency{};
-
             bool hasValidEntries = false;
-            GFXImageFormat layerFormat = GFXImageFormat::COUNT;
-            GFXDataFormat layerDataType = GFXDataFormat::COUNT;
             // We loop over every texture in the above list and store it in this temporary string
             const ResourcePath currentTextureFullPath = assetLocation().empty() ? Paths::g_texturesLocation : assetLocation();
 
-            string currentTextureFile;
-            while ( Util::GetLine( textureFileList, currentTextureFile, ',' ) )
+            bool laterLayerFailed = false;
+            const auto loadLayers = [&]( const bool decodedOnly ) -> bool
             {
-                // Skip invalid entries
-                if ( currentTextureFile.empty() )
-                {
-                    continue;
-                }
+                // Drop earlier layers before decoding again, so a retry never holds both copies
+                storage.reset();
+                ImageTools::ImageData& dataStorage = storage.emplace();
+                dataStorage.requestedFormat( requestedFormat );
+                transparency = {};
+                hasValidEntries = false;
+                laterLayerFailed = false;
+                GFXImageFormat layerFormat = GFXImageFormat::COUNT;
+                GFXDataFormat layerDataType = GFXDataFormat::COUNT;
 
-                // Attempt to load the current entry
-                if ( !loadFile( currentTextureFullPath, Util::Trim(currentTextureFile), dataStorage, transparency ) )
+                textureFileList.clear();
+                textureFileList.seekg( 0 );
+                string currentTextureFile;
+                while ( Util::GetLine( textureFileList, currentTextureFile, ',' ) )
+                {
+                    // Skip invalid entries
+                    if ( currentTextureFile.empty() )
+                    {
+                        continue;
+                    }
+
+                    // Attempt to load the current entry
+                    const U16 loadedLayers = dataStorage.layerCount();
+                    if ( !loadFile( currentTextureFullPath, Util::Trim(currentTextureFile), dataStorage, transparency, decodedOnly ) )
+                    {
+                        laterLayerFailed = loadedLayers > 0u;
+                        return false;
+                    }
+
+                    if ( hasValidEntries && (dataStorage.format() != layerFormat || dataStorage.dataType() != layerDataType) )
+                    {
+                        Console::errorfn( LOCALE_STR( "ERROR_TEXTURE_LOADER_LAYER_FORMAT" ), resourceName().c_str(), currentTextureFile );
+                        return false;
+                    }
+                    layerFormat = dataStorage.format();
+                    layerDataType = dataStorage.dataType();
+                    hasValidEntries = true;
+                }
+                return hasValidEntries;
+            };
+
+            if ( !loadLayers( false ) )
+            {
+                // A later layer whose cook failed cannot join earlier block-compressed layers, so decode the whole list instead
+                if ( !laterLayerFailed || !loadLayers( true ) )
                 {
                     return false;
                 }
-
-                if ( hasValidEntries && (dataStorage.format() != layerFormat || dataStorage.dataType() != layerDataType) )
-                {
-                    Console::errorfn( LOCALE_STR( "ERROR_TEXTURE_LOADER_LAYER_FORMAT" ), resourceName().c_str(), currentTextureFile );
-                    return false;
-                }
-                layerFormat = dataStorage.format();
-                layerDataType = dataStorage.dataType();
-                hasValidEntries = true;
             }
-
-            if ( !hasValidEntries )
-            {
-                return false;
-            }
+            ImageTools::ImageData& dataStorage = *storage;
 
             if ( !HasValidFileLayerCount( _descriptor, dataStorage.layerCount() ) )
             {
@@ -429,12 +449,15 @@ namespace Divide
     }
 
     bool Texture::loadFile( const ResourcePath& path, const std::string_view name, ImageTools::ImageData& fileData,
-                            TextureTransparencyInfo& transparency )
+                            TextureTransparencyInfo& transparency, const bool decodedOnly )
     {
         const bool srgb = _descriptor._packing == GFXImagePacking::NORMALIZED_SRGB;
         const U16 firstLayer = fileData.layerCount();
 
-        if ( !fileExists( path / name ) || !fileData.loadFromFile( _context.context(), srgb, _width, _height, path, name, _descriptor._textureOptions ) )
+        const bool loaded = fileExists( path / name ) &&
+                            (decodedOnly ? fileData.loadUncooked( _descriptor._textureOptions, srgb, _width, _height, path, name )
+                                         : fileData.loadFromFile( _context.context(), srgb, _width, _height, path, name, _descriptor._textureOptions ));
+        if ( !loaded )
         {
             if ( fileData.layerCount() > 0 )
             {

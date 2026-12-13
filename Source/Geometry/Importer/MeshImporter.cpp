@@ -156,6 +156,12 @@ namespace Import
 
     bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation, ByteBuffer& outBuffer )
     {
+        // A zero source hash means the sources could not be pinned, so no cached clips can stand in for them
+        if ( data._sourceHash == 0u )
+        {
+            return false;
+        }
+
         const string saveFileName = Util::StringFormat( "{}.{}", FlatGeometryCacheFileName( data ), g_parsedAssetAnimationExt );
         if ( !outBuffer.loadFromFile( cacheLocation, saveFileName ) )
         {
@@ -701,22 +707,16 @@ namespace Import
         }
 
         // Geometry cache keeps only an animation count; Assimp skeleton/clips live in DVDAnim or a cold import.
-        // Load+validate the anim cache once here and retain it. A warm geom hit without a usable snapshot
-        // must cold-reimport before geometry is published on the mesh.
+        // A warm geometry hit already validated its DVDAnim payload and retained it, so the animator reads those
+        // checked bytes instead of reopening the file. A cold import carries fresh clips. A warm hit without a
+        // retained payload must cold-reimport before geometry is published on the mesh.
         ByteBuffer animationCacheBuffer;
         bool haveAnimationCache = false;
-        if ( tempMeshData._animationCount > 0u )
+        if ( tempMeshData._animationCount > 0u && tempMeshData.loadedFromFile() )
         {
-            const bool cacheEnabled = context.config().debug.cache.enabled &&
-                                      context.config().debug.cache.geometry;
-            if ( cacheEnabled )
-            {
-                haveAnimationCache = Import::AnimationCacheMatches( tempMeshData,
-                                                                    Paths::g_geometryCacheLocation,
-                                                                    animationCacheBuffer );
-            }
-
-            if ( tempMeshData.loadedFromFile() && !haveAnimationCache )
+            animationCacheBuffer = MOV( tempMeshData._animationCache );
+            haveAnimationCache = !animationCacheBuffer.bufferEmpty();
+            if ( !haveAnimationCache )
             {
                 const string cacheStem = Import::FlatGeometryCacheFileName( tempMeshData );
                 const FileError removeAnim = deleteFile( Paths::g_geometryCacheLocation,
@@ -811,17 +811,21 @@ namespace Import
 
                 DIVIDE_EXPECTED_CALL( animator->init(context, MOV(tempMeshData._skeleton)) );
 
-                ByteBuffer saveBuffer;
-                saveBuffer << _ID( "DVDAnimId" );
-                saveBuffer << BYTE_BUFFER_VERSION;
-                saveBuffer << tempMeshData.modelName();
-                saveBuffer << tempMeshData.modelPath();
-                saveBuffer << tempMeshData._sourceHash;
-                animator->save(context, saveBuffer);
-                if (!saveBuffer.dumpToFile(Paths::g_geometryCacheLocation, saveFileName ))
+                // Like the geometry cache, clips from sources that could not be hashed are never published
+                if ( tempMeshData._sourceHash != 0u )
                 {
-                    //handle error
-                    DIVIDE_UNEXPECTED_CALL();
+                    ByteBuffer saveBuffer;
+                    saveBuffer << _ID( "DVDAnimId" );
+                    saveBuffer << BYTE_BUFFER_VERSION;
+                    saveBuffer << tempMeshData.modelName();
+                    saveBuffer << tempMeshData.modelPath();
+                    saveBuffer << tempMeshData._sourceHash;
+                    animator->save(context, saveBuffer);
+                    if (!saveBuffer.dumpToFile(Paths::g_geometryCacheLocation, saveFileName ))
+                    {
+                        //handle error
+                        DIVIDE_UNEXPECTED_CALL();
+                    }
                 }
             }
         }

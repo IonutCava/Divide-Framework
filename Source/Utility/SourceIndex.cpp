@@ -328,14 +328,21 @@ U64 HashBytes( const U8* data, const size_t size, const U64 seed ) noexcept
 
 bool ContentHash( const ResourcePath& file, U64& hashOut, vector<U8>* bytesOut )
 {
+    // Sample, key and read the resolved target so a link retargeted mid-lookup cannot pair one file's bytes with another's metadata
+    ResourcePath target;
+    if ( getCanonicalPath( file, target ) != FileError::NONE )
+    {
+        target = file;
+    }
+
     U64 size = 0u;
     I64 modificationTime = 0;
-    if ( fileSize( file, size ) != FileError::NONE || pathLastWriteTimeMicroseconds( file, modificationTime ) != FileError::NONE )
+    if ( fileSize( target, size ) != FileError::NONE || pathLastWriteTimeMicroseconds( target, modificationTime ) != FileError::NONE )
     {
         return false;
     }
 
-    const string indexPath = IndexKey( file );
+    const string indexPath = IndexKey( target );
     const U64 key = _ID( indexPath.c_str() );
     EnsureLoaded();
     {
@@ -354,13 +361,13 @@ bool ContentHash( const ResourcePath& file, U64& hashOut, vector<U8>* bytesOut )
     if ( size > 0u )
     {
         size_t sizeRead = bytes.size();
-        std::filesystem::path parent = file.fileSystemPath().parent_path();
+        std::filesystem::path parent = target.fileSystemPath().parent_path();
         if ( parent.empty() )
         {
             parent = ".";
         }
         const ResourcePath directory{ parent.generic_string() };
-        const string name{ file.fileSystemPath().filename().string().c_str() };
+        const string name{ target.fileSystemPath().filename().string().c_str() };
         if ( readFile( directory, name, FileType::BINARY, reinterpret_cast<Byte*>( bytes.data() ), sizeRead ) != FileError::NONE ||
              sizeRead != bytes.size() )
         {
@@ -373,6 +380,20 @@ bool ContentHash( const ResourcePath& file, U64& hashOut, vector<U8>* bytesOut )
 
     constexpr I64 MICROSECONDS_PER_SECOND = 1'000'000;
     if ( fileSystemTimeNow() - modificationTime / MICROSECONDS_PER_SECOND <= Config::SourceIndex::RACY_WINDOW_SECONDS )
+    {
+        return true;
+    }
+
+    ResourcePath targetAfter;
+    U64 sizeAfter = 0u;
+    I64 modificationTimeAfter = 0;
+    if ( getCanonicalPath( file, targetAfter ) != FileError::NONE )
+    {
+        targetAfter = file;
+    }
+    if ( !(targetAfter == target) ||
+         fileSize( target, sizeAfter ) != FileError::NONE || sizeAfter != size ||
+         pathLastWriteTimeMicroseconds( target, modificationTimeAfter ) != FileError::NONE || modificationTimeAfter != modificationTime )
     {
         return true;
     }

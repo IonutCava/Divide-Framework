@@ -284,13 +284,18 @@ DDSCache::WriteResult DDSCache::Write( const ResourcePath& cachePath, const std:
         return { WriteStatus::DIRECTORY_ERROR, directoryError };
     }
 
+    // The staging file shares the entry's folder so the publish is a rename, but its name is fixed-length:
+    // appending to a long entry name could pass the file system's name limit even when the entry fits
+    const size_t folderEnd = cacheFileName.find_last_of( "/\\" );
+    const std::string_view entryFolder = folderEnd == std::string_view::npos ? std::string_view{} : cacheFileName.substr( 0u, folderEnd + 1u );
+
     constexpr U32 maxStagingAttempts = 64u;
     bool claimedStaging = false;
     for ( U32 attempt = 0u; attempt < maxStagingAttempts; ++attempt )
     {
         const U64 serial = s_writeSerial.fetch_add( 1u, std::memory_order_relaxed );
         const U64 time = to_U64( std::chrono::steady_clock::now().time_since_epoch().count() );
-        tempFileName = Util::StringFormat( "{}.{:016x}.{:016x}.tmp", cacheFileName, time, serial );
+        tempFileName = Util::StringFormat( "{}dds.{:016x}.{:016x}.tmp", entryFolder, time, serial );
         if ( createNewFile( cachePath / tempFileName ) )
         {
             claimedStaging = true;
@@ -1202,6 +1207,42 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         return !bytes.empty() && decodeSource( bytes, options, srgb, FlipRows( options ), refWidth, refHeight );
     }
 
+    // The uncompressed cache stores one level. 8-bit opacity cutouts rebuild their coverage-preserving lower levels from it,
+    // as a decode does, so the GPU never box-filters their alpha. Later array layers follow the first layer's mip count.
+    const auto addCoverageMips = [&]() -> bool
+    {
+        ImageLayer& layer = _layers.back();
+        const LayerData* top = layer.getMip( 0u );
+        if ( top == nullptr || options._skipMipMaps || _dataType != GFXDataFormat::UNSIGNED_BYTE || _format != GFXImageFormat::RGBA )
+        {
+            return true;
+        }
+        const bool alphaIsOpacity = !_hasDummyAlphaChannel && options._alphaChannelTransparency && !options._isNormalMap;
+        const bool firstLayer = _layers.size() == 1u;
+        if ( !(firstLayer ? alphaIsOpacity : _layers.front().mipCount() > 1u) )
+        {
+            return true;
+        }
+
+        const U16 width = top->_dimensions.width;
+        const U16 height = top->_dimensions.height;
+        vector<vector<U8>> levels;
+        if ( !GenerateLowerMips( { static_cast<const U8*>( top->data() ), top->_size }, width, height, MipFilterSettings( options, srgb, alphaIsOpacity ), levels ) )
+        {
+            return false;
+        }
+        for ( size_t level = 0u; level < levels.size(); ++level )
+        {
+            const U16 levelWidth = std::max<U16>( 1u, to_U16( width >> (level + 1u) ) );
+            const U16 levelHeight = std::max<U16>( 1u, to_U16( height >> (level + 1u) ) );
+            if ( layer.allocateMip( levels[level].data(), levels[level].size(), levelWidth, levelHeight, 1u, to_U8( 4u ) ) == nullptr )
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+
     // Warm uncompressed hit uses the index hash and avoids a full source read
     if ( _loadingData._uncompressed )
     {
@@ -1212,7 +1253,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             if ( loadUncompressedCache( cachePath, warmName ) )
             {
                 ++_loadingData._fileIndex;
-                return true;
+                return addCoverageMips();
             }
 
             Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LOAD_ERROR" ), cachePath / warmName );
@@ -1230,7 +1271,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             if ( loadUncompressedCache( cachePath, cacheFileName ) )
             {
                 ++_loadingData._fileIndex;
-                return true;
+                return addCoverageMips();
             }
             Console::errorfn( LOCALE_STR( "ERROR_IMAGE_TOOLS_DDS_LOAD_ERROR" ), cachePath / cacheFileName );
             replaceEntry = true;
@@ -1250,7 +1291,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
             return writeUncompressedCache( cacheFilePathTemp, layerCount );
         }, replaceEntry );
         ReportCacheWrite( result, fullPath, cachePath / cacheFileName );
-        return true;
+        return addCoverageMips();
     };
 
     if ( _loadingData._uncompressed )
@@ -1352,7 +1393,10 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                     if ( encodeWidth != levelWidth || encodeHeight != levelHeight )
                     {
                         resizedStorage.resize( to_size( encodeWidth ) * encodeHeight * 4u );
-                        const stbir_pixel_layout layout = hasAlpha && options._alphaChannelTransparency ? STBIR_RGBA : STBIR_4CHANNEL;
+                        // Expanded grey-plus-alpha data keeps its alpha linear, as in the decoded path
+                        const bool greyAlphaData = components == STBI_grey_alpha && !options._alphaChannelTransparency;
+                        const stbir_pixel_layout layout = hasAlpha && options._alphaChannelTransparency ? STBIR_RGBA
+                                                                                                       : greyAlphaData ? STBIR_RGBA_NO_AW : STBIR_4CHANNEL;
                         const bool resizedOk = srgb ? stbir_resize_uint8_srgb( texels, width, height, 0, resizedStorage.data(), encodeWidth, encodeHeight, 0, layout ) != nullptr
                                                     : stbir_resize_uint8_linear( texels, width, height, 0, resizedStorage.data(), encodeWidth, encodeHeight, 0, layout ) != nullptr;
                         if ( !resizedOk )
@@ -1536,6 +1580,88 @@ bool ImageData::decodeSource( const std::span<const U8> source, const ImportOpti
         comp = req_comp;
     }
 
+    // Half-float and uint payloads have no resizer, so those requests resize the decoded pixels before converting.
+    // A level that cannot reach the reference size is never published under it.
+    bool resized = false;
+    const auto resizeToReference = [&]() -> bool
+    {
+        if ( resized || refWidth == 0 || refHeight == 0 || (refWidth == width && refHeight == height) )
+        {
+            return true;
+        }
+        resized = true;
+        stbir_pixel_layout pixelLayout = STBIR_4CHANNEL;
+        switch (comp)
+        {
+            default:
+            case STBI_default    : pixelLayout = STBIR_BGR;      break;
+            case STBI_grey       : pixelLayout = STBIR_1CHANNEL; break;
+            case STBI_grey_alpha : pixelLayout = STBIR_2CHANNEL; break;
+            case STBI_rgb        : pixelLayout = STBIR_RGB;      break;
+            case STBI_rgb_alpha  : pixelLayout = STBIR_RGBA;     break;
+        };
+
+        // Expanded grey-plus-alpha data filters without alpha weighting; unlike STBIR_4CHANNEL, sRGB resizes keep its alpha linear
+        if ( expandGreyAlpha && !options._alphaChannelTransparency )
+        {
+            pixelLayout = STBIR_RGBA_NO_AW;
+        }
+
+        if ( data16Bit != nullptr)
+        {
+            U16* resizedData16 = reinterpret_cast<U16*>(stbir_resize( data16Bit, width, height, 0, nullptr,  refWidth, refHeight, 0, pixelLayout,
+                                                                      STBIR_TYPE_UINT16, STBIR_EDGE_CLAMP, STBIR_FILTER_DEFAULT ));
+            if (resizedData16 != nullptr)
+            {
+                width = refWidth;
+                height = refHeight;
+                stbi_image_free(data16Bit);
+                data16Bit = resizedData16;
+            }
+        }
+        else if ( dataHDR != nullptr )
+        {
+            F32* resizedDataHDR = stbir_resize_float_linear( dataHDR, width, height, 0, nullptr, refWidth, refHeight, 0, pixelLayout );
+            if (resizedDataHDR != nullptr)
+            {
+                width = refWidth;
+                height = refHeight;
+                stbi_image_free(dataHDR);
+                dataHDR = resizedDataHDR;
+            }
+        }
+        else if ( dataLDR != nullptr )
+        {
+            U8* resizedDataLDR = srgb ? stbir_resize_uint8_srgb(   dataLDR, width, height, 0, nullptr, refWidth, refHeight, 0, pixelLayout )
+                                      : stbir_resize_uint8_linear( dataLDR, width, height, 0, nullptr, refWidth, refHeight, 0, pixelLayout );
+            if (resizedDataLDR != nullptr)
+            {
+                width = refWidth;
+                height = refHeight;
+                stbi_image_free(dataLDR);
+                dataLDR = resizedDataLDR;
+            }
+        }
+        return width == refWidth && height == refHeight;
+    };
+    const auto failResize = [&]()
+    {
+        Console::errorfn( LOCALE_STR( "ERROR_IMAGETOOLS_RESIZE_FAILED" ), fullPath, refWidth, refHeight );
+        stbi_image_free( dataLDR );
+        stbi_image_free( data16Bit );
+        stbi_image_free( dataHDR );
+        stbi_image_free( dataUINT );
+        stbi_image_free( dataHalf );
+    };
+
+    const bool convertsToUnresizable = _requestedDataFormat != _dataType &&
+                                       (_requestedDataFormat == GFXDataFormat::FLOAT_16 || _requestedDataFormat == GFXDataFormat::UNSIGNED_INT);
+    if ( convertsToUnresizable && !resizeToReference() )
+    {
+        failResize();
+        return false;
+    }
+
     ImageLayer& layer = _layers.emplace_back();
 
     if (_requestedDataFormat != GFXDataFormat::COUNT && _requestedDataFormat != _dataType)
@@ -1677,60 +1803,11 @@ bool ImageData::decodeSource( const std::span<const U8> source, const ImportOpti
         default: DIVIDE_UNEXPECTED_CALL();
     }
 
-    if (refWidth != 0 && refHeight != 0 && (refWidth != width || refHeight != height))
+    if ( !resizeToReference() )
     {
-        stbir_pixel_layout pixelLayout = STBIR_4CHANNEL;
-        switch (comp)
-        {
-            default:
-            case STBI_default    : pixelLayout = STBIR_BGR;      break;
-            case STBI_grey       : pixelLayout = STBIR_1CHANNEL; break;
-            case STBI_grey_alpha : pixelLayout = STBIR_2CHANNEL; break;
-            case STBI_rgb        : pixelLayout = STBIR_RGB;      break;
-            case STBI_rgb_alpha  : pixelLayout = STBIR_RGBA;     break;
-        };
-
-        // Expanded grey-plus-alpha data filters without alpha weighting; unlike STBIR_4CHANNEL, sRGB resizes keep its alpha linear
-        if ( expandGreyAlpha && !options._alphaChannelTransparency )
-        {
-            pixelLayout = STBIR_RGBA_NO_AW;
-        }
-
-        if ( data16Bit != nullptr)
-        {
-            U16* resizedData16 = reinterpret_cast<U16*>(stbir_resize( data16Bit, width, height, 0, nullptr,  refWidth, refHeight, 0, pixelLayout,
-                                                                      STBIR_TYPE_UINT16, STBIR_EDGE_CLAMP, STBIR_FILTER_DEFAULT ));
-            if (resizedData16 != nullptr)
-            {
-                width = refWidth;
-                height = refHeight;
-                stbi_image_free(data16Bit);
-                data16Bit = resizedData16;
-            }
-        }
-        else if ( dataHDR != nullptr )
-        {
-            F32* resizedDataHDR = stbir_resize_float_linear( dataHDR, width, height, 0, nullptr, refWidth, refHeight, 0, pixelLayout );
-            if (resizedDataHDR != nullptr)
-            {
-                width = refWidth;
-                height = refHeight;
-                stbi_image_free(dataHDR);
-                dataHDR = resizedDataHDR;
-            }
-        }
-        else
-        {
-            U8* resizedDataLDR = srgb ? stbir_resize_uint8_srgb(   dataLDR, width, height, 0, nullptr, refWidth, refHeight, 0, pixelLayout )
-                                      : stbir_resize_uint8_linear( dataLDR, width, height, 0, nullptr, refWidth, refHeight, 0, pixelLayout );
-            if (resizedDataLDR != nullptr)
-            {
-                width = refWidth;
-                height = refHeight;
-                stbi_image_free(dataLDR);
-                dataLDR = resizedDataLDR;
-            }
-        }
+        failResize();
+        _layers.pop_back();
+        return false;
     }
 
     _bpp = to_U8( ((dataUINT != nullptr || dataHDR != nullptr) ? 32u : (data16Bit != nullptr || dataHalf != nullptr) ? 16u : 8u) * comp );

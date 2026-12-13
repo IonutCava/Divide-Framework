@@ -622,11 +622,11 @@ namespace Divide
                                                    false,
                                                    &deps );
 
-        const auto hasTexSuffix = [&]( const std::string_view suffix )
+        const auto hasTexSuffix = [&]( const std::string_view texSuffix )
         {
             for ( const string& entry : deps._sourceFiles )
             {
-                if ( entry.starts_with( "tex:" ) && entry.ends_with( suffix ) )
+                if ( entry.starts_with( "tex:" ) && entry.ends_with( texSuffix ) )
                 {
                     return true;
                 }
@@ -692,11 +692,11 @@ namespace Divide
                                                    false,
                                                    &deps );
 
-        const auto hasTexSuffix = [&]( const std::string_view suffix )
+        const auto hasTexSuffix = [&]( const std::string_view texSuffix )
         {
             for ( const string& entry : deps._sourceFiles )
             {
-                if ( entry.starts_with( "tex:" ) && entry.ends_with( suffix ) )
+                if ( entry.starts_with( "tex:" ) && entry.ends_with( texSuffix ) )
                 {
                     return true;
                 }
@@ -1519,6 +1519,18 @@ namespace Divide
         REQUIRE( wrongModel.dumpToFile( cacheDir, animFile ) );
         CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
 
+        // An import whose sources could not be hashed never matches, even a file recorded with the same zero hash
+        ByteBuffer zeroHash;
+        zeroHash << _ID( "DVDAnimId" );
+        zeroHash << Import::GeometryCacheByteBufferVersion();
+        zeroHash << modelName;
+        zeroHash << modelPath;
+        zeroHash << U64{ 0u };
+        REQUIRE( zeroHash.dumpToFile( cacheDir, animFile ) );
+        REQUIRE( identity._sourceHash == 0u );
+        CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
+
+        identity._sourceHash = 0x5eedu;
         ByteBuffer matching;
         matching << _ID( "DVDAnimId" );
         matching << Import::GeometryCacheByteBufferVersion();

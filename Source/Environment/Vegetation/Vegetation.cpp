@@ -116,6 +116,11 @@ namespace Divide
                     hash = (hash ^ 0u) * prime_64_const;
                     return;
                 }
+                // Placement samples by width and height, so a re-laid-out map with the same bytes must miss
+                hash = (hash ^ mip->_dimensions.width) * prime_64_const;
+                hash = (hash ^ mip->_dimensions.height) * prime_64_const;
+                hash = (hash ^ to_base( image->format() )) * prime_64_const;
+                hash = (hash ^ to_base( image->dataType() )) * prime_64_const;
                 hash = (hash ^ SourceIndex::HashBytes( static_cast<const U8*>( mip->data() ), mip->_size )) * prime_64_const;
             };
 
@@ -1786,7 +1791,10 @@ namespace Divide
             {
                 chunkCache.append( container.data(), container.size() );
             }
-            DIVIDE_EXPECTED_CALL( chunkCache.dumpToFile( Paths::g_terrainCacheLocation, cacheFileName ) );
+            if ( !chunkCache.dumpToFile( Paths::g_terrainCacheLocation, cacheFileName ) )
+            {
+                Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_CACHE_WRITE" ), cacheFileName );
+            }
         }
 
         Console::printfn( LOCALE_STR( "CREATE_GRASS_END" ) );
