@@ -716,7 +716,8 @@ fixed simulation step, before `SceneGraph::tickPhysics`) and spawns nodes in
 
 **Bindings.** Press `G` (`XML/keyBindings.xml`, action 36) to turn the tool on, and again to
 turn it off. While it is on, the mouse buttons and wheel drive the tool instead of drag
-selection, camera look and zoom. Turning it off ends any drag and drops pending requests.
+selection, camera look and zoom; turning it on releases a camera look already held. Turning it
+off ends any drag and drops pending requests.
 While it is off, nothing changes.
 
 | Input while the tool is on | Effect |
@@ -777,10 +778,10 @@ the grenade calls `applyRadialImpulse` with an 8 m radius, 20,000 N·s peak and 
 contact. The count shown on screen leaves out the grenade's own body.
 
 At most `PLAY_TOOL_MAX_SPAWNED_NODES` (2048) spawned nodes exist per scene; when all are in
-use, the oldest is removed to make room. A spawn is skipped while the physics world is at its
-body capacity (`physics.maxBodies` in `config.xml`, 4096 by default), so filling the scene
-past that needs a higher capacity; the None backend reports no capacity, so it spawns
-nothing. A thrown spawn whose body never appears stops being retried after
+use, the oldest is removed to make room. When the physics world is at its body capacity
+(`physics.maxBodies` in `config.xml`, 4096 by default), a spawn removes the oldest spawned
+node and waits one frame for its body to be destroyed at frame end; with no spawned node to
+replace, the spawn is skipped. The None backend reports no capacity, so it spawns nothing. A thrown spawn whose body never appears stops being retried after
 `PLAY_TOOL_MAX_LAUNCH_ATTEMPTS` fixed steps. Spawned nodes are never saved with the scene.
 
 **On-screen text.** A white `GUIText` at the bottom left of the screen always shows whether the

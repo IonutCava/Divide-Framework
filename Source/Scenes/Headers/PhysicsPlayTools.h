@@ -113,6 +113,8 @@ namespace Divide
 
         /// Spawned nodes that still exist, including live grenades
         [[nodiscard]] U32 spawnedCount() const noexcept { return _spawnedCount; }
+        /// True while the Simulation speed is 0 or the editor has paused the simulation
+        [[nodiscard]] bool simulationPaused() const;
 
     private:
         struct SpawnedNode
@@ -134,13 +136,16 @@ namespace Divide
         void beginGrab(PlayerIndex idx, PlayerState& state);
         void applyPoke(PlayerIndex idx, PlayerState& state);
         void updateGrab(PlayerIndex idx, PlayerState& state, F32 deltaTimeSec);
-        void spawn(PlayerIndex idx, SpawnShape shape);
+        /// Returns true when the spawn waits for a replaced node's body to leave a full physics world
+        [[nodiscard]] bool spawn(PlayerIndex idx, SpawnShape shape);
         void launchSpawned();
         void tickGrenades(U64 deltaTimeUS);
         /// Removes exploded grenades; structural, so it runs at frame start
         void removeExploded();
         void releaseSpawnSlot(SpawnedNode& slot);
         [[nodiscard]] SpawnedNode& acquireSpawnSlot();
+        /// Removes the oldest spawned node that still exists; false if there is none
+        [[nodiscard]] bool releaseOldestSpawn();
         void refreshHud();
 
         Scene& _parentScene;
@@ -167,6 +172,8 @@ namespace Divide
         /// Bodies and characters the last grenade pushed; U32_MAX before the first explosion
         U32 _lastExplosionBodies = U32_MAX;
         bool _hudCreated = false;
+        /// A spawn removed the oldest node to make room in a full physics world and waits for its body to go
+        bool _awaitingReplacement = false;
     };
 
     static_assert(Config::Physics::PLAY_TOOL_MAX_DRAGS >= Config::MAX_LOCAL_PLAYER_COUNT, "Each local player needs a drag slot");

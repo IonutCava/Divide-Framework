@@ -348,7 +348,7 @@ namespace Divide
     {
         for (SpawnedNode& spawned : _spawned)
         {
-            if (spawned._guid == -1 || spawned._launched)
+            if (spawned._guid == -1)
             {
                 continue;
             }
@@ -358,6 +358,11 @@ namespace Divide
             {
                 spawned = {};
                 --_spawnedCount;
+                continue;
+            }
+
+            if (spawned._launched)
+            {
                 continue;
             }
 
@@ -437,25 +442,55 @@ namespace Divide
         return *oldest;
     }
 
-    void PhysicsPlayTools::spawn(const PlayerIndex idx, const SpawnShape shape)
+    bool PhysicsPlayTools::releaseOldestSpawn()
     {
-        float3 origin, direction;
-        if (!cursorRay(idx, _players[idx]._cursor, origin, direction))
+        SpawnedNode* oldest = nullptr;
+        for (SpawnedNode& slot : _spawned)
         {
-            return;
+            if (slot._guid != -1 && (oldest == nullptr || slot._serial < oldest->_serial))
+            {
+                oldest = &slot;
+            }
         }
 
-        bool simulationPaused = _parentScene.context().pfx().simulationSpeed() <= 0.f;
+        if (oldest == nullptr)
+        {
+            return false;
+        }
+
+        releaseSpawnSlot(*oldest);
+        return true;
+    }
+
+    bool PhysicsPlayTools::simulationPaused() const
+    {
+        bool paused = _parentScene.context().pfx().simulationSpeed() <= 0.f;
         if constexpr (Config::Build::ENABLE_EDITOR)
         {
             const Editor& editor = _parentScene.context().editor();
-            simulationPaused = simulationPaused || (editor.running() && editor.simulationPaused());
+            paused = paused || (editor.running() && editor.simulationPaused());
+        }
+        return paused;
+    }
+
+    bool PhysicsPlayTools::spawn(const PlayerIndex idx, const SpawnShape shape)
+    {
+        const bool awaitingReplacement = std::exchange(_awaitingReplacement, false);
+
+        float3 origin, direction;
+        if (!cursorRay(idx, _players[idx]._cursor, origin, direction))
+        {
+            return false;
         }
 
+        const bool simulationPaused = this->simulationPaused();
+
+        // Removed nodes keep their bodies until frame end, so a full world spawns one frame after removing the oldest
         const PhysicsBodyCounts bodies = _parentScene.context().pfx().bodyCounts();
         if (bodies._bodies >= bodies._bodyCap)
         {
-            return;
+            _awaitingReplacement = !awaitingReplacement && bodies._bodyCap > 0u && releaseOldestSpawn();
+            return _awaitingReplacement;
         }
 
         SpawnedNode& slot = acquireSpawnSlot();
@@ -515,7 +550,7 @@ namespace Divide
         SceneGraphNode* node = _parentScene.sceneGraph()->getRoot()->addChildNode(nodeDescriptor);
         if (node == nullptr)
         {
-            return;
+            return false;
         }
 
         node->get<TransformComponent>()->setPosition(position);
@@ -528,6 +563,7 @@ namespace Divide
         slot._launched = simulationPaused;
         slot._grenade = shape == SpawnShape::GRENADE;
         slot._fuseUS = slot._grenade ? Time::SecondsToMicroseconds<U64>(Config::Physics::PLAY_TOOL_GRENADE_FUSE_SECONDS) : 0u;
+        return false;
     }
 
     void PhysicsPlayTools::frameStarted()
@@ -537,9 +573,8 @@ namespace Divide
         for (U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i)
         {
             PlayerState& state = _players[i];
-            if (state._pendingSpawn != SpawnShape::COUNT)
+            if (state._pendingSpawn != SpawnShape::COUNT && !spawn(i, state._pendingSpawn))
             {
-                spawn(i, state._pendingSpawn);
                 state._pendingSpawn = SpawnShape::COUNT;
             }
         }
