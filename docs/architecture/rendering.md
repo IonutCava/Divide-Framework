@@ -98,6 +98,53 @@ For scene startup, separate cold and warm resource loading from steady-state
 frame time. A resource load may include synchronous work and waits that do not
 appear in GPU timing.
 
+## Render API validation
+
+`XML/config.xml` keeps the render API debug settings under
+`debug.renderer` (`Configuration::Debug::Renderer`). They only apply when
+`Config::ENABLE_GPU_VALIDATION` is set, which is every build except shipping.
+Change them in `config.xml` and restart; nothing reapplies them at runtime.
+
+| Setting | Default | Effect |
+|---|---|---|
+| `enableRenderAPIDebugging` | `true` | Master switch. Vulkan loads the Khronos validation layer and `VK_EXT_debug_utils`; OpenGL enables `GL_DEBUG_OUTPUT` and installs `GLUtil::DebugCallback` on the main and secondary contexts. When it is off, the settings below have no effect. |
+| `enableRenderAPIBestPractices` | `false` | Vulkan adds `VK_VALIDATION_FEATURE_ENABLE_BEST_PRACTICES_EXT`. OpenGL keeps deprecated, portability and performance messages; when off they are filtered out. |
+| `enableRenderAPISyncValidation` | `false` | Vulkan only: adds `VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT`. |
+| `enableSynchronousRenderAPIDebugging` | `false` | OpenGL only: enables `GL_DEBUG_OUTPUT_SYNCHRONOUS`, so a message is reported on the call that caused it, which helps when breaking in the IDE. `assertOnRenderAPIError` also turns it on, because an assertion has to fire on the offending call. |
+
+With the defaults, interactive Debug sessions run core validation only: best
+practices, synchronization validation and synchronous GL output stay off.
+Frame times measured on 2026-12-13 on WarScene at 1920x1080, MSAA 4x, on an
+RX 9070 XT in a Debug editor build:
+
+| Configuration | Vulkan | OpenGL |
+|---|---|---|
+| All API debugging off | 19.5 ms | 24.2 ms |
+| Core validation only (the defaults) | 44.4 ms | not measured |
+| Core validation and best practices | 103.0 ms | 30.8 ms (synchronous output off) |
+| Everything on | 122.4 ms | 33.2 ms |
+
+On Vulkan, best practices cost about 58.6 ms a frame and synchronization
+validation about 19.4 ms. On OpenGL, synchronous output cost about 2.4 ms in
+these runs; OpenGL best practices only change which messages are reported.
+Turn a feature on in `config.xml` while chasing a specific problem, such as a
+missing barrier. `--disableRenderAPIDebugging` turns all four off for one
+launch.
+
+When `GL_DEBUG_OUTPUT_SYNCHRONOUS` is off, the driver may call
+`GLUtil::DebugCallback` from its own thread. The callback reads the debug scope
+stack and the active program and pipeline handles only on the main thread with
+the main context (`userParam == nullptr`); other messages are logged without
+that context. `GLStateTracker` gets its `_enabledAPIDebugging` and
+`_assertOnAPIError` pointers before the callback is installed.
+
+Smoke runs pin these settings instead of reading them from `config.xml`.
+API debugging is on, and best practices and synchronization validation
+default to on, so the smoke gate stays the strictest check. Synchronous GL
+output defaults to off. See
+[validation toggles](#smoke-render-api-validation-toggles) to change them for
+one run.
+
 ## Frame capture diagnosis with RenderDoc
 
 A screenshot shows what a frame looks like. A RenderDoc capture shows why: the
@@ -218,6 +265,43 @@ and the runner adds `msaaSamples` to `environment.json`. The renderer still
 clamps the value to what the device supports, so on a device that supports at
 most 8 samples a 16-sample request renders at 8; check the device limit before
 comparing sample counts.
+
+### Smoke render API validation toggles
+
+Smoke runs pin the [render API validation](#render-api-validation) settings so
+a local `config.xml` cannot weaken or slow a run. Change them for one run with
+these runner parameters, or the matching renderer options:
+
+| Runner parameter | Renderer option | Default | Restrictions |
+|---|---|---|---|
+| `-BestPractices On\|Off` | `--smokeBestPractices=on\|off` | `On` | The runner needs `-DiagnosticPresents` for `Off` |
+| `-SyncValidation On\|Off` | `--smokeSyncValidation=on\|off` | `On` | Vulkan only; the runner needs `-DiagnosticPresents` for `Off` |
+| `-SyncDebugOutput On\|Off` | `--smokeSyncDebugOutput=on\|off` | `Off` | OpenGL only |
+
+Full acceptance keeps best practices and synchronization validation on. The
+runner rejects these parameters with `-PerfMode`, which turns all API
+validation off; the renderer rejects the options with `--smokePerfMode`, a
+second copy of an option, a value other than `on` or `off`, and an option for
+the other backend. The runner passes an option only when the parameter is given,
+so the renderer defaults apply otherwise.
+
+For example, a quick Vulkan check with core validation only:
+
+```powershell
+Tools/FrameworkSmokeTest.ps1 -OutputRoot <dir> -Project Games -Scene WarScene `
+    -DiagnosticPresents 64 -BestPractices Off -SyncValidation Off
+```
+
+The `START` event in `events.log` records what the run used as
+`bestPractices=0|1 syncValidation=0|1 syncDebugOutput=0|1`. A feature that does
+not apply to the backend, or that perf mode turned off, is recorded as `0`.
+`environment.json` keeps the same three values as `bestPractices`,
+`syncValidation` and `syncDebugOutput`. `Kernel::initialize` copies them into
+the in-memory configuration through
+`RenderSmokeTest::APIBestPracticesRequested()`, `APISyncValidationRequested()`
+and `APISyncDebugOutputRequested()`; `config.xml` is not written.
+`assertOnRenderAPIError` still makes OpenGL output synchronous when
+`syncDebugOutput=0`.
 
 `-OpenGLShaderInput GLSL|SPIRV` (with `-Backend OpenGL`) passes
 `--disableSPIRVForOpenGL` or `--enableSPIRVForOpenGL` to the renderer and

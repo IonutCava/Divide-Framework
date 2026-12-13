@@ -98,6 +98,12 @@ and must keep the argument alive while using the view. `Engine::Run()` parses
 shared engine flags and `StartupLaunch::Options` into `EngineCommandLine`; smoke
 options remain owned by `RenderSmokeTest`.
 
+`--disableRenderAPIDebugging` turns off every
+[render API validation](rendering.md#render-api-validation) setting for one
+launch, and `--disableAssertOnRenderAPIError` clears `assertOnRenderAPIError`.
+Smoke runs reject the first; they set validation with their own
+[toggles](rendering.md#smoke-render-api-validation-toggles).
+
 ## Debugging routes
 
 - Both GL and Vulkan fail: start in shared `GFXDevice`, `ShaderProgram`, `RenderPassExecutor`, and descriptor setup.

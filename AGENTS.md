@@ -98,6 +98,7 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 | View pass order, alpha-tested cutouts, and transparency | [Rendering](docs/architecture/rendering.md#view-pass-order-and-transparency) |
 | Text rendering: fontstash rasteriser, glyph atlas, pixel snapping, sampler, colour space, budget | [Rendering](docs/architecture/rendering.md#text-rendering-fontstash) |
 | Renderer profiling and frame-time investigations | [Performance diagnosis](docs/architecture/rendering.md#performance-diagnosis) |
+| Render API validation settings, their Debug cost, and smoke validation toggles | [Render API validation](docs/architecture/rendering.md#render-api-validation) |
 | RenderDoc frame captures, scripted capture analysis, and choosing captures over screenshots | [Frame capture diagnosis](docs/architecture/rendering.md#frame-capture-diagnosis-with-renderdoc) |
 | Supervised graphics smoke tests and GPU recovery | [Rendering smoke diagnosis](docs/architecture/rendering.md#framework-smoke-diagnosis), [GPU resources](docs/architecture/gpu-resources.md#vulkan-smoke-readback-and-recovery) |
 | Clustered decals, decal culling, channel blending, and runtime spawning (planned) | [Decals](docs/architecture/decals.md) |
