@@ -15,6 +15,10 @@ runs:
     - name: Install native prerequisites
       shell: bash
       run: |
+        # GitHub-hosted runners sometimes ship a packages.microsoft.com apt source
+        # that returns 403 and fails `apt-get update` for unrelated packages.
+        sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list \
+                   /etc/apt/sources.list.d/microsoft*.list || true
         sudo apt-get update
         sudo apt-get install -y \
           build-essential clang lld python3 \

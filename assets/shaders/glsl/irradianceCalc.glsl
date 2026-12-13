@@ -24,16 +24,20 @@ void main()
         const vec3 right = normalize(cross(up, N));
         up = cross(N, right);
 
+        // Irradiance is a very low frequency signal: a 3 degree grid over the source mip whose texels are about
+        // that size integrates it as well as a full resolution sweep, for a fraction of the texture fetches.
+        const float sourceLod = max(log2(float(textureSize(s_source, 0).x)) - 5.f, 0.f);
+
         vec3 color = vec3(0.f);
         uint sampleCount = 0u;
-        float deltaPhi = TWO_M_PI / 360.0;
-        float deltaTheta = M_PI_DIV_2 / 90.0;
+        const float deltaPhi = TWO_M_PI / 120.0;
+        const float deltaTheta = M_PI_DIV_2 / 30.0;
         for (float phi = 0.0; phi < TWO_M_PI; phi += deltaPhi) {
-            for (float theta = 0.0; theta < M_PI_DIV_2; theta += deltaTheta) {
+            for (float theta = 0.5 * deltaTheta; theta < M_PI_DIV_2; theta += deltaTheta) {
                 // Spherical to World Space in two steps...
                 vec3 tempVec = cos(phi) * right + sin(phi) * up;
                 vec3 sampleVector = cos(theta) * N + sin(theta) * tempVec;
-                color += textureLod(s_source, vec4(sampleVector, layerIndex), 0).rgb * cos(theta) * sin(theta);
+                color += textureLod(s_source, vec4(sampleVector, layerIndex), sourceLod).rgb * cos(theta) * sin(theta);
                 sampleCount++;
             }
         }
@@ -99,7 +103,7 @@ void main()
     }
 
     // Normalized pixel coordinates (from 0 to 1)
-    vec2 uv = vec2(gl_GlobalInvocationID.xy + 1) / vec2(targetSize);
+    vec2 uv = (vec2(gl_GlobalInvocationID.xy) + 0.5) / vec2(targetSize);
     float mu = uv.x;
     float a = uv.y;
 
