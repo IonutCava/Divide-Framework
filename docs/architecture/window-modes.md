@@ -43,7 +43,7 @@ the windowed size with `runtime.windowSize` and the display with
    windowed size and position first, then switches back to the startup type, so
    leaving fullscreen later returns to `runtime.windowSize`. The splash is kept
    visible through the restore and only dropped once the final-size window shows
-   a scene frame. The temporary windowed splash shows `divideLogo.jpg`; a
+   a scene frame. The temporary windowed splash shows `divideSplash.jpg`; a
    fullscreen splash uses the editor theme's background colour when available,
    otherwise a neutral charcoal (see
    [Scene loading](scene-loading.md#startup-splash-handoff)).
