@@ -246,6 +246,18 @@ namespace detail
         return true;
     }
     NO_DESTROY static hashMap<U32, TextureOperation> aiTextureOperationTable = fillTextureOperationMap();
+
+    [[nodiscard]] TextureOperation AssimpTextureOperation(const aiTextureOp operation)
+    {
+        const auto it = aiTextureOperationTable.find(to_U32(operation));
+        return it == aiTextureOperationTable.cend() ? TextureOperation::NONE : it->second;
+    }
+
+    [[nodiscard]] TextureWrap AssimpTextureWrap(const aiTextureMapMode mode)
+    {
+        const auto it = aiTextureMapModeTable.find(to_U32(mode));
+        return it == aiTextureMapModeTable.cend() ? TextureWrap::REPEAT : it->second;
+    }
 }; //namespace detail
 
 void OnStartup([[maybe_unused]] const PlatformContext& context)
@@ -476,6 +488,16 @@ bool Load(PlatformContext& context, Import::ImportData& target)
 
     const ResourcePath modelFolderName = getTopLevelFolderName(splitPathToNameAndLocation(filePath / fileName)._path);
 
+    constexpr U32 NoMaterialSlot = U32_MAX;
+
+    const size_t firstSubMesh = target._subMeshData.size();
+    vector<const aiMesh*> subMeshSources;
+    subMeshSources.reserve( numMeshes );
+
+    // Submeshes often share materials. Each material is loaded once, by the first submesh that uses it.
+    vector<U32> materialSlots( aiScenePointer->mNumMaterials, NoMaterialSlot );
+    vector<size_t> materialOwners;
+
     for (U16 n = 0u; n < numMeshes; ++n)
     {
         const aiMesh* currentMesh = aiScenePointer->mMeshes[n];
@@ -489,21 +511,69 @@ bool Load(PlatformContext& context, Import::ImportData& target)
         const string fullName = Util::StringFormat("{}_{}_{}", subMeshName, n, modelName);
 
         Import::SubMeshData& subMeshTemp = target._subMeshData.emplace_back();
+        subMeshSources.push_back( currentMesh );
 
         subMeshTemp.name(fullName.length() >= maxMeshNameLength ? fullName.substr(0, maxMeshNameLength - 1u).c_str() : fullName.c_str());
 
         subMeshTemp._index = n;
         subMeshTemp._boneCount = to_U8(currentMesh->mNumBones);
 
-        detail::LoadSubMeshGeometry(currentMesh, subMeshTemp, target);
+        U32& materialSlot = materialSlots[currentMesh->mMaterialIndex];
+        if ( materialSlot == NoMaterialSlot )
+        {
+            materialSlot = to_U32( materialOwners.size() );
+            materialOwners.push_back( target._subMeshData.size() - 1u );
+        }
+    }
 
-        detail::LoadSubMeshMaterial(subMeshTemp._material,
-                                    aiScenePointer,
-                                    modelFolderName,
-                                    to_U16(currentMesh->mMaterialIndex),
-                                    Str<128>(subMeshTemp.name().c_str()) + "_material",
-                                    format,
-                                    true);
+    // Materials and geometry do not depend on each other or on other submeshes, so they all convert in parallel.
+    // Each task writes only its own submesh; geometry tasks also read the skeleton.
+    const U32 materialCount = to_U32( materialOwners.size() );
+    ParallelForDescriptor descriptor = {};
+    descriptor._iterCount = materialCount + to_U32( subMeshSources.size() );
+    descriptor._partitionSize = 1u;
+    descriptor._priority = TaskPriority::HIGH;
+    Parallel_For( context.taskPool( TaskPoolType::ASSET_LOADER ), descriptor, [&]( const U32 start, const U32 end )
+    {
+        for ( U32 i = start; i < end; ++i )
+        {
+            if ( i < materialCount )
+            {
+                Import::SubMeshData& owner = target._subMeshData[materialOwners[i]];
+                const aiMesh* source = subMeshSources[materialOwners[i] - firstSubMesh];
+                detail::LoadSubMeshMaterial(owner._material,
+                                            aiScenePointer,
+                                            modelFolderName,
+                                            to_U16(source->mMaterialIndex),
+                                            Str<128>(owner.name().c_str()) + "_material",
+                                            format,
+                                            true);
+            }
+            else
+            {
+                const U32 subMesh = i - materialCount;
+                detail::LoadSubMeshGeometry( subMeshSources[subMesh], target._subMeshData[firstSubMesh + subMesh], target );
+            }
+        }
+    } );
+
+    for ( size_t i = 0u; i < subMeshSources.size(); ++i )
+    {
+        const U32 materialIndex = subMeshSources[i]->mMaterialIndex;
+        const size_t owner = materialOwners[materialSlots[materialIndex]];
+        if ( owner == firstSubMesh + i )
+        {
+            continue;
+        }
+
+        Import::SubMeshData& subMesh = target._subMeshData[firstSubMesh + i];
+        subMesh._material = target._subMeshData[owner]._material;
+        // A material without a name of its own is named after its submesh
+        aiString materialName;
+        if ( AI_SUCCESS != aiScenePointer->mMaterials[materialIndex]->Get( AI_MATKEY_NAME, materialName ) )
+        {
+            subMesh._material.name( Str<128>( subMesh.name().c_str() ) + "_material" );
+        }
     }
 
     detail::BuildGeometryBuffers(context, target);
@@ -1062,9 +1132,9 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                 IS_IN_RANGE_INCLUSIVE(wrapMode[1], aiTextureMapMode_Wrap, aiTextureMapMode_Decal) &&
                 IS_IN_RANGE_INCLUSIVE(wrapMode[2], aiTextureMapMode_Wrap, aiTextureMapMode_Decal))
             {
-                texture.wrapU(detail::aiTextureMapModeTable[wrapMode[0]]);
-                texture.wrapV(detail::aiTextureMapModeTable[wrapMode[1]]);
-                texture.wrapW(detail::aiTextureMapModeTable[wrapMode[2]]);
+                texture.wrapU(detail::AssimpTextureWrap(wrapMode[0]));
+                texture.wrapV(detail::AssimpTextureWrap(wrapMode[1]));
+                texture.wrapW(detail::AssimpTextureWrap(wrapMode[2]));
             }
 
             texture.textureName(fileName);
@@ -1088,7 +1158,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         {
             if (tName.length > 0) {
                 // The first texture operation defines how we should mix the diffuse colour with the texture itself
-                loadTexture(TextureSlot::UNIT0, detail::aiTextureOperationTable[op], tName, mode, true);
+                loadTexture(TextureSlot::UNIT0, detail::AssimpTextureOperation(op), tName, mode, true);
             } else {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "0");
             }
@@ -1100,7 +1170,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         {
             if (tName.length > 0) {
                 // The second operation is how we mix the albedo generated from the diffuse and Tex0 with this texture
-                loadTexture(TextureSlot::UNIT1, detail::aiTextureOperationTable[op], tName, mode, true);
+                loadTexture(TextureSlot::UNIT1, detail::AssimpTextureOperation(op), tName, mode, true);
             } else {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "UNIT1");
             }
@@ -1118,7 +1188,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             getTexture(aiTextureType_NORMALS, 0))
         {
             if (tName.length > 0) {
-                loadTexture(TextureSlot::NORMALMAP, detail::aiTextureOperationTable[op], tName, mode);
+                loadTexture(TextureSlot::NORMALMAP, detail::AssimpTextureOperation(op), tName, mode);
                 material.bumpMethod(BumpMethod::NORMAL);
                 hasNormalMap = true;
             } else {
@@ -1130,11 +1200,11 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         if (getTexture(aiTextureType_HEIGHT, 0)) {
             if (tName.length > 0) {
                 if (convertHeightToBumpMap && !hasNormalMap) {
-                    loadTexture(TextureSlot::NORMALMAP, detail::aiTextureOperationTable[op], tName, mode);
+                    loadTexture(TextureSlot::NORMALMAP, detail::AssimpTextureOperation(op), tName, mode);
                     material.bumpMethod(BumpMethod::NORMAL);
                     hasNormalMap = true;
                 } else {
-                    loadTexture(TextureSlot::HEIGHTMAP, detail::aiTextureOperationTable[op], tName, mode);
+                    loadTexture(TextureSlot::HEIGHTMAP, detail::AssimpTextureOperation(op), tName, mode);
                     material.bumpMethod(BumpMethod::PARALLAX);
                 }
             } else {
@@ -1144,7 +1214,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
 
         if (getTexture(aiTextureType_DISPLACEMENT, 0)) {
             if (tName.length > 0) {
-                loadTexture(TextureSlot::HEIGHTMAP, detail::aiTextureOperationTable[op], tName, mode);
+                loadTexture(TextureSlot::HEIGHTMAP, detail::AssimpTextureOperation(op), tName, mode);
                 material.bumpMethod(BumpMethod::PARALLAX);
             } else {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "HEIGHTMAP");
@@ -1154,7 +1224,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
     { // Opacity map
         if (getTexture(aiTextureType_OPACITY, 0)) {
             if (tName.length > 0) {
-                loadTexture(TextureSlot::OPACITY, detail::aiTextureOperationTable[op], tName, mode);
+                loadTexture(TextureSlot::OPACITY, detail::AssimpTextureOperation(op), tName, mode);
             } else {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "OPACITY");
             }
@@ -1172,7 +1242,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
             }
             else if (material.shadingMode() == ShadingMode::PBR_SG)
             {
-                loadTexture(TextureSlot::SPECULAR, detail::aiTextureOperationTable[op], tName, mode, true);
+                loadTexture(TextureSlot::SPECULAR, detail::AssimpTextureOperation(op), tName, mode, true);
             }
             else if (!legacyShading)
             {
@@ -1197,7 +1267,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
         if (getTexture(aiTextureType_EMISSIVE, 0) ||
             getTexture(aiTextureType_EMISSION_COLOR, 0)) {
             if (tName.length > 0) {
-                loadTexture(TextureSlot::EMISSIVE, detail::aiTextureOperationTable[op], tName, mode, true);
+                loadTexture(TextureSlot::EMISSIVE, detail::AssimpTextureOperation(op), tName, mode, true);
             } else {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "EMISSIVE");
             }
@@ -1216,21 +1286,21 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
     }
     if (getTexture(AI_MATKEY_GLTF_PBRMETALLICROUGHNESS_METALLICROUGHNESS_TEXTURE)) {
         if (tName.length > 0) {
-            loadTexture(TextureSlot::METALNESS, detail::aiTextureOperationTable[op], tName, mode);
+            loadTexture(TextureSlot::METALNESS, detail::AssimpTextureOperation(op), tName, mode);
         } else {
             Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "METALLIC_ROUGHNESS");
         }
     } else {
         if (getTexture(aiTextureType_METALNESS, 0)) {
             if (tName.length > 0) {
-                loadTexture(TextureSlot::METALNESS, detail::aiTextureOperationTable[op], tName, mode);
+                loadTexture(TextureSlot::METALNESS, detail::AssimpTextureOperation(op), tName, mode);
             } else {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "METALNESS");
             }
         }
         if (getTexture(aiTextureType_DIFFUSE_ROUGHNESS, 0)) {
             if (tName.length > 0) {
-                loadTexture(TextureSlot::ROUGHNESS, detail::aiTextureOperationTable[op], tName, mode);
+                loadTexture(TextureSlot::ROUGHNESS, detail::AssimpTextureOperation(op), tName, mode);
             } else {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "ROUGHNESS");
             }
@@ -1246,7 +1316,7 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                 if (uvInd != 0u) {
                     Console::warnfn(LOCALE_STR("MATERIAL_TEXTURE_NOT_SUPPORTED"), materialName.c_str(), "OCCLUSION_UV_SET");
                 } else {
-                    loadTexture(TextureSlot::OCCLUSION, detail::aiTextureOperationTable[op], tName, mode);
+                    loadTexture(TextureSlot::OCCLUSION, detail::AssimpTextureOperation(op), tName, mode);
                 }
             } else {
                 Console::errorfn(LOCALE_STR("MATERIAL_NO_NAME_TEXTURE"), materialName.c_str(), "OCCLUSION");

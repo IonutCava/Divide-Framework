@@ -23,6 +23,17 @@ optional animation and skinning data, optimizes geometry, and builds LoD data
 before writing the cache. Import settings that change geometry must also
 participate in cache identity.
 
+`DVDConverter::Load` creates the submeshes on the calling thread, then runs
+one `Parallel_For` on the asset-loader pool. It loads each Assimp material
+once (`LoadSubMeshMaterial`, which may decode a legacy specular map), into the
+first submesh that uses it, and converts each submesh's geometry
+(`LoadSubMeshGeometry`: welding, LoD simplification, and index and fetch
+reordering). Every task writes only its own `Import::SubMeshData`; geometry
+tasks also read the skeleton. `_subMeshData` must not grow or reallocate
+while the loop runs. Afterwards, submeshes that share a material receive a
+copy of it; a material without a name of its own is named after its
+submesh.
+
 A mesh owns one shared `VertexBuffer`; submeshes refer to vertex/index
 partitions and material data rather than allocating duplicate geometry.
 Resource handles represent owned references. Transfer a reference when moving
