@@ -137,7 +137,7 @@ void Kernel::startSplashScreen()
     window.hidden(false);
     SDLEventManager::pollEvents();
 
-    _splashScreen = std::make_unique<GUISplash>( "divideLogo.jpg",
+    _splashScreen = std::make_unique<GUISplash>( Config::Startup::SPLASH_IMAGE_NAME,
                                                  _platformContext.config().runtime.splashScreenSize );
 
     _platformContext.app().windowManager().drawToWindow(window);
