@@ -53,6 +53,7 @@ class PlatformContext;
 namespace Attorney
 {
     class TextureKernel;
+    class TextureCacheTestAccess;
 };
 
 namespace TypeUtil
@@ -132,6 +133,7 @@ NOINITVTABLE_CLASS(Texture) : public CachedResource, public GraphicsResource
     template <typename T>
     friend class ImplResourceLoader;
     friend class Attorney::TextureKernel;
+    friend class Attorney::TextureCacheTestAccess;
 
     public:
         explicit Texture( PlatformContext& context, const ResourceDescriptor<Texture>& descriptor );
