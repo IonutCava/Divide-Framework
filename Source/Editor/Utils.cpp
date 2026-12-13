@@ -847,42 +847,14 @@ namespace Divide
 
         bool colourInput4( Editor& parent, EditorComponentField& field )
         {
-            if ( field._onUndoRedo )
-            {
-                return colourInputField<FColour4>( parent, field );
-            }
-            FColour4 val = field.get<FColour4>();
-            const auto setter = [val/*by value*/, &field]( const FColour4& col )
-            {
-                if ( col != val )
-                {
-                    field.set( col );
-                    return true;
-                }
-                return false;
-            };
-
-            return colourInput4( parent, field._name.c_str(), val, field._readOnly, setter );
+            // Always use the field path so _undoOwnerGUID reaches UndoEntry (component-owned materials, etc.).
+            return colourInputField<FColour4>( parent, field );
         }
 
         bool colourInput3( Editor& parent, EditorComponentField& field )
         {
-            if ( field._onUndoRedo )
-            {
-                return colourInputField<FColour3>( parent, field );
-            }
-            FColour3 val = field.get<FColour3>();
-            const auto setter = [val/*by value*/, &field]( const FColour3& col )
-            {
-                if ( col != val )
-                {
-                    field.set( col );
-                    return true;
-                }
-                return false;
-            };
-
-            return colourInput3( parent, field._name.c_str(), val, field._readOnly, setter );
+            // Always use the field path so _undoOwnerGUID reaches UndoEntry (scene-owned fog, etc.).
+            return colourInputField<FColour3>( parent, field );
         }
 
         void CenterNextWindow()

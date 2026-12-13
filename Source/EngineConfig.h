@@ -309,10 +309,10 @@ namespace Startup
     /// task callback or window event blocked the loop; the smoke harness reports it as SCENE_LOAD_PRESENTS overBudget.
     constexpr U32 LOADING_PRESENT_BUDGET_MS = 250u;
 
-    /// The splash brightness pulses once per period. Brightness stays between (1 - amplitude) and 1, starting at 1, so the logo is never
-    /// brighter than the image itself. A zero period or amplitude keeps the splash static.
-    constexpr U32 SPLASH_PULSE_PERIOD_MS = 1200u;
-    constexpr F32 SPLASH_PULSE_AMPLITUDE = 0.5f;
+    /// Scales the splash flame effect (heat warp, flicker and colour trade on the image's colourful regions). 0 draws the image unchanged.
+    constexpr F32 SPLASH_FLAME_STRENGTH = 1.f;
+    /// The splash animation clock wraps after this many seconds so the shader's float time stays precise.
+    constexpr U32 SPLASH_ANIMATION_WRAP_S = 600u;
 
     /// A scene frame may be presented once the drawable size has been stable for at least
     /// `stableFrames` consecutive frames and a real scene draw was submitted at that size.
@@ -463,6 +463,21 @@ constexpr U8 MAX_LOCAL_PLAYER_COUNT = 4u;
 
 /// Maximum number of nested debug scopes we support in the renderer
 constexpr U8 MAX_DEBUG_SCOPE_DEPTH = 32u;
+
+/// Stencil bit ownership. See docs/decisions/0008-stencil-buffer.md.
+namespace Stencil {
+    /// Bits 0-3 belong to game projects. Engine passes never read or write them.
+    constexpr U8 GAME_BITS_MASK = 0x0Fu;
+    /// Bits 4-6 hold the highlight channel: 0 = none, 1-7 = channel.
+    constexpr U8 HIGHLIGHT_CHANNEL_SHIFT = 4u;
+    constexpr U8 HIGHLIGHT_CHANNEL_MASK = 0x70u;
+    /// Bit 7 marks samples covered by the OIT pass.
+    constexpr U8 OIT_COVERAGE_BIT = 0x80u;
+
+    static_assert((GAME_BITS_MASK & HIGHLIGHT_CHANNEL_MASK) == 0u && (GAME_BITS_MASK & OIT_COVERAGE_BIT) == 0u && (HIGHLIGHT_CHANNEL_MASK & OIT_COVERAGE_BIT) == 0u);
+    static_assert((GAME_BITS_MASK | HIGHLIGHT_CHANNEL_MASK | OIT_COVERAGE_BIT) == 0xFFu);
+    static_assert((HIGHLIGHT_CHANNEL_MASK >> HIGHLIGHT_CHANNEL_SHIFT) == 0x07u);
+} // namespace Stencil
 
 namespace Lighting {
     /// How many lights (in order as passed to the shader for the node) should cast shadows

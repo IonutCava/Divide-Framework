@@ -152,6 +152,7 @@ namespace Divide
         DIVIDE_ASSERT( _root == nullptr );
 
         _pendingDeletion.clear();
+        _collisionBroadphase.clear();
         _hasStaticGeometryBounds = false;
     }
 
@@ -341,10 +342,14 @@ namespace Divide
                 pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC, poseInterpolates );
             }
 
-            // Intersection records only matter for pairs of rigid bodies (see HandleIntersection), and each test walks the whole graph
-            if ( bComp->collisionsEnabled() && node.get<RigidBodyComponent>() != nullptr )
+            // Intersection records only matter for pairs of rigid bodies (see HandleIntersection).
+            // Static nodes never initiate queries (matching the prior static-root walk) so simultaneous
+            // static/dynamic SPATIAL_CHANGED drains do not emit duplicate onCollision callbacks.
+            if ( node.usageContext() != NodeUsageContext::NODE_STATIC &&
+                 bComp->collisionsEnabled() &&
+                 node.get<RigidBodyComponent>() != nullptr )
             {
-                const U32 visited = Attorney::SceneGraphNodeSceneGraph::updateCollisions( node, *getRoot(), _intersectionsCache, _intersectionsLock );
+                const U32 visited = updateCollisions( node, *bComp );
                 if ( _measureUpdateStats ) [[unlikely]]
                 {
                     _updateStats._collisionWalks.fetch_add( 1u, std::memory_order_relaxed );
@@ -354,6 +359,122 @@ namespace Divide
         }
 
         Attorney::SceneGraph::onNodeSpatialChange(&parentScene(), node);
+    }
+
+    U32 SceneGraph::updateCollisions( const SceneGraphNode& node, BoundsComponent& boundsA )
+    {
+        fixed_vector<BoundsComponent*, 16u, true> hits;
+        const U32 visited = _collisionBroadphase.query(
+            node.getGUID(),
+            boundsA.getBoundingSphere(),
+            boundsA.getBoundingBox(),
+            node.usageContext() == NodeUsageContext::NODE_STATIC,
+            hits );
+
+        if ( !hits.empty() )
+        {
+            LockGuard<Mutex> w_lock( _intersectionsLock );
+            for ( BoundsComponent* boundsB : hits )
+            {
+                IntersectionRecord& ir = _intersectionsCache.emplace_back();
+                ir._intersectedObject1 = &boundsA;
+                ir._intersectedObject2 = boundsB;
+                ir._hasHit = true;
+            }
+        }
+
+        return visited;
+    }
+
+    namespace
+    {
+        [[nodiscard]] bool IsCollisionPathEnabled( const SceneGraphNode& node )
+        {
+            for ( const SceneGraphNode* curr = &node; curr != nullptr; curr = curr->parent() )
+            {
+                const BoundsComponent* bComp = curr->get<BoundsComponent>();
+                if ( bComp == nullptr || !bComp->collisionsEnabled() )
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        [[nodiscard]] bool IsAncestorOrDescendant( const SceneGraphNode* a, const SceneGraphNode* b ) noexcept
+        {
+            if ( a == nullptr || b == nullptr )
+            {
+                return false;
+            }
+
+            for ( const SceneGraphNode* curr = b->parent(); curr != nullptr; curr = curr->parent() )
+            {
+                if ( curr == a )
+                {
+                    return true;
+                }
+            }
+
+            for ( const SceneGraphNode* curr = a->parent(); curr != nullptr; curr = curr->parent() )
+            {
+                if ( curr == b )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    void SceneGraph::updateCollisionRegistration( const SceneGraphNode& node )
+    {
+        const bool pathEnabled = IsCollisionPathEnabled( node );
+        BoundsComponent* bComp = node.get<BoundsComponent>();
+        if ( pathEnabled && bComp != nullptr && node.get<RigidBodyComponent>() != nullptr )
+        {
+            _collisionBroadphase.registerOrUpdate( node.getGUID(), bComp, node.usageContext() == NodeUsageContext::NODE_STATIC );
+        }
+        else
+        {
+            _collisionBroadphase.unregister( node.getGUID() );
+        }
+
+        const auto& children = node.getChildren();
+        SharedLock<SharedMutex> r_lock( children._lock );
+        for ( U32 i = 0u; i < children._count; ++i )
+        {
+            if ( const SceneGraphNode* child = children._data[i] )
+            {
+                updateCollisionRegistration( *child );
+            }
+        }
+    }
+
+    void SceneGraph::unregisterCollisionNode( const I64 guid )
+    {
+        _collisionBroadphase.unregister( guid );
+    }
+
+    void SceneGraph::unregisterCollisionSubtree( const SceneGraphNode& node )
+    {
+        _collisionBroadphase.unregister( node.getGUID() );
+
+        const auto& children = node.getChildren();
+        SharedLock<SharedMutex> r_lock( children._lock );
+        for ( U32 i = 0u; i < children._count; ++i )
+        {
+            if ( const SceneGraphNode* child = children._data[i] )
+            {
+                unregisterCollisionSubtree( *child );
+            }
+        }
+    }
+
+    void SceneGraph::updateCollisionUsageContext( const I64 guid, const bool isStatic )
+    {
+        _collisionBroadphase.updateStaticState( guid, isStatic );
     }
 
     void SceneGraph::onNodeMoved( const SceneGraphNode& node )
@@ -370,6 +491,8 @@ namespace Divide
         invalidateStructure();
         const I64 guid = oldNode->getGUID();
         const bool isRoot = oldNode == _root;
+
+        _collisionBroadphase.unregister( guid );
 
         {
             LockGuard<SharedMutex> w_lock( _nodesByTypeLock );
@@ -424,6 +547,7 @@ namespace Divide
     void SceneGraph::onNodeAdd( SceneGraphNode* newNode, const bool reparented )
     {
         invalidateWorldAO(*newNode);
+        updateCollisionRegistration( *newNode );
         if ( reparented )
         {
             invalidateWorldAO();
@@ -756,8 +880,10 @@ namespace Divide
         const BoundsComponent* obj2 = intersection._intersectedObject2;
         if ( obj1 != nullptr && obj2 != nullptr )
         {
-            // Check for child / parent relation
-            if ( obj1->parentSGN()->isRelated( obj2->parentSGN() ) )
+            const SceneGraphNode* sgn1 = obj1->parentSGN();
+            const SceneGraphNode* sgn2 = obj2->parentSGN();
+            // Check for child / parent relation (fallback to parent walk if relationship cache is not yet valid)
+            if ( sgn1->isRelated( sgn2 ) || IsAncestorOrDescendant( sgn1, sgn2 ) )
             {
                 return;
             }

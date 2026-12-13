@@ -293,8 +293,15 @@ void Material::Properties::loadFromXML(const XML::Node& node)
             const LegacySpecularMapAverage mapAverage = AverageLegacySpecularMap(specularMapPath, specularMapName);
             specularIntensity *= mapAverage._average;
         }
-        metallic(0.f);
-        roughness(LegacyMaterial::Roughness(specularIntensity, exponent));
+
+        // Without a highlight there is nothing to convert. Engine-owned nodes (water, sky) saved their tuned
+        // roughness this way, and imported meshes saved the roughness 1 that the conversion would produce anyway.
+        const bool hasHighlightData = !specularMapName.empty() || specularIntensity != FColour3{ 0.f };
+        if (hasHighlightData || !node.child("roughness"))
+        {
+            metallic(0.f);
+            roughness(LegacyMaterial::Roughness(specularIntensity, exponent));
+        }
     }
 
     doubleSided(node.child("doubleSided").value<bool>(doubleSided()));

@@ -190,11 +190,44 @@ and Play-mode camera selection.
 `EditorComponent` fields carry their owner GUID and an undo/redo notification.
 `PropertyEditState` records one edit from activation through deactivation.
 Reset actions remain separate, and unchanged values do not enter history.
+`DrawVec` InputScalar `+`/`-` step presses that never activate the text field
+are treated as immediate commits (same path as the component reset button) so
+they still register undo.
 
 `UndoManager` bounds its history, clears redo when a new edit is registered,
 and invokes field notifications after applying an undo or redo. Removing a
-component removes its callbacks from both stacks. Preserve the field's full
-value, setter, and notifications when adding undo support.
+component removes its callbacks from both stacks. Scene-owned temp fields
+(fog colour, shadow bias/variance) set `EditorComponentField::_undoOwnerGUID`
+to `Scene::getGUID()`; `Editor::onChangeScene` calls
+`UndoManager::removeEntriesForOwner` for the previous scene so undo cannot
+touch freed `SceneState`. Material PropertyWindow temp fields (metallic,
+roughness, occlusion, parallax, colours, and other material-capturing undo
+entries) use the owning `EditorComponent` GUID the same way so component
+removal clears them before the material instance is destroyed.
+`RenderingComponent::instantiateMaterial` also clears that GUID via
+`Attorney::EditorEditorComponent::clearUndoForOwner` before replacing a
+previous material instance (first instantiate with no prior handle skips this).
+
+Camera field setters resolve the pooled camera by name hash and check its
+GUID before writing. Undo and redo leave a missing or replacement camera
+untouched, even when a new player reuses the previous camera name.
+
+A material factor field stays editable while its shader still uses it. It is
+read-only only when `Material::textureReplacesFactor` reports that the bound
+texture overwrites the factor: a separate metalness, roughness or occlusion
+texture, or a specular texture with the `REPLACE` operation. Base colour,
+emissive and packed metallic-roughness factors combine with their textures,
+so they stay editable, and so do their Apply-all buttons.
+
+Emissive strength edits scale nonnegative RGB channels without overflowing
+the ratio for tiny colours. A nonblack tint keeps a minimum strength of
+`1e-4`, while undo restores the original colour, including exact black.
+
+Render-state undo and redo read the current block for the original material,
+stage, pass and variant. They change only the edited field or colour write
+channel so later updates such as double-sided culling survive both operations.
+Preserve the field's full value, setter, and notifications when adding undo
+support.
 
 ## Viewport picking (planned)
 

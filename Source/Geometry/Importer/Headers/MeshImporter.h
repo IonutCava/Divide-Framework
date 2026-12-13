@@ -181,13 +181,20 @@ namespace Divide {
             bool _useDualQuatAnimation{true};
         };
 
-        /// Geometry and animation caches sit in one flat folder. Escape so a path separator and a literal
-        /// underscore in the source name cannot produce the same file name (a/b.gltf vs a_b.gltf).
+        /// Geometry and animation caches sit in one flat folder. The stem is a fixed-length digest of the
+        /// source cache key so nested paths stay distinct without exceeding filesystem name limits.
         [[nodiscard]] string FlatGeometryCacheFileName( const ImportData& data );
 
         /// On-disk `DVDGeom` header version from `MeshImporter.cpp`. Tests and callers that write cache
         /// fixtures must use this instead of a hard-coded constant.
         [[nodiscard]] U16 GeometryCacheByteBufferVersion() noexcept;
+
+        /// True when `cacheLocation` holds a `DVDAnim` whose `DVDAnimId` header matches `data`'s model
+        /// name, path, and geometry cache byte-buffer version.
+        [[nodiscard]] bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation );
+        /// Load the animation cache into `outBuffer`, validate the identity header, and leave the read
+        /// cursor past that header so a successful buffer can feed `SceneAnimator::load` without a reread.
+        [[nodiscard]] bool AnimationCacheMatches( const ImportData& data, const ResourcePath& cacheLocation, ByteBuffer& outBuffer );
     };
 
     FWD_DECLARE_MANAGED_CLASS(Material);
@@ -198,7 +205,7 @@ namespace Divide {
             static bool loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh );
 
         protected:
-            static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut);
+            static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut, bool forceCold = false);
             static Handle<Material> loadSubMeshMaterial(const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);
     };
 
