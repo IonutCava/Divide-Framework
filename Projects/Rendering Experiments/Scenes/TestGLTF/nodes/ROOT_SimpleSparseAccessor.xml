@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/SimpleSparseAccessor/glTF/SimpleSparseAccessor.gltf</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="-16.963364" y="-0.04" z="-7.740643" />
+        <orientation x="0" y="-55.182106" z="0" />
+        <scale x="0.25" y="0.25" z="0.25" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
