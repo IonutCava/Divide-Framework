@@ -229,7 +229,11 @@ that lets at least some programs use SPIR-V. See
 [OpenGL SPIR-V input](shader-descriptors.md#opengl-spir-v-input).
 
 Use the runner's preflight mode before relying on local debugger or process
-supervision. See [GPU resources](gpu-resources.md#vulkan-smoke-readback-and-recovery)
+supervision. The runner starts the engine under `cdb` with `-hd`, so the engine
+does not get the Windows debug heap that a debugger-started process gets by
+default. With that heap, Debug start-up took 13 to 57 s instead of about 1 s, and
+a cold TestGLTF geometry import took 493 s instead of 65 s. Compare load times
+only between runs launched the same way. See [GPU resources](gpu-resources.md#vulkan-smoke-readback-and-recovery)
 for readback and recovery behavior.
 
 Mid-frame allocation tracking is off by default. It can be enabled in smoke runs with
