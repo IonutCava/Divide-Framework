@@ -95,8 +95,9 @@ namespace Divide
         }
 
         template<typename Pred>
-        void ApplyAllButton( I32& id, const bool readOnly, const Material& material, Pred&& predicate )
+        bool ApplyAllButton( I32& id, const bool readOnly, const Material& material, Pred&& predicate )
         {
+            bool applied = false;
             ImGui::SameLine( ImGui::GetContentRegionAvail().x - 40 );
             ImGui::PushID( 4321234 + id++ );
             if ( readOnly )
@@ -106,6 +107,7 @@ namespace Divide
             if ( ImGui::SmallButton( "A" ) )
             {
                 ApplyToMaterials( material, Get(material.baseMaterial()), MOV( predicate ) );
+                applied = true;
             }
             if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
@@ -116,6 +118,7 @@ namespace Divide
                 ImGui::EndDisabled();
             }
             ImGui::PopID();
+            return applied;
         }
 
         bool PreviewTextureButton( I32& id, const Handle<Texture> tex, const bool readOnly )
@@ -2627,6 +2630,37 @@ namespace Divide
                             {
                                 matInstance->properties().alphaTested( baseMaterial.properties().overrides().alphaTested() );
                             } );
+            bool specularAntiAliasing = material->properties().specularAntiAliasing();
+            ImGui::Text( "[Specular Anti-Aliasing]" ); ImGui::SameLine();
+            if ( ImGui::ToggleButton( "[Specular Anti-Aliasing]", &specularAntiAliasing ) && !readOnly )
+            {
+                // ToggleButton uses InvisibleButton and never marks the item edited, so RegisterUndo's
+                // IsItemDeactivatedAfterEdit path would skip this change.
+                UndoEntry<bool> undo = {};
+                undo._type = PushConstantType::BOOL;
+                undo._name = "SpecularAntiAliasing";
+                undo._oldVal = !specularAntiAliasing;
+                undo._newVal = specularAntiAliasing;
+                undo._ownerGUID = undoOwnerGUID;
+                undo._dataSetter = [material]( const bool& oldVal )
+                {
+                    material->properties().specularAntiAliasing( oldVal );
+                };
+                _parent.registerUndoEntry( undo );
+                material->properties().specularAntiAliasing( specularAntiAliasing );
+                ret = true;
+            }
+            if ( ImGui::IsItemHovered() )
+            {
+                ImGui::SetTooltip( "Widen roughness where the surface curves quickly across a pixel, so small highlights do not flicker.\nIt also softens mirror-like surfaces: use it for thin, small or distant shiny geometry." );
+            }
+            if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                 {
+                                     matInstance->properties().specularAntiAliasing( baseMaterial.properties().specularAntiAliasing() );
+                                 } ) )
+            {
+                ret = true;
+            }
 
             {
                 static UndoEntry<I32> reflectUndo = {};
