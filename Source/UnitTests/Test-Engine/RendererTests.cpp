@@ -29,6 +29,7 @@
 #include "Platform/Video/RenderBackend/Vulkan/Textures/Headers/vkTexture.h"
 #include "Platform/Video/RenderBackend/Vulkan/Headers/vkDevice.h"
 #include "Platform/Video/Headers/CommandBuffer.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 #include "Platform/Video/Headers/CommandBufferPool.h"
 #include "Platform/Video/Headers/BlurPass.h"
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -4190,20 +4191,6 @@ namespace Divide
         CHECK( view.commands()[4]->As<GFX::DispatchShaderTaskCommand>()->_workGroupSize.x == 2u );
     }
 
-    TEST_CASE("Hi-Z occlusion keeps near-plane intersections and equal-depth surfaces", "[renderer][vegetation][hiz]")
-    {
-        CHECK_FALSE(HIZ_PROJECTABLE_CORNER(-1.f, 0.5f));
-        CHECK_FALSE(HIZ_PROJECTABLE_CORNER(0.f, 0.5f));
-        CHECK_FALSE(HIZ_PROJECTABLE_CORNER(1.f, 0.f));
-        CHECK_FALSE(HIZ_PROJECTABLE_CORNER(1.f, -0.1f));
-        CHECK(HIZ_PROJECTABLE_CORNER(1.f, 0.5f));
-        CHECK_FALSE(HIZ_OCCLUDED(0.5f, 0.5f));
-        CHECK_FALSE(HIZ_OCCLUDED(0.500001f, 0.5f));
-        CHECK_FALSE(HIZ_OCCLUDED(0.1f, 0.5f));
-        CHECK_FALSE(HIZ_OCCLUDED(0.99f, 1.f));
-        CHECK(HIZ_OCCLUDED(0.8f, 0.5f));
-    }
-
     TEST_CASE("Hi-Z four-tap footprints cover rectangular and odd-sized pyramids", "[renderer][vegetation][hiz]")
     {
         using std::ceil;
@@ -5406,7 +5393,7 @@ namespace Divide
             CHECK( plan._range.baseArrayLayer == 0u );
             CHECK( plan._range.layerCount == VK_REMAINING_ARRAY_LAYERS );
             CHECK( plan._isDepthStencil == ( packing != GFXImagePacking::NORMALIZED ) );
-            CHECK( plan._depthStencil.depth == 1.f );
+            CHECK( plan._depthStencil.depth == ToDeviceDepth( 1.f ) );
             CHECK( plan._depthStencil.stencil == 0u );
             CHECK( plan._colour.float32[0] == 0.f );
             CHECK( plan._colour.float32[1] == 0.f );

@@ -6,6 +6,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Headers/RenderSmokeTest.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 #include "Platform/Video/RenderBackend/Vulkan/Headers/VKWrapper.h"
 #include "Platform/Video/RenderBackend/Vulkan/Buffers/Headers/vkBufferImpl.h" //For staging buffers
 
@@ -1044,7 +1045,7 @@ namespace Divide
         return ImageUsage::COUNT;
     }
 
-    /*static*/ vkTexture::InitialClearPlan vkTexture::MakeInitialClearPlan( const TextureDescriptor& descriptor ) noexcept
+    /*static*/ vkTexture::InitialClearPlan vkTexture::MakeInitialClearPlan( const TextureDescriptor& descriptor, const bool reverseDepth ) noexcept
     {
         InitialClearPlan plan{};
         plan._range = {
@@ -1055,6 +1056,7 @@ namespace Divide
             .layerCount = VK_REMAINING_ARRAY_LAYERS
         };
         plan._isDepthStencil = IsDepthTexture( descriptor._packing );
+        plan._depthStencil.depth = reverseDepth ? 0.f : 1.f;
         return plan;
     }
 

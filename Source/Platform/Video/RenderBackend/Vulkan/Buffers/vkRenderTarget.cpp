@@ -3,6 +3,7 @@
 
 #include "Platform/Video/RenderBackend/Vulkan/Headers/VKWrapper.h"
 #include "Platform/Video/RenderBackend/Vulkan/Textures/Headers/vkTexture.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 
 #include "Core/Resources/Headers/ResourceCache.h"
 
@@ -835,7 +836,7 @@ namespace Divide
 
             ResetAttachmentInfo( _depthAttachmentInfo );
             _depthAttachmentInfo.imageView = vkTexRender->getImageView( imageViewDescriptor );
-            _depthAttachmentInfo.clearValue.depthStencil.depth = 1.f;
+            _depthAttachmentInfo.clearValue.depthStencil.depth = ToDeviceDepth( 1.f );
 
             const bool resolveMSAA = descriptor._autoResolveMSAA && _attachmentsAutoResolve[RT_DEPTH_ATTACHMENT_IDX];
             ConfigureAttachmentLoadStore( _depthAttachmentInfo, clearPolicy[RT_DEPTH_ATTACHMENT_IDX]._enabled,
@@ -843,7 +844,7 @@ namespace Divide
 
             if ( clearPolicy[RT_DEPTH_ATTACHMENT_IDX]._enabled )
             {
-                _depthAttachmentInfo.clearValue.depthStencil.depth = clearPolicy[RT_DEPTH_ATTACHMENT_IDX]._colour.r;
+                _depthAttachmentInfo.clearValue.depthStencil.depth = ToDeviceDepth( clearPolicy[RT_DEPTH_ATTACHMENT_IDX]._colour.r );
                 _depthAttachmentInfo.clearValue.depthStencil.stencil = to_U32(clearPolicy[RT_DEPTH_ATTACHMENT_IDX]._colour.g);
             }
 

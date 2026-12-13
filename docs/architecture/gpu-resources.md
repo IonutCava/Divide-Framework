@@ -375,6 +375,13 @@ API-specific branches to client rendering code.
 Both APIs use zero-to-one depth. Depth reconstruction must not apply the
 OpenGL-style `0.5 * z + 0.5` remapping.
 
+The depth direction (forward or reversed) follows
+[decision 0017](../decisions/0017-depth-convention.md). C++ render state stays
+in forward terms and the backends translate depth compare functions, depth
+bias and depth clear values through `DepthConvention.h`; shaders use the
+macros in `common/depthConvention.cmn` instead of literal depths or comparison
+directions.
+
 ## Colour-space convention
 
 Lighting uses linear HDR values. The final back buffer may use sRGB encoding;

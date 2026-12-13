@@ -364,6 +364,12 @@ makes either mode exit with code 1 when any comparison changes more than that
 fraction of its compared pixels, so a stated tolerance becomes a pass or fail.
 Mask the scene's known dynamic regions first.
 
+`-Region x,y,w,h` restricts every comparison, in either mode, to one screen
+rectangle, and adds the rectangle to the CSV name (`frame-diff-x_y_w_h.csv`,
+`reference-diff-x_y_w_h.csv`), so one capture run can be measured per region,
+for example per quad pair in `TestDepthPrecision`. `-Mask` still applies
+inside the region.
+
 ## Command memory
 
 Command pointer lists, draw records, buffer locks, and texture layout changes
@@ -1063,6 +1069,33 @@ Custom passes build Hi-Z from their own depth target and camera. Keep Hi-Z
 history and scratch resources scoped to the views that produce them. Bounds
 that cross the near plane or viewport remain visible unless the full projected
 footprint can be tested conservatively.
+
+## Depth convention
+
+Depth direction follows [decision 0017](../decisions/0017-depth-convention.md).
+`Config::Depth::REVERSE_Z` selects it; C++ render state stays in forward terms
+and the backends translate it through
+`Source/Platform/Video/Headers/DepthConvention.h`. Shader code that reads or
+writes depth uses `assets/shaders/glsl/common/depthConvention.cmn`, and the
+`[depth_convention]` unit tests fail on a shader line that uses a raw depth
+built-in or literal outside that header and its audited list.
+
+### Depth precision test scene
+
+`Projects/Rendering Experiments/Scenes/TestDepthPrecision` shows depth
+precision at range. The camera starts at (0, 1.5, 0) looking down -Z with the
+default 0.1 m and 1000 m planes. Five pairs of emissive, unshadowed greybox
+quads sit at 10 m, 100 m, 300 m, 600 m and 900 m, spread from left to right.
+In each pair the green quad is 1 cm in front of the red one and overlaps its
+right two thirds, so the overlap must show only green. Forward 32-bit float
+depth separates the 10 m pair, is marginal at 100 m, and cannot separate the
+pairs from 300 m out, which shimmer red and green as the camera moves.
+
+Nothing in the scene moves; the sky has no procedural clouds and day/night is
+off. `Tools/SmokeCameraTracks/depth-precision-sweep.camtrack` sways the camera
+by a metre and pushes it 4 m forward over 16 s while looking straight ahead.
+Run it with `-CameraScript`, `-FreezeSimulation` and `-CaptureEvery`, then
+measure each pair with `Tools/SmokeFrameDiff.ps1 -Region` around its overlap.
 
 ## Text rendering (fontstash)
 

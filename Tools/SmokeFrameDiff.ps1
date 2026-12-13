@@ -14,7 +14,8 @@ With -ReferenceDirectory, compares each frame in -Directory with the same-named 
 and writes reference-diff.csv into -Directory with one row per present. Frames that exist in only one directory are
 listed and skipped; the run fails when no frame names match.
 
--Mask x,y,w,h excludes a screen rectangle (repeatable). -HeatmapDirectory writes one grey-scale difference image per
+-Mask x,y,w,h excludes a screen rectangle (repeatable). -Region x,y,w,h restricts every comparison to one screen
+rectangle and adds it to the CSV name (frame-diff-x_y_w_h.csv), so one run can be measured per region. -HeatmapDirectory writes one grey-scale difference image per
 comparison. -MaxChangedFraction fails the run (exit code 1) when any comparison changes a larger fraction of pixels.
 See docs/architecture/rendering.md#scripted-camera-and-frame-sequences.
 #>
@@ -26,6 +27,8 @@ param(
     [int] $Threshold = 8,
     [ValidatePattern('^\d+,\d+,\d+,\d+$')]
     [string[]] $Mask = @(),
+    [ValidatePattern('^\d+,\d+,\d+,\d+$')]
+    [string] $Region = '',
     [string] $HeatmapDirectory = '',
     [string] $ReferenceDirectory = '',
     # Fraction of compared pixels, 0 to 1; negative disables the check.
@@ -129,8 +132,8 @@ public static class SmokeFrameDiffer
         }
     }
 
-    // masks: x, y, w, h quadruples
-    public static Result Compare(byte[] a, byte[] b, int width, int height, int threshold, int[] masks, string heatmapPath)
+    // masks: x, y, w, h quadruples; region: empty or one x, y, w, h quadruple
+    public static Result Compare(byte[] a, byte[] b, int width, int height, int threshold, int[] masks, int[] region, string heatmapPath)
     {
         Result result = new Result();
         long sum = 0;
@@ -139,8 +142,9 @@ public static class SmokeFrameDiffer
         {
             for (int x = 0; x < width; ++x)
             {
-                bool masked = false;
-                for (int m = 0; m + 3 < masks.Length; m += 4)
+                bool masked = region.Length == 4 &&
+                              (x < region[0] || x >= region[0] + region[2] || y < region[1] || y >= region[1] + region[3]);
+                for (int m = 0; !masked && m + 3 < masks.Length; m += 4)
                 {
                     if (x >= masks[m] && x < masks[m] + masks[m + 2] && y >= masks[m + 1] && y < masks[m + 1] + masks[m + 3])
                     {
@@ -216,6 +220,8 @@ foreach ($rect in $Mask)
     foreach ($value in $rect.Split(',')) { $maskValues.Add([int]$value) }
 }
 $masks = $maskValues.ToArray()
+$regionValues = if ($Region) { [int[]]@($Region.Split(',') | ForEach-Object { [int]$_ }) } else { [int[]]@() }
+$csvSuffix = if ($Region) { '-' + ($Region -replace ',', '_') } else { '' }
 
 if ($HeatmapDirectory)
 {
@@ -254,10 +260,10 @@ if ($ReferenceDirectory)
         }
 
         $heatmap = if ($HeatmapDirectory) { Join-Path $HeatmapDirectory ('diff-ref-{0:D6}.png' -f $present) } else { $null }
-        $result = [SmokeFrameDiffer]::Compare($referencePixels, $currentPixels, $width, $height, $Threshold, $masks, $heatmap)
+        $result = [SmokeFrameDiffer]::Compare($referencePixels, $currentPixels, $width, $height, $Threshold, $masks, $regionValues, $heatmap)
         Add-Comparison "ref->$present" "$present" $result
     }
-    $csv = Join-Path $Directory 'reference-diff.csv'
+    $csv = Join-Path $Directory "reference-diff$csvSuffix.csv"
 }
 else
 {
@@ -279,14 +285,14 @@ else
         }
 
         $heatmap = if ($HeatmapDirectory) { Join-Path $HeatmapDirectory ('diff-{0:D6}-{1:D6}.png' -f $previousPresent, $present) } else { $null }
-        $result = [SmokeFrameDiffer]::Compare($previousPixels, $currentPixels, $width, $height, $Threshold, $masks, $heatmap)
+        $result = [SmokeFrameDiffer]::Compare($previousPixels, $currentPixels, $width, $height, $Threshold, $masks, $regionValues, $heatmap)
         Add-Comparison "$previousPresent->$present" "$previousPresent,$present" $result
 
         $spare = $previousPixels
         $previousPixels = $currentPixels
         $previousPresent = $present
     }
-    $csv = Join-Path $Directory 'frame-diff.csv'
+    $csv = Join-Path $Directory "frame-diff$csvSuffix.csv"
 }
 
 [IO.File]::WriteAllLines($csv, $rows, [Text.UTF8Encoding]::new($false))

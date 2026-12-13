@@ -8,6 +8,7 @@
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/Application.h"
@@ -1510,7 +1511,7 @@ namespace Divide
                         const bool previousDepthWrite = s_stateTracker.getActiveState()._depthWriteEnabled;
                         if ( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._enabled )
                         {
-                            s_stateTracker.setClearDepth( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._colour.r );
+                            s_stateTracker.setClearDepth( ToDeviceDepth( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._colour.r ) );
                             s_stateTracker.setDepthWrite( true );
                             mask |= gl46core::ClearBufferMask::GL_DEPTH_BUFFER_BIT;
                         }

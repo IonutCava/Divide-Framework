@@ -46,7 +46,7 @@ bool PreviousFrameDepthMatches(in vec2 uv, in float expectedDepth) {
     }
 
     const float previousDepth = textureLod(texPreviousDepth, uv, 0.f).r;
-    if (previousDepth >= INV_Z_TEST_SIGMA) {
+    if (IS_SKY_DEPTH(previousDepth)) {
         return false;
     }
 
@@ -163,7 +163,7 @@ bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be 
         const vec2 nextPixel = clamp((permute ? next.yx : next.xy) / screenDimensions, 0.f, 1.f);
         const float sceneDepth = texture(texDepth, nextPixel).r;
         upperSceneZ = -ViewDistanceFromDepth(sceneDepth, projectionMatrix);
-        intersect = sceneDepth < INV_Z_TEST_SIGMA &&
+        intersect = !IS_SKY_DEPTH(sceneDepth) &&
                     IntersectsDepthSlab(pqk.z / pqk.w, next.z / next.w, upperSceneZ);
         lower = pqk;
         lowerProgress = progress;
@@ -182,7 +182,7 @@ bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be 
             const vec2 midpointPixel = clamp((permute ? midpoint.yx : midpoint.xy) / screenDimensions, 0.f, 1.f);
             const float midpointDepth = texture(texDepth, midpointPixel).r;
             const float midpointSceneZ = -ViewDistanceFromDepth(midpointDepth, projectionMatrix);
-            if (midpointDepth < INV_Z_TEST_SIGMA &&
+            if (!IS_SKY_DEPTH(midpointDepth) &&
                 IntersectsDepthSlab(lower.z / lower.w, midpoint.z / midpoint.w, midpointSceneZ)) {
                 upper = midpoint;
                 upperProgress = midpointProgress;
@@ -265,10 +265,10 @@ void main() {
         dvd_MaterialDebugFlag == DEBUG_SSR_BLEND)
     {
         const float depth = texture(texDepth, VAR._texCoord).r;
-        if (depth < INV_Z_TEST_SIGMA) {
+        if (!IS_SKY_DEPTH(depth)) {
             const vec3 dataIn = texture(texNormal, VAR._texCoord).rgb;
             const float roughness = dataIn.b;
-            if (roughness < INV_Z_TEST_SIGMA) {
+            if (roughness < 0.99999f) {
                 const vec3 vsNormal = normalize(unpackNormal(dataIn.rg));
                 const vec3 vsPos = ViewSpacePos(VAR._texCoord, depth, invProjectionMatrix);
                 const vec3 vsRayDir = CameraIncidentDirection(vsPos);
@@ -287,7 +287,7 @@ void main() {
                     const vec4 hitWorld = invViewMatrix * vec4(ViewSpacePos(hitUV, hitDepth, invProjectionMatrix), 1.f);
                     const vec4 prevClip = previousViewProjectionMatrix * hitWorld;
                     vec2 prevUV;
-                    if (hitDepth < INV_Z_TEST_SIGMA && PreviousFrameUV(prevClip, prevUV) && PreviousFrameDepthMatches(prevUV, prevClip.z / prevClip.w)) {
+                    if (!IS_SKY_DEPTH(hitDepth) && PreviousFrameUV(prevClip, prevUV) && PreviousFrameDepthMatches(prevUV, prevClip.z / prevClip.w)) {
                         // The material pass applies this confidence to the unweighted colour.
                         const float blend = ComputeBlendFactorForIntersection(iterations, hitPixel, hitPoint, vsPos, vsReflect);
                         const vec3 ssr = textureLod(texScreen, prevUV, roughness * maxScreenMips).rgb;
