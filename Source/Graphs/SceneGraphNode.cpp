@@ -504,6 +504,7 @@ bool SceneGraphNode::removeChildNode(const SceneGraphNode* node, const bool recu
         }
         if (removed)
         {
+            Attorney::SceneGraphSGN::onNodeCollisionSubtreeRemoved(_sceneGraph, *node);
             invalidateAggregateBounds();
             invalidateRelationshipCache();
             return true;
