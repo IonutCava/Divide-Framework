@@ -301,10 +301,10 @@ namespace Startup
     /// task callback or window event blocked the loop; the smoke harness reports it as SCENE_LOAD_PRESENTS overBudget.
     constexpr U32 LOADING_PRESENT_BUDGET_MS = 250u;
 
-    /// The splash brightness pulses once per period. Brightness stays between (1 - amplitude) and 1, starting at 1, so the logo is never
-    /// brighter than the image itself. A zero period or amplitude keeps the splash static.
-    constexpr U32 SPLASH_PULSE_PERIOD_MS = 1200u;
-    constexpr F32 SPLASH_PULSE_AMPLITUDE = 0.5f;
+    /// Scales the splash flame effect (heat warp, flicker and colour trade on the image's colourful regions). 0 draws the image unchanged.
+    constexpr F32 SPLASH_FLAME_STRENGTH = 1.f;
+    /// The splash animation clock wraps after this many seconds so the shader's float time stays precise.
+    constexpr U32 SPLASH_ANIMATION_WRAP_S = 600u;
 
     /// A scene frame may be presented once the drawable size has been stable for at least
     /// `stableFrames` consecutive frames and a real scene draw was submitted at that size.
@@ -435,6 +435,14 @@ constexpr U8 MAX_REFRACTIVE_CUBE_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u
 
 /// Maximum number of environment probes we are allowed to update per frame
 constexpr U8 MAX_REFLECTIVE_PROBES_PER_PASS = 6u;
+
+/// The last mips of a prefiltered environment probe have too few texels to hold a wide specular lobe.
+/// Full roughness maps to the mip this many levels above the smallest one, and the mips below it repeat that roughness.
+constexpr U8 REFLECTION_PROBE_ROUGHNESS_TAIL_MIPS = 2u;
+
+/// Widest spacing of the bloom upsample tent taps, in texels of the mip being read.
+/// Taps further apart skip texels, which turns a small bright highlight into separate copies instead of a glow.
+constexpr F32 BLOOM_MAX_TAP_SPACING_TEXELS = 1.5f;
 
 /// Maximum number of players we support locally. We store per-player data such as key-bindings, camera positions, etc.
 constexpr U8 MAX_LOCAL_PLAYER_COUNT = 4u;

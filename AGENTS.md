@@ -96,6 +96,7 @@ Start with [the architecture index](docs/architecture/index.md), then read the g
 |---|---|
 | Rendering stages, command submission, lighting, and feature integration | [Rendering](docs/architecture/rendering.md) |
 | View pass order, alpha-tested cutouts, and transparency | [Rendering](docs/architecture/rendering.md#view-pass-order-and-transparency) |
+| PBR materials, image based lighting, screen-space reflections, tone mapping, and the TestPBR scene | [Physically based shading](docs/architecture/rendering.md#physically-based-shading) |
 | Text rendering: fontstash rasteriser, glyph atlas, pixel snapping, sampler, colour space, budget | [Rendering](docs/architecture/rendering.md#text-rendering-fontstash) |
 | Renderer profiling and frame-time investigations | [Performance diagnosis](docs/architecture/rendering.md#performance-diagnosis) |
 | Render API validation settings, their Debug cost, and smoke validation toggles | [Render API validation](docs/architecture/rendering.md#render-api-validation) |

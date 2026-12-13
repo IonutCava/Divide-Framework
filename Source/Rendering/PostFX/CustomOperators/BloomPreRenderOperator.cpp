@@ -235,8 +235,8 @@ bool BloomPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, [[m
 
             GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _bloomUpscalePipeline;
             PushConstantsStruct& pushConstants = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>(bufferInOut)->_fastData;
-            pushConstants.data[0]._vec[0].x = _filterRadius;
-            pushConstants.data[0]._vec[0].y = _filterRadius * aspectRatio;
+            pushConstants.data[0]._vec[0].x = std::min(_filterRadius, Config::BLOOM_MAX_TAP_SPACING_TEXELS / _mipSizes[i].width);
+            pushConstants.data[0]._vec[0].y = std::min(_filterRadius * aspectRatio, Config::BLOOM_MAX_TAP_SPACING_TEXELS / _mipSizes[i].height);
 
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
             cmd->_usage = DescriptorSetUsage::PER_DRAW;
