@@ -1152,7 +1152,8 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     };
     // The first file decides the layout of every later layer. An image smaller than one 4x4 block gains nothing from block
     // compression and basisu cannot read back its DDS, so it loads raw every time. The probe reports a top-down BMP with a
-    // negative height. Reselected after bindCookBytes when the cooked bytes differ from the index hit.
+    // negative height. bindCookBytes always reselects from the full-read cook bytes; a matching index hash does not prove
+    // the earlier header probe saw those same bytes.
     constexpr I32 blockSize = 4;
     const auto selectCookLayout = [&]() noexcept
     {
@@ -1175,12 +1176,13 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         if ( cookedHash != sourceHash )
         {
             sourceHash = cookedHash;
-            if ( !probeFromMemory( sourceBytes->data(), to_I32( sourceBytes->size() ) ) )
-            {
-                return false;
-            }
-            selectCookLayout();
         }
+        // Re-probe even on a hash match: the streamed header probe can have seen a different transient file
+        if ( !probeFromMemory( sourceBytes->data(), to_I32( sourceBytes->size() ) ) )
+        {
+            return false;
+        }
+        selectCookLayout();
         return true;
     };
     auto sourceHasAlpha = [&]() noexcept

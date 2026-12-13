@@ -145,8 +145,10 @@ modification time and hash. Path keys use `getCanonicalPath` so symlink-crossing
 without lexically collapsing `..`. When the size and time still match, the
 stored hash is used without reading the file; otherwise the file is read once,
 hashed and recorded, and the texture cook keys and encodes from those same
-bytes (a cook re-hashes the bytes it encodes if they differ from the index
-hit). Each entry stores its path and a lookup whose path differs is a miss.
+bytes. A cook always re-probes format and layout from the full-read cook bytes
+(even when their hash matches the index hit), because a streamed header probe
+can have seen a different transient file; warm cache hits still skip the full
+read. Each entry stores its path and a lookup whose path differs is a miss.
 The index is written every `Config::SourceIndex::FLUSH_INTERVAL` new entries
 and at shutdown (`Texture::OnShutdown` calls `SourceIndex::Flush`, which does
 nothing when nothing is unsaved), through a per-process temporary file and a
