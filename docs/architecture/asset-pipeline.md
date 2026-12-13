@@ -37,11 +37,13 @@ consistent before publishing a new layout. CPU copies may be discarded when
 runtime updates do not need them.
 
 Geometry cache files sit directly in the geometry cache folder. A model in a
-sub-folder of `assets/models/` gets a flat cache name from
-`Import::FlatGeometryCacheFileName`: path separators become `_-` and each
-literal underscore becomes `__`, so `a/b.gltf` and `a_b.gltf` cannot share a
-`.DVDGeom` or `.DVDAnim` file (`loadMeshDataFromFile`). A warm load also
-refuses a cache whose stored model name or path does not match the request.
+sub-folder of `assets/models/` gets a flat cache stem from
+`Import::FlatGeometryCacheFileName`: a fixed-length digest of the source cache
+key, so nested paths stay distinct without exceeding filesystem name limits
+(`loadMeshDataFromFile`). A warm load refuses a geometry or animation cache
+whose stored model name or path does not match the request. If geometry loads
+warm but the matching `DVDAnim` is missing or mismatched, `loadMesh` forces a
+cold Assimp reimport instead of aborting.
 
 The cache holds the imported materials as well as the geometry. Bump
 `BYTE_BUFFER_VERSION` in `MeshImporter.cpp` when a change to `DVDConverter`
@@ -222,10 +224,12 @@ slots. Rules that are easy to get wrong:
      (`assets/models/glTF-Sample-Assets/Models/<Name>/glTF/`).
   3. `assets/textures/<path as the model authored it>`.
   4. By file name alone in `assets/textures/<model folder>/`, where the model
-     folder is the folder that holds the model file.
+     folder is the folder that holds the model file
+     (`assets/models/damagedhelmet/` reads `assets/textures/damagedhelmet/`).
 
   Steps 3 and 4 also try the `png`, `jpg`, `jpeg`, `tga` and `dds` extensions.
-  A texture that no step finds leaves its slot empty and logs
+  A same-named file directly in `assets/textures/` therefore wins over the
+  model folder. A texture that no step finds leaves its slot empty and logs
   `MATERIAL_TEXTURE_NOT_FOUND`.
 - **glTF metallic-roughness:** Assimp publishes the packed texture as
   `aiTextureType_GLTF_METALLIC_ROUGHNESS`. It is bound to the metalness slot
