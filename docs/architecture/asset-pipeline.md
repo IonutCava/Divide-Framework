@@ -37,14 +37,13 @@ consistent before publishing a new layout. CPU copies may be discarded when
 runtime updates do not need them.
 
 Geometry cache files sit directly in the geometry cache folder. A model in a
-sub-folder of `assets/models/` gets a flat cache name from
-`Import::FlatGeometryCacheFileName`: path separators become `_-` and each
-literal underscore becomes `__`, so `a/b.gltf` and `a_b.gltf` cannot share a
-`.DVDGeom` or `.DVDAnim` file (`loadMeshDataFromFile`). A warm load refuses a
-geometry cache whose stored model name or path does not match the request, and
-`Import::AnimationCacheMatches` validates the companion `DVDAnim` identity
-header. If geometry loads warm but the matching `DVDAnim` is missing or
-mismatched, `loadMesh` forces a cold Assimp reimport instead of aborting.
+sub-folder of `assets/models/` gets a flat cache stem from
+`Import::FlatGeometryCacheFileName`: a fixed-length digest of the source cache
+key, so nested paths stay distinct without exceeding filesystem name limits
+(`loadMeshDataFromFile`). A warm load refuses a geometry or animation cache
+whose stored model name or path does not match the request. If geometry loads
+warm but the matching `DVDAnim` is missing or mismatched, `loadMesh` forces a
+cold Assimp reimport instead of aborting.
 
 The cache holds the imported materials as well as the geometry. Bump
 `BYTE_BUFFER_VERSION` in `MeshImporter.cpp` when a change to `DVDConverter`
@@ -124,7 +123,7 @@ Known gaps. A model that needs one of these is drawn without it:
 | Texture filters | The sampler's wrap modes are read, its filters are not | Map `minFilter` and `magFilter` in `loadTexture` |
 | Normal scale, occlusion strength | Not read | Two material factors and their use in `materialData.frag` |
 | Vertex colours (`COLOR_0`) | Not imported | Read the colours in `LoadSubMeshGeometry` and multiply the base colour by them |
-| Second UV set (`TEXCOORD_1`) | Every texture uses the first set | A second UV attribute and a set index per texture slot |
+| Second UV set (`TEXCOORD_1`) | Every texture uses the first set; an occlusion texture on the second set is skipped with a warning | A second UV attribute and a set index per texture slot |
 | `KHR_texture_transform` | Baked into the UVs by Assimp, so textures that share a UV set must share one transform | A transform per texture slot |
 | Point and line primitives | Removed at import (`g_removeLinesAndPoints`) | A topology per submesh through the geometry, culling and pipeline paths |
 | Morph targets, node animation, `KHR_animation_pointer` | Rest pose only | Blend shapes in the vertex pipeline; node tracks driving scene nodes |
@@ -180,7 +179,9 @@ slots. Rules that are easy to get wrong:
   `aiTextureType_LIGHTMAP`. It is accepted as occlusion only for glTF
   materials, because other formats use that type for real lightmaps. The
   shader reads the red channel, so the occlusion and metallic-roughness slots
-  may share one image.
+  may share one image. Import keeps only the first UV set, so an occlusion
+  texture on the second set is skipped with an `OCCLUSION_UV_SET` warning
+  rather than sampled with the wrong coordinates.
 - **Emissive:** the material's emissive colour multiplies its emissive
   texture (see [Material inputs](rendering.md#material-inputs)), so
   `Import::EmissiveFactor`
@@ -490,7 +491,7 @@ The packed layout swaps G and B relative to today's `getTextureOMR`, which reads
 | `aiTextureType_OPACITY` | Single channel from R |
 | `aiTextureType_SPECULAR` | Data profile, as today |
 | `aiTextureType_DISPLACEMENT` | Single channel (height) from R |
-| `aiTextureType_HEIGHT` | Single channel (height) from R when a `NORMALS` or `NORMAL_CAMERA` texture also exists. Otherwise it is the normal map and uses the normal profile, because OBJ `map_bump` arrives as `HEIGHT` (`assets/models/sponza.mtl`, `cylinder.mtl`). |
+| `aiTextureType_HEIGHT` | Single channel (height) from R when a `NORMALS` or `NORMAL_CAMERA` texture also exists. Otherwise it is the normal map and uses the normal profile, because OBJ `map_bump` arrives as `HEIGHT` (`assets/models/cylinder.mtl`). |
 
 - Material XML and the editor can override any mapping, for custom packs from other tools.
 

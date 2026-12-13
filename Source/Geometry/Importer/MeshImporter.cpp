@@ -53,25 +53,9 @@ namespace Import
     string FlatGeometryCacheFileName( const ImportData& data )
     {
         // ImportData::_cacheName stays empty for a model without import settings: DVDConverter::Load keys on that.
+        // A reversible encoding of separators grows past NAME_MAX for long paths; a digest stays fixed-width.
         const string name = data._cacheName.empty() ? string{ data.modelName().c_str() } : data._cacheName;
-        string flat;
-        flat.reserve( name.size() * 2u );
-        for ( const char c : name )
-        {
-            if ( c == '_' )
-            {
-                flat.append( "__" );
-            }
-            else if ( c == '/' || c == '\\' )
-            {
-                flat.append( "_-" );
-            }
-            else
-            {
-                flat.push_back( c );
-            }
-        }
-        return flat;
+        return Util::StringFormat( "{:016x}", _ID( name.c_str() ) );
     }
 
     U16 GeometryCacheByteBufferVersion() noexcept
