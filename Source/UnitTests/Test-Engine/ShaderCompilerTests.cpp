@@ -297,13 +297,9 @@ namespace
 
     namespace PBRTermsFixture
     {
-        using vec3 = float3;
         using std::max;
         using std::min;
         using std::sqrt;
-
-        // GLSL min works per component; std::min would pick one whole vector.
-        vec3 min( const vec3& a, const vec3& b ) { return vec3{ min( a.x, b.x ), min( a.y, b.y ), min( a.z, b.z ) }; }
 
         constexpr F32 INV_M_PI = 0.31830988618379067153f;
         constexpr F32 SPECULAR_AA_PIXEL_VARIANCE = Config::SPECULAR_AA_PIXEL_VARIANCE;

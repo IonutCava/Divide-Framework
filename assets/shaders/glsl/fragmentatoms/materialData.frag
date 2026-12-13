@@ -260,7 +260,8 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     if ((header.x & MATERIAL_EXTENSION_DIELECTRIC_SPECULAR) != 0u) {
         const vec4 specularSection = dvd_MaterialExtensions[blockOffset + 1u + 2u * uint(bitCount(header.y))];
         dielectricSpecularFactor = specularSection.w;
-        dielectricSpecular = DielectricF0(specularSection.xyz, dielectricSpecularFactor);
+        // The colour may exceed 1 and the IOR is unbounded, so only their product is clamped
+        dielectricSpecular = min(specularSection.xyz, vec3(1.f)) * dielectricSpecularFactor;
     }
 #else //USE_DIELECTRIC_SPECULAR
     const float dielectricSpecularFactor = 1.f;

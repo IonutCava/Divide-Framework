@@ -1178,7 +1178,7 @@ clearcoat) are planned as further sections of the same block.
   2 * bitCount(mask)`, when the `DIELECTRIC_SPECULAR` bit is set:
   `(((ior - 1) / (ior + 1))^2 * colour.rgb, factor)`
   (`MaterialExtensions::DielectricSpecular`, `IORReflectance`), unclamped.
-  The shader's `DielectricF0` (`common/pbrTerms.cmn`) clamps the tinted
+  `initMaterialProperties` (`fragmentatoms/materialData.frag`) clamps the tinted
   reflectance to 1 and scales it by the factor; the factor is also F90.
   Default values (IOR 1.5, white, factor 1) get no section. The shader checks
   the feature bit, so a material whose block is not built yet reads the empty
