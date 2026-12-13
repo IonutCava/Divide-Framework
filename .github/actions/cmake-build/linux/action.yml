@@ -88,6 +88,8 @@ runs:
       working-directory: ci-source
       run: |
         if ! command -v gdb; then
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list \
+                     /etc/apt/sources.list.d/microsoft*.list || true
           sudo apt-get update -qq
           sudo apt-get install -y gdb
         fi

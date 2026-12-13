@@ -291,7 +291,7 @@ namespace Divide
 
         constexpr U8 s_uniformsStartOffset = 14u;
         /// Bump when preprocessing or compilation changes meaning, so every run after the change starts a new cache folder
-        constexpr U32 s_shaderCacheVersion = 1u;
+        constexpr U32 s_shaderCacheVersion = 2u;
     }
 
     ResourcePath ShaderCache::BackendDirectory( const RenderAPI api )
@@ -998,7 +998,7 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_DECAL_DEFINITIONS " + Util::to_string( Config::Decals::MAX_DECAL_DEFINITIONS ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define DECAL_CULL_BATCH_SIZE " + Util::to_string( Config::Decals::CULL_BATCH_SIZE ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define REFLECTION_PROBE_RESOLUTION " + Util::to_string( reflectionProbeRes ) );
-        AppendToShaderHeader( ShaderType::COUNT, "#define REFLECTION_PROBE_MIP_COUNT " + Util::to_string( to_U32( std::log2( reflectionProbeRes ) ) ) );
+        AppendToShaderHeader( ShaderType::COUNT, "#define REFLECTION_PROBE_MIP_COUNT " + Util::to_string( SceneEnvironmentProbePool::RoughnessMipCount( reflectionProbeRes ) ) );
 
         AppendResourceBindingSlots( renderingAPI == RenderAPI::OpenGL );
 
