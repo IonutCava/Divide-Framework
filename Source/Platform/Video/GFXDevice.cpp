@@ -3426,6 +3426,12 @@ namespace Divide
                 view->_sampler = attachment->_descriptor._sampler;
             }
 
+            // The preview shader reads a sampler2D; multisampled attachments that skip auto-resolve (OIT under MSAA) cannot be shown.
+            if ( Get( view->_texture )->descriptor()._msaaSamples > 0u )
+            {
+                continue;
+            }
+
             if ( view->_cycleMips )
             {
                 const F32 lodLevel = to_F32( mipTimer % Get(view->_texture)->mipCount() );

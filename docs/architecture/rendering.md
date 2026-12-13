@@ -624,10 +624,14 @@ pass, and the `Normals` debug view) gets them from
 single-sample `NORMALS_RESOLVED` copy that `resolveMainScreenTarget` writes after
 the pre-pass; without MSAA it returns `SCREEN`'s `NORMALS` attachment, because
 nothing writes `NORMALS_RESOLVED` then. Both use the nearest-filter, clamped
-screen sampler, so readers see the same unblended packed normals at every MSAA
-level. The helper reads the live sample count, so a runtime MSAA change switches
-the source on the next frame. The SSR result is sampled with its own attachment
-sampler by both the main pass and post-processing.
+screen sampler, so SSAO, SSR and the main pass, which all run before
+transparency, see the same unblended packed normals at every MSAA level. The
+`Normals` debug view is drawn at the end of the frame: without MSAA it also shows
+the normals `OITComposition.glsl` writes where translucent coverage hides the
+surface (revealage below 0.5), while with MSAA it shows the pre-pass copy. The
+helper reads the live sample count, so a runtime MSAA change switches the source
+on the next frame. The SSR result is sampled with its own attachment sampler by
+both the main pass and post-processing.
 
 `RenderTarget::create()` reuses each slot's `RTAttachment` object when it
 recreates the target, so targets that borrow another target's attachments, such
@@ -635,6 +639,9 @@ as OIT borrowing `SCREEN`'s, keep valid pointers across resizes and MSAA
 changes. The textures inside are still recreated, so `GFXDevice` debug views of
 render-target attachments set `DebugView::_attachmentSource` and read the
 current texture and sampler from it every frame instead of keeping a handle.
+The preview shader reads single-sample textures, so a view whose texture is
+multisampled is skipped: the OIT accumulation and revealage views appear only
+without MSAA, because those attachments are never auto-resolved.
 
 ## Clustered lighting
 
