@@ -11,8 +11,8 @@
 #include "Editor/Headers/GizmoSelectionRefresh.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
-#include "Editor/Widgets/Headers/MenuBar.h"
 #include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
+#include "Editor/Widgets/Headers/MenuBar.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 
 #include <charconv>
@@ -260,10 +260,17 @@ namespace Divide
         ImGuiWindow* log = parent->DC.ChildWindows[0];
         REQUIRE( log->ScrollMax.y > 100.f );
         REQUIRE( log->Scroll.y == log->ScrollMax.y );
+        {
+            OutputWindow other( context.editor(), { .name = "Independent output" } );
+            other.PrintText( { "unrelated\n", Console::EntryType::INFO } );
+            other.backgroundUpdate();
+        }
+        const F32 originalHeight = log->ScrollMax.y;
         ImGui::SetScrollY( log, 50.f );
         draw();
         output.PrintText( { "new line\n", Console::EntryType::INFO } );
         draw();
+        CHECK( log->ScrollMax.y == originalHeight );
         draw();
         CHECK( log->Scroll.y == 50.f );
         ImGui::SetScrollY( log, log->ScrollMax.y );
@@ -272,6 +279,37 @@ namespace Divide
         draw();
         draw();
         CHECK( log->Scroll.y == log->ScrollMax.y );
+
+        output.PrintText( { "hidden\n", Console::EntryType::INFO } );
+        output.PrintText( { "line one\nline two\n", Console::EntryType::WARNING } );
+        for ( U32 i = 2u; i < 256u; ++i )
+        {
+            output.PrintText( { "line\n", Console::EntryType::INFO } );
+        }
+        draw();
+        draw();
+        const F32 unfilteredHeight = log->ScrollMax.y;
+        ImGui::ActivateItemByID( parent->GetID( "##Filter" ) );
+        draw();
+        io.AddInputCharactersUTF8( "line" );
+        draw();
+        draw();
+        const F32 rowHeight = unfilteredHeight - log->ScrollMax.y;
+        REQUIRE( rowHeight > 0.f );
+        ImGui::SetScrollY( log, 100.f );
+        draw();
+        output.PrintText( { "line replacing a hidden message\n", Console::EntryType::INFO } );
+        draw();
+        CHECK( log->Scroll.y == 100.f );
+        output.PrintText( { "line replacing two visible rows\n", Console::EntryType::INFO } );
+        draw();
+        CHECK( log->Scroll.y == 100.f - 2.f * rowHeight );
+        for ( U32 i = 0u; i < 12u; ++i )
+        {
+            output.PrintText( { "line\n", Console::EntryType::INFO } );
+        }
+        draw();
+        CHECK( log->Scroll.y == 0.f );
     }
 
     TEST_CASE( "Editor output safely publishes complete entries from concurrent producers", "[editor][console][threading][render_smoke]" )

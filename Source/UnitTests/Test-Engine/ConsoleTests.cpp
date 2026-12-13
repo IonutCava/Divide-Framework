@@ -329,6 +329,15 @@ namespace Divide
             const Console::ScopedFlags scope( to_base(Console::Flags::PRINT_IMMEDIATE), 0u );
             Console::printfn("immediate");
         }
+        SECTION("Scoped flag on another thread")
+        {
+            std::thread producer([]
+            {
+                const Console::ScopedFlags scope( to_base(Console::Flags::PRINT_IMMEDIATE), 0u );
+                Console::printfn("immediate");
+            });
+            producer.join();
+        }
         REQUIRE(received.size() == 2u);
         CHECK(received[0] == "buffered\n");
         CHECK(received[1] == "immediate\n");
