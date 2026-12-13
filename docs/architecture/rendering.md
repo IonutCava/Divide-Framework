@@ -932,6 +932,55 @@ RX 9070 XT, about 300 FPS). Memory:
 inline; a larger list grows on the heap and `clear()` keeps that capacity, so
 steady motion does not reallocate.
 
+### Tree LoD (planned)
+
+Planned in [decision 0018](../decisions/0018-vegetation-tree-lod.md); none of
+this is implemented. Today a tree node picks one LoD for every instance of its
+(chunk, species) from the distance to its box centre, and the cull shader's
+`data.z` distance flag only stops wind.
+
+Piece 1, selection per tree node:
+
+- Tree nodes measure LoD from their box's nearest point
+  (`useBoundsCenterForLoD(false)`), like the grass node, so a coarser level
+  never reaches a tree nearer than its distance.
+- Their distances come from the terrain descriptor's `<vegetation>` attribute
+  `treeLoDDistances` (metres, three increasing values), editable per vegetation
+  node at runtime, through optional per-node LoD distances on
+  `SceneNodeRenderState`. The per-stage adjustment in
+  `SceneRenderState::lodThresholds` applies to them as to the scene's
+  `lodThresholds`.
+- Every node's LoD distances are multiplied by `lodDistanceScale` (rendering
+  configuration, default 1) and by `tan(referenceFov / 2) / tan(fov / 2)`.
+- Editing `treeLoDDistances` or `lodDistanceScale` invalidates the static shadow
+  layers and World AO.
+
+Piece 2, per-tree bands, ships only if piece 1's measurements justify it:
+
+- The cull shader assigns each instance a band from its horizontal distance to
+  `VegetationRangeEye()` and the scaled distances, with the per-stage
+  adjustment, clamped to its species' LoD count minus one. Near a band edge a
+  hash of the instance position dithers the choice across `treeLoDTransition`.
+  The same camera position always gives the same bands.
+- The cull shader writes the bands contiguously, in order, from the start of
+  the (chunk, species) range in `Tree_draw_data`, and writes one
+  `(start, count)` header per bucket (each band, plus the whole range) at the
+  front of that buffer. The occlusion pass compacts the whole range in order and
+  rewrites the headers. An instance is written at most once.
+- Card submeshes get one child node per band, `..._lod_{}`, with the LoD locked
+  to the band; other submeshes keep one node reading the whole-range bucket. A
+  node's instance data offset is its bucket index; `tree.glsl` resolves it
+  through the header and collapses instances at or past the header count. The
+  generic draw path stays unaware of bands.
+- A generic minimum range against the farthest point of a node's box culls band
+  nodes that cannot hold a tree of their band.
+- Wind sway stops at `treeWindDistance` (default a third of `treeVisibility`),
+  independent of bands.
+
+Both pieces: `MaterialDebugFlag::LOD_LEVELS` tints nodes by the LoD their
+package selected, and `[PerfMetrics]` reports tree nodes per LoD (and, with
+piece 2, visible trees per band).
+
 ### Vegetation wind
 
 `common/vegetationWind.cmn` defines the tree and grass sway used by

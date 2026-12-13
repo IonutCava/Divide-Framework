@@ -47,6 +47,38 @@ queued; steady-state frames pay one atomic load per call.
 Before changing geometry import or upload, check cache compatibility,
 transforms, attribute layouts, index widths, partitions, and ownership.
 
+### Card LoDs (planned)
+
+Planned in [decision 0018](../decisions/0018-vegetation-tree-lod.md); none of
+this is implemented. Today `DVDConverter` simplifies every submesh with
+`meshopt_simplifyWithAttributes` and `meshopt_SimplifyLockBorder`, which cannot
+remove an isolated alpha-tested card, and skips submeshes under
+`g_minIndexCountForAutoLoD` indices.
+
+- An asset opts in with a `<cardLoD>` element in its `<model>.import.xml`
+  sidecar: the materials whose submeshes are made of cards, `ratios` (fraction
+  of cards kept per LoD after LoD 0), `maxCardTriangles`, `maxCardScale` and
+  `structureMinIndices`. A sidecar without rotation and scale keeps the plain
+  cache name and skips `NormalizeScene`, so it imports exactly as no sidecar
+  does; existing sidecars keep their cache names. A hash of the card settings
+  joins the geometry cache name.
+- Cards are found on a position-only weld: connected components, with
+  components whose boxes intersect merged into one card group. A group of at
+  most `maxCardTriangles` triangles is a card; the rest is structure.
+- Cards are ranked once by area times a factor from a hash of their quantised
+  centroid. LoD `k` keeps the first `ceil(ratio_k x cardCount)` cards, so each
+  coarser LoD is a subset of the finer one, and the result is the same on every
+  import.
+- With `A0` the LoD 0 card area and `Ak` the kept area, each kept card is scaled
+  about its centroid by `min(sqrt(A0 / Ak), maxCardScale)`. Its scaled vertices
+  are appended for that level; all levels share the submesh's `VertexBuffer`
+  partitions. Submesh bounds are recomputed over every level's vertices.
+- Structure, and the other submeshes of an opted-in asset, keep the simplifier,
+  with `structureMinIndices` in place of `g_minIndexCountForAutoLoD`.
+- The importer logs card, group and structure counts and the achieved coverage
+  per opted-in submesh, and warns once when a listed submesh yields no cards.
+- Assets without `<cardLoD>` import as before.
+
 ## Texture flow
 
 `Texture::loadInternal()` decodes assets into `ImageData`, then prepares and
