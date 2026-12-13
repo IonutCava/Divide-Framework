@@ -1,8 +1,12 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/ByteBuffer.h"
+#include "Core/Headers/Configuration.h"
+#include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
@@ -517,63 +521,59 @@ namespace Divide
         REQUIRE( writeFile( texturesRoot, "albedo.png", "png-bytes", 9u, FileType::BINARY ) == FileError::NONE );
 
         const ResourcePath previousTextures = Paths::g_texturesLocation;
+        const ResourcePath previousGeometryCache = Paths::g_geometryCacheLocation;
         Paths::g_texturesLocation = texturesRoot;
+        Paths::g_geometryCacheLocation = cacheDir;
         SCOPE_EXIT
         {
             Paths::g_texturesLocation = previousTextures;
+            Paths::g_geometryCacheLocation = previousGeometryCache;
+            DVDConverter::TestHooks::ClearPostImportReopenRewrite();
         };
 
-        // Control: a single open yields a non-zero Assimp snapshot hash
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
         {
-            vector<string> onceFiles;
-            const U64 onceHash = DVDConverter::TestHooks::HashAfterForcedReopen(
-                modelDir, "model.obj", {}, onceFiles );
-            CHECK( onceHash != 0u );
-            CHECK_FALSE( onceFiles.empty() );
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            Attorney::GFXDeviceTestAccess::DestroyNoneAPIIfUninitialized( context.gfx() );
+            context.terminate();
+        };
+        REQUIRE( context.config().debug.cache.enabled );
+        REQUIRE( context.config().debug.cache.geometry );
+        REQUIRE( Attorney::GFXDeviceTestAccess::CreateNoneAPI( context.gfx() ) == ErrorCode::NO_ERR );
+
+        const ResourcePath cacheFile = cacheDir / "model.obj.DVDGeom";
+
+        // Control: stable Assimp opens must persist geometry through MeshImporter::loadMeshDataFromFile
+        {
+            REQUIRE( writeFile( modelDir, "model.obj", kObjA, std::strlen( kObjA ), FileType::BINARY ) == FileError::NONE );
+            Import::ImportData control( modelDir, "model.obj" );
+            REQUIRE( MeshImporter::TestHooks::LoadMeshDataFromFile( context, control ) );
+            CHECK( control._sourceHash != 0u );
+            REQUIRE_FALSE( control._sourceFiles.empty() );
+            REQUIRE( fileExists( cacheFile ) );
+            DIVIDE_UNUSED( deleteFile( cacheDir, "model.obj.DVDGeom" ) );
+            REQUIRE_FALSE( fileExists( cacheFile ) );
         }
 
-        // Change the model bytes between RecordingIOSystem opens (Assimp's reopen race)
+        // Mismatch: rewrite model bytes after ReadFile so RecordingIOSystem combinedHash is 0;
+        // MeshImporter must skip writing the geometry cache even though texture deps are mixed in.
         REQUIRE( writeFile( modelDir, "model.obj", kObjA, std::strlen( kObjA ), FileType::BINARY ) == FileError::NONE );
-        vector<string> sourceFiles;
-        const U64 mismatchHash = DVDConverter::TestHooks::HashAfterForcedReopen(
-            modelDir,
+        DVDConverter::TestHooks::SetPostImportReopenRewrite(
             "model.obj",
             [&]()
             {
                 (void)writeFile( modelDir, "model.obj", kObjB, std::strlen( kObjB ), FileType::BINARY );
-            },
-            sourceFiles );
-        REQUIRE( mismatchHash == 0u );
-        REQUIRE_FALSE( sourceFiles.empty() );
+            } );
 
-        Import::ImportData data( modelDir, "model.obj" );
-        data._sourceFiles = sourceFiles;
-        data._sourceHash = mismatchHash;
-
-        auto* material = new aiMaterial{};
-        aiString diffuseName{ "albedo.png" };
-        REQUIRE( material->AddProperty( &diffuseName, AI_MATKEY_TEXTURE( aiTextureType_DIFFUSE, 0 ) ) == AI_SUCCESS );
-        aiColor4D diffuse{ 1.f, 1.f, 1.f, 1.f };
-        REQUIRE( material->AddProperty( &diffuse, 1, AI_MATKEY_COLOR_DIFFUSE ) == AI_SUCCESS );
-        const aiTextureOp diffuseOp = aiTextureOp_Multiply;
-        REQUIRE( material->AddProperty( &diffuseOp, 1, AI_MATKEY_TEXOP_DIFFUSE( 0 ) ) == AI_SUCCESS );
-
-        aiScene scene{};
-        scene.mMaterials = new aiMaterial*[1]{ material };
-        scene.mNumMaterials = 1u;
-
-        Import::MaterialData imported{};
-        DVDConverter::detail::LoadSubMeshMaterial( imported,
-                                                   &scene,
-                                                   ResourcePath{ "modelDir" },
-                                                   0u,
-                                                   "reopen_mat",
-                                                   GeometryFormat::OBJ,
-                                                   false,
-                                                   &data );
+        Import::ImportData mismatch( modelDir, "model.obj" );
+        REQUIRE( MeshImporter::TestHooks::LoadMeshDataFromFile( context, mismatch ) );
+        DVDConverter::TestHooks::ClearPostImportReopenRewrite();
 
         bool sawTextureDep = false;
-        for ( const string& entry : data._sourceFiles )
+        for ( const string& entry : mismatch._sourceFiles )
         {
             if ( entry.starts_with( "tex:" ) && entry.ends_with( "albedo.png" ) )
             {
@@ -582,16 +582,8 @@ namespace Divide
             }
         }
         CHECK( sawTextureDep );
-        CHECK( data._sourceHash == 0u );
-
-        // Same gate MeshImporter::loadMeshDataFromFile uses after Load: zero hash means do not persist
-        bool wroteCache = false;
-        if ( data._sourceHash != 0u && !data._sourceFiles.empty() )
-        {
-            FAIL( "open-mismatch hash was reseeds; geometry cache would be written" );
-        }
-        CHECK_FALSE( wroteCache );
-        CHECK_FALSE( fileExists( cacheDir / "model.obj.DVDGeom" ) );
+        CHECK( mismatch._sourceHash == 0u );
+        CHECK_FALSE( fileExists( cacheFile ) );
     }
 
     TEST_CASE( "A geometry cache is rejected when its sources changed or its animation cache is missing", "[mesh_import][cooked_assets]" )

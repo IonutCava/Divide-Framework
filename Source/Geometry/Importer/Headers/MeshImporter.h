@@ -195,6 +195,18 @@ namespace Divide {
         public:
             static bool loadMesh( PlatformContext& context, ResourcePtr<Mesh> mesh );
 
+#if defined(ENABLE_UNIT_TESTING)
+            /// Test-only entry so MeshImportTests can exercise the persistence gate without a Mesh resource.
+            class TestHooks
+            {
+              public:
+                [[nodiscard]] static bool LoadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut )
+                {
+                    return MeshImporter::loadMeshDataFromFile( context, dataOut );
+                }
+            };
+#endif
+
         protected:
             static bool loadMeshDataFromFile( PlatformContext& context, Import::ImportData& dataOut);
             static Handle<Material> loadSubMeshMaterial(const Import::MaterialData& importData, bool loadedFromCache, SkinningMode skinningMode, std::atomic_uint& taskCounter);

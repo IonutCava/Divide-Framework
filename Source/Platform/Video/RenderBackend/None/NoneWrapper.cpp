@@ -124,7 +124,11 @@ namespace Divide
 
     void NONE_API::closeRenderingAPI() noexcept
     {
-        DIVIDE_GPU_ASSERT( _renderer != nullptr );
+        // createAPIInstance(None) alone is valid for CPU-side buffer construction in unit tests
+        if ( _renderer == nullptr )
+        {
+            return;
+        }
 
         SDL_DestroyTexture( _texture );
         SDL_DestroySurface( _background );

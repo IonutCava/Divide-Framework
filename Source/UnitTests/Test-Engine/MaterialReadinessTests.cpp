@@ -3,6 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Utility/Headers/XMLNode.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 
 #include "Core/Headers/Application.h"
@@ -11,7 +12,6 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Material/Headers/Material.h"
-#include "Geometry/Material/Headers/ShaderComputeQueue.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -98,15 +98,6 @@ namespace Divide
 
     namespace Attorney
     {
-    class GFXDeviceTestAccess
-    {
-    public:
-        static void InitializeShaderQueue( GFXDevice& device )
-        {
-            device._shaderComputeQueue = std::make_unique<ShaderComputeQueue>();
-        }
-    };
-
     class MaterialTestAccess
     {
     public:
