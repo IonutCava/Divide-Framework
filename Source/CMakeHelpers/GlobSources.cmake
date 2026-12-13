@@ -394,6 +394,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Importer/Headers/MeshImporter.h
                              Geometry/Material/Headers/Material.h
                              Geometry/Material/Headers/Material.inl
+                             Geometry/Material/Headers/LegacyMaterialConversion.h
                              Geometry/Material/Headers/MaterialEnums.h
                              Geometry/Material/Headers/MaterialExtensions.h
                              Geometry/Material/Headers/ShaderComputeQueue.h
@@ -435,6 +436,7 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
 
 set( GRAPHS_SOURCE_HEADERS Graphs/Headers/IntersectionRecord.h
                            Graphs/Headers/SceneGraph.h
+                           Graphs/Headers/SceneGraphCollisionBroadphase.h
                            Graphs/Headers/SceneGraphNode.h
                            Graphs/Headers/SceneGraphNode.inl
                            Graphs/Headers/SceneNode.h
@@ -955,6 +957,7 @@ set( ALLOCATION_OBSERVER_SOURCE Core/Memory/GlobalAllocationObserver.cpp )
 set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/unitTestCommon.cpp
                         UnitTests/Test-Engine/AllocationTrackerTestAccess.h
+                        UnitTests/Test-Engine/ConsoleScope.h
                         UnitTests/Test-Engine/KernelTestAccess.h
                         UnitTests/Test-Engine/AIMessageInboxTests.cpp
                         UnitTests/Test-Engine/AITeamTests.cpp

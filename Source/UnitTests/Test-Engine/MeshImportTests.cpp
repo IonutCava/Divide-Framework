@@ -11,6 +11,8 @@
 #include "Geometry/Animations/Headers/Bone.h"
 #include "Geometry/Importer/Headers/DVDConverter.h"
 #include "Geometry/Importer/Headers/MeshImporter.h"
+#include "Geometry/Material/Headers/LegacyMaterialConversion.h"
+#include "UnitTests/Test-Engine/ConsoleScope.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
 #include "Graphs/Headers/SceneNode.h"
@@ -19,11 +21,21 @@
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 
 #include <assimp/Importer.hpp>
+#include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <assimp/texture.h>
 
 namespace Divide
 {
+    TEST_CASE( "Importer configuration preserves the high Assimp post-process flag", "[mesh_import]" )
+    {
+        Assimp::Importer importer;
+        const U32 steps = DVDConverter::ConfigureImporter( importer );
+        const U32 boundingBoxFlag = static_cast<U32>( aiProcess_GenBoundingBoxes );
+
+        CHECK( (steps & boundingBoxFlag) == boundingBoxFlag );
+    }
+
     TEST_CASE( "Triangle extraction respects partition offsets and triangle-list counts", "[mesh_import]" )
     {
         const vector<U32> indices{ 0u, 1u, 2u, 4u, 5u, 6u, 6u, 5u, 7u };
@@ -283,6 +295,197 @@ namespace Divide
         used[to_base( AttribLocation::COLOR )] = false;
         const AttributeMap withoutColour = VertexBuffer::GenerateAttributeMap( used );
         CHECK( withoutColour._vertexBindings[0]._strideInBytes + sizeof( Colour ) == stride );
+    }
+
+    TEST_CASE( "Legacy OBJ and Collada materials convert to metallic-roughness at import", "[mesh_import][materials]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ConsoleScope console{};
+
+        // Assertions only log in tests, so a failed one shows up as an error entry
+        string errors;
+        size_t callbackID = Console::BindConsoleOutput( [&errors]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::ERR )
+            {
+                errors.append( entry._text );
+                errors.append( "\n" );
+            }
+        } );
+        SCOPE_EXIT
+        {
+            auto unbound = Console::UnbindConsoleOutput( callbackID );
+            DIVIDE_UNUSED( unbound );
+        };
+
+        // The TestLegacyMaterials content (Tools/GenerateLegacyMaterialScene.py). Material names end in _Ns<exponent>.
+        for ( const auto& [fileName, format, expectedMaterials] : { std::tuple{ "LegacySpheres.obj", GeometryFormat::OBJ, 13u },
+                                                                    std::tuple{ "LegacySpheres.dae", GeometryFormat::DAE, 7u } } )
+        {
+            CAPTURE( fileName );
+            Assimp::Importer importer;
+            const ResourcePath path = ResourcePath{ "assets" } / "models" / "legacymaterials" / fileName;
+            const aiScene* scene = importer.ReadFile( path.string().c_str(), DVDConverter::ConfigureImporter( importer ) );
+            REQUIRE( scene != nullptr );
+
+            U32 converted = 0u;
+            for ( U32 i = 0u; i < scene->mNumMaterials; ++i )
+            {
+                Import::MaterialData material;
+                DVDConverter::detail::TextureSearch search{ ._textureFolderName = ResourcePath{ "legacymaterials" } };
+                DVDConverter::detail::LoadSubMeshMaterial( material, scene, search, to_U16( i ), Str<128>{ "legacy" }, format, true );
+                const string name{ material.name().c_str() };
+                const size_t exponentStart = name.rfind( "_Ns" );
+                if ( exponentStart == string::npos )
+                {
+                    // Assimp's OBJ default material
+                    continue;
+                }
+
+                CAPTURE( name.c_str() );
+                const F32 exponent = std::stof( name.substr( exponentStart + 3 ).c_str() );
+                // _Black_ spheres have specular 0 and _Dim_ spheres 0.25. The _Ks_ sphere is white with a specular map of
+                // half-white stripes, which scales its intensity to 0.5. The rest are white.
+                F32 specular = 1.f;
+                if ( name.find( "_Black_" ) != string::npos )
+                {
+                    specular = 0.f;
+                }
+                else if ( name.find( "_Dim_" ) != string::npos )
+                {
+                    specular = 0.25f;
+                }
+                else if ( name.find( "_Ks_" ) != string::npos )
+                {
+                    specular = 0.5f;
+                }
+                const F32 peakMatchedExponent = std::max( specular * (exponent + 8.f) - 8.f, 0.f );
+                CHECK( material.shadingMode() == ShadingMode::PBR_MR );
+                CHECK( material.metallic() == Catch::Approx( 0.f ) );
+                CHECK( material.roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( peakMatchedExponent ) ) );
+                // Conversion folds a specular map into roughness and never binds it.
+                CHECK( material._textures[to_base( TextureSlot::SPECULAR )].textureName().empty() );
+                if ( name.find( "Checker" ) != string::npos )
+                {
+                    CHECK_FALSE( material._textures[to_base( TextureSlot::UNIT0 )].textureName().empty() );
+                }
+                ++converted;
+            }
+            CHECK( converted == expectedMaterials );
+        }
+
+        Console::Flush();
+        INFO( errors.c_str() );
+        CHECK( errors.empty() );
+    }
+
+    TEST_CASE( "The same legacy rifle converts to the same roughness from OBJ and ASE", "[mesh_import][materials]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ConsoleScope console{};
+
+        // rifle.mtl has Ks 0.898 and Ns 128; Rifle2.ase stores the same values, but Assimp multiplies *MATERIAL_SHINE by 15.
+        const auto firstMaterialRoughness = []( const char* fileName, const GeometryFormat format )
+        {
+            CAPTURE( fileName );
+            Assimp::Importer importer;
+            const ResourcePath path = ResourcePath{ "assets" } / "models" / fileName;
+            const aiScene* scene = importer.ReadFile( path.string().c_str(), DVDConverter::ConfigureImporter( importer ) );
+            REQUIRE( scene != nullptr );
+            for ( U32 i = 0u; i < scene->mNumMaterials; ++i )
+            {
+                Import::MaterialData material;
+                DVDConverter::detail::TextureSearch search{};
+                DVDConverter::detail::LoadSubMeshMaterial( material, scene, search, to_U16( i ), Str<128>{ "rifle" }, format, true );
+                if ( material.specular().r > 0.8f )
+                {
+                    CHECK( material.shadingMode() == ShadingMode::PBR_MR );
+                    return material.roughness();
+                }
+            }
+            FAIL( "no material with the rifle's 0.898 specular" );
+            return 0.f;
+        };
+
+        const F32 expected = LegacyMaterial::BlinnPhongExponentToRoughness( 0.898039f * (128.f + 8.f) - 8.f );
+        CHECK( firstMaterialRoughness( "rifle.obj", GeometryFormat::OBJ ) == Catch::Approx( expected ).margin( 1e-4f ) );
+        CHECK( firstMaterialRoughness( "Rifle2.ase", GeometryFormat::ASE ) == Catch::Approx( expected ).margin( 1e-4f ) );
+    }
+
+    TEST_CASE( "Every Assimp shading model has a shading mode, and only legacy models convert", "[mesh_import][materials]" )
+    {
+        for ( I32 model = aiShadingMode_Flat; model <= aiShadingMode_PBR_BRDF; ++model )
+        {
+            CAPTURE( model );
+            ShadingMode mode = ShadingMode::COUNT;
+            REQUIRE( DVDConverter::detail::AssimpShadingMode( model, mode ) );
+            switch ( model )
+            {
+                case aiShadingMode_Flat:
+                case aiShadingMode_NoShading:
+                    CHECK( mode == ShadingMode::FLAT );
+                    CHECK_FALSE( DVDConverter::detail::IsLegacyShadingModel( model ) );
+                    break;
+                case aiShadingMode_Toon:
+                    CHECK( mode == ShadingMode::TOON );
+                    CHECK_FALSE( DVDConverter::detail::IsLegacyShadingModel( model ) );
+                    break;
+                case aiShadingMode_PBR_BRDF:
+                    CHECK( mode == ShadingMode::PBR_MR );
+                    CHECK_FALSE( DVDConverter::detail::IsLegacyShadingModel( model ) );
+                    break;
+                default:
+                    CHECK( mode == ShadingMode::PBR_MR );
+                    CHECK( DVDConverter::detail::IsLegacyShadingModel( model ) );
+                    break;
+            }
+        }
+
+        ShadingMode unknown = ShadingMode::COUNT;
+        CHECK_FALSE( DVDConverter::detail::AssimpShadingMode( aiShadingMode_PBR_BRDF + 1, unknown ) );
+        CHECK_FALSE( DVDConverter::detail::IsLegacyShadingModel( aiShadingMode_PBR_BRDF + 1 ) );
+    }
+
+    TEST_CASE( "Legacy shininess reaches the conversion as the exponent for every format, rescaled only for ASE", "[mesh_import][materials]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ConsoleScope console{};
+
+        const auto importedRoughness = []( const I32 shadingModel, const F32 shininess, const GeometryFormat format )
+        {
+            aiScene scene;
+            scene.mNumMaterials = 1u;
+            scene.mMaterials = new aiMaterial*[1u];
+            scene.mMaterials[0] = new aiMaterial();
+            const aiColor3D white{ 1.f, 1.f, 1.f };
+            scene.mMaterials[0]->AddProperty( &shadingModel, 1, AI_MATKEY_SHADING_MODEL );
+            scene.mMaterials[0]->AddProperty( &white, 1, AI_MATKEY_COLOR_SPECULAR );
+            scene.mMaterials[0]->AddProperty( &shininess, 1, AI_MATKEY_SHININESS );
+
+            Import::MaterialData material;
+            DVDConverter::detail::TextureSearch search{};
+            DVDConverter::detail::LoadSubMeshMaterial( material, &scene, search, 0u, Str<128>{ "synthetic" }, format, true );
+            CHECK( material.shadingMode() == ShadingMode::PBR_MR );
+            CHECK( material.metallic() == Catch::Approx( 0.f ) );
+            return material.roughness();
+        };
+
+        const F32 expected = LegacyMaterial::BlinnPhongExponentToRoughness( 64.f );
+        for ( U8 format = 0u; format < to_U8( GeometryFormat::COUNT ); ++format )
+        {
+            CAPTURE( format );
+            const GeometryFormat geometryFormat = static_cast<GeometryFormat>( format );
+            const F32 shininess = geometryFormat == GeometryFormat::ASE ? 64.f * LegacyMaterial::ASSIMP_ASE_SHININESS_SCALE : 64.f;
+            CHECK( importedRoughness( aiShadingMode_Phong, shininess, geometryFormat ) == Catch::Approx( expected ) );
+            CHECK( importedRoughness( aiShadingMode_Blinn, shininess, geometryFormat ) == Catch::Approx( expected ) );
+        }
+
+        // A Max-exported ASE glossiness of 0.5 is the Blinn exponent 2^5.
+        CHECK( importedRoughness( aiShadingMode_Blinn, 0.5f * LegacyMaterial::ASSIMP_ASE_SHININESS_SCALE, GeometryFormat::ASE ) ==
+               Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 32.f ) ) );
     }
 
     TEST_CASE( "Character import normalization grounds bind and animated poses at the intended sizes", "[mesh_import][render_smoke]" )
@@ -620,10 +823,22 @@ namespace Divide
         {
             writeCache( 2u );
             Import::ImportData data( path, "model.obj" );
-            // Geometry no longer fails warm load when DVDAnim is missing; loadMesh cold-reimports instead.
-            // This fixture has no vertex payload after the header, so loadFromFile still misses.
-            CHECK_FALSE( data.loadFromFile( context, path, "model.obj" ) );
+            const string animFileName = Util::StringFormat( "{}.DVDAnim", Import::FlatGeometryCacheFileName( data ) );
             CHECK_FALSE( Import::AnimationCacheMatches( data, path ) );
+
+            ByteBuffer legacyPayload;
+            legacyPayload << to_U16( 1u );
+            legacyPayload << cachedHash;
+            REQUIRE( legacyPayload.dumpToFile( path, animFileName ) );
+            CHECK_FALSE( Import::AnimationCacheMatches( data, path ) );
+
+            ByteBuffer matching;
+            matching << _ID( "DVDAnimId" );
+            matching << Import::GeometryCacheByteBufferVersion();
+            matching << Str<256>{ "model.obj" };
+            matching << path;
+            REQUIRE( matching.dumpToFile( path, animFileName ) );
+            CHECK( Import::AnimationCacheMatches( data, path ) );
         }
     }
 

@@ -2070,10 +2070,10 @@ namespace Divide
                                          ImGui::PopItemWidth();
                                          if ( fromTexture && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
                                          {
-                                             ImGui::SetTooltip( "Albedo is sampled from a texture. Base colour possibly unused!" );
+                                             ImGui::SetTooltip( "Combined with the albedo texture by its texture operation" );
                                              skipAutoTooltip( true );
                                          }
-                                         ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().baseColour( baseMaterial.properties().baseColour() );
                                                          } );
@@ -2257,7 +2257,7 @@ namespace Divide
                 ambientField._name = "[Ambient]";
                 ambientField._basicType = PushConstantType::FCOLOUR3;
                 ambientField._type = EditorComponentFieldType::PUSH_TYPE;
-                ambientField._readOnly = fromTexture || readOnly;
+                ambientField._readOnly = readOnly;
                 ambientField._data = &ambient;
                 ambientField._undoOwnerGUID = undoOwnerGUID;
                 ambientField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
@@ -2278,7 +2278,7 @@ namespace Divide
                                              ImGui::SetTooltip( "Control managed by application (e.g. is overriden by a texture)" );
                                              skipAutoTooltip( true );
                                          }
-                                         ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().ambient( baseMaterial.properties().ambient() );
                                                          } );
@@ -2288,37 +2288,39 @@ namespace Divide
                                          }
                                          ImGui::Separator();
             }
-            if ( material->properties().shadingMode() != ShadingMode::PBR_MR &&
-                 material->properties().shadingMode() != ShadingMode::PBR_SG )
+            if ( material->properties().shadingMode() == ShadingMode::PBR_SG )
             {
                 FColour3 specular = material->getSpecular( fromTexture, texture );
-                F32 shininess = material->properties().shininess();
+                F32 glossiness = material->properties().specGloss().y;
 
-                { //Specular power
+                { // Glossiness
                     EditorComponentField tempField = {};
-                    tempField._name = "Shininess";
+                    tempField._name = "Glossiness";
+                    tempField._tooltip = "Multiplies the alpha channel of the specular texture. Roughness is 1 - glossiness.";
                     tempField._basicType = PushConstantType::FLOAT;
                     tempField._type = EditorComponentFieldType::SLIDER_TYPE;
                     tempField._readOnly = readOnly;
-                    tempField._data = &shininess;
-                    tempField._range = { 0.0f, Material::MAX_SHININESS };
+                    tempField._data = &glossiness;
+                    tempField._range = { 0.0f, 1.0f };
                     tempField._undoOwnerGUID = undoOwnerGUID;
                     tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
                     {
-                        *static_cast<F32*>(dataOut) = material->properties().shininess();
+                        *static_cast<F32*>(dataOut) = material->properties().specGloss().y;
                     };
-                    tempField._dataSetter = [material]( const void* s, [[maybe_unused]] void* user_data)
+                    tempField._dataSetter = [material]( const void* g, [[maybe_unused]] void* user_data)
                     {
-                        material->properties().shininess( *static_cast<const F32*>(s) );
+                        Material::SpecularGlossiness specGloss = material->properties().specGloss();
+                        specGloss.y = *static_cast<const F32*>(g);
+                        material->properties().specGloss( specGloss );
                     };
 
                     ImGui::PushItemWidth( 175 );
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
-                                        matInstance->properties().shininess( baseMaterial.properties().shininess() );
+                                        matInstance->properties().specGloss( baseMaterial.properties().specGloss() );
                                     } );
                 }
                 { //Specular colour
@@ -2328,7 +2330,8 @@ namespace Divide
                     specularField._name = "[Specular]";
                     specularField._basicType = PushConstantType::FCOLOUR3;
                     specularField._type = EditorComponentFieldType::PUSH_TYPE;
-                    specularField._readOnly = fromTexture || readOnly;
+                    const bool specularReplaced = material->textureReplacesFactor( TextureSlot::SPECULAR );
+                    specularField._readOnly = specularReplaced || readOnly;
                     specularField._data = &specular;
                     specularField._undoOwnerGUID = undoOwnerGUID;
                     specularField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
@@ -2346,9 +2349,9 @@ namespace Divide
                                              ImGui::PopItemWidth();
                                              if ( fromTexture && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
                                              {
-                                                 ImGui::SetTooltip( "Control managed by application (e.g. is overriden by a texture)" );
+                                                 ImGui::SetTooltip( specularReplaced ? "Replaced by the specular texture" : "Combined with the specular texture by its texture operation" );
                                              }
-                                             ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                             ApplyAllButton( id, specularReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                              {
                                                                  matInstance->properties().specular( baseMaterial.properties().specular() );
                                                              } );
@@ -2369,10 +2372,11 @@ namespace Divide
                     tempField._name = "Metallic";
                     tempField._basicType = PushConstantType::FLOAT;
                     tempField._type = EditorComponentFieldType::SLIDER_TYPE;
-                    tempField._readOnly = fromTexture || readOnly;
+                    const bool metallicReplaced = material->textureReplacesFactor( TextureSlot::METALNESS );
+                    tempField._readOnly = metallicReplaced || readOnly;
                     if ( fromTexture )
                     {
-                        tempField._tooltip = "Control managed by application (e.g. is overriden by a texture)";
+                        tempField._tooltip = metallicReplaced ? "Replaced by the bound texture" : "Still used by the shader with the bound texture";
                     }
                     tempField._data = &metallic;
                     tempField._range = { 0.0f, 1.0f };
@@ -2391,7 +2395,7 @@ namespace Divide
                     ImGui::PopItemWidth();
 
                     ImGui::SameLine();
-                    ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    ApplyAllButton( id, metallicReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->properties().metallic( baseMaterial.properties().metallic() );
                                     } );
@@ -2408,10 +2412,11 @@ namespace Divide
                     tempField._name = "Roughness";
                     tempField._basicType = PushConstantType::FLOAT;
                     tempField._type = EditorComponentFieldType::SLIDER_TYPE;
-                    tempField._readOnly = fromTexture || readOnly;
+                    const bool roughnessReplaced = material->textureReplacesFactor( TextureSlot::ROUGHNESS );
+                    tempField._readOnly = roughnessReplaced || readOnly;
                     if ( fromTexture )
                     {
-                        tempField._tooltip = "Control managed by application (e.g. is overriden by a texture)";
+                        tempField._tooltip = roughnessReplaced ? "Replaced by the bound texture" : "Still used by the shader with the bound texture";
                     }
                     tempField._data = &roughness;
                     tempField._range = { 0.0f, 1.0f };
@@ -2428,7 +2433,7 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    ApplyAllButton( id, roughnessReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->properties().roughness( baseMaterial.properties().roughness() );
                                     } );
@@ -2438,46 +2443,46 @@ namespace Divide
                     }
                     ImGui::Separator();
                 }
-
-                { // Occlusion
-                    ImGui::Separator();
-                    F32 occlusion = material->getOcclusion( fromTexture, texture );
-                    EditorComponentField tempField = {};
-                    tempField._name = "Occlusion";
-                    tempField._basicType = PushConstantType::FLOAT;
-                    tempField._type = EditorComponentFieldType::SLIDER_TYPE;
-                    tempField._readOnly = fromTexture || readOnly;
-                    if ( fromTexture )
-                    {
-                        tempField._tooltip = "Control managed by application (e.g. is overriden by a texture)";
-                    }
-                    tempField._data = &occlusion;
-                    tempField._range = { 0.0f, 1.0f };
-                    tempField._undoOwnerGUID = undoOwnerGUID;
-                    tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
-                    {
-                        *static_cast<F32*>(dataOut) = material->properties().occlusion();
-                    };
-                    tempField._dataSetter = [material]( const void* m, [[maybe_unused]] void* user_data)
-                    {
-                        material->properties().occlusion( *static_cast<const F32*>(m) );
-                    };
-
-                    ImGui::PushItemWidth( 175 );
-                    ret = processBasicField( tempField ) || ret;
-                    ImGui::PopItemWidth();
-
-                    ImGui::SameLine();
-                    ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
-                                    {
-                                        matInstance->properties().occlusion( baseMaterial.properties().occlusion() );
-                                    } );
-                    if ( PreviewTextureButton( id, texture, !fromTexture ) )
-                    {
-                        _previewTexture = texture;
-                    }
-                    ImGui::Separator();
+            }
+            { // Occlusion
+                ImGui::Separator();
+                F32 occlusion = material->getOcclusion( fromTexture, texture );
+                EditorComponentField tempField = {};
+                tempField._name = "Occlusion";
+                tempField._basicType = PushConstantType::FLOAT;
+                tempField._type = EditorComponentFieldType::SLIDER_TYPE;
+                const bool occlusionReplaced = material->textureReplacesFactor( TextureSlot::OCCLUSION );
+                tempField._readOnly = occlusionReplaced || readOnly;
+                if ( fromTexture )
+                {
+                    tempField._tooltip = occlusionReplaced ? "Replaced by the bound texture" : "Still used by the shader with the bound texture";
                 }
+                tempField._data = &occlusion;
+                tempField._range = { 0.0f, 1.0f };
+                tempField._undoOwnerGUID = undoOwnerGUID;
+                tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                {
+                    *static_cast<F32*>(dataOut) = material->properties().occlusion();
+                };
+                tempField._dataSetter = [material]( const void* m, [[maybe_unused]] void* user_data)
+                {
+                    material->properties().occlusion( *static_cast<const F32*>(m) );
+                };
+
+                ImGui::PushItemWidth( 175 );
+                ret = processBasicField( tempField ) || ret;
+                ImGui::PopItemWidth();
+
+                ImGui::SameLine();
+                ApplyAllButton( id, occlusionReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                {
+                                    matInstance->properties().occlusion( baseMaterial.properties().occlusion() );
+                                } );
+                if ( PreviewTextureButton( id, texture, !fromTexture ) )
+                {
+                    _previewTexture = texture;
+                }
+                ImGui::Separator();
             }
             { // Parallax
                 ImGui::Separator();
@@ -2502,7 +2507,7 @@ namespace Divide
                 ret = processBasicField( tempField ) || ret;
                 ImGui::PopItemWidth();
                 ImGui::SameLine();
-                ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                 {
                                     matInstance->properties().parallaxFactor( baseMaterial.properties().parallaxFactor() );
                                 } );
@@ -2606,7 +2611,7 @@ namespace Divide
                         }
                         ImGui::EndCombo();
                     }
-                    ApplyAllButton( id, fromTexture || readOnly, *material, [targetTex]( const Material& baseMaterial, Material* matInstance )
+                    ApplyAllButton( id, readOnly, *material, [targetTex]( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->setTextureOperation( targetTex, baseMaterial.getTextureInfo( targetTex )._operation );
                                     } );
@@ -2672,7 +2677,7 @@ namespace Divide
                 material->properties().doubleSided( doubleSided );
                 ret = true;
             }
-            ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().doubleSided( baseMaterial.properties().doubleSided() );
                             } );
@@ -2686,7 +2691,7 @@ namespace Divide
                 material->properties().ignoreTexDiffuseAlpha( ignoreTexAlpha );
                 ret = true;
             }
-            ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().ignoreTexDiffuseAlpha( baseMaterial.properties().overrides().ignoreTexDiffuseAlpha() );
                             } );
@@ -2711,7 +2716,7 @@ namespace Divide
             {
                 ImGui::SetTooltip( "Draw transparent texels as a depth-writing cutout instead of blending them.\nUse it for foliage and other binary alpha masks." );
             }
-            ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().alphaTested( baseMaterial.properties().overrides().alphaTested() );
                                 matInstance->properties().alphaModeFromContent( baseMaterial.properties().overrides().alphaModeFromContent() );
@@ -2783,7 +2788,7 @@ namespace Divide
                     }
                     ImGui::EndCombo();
                 }
-                ApplyAllButton(id, fromTexture || readOnly, *material, [](const Material& baseMaterial, Material* matInstance)
+                ApplyAllButton(id, readOnly, *material, [](const Material& baseMaterial, Material* matInstance)
                 {
                     matInstance->properties().reflectorType(baseMaterial.properties().reflectorType());
                 });
@@ -2824,7 +2829,7 @@ namespace Divide
                     ImGui::EndCombo();
                 }
 
-                ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                 {
                     matInstance->properties().refractorType( baseMaterial.properties().refractorType() );
                 });
