@@ -153,7 +153,12 @@ vec3 getIBLAmbient(in PBRMaterial material)
     return dvd_AmbientColour.rgb * material._diffuseColour * getIndirectOcclusion(material);
 }
 
-#if !defined(NO_ENV_MAPPING) && !defined(NO_IBL)
+#if defined(SHADING_MODE_FLAT)
+
+// Unlit: FLAT takes no indirect light, whether or not probes, world AO or IBL apply.
+#define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) vec3(0.f)
+
+#elif !defined(NO_ENV_MAPPING) && !defined(NO_IBL)
 vec4 getReflectionLookup(in float roughness, in vec3 viewDirectionWV, in vec3 normalWV, in vec3 positionW, in uint probeID)
 {
     return vec4(GetCubeReflectionDirection(viewDirectionWV, normalWV, positionW, probeID, roughness), float(probeID));
@@ -191,41 +196,22 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
 vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV, in float NdotV, in vec3 positionW,
               in uint probeID, in vec4 positionDx, in vec4 positionDy, in IBLGradients gradients)
 {
-    const float occlusion = getIndirectOcclusion(material);
-    // Don't know. Shinnier => more reflective?
-    const float kD = material._specular.a / MAX_SHININESS;
-
-    // Under sky-probe cover, flat ambient stands in for reflected radiance so a missed/disabled SSR
-    // cannot keep the sky sample. Uncovered surfaces and local probes still use the probe fallback.
-    vec3 reflectedRadiance = dvd_AmbientColour.rgb;
-    if (probeID != SKY_LIGHT_LAYER_IDX || getWorldAO(positionDx, positionDy) >= 1.f)
-    {
-        const vec4 reflectionLookup = getReflectionLookup(material._roughness, viewDirectionWV, normalWV, positionW, probeID);
-        reflectedRadiance = textureLod(texEnvPrefiltered, reflectionLookup, (material._roughness * REFLECTION_PROBE_MIP_COUNT)).rgb;
-    }
-    reflectedRadiance = ApplySSR(material._roughness, reflectedRadiance * occlusion);
-
     if (probeID == SKY_LIGHT_LAYER_IDX && getWorldAO(positionDx, positionDy) < 1.f)
     {
-        // World AO still suppresses probe irradiance, but reflective materials keep SSR.
-        return getIBLAmbient(material) + easeInQuint(kD) * reflectedRadiance;
+        return getIBLAmbient(material);
     }
 
-#if defined(SHADING_MODE_BLINN_PHONG)
     const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
     const vec3 irradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
-    return irradiance * material._diffuseColour * occlusion + easeInQuint(kD) * reflectedRadiance;
-#else //SHADING_MODE_BLINN_PHONG
-    return easeInQuint(kD) * reflectedRadiance;
-#endif //SHADING_MODE_BLINN_PHONG
+    return irradiance * material._diffuseColour * getIndirectOcclusion(material);
 }
 
 #endif //SHADING_MODE_PBR
 
-#else //!NO_ENV_MAPPING && !NO_IBL
+#else //NO_ENV_MAPPING || NO_IBL
 
 #define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) getIBLAmbient(M)
 
-#endif //!NO_ENV_MAPPING && !NO_IBL
+#endif //SHADING_MODE_FLAT
 
 #endif //_IMAGE_BASED_LIGHTING_FRAG_
