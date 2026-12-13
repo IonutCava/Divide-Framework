@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/SpecGlossVsMetalRough/glTF-Binary/SpecGlossVsMetalRough.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="7.464864" y="0.554483" z="6.075085" />
+        <orientation x="0" y="-83.462634" z="0" />
+        <scale x="4.565212" y="4.565212" z="4.565212" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
