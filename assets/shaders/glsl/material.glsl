@@ -17,6 +17,8 @@ layout(early_fragment_tests) in;
 void main (void) {
     const vec4 positionDx = dFdx(VAR._vertexW);
     const vec4 positionDy = dFdy(VAR._vertexW);
+    // Before any alpha discard: Specular AA needs defined screen-space derivatives.
+    const float normalDerivativesSq = vertexNormalDerivativesSq();
     NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
 
     const vec3 texCoord = vec3( VAR._texCoord, 0 );
@@ -39,7 +41,7 @@ void main (void) {
     const vec3 normalWV = getNormalWV( data, texCoord );
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
-    PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV);
+    PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq);
 #if defined(USE_TRANSMISSION)
     // KHR_materials_transmission: the transmitted share of a dielectric does not scatter diffusely, and the background
     // shows through it tinted by the base colour. Specular reflection is unchanged
