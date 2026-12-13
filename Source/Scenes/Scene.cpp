@@ -615,8 +615,13 @@ namespace Divide
                             model.assetName( modelName.c_str() );
                             model.flag( true );
                             const Handle<Mesh> handle = CreateResource( model, _loadingTasks );
-
                             ResourcePtr<Mesh> meshPtr = Get(handle);
+                            if ( meshPtr == nullptr )
+                            {
+                                // A failed load releases the handle and has already reported why. The scene loads without this node.
+                                Console::errorfn( LOCALE_STR( "ERROR_SCENE_MODEL_NOT_LOADED" ), sceneNode.name, modelName );
+                                break;
+                            }
                             nodeStatic = meshPtr->animationCount() == 0u;
                             meshPtr->loadFromXML( nodeTree );
 
