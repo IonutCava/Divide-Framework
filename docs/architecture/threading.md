@@ -91,6 +91,32 @@ alternating runs each, gave a median 64-frame-block frame time of 14.56 ms again
 3.94 to 4.93 ms against 3.92 to 6.41 ms). The reference camera is GPU-bound at
 about 14.5 ms, so the stage CPU time is the sensitive number.
 
+Loads get more `ASSET_LOADER` workers than the frame does. Outside a load the
+pool runs `ThreadPoolSizing::Counts::_asset` workers (4 to 8). During startup and
+every scene load or switch it runs `_assetLoad`: half the hardware threads,
+capped at `ThreadPoolSizing::MAX_LOAD_ASSET_WORKERS` (16), and never fewer than
+`_asset`. The pool creates `_assetLoad` threads once
+(`Kernel::TotalThreadCount`, which also sizes the OpenGL shared-context pool).
+`TaskPool::activeWorkerLimit` parks workers whose index is at or above the
+limit; a parked worker waits on the limit atomic between tasks, so it costs no
+CPU, and `Parallel_For` enqueues helpers only for active workers.
+`PlatformContext::beginAssetLoad` and `endAssetLoad` nest on the main thread.
+`Kernel` opens a load once the pools start and closes it at the end of
+`Kernel::warmup`, after the splash hands off. `Project::switchSceneInternal`
+opens one when the scene load begins, and `Project::completeSceneLoad` closes it
+on success and on failure. A worker that is already waiting on the queue when
+the limit drops may still take one task before it parks.
+
+The boost applies only to non-Debug builds with `runtime.assetLoaderThreads`
+left at 0; an explicit count is used for loads too. Measured on the 32-thread
+development machine (cold geometry cache, warm DDS cache, three alternating runs
+on an otherwise idle machine), 16 workers against 8 took a Release TestGLTF load
+from 3.41 s to 2.86 s and WarScene from 1.25 s to 1.22 s. Debug got slower:
+TestGLTF went from 23.1 s to 68.4 s, and from 10.1 s to 13.7 s even with
+iterator debugging off, because the Debug CRT heap serialises the extra workers.
+Parked threads keep their lazily allocated 8 MiB task arenas, and peak private
+memory during a load rose by 250 to 400 MB with 16 workers.
+
 A thread that holds an exclusive resource calls
 `TaskPool::PushParallelForHelperBlock()` and
 `TaskPool::PopParallelForHelperBlock()` around it. While the block is held,

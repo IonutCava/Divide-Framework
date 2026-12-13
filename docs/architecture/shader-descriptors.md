@@ -304,7 +304,9 @@ and the `PostFX` and `PreRenderBatch` operator programs.
   the `ASSET_LOADER` pool at `TaskPriority::HIGH`. None runs inline on the main
   thread (`REALTIME`) and none uses the `HIGH_PRIORITY` pool, which stays free
   for frame-path work. The number of programs compiling at once is bounded by
-  the `ASSET_LOADER` worker count (`ThreadPoolSizing`, 4 to 8 workers).
+  the `ASSET_LOADER` worker count (`ThreadPoolSizing`: 4 to 8 workers, and up
+  to 16 while startup runs in a non-Debug build; see
+  [Threading](threading.md#tasks-and-callbacks)).
 - **Where they are waited for.** `GFXDevice`, `ImShaders` and `Renderer` share
   the `loadTasks` counter that `CreateResource` increments and the main-thread
   completion callback decrements. `postInitRenderingAPI` waits on it once, after
