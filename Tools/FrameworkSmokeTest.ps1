@@ -2696,7 +2696,10 @@ int main(int argc, char** argv)
         $commandFile = Join-Path $attempt 'debugger-commands.txt'
         New-DebuggerScript $commandFile (Join-Path $attempt 'failure.dmp')
         $arguments += '--smokeDebugger'
-        $arguments = @('-y', (Split-Path -Parent $engine.Executable), '-G', '-logo', (Join-Path $attempt 'debugger.log'), '-cf', $commandFile,
+        # -hd: a process started by a debugger otherwise gets the Windows debug heap, which made Debug start-up take
+        # 13-57 s instead of 1 s and a cold TestGLTF geometry import 493 s instead of 65 s. Debug builds keep the CRT
+        # debug heap's guard-byte checks.
+        $arguments = @('-y', (Split-Path -Parent $engine.Executable), '-G', '-hd', '-logo', (Join-Path $attempt 'debugger.log'), '-cf', $commandFile,
                        $engine.Executable) + $arguments
         $program = $debugger
     }
