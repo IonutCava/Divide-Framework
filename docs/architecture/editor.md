@@ -154,6 +154,13 @@ Camera field setters resolve the pooled camera by name hash and check its
 GUID before writing. Undo and redo leave a missing or replacement camera
 untouched, even when a new player reuses the previous camera name.
 
+A material factor field stays editable while its shader still uses it. It is
+read-only only when `Material::textureReplacesFactor` reports that the bound
+texture overwrites the factor: a separate metalness, roughness or occlusion
+texture, or a specular texture with the `REPLACE` operation. Base colour,
+emissive and packed metallic-roughness factors combine with their textures,
+so they stay editable, and so do their Apply-all buttons.
+
 Emissive strength edits scale nonnegative RGB channels without overflowing
 the ratio for tiny colours. A nonblack tint keeps a minimum strength of
 `1e-4`, while undo restores the original colour, including exact black.
