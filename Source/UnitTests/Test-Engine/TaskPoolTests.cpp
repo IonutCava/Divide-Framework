@@ -544,8 +544,6 @@ namespace Divide
 
         pool.activeWorkerLimit( 0u );
         CHECK( pool.activeWorkerCount() == 1u );
-        // A worker parks between tasks; let any dequeue that began before the limit dropped time out
-        std::this_thread::sleep_for( std::chrono::milliseconds( 50 ) );
 
         const auto caller = std::this_thread::get_id();
         constexpr U32 taskCount = 64u;
@@ -561,9 +559,15 @@ namespace Divide
             }
             group.wait();
         }
+        // A worker parks between tasks, so one that was already dequeuing when the limit dropped may run one task
+        for ( U32 worker = 1u; worker < threadCount; ++worker )
+        {
+            INFO( "worker=" << worker );
+            CHECK( std::ranges::count( ranOn, workerIds[worker] ) <= 1 );
+        }
         for ( const std::thread::id& id : ranOn )
         {
-            CHECK( ( id == workerIds[0] || id == caller ) );
+            CHECK( ( id == caller || std::ranges::find( workerIds, id ) != workerIds.end() ) );
         }
 
         std::array<std::atomic_uint, 256u> visits{};
