@@ -270,6 +270,12 @@ namespace Terrain
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
 } // namespace Terrain
 
+namespace Water
+{
+    /// Upper bound of the editor slider for the exponent of the water's sun highlight
+    constexpr F32 MAX_SUN_HIGHLIGHT_EXPONENT = 255.f;
+} // namespace Water
+
 namespace Window
 {
     /// Width, in window coordinates, of the resize grips along the edges of a borderless resizable window
@@ -479,6 +485,12 @@ constexpr U8 REFLECTION_PROBE_ROUGHNESS_TAIL_MIPS = 2u;
 /// Widest spacing of the bloom upsample tent taps, in texels of the mip being read.
 /// Taps further apart skip texels, which turns a small bright highlight into separate copies instead of a glow.
 constexpr F32 BLOOM_MAX_TAP_SPACING_TEXELS = 1.5f;
+
+/// Specular anti-aliasing of materials that opt in. [Tokuyoshi and Kaplanyan 2019, "Improved Geometric Specular Antialiasing"]
+/// Variance of the pixel filter, in pixels squared: a filter with a standard deviation of half a pixel.
+constexpr F32 SPECULAR_AA_PIXEL_VARIANCE = 0.25f;
+/// The most the filter adds to the squared GGX width. Without it a strongly curved surface would turn fully rough.
+constexpr F32 SPECULAR_AA_MAX_KERNEL = 0.18f;
 
 /// Maximum number of players we support locally. We store per-player data such as key-bindings, camera positions, etc.
 constexpr U8 MAX_LOCAL_PLAYER_COUNT = 4u;
