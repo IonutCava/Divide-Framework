@@ -456,6 +456,25 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
                                 return;
                             }
 
+                            // Prefer the undo factory (same as RegisterFieldUndo) so entries
+                            // never retain live _dataSetter captures of stack locals.
+                            if (field._undoDataSetterFactory != nullptr)
+                            {
+                                const EditorComponentField::UndoSetter undoSetter =
+                                    field._undoDataSetterFactory(&oldValue, &newValue);
+                                UndoEntry<FieldDataType> undo{};
+                                undo._type = field._basicType;
+                                undo._name = label;
+                                undo._oldVal = oldValue;
+                                undo._newVal = newValue;
+                                undo._dataSetter = [undoSetter](const FieldDataType& value)
+                                {
+                                    undoSetter(&value);
+                                };
+                                parent.registerUndoEntry(undo);
+                                return;
+                            }
+
                             UndoEntry<FieldDataType> undo{};
                             undo._type = field._basicType;
                             undo._name = label;

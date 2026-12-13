@@ -1557,6 +1557,17 @@ namespace Divide
                     block._zBias = value;
                     material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
                 };
+                // Undo must not retain zBiasPtr (stack local). Capture material + pass only.
+                tempField._undoDataSetterFactory = [material, tempPass]( [[maybe_unused]] const void* oldValue, [[maybe_unused]] const void* newValue )
+                {
+                    return [material, tempPass]( const void* data )
+                    {
+                        const F32 value = *static_cast<const F32*>(data);
+                        RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
+                        block._zBias = value;
+                        material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
+                    };
+                };
                 changed = processField( tempField ) || changed;
                 stateBlock._zBias = zBias;
             }
@@ -1577,6 +1588,16 @@ namespace Divide
                     RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
                     block._zUnits = value;
                     material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
+                };
+                tempField._undoDataSetterFactory = [material, tempPass]( [[maybe_unused]] const void* oldValue, [[maybe_unused]] const void* newValue )
+                {
+                    return [material, tempPass]( const void* data )
+                    {
+                        const F32 value = *static_cast<const F32*>(data);
+                        RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
+                        block._zUnits = value;
+                        material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
+                    };
                 };
                 changed = processField( tempField ) || changed;
                 stateBlock._zUnits = zUnits;
@@ -2263,6 +2284,10 @@ namespace Divide
                     tempField._readOnly = readOnly;
                     tempField._data = &shininess;
                     tempField._range = { 0.0f, Material::MAX_SHININESS };
+                    tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
+                    {
+                        *static_cast<F32*>(dataOut) = material->properties().shininess();
+                    };
                     tempField._dataSetter = [material]( const void* s, [[maybe_unused]] void* user_data)
                     {
                         material->properties().shininess( *static_cast<const F32*>(s) );

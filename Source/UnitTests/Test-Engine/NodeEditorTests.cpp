@@ -159,6 +159,71 @@ namespace Divide
         rejecting.set(3.f);
         CHECK(validated == 3.f);
         CHECK(rejecting.get<F32>() == 3.f);
+
+        // Shininess-style: setter updates the material only; getter must read it so
+        // reset/undo compare field.get() against the live value, not a stale local.
+        F32 localShininess = 8.f;
+        F32 materialShininess = 8.f;
+        EditorComponentField shininessField{};
+        shininessField._name = "Shininess";
+        shininessField._basicType = PushConstantType::FLOAT;
+        shininessField._type = EditorComponentFieldType::SLIDER_TYPE;
+        shininessField._data = &localShininess;
+        shininessField._dataGetter = [&materialShininess](void* dataOut, [[maybe_unused]] void* user_data)
+        {
+            *static_cast<F32*>(dataOut) = materialShininess;
+        };
+        shininessField._dataSetter = [&materialShininess](const void* data, [[maybe_unused]] void* user_data)
+        {
+            materialShininess = *static_cast<const F32*>(data);
+        };
+
+        shininessField.set(32.f);
+        CHECK(materialShininess == 32.f);
+        CHECK(localShininess == 8.f);
+        CHECK(shininessField.get<F32>() == 32.f);
+
+        // ZBias undo-factory style: live setter may capture a stack pointer; undo
+        // factory must capture only durable state so undo survives after locals die.
+        F32 materialZBias = 1.f;
+        EditorComponentField::UndoSetter undoSetter{};
+        {
+            F32 stackLocal = 1.f;
+            EditorComponentField zBiasField{};
+            zBiasField._name = "ZBias";
+            zBiasField._basicType = PushConstantType::FLOAT;
+            zBiasField._type = EditorComponentFieldType::PUSH_TYPE;
+            zBiasField._data = &stackLocal;
+            F32* stackPtr = &stackLocal;
+            zBiasField._dataSetter = [stackPtr, &materialZBias](const void* data, [[maybe_unused]] void* user_data)
+            {
+                const F32 value = *static_cast<const F32*>(data);
+                *stackPtr = value;
+                materialZBias = value;
+            };
+            zBiasField._undoDataSetterFactory = [&materialZBias]([[maybe_unused]] const void* oldValue,
+                                                                 [[maybe_unused]] const void* newValue)
+            {
+                return EditorComponentField::UndoSetter{[&materialZBias](const void* data)
+                {
+                    materialZBias = *static_cast<const F32*>(data);
+                }};
+            };
+
+            zBiasField.set(4.f);
+            CHECK(stackLocal == 4.f);
+            CHECK(materialZBias == 4.f);
+
+            // Mirror RegisterFieldUndo / inputOrSlider: prefer factory when set.
+            REQUIRE(zBiasField._undoDataSetterFactory != nullptr);
+            const F32 oldValue = 4.f;
+            const F32 newValue = 0.5f;
+            undoSetter = zBiasField._undoDataSetterFactory(&oldValue, &newValue);
+        }
+
+        const F32 undone = 0.5f;
+        undoSetter(&undone);
+        CHECK(materialZBias == 0.5f);
     }
 
     TEST_CASE("Scene View uses the frame with in-game UI", "[editor][scene_view]")
