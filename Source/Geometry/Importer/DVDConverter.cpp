@@ -324,7 +324,6 @@ U32 ConfigureImporter(Assimp::Importer& importer)
     constexpr U32 ppSteps = assimpFlag( aiProcess_GlobalScale ) |
                             assimpFlag( aiProcess_CalcTangentSpace ) |
                             assimpFlag( aiProcess_JoinIdenticalVertices ) |
-                            assimpFlag( aiProcess_ImproveCacheLocality ) |
                             assimpFlag( aiProcess_GenSmoothNormals ) |
                             assimpFlag( aiProcess_LimitBoneWeights ) |
                             assimpFlag( aiProcess_RemoveRedundantMaterials ) |
