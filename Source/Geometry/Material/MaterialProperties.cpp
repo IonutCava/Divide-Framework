@@ -103,6 +103,15 @@ void Material::Properties::alphaTested(const bool state) noexcept
     }
 }
 
+void Material::Properties::specularAntiAliasing(const bool state) noexcept
+{
+    if (_specularAntiAliasing != state)
+    {
+        _specularAntiAliasing = state;
+        _needsNewShader = true;
+    }
+}
+
 void Material::Properties::baseColour(const FColour4& colour) noexcept
 {
     _baseColour = colour;
@@ -182,6 +191,8 @@ void Material::Properties::saveToXML(const XML::Node& node) const
 
     node.ensureChild("alphaTested").setValue(overrides().alphaTested());
 
+    node.ensureChild("specularAntiAliasing").setValue(specularAntiAliasing());
+
     node.ensureChild("reflectiveType").setText(TypeUtil::ReflectorTypeToString(reflectorType()));
 
     node.ensureChild("refractiveType").setText(TypeUtil::RefractorTypeToString(refractorType()));
@@ -233,6 +244,8 @@ void Material::Properties::loadFromXML(const XML::Node& node)
     useAlphaDiscard(node.child("useAlphaDiscard").value<bool>(overrides().useAlphaDiscard()));
 
     alphaTested(node.child("alphaTested").value<bool>(overrides().alphaTested()));
+
+    specularAntiAliasing(node.child("specularAntiAliasing").value(specularAntiAliasing()));
 
     reflectorType(TypeUtil::StringToReflectorType(node.child("reflectiveType").textOr(TypeUtil::ReflectorTypeToString(reflectorType()))));
 

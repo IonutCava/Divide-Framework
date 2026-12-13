@@ -558,9 +558,14 @@ namespace Divide
         texInfo._useInGeometryPasses = texture != INVALID_HANDLE<Texture> ? useInGeometryPasses : false;
         texInfo._ptr = texture;
 
-        if ( textureUsageSlot == TextureSlot::METALNESS )
+        if ( textureUsageSlot == TextureSlot::METALNESS ||
+             textureUsageSlot == TextureSlot::ROUGHNESS )
         {
-            properties()._usePackedOMR = (texture != INVALID_HANDLE<Texture> && Get(texture)->numChannels() > 2u);
+            const Handle<Texture> metalness = _textures[to_base( TextureSlot::METALNESS )]._ptr;
+            const Handle<Texture> roughness = _textures[to_base( TextureSlot::ROUGHNESS )]._ptr;
+            properties()._usePackedOMR = Properties::UsesPackedMetallicRoughness(
+                metalness != INVALID_HANDLE<Texture> ? Get( metalness )->numChannels() : U8_ZERO,
+                roughness != INVALID_HANDLE<Texture> );
         }
 
         if ( textureUsageSlot == TextureSlot::UNIT0 ||
@@ -994,6 +999,11 @@ namespace Divide
         {
             // Bump mapping?
             shaderDescriptor._globalDefines.emplace_back( "COMPUTE_TBN", true );
+        }
+
+        if ( properties().specularAntiAliasing() && ComputesRoughness( renderStagePass, isAlphaTested() ) )
+        {
+            moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_SPECULAR_AA", true );
         }
 
         switch (properties().reflectorType())
@@ -1462,6 +1472,20 @@ namespace Divide
     bool Material::usesAlphaToCoverage( const RenderStagePass renderStagePass ) const noexcept
     {
         return isAlphaTested() && AlphaToCoverageTarget( renderStagePass, _context->context().config() );
+    }
+
+    bool Material::ComputesRoughness( const RenderStagePass renderStagePass, const bool alphaTested ) noexcept
+    {
+        if ( IsDepthPass( renderStagePass ) )
+        {
+            return IsZPrePass( renderStagePass );
+        }
+
+        // Alpha-tested geometry is not in the pre-pass, so its colour pass has no G-buffer roughness to read.
+        const bool readsGBuffer = renderStagePass._stage == RenderStage::DISPLAY &&
+                                  renderStagePass._passType == RenderPassType::MAIN_PASS &&
+                                  !alphaTested;
+        return !readsGBuffer;
     }
 
     bool Material::AlphaToCoverageTarget( const RenderStagePass renderStagePass, const Configuration& config ) noexcept

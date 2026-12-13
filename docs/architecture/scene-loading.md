@@ -285,19 +285,35 @@ scene loads) all call it, and it calls `GUISplash::render()` once per presented 
   time: `Kernel::warmup()` freezes game time (`_timingData.freezeGameTime`), so a game-time input would stop
   advancing during exactly the frames where a loading animation must move. The splash window has no scene to
   tick, so app time is the only clock available.
-- **Use:** `GUISplash` stores the value (`elapsedAppTimeUS()`) and feeds it to `SplashPulseMultiplier()`.
-- **Pulse:** the splash brightness follows a raised cosine, 1 at time zero, `1 - amplitude` at half a period and
-  back to 1 after a full period, so the image is never brighter than the source and the pulse starts and ends
-  on the unmodified logo. The result goes to the `multiplier` push constant of the existing `fbPreview` fragment
-  shader (applied after linearisation); no shader changed. On a screen that does not encode to sRGB the shader skips
-  linearisation and the multiplier scales sRGB-encoded values, so `SplashPulseMultiplier()` raises it to 1/2.2 there
-  and both swapchain formats show the same depth. The conversion only runs while the pulse is active. Period and amplitude default to
-  `Config::Startup::SPLASH_PULSE_PERIOD_MS` (1200) and `SPLASH_PULSE_AMPLITUDE` (0.5) in `EngineConfig.h`; a zero
-  period or amplitude keeps the splash static. They are compile-time defaults; the configuration XML has no
-  splash section. The curve is covered by
-  `[splash][pulse]` in `SplashRevealTests.cpp`. A tint colour is not implemented: `fbPreview` has no per-channel
-  multiplier, so a tint needs a new uniform and shader change.
-- **Cost:** the call adds one clock read, one cosine and a push-constant store per frame and allocates nothing.
+- **Use:** `GUISplash` stores the value (`elapsedAppTimeUS()`) and turns it into animation seconds with
+  `SplashAnimationSeconds()`, which wraps at `Config::Startup::SPLASH_ANIMATION_WRAP_S` (600) so the float
+  stays precise. After ten minutes of splash, the animation phase resets.
+- **Flames:** the splash draws with its own fragment shader, `splash.glsl` (`-- Fragment`), not `fbPreview`. It
+  animates only the colourful parts of the image, so the logo's two wings (orange and yellow on the left, cyan and
+  blue on the right) move like flames while the white background and the grey title stay still:
+  - **Wing mask:** per pixel, the sRGB saturation (`max - min` of the channels) through a smoothstep. Neutral
+    pixels (white, grey, black) get no effect. The mask comes from the image itself, so any splash artwork with
+    coloured regions works without an authored mask.
+  - **Heat warp:** masked pixels sample the image at an offset taken from two octaves of value noise that scroll
+    upward over time. The tips scroll faster, sway more and apply up to three times the base warp scale.
+    The saturation mask limits the warp to the wings.
+  - **Burning pulse:** each masked pixel throbs between an ember colour and a hot flame colour in its own hue:
+    deep red-orange to hot yellow on warm pixels, deep blue to pale cyan on cool pixels. Warmth fades smoothly with
+    `red - blue`, so the palettes blend where the artwork already blends the wings. Rising noise and a slow beat
+    drive the heat. The burn uses the source pixel's value, modulates it with heat, and blends up to 60% of the
+    burn colour into the pixel.
+  - **Output:** the shader then linearises like `fbPreview` unless `skipLinearisation` is set (screen without sRGB
+    encoding), so both swapchain formats look the same.
+- **Strength:** `Config::Startup::SPLASH_FLAME_STRENGTH` (1) scales every effect; 0 draws the image unchanged. It is
+  a compile-time default; the configuration XML has no splash section. The splash has no brightness pulse; the flame
+  effect replaced it.
+- **Tests:** `[splash][animation]` in `SplashRevealTests.cpp` covers the time conversion and wrap. The effect itself
+  is verified by capturing the splash window during a load: the wing regions change over time and the centre
+  stays constant.
+- **Cost:** two push-constant stores per frame on the CPU and no allocations for the animation. The shader
+  reads the texture once per pixel and adds a texture read and three two-octave noise samples on masked pixels.
+  The GPU budget is 0.1 ms for the default 400 x 300 splash window. The animation adds no persistent buffers or textures.
+- **Handoff:** see [Startup splash handoff](#startup-splash-handoff) for the window opacity and reveal sequence.
 - **Progress:** not provided. `Scene::_loadingTasks` counts requests in flight, with no total, so a 0..1
   fraction would be a guess. Add a progress argument next to `elapsedAppTimeUS` once a loader reports a real
   total, and document its semantics (including "unknown") here.
@@ -383,11 +399,12 @@ for the contract and its budget. Smoke runs log `SCENE_LOAD_DEFERRED_DELETES` af
 `Kernel::startSplashScreen()` shows a small, undecorated splash window while the
 rest of startup runs. `Kernel::warmup()` then owns the handoff:
 
-1. `Kernel::restoreMainWindowGeometry()` restores the window's decoration,
-   dimensions, position, type and maximize state while the splash is still up.
-   A resize request alone is not proof the final size has settled (fullscreen
-   and maximize can apply asynchronously), so the splash stays visible through
-   the resize.
+1. Where supported, `Kernel::hideMainWindowForHandoff()` sets the window opacity
+   to zero. `Kernel::restoreMainWindowGeometry()` then restores decoration,
+   dimensions, position, type and maximize state. Fullscreen and maximize can
+   apply asynchronously, so warmup checks the drawable size before revealing
+   the scene. Keeping the window mapped lets the maximize and resize proceed.
+   If the platform rejects opacity changes, the window stays visible during resize.
 2. `Kernel::warmupSplashUntilSceneReady()` runs warmup frames. Each frame still
    renders the scene to warm shaders and resources, but `Kernel::presentToScreen()`
    re-presents the splash at the current drawable size and
@@ -401,10 +418,13 @@ rest of startup runs. `Kernel::warmup()` then owns the handoff:
    `RenderPassManager::getLastTotalBinSize(RenderStage::DISPLAY)` counts visible
    nodes with draw commands, excluding UI, background blits and debug draws.
    Draw submission is a readiness proxy, not proof of visible pixels. The
-   selected frame goes through the normal presentation path; the splash is
-   released only after that presentation succeeds.
+   selected frame goes through the normal presentation path. After presentation
+   succeeds, the kernel restores the previous opacity and releases the splash.
+   On Vulkan this is a queued present. A compositor can restore visibility
+   before it displays the queued frame.
 4. If no scene frame is ready within `SPLASH_REVEAL_TIMEOUT_MS`, warmup stops
-   waiting synchronously and logs a warning, but the splash remains visible.
+   waiting synchronously, logs a warning and restores the window opacity.
+   The splash remains active.
    The main loop keeps checking for a ready scene frame and performs the handoff
    once one is presented, so an empty or broken scene does not reveal a blank
    clear-colour frame or block the application loop indefinitely.
