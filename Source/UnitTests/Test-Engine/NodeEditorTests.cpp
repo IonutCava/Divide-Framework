@@ -156,6 +156,271 @@ namespace Divide
         CHECK(configuredLimit == expectedLimit);
     }
 
+    TEST_CASE("EditorComponentField set keeps backing store in sync when a setter is present", "[editor][fields]")
+    {
+        F32 backing = 1.25f;
+        U32 setterCalls = 0u;
+
+        // ZBias-style: setter owns the write through a by-value captured pointer.
+        EditorComponentField both{};
+        both._name = "ZBias";
+        both._basicType = PushConstantType::FLOAT;
+        both._type = EditorComponentFieldType::PUSH_TYPE;
+        both._data = &backing;
+        F32* backingPtr = &backing;
+        both._dataSetter = [backingPtr, &setterCalls](const void* data, [[maybe_unused]] void* user_data)
+        {
+            *backingPtr = *static_cast<const F32*>(data);
+            ++setterCalls;
+        };
+
+        both.set(4.5f);
+        CHECK(setterCalls == 1u);
+        CHECK(backing == 4.5f);
+        CHECK(both.get<F32>() == 4.5f);
+
+        F32 setterOnlyValue = 0.f;
+        EditorComponentField setterOnly{};
+        setterOnly._name = "SetterOnly";
+        setterOnly._basicType = PushConstantType::FLOAT;
+        setterOnly._type = EditorComponentFieldType::PUSH_TYPE;
+        setterOnly._data = nullptr;
+        setterOnly._dataSetter = [&setterOnlyValue](const void* data, [[maybe_unused]] void* user_data)
+        {
+            setterOnlyValue = *static_cast<const F32*>(data);
+        };
+        setterOnly._dataGetter = [&setterOnlyValue](void* dataOut, [[maybe_unused]] void* user_data)
+        {
+            *static_cast<F32*>(dataOut) = setterOnlyValue;
+        };
+
+        setterOnly.set(9.f);
+        CHECK(setterOnlyValue == 9.f);
+        CHECK(setterOnly.get<F32>() == 9.f);
+
+        // Particle-style validation: setter restores previous on reject; set() must not overwrite.
+        F32 validated = 7.f;
+        EditorComponentField rejecting{};
+        rejecting._name = "Capacity";
+        rejecting._basicType = PushConstantType::FLOAT;
+        rejecting._type = EditorComponentFieldType::PUSH_TYPE;
+        rejecting._data = &validated;
+        F32* validatedPtr = &validated;
+        rejecting._dataSetter = [validatedPtr](const void* data, [[maybe_unused]] void* user_data)
+        {
+            const F32 previous = *validatedPtr;
+            const F32 next = *static_cast<const F32*>(data);
+            *validatedPtr = next;
+            if (next <= 0.f)
+            {
+                *validatedPtr = previous;
+            }
+        };
+
+        rejecting.set(0.f);
+        CHECK(validated == 7.f);
+        CHECK(rejecting.get<F32>() == 7.f);
+
+        rejecting.set(3.f);
+        CHECK(validated == 3.f);
+        CHECK(rejecting.get<F32>() == 3.f);
+
+        // Shininess-style: setter updates the material only; getter must read it so
+        // reset/undo compare field.get() against the live value, not a stale local.
+        F32 localShininess = 8.f;
+        F32 materialShininess = 8.f;
+        EditorComponentField shininessField{};
+        shininessField._name = "Shininess";
+        shininessField._basicType = PushConstantType::FLOAT;
+        shininessField._type = EditorComponentFieldType::SLIDER_TYPE;
+        shininessField._data = &localShininess;
+        shininessField._dataGetter = [&materialShininess](void* dataOut, [[maybe_unused]] void* user_data)
+        {
+            *static_cast<F32*>(dataOut) = materialShininess;
+        };
+        shininessField._dataSetter = [&materialShininess](const void* data, [[maybe_unused]] void* user_data)
+        {
+            materialShininess = *static_cast<const F32*>(data);
+        };
+
+        shininessField.set(32.f);
+        CHECK(materialShininess == 32.f);
+        CHECK(localShininess == 8.f);
+        CHECK(shininessField.get<F32>() == 32.f);
+
+        // ZBias undo-factory style: live setter may capture a stack pointer; undo
+        // factory must capture only durable state so undo survives after locals die.
+        F32 materialZBias = 1.f;
+        EditorComponentField::UndoSetter undoSetter{};
+        {
+            F32 stackLocal = 1.f;
+            EditorComponentField zBiasField{};
+            zBiasField._name = "ZBias";
+            zBiasField._basicType = PushConstantType::FLOAT;
+            zBiasField._type = EditorComponentFieldType::PUSH_TYPE;
+            zBiasField._data = &stackLocal;
+            F32* stackPtr = &stackLocal;
+            zBiasField._dataSetter = [stackPtr, &materialZBias](const void* data, [[maybe_unused]] void* user_data)
+            {
+                const F32 value = *static_cast<const F32*>(data);
+                *stackPtr = value;
+                materialZBias = value;
+            };
+            zBiasField._undoDataSetterFactory = [&materialZBias]([[maybe_unused]] const void* oldValue,
+                                                                 [[maybe_unused]] const void* newValue)
+            {
+                return EditorComponentField::UndoSetter{[&materialZBias](const void* data)
+                {
+                    materialZBias = *static_cast<const F32*>(data);
+                }};
+            };
+
+            zBiasField.set(4.f);
+            CHECK(stackLocal == 4.f);
+            CHECK(materialZBias == 4.f);
+
+            // Mirror RegisterFieldUndo / inputOrSlider: prefer factory when set.
+            REQUIRE(zBiasField._undoDataSetterFactory != nullptr);
+            const F32 oldValue = 4.f;
+            const F32 newValue = 0.5f;
+            undoSetter = zBiasField._undoDataSetterFactory(&oldValue, &newValue);
+        }
+
+        const F32 undone = 0.5f;
+        undoSetter(&undone);
+        CHECK(materialZBias == 0.5f);
+    }
+
+    // Mirrors PropertyWindow Light bleed bias / Minimum variance and PostFX fog colour:
+    // frame-local `_data` plus getters/setters that read/write a durable external store.
+    // RegisterFieldUndo applies through the captured setter (scene pointer by value), not the stack local.
+    TEST_CASE("Scene-state style field reset and colour edit undo and redo via getters", "[editor][fields][undo]")
+    {
+        const auto registerViaFieldSetter = []<typename T>(UndoManager& history,
+                                                           EditorComponentField& field,
+                                                           const T& oldValue,
+                                                           const T& newValue)
+        {
+            UndoEntry<T> undo{};
+            undo._type = field._basicType;
+            undo._name = field._name;
+            undo._oldVal = oldValue;
+            undo._newVal = newValue;
+            undo._ownerGUID = field._undoOwnerGUID;
+            // Same capture shape as Util::RegisterFieldUndo when no undo factory is set.
+            undo._dataSetter = [data = field._data, setter = field._dataSetter, userData = field._userData](const T& value)
+            {
+                if (setter != nullptr)
+                {
+                    setter(&value, userData);
+                }
+                else
+                {
+                    *static_cast<T*>(data) = value;
+                }
+            };
+            history.registerUndoEntry(undo);
+        };
+
+        {
+            F32 sceneBleedBias = 0.1f;
+            F32 localBleedBias = sceneBleedBias;
+            EditorComponentField bleedField{};
+            bleedField._name = "Light bleed bias";
+            bleedField._basicType = PushConstantType::FLOAT;
+            bleedField._type = EditorComponentFieldType::PUSH_TYPE;
+            bleedField._data = &localBleedBias;
+            bleedField._undoOwnerGUID = 42;
+            F32* store = &sceneBleedBias;
+            bleedField._dataGetter = [store](void* out, [[maybe_unused]] void* user_data) noexcept
+            {
+                *static_cast<F32*>(out) = *store;
+            };
+            bleedField._dataSetter = [store](const void* bias, [[maybe_unused]] void* user_data) noexcept
+            {
+                *store = *static_cast<const F32*>(bias);
+            };
+
+            const F32 previous = bleedField.get<F32>();
+            constexpr F32 resetValue = 0.f;
+            bleedField.set(resetValue);
+            const F32 current = bleedField.get<F32>();
+            CHECK(current != previous);
+            CHECK(current == resetValue);
+            CHECK(sceneBleedBias == resetValue);
+            CHECK(localBleedBias == previous);
+
+            UndoManager history{4u};
+            registerViaFieldSetter(history, bleedField, previous, current);
+            REQUIRE(history.Undo());
+            CHECK(sceneBleedBias == previous);
+            CHECK(bleedField.get<F32>() == previous);
+            REQUIRE(history.Redo());
+            CHECK(sceneBleedBias == resetValue);
+            CHECK(bleedField.get<F32>() == resetValue);
+        }
+
+        {
+            FColour3 sceneFogColour{0.2f, 0.4f, 0.6f};
+            FColour3 localFogColour = sceneFogColour;
+            EditorComponentField fogField{};
+            fogField._name = "[Fog Colour]";
+            fogField._basicType = PushConstantType::FCOLOUR3;
+            fogField._type = EditorComponentFieldType::PUSH_TYPE;
+            fogField._data = &localFogColour;
+            fogField._undoOwnerGUID = 42;
+            FColour3* store = &sceneFogColour;
+            fogField._dataGetter = [store](void* out, [[maybe_unused]] void* user_data) noexcept
+            {
+                *static_cast<FColour3*>(out) = *store;
+            };
+            fogField._dataSetter = [store](const void* colour, [[maybe_unused]] void* user_data) noexcept
+            {
+                *store = *static_cast<const FColour3*>(colour);
+            };
+
+            const FColour3 previous = fogField.get<FColour3>();
+            const FColour3 edited{0.8f, 0.1f, 0.3f};
+            fogField.set(edited);
+            const FColour3 current = fogField.get<FColour3>();
+            CHECK_FALSE(COMPARE(current, previous));
+            CHECK(COMPARE(current, edited));
+            CHECK(COMPARE(sceneFogColour, edited));
+            CHECK(COMPARE(localFogColour, previous));
+
+            UndoManager history{4u};
+            registerViaFieldSetter(history, fogField, previous, current);
+            REQUIRE(history.Undo());
+            CHECK(COMPARE(sceneFogColour, previous));
+            CHECK(COMPARE(fogField.get<FColour3>(), previous));
+            REQUIRE(history.Redo());
+            CHECK(COMPARE(sceneFogColour, edited));
+            CHECK(COMPARE(fogField.get<FColour3>(), edited));
+        }
+
+        // Without a getter, get() reads the stale frame-local after set() — why getters are required.
+        {
+            F32 store = 0.25f;
+            F32 local = store;
+            EditorComponentField noGetter{};
+            noGetter._name = "Minimum variance";
+            noGetter._basicType = PushConstantType::FLOAT;
+            noGetter._type = EditorComponentFieldType::PUSH_TYPE;
+            noGetter._data = &local;
+            F32* storePtr = &store;
+            noGetter._dataSetter = [storePtr](const void* variance, [[maybe_unused]] void* user_data) noexcept
+            {
+                *storePtr = *static_cast<const F32*>(variance);
+            };
+
+            const F32 previous = noGetter.get<F32>();
+            noGetter.set(1e-5f);
+            CHECK(store == 1e-5f);
+            CHECK(local == previous);
+            CHECK(noGetter.get<F32>() == previous);
+        }
+    }
+
     TEST_CASE("Scene View uses the frame with in-game UI", "[editor][scene_view]")
     {
         const RenderTargetID previousScreen = RenderTargetNames::SCREEN;
