@@ -20,7 +20,7 @@ Names that are still planned are marked *planned*: `fragmentatoms/decals.frag`, 
 | Shader structs | `common/decalInput.cmn` (`DecalRecord`, `DecalDefinition`, `dvd_DecalBlock`), `lightInput.cmn` (`DecalCount`, `DecalOverflowed`, `DecalSliceStart`) |
 | Heat map | `MaterialDebugFlag::DECAL_HEATMAP`, `fragmentatoms/debug.frag` |
 
-Authored decals are placed with the C++ API (`DecalStore::addDefinition`, `addAuthored`, `update`, `remove`). `DecalComponent` wraps it in PR-3.
+Authored decals are placed with the C++ API (`DecalStore::addDefinition`, `addAuthored`, `update`, `remove`). `DecalComponent` wraps it in PR-3. `addAuthored` and `update` reject a placement whose size is not finite and positive on every axis; a rejected `update` keeps the previous record.
 
 ## Scope and ownership
 

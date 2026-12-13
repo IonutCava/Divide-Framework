@@ -34,6 +34,18 @@ namespace Divide::Decals
             }
             return true;
         }
+
+        [[nodiscard]] bool ValidPlacementSize( const float3& size ) noexcept
+        {
+            for ( U8 i = 0u; i < 3u; ++i )
+            {
+                if ( !std::isfinite( size[i] ) || size[i] <= 0.f )
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 
     RecordGPU PackRecord( const Placement& placement, const U8 projectsOntoMask ) noexcept
@@ -148,7 +160,7 @@ namespace Divide::Decals
 
     U32 DecalStore::addAuthored( const Placement& placement ) noexcept
     {
-        if ( _freeAuthoredCount == 0u || placement._definition >= _definitionCount )
+        if ( _freeAuthoredCount == 0u || placement._definition >= _definitionCount || !ValidPlacementSize( placement._size ) )
         {
             return INVALID_SLOT;
         }
@@ -162,7 +174,7 @@ namespace Divide::Decals
 
     bool DecalStore::update( const U32 slot, const Placement& placement ) noexcept
     {
-        if ( !isLive( slot ) || placement._definition >= _definitionCount )
+        if ( !isLive( slot ) || placement._definition >= _definitionCount || !ValidPlacementSize( placement._size ) )
         {
             return false;
         }
