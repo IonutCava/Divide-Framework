@@ -2136,27 +2136,70 @@ namespace Divide
                                              skipAutoTooltip( true );
                                          }
                                          {
+                                             // Live edits still scale through a floor so tinted colours stay recoverable while dragging,
+                                             // but undo/redo must restore the full emissive colour (strength 0 → 1e-4 would not).
                                              F32 emissiveStrength = std::max( { emissive.r, emissive.g, emissive.b } );
-                                             EditorComponentField strengthField = {};
-                                             strengthField._name = "Emissive strength";
-                                             strengthField._tooltip = "Brightest channel of the emissive colour. Changing it scales the colour";
-                                             strengthField._basicType = PushConstantType::FLOAT;
-                                             strengthField._type = EditorComponentFieldType::PUSH_TYPE;
-                                             strengthField._readOnly = readOnly;
-                                             strengthField._data = &emissiveStrength;
-                                             strengthField._step = 0.1f;
-                                             strengthField._resetValue = 1.f;
-                                             strengthField._dataSetter = [material, emissive]( const void* s, [[maybe_unused]] void* user_data )
-                                             {
-                                                 // A tinted colour never scales to exact black: the next edit could not recover its tint.
-                                                 constexpr F32 minTintedStrength = 1e-4f;
-                                                 const F32 strength = std::max( *static_cast<const F32*>(s), 0.f );
-                                                 const F32 previous = std::max( { emissive.r, emissive.g, emissive.b } );
-                                                 material->properties().emissive( previous > 0.f ? emissive * (std::max( strength, minTintedStrength ) / previous) : FColour3{ strength } );
-                                             };
+                                             const FColour3 colourBefore = material->properties().emissive();
+                                             const ImGuiInputTextFlags strengthFlags = readOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags{ 0 };
                                              ImGui::PushItemWidth( 175 );
-                                             ret = processBasicField( strengthField ) || ret;
+                                             const Util::DrawReturnValue strengthEdit =
+                                                 Util::DrawVec<F32, 1, false>( ImGuiDataType_Float,
+                                                                              "Emissive strength",
+                                                                              Util::FieldLabels,
+                                                                              &emissiveStrength,
+                                                                              strengthFlags,
+                                                                              1.f,
+                                                                              0.f,
+                                                                              0.f,
+                                                                              0.1f,
+                                                                              10.f );
                                              ImGui::PopItemWidth();
+                                             if ( !readOnly )
+                                             {
+                                                 if ( strengthEdit.wasChanged || strengthEdit.wasDeactivated || strengthEdit.wasReset )
+                                                 {
+                                                     constexpr F32 minTintedStrength = 1e-4f;
+                                                     const F32 strength = std::max( emissiveStrength, 0.f );
+                                                     const F32 previous = std::max( { colourBefore.r, colourBefore.g, colourBefore.b } );
+                                                     material->properties().emissive( previous > 0.f
+                                                                                         ? colourBefore * (std::max( strength, minTintedStrength ) / previous)
+                                                                                         : FColour3{ strength } );
+                                                 }
+
+                                                 const FColour3 colourAfter = material->properties().emissive();
+                                                 NO_DESTROY static PropertyEditState<FColour3> emissiveStrengthEdits;
+                                                 RecordPropertyEdits(
+                                                     emissiveStrengthEdits,
+                                                     strengthEdit.activatedItem,
+                                                     strengthEdit.deactivatedItem,
+                                                     strengthEdit.wasDeactivatedAfterEdit,
+                                                     strengthEdit.wasReset,
+                                                     colourBefore,
+                                                     colourAfter,
+                                                     [this, material]( const FColour3& oldColour, const FColour3& newColour )
+                                                     {
+                                                         if ( COMPARE( oldColour, newColour ) )
+                                                         {
+                                                             return;
+                                                         }
+                                                         UndoEntry<FColour3> undo{};
+                                                         undo._type = PushConstantType::FCOLOUR3;
+                                                         undo._name = "Emissive strength";
+                                                         undo._oldVal = oldColour;
+                                                         undo._newVal = newColour;
+                                                         undo._dataSetter = [material]( const FColour3& colour )
+                                                         {
+                                                             material->properties().emissive( colour );
+                                                         };
+                                                         _parent.registerUndoEntry( undo );
+                                                     } );
+                                                 ret = strengthEdit.wasChanged || ret;
+                                             }
+                                             if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+                                             {
+                                                 ImGui::SetTooltip( "Brightest channel of the emissive colour. Changing it scales the colour" );
+                                                 skipAutoTooltip( true );
+                                             }
                                          }
                                          ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {

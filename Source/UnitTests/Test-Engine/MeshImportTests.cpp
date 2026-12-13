@@ -794,6 +794,12 @@ namespace Divide
         ByteBuffer legacyPayload;
         legacyPayload << U32{ 1u };
         REQUIRE( legacyPayload.dumpToFile( cacheDir, animFile ) );
+        // Short legacy payloads must miss cleanly (no ByteBuffer bounds abort on a U64 signature read).
+        CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
+
+        ByteBuffer tooShortForSignature;
+        tooShortForSignature << U8{ 0u };
+        REQUIRE( tooShortForSignature.dumpToFile( cacheDir, animFile ) );
         CHECK_FALSE( Import::AnimationCacheMatches( identity, cacheDir ) );
 
         ByteBuffer wrongModel;

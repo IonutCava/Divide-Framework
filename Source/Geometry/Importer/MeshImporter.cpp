@@ -115,9 +115,20 @@ namespace Import
             return false;
         }
 
+        // Legacy/short payloads must return false without tripping ByteBuffer bounds on a U64 read.
+        if ( tempBuffer.bufferSize() < sizeof( U64 ) )
+        {
+            return false;
+        }
+
         U64 signature = 0u;
         tempBuffer >> signature;
         if ( signature != _ID( "DVDAnimId" ) )
+        {
+            return false;
+        }
+
+        if ( tempBuffer.bufferSize() < sizeof( decltype( BYTE_BUFFER_VERSION ) ) )
         {
             return false;
         }

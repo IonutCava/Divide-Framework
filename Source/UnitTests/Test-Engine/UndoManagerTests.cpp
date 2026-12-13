@@ -201,4 +201,88 @@ namespace Divide
         CHECK(angles._outer == 35.f);
         CHECK(shadowsDirty);
     }
+
+    // Mirrors colourInput3/4: capture colour on activate, register on deactivate (including unchanged frames).
+    template<typename Colour>
+    void ExerciseColourEditLifecycle(const Colour& original, const Colour& typed, const Colour& draggedEnd)
+    {
+        PropertyEditState<Colour> edits;
+        UndoManager history(4u);
+        Colour value = original;
+        const auto record = [&](const Colour& oldValue, const Colour& newValue)
+        {
+            if (COMPARE(oldValue, newValue))
+            {
+                return;
+            }
+            UndoEntry<Colour> entry;
+            entry._oldVal = oldValue;
+            entry._newVal = newValue;
+            entry._dataSetter = [&](const Colour& restored) { value = restored; };
+            history.registerUndoEntry(entry);
+        };
+
+        // Typed commit: activate, change once, deactivate after edit (final frame may not change again).
+        RecordPropertyEdits(edits, 11u, 0u, false, false, value, value, record);
+        value = typed;
+        RecordPropertyEdits(edits, 0u, 11u, true, false, typed, value, record);
+        REQUIRE(history.UndoStackSize() == 1u);
+        REQUIRE(history.Undo());
+        CHECK(COMPARE(value, original));
+        REQUIRE(history.Redo());
+        CHECK(COMPARE(value, typed));
+
+        // Dragged edit: activate, several intermediate values, deactivate with unchanged final frame.
+        RecordPropertyEdits(edits, 22u, 0u, false, false, value, value, record);
+        value = original;
+        RecordPropertyEdits(edits, 0u, 0u, false, false, typed, value, record);
+        value = draggedEnd;
+        RecordPropertyEdits(edits, 0u, 22u, true, false, draggedEnd, value, record);
+        REQUIRE(history.UndoStackSize() == 2u);
+        REQUIRE(history.Undo());
+        CHECK(COMPARE(value, typed));
+        REQUIRE(history.Redo());
+        CHECK(COMPARE(value, draggedEnd));
+    }
+
+    TEST_CASE("Colour input RGB and RGBA typed and dragged edits undo and redo", "[editor][undo]")
+    {
+        ExerciseColourEditLifecycle<FColour3>(FColour3{ 0.2f, 0.4f, 0.6f },
+                                              FColour3{ 0.5f, 0.1f, 0.9f },
+                                              FColour3{ 0.8f, 0.7f, 0.1f });
+        ExerciseColourEditLifecycle<FColour4>(FColour4{ 0.2f, 0.4f, 0.6f, 1.f },
+                                              FColour4{ 0.5f, 0.1f, 0.9f, 0.5f },
+                                              FColour4{ 0.8f, 0.7f, 0.1f, 0.25f });
+    }
+
+    TEST_CASE("Emissive strength undo restores full colour including black", "[editor][undo]")
+    {
+        UndoManager history(2u);
+        const FColour3 black{};
+        FColour3 emissive = black;
+        constexpr F32 minTintedStrength = 1e-4f;
+
+        const auto applyStrength = [&](const FColour3& base, const F32 strength)
+        {
+            const F32 previous = std::max({ base.r, base.g, base.b });
+            emissive = previous > 0.f ? base * (std::max(strength, minTintedStrength) / previous) : FColour3{ strength };
+        };
+
+        // Step up from black through the live clamp path, then undo with a full-colour entry.
+        const FColour3 before = emissive;
+        applyStrength(before, 0.1f);
+        const FColour3 after = emissive;
+        CHECK_FALSE(COMPARE(after, black));
+
+        UndoEntry<FColour3> entry;
+        entry._oldVal = before;
+        entry._newVal = after;
+        entry._dataSetter = [&](const FColour3& colour) { emissive = colour; };
+        history.registerUndoEntry(entry);
+
+        REQUIRE(history.Undo());
+        CHECK(COMPARE(emissive, black));
+        REQUIRE(history.Redo());
+        CHECK(COMPARE(emissive, after));
+    }
 }
