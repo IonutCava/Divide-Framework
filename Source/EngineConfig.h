@@ -436,11 +436,34 @@ constexpr U8 MAX_REFRACTIVE_CUBE_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u
 /// Maximum number of environment probes we are allowed to update per frame
 constexpr U8 MAX_REFLECTIVE_PROBES_PER_PASS = 6u;
 
+/// The last mips of a prefiltered environment probe have too few texels to hold a wide specular lobe.
+/// Full roughness maps to the mip this many levels above the smallest one, and the mips below it repeat that roughness.
+constexpr U8 REFLECTION_PROBE_ROUGHNESS_TAIL_MIPS = 2u;
+
+/// Widest spacing of the bloom upsample tent taps, in texels of the mip being read.
+/// Taps further apart skip texels, which turns a small bright highlight into separate copies instead of a glow.
+constexpr F32 BLOOM_MAX_TAP_SPACING_TEXELS = 1.5f;
+
 /// Maximum number of players we support locally. We store per-player data such as key-bindings, camera positions, etc.
 constexpr U8 MAX_LOCAL_PLAYER_COUNT = 4u;
 
 /// Maximum number of nested debug scopes we support in the renderer
 constexpr U8 MAX_DEBUG_SCOPE_DEPTH = 32u;
+
+/// Stencil bit ownership. See docs/decisions/0008-stencil-buffer.md.
+namespace Stencil {
+    /// Bits 0-3 belong to game projects. Engine passes never read or write them.
+    constexpr U8 GAME_BITS_MASK = 0x0Fu;
+    /// Bits 4-6 hold the highlight channel: 0 = none, 1-7 = channel.
+    constexpr U8 HIGHLIGHT_CHANNEL_SHIFT = 4u;
+    constexpr U8 HIGHLIGHT_CHANNEL_MASK = 0x70u;
+    /// Bit 7 marks samples covered by the OIT pass.
+    constexpr U8 OIT_COVERAGE_BIT = 0x80u;
+
+    static_assert((GAME_BITS_MASK & HIGHLIGHT_CHANNEL_MASK) == 0u && (GAME_BITS_MASK & OIT_COVERAGE_BIT) == 0u && (HIGHLIGHT_CHANNEL_MASK & OIT_COVERAGE_BIT) == 0u);
+    static_assert((GAME_BITS_MASK | HIGHLIGHT_CHANNEL_MASK | OIT_COVERAGE_BIT) == 0xFFu);
+    static_assert((HIGHLIGHT_CHANNEL_MASK >> HIGHLIGHT_CHANNEL_SHIFT) == 0x07u);
+} // namespace Stencil
 
 namespace Lighting {
     /// How many lights (in order as passed to the shader for the node) should cast shadows
