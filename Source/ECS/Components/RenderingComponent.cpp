@@ -217,6 +217,18 @@ namespace Divide
         if ( Material::Clone(material, newInstance, (_parentSGN->name() + "_instance").c_str(), allowXMLOverrides) &&
              newInstance != INVALID_HANDLE<Material> )
         {
+            if ( _materialInstance != INVALID_HANDLE<Material> )
+            {
+                if constexpr ( Config::Build::ENABLE_EDITOR )
+                {
+                    if ( context().hasEditor() )
+                    {
+                        // Drop material-capturing undo before the previous instance is freed.
+                        Attorney::EditorEditorComponent::clearUndoForOwner( context().editor(),
+                                                                            _editorComponent.getGUID() );
+                    }
+                }
+            }
             DestroyResource( _materialInstance );
             _materialInstance = newInstance;
             _materialCoverageRevision = U64_MAX;
@@ -700,6 +712,7 @@ namespace Divide
                 else if ( renderStagePass._passType == RenderPassType::OIT_PASS )
                 {
                     ConfigureOITBlendStates( pipelineDescriptor._blendStates );
+                    RenderPassExecutor::ConfigureOITCoverageMark( pipelineDescriptor._stateBlock );
                 }
 
                 pipelineDescriptor._stateBlock._primitiveRestartEnabled = primitiveRestartRequired();
