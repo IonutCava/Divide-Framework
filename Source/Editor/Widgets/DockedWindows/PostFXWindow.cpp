@@ -140,6 +140,10 @@ namespace
                 tempField._range = { 0.0f, 1.0f };
                 tempField._undoOwnerGUID = activeScene->getGUID();
                 // Capture the scene-state pointer by value: undo outlives this stack frame.
+                tempField._dataGetter = [sceneState = activeSceneState.get()](void* out, [[maybe_unused]] void* user_data) noexcept
+                {
+                    *static_cast<FColour3*>(out) = sceneState->renderState().fogDetails()._colourAndDensity.rgb;
+                };
                 tempField._dataSetter = [sceneState = activeSceneState.get()](const void* colour, [[maybe_unused]] void* user_data) noexcept
                 {
                     FogDetails details = sceneState->renderState().fogDetails();

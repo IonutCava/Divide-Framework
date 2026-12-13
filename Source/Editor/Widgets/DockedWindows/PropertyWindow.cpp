@@ -638,6 +638,10 @@ namespace Divide
                             tempField._format = "%.6f";
                             tempField._range = { 0.0f, 1.0f };
                             tempField._undoOwnerGUID = activeScene->getGUID();
+                            tempField._dataGetter = [sceneState = activeSceneState.get()]( void* out, [[maybe_unused]] void* user_data) noexcept
+                            {
+                                *static_cast<F32*>(out) = sceneState->lightBleedBias();
+                            };
                             tempField._dataSetter = [sceneState = activeSceneState.get()]( const void* bias, [[maybe_unused]] void* user_data) noexcept
                             {
                                 sceneState->lightBleedBias( *static_cast<const F32*>(bias) );
@@ -655,6 +659,10 @@ namespace Divide
                             tempField._range = { 1e-9f, 0.99999f };
                             tempField._format = "%.2e";
                             tempField._undoOwnerGUID = activeScene->getGUID();
+                            tempField._dataGetter = [sceneState = activeSceneState.get()]( void* out, [[maybe_unused]] void* user_data) noexcept
+                            {
+                                *static_cast<F32*>(out) = sceneState->minShadowVariance();
+                            };
                             tempField._dataSetter = [sceneState = activeSceneState.get()]( const void* variance, [[maybe_unused]] void* user_data) noexcept
                             {
                                 sceneState->minShadowVariance( *static_cast<const F32*>(variance) );
