@@ -65,6 +65,9 @@ and Play-mode camera selection.
 `EditorComponent` fields carry their owner GUID and an undo/redo notification.
 `PropertyEditState` records one edit from activation through deactivation.
 Reset actions remain separate, and unchanged values do not enter history.
+`DrawVec` InputScalar `+`/`-` step presses that never activate the text field
+are treated as immediate commits (same path as the component reset button) so
+they still register undo.
 
 `UndoManager` bounds its history, clears redo when a new edit is registered,
 and invokes field notifications after applying an undo or redo. Removing a

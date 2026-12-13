@@ -258,6 +258,7 @@ namespace Divide
     TEST_CASE("Emissive strength undo restores full colour including black", "[editor][undo]")
     {
         UndoManager history(2u);
+        PropertyEditState<FColour3> edits;
         const FColour3 black{};
         FColour3 emissive = black;
         constexpr F32 minTintedStrength = 1e-4f;
@@ -268,18 +269,28 @@ namespace Divide
             emissive = previous > 0.f ? base * (std::max(strength, minTintedStrength) / previous) : FColour3{ strength };
         };
 
-        // Step up from black through the live clamp path, then undo with a full-colour entry.
+        // DrawVec marks InputScalar +/- presses as wasReset (immediateStepCommit) when the text
+        // field never activates; PropertyWindow passes that into RecordPropertyEdits.
         const FColour3 before = emissive;
         applyStrength(before, 0.1f);
         const FColour3 after = emissive;
         CHECK_FALSE(COMPARE(after, black));
 
-        UndoEntry<FColour3> entry;
-        entry._oldVal = before;
-        entry._newVal = after;
-        entry._dataSetter = [&](const FColour3& colour) { emissive = colour; };
-        history.registerUndoEntry(entry);
+        RecordPropertyEdits(edits, 0u, 0u, false, true, before, after,
+                            [&](const FColour3& oldColour, const FColour3& newColour)
+                            {
+                                if (COMPARE(oldColour, newColour))
+                                {
+                                    return;
+                                }
+                                UndoEntry<FColour3> entry;
+                                entry._oldVal = oldColour;
+                                entry._newVal = newColour;
+                                entry._dataSetter = [&](const FColour3& colour) { emissive = colour; };
+                                history.registerUndoEntry(entry);
+                            });
 
+        REQUIRE(history.UndoStackSize() == 1u);
         REQUIRE(history.Undo());
         CHECK(COMPARE(emissive, black));
         REQUIRE(history.Redo());

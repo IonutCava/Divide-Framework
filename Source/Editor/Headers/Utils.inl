@@ -178,6 +178,12 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     const bool wasActivated = ImGui::IsItemActivated();
     const bool wasDeactivated = ImGui::IsItemDeactivated();
     const bool wasDeactivatedAfterEdit = ImGui::IsItemDeactivatedAfterEdit();
+    // Non-slider InputScalar +/- step buttons can change the value without activating the text
+    // field, so IsItemDeactivatedAfterEdit never fires. Treat those presses as immediate commits
+    // (same RecordPropertyEdits path as the component reset button). Do not do this while the
+    // item is still active — that would spam undo entries during DragScalar drags.
+    const bool immediateStepCommit = !isSlider && ret && !wasActivated && !wasDeactivated &&
+                                     !wasDeactivatedAfterEdit && !ImGui::IsItemActive();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
@@ -189,7 +195,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
         ImGui::EndDisabled();
     }
 
-    return { ret, wasDeactivated, wasDeactivatedAfterEdit, wasReset,
+    return { ret, wasDeactivated, wasDeactivatedAfterEdit, wasReset || immediateStepCommit,
              wasActivated ? item : 0u, wasDeactivated ? item : 0u };
 }
 
