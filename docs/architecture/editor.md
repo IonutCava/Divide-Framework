@@ -82,6 +82,15 @@ removal clears them before the material instance is destroyed.
 `RenderingComponent::instantiateMaterial` also clears that GUID via
 `Attorney::EditorEditorComponent::clearUndoForOwner` before replacing a
 previous material instance (first instantiate with no prior handle skips this).
+
+Camera field setters resolve the pooled camera by name hash and check its
+GUID before writing. Undo and redo leave a missing or replacement camera
+untouched, even when a new player reuses the previous camera name.
+
+Emissive strength edits scale nonnegative RGB channels without overflowing
+the ratio for tiny colours. A nonblack tint keeps a minimum strength of
+`1e-4`, while undo restores the original colour, including exact black.
+
 Render-state undo and redo read the current block for the original material,
 stage, pass and variant. They change only the edited field or colour write
 channel so later updates such as double-sided culling survive both operations.

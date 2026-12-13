@@ -9,6 +9,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Editor/Headers/PropertyEditState.h"
 #include "Editor/Headers/UndoManager.h"
+#include "Editor/Widgets/DockedWindows/Headers/PropertyWindowEdits.h"
 #include "Editor/Widgets/DockedWindows/Headers/RenderStateUndo.h"
 #include "Rendering/Lighting/Headers/SpotLightGeometry.h"
 
@@ -358,24 +359,72 @@ namespace Divide
                                               FColour4{ 0.8f, 0.7f, 0.1f, 0.25f });
     }
 
+    TEST_CASE("Camera undo and redo ignore a replacement with the same name", "[editor][undo][camera]")
+    {
+        constexpr const char* name = "property-window-camera-reuse";
+        Camera* camera = Camera::CreateCamera( name, Camera::Mode::FREE_FLY );
+        SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+        const CameraEditTarget target{ _ID( name ), camera->getGUID() };
+        const auto setter = target.setter<F32>( []( Camera& live, const F32 value )
+        {
+            live.minRadius( value );
+        } );
+
+        static_assert( sizeof( setter ) == sizeof( CameraEditTarget ) );
+        UndoManager history( 2u );
+        UndoEntry<F32> entry;
+        entry._ownerGUID = target._guid;
+        entry._oldVal = camera->minRadius();
+        entry._newVal = 2.f;
+        entry._dataSetter = [setter]( const F32& value ) { setter( &value, nullptr ); };
+        entry._dataSetter( entry._newVal );
+        history.registerUndoEntry( entry );
+        REQUIRE( camera->minRadius() == entry._newVal );
+        REQUIRE( history.Undo() );
+        CHECK( camera->minRadius() == entry._oldVal );
+        REQUIRE( history.Redo() );
+        CHECK( camera->minRadius() == entry._newVal );
+
+        REQUIRE( Camera::DestroyCamera( camera ) );
+        REQUIRE( history.Undo() );
+        camera = Camera::CreateCamera( name, Camera::Mode::FREE_FLY );
+        REQUIRE( camera->getGUID() != target._guid );
+        camera->minRadius( 3.f );
+        REQUIRE( history.Redo() );
+        CHECK( camera->minRadius() == 3.f );
+        REQUIRE( history.Undo() );
+        CHECK( camera->minRadius() == 3.f );
+    }
+
+    TEST_CASE("Emissive strength preserves tiny and ordinary tints", "[editor][undo][materials]")
+    {
+        const FColour3 red = WithEmissiveStrength( FColour3{ 2e-38f, 0.f, 0.f }, 10.f );
+        CHECK( red.r == 10.f );
+        CHECK( red.g == 0.f );
+        CHECK( red.b == 0.f );
+
+        const FColour3 brightest = WithEmissiveStrength( FColour3{ 27.f, 0.f, 0.f }, F32_MAX );
+        CHECK( brightest.r == F32_MAX );
+
+        const FColour3 tint{ 1.f, 2.f, 4.f };
+        CHECK( COMPARE( WithEmissiveStrength( tint, 8.f ), FColour3( 2.f, 4.f, 8.f ) ) );
+        const FColour3 floor = WithEmissiveStrength( tint, 0.f );
+        CHECK( floor.r == 2.5e-5f );
+        CHECK( floor.g == 5e-5f );
+        CHECK( floor.b == 1e-4f );
+        CHECK( COMPARE( WithEmissiveStrength( FColour3{}, -1.f ), FColour3{} ) );
+    }
+
     TEST_CASE("Emissive strength undo restores full colour including black", "[editor][undo]")
     {
         UndoManager history(2u);
         PropertyEditState<FColour3> edits;
         const FColour3 black{};
         FColour3 emissive = black;
-        constexpr F32 minTintedStrength = 1e-4f;
-
-        const auto applyStrength = [&](const FColour3& base, const F32 strength)
-        {
-            const F32 previous = std::max({ base.r, base.g, base.b });
-            emissive = previous > 0.f ? base * (std::max(strength, minTintedStrength) / previous) : FColour3{ strength };
-        };
-
         // DrawVec marks InputScalar +/- presses as wasReset (immediateStepCommit) when the text
         // field never activates; PropertyWindow passes that into RecordPropertyEdits.
         const FColour3 before = emissive;
-        applyStrength(before, 0.1f);
+        emissive = WithEmissiveStrength( before, 0.1f );
         const FColour3 after = emissive;
         CHECK_FALSE(COMPARE(after, black));
 

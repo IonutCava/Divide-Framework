@@ -4,6 +4,7 @@
 #include "Editor/Headers/UndoManager.h"
 #include "Editor/Headers/Utils.h"
 #include "Headers/PropertyWindow.h"
+#include "Headers/PropertyWindowEdits.h"
 #include "Headers/RenderStateUndo.h"
 
 #include "Core/Headers/Kernel.h"
@@ -172,10 +173,7 @@ namespace Divide
 
         const char* camName = cam->resourceName().c_str();
         const U64 camID = _ID( camName );
-        // Undo setters must not capture the raw Camera*: pool release can free it while
-        // owner-less (or still-queued) undo entries remain. Resolve by name on apply.
-        const U64 camHash = camID;
-        const I64 camUndoOwnerGUID = cam->getGUID();
+        const CameraEditTarget target{ camID, cam->getGUID() };
         ImGui::PushID( to_I32( camID ) * 54321 );
 
         if ( ImGui::CollapsingHeader( camName, ImGuiTreeNodeFlags_DefaultOpen ) )
@@ -201,14 +199,11 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = eye._v;
-                camField._undoOwnerGUID = camUndoOwnerGUID;
-                camField._dataSetter = [camHash]( const void* val, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<float3>( []( Camera& live, const float3& value )
                 {
-                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
-                    {
-                        liveCam->setEye( *static_cast<const float3*>(val) );
-                    }
-                };
+                    live.setEye( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
@@ -225,14 +220,11 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = euler._v;
-                camField._undoOwnerGUID = camUndoOwnerGUID;
-                camField._dataSetter = [camHash]( const void* e, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<vec3<Angle::DEGREES_F>>( []( Camera& live, const vec3<Angle::DEGREES_F>& value )
                 {
-                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
-                    {
-                        liveCam->setRotation( *static_cast<const vec3<Angle::DEGREES_F>*>(e) );
-                    }
-                };
+                    live.setRotation( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
@@ -252,14 +244,11 @@ namespace Divide
                 camField._tooltip = "Change camera speed factor. (units / second) \nT = Turn speed, M = Move speed, Z = Zoom speed";
                 camField._data = speed._v;
                 camField._resetValue = 5.f;
-                camField._undoOwnerGUID = camUndoOwnerGUID;
-                camField._dataSetter = [camHash]( const void* e, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<float3>( []( Camera& live, const float3& value )
                 {
-                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
-                    {
-                        liveCam->speedFactor( *static_cast<const float3*>(e) );
-                    }
-                };
+                    live.speedFactor( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
@@ -280,14 +269,11 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &aspect;
-                camField._undoOwnerGUID = camUndoOwnerGUID;
-                camField._dataSetter = [camHash]( const void* a, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
-                    {
-                        liveCam->setAspectRatio( *static_cast<const F32*>(a) );
-                    }
-                };
+                    live.setAspectRatio( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
@@ -298,14 +284,11 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &horizontalFoV;
-                camField._undoOwnerGUID = camUndoOwnerGUID;
-                camField._dataSetter = [camHash]( const void* fov, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
-                    {
-                        liveCam->setHorizontalFoV( *static_cast<const F32*>(fov) );
-                    }
-                };
+                    live.setHorizontalFoV( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
@@ -316,21 +299,18 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = zPlanes._v;
-                camField._undoOwnerGUID = camUndoOwnerGUID;
-                camField._dataSetter = [camHash]( const void* planes, [[maybe_unused]] void* user_data)
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<float2>( []( Camera& live, const float2& value )
                 {
-                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
+                    if ( live.snapshot()._isOrthoCamera )
                     {
-                        if ( liveCam->snapshot()._isOrthoCamera )
-                        {
-                            liveCam->setProjection( liveCam->orthoRect(), *static_cast<const float2*>(planes) );
-                        }
-                        else
-                        {
-                            liveCam->setProjection( liveCam->snapshot()._aspectRatio, liveCam->snapshot()._fov, *static_cast<const float2*>(planes) );
-                        }
+                        live.setProjection( live.orthoRect(), value );
                     }
-                };
+                    else
+                    {
+                        live.setProjection( live.snapshot()._aspectRatio, live.snapshot()._fov, value );
+                    }
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             if ( cam->snapshot()._isOrthoCamera )
@@ -342,14 +322,11 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = orthoRect._v;
-                camField._undoOwnerGUID = camUndoOwnerGUID;
-                camField._dataSetter = [camHash]( const void* rect, [[maybe_unused]] void* user_data)
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<float4>( []( Camera& live, const float4& value )
                 {
-                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
-                    {
-                        liveCam->setProjection( *static_cast<const float4*>(rect), liveCam->snapshot()._zPlanes );
-                    }
-                };
+                    live.setProjection( value, live.snapshot()._zPlanes );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
@@ -416,32 +393,26 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &radius;
-                camField._undoOwnerGUID = camUndoOwnerGUID;
-                camField._dataSetter = [camHash]( const void* radius, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
-                    {
-                        liveCam->maxRadius( *static_cast<const F32*>(radius) );
-                    }
-                };
+                    live.maxRadius( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
-                F32 radius = cam->maxRadius();
+                F32 radius = cam->minRadius();
                 EditorComponentField camField = {};
                 camField._name = "MIN Radius";
                 camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &radius;
-                camField._undoOwnerGUID = camUndoOwnerGUID;
-                camField._dataSetter = [camHash]( const void* radius, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
-                    {
-                        liveCam->maxRadius( *static_cast<const F32*>(radius) );
-                    }
-                };
+                    live.minRadius( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
@@ -452,14 +423,11 @@ namespace Divide
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
                 camField._data = &radius;
-                camField._undoOwnerGUID = camUndoOwnerGUID;
-                camField._dataSetter = [camHash]( const void* radius, [[maybe_unused]] void* user_data) noexcept
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    if ( Camera* liveCam = Camera::FindCamera( camHash ) )
-                    {
-                        liveCam->curRadius( *static_cast<const F32*>(radius) );
-                    }
-                };
+                    live.curRadius( value );
+                } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
 
@@ -2229,12 +2197,7 @@ namespace Divide
                                              {
                                                  if ( strengthEdit.wasChanged || strengthEdit.wasReset )
                                                  {
-                                                     constexpr F32 minTintedStrength = 1e-4f;
-                                                     const F32 strength = std::max( emissiveStrength, 0.f );
-                                                     const F32 previous = std::max( { colourBefore.r, colourBefore.g, colourBefore.b } );
-                                                     material->properties().emissive( previous > 0.f
-                                                                                         ? colourBefore * (std::max( strength, minTintedStrength ) / previous)
-                                                                                         : FColour3{ strength } );
+                                                     material->properties().emissive( WithEmissiveStrength( colourBefore, emissiveStrength ) );
                                                  }
 
                                                  const FColour3 colourAfter = material->properties().emissive();
