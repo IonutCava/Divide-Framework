@@ -883,9 +883,15 @@ levels past the last partition reuse it), and the cull shader fades instances
 out near the visibility range, so distant grass thins instead of cutting off.
 Tree nodes carry `VEGETATION_TREE` for vegetation policy: horizontal range,
 reflection filters, static-geometry bounds and the CSM scene-AABB fit. Shadow
-passes draw trees in every cascade they intersect, but their chunk-sized boxes
-stay out of the fit, which would otherwise deepen cascades (rebuilding the
-static shadow cache) whenever a chunk enters or leaves them.
+passes draw trees only up to `rendering.shadowMapping.csm.treeShadowMaxCascade`
+(clamped by `rendering.shadowMapping.csm.treeShadowDistance` when positive;
+receivers in cascades beyond `treeShadowMaxCascade` do not receive tree shadows),
+and planar reflection/refraction passes cap vegetation ranges using
+`rendering.reflection.treeVisibilityDistance` and
+`rendering.reflection.grassVisibilityDistance` (zero disables the cap). Tree
+chunk-sized boxes stay out of the CSM scene-AABB fit, which would otherwise
+deepen cascades (rebuilding the static shadow cache) whenever a chunk enters or
+leaves them.
 
 A cascade's lateral extents come only from its camera slice: a bounding sphere
 whose radius does not change under camera motion, centred on a light-space grid
