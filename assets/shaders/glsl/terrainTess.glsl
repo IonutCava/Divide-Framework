@@ -570,7 +570,7 @@ void main(void) {
     const NodeMaterialData materialData = dvd_Materials[MATERIAL_IDX];
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
-    const PBRMaterial material = initMaterialProperties(materialData, albedo.rgb, VAR._texCoord, normalWV, NdotV);
+    const PBRMaterial material = initMaterialProperties(materialData, albedo.rgb, VAR._texCoord, normalWV, NdotV, vertexNormalDerivativesSq());
     const IBLGradients gradients = IBL_GRADIENTS(vec3(0.f), vec2(0.f));
     colourOut = getPixelColour(vec4(albedo.rgb, 1.f), materialData, normalWV, material, viewVec, gradients, positionDx, positionDy);
 #endif //TOGGLE_BLEND_MAP
