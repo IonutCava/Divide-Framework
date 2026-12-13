@@ -105,8 +105,7 @@ proposals; the implementing PR fixes them and updates this record.
   [Static submesh colliders](../architecture/physics.md#static-submesh-colliders)).
   Nodes whose hull cannot be cooked keep the current bounds fallback.
 - Query-only bodies that exist only for editor picking are created only in
-  editor builds, the way Godot builds its gizmo collision only in the editor,
-  and only edit-mode editor picks query them.
+  editor builds, and only edit-mode editor picks query them.
 - Selection bodies have their own capacity, reserved on top of `maxBodies`
   in `Configuration::Physics`, so they never take slots from gameplay bodies.
   When the reserve is full, further nodes use the bounds fallback and the

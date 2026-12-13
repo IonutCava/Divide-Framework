@@ -30,7 +30,7 @@ Every path and symbol named here exists on `origin/dvd/image-bc7-layers` (#158) 
 
 ## Assumptions
 
-- The cooker owns channel layout, and sources may be separate or pre-packed. This is the user-delegated recommendation: an AAA-style cook step plus Unreal-style composite textures.
+- The cooker owns channel layout, and sources may be separate or pre-packed. This is the user-delegated recommendation: an AAA-style cook step plus composite textures.
 - An authored `.dds` that already matches its profile is copied through. Anything else is recooked.
 - The interim texture during a first-load cook is processed but uncompressed. It is cooked data, not the source.
 
