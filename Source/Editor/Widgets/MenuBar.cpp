@@ -644,6 +644,19 @@ namespace Divide
             ImGui::PushStyleColor( ImGuiCol_Button, selected ? ImGui::GetStyleColorVec4( ImGuiCol_ButtonActive ) : ImVec4( 0.f, 0.f, 0.f, 0.f ) );
             if ( ImGui::Button( theme._label, size ) )
             {
+                if ( selection != theme._selection )
+                {
+                    static UndoEntry<I32> undo = {};
+                    undo._type = PushConstantType::INT;
+                    undo._name = "Theme Selection";
+                    undo._oldVal = selection;
+                    undo._newVal = theme._selection;
+                    undo._dataSetter = [this]( const I32& data )
+                    {
+                        Attorney::EditorMenuBar::setTheme( _context.editor(), data );
+                    };
+                    editor.registerUndoEntry( undo );
+                }
                 Attorney::EditorMenuBar::setTheme( editor, theme._selection );
             }
             ImGui::PopStyleColor();

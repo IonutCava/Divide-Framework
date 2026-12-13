@@ -39,6 +39,11 @@ vec3 ApplyFog(in vec3 rgb) // original color of the pixel
 }
 #endif //NO_FOG
 
+// The lit colour is stored in half floats, whose largest finite value is 65504. The highlight of a bright light on
+// a mirror-like surface exceeds that, and an infinity written here turns into NaN in the bloom chain and in the
+// history SSR reads back. The ceiling leaves room for blending and filtering to add several such pixels together.
+#define MAX_LIT_RADIANCE 16384.f
+
 vec4 getPixelColour(in vec4 albedo, in NodeMaterialData materialData, in vec3 normalWV,
                     in PBRMaterial material, in vec3 viewVec, in IBLGradients gradients,
                     in vec4 positionDx, in vec4 positionDy) {
@@ -66,17 +71,14 @@ vec4 getPixelColour(in vec4 albedo, in NodeMaterialData materialData, in vec3 no
     else
     {
         radianceOut += ApplyIBL(material, viewVec, normalWV, NdotV, VAR._vertexW.xyz, dvd_ProbeIndex(materialData), positionDx, positionDy, gradients);
-        radianceOut = ApplySSAO(radianceOut);
-        radianceOut = ApplySSR(material._roughness, radianceOut);
     }
 #endif //!PRE_PASS
 #else // MAIN_DISPLAY_PASS
     radianceOut += ApplyIBL(material, viewVec, normalWV, NdotV, VAR._vertexW.xyz, dvd_ProbeIndex(materialData), positionDx, positionDy, gradients);
-    radianceOut = ApplySSAO(radianceOut);
-    radianceOut = ApplySSR(material._roughness, radianceOut);
 #endif //MAIN_DISPLAY_PASS
 
     radianceOut = getLightContribution(material, normalWV, viewVec, dvd_ReceivesShadows(materialData), positionDx, positionDy, radianceOut);
+    radianceOut = min(radianceOut, vec3(MAX_LIT_RADIANCE));
     radianceOut = ApplyFog(radianceOut);
 
     return vec4(radianceOut, albedo.a);
