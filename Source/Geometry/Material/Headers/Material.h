@@ -201,6 +201,9 @@ class Material final : public CachedResource {
         PROPERTY_R(TranslucencySource, translucencySource, TranslucencySource::COUNT);
         /// The metalness texture is read as a glTF metallic-roughness map: G = roughness, B = metallic.
         PROPERTY_R(bool, usePackedOMR, false);
+        /// Widens roughness where the vertex normal turns quickly across a pixel, so small or distant highlights do not flicker.
+        /// Opt-in: it also softens a surface that is meant to be a mirror.
+        PROPERTY_R(bool, specularAntiAliasing, false);
 
         /// A colour metalness texture without a separate roughness texture is a packed metallic-roughness map.
         /// The channel count alone cannot tell: the DDS cache stores a single-channel map in a colour block format.
@@ -240,6 +243,7 @@ class Material final : public CachedResource {
         void toggleTransparency(bool state) noexcept;
         void useAlphaDiscard(bool state) noexcept;
         void alphaTested(bool state) noexcept;
+        void specularAntiAliasing(bool state) noexcept;
         void baseColour(const FColour4& colour) noexcept;
 
     protected:
@@ -400,6 +404,9 @@ class Material final : public CachedResource {
     [[nodiscard]] static bool HasCommonMaterialInputs(const ShaderProgramDescriptor& shaderDescriptor) noexcept;
     /// True when the stage pass draws alpha-tested geometry into a multisampled target
     [[nodiscard]] static bool AlphaToCoverageTarget(RenderStagePass renderStagePass, const Configuration& config) noexcept;
+    /// True when the stage pass computes roughness from the material: the display pre-pass fills the G-buffer with it,
+    /// and every colour pass shades from it except the opaque display pass, which reads the G-buffer back
+    [[nodiscard]] static bool ComputesRoughness(RenderStagePass renderStagePass, bool alphaTested) noexcept;
     static void AddMissingCommonMaterialBindings(DescriptorSet& descriptor, const ImageView& fallback, SamplerDescriptor sampler);
 
     [[nodiscard]] ShaderProgramInfo& shaderInfo(RenderStagePass renderStagePass);
