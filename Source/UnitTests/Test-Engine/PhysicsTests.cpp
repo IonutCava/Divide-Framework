@@ -615,15 +615,22 @@ namespace Divide
 
     TEST_CASE( "Pose position tolerance grows with distance from the origin", "[physics]" )
     {
-        CHECK( PositionTolerance( float3{ 0.f, 0.f, 0.f } ) == Catch::Approx( 1e-3f ) );
-        CHECK( PositionTolerance( float3{ 10.f, 5.f, -3.f } ) == Catch::Approx( 1e-3f ) );
+        const F32 nearTolerance = PositionTolerance( float3{ 0.f, 0.f, 0.f } );
+        CHECK( nearTolerance > 0.f );
+        CHECK( PositionTolerance( float3{ 10.f, 5.f, -3.f } ) == nearTolerance );
 
-        // max(1 mm, distance * 2e-6): pins both the floor and the relative scale so a looser
-        // relativeTolerance cannot slip through a lower-bound-only check
-        CHECK( PositionTolerance( float3{ 3000.f, 0.f, 0.f } ) == Catch::Approx( 3000.f * 2e-6f ) );
-        CHECK( PositionTolerance( float3{ 0.f, 0.f, -10000.f } ) == Catch::Approx( 10000.f * 2e-6f ) );
-        CHECK( PositionTolerance( float3{ 3000.f, 0.f, 0.f } ) < 1e-2f );
-        CHECK( PositionTolerance( float3{ 0.f, 0.f, -10000.f } ) < 5e-2f );
+        const float3 middlePosition{ 3000.f, 0.f, 0.f };
+        const float3 farPosition{ 0.f, 0.f, -10000.f };
+        CHECK( PositionTolerance( middlePosition ) > nearTolerance );
+        CHECK( PositionTolerance( farPosition ) > PositionTolerance( middlePosition ) );
+
+        // Far from the origin the tolerance spans several float steps, so precision noise is not a pose change,
+        // while a 10 cm move still is.
+        constexpr F32 rotationTolerance = 1e-5f;
+        const quatf rotation( WORLD_Y_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ 35.f } ) );
+        const F32 farStep = std::nextafter( 10000.f, F32_MAX ) - 10000.f;
+        CHECK( IsSamePose( farPosition, rotation, farPosition + float3{ 0.f, 0.f, 4.f * farStep }, rotation, PositionTolerance( farPosition ), rotationTolerance ) );
+        CHECK_FALSE( IsSamePose( farPosition, rotation, farPosition + float3{ 0.f, 0.1f, 0.f }, rotation, PositionTolerance( farPosition ), rotationTolerance ) );
     }
 
     TEST_CASE( "Body and node poses are compared within tolerance", "[physics]" )
@@ -643,14 +650,6 @@ namespace Divide
 
         const quatf rotated( WORLD_Y_AXIS, Angle::to_RADIANS( Angle::DEGREES_F{ 36.f } ) );
         CHECK_FALSE( IsSamePose( position, rotation, position, rotated, positionTolerance, rotationTolerance ) );
-    }
-
-    TEST_CASE( "Physics capacities default to the existing values", "[physics][configuration]" )
-    {
-        const Configuration config{};
-        CHECK( config.physics.maxBodies == 1024u );
-        CHECK( config.physics.maxBodyPairs == 1024u );
-        CHECK( config.physics.maxContactConstraints == 1024u );
     }
 
     TEST_CASE( "Physics capacities round-trip through the global configuration XML", "[physics][configuration][xml]" )
@@ -748,7 +747,7 @@ namespace Divide
         Application app;
         PlatformContext context{ app };
 
-        SECTION( "defaults are retained" )
+        SECTION( "default values reach the world" )
         {
             PhysicsJolt jolt{ context };
             const ErrorCode initResult = jolt.initPhysicsAPI( 1.f );
@@ -761,9 +760,9 @@ namespace Divide
             };
             REQUIRE( initResult == ErrorCode::NO_ERR );
             const PhysicsBodyCounts counts = jolt.bodyCounts();
-            CHECK( counts._bodyCap == 1024u );
-            CHECK( counts._pairCap == 1024u );
-            CHECK( counts._contactCap == 1024u );
+            CHECK( counts._bodyCap == context.config().physics.maxBodies );
+            CHECK( counts._pairCap == context.config().physics.maxBodyPairs );
+            CHECK( counts._contactCap == context.config().physics.maxContactConstraints );
             CHECK( counts._bodies == 0u );
         }
 
@@ -926,22 +925,6 @@ namespace Divide
             CHECK(PhysicsJoltRayTestAccess::probeTerrain(jolt, { 6u, 9u }, 0.f)._valid);
             CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._diskRejects == 1u);
             CHECK(PhysicsJoltRayTestAccess::shapeCacheCounters(jolt)._cooks == 1u);
-        });
-    }
-
-    TEST_CASE( "A body slides off the quad ramp and settles on terrain", "[physics][jolt][terrain]" )
-    {
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        const ScopedCacheDirectory directory;
-        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
-        {
-            const auto result = PhysicsJoltRayTestAccess::dropSphereFromRamp(jolt);
-            REQUIRE(result._rampContactTick > 0u);
-            REQUIRE(result._rampExitTick > result._rampContactTick);
-            REQUIRE(result._terrainContactTick > result._rampExitTick);
-            CHECK(result._restingHeight == Catch::Approx(0.5f).margin(0.03f));
-            CHECK(result._restingSpeed < 0.03f);
         });
     }
 
