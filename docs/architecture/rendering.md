@@ -624,6 +624,31 @@ occlusion, SSAO, and SSR do not see it. Alpha-tested fragments skip SSR and
 SSAO, which would otherwise apply occlusion or reflections from the surfaces
 behind them.
 
+Every display-stage reader of the pre-pass normals (SSAO, SSR, the opaque main
+pass, and the `Normals` debug view) gets them from
+`GFXDevice::displayNormalsAttachment()`. With screen MSAA it returns the
+single-sample `NORMALS_RESOLVED` copy that `resolveMainScreenTarget` writes after
+the pre-pass; without MSAA it returns `SCREEN`'s `NORMALS` attachment, because
+nothing writes `NORMALS_RESOLVED` then. Both use the nearest-filter, clamped
+screen sampler, so SSAO, SSR and the main pass, which all run before
+transparency, see the same unblended packed normals at every MSAA level. The
+`Normals` debug view is drawn at the end of the frame: without MSAA it also shows
+the normals `OITComposition.glsl` writes where translucent coverage hides the
+surface (revealage below 0.5), while with MSAA it shows the pre-pass copy. The
+helper reads the live sample count, so a runtime MSAA change switches the source
+on the next frame. The SSR result is sampled with its own attachment sampler by
+both the main pass and post-processing.
+
+`RenderTarget::create()` reuses each slot's `RTAttachment` object when it
+recreates the target, so targets that borrow another target's attachments, such
+as OIT borrowing `SCREEN`'s, keep valid pointers across resizes and MSAA
+changes. The textures inside are still recreated, so `GFXDevice` debug views of
+render-target attachments set `DebugView::_attachmentSource` and read the
+current texture and sampler from it every frame instead of keeping a handle.
+The preview shader reads single-sample textures, so a view whose texture is
+multisampled is skipped: the OIT accumulation and revealage views appear only
+without MSAA, because those attachments are never auto-resolved.
+
 ## Clustered lighting
 
 `Renderer` builds light data and cluster inputs for each view. The compute
@@ -793,8 +818,8 @@ at its caster and softens further away. Spot and point shadows keep a fixed
 filter width; soft spot and point shadows are planned, not implemented.
 
 - **Light parameter.** `DirectionalLightComponent` has a "Source Angle" in
-  degrees: the angular diameter of the light as seen from the scene, as in
-  Unreal's directional light. The default is the sun's diameter
+  degrees: the angular diameter of the light as seen from the scene. The
+  default is the sun's diameter
   (`SUN_ANGULAR_DIAMETER_RAD` in `Environment/Sky/Headers/Sun.h`). 0 gives
   hard-edged VSM. The editor field is saved with the light node.
 - **Global switch.** `rendering.shadowMapping.csm.softShadows` in
@@ -1322,10 +1347,11 @@ The sky probe holds the sky alone. Nothing bounces light off scene geometry
 `ApplySSR` replaces reflected radiance, and only that: `ApplyIBL` passes it the
 prefiltered probe radiance before the Fresnel weight, so a hit can never tint
 or replace diffuse lighting. Any other caller must pass reflected radiance too.
-The hit fades out between roughness 0.15 and 0.5 because blurred screen mips do
-not widen into a GGX lobe (`getSSRWeight`). `ScreenSpaceReflections.glsl` asks
-the same function before it marches, so pixels at roughness 0.5 and above cost
-one depth and one normal fetch and no ray.
+The hit fades out between roughness 0.3 and 0.6 because blurred screen mips do
+not widen into a GGX lobe (`getSSRWeight`).
+`ScreenSpaceReflections.glsl` asks the same function before it marches, so
+pixels at roughness 0.6 and above cost one depth and one normal fetch and no
+ray.
 
 The march settings (`maxSteps`, `maxDistance`, `stride`, `zThickness`, the
 fades) have one source: `Configuration::Rendering::PostFX::SSR`.
@@ -1390,7 +1416,7 @@ or memory of a scene that does not use the feature it adds.
   prefiltered cube once each, and the SSR and SSAO results once each where
   those passes are enabled. The multiple-scattering term is arithmetic on those
   reads.
-- **SSR:** the ray march runs only below roughness 0.5. Above it the pass
+- **SSR:** the ray march runs only below roughness 0.6. Above it the pass
   costs two fetches per pixel.
 - **Probes:** each probe layer holds a 32×32 irradiance cube face
   (`s_IrradianceTextureSize`), a quarter of the texels of the 64×64 it
@@ -1761,9 +1787,8 @@ depth-aware upsample in `volumetricScatter.glsl`. Geometry fog stays in
 Samples are spaced quadratically along the ray, so steps near the camera are
 short enough to resolve shafts through nearby occluders such as foliage, while
 distant steps only carry smooth haze. The march stops at
-`rendering.postFX.volumetricScattering.maxDistance`, 60 m by default to match
-Unreal Engine's volumetric fog view distance: a longer march adds brightly lit
-open-air haze that washes out shafts near the camera.
+`rendering.postFX.volumetricScattering.maxDistance`, 60 m by default: a longer
+march adds brightly lit open-air haze that washes out shafts near the camera.
 
 Inspection:
 

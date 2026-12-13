@@ -367,7 +367,6 @@ U32 ConfigureImporter(Assimp::Importer& importer)
     // GenBoundingBoxes sets bit 31, so convert each flag before combining to avoid a signed mask on MSVC.
     constexpr U32 ppSteps = assimpFlag( aiProcess_GlobalScale ) |
                             assimpFlag( aiProcess_JoinIdenticalVertices ) |
-                            assimpFlag( aiProcess_ImproveCacheLocality ) |
                             assimpFlag( aiProcess_LimitBoneWeights ) |
                             assimpFlag( aiProcess_RemoveRedundantMaterials ) |
                              //assimpFlag( aiProcess_FixInfacingNormals ) | // Causes issues with backfaces inside the Sponza Atrium model
