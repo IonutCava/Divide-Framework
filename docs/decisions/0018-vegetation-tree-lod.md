@@ -218,6 +218,69 @@ Conclusions:
   distance comes from the camera-track popping test, not from the card pixel
   size alone (see Popping limit).
 
+#### Per-tree LoD prototype results (2026-12-13)
+
+A third throwaway step selected levels per tree on top of the card LoD caches.
+Each `Trees_chunk_{}_species_{}` node got three copies (`..._lod_{}`), every
+copy locked to its level (`lockLoD`). The cull shader picked a band per tree
+from its horizontal distance, with a hash dither of +-10% at each edge, and
+compacted each band into its own fixed slice of `Tree_draw_data`, with its own
+count element (`setInstanceCountSource`). Reflection and refraction started at
+band 1 and shadows tripled the distances, as piece 2 specifies. Same setup as
+the gate:
+
+| Eye | Run | `tree_material` | Change | GPU frame |
+|---|---|---|---|---|
+| Default | baseline | 4.26 ms | | 11.80 ms |
+| Default | bands from 90, 165, 250 m | 2.56 to 2.57 ms | **-1.70** | 9.78 to 9.88 ms |
+| Default | bands from 165, 250, 330 m | 3.03 ms | -1.23 | |
+| Default | bands from 90 m on today's meshes | 4.26 ms | 0.00 | 11.94 ms |
+| Chunk centre | baseline | 4.57 ms | | |
+| Chunk centre | bands from 90 m | 3.19 ms | **-1.38** | |
+| Chunk centre | bands from 165 m | 3.67 ms | -0.90 | |
+| Chunk centre | bands from 90 m on today's meshes | 4.60 ms | +0.03 | |
+
+The band copies cost nothing measurable on the GPU (the runs on today's
+meshes), and on today's meshes per-tree selection saves nothing either: the
+simplifier leaves the leaf cards almost whole. CPU stage time rose by 1.2 to
+1.5 ms (`cpuStageMS`, 4.10 to 5.55 ms at the default eye), because each copy
+was a whole `Mesh` node, trunks included, and the render bins grew from 467 to
+641 items.
+
+Frozen Debug captures, compared with a run where every tree uses LoD 0 (all
+distances 100 km), which is the image the levels approximate. The noise floor
+between two such runs is 0.01%:
+
+| Run | Pixels changed |
+|---|---|
+| Baseline (box centre, today's meshes) | 1.5% |
+| Bands from 165 m, today's meshes | 0.19% |
+| Bands from 165 m, card LoDs | 2.2% |
+| Bands from 90 m, card LoDs | 4.1% |
+| LoD 0 only, card LoD caches | 2.4% (see below) |
+
+With card LoDs, every changed pixel lies beyond the first band edge: trees in
+band 0 match the reference exactly. Far canopies keep their density with no
+holes, and read slightly fuller and lumpier, more so from 90 m.
+
+The last row is a defect of the prototype, not of the levels. Growing the
+submesh bounds over the enlarged cards also grew the height that
+`VegetationTreeHeight()` derives from them, which `tree.glsl` receives in
+`data.w` and scales wind sway by. LoD 0 trees therefore swayed differently. Piece
+1 keeps LoD 0's height (see Import).
+
+Conclusions:
+
+- Per-tree bands with card LoDs meet the piece 2 budget on the GPU from 90 m:
+  at least 1.0 ms lower at both eyes. From 165 m they miss it at the chunk
+  centre (-0.90 ms), so the first distance trades directly against the popping
+  limit, and the camera-track test decides it.
+- The CPU cost of extra nodes is the risk. Piece 2 splits only card submeshes,
+  so trunks keep one node, but the +0.2 ms CPU budget has to be measured in
+  PR-1 (the per-node cost) before PR-3 commits to band nodes.
+- A fixed slice per band works and costs nothing on the GPU. The cost is
+  memory: `Tree_draw_data` grows by one instance region per band.
+
 ### 1. Card LoDs
 
 **Selection.** The prototype shows that this selection alone does not lower the
@@ -312,6 +375,12 @@ into per asset.
   Assimp's box over the original vertices; with card LoDs they are recomputed
   over every level's vertices, so the tree cull radius derived from them in
   `Vegetation.cpp` still encloses enlarged cards.
+- **LoD 0 renders as before.** The tree height (`VegetationTreeHeight()`,
+  passed to `tree.glsl` in `data.w` to scale wind sway) comes from LoD 0's
+  vertices, not from the bounds over every level: the prototype grew it with
+  the bounds and changed 2.4% of pixels with no level change. The importer
+  keeps LoD 0's box beside the bounds over every level, and `Vegetation.cpp`
+  reads the height from it.
 - **Structure keeps the simplifier.** The structure of a listed submesh, and
   every other submesh of an opted-in asset (trunks), uses
   `meshopt_simplifyWithAttributes` as today, but with `structureMinIndices`
@@ -409,14 +478,16 @@ accept 165 m for both.
   saves at most 0.47 ms and costs up to 0.40 ms more at other distances or
   eyes; box-centre selection saves 2.11 ms but makes trees next to the viewer
   coarse.
-- **Per-tree selection without card LoDs.** With the existing meshes it only
-  adds near LoD 0 draws, so it raises the cost.
+- **Per-tree selection without card LoDs.** Measured: with the existing meshes
+  it saves nothing (4.26 ms either way), since the simplifier leaves the leaf
+  cards almost whole.
 - **Several commands on one node, each with its own count and instance
   offset.** `glResources.cpp` forbids multi-draw with instancing,
   `retrieveDrawCommands` applies one LoD range to every command of a package,
   and the only per-command field the shaders see, `baseInstance`, is taken.
-- **A fixed sub-range per band.** Simple, but it multiplies `Tree_draw_data` by
-  the band count.
+- **A fixed sub-range per band.** The per-tree prototype used it, and it costs
+  nothing measurable on the GPU, but it multiplies `Tree_draw_data` by the band
+  count. The bucket header keeps the instance region at one copy.
 - **Spatial sub-ranges with nearest-point LoD.** Splitting each chunk's range
   into quadrants costs about as many nodes as per-tree bands and needs no shader
   work, but still changes LoD for a whole cell at once.
@@ -487,14 +558,18 @@ decision covers far-tree impostors.
 - **Visuals:** frozen captures (`-FreezeSimulation -CaptureRange`) near (under
   40 m), mid and far, compared within a stated tolerance on canopy density and
   silhouette, plus a scripted camera track (`-CameraScript`) across the LoD
-  distances with `-CaptureEvery`, checked against the popping limit.
+  distances with `-CaptureEvery`, checked against the popping limit. Error is
+  measured against a run with every tree at LoD 0 (all tree LoD distances set
+  far beyond visibility), not against the baseline, whose near trees are
+  already simplified. With the card sidecars, that all-LoD 0 run matches the
+  same run without them within the noise floor (LoD 0 renders as before).
 - **Smoke:** Debug Vulkan WarScene smoke with no validation messages, and
   OpenGL.
 
 ## Delivery
 
-1. **Measurement gate and card LoD prototype:** throwaway, never merged;
-   results recorded here.
+1. **Measurement gate, card LoD and per-tree prototypes:** throwaway, never
+   merged; results recorded here.
 2. **PR-1 (utility):** `MaterialDebugFlag::LOD_LEVELS` with the selected LoD in
    the transform data, the wind flag moved off `VAR._LoDLevel` in `tree.glsl`,
    and the LoD and node-size counters.
