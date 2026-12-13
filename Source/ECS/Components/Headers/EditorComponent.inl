@@ -80,16 +80,17 @@ namespace Divide
             return;
         }
 
+        // When a setter is present it owns backing-store updates (including
+        // validation restore). Do not overwrite _data after calling it.
         if ( _dataSetter )
         {
             _dataSetter( &dataIn, _userData );
         }
-
-        if ( _data != nullptr )
+        else if ( _data != nullptr )
         {
             *static_cast<T*>(_data) = dataIn;
         }
-        else if ( !_dataSetter )
+        else
         {
             DIVIDE_UNEXPECTED_CALL();
         }

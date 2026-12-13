@@ -1548,10 +1548,13 @@ namespace Divide
                 tempField._data = &zBias;
                 tempField._range = { 0.0f, 1000.0f };
                 const RenderStagePass tempPass = currentStagePass;
-                tempField._dataSetter = [material, tempPass]( const void* data, [[maybe_unused]] void* user_data)
+                F32* zBiasPtr = &zBias;
+                tempField._dataSetter = [material, tempPass, zBiasPtr]( const void* data, [[maybe_unused]] void* user_data)
                 {
+                    const F32 value = *static_cast<const F32*>(data);
+                    *zBiasPtr = value;
                     RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
-                    block._zBias = *static_cast<const F32*>(data);
+                    block._zBias = value;
                     material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
                 };
                 changed = processField( tempField ) || changed;
@@ -1566,10 +1569,13 @@ namespace Divide
                 tempField._data = &zUnits;
                 tempField._range = { 0.0f, 65536.0f };
                 const RenderStagePass tempPass = currentStagePass;
-                tempField._dataSetter = [material, tempPass]( const void* data, [[maybe_unused]] void* user_data)
+                F32* zUnitsPtr = &zUnits;
+                tempField._dataSetter = [material, tempPass, zUnitsPtr]( const void* data, [[maybe_unused]] void* user_data)
                 {
+                    const F32 value = *static_cast<const F32*>(data);
+                    *zUnitsPtr = value;
                     RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
-                    block._zUnits = *static_cast<const F32*>(data);
+                    block._zUnits = value;
                     material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
                 };
                 changed = processField( tempField ) || changed;

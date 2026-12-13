@@ -94,23 +94,23 @@ namespace Divide
     TEST_CASE("EditorComponentField set keeps backing store in sync when a setter is present", "[editor][fields]")
     {
         F32 backing = 1.25f;
-        F32 notified = 0.f;
         U32 setterCalls = 0u;
 
+        // ZBias-style: setter owns the write through a by-value captured pointer.
         EditorComponentField both{};
         both._name = "ZBias";
         both._basicType = PushConstantType::FLOAT;
         both._type = EditorComponentFieldType::PUSH_TYPE;
         both._data = &backing;
-        both._dataSetter = [&notified, &setterCalls](const void* data, [[maybe_unused]] void* user_data)
+        F32* backingPtr = &backing;
+        both._dataSetter = [backingPtr, &setterCalls](const void* data, [[maybe_unused]] void* user_data)
         {
-            notified = *static_cast<const F32*>(data);
+            *backingPtr = *static_cast<const F32*>(data);
             ++setterCalls;
         };
 
         both.set(4.5f);
         CHECK(setterCalls == 1u);
-        CHECK(notified == 4.5f);
         CHECK(backing == 4.5f);
         CHECK(both.get<F32>() == 4.5f);
 
@@ -132,6 +132,33 @@ namespace Divide
         setterOnly.set(9.f);
         CHECK(setterOnlyValue == 9.f);
         CHECK(setterOnly.get<F32>() == 9.f);
+
+        // Particle-style validation: setter restores previous on reject; set() must not overwrite.
+        F32 validated = 7.f;
+        EditorComponentField rejecting{};
+        rejecting._name = "Capacity";
+        rejecting._basicType = PushConstantType::FLOAT;
+        rejecting._type = EditorComponentFieldType::PUSH_TYPE;
+        rejecting._data = &validated;
+        F32* validatedPtr = &validated;
+        rejecting._dataSetter = [validatedPtr](const void* data, [[maybe_unused]] void* user_data)
+        {
+            const F32 previous = *validatedPtr;
+            const F32 next = *static_cast<const F32*>(data);
+            *validatedPtr = next;
+            if (next <= 0.f)
+            {
+                *validatedPtr = previous;
+            }
+        };
+
+        rejecting.set(0.f);
+        CHECK(validated == 7.f);
+        CHECK(rejecting.get<F32>() == 7.f);
+
+        rejecting.set(3.f);
+        CHECK(validated == 3.f);
+        CHECK(rejecting.get<F32>() == 3.f);
     }
 
     TEST_CASE("Scene View uses the frame with in-game UI", "[editor][scene_view]")
