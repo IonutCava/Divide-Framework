@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/FlightHelmet/glTF/FlightHelmet.gltf</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="-12.066367" y="6.640062" z="-6.705782" />
+        <orientation x="0" y="-50.532065" z="0" />
+        <scale x="2.873736" y="2.873736" z="2.873736" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

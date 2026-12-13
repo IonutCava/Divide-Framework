@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/UnlitTest/glTF-Binary/UnlitTest.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="19.064864" y="0.270352" z="-3.924915" />
+        <orientation x="180" y="-79.695536" z="180" />
+        <scale x="0.310352" y="0.310352" z="0.310352" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

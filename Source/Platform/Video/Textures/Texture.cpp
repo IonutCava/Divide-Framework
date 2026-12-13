@@ -10,6 +10,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Utility/Headers/DDSCache.h"
 #include "Utility/Headers/Localization.h"
+#include "Utility/Headers/SourceIndex.h"
 
 namespace Divide
 {
@@ -80,6 +81,8 @@ namespace Divide
 
     void Texture::OnShutdown() noexcept
     {
+        SourceIndex::Flush();
+
         for ( Handle<Texture>& texture : s_defaultTextures )
         {
             if ( texture != INVALID_HANDLE<Texture> )

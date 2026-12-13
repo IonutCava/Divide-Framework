@@ -119,6 +119,29 @@ namespace Divide
             delete[] data;
         }
 
+        // Volume slices are stored side by side in one image, so the file's row order is the volume's memory order
+        [[nodiscard]] bool LoadNoiseVolume( PlatformContext& context, const std::string_view fileName, const I32 slices, ImageTools::ImageData& volumeOut )
+        {
+            ImageTools::ImportOptions options{};
+            options._alphaChannelTransparency = false;
+            options._applyImageOrigin = false;
+            options._skipMipMaps = true;
+            options._waitForDDSConversion = true;
+            options._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
+
+            ImageTools::ImageData strip;
+            if ( !strip.loadFromFile( context, false, 0u, 0u, procLocation(), fileName, options ) ||
+                 strip.format() != GFXImageFormat::RGBA || strip.dataType() != GFXDataFormat::UNSIGNED_BYTE )
+            {
+                return false;
+            }
+
+            const vec3<U16>& dimensions = strip.dimensions( 0u, 0u );
+            const size_t byteCount = to_size( dimensions.x ) * dimensions.y * 4u;
+            return volumeOut.loadFromMemory( { static_cast<const Byte*>(strip.data( 0u, 0u )), byteCount },
+                                             vec3<U16>( to_U16( dimensions.x / slices ), dimensions.y, to_U16( slices ) ), 1u, 4u );
+        }
+
         void GenerateWorleyNoise( const char* fileName, const I32 width, const I32 height, const I32 slices )
         {
             Byte* worlNoiseArray = new Byte[slices * width * height * 4];
@@ -310,20 +333,11 @@ bool Sky::load( PlatformContext& context )
     }
 
     std::atomic_uint loadTasks = 0u;
-    I32 x, y, n;
-    const string perlWolFile = (procLocation() / perlWorlTexName).string();
-    Byte* perlWorlData = (Byte*)stbi_load( perlWolFile.c_str(), &x, &y, &n, STBI_rgb_alpha );
     ImageTools::ImageData imgDataPerl = {};
-    DIVIDE_EXPECTED_CALL( imgDataPerl.loadFromMemory( {perlWorlData, to_size( x * y * n )}, vec3<U16>( x / perlinWorleySlices, y, perlinWorleySlices), 1u, to_U8( STBI_rgb_alpha ) ) );
+    DIVIDE_EXPECTED_CALL( LoadNoiseVolume( context, perlWorlTexName, perlinWorleySlices, imgDataPerl ) );
 
-    stbi_image_free( perlWorlData );
-
-    const string worlFile = (procLocation() / worlTexName).string();
-    Byte* worlNoise = (Byte*)stbi_load( worlFile.c_str(), &x, &y, &n, STBI_rgb_alpha );
     ImageTools::ImageData imgDataWorl = {};
-    DIVIDE_EXPECTED_CALL( imgDataWorl.loadFromMemory( {worlNoise, to_size( x * y * n )}, vec3<U16>(x / worleySlices, y, worleySlices), 1u, to_U8( STBI_rgb_alpha ) ) );
-
-    stbi_image_free( worlNoise );
+    DIVIDE_EXPECTED_CALL( LoadNoiseVolume( context, worlTexName, worleySlices, imgDataWorl ) );
 
     _skyboxSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
     _skyboxSampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
@@ -342,11 +356,10 @@ bool Sky::load( PlatformContext& context )
     noiseSamplerMipMap._mipSampling = TextureMipSampling::LINEAR;
     noiseSamplerMipMap._anisotropyLevel = 8u;
     {
-        STUBBED("ToDo: Investigate why weather textures don't work well with DDS conversion -Ionut");
         TextureDescriptor textureDescriptor{};
         textureDescriptor._texType = TextureType::TEXTURE_3D;
         textureDescriptor._textureOptions._alphaChannelTransparency = false;
-        textureDescriptor._textureOptions._useDDSCache = false;
+        textureDescriptor._textureOptions._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
         textureDescriptor._mipMappingState = MipMappingState::AUTO;
 
         ResourceDescriptor<Texture> perlWorlDescriptor( "perlWorl", textureDescriptor );

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/ABeautifulGame/glTF-Binary/ABeautifulGame.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="-7.735136" y="6.64" z="6.475085" />
+        <orientation x="180" y="-69.768263" z="180" />
+        <scale x="1.503595" y="1.503595" z="1.503595" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

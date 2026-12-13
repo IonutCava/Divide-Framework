@@ -125,8 +125,11 @@ private:
 struct CompressionSettings;
 enum class BlockFormat : U8;
 
-/// The DDS cache file for a source image: "<source name>.<encoding key>.dds". See docs/architecture/asset-pipeline.md.
-[[nodiscard]] string DDSCacheFileName( std::string_view sourceName, const ImportOptions& options, bool srgb, bool sourceHasAlpha );
+/// The DDS cache file for a source image: "<source name>.<encoding key>.dds". The key covers the cook settings, the profile version
+/// and the source's content hash (SourceIndex::ContentHash). See docs/architecture/asset-pipeline.md.
+[[nodiscard]] string DDSCacheFileName( std::string_view sourceName, const ImportOptions& options, bool srgb, bool sourceHasAlpha, U64 sourceHash );
+/// The cache file of an uncompressed cook (16-bit, HDR and requested non-byte formats): "<source name>.<encoding key>.dvdtex".
+[[nodiscard]] string UncompressedCacheFileName( std::string_view sourceName, bool srgb, bool flipRows, GFXDataFormat requestedFormat, U16 refWidth, U16 refHeight, U64 sourceHash );
 
 struct ImageData final : NonCopyable
 {
@@ -185,6 +188,10 @@ struct ImageData final : NonCopyable
     /// Compresses tightly packed RGBA8 texels (width * height * 4 bytes, upload row order) with CompressMipChain and appends them as a new layer.
     /// Every layer must share the first layer's size and block format. Returns false on bad input.
     [[nodiscard]] bool appendCompressedLayer( std::span<const U8> rgba8, U16 width, U16 height, const CompressionSettings& settings );
+    /// Decodes a source image as authored, without cooking it. For the cook itself, tools and tests; runtime resources use loadFromFile.
+    [[nodiscard]] bool loadUncooked( bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name );
+    /// Decodes like the first-load upload before a cook finishes, including the mips the options request
+    [[nodiscard]] bool loadUncooked( const ImportOptions& options, bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name );
     /// creates this image instance from the specified data
     [[nodiscard]] bool loadFromFile(PlatformContext& context, bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
     [[nodiscard]] bool loadFromFile( PlatformContext& context, bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name, ImportOptions& options, bool isRetry = false);
@@ -217,6 +224,9 @@ struct ImageData final : NonCopyable
     /// BC7 files that must be flipped are re-encoded. See docs/architecture/asset-pipeline.md.
     /// alphaIsOpacity selects alpha-weighted resizing; data in alpha is resized as an independent channel.
     [[nodiscard]] bool loadDDS(bool srgb, bool alphaIsOpacity, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
+    /// Reads an uncompressed cook written by writeUncompressedCache
+    [[nodiscard]] bool loadUncompressedCache( const ResourcePath& path, std::string_view name );
+    [[nodiscard]] bool writeUncompressedCache( const ResourcePath& filePath, size_t layerIndex ) const;
 
    private:
     struct LoadingData
@@ -224,7 +234,12 @@ struct ImageData final : NonCopyable
         U16 _fileIndex = 0u;
         bool _loadedDDSData = false;
         bool _createdDDSData = false;
+        bool _uncompressed = false;
+        bool _raw = false;
     };
+
+    /// Decodes and converts source file bytes into a new layer. This is the processed but uncompressed form of a cook
+    [[nodiscard]] bool decodeSource( std::span<const U8> source, const ImportOptions& options, bool srgb, bool flipRows, U16 refWidth, U16 refHeight );
 
     //Each entry is a separate mip map.
     vector<ImageLayer> _layers{};
