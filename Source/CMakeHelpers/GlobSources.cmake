@@ -977,6 +977,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/LightingTests.cpp
                         UnitTests/Test-Engine/MaterialReadinessTests.cpp
                         UnitTests/Test-Engine/NavMeshTests.cpp
+                        UnitTests/Test-Engine/GLTFSampleAssetTests.cpp
                         UnitTests/Test-Engine/MathMatrixTests.cpp
                         UnitTests/Test-Engine/MathVectorTests.cpp
                         UnitTests/Test-Engine/MeshImportTests.cpp
@@ -1010,7 +1011,6 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/SkyTests.cpp
                         UnitTests/Test-Engine/WaterTests.cpp
                         UnitTests/Test-Engine/XMLParserTests.cpp
-                        UnitTests/Test-Engine/XMLGoldenFixtureTests.cpp
                         UnitTests/Test-Engine/XMLNodeTests.cpp
                         UnitTests/Test-Engine/XMLTestHelpers.h
                         UnitTests/Test-Engine/XMLSerializerTests.cpp

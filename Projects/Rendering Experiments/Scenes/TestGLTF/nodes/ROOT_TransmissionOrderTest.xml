@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/TransmissionOrderTest/glTF-Binary/TransmissionOrderTest.glb</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="2.160997" y="0.081946" z="-0.230615" />
+        <orientation x="180" y="-69.388096" z="180" />
+        <scale x="0.136779" y="0.136779" z="0.136779" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />

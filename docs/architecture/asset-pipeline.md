@@ -6,7 +6,7 @@ See the [index](index.md) for debugging routes and note-maintenance guidance.
 
 ## Entry points
 
-Engine-owned asset paths under `assets/` use lowercase directory names and extensions. Asset filename stems preserve their authored case. References use the same spelling on every platform. Logical resource names, scene node names and shader section names retain their own case. Run `node Tools/CheckAssetPaths.mjs` to check tracked asset names, import sidecars, scene model and texture references, C++ shader-asset includes, engine shader filenames, and shader atom includes against the Git index.
+Engine-owned asset paths under `assets/` use lowercase directory names and extensions. Third-party trees listed in `vendoredTrees` in `Tools/CheckAssetPaths.mjs` (`assets/models/glTF-Sample-Assets/`) keep their upstream spelling, so their licence links stay valid; references to them use that exact spelling. Asset filename stems preserve their authored case. References use the same spelling on every platform. Logical resource names, scene node names and shader section names retain their own case. Run `node Tools/CheckAssetPaths.mjs` to check tracked asset names, import sidecars, scene model and texture references, C++ shader-asset includes, engine shader filenames, and shader atom includes against the Git index.
 
 - `Source/Geometry/Importer/MeshImporter.cpp` loads and caches geometry and animation.
 - `Source/Geometry/Importer/DVDConverter.cpp` converts imported scene data.
@@ -50,6 +50,13 @@ The cache holds the imported materials as well as the geometry. Bump
 alters what an import produces, materials included, so existing caches are
 rebuilt from the source model.
 
+Submesh and material resources carry the model's asset path in their
+descriptor (`MeshImporter::loadMesh`, `loadSubMeshMaterial`), and a material
+also carries its index in the model (`Import::MaterialData::index`). Two
+models, or two materials of one model, may therefore use the same name without
+sharing the resource, while submeshes that use the same material still share
+it.
+
 Render passes prepare nodes in parallel, and every submesh of a mesh reaches
 the same `VertexBuffer`, so `commitData()` can be called from several threads
 in one frame. One caller uploads under a per-buffer lock; the others wait on
@@ -61,18 +68,99 @@ queued; steady-state frames pay one atomic load per call.
 Before changing geometry import or upload, check cache compatibility,
 transforms, attribute layouts, index widths, partitions, and ownership.
 
+### glTF import
+
+glTF is the reference format ([TestGLTF](rendering.md#testgltf-test-scene)
+loads the Khronos sample set). The target is to draw a model as its authoring
+tool does, so the importer does not clamp or replace a value the model
+authored. What `DVDConverter` does for glTF, and what it cannot do yet:
+
+- **Alpha:** `alphaMode` decides, nothing is guessed from the textures
+  (`Import::AlphaMode`). `OPAQUE` switches transparency off, `MASK` makes a
+  depth-writing cutout and `BLEND` blends. The alpha of the base colour factor
+  is applied once: Assimp also reports it as the material's opacity.
+- **Wrap modes:** `wrapS` and `wrapT` set the sampler's U and V wrap, each
+  on its own (Assimp reports no W for a 2D texture, so W keeps the default).
+  The importer resets the map modes before every texture query, so a texture
+  never inherits the previous one's modes.
+- **Normals:** a primitive without normals is flat shaded, as glTF requires
+  (`UseFlatNormals`). Other formats keep the smoothed normals, and so does a
+  glTF scene with a skinned primitive that lacks normals: Assimp's flat-normal
+  step splits vertices without copying their bone weights. Normals and
+  tangents are normalised on import, because they are stored
+  signed-normalised.
+- **Tangent sign:** the handedness of the tangent frame (the `w` of a glTF
+  tangent) is kept. Assimp carries it as the bitangent's direction,
+  `LoadSubMeshGeometry` reads it back, `VertexBuffer::modifyTangentValue`
+  stores it in the sign bit of the packed tangent, and `computeTBN`
+  (`vertexatoms/lightingDefaults.vert`) flips the bitangent with it. Mirrored
+  texture layouts, and most of Sponza, need it.
+- **Triangles:** only triangles that repeat a vertex are removed as
+  degenerate. Assimp's area test is off (`AI_CONFIG_PP_FD_CHECKAREA`): it
+  deleted every triangle of small, dense meshes.
+- **Greyscale colour images:** a one or two channel image used as an sRGB
+  texture is expanded to RGBA, because no sRGB format has fewer channels.
+- **Animation:** only skeletal animation plays. A model that animates nodes
+  or morph targets without a skin loads in its rest pose and logs
+  `WARN_IMPORTER_ANIMATION_WITHOUT_SKIN`. Every node of a skinned model becomes
+  a bone, so a model with more than `Config::MAX_BONE_COUNT_PER_NODE` nodes is
+  rejected with `ERROR_IMPORTER_BONE_LIMIT`.
+- **Failed imports:** a model that cannot be imported logs the reason and
+  `ERROR_SCENE_MODEL_NOT_LOADED`; the scene loads without that node.
+- **Draco:** Assimp is built with the overlay port's `draco` feature, so
+  `KHR_draco_mesh_compression` primitives decode during import with no extra
+  importer setting. Draco quantises positions, so some triangles of a
+  compressed file repeat a corner position; `aiProcess_FindDegenerates` drops
+  these zero-area triangles, and a Draco file can import with slightly fewer
+  triangles than its uncompressed source. An Assimp build without the feature
+  fails the import with "Draco mesh compression not supported".
+
+Known gaps. A model that needs one of these is drawn without it:
+
+| Feature | State | What closing it takes |
+|---|---|---|
+| `alphaCutoff` | Cutouts use `Config::ALPHA_DISCARD_THRESHOLD` for every material | A cutoff per material in `NodeMaterialData`, read by `alphaTest.frag` and the depth pass, and used for mip coverage in the texture cache |
+| Texture filters | The sampler's wrap modes are read, its filters are not | Map `minFilter` and `magFilter` in `loadTexture` |
+| Normal scale, occlusion strength | Not read | Two material factors and their use in `materialData.frag` |
+| Vertex colours (`COLOR_0`) | Not imported | Read the colours in `LoadSubMeshGeometry` and multiply the base colour by them |
+| Second UV set (`TEXCOORD_1`) | Every texture uses the first set; an occlusion texture on the second set is skipped with a warning | A second UV attribute and a set index per texture slot |
+| `KHR_texture_transform` | Baked into the UVs by Assimp, so textures that share a UV set must share one transform | A transform per texture slot |
+| Point and line primitives | Removed at import (`g_removeLinesAndPoints`) | A topology per submesh through the geometry, culling and pipeline paths |
+| Morph targets, node animation, `KHR_animation_pointer` | Rest pose only | Blend shapes in the vertex pipeline; node tracks driving scene nodes |
+| Cameras, `KHR_lights_punctual` | Not imported | Create camera and light nodes from the Assimp scene |
+| `KHR_materials_transmission`, `volume`, `ior`, `dispersion`, `diffuse_transmission` | Drawn opaque or blended | A refraction pass that reads the scene colour, and the material inputs |
+| `KHR_materials_clearcoat`, `sheen`, `iridescence`, `anisotropy`, `specular` | The base material only | One BRDF term each, with its factors and textures |
+| `KHR_materials_variants`, `KHR_node_visibility` | The default variant, everything visible | Expose the choices on the mesh node |
+| `EXT_meshopt_compression`, KTX2/BasisU, WebP | No decoder | A meshopt decode before Assimp, which has none; a KTX2 and a WebP path in `ImageTools` |
+| Block compression | Textures are stored as BC7 in the DDS cache, which is close to the source but not identical | Nothing planned |
+
 ### Material textures
 
 `DVDConverter` (`LoadSubMeshMaterial`) maps Assimp texture types to material
 slots. Rules that are easy to get wrong:
 
-- **Texture folder:** a texture is looked up first at
-  `assets/textures/<path as the model authored it>`, then by file name alone in
-  `assets/textures/<model folder>/`, where the model folder is the folder that
-  holds the model file (`assets/models/damagedhelmet/` reads
-  `assets/textures/damagedhelmet/`). Each lookup also tries the `png`, `jpg`,
-  `jpeg`, `tga` and `dds` extensions. A same-named file directly in
-  `assets/textures/` therefore wins over the model folder.
+- **Texture lookup** (`DVDConverter::detail::FindTextureFile`), in this order:
+  1. An image stored inside the model file (glTF binary, FBX). It is written
+     to `Cache/Geometry/embedded/<model file name>-<hash of the model path>/<index>.<type>`
+     (`EmbeddedImageDirectory`; short, because the texture cache mirrors
+     the path and Windows limits its length) so the
+     texture loader and the DDS cache read an ordinary file. The type comes
+     from the image bytes (`png`, `jpg`, `ktx2`, `webp`), then from the
+     model's label. An uncompressed or unrecognised embedded image is skipped
+     and the lookup carries on with the steps below.
+  2. Next to the model file, at the relative path the model authored, with
+     `%XX` escapes decoded when the literal name does not exist. This is the
+     glTF rule and keeps a model folder self-contained
+     (`assets/models/glTF-Sample-Assets/Models/<Name>/glTF/`).
+  3. `assets/textures/<path as the model authored it>`.
+  4. By file name alone in `assets/textures/<model folder>/`, where the model
+     folder is the folder that holds the model file
+     (`assets/models/legacymaterials/` reads `assets/textures/legacymaterials/`).
+
+  Steps 3 and 4 also try the `png`, `jpg`, `jpeg`, `tga` and `dds` extensions.
+  A same-named file directly in `assets/textures/` therefore wins over the
+  model folder. A texture that no step finds leaves its slot empty and logs
+  `MATERIAL_TEXTURE_NOT_FOUND`.
 - **glTF metallic-roughness:** Assimp publishes the packed texture as
   `aiTextureType_GLTF_METALLIC_ROUGHNESS`. It is bound to the metalness slot
   and read by `getTextureOMR` (`fragmentatoms/materialData.frag`) with the glTF
@@ -91,7 +179,9 @@ slots. Rules that are easy to get wrong:
   `aiTextureType_LIGHTMAP`. It is accepted as occlusion only for glTF
   materials, because other formats use that type for real lightmaps. The
   shader reads the red channel, so the occlusion and metallic-roughness slots
-  may share one image.
+  may share one image. Import keeps only the first UV set, so an occlusion
+  texture on the second set is skipped with an `OCCLUSION_UV_SET` warning
+  rather than sampled with the wrong coordinates.
 - **Emissive:** the material's emissive colour multiplies its emissive
   texture (see [Material inputs](rendering.md#material-inputs)), so
   `Import::EmissiveFactor`
@@ -305,9 +395,7 @@ holds data, a reference-size resize filters it without alpha weighting and
 keeps alpha linear in sRGB images (`STBIR_RGBA_NO_AW`). Both GPU backends generate only the levels an
 upload leaves missing and keep a supplied full chain, so alpha-tested foliage
 keeps its coverage at a distance on every load path. The
-cost is CPU filtering on the loading thread for those images only; see the
-hidden `[perf]` test "Mip generation time for one 2048 x 2048 alpha-tested
-layer" for a measurement.
+cost is CPU filtering on the loading thread for those images only.
 
 Authored `.dds` files bypass the cache until profiles land (plan PR-2). `ImageData::loadDDS` reads them with
 `basist::dds_transcoder` and, when `ImportOptions::_applyImageOrigin` is true, brings them to the engine's
@@ -461,7 +549,7 @@ The packed layout swaps G and B relative to today's `getTextureOMR`, which reads
 | `aiTextureType_OPACITY` | Single channel from R |
 | `aiTextureType_SPECULAR` | Data profile, as today |
 | `aiTextureType_DISPLACEMENT` | Single channel (height) from R |
-| `aiTextureType_HEIGHT` | Single channel (height) from R when a `NORMALS` or `NORMAL_CAMERA` texture also exists. Otherwise it is the normal map and uses the normal profile, because OBJ `map_bump` arrives as `HEIGHT` (`assets/models/sponza.mtl`, `cylinder.mtl`). |
+| `aiTextureType_HEIGHT` | Single channel (height) from R when a `NORMALS` or `NORMAL_CAMERA` texture also exists. Otherwise it is the normal map and uses the normal profile, because OBJ `map_bump` arrives as `HEIGHT` (`assets/models/cylinder.mtl`). |
 
 - Material XML and the editor can override any mapping, for custom packs from other tools.
 
@@ -511,8 +599,8 @@ largest body blend, and the shallow factor takes the smallest body factor after
 weighting each by its body's blend, so the result stays continuous across band
 edges. The curves and this per-body step (`UNDERWATER_ACCUMULATE_BODY`) live in
 `assets/shaders/glsl/common/underwaterBlend.cmn`, a macro-only header that
-`Source/UnitTests/Test-Engine/WaterTests.cpp` also includes. The tests mirror
-only the footprint test.
+`Source/UnitTests/Test-Engine/WaterTests.cpp` also includes. The tests call that
+step directly and do not mirror the shader's footprint test or body traversal.
 
 Tuning lives in data. The terrain descriptor serializes `underwaterShorelineWidth`
 (default 0.75 m), `underwaterShallowFade` (default 20 m), and `underwaterTileScale`,

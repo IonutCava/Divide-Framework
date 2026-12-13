@@ -98,6 +98,22 @@ namespace Import::detail
     }
 }
 
+namespace Import
+{
+    AlphaMode AlphaModeFromGLTF( const std::string_view alphaMode ) noexcept
+    {
+        if ( alphaMode == "MASK" )
+        {
+            return AlphaMode::CUTOUT;
+        }
+        if ( alphaMode == "BLEND" )
+        {
+            return AlphaMode::BLENDED;
+        }
+        return AlphaMode::SOLID;
+    }
+}
+
 GeometryFormat GetGeometryFormatForExtension(const char* extension) noexcept
 {
     if (Util::CompareIgnoreCase(extension, "3ds"))
@@ -511,6 +527,8 @@ namespace Import
     {
         dataOut << _ignoreTexDiffuseAlpha;
         dataOut << _doubleSided;
+        dataOut << to_U32(_alphaMode);
+        dataOut << _index;
         dataOut << _name;
         dataOut << to_U32(_shadingMode);
         dataOut << to_U32(_bumpMethod);
@@ -544,6 +562,8 @@ namespace Import
 
         dataIn >> _ignoreTexDiffuseAlpha;
         dataIn >> _doubleSided;
+        dataIn >> temp; _alphaMode = temp < to_U32(AlphaMode::COUNT) ? static_cast<AlphaMode>(temp) : AlphaMode::FROM_CONTENT;
+        dataIn >> _index;
         dataIn >> _name;
         dataIn >> temp; _shadingMode = static_cast<ShadingMode>(temp);
         dataIn >> temp; _bumpMethod = static_cast<BumpMethod>(temp);
@@ -771,6 +791,9 @@ namespace Import
             
             // Submesh is created as a resource when added to the SceneGraph
             ResourceDescriptor<SubMesh> subMeshDescriptor( subMeshData.name().c_str() );
+            // Submesh names repeat between models: the model file makes the resource unique.
+            subMeshDescriptor.assetLocation( mesh->assetLocation() );
+            subMeshDescriptor.assetName( mesh->assetName() );
             subMeshDescriptor.data(
             { 
                 boneCount,
@@ -801,7 +824,7 @@ namespace Import
 
                 if (tempSubMesh->getMaterialTemplate() == INVALID_HANDLE<Material>)
                 {
-                    tempSubMesh->setMaterialTemplate(loadSubMeshMaterial(subMeshData._material, tempMeshData.fromFile(), skinningMode, taskCounter), attributes );
+                    tempSubMesh->setMaterialTemplate(loadSubMeshMaterial(*mesh, subMeshData._material, tempMeshData.fromFile(), skinningMode, taskCounter), attributes );
                 }
             }
         }
@@ -860,10 +883,17 @@ namespace Import
     }
 
     /// Load the material for the current SubMesh
-    Handle<Material> MeshImporter::loadSubMeshMaterial( const Import::MaterialData& importData, const bool loadedFromCache, const SkinningMode skinningMode, std::atomic_uint& taskCounter)
+    Handle<Material> MeshImporter::loadSubMeshMaterial( const Mesh& mesh, const Import::MaterialData& importData, const bool loadedFromCache, const SkinningMode skinningMode, std::atomic_uint& taskCounter)
     {
+        // Material names repeat between models ("Material", "Default") and inside one model: the model file and the
+        // material's index make the resource unique, while submeshes that use the same material still share it.
+        ResourceDescriptor<Material> materialDescriptor( importData.name().c_str() );
+        materialDescriptor.assetLocation( mesh.assetLocation() );
+        materialDescriptor.assetName( mesh.assetName() );
+        materialDescriptor.ID( importData.index() );
+
         bool wasInCache = false;
-        Handle<Material> tempMaterialHandle = CreateResource(ResourceDescriptor<Material>(importData.name().c_str()), wasInCache);
+        Handle<Material> tempMaterialHandle = CreateResource( materialDescriptor, wasInCache );
         if (wasInCache)
         {
             return tempMaterialHandle;
@@ -890,6 +920,22 @@ namespace Import
         tempMaterial->properties().shadingMode(importData.shadingMode());
         tempMaterial->properties().bumpMethod(importData.bumpMethod());
         tempMaterial->properties().doubleSided(importData.doubleSided());
+
+        const Import::AlphaMode alphaMode = importData.alphaMode();
+        if ( alphaMode == Import::AlphaMode::SOLID )
+        {
+            tempMaterial->properties().toggleTransparency( false );
+        }
+        else if ( alphaMode == Import::AlphaMode::CUTOUT )
+        {
+            tempMaterial->properties().toggleTransparency( true );
+            tempMaterial->properties().alphaTested( true );
+        }
+        else if ( alphaMode == Import::AlphaMode::BLENDED )
+        {
+            tempMaterial->properties().toggleTransparency( true );
+            tempMaterial->properties().alphaTested( false );
+        }
 
         SamplerDescriptor textureSampler = {};
 
