@@ -46,8 +46,10 @@ class EditorOptionsWindow final : public PlatformContextComponent, NonMovable {
 
  private:
     ImGuiFs::Dialog _fileOpenDialog;
+    std::string _externalTextEditorPathDraft;
     U16 _changeCount = 0u;
     bool _openDialog = false;
+    bool _wasOpen = false;
 };
 
 FWD_DECLARE_MANAGED_CLASS(EditorOptionsWindow);
