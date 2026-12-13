@@ -812,7 +812,7 @@ namespace Divide
             normalAttachment._slot = RTColourAttachmentSlot::SLOT_0;
             normalAttachment._texDescriptor._mipMappingState = MipMappingState::OFF ;
             AddImageUsageFlag( normalAttachment._texDescriptor, ImageUsage::SHADER_READ );
-            normalAttachment._sampler = defaultSamplerMips;
+            normalAttachment._sampler = defaultSampler;
             screenDesc._msaaSamples = 0u;
             screenDesc._name = "Normals Resolved";
             screenDesc._attachments = { normalAttachment };
@@ -2167,6 +2167,18 @@ namespace Divide
         _queuedShadowSampleChange[to_base( type )] = sampleCount;
     }
 
+    RTAttachment* GFXDevice::displayNormalsAttachment() const
+    {
+        const RenderTarget* screenTarget = _rtPool->getRenderTarget( RenderTargetNames::SCREEN );
+        const bool useResolvedNormals = screenTarget->getSampleCount() > 0u;
+        const RenderTarget* normalsSource = useResolvedNormals
+            ? _rtPool->getRenderTarget( RenderTargetNames::NORMALS_RESOLVED )
+            : screenTarget;
+        return normalsSource->getAttachment(
+            RTAttachmentType::COLOUR,
+            useResolvedNormals ? RTColourAttachmentSlot::SLOT_0 : ScreenTargets::NORMALS );
+    }
+
     void GFXDevice::setScreenMSAASampleCountInternal( U8 sampleCount )
     {
         CLAMP( sampleCount, U8_ZERO, DisplayManager::MaxMSAASamples() );
@@ -3225,10 +3237,11 @@ namespace Divide
             DepthPreview->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
             DepthPreview->_shaderData.set( _ID( "_zPlanes" ), PushConstantType::VEC2, float2( Camera::s_minNearZ, _context.config().runtime.cameraViewDistance ) );
 
+            const RTAttachment* normalsPreviewAtt = displayNormalsAttachment();
             DebugView_ptr NormalPreview = std::make_shared<DebugView>();
             NormalPreview->_shader = _renderTargetDraw;
-            NormalPreview->_texture = renderTargetPool().getRenderTarget( RenderTargetNames::NORMALS_RESOLVED )->getAttachment( RTAttachmentType::COLOUR )->texture();
-            NormalPreview->_sampler = renderTargetPool().getRenderTarget( RenderTargetNames::NORMALS_RESOLVED )->getAttachment( RTAttachmentType::COLOUR )->_descriptor._sampler;
+            NormalPreview->_texture = normalsPreviewAtt->texture();
+            NormalPreview->_sampler = normalsPreviewAtt->_descriptor._sampler;
             NormalPreview->_name = "Normals";
             NormalPreview->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
             NormalPreview->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 1u );
@@ -3403,6 +3416,13 @@ namespace Divide
             }
 
             const DebugView_ptr& view = views[i];
+
+            if ( view->_name == "Normals" )
+            {
+                const RTAttachment* normalsPreviewAtt = displayNormalsAttachment();
+                view->_texture = normalsPreviewAtt->texture();
+                view->_sampler = normalsPreviewAtt->_descriptor._sampler;
+            }
 
             if ( view->_cycleMips )
             {

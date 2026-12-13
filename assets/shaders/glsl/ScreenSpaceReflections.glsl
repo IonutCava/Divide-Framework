@@ -152,6 +152,7 @@ bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be 
     vec4 lower = pqk;
     float lowerProgress = 0.f;
     float upperSceneZ = 0.f;
+    float rayZ = pqk.z / pqk.w;
     bool intersect = false;
     for (float i = 0.f; i < maxSteps && !intersect; ++i) {
         const float stepFraction = min(1.f, progressLimit - progress);
@@ -160,14 +161,16 @@ bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be 
         }
 
         const vec4 next = pqk + dPQK * stepFraction;
+        const float nextRayZ = next.z / next.w;
         const vec2 nextPixel = clamp((permute ? next.yx : next.xy) / screenDimensions, 0.f, 1.f);
-        const float sceneDepth = texture(texDepth, nextPixel).r;
+        const float sceneDepth = textureLod(texDepth, nextPixel, 0.f).r;
         upperSceneZ = -ViewDistanceFromDepth(sceneDepth, projectionMatrix);
         intersect = sceneDepth < INV_Z_TEST_SIGMA &&
-                    IntersectsDepthSlab(pqk.z / pqk.w, next.z / next.w, upperSceneZ);
+                    IntersectsDepthSlab(rayZ, nextRayZ, upperSceneZ);
         lower = pqk;
         lowerProgress = progress;
         pqk = next;
+        rayZ = nextRayZ;
         progress += stepFraction;
         iterations += 1.f;
     }
@@ -180,7 +183,7 @@ bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be 
             const vec4 midpoint = (lower + upper) * 0.5f;
             const float midpointProgress = (lowerProgress + upperProgress) * 0.5f;
             const vec2 midpointPixel = clamp((permute ? midpoint.yx : midpoint.xy) / screenDimensions, 0.f, 1.f);
-            const float midpointDepth = texture(texDepth, midpointPixel).r;
+            const float midpointDepth = textureLod(texDepth, midpointPixel, 0.f).r;
             const float midpointSceneZ = -ViewDistanceFromDepth(midpointDepth, projectionMatrix);
             if (midpointDepth < INV_Z_TEST_SIGMA &&
                 IntersectsDepthSlab(lower.z / lower.w, midpoint.z / midpoint.w, midpointSceneZ)) {
@@ -264,9 +267,9 @@ void main() {
         dvd_MaterialDebugFlag == DEBUG_SSR ||
         dvd_MaterialDebugFlag == DEBUG_SSR_BLEND)
     {
-        const float depth = texture(texDepth, VAR._texCoord).r;
+        const float depth = textureLod(texDepth, VAR._texCoord, 0.f).r;
         if (depth < INV_Z_TEST_SIGMA) {
-            const vec3 dataIn = texture(texNormal, VAR._texCoord).rgb;
+            const vec3 dataIn = textureLod(texNormal, VAR._texCoord, 0.f).rgb;
             const float roughness = dataIn.b;
             if (roughness < INV_Z_TEST_SIGMA) {
                 const vec3 vsNormal = normalize(unpackNormal(dataIn.rg));

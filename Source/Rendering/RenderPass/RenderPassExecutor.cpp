@@ -1570,17 +1570,15 @@ namespace Divide
             DescriptorSetBinding& binding = AddBinding( cmd->_set, 3u, ShaderStageVisibility::FRAGMENT );
             const bool useSSR = UsesScreenSpaceReflections(
                 params._stagePass._stage, postFX.getFilterState( FilterType::FILTER_SS_REFLECTIONS ) );
-            Set( binding._data, postFX.getFilterBatch().ssrTexture( useSSR ), Texture::DefaultSampler() );
+            const RTAttachment* ssrDataAtt = _context.renderTargetPool().getRenderTarget( RenderTargetNames::SSR_RESULT )->getAttachment( RTAttachmentType::COLOUR );
+            Set( binding._data, postFX.getFilterBatch().ssrTexture( useSSR ), ssrDataAtt->_descriptor._sampler );
         }
         if ( params._stagePass._stage == RenderStage::DISPLAY )
         {
             // Sample the resolved single-sample normals under MSAA so opaque MainPass stays per-pixel rather than per-sample.
-            const bool useResolvedNormals = params._useMSAA && params._target == RenderTargetNames::SCREEN;
-            const RenderTarget* normalsSource = _context.renderTargetPool().getRenderTarget(
-                useResolvedNormals ? RenderTargetNames::NORMALS_RESOLVED : params._target );
-            RTAttachment* normalsAtt = normalsSource->getAttachment(
-                RTAttachmentType::COLOUR,
-                useResolvedNormals ? RTColourAttachmentSlot::SLOT_0 : GFXDevice::ScreenTargets::NORMALS );
+            RTAttachment* normalsAtt = params._target == RenderTargetNames::SCREEN
+                ? _context.displayNormalsAttachment()
+                : target.getAttachment( RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::NORMALS );
 
             DescriptorSetBinding& binding = AddBinding( cmd->_set, 0u, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, normalsAtt->texture(), normalsAtt->_descriptor._sampler );

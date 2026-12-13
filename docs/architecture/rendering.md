@@ -610,6 +610,22 @@ occlusion, SSAO, and SSR do not see it. Alpha-tested fragments skip SSR and
 SSAO, which would otherwise apply occlusion or reflections from the surfaces
 behind them.
 
+Every display-stage reader of the pre-pass normals (SSAO, SSR, the opaque main
+pass, and the `Normals` debug view) gets them from
+`GFXDevice::displayNormalsAttachment()`. With screen MSAA it returns the
+single-sample `NORMALS_RESOLVED` copy that `resolveMainScreenTarget` writes after
+the pre-pass; without MSAA it returns `SCREEN`'s `NORMALS` attachment, because
+nothing writes `NORMALS_RESOLVED` then. Both use the nearest-filter, clamped
+screen sampler, so readers see the same unblended packed normals at every MSAA
+level. The helper reads the live sample count, so a runtime MSAA change switches
+the source on the next frame. The SSR result is sampled with its own attachment
+sampler by both the main pass and post-processing.
+
+`RenderTarget::create()` reuses each slot's `RTAttachment` object when it
+recreates the target, so targets that borrow another target's attachments, such
+as OIT borrowing `SCREEN`'s, keep valid pointers across resizes and MSAA
+changes.
+
 ## Clustered lighting
 
 `Renderer` builds light data and cluster inputs for each view. The compute

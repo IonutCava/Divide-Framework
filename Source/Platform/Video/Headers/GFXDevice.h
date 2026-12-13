@@ -448,6 +448,7 @@ public:  // Accessors and Mutators
     [[nodiscard]] const RenderStateBlock& get2DStateBlock() const noexcept;
     [[nodiscard]] GFXRTPool& renderTargetPool() noexcept;
     [[nodiscard]] const GFXRTPool& renderTargetPool() const noexcept;
+    [[nodiscard]] RTAttachment* displayNormalsAttachment() const;
     [[nodiscard]] Handle<ShaderProgram> getRTPreviewShader(bool depthOnly) const noexcept;
     void registerDrawCall() noexcept;
     void registerDrawCalls(U32 count) noexcept;

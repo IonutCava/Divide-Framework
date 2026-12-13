@@ -1469,6 +1469,102 @@ TEST_CASE( "Terrain shader includes and variants use the engine preprocessing pi
         }
     }
 
+    TEST_CASE( "Screen-space reflection shader compiles for both rendering backends", "[shader][ssr][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+        REQUIRE( glswGetCurrentContext() == nullptr );
+
+        string diagnostics;
+        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::ERR )
+            {
+                diagnostics.append( entry._text );
+            }
+        } );
+        SCOPE_EXIT
+        {
+            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
+            CHECK( unbound );
+        };
+
+        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
+        SCOPE_EXIT
+        {
+            if ( glswGetCurrentContext() != nullptr )
+            {
+                glswShutdown();
+            }
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
+        };
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
+        {
+            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
+            {
+                Attorney::ShaderProgramTestAccess::Bindings()[set][slot]._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
+            }
+        }
+
+        // Screen colour, depth, normals and previous-frame depth.
+        constexpr size_t PerDrawImageCount = 4u;
+
+        Configuration config{};
+        bool firstAPI = true;
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            if ( firstAPI )
+            {
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
+                firstAPI = false;
+            }
+            else
+            {
+                REQUIRE( glswShutdown() == 1 );
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
+            }
+            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
+            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+
+            CAPTURE( api );
+            ShaderProgram::LoadData data{};
+            data._type = ShaderType::FRAGMENT;
+            data._sourceFile = "ScreenSpaceReflections.glsl";
+            data._sourceName = "ScreenSpaceReflections.Fragment";
+            data._shaderName = data._sourceName;
+            eastl::vector_set<U64> atoms{};
+            diagnostics.clear();
+            Attorney::ShaderProgramTestAccess::Parse( api, {}, data, atoms );
+            INFO( diagnostics.c_str() );
+            REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+
+            std::vector<unsigned int> spirv;
+            diagnostics.clear();
+            const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, data._sourceCodeGLSL.c_str(), spirv, api );
+            INFO( diagnostics.c_str() );
+            REQUIRE( compiled );
+
+            if ( api == RenderAPI::Vulkan )
+            {
+                Reflection::Data reflection{};
+                REQUIRE( SpirvHelper::BuildReflectionData( ShaderType::FRAGMENT, spirv, api, reflection ) );
+                CHECK( reflection._fragmentOutputs[0u] );
+                const auto perDrawImages = std::ranges::count_if( reflection._images, []( const Reflection::ImageEntry& image )
+                {
+                    return image._bindingSet == to_base( DescriptorSetUsage::PER_DRAW );
+                } );
+                CHECK( to_size( perDrawImages ) == PerDrawImageCount );
+            }
+        }
+    }
+
     TEST_CASE( "Water shader variants compile for both rendering backends", "[shader][water][render_smoke]" )
     {
         const NonInteractiveAssertions nonInteractive{};
