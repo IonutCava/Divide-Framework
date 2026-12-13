@@ -2252,6 +2252,7 @@ namespace Divide
         // Update render targets with the new resolution
         _rtPool->getRenderTarget( RenderTargetNames::BACK_BUFFER )->resize( w, h );
         _rtPool->getRenderTarget( RenderTargetNames::SCREEN )->resize( w, h );
+        _rtPool->getRenderTarget( RenderTargetNames::NORMALS_RESOLVED )->resize( w, h );
         for ( const RenderTargetID previousScreen : RenderTargetNames::SCREEN_PREV )
         {
             _rtPool->getRenderTarget( previousScreen )->resize( w, h );
