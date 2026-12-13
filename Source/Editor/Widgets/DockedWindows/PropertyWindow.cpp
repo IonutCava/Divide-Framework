@@ -2513,48 +2513,6 @@ namespace Divide
                                 } );
                 ImGui::Separator();
             }
-            { // Imported factors: glTF normal scale, occlusion strength and alpha cutoff
-                using Getter = F32 ( * )( const Material& );
-                using Setter = void ( * )( Material&, F32 );
-                const auto factorField = [&]( const char* name, const char* tooltip, const EditorComponentFieldType type, const float2 range, const Getter get, const Setter set )
-                {
-                    F32 value = get( *material );
-                    EditorComponentField tempField = {};
-                    tempField._name = name;
-                    tempField._tooltip = tooltip;
-                    tempField._basicType = PushConstantType::FLOAT;
-                    tempField._type = type;
-                    tempField._readOnly = readOnly;
-                    tempField._data = &value;
-                    tempField._range = range;
-                    tempField._dataSetter = [material, set]( const void* p, [[maybe_unused]] void* user_data )
-                    {
-                        set( *material, *static_cast<const F32*>( p ) );
-                    };
-                    ImGui::PushItemWidth( 175 );
-                    ret = processBasicField( tempField ) || ret;
-                    ImGui::PopItemWidth();
-                    ImGui::SameLine();
-                    ApplyAllButton( id, fromTexture || readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
-                                    {
-                                        set( *matInstance, get( baseMaterial ) );
-                                    } );
-                };
-
-                factorField( "Normal Scale", "Scales the X and Y of the sampled normal map (glTF normalTexture.scale). Negative values flip the bumps.",
-                             EditorComponentFieldType::PUSH_TYPE, { 0.f, 0.f },
-                             []( const Material& mat ) { return mat.properties().normalScale(); },
-                             []( Material& mat, const F32 value ) { mat.properties().normalScale( value ); } );
-                factorField( "Occlusion Strength", "How much of the occlusion map is applied (glTF occlusionTexture.strength).",
-                             EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
-                             []( const Material& mat ) { return mat.properties().occlusionStrength(); },
-                             []( Material& mat, const F32 value ) { mat.properties().occlusionStrength( value ); } );
-                factorField( "Alpha Cutoff", "Alpha-tested texels below this alpha are cut away (glTF alphaCutoff).",
-                             EditorComponentFieldType::SLIDER_TYPE, { 0.f, 1.f },
-                             []( const Material& mat ) { return mat.properties().alphaCutoff(); },
-                             []( Material& mat, const F32 value ) { mat.properties().alphaCutoff( value ); } );
-                ImGui::Separator();
-            }
             { // Texture operations
                 constexpr const char* const names[] = {
                     "Tex operation [Albedo - Tex0]",
@@ -2625,6 +2583,39 @@ namespace Divide
 
                 ImGui::Separator();
             }
+            if ( ImGui::CollapsingHeader( "Texture UV mapping", ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth ) )
+            {
+                bool anyTexture = false;
+                for ( U8 slot = 0u; slot < to_U8( TextureSlot::COUNT ); ++slot )
+                {
+                    const TextureSlot textureSlot = static_cast<TextureSlot>(slot);
+                    if ( material->getTexture( textureSlot ) == INVALID_HANDLE<Texture> )
+                    {
+                        continue;
+                    }
+                    anyTexture = true;
+                    const Material::TextureInfo& info = material->getTextureInfo( textureSlot );
+                    const UVTransform& transform = info._uvTransform;
+                    if ( transform.isIdentity() )
+                    {
+                        ImGui::Text( "%s: UV set %d", Names::textureSlot[slot], to_I32( info._uvSet ) );
+                    }
+                    else
+                    {
+                        ImGui::Text( "%s: UV set %d, offset (%.4f, %.4f), scale (%.4f, %.4f), rotation %.3f deg",
+                                     Names::textureSlot[slot],
+                                     to_I32( info._uvSet ),
+                                     transform._offset.x, transform._offset.y,
+                                     transform._scale.x, transform._scale.y,
+                                     to_D64( RotationDegrees( transform ) ) );
+                    }
+                }
+                if ( !anyTexture )
+                {
+                    ImGui::Text( "No textures" );
+                }
+                ImGui::Separator();
+            }
             bool ignoreTexAlpha = material->properties().overrides().ignoreTexDiffuseAlpha();
             bool doubleSided = material->properties().doubleSided();
             RefractorType refractorType = material->properties().refractorType();
@@ -2664,10 +2655,10 @@ namespace Divide
             {
                 // Undoing back to the previous value also restores the content-driven mode the toggle ended
                 RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !alphaTested, alphaTested, "AlphaTested",
-                                           [material, previous = !alphaTested, wasFromContent = material->properties().overrides().alphaModeFromContent()]( const bool& oldVal )
+                                           [material, previous = !alphaTested, wasFromContent = material->properties().overrides().alphaModeFromContent()]( const bool& value )
                                            {
-                                               material->properties().alphaTested( oldVal );
-                                               if ( wasFromContent && oldVal == previous )
+                                               material->properties().alphaTested( value );
+                                               if ( wasFromContent && value == previous )
                                                {
                                                    material->properties().alphaModeFromContent( true );
                                                }

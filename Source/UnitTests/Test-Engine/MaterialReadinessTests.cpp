@@ -48,6 +48,15 @@ namespace Divide
         CHECK(material.coverageRevision() > revision);
         revision = material.coverageRevision();
 
+        material.setTextureUVMapping(TextureSlot::UNIT0, 0u, UVTransform{ ._offset = { 0.25f, 0.f } });
+        CHECK(material.coverageRevision() > revision);
+        revision = material.coverageRevision();
+        material.setTextureUVMapping(TextureSlot::UNIT0, 0u, UVTransform{ ._offset = { 0.5f, 0.f } });
+        CHECK(material.coverageRevision() > revision);
+        revision = material.coverageRevision();
+        material.setTextureUVMapping(TextureSlot::UNIT0, 0u, UVTransform{ ._offset = { 0.5f, 0.f } });
+        CHECK(material.coverageRevision() == revision);
+
         material.setRenderStateBlock(RenderStateBlock{}, RenderStage::SHADOW, RenderPassType::MAIN_PASS);
         CHECK(material.coverageRevision() > revision);
     }
