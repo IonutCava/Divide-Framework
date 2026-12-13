@@ -421,6 +421,7 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
 
 set( GRAPHS_SOURCE_HEADERS Graphs/Headers/IntersectionRecord.h
                            Graphs/Headers/SceneGraph.h
+                           Graphs/Headers/SceneGraphCollisionBroadphase.h
                            Graphs/Headers/SceneGraphNode.h
                            Graphs/Headers/SceneGraphNode.inl
                            Graphs/Headers/SceneNode.h
