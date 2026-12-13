@@ -700,6 +700,7 @@ namespace Divide
                 else if ( renderStagePass._passType == RenderPassType::OIT_PASS )
                 {
                     ConfigureOITBlendStates( pipelineDescriptor._blendStates );
+                    RenderPassExecutor::ConfigureOITCoverageMark( pipelineDescriptor._stateBlock );
                 }
 
                 pipelineDescriptor._stateBlock._primitiveRestartEnabled = primitiveRestartRequired();
