@@ -159,7 +159,6 @@ namespace Divide {
 
     enum class ShadingMode : U8 {
         FLAT = 0,
-        BLINN_PHONG,
         TOON,
         PBR_MR, //Metallic/Roughness
         PBR_SG, //Specular/Glossiness
@@ -168,7 +167,7 @@ namespace Divide {
 
     namespace Names {
         static const char* shadingMode[] = {
-            "FLAT", "BLINN_PHONG", "TOON", "PBR_MR", "PBR_SG", "NONE"
+            "FLAT", "TOON", "PBR_MR", "PBR_SG", "NONE"
         };
     };
 

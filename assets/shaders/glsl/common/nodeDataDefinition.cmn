@@ -59,10 +59,10 @@ struct NodeMaterialData
     //a   - parallax factor
     vec4 _emissiveAndParallax;
     //rgb - ambientColour (Don't really need this. To remove eventually, but since we have the space, might as well)
-    //a - specular strength [0...Material::MAX_SHININESS]. Used mainly by Phong shading
+    //a - reserved
     vec4 _colourData;
     //x = 4x8U: occlusion, metallic, roughness, isDoubleSided
-    //y = 4x8U: specularR, specularG, specularB, use packed OMR
+    //y = 4x8U: specularR, specularG, specularB (specular-glossiness F0), use packed OMR
     //z = 4x8U: bump method, shadingMode, reserved, reserved
     //w = Probe lookup index + 1 (0 = sky cubemap)
     uvec4 _data;
@@ -76,7 +76,6 @@ struct NodeMaterialData
 #define dvd_BaseColour(materialData) materialData._albedo
 #define dvd_EmissiveColour(materialData) materialData._emissiveAndParallax.rgb
 #define dvd_Ambient(materialData) materialData._colourData.rgb
-#define dvd_SpecularStrength(materialData) materialData._colourData.a
 
 #define dvd_TexOperationsA(materialData) uvec4(unpackUnorm4x8(materialData._textureOperations.x) * 255)
 #define dvd_TexOperationsB(materialData) uvec4(unpackUnorm4x8(materialData._textureOperations.y) * 255)

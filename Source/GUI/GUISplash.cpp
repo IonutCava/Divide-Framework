@@ -82,6 +82,10 @@ GUISplash::GUISplash(const std::string_view splashImageName, vec2<U16> dimension
     _uniformData.set( _ID( "animationSeconds" ), PushConstantType::FLOAT, 0.f );
     _uniformData.set( _ID( "flameStrength" ), PushConstantType::FLOAT, Config::Startup::SPLASH_FLAME_STRENGTH );
     _uniformData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 0u );
+    _uniformData.set( _ID( "stillRect" ), PushConstantType::VEC4, float4( Config::Startup::SPLASH_STILL_RECT[0],
+                                                                          Config::Startup::SPLASH_STILL_RECT[1],
+                                                                          Config::Startup::SPLASH_STILL_RECT[2],
+                                                                          Config::Startup::SPLASH_STILL_RECT[3] ) );
 }
 
 GUISplash::~GUISplash()
@@ -124,7 +128,7 @@ void GUISplash::render( GFXDevice& context,
         splashSampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
         splashSampler._minFilter = TextureFilter::LINEAR;
         splashSampler._magFilter = TextureFilter::LINEAR;
-        splashSampler._mipSampling = TextureMipSampling::NONE;
+        splashSampler._mipSampling = TextureMipSampling::LINEAR;
         splashSampler._anisotropyLevel = 0u;
 
         PipelineDescriptor pipelineDescriptor;
