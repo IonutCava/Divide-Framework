@@ -201,13 +201,17 @@ cook, tools and tests use it.
   every time. Block compression saves nothing at that size, and basisu cannot
   read back the DDS it writes for a one-texel-tall image. The probe reports a
   top-down BMP with a negative height, so the check uses the absolute extent.
+  The full source bytes confirm that size before the raw decode, so a source
+  that grew since the header probe takes the cook path instead.
 - Sources that are not 8 bits per channel, textures that request a non-byte
   `GFXDataFormat`, and textures that set `ImageOutputFormat::UNCOMPRESSED` cook
   to `<source name>.<key>.dvdtex` instead. It holds the decoded, converted and
   resized texels at the requested precision, with no block compression and a
   single mip level (the terrain heightfield, weather, curl and noise-volume
   textures, HDR sources). The first layer of a texture decides the layout of
-  every later layer.
+  every later layer. An entry whose size differs from the effective size (the
+  reference size, else the source size) or whose data type differs from the
+  requested `GFXDataFormat` is a miss and is replaced.
 - `ImportOptions::_applyImageOrigin = false` keeps the file's row order, for
   data that is not an image, such as the Sky noise volumes stored as one strip
   of slices.
@@ -234,7 +238,11 @@ hashed and recorded, and the texture cook keys and encodes from those same
 bytes. A cook always re-probes format and layout from the full-read cook bytes
 (even when their hash matches the index hit), because a streamed header probe
 can have seen a different transient file; warm cache hits still skip the full
-read. Each entry stores its path and a lookup whose path differs is a miss.
+read. Lookups size, key and read the resolved target, and a lookup whose link
+target, size or time changed during the read returns the hash without
+recording it. Each entry stores its path and a lookup whose path differs is a
+miss. A saved index that cannot be read or parsed, or that exceeds
+`Config::SourceIndex::MAX_INDEX_FILE_BYTES`, starts an empty index.
 The index is written every `Config::SourceIndex::FLUSH_INTERVAL` new entries
 and at shutdown (`Texture::OnShutdown` calls `SourceIndex::Flush`, which does
 nothing when nothing is unsaved), through a per-process temporary file and a
@@ -250,7 +258,14 @@ dropped; this is a known blind spot of the size and time check.
   (`RecordingIOSystem` in `DVDConverter.cpp` serves a frozen byte snapshot and
   hashes those bytes: the model, an OBJ's `.mtl`, a glTF's buffers) plus
   texture-resolution probes (`tex:` entries for paths `loadTexture` looked up,
-  including misses). A second Assimp open of the same path that sees different
+  including misses). Assimp opens that find no file, such as an OBJ's absent
+  `mtllib`, are recorded as `tex:` misses too, so creating that file later
+  invalidates the cache. Opened paths are stored as Assimp built them, relative
+  to the model directory without collapsing `..`, so warm validation follows
+  the same symlinks. Two lookups of one path in the same import that disagree
+  (missing then present, or different bytes) leave the import uncacheable. The
+  legacy specular map that sets a converted material's roughness is hashed and
+  averaged from one read. A second Assimp open of the same path that sees different
   bytes clears that file's hash so the cook key cannot keep the first open's
   value; texture dependency mixing never reseeds a zero Assimp hash, so the
   geometry cache is not written after that mismatch. Unit tests reopen a
@@ -266,7 +281,9 @@ dropped; this is a known blind spot of the size and time check.
   hash, or an Assimp source that cannot be read, is a cache miss. Geometry that
   has animations loads from its cache only when the animation cache exists with
   the same hash; that validated buffer is handed to the animator, so the file is
-  read once. Otherwise the model is imported again, geometry included.
+  read once. Otherwise the model is imported again, geometry included. Both
+  caches are written to a temporary file and renamed over the entry, so an
+  interrupted write never leaves a truncated cache.
 - Vegetation placement caches store the hash of the loaded heightfield snapshot
   (`Terrain::_heightfieldContentHash`) and the loaded grass and tree density-map
   texels, not a later disk rehash.

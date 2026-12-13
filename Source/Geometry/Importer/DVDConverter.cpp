@@ -76,6 +76,51 @@ namespace {
 
         return internalNode;
     }
+
+    constexpr std::string_view g_textureDependencyPrefix = "tex:";
+
+    /// Records a dependency whose absence is a valid input (texture probes, an OBJ's missing material library).
+    /// Repeat lookups of one path that disagree leave the import uncacheable.
+    void RecordOptionalDependency( Import::ImportData& data, const ResourcePath& path, const bool present, const U64* knownHash = nullptr )
+    {
+        U64 observedHash = 0u;
+        if ( present )
+        {
+            if ( knownHash != nullptr )
+            {
+                observedHash = *knownHash;
+            }
+            else if ( !SourceIndex::ContentHash( path, observedHash ) )
+            {
+                observedHash = 0u;
+            }
+            if ( observedHash == 0u )
+            {
+                data._sourceHash = 0u;
+            }
+        }
+
+        // One separator style, so the same file reached through differently built paths is one entry
+        const string entry = string{ g_textureDependencyPrefix } + path.fileSystemPath().generic_string().c_str();
+        const auto existing = eastl::find( data._sourceFiles.begin(), data._sourceFiles.end(), entry );
+        if ( existing != data._sourceFiles.end() )
+        {
+            const size_t index = to_size( eastl::distance( data._sourceFiles.begin(), existing ) );
+            if ( index >= data._sourceFileHashes.size() || data._sourceFileHashes[index] != observedHash )
+            {
+                data._sourceHash = 0u;
+            }
+            return;
+        }
+
+        data._sourceFiles.push_back( entry );
+        data._sourceFileHashes.push_back( observedHash );
+        // Never seed a zero Assimp snapshot hash from optional deps (preserves open-mismatch invalidate)
+        if ( data._sourceHash != 0u )
+        {
+            data._sourceHash = (data._sourceHash ^ _ID( entry.c_str() ) ^ observedHash) * prime_64_const;
+        }
+    }
 }; //namespace 
 
 namespace DVDConverter
@@ -361,7 +406,7 @@ class RecordingIOSystem final : public Assimp::IOSystem
 {
 public:
     explicit RecordingIOSystem( const ResourcePath& modelDirectory )
-        : _modelDirectory( std::filesystem::path{ modelDirectory.string() }.lexically_normal() )
+        : _modelDirectory( modelDirectory.fileSystemPath() )
     {
     }
 
@@ -409,12 +454,14 @@ public:
         std::ifstream stream;
         if ( readFile( directory, name, FileType::BINARY, stream ) != FileError::NONE )
         {
+            recordFailedOpen( file, absolute );
             return nullptr;
         }
         stream.seekg( 0, std::ios::end );
         const std::streamoff size = stream.tellg();
         if ( size < 0 )
         {
+            recordFailedOpen( file, absolute );
             return nullptr;
         }
         stream.seekg( 0, std::ios::beg );
@@ -425,11 +472,48 @@ public:
             stream.read( reinterpret_cast<char*>( bytes.data() ), static_cast<std::streamsize>( bytes.size() ) );
             if ( to_size( stream.gcount() ) != bytes.size() )
             {
+                recordFailedOpen( file, absolute );
                 return nullptr;
             }
         }
 
-        const std::filesystem::path opened = std::filesystem::path{ file }.lexically_normal();
+        if ( eastl::find( _misses.begin(), _misses.end(), absolute ) != _misses.end() )
+        {
+            // Missing earlier in this import and present now: no single cache key describes it
+            _conflict = true;
+        }
+        recordOpen( file, SourceIndex::HashBytes( bytes.data(), bytes.size() ) );
+        return new SnapshotIOStream( MOV( bytes ) );
+    }
+
+    [[nodiscard]] vector<string>& files() noexcept { return _files; }
+    [[nodiscard]] vector<U64>& hashes() noexcept { return _hashes; }
+    /// Files Assimp tried to open that did not exist, such as an OBJ's absent material library
+    [[nodiscard]] const vector<ResourcePath>& misses() const noexcept { return _misses; }
+
+    [[nodiscard]] U64 combinedHash() const noexcept
+    {
+        if ( _conflict )
+        {
+            return 0u;
+        }
+        U64 combined = 0u;
+        for ( const U64 fileHash : _hashes )
+        {
+            if ( fileHash == 0u )
+            {
+                return 0u;
+            }
+            combined = combined == 0u ? fileHash : (combined ^ fileHash) * prime_64_const;
+        }
+        return combined;
+    }
+
+private:
+    void recordOpen( const char* file, const U64 contentHash )
+    {
+        // Keep the path as Assimp built it: collapsing ".." would skip a symlinked folder that the open followed
+        const std::filesystem::path opened{ file };
         std::filesystem::path relative = opened.lexically_relative( _modelDirectory );
         if ( relative.empty() )
         {
@@ -437,7 +521,6 @@ public:
         }
 
         const string entry{ relative.generic_string().c_str() };
-        const U64 contentHash = SourceIndex::HashBytes( bytes.data(), bytes.size() );
         const auto existing = eastl::find( _files.begin(), _files.end(), entry );
         if ( existing == _files.end() )
         {
@@ -453,32 +536,28 @@ public:
                 _hashes[index] = 0u;
             }
         }
-
-        return new SnapshotIOStream( MOV( bytes ) );
     }
 
-    [[nodiscard]] vector<string>& files() noexcept { return _files; }
-    [[nodiscard]] const vector<U64>& hashes() const noexcept { return _hashes; }
-
-    [[nodiscard]] U64 combinedHash() const noexcept
+    void recordFailedOpen( const char* file, const ResourcePath& absolute )
     {
-        U64 combined = 0u;
-        for ( const U64 fileHash : _hashes )
+        if ( fileExists( absolute ) )
         {
-            if ( fileHash == 0u )
-            {
-                return 0u;
-            }
-            combined = combined == 0u ? fileHash : (combined ^ fileHash) * prime_64_const;
+            // Present but unreadable: a zero hash keeps this import out of the cache
+            recordOpen( file, 0u );
+            return;
         }
-        return combined;
+        if ( eastl::find( _misses.begin(), _misses.end(), absolute ) == _misses.end() )
+        {
+            _misses.push_back( absolute );
+        }
     }
 
-private:
     Assimp::DefaultIOSystem _system;
     std::filesystem::path _modelDirectory;
     vector<string> _files;
     vector<U64> _hashes;
+    vector<ResourcePath> _misses;
+    bool _conflict{ false };
 };
 
 #if defined(ENABLE_UNIT_TESTING)
@@ -631,8 +710,14 @@ bool Load(PlatformContext& context, Import::ImportData& target)
         }
     }
 #endif
-    target._sourceFiles = MOV( recorder->files() );
     target._sourceHash = recorder->combinedHash();
+    target._sourceFiles = MOV( recorder->files() );
+    target._sourceFileHashes = MOV( recorder->hashes() );
+    for ( const ResourcePath& missed : recorder->misses() )
+    {
+        // Creating the missing file later (an OBJ's authored material library) must invalidate the cache
+        RecordOptionalDependency( target, missed, false );
+    }
 
     if (!aiScenePointer)
     {
@@ -1327,45 +1412,20 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
 
     // Record missed higher-priority probes first, then the selected path (or every miss when none resolve),
     // so creating a preferred name later invalidates the cook key
-    const auto recordTextureDependencies = [sourceDependencies]( const vector<ResourcePath>& missedProbes, const ResourcePath& selected, const bool found )
+    const auto recordTextureDependencies = [sourceDependencies]( const vector<ResourcePath>& missedProbes, const ResourcePath& selected, const bool found, const U64* selectedHash = nullptr )
     {
         if ( sourceDependencies == nullptr )
         {
             return;
         }
 
-        constexpr const char* g_textureDependencyPrefix = "tex:";
-        const auto recordTextureDependency = [&]( const ResourcePath& dependencyPath, const bool present )
-        {
-            const string entry = string{ g_textureDependencyPrefix } + dependencyPath.string();
-            if ( eastl::find( sourceDependencies->_sourceFiles.begin(), sourceDependencies->_sourceFiles.end(), entry ) != sourceDependencies->_sourceFiles.end() )
-            {
-                return;
-            }
-
-            sourceDependencies->_sourceFiles.push_back( entry );
-            U64 textureHash = 0u;
-            if ( present && !SourceIndex::ContentHash( dependencyPath, textureHash ) )
-            {
-                // The selected file vanished before it was hashed: a zero hash keeps this import out of the cache
-                sourceDependencies->_sourceHash = 0u;
-                return;
-            }
-            // Never seed a zero Assimp snapshot hash from texture deps (preserves open-mismatch invalidate)
-            if ( sourceDependencies->_sourceHash != 0u )
-            {
-                sourceDependencies->_sourceHash =
-                    (sourceDependencies->_sourceHash ^ _ID( entry.c_str() ) ^ textureHash) * prime_64_const;
-            }
-        };
-
         for ( const ResourcePath& missed : missedProbes )
         {
-            recordTextureDependency( missed, false );
+            RecordOptionalDependency( *sourceDependencies, missed, false );
         }
         if ( found )
         {
-            recordTextureDependency( selected, true );
+            RecordOptionalDependency( *sourceDependencies, selected, true, selectedHash );
         }
     };
 
@@ -1505,9 +1565,12 @@ void LoadSubMeshMaterial(Import::MaterialData& material,
                 vector<ResourcePath> specularMisses;
                 FColour3 specularAverage;
                 const bool specularFound = FindTextureFile(tName, modelDirectoryName, specularPath, specularFile, &specularMisses);
-                // The averaged map shapes the cooked roughness, so it is a cook dependency like any bound texture
-                recordTextureDependencies(specularMisses, specularPath / specularFile, specularFound);
-                if (specularFound && ImageTools::AverageColour(specularPath, specularFile, specularAverage))
+                // The averaged map shapes the cooked roughness, so hash and average one snapshot of it
+                string specularBytes;
+                const bool specularRead = specularFound && readFile(specularPath, specularFile, FileType::BINARY, specularBytes) == FileError::NONE;
+                const U64 specularHash = specularRead ? SourceIndex::HashBytes(reinterpret_cast<const U8*>(specularBytes.data()), specularBytes.size()) : 0u;
+                recordTextureDependencies(specularMisses, specularPath / specularFile, specularFound, &specularHash);
+                if (specularRead && ImageTools::AverageColour(reinterpret_cast<const U8*>(specularBytes.data()), specularBytes.size(), specularAverage))
                 {
                     // Blinn-Phong scaled the highlight by this map, so its mean scales the intensity that peak matching widens
                     material.roughness(LegacyMaterial::Roughness(material.specular() * specularAverage * legacySpecularStrength, legacyExponent));

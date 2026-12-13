@@ -183,6 +183,8 @@ namespace Divide {
             vector<SubMeshData> _subMeshData;
             /// Every file the importer opened, relative to the model directory
             vector<string> _sourceFiles;
+            /// Hash each `_sourceFiles` entry had during a cold import (zero when missing). Not stored in the cache
+            vector<U64> _sourceFileHashes;
             /// Animation cache that matched the geometry cache, positioned after its header
             ByteBuffer _animationCache;
             vector<std::unique_ptr<AnimEvaluator>> _animations;

@@ -225,8 +225,9 @@ struct ImageData final : NonCopyable
     /// BC7 files that must be flipped are re-encoded. See docs/architecture/asset-pipeline.md.
     /// alphaIsOpacity selects alpha-weighted resizing; data in alpha is resized as an independent channel.
     [[nodiscard]] bool loadDDS(bool srgb, bool alphaIsOpacity, bool flipRows, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
-    /// Reads an uncompressed cook written by writeUncompressedCache
-    [[nodiscard]] bool loadUncompressedCache( const ResourcePath& path, std::string_view name );
+    /// Reads an uncompressed cook written by writeUncompressedCache. The entry must hold the expected size and,
+    /// unless expectedDataType is COUNT, the expected data type.
+    [[nodiscard]] bool loadUncompressedCache( const ResourcePath& path, std::string_view name, U16 expectedWidth, U16 expectedHeight, GFXDataFormat expectedDataType );
     [[nodiscard]] bool writeUncompressedCache( const ResourcePath& filePath, size_t layerIndex ) const;
 
    private:
@@ -272,6 +273,7 @@ struct ImageData final : NonCopyable
 /// The mean of an 8-bit image's stored RGB values, in [0, 1] and not decoded from sRGB.
 /// Returns false for files stb_image cannot decode, DDS included.
 [[nodiscard]] bool AverageColour( const ResourcePath& path, std::string_view name, FColour3& averageOut );
+[[nodiscard]] bool AverageColour( const U8* fileData, size_t fileSize, FColour3& averageOut );
 
 }  // namespace ImageTools
 }  // namespace Divide

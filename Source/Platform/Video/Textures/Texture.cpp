@@ -454,9 +454,13 @@ namespace Divide
         const bool srgb = _descriptor._packing == GFXImagePacking::NORMALIZED_SRGB;
         const U16 firstLayer = fileData.layerCount();
 
-        const bool loaded = fileExists( path / name ) &&
-                            (decodedOnly ? fileData.loadUncooked( _descriptor._textureOptions, srgb, _width, _height, path, name )
-                                         : fileData.loadFromFile( _context.context(), srgb, _width, _height, path, name, _descriptor._textureOptions ));
+        const auto loadLayer = [&]( const ResourcePath& layerPath, const std::string_view layerName )
+        {
+            return decodedOnly ? fileData.loadUncooked( _descriptor._textureOptions, srgb, _width, _height, layerPath, layerName )
+                               : fileData.loadFromFile( _context.context(), srgb, _width, _height, layerPath, layerName, _descriptor._textureOptions );
+        };
+
+        const bool loaded = fileExists( path / name ) && loadLayer( path, name );
         if ( !loaded )
         {
             if ( fileData.layerCount() > 0 )
@@ -466,7 +470,7 @@ namespace Divide
             }
 
             Console::errorfn( LOCALE_STR( "ERROR_TEXTURE_LOAD" ), name );
-            if ( !fileData.loadFromFile( _context.context(), srgb, _width, _height, Paths::g_texturesLocation, s_missingTextureFileName ) )
+            if ( !loadLayer( Paths::g_texturesLocation, s_missingTextureFileName ) )
             {
                 return false;
             }

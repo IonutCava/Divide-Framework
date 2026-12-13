@@ -936,7 +936,7 @@ bool ImageData::writeUncompressedCache( const ResourcePath& filePath, const size
     return writeFile( directory, name, bytes.data(), bytes.size(), FileType::BINARY ) == FileError::NONE;
 }
 
-bool ImageData::loadUncompressedCache( const ResourcePath& path, const std::string_view name )
+bool ImageData::loadUncompressedCache( const ResourcePath& path, const std::string_view name, const U16 expectedWidth, const U16 expectedHeight, const GFXDataFormat expectedDataType )
 {
     vector<U8> fileData;
     if ( !ReadWholeFile( path, name, fileData ) || fileData.size() < sizeof( UncompressedHeader ) )
@@ -977,6 +977,8 @@ bool ImageData::loadUncompressedCache( const ResourcePath& path, const std::stri
     const size_t expectedBytes = to_size( header._width ) * header._height * header._bitsPerPixel / 8u;
     if ( header._magic != UNCOMPRESSED_MAGIC || header._version != UNCOMPRESSED_VERSION ||
          header._width == 0u || header._height == 0u ||
+         header._width != expectedWidth || header._height != expectedHeight ||
+         (expectedDataType != GFXDataFormat::COUNT && header._dataType != to_base( expectedDataType )) ||
          header._components == 0u || header._components == 3u || header._components > 4u ||
          header._bitsPerPixel != to_U32( header._components ) * bytesPerComponent * 8u ||
          header._sourceDataType != to_base( expectedSourceType ) ||
@@ -1204,8 +1206,27 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     if ( _loadingData._raw )
     {
         const std::span<const U8> bytes = readSourceBytes();
-        return !bytes.empty() && decodeSource( bytes, options, srgb, FlipRows( options ), refWidth, refHeight );
+        if ( bytes.empty() || !probeFromMemory( bytes.data(), to_I32( bytes.size() ) ) )
+        {
+            return false;
+        }
+        // The streamed probe can have seen a transient smaller file, so the full bytes decide the layout again
+        sourceHash = SourceIndex::HashBytes( bytes.data(), bytes.size() );
+        selectCookLayout();
+        if ( _loadingData._raw )
+        {
+            return decodeSource( bytes, options, srgb, FlipRows( options ), refWidth, refHeight );
+        }
     }
+
+    const auto loadUncompressedEntry = [&]( const string& entryName )
+    {
+        const bool useReference = refWidth != 0u && refHeight != 0u;
+        return loadUncompressedCache( cachePath, entryName,
+                                      useReference ? refWidth : to_U16( std::abs( sourceWidth ) ),
+                                      useReference ? refHeight : to_U16( std::abs( sourceHeight ) ),
+                                      _requestedDataFormat );
+    };
 
     // The uncompressed cache stores one level. 8-bit opacity cutouts rebuild their coverage-preserving lower levels from it,
     // as a decode does, so the GPU never box-filters their alpha. Later array layers follow the first layer's mip count.
@@ -1250,7 +1271,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         const string warmName = UncompressedCacheFileName( _name, srgb, flipRows, options._alphaChannelTransparency, _requestedDataFormat, refWidth, refHeight, sourceHash );
         if ( !forceCook && fileExists( cachePath / warmName ) )
         {
-            if ( loadUncompressedCache( cachePath, warmName ) )
+            if ( loadUncompressedEntry( warmName ) )
             {
                 ++_loadingData._fileIndex;
                 return addCoverageMips();
@@ -1268,7 +1289,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
         const string cacheFileName = UncompressedCacheFileName( _name, srgb, flipRows, options._alphaChannelTransparency, _requestedDataFormat, refWidth, refHeight, sourceHash );
         if ( !forceCook && fileExists( cachePath / cacheFileName ) )
         {
-            if ( loadUncompressedCache( cachePath, cacheFileName ) )
+            if ( loadUncompressedEntry( cacheFileName ) )
             {
                 ++_loadingData._fileIndex;
                 return addCoverageMips();
@@ -2362,13 +2383,22 @@ bool SaveImageHDR(const ResourcePath& filename, const U16 width, const U16 heigh
 bool AverageColour( const ResourcePath& path, const std::string_view name, FColour3& averageOut )
 {
     string content;
-    if ( readFile( path, name, FileType::BINARY, content ) != FileError::NONE || content.empty() )
+    if ( readFile( path, name, FileType::BINARY, content ) != FileError::NONE )
+    {
+        return false;
+    }
+    return AverageColour( reinterpret_cast<const U8*>(content.data()), content.size(), averageOut );
+}
+
+bool AverageColour( const U8* fileData, const size_t fileSize, FColour3& averageOut )
+{
+    if ( fileData == nullptr || fileSize == 0u )
     {
         return false;
     }
 
     I32 width = 0, height = 0, components = 0;
-    stbi_uc* pixels = stbi_load_from_memory( reinterpret_cast<const stbi_uc*>(content.data()), to_I32( content.size() ), &width, &height, &components, 3 );
+    stbi_uc* pixels = stbi_load_from_memory( fileData, to_I32( fileSize ), &width, &height, &components, 3 );
     if ( pixels == nullptr )
     {
         return false;

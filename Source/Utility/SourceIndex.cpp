@@ -98,7 +98,7 @@ namespace
         bytesOut.clear();
         const ResourcePath indexPath = IndexFilePath();
         U64 size = 0u;
-        if ( fileSize( indexPath, size ) != FileError::NONE || size == 0u )
+        if ( fileSize( indexPath, size ) != FileError::NONE || size == 0u || size > Config::SourceIndex::MAX_INDEX_FILE_BYTES )
         {
             return false;
         }
@@ -158,15 +158,19 @@ namespace
             }
         }
 
-        std::vector<char> bytes;
-        const bool haveBytes = ReadIndexBytes( bytes );
         hashMap<U64, Entry> loaded;
-        if ( haveBytes )
+        try
         {
-            if ( !ParseIndexBytes( bytes, loaded ) )
+            std::vector<char> bytes;
+            if ( ReadIndexBytes( bytes ) && !ParseIndexBytes( bytes, loaded ) )
             {
                 loaded.clear();
             }
+        }
+        catch ( ... )
+        {
+            // The index is only an accelerator: a snapshot that cannot be restored starts an empty one
+            loaded.clear();
         }
 
         LockGuard<Mutex> lock( s_indexLock );

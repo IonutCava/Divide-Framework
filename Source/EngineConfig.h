@@ -228,6 +228,9 @@ namespace SourceIndex
     /// A file written less than this many seconds before it is hashed is hashed again on every lookup: an edit within the
     /// file system's timestamp resolution that keeps the size would otherwise reuse the old hash
     constexpr I64 RACY_WINDOW_SECONDS = 2;
+    /// A saved index larger than this is ignored and rebuilt; each entry costs a path plus 26 bytes, so this holds far more
+    /// source files than any project ships
+    constexpr U64 MAX_INDEX_FILE_BYTES = 64ull * 1024u * 1024u;
 } // namespace SourceIndex
 
 namespace Font

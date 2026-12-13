@@ -644,6 +644,125 @@ namespace Divide
         CHECK( deps._sourceHash != 0xA5A5A5A5A5A5A5A5ull );
     }
 
+    TEST_CASE( "A texture seen missing and then present in one import leaves it uncacheable", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath texturesRoot = getTemporaryDirectory() / ResourcePath{ "divide-tex-conflict-" + std::to_string( suffix ) };
+        REQUIRE( createDirectory( texturesRoot ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( texturesRoot );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        const ResourcePath previousTextures = Paths::g_texturesLocation;
+        Paths::g_texturesLocation = texturesRoot;
+        SCOPE_EXIT
+        {
+            Paths::g_texturesLocation = previousTextures;
+        };
+
+        auto* material = new aiMaterial{};
+        aiString diffuseName{ "albedo.png" };
+        REQUIRE( material->AddProperty( &diffuseName, AI_MATKEY_TEXTURE( aiTextureType_DIFFUSE, 0 ) ) == AI_SUCCESS );
+        aiColor4D diffuse{ 1.f, 1.f, 1.f, 1.f };
+        REQUIRE( material->AddProperty( &diffuse, 1, AI_MATKEY_COLOR_DIFFUSE ) == AI_SUCCESS );
+
+        aiScene scene{};
+        scene.mMaterials = new aiMaterial*[1]{ material };
+        scene.mNumMaterials = 1u;
+
+        Import::ImportData deps( texturesRoot, "model.obj" );
+        deps._sourceFiles = { "model.obj" };
+        deps._sourceFileHashes = { 0xA5A5A5A5A5A5A5A5ull };
+        deps._sourceHash = 0xA5A5A5A5A5A5A5A5ull;
+
+        const auto loadMaterial = [&]()
+        {
+            Import::MaterialData imported{};
+            DVDConverter::detail::LoadSubMeshMaterial( imported, &scene, ResourcePath{ "modelDir" }, 0u, "conflict_mat", GeometryFormat::OBJ, false, &deps );
+        };
+
+        loadMaterial();
+        const U64 missingHash = deps._sourceHash;
+        CHECK( missingHash != 0u );
+
+        loadMaterial();
+        CHECK( deps._sourceHash == missingHash );
+
+        REQUIRE( writeFile( texturesRoot, "albedo.png", "png-bytes", 9u, FileType::BINARY ) == FileError::NONE );
+        loadMaterial();
+        CHECK( deps._sourceHash == 0u );
+    }
+
+    TEST_CASE( "An absent OBJ material library is a cache dependency", "[mesh_import][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath modelDir = getTemporaryDirectory() / ResourcePath{ "divide-absent-mtl-" + std::to_string( suffix ) };
+        const ResourcePath cacheDir = getTemporaryDirectory() / ResourcePath{ "divide-absent-mtl-cache-" + std::to_string( suffix ) };
+        REQUIRE( createDirectory( modelDir ) == FileError::NONE );
+        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            DIVIDE_UNUSED( removeDirectory( modelDir ) );
+            DIVIDE_UNUSED( removeDirectory( cacheDir ) );
+        };
+
+        constexpr const char* kObj =
+            "mtllib authored.mtl\n"
+            "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+            "vt 0 0\nvn 0 0 1\n"
+            "usemtl mat\n"
+            "f 1/1/1 2/1/1 3/1/1\n";
+        constexpr const char* kMtl =
+            "newmtl mat\n"
+            "Kd 1 0 0\n";
+        REQUIRE( writeFile( modelDir, "model.obj", kObj, std::strlen( kObj ), FileType::BINARY ) == FileError::NONE );
+
+        const ResourcePath previousGeometryCache = Paths::g_geometryCacheLocation;
+        Paths::g_geometryCacheLocation = cacheDir;
+        SCOPE_EXIT
+        {
+            Paths::g_geometryCacheLocation = previousGeometryCache;
+        };
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            Attorney::GFXDeviceTestAccess::DestroyNoneAPIIfUninitialized( context.gfx() );
+            context.terminate();
+        };
+        REQUIRE( Attorney::GFXDeviceTestAccess::CreateNoneAPI( context.gfx() ) == ErrorCode::NO_ERR );
+
+        Import::ImportData imported( modelDir, "model.obj" );
+        REQUIRE( MeshImporter::TestHooks::LoadMeshDataFromFile( context, imported ) );
+        REQUIRE( imported._sourceHash != 0u );
+
+        bool sawAuthoredLibrary = false;
+        for ( const string& entry : imported._sourceFiles )
+        {
+            UNSCOPED_INFO( entry.c_str() );
+            sawAuthoredLibrary = sawAuthoredLibrary || (entry.starts_with( "tex:" ) && entry.ends_with( "authored.mtl" ));
+        }
+        CHECK( sawAuthoredLibrary );
+
+        U64 absentHash = 0u;
+        REQUIRE( imported.hashSourceFiles( absentHash ) );
+        CHECK( absentHash == imported._sourceHash );
+
+        REQUIRE( writeFile( modelDir, "authored.mtl", kMtl, std::strlen( kMtl ), FileType::BINARY ) == FileError::NONE );
+        U64 presentHash = 0u;
+        REQUIRE( imported.hashSourceFiles( presentHash ) );
+        CHECK( presentHash != absentHash );
+    }
+
     TEST_CASE( "A zero Assimp source hash survives texture dependency mixing", "[mesh_import][cooked_assets]" )
     {
         platformInitRunListener::PlatformInit();

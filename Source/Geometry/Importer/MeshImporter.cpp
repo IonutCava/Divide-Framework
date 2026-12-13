@@ -52,6 +52,26 @@ namespace {
         }();
         return bytes;
     }
+
+    /// Writes beside the entry and renames over it, so an interrupted write never leaves a truncated cache whose last
+    /// byte happens to pass the trailing version check
+    [[nodiscard]] bool DumpCacheFile( ByteBuffer& buffer, const ResourcePath& path, const std::string_view fileName )
+    {
+        const string tempName = Util::StringFormat( "{}.{:016x}.tmp", fileName, std::hash<std::thread::id>{}( std::this_thread::get_id() ) );
+        if ( !buffer.dumpToFile( path, tempName ) )
+        {
+            auto ret = deleteFile( path, tempName );
+            DIVIDE_UNUSED( ret );
+            return false;
+        }
+        if ( movePath( path / tempName, path / fileName ) != FileError::NONE )
+        {
+            auto ret = deleteFile( path, tempName );
+            DIVIDE_UNUSED( ret );
+            return false;
+        }
+        return true;
+    }
 };
 
 namespace Import::detail
@@ -243,7 +263,7 @@ namespace Import
             }
 
             // Animations are handled by the SceneAnimator I/O
-            return tempBuffer.dumpToFile(path, Util::StringFormat("{}.{}", fileName, g_parsedAssetGeometryExt));
+            return DumpCacheFile(tempBuffer, path, Util::StringFormat("{}.{}", fileName, g_parsedAssetGeometryExt));
         }
 
         return false;
@@ -821,10 +841,9 @@ namespace Import
                     saveBuffer << tempMeshData.modelPath();
                     saveBuffer << tempMeshData._sourceHash;
                     animator->save(context, saveBuffer);
-                    if (!saveBuffer.dumpToFile(Paths::g_geometryCacheLocation, saveFileName ))
+                    if (!DumpCacheFile(saveBuffer, Paths::g_geometryCacheLocation, saveFileName))
                     {
-                        //handle error
-                        DIVIDE_UNEXPECTED_CALL();
+                        Console::errorfn(LOCALE_STR("ERROR_ANIMATION_CACHE_WRITE"), Paths::g_geometryCacheLocation / saveFileName);
                     }
                 }
             }
