@@ -305,6 +305,35 @@ namespace Divide
         CHECK(received[1] == "deferred\n");
     }
 
+    TEST_CASE( "Immediate console output with flush on print keeps older buffered entries first", "[console][threading][render_smoke]" )
+    {
+        const ConsoleTestScope console;
+        Console::ToggleFlag(Console::Flags::FLUSH_ON_PRINT, true);
+        vector<string> received;
+        ConsoleCallbackScope callback;
+        callback._id = Console::BindConsoleOutput([&](const Console::OutputEntry& entry)
+        {
+            received.push_back(entry._text);
+        });
+
+        Console::printfn("buffered");
+        CHECK(received.empty());
+
+        SECTION("Global flag")
+        {
+            Console::ToggleFlag(Console::Flags::PRINT_IMMEDIATE, true);
+            Console::printfn("immediate");
+        }
+        SECTION("Scoped flag")
+        {
+            const Console::ScopedFlags scope( to_base(Console::Flags::PRINT_IMMEDIATE), 0u );
+            Console::printfn("immediate");
+        }
+        REQUIRE(received.size() == 2u);
+        CHECK(received[0] == "buffered\n");
+        CHECK(received[1] == "immediate\n");
+    }
+
     TEST_CASE( "Console callbacks can log recursively without losing output", "[console][threading][render_smoke]" )
     {
         const ConsoleTestScope console;

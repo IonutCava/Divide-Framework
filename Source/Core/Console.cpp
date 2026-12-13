@@ -180,12 +180,20 @@ void Console::Output(const std::string_view text, const bool newline, const Entr
         const UniqueLock<Mutex> lock( g_outputMutex );
         if (s_running.load(std::memory_order_relaxed))
         {
+            if (flushOnPrint)
+            {
+                // Older buffered entries must reach the callbacks before this one.
+                EnqueueOutput(entry);
+                FlushLocked();
+                return;
+            }
+
             {
                 t_dispatching = true;
                 SCOPE_EXIT { t_dispatching = false; };
                 PrintToFile(entry);
             }
-            if (flushOnPrint || g_flushRequested)
+            if (g_flushRequested)
             {
                 FlushLocked();
             }
