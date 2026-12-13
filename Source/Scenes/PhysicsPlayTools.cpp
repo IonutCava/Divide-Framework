@@ -51,6 +51,7 @@ namespace Divide
             _pokeRequested = false;
             _pendingWheel = 0;
             _pendingSpawn = SpawnShape::COUNT;
+            _spawnAwaitingReplacement = false;
         }
     }
 
@@ -475,7 +476,8 @@ namespace Divide
 
     bool PhysicsPlayTools::spawn(const PlayerIndex idx, const SpawnShape shape)
     {
-        const bool awaitingReplacement = std::exchange(_awaitingReplacement, false);
+        bool& awaitingReplacementOut = _players[idx]._spawnAwaitingReplacement;
+        const bool awaitingReplacement = std::exchange(awaitingReplacementOut, false);
 
         float3 origin, direction;
         if (!cursorRay(idx, _players[idx]._cursor, origin, direction))
@@ -489,8 +491,8 @@ namespace Divide
         const PhysicsBodyCounts bodies = _parentScene.context().pfx().bodyCounts();
         if (bodies._bodies >= bodies._bodyCap)
         {
-            _awaitingReplacement = !awaitingReplacement && bodies._bodyCap > 0u && releaseOldestSpawn();
-            return _awaitingReplacement;
+            awaitingReplacementOut = !awaitingReplacement && bodies._bodyCap > 0u && releaseOldestSpawn();
+            return awaitingReplacementOut;
         }
 
         SpawnedNode& slot = acquireSpawnSlot();

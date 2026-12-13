@@ -70,6 +70,8 @@ namespace Divide
             bool _grabRequested = false;
             bool _pokeRequested = false;
             bool _grabbingCharacter = false;
+            /// The pending spawn removed the oldest node to make room in a full physics world and waits for its body to go
+            bool _spawnAwaitingReplacement = false;
 
             [[nodiscard]] bool grabbing() const noexcept { return _grabbedNode != -1; }
             /// While true, mouse buttons and the wheel drive the tool instead of selection, camera look and zoom
@@ -172,8 +174,6 @@ namespace Divide
         /// Bodies and characters the last grenade pushed; U32_MAX before the first explosion
         U32 _lastExplosionBodies = U32_MAX;
         bool _hudCreated = false;
-        /// A spawn removed the oldest node to make room in a full physics world and waits for its body to go
-        bool _awaitingReplacement = false;
     };
 
     static_assert(Config::Physics::PLAY_TOOL_MAX_DRAGS >= Config::MAX_LOCAL_PLAYER_COUNT, "Each local player needs a drag slot");
