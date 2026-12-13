@@ -267,6 +267,12 @@ inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const 
 template<typename Pred>
 inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, Pred&& dataSetter)
 {
+    return colourInput3(parent, name, col, readOnly, ImGuiColorEditFlags_DefaultOptions_, FWD(dataSetter));
+}
+
+template<typename Pred>
+inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const bool readOnly, const ImGuiColorEditFlags flags, Pred&& dataSetter)
+{
     BeginPropertyTable(1, name);
 
     if (readOnly)
@@ -275,7 +281,7 @@ inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const 
     }
 
     ImGui::PushID(name);
-    const bool ret = ImGui::ColorEdit3("", col._v, ImGuiColorEditFlags_DefaultOptions_);
+    const bool ret = ImGui::ColorEdit3("", col._v, flags);
     ImGui::PopID();
 
     if (readOnly)

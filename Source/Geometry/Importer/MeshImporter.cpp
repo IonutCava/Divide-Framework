@@ -23,10 +23,11 @@
 namespace Divide {
 
 namespace {
-    constexpr U16 BYTE_BUFFER_VERSION = 5u;
+    constexpr U16 BYTE_BUFFER_VERSION = 7u;
     static_assert(Import::MAX_LOD_LEVELS <= Object3D::MAX_GEOMETRY_PARTITIONS);
     const char* g_parsedAssetGeometryExt = "DVDGeom";
     const char* g_parsedAssetAnimationExt = "DVDAnim";
+
 };
 
 GeometryFormat GetGeometryFormatForExtension(const char* extension) noexcept
@@ -92,6 +93,35 @@ GeometryFormat GetGeometryFormatForExtension(const char* extension) noexcept
 
 namespace Import
 {
+    string FlatGeometryCacheFileName( const ImportData& data )
+    {
+        // ImportData::_cacheName stays empty for a model without import settings: DVDConverter::Load keys on that.
+        const string name = data._cacheName.empty() ? string{ data.modelName().c_str() } : data._cacheName;
+        string flat;
+        flat.reserve( name.size() * 2u );
+        for ( const char c : name )
+        {
+            if ( c == '_' )
+            {
+                flat.append( "__" );
+            }
+            else if ( c == '/' || c == '\\' )
+            {
+                flat.append( "_-" );
+            }
+            else
+            {
+                flat.push_back( c );
+            }
+        }
+        return flat;
+    }
+
+    U16 GeometryCacheByteBufferVersion() noexcept
+    {
+        return BYTE_BUFFER_VERSION;
+    }
+
     bool ImportData::saveToFile([[maybe_unused]] PlatformContext& context, const ResourcePath& path, const std::string_view fileName)
     {
         ByteBuffer tempBuffer;
@@ -127,6 +157,9 @@ namespace Import
 
     bool ImportData::loadFromFile(PlatformContext& context, const ResourcePath& path, const std::string_view fileName)
     {
+        const Str<256> requestedName = _modelName;
+        const ResourcePath requestedPath = _modelPath;
+
         ByteBuffer tempBuffer;
         if (tempBuffer.loadFromFile(path, Util::StringFormat( "{}.{}", fileName, g_parsedAssetGeometryExt ) ))
         {
@@ -140,9 +173,18 @@ namespace Import
                 {
                     return false;
                 }
-                
+
                 tempBuffer >> _modelName;
                 tempBuffer >> _modelPath;
+                if ( _modelName != requestedName || _modelPath != requestedPath )
+                {
+                    // Flat cache names used to collide (a/b.gltf vs a_b.gltf). Refuse a warm hit that is not the
+                    // mesh that was requested, and keep the caller's identity for the cold-path reimport.
+                    _modelName = requestedName;
+                    _modelPath = requestedPath;
+                    return false;
+                }
+
                 tempBuffer >> _useDualQuatAnimation;
                 tempBuffer >> _animationCount;
 
@@ -256,7 +298,7 @@ namespace Import
         dataIn >> tempColourRGBA; baseColour(tempColourRGBA);
         dataIn >> tempColourRGB;  emissive(tempColourRGB);
         dataIn >> tempColourRGB;  ambient(tempColourRGB);
-        dataIn >> tempColourRGBA; specular(tempColourRGBA);
+        dataIn >> tempColourRGB;  specular(tempColourRGB);
         dataIn >> tempSG; specGloss(tempSG);
         dataIn >> temp2; metallic(temp2);
         dataIn >> temp2; roughness(temp2);
@@ -341,8 +383,8 @@ namespace Import
                 std::bit_cast<U32>( dataOut._importRotationDegrees.z ),
                 std::bit_cast<U32>( dataOut._importScale ) );
         }
-        const std::string_view cacheName = dataOut._cacheName.empty() ? std::string_view{dataOut.modelName().c_str()}
-                                                                    : std::string_view{dataOut._cacheName.c_str()};
+        const string cacheFileName = FlatGeometryCacheFileName( dataOut );
+        const std::string_view cacheName{ cacheFileName };
         Time::ProfileTimer importTimer = {};
         importTimer.start();
 
@@ -457,8 +499,7 @@ namespace Import
             // Animation versioning is handled internally.
             ByteBuffer tempBuffer;
 
-            const string saveFileName = Util::StringFormat( "{}.{}", tempMeshData._cacheName.empty()
-                ? tempMeshData.modelName().c_str() : tempMeshData._cacheName.c_str(), g_parsedAssetAnimationExt );
+            const string saveFileName = Util::StringFormat( "{}.{}", FlatGeometryCacheFileName( tempMeshData ), g_parsedAssetAnimationExt );
             if (context.config().debug.cache.enabled  &&
                 context.config().debug.cache.geometry &&
                 tempBuffer.loadFromFile(Paths::g_geometryCacheLocation, saveFileName ))
@@ -520,8 +561,7 @@ namespace Import
         tempMaterial->properties().skinningMode(skinningMode);
         tempMaterial->properties().emissive(importData.emissive());
         tempMaterial->properties().ambient(importData.ambient());
-        tempMaterial->properties().specular(importData.specular().rgb);
-        tempMaterial->properties().shininess(importData.specular().a);
+        tempMaterial->properties().specular(importData.specular());
         tempMaterial->properties().specGloss(importData.specGloss());
         tempMaterial->properties().metallic(importData.metallic());
         tempMaterial->properties().roughness(importData.roughness());

@@ -101,13 +101,24 @@ namespace Divide {
             PROPERTY_RW(FColour4, baseColour, DefaultColours::WHITE);
             PROPERTY_RW(FColour3, emissive, DefaultColours::BLACK);
             PROPERTY_RW(FColour3, ambient, DefaultColours::BLACK);
-            PROPERTY_RW(FColour4, specular, DefaultColours::BLACK);
+            /// Specular-glossiness F0. Unused by the other shading modes.
+            PROPERTY_RW(FColour3, specular, DefaultColours::BLACK);
             PROPERTY_RW(SpecularGlossiness, specGloss);
             PROPERTY_RW(F32, metallic, 0.0f);
             PROPERTY_RW(F32, roughness, 1.0f);
             PROPERTY_RW(F32, parallaxFactor, 1.0f);
             std::array<TextureEntry, to_base(TextureSlot::COUNT)> _textures;
         };
+
+        /// The emissive colour of an imported material. The shader multiplies an emissive texture by it.
+        /// glTF states the factor of its texture explicitly. Other formats often leave the colour black next to an
+        /// emissive texture and mean the texture alone, so black counts as white for them.
+        [[nodiscard]] inline FColour3 EmissiveFactor( const FColour3& colour, const F32 strength, const bool hasEmissiveTexture, const bool isGLTFMaterial ) noexcept
+        {
+            const bool isBlack = colour.r <= 0.f && colour.g <= 0.f && colour.b <= 0.f;
+            const bool textureAlone = hasEmissiveTexture && !isGLTFMaterial && isBlack;
+            return ( textureAlone ? FColour3{ 1.f } : colour ) * strength;
+        }
 
         struct SubMeshVertex
         {
@@ -169,6 +180,14 @@ namespace Divide {
             PROPERTY_RW(bool, fromFile, false);
             bool _useDualQuatAnimation{true};
         };
+
+        /// Geometry and animation caches sit in one flat folder. Escape so a path separator and a literal
+        /// underscore in the source name cannot produce the same file name (a/b.gltf vs a_b.gltf).
+        [[nodiscard]] string FlatGeometryCacheFileName( const ImportData& data );
+
+        /// On-disk `DVDGeom` header version from `MeshImporter.cpp`. Tests and callers that write cache
+        /// fixtures must use this instead of a hard-coded constant.
+        [[nodiscard]] U16 GeometryCacheByteBufferVersion() noexcept;
     };
 
     FWD_DECLARE_MANAGED_CLASS(Material);

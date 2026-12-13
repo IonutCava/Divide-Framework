@@ -74,6 +74,11 @@ struct aiMesh;
 struct aiScene;
 struct aiMaterial;
 
+namespace Assimp
+{
+    class Importer;
+}
+
 namespace Divide {
     enum class GeometryFormat : U8;
 
@@ -96,6 +101,8 @@ namespace DVDConverter {
 
     [[nodiscard]] U32 PopulateNodeData(aiNode* node, MeshNodeData& target, const aiMatrix4x4& axisCorrectionBasis);
     [[nodiscard]] bool Load(PlatformContext& context, Import::ImportData& target);
+    /// Applies the importer settings Load uses and returns its post-processing steps, so tests import the same way.
+    [[nodiscard]] U32 ConfigureImporter(Assimp::Importer& importer);
     [[nodiscard]] bool NormalizeScene(const aiScene& scene, const float3& rotationDegrees, F32 scale);
 
     namespace detail{

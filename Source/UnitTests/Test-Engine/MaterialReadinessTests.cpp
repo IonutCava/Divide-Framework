@@ -10,6 +10,7 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Geometry/Material/Headers/LegacyMaterialConversion.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Material/Headers/ShaderComputeQueue.h"
 #include "Managers/Headers/ProjectManager.h"
@@ -47,6 +48,24 @@ namespace Divide
 
         material.setRenderStateBlock(RenderStateBlock{}, RenderStage::SHADOW, RenderPassType::MAIN_PASS);
         CHECK(material.coverageRevision() > revision);
+    }
+
+    TEST_CASE( "A colour metalness map without a roughness map is read as packed metallic-roughness", "[materials][texture]" )
+    {
+        // A glTF metallic-roughness image reports colour channels both as a source image and as its DDS cache copy
+        for ( const GFXImageFormat format : { GFXImageFormat::RGB, GFXImageFormat::RGBA, GFXImageFormat::BC1, GFXImageFormat::BC1a, GFXImageFormat::BC3, GFXImageFormat::BC7 } )
+        {
+            CHECK( Material::Properties::UsesPackedMetallicRoughness( NumChannels( format ), false ) );
+            // A separate roughness map means the metalness map is not packed, whatever block format the cache stored it in
+            CHECK_FALSE( Material::Properties::UsesPackedMetallicRoughness( NumChannels( format ), true ) );
+        }
+
+        for ( const GFXImageFormat format : { GFXImageFormat::RED, GFXImageFormat::RG, GFXImageFormat::BC4u, GFXImageFormat::BC5u } )
+        {
+            CHECK_FALSE( Material::Properties::UsesPackedMetallicRoughness( NumChannels( format ), false ) );
+        }
+
+        CHECK_FALSE( Material::Properties::UsesPackedMetallicRoughness( U8_ZERO, false ) );
     }
 
     TEST_CASE("Material shader defines toggle once and request a shader rebuild", "[materials][shader]")
@@ -147,6 +166,11 @@ namespace Divide
         [[nodiscard]] static bool AlphaToCoverageTarget( const RenderStagePass pass, const Configuration& config )
         {
             return Material::AlphaToCoverageTarget( pass, config );
+        }
+
+        [[nodiscard]] static bool ComputesRoughness( const RenderStagePass pass, const bool alphaTested )
+        {
+            return Material::ComputesRoughness( pass, alphaTested );
         }
 
         [[nodiscard]] static DescriptorSet& CachedMainDescriptor( Material& material )
@@ -440,6 +464,35 @@ namespace Divide
         material.setTextureOperation( TextureSlot::UNIT0, TextureOperation::REPLACE );
         CHECK( material.refreshResourceBindings( pass, custom, current ) );
         CHECK( changed != current );
+    }
+
+    TEST_CASE( "Material shader changes invalidate descriptor and binding caches", "[materials][bindings][shader]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "shader-binding-invalidation-test" } };
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+
+        const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        const ShaderProgramDescriptor custom{};
+        DescriptorSet& cachedDescriptor = MaterialTestAccess::CachedMainDescriptor( material );
+        ImageView placeholder{};
+        placeholder._targetType = TextureType::TEXTURE_2D_ARRAY;
+        Set( AddBinding( cachedDescriptor, 4u, ShaderStageVisibility::FRAGMENT )._data, placeholder, SamplerDescriptor{} );
+
+        ResourceBindingHandle initialBindings;
+        REQUIRE( material.refreshResourceBindings( pass, custom, initialBindings ) );
+        REQUIRE( initialBindings != nullptr );
+        const ResourceBindingHandle previousBindings = initialBindings;
+
+        material.properties().shadingMode( ShadingMode::PBR_SG );
+        ret = material.update( 0u );
+        CHECK( ( ret & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u );
+        CHECK( cachedDescriptor._bindingCount == 0u );
+
+        ResourceBindingHandle updatedBindings;
+        REQUIRE( material.refreshResourceBindings( pass, custom, updatedBindings ) );
+        CHECK( updatedBindings != previousBindings );
+        CHECK( updatedBindings->_revision != previousBindings->_revision );
     }
 
     TEST_CASE( "Failed material binding refresh releases the package revision", "[materials][bindings]" )
@@ -836,6 +889,212 @@ namespace Divide
         legacyMaterial.appendChild( "version" ).setValue( savedMaterial.child( "version" ).value<size_t>( 0u ) );
         loaded.loadFromXML( legacyMaterial );
         CHECK( loaded.properties().overrides().alphaTested() );
+    }
+
+    TEST_CASE( "Specular anti-aliasing is opt-in, rebuilds the shader when toggled and survives XML round trips", "[materials][shader]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "specular-aa-test" } };
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        const auto needsNewShader = [&material]()
+        {
+            return ( material.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) != 0u;
+        };
+
+        CHECK_FALSE( material.properties().specularAntiAliasing() );
+
+        material.properties().specularAntiAliasing( true );
+        CHECK( needsNewShader() );
+        material.properties().specularAntiAliasing( true );
+        CHECK_FALSE( needsNewShader() );
+
+        XML::Document tree;
+        const XML::Node savedMaterial = tree.root().appendChild( "Material" );
+        material.saveToXML( savedMaterial );
+        CHECK( savedMaterial.child( "specularAntiAliasing" ).value( false ) );
+
+        Material loaded{ ResourceDescriptor<Material>{ "specular-aa-load-test" } };
+        loaded.loadFromXML( savedMaterial );
+        CHECK( loaded.properties().specularAntiAliasing() );
+
+        // A file saved before the setting existed keeps whatever the material already had.
+        XML::Document legacy;
+        const XML::Node legacyMaterial = legacy.root().appendChild( "Material" );
+        legacyMaterial.appendChild( "version" ).setValue( savedMaterial.child( "version" ).value<size_t>( 0u ) );
+        loaded.loadFromXML( legacyMaterial );
+        CHECK( loaded.properties().specularAntiAliasing() );
+
+        material.properties().specularAntiAliasing( false );
+        CHECK( needsNewShader() );
+    }
+
+    TEST_CASE( "Blinn-Phong exponents convert to the GGX roughness of the same lobe width", "[materials][pbr]" )
+    {
+        using namespace LegacyMaterial;
+
+        CHECK( BlinnPhongExponentToRoughness( 0.f ) == Catch::Approx( 1.f ) );
+        CHECK( BlinnPhongExponentToRoughness( -5.f ) == Catch::Approx( 1.f ) );
+        CHECK( BlinnPhongExponentToRoughness( 1000.f ) == Catch::Approx( 0.2114f ).margin( 1e-4f ) );
+
+        F32 previous = 2.f;
+        for ( const F32 exponent : { 0.f, 1.f, 5.f, 20.f, 60.f, 150.f, 400.f, 1000.f, 8192.f } )
+        {
+            CAPTURE( exponent );
+            const F32 roughness = BlinnPhongExponentToRoughness( exponent );
+            CHECK( roughness < previous );
+            CHECK( roughness > 0.f );
+            CHECK( roughness <= 1.f );
+            // GGX alpha is roughness squared; a Blinn-Phong lobe of exponent n matches alpha^2 = 2 / (n + 2).
+            const F32 alpha = roughness * roughness;
+            CHECK( alpha * alpha * (exponent + 2.f) == Catch::Approx( 2.f ) );
+            previous = roughness;
+        }
+
+        CHECK( SavedShininessToExponent( 0.f ) == Catch::Approx( 0.f ) );
+        CHECK( SavedShininessToExponent( SAVED_SHININESS_RANGE ) == Catch::Approx( AUTHORED_SHININESS_RANGE ) );
+        CHECK( SavedShininessToExponent( -1.f ) == Catch::Approx( 0.f ) );
+
+        CHECK( Roughness( FColour3{ 0.f, 0.f, 0.f }, 1000.f ) == Catch::Approx( 1.f ) );
+        CHECK( Roughness( FColour3{ 0.5f / 255.f, 0.f, 0.f }, 1000.f ) == Catch::Approx( 1.f ) );
+        CHECK( Roughness( FColour3{ 1.f, 1.f, 1.f }, 98.f ) == Catch::Approx( BlinnPhongExponentToRoughness( 98.f ) ) );
+        CHECK( Roughness( FColour3{ 1.f, 1.f, 1.f }, 0.f ) == Catch::Approx( 1.f ) );
+    }
+
+    TEST_CASE( "A dimmer Blinn-Phong highlight converts to a rougher surface with the same peak", "[materials][pbr]" )
+    {
+        using namespace LegacyMaterial;
+
+        // The normalised Blinn-Phong peak is k (n + 8) / (8 pi): half the intensity at n = 92 peaks like white at n = 42.
+        CHECK( EffectiveExponent( FColour3{ 0.5f, 0.5f, 0.5f }, 92.f ) == Catch::Approx( 42.f ) );
+        CHECK( EffectiveExponent( FColour3{ 1.f, 1.f, 1.f }, 92.f ) == Catch::Approx( 92.f ) );
+        // The brightest channel sets the intensity.
+        CHECK( EffectiveExponent( FColour3{ 0.f, 0.f, 0.5f }, 92.f ) == Catch::Approx( 42.f ) );
+        // A highlight too dim to beat the widest lobe is fully rough; black specular is the limit.
+        CHECK( EffectiveExponent( FColour3{ 0.2f, 0.2f, 0.2f }, 20.f ) == Catch::Approx( 0.f ) );
+        CHECK( EffectiveExponent( FColour3{ 0.f, 0.f, 0.f }, 1000.f ) == Catch::Approx( 0.f ) );
+        CHECK( EffectiveExponent( FColour3{ 1.f, 1.f, 1.f }, -5.f ) == Catch::Approx( 0.f ) );
+        // A brighter-than-white highlight cannot raise F0, so it keeps the white lobe instead of sharpening it.
+        CHECK( EffectiveExponent( FColour3{ 4.f, 4.f, 4.f }, 92.f ) == Catch::Approx( 92.f ) );
+
+        F32 previous = 2.f;
+        for ( const F32 intensity : { 0.f, 0.1f, 0.25f, 0.5f, 0.75f, 1.f } )
+        {
+            CAPTURE( intensity );
+            const F32 roughness = Roughness( FColour3{ intensity, intensity, intensity }, 150.f );
+            CHECK( roughness <= previous );
+            previous = roughness;
+        }
+        CHECK( Roughness( FColour3{ 0.5f, 0.5f, 0.5f }, 92.f ) == Catch::Approx( BlinnPhongExponentToRoughness( 42.f ) ) );
+    }
+
+    TEST_CASE( "Node XML saved with Blinn-Phong shading loads as metallic-roughness", "[materials]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "legacy-xml-test" } };
+        XML::Document tree;
+        const XML::Node xmlMaterial = tree.root().appendChild( "Material" );
+        material.saveToXML( xmlMaterial );
+
+        xmlMaterial.ensureChild( "shadingMode" ).setText( LegacyMaterial::BLINN_PHONG_NAME );
+        xmlMaterial.ensureChild( "specular" ).setAttribute( "r", 1.f );
+        xmlMaterial.ensureChild( "specular" ).setAttribute( "g", 1.f );
+        xmlMaterial.ensureChild( "specular" ).setAttribute( "b", 1.f );
+        // The old 0-255 scale: 25.5 is the authored exponent 100.
+        xmlMaterial.ensureChild( "specular" ).setAttribute( "a", 25.5f );
+        xmlMaterial.ensureChild( "metallic" ).setValue( 0.5f );
+        xmlMaterial.ensureChild( "roughness" ).setValue( 0.2f );
+
+        Material loaded{ ResourceDescriptor<Material>{ "legacy-xml-load-test" } };
+        loaded.loadFromXML( xmlMaterial );
+        CHECK( loaded.properties().shadingMode() == ShadingMode::PBR_MR );
+        CHECK( loaded.properties().metallic() == Catch::Approx( 0.f ) );
+        CHECK( loaded.properties().roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 100.f ) ) );
+
+        // A black specular colour had no highlight.
+        xmlMaterial.ensureChild( "specular" ).setAttribute( "r", 0.f );
+        xmlMaterial.ensureChild( "specular" ).setAttribute( "g", 0.f );
+        xmlMaterial.ensureChild( "specular" ).setAttribute( "b", 0.f );
+        Material matte{ ResourceDescriptor<Material>{ "legacy-xml-matte-test" } };
+        matte.loadFromXML( xmlMaterial );
+        CHECK( matte.properties().shadingMode() == ShadingMode::PBR_MR );
+        CHECK( matte.properties().roughness() == Catch::Approx( 1.f ) );
+
+        // Saving writes the converted material and drops the shininess.
+        XML::Document saved;
+        const XML::Node savedMaterial = saved.root().appendChild( "Material" );
+        loaded.saveToXML( savedMaterial );
+        CHECK( savedMaterial.child( "shadingMode" ).text() == "PBR_MR" );
+        CHECK_FALSE( savedMaterial.child( "specular" ).attribute( "a" ).has_value() );
+
+        // A saved specular map scales the intensity by its mean and is not loaded. The stripes average 0.5,
+        // so white specular at exponent 100 converts to exponent 0.5 * 108 - 8 = 46.
+        xmlMaterial.ensureChild( "specular" ).setAttribute( "r", 1.f );
+        xmlMaterial.ensureChild( "specular" ).setAttribute( "g", 1.f );
+        xmlMaterial.ensureChild( "specular" ).setAttribute( "b", 1.f );
+        xmlMaterial.ensureChild( "texture" ).ensureChild( "SPECULAR" ).ensureChild( "name" ).setText( "legacy_specular_stripes.png" );
+        xmlMaterial.ensureChild( "texture" ).ensureChild( "SPECULAR" ).ensureChild( "path" ).setText( "assets/textures/legacymaterials" );
+        Material mapped{ ResourceDescriptor<Material>{ "legacy-xml-specular-map-test" } };
+        mapped.loadFromXML( xmlMaterial );
+        CHECK( mapped.properties().roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 46.f ) ) );
+        CHECK( mapped.getTexture( TextureSlot::SPECULAR ) == INVALID_HANDLE<Texture> );
+
+        // The old importer saved black specular beside a specular map; the map carried the intensity.
+        xmlMaterial.ensureChild( "specular" ).setAttribute( "r", 0.f );
+        xmlMaterial.ensureChild( "specular" ).setAttribute( "g", 0.f );
+        xmlMaterial.ensureChild( "specular" ).setAttribute( "b", 0.f );
+        Material blackWithMap{ ResourceDescriptor<Material>{ "legacy-xml-black-specular-map-test" } };
+        blackWithMap.loadFromXML( xmlMaterial );
+        CHECK( blackWithMap.properties().roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( 46.f ) ) );
+    }
+
+    TEST_CASE( "Specular-glossiness materials keep their specular colour and glossiness through XML", "[materials]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "spec-gloss-test" } };
+        material.properties().shadingMode( ShadingMode::PBR_SG );
+        material.properties().specular( FColour3{ 1.f, 0.71f, 0.29f } );
+        material.properties().specGloss( Material::SpecularGlossiness{ 1.f, 0.7f } );
+
+        XML::Document tree;
+        const XML::Node xmlMaterial = tree.root().appendChild( "Material" );
+        material.saveToXML( xmlMaterial );
+
+        Material loaded{ ResourceDescriptor<Material>{ "spec-gloss-load-test" } };
+        loaded.loadFromXML( xmlMaterial );
+        CHECK( loaded.properties().shadingMode() == ShadingMode::PBR_SG );
+        CHECK( loaded.properties().specular().g == Catch::Approx( 0.71f ) );
+        CHECK( loaded.properties().specGloss().y == Catch::Approx( 0.7f ) );
+    }
+
+    TEST_CASE( "Specular anti-aliasing compiles into the passes that compute roughness", "[materials][shader]" )
+    {
+        for ( const bool alphaTested : { false, true } )
+        {
+            CAPTURE( alphaTested );
+            CHECK( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::PRE_PASS }, alphaTested ) );
+            for ( const RenderPassType pass : { RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
+            {
+                CAPTURE( pass );
+                CHECK( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, pass }, alphaTested ) );
+            }
+            for ( const RenderStage stage : { RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW } )
+            {
+                for ( const RenderPassType pass : { RenderPassType::MAIN_PASS, RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
+                {
+                    CAPTURE( stage, pass );
+                    CHECK( MaterialTestAccess::ComputesRoughness( { stage, pass }, alphaTested ) );
+                }
+                // Only the display pre-pass writes roughness to a G-buffer.
+                CAPTURE( stage );
+                CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { stage, RenderPassType::PRE_PASS }, alphaTested ) );
+            }
+            for ( const RenderPassType pass : { RenderPassType::PRE_PASS, RenderPassType::MAIN_PASS } )
+            {
+                CAPTURE( pass );
+                CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { RenderStage::SHADOW, pass }, alphaTested ) );
+            }
+        }
+        // The opaque display pass reads the roughness its pre-pass wrote. Alpha-tested geometry has no pre-pass.
+        CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, false ) );
+        CHECK( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, true ) );
     }
 
     TEST_CASE( "Material render states round-trip through indexed State elements", "[materials][xml]" )

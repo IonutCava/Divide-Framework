@@ -2119,20 +2119,46 @@ namespace Divide
 
                 ImGui::PushItemWidth( 250 );
                 FColour3 emissive = material->getEmissive( fromTexture, texture );
-                if ( Util::colourInput3( _parent, "[Emissive]", emissive, fromTexture || readOnly, [&material]( const FColour3& col )
+                const bool multipliesTexture = fromTexture && material->getTextureInfo( TextureSlot::EMISSIVE )._operation != TextureOperation::NONE;
+                // The emissive colour may exceed one. The picker and the integer display would clamp it back to one.
+                constexpr ImGuiColorEditFlags emissiveFlags = ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float | ImGuiColorEditFlags_NoPicker | ImGuiColorEditFlags_NoOptions;
+                if ( Util::colourInput3( _parent, "[Emissive]", emissive, readOnly, emissiveFlags, [&material]( const FColour3& col )
                                          {
-                                             material->properties().emissive( col ); return true;
+                                             material->properties().emissive( FColour3{ std::max( col.r, 0.f ), std::max( col.g, 0.f ), std::max( col.b, 0.f ) } ); return true;
                                          } ) )
                 {
                     ret = true;
                 }
                                          ImGui::PopItemWidth();
-                                         if ( fromTexture && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+                                         if ( multipliesTexture && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
                                          {
-                                             ImGui::SetTooltip( "Control managed by application (e.g. is overriden by a texture)" );
+                                             ImGui::SetTooltip( "Multiplies the emissive texture" );
                                              skipAutoTooltip( true );
                                          }
-                                         ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         {
+                                             F32 emissiveStrength = std::max( { emissive.r, emissive.g, emissive.b } );
+                                             EditorComponentField strengthField = {};
+                                             strengthField._name = "Emissive strength";
+                                             strengthField._tooltip = "Brightest channel of the emissive colour. Changing it scales the colour";
+                                             strengthField._basicType = PushConstantType::FLOAT;
+                                             strengthField._type = EditorComponentFieldType::PUSH_TYPE;
+                                             strengthField._readOnly = readOnly;
+                                             strengthField._data = &emissiveStrength;
+                                             strengthField._step = 0.1f;
+                                             strengthField._resetValue = 1.f;
+                                             strengthField._dataSetter = [material, emissive]( const void* s, [[maybe_unused]] void* user_data )
+                                             {
+                                                 // A tinted colour never scales to exact black: the next edit could not recover its tint.
+                                                 constexpr F32 minTintedStrength = 1e-4f;
+                                                 const F32 strength = std::max( *static_cast<const F32*>(s), 0.f );
+                                                 const F32 previous = std::max( { emissive.r, emissive.g, emissive.b } );
+                                                 material->properties().emissive( previous > 0.f ? emissive * (std::max( strength, minTintedStrength ) / previous) : FColour3{ strength } );
+                                             };
+                                             ImGui::PushItemWidth( 175 );
+                                             ret = processBasicField( strengthField ) || ret;
+                                             ImGui::PopItemWidth();
+                                         }
+                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().emissive( baseMaterial.properties().emissive() );
                                                          } );
@@ -2169,32 +2195,34 @@ namespace Divide
                                          }
                                          ImGui::Separator();
             }
-            if ( material->properties().shadingMode() != ShadingMode::PBR_MR &&
-                 material->properties().shadingMode() != ShadingMode::PBR_SG )
+            if ( material->properties().shadingMode() == ShadingMode::PBR_SG )
             {
                 FColour3 specular = material->getSpecular( fromTexture, texture );
-                F32 shininess = material->properties().shininess();
+                F32 glossiness = material->properties().specGloss().y;
 
-                { //Specular power
+                { // Glossiness
                     EditorComponentField tempField = {};
-                    tempField._name = "Shininess";
+                    tempField._name = "Glossiness";
+                    tempField._tooltip = "Multiplies the alpha channel of the specular texture. Roughness is 1 - glossiness.";
                     tempField._basicType = PushConstantType::FLOAT;
                     tempField._type = EditorComponentFieldType::SLIDER_TYPE;
                     tempField._readOnly = readOnly;
-                    tempField._data = &shininess;
-                    tempField._range = { 0.0f, Material::MAX_SHININESS };
-                    tempField._dataSetter = [&material]( const void* s, [[maybe_unused]] void* user_data)
+                    tempField._data = &glossiness;
+                    tempField._range = { 0.0f, 1.0f };
+                    tempField._dataSetter = [material]( const void* g, [[maybe_unused]] void* user_data)
                     {
-                        material->properties().shininess( *static_cast<const F32*>(s) );
+                        Material::SpecularGlossiness specGloss = material->properties().specGloss();
+                        specGloss.y = *static_cast<const F32*>(g);
+                        material->properties().specGloss( specGloss );
                     };
 
                     ImGui::PushItemWidth( 175 );
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
-                                        matInstance->properties().shininess( baseMaterial.properties().shininess() );
+                                        matInstance->properties().specGloss( baseMaterial.properties().specGloss() );
                                     } );
                 }
                 { //Specular colour
@@ -2292,41 +2320,40 @@ namespace Divide
                     }
                     ImGui::Separator();
                 }
-
-                { // Occlusion
-                    ImGui::Separator();
-                    F32 occlusion = material->getOcclusion( fromTexture, texture );
-                    EditorComponentField tempField = {};
-                    tempField._name = "Occlusion";
-                    tempField._basicType = PushConstantType::FLOAT;
-                    tempField._type = EditorComponentFieldType::SLIDER_TYPE;
-                    tempField._readOnly = fromTexture || readOnly;
-                    if ( fromTexture )
-                    {
-                        tempField._tooltip = "Control managed by application (e.g. is overriden by a texture)";
-                    }
-                    tempField._data = &occlusion;
-                    tempField._range = { 0.0f, 1.0f };
-                    tempField._dataSetter = [material]( const void* m, [[maybe_unused]] void* user_data)
-                    {
-                        material->properties().occlusion( *static_cast<const F32*>(m) );
-                    };
-
-                    ImGui::PushItemWidth( 175 );
-                    ret = processBasicField( tempField ) || ret;
-                    ImGui::PopItemWidth();
-
-                    ImGui::SameLine();
-                    ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
-                                    {
-                                        matInstance->properties().occlusion( baseMaterial.properties().occlusion() );
-                                    } );
-                    if ( PreviewTextureButton( id, texture, !fromTexture ) )
-                    {
-                        _previewTexture = texture;
-                    }
-                    ImGui::Separator();
+            }
+            { // Occlusion
+                ImGui::Separator();
+                F32 occlusion = material->getOcclusion( fromTexture, texture );
+                EditorComponentField tempField = {};
+                tempField._name = "Occlusion";
+                tempField._basicType = PushConstantType::FLOAT;
+                tempField._type = EditorComponentFieldType::SLIDER_TYPE;
+                tempField._readOnly = fromTexture || readOnly;
+                if ( fromTexture )
+                {
+                    tempField._tooltip = "Control managed by application (e.g. is overriden by a texture)";
                 }
+                tempField._data = &occlusion;
+                tempField._range = { 0.0f, 1.0f };
+                tempField._dataSetter = [material]( const void* m, [[maybe_unused]] void* user_data)
+                {
+                    material->properties().occlusion( *static_cast<const F32*>(m) );
+                };
+
+                ImGui::PushItemWidth( 175 );
+                ret = processBasicField( tempField ) || ret;
+                ImGui::PopItemWidth();
+
+                ImGui::SameLine();
+                ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                {
+                                    matInstance->properties().occlusion( baseMaterial.properties().occlusion() );
+                                } );
+                if ( PreviewTextureButton( id, texture, !fromTexture ) )
+                {
+                    _previewTexture = texture;
+                }
+                ImGui::Separator();
             }
             { // Parallax
                 ImGui::Separator();
@@ -2472,6 +2499,25 @@ namespace Divide
             ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().alphaTested( baseMaterial.properties().overrides().alphaTested() );
+                            } );
+            bool specularAntiAliasing = material->properties().specularAntiAliasing();
+            ImGui::Text( "[Specular Anti-Aliasing]" ); ImGui::SameLine();
+            if ( ImGui::ToggleButton( "[Specular Anti-Aliasing]", &specularAntiAliasing ) && !readOnly )
+            {
+                RegisterUndo<bool, false>( _parent, PushConstantType::BOOL, !specularAntiAliasing, specularAntiAliasing, "SpecularAntiAliasing", [material]( const bool& oldVal )
+                                           {
+                                               material->properties().specularAntiAliasing( oldVal );
+                                           } );
+                material->properties().specularAntiAliasing( specularAntiAliasing );
+                ret = true;
+            }
+            if ( ImGui::IsItemHovered() )
+            {
+                ImGui::SetTooltip( "Widen roughness where the surface curves quickly across a pixel, so small highlights do not flicker.\nIt also softens mirror-like surfaces: use it for thin, small or distant shiny geometry." );
+            }
+            ApplyAllButton( id, fromTexture || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                            {
+                                matInstance->properties().specularAntiAliasing( baseMaterial.properties().specularAntiAliasing() );
                             } );
 
             {

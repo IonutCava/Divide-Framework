@@ -1,23 +1,39 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Core/Headers/Application.h"
+#include "Core/Headers/ByteBuffer.h"
+#include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Animations/Headers/Bone.h"
 #include "Geometry/Importer/Headers/DVDConverter.h"
 #include "Geometry/Importer/Headers/MeshImporter.h"
+#include "Geometry/Material/Headers/LegacyMaterialConversion.h"
+#include "UnitTests/Test-Engine/ConsoleScope.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 #include <assimp/Importer.hpp>
+#include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
 namespace Divide
 {
+    TEST_CASE( "Importer configuration preserves the high Assimp post-process flag", "[mesh_import]" )
+    {
+        Assimp::Importer importer;
+        const U32 steps = DVDConverter::ConfigureImporter( importer );
+        const U32 boundingBoxFlag = static_cast<U32>( aiProcess_GenBoundingBoxes );
+
+        CHECK( (steps & boundingBoxFlag) == boundingBoxFlag );
+    }
+
     TEST_CASE( "Triangle extraction respects partition offsets and triangle-list counts", "[mesh_import]" )
     {
         const vector<U32> indices{ 0u, 1u, 2u, 4u, 5u, 6u, 6u, 5u, 7u };
@@ -78,6 +94,151 @@ namespace Divide
                                                           PrimitiveTopology::TRIANGLES,
                                                           triangles) );
         CHECK( triangles.empty() );
+    }
+
+    TEST_CASE( "The imported emissive colour is the factor of the emissive texture", "[mesh_import][materials]" )
+    {
+        const FColour3 black{ 0.f };
+        const FColour3 tint{ 0.5f, 0.25f, 0.f };
+
+        SECTION( "A glTF material keeps its authored factor, including black" )
+        {
+            CHECK( Import::EmissiveFactor( tint, 1.f, true, true ) == tint );
+            CHECK( Import::EmissiveFactor( black, 1.f, true, true ) == black );
+        }
+
+        SECTION( "Other formats pair a texture with a black colour and still expect it to glow" )
+        {
+            CHECK( Import::EmissiveFactor( black, 1.f, true, false ) == FColour3{ 1.f } );
+            CHECK( Import::EmissiveFactor( tint, 1.f, true, false ) == tint );
+        }
+
+        SECTION( "Without a texture the colour is the emission" )
+        {
+            CHECK( Import::EmissiveFactor( black, 1.f, false, false ) == black );
+            CHECK( Import::EmissiveFactor( tint, 1.f, false, false ) == tint );
+        }
+
+        SECTION( "The strength scales the factor past one so the texture can bloom" )
+        {
+            CHECK( Import::EmissiveFactor( tint, 4.f, true, true ) == FColour3{ 2.f, 1.f, 0.f } );
+            CHECK( Import::EmissiveFactor( black, 3.f, true, false ) == FColour3{ 3.f } );
+        }
+    }
+
+    TEST_CASE( "Legacy OBJ and Collada materials convert to metallic-roughness at import", "[mesh_import][materials]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ConsoleScope console{};
+
+        // Assertions only log in tests, so a failed one shows up as an error entry
+        string errors;
+        size_t callbackID = Console::BindConsoleOutput( [&errors]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::ERR )
+            {
+                errors.append( entry._text );
+                errors.append( "\n" );
+            }
+        } );
+        SCOPE_EXIT
+        {
+            auto unbound = Console::UnbindConsoleOutput( callbackID );
+            DIVIDE_UNUSED( unbound );
+        };
+
+        // The TestLegacyMaterials content (Tools/GenerateLegacyMaterialScene.py). Material names end in _Ns<exponent>.
+        for ( const auto& [fileName, format, expectedMaterials] : { std::tuple{ "LegacySpheres.obj", GeometryFormat::OBJ, 13u },
+                                                                    std::tuple{ "LegacySpheres.dae", GeometryFormat::DAE, 7u } } )
+        {
+            CAPTURE( fileName );
+            Assimp::Importer importer;
+            const ResourcePath path = ResourcePath{ "assets" } / "models" / "legacymaterials" / fileName;
+            const aiScene* scene = importer.ReadFile( path.string().c_str(), DVDConverter::ConfigureImporter( importer ) );
+            REQUIRE( scene != nullptr );
+
+            U32 converted = 0u;
+            for ( U32 i = 0u; i < scene->mNumMaterials; ++i )
+            {
+                Import::MaterialData material;
+                DVDConverter::detail::LoadSubMeshMaterial( material, scene, ResourcePath{ "legacymaterials" }, to_U16( i ), Str<128>{ "legacy" }, format, true );
+                const string name{ material.name().c_str() };
+                const size_t exponentStart = name.rfind( "_Ns" );
+                if ( exponentStart == string::npos )
+                {
+                    // Assimp's OBJ default material
+                    continue;
+                }
+
+                CAPTURE( name.c_str() );
+                const F32 exponent = std::stof( name.substr( exponentStart + 3 ).c_str() );
+                // _Black_ spheres have specular 0 and _Dim_ spheres 0.25. The _Ks_ sphere is white with a specular map of
+                // half-white stripes, which scales its intensity to 0.5. The rest are white.
+                F32 specular = 1.f;
+                if ( name.find( "_Black_" ) != string::npos )
+                {
+                    specular = 0.f;
+                }
+                else if ( name.find( "_Dim_" ) != string::npos )
+                {
+                    specular = 0.25f;
+                }
+                else if ( name.find( "_Ks_" ) != string::npos )
+                {
+                    specular = 0.5f;
+                }
+                const F32 peakMatchedExponent = std::max( specular * (exponent + 8.f) - 8.f, 0.f );
+                CHECK( material.shadingMode() == ShadingMode::PBR_MR );
+                CHECK( material.metallic() == Catch::Approx( 0.f ) );
+                CHECK( material.roughness() == Catch::Approx( LegacyMaterial::BlinnPhongExponentToRoughness( peakMatchedExponent ) ) );
+                // Conversion folds a specular map into roughness and never binds it.
+                CHECK( material._textures[to_base( TextureSlot::SPECULAR )].textureName().empty() );
+                if ( name.find( "Checker" ) != string::npos )
+                {
+                    CHECK_FALSE( material._textures[to_base( TextureSlot::UNIT0 )].textureName().empty() );
+                }
+                ++converted;
+            }
+            CHECK( converted == expectedMaterials );
+        }
+
+        Console::Flush();
+        INFO( errors.c_str() );
+        CHECK( errors.empty() );
+    }
+
+    TEST_CASE( "The same legacy rifle converts to the same roughness from OBJ and ASE", "[mesh_import][materials]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ConsoleScope console{};
+
+        // rifle.mtl has Ks 0.898 and Ns 128; Rifle2.ase stores the same values, but Assimp multiplies *MATERIAL_SHINE by 15.
+        const auto firstMaterialRoughness = []( const char* fileName, const GeometryFormat format )
+        {
+            CAPTURE( fileName );
+            Assimp::Importer importer;
+            const ResourcePath path = ResourcePath{ "assets" } / "models" / fileName;
+            const aiScene* scene = importer.ReadFile( path.string().c_str(), DVDConverter::ConfigureImporter( importer ) );
+            REQUIRE( scene != nullptr );
+            for ( U32 i = 0u; i < scene->mNumMaterials; ++i )
+            {
+                Import::MaterialData material;
+                DVDConverter::detail::LoadSubMeshMaterial( material, scene, ResourcePath{}, to_U16( i ), Str<128>{ "rifle" }, format, true );
+                if ( material.specular().r > 0.8f )
+                {
+                    CHECK( material.shadingMode() == ShadingMode::PBR_MR );
+                    return material.roughness();
+                }
+            }
+            FAIL( "no material with the rifle's 0.898 specular" );
+            return 0.f;
+        };
+
+        const F32 expected = LegacyMaterial::BlinnPhongExponentToRoughness( 0.898039f * (128.f + 8.f) - 8.f );
+        CHECK( firstMaterialRoughness( "rifle.obj", GeometryFormat::OBJ ) == Catch::Approx( expected ).margin( 1e-4f ) );
+        CHECK( firstMaterialRoughness( "Rifle2.ase", GeometryFormat::ASE ) == Catch::Approx( expected ).margin( 1e-4f ) );
     }
 
     TEST_CASE( "Character import normalization grounds bind and animated poses at the intended sizes", "[mesh_import][render_smoke]" )
@@ -623,5 +784,110 @@ namespace Divide
         CHECK( subMesh._indices[0].size() == 8u * 8u * 6u );
         CHECK( subMesh._indices[1].empty() );
         CHECK( subMesh._vertices.size() == 9u * 9u );
+    }
+
+    TEST_CASE( "Flat geometry cache names keep nested paths and underscores distinct", "[mesh_import]" )
+    {
+        const ResourcePath modelPath{ "assets/models" };
+        Import::ImportData nested{ modelPath, "folder/mesh.gltf" };
+        Import::ImportData underscored{ modelPath, "folder_mesh.gltf" };
+        Import::ImportData nestedBackslash{ modelPath, "folder\\mesh.gltf" };
+
+        const string nestedFlat = Import::FlatGeometryCacheFileName( nested );
+        const string underscoredFlat = Import::FlatGeometryCacheFileName( underscored );
+        const string backslashFlat = Import::FlatGeometryCacheFileName( nestedBackslash );
+
+        CHECK( nestedFlat == "folder_-mesh.gltf" );
+        CHECK( underscoredFlat == "folder__mesh.gltf" );
+        CHECK( backslashFlat == "folder_-mesh.gltf" );
+        CHECK( nestedFlat != underscoredFlat );
+
+        nested._cacheName = "folder/mesh.gltf.normalized-v2-00000000-00000000-00000000-00000000";
+        underscored._cacheName = "folder_mesh.gltf.normalized-v2-00000000-00000000-00000000-00000000";
+        CHECK( Import::FlatGeometryCacheFileName( nested ) != Import::FlatGeometryCacheFileName( underscored ) );
+    }
+
+    TEST_CASE( "Geometry cache warm loads refuse a mismatched stored identity in either order", "[mesh_import]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath cacheDir = getTemporaryDirectory() /
+                                      Util::StringFormat( "divide-mesh-cache-identity-{}", suffix );
+        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( cacheDir );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+
+        const ResourcePath nestedPath{ "assets/models" };
+        const ResourcePath wrongPath{ "assets/other" };
+        const Str<256> nestedName{ "folder/mesh.gltf" };
+        const Str<256> underscoredName{ "folder_mesh.gltf" };
+        Import::ImportData nestedIdentity{ nestedPath, nestedName };
+        Import::ImportData underscoredIdentity{ nestedPath, underscoredName };
+        const string nestedFlat = Import::FlatGeometryCacheFileName( nestedIdentity );
+        const string underscoredFlat = Import::FlatGeometryCacheFileName( underscoredIdentity );
+        REQUIRE( nestedFlat != underscoredFlat );
+
+        const auto writeIdentityCache = [&]( const std::string_view fileStem,
+                                             const Str<256>& storedName,
+                                             const ResourcePath& storedPath )
+        {
+            ByteBuffer buffer;
+            buffer << Import::GeometryCacheByteBufferVersion();
+            buffer << _ID( "BufferEntryPoint" );
+            buffer << storedName;
+            buffer << storedPath;
+            buffer << true;
+            buffer << size_t{ 0u };
+            REQUIRE( buffer.dumpToFile( cacheDir, Util::StringFormat( "{}.DVDGeom", fileStem ) ) );
+        };
+
+        writeIdentityCache( nestedFlat, nestedName, nestedPath );
+        writeIdentityCache( underscoredFlat, underscoredName, nestedPath );
+
+        const auto assertRejected = [&]( const Str<256>& requestedName,
+                                         const ResourcePath& requestedPath,
+                                         const std::string_view fileStem )
+        {
+            Import::ImportData requested{ requestedPath, requestedName };
+            CHECK_FALSE( requested.loadFromFile( context, cacheDir, fileStem ) );
+            CHECK( requested.modelName() == requestedName );
+            CHECK( requested.modelPath() == requestedPath );
+            CHECK_FALSE( requested.loadedFromFile() );
+            CHECK( requested._vertexBuffer == nullptr );
+        };
+
+        // Two-way name mismatch against the other source's cache in the same directory.
+        assertRejected( underscoredName, nestedPath, nestedFlat );
+        assertRejected( nestedName, nestedPath, underscoredFlat );
+
+        // Path mismatch against the nested cache that otherwise matches the name.
+        assertRejected( nestedName, wrongPath, nestedFlat );
+
+        // A fixture written with a stale version must miss even when the identity matches, so a bump
+        // cannot leave this test green against an unread production version constant.
+        ByteBuffer staleVersion;
+        staleVersion << U16{ to_U16( Import::GeometryCacheByteBufferVersion() + 1u ) };
+        staleVersion << _ID( "BufferEntryPoint" );
+        staleVersion << nestedName;
+        staleVersion << nestedPath;
+        staleVersion << true;
+        staleVersion << size_t{ 0u };
+        const string staleStem = "folder_-mesh.stale.gltf";
+        REQUIRE( staleVersion.dumpToFile( cacheDir, Util::StringFormat( "{}.DVDGeom", staleStem ) ) );
+        assertRejected( nestedName, nestedPath, staleStem );
     }
 }

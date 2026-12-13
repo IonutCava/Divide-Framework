@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/Material.h"
+#include "Headers/LegacyMaterialConversion.h"
 #include "Headers/ShaderComputeQueue.h"
 
 #include "Managers/Headers/ProjectManager.h"
@@ -558,9 +559,14 @@ namespace Divide
         texInfo._useInGeometryPasses = texture != INVALID_HANDLE<Texture> ? useInGeometryPasses : false;
         texInfo._ptr = texture;
 
-        if ( textureUsageSlot == TextureSlot::METALNESS )
+        if ( textureUsageSlot == TextureSlot::METALNESS ||
+             textureUsageSlot == TextureSlot::ROUGHNESS )
         {
-            properties()._usePackedOMR = (texture != INVALID_HANDLE<Texture> && Get(texture)->numChannels() > 2u);
+            const Handle<Texture> metalness = _textures[to_base( TextureSlot::METALNESS )]._ptr;
+            const Handle<Texture> roughness = _textures[to_base( TextureSlot::ROUGHNESS )]._ptr;
+            properties()._usePackedOMR = Properties::UsesPackedMetallicRoughness(
+                metalness != INVALID_HANDLE<Texture> ? Get( metalness )->numChannels() : U8_ZERO,
+                roughness != INVALID_HANDLE<Texture> );
         }
 
         if ( textureUsageSlot == TextureSlot::UNIT0 ||
@@ -710,6 +716,11 @@ namespace Divide
     void Material::recomputeShaders()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
+
+        {
+            LockGuard<SharedMutex> lock( _textureLock );
+            invalidateDescriptorSets();
+        }
 
         {
             LockGuard<Mutex> lock( _shaderBuildLock );
@@ -987,7 +998,6 @@ namespace Divide
         {
             case ShadingMode::FLAT:        shaderDescriptor._globalDefines.emplace_back( "SHADING_MODE_FLAT", true );        break;
             case ShadingMode::TOON:        shaderDescriptor._globalDefines.emplace_back( "SHADING_MODE_TOON", true );        break;
-            case ShadingMode::BLINN_PHONG: shaderDescriptor._globalDefines.emplace_back( "SHADING_MODE_BLINN_PHONG", true ); break;
             case ShadingMode::PBR_MR:      shaderDescriptor._globalDefines.emplace_back( "SHADING_MODE_PBR_MR", true );      break;
             case ShadingMode::PBR_SG:      shaderDescriptor._globalDefines.emplace_back( "SHADING_MODE_PBR_SG", true );      break;
             default:                       DIVIDE_UNEXPECTED_CALL();
@@ -999,6 +1009,11 @@ namespace Divide
         {
             // Bump mapping?
             shaderDescriptor._globalDefines.emplace_back( "COMPUTE_TBN", true );
+        }
+
+        if ( properties().specularAntiAliasing() && ComputesRoughness( renderStagePass, isAlphaTested() ) )
+        {
+            moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_SPECULAR_AA", true );
         }
 
         switch (properties().reflectorType())
@@ -1221,7 +1236,8 @@ namespace Divide
                     } break;
                     case TextureSlot::SPECULAR:
                     {
-                        add = properties().shadingMode() != ShadingMode::PBR_MR && properties().shadingMode() != ShadingMode::PBR_SG;
+                        // Specular-glossiness roughness comes from the glossiness in the specular texture's alpha channel
+                        add = properties().shadingMode() == ShadingMode::PBR_SG;
                     } break;
                     case TextureSlot::METALNESS:
                     {
@@ -1469,6 +1485,20 @@ namespace Divide
         return isAlphaTested() && AlphaToCoverageTarget( renderStagePass, _context->context().config() );
     }
 
+    bool Material::ComputesRoughness( const RenderStagePass renderStagePass, const bool alphaTested ) noexcept
+    {
+        if ( IsDepthPass( renderStagePass ) )
+        {
+            return IsZPrePass( renderStagePass );
+        }
+
+        // Alpha-tested geometry is not in the pre-pass, so its colour pass has no G-buffer roughness to read.
+        const bool readsGBuffer = renderStagePass._stage == RenderStage::DISPLAY &&
+                                  renderStagePass._passType == RenderPassType::MAIN_PASS &&
+                                  !alphaTested;
+        return !readsGBuffer;
+    }
+
     bool Material::AlphaToCoverageTarget( const RenderStagePass renderStagePass, const Configuration& config ) noexcept
     {
         if ( IsShadowPass( renderStagePass ) )
@@ -1583,15 +1613,14 @@ namespace Divide
 
     void Material::getData( const U32 bestProbeID, NodeMaterialData& dataOut )
     {
-        const FColour3& specColour = properties().specular(); ///< For PHONG_SPECULAR
-        const F32 shininess = CLAMPED( properties().shininess(), 0.f, MAX_SHININESS );
+        const FColour3& specColour = properties().specular();
 
         const bool useOpacityAlphaChannel = properties().translucencySource() == TranslucencySource::OPACITY_MAP_A;
         const bool useAlbedoTexAlphachannel = properties().translucencySource() == TranslucencySource::ALBEDO_TEX;
 
         //ToDo: Maybe store all of these material properties in an internal, cached, NodeMaterialData structure? -Ionut
         dataOut._albedo.set( properties().baseColour() );
-        dataOut._colourData.set( properties().ambient(), shininess );
+        dataOut._colourData.set( properties().ambient(), 0.f );
         dataOut._emissiveAndParallax.set( properties().emissive(), properties().parallaxFactor() );
         dataOut._data.x = Util::PACK_UNORM4x8( CLAMPED_01( properties().occlusion() ),
                                                CLAMPED_01( properties().metallic() ),
@@ -1927,10 +1956,16 @@ namespace Divide
     {
         hashMap<U32, SamplerDescriptor> previousSamplers;
         bool invalidateDescriptors = false;
+        // Properties::loadFromXML folded a legacy specular map into roughness
+        const bool legacyBlinnPhong = node.child( "shadingMode" ).text() == LegacyMaterial::BLINN_PHONG_NAME;
 
         for ( U8 i = 0u; i < to_U8( TextureSlot::COUNT ); ++i )
         {
             const TextureSlot usage = static_cast<TextureSlot>(i);
+            if ( legacyBlinnPhong && usage == TextureSlot::SPECULAR )
+            {
+                continue;
+            }
 
             if ( const XML::Node textureNode = node.child( "texture" ).child( TypeUtil::TextureSlotToString( usage ) ); textureNode.child( "name" ).valid() )
             {

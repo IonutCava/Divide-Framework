@@ -100,10 +100,10 @@ namespace Divide {
         //a   - parallax factor
         float4 _emissiveAndParallax;
         //rgb - ambientColour (Don't really need this. To remove eventually, but since we have the space, might as well)
-        //a - specular strength [0...Material::MAX_SHININESS]. Used mainly by Phong shading
+        //a - reserved
         float4 _colourData;
         //x = 4x8U: occlusion, metallic, roughness, isDoubleSided
-        //y = 4x8U: specular.r, specular.g, specular.b, use packed OMR
+        //y = 4x8U: specular.r, specular.g, specular.b (specular-glossiness F0), use packed OMR
         //z = 4x8U: bump method, shadingMode, reserved, reserved
         //w = Probe lookup index + 1 (0 = sky cubemap)
         uint4 _data;
